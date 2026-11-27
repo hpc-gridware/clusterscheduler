@@ -136,7 +136,25 @@ check_usage_patterns(const char *test, const char *value, bool expected_valid,
 }
 
 /**
- * @brief Run the checks of the configuration ordering and of the usage patterns
+ * @brief Check the normalized form of a rest of the line value
+ *
+ * @param[in] test name of the test case, printed on failure
+ * @param[in] value the value as given
+ * @param[in] expected the expected normalized value
+ * @return the number of errors found (0 or 1)
+ */
+static int
+check_normalize(const char *test, const char *value, const char *expected) {
+   const std::string got = ocs_conf_normalize_rest_of_line(value);
+   if (got != expected) {
+      printf("FAILED: %s\n   got:      \"%s\"\n   expected: \"%s\"\n", test, got.c_str(), expected);
+      return 1;
+   }
+   return 0;
+}
+
+/**
+ * @brief Run the checks of the configuration ordering, the usage patterns and the rest of the line values
  * @param argc the number of arguments, unused
  * @param argv the arguments, unused
  * @return the number of failed checks
@@ -144,6 +162,23 @@ check_usage_patterns(const char *test, const char *value, bool expected_valid,
 int
 main(int argc, char *argv[]) {
    int ret = 0;
+
+   // CS-3252: the attributes that take the rest of the line, and their normalized form
+   {
+      if (!ocs_conf_is_rest_of_line("execd_params") || !ocs_conf_is_rest_of_line("prolog") ||
+          !ocs_conf_is_rest_of_line("jsv_params") || ocs_conf_is_rest_of_line("binding_params") ||
+          ocs_conf_is_rest_of_line("mailer") || ocs_conf_is_rest_of_line(nullptr)) {
+         printf("FAILED: ocs_conf_is_rest_of_line() classifies an attribute wrongly\n");
+         ret++;
+      }
+      ret += check_normalize("tab between two entries", "A=1\tB=2", "A=1 B=2");
+      ret += check_normalize("tabs and blanks around", " \t A=1, B=2 \t\r\n", "A=1, B=2");
+      ret += check_normalize("command with tab separated arguments", "/bin/touch\t/tmp/x", "/bin/touch /tmp/x");
+      ret += check_normalize("newline and carriage return", "A=1\r\nB=2", "A=1  B=2");
+      ret += check_normalize("unchanged value", "A=1 B=2", "A=1 B=2");
+      ret += check_normalize("white space only", " \t \n", "");
+      ret += check_normalize("empty", "", "");
+   }
 
    // a configuration coming in in an arbitrary order is brought into the defined order
    {

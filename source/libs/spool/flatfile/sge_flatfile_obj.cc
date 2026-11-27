@@ -36,7 +36,6 @@
  * @brief The attribute list to spool, per object type
  */
 
-#include <algorithm>
 #include <cstring>
 #include <string>
 #include <strings.h>
@@ -955,9 +954,9 @@ static bool ocs_cf_refuse_value(ocs::tom::ListPtr<ocs::tom::AN> *alp, const char
  *
  * The field reader of CF_value. `gid_range` must be `none` or a range list
  * whose ids are not below #GID_RANGE_NOT_ALLOWED_ID; most other entries take
- * the first white space separated word and only one, some take the rest of the line,
- * with every tab in it turned into a blank and the white space at its start and end
- * dropped (CS-3252).
+ * the first white space separated word and only one, some take the rest of the line
+ * (#ocs_conf_is_rest_of_line), normalized by #ocs_conf_normalize_rest_of_line: every
+ * tab turned into a blank and the white space at its start and end dropped (CS-3252).
  * A missing value or one of blanks only is refused for every entry (CS-3215),
  * like any other value that is refused, with a message naming the entry.
  *
@@ -973,52 +972,18 @@ static bool read_CF_value(const ocs::tom::Element<ocs::tom::CF> cf, const char *
    const char *name = cf.get<CF_name>();
    char message[MAX_STRING_SIZE];
 
-   // the rest of the line entries end at a newline only, every other one at blanks and tabs as well;
-   // jsv_url and jsv_allowed_mod are no attributes since 9.2 (CS-2568), but are still read whole, so that
-   // the qmaster can refuse them with a hint to jsv_params instead of a complaint about a second word
-   const bool rest_of_line = !strcmp(name, "user_lists") ||
-      !strcmp(name, "xuser_lists") ||
-      !strcmp(name, "projects") ||
-      !strcmp(name, "xprojects") ||
-      !strcmp(name, "prolog") ||
-      !strcmp(name, "epilog") ||
-      !strcmp(name, "starter_method") ||
-      !strcmp(name, "suspend_method") ||
-      !strcmp(name, "resume_method") ||
-      !strcmp(name, "terminate_method") ||
-      !strcmp(name, "qmaster_params") ||
-      !strcmp(name, "execd_params") ||
-      !strcmp(name, "reporting_params") ||
-      !strcmp(name, "jsv_params") ||
-      !strcmp(name, "qlogin_command") ||
-      !strcmp(name, "rlogin_command") ||
-      !strcmp(name, "rsh_command") ||
-      !strcmp(name, "jsv_url") ||
-      !strcmp(name, "jsv_allowed_mod") ||
-      !strcmp(name, "gdi_request_limits") ||
-      !strcmp(name, "qlogin_daemon") ||
-      !strcmp(name, "rlogin_daemon") ||
-      !strcmp(name, "rsh_daemon") ||
-      !strcmp(name, "additional_jvm_args");
+   // the rest of the line entries end at a newline only, every other one at blanks and tabs as well
+   const bool rest_of_line = ocs_conf_is_rest_of_line(name);
 
    // sge_strtok_r() works on its own copy of the text
    const char *buffer = buf != nullptr ? buf : "";
    struct saved_vars_s *context = nullptr;
    char *value = sge_strtok_r(buffer, rest_of_line ? "\n" : " \t\n", &context);
+   std::string normalized;
    if (value != nullptr && rest_of_line) {
-      // CS-3252: a tab separates like a blank. It ended the value before, and the words after it were lost.
-      std::replace(value, value + strlen(value), '\t', ' ');
-      // skip leading and drop trailing blanks, which a tab before or after the words was and is not part of
-      // the value; a value of blanks only is no value
-      while (value[0] && isspace(static_cast<unsigned char>(value[0]))) {
-         value++;
-      }
-      for (size_t len = strlen(value); len > 0 && isspace(static_cast<unsigned char>(value[len - 1])); len--) {
-         value[len - 1] = '\0';
-      }
-      if (value[0] == '\0') {
-         value = nullptr;
-      }
+      // CS-3252: a tab separates like a blank; a value of white space only is no value
+      normalized = ocs_conf_normalize_rest_of_line(value);
+      value = normalized.empty() ? nullptr : normalized.data();
    }
 
    bool ret = true;

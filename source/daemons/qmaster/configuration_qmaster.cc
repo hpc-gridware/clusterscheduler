@@ -102,7 +102,7 @@ static const char *Static_Conf_Entries[] = {"execd_spool_dir", nullptr};
 
 
 static int
-check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, ocs::tom::ConstElement<ocs::tom::CONF> conf);
+check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, ocs::tom::Element<ocs::tom::CONF> conf);
 
 static bool
 check_config_script_path(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *name, const char *path,
@@ -730,14 +730,18 @@ ocs_check_jsv_params(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *value) {
 /**
  * @brief Validate a configuration sent by a client before it is stored
  *
+ * The values of the attributes that take the rest of the line are normalized in place first
+ * (CS-3252), as the configuration file reader does, so that a configuration sent by GDI is
+ * stored in the same form; a value of white space only is refused.
+ *
  * @param alpp receives the reason a configuration is rejected
- * @param conf the configuration (CONF)
+ * @param conf the configuration (CONF), its rest of the line values are normalized
  *
  * @return STATUS_OK if the configuration is valid, an error status otherwise;
  *         STATUS_ESYNTAX when an attribute is given twice
  */
 static int
-check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::ConstElement<ocs::tom::CONF> conf) {
+check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs::tom::CONF> conf) {
    DENTER(TOP_LAYER);
 
    const char *name, *value;
@@ -753,6 +757,20 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::ConstElement
 
    for (const auto ep : conf.get<CONF_entries>()) {
       name = ep.get<CF_name>();
+
+      // CS-3252: a configuration sent by GDI has not passed the configuration file reader, which normalizes
+      // the attributes that take the rest of the line; it is done here before the value is checked and stored
+      if (ocs_conf_is_rest_of_line(name) && ep.get<CF_value>() != nullptr) {
+         const std::string normalized = ocs_conf_normalize_rest_of_line(ep.get<CF_value>());
+         if (normalized.empty()) {
+            ERROR(MSG_CONFIG_CONF_NOVALUEFORCONFIGATTRIB_S, name);
+            answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            DRETURN(STATUS_EEXIST);
+         }
+         if (normalized != ep.get<CF_value>()) {
+            ep.set<CF_value>(normalized.c_str());
+         }
+      }
       value = ep.get<CF_value>();
 
       if (name == nullptr) {

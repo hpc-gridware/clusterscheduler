@@ -58,7 +58,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <optional>
+#include <iterator>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -738,6 +740,56 @@ static tConfEntry conf_entries[] = {
  { "topology_file",              1, NONE_STR,                  1, nullptr},
  { nullptr,                      0, nullptr,                   0, nullptr}
 };
+
+/**
+ * @brief Whether a configuration attribute takes the rest of its line as value
+ *
+ * These attributes hold lists or command lines with blanks in them. Every other attribute
+ * is a single word. Both the reader of configuration files and the qmaster, for a
+ * configuration that arrives by GDI without passing that reader, normalize the value of
+ * these attributes with #ocs_conf_normalize_rest_of_line (CS-3252). jsv_url and
+ * jsv_allowed_mod are no attributes since 9.2 (CS-2568), but are still read whole, so that
+ * the qmaster can refuse them with a hint to jsv_params instead of a complaint about a
+ * second word.
+ *
+ * @param name the attribute name
+ * @return true if the attribute takes the rest of the line
+ */
+bool ocs_conf_is_rest_of_line(const char *name) {
+   static constexpr const char *rest_of_line[] = {
+      "user_lists", "xuser_lists", "projects", "xprojects", "prolog", "epilog", "starter_method",
+      "suspend_method", "resume_method", "terminate_method", "qmaster_params", "execd_params",
+      "reporting_params", "jsv_params", "qlogin_command", "rlogin_command", "rsh_command", "jsv_url",
+      "jsv_allowed_mod", "gdi_request_limits", "qlogin_daemon", "rlogin_daemon", "rsh_daemon",
+      "additional_jvm_args",
+   };
+   if (name == nullptr) {
+      return false;
+   }
+   return std::any_of(std::begin(rest_of_line), std::end(rest_of_line),
+                      [name](const char *entry) { return strcmp(name, entry) == 0; });
+}
+
+/**
+ * @brief The value of a rest of the line attribute in its stored form (CS-3252)
+ *
+ * A tab, a carriage return or a newline separates like a blank and is turned into one; the
+ * white space at the start and at the end is dropped. Up to 9.1 a tab ended the value of
+ * these attributes and the words after it were lost.
+ *
+ * @param value the value as given
+ * @return the normalized value, empty if the value holds nothing but white space
+ */
+std::string ocs_conf_normalize_rest_of_line(const std::string_view value) {
+   std::string ret(value);
+   std::replace_if(ret.begin(), ret.end(), [](const char c) { return c == '\t' || c == '\r' || c == '\n'; }, ' ');
+   constexpr const char *blanks = " \f\v";
+   const size_t first = ret.find_first_not_of(blanks);
+   if (first == std::string::npos) {
+      return {};
+   }
+   return ret.substr(first, ret.find_last_not_of(blanks) - first + 1);
+}
 
 /**
  * @brief Classify a config parameter's list-ness for JSON rendering (CS-2313a).

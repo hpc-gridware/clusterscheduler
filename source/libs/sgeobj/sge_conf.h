@@ -43,6 +43,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <limits>
@@ -337,6 +338,8 @@ typedef enum {
 } conf_param_list_type_t;
 
 conf_param_list_type_t config_param_list_type(const char *name);
+bool ocs_conf_is_rest_of_line(const char *name);
+std::string ocs_conf_normalize_rest_of_line(std::string_view value);
 
 /* CS-2313a: numeric value type of a config scalar parameter (INT or TIME, else NONE),
  * grounded in the chg_conf_val(..., type) calls in the config loader. Used to render
