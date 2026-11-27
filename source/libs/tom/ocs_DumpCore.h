@@ -41,6 +41,7 @@
  */
 
 #include <cstdio>
+#include <vector>
 
 #include "tom/ocs_Types.h"
 
@@ -98,10 +99,10 @@ namespace ocs::tom {
     * length of their type, with the others absent (N-B-1).
     *
     * @param fp the stream
-    * @return the descriptor, allocated with sge_malloc() and owned by the caller
-    * @throw ListCoreError if the stream is null, the text cannot be read or there is no memory
+    * @return the descriptor, with its terminating entry
+    * @throw ListCoreError if the stream is null or the text cannot be read
     */
-   ocs::tom::FieldDescr *undump_descr(FILE *fp);
+   std::vector<ocs::tom::FieldDescr> undump_descr(FILE *fp);
 
    /**
     * @brief Read an element written by dump_elem(), as lUndumpElemFp() did

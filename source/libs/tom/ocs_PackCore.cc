@@ -20,6 +20,7 @@
 
 #include "tom/ocs_PackCore.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -176,6 +177,40 @@ namespace ocs::tom {
          memcpy(bytes, pb->cur_ptr, n);
          pb->cur_ptr = &(pb->cur_ptr[n]);
          pb->bytes_used += n;
+      }
+
+      /**
+       * @brief Read a string in place: check that it ends within the buffer and step over it
+       * @param pb the buffer
+       * @param[out] len the length of the string, without its terminator; 0 for a packed nullptr
+       * @param what the operation, for the message
+       * @return the string inside the buffer, valid while the buffer lives, or nullptr for a packed nullptr
+       *         or empty string
+       * @throw PackException with PACK_BADARG without a buffer, PACK_FORMAT if no terminator is left
+       */
+      const char *take_str(sge_pack_buffer *pb, std::size_t &len, const char *what) {
+         need_buffer(pb, what);
+         // at least the terminator must be left
+         if (pb->bytes_used >= pb->mem_size) {
+            fail(PACK_FORMAT, what);
+         }
+         len = 0;
+         if (pb->cur_ptr[0] == '\0') {
+            pb->cur_ptr = &(pb->cur_ptr[1]);
+            pb->bytes_used++;
+            return nullptr;
+         }
+         // the terminator within the bytes left, never beyond them
+         const std::size_t remaining = pb->mem_size - pb->bytes_used;
+         const void *nul = memchr(pb->cur_ptr, '\0', remaining);
+         if (nul == nullptr) {
+            fail(PACK_FORMAT, what);
+         }
+         const char *str = pb->cur_ptr;
+         len = static_cast<std::size_t>(static_cast<const char *>(nul) - str);
+         pb->bytes_used += len + 1;
+         pb->cur_ptr = &(pb->cur_ptr[len + 1]);
+         return str;
       }
 
    } // namespace
@@ -351,29 +386,18 @@ namespace ocs::tom {
    }
 
    char *get_str(sge_pack_buffer *pb) {
-      need_buffer(pb, "unpacking a string");
-      // at least the terminator must be left
-      const std::size_t remaining = pb->mem_size - pb->bytes_used;
-      if (pb->bytes_used >= pb->mem_size) {
-         fail(PACK_FORMAT, "unpacking a string");
-      }
-      if (pb->cur_ptr[0] == '\0') {
-         pb->cur_ptr = &(pb->cur_ptr[1]);
-         pb->bytes_used++;
+      // checked and stepped over first; a failed copy fails the whole unpacking, the position does not matter
+      std::size_t len = 0;
+      const char *in = take_str(pb, len, "unpacking a string");
+      if (in == nullptr) {
          return nullptr;
       }
-      // the terminator within the bytes left, never beyond them
-      const void *nul = memchr(pb->cur_ptr, '\0', remaining);
-      if (nul == nullptr) {
-         fail(PACK_FORMAT, "unpacking a string");
-      }
-      const std::size_t n = static_cast<std::size_t>(static_cast<const char *>(nul) - pb->cur_ptr) + 1;
-      char *str = strdup(pb->cur_ptr);
+      // C memory: the string becomes a field value, which is released with sge_free()
+      auto *str = static_cast<char *>(malloc(len + 1));
       if (str == nullptr) {
          fail(PACK_ENOMEM, "unpacking a string");
       }
-      pb->bytes_used += n;
-      pb->cur_ptr = &(pb->cur_ptr[n]);
+      memcpy(str, in, len + 1);
       return str;
    }
 
@@ -616,7 +640,7 @@ namespace ocs::tom {
                   break;
             }
          }
-         sge_free(&cp);
+         ocs::uti::destroy_array(cp);
       }
 
       /**
@@ -633,7 +657,7 @@ namespace ocs::tom {
                ocs::tom::release_descr(ep->descr);
             }
          }
-         sge_free(&ep);
+         ocs::uti::destroy(ep);
       }
 
       /** @brief Frees an element that was not completely unpacked */
@@ -1135,7 +1159,7 @@ namespace ocs::tom {
          if (wire_n > static_cast<std::uint32_t>(n)) {
             format_error("more values than the descriptor has fields");
          }
-         ep->cont = ocs::uti::c_alloc<ocs::tom::FieldValue>(n + 1);
+         ep->cont = ocs::uti::create_array<ocs::tom::FieldValue>(n + 1);
          std::uint32_t i = 0;
          for (const auto f : ocs::tom::present_fields(dp)) {
             if (i++ == wire_n) {
@@ -1162,7 +1186,7 @@ namespace ocs::tom {
                                            const int flags) {
          PackingProfile profile;
 
-         PartialElem ep(ocs::uti::c_alloc<ocs::tom::ElementData>());
+         PartialElem ep(ocs::uti::create<ocs::tom::ElementData>());
 
          tom_elem_kind kind;
          if (!elem_kind_from_wire(get_uint32(pb), &kind)) {
@@ -1366,7 +1390,7 @@ namespace ocs::tom {
          return;
       }
       put_uint32(pb, 1);
-      put_str(pb, lp->listname);
+      put_str(pb, lp->name());
       if (what == nullptr) {
          pack_descr(pb, lp->descr, flags);
       } else {
@@ -1393,7 +1417,11 @@ namespace ocs::tom {
       TOM_STATS_CODE(const std::uint64_t stats_start = ocs::tom::stats::now_ns();)
 
       OwnedList lp(ocs::uti::create<ocs::tom::ListData>());
-      lp->listname = get_str(pb);
+      // the name straight from the buffer, without a copy in C memory first
+      std::size_t name_len = 0;
+      if (const char *name = take_str(pb, name_len, "unpacking a list"); name != nullptr) {
+         lp->listname.emplace(name, name_len);
+      }
 
       // the descriptor; the list holds the shared descriptor equal to it
       std::uint32_t wire_n = 0;
@@ -1566,7 +1594,7 @@ namespace ocs::tom {
 
       const std::uint32_t flag = get_uint32(pb);
       if (flag != PackWhatArray) {
-         OwnedWhat what(ocs::uti::c_alloc<ocs::tom::WhatData>(2));
+         OwnedWhat what(ocs::uti::create_array<ocs::tom::WhatData>(2));
          switch (flag) {
             case PackWhatAll:
                what.get()[0].pos = WHAT_ALL;
@@ -1591,7 +1619,7 @@ namespace ocs::tom {
       if (n >= MAX_DESCR_SIZE) {
          no_memory("unpacking a selection of too many fields");
       }
-      OwnedWhat what(ocs::uti::c_alloc<ocs::tom::WhatData>(n + 1));
+      OwnedWhat what(ocs::uti::create_array<ocs::tom::WhatData>(n + 1));
       // the end mark first, so that freeing a selection cut off after some fields finds its end
       ocs::tom::WhatData *ep = what.get();
       for (std::uint32_t i = 0; i <= n; i++) {
@@ -1675,7 +1703,7 @@ namespace ocs::tom {
       if (get_uint32(pb) == 0) {
          return nullptr;
       }
-      OwnedWhere cp(ocs::uti::c_alloc<ocs::tom::WhereData>());
+      OwnedWhere cp(ocs::uti::create<ocs::tom::WhereData>());
       cp->op = static_cast<int>(get_uint32(pb));
       switch (cp->op) {
          case EQUAL:

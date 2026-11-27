@@ -338,7 +338,7 @@ namespace ocs::tom {
       if (what == nullptr) {
          // no selection: the whole list under its own name, the condition not applied - as lSelectHashPack() did
          try {
-            return RawListPtr(copy_list(lp->listname, lp, hash, false));
+            return RawListPtr(copy_list(lp->name(), lp, hash, false));
          } catch (const FieldException &e) {
             // the list is not null, so no reason is left that lCopyListHash() survived
             legacy_abort("select_as", e);
@@ -491,7 +491,7 @@ namespace ocs::tom {
          if (lp == nullptr) {
             return;
          }
-         put_str(pb, name != nullptr ? name : lp->listname);
+         put_str(pb, name != nullptr ? name : lp->name());
          pack_what_as_descr(pb, what, lp->descr, 0);
       } catch (const PackException &) {
          return;

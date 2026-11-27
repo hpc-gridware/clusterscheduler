@@ -181,7 +181,7 @@ namespace ocs::tom {
                char host_key[CL_MAXHOSTNAMELEN + 1];
                const void *key = ocs::tom::detail::hash_key(ep, pos, host_key);
                throw_duplicate_key(lp->descr[pos].nm, lp->descr, key != nullptr ? key_text(mt, key) : "",
-                                   lp->listname);
+                                   lp->name());
             }
          }
          *iterator = found;
@@ -430,7 +430,7 @@ namespace ocs::tom {
          }
          const void *key = ocs::tom::detail::hash_key(ep, static_cast<int>(pos), host_key);
          if (key != nullptr && find_other(lp, static_cast<int>(pos), ep, key) != nullptr) {
-            throw_duplicate_key(descr[pos].nm, descr, key_text(mt, key), lp->listname);
+            throw_duplicate_key(descr[pos].nm, descr, key_text(mt, key), lp->name());
          }
       }
    }
@@ -450,7 +450,7 @@ namespace ocs::tom {
       char host_key[CL_MAXHOSTNAMELEN + 1];
       const void *key = key_of_value(mt, value, host_key);
       if (key != nullptr && find_other(lp, pos, ep, key) != nullptr) {
-         throw_duplicate_key(ep->descr[pos].nm, ep->descr, key_text(mt, key), lp->listname);
+         throw_duplicate_key(ep->descr[pos].nm, ep->descr, key_text(mt, key), lp->name());
       }
    }
 

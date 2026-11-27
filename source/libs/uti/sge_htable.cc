@@ -132,15 +132,18 @@ static void sge_htable_resize(htable ht, int grow) {
    otable = ht->table;
    otablesize = 1 << ht->size;
 
+   long size = ht->size;
    if (grow) {
-      ht->size++;
-   } else if (ht->size > 2) {
-      ht->size--;
+      size++;
+   } else if (size > 2) {
+      size--;
    } else {
       DRETURN_VOID_;
    }
 
-   ht->table = (Bucket **) calloc(1 << ht->size, sizeof(Bucket *));
+   // the new table first: if it cannot be had, the table stays as it was
+   ht->table = ocs::uti::create_array<Bucket *>(static_cast<size_t>(1) << size);
+   ht->size = size;
    ht->mask = (1 << ht->size) - 1;
 
    for (i = 0; i < otablesize; i++) {
@@ -151,7 +154,7 @@ static void sge_htable_resize(htable ht, int grow) {
          *head = bucket;
       }
    }
-   sge_free(&otable);
+   ocs::uti::destroy_array(otable);
 
 #ifdef SGE_USE_PROFILING
    if(prof_is_active(SGE_PROF_HT_RESIZE) && log_state_get_log_level() >= LOG_DEBUG) {
@@ -188,11 +191,11 @@ htable sge_htable_create(int size,
                          int (*compare_func)(const void *, const void *)) {
    SGE_ASSERT(size >= 0 && size < std::numeric_limits<int>::digits);
 
-   auto ht = ocs::uti::c_alloc<htable_rec>();
+   auto ht = ocs::uti::create<htable_rec>();
 
    ht->size = size;
    ht->mask = (1 << size) - 1;
-   ht->table = (Bucket **) calloc(ht->mask + 1, sizeof(Bucket *));
+   ht->table = ocs::uti::create_array<Bucket *>(static_cast<size_t>(ht->mask) + 1);
    ht->numentries = 0;
    ht->dup_func = dup_func;
    ht->hash_func = hash_func;
@@ -217,14 +220,15 @@ void sge_htable_destroy(htable ht) {
    for (i = 0; i < ht->mask + 1; i++) {
       for (bucket = ht->table[i]; bucket; bucket = next) {
          next = bucket->next;
+         // the key is C memory from the dup function, see @ref uti_htable_dup
          if (bucket->key != nullptr) {
             sge_free(&(bucket->key));
          }
-         sge_free(&bucket);
+         ocs::uti::destroy(bucket);
       }
    }
-   sge_free(&(ht->table));
-   sge_free(&ht);
+   ocs::uti::destroy_array(ht->table);
+   ocs::uti::destroy(ht);
 }
 
 /**
@@ -272,7 +276,7 @@ void sge_htable_store(htable table, const void *key, const void *data) {
          return;
       }
    }
-   bucket = ocs::uti::c_alloc<Bucket>();
+   bucket = ocs::uti::create<Bucket>();
    bucket->key = table->dup_func(key);
    SGE_ASSERT(bucket->key != nullptr);
    bucket->data = data;
@@ -334,10 +338,11 @@ void sge_htable_delete(htable table, const void *key) {
         prev = &bucket->next) {
       if (table->compare_func(bucket->key, key) == 0) {
          *prev = bucket->next;
+         // the key is C memory from the dup function, see @ref uti_htable_dup
          if (bucket->key != nullptr) {
             sge_free(&(bucket->key));
          }
-         sge_free(&bucket);
+         ocs::uti::destroy(bucket);
          table->numentries--;
          if (table->numentries < (table->mask >> HASH_RESIZE_DOWN_THRESHOLD))
             sge_htable_resize(table, False);

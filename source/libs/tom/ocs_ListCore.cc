@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <utility>
+#include <vector>
 
 #include "uti/sge_stdlib.h"
 
@@ -155,10 +156,6 @@ namespace ocs::tom {
          throw_field_exception(FieldException::Reason::NullDescriptor, NoName, nullptr);
       }
 
-      auto *ep = ocs::uti::c_alloc<ocs::tom::ElementData>();
-      ep->next = nullptr;
-      ep->prev = nullptr;
-
       // A shared descriptor, the static block of a type or a counted one, is taken as it is: a reduced one comes
       // from ocs::tom::descr_layout(), which marks every entry (N-B-5). Only a plain array is measured and, if
       // need be, normalised; creating an element must not walk the fields of a shared one, twice, each time.
@@ -175,13 +172,12 @@ namespace ocs::tom {
 
       // every field inherits the reduced flag of the type; a descriptor that does
       // not carry it in every field yet is normalised in a temporary copy
-      ocs::tom::FieldDescr *normalised = nullptr;
+      std::vector<ocs::tom::FieldDescr> normalised;
       if (!shared && (descr->mt & MT_IS_REDUCED) != 0) {
          const int n = descr_length(descr);
          for (int i = 0; i <= n; i++) {
             if ((descr[i].mt & MT_IS_REDUCED) == 0) {
-               normalised = ocs::uti::c_alloc<ocs::tom::FieldDescr>(n + 1);
-               memcpy(normalised, descr, sizeof(ocs::tom::FieldDescr) * (n + 1));
+               normalised.assign(descr, descr + n + 1);
                TOM_STATS_TYPE(descr[0].nm, DCOPY_ELEM, 1);
                TOM_STATS_TYPE(descr[0].nm, DCOPY_ELEM_B, sizeof(ocs::tom::FieldDescr) * (n + 1));
                for (int j = 0; j <= n; j++) {
@@ -191,17 +187,27 @@ namespace ocs::tom {
             }
          }
       }
-      ep->descr = ocs::tom::descr_acquire(normalised != nullptr ? normalised : descr);
-      sge_free(&normalised);
-      if (ep->descr == nullptr) {
-         sge_free(&ep);
+      const ocs::tom::FieldDescr *held = ocs::tom::descr_acquire(!normalised.empty() ? normalised.data() : descr);
+      if (held == nullptr) {
          throw ListCoreError("out of memory creating an element");
       }
 
-      elem_set_free(ep);
       // the held descriptor is static or counted, so its header knows the number of values; at least one
-      // slot, so that an element without values gets a block as well, as calloc(1, 0) gave it
-      ep->cont = ocs::uti::c_alloc<ocs::tom::FieldValue>(std::max(ocs::tom::descr_header_of(ep->descr)->np, 1U));
+      // slot, so that an element without values gets a block as well
+      ocs::tom::FieldValue *cont = nullptr;
+      ocs::tom::ElementData *ep = nullptr;
+      try {
+         cont = ocs::uti::create_array<ocs::tom::FieldValue>(std::max(ocs::tom::descr_header_of(held)->np, 1U));
+         ep = ocs::uti::create<ocs::tom::ElementData>();
+      } catch (...) {
+         // out of memory: nothing may stay behind, a caller may turn the exception into a ListCoreError
+         ocs::uti::destroy_array(cont);
+         ocs::tom::release_descr(held);
+         throw;
+      }
+      ep->descr = held;
+      ep->cont = cont;
+      elem_set_free(ep);
 
       return ep;
    }
@@ -215,23 +221,23 @@ namespace ocs::tom {
       }
 
       auto *lp = ocs::uti::create<ocs::tom::ListData>();
-      if ((lp->listname = strdup(name)) == nullptr) {
+      try {
+         lp->listname = name;
+      } catch (...) {
          ocs::uti::destroy(lp);
-         throw ListCoreError("out of memory copying a list name");
+         throw;
       }
       lp->nelem = 0;
       lp->first = nullptr;
       lp->last = nullptr;
       // the list holds a reference on the shared descriptor instead of a copy
       if ((lp->descr = ocs::tom::descr_acquire(descr)) == nullptr) {
-         sge_free(&(lp->listname));
          ocs::uti::destroy(lp);
          throw ListCoreError("out of memory creating a list");
       }
       // the hash tables belong to the list: one slot per hashed field if it may be hashed
       if (!ocs::tom::detail::hash_init_slots(lp, hash)) {
          ocs::tom::release_descr(lp->descr);
-         sge_free(&(lp->listname));
          ocs::uti::destroy(lp);
          throw ListCoreError("out of memory creating a list");
       }
@@ -290,11 +296,8 @@ namespace ocs::tom {
       if (elem_kind(ep) == FREE_ELEM || elem_kind(ep) == OBJECT_ELEM) {
          ocs::tom::release_descr(ep->descr);
       }
-      if (ep->cont != nullptr) {
-         sge_free(&(ep->cont));
-      }
-
-      sge_free(&ep);
+      ocs::uti::destroy_array(ep->cont);
+      ocs::uti::destroy(ep);
    }
 
    void free_list(ocs::tom::ListData *&lp) {
@@ -310,9 +313,6 @@ namespace ocs::tom {
       }
       ocs::tom::detail::hash_free_slots(lp);
       ocs::tom::release_descr(lp->descr);
-      if (lp->listname) {
-         sge_free(&(lp->listname));
-      }
       ocs::uti::destroy(lp);
    }
 
@@ -344,7 +344,7 @@ namespace ocs::tom {
          throw_null_list();
       }
       if (name == nullptr) {
-         name = src->listname;
+         name = src->name();
       }
       ocs::tom::ListData *dst;
       try {
@@ -407,9 +407,9 @@ namespace ocs::tom {
             to.glp = nullptr;
             if (from.glp != nullptr) {
                if (sub_what == nullptr) {
-                  to.glp = copy_list(from.glp->listname, from.glp, hash, skip_no_transfer);
+                  to.glp = copy_list(from.glp->name(), from.glp, hash, skip_no_transfer);
                } else {
-                  ocs::tom::ListData *selected = select_list(from.glp->listname, from.glp, nullptr, sub_what, hash,
+                  ocs::tom::ListData *selected = select_list(from.glp->name(), from.glp, nullptr, sub_what, hash,
                                                              skip_no_transfer);
                   // an emptied sub-list of a list that may be hashed is no list, as the selection always gave it
                   if (hash && selected->nelem == 0) {
@@ -446,7 +446,8 @@ namespace ocs::tom {
    }
 
    const char *list_name(const ocs::tom::ListData *lp) noexcept {
-      return lp != nullptr && lp->listname != nullptr ? lp->listname : "No list name specified";
+      const char *name = lp != nullptr ? lp->name() : nullptr;
+      return name != nullptr ? name : "No list name specified";
    }
 
    void insert_elem(ocs::tom::ListData *lp, ocs::tom::ElementData *after, ocs::tom::ElementData *ep) {

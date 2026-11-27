@@ -40,6 +40,8 @@
 #include <atomic>
 #include <cassert>
 #include <cstdint>
+#include <optional>
+#include <string>
 
 #include "tom/ocs_Types.h"
 #include "tom/detail/ocs_HashP.h"
@@ -350,7 +352,8 @@ namespace ocs::tom {
 struct ListData {
    uint32_t nelem{0};                          ///< number of elements currently in the list
    uint32_t nslots{0};                         ///< number of hashed fields of the type, 0 if the list is never hashed
-   char *listname{nullptr};                    ///< name of the list, used in dumps and error messages
+   /// name of the list, used in dumps and error messages; none for a list unpacked without a name
+   std::optional<std::string> listname;
    /// the object type every element has; one reference, see tom/ocs_Descr.h
    const ocs::tom::FieldDescr *descr{nullptr};
    ocs::tom::ElementData *first{nullptr};      ///< first element, or nullptr when the list is empty
@@ -359,6 +362,13 @@ struct ListData {
    /// mutable because concurrent first lookups on a const list publish it,
    /// which does not change the list logically, see #ocs::tom::detail::hash_lookup_table
    mutable std::atomic<tom_hash_slot *> ht{nullptr};
+   /**
+    * @brief The name of the list
+    * @return the name, valid while the list lives and its name is not changed, or nullptr if it has none
+    */
+   [[nodiscard]] const char *name() const noexcept {
+      return listname ? listname->c_str() : nullptr;
+   }
 };
 } // namespace ocs::tom
 static_assert(std::atomic<tom_hash_slot *>::is_always_lock_free, "the slot array pointer must not hide a mutex");

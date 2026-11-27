@@ -178,6 +178,9 @@ namespace {
     * With absent fields the copy gets the reverse map from slot to position
     * behind its terminating entry (N-B-6).
     *
+    * The header, the entries and the reverse map are one block from the
+    * non-throwing `::operator new`, released by free_counted().
+    *
     * @param dp the entries to copy
     * @param n their number, without the terminating one
     * @param hash their hash
@@ -185,7 +188,7 @@ namespace {
     */
    tom_descr_header *alloc_counted(const ocs::tom::FieldDescr *dp, const uint32_t n, const uint64_t hash) {
       const uint32_t np = count_present(dp, n);
-      void *mem = sge_malloc(counted_size(n, np));
+      void *mem = ::operator new(counted_size(n, np), std::nothrow);
       if (mem == nullptr) {
          return nullptr;
       }
@@ -206,11 +209,11 @@ namespace {
 
    /**
     * @brief Free a counted descriptor whose last reference is gone
-    * @param h its header
+    * @param h its header, from alloc_counted()
     */
    void free_counted(tom_descr_header *h) {
       h->~tom_descr_header();
-      sge_free(&h);
+      ::operator delete(static_cast<void *>(h));
    }
 
    /**

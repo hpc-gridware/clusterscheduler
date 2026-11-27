@@ -89,17 +89,6 @@ namespace ocs::tom {
          }
       }
 
-      /** @brief Frees a descriptor allocated with sge_malloc() */
-      struct MallocFree {
-         /**
-          * @brief Free it
-          * @param p the memory
-          */
-         void operator()(void *p) const noexcept {
-            free(p);
-         }
-      };
-
       /** @brief Frees an element */
       struct ElemFree {
          /**
@@ -122,9 +111,6 @@ namespace ocs::tom {
          }
       };
 
-      using OwnedChars = std::unique_ptr<char, MallocFree>;     ///< a string allocated with malloc
-      /// a descriptor allocated with sge_malloc
-      using OwnedDescr = std::unique_ptr<ocs::tom::FieldDescr, MallocFree>;
       using OwnedElem = std::unique_ptr<ocs::tom::ElementData, ElemFree>;   ///< an element being read
       using OwnedList = std::unique_ptr<ocs::tom::ListData, ListFree>;       ///< a list being read
 
@@ -476,10 +462,10 @@ namespace ocs::tom {
       /**
        * @brief Read a quoted string; a string divided by a newline continues on the next lines
        * @param fp the stream
-       * @return the string, allocated with malloc; an empty string for `""`
-       * @throw ListCoreError if the stream is null, the text cannot be read or there is no memory
+       * @return the string; an empty string for `""`
+       * @throw ListCoreError if the stream is null or the text cannot be read
        */
-      char *read_string(FILE *fp) {
+      std::string read_string(FILE *fp) {
          char line[ReadLineLength + 1];
          if (fp == nullptr) {
             fail("reading a string from no stream");
@@ -513,20 +499,16 @@ namespace ocs::tom {
                done = s[j] == '"';
             }
          }
-         char *str = strdup(sp.c_str());
-         if (str == nullptr) {
-            fail("reading a string");
-         }
-         return str;
+         return sp;
       }
 
       /**
        * @brief Read a quoted host name on one line
        * @param fp the stream
-       * @return the name, allocated with malloc
-       * @throw ListCoreError if the stream is null, the text cannot be read or there is no memory
+       * @return the name
+       * @throw ListCoreError if the stream is null or the text cannot be read
        */
-      char *read_host(FILE *fp) {
+      std::string read_host(FILE *fp) {
          char line[ReadLineLength + 1];
          if (fp == nullptr) {
             fail("reading a host name from no stream");
@@ -545,11 +527,7 @@ namespace ocs::tom {
          if (s[i] != '"') {
             fail("reading a host name that is not closed");
          }
-         char *host = strndup(s, i);
-         if (host == nullptr) {
-            fail("reading a host name");
-         }
-         return host;
+         return {s, static_cast<std::size_t>(i)};
       }
 
       /**
@@ -615,8 +593,8 @@ namespace ocs::tom {
                   break;
                case MT_STRING:
                case MT_HOST: {
-                  OwnedChars str(mt_get_type(dp[f.pos].mt) == MT_STRING ? read_string(fp) : read_host(fp));
-                  store_string(ep, f.pos, str.get());
+                  const std::string str = mt_get_type(dp[f.pos].mt) == MT_STRING ? read_string(fp) : read_host(fp);
+                  store_string(ep, f.pos, str.c_str());
                   break;
                }
                case MT_DOUBLE:
@@ -653,10 +631,10 @@ namespace ocs::tom {
       /**
        * @brief Read a descriptor
        * @param fp the stream
-       * @return the descriptor, allocated with sge_malloc
-       * @throw ListCoreError if the stream is null, the text cannot be read or there is no memory
+       * @return the descriptor, with its terminating entry
+       * @throw ListCoreError if the stream is null or the text cannot be read
        */
-      ocs::tom::FieldDescr *read_descr(FILE *fp) {
+      std::vector<ocs::tom::FieldDescr> read_descr(FILE *fp) {
          if (fp == nullptr) {
             fail("reading a descriptor from no stream");
          }
@@ -704,8 +682,8 @@ namespace ocs::tom {
          if (!known) {
             fail("reading a descriptor of no known type");
          }
-         auto *out = ocs::uti::c_alloc<ocs::tom::FieldDescr>(type_n + 1);
-         ocs::tom::descr_layout(type, keep, out);
+         std::vector<ocs::tom::FieldDescr> out(static_cast<std::size_t>(type_n) + 1);
+         ocs::tom::descr_layout(type, keep, out.data());
          return out;
       }
 
@@ -758,11 +736,12 @@ namespace ocs::tom {
             printf("bra is missing\n");
             fail("reading an object");
          }
-         OwnedDescr dp(relabel("reading the descriptor of an object", [&] { return read_descr(fp); }));
-         if (descr_length(dp.get()) <= 0) {
+         const std::vector<ocs::tom::FieldDescr> dp =
+                 relabel("reading the descriptor of an object", [&] { return read_descr(fp); });
+         if (descr_length(dp.data()) <= 0) {
             fail("reading an object without fields");
          }
-         OwnedElem ep(relabel("reading an object", [&] { return read_elem(fp, dp.get()); }));
+         OwnedElem ep(relabel("reading an object", [&] { return read_elem(fp, dp.data()); }));
          if (!closes(fp)) {
             printf("ket is missing\n");
             fail("reading an object");
@@ -786,9 +765,9 @@ namespace ocs::tom {
             printf("bra is missing\n");
             fail("reading a list");
          }
-         OwnedChars oldname;
+         std::string oldname;
          try {
-            oldname.reset(read_string(fp));
+            oldname = read_string(fp);
          } catch (const ListCoreError &) {
             printf("fGetString failed\n");
             fail("reading the name of a list");
@@ -800,15 +779,16 @@ namespace ocs::tom {
             printf("fGetInt failed\n");
             fail("reading the number of elements of a list");
          }
-         OwnedDescr fdp(relabel("reading the descriptor of a list", [&] { return read_descr(fp); }));
+         const std::vector<ocs::tom::FieldDescr> fdp =
+                 relabel("reading the descriptor of a list", [&] { return read_descr(fp); });
          if (dp == nullptr) {
             // the descriptor of the text
-            dp = fdp.get();
+            dp = fdp.data();
          }
 
          OwnedList lp;
          try {
-            lp.reset(create_list(name != nullptr ? name : oldname.get(), dp, true));
+            lp.reset(create_list(name != nullptr ? name : oldname.c_str(), dp, true));
          } catch (const std::exception &) {
             fail("reading a list");
          }
@@ -819,8 +799,8 @@ namespace ocs::tom {
 
          // the field of the text each field of the list takes its value from, -1 for none
          std::vector<int> found(n, -1);
-         for (int j = 0; fdp.get()[j].nm != NoName; j++) {
-            const ocs::tom::FieldDescr &from = fdp.get()[j];
+         for (int j = 0; fdp[j].nm != NoName; j++) {
+            const ocs::tom::FieldDescr &from = fdp[j];
             if (from.off == TOM_ABSENT) {
                continue;
             }
@@ -834,7 +814,7 @@ namespace ocs::tom {
          }
 
          for (int k = 0; k < nelem; k++) {
-            OwnedElem fep(relabel("reading an element of a list", [&] { return read_elem(fp, fdp.get()); }));
+            OwnedElem fep(relabel("reading an element of a list", [&] { return read_elem(fp, fdp.data()); }));
             OwnedElem ep;
             try {
                ep.reset(create_elem(dp));
@@ -919,7 +899,7 @@ namespace ocs::tom {
       }
    }
 
-   ocs::tom::FieldDescr *undump_descr(FILE *fp) {
+   std::vector<ocs::tom::FieldDescr> undump_descr(FILE *fp) {
       return read_descr(fp);
    }
 
@@ -1060,7 +1040,8 @@ namespace ocs::tom {
          throw ocs::RuntimeException(filename + " is empty");
       }
       const auto size = static_cast<std::size_t>(statbuf.st_size);
-      OwnedChars buf(static_cast<SGE_OFF_T>(size) == statbuf.st_size ? sge_malloc(size) : nullptr);
+      // C memory: the pack buffer takes it over and releases it with free()
+      ocs::uti::c_ptr<char> buf(static_cast<SGE_OFF_T>(size) == statbuf.st_size ? sge_malloc(size) : nullptr);
       if (buf == nullptr) {
          CRITICAL(SFNMAX, MSG_TOM_MALLOCFAILURE);
          throw ocs::RuntimeException(MSG_TOM_MALLOCFAILURE);

@@ -66,10 +66,11 @@ namespace ocs::tom {
 
       /**
        * @brief Allocate a condition node
-       * @return the node, zeroed; out of memory aborts the process
+       * @return the node, value-initialised, to be released with free_where()
+       * @throw std::bad_alloc if out of memory
        */
       ocs::tom::WhereData *new_node() {
-         return ocs::uti::c_alloc<ocs::tom::WhereData>();
+         return ocs::uti::create<ocs::tom::WhereData>();
       }
 
       /**
@@ -276,7 +277,7 @@ namespace ocs::tom {
             throw;
          }
       }
-      auto *ep = ocs::uti::c_alloc<ocs::tom::WhatData>(entries.size() + 1);
+      auto *ep = ocs::uti::create_array<ocs::tom::WhatData>(entries.size() + 1);
       std::size_t i = 0;
       for (const WhatEntry &entry : entries) {
          ep[i].pos = present_pos(descr, entry.nm);
@@ -294,7 +295,7 @@ namespace ocs::tom {
    }
 
    ocs::tom::WhatData *make_what_special(const int pos) {
-      auto *ep = ocs::uti::c_alloc<ocs::tom::WhatData>(2);
+      auto *ep = ocs::uti::create_array<ocs::tom::WhatData>(2);
       ep[0].pos = pos;
       ep[0].nm = -99;
       ep[0].mt = -99;
@@ -361,7 +362,7 @@ namespace ocs::tom {
             // the union holds a string and a host at the same place
             const char *text = value.str;
             if (text != nullptr && (cp->operand.cmp.val.str = strdup(text)) == nullptr) {
-               sge_free(&cp);
+               ocs::uti::destroy(cp);
                throw ListCoreError("out of memory copying the value of a condition");
             }
             break;
@@ -598,7 +599,7 @@ namespace ocs::tom {
       }
       ocs::tom::release_descr(ep[0].cache_dp);
       ocs::tom::release_descr(ep[0].cache_src);
-      sge_free(&ep);
+      ocs::uti::destroy_array(ep);
    }
 
    ocs::tom::WhatData *copy_what(const ocs::tom::WhatData *ep) {
@@ -610,7 +611,7 @@ namespace ocs::tom {
          n++;
       }
       // the cache of the reduced descriptor is not copied; the copy builds its own
-      auto *copy = ocs::uti::c_alloc<ocs::tom::WhatData>(n + 1);
+      auto *copy = ocs::uti::create_array<ocs::tom::WhatData>(n + 1);
       try {
          for (int i = 0; i <= n; i++) {
             copy[i].pos = ep[i].pos;
@@ -665,7 +666,7 @@ namespace ocs::tom {
          default:
             break;
       }
-      sge_free(&cp);
+      ocs::uti::destroy(cp);
    }
 
    ocs::tom::WhereData *copy_where(const ocs::tom::WhereData *cp) {
@@ -922,7 +923,7 @@ namespace ocs::tom {
          give_up();
          throw;
       }
-      auto *ep = ocs::uti::c_alloc<ocs::tom::WhatData>(entries.size() + 1);
+      auto *ep = ocs::uti::create_array<ocs::tom::WhatData>(entries.size() + 1);
       std::ranges::copy(entries, ep);
       ep[entries.size()].pos = 0;
       ep[entries.size()].nm = NoName;
@@ -991,14 +992,12 @@ const ocs::tom::FieldDescr *ocs::tom::detail::what_descr(const ocs::tom::WhatDat
       return nullptr;
    }
    // the reduction has the full length of the type (N-B-1)
-   auto *tmp = ocs::uti::c_alloc<ocs::tom::FieldDescr>(ocs::tom::descr_length(src) + 1);
+   std::vector<ocs::tom::FieldDescr> tmp(static_cast<std::size_t>(ocs::tom::descr_length(src)) + 1);
    int index = 0;
-   if (ocs::tom::partial_descr(enp, src, tmp, &index) < 0) {
-      sge_free(&tmp);
+   if (ocs::tom::partial_descr(enp, src, tmp.data(), &index) < 0) {
       return nullptr;
    }
-   const ocs::tom::FieldDescr *dp = ocs::tom::descr_acquire(tmp);
-   sge_free(&tmp);
+   const ocs::tom::FieldDescr *dp = ocs::tom::descr_acquire(tmp.data());
    if (dp == nullptr) {
       return nullptr;
    }

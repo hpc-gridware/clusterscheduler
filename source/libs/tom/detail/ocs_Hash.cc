@@ -246,7 +246,15 @@ tom_htable ocs::tom::detail::hash_create(const ocs::tom::FieldDescr *dp, const i
 
    /* hashtables OK? Then create tom_htable */
    if (ht != nullptr) {
-      ret = ocs::uti::c_alloc<_tom_htable>();
+      try {
+         ret = ocs::uti::create<_tom_htable>();
+      } catch (...) {
+         if (nuht != nullptr) {
+            sge_htable_destroy(nuht);
+         }
+         sge_htable_destroy(ht);
+         throw;
+      }
       ret->ht = ht;
       ret->nuht = nuht;
       ret->pos = pos;
@@ -346,7 +354,7 @@ tom_htable ocs::tom::detail::hash_build(const ocs::tom::ListData *lp, const int 
             if (const void *stored = nullptr; sge_htable_lookup(ht->ht, key, &stored) == True) {
                const std::string text = ocs::tom::key_text(mt, key);
                ocs::tom::detail::hash_destroy(&ht);
-               ocs::tom::throw_duplicate_key(lp->descr[pos].nm, lp->descr, text, lp->listname);
+               ocs::tom::throw_duplicate_key(lp->descr[pos].nm, lp->descr, text, lp->name());
             }
          }
          ocs::tom::detail::hash_insert(ep, key, ht, unique);
@@ -537,7 +545,7 @@ void ocs::tom::detail::hash_insert(const ocs::tom::ElementData *ep, void *key, t
       if (sge_htable_lookup(ht->ht, key, (const void **) &head.p) == True) {
          /* We only have something to do if ep isn't already stored */
          if (sge_htable_lookup(ht->nuht, &ep, (const void **) &nuh.p) == False) {
-            nuh.l = ocs::uti::c_alloc<non_unique_hash>();
+            nuh.l = ocs::uti::create<non_unique_hash>();
             nuh.l->data = ep;
             nuh.l->prev = head.l->last;
             nuh.l->next = nullptr;
@@ -546,8 +554,13 @@ void ocs::tom::detail::hash_insert(const ocs::tom::ElementData *ep, void *key, t
             sge_htable_store(ht->nuht, &ep, nuh.p);
          }
       } else { /* no list of non unique elements for this key, create new */
-         head.l = ocs::uti::c_alloc<non_unique_header>();
-         nuh.l = ocs::uti::c_alloc<non_unique_hash>();
+         head.l = ocs::uti::create<non_unique_header>();
+         try {
+            nuh.l = ocs::uti::create<non_unique_hash>();
+         } catch (...) {
+            ocs::uti::destroy(head.l);
+            throw;
+         }
          head.l->first = nuh.l;
          head.l->last = nuh.l;
          nuh.l->prev = nullptr;
@@ -621,13 +634,13 @@ void ocs::tom::detail::hash_remove(const ocs::tom::ElementData *ep, const int po
                }
 
                sge_htable_delete(ht->nuht, &ep);
-               sge_free(&(nuh.p));
+               ocs::uti::destroy(nuh.l);
             } else {
                /* JG: TODO: error output */
             }
 
             if (head.l->first == nullptr && head.l->last == nullptr) {
-               sge_free(&head.p);
+               ocs::uti::destroy(head.l);
                sge_htable_delete(ht->ht, key);
             }
          }
@@ -852,9 +865,9 @@ void ocs::tom::detail::hash_delete_non_unique_chain(htable table, const void *ke
       while (nuh != nullptr) {
          non_unique_hash *del = nuh;
          nuh = nuh->next;
-         sge_free(&del);
+         ocs::uti::destroy(del);
       }
-      sge_free(&head);
+      ocs::uti::destroy(head);
    }
 }
 
@@ -875,7 +888,7 @@ void ocs::tom::detail::hash_destroy(tom_htable *htp) {
       sge_htable_destroy(ht->nuht);
    }
    sge_htable_destroy(ht->ht);
-   sge_free(htp);
+   ocs::uti::destroy(*htp);
 }
 
 /**

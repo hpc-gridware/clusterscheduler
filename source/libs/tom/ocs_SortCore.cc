@@ -94,12 +94,12 @@ namespace ocs::tom {
       if (descr == nullptr) {
          throw_field_exception(FieldException::Reason::NullDescriptor, NoName, nullptr);
       }
-      auto *so = ocs::uti::c_alloc<ocs::tom::SortOrderData>(keys.size() + 1);
+      auto *so = ocs::uti::create_array<ocs::tom::SortOrderData>(keys.size() + 1);
       std::size_t i = 0;
       for (const SortKey &key : keys) {
          const int pos = present_pos(descr, key.nm);
          if (pos < 0) {
-            free(so);
+            ocs::uti::destroy_array(so);
             throw_field_exception(field_pos(descr, key.nm) < 0 ? FieldException::Reason::ForeignField
                                                                : FieldException::Reason::AbsentField, key.nm, descr);
          }
@@ -117,8 +117,7 @@ namespace ocs::tom {
    }
 
    void free_sort_order(ocs::tom::SortOrderData *&so) noexcept {
-      free(so);
-      so = nullptr;
+      ocs::uti::destroy_array(so);
    }
 
    int sort_compare(const ocs::tom::ElementData *a, const ocs::tom::ElementData *b, const ocs::tom::SortOrderData *so) {
