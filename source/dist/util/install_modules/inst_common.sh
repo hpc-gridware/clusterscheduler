@@ -865,8 +865,8 @@ CheckConfigFile()
                # An entry of a feature that no longer exists. The installation
                # does not need it, so say so and carry on instead of aborting a
                # config file that is otherwise still valid.
-               $INFOTEXT "Your configuration entry >%s< belongs to a feature that has been\nremoved and is ignored." $e
-               $INFOTEXT -log "Your configuration entry >%s< belongs to a feature that has been\nremoved and is ignored." $e
+               $INFOTEXT "Your configuration entry >%s< belongs to a feature that has been\nremoved and is not used by the installer." $e
+               $INFOTEXT -log "Your configuration entry >%s< belongs to a feature that has been\nremoved and is not used by the installer." $e
                continue
                ;;
          esac
