@@ -663,6 +663,36 @@ int main(int argc, char *argv[]) {
       unlink(filename);
    }
 
+   // the buffer grows geometrically in whole chunks and keeps every byte written
+   {
+      sge_pack_buffer grow_pb{};
+      const bool init_ok = ocs::tom::try_init_buffer(&grow_pb, 0, false, false) == PACK_SUCCESS;
+      char block[4096];
+      int grows = 0;
+      bool sizes_ok = init_ok;
+      for (std::size_t i = 0; init_ok && i < 4096; i++) {
+         memset(block, static_cast<int>(i & 0xff), sizeof(block));
+         const std::size_t before = grow_pb.mem_size;
+         ocs::tom::put_buf(&grow_pb, block, sizeof(block));
+         if (grow_pb.mem_size != before) {
+            grows++;
+            sizes_ok = sizes_ok && grow_pb.mem_size % CHUNK == 0;
+         }
+         sizes_ok = sizes_ok && grow_pb.mem_size >= grow_pb.bytes_used;
+      }
+      // 16 MiB written: growing by one chunk took 16 reallocations, growing by half the size takes 6
+      CHECK(31, "pack buffer grows geometrically in whole chunks", init_ok && sizes_ok && grows <= 8);
+      // every block, the ones written before each growth included, still holds its fill byte
+      bool kept = init_ok;
+      const std::size_t base = grow_pb.bytes_used - 4096 * sizeof(block);
+      for (std::size_t k = 0; kept && k < 4096; k++) {
+         const auto *first = reinterpret_cast<const unsigned char *>(grow_pb.head_ptr + base + k * sizeof(block));
+         kept = first[0] == (k & 0xff) && first[sizeof(block) - 1] == (k & 0xff);
+      }
+      CHECK(32, "pack buffer keeps the bytes written across growths", kept);
+      ocs::tom::clear_buffer(&grow_pb);
+   }
+
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    DRETURN(s_fail == 0 ? 0 : 1);
 }

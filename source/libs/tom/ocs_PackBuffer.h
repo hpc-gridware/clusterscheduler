@@ -35,7 +35,7 @@
 
 #endif
 
-#define CHUNK  (1024*1024) ///< bytes a packbuffer grows by when it runs out of room
+#define CHUNK  (1024*1024) ///< initial size of a packbuffer, and the unit its size is rounded up to when it grows
 /**
  * @defgroup tom_pack_version Packbuffer version control
  * @brief How components of different pack versions reject each other's data

@@ -21,6 +21,7 @@
 #include "tom/ocs_PackCore.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -113,11 +114,18 @@ namespace ocs::tom {
          }
       }
 
+      /// the most a pack buffer grows by at once, so that a large buffer wastes at most this much
+      constexpr std::size_t MaxGrowth = 64 * static_cast<std::size_t>(CHUNK);
+
       /**
-       * @brief Make room for bytes to be written, growing the buffer in chunks
+       * @brief Make room for bytes to be written, growing the buffer geometrically
        *
-       * Unlike before, a failed growth keeps the buffer as it was, so that
-       * clearing it still frees what it held.
+       * The buffer grows by half its size, by at most #MaxGrowth, to at least what is needed, rounded up to
+       * whole chunks (#CHUNK): growing by one chunk made packing quadratic in the size of the buffer, every
+       * growth copied all bytes written so far. The memory stays C memory grown with realloc(): the buffer is
+       * handed to commlib, which releases it with free(). If the geometric size cannot be had, the size needed
+       * is tried. A failed growth keeps the buffer as it was (realloc() itself, not sge_realloc(), which frees
+       * it), so that clearing it still frees what it held.
        *
        * @param pb the buffer, not one that only counts
        * @param n the bytes to be written
@@ -127,11 +135,18 @@ namespace ocs::tom {
          if (pb->bytes_used + n <= pb->mem_size) {
             return;
          }
-         std::size_t size = pb->mem_size;
-         while (pb->bytes_used + n > size) {
-            size += CHUNK;
+         // a size that cannot be rounded up to whole chunks cannot be had either
+         if (n > SIZE_MAX - CHUNK - pb->bytes_used) {
+            fail(PACK_ENOMEM, "growing a pack buffer");
          }
-         auto *head = static_cast<char *>(sge_realloc(pb->head_ptr, size, 0));
+         const auto round_up = [](const std::size_t bytes) { return (bytes + CHUNK - 1) / CHUNK * CHUNK; };
+         const std::size_t need = round_up(pb->bytes_used + n);
+         std::size_t size = std::max(need, round_up(pb->mem_size + std::min(pb->mem_size / 2, MaxGrowth)));
+         auto *head = static_cast<char *>(realloc(pb->head_ptr, size));
+         if (head == nullptr && size > need) {
+            size = need;
+            head = static_cast<char *>(realloc(pb->head_ptr, size));
+         }
          if (head == nullptr) {
             fail(PACK_ENOMEM, "growing a pack buffer");
          }
