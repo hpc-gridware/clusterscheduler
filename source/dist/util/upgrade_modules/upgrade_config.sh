@@ -242,6 +242,91 @@ JsvThresholdToMilliseconds() {
    return 0
 }
 
+## @brief The value of a configuration attribute as it took effect up to 9.1 (CS-2568, CS-3252)
+#
+# Up to 9.1 a tab ended the value of the attributes that take the rest of the line, and the
+# words after it had no effect. This prints the value up to the first tab, without the white
+# space around it, and logs what the tab cut off unless asked to be quiet.
+#
+# @param $1 the configuration file
+# @param $2 the attribute name
+# @param $3 "quiet" to log nothing
+# @return 0; prints the value, empty when the attribute is missing
+ConfValueBeforeTab() {
+   cvt_file="${1:?Missing configuration file}"
+   cvt_attr="${2:?Missing attribute name}"
+   cvt_quiet="$3"
+   cvt_tab=$(printf '\t')
+
+   cvt_line=$(grep "^${cvt_attr}[ ${cvt_tab}]" "$cvt_file" 2>/dev/null | head -1)
+   # the value after the name and the white space behind it
+   cvt_all=$(echo "$cvt_line" | sed -e "s/^${cvt_attr}[ ${cvt_tab}]*//")
+   cvt_value=$(echo "$cvt_all" | cut -f 1 | sed -e 's/[ ]*$//')
+   cvt_rest=$(echo "$cvt_all" | cut -s -f 2- | sed -e "s/^[ ${cvt_tab}]*//" -e "s/[ ${cvt_tab}]*$//")
+   if [ -n "$cvt_rest" ] && [ "$cvt_quiet" != quiet ]; then
+      LogIt "W" "$cvt_attr: \"$cvt_rest\" after a tab had no effect up to 9.1 and is not taken over"
+   fi
+   echo "$cvt_value"
+   return 0
+}
+
+## @brief The jsv_url attribute as the url of jsv_params (CS-2568)
+#
+# The url keeps its syntax [script:][user@]path. jsv_params separates its entries by commas
+# and blanks, so a url with a blank, a tab or a comma cannot be taken over. Such a url makes
+# the upgrade fail with a message that says what to do, before anything is changed, because
+# switching the server JSV off without being asked is no option. A path with a blank never
+# worked: the JSV is started with "sh -c <path>", which split it. A path with a comma did work
+# before 9.2.
+#
+# @param $1 the value of jsv_url, may be empty when the attribute is missing
+# @param $2 the configuration object, for the message
+# @return 0 and prints the url for jsv_params, or 1 when the url cannot be taken over
+JsvUrlToJsvParams() {
+   jup_value="$1"
+   jup_obj="${2:-global}"
+   jup_tab=$(printf '\t')
+
+   case "$jup_value" in
+      ''|[Nn][Oo][Nn][Ee])
+         jup_value=NONE
+         ;;
+      *" "*|*"$jup_tab"*|*,*)
+         jup_msg="Configuration $jup_obj: jsv_url \"$jup_value\" contains a blank or a comma, which 9.2 does not"
+         jup_msg="$jup_msg allow in the url of jsv_params. Move the JSV script to a path without blanks and commas,"
+         LogIt "C" "$jup_msg set jsv_url to that path in the old cluster, save its configuration and repeat the upgrade"
+         return 1
+         ;;
+   esac
+   echo "$jup_value"
+   return 0
+}
+
+## @brief The jsv_allowed_mod attribute as the allowed_mod of jsv_params (CS-2568)
+#
+# The switches were separated by commas or blanks; in jsv_params they are separated by ";",
+# because jsv_params itself is separated by commas. A missing attribute is the default list,
+# none stays NONE.
+#
+# @param $1 the value of jsv_allowed_mod, may be empty when the attribute is missing
+# @return 0; prints the allowed switches for jsv_params
+JsvAllowedModToJsvParams() {
+   jap_value="$1"
+
+   case "$jap_value" in
+      '')
+         echo "ac;h;i;e;o;j;M;N;p;w"
+         ;;
+      [Nn][Oo][Nn][Ee])
+         echo "NONE"
+         ;;
+      *)
+         echo "$jap_value" | tr -s ' \t,' ';;;' | sed -e 's/^;//' -e 's/;$//'
+         ;;
+   esac
+   return 0
+}
+
 ## @brief Move the JSV settings of qmaster_params into jsv_params (CS-2568)
 #
 # Up to 9.1 the JSV timeout and threshold were the tokens jsv_timeout and jsv_threshold of
@@ -254,12 +339,17 @@ JsvThresholdToMilliseconds() {
 # 0, "log every job". jsv_timeout is read by the same parser as before and is taken over
 # as written; without a value it was refused in favour of the default and becomes 10.
 # The remaining tokens are joined with a comma, and qmaster_params becomes NONE when none
-# remain. A former jsv_params value is replaced: it had no effect before 9.2.
+# remain. The attributes jsv_url and jsv_allowed_mod, which are the keys url and allowed_mod
+# of jsv_params since 9.2 as well, are taken over and removed, see JsvUrlToJsvParams() and
+# JsvAllowedModToJsvParams(). A former jsv_params value is replaced: it had no effect before 9.2.
 #
 # @param $1 the global configuration file
-# @return 0
+# @return 0, or 1 when jsv_url cannot be taken over (see JsvUrlToJsvParams())
 MoveJsvSettingsToJsvParams() {
    mjs_file="${1:?Missing global configuration file}"
+
+   # first, so that nothing is changed when the url cannot be taken over
+   mjs_url=$(JsvUrlToJsvParams "$(ConfValueBeforeTab "${mjs_file}" 'jsv_url')" "$(basename "$mjs_file")") || return 1
 
    mjs_timeout=10
    mjs_threshold=5000
@@ -305,12 +395,17 @@ MoveJsvSettingsToJsvParams() {
       LogIt "I" "Removed jsv_timeout and jsv_threshold from qmaster_params: $mjs_new_qmaster_params"
    fi
 
+   mjs_allowed_mod=$(JsvAllowedModToJsvParams "$(ConfValueBeforeTab "${mjs_file}" 'jsv_allowed_mod')")
+   RemoveLineWithMatch "${mjs_file}" '^jsv_url[[:space:]]' ""
+   RemoveLineWithMatch "${mjs_file}" '^jsv_allowed_mod[[:space:]]' ""
+
    mjs_old_jsv_params=$(GetAttrValue "${mjs_file}" 'jsv_params')
    if [ -n "$mjs_old_jsv_params" ] && [ "$mjs_old_jsv_params" != "NONE" ] && [ "$mjs_old_jsv_params" != "none" ]; then
       LogIt "W" "Replacing jsv_params $mjs_old_jsv_params, which had no effect before 9.2"
    fi
-   ReplaceOrAddLine "${mjs_file}" '^jsv_params.*' "jsv_params timeout=$mjs_timeout,threshold=$mjs_threshold"
-   LogIt "I" "Set jsv_params timeout=$mjs_timeout,threshold=$mjs_threshold"
+   mjs_jsv_params="url=$mjs_url,allowed_mod=$mjs_allowed_mod,timeout=$mjs_timeout,threshold=$mjs_threshold"
+   ReplaceOrAddLine "${mjs_file}" '^jsv_params.*' "jsv_params $mjs_jsv_params"
+   LogIt "I" "Set jsv_params $mjs_jsv_params, removed jsv_url and jsv_allowed_mod"
 
    return 0
 }
@@ -769,6 +864,12 @@ UpOrDowngradeTo902000() {
    working_dir="${2:?Missing working dir parameter}"; # directory containing the backup files
 
    if [ "$do_upgrade" -eq 1 ]; then
+      # CS-2568: a jsv_url that cannot become the url of jsv_params stops the upgrade before anything is changed
+      if [ -f "$working_dir/configurations/global" ]; then
+         JsvUrlToJsvParams "$(ConfValueBeforeTab "$working_dir/configurations/global" 'jsv_url' quiet)" global \
+            >/dev/null || return 1
+      fi
+
       # Upgrade Step 1: Configuration Objects
       LogIt "I" "Modifying configuration objects to add/mod/del entries"
       for file in "$working_dir/configurations/"*; do
@@ -802,7 +903,7 @@ UpOrDowngradeTo902000() {
             LogIt "I" "Mapped finished_jobs=${old_finished_jobs} to finished_jobs_max; added finished_jobs_keep_time=0 (retention off by default)"
 
             # CS-2568: jsv_timeout and jsv_threshold moved from qmaster_params to jsv_params
-            MoveJsvSettingsToJsvParams "${file}"
+            MoveJsvSettingsToJsvParams "${file}" || return 1
 
             # Port range attribute added in 9.1.2 but might still be missing if customer did not add it manually
             port_range=$(GetAttrValue "${file}" "port_range")

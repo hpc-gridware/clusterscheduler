@@ -1182,8 +1182,7 @@ tom::ElementPtr<tom::CONF> build_CONF([[maybe_unused]] const Variant variant) {
       {"auto_user_oticket", "0"},
       {"auto_user_fshare", "10"},
       {"auto_user_default_project", "none"},
-      {"jsv_url", "none"},
-      {"jsv_allowed_mod", "ac,h,i,e,o,j,M,N,p,w"}
+      {"jsv_params", "url=NONE,allowed_mod=ac;h;i;e;o;j;M;N;p;w,timeout=10,threshold=5000"}
    }));
    return conf;
 }

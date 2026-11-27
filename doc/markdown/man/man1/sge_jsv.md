@@ -22,7 +22,7 @@ incoming jobs on the master host (Server JSV) or both.
 
 JSVs can be configured on various locations. Either a *jsv_url* can be provided with the `-jsv` submit parameter 
 during job submission, a corresponding switch can be added to one of the *sge_request* files or a *jsv_url* can 
-be configured in the global cluster configuration of the xxQS_NAMExx installation.
+be configured as *url* of the *jsv_params* in the global cluster configuration of the xxQS_NAMExx installation.
 
 All defined JSV instances will be executed in following order:
 

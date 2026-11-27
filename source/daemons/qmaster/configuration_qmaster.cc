@@ -153,7 +153,9 @@ notify_execds_about_conf_change(const char *conf_name);
  *
  * Read the cluster configuration from secondary storage using 'aSpoolContext'.
  * This is the bootstrap function for the configuration module. It does populate
- * the list with the cluster configuration.
+ * the list with the cluster configuration. Attributes added since the global
+ * configuration was spooled get their defaults, and a warning names the
+ * attributes jsv_url and jsv_allowed_mod, which have no effect since 9.2 (CS-2568).
  *
  * @param aSpoolContext the spooling context to read through
  * @param config_list receives the configurations; the process-lifetime master list, so it stays raw
@@ -177,8 +179,6 @@ sge_read_configuration(const ocs::tom::ElementData *aSpoolContext, ocs::tom::Lis
    if (spooled_global) {
       const ocs::tom::ConstList<ocs::tom::CF> entries = spooled_global.get<CONF_entries>();
       const std::pair<const char *, const char *> defaults[] = {
-         {"jsv_url", NONE_STR},
-         {"jsv_allowed_mod", JSV_ALLOWED_MOD_DEFAULT},
          {"gdi_request_limits", NONE_STR},
          {"binding_params", BINDING_PARAMS_DEFAULT},
          {"jsv_params", JSV_PARAMS_DEFAULT},
@@ -188,6 +188,18 @@ sge_read_configuration(const ocs::tom::ElementData *aSpoolContext, ocs::tom::Lis
          if (!entries.find_first<CF_name>(name)) {
             const auto entry = spooled_global.emplace_back_in<CONF_entries, CF_name>(name);
             entry.set<CF_value>(value);
+         }
+      }
+
+      // CS-2568: a configuration spooled before jsv_url and jsv_allowed_mod moved into jsv_params
+      // is still read, but the two have no effect any more; say so instead of dropping them silently
+      const std::pair<const char *, const char *> moved[] = {
+         {"jsv_url", "url"},
+         {"jsv_allowed_mod", "allowed_mod"},
+      };
+      for (const auto &[name, key] : moved) {
+         if (entries.find_first<CF_name>(name)) {
+            WARNING(MSG_CONF_JSV_ATTR_MOVED_SS, name, key);
          }
       }
    }
@@ -645,6 +657,77 @@ check_config_script_path(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *name
 }
 
 /**
+ * @brief Validate the value of `jsv_params` before a configuration is stored (CS-2568)
+ *
+ * Every entry has to be one of `url=`, `allowed_mod=`, `timeout=` or `threshold=`. As the
+ * entries are separated by commas and blanks, a url with a blank or a comma in it shows up as
+ * an entry of its own here and is refused; a word without a name right after the url is
+ * reported as such. A url other than NONE has to be a valid server JSV
+ * url. The values of timeout and threshold are checked, with a warning, when the configuration
+ * is applied.
+ *
+ * @param alpp receives the reason the value is refused
+ * @param value the value of `jsv_params`
+ * @return true if the value is valid
+ */
+static bool
+ocs_check_jsv_params(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *value) {
+   DENTER(TOP_LAYER);
+
+   bool ret = true;
+   bool after_url = false;
+   struct saved_vars_s *context = nullptr;
+   for (const char *s = sge_strtok_r(value, PARAMS_DELIMITER, &context); ret && s != nullptr;
+        s = sge_strtok_r(nullptr, PARAMS_DELIMITER, &context)) {
+      if (strcasecmp(s, NONE_STR) == 0) {
+         continue;
+      }
+      std::string entry;
+      bool is_url = false;
+      if (parse_string_param(s, "url", entry)) {
+         is_url = true;
+         if (entry.empty()) {
+            ret = false;
+         } else if (strcasecmp(entry.c_str(), NONE_STR) != 0) {
+            dstring input = DSTRING_INIT;
+            dstring type = DSTRING_INIT;
+            dstring user = DSTRING_INIT;
+            dstring path = DSTRING_INIT;
+
+            sge_dstring_append(&input, entry.c_str());
+            const bool url_ok = jsv_url_parse(&input, alpp, &type, &user, &path, false);
+            sge_dstring_free(&input);
+            sge_dstring_free(&type);
+            sge_dstring_free(&user);
+            sge_dstring_free(&path);
+            if (!url_ok) {
+               // the answer is written by jsv_url_parse
+               sge_free_saved_vars(context);
+               DRETURN(false);
+            }
+         }
+      } else if (parse_string_param(s, "allowed_mod", entry) || parse_string_param(s, "timeout", entry) ||
+                 parse_string_param(s, "threshold", entry)) {
+         ret = !entry.empty();
+      } else {
+         ret = false;
+      }
+      if (!ret) {
+         // a word without a known name right after the url is most likely the rest of a url with a blank or comma
+         if (after_url && strchr(s, '=') == nullptr) {
+            ERROR(MSG_CONF_JSV_PARAMS_URL_S, s);
+         } else {
+            ERROR(MSG_CONF_JSV_PARAMS_ENTRY_S, s);
+         }
+         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      }
+      after_url = is_url;
+   }
+   sge_free_saved_vars(context);
+   DRETURN(ret);
+}
+
+/**
  * @brief Validate a configuration sent by a client before it is stored
  *
  * @param alpp receives the reason a configuration is rejected
@@ -690,24 +773,14 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::ConstElement
             answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
             DRETURN(STATUS_EEXIST);
          }
-      } else if (strcmp(name, "jsv_url") == 0) {
-         if (strcasecmp("none", value) != 0) {
-            dstring input = DSTRING_INIT;
-            dstring type = DSTRING_INIT;
-            dstring user = DSTRING_INIT;
-            dstring path = DSTRING_INIT;
-            bool lret = true;
-
-            sge_dstring_append(&input, value);
-            lret = jsv_url_parse(&input, alpp, &type, &user, &path, false);
-            sge_dstring_free(&input);
-            sge_dstring_free(&type);
-            sge_dstring_free(&user);
-            sge_dstring_free(&path);
-            if (!lret) {
-               /* answer is written by jsv_url_parse */
-               DRETURN(STATUS_EEXIST);
-            }
+      } else if (strcmp(name, "jsv_url") == 0 || strcmp(name, "jsv_allowed_mod") == 0) {
+         // CS-2568: both are keys of jsv_params since 9.2
+         ERROR(MSG_CONF_JSV_ATTR_MOVED_SS, name, strcmp(name, "jsv_url") == 0 ? "url" : "allowed_mod");
+         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         DRETURN(STATUS_EEXIST);
+      } else if (strcmp(name, "jsv_params") == 0) {
+         if (!ocs_check_jsv_params(alpp, value)) {
+            DRETURN(STATUS_EEXIST);
          }
       } else if (!strcmp(name, "shell_start_mode")) {
          if ((strcasecmp("unix_behavior", value) != 0) &&

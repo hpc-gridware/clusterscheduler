@@ -595,15 +595,25 @@ with every node below them. Both printed the whole subtree. `qconf -sstnode` now
 
 **If you relied on it**, use `qconf -rsstnode` where the nodes below the named one are needed.
 
-## JSV Timeout and Threshold Moved to *jsv_params*
+## JSV Settings Moved to *jsv_params*
 
-The timeout and the threshold of the server JSV were set with the entries *jsv_timeout* and *jsv_threshold* of
-*qmaster_params* in the global configuration. They are now the entries *timeout* and *threshold* of the global
-attribute *jsv_params*, with unchanged meaning, units and defaults (10 seconds and 5000 milliseconds). The
-threshold is now an integer number of milliseconds only; notations such as `0:0:5` that the old entry also
-accepted are reported as invalid and replaced by the default:
+The server JSV was configured with the attributes *jsv_url* and *jsv_allowed_mod* of the global configuration, and
+its timeout and threshold with the entries *jsv_timeout* and *jsv_threshold* of *qmaster_params*. All four are now
+entries of the global attribute *jsv_params*:
 
-    jsv_params                   timeout=10,threshold=5000
+    jsv_params                   url=NONE,allowed_mod=ac;h;i;e;o;j;M;N;p;w,timeout=10,threshold=5000
+
+- *url* has the syntax of *jsv_url* but must not contain a blank or a comma, as these separate the entries of
+  *jsv_params*. A path with a blank never worked as a server JSV; a path with a comma did.
+- *allowed_mod* separates the switches by semicolons instead of commas.
+- *timeout* and *threshold* keep their meaning, units and defaults (10 seconds and 5000 milliseconds). The
+  threshold is now an integer number of milliseconds only; notations such as `0:0:5` that the old entry also
+  accepted are reported as invalid and replaced by the default.
+- *jsv_params* accepts only these four entries and rejects any other.
+
+A configuration that contains *jsv_url* or *jsv_allowed_mod* is rejected, e.g.
+
+    attribute "jsv_url" was removed - set "url" in "jsv_params" instead
 
 *jsv_timeout* and *jsv_threshold* in *qmaster_params* have no effect any more. sge_qmaster writes a warning to
 its messages file whenever it reads a configuration that still contains one of them: at startup, after every change
@@ -611,14 +621,20 @@ of the global configuration and after every change of the local configuration of
 
     "jsv_timeout=30" in "qmaster_params" has no effect any more - set "timeout" in "jsv_params" instead
 
-A new installation writes the defaults into *jsv_params*. The upgrade procedure takes the values of *jsv_timeout*
-and *jsv_threshold* over from *qmaster_params* into *jsv_params*, writes the defaults for the ones that were not
-set, and removes both entries from *qmaster_params*. A *jsv_threshold* given in another notation is converted to
-the number of milliseconds that took effect.
+A new installation writes the defaults into *jsv_params*. The upgrade procedure takes the values of *jsv_url*,
+*jsv_allowed_mod*, *jsv_timeout* and *jsv_threshold* over into *jsv_params*, writes the defaults for the ones that
+were not set, and removes the old attributes and entries. A *jsv_threshold* given in another notation is converted
+to the number of milliseconds that took effect. Words after a tab in *jsv_url* or *jsv_allowed_mod* had no effect
+and are not taken over. A *jsv_url* with a blank or a comma cannot be taken over: the upgrade stops before it
+changes anything and says so. Move the JSV script to a path without blanks and commas, set *jsv_url* to it in the
+old cluster, save its configuration again and repeat the upgrade.
 
 **If you relied on it**, set the values in *jsv_params*, e.g. `qconf -mconf` and
-`jsv_params timeout=30,threshold=0`, and remove *jsv_timeout* and *jsv_threshold* from *qmaster_params*. Clusters
+`jsv_params url=script:/opt/jsv/check.sh,allowed_mod=ac;h;N,timeout=30,threshold=0`, and remove *jsv_url* and
+*jsv_allowed_mod* from the configuration and *jsv_timeout* and *jsv_threshold* from *qmaster_params*. Clusters
 upgraded with the upgrade procedure need nothing.
+Scripts that write *jsv_url* or *jsv_allowed_mod* with `qconf -Mconf` or `-Aconf` have to write *jsv_params*
+instead.
 
 *jsv_params* applies to the server JSV only. A client JSV, given with `-jsv` to a submit client, takes its timeout
 from the environment variable *SGE_JSV_TIMEOUT* and otherwise always waits 10 seconds. Up to 9.1, *qrsh* and

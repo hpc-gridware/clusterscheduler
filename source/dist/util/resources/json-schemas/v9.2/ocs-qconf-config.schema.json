@@ -108,7 +108,7 @@
       },
       "jsv_params": {
          "$ref": "../v9.2/ocs-qconf-common.schema.json#/$defs/namedValueList",
-         "description": "Job submission verifier parameters."
+         "description": "Server job submission verifier parameters: url, allowed_mod (switches separated by ';'), timeout, threshold."
       },
       "gid_range": {
          "$ref": "../v9.2/ocs-qconf-common.schema.json#/$defs/nameList",
@@ -127,11 +127,6 @@
       "rsh_command": {
          "type": "string",
          "description": "Client command used for qrsh sessions ('builtin' or a command)."
-      },
-      "jsv_url": {"type": "string", "description": "URL of the server-side job submission verifier, or NONE."},
-      "jsv_allowed_mod": {
-         "$ref": "../v9.2/ocs-qconf-common.schema.json#/$defs/nameList",
-         "description": "Job attributes a JSV is allowed to modify."
       },
       "gdi_request_limits": {"type": "string", "description": "GDI request rate limits, or NONE."},
       "rlogin_daemon": {"type": "string", "description": "Daemon used for qrlogin sessions ('builtin' or a command)."},

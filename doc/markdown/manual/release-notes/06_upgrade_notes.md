@@ -329,6 +329,30 @@ and restart `sge_qmaster`. With *loglevel* set to *log_info* in the global confi
 shows the number it started; with the default *log_warning* it does not. Each reader thread working on a request
 holds its own copy of the data, so plan for a higher peak memory of the qmaster.
 
+## JSV Settings Move into *jsv_params*
+
+The upgrade converts the attributes *jsv_url* and *jsv_allowed_mod* and the *qmaster_params* entries *jsv_timeout*
+and *jsv_threshold* into the global attribute *jsv_params*, e.g.
+
+```text
+jsv_url          script:sgeadmin@/opt/jsv/check.sh
+jsv_allowed_mod  ac,h,N
+qmaster_params   jsv_timeout=30,MONITOR_TIME=0:0:10
+```
+
+becomes
+
+```text
+jsv_params       url=script:sgeadmin@/opt/jsv/check.sh,allowed_mod=ac;h;N,timeout=30,threshold=5000
+qmaster_params   MONITOR_TIME=0:0:10
+```
+
+*Check the url of the server JSV before upgrading.* A *jsv_url* that contains a blank or a comma cannot become the
+url of *jsv_params*, whose entries are separated by them. The upgrade then stops before it changes anything and
+names the value. Move the JSV script to a path without blanks and commas, set *jsv_url* to it in the old cluster,
+save the configuration again and repeat the upgrade. See [Compatibility Notes](07_compatibility_notes.md) for the
+details of the new attribute.
+
 [//]: # (Each file has to end with two empty lines)
 
 

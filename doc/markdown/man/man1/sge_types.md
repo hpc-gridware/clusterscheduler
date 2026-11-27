@@ -128,6 +128,8 @@ Specifying a *user* is only allowed for server JSVs. Client JSVs will automatica
 server JSVs as admin user if not other specified.
 
 The *path* has always to be the absolute path to a binary or application.
+A server *jsv_url*, given as *url* of the *jsv_params* in xxqs_name_sxx_conf(5), must not contain a blank or a
+comma, as these separate the entries of *jsv_params*.
 
 ## *memory_specifier*
 

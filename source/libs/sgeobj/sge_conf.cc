@@ -51,6 +51,7 @@
  *
  * @see sge_conf.h
  */
+#include <algorithm>
 #include <charconv>
 #include <cstdio>
 #include <cstring>
@@ -199,8 +200,6 @@ struct confel {
    std::optional<std::string> qlogin_command; ///< eg telnet $HOST $PORT
    std::optional<std::string> rsh_daemon; ///< eg /usr/sbin/in.rshd
    std::optional<std::string> rsh_command; ///< eg rsh -p $PORT $HOST command
-   std::optional<std::string> jsv_url; ///< jsv url
-   std::optional<std::string> jsv_allowed_mod; ///< allowed modifications for end users if JSV is enabled
    std::optional<std::string> gdi_request_limits; ///< request limits for GDI commands
    std::optional<std::string> rlogin_daemon; ///< eg /usr/sbin/in.rlogind
    std::optional<std::string> rlogin_command; ///< eg rlogin -p $PORT $HOST
@@ -312,9 +311,14 @@ static binding_params_t binding_conf;
 ///
 /// Like #binding_params_t, the defaults are written here only and restored with
 /// `jsv_conf = {}` before the string is parsed, so a removed key reverts (CS-2568).
-/// Before 9.2 both settings were the tokens `jsv_timeout` and `jsv_threshold` of
-/// `qmaster_params`, where they have no effect any more.
+/// Before 9.2 the url and the allowed modifications were the attributes `jsv_url` and
+/// `jsv_allowed_mod`, which are gone, and the timeout and the threshold were the tokens
+/// `jsv_timeout` and `jsv_threshold` of `qmaster_params`, where they have no effect any more.
 struct jsv_params_t {
+   /// `url` -- the server JSV, `[script:][user@]path`, or NONE
+   std::string url = JSV_URL_DEFAULT;
+   /// `allowed_mod` -- qalter switches allowed while a server JSV is configured, separated by `;`, or NONE
+   std::string allowed_mod = JSV_ALLOWED_MOD_DEFAULT;
    /// `timeout` -- seconds a JSV script may take to answer (CS-1700)
    int timeout = JSV_TIMEOUT_DEFAULT;
    /// `threshold` -- JSV runtime above which a job is logged, in ms; 0 logs every job (CS-1701)
@@ -708,8 +712,6 @@ static tConfEntry conf_entries[] = {
  { "reporting_params",           1, REPORTING_PARAMS,          1, nullptr},
  { "binding_params",             0, BINDING_PARAMS_DEFAULT,    1, nullptr},
  { "gdi_request_limits",         0, NONE_STR,                  1, nullptr},
- { "jsv_url",                    0, NONE_STR,                  1, nullptr},
- { "jsv_allowed_mod",            0, NONE_STR,                  1, nullptr},
  { "jsv_params",                 0, JSV_PARAMS_DEFAULT,        1, nullptr},
  { "gid_range",                  1, NONE_STR,                  1, nullptr},
  { "qlogin_daemon",              1, NONE_STR,                  1, nullptr},
@@ -755,7 +757,7 @@ config_param_list_type(const char *name) {
    }
    static const char *const value_lists[] = {
       "user_lists", "xuser_lists", "projects", "xprojects",
-      "login_shells", "jsv_allowed_mod", "load_sensor", "administrator_mail",
+      "login_shells", "load_sensor", "administrator_mail",
       "gid_range", "port_range", nullptr
    };
    static const char *const namevalue_lists[] = {
@@ -1014,8 +1016,6 @@ setConfFromList(const ocs::tom::ConstList<ocs::tom::CF> lpCfg) {
    chg_conf_val(lpCfg, "qlogin_command", &Master_Config.qlogin_command, nullptr, ocs::CEntry::Type::NONE);
    chg_conf_val(lpCfg, "rsh_daemon", &Master_Config.rsh_daemon, nullptr, ocs::CEntry::Type::NONE);
    chg_conf_val(lpCfg, "rsh_command", &Master_Config.rsh_command, nullptr, ocs::CEntry::Type::NONE);
-   chg_conf_val(lpCfg, "jsv_url", &Master_Config.jsv_url, nullptr, ocs::CEntry::Type::NONE);
-   chg_conf_val(lpCfg, "jsv_allowed_mod", &Master_Config.jsv_allowed_mod, nullptr, ocs::CEntry::Type::NONE);
    chg_conf_val(lpCfg, "gdi_request_limits", &Master_Config.gdi_request_limits, nullptr, ocs::CEntry::Type::NONE);
    chg_conf_val(lpCfg, "rlogin_daemon", &Master_Config.rlogin_daemon, nullptr, ocs::CEntry::Type::NONE);
    chg_conf_val(lpCfg, "rlogin_command", &Master_Config.rlogin_command, nullptr, ocs::CEntry::Type::NONE);
@@ -1809,6 +1809,20 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
 
       for (s = sge_strtok_r(ocs_conf_c_str(jsv_params), PARAMS_DELIMITER, &conf_context); s;
            s = sge_strtok_r(nullptr, PARAMS_DELIMITER, &conf_context)) {
+         // CS-2568: the server JSV; the qmaster checks the syntax before it stores a configuration
+         if (parse_string_param(s, "url", jsv_conf.url)) {
+            if (jsv_conf.url.empty()) {
+               jsv_conf.url = JSV_URL_DEFAULT;
+            }
+            continue;
+         }
+         // CS-2568: qalter switches allowed while a server JSV is configured
+         if (parse_string_param(s, "allowed_mod", jsv_conf.allowed_mod)) {
+            if (jsv_conf.allowed_mod.empty()) {
+               jsv_conf.allowed_mod = NONE_STR;
+            }
+            continue;
+         }
          // CS-1700: seconds a JSV script may take to answer
          if (parse_int_param(s, "timeout", &jsv_conf.timeout, ocs::CEntry::Type::TIME)) {
             if (jsv_conf.timeout <= 0) {
@@ -1897,8 +1911,6 @@ void sge_show_conf() {
    INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.qlogin_command), "qlogin_command");
    INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.rsh_daemon), "rsh_daemon");
    INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.rsh_command), "rsh_command");
-   INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.jsv_url), "jsv_url");
-   INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.jsv_allowed_mod), "jsv_allowed_mod");
    INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.gdi_request_limits), "gdi_request_limits");
    INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.rlogin_daemon), "rlogin_daemon");
    INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.rlogin_command), "rlogin_command");
@@ -2733,42 +2745,45 @@ std::optional<std::string> mconf_get_rsh_command() {
 }
 
 /**
- * @brief The `jsv_url` setting of the master configuration
+ * @brief The `url` of the `jsv_params` of the master configuration (CS-2568)
  *
  * Takes the master configuration read lock, so the value is a consistent
  * snapshot even while a new configuration is being applied.
- * Trailing blanks and tabs are removed from the copy.
  *
- * @return a copy of the configured value, no value when it is not set
+ * @return a copy of the server JSV url, #JSV_URL_DEFAULT unless configured
  */
 std::optional<std::string> mconf_get_jsv_url() {
    DENTER(BASIS_LAYER);
    SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
 
-   std::optional<std::string> ret = Master_Config.jsv_url;
-   ocs_strip_trailing_blanks(ret);
+   std::optional<std::string> ret = jsv_conf.url;
 
    SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
    DRETURN(ret);
 }
 
 /**
- * @brief The `jsv_allowed_mod` setting of the master configuration
+ * @brief The `allowed_mod` of the `jsv_params` of the master configuration (CS-2568)
  *
+ * The configuration separates the switches by `;`, because `jsv_params` itself is separated
+ * by commas. The copy separates them by commas, as the `jsv_allowed_mod` attribute did, so
+ * that the callers can keep splitting it there.
  * Takes the master configuration read lock, so the value is a consistent
  * snapshot even while a new configuration is being applied.
- * Trailing blanks and tabs are removed from the copy.
  *
- * @return a copy of the configured value, no value when it is not set
+ * @return a copy of the allowed switches, comma separated, or NONE; unless configured
+ *         #JSV_ALLOWED_MOD_DEFAULT with its `;` turned into commas
  */
 std::optional<std::string> mconf_get_jsv_allowed_mod() {
    DENTER(BASIS_LAYER);
    SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
 
-   std::optional<std::string> ret = Master_Config.jsv_allowed_mod;
-   ocs_strip_trailing_blanks(ret);
+   std::string allowed = jsv_conf.allowed_mod;
 
    SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+
+   std::replace(allowed.begin(), allowed.end(), ';', ',');
+   std::optional<std::string> ret = std::move(allowed);
    DRETURN(ret);
 }
 

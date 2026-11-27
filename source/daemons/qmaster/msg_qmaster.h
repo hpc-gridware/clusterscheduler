@@ -791,4 +791,9 @@
 // CS-999: the number of objects read from the spool at qmaster startup
 #define MSG_QMASTER_UNSPOOLED_OBJECTS_FS           _MESSAGE(34024, _("unspooled objects in %.3f s: " SFNMAX))
 
+// CS-2568: jsv_url and jsv_allowed_mod are keys of jsv_params now
+#define MSG_CONF_JSV_ATTR_MOVED_SS  _MESSAGE(34025, _("attribute " SFQ " was removed - set " SFQ " in \"jsv_params\" instead"))
+#define MSG_CONF_JSV_PARAMS_ENTRY_S _MESSAGE(34026, _("invalid entry " SFQ " in \"jsv_params\" - known are url=, allowed_mod=, timeout= and threshold=, each with a value"))
+#define MSG_CONF_JSV_PARAMS_URL_S   _MESSAGE(34027, _("invalid entry " SFQ " in \"jsv_params\" after the url - the url must not contain a blank or a comma"))
+
 // clang-format on

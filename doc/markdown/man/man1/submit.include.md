@@ -210,7 +210,7 @@ policy without user intervention. (see `-jsv` option below or find more
 information concerning JSV in xxqs_name_sxx_jsv(1))
 
 If a server JSV script is present, all attempts to modify binding-specific parameters using 
-`qalter` are rejected unless the *jsv_allowed_mod* parameter in the global 
+`qalter` are rejected unless the *allowed_mod* entry of *jsv_params* in the global
 configuration (see xxqs_name_sxx_conf(5)) includes the entry *binding*.
 
 ## -binstance *instance*
@@ -236,7 +236,7 @@ intervention. (see `-jsv` option below or find more information concerning
 JSV in xxqs_name_sxx_jsv(1)).
 
 If a server JSV script is present, all attempts to modify binding-specific parameters using
-`qalter` are rejected unless the *jsv_allowed_mod* parameter in the global
+`qalter` are rejected unless the *allowed_mod* entry of *jsv_params* in the global
 configuration (see xxqs_name_sxx_conf(5)) includes the entry *binding*.
 
 ## -btype *binding_type*
@@ -294,7 +294,7 @@ policy without user intervention. (see `-jsv` option below or find more
 information concerning JSV in xxqs_name_sxx_jsv(1))
 
 If a server JSV script is present, all attempts to modify binding-specific parameters using
-`qalter` are rejected unless the *jsv_allowed_mod* parameter in the global
+`qalter` are rejected unless the *allowed_mod* entry of *jsv_params* in the global
 configuration (see xxqs_name_sxx_conf(5)) includes the entry *binding*.
 
 ## -bunit *binding_unit*
@@ -388,7 +388,7 @@ intervention. (see `-jsv` option below or find more information concerning
 JSV in xxqs_name_sxx_jsv(1))
 
 If a server JSV script is present, all attempts to modify binding-specific parameters using
-`qalter` are rejected unless the *jsv_allowed_mod* parameter in the global
+`qalter` are rejected unless the *allowed_mod* entry of *jsv_params* in the global
 configuration (see xxqs_name_sxx_conf(5)) includes the entry *binding*.
 
 ## -bfilter *filter_expression*
@@ -434,7 +434,7 @@ intervention. (see `-jsv` option below or find more information concerning
 JSV in xxqs_name_sxx_jsv(1))
 
 If a server JSV script is present, all attempts to modify binding-specific parameters using
-`qalter` are rejected unless the *jsv_allowed_mod* parameter in the global
+`qalter` are rejected unless the *allowed_mod* entry of *jsv_params* in the global
 configuration (see xxqs_name_sxx_conf(5)) includes the entry *binding*.
 
 ## -bsort *binding_sort_order*
@@ -524,7 +524,7 @@ intervention (see the `-jsv` option below or refer to
 `xxqs_name_sxx_jsv(1)` for more information).
 
 If a server JSV script is present, all attempts to modify binding-specific parameters using
-`qalter` are rejected unless the *jsv_allowed_mod* parameter in the global
+`qalter` are rejected unless the *allowed_mod* entry of *jsv_params* in the global
 configuration (see xxqs_name_sxx_conf(5)) includes the entry *binding*.
 
 ## -bstart *unit*, -bstop *unit*
@@ -590,7 +590,7 @@ user intervention. (see `-jsv` option below or find more information
 concerning JSV in xxqs_name_sxx_jsv(1))
 
 If a server JSV script is present, all attempts to modify binding-specific parameters using
-`qalter` are rejected unless the *jsv_allowed_mod* parameter in the global
+`qalter` are rejected unless the *allowed_mod* entry of *jsv_params* in the global
 configuration (see xxqs_name_sxx_conf(5)) includes the entry *binding*.
 
 ## -bstrategy *strategy*

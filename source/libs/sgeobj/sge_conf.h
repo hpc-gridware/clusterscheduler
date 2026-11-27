@@ -85,12 +85,16 @@
 #define OCS_CONF_STRINGIFY(x)     OCS_CONF_STRINGIFY_(x)
 /// Helper of #OCS_CONF_STRINGIFY, which needs a second level to expand its argument first
 #define OCS_CONF_STRINGIFY_(x)    #x
-/// `jsv_params` as it reads before an administrator changes it: #JSV_TIMEOUT_DEFAULT and
-/// #JSV_THRESHOLD_DEFAULT, the values that also apply when a key or the whole attribute is missing
-#define JSV_PARAMS_DEFAULT        "timeout=" OCS_CONF_STRINGIFY(JSV_TIMEOUT_DEFAULT) \
+/// `url` of the `jsv_params`: the server JSV, none by default
+#define JSV_URL_DEFAULT           NONE_STR
+/// `allowed_mod` of the `jsv_params`: the qalter switches allowed while a server JSV is configured,
+/// separated by `;` because `jsv_params` itself is separated by commas
+#define JSV_ALLOWED_MOD_DEFAULT   "ac;h;i;e;o;j;M;N;p;w"
+/// `jsv_params` as it reads before an administrator changes it: the defaults of all its keys, which
+/// also apply when a key or the whole attribute is missing
+#define JSV_PARAMS_DEFAULT        "url=" JSV_URL_DEFAULT ",allowed_mod=" JSV_ALLOWED_MOD_DEFAULT \
+                                  ",timeout=" OCS_CONF_STRINGIFY(JSV_TIMEOUT_DEFAULT) \
                                   ",threshold=" OCS_CONF_STRINGIFY(JSV_THRESHOLD_DEFAULT)
-/// Job attributes a JSV may modify unless `jsv_allowed_mod` says otherwise
-#define JSV_ALLOWED_MOD_DEFAULT   "ac,h,i,e,o,j,M,N,p,w"
 
 /// Which implementation applies a core binding request
 typedef enum {

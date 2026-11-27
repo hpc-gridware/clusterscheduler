@@ -973,7 +973,9 @@ static bool read_CF_value(const ocs::tom::Element<ocs::tom::CF> cf, const char *
    const char *name = cf.get<CF_name>();
    char message[MAX_STRING_SIZE];
 
-   // the rest of the line entries end at a newline only, every other one at blanks and tabs as well
+   // the rest of the line entries end at a newline only, every other one at blanks and tabs as well;
+   // jsv_url and jsv_allowed_mod are no attributes since 9.2 (CS-2568), but are still read whole, so that
+   // the qmaster can refuse them with a hint to jsv_params instead of a complaint about a second word
    const bool rest_of_line = !strcmp(name, "user_lists") ||
       !strcmp(name, "xuser_lists") ||
       !strcmp(name, "projects") ||

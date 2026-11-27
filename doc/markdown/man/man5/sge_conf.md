@@ -1675,43 +1675,43 @@ The third rule limits the number of *qstat* status queries to 4000 requests per 
 
 This setting is available in Gridware Cluster Scheduler only.
 
-## jsv_url
+## jsv_params
 
-This setting defines a server JSV instance which will be started and triggered by the sge_qmaster(8) process. 
-This JSV instance will be used to verify job specifications of jobs before they are accepted and stored in the 
-internal master database. The global configuration entry for this value cannot be overwritten by execution host local
-configurations.
-
+The server JSV and its parameters. The server JSV is started and triggered by the xxqs_name_sxx_qmaster(8) process
+and verifies the job specifications before the jobs are accepted and stored in the internal master database. The
+global configuration entry for this value cannot be overwritten by execution host local configurations.
 Find more details concerning JSV in xxqs_name_sxx_jsv(1) and xxqs_name_sxx_request(1).
 
-The syntax of the *jsv_url* is specified in xxqs_name_sxx_types(1).
+The entries of *jsv_params* are separated by commas, by blanks, or by both, as those of *qmaster_params*,
+e.g. `url=script:/opt/jsv/check.sh,timeout=10`. The names are not case sensitive. Only the entries described below
+are accepted; any other entry is rejected. The value *NONE* sets no entry. An entry that is not set, or that is
+removed again, has its default value. Changes take effect for the next job verification, without a restart of the
+xxqs_name_sxx_qmaster(8).
 
-## jsv_allowed_mod
+A new installation sets the default values explicitly:
 
-If there is a server JSV script defined with *jsv_url* parameter, then all qalter(1) modification requests for jobs are
-rejected by qmaster. With the *jsv_allowed_mod* parameter an administrator has the possibility to allow a set of 
-switches which can then be used with clients to modify certain job attributes. 
+    jsv_params url=NONE,allowed_mod=ac;h;i;e;o;j;M;N;p;w,timeout=10,threshold=5000
 
-The value for this parameter has to be a comma separated list of JSV job parameter names as they are documented in 
-qsub(1) or the value *none* to indicate that no modification should be allowed. Please note that even if *none* is 
-specified the switches `-w` and `-t` are allowed for qalter.
+The following values are recognized:
+
+***url***
+
+The server JSV, in the syntax of the *jsv_url* specified in xxqs_name_sxx_types(1), or *NONE* for no server JSV,
+which is the default. The url must not contain a blank or a comma, as these separate the entries of *jsv_params*;
+such a value is rejected. When the url changes, the server JSV is restarted with the new one.
+
+***allowed_mod***
+
+If there is a server JSV, then all qalter(1) modification requests for jobs are rejected by qmaster. With
+*allowed_mod* an administrator has the possibility to allow a set of switches which can then be used with clients to
+modify certain job attributes. The value is a list of JSV job parameter names as they are documented in qsub(1),
+separated by semicolons, e.g. `allowed_mod=ac;h;N`, or *NONE* to indicate that no modification should be allowed.
+Please note that even if *NONE* is specified the switches `-w` and `-t` are allowed for qalter. The default is
+`ac;h;i;e;o;j;M;N;p;w`.
 
 Please note that for certain switches or switch combinations there are exceptions where the name that has to be 
 specified here does not correspond to the name of the switch as documented in qsub(1). Exceptions are also mentioned
 in the qsub(1) documentation.
-
-## jsv_params
-
-Parameters of the server JSV that is defined with *jsv_url*. The global configuration entry for this value cannot be
-overwritten by execution host local configurations. Changes to *jsv_params* take effect for the next job
-verification, without a restart of the xxqs_name_sxx_qmaster(8).
-The entries of *jsv_params* are separated by commas, by blanks, or by both, as those of *qmaster_params*,
-e.g. `timeout=10,threshold=5000`. The names are not case sensitive. The value *NONE* sets no entry. An entry that
-is not set, or that is removed again, has its default value.
-
-A new installation sets `timeout=10,threshold=5000`, the default values.
-
-The following values are recognized:
 
 ***timeout***
 
@@ -1732,9 +1732,11 @@ By setting this value to 0, all jobs will be logged in the qmaster messages file
 milliseconds, written as plain decimal digits, and has a default value of 5000. Any other value, e.g. a negative
 number or a time such as `0:0:5`, is reported in the qmaster messages file and the default is used instead.
 
-Up to version 9.1, *timeout* and *threshold* were set with the entries *jsv_timeout* and *jsv_threshold* of
-*qmaster_params*. There they have no effect any more: the xxqs_name_sxx_qmaster(8) writes a warning to its messages
-file whenever it reads a configuration that still contains one of them.
+Up to version 9.1, *url* and *allowed_mod* were the attributes *jsv_url* and *jsv_allowed_mod* of the global
+configuration, and *timeout* and *threshold* the entries *jsv_timeout* and *jsv_threshold* of *qmaster_params*. A
+configuration that still contains *jsv_url* or *jsv_allowed_mod* is rejected. *jsv_timeout* and *jsv_threshold*
+have no effect in *qmaster_params* any more: the xxqs_name_sxx_qmaster(8) writes a warning to its messages file
+whenever it reads a configuration that still contains one of them.
 
 ## gid_range
 

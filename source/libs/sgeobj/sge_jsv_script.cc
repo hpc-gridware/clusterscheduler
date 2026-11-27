@@ -2495,7 +2495,7 @@ jsv_is_modify_rejected(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::
       if (jsv_url && strcasecmp(jsv_url->c_str(), "none") != 0) {
 
          // Check now if there are allowed modifications.
-         if (jsv_allowed_mod && strcmp(jsv_allowed_mod->c_str(), "none") != 0) {
+         if (jsv_allowed_mod && strcasecmp(jsv_allowed_mod->c_str(), NONE_STR) != 0) {
             // Both lists are created up front: an empty list counts as no switch, as no list did before.
             auto allowed_switches = str_list_parse_from_string(jsv_allowed_mod->c_str(), ",");
             if (!allowed_switches) {
