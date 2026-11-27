@@ -40,6 +40,7 @@
 #include <climits>
 #include <clocale>
 #include <string>
+#include <thread>
 
 #include "uti/sge_language.h"
 #include "uti/sge_rmon_macros.h"
@@ -60,6 +61,40 @@ check_prefix(int msg_id, const char *msg_str) {
    printf("%s  sge_gettext_(%d): got \"%s\", expected \"%s\"\n", ok ? "ok   " : "FAIL ",
           msg_id, result != nullptr ? result : "(null)", expected.c_str());
    return ok;
+}
+
+/**
+ * @brief Check the per-thread message id flag behind sge_get_message_id_output().
+ *
+ * Message ids are enabled, but not for every message (SGE_ENABLE_MSG_ID=1), so
+ * the flag of the calling thread decides. Only the thread that created the
+ * thread specific key has a flag; another thread has none and must get 0
+ * instead of a null pointer being read.
+ *
+ * @return true if all checks passed
+ */
+static bool
+check_thread_flag() {
+   bool ret = true;
+
+   const int initial = sge_get_message_id_output();
+   bool ok = initial == 0;
+   printf("%s  flag of the main thread starts at 0, got %d\n", ok ? "ok   " : "FAIL ", initial);
+   ret = ok && ret;
+
+   sge_set_message_id_output(1);
+   const int set = sge_get_message_id_output();
+   ok = set == 1;
+   printf("%s  flag set to 1 is returned, got %d\n", ok ? "ok   " : "FAIL ", set);
+   ret = ok && ret;
+
+   int other = -1;
+   std::thread([&other] { other = sge_get_message_id_output(); }).join();
+   ok = other == 0;
+   printf("%s  thread without a flag gets 0, got %d\n", ok ? "ok   " : "FAIL ", other);
+   ret = ok && ret;
+
+   return ret;
 }
 
 #endif
@@ -83,12 +118,25 @@ int main(int argc, char *argv[]) {
    // sge_init_languagefunc() needs at least setlocale(); without a gettext
    // function sge_gettext__() returns the message untranslated. The catalog
    // directory does not exist, which only means no translation is found.
-   // SGE_ENABLE_MSG_ID=2 adds the message id to every message.
+   // SGE_ENABLE_MSG_ID=1 enables message ids; whether a message gets its id
+   // is decided by the flag of the calling thread.
    sge_init_language_func(nullptr, setlocale, nullptr, nullptr);
-   setenv("SGE_ENABLE_MSG_ID", "2", 1);
+   setenv("SGE_ENABLE_MSG_ID", "1", 1);
    char package[] = "gridengine";
    char locale_dir[] = "/nonexistent";
    sge_init_languagefunc(package, locale_dir);
+   ret = check_thread_flag() && ret;
+
+   // SGE_ENABLE_MSG_ID=2 adds the message id to every message, in every thread;
+   // it cannot be switched off again, so it comes after the flag checks.
+   sge_set_message_id_output(0);
+   setenv("SGE_ENABLE_MSG_ID", "2", 1);
+   sge_init_languagefunc(package, locale_dir);
+   int other = -1;
+   std::thread([&other] { other = sge_get_message_id_output(); }).join();
+   const bool every = other == 1 && sge_get_message_id_output() == 1;
+   printf("%s  SGE_ENABLE_MSG_ID=2 enables message ids in every thread\n", every ? "ok   " : "FAIL ");
+   ret = every && ret;
    if (sge_get_message_id_output() == 0) {
       printf("FAIL  message id output could not be enabled\n");
       DRETURN(EXIT_FAILURE);

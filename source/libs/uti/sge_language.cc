@@ -434,24 +434,28 @@ int sge_get_message_id_output() {
 }
 
 /**
- * @brief Pure implementation of
+ * @brief Pure implementation of sge_get_message_id_output()
  *
- * When the sge_get_message_id_output() functionality is needed from within
- * the language modules the language_mutex may not be obtained because this
- * mutex is already owned by the same thread.
+ * For callers inside the language module that must not take the
+ * language_mutex again.
  *
- * @return value of sge_message_id_view_flag
+ * Only the thread that created the thread specific key has a flag; every
+ * other thread has none and gets 0.
+ *
+ * @return 1 if every message gets its id, 0 if message ids are disabled or the
+ *         calling thread has no flag, otherwise the flag of the calling thread
  *
  * @note MT-NOTE: The caller of sge_get_message_id_output_implementation() must
  *       MT-NOTE: have obtained the language_mutex mutex due to access to
  *       MT-NOTE: 'sge_enable_msg_id' and 'sge_enable_msg_id_to_every_message'.
+ *       MT-NOTE: sge_gettext_() calls it without the mutex.
  *
- * @see #sge_init_language, #sge_init_language_func, #sge_gettext, #sge_gettext_, #sge_gettext__, #sge_get_message_id_output, #sge_set_message_id_output
+ * @see #sge_init_language, #sge_init_language_func, #sge_gettext, #sge_gettext_, #sge_gettext__,
+ *      #sge_get_message_id_output, #sge_set_message_id_output
  */
 static int sge_get_message_id_output_implementation() {
    DENTER_(TOM_LAYER);
 
-   int *buf;
    if (sge_enable_msg_id_to_every_message == 1) {
       DRETURN_(1);
    }
@@ -462,13 +466,8 @@ static int sge_get_message_id_output_implementation() {
 
    pthread_once(&message_id_once, message_id_once_init);
 
-   buf = (int *) pthread_getspecific(message_id_key);
-
-   if (buf != nullptr) {
-      DRETURN_(0);
-   } else {
-      DRETURN_(*buf);
-   }
+   const auto *buf = static_cast<const int *>(pthread_getspecific(message_id_key));
+   DRETURN_(buf != nullptr ? *buf : 0);
 }
 
 /**
