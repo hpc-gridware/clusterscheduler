@@ -349,9 +349,11 @@ gdi_extract_answer(lList **alpp, u_long32 cmd, u_long32 target, int id, lList *m
       *olpp = tmp_list;
    }
 
+   // replace, not overwrite: callers extract several answers into the same list, the answer list
+   // of the previous call would be lost
    lList *tmp_list = nullptr;
    lXchgList(map, MA_answers, &tmp_list);
-   *alpp = tmp_list;
+   answer_list_replace(alpp, &tmp_list);
    DRETURN(true);
 }
 

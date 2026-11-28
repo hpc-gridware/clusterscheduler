@@ -1,7 +1,7 @@
 #___INFO__MARK_BEGIN_NEW__
 ###########################################################################
 #  
-#  Copyright 2023-2024 HPC-Gridware GmbH
+#  Copyright 2023-2026 HPC-Gridware GmbH
 #  
 #  Licensed under the Apache License, Version 2.0 (the "License");
 #  you may not use this file except in compliance with the License.
@@ -36,3 +36,11 @@ add_subdirectory(qsh)
 add_subdirectory(qstat)
 add_subdirectory(qsub)
 add_subdirectory(showq)
+
+# The clients do not free their objects before they exit, switch off the leak check of
+# LeakSanitizer for them in sanitizer builds. The file only has an effect in such builds.
+set(CLIENT_SANITIZER_OPTIONS ${CMAKE_CURRENT_SOURCE_DIR}/../common/ocs_ClientSanitizerOptions.cc)
+foreach (client qacct qalter qconf qdel qevent qhost qmod qquota qrdel qrstat qrsub qsh qstat qsub
+         showq)
+   target_sources(${client} PRIVATE ${CLIENT_SANITIZER_OPTIONS})
+endforeach ()
