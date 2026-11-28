@@ -27,7 +27,7 @@
  *
  *  All Rights Reserved.
  *
- *  Portions of this software are Copyright (c) 2023-2025 HPC-Gridware GmbH
+ *  Portions of this software are Copyright (c) 2023-2026 HPC-Gridware GmbH
  *
  ************************************************************************/
 /*___INFO__MARK_END__*/
@@ -166,8 +166,8 @@ sge_worker_terminate() {
       DPRINTF("final job and user/project spooling has been triggered\n");
    }
 
-   sge_shutdown_persistence(nullptr);
-   DPRINTF("persistence module has been shutdown\n");
+   // the persistence module is shut down in main() after the timer thread has terminated,
+   // the timer's event handlers still spool
 
    INFO(MSG_THREADPOOL_XTERMINATED_S, threadnames[WORKER_THREAD]);
 
