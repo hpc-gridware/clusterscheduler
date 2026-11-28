@@ -87,11 +87,28 @@ ocs::MirrorDataStore::thread_cleanup_monitor(void *arg) {
 }
 
 /**
+ * @brief Take the data store's lock for a cleanup handler, waiting as long as it takes
+ *
+ * The cleanup handlers free what the readers of the data store use, so they must hold the lock those readers
+ * take. That is the lock of the concrete store: lock() is virtual, a store with its own lock (e.g. the client
+ * side store, which has a mutex) overrides it, and the qmaster mirrors keep the write lock of #lock_type. A try
+ * lock would let a handler free the lists without holding the lock, so it is switched off first.
+ */
+void
+ocs::MirrorDataStore::lock_for_cleanup() {
+   do_try_lock = false;
+   while (!lock()) {
+      // not reached: without do_try_lock the lock waits; kept so that a failing lock() never lets the free run
+      sge_usleep(1000);
+   }
+}
+
+/**
  * @brief pthread cleanup handler to shut down the event client
  *
- * Unsubscribing frees the master lists of the mirrored data store, so it runs under the write lock of that
- * data store: reader or listener threads may still use it while qmaster shuts down. The thread is cancelled
- * only at its cancellation point, where it does not hold the lock.
+ * Unsubscribing frees the master lists of the mirrored data store, so it runs under the lock of that data store
+ * (lock_for_cleanup(), the virtual lock() of the concrete store): reader or listener threads may still use it
+ * while the mirror ends. The thread is cancelled only at its cancellation point, where it does not hold the lock.
  *
  * @param arg the mirror (MirrorDataStore)
  */
@@ -99,26 +116,26 @@ void
 ocs::MirrorDataStore::thread_cleanup_event_client(void *arg) {
    DENTER(TOP_LAYER);
    auto *mirror = static_cast<MirrorDataStore *>(arg);
-   SGE_LOCK(mirror->lock_type, LOCK_WRITE);
+   mirror->lock_for_cleanup();
    sge_mirror_shutdown(&mirror->evc);
-   SGE_UNLOCK(mirror->lock_type, LOCK_WRITE);
+   mirror->unlock();
    DRETURN_VOID;
 }
 
 /**
  * @brief pthread cleanup handler to free all master lists of the mirrored data store
  *
- * Runs under the write lock of the data store for the same reason as thread_cleanup_event_client().
+ * Runs under the lock of the data store for the same reason as thread_cleanup_event_client().
  *
  * @param arg the mirror (MirrorDataStore)
  */
 void
 ocs::MirrorDataStore::thread_cleanup_data_store(void *arg) {
    DENTER(TOP_LAYER);
-   const auto *mirror = static_cast<MirrorDataStore *>(arg);
-   SGE_LOCK(mirror->lock_type, LOCK_WRITE);
+   auto *mirror = static_cast<MirrorDataStore *>(arg);
+   mirror->lock_for_cleanup();
    DataStore::free_all_master_lists();
-   SGE_UNLOCK(mirror->lock_type, LOCK_WRITE);
+   mirror->unlock();
    DRETURN_VOID;
 }
 

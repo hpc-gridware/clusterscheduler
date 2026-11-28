@@ -33,6 +33,14 @@ add_test(NAME test_mir_basic COMMAND test_mir_basic)
 # disabled (it is kept registered only for discoverability).
 set_tests_properties(test_mir_basic PROPERTIES DISABLED TRUE)
 
+# test_mir_cleanup_lock cancels a mirror thread while a reader holds the store's own lock (CS-3246); it needs
+# no cluster
+add_executable(test_mir_cleanup_lock test_mir_cleanup_lock.cc ../../../source/common/sig_handlers.cc)
+target_include_directories(test_mir_cleanup_lock PRIVATE "./")
+target_link_libraries(test_mir_cleanup_lock PRIVATE mir evc gdi sgeobj tom comm commlists uti ${SGE_LIBS})
+add_test(NAME test_mir_cleanup_lock COMMAND test_mir_cleanup_lock)
+
 if (INSTALL_SGE_TEST)
    install(TARGETS test_mir_basic DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_mir_cleanup_lock DESTINATION testbin/${SGE_ARCH})
 endif ()

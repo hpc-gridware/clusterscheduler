@@ -63,6 +63,8 @@ namespace ocs {
       volatile bool did_handle_initial_events;     ///< true if the initial events have been handled and other threads can access the DS
       bool do_try_lock;                            ///< true if we should try to get the lock without waiting
 
+      void lock_for_cleanup();
+
    protected:
       pthread_mutex_t mutex;                       ///< used to secure other attributes within this object
       const std::string mutex_name;                ///< unique mutex name
@@ -95,7 +97,16 @@ namespace ocs {
        * @param unique_id the write id this snapshot has now reached
        */
       virtual void update_sessions_and_move_requests(uint64_t unique_id) = 0;
+      /**
+       * @brief Lock the data store
+       *
+       * Every access to the data store's lists goes through this lock, also the frees of the cleanup handlers. A
+       * store that secures its lists with a lock of its own overrides lock() and unlock() together.
+       *
+       * @return true if the lock is held, false if a try lock did not get it
+       */
       virtual bool lock();
+      /// Unlock the data store, see lock()
       virtual void unlock();
 
       static void event_mirror_update_func([[maybe_unused]] uint32_t ec_id,
