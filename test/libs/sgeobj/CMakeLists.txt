@@ -1,7 +1,7 @@
 #___INFO__MARK_BEGIN_NEW__
 ###########################################################################
 #  
-#  Copyright 2024 HPC-Gridware GmbH
+#  Copyright 2024-2026 HPC-Gridware GmbH
 #  
 #  Licensed under the Apache License, Version 2.0 (the "License");
 #  you may not use this file except in compliance with the License.
@@ -90,6 +90,11 @@ target_include_directories(test_sgeobj_rsmap PRIVATE "./")
 target_link_libraries(test_sgeobj_rsmap PRIVATE sgeobj cull comm commlists uti ${SGE_LIBS})
 add_test(NAME test_sgeobj_rsmap COMMAND test_sgeobj_rsmap)
 
+add_executable(test_sgeobj_ulong test_sgeobj_ulong.cc)
+target_include_directories(test_sgeobj_ulong PRIVATE "./")
+target_link_libraries(test_sgeobj_ulong PRIVATE sgeobj cull comm commlists uti ${SGE_LIBS})
+add_test(NAME test_sgeobj_ulong COMMAND test_sgeobj_ulong)
+
 if (INSTALL_SGE_TEST)
    install(TARGETS test_sgeobj_eval_expression DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sgeobj_performance DESTINATION testbin/${SGE_ARCH})
@@ -105,4 +110,5 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_sgeobj_Session DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sgeobj_utility DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sgeobj_rsmap DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_sgeobj_ulong DESTINATION testbin/${SGE_ARCH})
 endif ()
