@@ -1,7 +1,7 @@
 #___INFO__MARK_BEGIN_NEW__
 ###########################################################################
 #  
-#  Copyright 2024-2025 HPC-Gridware GmbH
+#  Copyright 2024-2026 HPC-Gridware GmbH
 #  
 #  Licensed under the Apache License, Version 2.0 (the "License");
 #  you may not use this file except in compliance with the License.
@@ -70,6 +70,11 @@ target_include_directories(test_uti_peopen PRIVATE "./")
 target_link_libraries(test_uti_peopen PRIVATE uti commlists ${SGE_LIBS})
 add_test(NAME test_uti_peopen COMMAND test_uti_peopen)
 
+add_executable(test_uti_language test_uti_language.cc)
+target_include_directories(test_uti_language PRIVATE "./")
+target_link_libraries(test_uti_language PRIVATE uti commlists ${SGE_LIBS})
+add_test(NAME test_uti_language COMMAND test_uti_language)
+
 add_executable(test_uti_profiling test_uti_profiling.cc)
 target_include_directories(test_uti_profiling PRIVATE "./")
 target_link_libraries(test_uti_profiling PRIVATE uti commlists ${SGE_LIBS})
@@ -126,6 +131,7 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_uti_lock_fifo DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_os_fds DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_peopen DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_uti_language DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_profiling DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_recursive DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_sl DESTINATION testbin/${SGE_ARCH})
