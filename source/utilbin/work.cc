@@ -27,7 +27,7 @@
  * 
  *   All Rights Reserved.
  * 
- *  Portions of this software are Copyright (c) 2023-2025 HPC-Gridware GmbH
+ *  Portions of this software are Copyright (c) 2023-2026 HPC-Gridware GmbH
  *
  ************************************************************************/
 /*___INFO__MARK_END__*/
@@ -375,8 +375,8 @@ void work(char *mmp) {
          c = *miter + 1;
          *miter = c;
          miter += 8;
-         if (miter>miter_max)
-         miter =  mmp;
+         if (miter >= miter_max)
+            miter = mmp;
       }
       if (in >= 0) {
          if (read(in, buffer, 1) == -1) {
