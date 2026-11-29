@@ -314,19 +314,19 @@ static void* pty_to_commlib(void *t_conf)
    int                  ret;
    fd_set               read_fds;
    struct timeval       timeout;
-   char                 *stdout_buf = nullptr;
-   char                 *stderr_buf = nullptr;
+   // The working buffers (BUFSIZE = 64k) are static: the main thread cancels this thread in
+   // thread_testcancel() below, a heap buffer would never be freed then. There is only one
+   // pty_to_commlib thread per shepherd.
+   static char          stdout_buf[BUFSIZE];
+   static char          stderr_buf[BUFSIZE];
    int                  stdout_bytes = 0;
    int                  stderr_bytes = 0;
    bool                 b_select_timeout = false;
-   dstring              err_msg = DSTRING_INIT;
+   // static buffer, for the same reason as the working buffers
+   DSTRING_STATIC(err_msg, MAX_STRING_SIZE);
 
    /* Report to thread lib that this thread starts up now */
    thread_func_startup(t_conf);
-
-   /* Allocate working buffers, BUFSIZE = 64k */
-   stdout_buf = sge_malloc(BUFSIZE);
-   stderr_buf = sge_malloc(BUFSIZE);
 
    /* The main loop of this thread */
    while (do_exit == 0) {
@@ -525,8 +525,6 @@ static void* pty_to_commlib(void *t_conf)
 #ifdef EXTENSIVE_TRACING
    shepherd_trace("pty_to_commlib: shutting down thread");
 #endif
-   sge_free(&stdout_buf);
-   sge_free(&stderr_buf);
    thread_func_cleanup(t_conf);
 
 /* TODO: This could cause race conditions in the main thread, replace with pthread_condition */
@@ -536,7 +534,6 @@ static void* pty_to_commlib(void *t_conf)
 #endif
    g_raised_event = 2;
    thread_trigger_event(&g_thread_main);
-   sge_dstring_free(&err_msg);
 
 #ifdef EXTENSIVE_TRACING
    shepherd_trace("pty_to_commlib: leaving pty_to_commlib thread");
@@ -574,7 +571,8 @@ static void* commlib_to_pty(void *t_conf)
    int                  ret;
    int                  do_exit = 0;
    int                  fd_write = -1;
-   dstring              err_msg = DSTRING_INIT;
+   // a static buffer: the main thread cancels this thread, a heap buffer would leak then
+   DSTRING_STATIC(err_msg, MAX_STRING_SIZE);
 
    /* report to thread lib that thread starts up now */
    thread_func_startup(t_conf);
@@ -595,8 +593,14 @@ static void* commlib_to_pty(void *t_conf)
       // We wait synchronously (blocking) for a message from commlib, timeout is 1s.
       recv_mess.cl_message = nullptr;
       recv_mess.data       = nullptr;
-      sge_dstring_free(&err_msg);
-      sge_dstring_sprintf(&err_msg, "");
+      sge_dstring_clear(&err_msg);
+
+      /*
+       * Check if the thread was canceled. Exit the thread if it was.
+       * The check is done before a message is received: a thread canceled after
+       * comm_recv_message() would leak the received message.
+       */
+      thread_testcancel(t_conf);
 
 #ifdef EXTENSIVE_TRACING
       shepherd_trace("commlib_to_pty: calling comm_recv_message() synchronously, timeout %d",
@@ -610,14 +614,11 @@ static void* commlib_to_pty(void *t_conf)
                      ret, sge_dstring_get_string(&err_msg));
 #endif
 
-      /*
-       * Check if the thread was canceled. Exit the thread if it was.
-       * It shouldn't be necessary to do the check here, as the cancel state
-       * of the thread is 1, i.e., the thread may be canceled at any time,
-       * but this doesn't work on some architectures (Darwin, older Solaris).
-       */
-      thread_testcancel(t_conf);
+      // The main thread cancels this thread only after an event was raised, so this check ends
+      // the thread as well; it is needed where thread_testcancel() doesn't work (Darwin).
       if (g_raised_event > 0) {
+         // a message received together with the event is not processed any more, but freed
+         comm_free_message(&recv_mess, &err_msg);
          do_exit = 1;
          continue;
       }
@@ -796,8 +797,6 @@ static void* commlib_to_pty(void *t_conf)
     * TODO: Use SIGINT if qrsh client was quit with Ctrl-C
     */
    shepherd_signal_job(g_job_pid, SIGKILL);
-
-   sge_dstring_free(&err_msg);
 
 #ifdef EXTENSIVE_TRACING
    shepherd_trace("commlib_to_pty: leaving commlib_to_pty function");
