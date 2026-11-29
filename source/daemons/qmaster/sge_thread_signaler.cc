@@ -184,8 +184,7 @@ sge_signaler_main(void *arg) {
 #if defined(SOLARIS)
             if (sge_smf_used() == 1) {
                /* We don't do disable on svcadm restart */
-               if (sge_strnullcmp(sge_smf_get_instance_state(), SCF_STATE_STRING_ONLINE) == 0 &&
-                   sge_strnullcmp(sge_smf_get_instance_next_state(), SCF_STATE_STRING_NONE) == 0) {
+               if (ocs_smf_instance_online_without_next_state()) {
                   sge_smf_temporary_disable_instance();
                }
             }

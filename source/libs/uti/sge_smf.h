@@ -59,6 +59,8 @@ void sge_smf_temporary_disable_instance();
 char *sge_smf_get_instance_state();
 
 char *sge_smf_get_instance_next_state();
+
+bool ocs_smf_instance_online_without_next_state();
 #else
 /// placeholder declared when SMF support is compiled out
 void dummy();

@@ -786,7 +786,7 @@ void sge_smf_temporary_disable_instance() {
  *
  * Get this instance state from SMF.
  *
- * @return char * -- state
+ * @return the state, malloc() memory of libscf the caller releases with free(); nullptr when it cannot be read
  *
  * @note MT-NOTES: sge_smf_get_instance_state is MT-safe
  *
@@ -798,15 +798,15 @@ char *sge_smf_get_instance_state() {
 
 
 /**
- * @brief Get instance state
+ * @brief Get the next state of this instance
  *
- * Get this instance state from SMF.
+ * Get the state this instance changes to from SMF.
  *
- * @return char * -- state
+ * @return the next state, malloc() memory the caller releases with free(); nullptr when it cannot be read
  *
- * @note MT-NOTES: sge_smf_get_instance_state is MT-safe
+ * @note MT-NOTES: sge_smf_get_instance_next_state is MT-safe
  *
- * @see #sge_smf_get_instance_next_state
+ * @see #sge_smf_get_instance_state
  */
 char *sge_smf_get_instance_next_state() {
    DENTER(TOP_LAYER);
@@ -826,11 +826,30 @@ char *sge_smf_get_instance_next_state() {
 
    if ((ret = strdup(state_str)) == nullptr) {
       ERROR("Out of memory");
+      shared_scf_func__scf_simple_prop_free(prop);
       DRETURN(nullptr);
    }
 
    shared_scf_func__scf_simple_prop_free(prop);
    DRETURN(ret);
+}
+
+/**
+ * @brief Is this instance online without a pending state change?
+ *
+ * The check before a temporary disable: an instance that SMF is restarting (`svcadm restart`) has a next
+ * state and must not be disabled. The next state is only read when the instance is online.
+ *
+ * @return true when the state is `online` and the next state is `none`
+ */
+bool ocs_smf_instance_online_without_next_state() {
+   // both states are malloc() memory, from libscf and from sge_smf_get_instance_next_state()
+   const ocs::uti::c_ptr<char> state{sge_smf_get_instance_state()};
+   if (sge_strnullcmp(state.get(), SCF_STATE_STRING_ONLINE) != 0) {
+      return false;
+   }
+   const ocs::uti::c_ptr<char> next_state{sge_smf_get_instance_next_state()};
+   return sge_strnullcmp(next_state.get(), SCF_STATE_STRING_NONE) == 0;
 }
 
 #else

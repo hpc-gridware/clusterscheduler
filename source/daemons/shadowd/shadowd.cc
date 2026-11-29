@@ -191,13 +191,15 @@ shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, cha
 }
 
 /*----------------------------------------------------------------------------*/
-/** @def PRINTITD
- * @brief Print one option and its description in the `-help` output
+
+/**
+ * @brief Entry point of the shadow daemon
  *
- * Defined inside main() and used only there.
+ * Watches the qmaster heartbeat and takes over as qmaster when this host is the next candidate.
  *
- * @param o the option
- * @param d its description
+ * @param argc number of command line arguments
+ * @param argv the command line arguments
+ * @return the exit status
  */
 int
 main(int argc, char **argv) {
@@ -353,10 +355,9 @@ main(int argc, char **argv) {
 
       if (cl_com_set_handle_fds(cl_com_get_handle(to_cstr(SHADOWD), 0), &tmp_fd_array, &tmp_fd_count) ==
           CL_RETVAL_OK) {
-         sge_daemonize(tmp_fd_array, tmp_fd_count);
-         if (tmp_fd_array != nullptr) {
-            sge_free(&tmp_fd_array);
-         }
+         // commlib allocates the array with malloc(), it is released with free()
+         const ocs::uti::c_ptr<int> fd_array{tmp_fd_array};
+         sge_daemonize(fd_array.get(), tmp_fd_count);
       } else {
          sge_daemonize(nullptr, 0);
       }
@@ -492,8 +493,7 @@ shadowd_exit_func(int i) {
 #if defined(SOLARIS)
    if (sge_smf_used() == 1) {
       /* We don't do disable on svcadm restart */
-      if (sge_strnullcmp(sge_smf_get_instance_state(), SCF_STATE_STRING_ONLINE) == 0 &&
-          sge_strnullcmp(sge_smf_get_instance_next_state(), SCF_STATE_STRING_NONE) == 0) {
+      if (ocs_smf_instance_online_without_next_state()) {
          sge_smf_temporary_disable_instance();
       }
    }
@@ -579,14 +579,13 @@ check_if_valid_shadow(char *binpath, char *oldqmaster, const char *act_qmaster_f
    DRETURN(0);
 }
 
-/*----------------------------------------------------------------------
- * host_in_file
- * look if resolved host is in "file"
- * return
- *         0 if present
- *         1 if not
- *        -1 error occurred
- *----------------------------------------------------------------------*/
+/**
+ * @brief Look if the resolved host is in a file
+ *
+ * @param host the resolved host name to look for
+ * @param file the file with host names, separated by blanks, tabs, commas or newlines
+ * @return 0 if present (also when closing the file fails), 1 if not, -1 if the file cannot be opened
+ */
 static int
 host_in_file(const char *host, const char *file) {
    DENTER(TOP_LAYER);
@@ -601,15 +600,15 @@ host_in_file(const char *host, const char *file) {
 
    while (fgets(buf, sizeof(buf), fp)) {
       for (cp = strtok(buf, " \t\n,"); cp; cp = strtok(nullptr, " \t\n,")) {
-         char *resolved_host = nullptr;
-         cl_com_cached_gethostbyname(cp, &resolved_host, nullptr, nullptr, nullptr);
+         char *raw_host = nullptr;
+         cl_com_cached_gethostbyname(cp, &raw_host, nullptr, nullptr, nullptr);
+         // commlib allocates the name with malloc(), it is released with free()
+         const ocs::uti::c_ptr<char> resolved_host{raw_host};
          if (resolved_host) {
-            if (!sge_hostcmp(host, resolved_host)) {
+            if (!sge_hostcmp(host, resolved_host.get())) {
                FCLOSE(fp);
-               sge_free(&resolved_host);
                DRETURN(0);
             }
-            sge_free(&resolved_host);
          }
       }
    }
