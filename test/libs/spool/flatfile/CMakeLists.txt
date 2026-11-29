@@ -19,40 +19,42 @@
 #___INFO__MARK_END_NEW__
 
 # test/libs/spool/flatfile
+# The tests link the classic spooling library statically: libspoolc.so already contains the spool library,
+# linking both would define its globals twice (AddressSanitizer odr-violation).
 
 add_executable(test_spool_flatfile test_spool_flatfile.cc)
 target_include_directories(test_spool_flatfile PRIVATE "./")
-target_link_libraries(test_spool_flatfile PRIVATE spool spoolc gdi sgeobj uti commlists ${SGE_LIBS})
+target_link_libraries(test_spool_flatfile PRIVATE spoolc_static spool gdi sched sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_spool_flatfile COMMAND test_spool_flatfile)
 
 add_executable(test_spool_flatfile2 test_spool_flatfile2.cc)
 target_include_directories(test_spool_flatfile2 PRIVATE "./")
-target_link_libraries(test_spool_flatfile2 PRIVATE spool spoolc gdi sgeobj uti commlists ${SGE_LIBS})
+target_link_libraries(test_spool_flatfile2 PRIVATE spoolc_static spool gdi sched sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_spool_flatfile2 COMMAND test_spool_flatfile2)
 
 add_executable(test_spool_flatfile_usage test_spool_flatfile_usage.cc)
 target_include_directories(test_spool_flatfile_usage PRIVATE "./")
-target_link_libraries(test_spool_flatfile_usage PRIVATE spool spoolc gdi sgeobj uti commlists ${SGE_LIBS})
+target_link_libraries(test_spool_flatfile_usage PRIVATE spoolc_static spool gdi sched sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_spool_flatfile_usage COMMAND test_spool_flatfile_usage)
 
 add_executable(test_spool_flatfile_rsmap test_spool_flatfile_rsmap.cc)
 target_include_directories(test_spool_flatfile_rsmap PRIVATE "./")
-target_link_libraries(test_spool_flatfile_rsmap PRIVATE spool spoolc gdi sgeobj uti commlists ${SGE_LIBS})
+target_link_libraries(test_spool_flatfile_rsmap PRIVATE spoolc_static spool gdi sched sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_spool_flatfile_rsmap COMMAND test_spool_flatfile_rsmap)
 
 add_executable(test_spool_flatfile_read_error test_spool_flatfile_read_error.cc)
 target_include_directories(test_spool_flatfile_read_error PRIVATE "./")
-target_link_libraries(test_spool_flatfile_read_error PRIVATE spool spoolc gdi sgeobj uti commlists ${SGE_LIBS})
+target_link_libraries(test_spool_flatfile_read_error PRIVATE spoolc_static spool gdi sched sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_spool_flatfile_read_error COMMAND test_spool_flatfile_read_error)
 
 add_executable(test_spool_json_numbers test_spool_json_numbers.cc)
 target_include_directories(test_spool_json_numbers PRIVATE "./")
-target_link_libraries(test_spool_json_numbers PRIVATE spool spoolc gdi sgeobj uti commlists ${SGE_LIBS})
+target_link_libraries(test_spool_json_numbers PRIVATE spoolc_static spool gdi sched sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_spool_json_numbers COMMAND test_spool_json_numbers)
 
 add_executable(test_spool_flatfile_fields test_spool_flatfile_fields.cc)
 target_include_directories(test_spool_flatfile_fields PRIVATE "./")
-target_link_libraries(test_spool_flatfile_fields PRIVATE spool spoolc gdi sgeobj uti commlists ${SGE_LIBS})
+target_link_libraries(test_spool_flatfile_fields PRIVATE spoolc_static spool gdi sched sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_spool_flatfile_fields COMMAND test_spool_flatfile_fields)
 
 if (INSTALL_SGE_TEST)
