@@ -234,7 +234,7 @@ void (*config_errfunc)(const char *) = nullptr;
  *
  * @param fname the file to read
  * @return 0 on success, 1 if the file could not be opened or closed (`errno`
- *         is valid), 2 if an entry could not be allocated
+ *         is valid)
  *
  * @note MT-NOTE: read_config() is not MT safe
  */
@@ -259,10 +259,7 @@ int read_config(const char *fname) {
       }
       value = sge_strtok_r(nullptr, "\n", &context);
 
-      if (add_config_entry(name, value)) {
-         sge_free_saved_vars(context);
-         return 2;
-      }
+      add_config_entry(name, value);
       sge_free_saved_vars(context);
    }
    FCLOSE(fp);
@@ -280,17 +277,14 @@ int read_config(const char *fname) {
  *
  * @param name the entry name
  * @param value the entry value, or nullptr for a name without a value
- * @return 0; out of memory terminates the process
  */
-int add_config_entry(const char *name, const char *value) {
+void add_config_entry(const char *name, const char *value) {
    // the value is copied before the map changes, so it may point into another entry
    std::optional<std::string> new_value;
    if (value != nullptr) {
       new_value = value;
    }
    config_entries.insert_or_assign(name, std::move(new_value));
-
-   return 0;
 }
 
 /**

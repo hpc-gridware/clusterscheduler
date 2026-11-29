@@ -68,7 +68,7 @@ bool config_is_absolute_script_path(const char *path);
 
 void delete_config();
 
-int add_config_entry(const char *name, const char *value);
+void add_config_entry(const char *name, const char *value);
 
 void set_conf_val(const char *name, const char *value);
 

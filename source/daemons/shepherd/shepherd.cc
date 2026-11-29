@@ -791,11 +791,7 @@ int main(int argc, char **argv) {
              sge_switch2admin_user();
           }
       }
-      if (ret == 1) {
-         shepherd_error(1, "can't read configuration file: %s", strerror(errno));
-      } else {
-         shepherd_error(1, "can't read configuration file: malloc() failure");
-      }
+      shepherd_error(1, "can't read configuration file: %s", strerror(errno));
    }
 
    {
@@ -3016,15 +3012,18 @@ static void set_ckpt_params(int ckpt_type, char *ckpt_command, int ckpt_len,
    }
 }
 
-/*-------------------------------------------------------------------------
- * set_ckpt_restart_command
- *   may only be called for childname == "job" and in case of restarting
- *   a kernel level checkpointing mechanism
- *   This sets the config entry "job_pid" from "ckpt_pid", which was saved
- *   during the migration.
- *   "job_pid" is the original pid of the checkpointed job and not the pid
- *   of the restart command.
- *-------------------------------------------------------------------------*/
+/**
+ * @brief Set the restart command of a kernel level checkpointing job
+ *
+ * May only be called for a restart of a kernel level checkpointing mechanism. Sets the config entry
+ * "job_pid" from "ckpt_pid", which was saved during the migration: "job_pid" is the original pid of
+ * the checkpointed job, not the pid of the restart command.
+ *
+ * @param childname the name of the child, the restart command is only set for "job"
+ * @param ckpt_type the checkpointing type bits (CKPT_*)
+ * @param rest_command buffer for the restart command, "none" if there is none
+ * @param rest_len size of @p rest_command
+ */
 static void set_ckpt_restart_command(const char *childname, int ckpt_type,
                                      char *rest_command, int rest_len) {
    char *cmd;
@@ -3032,9 +3031,7 @@ static void set_ckpt_restart_command(const char *childname, int ckpt_type,
    strcpy(rest_command, "none");
 
    /* Need to retrieve job pid here */
-   if (add_config_entry("job_pid", get_conf_val("ckpt_pid"))) {
-      shepherd_error(1, "adding config entry \"job_pid\" failed");
-   }
+   add_config_entry("job_pid", get_conf_val("ckpt_pid"));
 
    /* Only set rest_command for "job" */
    if ((!strcmp(childname, "job")) && (ckpt_type & CKPT_REST_KERNEL)) {
@@ -3047,13 +3044,16 @@ static void set_ckpt_restart_command(const char *childname, int ckpt_type,
    }
 }
 
-/*-------------------------------------------------------------------------
- * handle_job_pid
- * add job_pid to the configuration
- * set it to pid of job or to original pid of job in case of kernel
- * checkpointing
- * set ckpt_pid to 0 for non kernel level checkpointing jobs
- *-------------------------------------------------------------------------*/
+/**
+ * @brief Add job_pid to the configuration and write the job pid file
+ *
+ * job_pid is set to the pid of the job, or to the original pid of the job for a kernel level
+ * checkpointing restart. ckpt_pid is set to 0 for jobs without kernel level checkpointing.
+ *
+ * @param ckpt_type the checkpointing type bits (CKPT_*)
+ * @param pid the pid of the started job
+ * @param ckpt_pid returns the pid to checkpoint, 0 if none
+ */
 static void handle_job_pid(int ckpt_type, int pid, int *ckpt_pid) {
    char pidbuf[64];
    const char *job_pid = nullptr;
@@ -3066,8 +3066,7 @@ static void handle_job_pid(int ckpt_type, int pid, int *ckpt_pid) {
       *ckpt_pid = atoi(get_conf_val("ckpt_pid"));
    } else {
       snprintf(pidbuf, sizeof(pidbuf), "%d", pid);
-      if (add_config_entry("job_pid", pidbuf))
-         shepherd_error(1, "can't add \"job_pid\" entry");
+      add_config_entry("job_pid", pidbuf);
       if (ckpt_type & CKPT_KERNEL)
          *ckpt_pid = pid;
       else
