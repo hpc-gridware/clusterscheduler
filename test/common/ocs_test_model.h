@@ -80,7 +80,9 @@ namespace ocs::module_test {
     * @brief Install an object model of the types a module test writes by hand
     *
     * The field tables are built from the descriptors and the name tables and
-    * live for the rest of the program, as install_model() requires. A model
+    * live for the rest of the program, as install_model() requires. They are
+    * kept in a function-local static that is never destroyed, so they stay
+    * reachable (no leak report) and no destructor runs at exit. A model
     * the list library rejects is reported on stderr and ends the test with
     * abort(): a test that went on without its model would check nothing.
     *
@@ -88,8 +90,10 @@ namespace ocs::module_test {
     * @return true; a rejected model does not return
     */
    inline bool install_test_model(const std::initializer_list<TestType> types) {
-      // the model keeps views of the tables, so they are never freed
-      auto *tables = new std::vector<ocs::tom::TypeTable>;
+      // the model keeps views of the tables: every installed table set stays in this static, never freed;
+      // moving a set when the outer vector grows keeps its buffer, so the views stay valid
+      static auto *installed_sets = new std::vector<std::vector<ocs::tom::TypeTable>>;
+      auto *tables = &installed_sets->emplace_back();
       tables->reserve(types.size());
       for (const TestType &type : types) {
          auto *fields = new ocs::tom::FieldInfo[type.size];
