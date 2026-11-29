@@ -751,12 +751,12 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_job_parameter([[maybe_unused]] const u
 
    while ((ep = cmdline.find_first<SPA_switch_val>("-wd"))) {
       const char *path = ep.get<SPA_argval_lStringT>();
-      bool is_cwd = false;
+      // the rerooted current working directory, when -wd has no argument
+      std::optional<std::string> rerooted_cwd;
 
       if (path == nullptr) {
          char tmp_str[SGE_PATH_MAX + 1];
 
-         is_cwd = true;
          if (!getcwd(tmp_str, sizeof(tmp_str))) {
             /* If getcwd() fails... */
             answer_list_add(&answer, MSG_ANSWER_GETCWDFAILED, 
@@ -764,21 +764,18 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_job_parameter([[maybe_unused]] const u
             DRETURN(answer);
          }
          
-         path = reroot_path(*pjob, tmp_str, &answer);
+         rerooted_cwd = reroot_path(*pjob, tmp_str, &answer);
          
-         if (path == nullptr) {
+         if (!rerooted_cwd) {
             DRETURN(answer);
          }
+         path = rerooted_cwd->c_str();
       }
 
       pjob->set<JB_cwd>(path);
       cmdline.erase(ep);
       
       pjob->set<JB_path_aliases>(path_alias->clone("PathAliases"));
-
-      if (is_cwd) {
-         sge_free(&path);
-      }
    }
 
    /*
@@ -876,7 +873,7 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_job_parameter([[maybe_unused]] const u
  *        FLG_IGN_NO_FILE: do not show an error if script_file was not found
  *
  * @return answer list, AN, or nullptr if everything was ok, the following stati can occur:
- *         STATUS_EUNKNOWN - bad internal error like nullptr pointer received or no memory;
+ *         STATUS_EUNKNOWN - bad internal error like nullptr pointer received;
  *         STATUS_EDISK - file could not be opened
  *
  * @note Special comments in script files have to start in the first column of a
@@ -956,7 +953,8 @@ ocs::tom::ListPtr<ocs::tom::AN> parse_script_file(const uint32_t prog_number, co
 
       if (directive_prefix != nullptr) {
          char *parameters = nullptr;
-         char *free_me = nullptr;
+         // the current line of the script; parameters points into it and is shortened in place
+         std::string line;
          const char *s = nullptr;
          int nt_index = -1;
          
@@ -980,34 +978,16 @@ ocs::tom::ListPtr<ocs::tom::AN> parse_script_file(const uint32_t prog_number, co
             }
 
             if (nl_index != -1) {
-               parameters = sge_malloc (sizeof (char) * (nl_index + 1));
-               
-               if (parameters == nullptr) {
-                  answer_list_add(&answer, MSG_SGETEXT_NOMEM, 
-                                  STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-                  DRETURN(answer);
-               }
-               
-               strncpy (parameters, s, nl_index);
-               parameters[nl_index] = '\0';
+               line.assign(s, nl_index);
                /* The newline counts as a parsed character even though it isn't
                 * included in the parameter string. */
                length = nl_index + 1;
             }
             else {
-               parameters = sge_malloc (sizeof (char) * (nt_index + 1));
-               
-               if (parameters == nullptr) {
-                  answer_list_add(&answer, MSG_SGETEXT_NOMEM, 
-                                  STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-                  DRETURN(answer);
-               }
-               
-               /* strcpy copies everything up to and including the nullptr
-                * termination. */
-               strcpy (parameters, s);
+               line.assign(s);
                length = nt_index;
             }
+            parameters = line.data();
             
             /* Advance the pointer past the string we just copied. */
             s += length;
@@ -1015,9 +995,6 @@ ocs::tom::ListPtr<ocs::tom::AN> parse_script_file(const uint32_t prog_number, co
             /* Update the location of the nullptr terminator. */
             nt_index -= length;
 
-            /* Store a copy of the memory pointer. */
-            free_me = parameters;
-            
             /*
             ** If directive prefix is zero string then all lines except
             ** comment lines are read, this makes it possible to parse
@@ -1117,7 +1094,6 @@ ocs::tom::ListPtr<ocs::tom::AN> parse_script_file(const uint32_t prog_number, co
                }
 
                alp.reset();
-               sge_free(&free_me);
                parameters = nullptr;
                
                if (do_exit) {
@@ -1133,7 +1109,6 @@ ocs::tom::ListPtr<ocs::tom::AN> parse_script_file(const uint32_t prog_number, co
                }
             } /* if (parameters is not empty) */
             else {
-               sge_free(&free_me);
                parameters = nullptr;
             }
          } /* while (*s != '\0') */

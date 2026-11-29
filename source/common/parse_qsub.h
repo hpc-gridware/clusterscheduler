@@ -37,6 +37,9 @@
  * @brief Interface of the qsub-style command line parser
  */
 
+#include <optional>
+#include <string>
+
 #include "sgeobj/tom/ocs_tom_boundaries.h"
 #include "tom/ocs_Types.h"
 #include "tom/ocs_Element.h"
@@ -83,4 +86,5 @@
 ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_cmdline(uint32_t prog_number, const char **arg_list, char **envp,
                                                    ocs::tom::ListPtr<ocs::tom::SPA> &pcmdline, uint32_t flags);
 
-char *reroot_path(ocs::tom::ConstElement<ocs::tom::JB> pjob, const char *path, ocs::tom::ListPtr<ocs::tom::AN> *alpp);
+std::optional<std::string> reroot_path(ocs::tom::ConstElement<ocs::tom::JB> pjob, const char *path,
+                                       ocs::tom::ListPtr<ocs::tom::AN> *alpp);

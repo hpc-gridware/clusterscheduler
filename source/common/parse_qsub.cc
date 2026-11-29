@@ -2573,14 +2573,14 @@ ocs_parse_sync_switch(ocs::tom::ListPtr<ocs::tom::SPA> &opts, const uint32_t opt
  * @param pjob the job, for the owner whose home directory is used
  * @param path the path to rewrite
  * @param alpp used to return error messages
- * @return the rewritten path, allocated with strdup() for the caller to free; nullptr on an error
+ * @return the rewritten path; std::nullopt on an error
  *
  * @note Not thread safe, because it changes the working directory of the
  *       process. Acceptable because it is only reached through `-cwd`, which
  *       DRMAA can forbid.
  */
-char *reroot_path(const ocs::tom::ConstElement<ocs::tom::JB> pjob, const char *path,
-                  ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
+std::optional<std::string> reroot_path(const ocs::tom::ConstElement<ocs::tom::JB> pjob, const char *path,
+                                       ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
    DENTER(TOP_LAYER);
 
    const char *home = nullptr;
@@ -2597,7 +2597,7 @@ char *reroot_path(const ocs::tom::ConstElement<ocs::tom::JB> pjob, const char *p
          /* If getcwd() fails... */
          answer_list_add(alpp, MSG_ANSWER_GETCWDFAILED,
                          STATUS_EDISK, ANSWER_QUALITY_ERROR);
-         DRETURN(nullptr);
+         DRETURN(std::nullopt);
       }
 
       if (chdir(tmp_str) == 0) {
@@ -2611,5 +2611,5 @@ char *reroot_path(const ocs::tom::ConstElement<ocs::tom::JB> pjob, const char *p
       }
    }
 
-   DRETURN(strdup(tmp_str));
+   DRETURN(std::string(tmp_str));
 }

@@ -40,6 +40,9 @@
 #include <unistd.h>
 #include <cstdlib>
 
+#include <optional>
+#include <string>
+
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
@@ -612,8 +615,8 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_qsh_parameter(const uint32_t prog_numb
 
    while ((ep = cmdline.find_first<SPA_switch_val>("-wd"))) {
       const char *path = ep.get<SPA_argval_lStringT>();
-      // the rerooted current working directory; reroot_path() returns strdup'd memory
-      ocs::uti::c_ptr<char> rerooted_cwd;
+      // the rerooted current working directory, when -wd has no argument
+      std::optional<std::string> rerooted_cwd;
 
       if (path == nullptr) {
          char tmp_str[SGE_PATH_MAX + 1];
@@ -625,12 +628,11 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_qsh_parameter(const uint32_t prog_numb
             DRETURN(answer);
          }
          
-         rerooted_cwd.reset(reroot_path(job, tmp_str, &answer));
-         path = rerooted_cwd.get();
-
-         if (path == nullptr) {
+         rerooted_cwd = reroot_path(job, tmp_str, &answer);
+         if (!rerooted_cwd) {
             DRETURN(answer);
          }
+         path = rerooted_cwd->c_str();
       }
 
       job.set<JB_cwd>(path);
