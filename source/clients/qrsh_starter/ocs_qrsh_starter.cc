@@ -428,61 +428,50 @@ static void forward_signal(int sig) {
  * split_command splits the resulting string into the original arguments
  * and writes them to a string array.
  *
- * @param command arguments separated by 0xff
- * @param cmdargs pointer to string array to be filled with arguments
+ * @param command arguments separated by 0xff, the separators are overwritten with '\0'
  *
- * @return the number of arguments or 0 if an error occurred
+ * @return the arguments, pointers into @p command; never empty
  *
  * @see #join_command
  */
-static int split_command(char *command, char ***cmdargs) {
-   /* count number of arguments */
-   int counter = 1;
-   char *s = command;
-   int argc;
-   char **args;
-   int i,end;
+static std::vector<char *> split_command(char *command) {
    char delimiter[2];
-
    snprintf(delimiter, 2, "%c", 0xff);
 
-   while(*s) {
-      if(*s++ == delimiter[0]) {
+   /* count number of arguments */
+   size_t counter = 1;
+   for (const char *s = command; *s != '\0'; s++) {
+      if (*s == delimiter[0]) {
          counter++;
       }
    }
 
    /* copy arguments */
-   argc = 0;
-   args = (char **)sge_malloc(counter * sizeof(char *));
-
-   if(args == nullptr) {
-      return 0;
-   }
+   std::vector<char *> args;
+   args.reserve(counter);
 
    /* do not use strtok(), strtok() is seeing 2 or more delimiters as one !!! */
-   s=command;
-   args[argc++] = s;
-   end =  strlen(command);
-   for(i = 0; i < end ; i++) {
+   char *s = command;
+   args.push_back(s);
+   const size_t end = strlen(command);
+   for (size_t i = 0; i < end; i++) {
       if (s[i] == delimiter[0]) {
          s[i] = 0;
-            args[argc++] = &s[i+1];
+         args.push_back(&s[i + 1]);
       }
    }
 
 #if 0
    /* debug code */
    fflush(stderr);
-   fprintf(stdout, "counter = %d\n", counter);
-   for(i = 0; i < argc; i++) {
-      fprintf(stdout, "split_command: args[%d] = %s\n", i, args[i]);
+   fprintf(stdout, "counter = %zu\n", counter);
+   for (size_t i = 0; i < args.size(); i++) {
+      fprintf(stdout, "split_command: args[%zu] = %s\n", i, args[i]);
    }
    fflush(stdout);
 #endif
 
-   *cmdargs = args;
-   return argc;
+   return args;
 }
 
 /**
@@ -596,7 +585,10 @@ static std::string join_command(const int argc, char **argv) {
  * @param wrapper name and path of a wrapper script
  * @param noshell if != 0, call the command directly without shell
  *
- * @return status of the child process after it terminated or EXIT_FAILURE, if the process of starting the child failed because of one of the following error situations: - fork failed - the pid of the child process cannot be written to pid file - the name of actual user cannot be determined - info about the actual user cannot be determined (getpwnam) - necessary memory cannot be allocated - executing the shell failed
+ * @return status of the child process after it terminated or EXIT_FAILURE, if the process of starting the child
+ *         failed because of one of the following error situations: fork failed; the pid of the child process cannot
+ *         be written to the pid file; the name of the actual user cannot be determined; info about the actual user
+ *         cannot be determined (getpwnam); executing the shell failed
  *
  * @see #write_pid_file, #split_command, #join_command
  */
@@ -636,26 +628,22 @@ static int startJob(char *command, char *wrapper, int noshell) {
 
       return(status);
    } else {
-      /* child */
-      char *buffer = nullptr;
-      int size;
+      /* child, qrsh_starter has no threads: allocating here is safe */
+      // the passwd buffer, the arguments and the shell's -c argument must live until execvp()
+      std::vector<char> pw_buffer;
       struct passwd pw_struct;
       const char *shell    = nullptr;
       char *userName = nullptr;
-      int    argc = 0;
-      const char **args = nullptr;
+      std::vector<const char *> args;
       const char *cmd = nullptr;
-      int cmdargc;
-      char **cmdargs = nullptr;
-      int i;
-      // the shell's -c argument, must live until execvp()
       std::string joined_command;
 
       if(!write_pid_file(getpid())) {
          exit(EXIT_FAILURE);
       }
 
-      cmdargc = split_command(command, &cmdargs);
+      std::vector<char *> cmdargs = split_command(command);
+      const int cmdargc = static_cast<int>(cmdargs.size());
 
       if(cmdargc == 0) {
          qrsh_error(MSG_QRSH_STARTER_INVALIDCOMMAND);
@@ -670,10 +658,9 @@ static int startJob(char *command, char *wrapper, int noshell) {
             exit(EXIT_FAILURE);
          }
 
-         size = get_pw_buffer_size();
-         buffer = sge_malloc(size);
+         pw_buffer.resize(get_pw_buffer_size());
 
-         if ((pw = sge_getpwnam_r(userName, &pw_struct, buffer, size)) == nullptr) {
+         if ((pw = sge_getpwnam_r(userName, &pw_struct, pw_buffer.data(), pw_buffer.size())) == nullptr) {
             qrsh_error(MSG_QRSH_STARTER_CANNOTGETUSERINFO_S, strerror(errno));
             exit(EXIT_FAILURE);
          }
@@ -686,33 +673,29 @@ static int startJob(char *command, char *wrapper, int noshell) {
          }
       }
 
-      if((args = (const char **)sge_malloc((cmdargc + 3) * sizeof(char *))) == nullptr) {
-         qrsh_error(MSG_QRSH_STARTER_MALLOCFAILED_S, strerror(errno));
-         exit(EXIT_FAILURE);
-      }
-
+      args.reserve(cmdargs.size() + 3);
       if(wrapper == nullptr) {
          if(noshell) {
             cmd = cmdargs[0];
-            for(i = 0; i < cmdargc; i++) {
-               args[argc++] = cmdargs[i];
+            for (const char *arg : cmdargs) {
+               args.push_back(arg);
             }
          } else {
             cmd = shell;
-            args[argc++] = sge_basename(shell, '/');
-            args[argc++] = "-c";
-            joined_command = join_command(cmdargc, cmdargs);
-            args[argc++] = joined_command.c_str();
+            args.push_back(sge_basename(shell, '/'));
+            args.push_back("-c");
+            joined_command = join_command(cmdargc, cmdargs.data());
+            args.push_back(joined_command.c_str());
          }
       } else {
          cmd = wrapper;
-         args[argc++] = sge_basename(wrapper, '/');
-         for(i = 0; i < cmdargc; i++) {
-            args[argc++] = cmdargs[i];
+         args.push_back(sge_basename(wrapper, '/'));
+         for (const char *arg : cmdargs) {
+            args.push_back(arg);
          }
       }
 
-      args[argc++] = nullptr;
+      args.push_back(nullptr);
 
 #if 0
 {
@@ -734,7 +717,7 @@ static int startJob(char *command, char *wrapper, int noshell) {
       qrsh_trace("Child: PID=%d, PGID=%d, SID=%d\n", child_pid, getpgid(child_pid), getsid(child_pid));
 #endif
 
-      execvp(cmd, (char *const *)args);
+      execvp(cmd, const_cast<char *const *>(args.data()));
       /* exec failed */
       fprintf(stderr, MSG_QRSH_STARTER_EXECCHILDFAILED_S, args[0], strerror(errno));
       fprintf(stderr, "\n");
