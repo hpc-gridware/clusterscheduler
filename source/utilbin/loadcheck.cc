@@ -65,7 +65,7 @@
 #include "ocs_TopologyString.h"
 #include "ocs_Version.h"
 
-#if defined(OCS_HWLOC) || defined(BINDING_SOLARIS)
+#if defined(OCS_HWLOC)
 #include <sys/utsname.h>
 #endif
 
@@ -73,11 +73,11 @@ void usage();
 void print_mem_load(const char *, const char *, int, double, const char*);
 void check_core_binding();
 
-#if defined(OCS_HWLOC) || defined(BINDING_SOLARIS)
+#if defined(OCS_HWLOC)
 void test_hwloc();
 #endif 
 
-#if defined(OCS_HWLOC) || defined(BINDING_SOLARIS)
+#if defined(OCS_HWLOC)
 void fill_socket_core_topology(dstring* msocket, dstring* mcore, dstring* mthread, dstring* mtopology);
 #endif
 
@@ -99,7 +99,7 @@ int main(int argc, char *argv[]) {
 
    tst.method("rhabarberkuchen");
 
-#if defined(OCS_HWLOC) || defined(BINDING_SOLARIS)
+#if defined(OCS_HWLOC)
    dstring msocket   = DSTRING_INIT;
    dstring mcore     = DSTRING_INIT;
    dstring mthread   = DSTRING_INIT;
@@ -166,7 +166,7 @@ int main(int argc, char *argv[]) {
       printf("num_proc        %d\n", nprocs);
    }
 
-#if defined(OCS_HWLOC) || defined(BINDING_SOLARIS)
+#if defined(OCS_HWLOC)
    const auto format_str = "%-15s %s\n";
    fill_socket_core_topology(&msocket, &mcore, &mthread, &mtopology);
    if ((pos && !strcmp(LOAD_ATTR_SOCKETS, argv[pos])) || !pos) {
@@ -291,7 +291,7 @@ void print_mem_load(const char *name, const char *thisone, int precision, double
  */
 void check_core_binding() {
    /* try if it is possible to use hwloc in case of Linux */
-#if defined(OCS_HWLOC) || defined(BINDING_SOLARIS)
+#if defined(OCS_HWLOC)
       printf("Your " SFN " version has built-in core binding functionality!\n", ocs::Version::get_short_product_name().c_str());
       test_hwloc();
 #else
@@ -299,7 +299,7 @@ void check_core_binding() {
 #endif
 }
 
-#if defined(OCS_HWLOC) || defined(BINDING_SOLARIS)
+#if defined(OCS_HWLOC)
 /** @brief Report what hwloc detects on this host, for diagnosing a binding problem */
 void test_hwloc() {
    int s, c;
@@ -360,7 +360,7 @@ void test_hwloc() {
 }
 #endif
 
-#if defined(OCS_HWLOC) || defined(BINDING_SOLARIS)
+#if defined(OCS_HWLOC)
 /** @brief Gets the values regarding processor topology.
  *
  * @param[out] msocket the amount of sockets the host have

@@ -36,7 +36,6 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_hostname.h"
 
-#include "sgeobj/ocs_Binding.h"
 #include "sgeobj/ocs_GrantedResources.h"
 #include "sgeobj/ocs_Job.h"
 #include "sgeobj/sge_job.h"

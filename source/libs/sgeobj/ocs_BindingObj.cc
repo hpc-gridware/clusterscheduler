@@ -55,7 +55,6 @@
 #include "sgeobj/tom/ocs_tom_AR.h"
 #include "sgeobj/tom/ocs_tom_BN.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
-#include "ocs_Binding.h"
 #include "ocs_BindingType.h"
 #include "ocs_AdvanceReservation.h"
 #include "sge_answer.h"

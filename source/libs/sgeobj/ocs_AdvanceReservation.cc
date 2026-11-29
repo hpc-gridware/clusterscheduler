@@ -48,7 +48,6 @@
 #include "sgeobj/ocs_BindingStop.h"
 #include "sgeobj/ocs_BindingStrategy.h"
 #include "sgeobj/ocs_BindingInstance.h"
-#include "ocs_Binding.h"
 #include "ocs_BindingType.h"
 #include "ocs_AdvanceReservation.h"
 #include "sge_answer.h"

@@ -907,7 +907,7 @@ int main(int argc, char **argv) {
    sge_pset_create_processor_set();
 
    // do the new scheduler-binding
-#if defined(OCS_HWLOC) && !defined(BINDING_SOLARIS)
+#if defined(OCS_HWLOC)
    ocs::BindingShepherd::do_thread_binding();
 #endif
 

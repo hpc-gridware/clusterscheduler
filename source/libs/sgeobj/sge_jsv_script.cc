@@ -62,7 +62,6 @@
 #include "uti/sge_stdlib.h"
 #include "uti/sge.h"
 
-#include "sgeobj/ocs_Binding.h"
 #include "sgeobj/ocs_BindingInstance.h"
 #include "sgeobj/ocs_BindingObj.h"
 #include "sgeobj/ocs_BindingStart.h"

@@ -43,7 +43,6 @@
 #include "uti/sge_time.h"
 #include "uti/sge_log.h"
 
-#include "ocs_Binding.h"
 #include "sgeobj/ocs_BindingType.h"
 #include "sgeobj/ocs_BindingObj.h"
 #include "sgeobj/ocs_BindingUnit.h"

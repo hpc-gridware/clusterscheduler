@@ -118,13 +118,6 @@
 #include "sge_io.h"
 #include "ocs_execd_systemd.h"
 
-#if defined(BINDING_SOLARIS)
-#  include "uti/sge_uidgid.h"
-#  include <sys/processor.h>
-#  include <sys/types.h>
-#  include <sys/pset.h>
-#endif 
-
 #ifdef COMPILE_DC
 #  include "ptf.h"
 static void unregister_from_ptf(uint32_t jobid, uint32_t jataskid, const char *pe_task_id,
@@ -2548,73 +2541,6 @@ static void clean_up_binding(char *binding) {
       DRETURN_VOID;
    }
    
-#if defined(BINDING_SOLARIS)
-   if (strstr(binding, "psrset:") != nullptr) {
-      /* we are on Solaris and a processor set was created -> deaccount it and delete it */
-      int processor_set_id = -1;
-
-      /* check if just the enviroment variable SGE_BINDING was set 
-         or the pe_hostfile was written */
-      if ((strstr(binding,"env_") != nullptr) || (strstr(binding,"pe_") != nullptr)) {
-
-         char* topo;
-         /* no processor set was created */
-         DPRINTF("Environment variable or pe_hostfile was set for binding");
-         /* do not delete processor set (because it was not created) 
-            but free resources */
-         if ((sge_strtok(binding, ":") != nullptr)
-             && (sge_strtok(nullptr, ":") != nullptr)
-             && (topo = sge_strtok(nullptr, ":")) != nullptr) {
-            
-             /* update the string which represents the currently used cores 
-                on execution daemon host */
-             free_topology(topo, -1);
-         }
-
-      } else if (sge_strtok(binding, ":") != nullptr) {
-         /* parse the psrset number right after "psrset:" */
-         /* parse the rest of the line */
-         char* pset_id;
-         /* topology used by job */ 
-         char* topo; 
-
-         if ((pset_id = sge_strtok(nullptr, ":")) != nullptr) {
-            /* finally get the processor set id */
-            processor_set_id = atoi(pset_id);
-            /* check if a processor set was created (is not the case 
-               when the job was using ALL available cores -> no 
-               processor set can be created because it is not allowed 
-               from OS) */
-            if (processor_set_id != -1) {
-
-               /* must be root in order to delete processor set */
-               sge_switch2start_user();
-            
-               if (pset_destroy((psetid_t)processor_set_id) != 0) {
-                  /* couldn't delete pset */
-                  INFO("Couldn't delete processor set");
-               }
-
-               sge_switch2admin_user();
-
-               /* release the resources used by the job */
-               if ((topo = sge_strtok(nullptr, ":")) != nullptr) {
-                  /* update the string which represents the currently used cores 
-                     on execution daemon host */
-                  free_topology(topo, -1);
-               } else {
-                  WARNING("No resource string found in config entry binding");
-               }
-            } else {
-               /* processor set id was -1 -> we don't have to delete it */
-               DPRINTF("No processor set was generated for this job!");
-            }
-         }
-      }
-
-   }
-#endif
-
 #if defined(OCS_HWLOC)
    /* on Linux the used topology can be found just after the last ":" */
    /* -> find the used topology and release it */

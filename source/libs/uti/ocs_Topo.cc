@@ -22,7 +22,7 @@
  * @brief Implementation of the topology discovery declared in ocs_Topo.h
  */
 
-#if defined(OCS_HWLOC) || defined(BINDING_SOLARIS)
+#if defined(OCS_HWLOC)
 #include <string>
 #include <tuple>
 

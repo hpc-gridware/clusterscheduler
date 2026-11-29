@@ -23,7 +23,7 @@
  * @brief The host's CPU topology, as discovered through hwloc
  */
 
-#if defined(OCS_HWLOC) || defined(BINDING_SOLARIS)
+#if defined(OCS_HWLOC)
 
 #include <string>
 #include <hwloc.h>
