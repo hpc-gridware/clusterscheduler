@@ -45,6 +45,7 @@ namespace ocs {
     */
    class QStatJobViewJSON : public QStatJobViewBase {
       int indent{0};                    ///< Current indentation depth
+      bool first_job{true};             ///< Whether no job of the jobs array has been written yet
       bool first_attribute{true};       ///< Whether no attribute of the current job has been written yet
       bool first_task{true};            ///< Whether no task of the current job has been written yet
       bool first_task_attribute{true};  ///< Whether no attribute of the current task has been written yet

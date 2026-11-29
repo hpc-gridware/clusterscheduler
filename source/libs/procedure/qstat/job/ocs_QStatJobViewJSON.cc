@@ -91,10 +91,16 @@ void ocs::QStatJobViewJSON::report_finished(std::ostream &os, QStatParameter &pa
    DRETURN_VOID;
 }
 
+/**
+ * @brief Open the jobs array
+ * @param os stream to write to
+ * @param parameter the call's parameters
+ */
 void ocs::QStatJobViewJSON::report_jobs_started(std::ostream &os, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    os << ",\n" << std::string(indent * 3, ' ') << "\"jobs\": [";
    indent++;
+   first_job = true;
    DRETURN_VOID;
 }
 
@@ -111,13 +117,15 @@ void ocs::QStatJobViewJSON::report_job_separator(std::ostream &os, QStatParamete
    DRETURN_VOID;
 }
 
+/**
+ * @brief Open the object of one job in the jobs array, separated by a comma from the previous job
+ * @param os stream to write to
+ * @param parameter the call's parameters
+ */
 void ocs::QStatJobViewJSON::report_job_started(std::ostream &os, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   if (first_attribute) {
-      os << "\n";
-   } else {
-      os << ",\n";
-   }
+   os << (first_job ? "\n" : ",\n");
+   first_job = false;
    os << std::string(indent * 3, ' ') << "{";
    indent++;
    DRETURN_VOID;
