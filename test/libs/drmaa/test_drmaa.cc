@@ -5816,42 +5816,33 @@ static int job_run_sequence_verify(int pos, const char *all_jobids[], int *order
 }
 
 
-/****** test_drmaa/job_run_sequence_parse() ************************************
-*  NAME
-*     job_run_sequence_parse() -- ??? 
-*
-*  SYNOPSIS
-*     static int** job_run_sequence_parse(char *jrs_str) 
-*
-*  FUNCTION
-*     Parse job run sequence strings into order data structures. 
-*
-*  INPUTS
-*     char *jrs_str - ??? 
-*
-*  RESULT
-*     static int** - 
-*
-*  EXAMPLE
-*     For exmples the strings "0-1-2", "0,2-1" and "0,1-2-3" are parsed 
-*     into data structures like the following ones:
-*   
-*        int rr0[] = { 0, -1 };
-*        int rr1[] = { 1, -1 };
-*        int rr2[] = { 2, -1 };
-*        int *rr_order[] = { rr0, rr1, rr2, nullptr };
-*
-*        int bf0[] = { 0, 2, -1 };
-*        int bf1[] = { 1, -1 };
-*        int *bf_order[] = { bf0, bf1, nullptr };
-*
-*        int st0[] = { 0, 1, -1 };
-*        int st1[] = { 2, -1 };
-*        int st2[] = { 3, -1 };
-*        int *st_order[] = { st0, st1, st2, nullptr };
-*******************************************************************************/
 #define GROUP_CHUNK 5     ///< how many job groups the dispatch-order case builds
 #define NUMBER_CHUNK 10   ///< how many jobs go into each of those groups
+/**
+ * @brief Parse a job run sequence string into order data structures
+ *
+ * Groups are separated by '-', the job numbers within a group by ','. For example the strings
+ * "0-1-2", "0,2-1" and "0,1-2-3" are parsed into data structures like the following ones:
+ *
+ * @code
+ *    int rr0[] = { 0, -1 };
+ *    int rr1[] = { 1, -1 };
+ *    int rr2[] = { 2, -1 };
+ *    int *rr_order[] = { rr0, rr1, rr2, nullptr };
+ *
+ *    int bf0[] = { 0, 2, -1 };
+ *    int bf1[] = { 1, -1 };
+ *    int *bf_order[] = { bf0, bf1, nullptr };
+ *
+ *    int st0[] = { 0, 1, -1 };
+ *    int st1[] = { 2, -1 };
+ *    int st2[] = { 3, -1 };
+ *    int *st_order[] = { st0, st1, st2, nullptr };
+ * @endcode
+ *
+ * @param jrs_str the job run sequence string
+ * @return the groups, a nullptr terminated array of -1 terminated arrays, C memory the caller frees
+ */
 static int **job_run_sequence_parse(const char *jrs_str) {
    char *s = nullptr, *group_str = nullptr;
 
@@ -5878,20 +5869,20 @@ static int **job_run_sequence_parse(const char *jrs_str) {
    
       if (++groups_used > groups_total) {
          groups_total += GROUP_CHUNK;
-         sequence = (int **)sge_realloc(sequence, groups_total + 1, 1);
+         sequence = (int **)sge_realloc(sequence, sizeof(int *) * (groups_total + 1), 1);
       }
 
       numbers_total = NUMBER_CHUNK;
       numbers_used = 0;
 
-      group = (int *)sge_malloc(sizeof(int *)*(NUMBER_CHUNK+1));
+      group = (int *)sge_malloc(sizeof(int) * (NUMBER_CHUNK + 1));
       SGE_ASSERT(group != nullptr);
 
       /* sequence numbers within a group are delimited by comma ',' */
       for (s=strtok_r(group_str, ",", &iter_comma); s; s=strtok_r(nullptr, ",", &iter_comma)) {
          if (++numbers_used > numbers_total) {
             numbers_total += NUMBER_CHUNK;
-            group = (int *)sge_realloc(group, numbers_total + 1, 1);
+            group = (int *)sge_realloc(group, sizeof(int) * (numbers_total + 1), 1);
          }
          printf("%s ", s);
          group[j] = atoi(s);
