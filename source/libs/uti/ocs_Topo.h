@@ -84,7 +84,6 @@ namespace ocs {
 
       static bool get_new_topology(std::string &topology, bool data_nodes = false, bool enable_hwloc = true);
       static bool get_topology(std::string &topology);
-      static bool get_topology(char **topology, int *length); // @todo switch to the func above
 
       static bool get_processor_ids(int socket_number, int core_number, int **proc_ids, int *amount);
 

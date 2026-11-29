@@ -383,33 +383,6 @@ ocs::Topo::get_topology(std::string &str_topology) {
    return true;
 }
 
-/**
- * Returns a topology string with the topology of the current machine.
- * Sockets are printed as "S", cores as "C", threads as "T", e.g.
- * a 2 socket machine with 4 cores each and each core having 2 threads has
- * the toploogy "SCTTCTTCTTCTTSCTTCTTCTTCTT".
- * @note The topology string gets dynamically allocated. It is in the responsibility
- *       of the caller to free it!
- * @param[out] topology pointer to the topology c-string
- * @param[out] length  length of the topology c-string
- * @return true if the topology could be retrieved, else false
- */
-bool
-ocs::Topo::get_topology(char **topology, int *length) {
-   std::string str_topology;
-   bool ret = get_topology(str_topology);
-
-   if (ret) {
-      // @todo: do we have to free a *topology != nullptr?
-      *topology = strdup(str_topology.c_str());
-      *length = str_topology.length();
-   } else {
-      *length = 0;
-   }
-
-   return ret;
-}
-
 std::vector<ocs::Topo::CpuKind::LetterBitmap> ocs::Topo::CpuKind::cpu_kinds;
 
 void
