@@ -1435,14 +1435,10 @@ static int start_child(
                               exit_status);
             } else if (WIFEXITED(qrsh_exit_code)) {
                /* normal exit */
-               const char *qrsh_error;
-
                exit_status = WEXITSTATUS(qrsh_exit_code);
 
-               qrsh_error = get_error_of_qrsh_starter();
-               if (qrsh_error != nullptr) {
-                  shepherd_error(1, "startup of qrsh job failed: " SFN, qrsh_error);
-                  sge_free(&qrsh_error);
+               if (const auto qrsh_error = get_error_of_qrsh_starter(); qrsh_error) {
+                  shepherd_error(1, "startup of qrsh job failed: " SFN, qrsh_error->c_str());
                } else {
                   shepherd_trace("job exited normally, exit code is %d", exit_status);
                }

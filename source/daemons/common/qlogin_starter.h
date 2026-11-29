@@ -37,9 +37,12 @@
  * @brief Starting the protocol daemon of an interactive job, and reporting back to qrsh
  */
 
+#include <optional>
+#include <string>
+
 int delete_qrsh_pid_file();
 int qlogin_starter(const char *cwd, char *daemon, char **env);
 int write_to_qrsh(const char *data);
 void write_exit_code_to_qrsh(int exit_code);
 int get_exit_code_of_qrsh_starter(int* exit_code);
-const char *get_error_of_qrsh_starter();
+std::optional<std::string> get_error_of_qrsh_starter();

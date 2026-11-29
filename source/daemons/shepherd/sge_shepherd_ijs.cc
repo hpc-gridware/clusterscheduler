@@ -44,6 +44,8 @@
 #include <cstring>
 #include <unistd.h>
 
+#include <vector>
+
 #include <sys/time.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
@@ -696,20 +698,11 @@ static void cleanup_x11_xauth_entry() {
    // The lock above covers the shepherds against each other; the window against
    // an unrelated xauth reader is a few hundred microseconds for a file of a few
    // hundred bytes, against a leak that is permanent.
-   char *keep_buf = nullptr;
-   size_t keep_len = 0, keep_cap = 0;
-   auto keep_append = [&](const void *data, size_t len) {
-      if (keep_len + len > keep_cap) {
-         size_t want = (keep_cap == 0) ? 4096 : keep_cap * 2;
-         while (want < keep_len + len) { want *= 2; }
-         char *bigger = static_cast<char *>(realloc(keep_buf, want));
-         if (bigger == nullptr) { return false; }
-         keep_buf = bigger;
-         keep_cap = want;
-      }
-      memcpy(keep_buf + keep_len, data, len);
-      keep_len += len;
-      return true;
+   std::vector<char> keep_buf;
+   keep_buf.reserve(4096);
+   auto keep_append = [&](const void *data, const size_t len) {
+      const auto *bytes = static_cast<const char *>(data);
+      keep_buf.insert(keep_buf.end(), bytes, bytes + len);
    };
 
    // Our own record is the one that carries both this session's display number and
@@ -799,12 +792,12 @@ static void cleanup_x11_xauth_entry() {
       } else {
          bool ok = true;
          size_t off = 0;
-         while (off < keep_len) {
-            ssize_t n = write(fd, keep_buf + off, keep_len - off);
+         while (off < keep_buf.size()) {
+            ssize_t n = write(fd, keep_buf.data() + off, keep_buf.size() - off);
             if (n <= 0) { ok = false; break; }
             off += static_cast<size_t>(n);
          }
-         if (ok && ftruncate(fd, static_cast<off_t>(keep_len)) != 0) { ok = false; }
+         if (ok && ftruncate(fd, static_cast<off_t>(keep_buf.size())) != 0) { ok = false; }
          close(fd);
          if (ok) {
             // Our record is gone; a second call (see close_parent_loop) must not
@@ -818,8 +811,6 @@ static void cleanup_x11_xauth_entry() {
          }
       }
    }
-   free(keep_buf);
-
    if (lock_fd >= 0) {
       flock(lock_fd, LOCK_UN);
       close(lock_fd);

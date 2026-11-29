@@ -267,15 +267,15 @@ FCLOSE_ERROR:
 /** @brief Read anything `qrsh_starter` said before the job could start
  *
  * The startup phase of a qrsh job runs where nobody is listening, so a failure
- * there is written into the job's tmpdir and collected here.
+ * there is written into the job's tmpdir and collected here. The error file is
+ * deleted after it was read.
  *
- * @return the error message from qrsh_starter, or nullptr if no error was
- *         generated - the job started up without problems. The string is
- *         dynamically allocated and the caller has to free it.
+ * @return the first line of the error message from qrsh_starter, or std::nullopt if no error was
+ *         generated - the job started up without problems
  */
-const char *get_error_of_qrsh_starter() {
+std::optional<std::string> get_error_of_qrsh_starter() {
    char buffer[SGE_PATH_MAX];
-   char *ret = nullptr;
+   std::optional<std::string> ret;
    
    *buffer = 0;
 
@@ -284,12 +284,8 @@ const char *get_error_of_qrsh_starter() {
 
    /* we only have an error file in TMPDIR in case of rsh */
    if (search_conf_val("rsh_daemon") != nullptr) {
-      char *tmpdir;
-      char *taskid;
-      FILE *errorfile;
-
-      tmpdir = search_conf_val("qrsh_tmpdir");
-      taskid = search_conf_val("qrsh_task_id");
+      const char *tmpdir = search_conf_val("qrsh_tmpdir");
+      const char *taskid = search_conf_val("qrsh_task_id");
       shepherd_trace("get_error_of_qrsh_starter - TMPDIR = %s, qrsh_task_id = %s", 
                      tmpdir ? tmpdir : "0", taskid ? taskid : "0");
       if (tmpdir != nullptr) {
@@ -299,13 +295,14 @@ const char *get_error_of_qrsh_starter() {
             snprintf(buffer, sizeof(buffer), "%s/qrsh_error", tmpdir);
          }
 
-         errorfile = fopen(buffer, "r");
+         FILE *errorfile = fopen(buffer, "r");
          if (errorfile != nullptr) {
-            char buffer[MAX_STRING_SIZE];
+            // the line got its own name: it shadowed the file name, so the error string was unlinked
+            char line[MAX_STRING_SIZE];
 
-            if (fgets(buffer, MAX_STRING_SIZE, errorfile) != nullptr) {
-               shepherd_trace("error string from qrsh_starter is %s", buffer);
-               ret = strdup(buffer);
+            if (fgets(line, MAX_STRING_SIZE, errorfile) != nullptr) {
+               shepherd_trace("error string from qrsh_starter is %s", line);
+               ret = line;
             }
             FCLOSE(errorfile);
             if (unlink(buffer) != 0) {
