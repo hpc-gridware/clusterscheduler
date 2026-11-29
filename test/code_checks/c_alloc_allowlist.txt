@@ -92,10 +92,3 @@ test/libs/uti/test_uti_authinfo.cc                        # auth info and group 
 test/libs/uti/test_uti_uidgid.cc                          # group arrays of the uti C producers
 test/libs/uti/test_uti_munge.cc                           # munge C memory
 test/libs/uti/test_uti_bitfield.cc                        # c_alloc'd bitfield array
-# test code with local copies or arrays that could become C++ types (not converted yet)
-test/daemons/common/test_common_category.cc               # local strdup copies
-test/libs/sgeobj/test_sgeobj_eval_expression.cc           # local strdup copies
-test/libs/sgeobj/test_sgeobj_performance.cc               # local array
-test/libs/spool/flatfile/test_spool_flatfile_rsmap.cc     # local strdup copy
-test/libs/spool/test_spool_mt.cc                          # thread arrays
-test/libs/uti/test_uti_lock_main.cc                       # thread array

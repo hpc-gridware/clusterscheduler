@@ -37,6 +37,7 @@
  */
 
 /* system */
+#include <vector>
 #include <pthread.h>
 #include <cstdio>
 #include <cstdlib>
@@ -212,8 +213,6 @@ int main(int argc, char *argv[]) {
 
    const char *url;
    int i, threads;
-   pthread_t *t;
-   int *args;
 
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
    ocs::tom::Element<ocs::tom::SPC> spooling_context;
@@ -234,11 +233,9 @@ int main(int argc, char *argv[]) {
       delay = atoi(argv[3]);
    }
 
-   /* allocate memory for pthreads and arguments */
-   t = (pthread_t *)sge_malloc(threads * sizeof(pthread_t));
-   SGE_ASSERT(t != nullptr);
-   args = (int *)sge_malloc(threads * sizeof(int));
-   SGE_ASSERT(args != nullptr);
+   // the threads and their arguments; args stays unchanged while the threads run
+   std::vector<pthread_t> t(threads);
+   std::vector<int> args(threads);
 
    DPRINTF("writing to database %s from %d threads\n", url, threads);
 
@@ -275,8 +272,6 @@ int main(int argc, char *argv[]) {
    /* shutdown spooling */
    spool_shutdown_context(&answer_list, spooling_context);
    answer_list_output(&answer_list);
-
-   sge_free(&t);
 
    DRETURN(EXIT_SUCCESS);
 }

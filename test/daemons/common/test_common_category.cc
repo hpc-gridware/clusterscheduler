@@ -141,10 +141,10 @@ static ocs::tom::ListPtr<ocs::tom::US> test_create_access() {
 
    if (access_list != nullptr) {
       for (int i = 0; AccessList[i] != nullptr; i++) {
-         char *access_cp = strdup(AccessList[i]);
+         std::string access_cp{AccessList[i]}; // strtok_r() cuts the copy
          char *iter_dash = nullptr;
 
-         for (const char *access_str = strtok_r(access_cp, " ", &iter_dash); access_str;
+         for (const char *access_str = strtok_r(access_cp.data(), " ", &iter_dash); access_str;
               access_str = strtok_r(nullptr, " ", &iter_dash)) {
             auto acc_elem = ocs::tom::ElementPtr<ocs::tom::US>::create();
             if (acc_elem != nullptr) {
@@ -163,7 +163,6 @@ static ocs::tom::ListPtr<ocs::tom::US> test_create_access() {
                }
             }
          }
-         sge_free(&access_cp);
       }
    }
 
@@ -216,13 +215,12 @@ static ocs::tom::ListPtr<ocs::tom::RQS> test_create_rqs() {
  * @return the request list
  */
 static ocs::tom::ListPtr<ocs::tom::CE> test_create_request(const char *requestStr, const int count) {
-   char *request_cp = nullptr;
    auto requests = ocs::tom::ListPtr<ocs::tom::CE>::create("requests");
    if (requests != nullptr) {
       for (int i = 0; i < count; i++) {
-         request_cp = strdup(requestStr);
+         std::string request_cp{requestStr}; // strtok_r() cuts the copy
          char *iter_dash = nullptr;
-         for (const char *request_str = strtok_r(request_cp, " ", &iter_dash); request_str;
+         for (const char *request_str = strtok_r(request_cp.data(), " ", &iter_dash); request_str;
               request_str = strtok_r(nullptr, " ", &iter_dash)) {
             auto request = ocs::tom::ElementPtr<ocs::tom::CE>::create();
             if (request != nullptr) {
@@ -234,12 +232,9 @@ static ocs::tom::ListPtr<ocs::tom::CE> test_create_request(const char *requestSt
             }
             requests->push_back(std::move(request));
          }
-         sge_free(&request_cp);
-         request_cp = nullptr;
       }
    }
 end:
-   sge_free(&request_cp);
    return requests;
 }
 
@@ -250,13 +245,12 @@ end:
  * @return the queue reference list
  */
 static ocs::tom::ListPtr<ocs::tom::QR> test_create_queue(const char *queueStr, const int count) {
-   char *queue_cp = nullptr;
    auto queues = ocs::tom::ListPtr<ocs::tom::QR>::create("queues");
    if (queues != nullptr) {
       for (int i = 0; i < count; i++) {
-         queue_cp = strdup(queueStr);
+         std::string queue_cp{queueStr}; // strtok_r() cuts the copy
          char *iter_dash = nullptr;
-         for (const char *queues_str = strtok_r(queue_cp, " ", &iter_dash); queues_str;
+         for (const char *queues_str = strtok_r(queue_cp.data(), " ", &iter_dash); queues_str;
               queues_str = strtok_r(nullptr, " ", &iter_dash)) {
             auto queue = ocs::tom::ElementPtr<ocs::tom::QR>::create();
             if (queue != nullptr) {
@@ -267,12 +261,9 @@ static ocs::tom::ListPtr<ocs::tom::QR> test_create_queue(const char *queueStr, c
             }
             queues->push_back(std::move(queue));
          }
-         sge_free(&queue_cp);
-         queue_cp = nullptr;
       }
    }
 end:
-   sge_free(&queue_cp);
    return queues;
 }
 
@@ -282,10 +273,10 @@ end:
  * @param job_elem the job
  */
 static void test_create_pe(const char *peStr, const ocs::tom::Element<ocs::tom::JB> job_elem) {
-   char *pe_cp = strdup(peStr);
+   std::string pe_cp{peStr}; // strtok_r() cuts the copy
    char *iter_dash = nullptr;
 
-   for (const char *pe_str = strtok_r(pe_cp, " ", &iter_dash); pe_str; pe_str = strtok_r(nullptr, " ", &iter_dash)) {
+   for (const char *pe_str = strtok_r(pe_cp.data(), " ", &iter_dash); pe_str; pe_str = strtok_r(nullptr, " ", &iter_dash)) {
       job_elem.set<JB_pe>(pe_str);
       pe_str = strtok_r(nullptr, " ", &iter_dash);
       ocs::tom::ListPtr<ocs::tom::RN> range;
@@ -297,7 +288,6 @@ static void test_create_pe(const char *peStr, const ocs::tom::Element<ocs::tom::
          printf("error generating pe object: %s\n", peStr);
       }
    }
-   sge_free(&pe_cp);
 }
 
 /**
@@ -306,12 +296,11 @@ static void test_create_pe(const char *peStr, const ocs::tom::Element<ocs::tom::
  * @param job_elem the job
  */
 static void test_create_groups(const char *groupStr, const ocs::tom::Element<ocs::tom::JB> job_elem) {
-   char *cp = strdup(groupStr);
+   std::string cp{groupStr}; // strtok_r() cuts the copy
    char *iter_dash = nullptr;
-   for (const char *s = strtok_r(cp, " ", &iter_dash); s; s = strtok_r(nullptr, " ", &iter_dash)) {
+   for (const char *s = strtok_r(cp.data(), " ", &iter_dash); s; s = strtok_r(nullptr, " ", &iter_dash)) {
       job_elem.emplace_back_in<JB_grp_list, ST_name>(s);
    }
-   sge_free(&cp);
 }
 
 /**

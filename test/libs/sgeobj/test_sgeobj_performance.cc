@@ -22,6 +22,7 @@
  * @brief Unit tests for performance in `libs/sgeobj`
  */
 
+#include <vector>
 #include <cstdio>
 #include <cstdlib>
 
@@ -51,7 +52,7 @@
  */
 
 int num_jobs = 10;                  ///< how many jobs the benchmark builds
-uint32_t *random_array = nullptr;   ///< the ids to look up, in random order, so the measurement is not helped by locality
+std::vector<uint32_t> random_array; ///< the ids to look up, in random order, so the measurement is not helped by locality
 ocs::tom::ListData *master_job_list = nullptr;   ///< the list under test
 
 static bool
@@ -65,8 +66,7 @@ load_rand_file(const char *filename) {
       fprintf(stderr, "error opening file %s for reading\n", filename);
       ret = false;
    } else {
-      random_array = (uint32_t *)sge_malloc(num_jobs * sizeof(uint32_t));
-      SGE_ASSERT(random_array != nullptr);
+      random_array.assign(num_jobs, 0);
       for (int i = 0; i < num_jobs; i++) {
          char *str;
          if ((str = fgets(line, sizeof(line), fp)) != nullptr) {
@@ -91,8 +91,7 @@ create_rand_file(const char *filename) {
    srand(time(0));
 
    // fill in a sequence of job ids into an array
-   random_array = (uint32_t *)sge_malloc(num_jobs * sizeof(uint32_t));
-   SGE_ASSERT(random_array != nullptr);
+   random_array.assign(num_jobs, 0);
    for (int i = 0; i < num_jobs; i++) {
       random_array[i] = i + 1;
    }

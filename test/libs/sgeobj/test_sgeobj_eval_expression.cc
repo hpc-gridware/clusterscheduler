@@ -31,6 +31,7 @@
  * Batch mode (no args): runs all CHECK scenarios and prints PASS/FAIL summary.
  */
 
+#include <string>
 #include <cstdio>
 #include <cstring>
 
@@ -64,16 +65,19 @@ static int s_fail = 0;
       } \
    } while (0)
 
-// Returns true when sge_strtolower(a) == sge_strtolower(b)
+/**
+ * @brief Compare two strings after sge_strtolower()
+ * @param a the first string
+ * @param b the second string
+ * @return true when sge_strtolower(a) == sge_strtolower(b)
+ */
 static bool tolower_eq(const char *a, const char *b) {
-   char *t1 = strdup(a);
-   char *t2 = strdup(b);
-   sge_strtolower(t1, 255);
-   sge_strtolower(t2, 255);
-   bool result = (strcmp(t1, t2) == 0);
-   sge_free(&t1);
-   sge_free(&t2);
-   return result;
+   // sge_strtolower() works in place, on copies
+   std::string t1{a};
+   std::string t2{b};
+   sge_strtolower(t1.data(), 255);
+   sge_strtolower(t2.data(), 255);
+   return strcmp(t1.c_str(), t2.c_str()) == 0;
 }
 
 int main(int argc, char *argv[]) {

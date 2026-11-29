@@ -36,6 +36,7 @@
  * @brief Shared main() of the locking tests
  */
 
+#include <vector>
 #include <pthread.h>
 #include <cstdio>
 
@@ -46,36 +47,21 @@
 
 #include <sge_log.h>
 
-/****** test_sge_lock_main/main() **********************************************
-*  NAME
-*     main() -- Generic skeleton for lock API test programs. 
-*
-*  SYNOPSIS
-*     int main(int argc, char *argv[]) 
-*
-*  FUNCTION
-*     Generic driver for lock API test programs utilizing pthreads and pthread
-*     mutexes. Setup locking API by registering the needed callbacks. Determine
-*     the number of threads needed. Create threads and execute the provided thread
-*     function. Wait until all the threads have finished. Teardown the locking API.
-*
-*     If a program wants to utilize this skeleton it has to implement the functions
-*     of a small API defined in 'sge_lock_main.h'.
-*
-*  INPUTS
-*     int argc     - number of arguments 
-*     char *argv[] - argument array 
-*
-*  RESULT
-*     int - always 0
-*
-*  SEE ALSO
-*     lck/test_sge_lock_main.h
-*******************************************************************************/
+/**
+ * @brief Generic skeleton for lock API test programs
+ *
+ * Generic driver for lock API test programs utilizing pthreads and pthread mutexes. Sets up the locking API by
+ * registering the needed callbacks, determines the number of threads needed, creates the threads and executes the
+ * provided thread function, waits until all threads have finished. A program that uses this skeleton implements
+ * the small API defined in 'test_uti_lock_main.h'.
+ *
+ * @param argc number of arguments
+ * @param argv argument array
+ * @return 0 if every validation succeeded, the result of the failed validation otherwise
+ */
 int main(int argc, char *argv[]) {
    DENTER_MAIN(TOP_LAYER, "main");
 
-   pthread_t *t;
    int i;
    int j;
    int thrd_count;
@@ -83,8 +69,7 @@ int main(int argc, char *argv[]) {
    int ret = 0;
 
    thrd_count = get_thread_demand();
-   t = (pthread_t *) sge_malloc(thrd_count * sizeof(pthread_t));
-   SGE_ASSERT(t != nullptr);
+   std::vector<pthread_t> t(thrd_count);
 
    for (i = 1; i <= thrd_count; i++) {
       for (j = 0; j < i; j++) {
@@ -113,7 +98,6 @@ int main(int argc, char *argv[]) {
          break;
       }
    }
-   sge_free(&t);
 
    DRETURN(ret);
 } /* main */

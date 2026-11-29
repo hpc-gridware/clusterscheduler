@@ -87,7 +87,7 @@ static ocs::tom::ElementPtr<ocs::tom::CE> make_rsmap_ce(const char *name) {
  * @brief Read a resource map value into a complex entry
  *
  * read_CE_stringval_host expects a mutable buffer (sge_strtok_r modifies it),
- * so hand it a strdup and free after.
+ * so hand it a copy.
  *
  * @param ce the complex entry to fill
  * @param input the value
@@ -96,10 +96,8 @@ static ocs::tom::ElementPtr<ocs::tom::CE> make_rsmap_ce(const char *name) {
  */
 static int
 run_reader(const ocs::tom::Element<ocs::tom::CE> ce, const char *input, ocs::tom::ListPtr<ocs::tom::AN> *alp) {
-   char *buf = strdup(input);
-   int rc = read_CE_stringval_host(ce, buf, alp) ? 1 : 0;
-   free(buf);
-   return rc;
+   std::string buf{input};
+   return read_CE_stringval_host(ce, buf.data(), alp) ? 1 : 0;
 }
 
 /**
