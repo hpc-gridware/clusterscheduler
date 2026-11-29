@@ -43,6 +43,7 @@
 #include "comm/commlib.h"
 
 #include "sgeobj/tom/ocs_tom_all.h"
+#include "sgeobj/ocs_PriorityKey.h"
 #include "sgeobj/parse.h"
 #include "sgeobj/sge_host.h"
 #include "sgeobj/sge_eval_expression.h"
@@ -642,14 +643,15 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
    /* per job priority information */
    {
       if (typeid(report_handler) == typeid(ocs::QHostViewXML) || print_jobid) {
-         report_handler.job_value(os, jid, "{:<7.5f} ", "priority", jatep.get<JAT_prio>());
+         report_handler.job_value(os, jid, "{:<7.5f} ", "priority",
+                                  ocs_priority_key_normalized(jatep.get<JAT_prio>()));
       } else {
          report_handler.job_value(os, jid, std::string(7 + 1, ' ').c_str(), nullptr, nullptr);
       }
 
       if (sge_pri || sge_urg) {
          if (print_jobid) {
-            report_handler.job_value(os, jid, "{:<7.5f} ", "nurg", job.get<JB_nurg>());
+            report_handler.job_value(os, jid, "{:<7.5f} ", "nurg", ocs_priority_key_normalized(job.get<JB_nurg>()));
          } else {
             report_handler.job_value(os, jid, std::string(7 + 1, ' ').c_str(), nullptr, nullptr);
          }
@@ -657,7 +659,7 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
 
       if (sge_pri) {
          if (print_jobid) {
-            report_handler.job_value(os, jid, "{:<7.5f} ", "nppri", job.get<JB_nppri>());
+            report_handler.job_value(os, jid, "{:<7.5f} ", "nppri", ocs_priority_key_normalized(job.get<JB_nppri>()));
          } else {
             report_handler.job_value(os, jid, std::string(7 + 1, ' ').c_str(), nullptr, nullptr);
          }
@@ -667,8 +669,8 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
          if (print_jobid) {
             // reads a field of the array task from the job, as it always did; the raw access keeps that
             // behaviour, the typed one would not compile (qhost never sets these columns, see full_listing)
-            report_handler.job_value(os, jid, "{:<7.5f} ", "ntix",
-                                     ocs::tom::get<JAT_ntix>(static_cast<const ocs::tom::ElementData *>(job)));
+            report_handler.job_value(os, jid, "{:<7.5f} ", "ntix", ocs_priority_key_normalized(
+                                        ocs::tom::get<JAT_ntix>(static_cast<const ocs::tom::ElementData *>(job))));
          } else {
             report_handler.job_value(os, jid, std::string(7 + 1, ' ').c_str(), nullptr, nullptr);
          }
@@ -676,16 +678,20 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
 
       if (sge_urg) {
          if (print_jobid) {
-            constexpr double max = 99999999;
-
-            double value = job.get<JB_urg>();
-            report_handler.job_value(os, jid, value > max ? "{:<8.3g} " : "{:<8.0f ", "urg", value);
-            value = job.get<JB_rrcontr>();
-            report_handler.job_value(os, jid, value > max ? "{:<8.3g} " : "{:<8.0f ", "rrcontr", value);
-            value = job.get<JB_wtcontr>();
-            report_handler.job_value(os, jid, value > max ? "{:<8.3g} " : "{:<8.0f ", "wtcontr", value);
-            value = job.get<JB_dlcontr>();
-            report_handler.job_value(os, jid, value > max ? "{:<8.3g} " : "{:<8.0f ", "dlcontr", value);
+            /**
+             * @brief Report an urgency value in its column, as the key the scheduler compares (CS-913)
+             * @param name the attribute name
+             * @param raw the value
+             */
+            auto urgency_value = [&](const char *name, const double raw) {
+               const double value = ocs_priority_key_urgency(raw);
+               report_handler.job_value(os, jid, value > OCS_PRIORITY_KEY_URGENCY_FIXED_MAX ? "{:<8.3g} " : "{:<8.0f} ",
+                                        name, value);
+            };
+            urgency_value("urg", job.get<JB_urg>());
+            urgency_value("rrcontr", job.get<JB_rrcontr>());
+            urgency_value("wtcontr", job.get<JB_wtcontr>());
+            urgency_value("dlcontr", job.get<JB_dlcontr>());
          } else {
             report_handler.job_value(os, jid, std::string(4 * (8 + 1), ' ').c_str(), nullptr, nullptr);
          }
@@ -864,25 +870,25 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
           pe.get<PE_control_slaves>() && slots &&
           (gdil_ep = jatep.find_first_in<JAT_granted_destin_identifier_list, JG_qname>(queue_name))) {
          if (slot == 0) {
-            tickets = (u_long)gdil_ep.get<JG_ticket>();
-            otickets = (u_long)gdil_ep.get<JG_oticket>();
-            ftickets = (u_long)gdil_ep.get<JG_fticket>();
-            stickets = (u_long)gdil_ep.get<JG_sticket>();
+            tickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_ticket>()));
+            otickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_oticket>()));
+            ftickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_fticket>()));
+            stickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_sticket>()));
          } else {
             if (slots) {
-               tickets = (u_long)(gdil_ep.get<JG_ticket>() / slots);
-               otickets = (u_long)(gdil_ep.get<JG_oticket>() / slots);
-               ftickets = (u_long)(gdil_ep.get<JG_fticket>() / slots);
-               stickets = (u_long)(gdil_ep.get<JG_sticket>() / slots);
+               tickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_ticket>() / slots));
+               otickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_oticket>() / slots));
+               ftickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_fticket>() / slots));
+               stickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_sticket>() / slots));
             } else {
                tickets = otickets = ftickets = stickets = 0;
             }
          }
       } else {
-         tickets = (u_long)jatep.get<JAT_tix>();
-         otickets = (u_long)jatep.get<JAT_oticket>();
-         ftickets = (u_long)jatep.get<JAT_fticket>();
-         stickets = (u_long)jatep.get<JAT_sticket>();
+         tickets = static_cast<u_long>(ocs_priority_key_tickets(jatep.get<JAT_tix>()));
+         otickets = static_cast<u_long>(ocs_priority_key_tickets(jatep.get<JAT_oticket>()));
+         ftickets = static_cast<u_long>(ocs_priority_key_tickets(jatep.get<JAT_fticket>()));
+         stickets = static_cast<u_long>(ocs_priority_key_tickets(jatep.get<JAT_sticket>()));
       }
 
       /* report jobs dynamic scheduling attributes */
@@ -895,7 +901,7 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
          report_handler.job_value(os, jid, "{:<5.5d} ", nullptr, otickets);
          report_handler.job_value(os, jid, "{:<5.5d} ", nullptr, ftickets);
          report_handler.job_value(os, jid, "{:<5.5d} ", nullptr, stickets);
-         report_handler.job_value(os, jid, "{:<5.2f} ", nullptr, jatep.get<JAT_share>());
+         report_handler.job_value(os, jid, "{:<5.2f} ", nullptr, ocs_priority_key_share(jatep.get<JAT_share>()));
       } else {
          report_handler.job_value(os, jid, "{:5s} ", nullptr, "NA");
          report_handler.job_value(os, jid, "{:5s} ", nullptr, "NA");
@@ -1131,4 +1137,22 @@ ocs::QHostViewBase::show_jobs_per_queue(std::ostream &os, const ocs::tom::ConstE
    DRETURN_VOID;
 }
 
-
+/**
+ * @brief The text of a floating point value in the format of its plain column, without the padding
+ *
+ * XML and JSON show a value of a job with exactly the digits the plain output shows (CS-913).
+ *
+ * @param format_str the std::format specification of the plain column, e.g. `{:<7.5f} `
+ * @param value the value
+ * @return the formatted value without leading and trailing blanks
+ */
+std::string
+ocs::QHostViewBase::format_plain_value(const char *format_str, const double value) {
+   const std::string text = std::vformat(format_str, std::make_format_args(value));
+   const auto first = text.find_first_not_of(' ');
+   if (first == std::string::npos) {
+      return text;
+   }
+   const auto last = text.find_last_not_of(' ');
+   return text.substr(first, last - first + 1);
+}

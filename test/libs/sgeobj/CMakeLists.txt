@@ -190,6 +190,12 @@ target_include_directories(test_sgeobj_path_alias PRIVATE "./")
 target_link_libraries(test_sgeobj_path_alias PRIVATE sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_sgeobj_path_alias COMMAND test_sgeobj_path_alias)
 
+# CS-913: the visible value of the priority, urgency and ticket values
+add_executable(test_sgeobj_priority_key test_sgeobj_priority_key.cc)
+target_include_directories(test_sgeobj_priority_key PRIVATE "./")
+target_link_libraries(test_sgeobj_priority_key PRIVATE sgeobj tom comm commlists uti ${SGE_LIBS})
+add_test(NAME test_sgeobj_priority_key COMMAND test_sgeobj_priority_key)
+
 if (INSTALL_SGE_TEST)
    install(TARGETS test_sgeobj_eval_expression DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sgeobj_performance DESTINATION testbin/${SGE_ARCH})
@@ -221,4 +227,5 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_sgeobj_unique_keys DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sgeobj_jsv DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sgeobj_path_alias DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_sgeobj_priority_key DESTINATION testbin/${SGE_ARCH})
 endif ()

@@ -24,6 +24,8 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <format>
+#include <string>
 
 #include "uti/ocs_TerminationManager.h"
 #include "uti/sge_rmon_macros.h"
@@ -543,11 +545,14 @@ void ocs::QStatDefaultViewXML::report_job(std::ostream &os, const uint32_t jid, 
       if (sge_ext ||summary->is_queue_assigned) {
          xml_append_Attr_U(attribute_list, "tickets", summary->tickets);
          xml_append_Attr_U(attribute_list, "JB_override_tickets", summary->override_tickets);
-         xml_append_Attr_U(attribute_list, "JB_jobshare", summary->share);
+         // the share of the task with the 2 decimals of the plain output (CS-913); the element keeps its
+         // historic name, although it does not hold the job share of -js
+         const std::string share = std::format("{:.2f}", summary->share);
+         xml_append_Attr_S(attribute_list, "JB_jobshare", share.c_str());
          xml_append_Attr_U(attribute_list, "otickets", summary->otickets);
          xml_append_Attr_U(attribute_list, "ftickets", summary->ftickets);
          xml_append_Attr_U(attribute_list, "stickets", summary->stickets);
-         xml_append_Attr_D(attribute_list, "JAT_share", summary->share);
+         xml_append_Attr_S(attribute_list, "JAT_share", share.c_str());
       }
    }
 

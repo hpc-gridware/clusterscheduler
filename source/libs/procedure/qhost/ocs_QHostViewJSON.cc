@@ -25,6 +25,8 @@
 #include <ostream>
 #include <iomanip>
 #include <chrono>
+#include <format>
+#include <string>
 
 #include "uti/sge_rmon_macros.h"
 
@@ -345,11 +347,28 @@ ocs::QHostViewJSON::job_value(std::ostream &os, const uint32_t jid, const char *
    DRETURN_VOID;
 }
 
+/**
+ * @brief Write a floating point value of a job as a member of the job object
+ *
+ * The value is written with the precision of the plain output: the format of the plain column is applied and
+ * the padding is stripped, so the JSON output shows exactly the digits qhost shows (CS-913).
+ *
+ * @param os stream to write to
+ * @param jid the job id, unused
+ * @param format_str the std::format specification of the plain column, or nullptr for full precision
+ * @param name the member name; nothing is written for nullptr
+ * @param value the value
+ */
 void
 ocs::QHostViewJSON::job_value(std::ostream &os, const uint32_t jid, const char *format_str, const char* name, const double value) {
    DENTER(TOP_LAYER);
    if (name != nullptr) {
-      os << ",\n" << std::string(indent * 3, ' ') << raw2quotedJSON(name) << ": " << value;
+      os << ",\n" << std::string(indent * 3, ' ') << raw2quotedJSON(name) << ": ";
+      if (format_str != nullptr) {
+         os << format_plain_value(format_str, value);
+      } else {
+         os << value;
+      }
    }
    DRETURN_VOID;
 }

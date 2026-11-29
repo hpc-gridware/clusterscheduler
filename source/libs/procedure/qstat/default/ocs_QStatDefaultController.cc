@@ -34,6 +34,7 @@
 
 #include "sgeobj/ocs_BindingIo.h"
 #include "sgeobj/ocs_Job.h"
+#include "sgeobj/ocs_PriorityKey.h"
 #include "sgeobj/parse.h"
 #include "sgeobj/sge_host.h"
 #include "sgeobj/sge_answer.h"
@@ -408,21 +409,22 @@ void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::
    const bool sge_pri = (parameter.show_ & QSTAT_DISPLAY_PRIORITY) ? true : false;
    const bool sge_time = !sge_ext | tsk_ext | sge_urg | sge_pri;
 
-   summary.nprior = jatep.get<JAT_prio>();
+   // the views format the visible value (key) of the priority values, so all formats show the same (CS-913)
+   summary.nprior = ocs_priority_key_normalized(jatep.get<JAT_prio>());
    if (sge_pri || sge_urg) {
-      summary.nurg = job.get<JB_nurg>();
+      summary.nurg = ocs_priority_key_normalized(job.get<JB_nurg>());
    }
    if (sge_pri) {
-      summary.nppri = job.get<JB_nppri>();
+      summary.nppri = ocs_priority_key_normalized(job.get<JB_nppri>());
    }
    if (sge_pri || sge_ext) {
-      summary.ntckts =  jatep.get<JAT_ntix>();
+      summary.ntckts = ocs_priority_key_normalized(jatep.get<JAT_ntix>());
    }
    if (sge_urg) {
-      summary.urg = job.get<JB_urg>();
-      summary.rrcontr = job.get<JB_rrcontr>();
-      summary.wtcontr = job.get<JB_wtcontr>();
-      summary.dlcontr = job.get<JB_dlcontr>();
+      summary.urg = ocs_priority_key_urgency(job.get<JB_urg>());
+      summary.rrcontr = ocs_priority_key_urgency(job.get<JB_rrcontr>());
+      summary.wtcontr = ocs_priority_key_urgency(job.get<JB_wtcontr>());
+      summary.dlcontr = ocs_priority_key_urgency(job.get<JB_dlcontr>());
    }
    if (sge_pri) {
       summary.priority = static_cast<int>(job.get<JB_priority>()) - BASE_PRIORITY;
@@ -524,7 +526,7 @@ void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::
       /* get tickets for job/slot */
 
       summary.override_tickets = job.get<JB_override_tickets>();
-      summary.share = jatep.get<JAT_share>();
+      summary.share = ocs_priority_key_share(jatep.get<JAT_share>());
       if (sge_ext) {
          summary.is_queue_assigned = false;
       } else {
@@ -540,17 +542,17 @@ void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::
            (pe=model.get_pe_list().find_first<PE_name>(pe_name)) &&
            pe.get<PE_control_slaves>() && slots) {
          if (slot == 0) {
-            summary.tickets = (u_long)gdil_ep.get<JG_ticket>();
-            summary.otickets = (u_long)gdil_ep.get<JG_oticket>();
-            summary.ftickets = (u_long)gdil_ep.get<JG_fticket>();
-            summary.stickets = (u_long)gdil_ep.get<JG_sticket>();
+            summary.tickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_ticket>()));
+            summary.otickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_oticket>()));
+            summary.ftickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_fticket>()));
+            summary.stickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_sticket>()));
          }
          else {
             if (slots) {
-               summary.tickets = (u_long)(gdil_ep.get<JG_ticket>() / slots);
-               summary.otickets = (u_long)(gdil_ep.get<JG_oticket>() / slots);
-               summary.ftickets = (u_long)(gdil_ep.get<JG_fticket>() / slots);
-               summary.stickets = (u_long)(gdil_ep.get<JG_sticket>() / slots);
+               summary.tickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_ticket>() / slots));
+               summary.otickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_oticket>() / slots));
+               summary.ftickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_fticket>() / slots));
+               summary.stickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_sticket>() / slots));
             }
             else {
                summary.tickets = summary.otickets = summary.ftickets = summary.stickets = 0;
@@ -558,10 +560,10 @@ void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::
          }
       }
       else {
-         summary.tickets = (u_long)jatep.get<JAT_tix>();
-         summary.otickets = (u_long)jatep.get<JAT_oticket>();
-         summary.ftickets = (u_long)jatep.get<JAT_fticket>();
-         summary.stickets = (u_long)jatep.get<JAT_sticket>();
+         summary.tickets = static_cast<u_long>(ocs_priority_key_tickets(jatep.get<JAT_tix>()));
+         summary.otickets = static_cast<u_long>(ocs_priority_key_tickets(jatep.get<JAT_oticket>()));
+         summary.ftickets = static_cast<u_long>(ocs_priority_key_tickets(jatep.get<JAT_fticket>()));
+         summary.stickets = static_cast<u_long>(ocs_priority_key_tickets(jatep.get<JAT_sticket>()));
       }
 
    }

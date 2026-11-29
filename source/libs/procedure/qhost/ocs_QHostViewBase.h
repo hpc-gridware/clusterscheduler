@@ -24,6 +24,7 @@
  */
 
 #include <cinttypes>
+#include <string>
 
 #include "tom/ocs_Types.h"
 #include "tom/ocs_Element.h"
@@ -61,6 +62,8 @@ namespace ocs {
       bool show_job_header_ = true;    ///< Whether the job section still needs its header line
    protected:
       size_t indent_ = 0;              ///< Current nesting depth, for the formats that indent
+
+      static std::string format_plain_value(const char *format_str, double value);
    public:
       static void reformat_double_string(char *new_string, size_t result_size, const char *format, const char *old_string);
 

@@ -74,7 +74,7 @@ ___INFO__MARK_END__-->
             <xs:element name="JB_notify" type="xs:boolean"/>
             <xs:element name="JB_job_name" type="xs:string"/>
             <xs:element name="JB_stdout_path_list" type="JB_stdout_path_list_t"/>
-            <xs:element name="JB_jobshare" type="xs:unsignedInt"/>
+            <xs:element name="JB_jobshare" type="xs:float"/>
             <xs:element name="JB_request_set_list" type="JB_request_set_list_t" minOccurs="0"/>
             <xs:element name="JB_shell_list" type="JB_shell_list_t"/>
             <xs:element name="JB_env_list" type="JB_env_list_t"/>

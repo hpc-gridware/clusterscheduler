@@ -28,6 +28,7 @@
 
 #include "uti/sge_rmon_macros.h"
 
+#include "sgeobj/ocs_PriorityKey.h"
 #include "sgeobj/sge_host.h"
 #include "sgeobj/sge_job.h"
 #include "sgeobj/parse.h"
@@ -322,6 +323,47 @@ void ocs::QStatDefaultViewJSON::report_error_jobs_finished(std::ostream &os) {
    DRETURN_VOID;
 }
 
+/**
+ * @brief A normalized priority value (0.0 - 1.0) with the precision of the plain output (5 decimals, CS-913)
+ * @param value the key of the value, see ocs_priority_key_normalized()
+ * @return the JSON number
+ */
+static std::string json_normalized(const double value) {
+   return std::format("{:.5f}", value);
+}
+
+/**
+ * @brief An urgency value or contribution with the precision of the plain output (CS-913)
+ *
+ * Integral like the plain columns, above OCS_PRIORITY_KEY_URGENCY_FIXED_MAX with 3 significant digits.
+ *
+ * @param value the key of the value, see ocs_priority_key_urgency()
+ * @return the JSON number
+ */
+static std::string json_urgency(const double value) {
+   return value > OCS_PRIORITY_KEY_URGENCY_FIXED_MAX ? std::format("{:.3g}", value) : std::format("{:.0f}", value);
+}
+
+/**
+ * @brief A share with the precision of the plain output (2 decimals, CS-913)
+ * @param value the key of the value, see ocs_priority_key_share()
+ * @return the JSON number
+ */
+static std::string json_share(const double value) {
+   return std::format("{:.2f}", value);
+}
+
+/**
+ * @brief Write one job of the job lists as a JSON object
+ *
+ * The priority, urgency and ticket values have the precision of the plain output (CS-913).
+ *
+ * @param os stream to write to
+ * @param jid the job id
+ * @param summary the job's values as the controller collected them
+ * @param parameter the call's parameters (which columns are shown)
+ * @param model the fetched lists, unused
+ */
 void ocs::QStatDefaultViewJSON::report_job(std::ostream &os, const uint32_t jid, job_summary_t *summary,
                                            QStatParameter &parameter, QStatModelBase &model) {
    DENTER(TOP_LAYER);
@@ -343,19 +385,19 @@ void ocs::QStatDefaultViewJSON::report_job(std::ostream &os, const uint32_t jid,
    indent++;
 
    os << std::string(indent * 3, ' ') << "\"job_number\": " << jid;
-   os << ",\n" << std::string(indent * 3, ' ') << "\"prio\": " << summary->nprior;
+   os << ",\n" << std::string(indent * 3, ' ') << "\"prio\": " << json_normalized(summary->nprior);
    if (show_ext) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"ntckts\": " << summary->ntckts;
+      os << ",\n" << std::string(indent * 3, ' ') << "\"ntckts\": " << json_normalized(summary->ntckts);
    }
    if (show_urg) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"nurg\": " << summary->nurg;
-      os << ",\n" << std::string(indent * 3, ' ') << "\"urg\": " << summary->urg;
-      os << ",\n" << std::string(indent * 3, ' ') << "\"rrcontr\": " << summary->rrcontr;
-      os << ",\n" << std::string(indent * 3, ' ') << "\"wtcontr\": " << summary->wtcontr;
-      os << ",\n" << std::string(indent * 3, ' ') << "\"dlcontr\": " << summary->dlcontr;
+      os << ",\n" << std::string(indent * 3, ' ') << "\"nurg\": " << json_normalized(summary->nurg);
+      os << ",\n" << std::string(indent * 3, ' ') << "\"urg\": " << json_urgency(summary->urg);
+      os << ",\n" << std::string(indent * 3, ' ') << "\"rrcontr\": " << json_urgency(summary->rrcontr);
+      os << ",\n" << std::string(indent * 3, ' ') << "\"wtcontr\": " << json_urgency(summary->wtcontr);
+      os << ",\n" << std::string(indent * 3, ' ') << "\"dlcontr\": " << json_urgency(summary->dlcontr);
    }
    if (show_pri) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"nppri\": " << summary->nppri;
+      os << ",\n" << std::string(indent * 3, ' ') << "\"nppri\": " << json_normalized(summary->nppri);
       os << ",\n" << std::string(indent * 3, ' ') << "\"priority\": " << summary->priority;
    }
    os << ",\n" << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(summary->name);
@@ -396,7 +438,7 @@ void ocs::QStatDefaultViewJSON::report_job(std::ostream &os, const uint32_t jid,
       if (summary->is_queue_assigned) {
          os << ",\n" << std::string(indent * 3, ' ') << "\"tickets\": " << summary->tickets;
          os << ",\n" << std::string(indent * 3, ' ') << "\"override_tickets\": " << summary->override_tickets;
-         os << ",\n" << std::string(indent * 3, ' ') << "\"jobshare\": " << summary->share;
+         os << ",\n" << std::string(indent * 3, ' ') << "\"jobshare\": " << json_share(summary->share);
          os << ",\n" << std::string(indent * 3, ' ') << "\"otickets\": " << summary->otickets;
          os << ",\n" << std::string(indent * 3, ' ') << "\"ftickets\": " << summary->ftickets;
          os << ",\n" << std::string(indent * 3, ' ') << "\"stickets\": " << summary->stickets;

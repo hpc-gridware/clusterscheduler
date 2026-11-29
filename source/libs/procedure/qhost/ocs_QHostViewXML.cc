@@ -23,7 +23,9 @@
  */
 
 #include <ostream>
+#include <format>
 #include <iomanip>
+#include <string>
 
 #include "uti/sge_rmon_macros.h"
 
@@ -132,11 +134,27 @@ ocs::QHostViewXML::job_value(std::ostream &os, const uint32_t jid, const char *f
    }
 }
 
+/**
+ * @brief Write a floating point value of a job as a jobvalue element
+ *
+ * The value is written with the precision of the plain output: the format of the plain column is applied and
+ * the padding is stripped, so the XML output shows exactly the digits qhost shows (CS-913).
+ *
+ * @param os stream to write to
+ * @param jid the job id
+ * @param format_str the std::format specification of the plain column, or nullptr for 6 decimals
+ * @param name the attribute name; nothing is written for nullptr
+ * @param value the value
+ */
 void
-ocs::QHostViewXML::job_value(std::ostream &os, const uint32_t jid, const char *format_str, const char* name, const double value) {
+ocs::QHostViewXML::job_value(std::ostream &os, const uint32_t jid, const char *format_str, const char *name,
+                             const double value) {
    if (name != nullptr) {
+      const std::string text = format_str != nullptr ? format_plain_value(format_str, value)
+                                                     : std::format("{:.6f}", value);
       os << std::string(indent_ * 3, ' ');
-      os << "<jobvalue jobid='" << jid << "' name='" << EscapedString(name) << "'>" << std::fixed << std::setprecision(6) << value << "</jobvalue>" << std::endl;
+      os << "<jobvalue jobid='" << jid << "' name='" << EscapedString(name) << "'>" << text << "</jobvalue>"
+         << std::endl;
    }
 }
 

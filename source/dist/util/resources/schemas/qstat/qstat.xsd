@@ -141,7 +141,7 @@ ___INFO__MARK_END__-->
 
 			<xs:element name="tickets" type="xs:unsignedInt" minOccurs="0"/>
 			<xs:element name="JB_override_tickets" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="JB_jobshare" type="xs:unsignedInt" minOccurs="0"/>
+			<xs:element name="JB_jobshare" type="xs:float" minOccurs="0"/>
 			<xs:element name="otickets" type="xs:unsignedInt" minOccurs="0"/>
 			<xs:element name="ftickets" type="xs:unsignedInt" minOccurs="0"/>
 			<xs:element name="stickets" type="xs:unsignedInt" minOccurs="0"/>
