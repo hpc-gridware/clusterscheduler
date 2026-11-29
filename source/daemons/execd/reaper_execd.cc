@@ -78,7 +78,6 @@
 #include "sgeobj/sge_report.h"
 #include "sgeobj/sge_ulong.h"
 #include "sgeobj/sge_object.h"
-#include "sgeobj/ocs_Binding.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
 #include "sgeobj/tom/ocs_tom_CF.h"
@@ -2520,15 +2519,12 @@ void execd_slave_job_exit(const uint32_t job_id, const uint32_t ja_task_id) {
 }
 
 /**
- * @brief Releases the resources used by a job for core binding
+ * @brief Log the end of a job's core binding
  *
- * Checks which cores the job was bound to and releases them (i.e.
- * the as used marked cores where marked as free so that other jobs
- * can be bound to any of these cores).
+ * The execd keeps no accounting of the cores a job used, so nothing is released here. What remains is
+ * the warning when the job's "binding" entry names no topology.
  *
- * @param binding Pointer to the "binding" line out of the config file.
- *
- * @note static void - void
+ * @param binding the "binding" line out of the job's config file, may be nullptr
  *
  * @note MT-NOTE: clean_up_binding() is not MT safe
  */
@@ -2542,18 +2538,9 @@ static void clean_up_binding(char *binding) {
    }
    
 #if defined(OCS_HWLOC)
-   /* on Linux the used topology can be found just after the last ":" */
-   /* -> find the used topology and release it */
-   
-   if (strstr(binding, ":") != nullptr) {
-      /* there was an order from execd to shepherd for binding */
-      /* seach the string after the last ":" -> this 
-         is the topology used by the job */
-      char* topo = nullptr;
-      topo = strrchr(binding, ':');
-      free_topology(++topo, -1);
-      INFO("topology used by job freed");
-   } else {
+   // the topology used by the job follows the last ":"; the execd keeps no core accounting of its own,
+   // so there is nothing to release
+   if (strstr(binding, ":") == nullptr) {
       /* couldn't find valid topology string in config file */
       WARNING("No resource string found in config entry binding");
    }

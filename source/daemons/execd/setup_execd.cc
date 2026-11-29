@@ -51,7 +51,6 @@
 
 #include "sgeobj/sge_conf.h"
 #include "sgeobj/sge_job.h"
-#include "sgeobj/ocs_Binding.h"
 #include "sgeobj/sge_utility.h"
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_JAT.h"
@@ -173,8 +172,8 @@ void sge_setup_sge_execd_after_register(const char *tmp_err_file_name) {
    sge_mkdir(ACTIVE_DIR,  0775, true, false);
 
 #if defined(OCS_HWLOC)
-   /* initialize processor topology */
-   if (initialize_topology() != true) {
+   // load the processor topology now and not only with the first load report or job start
+   if (!ocs::Topo::has_topology_information()) {
       DPRINTF("Couldn't initialize topology-----------------------\n");
    }
 #endif
