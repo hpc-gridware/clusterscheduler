@@ -1287,8 +1287,7 @@ static void init_array(pthread_t num) {
          break;
       } else if (theInfo[i] == nullptr) {
 
-         theInfo[i] = ocs::uti::c_alloc<sge_prof_info_t>(SGE_PROF_ALL + 1);
-         memset(theInfo[i], 0, (SGE_PROF_ALL + 1) * sizeof(sge_prof_info_t));
+         theInfo[i] = ocs::uti::create_array<sge_prof_info_t>(SGE_PROF_ALL + 1);
 
          for (c = 0; c <= SGE_PROF_ALL; c++) {
             theInfo[i][c].thread_id = num;
@@ -1313,15 +1312,21 @@ static void init_array(pthread_t num) {
 
 }
 
-/* per process initialization */
+/**
+ * @brief Per process initialization of the profiling array
+ *
+ * Creates the thread key and the zeroed array of per-thread profiling records, MAX_THREAD_NUM
+ * entries, once per process.
+ *
+ * @note MT-NOTE: init_array_first() is MT safe
+ */
 static void init_array_first() {
 
    if (sge_prof_array_initialized == 0) {
       pthread_mutex_lock(&thrdInfo_mutex);
 
       if (pthread_key_create(&thread_id_key, nullptr) == 0) {
-         theInfo = (sge_prof_info_t **) sge_malloc(MAX_THREAD_NUM * sizeof(sge_prof_info_t *));
-         memset(theInfo, 0, MAX_THREAD_NUM * sizeof(sge_prof_info_t *));
+         theInfo = ocs::uti::create_array<sge_prof_info_t *>(MAX_THREAD_NUM);
          sge_prof_array_initialized = 1;
       }
 
@@ -1331,9 +1336,9 @@ static void init_array_first() {
 }
 
 /**
- * @brief Mallocs memory for the thread_info_t array
+ * @brief Creates the thread_info_t array
  *
- * mallocs memory for thread_info_t array (thread name/id mapping)
+ * Creates the zeroed thread_info_t array (thread name/id mapping)
  * for the number of MAX_THREAD_NUM threads. Must be called once
  * per process.
  *
@@ -1348,8 +1353,7 @@ static void init_thread_info() {
    pthread_mutex_lock(&thrdInfo_mutex);
 
    if (thrdInfo == nullptr) {
-      thrdInfo = ocs::uti::c_alloc<sge_thread_info_t>(MAX_THREAD_NUM);
-      memset(thrdInfo, 0, MAX_THREAD_NUM * sizeof(sge_thread_info_t));
+      thrdInfo = ocs::uti::create_array<sge_thread_info_t>(MAX_THREAD_NUM);
    }
 
    pthread_mutex_unlock(&thrdInfo_mutex);
@@ -1465,9 +1469,11 @@ int set_thread_prof_status_by_name(const char *thread_name, bool prof_status) {
    return 0;
 }
 
-/** @brief cleanup function for profiling, to free allocated memory
+/**
+ * @brief Cleanup function for profiling, releases the profiling arrays
  *
- * @IMPOTANT: Do not call directly. will be called automatically after main() returns (in ProfThreadInit
+ * Do not call directly: it is called automatically after main() returns (by the destructor of the
+ * static object that also initializes profiling).
  */
 static void sge_prof_cleanup() {
 
@@ -1488,11 +1494,11 @@ static void sge_prof_cleanup() {
                sge_dstring_free(&theInfo[c][i].info_string);
             }
          }
-         sge_free(&(theInfo[c]));
+         ocs::uti::destroy_array(theInfo[c]);
       }
-      sge_free(&theInfo);
+      ocs::uti::destroy_array(theInfo);
    }
-   sge_free(&thrdInfo);
+   ocs::uti::destroy_array(thrdInfo);
 
    sge_prof_array_initialized = 0;
 

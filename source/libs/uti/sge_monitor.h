@@ -291,11 +291,12 @@ void sge_monitor_reset(monitoring_t *monitor);
  *
  * - create a new extension_t in the enum
  * - define a extension data structure
- * - modify the sge_monitor_init method to handle the new extension type
+ * - modify the sge_monitor_init method to handle the new extension type and
+ *   monitor_destroy_ext_data() to release it
  *   Example:
  *     case GDI_EXT :
  *          monitor->ext_data_size = sizeof(m_gdi_t);
- *          monitor->ext_data = malloc(sizeof(m_gdi_t));
+ *          monitor->ext_data = ocs::uti::create<m_gdi_t>();
  *          monitor->ext_output = `&ext_gdi_output`;
  *       break;
  *

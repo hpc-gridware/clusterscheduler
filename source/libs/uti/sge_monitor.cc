@@ -118,10 +118,58 @@ static void ext_sch_output(dstring *message, void *monitoring_extension, double 
 
 
 /**
+ * @brief Release the extension counters of a monitor
+ *
+ * The counters are stored type-erased in #monitoring_t::ext_data; the extension type tells which
+ * struct sge_monitor_init() created.
+ *
+ * @param monitor monitoring structure, ext_data is nullptr afterwards
+ */
+static void
+monitor_destroy_ext_data(monitoring_t *monitor) {
+   DENTER(GDI_LAYER);
+
+   switch (monitor->ext_type) {
+      case SCH_EXT: {
+         auto *data = static_cast<m_sch_t *>(monitor->ext_data);
+         ocs::uti::destroy(data);
+         break;
+      }
+      case GDI_EXT: {
+         auto *data = static_cast<m_gdi_t *>(monitor->ext_data);
+         ocs::uti::destroy(data);
+         break;
+      }
+      case LIS_EXT: {
+         auto *data = static_cast<m_lis_t *>(monitor->ext_data);
+         ocs::uti::destroy(data);
+         break;
+      }
+      case EMAT_EXT: {
+         auto *data = static_cast<m_edt_t *>(monitor->ext_data);
+         ocs::uti::destroy(data);
+         break;
+      }
+      case TET_EXT: {
+         auto *data = static_cast<m_tet_t *>(monitor->ext_data);
+         ocs::uti::destroy(data);
+         break;
+      }
+      default:
+         // NONE_EXT and unsupported types have no counters, sge_monitor_init() left ext_data nullptr
+         break;
+   }
+   monitor->ext_data = nullptr;
+
+   DRETURN_VOID;
+}
+
+/**
  * @brief Frees the monitoring data structure
  *
- * removes the line for the commlib output, and frees memory in the
- * monitoring structure
+ * Removes the line for the commlib output, and frees memory in the monitoring structure. The output
+ * line is unhooked from the shared output table before its strings are released, because
+ * sge_monitor_status() of another thread reads them under the table's mutex.
  *
  * @param monitor monitoring structure
  *
@@ -129,12 +177,6 @@ static void ext_sch_output(dstring *message, void *monitoring_extension, double 
  */
 void sge_monitor_free(monitoring_t *monitor) {
    DENTER(GDI_LAYER);
-
-   sge_dstring_free(monitor->output_line1);
-   sge_dstring_free(monitor->output_line2);
-   sge_free(&(monitor->output_line1));
-   sge_free(&(monitor->output_line2));
-   sge_free(&(monitor->ext_data));
 
    if (monitor->pos != -1) {
       sge_mutex_lock("sge_monitor_init", __func__, __LINE__, &(Output[monitor->pos].Output_Mutex));
@@ -146,6 +188,12 @@ void sge_monitor_free(monitoring_t *monitor) {
 
       sge_mutex_unlock("sge_monitor_init", __func__, __LINE__, &(Output[monitor->pos].Output_Mutex));
    }
+
+   sge_dstring_free(monitor->output_line1);
+   sge_dstring_free(monitor->output_line2);
+   ocs::uti::destroy(monitor->output_line1);
+   ocs::uti::destroy(monitor->output_line2);
+   monitor_destroy_ext_data(monitor);
 
    monitor->ext_data_size = 0;
    monitor->ext_output = nullptr;
@@ -225,11 +273,9 @@ sge_monitor_init(monitoring_t *monitor, const char *thread_name, extension_t ext
 
    monitor->thread_name = thread_name;
 
-   monitor->output_line1 = ocs::uti::c_alloc<dstring>();
-   monitor->output_line2 = ocs::uti::c_alloc<dstring>();
-
-   memset(monitor->output_line1, 0, sizeof(dstring));
-   memset(monitor->output_line2, 0, sizeof(dstring));
+   // value-initialised, i.e. an empty dstring like DSTRING_INIT
+   monitor->output_line1 = ocs::uti::create<dstring>();
+   monitor->output_line2 = ocs::uti::create<dstring>();
 
    sge_dstring_append(monitor->output_line1, thread_name);
    sge_dstring_append(monitor->output_line1, MSG_UTI_MONITOR_NODATA);
@@ -239,35 +285,35 @@ sge_monitor_init(monitoring_t *monitor, const char *thread_name, extension_t ext
 
    switch (ext) {
       case SCH_EXT :
-         monitor->ext_data = ocs::uti::c_alloc<m_sch_t>();
+         monitor->ext_data = ocs::uti::create<m_sch_t>();
          monitor->ext_type = SCH_EXT;
          monitor->ext_data_size = sizeof(m_sch_t);
          monitor->ext_output = &ext_sch_output;
          break;
 
       case GDI_EXT :
-         monitor->ext_data = ocs::uti::c_alloc<m_gdi_t>();
+         monitor->ext_data = ocs::uti::create<m_gdi_t>();
          monitor->ext_type = GDI_EXT;
          monitor->ext_data_size = sizeof(m_gdi_t);
          monitor->ext_output = &ext_gdi_output;
          break;
 
       case LIS_EXT :
-         monitor->ext_data = ocs::uti::c_alloc<m_lis_t>();
+         monitor->ext_data = ocs::uti::create<m_lis_t>();
          monitor->ext_type = LIS_EXT;
          monitor->ext_data_size = sizeof(m_lis_t);
          monitor->ext_output = &ext_lis_output;
          break;
 
       case EMAT_EXT :
-         monitor->ext_data = ocs::uti::c_alloc<m_edt_t>();
+         monitor->ext_data = ocs::uti::create<m_edt_t>();
          monitor->ext_type = EMAT_EXT;
          monitor->ext_data_size = sizeof(m_edt_t);
          monitor->ext_output = &ext_edt_output;
          break;
 
       case TET_EXT :
-         monitor->ext_data = ocs::uti::c_alloc<m_tet_t>();
+         monitor->ext_data = ocs::uti::create<m_tet_t>();
          monitor->ext_type = TET_EXT;
          monitor->ext_data_size = sizeof(m_tet_t);
          monitor->ext_output = &ext_tet_output;
