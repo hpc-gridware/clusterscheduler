@@ -100,7 +100,8 @@
    is inserted into a list before the entry identified as link1.  To add to
    the beginning of a list:
 
-       str_elem_t *str = strdup("Hello world\n");
+       auto *str = ocs::uti::create<str_elem_t>();   // str_elem_t holds a link and a std::string str
+       str->str = "Hello world";
 
        LNK_ADD(list->next, &str->link);
 
@@ -118,7 +119,7 @@
 
        for (curr=list.next; curr != &list; curr=curr->next) {
 	  elem = LNK_DATA(curr, str_elem_t, link);
-          puts(elem->str);
+          puts(elem->str.c_str());
        }
 
 
@@ -126,8 +127,8 @@
 
        while((curr=list.next) != &list) {
 	   elem = LNK_DATA(curr, str_elem_t, link);
-	   free(elem->str);
 	   LNK_DELETE(curr);
+	   ocs::uti::destroy(elem);
        }
 
 */

@@ -1,0 +1,27 @@
+#___INFO__MARK_BEGIN_NEW__
+###########################################################################
+#
+#  Copyright 2026 HPC-Gridware GmbH
+#
+#  Licensed under the Apache License, Version 2.0 (the "License");
+#  you may not use this file except in compliance with the License.
+#  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+###########################################################################
+#___INFO__MARK_END_NEW__
+
+# test/code_checks: checks of the source code itself, run by ctest
+
+# the C allocation functions only in the files of c_alloc_allowlist.txt (CS-3105)
+add_test(NAME check_c_alloc_sites
+         COMMAND ${CMAKE_COMMAND} "-DSCAN_ROOT=${PROJECT_SOURCE_DIR}" -DSCAN_DIRS=source,test
+                 "-DALLOWLIST=${CMAKE_CURRENT_SOURCE_DIR}/c_alloc_allowlist.txt"
+                 -P "${CMAKE_CURRENT_SOURCE_DIR}/check_c_alloc_sites.cmake")
