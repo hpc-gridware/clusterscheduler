@@ -122,6 +122,7 @@ int main(int argc, char *argv[]) {
 #  endif
 
 #include <cerrno>
+#include <memory>
 
 #include "uti/sge_language.h"
 #include "uti/sge_rmon_macros.h"
@@ -247,7 +248,7 @@ int sup_grp_in_proc;     ///< Whether /proc lists supplementary groups; see sup_
          kvm_close(kd);
          return;
       }
-      for (; nprocs >= 0; nprocs--, procs++) {
+      for (; nprocs > 0; nprocs--, procs++) {
          for (i = 0; i < procs->ki_ngroups; i++) {
             if (procs->ki_groups[i] == add_grp_id) {
                char err_str[256];
@@ -268,25 +269,24 @@ int sup_grp_in_proc;     ///< Whether /proc lists supplementary groups; see sup_
       kvm_close(kd);
 #elif defined(DARWIN)
       int i, nprocs;
-      struct kinfo_proc *procs;
-      struct kinfo_proc *procs_begin;
       int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0};
       size_t bufSize = 0;
 
       if (sysctl(mib, 4, nullptr, &bufSize, nullptr, 0) < 0) {
          return;
       }
-      if ((procs = (struct kinfo_proc *) sge_malloc(bufSize)) == nullptr) {
+      // owns the process table, malloc() aligns it for struct kinfo_proc
+      std::unique_ptr<char, decltype(&std::free)> buffer{sge_malloc(bufSize), &std::free};
+      if (buffer == nullptr) {
          return;
       }
-      if (sysctl(mib, 4, procs, &bufSize, nullptr, 0) < 0) {
-         sge_free(&procs);
+      if (sysctl(mib, 4, buffer.get(), &bufSize, nullptr, 0) < 0) {
          return;
       }
-      procs_begin = procs;
+      auto *procs = reinterpret_cast<struct kinfo_proc *>(buffer.get());
       nprocs = bufSize / sizeof(struct kinfo_proc);
 
-      for (; nprocs >= 0; nprocs--, procs++) {
+      for (; nprocs > 0; nprocs--, procs++) {
          for (i = 0; i < procs->kp_eproc.e_ucred.cr_ngroups; i++) {
             if (procs->kp_eproc.e_ucred.cr_groups[i] == add_grp_id) {
                char err_str[256];
@@ -305,7 +305,6 @@ int sup_grp_in_proc;     ///< Whether /proc lists supplementary groups; see sup_
             }
          }
       }
-      sge_free(&procs_begin);
 #endif
    }
 #endif
@@ -453,7 +452,7 @@ static int psRetrieveOSJobData() {
          kvm_close(kd);
          DRETURN(-1);
       }
-      for (; nprocs >= 0; nprocs--, procs++) {
+      for (; nprocs > 0; nprocs--, procs++) {
          for (curr=job_list.next; curr != &job_list; curr=curr->next) {
             job_elem = LNK_DATA(curr, job_elem_t, link);
 
@@ -508,8 +507,6 @@ static int psRetrieveOSJobData() {
 #elif defined(DARWIN)
    {
       int i, nprocs;
-      struct kinfo_proc *procs;
-      struct kinfo_proc *procs_begin;
       job_elem_t *job_elem;
       double old_time = 0.0;
       uint64 old_vmem = 0;
@@ -520,19 +517,20 @@ static int psRetrieveOSJobData() {
          DPRINTF("sysctl() failed(1)\n");
          DRETURN(-1);
       }
-      if ((procs = (struct kinfo_proc *)sge_malloc(bufSize)) == nullptr) {
+      // owns the process table, malloc() aligns it for struct kinfo_proc
+      std::unique_ptr<char, decltype(&std::free)> buffer{sge_malloc(bufSize), &std::free};
+      if (buffer == nullptr) {
          DPRINTF("malloc() failed\n");
          DRETURN(-1);
       }
-      if (sysctl(mib, 4, procs, &bufSize, nullptr, 0) < 0) {
+      if (sysctl(mib, 4, buffer.get(), &bufSize, nullptr, 0) < 0) {
          DPRINTF("sysctl() failed(2)\n");
-         sge_free(&procs);
          DRETURN(-1);
       }
-      procs_begin = procs;
+      auto *procs = reinterpret_cast<struct kinfo_proc *>(buffer.get());
       nprocs = bufSize/sizeof(struct kinfo_proc);
       
-      for (; nprocs >= 0; nprocs--, procs++) {
+      for (; nprocs > 0; nprocs--, procs++) {
          for (curr=job_list.next; curr != &job_list; curr=curr->next) {
             job_elem = LNK_DATA(curr, job_elem_t, link);
 
@@ -611,7 +609,6 @@ static int psRetrieveOSJobData() {
             }
          }
       }
-      sge_free(&procs_begin);
    }
 #endif
 
