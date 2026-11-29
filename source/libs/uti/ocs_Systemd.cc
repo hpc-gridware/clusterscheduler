@@ -69,6 +69,7 @@ namespace ocs::uti {
 #include "sge_bootstrap_env.h"
 #include "sge_log.h"
 #include "sge_rmon_macros.h"
+#include "sge_stdlib.h"
 #include "sge_time.h"
 
 #include "msg_utilib.h"
@@ -1760,12 +1761,14 @@ namespace ocs::uti {
          DRETURN(false);
       }
 
-      // encode the object path
-      char *path = nullptr;
-      if (unit.empty()) {
-         path = strdup("/org/freedesktop/systemd1");
-      } else {
-         int r = sd_bus_path_encode_func("/org/freedesktop/systemd1/unit", unit.c_str(), &path);
+      // encode the object path; sd_bus_path_encode() allocates it with malloc(), it is released with free()
+      ocs::uti::c_ptr<char> encoded_path;
+      const char *path = "/org/freedesktop/systemd1";
+      if (!unit.empty()) {
+         char *raw_path = nullptr;
+         int r = sd_bus_path_encode_func("/org/freedesktop/systemd1/unit", unit.c_str(), &raw_path);
+         encoded_path.reset(raw_path);
+         path = encoded_path.get();
          if (r < 0) {
             sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_ENCODE_PATH_SIS, unit.c_str(), r, strerror(-r));
             ret = false;
@@ -1816,8 +1819,6 @@ namespace ocs::uti {
          sd_bus_error_free_func(&error);
       }
 
-      free(path); // free the encoded path
-
       DRETURN(ret);
    }
 
@@ -1852,9 +1853,10 @@ namespace ocs::uti {
          DRETURN(false);
       }
 
-      // encode the object path
-      char *path = nullptr;
-      int r = sd_bus_path_encode_func("/org/freedesktop/systemd1/unit", unit.c_str(), &path);
+      // encode the object path; sd_bus_path_encode() allocates it with malloc(), it is released with free()
+      char *raw_path = nullptr;
+      int r = sd_bus_path_encode_func("/org/freedesktop/systemd1/unit", unit.c_str(), &raw_path);
+      const ocs::uti::c_ptr<char> path{raw_path};
       if (r < 0) {
          sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_ENCODE_PATH_SIS, unit.c_str(), r, strerror(-r));
          ret = false;
@@ -1868,7 +1870,7 @@ namespace ocs::uti {
          sd_bus_error error = SD_BUS_ERROR_NULL;
          std::string full_interface = "org.freedesktop.systemd1." + interface;   // e.g. "org.freedesktop.systemd1.Unit"
          r = sd_bus_get_property_func(bus, "org.freedesktop.systemd1",           // service to contact
-                                      path,                                      // object path
+                                      path.get(),                                // object path
                                       full_interface.c_str(),                    // interface name
                                       property.c_str(),                          // property name
                                       &error,                                    // object to return error in
@@ -1903,8 +1905,6 @@ namespace ocs::uti {
          sd_bus_message_unref_func(m);
          sd_bus_error_free_func(&error);
       }
-
-      free(path); // free the encoded path
 
       DRETURN(ret);
    }

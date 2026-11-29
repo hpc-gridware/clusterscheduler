@@ -1150,10 +1150,8 @@ static void write_builtin_ijs_connection_data_to_job_object(
    // In case of TLS encryption, send the credentials to the shepherd
 #if defined(OCS_WITH_OPENSSL)
    if (com_handle->ssl_server_context != nullptr) {
-      // get_cert() returns sge_malloc'd memory
-      const ocs::uti::c_ptr<const char> cred{com_handle->ssl_server_context->get_cert()};
-      if (cred != nullptr) {
-         job.set<JB_cred>(cred.get());
+      if (const auto cred = com_handle->ssl_server_context->get_cert(); cred) {
+         job.set<JB_cred>(cred->c_str());
       }
    }
 #endif
@@ -1292,15 +1290,12 @@ static int do_qrsh_reconnect(const char *job_id_str,
    // QI_DO_RECONNECT) as a single ST_name element; absent in non-TLS mode.
 #if defined(OCS_WITH_OPENSSL)
    if (comm_handle->ssl_server_context != nullptr) {
-      // get_cert() returns sge_malloc'd memory
-      ocs::uti::c_ptr<const char> cred{comm_handle->ssl_server_context->get_cert()};
-      if (cred != nullptr) {
+      if (const auto cred = comm_handle->ssl_server_context->get_cert(); cred) {
          auto cred_list = ocs::tom::ListPtr<ocs::tom::ST>::create("reconnect cred");
          auto cred_ep = ocs::tom::ElementPtr<ocs::tom::ST>::create();
-         cred_ep->set<ST_name>(cred.get());
+         cred_ep->set<ST_name>(cred->c_str());
          cred_list->push_back(std::move(cred_ep));
          idep.set<ID_user_list>(std::move(cred_list));
-         cred.reset();
       }
    }
 #endif

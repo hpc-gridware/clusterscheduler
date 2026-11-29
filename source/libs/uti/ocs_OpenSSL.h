@@ -28,6 +28,7 @@
 #endif
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -299,7 +300,7 @@ namespace ocs::uti {
           * @return the `SSL_CTX`; owned by this object, do not free it
           */
          SSL_CTX *get_SSL_CTX() { return ssl_ctx; }
-         const char *get_cert() const;
+         std::optional<std::string> get_cert() const;
 
          /**
           * @brief Path of the certificate file this context was built from

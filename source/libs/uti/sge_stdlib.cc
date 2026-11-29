@@ -199,6 +199,7 @@ int sge_putenv(const char *var) {
       return 0;
    }
 
+   // C memory on purpose: putenv() makes the copy part of the environment, it is never released
    duplicate = strdup(var);
 
    if (duplicate == nullptr) {
@@ -243,47 +244,14 @@ int sge_setenv(const char *name, const char *value) {
 /**
  * @brief Unset environment variable
  *
- * Some architectures doesn't support unsetenv(), sge_unsetenv() is used
- * to unset an environment variable.
+ * Wrapper around unsetenv().
  *
- * @param varName name of envirionment variable
+ * @param varName name of environment variable
  *
  * @note MT-NOTE: sge_unsetenv() is not MT safe
  */
 void sge_unsetenv(const char *varName) {
-#ifdef USE_SGE_UNSETENV
-   extern char **environ;
-   char* searchString = nullptr;
-
-   if (varName != nullptr) {
-      size_t length = (strlen(varName) + 2) * sizeof(char);
-      searchString = malloc(length);
-      if (searchString != nullptr) {
-         bool found = false;
-         int i;
-         snprintf(searchString, length, "%s=", varName);
-         
-         /* At first we have to search the index of varName */
-         for (i=0; i < ARG_MAX && environ[i] != nullptr; i++) {
-            if (strstr(environ[i],searchString) != nullptr) {
-               found = true;
-               break;
-            }
-         }
-        
-         /* At second we remove varName by copying varName+1 to varName */ 
-         if (found) {
-            for (; i < ARG_MAX-1 && environ[i] != nullptr; i++) {
-               environ[i] = environ[i+1];
-            }
-            environ[i] = nullptr;
-         }
-         sge_free(&searchString);
-      }
-   }
-#else
    unsetenv(varName);
-#endif
 }
 
 

@@ -29,6 +29,7 @@
 #include "ocs_Topo.h"
 #include "sge.h"
 #include "sge_rmon_macros.h"
+#include "sge_stdlib.h"
 #include "sge_unistd.h"
 
 #include "sgeobj/ocs_TopologyString.h"
@@ -385,6 +386,12 @@ ocs::Topo::get_topology(std::string &str_topology) {
 
 std::vector<ocs::Topo::CpuKind::LetterBitmap> ocs::Topo::CpuKind::cpu_kinds;
 
+/**
+ * @brief Ask hwloc which CPU kinds are present and assign each a letter
+ *
+ * Fills #cpu_kinds with one letter and cpuset per kind, the most efficient kind gets `C`. The bitmaps are
+ * released by #release_data.
+ */
 void
 ocs::Topo::CpuKind::detect_via_hwloc() {
    DENTER(TOP_LAYER);
@@ -412,10 +419,11 @@ ocs::Topo::CpuKind::detect_via_hwloc() {
       int err = hwloc_cpukinds_get_info(topology, i, cpu_bitmap, &efficiency, &nr_infos, &info, 0);
       if (err == 0) {
          // Print CPU kind information for debugging
-         char *cpusets;
-         hwloc_bitmap_asprintf(&cpusets, cpu_bitmap);
-         DPRINTF("CPU-Type #%u: efficiency=%d,cpuset=%s\n", i, efficiency, cpusets);
-         free(cpusets);
+         char *cpusets_raw = nullptr;
+         hwloc_bitmap_asprintf(&cpusets_raw, cpu_bitmap);
+         // hwloc allocates the string with malloc(), it is released with free()
+         const ocs::uti::c_ptr<char> cpusets{cpusets_raw};
+         DPRINTF("CPU-Type #%u: efficiency=%d,cpuset=%s\n", i, efficiency, cpusets.get());
 
          // This would give more details like: Max-Frequency, Base-Frequency, LinuxCapacity => Core Type
          // Increate the letter for the core type only if the LinuxCapacity increased by at least 5%
@@ -451,9 +459,12 @@ ocs::Topo::CpuKind::detect_via_hwloc() {
 
          // Add the CPU kind to the list
          cpu_kinds.emplace_back(letter, cpu_bitmap);
-
+      } else {
+         // the bitmap is only kept for a kind hwloc could describe
+         hwloc_bitmap_free(cpu_bitmap);
       }
    }
+   DRETURN_VOID;
 }
 
 void ocs::Topo::CpuKind::release_data() {

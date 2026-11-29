@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <csignal>
+#include <cstdlib>
 #include <exception>
 #include <iostream>
 #include <ranges>
@@ -108,7 +109,8 @@ ocs::TerminationManager::get_stacktrace(bool demangle_names, int skip_frames) {
    const int bt_size = backtrace(bt_addresses, bt_max_size);
 
    // translate addresses into strings of the form filename(function+address)
-   char **bt_symbols = backtrace_symbols(bt_addresses, bt_size);
+   // backtrace_symbols() returns one malloc() block holding the array and the strings, released with free()
+   const ocs::uti::c_ptr<char *> bt_symbols{backtrace_symbols(bt_addresses, bt_size)};
    if (bt_symbols == nullptr) {
       return "";
    }
@@ -116,9 +118,10 @@ ocs::TerminationManager::get_stacktrace(bool demangle_names, int skip_frames) {
    // raw output or demangled function names?
    if (demangle_names) {
       size_t fnc_size = 256;
-      auto fnc_name = static_cast<char *>(sge_malloc(fnc_size)); // IMPORTANT: use sge_malloc() instead of new. __cxa_demangle() might realloc() the buffer
+      // C memory, not new: __cxa_demangle() might realloc() the buffer. Plain malloc(), not sge_malloc(), whose
+      // out-of-memory abort would come back here for the stack trace.
+      ocs::uti::c_ptr<char> fnc_name{static_cast<char *>(malloc(fnc_size))};
       if (fnc_name == nullptr) {
-         sge_free(&bt_symbols);
          return "";
       }
 
@@ -132,7 +135,7 @@ ocs::TerminationManager::get_stacktrace(bool demangle_names, int skip_frames) {
 
          // find parentheses and +address offset surrounding the mangled name: ./file(function+0xXXXX) [0xXXXXXXXX]
          // 0x8217e7e2c <_fini+0x8213a7c30> at /lib/libthr.so.3
-         for (char *p = bt_symbols[i]; *p; ++p) {
+         for (char *p = bt_symbols.get()[i]; *p; ++p) {
             if (*p == '(') {
                begin_name = p;
             } else if (*p == '+') {
@@ -158,33 +161,30 @@ ocs::TerminationManager::get_stacktrace(bool demangle_names, int skip_frames) {
 
             // demangle the function name
             int status;
-            char* ret = abi::__cxa_demangle(begin_name, fnc_name, &fnc_size, &status);
+            char *ret = abi::__cxa_demangle(begin_name, fnc_name.get(), &fnc_size, &status);
             if (status == 0) {
-               // ret might be realloc()-ed buffer
-               fnc_name = ret;
-               ss << bt_symbols[i] << " : " << fnc_name << " " << " +" << begin_offset << " => " << begin_addr;
+               // ret might be a realloc()-ed buffer, the old one is released by realloc() then
+               [[maybe_unused]] char *old_buffer = fnc_name.release();
+               fnc_name.reset(ret);
+               ss << bt_symbols.get()[i] << " : " << fnc_name.get() << " " << " +" << begin_offset << " => "
+                  << begin_addr;
             } else {
                // un-demangled name is better that nothing
-               ss << bt_symbols[i] << " : " << begin_name << " " << " +" << begin_offset << " => " << begin_addr;
+               ss << bt_symbols.get()[i] << " : " << begin_name << " " << " +" << begin_offset << " => "
+                  << begin_addr;
             }
          } else {
             // couldn't parse the line? print the original line.
-            ss << bt_symbols[i];
+            ss << bt_symbols.get()[i];
          }
          ss << std::endl;
       }
-
-      // free the function name buffer
-      sge_free(&fnc_name);
    } else {
       // unmodified stacktrace
       for (int i = std::max(skip_frames, 0); i < bt_size; i++) {
-         ss << bt_symbols[i] << std::endl;
+         ss << bt_symbols.get()[i] << std::endl;
       }
    }
-
-   // free the bt buffer
-   sge_free(&bt_symbols);
 #endif
 
    return ss.str();

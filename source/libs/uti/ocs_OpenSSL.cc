@@ -1955,29 +1955,25 @@ namespace ocs::uti {
     * 1. Gets the X.509 certificate from the SSL_CTX
     * 2. Creates a memory BIO
     * 3. Writes the certificate to the BIO in PEM format
-    * 4. Reads the PEM data into a newly allocated string
+    * 4. Reads the PEM data into a string
     *
-    * @return Newly allocated string containing the PEM-encoded certificate,
-    *         or nullptr if no certificate is available or on error
-    *
-    * @note Caller is responsible for freeing the returned string using sge_free().
-    * @note The returned string is null-terminated and suitable for transmission or display.
+    * @return the PEM-encoded certificate, or std::nullopt if no certificate is available or on error
     */
-   const char *OpenSSL::OpenSSLContext::get_cert() const {
+   std::optional<std::string> OpenSSL::OpenSSLContext::get_cert() const {
       DENTER(TOP_LAYER);
-      char *ret = nullptr;
+      std::optional<std::string> ret;
 
       X509 *cert = SSL_CTX_get0_certificate_func(ssl_ctx);
       if (cert != nullptr) {
          BIO *bio = BIO_new_func(BIO_s_mem_func());
          if (bio != nullptr) {
             if (PEM_write_bio_X509_func(bio, cert) > 0) {
-               size_t size = BIO_number_written_func(bio);
-               ret = sge_malloc(size + 1);
-               if (ret != nullptr) {
-                  memset(ret, 0, size + 1);
-                  BIO_read_func(bio, ret, static_cast<int>(size));
-               }
+               const size_t size = BIO_number_written_func(bio);
+               std::string pem(size, '\0');
+               const int read = BIO_read_func(bio, pem.data(), static_cast<int>(size));
+               // keep only what was read, like the former zero filled C string did up to its first '\0'
+               pem.resize(read > 0 ? static_cast<size_t>(read) : 0);
+               ret = std::move(pem);
             }
             BIO_free_func(bio);
          }
