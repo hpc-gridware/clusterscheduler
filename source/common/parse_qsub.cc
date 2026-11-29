@@ -2433,16 +2433,13 @@ static ocs::tom::ListPtr<ocs::tom::VA> var_list_parse_from_environment(char **en
    for (; *envp; envp++) {
       struct saved_vars_s *context = nullptr;
 
-      char *env_entry = sge_strdup(nullptr, *envp);
-      SGE_ASSERT((env_entry));
-
-      char *env_name = sge_strtok_r(env_entry, "=", &context);
+      // sge_strtok_r() tokenises its own copy of the entry, the environment stays untouched
+      char *env_name = sge_strtok_r(*envp, "=", &context);
       // sge_strtok_r() returns nullptr for an all-delimiter entry (e.g. "="),
       // which the old SGE_ASSERT turned into an abort / NULL deref on a crafted
       // ambient environment (CS-2350, CWE-476/CWE-617). Skip such a nameless
       // entry instead of crashing the whole -V parse.
       if (env_name == nullptr) {
-         sge_free(&env_entry);
          sge_free_saved_vars(context);
          continue;
       }
@@ -2453,7 +2450,6 @@ static ocs::tom::ListPtr<ocs::tom::VA> var_list_parse_from_environment(char **en
 
       char *env_description = sge_strtok_r((char *) 0, "\0", &context);
       ep.set<VA_value>(env_description);
-      sge_free(&env_entry);
       sge_free_saved_vars(context);
    }
 

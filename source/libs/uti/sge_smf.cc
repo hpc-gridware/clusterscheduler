@@ -47,8 +47,11 @@
 #include <dlfcn.h>
 #include <pthread.h>
 
+#include <string>
+
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_smf.h"
+#include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
 #include "uti/sge_log.h"
 #include "uti/sge_uidgid.h"
@@ -126,6 +129,8 @@ typedef enum scf_error {
 static int libsLoaded             = -1;
 static int libscfLoaded           = -1;
 static int libcontractLoaded      = -1;
+/// copy of $SMF_FMRI, made once and never destroyed (other threads may still read FMRI at exit)
+static std::string *fmri_copy     = nullptr;
 static char *FMRI                 = nullptr;
 static int useSMF                 = -1;
 
@@ -424,7 +429,8 @@ static void init_fmri() {
    char *temp = getenv("SMF_FMRI");
    /* We explicitly check the fmri for valid service names */
    if (temp && is_valid_sge_fmri(temp)) {
-      FMRI = sge_strdup(nullptr, temp);
+      fmri_copy = ocs::uti::create<std::string>(temp);
+      FMRI = fmri_copy->data();
       DPRINTF("init_fmri() - FMRI set to %s\n", (FMRI == nullptr) ? "nullptr" : FMRI);
    }
    DRETURN_VOID;

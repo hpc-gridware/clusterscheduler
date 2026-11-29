@@ -498,38 +498,33 @@ static int split_command(char *command, char ***cmdargs) {
  * `shlex.quote`, etc.
  *
  * Worst-case length: every input char becomes `'\''` (4 chars), plus the
- * outer opening/closing `'`, plus a NUL → 4n + 3.
+ * outer opening/closing `'` → 4n + 2.
  *
  * CS-2153: required so that `qrsh -b y` invocations whose argv contains spaces
  * or shell metacharacters (e.g. `qrsh -b y /bin/sh -c "echo a; echo b"`)
  * preserve the original word boundaries when join_command rebuilds the command
  * string for `bash -c`.
  *
- * @return A freshly allocated, NUL-terminated buffer; caller must `sge_free` it.
- *   Returns nullptr on allocation failure.
+ * @param arg the argument to quote, nullptr is quoted like an empty string
+ * @return the quoted argument
  */
-static char *shell_quote(const char *arg) {
+static std::string shell_quote(const char *arg) {
    if (arg == nullptr) {
       arg = "";
    }
-   size_t in_len = strlen(arg);
-   char *buf = sge_malloc(4 * in_len + 3);
-   if (buf == nullptr) {
-      return nullptr;
-   }
-   char *p = buf;
-   *p++ = '\'';
+   std::string quoted;
+   quoted.reserve(4 * strlen(arg) + 2);
+   quoted += '\'';
    for (const char *s = arg; *s != '\0'; s++) {
       if (*s == '\'') {
          /* end run, escape literal quote, restart run */
-         *p++ = '\''; *p++ = '\\'; *p++ = '\''; *p++ = '\'';
+         quoted += "'\\''";
       } else {
-         *p++ = *s;
+         quoted += *s;
       }
    }
-   *p++ = '\'';
-   *p = '\0';
-   return buf;
+   quoted += '\'';
+   return quoted;
 }
 
 /**
@@ -556,58 +551,27 @@ static char *shell_quote(const char *arg) {
  * still tokenises wrong under bash.  That edge case was also broken
  * pre-CS-2153 and is far rarer than the shell-line case.
  *
- * @return Freshly allocated, NUL-terminated command string. Caller owns it.
- *   Returns nullptr on allocation failure.
+ * @param argc number of arguments in @p argv, at least 1 (the caller exits before on 0)
+ * @param argv the arguments, a nullptr element is joined like an empty string
+ * @return the command string, empty when @p argc is not positive
  */
-static char *join_command(int argc, char **argv) {
+static std::string join_command(const int argc, char **argv) {
+   std::string buffer;
    if (argc <= 0) {
-      return nullptr;
+      return buffer;
    }
 
    const bool quote_args = (argc > 1);
-
-   char **prepared = (char **)sge_malloc(argc * sizeof(char *));
-   if (prepared == nullptr) {
-      return nullptr;
-   }
-   size_t length = 0;
    for (int i = 0; i < argc; i++) {
+      if (i > 0) {
+         buffer += ' ';
+      }
       if (quote_args) {
-         prepared[i] = shell_quote(argv[i]);
+         buffer += shell_quote(argv[i]);
       } else {
-         prepared[i] = sge_strdup(nullptr, argv[i] != nullptr ? argv[i] : "");
+         buffer += argv[i] != nullptr ? argv[i] : "";
       }
-      if (prepared[i] == nullptr) {
-         for (int j = 0; j < i; j++) {
-            sge_free(&prepared[j]);
-         }
-         sge_free(&prepared);
-         return nullptr;
-      }
-      length += strlen(prepared[i]);
    }
-   /* (argc - 1) separating spaces plus a NUL terminator */
-   length += argc;
-
-   char *buffer = sge_malloc(length * sizeof(char));
-   if (buffer == nullptr) {
-      for (int i = 0; i < argc; i++) {
-         sge_free(&prepared[i]);
-      }
-      sge_free(&prepared);
-      return nullptr;
-   }
-
-   strcpy(buffer, prepared[0]);
-   for (int i = 1; i < argc; i++) {
-      strcat(buffer, " ");
-      strcat(buffer, prepared[i]);
-   }
-
-   for (int i = 0; i < argc; i++) {
-      sge_free(&prepared[i]);
-   }
-   sge_free(&prepared);
 
    return buffer;
 }
@@ -684,6 +648,8 @@ static int startJob(char *command, char *wrapper, int noshell) {
       int cmdargc;
       char **cmdargs = nullptr;
       int i;
+      // the shell's -c argument, must live until execvp()
+      std::string joined_command;
 
       if(!write_pid_file(getpid())) {
          exit(EXIT_FAILURE);
@@ -735,7 +701,8 @@ static int startJob(char *command, char *wrapper, int noshell) {
             cmd = shell;
             args[argc++] = sge_basename(shell, '/');
             args[argc++] = "-c";
-            args[argc++] = join_command(cmdargc, cmdargs);
+            joined_command = join_command(cmdargc, cmdargs);
+            args[argc++] = joined_command.c_str();
          }
       } else {
          cmd = wrapper;
