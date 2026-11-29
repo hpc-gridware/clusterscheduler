@@ -1443,6 +1443,8 @@ void job_check_correct_id_sublists(const ocs::tom::Element<ocs::tom::JB> job,
  * The function should be used in any code that outputs ids, e.g.
  * in error strings to ensure we have the same output format
  * everywhere. If the ja_task_id is 0, only the job id is output.
+ * The formats are plain format strings, not messages: they are never translated, and a
+ * message lookup per call is measurable in the scheduler (CS-3266).
  *
  * @param job_id the job id
  * @param ja_task_id the ja task id or 0 to output only job_id
@@ -1461,12 +1463,12 @@ const char *job_get_id_string(uint32_t job_id, uint32_t ja_task_id,
       sge_dstring_sprintf(buffer, "");
    } else {
       if (ja_task_id == 0) {
-         sge_dstring_sprintf(buffer, MSG_JOB_JOB_ID_U, job_id);
+         sge_dstring_sprintf(buffer, sge_u32, job_id);
       } else {
          if (pe_task_id == nullptr) {
-            sge_dstring_sprintf(buffer, MSG_JOB_JOB_JATASK_ID_UU, job_id, ja_task_id);
+            sge_dstring_sprintf(buffer, sge_u32 "." sge_u32, job_id, ja_task_id);
          } else {
-            sge_dstring_sprintf(buffer, MSG_JOB_JOB_JATASK_PETASK_ID_UUS, job_id, ja_task_id, pe_task_id);
+            sge_dstring_sprintf(buffer, sge_u32 "." sge_u32 " task " SFN, job_id, ja_task_id, pe_task_id);
          }
       }
    }
