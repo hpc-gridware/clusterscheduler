@@ -186,11 +186,7 @@ static const int job_nm[] = {
         JB_jobshare,
         JB_pe_range,
         JB_nppri,
-        JB_urg,
-        JB_nurg,
-        JB_dlcontr,
-        JB_wtcontr,
-        JB_rrcontr,
+        JB_urgency,
         JB_soft_wallclock_gmt,
         JB_hard_wallclock_gmt,
         JB_reserve,
@@ -202,7 +198,7 @@ static const int job_nm[] = {
 
 static const int jat_nm[] = {
         JAT_task_number,
-        JAT_tix,
+        JAT_tickets,
         JAT_state,
         JAT_fshare,
         JAT_status,
@@ -214,12 +210,6 @@ static const int jat_nm[] = {
         JAT_hold,
         JAT_granted_destin_identifier_list,
         JAT_master_queue,
-        JAT_oticket,
-        JAT_fticket,
-        JAT_sticket,
-        JAT_share,
-        JAT_prio,
-        JAT_ntix,
         JAT_wallclock_limit,
         JAT_granted_resources_list
 };

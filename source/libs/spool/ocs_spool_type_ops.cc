@@ -72,7 +72,7 @@ namespace {
       LDR_Field, QRL_Field, CCT_Field, CQU_Field, SCT_Field, REF_Field, RQS_Field, RQR_Field,
       RQRF_Field, RQRL_Field, RQL_Field, AR_Field, ARA_Field, ACK_Field, EVR_Field, JSV_Field,
       RTIC_Field, PRO_Field, GR_Field, BN_Field, TEST_Field, PACK_Field, SPP_Field, RL_Field,
-      HM_Field, CX_Field>;
+      HM_Field, CX_Field, JUR_Field, JTIX_Field>;
 
    /* *INDENT-ON* */
 

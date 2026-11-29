@@ -51,6 +51,7 @@
 #include "uti/sge_time.h"
 #include "uti/sge_stdlib.h"
 
+#include "sgeobj/ocs_PriorityData.h"
 #include "sgeobj/ocs_Job.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_centry_rsmap.h"
@@ -1334,10 +1335,10 @@ select_assign_debit(ocs::tom::ListPtr<ocs::tom::QU> &queue_list, ocs::tom::ListP
          double job_otickets_per_slot;
          double job_stickets_per_slot;
 
-         job_tickets_per_slot = (double) ja_task.get<JAT_tix>() / a.slots;
-         job_ftickets_per_slot = (double) ja_task.get<JAT_fticket>() / a.slots;
-         job_otickets_per_slot = (double) ja_task.get<JAT_oticket>() / a.slots;
-         job_stickets_per_slot = (double) ja_task.get<JAT_sticket>() / a.slots;
+         job_tickets_per_slot = (double) ocs_ja_task_get_tickets<JTIX_tix>(ja_task) / a.slots;
+         job_ftickets_per_slot = (double) ocs_ja_task_get_tickets<JTIX_fticket>(ja_task) / a.slots;
+         job_otickets_per_slot = (double) ocs_ja_task_get_tickets<JTIX_oticket>(ja_task) / a.slots;
+         job_stickets_per_slot = (double) ocs_ja_task_get_tickets<JTIX_sticket>(ja_task) / a.slots;
 
          for (const auto granted_el : *a.gdil) {
             uint32_t granted_slots = granted_el.get<JG_slots>();
@@ -1346,7 +1347,7 @@ select_assign_debit(ocs::tom::ListPtr<ocs::tom::QU> &queue_list, ocs::tom::ListP
             granted_el.set<JG_fticket>(job_ftickets_per_slot * granted_slots);
             granted_el.set<JG_sticket>(job_stickets_per_slot * granted_slots);
          }
-         *total_running_job_tickets += ja_task.get<JAT_tix>();
+         *total_running_job_tickets += ocs_ja_task_get_tickets<JTIX_tix>(ja_task);
       }
 
       if (a.pe) {

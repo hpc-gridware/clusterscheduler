@@ -790,6 +790,18 @@
          "fieldPrefix": "CX",
          "nameSpec": "job",
          "size_in_basic_units": 2
+      },
+      {
+         "className": "JobUrgency",
+         "fieldPrefix": "JUR",
+         "nameSpec": "job",
+         "size_in_basic_units": 2
+      },
+      {
+         "className": "TaskTickets",
+         "fieldPrefix": "JTIX",
+         "nameSpec": "ja_task",
+         "size_in_basic_units": 2
       }
    ]
 }

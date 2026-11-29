@@ -196,6 +196,12 @@ target_include_directories(test_sgeobj_priority_key PRIVATE "./")
 target_link_libraries(test_sgeobj_priority_key PRIVATE sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_sgeobj_priority_key COMMAND test_sgeobj_priority_key)
 
+# CS-913: the job urgency and task tickets sub-objects and their accessors
+add_executable(test_sgeobj_priority_data test_sgeobj_priority_data.cc)
+target_include_directories(test_sgeobj_priority_data PRIVATE "./")
+target_link_libraries(test_sgeobj_priority_data PRIVATE sgeobj tom comm commlists uti ${SGE_LIBS})
+add_test(NAME test_sgeobj_priority_data COMMAND test_sgeobj_priority_data)
+
 if (INSTALL_SGE_TEST)
    install(TARGETS test_sgeobj_eval_expression DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sgeobj_performance DESTINATION testbin/${SGE_ARCH})
@@ -228,4 +234,5 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_sgeobj_jsv DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sgeobj_path_alias DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sgeobj_priority_key DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_sgeobj_priority_data DESTINATION testbin/${SGE_ARCH})
 endif ()

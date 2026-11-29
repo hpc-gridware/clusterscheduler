@@ -42,6 +42,7 @@
 
 #include "comm/commlib.h"
 
+#include "sgeobj/ocs_PriorityData.h"
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/ocs_PriorityKey.h"
 #include "sgeobj/parse.h"
@@ -644,14 +645,15 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
    {
       if (typeid(report_handler) == typeid(ocs::QHostViewXML) || print_jobid) {
          report_handler.job_value(os, jid, "{:<7.5f} ", "priority",
-                                  ocs_priority_key_normalized(jatep.get<JAT_prio>()));
+                                  ocs_priority_key_normalized(ocs_ja_task_get_tickets<JTIX_prio>(jatep)));
       } else {
          report_handler.job_value(os, jid, std::string(7 + 1, ' ').c_str(), nullptr, nullptr);
       }
 
       if (sge_pri || sge_urg) {
          if (print_jobid) {
-            report_handler.job_value(os, jid, "{:<7.5f} ", "nurg", ocs_priority_key_normalized(job.get<JB_nurg>()));
+            report_handler.job_value(os, jid, "{:<7.5f} ", "nurg",
+                                     ocs_priority_key_normalized(ocs_job_get_urgency<JUR_nurg>(job)));
          } else {
             report_handler.job_value(os, jid, std::string(7 + 1, ' ').c_str(), nullptr, nullptr);
          }
@@ -667,10 +669,9 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
 
       if (sge_pri || sge_ext) {
          if (print_jobid) {
-            // reads a field of the array task from the job, as it always did; the raw access keeps that
-            // behaviour, the typed one would not compile (qhost never sets these columns, see full_listing)
-            report_handler.job_value(os, jid, "{:<7.5f} ", "ntix", ocs_priority_key_normalized(
-                                        ocs::tom::get<JAT_ntix>(static_cast<const ocs::tom::ElementData *>(job))));
+            // the normalized tickets of the task (qhost never sets these columns, see full_listing)
+            report_handler.job_value(os, jid, "{:<7.5f} ", "ntix",
+                                     ocs_priority_key_normalized(ocs_ja_task_get_tickets<JTIX_ntix>(jatep)));
          } else {
             report_handler.job_value(os, jid, std::string(7 + 1, ' ').c_str(), nullptr, nullptr);
          }
@@ -688,10 +689,10 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
                report_handler.job_value(os, jid, value > OCS_PRIORITY_KEY_URGENCY_FIXED_MAX ? "{:<8.3g} " : "{:<8.0f} ",
                                         name, value);
             };
-            urgency_value("urg", job.get<JB_urg>());
-            urgency_value("rrcontr", job.get<JB_rrcontr>());
-            urgency_value("wtcontr", job.get<JB_wtcontr>());
-            urgency_value("dlcontr", job.get<JB_dlcontr>());
+            urgency_value("urg", ocs_job_get_urgency<JUR_urg>(job));
+            urgency_value("rrcontr", ocs_job_get_urgency<JUR_rrcontr>(job));
+            urgency_value("wtcontr", ocs_job_get_urgency<JUR_wtcontr>(job));
+            urgency_value("dlcontr", ocs_job_get_urgency<JUR_dlcontr>(job));
          } else {
             report_handler.job_value(os, jid, std::string(4 * (8 + 1), ' ').c_str(), nullptr, nullptr);
          }
@@ -885,10 +886,10 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
             }
          }
       } else {
-         tickets = static_cast<u_long>(ocs_priority_key_tickets(jatep.get<JAT_tix>()));
-         otickets = static_cast<u_long>(ocs_priority_key_tickets(jatep.get<JAT_oticket>()));
-         ftickets = static_cast<u_long>(ocs_priority_key_tickets(jatep.get<JAT_fticket>()));
-         stickets = static_cast<u_long>(ocs_priority_key_tickets(jatep.get<JAT_sticket>()));
+         tickets = static_cast<u_long>(ocs_priority_key_tickets(ocs_ja_task_get_tickets<JTIX_tix>(jatep)));
+         otickets = static_cast<u_long>(ocs_priority_key_tickets(ocs_ja_task_get_tickets<JTIX_oticket>(jatep)));
+         ftickets = static_cast<u_long>(ocs_priority_key_tickets(ocs_ja_task_get_tickets<JTIX_fticket>(jatep)));
+         stickets = static_cast<u_long>(ocs_priority_key_tickets(ocs_ja_task_get_tickets<JTIX_sticket>(jatep)));
       }
 
       /* report jobs dynamic scheduling attributes */
@@ -901,7 +902,8 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
          report_handler.job_value(os, jid, "{:<5.5d} ", nullptr, otickets);
          report_handler.job_value(os, jid, "{:<5.5d} ", nullptr, ftickets);
          report_handler.job_value(os, jid, "{:<5.5d} ", nullptr, stickets);
-         report_handler.job_value(os, jid, "{:<5.2f} ", nullptr, ocs_priority_key_share(jatep.get<JAT_share>()));
+         report_handler.job_value(os, jid, "{:<5.2f} ", nullptr,
+                                  ocs_priority_key_share(ocs_ja_task_get_tickets<JTIX_share>(jatep)));
       } else {
          report_handler.job_value(os, jid, "{:5s} ", nullptr, "NA");
          report_handler.job_value(os, jid, "{:5s} ", nullptr, "NA");

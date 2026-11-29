@@ -32,6 +32,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge.h"
 
+#include "sgeobj/ocs_PriorityData.h"
 #include "sgeobj/ocs_BindingIo.h"
 #include "sgeobj/ocs_Job.h"
 #include "sgeobj/ocs_PriorityKey.h"
@@ -410,21 +411,21 @@ void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::
    const bool sge_time = !sge_ext | tsk_ext | sge_urg | sge_pri;
 
    // the views format the visible value (key) of the priority values, so all formats show the same (CS-913)
-   summary.nprior = ocs_priority_key_normalized(jatep.get<JAT_prio>());
+   summary.nprior = ocs_priority_key_normalized(ocs_ja_task_get_tickets<JTIX_prio>(jatep));
    if (sge_pri || sge_urg) {
-      summary.nurg = ocs_priority_key_normalized(job.get<JB_nurg>());
+      summary.nurg = ocs_priority_key_normalized(ocs_job_get_urgency<JUR_nurg>(job));
    }
    if (sge_pri) {
       summary.nppri = ocs_priority_key_normalized(job.get<JB_nppri>());
    }
    if (sge_pri || sge_ext) {
-      summary.ntckts = ocs_priority_key_normalized(jatep.get<JAT_ntix>());
+      summary.ntckts = ocs_priority_key_normalized(ocs_ja_task_get_tickets<JTIX_ntix>(jatep));
    }
    if (sge_urg) {
-      summary.urg = ocs_priority_key_urgency(job.get<JB_urg>());
-      summary.rrcontr = ocs_priority_key_urgency(job.get<JB_rrcontr>());
-      summary.wtcontr = ocs_priority_key_urgency(job.get<JB_wtcontr>());
-      summary.dlcontr = ocs_priority_key_urgency(job.get<JB_dlcontr>());
+      summary.urg = ocs_priority_key_urgency(ocs_job_get_urgency<JUR_urg>(job));
+      summary.rrcontr = ocs_priority_key_urgency(ocs_job_get_urgency<JUR_rrcontr>(job));
+      summary.wtcontr = ocs_priority_key_urgency(ocs_job_get_urgency<JUR_wtcontr>(job));
+      summary.dlcontr = ocs_priority_key_urgency(ocs_job_get_urgency<JUR_dlcontr>(job));
    }
    if (sge_pri) {
       summary.priority = static_cast<int>(job.get<JB_priority>()) - BASE_PRIORITY;
@@ -526,7 +527,7 @@ void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::
       /* get tickets for job/slot */
 
       summary.override_tickets = job.get<JB_override_tickets>();
-      summary.share = ocs_priority_key_share(jatep.get<JAT_share>());
+      summary.share = ocs_priority_key_share(ocs_ja_task_get_tickets<JTIX_share>(jatep));
       if (sge_ext) {
          summary.is_queue_assigned = false;
       } else {
@@ -560,10 +561,10 @@ void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::
          }
       }
       else {
-         summary.tickets = static_cast<u_long>(ocs_priority_key_tickets(jatep.get<JAT_tix>()));
-         summary.otickets = static_cast<u_long>(ocs_priority_key_tickets(jatep.get<JAT_oticket>()));
-         summary.ftickets = static_cast<u_long>(ocs_priority_key_tickets(jatep.get<JAT_fticket>()));
-         summary.stickets = static_cast<u_long>(ocs_priority_key_tickets(jatep.get<JAT_sticket>()));
+         summary.tickets = static_cast<u_long>(ocs_priority_key_tickets(ocs_ja_task_get_tickets<JTIX_tix>(jatep)));
+         summary.otickets = static_cast<u_long>(ocs_priority_key_tickets(ocs_ja_task_get_tickets<JTIX_oticket>(jatep)));
+         summary.ftickets = static_cast<u_long>(ocs_priority_key_tickets(ocs_ja_task_get_tickets<JTIX_fticket>(jatep)));
+         summary.stickets = static_cast<u_long>(ocs_priority_key_tickets(ocs_ja_task_get_tickets<JTIX_sticket>(jatep)));
       }
 
    }

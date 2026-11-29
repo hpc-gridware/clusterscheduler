@@ -53,6 +53,7 @@
 
 #include "tom/ocs_Types.h"
 
+#include "sgeobj/ocs_PriorityData.h"
 #include "sgeobj/sge_schedd_conf.h"
 #include "sgeobj/sge_job.h"
 #include "sgeobj/sge_centry.h"
@@ -201,10 +202,10 @@ static void sge_urgency(uint64_t now, double *min_urgency, double *max_urgency,
       absolute_urgency = wtc + dtc + rrc; 
 
       /* store these values with the job */
-      jep.set<JB_dlcontr>(dtc);
-      jep.set<JB_rrcontr>(rrc);
-      jep.set<JB_wtcontr>(wtc);
-      jep.set<JB_urg>(absolute_urgency);
+      ocs_job_set_urgency<JUR_dlcontr>(jep, dtc);
+      ocs_job_set_urgency<JUR_rrcontr>(jep, rrc);
+      ocs_job_set_urgency<JUR_wtcontr>(jep, wtc);
+      ocs_job_set_urgency<JUR_urg>(jep, absolute_urgency);
 
       
       /* track min/max values */
@@ -223,7 +224,7 @@ static void sge_urgency(uint64_t now, double *min_urgency, double *max_urgency,
  * @brief Computes normalized urgency for job list
  *
  * The normalized urgency is determined for a list of jobs based on the
- * min/max urgency values passed and the JB_urg value of each job.
+ * min/max urgency values passed and the JUR_urg value of each job.
  *
  * @param job_list The job list
  * @param min_urgency minimum urgency value
@@ -236,9 +237,9 @@ static void sge_normalize_urgency(const ocs::tom::List<ocs::tom::JB> job_list, d
 
    DPRINTF("ASU min = %13.11f, ASU max = %13.11f\n", min_urgency, max_urgency);
    for (const auto jep : job_list) {
-      double asu = jep.get<JB_urg>();
+      double asu = ocs_job_get_urgency<JUR_urg>(jep);
       double nsu = sge_normalize_value(asu, min_urgency, max_urgency);
-      jep.set<JB_nurg>(nsu);
+      ocs_job_set_urgency<JUR_nurg>(jep, nsu);
    }
    DRETURN_VOID;
 }

@@ -435,12 +435,8 @@ bool ja_task_verify(const ocs::tom::ConstElement<ocs::tom::JAT> ja_task, ocs::to
     * TODO: JAT_scaled_usage_list,
     * TODO: JAT_reported_usage_list,
     * TODO: JAT_fshare,
-    * TODO: JAT_tix,
-    * TODO: JAT_oticket,
+    * TODO: JAT_tickets,
 
-    * TODO: JAT_fticket,
-    * TODO: JAT_sticket,
-    * TODO: JAT_share,
     * TODO: JAT_suitable,
     * TODO: JAT_task_list,
     * TODO: JAT_finished_task_list,
@@ -450,8 +446,6 @@ bool ja_task_verify(const ocs::tom::ConstElement<ocs::tom::JAT> ja_task, ocs::to
     * TODO: JAT_pe_object,
     * TODO: JAT_next_pe_task_id,
     * TODO: JAT_stop_initiate_time,
-    * TODO: JAT_prio,
-    * TODO: JAT_ntix,
 
     * TODO: JAT_message_list
     */

@@ -503,23 +503,14 @@ enum JB_Field {
     */
    JB_path_aliases,
    /**
-    * @brief Urgency
+    * @brief Job Urgency
     *
-    * SGEEE. Absolute static urgency importance. The admin can use arbitrary
-    * weighting factors in the formula used to determine this number. So any
-    * value is possible. Needed only when scheduling code is run.
+    * SGEEE. The urgency values of the job (JUR), computed by the scheduler and set
+    * with the ticket orders. Needed only when scheduling code is run. A job without
+    * the object has the urgency values 0 (CS-913).
     * Not spooled.
     */
-   JB_urg,
-   /**
-    * @brief Normalised Urgency
-    *
-    * SGEEE. Relative importance due to static urgency in the range between 0.0
-    * and 1.0. No need to make this a per task attribute as long as waiting time
-    * and deadline remain job attributes.
-    * Not spooled.
-    */
-   JB_nurg,
+   JB_urgency,
    /**
     * @brief Normalised Posix Priority
     *
@@ -529,34 +520,6 @@ enum JB_Field {
     * Not spooled.
     */
    JB_nppri,
-   /**
-    * @brief Relative Resource Contribution (?)
-    *
-    * SGEEE. Combined contribution to static urgency from all resources. This can
-    * be any value. Actually this is a property of job category. This field is
-    * needed only to provide it for diagnosis purposes it as per job information
-    * via GDI.
-    * Not spooled.
-    */
-   JB_rrcontr,
-   /**
-    * @brief Deadline Contribution
-    *
-    * SGEEE. Contribution to static urgency from waiting time. This can be any
-    * value. No need to make this a per task attribute as long as waiting time
-    * is a job attribute. Increases over time.
-    * Not spooled.
-    */
-   JB_dlcontr,
-   /**
-    * @brief Waiting Time Contribution
-    *
-    * SGEEE. Contribution to static urgency from waiting time. This can be any
-    * value. No need to make this a per task attribute as long as waiting time
-    * is a job attribute. Increases over time.
-    * Not spooled.
-    */
-   JB_wtcontr,
    /**
     * @brief Advance Reservation ID
     *
@@ -647,6 +610,7 @@ namespace ocs::tom {
    struct JAT;
    struct JRE;
    struct JRS;
+   struct JUR;
    struct MR;
    struct PA;
    struct PN;
@@ -751,12 +715,8 @@ namespace ocs::tom {
          {JB_hard_wallclock_gmt, "JB_hard_wallclock_gmt", FieldType::Uint64, Flag::Spool},
          {JB_override_tickets, "JB_override_tickets", FieldType::Uint32, Flag::Spool},
          {JB_path_aliases, "JB_path_aliases", FieldType::List, Flag::Spool},
-         {JB_urg, "JB_urg", FieldType::Double, Flag::None},
-         {JB_nurg, "JB_nurg", FieldType::Double, Flag::None},
+         {JB_urgency, "JB_urgency", FieldType::Object, Flag::None},
          {JB_nppri, "JB_nppri", FieldType::Double, Flag::None},
-         {JB_rrcontr, "JB_rrcontr", FieldType::Double, Flag::None},
-         {JB_dlcontr, "JB_dlcontr", FieldType::Double, Flag::None},
-         {JB_wtcontr, "JB_wtcontr", FieldType::Double, Flag::None},
          {JB_ar, "JB_ar", FieldType::Uint32, Flag::Spool},
          {JB_pty, "JB_pty", FieldType::Uint32, Flag::Spool},
          {JB_suspend_remote, "JB_suspend_remote", FieldType::Uint32, Flag::Spool},
@@ -950,6 +910,12 @@ namespace ocs::tom {
    template <>
    struct SubType<JB_path_aliases> {
       using type = PA;   ///< the sub-type
+   };
+
+   /** @brief JB_urgency holds elements of JUR */
+   template <>
+   struct SubType<JB_urgency> {
+      using type = JUR;   ///< the sub-type
    };
 
    /** @brief JB_binding holds elements of BN */

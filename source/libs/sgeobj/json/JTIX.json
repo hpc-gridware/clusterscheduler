@@ -1,0 +1,76 @@
+{
+   "className": "TaskTickets",
+   "summary": "Task Tickets",
+   "description": [
+      "The tickets and the priority the scheduler computes for an array task (JAT_tickets)",
+      "and sends to qmaster with the ticket orders. Not spooled.",
+      "A task without this object has the values 0."
+   ],
+   "fieldPrefix": "JTIX",
+   "attributes": [
+      {
+         "name": "tix",
+         "summary": "Tickets",
+         "description": [
+            "Total number of tickets."
+         ],
+         "type": "Double",
+         "flags": []
+      },
+      {
+         "name": "oticket",
+         "summary": "Override Tickets",
+         "description": [
+            "Override tickets."
+         ],
+         "type": "Double",
+         "flags": []
+      },
+      {
+         "name": "fticket",
+         "summary": "Functional Tickets",
+         "description": [
+            "Functional tickets."
+         ],
+         "type": "Double",
+         "flags": []
+      },
+      {
+         "name": "sticket",
+         "summary": "Sharetree Tickets",
+         "description": [
+            "Sharetree tickets."
+         ],
+         "type": "Double",
+         "flags": []
+      },
+      {
+         "name": "share",
+         "summary": "Share",
+         "description": [
+            "Job targeted proportion set by scheduler."
+         ],
+         "type": "Double",
+         "flags": []
+      },
+      {
+         "name": "prio",
+         "summary": "Priority",
+         "description": [
+            "The priority derived from weighted normalized tickets and weighted normalized",
+            "static urgency. Changes with task due to GEEE ticket dependency."
+         ],
+         "type": "Double",
+         "flags": []
+      },
+      {
+         "name": "ntix",
+         "summary": "Normalized Tickets",
+         "description": [
+            "Relative importance due to JTIX_tix amount in the range between 0.0 and 1.0."
+         ],
+         "type": "Double",
+         "flags": []
+      }
+   ]
+}

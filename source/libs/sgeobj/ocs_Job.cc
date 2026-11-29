@@ -43,6 +43,7 @@
 #include "uti/sge_time.h"
 #include "uti/sge_log.h"
 
+#include "sgeobj/ocs_PriorityData.h"
 #include "sgeobj/ocs_BindingType.h"
 #include "sgeobj/ocs_BindingObj.h"
 #include "sgeobj/ocs_BindingUnit.h"
@@ -101,7 +102,7 @@ void ocs::Job::sgeee_sort_jobs(const ocs::tom::List<ocs::tom::JB> job_list) {
 
       // Store sort-criteria and job reference in the temporary list
       auto tmp_sge_job = ocs::tom::ElementPtr<ocs::tom::SGEJ>::create();
-      tmp_sge_job->set<SGEJ_priority>(tmp_task.get<JAT_prio>());
+      tmp_sge_job->set<SGEJ_priority>(ocs_ja_task_get_tickets<JTIX_prio>(tmp_task));
       tmp_sge_job->set<SGEJ_submission_time>(job.get<JB_submission_time>());
       tmp_sge_job->set<SGEJ_job_number>(job.get<JB_job_number>());
       tmp_sge_job->set<SGEJ_job_reference>(job.raw());

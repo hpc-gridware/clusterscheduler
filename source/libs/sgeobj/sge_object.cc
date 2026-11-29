@@ -2478,16 +2478,16 @@ object_verify_double_null(const ocs::tom::ConstElement<typename ocs::tom::FieldT
 }
 
 /// @cond explicit instantiations for the fields in use
-template bool object_verify_double_null<JB_urg>(ocs::tom::ConstElement<ocs::tom::JB> ep,
-                                                ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
-template bool object_verify_double_null<JB_nurg>(ocs::tom::ConstElement<ocs::tom::JB> ep,
+template bool object_verify_double_null<JUR_urg>(ocs::tom::ConstElement<ocs::tom::JUR> ep,
                                                  ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
-template bool object_verify_double_null<JB_rrcontr>(ocs::tom::ConstElement<ocs::tom::JB> ep,
-                                                    ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
-template bool object_verify_double_null<JB_dlcontr>(ocs::tom::ConstElement<ocs::tom::JB> ep,
-                                                    ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
-template bool object_verify_double_null<JB_wtcontr>(ocs::tom::ConstElement<ocs::tom::JB> ep,
-                                                    ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
+template bool object_verify_double_null<JUR_nurg>(ocs::tom::ConstElement<ocs::tom::JUR> ep,
+                                                  ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
+template bool object_verify_double_null<JUR_rrcontr>(ocs::tom::ConstElement<ocs::tom::JUR> ep,
+                                                     ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
+template bool object_verify_double_null<JUR_dlcontr>(ocs::tom::ConstElement<ocs::tom::JUR> ep,
+                                                     ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
+template bool object_verify_double_null<JUR_wtcontr>(ocs::tom::ConstElement<ocs::tom::JUR> ep,
+                                                     ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
 /// @endcond
 
 /**

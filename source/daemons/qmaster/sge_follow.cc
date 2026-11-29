@@ -50,6 +50,7 @@
 #include "uti/sge_time.h"
 #include "uti/sge_stdlib.h"
 
+#include "sgeobj/ocs_PriorityData.h"
 #include "sgeobj/ocs_ShareTree.h"
 #include "sgeobj/sge_conf.h"
 #include "sgeobj/sge_pe.h"
@@ -453,9 +454,9 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
          }
 
          /* fill number of tickets into job */
-         jatp.set<JAT_tix>(ep.get<OR_ticket>());
-         jatp.set<JAT_ntix>(ep.get<OR_ntix>());
-         jatp.set<JAT_prio>(ep.get<OR_prio>());
+         ocs_ja_task_set_tickets<JTIX_tix>(jatp, ep.get<OR_ticket>());
+         ocs_ja_task_set_tickets<JTIX_ntix>(jatp, ep.get<OR_ntix>());
+         ocs_ja_task_set_tickets<JTIX_prio>(jatp, ep.get<OR_prio>());
 
          /**
           * Move the order granted resource list into a JAT granted
@@ -466,9 +467,9 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
          jatp.swap<JAT_granted_resources_list, OR_granted_resources_list>(ep);
 
          if (const auto oep = ep.get<OR_queuelist>().front(); oep) {
-            jatp.set<JAT_oticket>(oep.get<OQ_oticket>());
-            jatp.set<JAT_fticket>(oep.get<OQ_fticket>());
-            jatp.set<JAT_sticket>(oep.get<OQ_sticket>());
+            ocs_ja_task_set_tickets<JTIX_oticket>(jatp, oep.get<OQ_oticket>());
+            ocs_ja_task_set_tickets<JTIX_fticket>(jatp, oep.get<OQ_fticket>());
+            ocs_ja_task_set_tickets<JTIX_sticket>(jatp, oep.get<OQ_sticket>());
          }
 
          for (const auto oep : ep.get<OR_queuelist>()) {
@@ -857,13 +858,7 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
             }
 
             while (jatp) {
-               jatp.set<JAT_tix>(0);
-               jatp.set<JAT_oticket>(0);
-               jatp.set<JAT_fticket>(0);
-               jatp.set<JAT_sticket>(0);
-               jatp.set<JAT_share>(0);
-               jatp.set<JAT_prio>(0);
-               jatp.set<JAT_ntix>(0);
+               ocs_ja_task_clear_tickets(jatp);
                if (task_number != 0) {   /* if task_number == 0, we only change the */
                   sge_add_event(now, sgeE_JATASK_MOD, job_number, task_number, nullptr, nullptr, nullptr, jatp, gdi_session);
                   jatp = next_ja_task;   /* pending tickets, otherwise all */
@@ -873,13 +868,10 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
                }
             }
 
-            jep.set<JB_nurg>(0);
-            jep.set<JB_urg>(0);
-            jep.set<JB_rrcontr>(0);
-            jep.set<JB_dlcontr>(0);
-            jep.set<JB_wtcontr>(0);
+            ocs_job_clear_urgency(jep);
 
-            // @todo CS-913 we should have the tickets in sub-objects and have a ticket event having only the sub-object as data
+            // @todo CS-913 the values are in the sub-objects JB_urgency and JAT_tickets now; later steps send them
+            //       with their own events (only the sub-object as data) and change the order format
             sge_add_event(now, sgeE_JOB_MOD, job_number, 0, nullptr, nullptr, nullptr, jep, gdi_session);
          }
          break;
@@ -949,7 +941,7 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
             }
 
             /* modify jobs ticket amount */
-            jatp.set<JAT_tix>(ep.get<OR_ticket>());
+            ocs_ja_task_set_tickets<JTIX_tix>(jatp, ep.get<OR_ticket>());
 
             /* check several fields to be updated */
             // OR_joker names no sub-type in the model; for a ticket order it holds a reduced job
@@ -957,19 +949,19 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
 
                const auto joker_task = joker.get<JB_ja_tasks>().front();
 
-               jatp.set<JAT_oticket>(joker_task.get<JAT_oticket>());
-               jatp.set<JAT_fticket>(joker_task.get<JAT_fticket>());
-               jatp.set<JAT_sticket>(joker_task.get<JAT_sticket>());
-               jatp.set<JAT_share>(joker_task.get<JAT_share>());
-               jatp.set<JAT_prio>(joker_task.get<JAT_prio>());
-               jatp.set<JAT_ntix>(joker_task.get<JAT_ntix>());
+               ocs_ja_task_set_tickets<JTIX_oticket>(jatp, ocs_ja_task_get_tickets<JTIX_oticket>(joker_task));
+               ocs_ja_task_set_tickets<JTIX_fticket>(jatp, ocs_ja_task_get_tickets<JTIX_fticket>(joker_task));
+               ocs_ja_task_set_tickets<JTIX_sticket>(jatp, ocs_ja_task_get_tickets<JTIX_sticket>(joker_task));
+               ocs_ja_task_set_tickets<JTIX_share>(jatp, ocs_ja_task_get_tickets<JTIX_share>(joker_task));
+               ocs_ja_task_set_tickets<JTIX_prio>(jatp, ocs_ja_task_get_tickets<JTIX_prio>(joker_task));
+               ocs_ja_task_set_tickets<JTIX_ntix>(jatp, ocs_ja_task_get_tickets<JTIX_ntix>(joker_task));
 
                // @todo do we really update the *job* values with every ja_task update?
-               jep.set<JB_nurg>(joker.get<JB_nurg>());
-               jep.set<JB_urg>(joker.get<JB_urg>());
-               jep.set<JB_rrcontr>(joker.get<JB_rrcontr>());
-               jep.set<JB_dlcontr>(joker.get<JB_dlcontr>());
-               jep.set<JB_wtcontr>(joker.get<JB_wtcontr>());
+               ocs_job_set_urgency<JUR_nurg>(jep, ocs_job_get_urgency<JUR_nurg>(joker));
+               ocs_job_set_urgency<JUR_urg>(jep, ocs_job_get_urgency<JUR_urg>(joker));
+               ocs_job_set_urgency<JUR_rrcontr>(jep, ocs_job_get_urgency<JUR_rrcontr>(joker));
+               ocs_job_set_urgency<JUR_dlcontr>(jep, ocs_job_get_urgency<JUR_dlcontr>(joker));
+               ocs_job_set_urgency<JUR_wtcontr>(jep, ocs_job_get_urgency<JUR_wtcontr>(joker));
             }
 
             if (send_task_event) {
@@ -1042,9 +1034,9 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
             } else {
                bool distribute_tickets = false;
                /* modify jobs ticket amount and spool job */
-               jatp.set<JAT_tix>(ep.get<OR_ticket>());
+               ocs_ja_task_set_tickets<JTIX_tix>(jatp, ep.get<OR_ticket>());
                DPRINTF("TICKETS: " sge_u32 "." sge_u32 " %f tickets\n",
-                       jep.get<JB_job_number>(), jatp.get<JAT_task_number>(), jatp.get<JAT_tix>());
+                       jep.get<JB_job_number>(), jatp.get<JAT_task_number>(), ocs_ja_task_get_tickets<JTIX_tix>(jatp));
 
                /* check several fields to be updated */
                // OR_joker names no sub-type in the model; for a ticket order it holds a reduced job
@@ -1053,18 +1045,18 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
                   const auto joker_task = joker.get<JB_ja_tasks>().front();
                   distribute_tickets = (joker_task.has<JAT_granted_destin_identifier_list>()) ? true : false;
 
-                  jatp.set<JAT_oticket>(joker_task.get<JAT_oticket>());
-                  jatp.set<JAT_fticket>(joker_task.get<JAT_fticket>());
-                  jatp.set<JAT_sticket>(joker_task.get<JAT_sticket>());
-                  jatp.set<JAT_share>(joker_task.get<JAT_share>());
-                  jatp.set<JAT_prio>(joker_task.get<JAT_prio>());
-                  jatp.set<JAT_ntix>(joker_task.get<JAT_ntix>());
+                  ocs_ja_task_set_tickets<JTIX_oticket>(jatp, ocs_ja_task_get_tickets<JTIX_oticket>(joker_task));
+                  ocs_ja_task_set_tickets<JTIX_fticket>(jatp, ocs_ja_task_get_tickets<JTIX_fticket>(joker_task));
+                  ocs_ja_task_set_tickets<JTIX_sticket>(jatp, ocs_ja_task_get_tickets<JTIX_sticket>(joker_task));
+                  ocs_ja_task_set_tickets<JTIX_share>(jatp, ocs_ja_task_get_tickets<JTIX_share>(joker_task));
+                  ocs_ja_task_set_tickets<JTIX_prio>(jatp, ocs_ja_task_get_tickets<JTIX_prio>(joker_task));
+                  ocs_ja_task_set_tickets<JTIX_ntix>(jatp, ocs_ja_task_get_tickets<JTIX_ntix>(joker_task));
 
-                  jep.set<JB_nurg>(joker.get<JB_nurg>());
-                  jep.set<JB_urg>(joker.get<JB_urg>());
-                  jep.set<JB_rrcontr>(joker.get<JB_rrcontr>());
-                  jep.set<JB_dlcontr>(joker.get<JB_dlcontr>());
-                  jep.set<JB_wtcontr>(joker.get<JB_wtcontr>());
+                  ocs_job_set_urgency<JUR_nurg>(jep, ocs_job_get_urgency<JUR_nurg>(joker));
+                  ocs_job_set_urgency<JUR_urg>(jep, ocs_job_get_urgency<JUR_urg>(joker));
+                  ocs_job_set_urgency<JUR_rrcontr>(jep, ocs_job_get_urgency<JUR_rrcontr>(joker));
+                  ocs_job_set_urgency<JUR_dlcontr>(jep, ocs_job_get_urgency<JUR_dlcontr>(joker));
+                  ocs_job_set_urgency<JUR_wtcontr>(jep, ocs_job_get_urgency<JUR_wtcontr>(joker));
                }
 
                /* tickets should only be further distributed in the scheduler reprioritize_interval. Only in

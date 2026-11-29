@@ -39,6 +39,7 @@
 
 #include "uti/sge_rmon_macros.h"
 
+#include "sgeobj/ocs_PriorityData.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_order.h"
 #include "sgeobj/sge_mesobj.h"
@@ -164,19 +165,17 @@ void sge_create_orders(ocs::tom::ListPtr<ocs::tom::OR> &or_list, const uint32_t 
    auto ep=ocs::tom::ElementPtr<ocs::tom::OR>::create();
 
    if(ja_task != nullptr) {
-      ep->set<OR_ticket>(ja_task.get<JAT_tix>());
-      ep->set<OR_ntix>(ja_task.get<JAT_ntix>());
-      ep->set<OR_prio>(ja_task.get<JAT_prio>());
+      ep->set<OR_ticket>(ocs_ja_task_get_tickets<JTIX_tix>(ja_task));
+      ep->set<OR_ntix>(ocs_ja_task_get_tickets<JTIX_ntix>(ja_task));
+      ep->set<OR_prio>(ocs_ja_task_get_tickets<JTIX_prio>(ja_task));
    }
 
    if (type == ORT_tickets || type == ORT_ptickets) {
 
       // built once for the life of the process, so no use allocates
-      const auto tix_layout = ocs::tom::layout<JAT_task_number, JAT_tix, JAT_oticket, JAT_fticket, JAT_sticket,
-                                               JAT_share, JAT_prio, JAT_ntix, JAT_granted_destin_identifier_list>();
-      const auto tix2_layout = ocs::tom::layout<JAT_task_number, JAT_tix, JAT_oticket, JAT_fticket, JAT_sticket,
-                                                JAT_share, JAT_prio, JAT_ntix>();
-      const auto job_layout = ocs::tom::layout<JB_nurg, JB_urg, JB_rrcontr, JB_dlcontr, JB_wtcontr, JB_ja_tasks>();
+      const auto tix_layout = ocs::tom::layout<JAT_task_number, JAT_tickets, JAT_granted_destin_identifier_list>();
+      const auto tix2_layout = ocs::tom::layout<JAT_task_number, JAT_tickets>();
+      const auto job_layout = ocs::tom::layout<JB_urgency, JB_ja_tasks>();
       // the job and its task are reductions to the fields an order carries
       auto jep = ocs::tom::ElementPtr<ocs::tom::JB>::create(job_layout);
       auto jlist = ocs::tom::ListPtr<ocs::tom::JB>::create("", job_layout);
@@ -192,24 +191,24 @@ void sge_create_orders(ocs::tom::ListPtr<ocs::tom::OR> &or_list, const uint32_t 
          }
          const auto tempElem = tlist->push_back(std::move(new_task));
 
-         tempElem.set<JAT_tix>(ja_task.get<JAT_tix>());
-         tempElem.set<JAT_oticket>(ja_task.get<JAT_oticket>());
-         tempElem.set<JAT_fticket>(ja_task.get<JAT_fticket>());
-         tempElem.set<JAT_sticket>(ja_task.get<JAT_sticket>());
-         tempElem.set<JAT_share>(ja_task.get<JAT_share>());
-         tempElem.set<JAT_prio>(ja_task.get<JAT_prio>());
-         tempElem.set<JAT_ntix>(ja_task.get<JAT_ntix>());
+         ocs_ja_task_set_tickets<JTIX_tix>(tempElem, ocs_ja_task_get_tickets<JTIX_tix>(ja_task));
+         ocs_ja_task_set_tickets<JTIX_oticket>(tempElem, ocs_ja_task_get_tickets<JTIX_oticket>(ja_task));
+         ocs_ja_task_set_tickets<JTIX_fticket>(tempElem, ocs_ja_task_get_tickets<JTIX_fticket>(ja_task));
+         ocs_ja_task_set_tickets<JTIX_sticket>(tempElem, ocs_ja_task_get_tickets<JTIX_sticket>(ja_task));
+         ocs_ja_task_set_tickets<JTIX_share>(tempElem, ocs_ja_task_get_tickets<JTIX_share>(ja_task));
+         ocs_ja_task_set_tickets<JTIX_prio>(tempElem, ocs_ja_task_get_tickets<JTIX_prio>(ja_task));
+         ocs_ja_task_set_tickets<JTIX_ntix>(tempElem, ocs_ja_task_get_tickets<JTIX_ntix>(ja_task));
 
          jep->set<JB_ja_tasks>(std::move(tlist));
       }
 
       /* Create a reduced job list with only the required fields */
       const auto order_job = jlist->push_back(std::move(jep));
-      order_job.set<JB_nurg>(job.get<JB_nurg>());
-      order_job.set<JB_urg>(job.get<JB_urg>());
-      order_job.set<JB_rrcontr>(job.get<JB_rrcontr>());
-      order_job.set<JB_dlcontr>(job.get<JB_dlcontr>());
-      order_job.set<JB_wtcontr>(job.get<JB_wtcontr>());
+      ocs_job_set_urgency<JUR_nurg>(order_job, ocs_job_get_urgency<JUR_nurg>(job));
+      ocs_job_set_urgency<JUR_urg>(order_job, ocs_job_get_urgency<JUR_urg>(job));
+      ocs_job_set_urgency<JUR_rrcontr>(order_job, ocs_job_get_urgency<JUR_rrcontr>(job));
+      ocs_job_set_urgency<JUR_dlcontr>(order_job, ocs_job_get_urgency<JUR_dlcontr>(job));
+      ocs_job_set_urgency<JUR_wtcontr>(order_job, ocs_job_get_urgency<JUR_wtcontr>(job));
       // the joker of an order holds a list of any type (CS-3102); it takes the owner of any type
       ep->set<OR_joker>(std::move(jlist));
    }

@@ -100,6 +100,7 @@
 #include "sgeobj/tom/ocs_tom_CE.h"
 #include "sgeobj/tom/ocs_tom_CK.h"
 #include "sgeobj/tom/ocs_tom_CX.h"
+#include "sgeobj/tom/ocs_tom_JUR.h"
 #include "sgeobj/tom/ocs_tom_JG.h"
 #include "sgeobj/tom/ocs_tom_PE.h"
 #include "sgeobj/tom/ocs_tom_PN.h"
@@ -2787,26 +2788,16 @@ bool job_verify_submitted_job(const ocs::tom::Element<ocs::tom::JB> job, ocs::to
       ret = object_verify_ulong_null<JB_override_tickets>(job, answer_list);
     }
 
-   /* JB_urg must be 0 */
+   // the urgency values (JB_urgency) are set by the scheduler only: missing or all 0
    if (ret) {
-      ret = object_verify_double_null<JB_urg>(job, answer_list);
-    }
-   /* JB_nurg must be 0 */
-   if (ret) {
-      ret = object_verify_double_null<JB_nurg>(job, answer_list);
+      if (const auto urgency = job.get<JB_urgency>(); urgency) {
+         ret = object_verify_double_null<JUR_urg>(urgency, answer_list) &&
+               object_verify_double_null<JUR_nurg>(urgency, answer_list) &&
+               object_verify_double_null<JUR_rrcontr>(urgency, answer_list) &&
+               object_verify_double_null<JUR_dlcontr>(urgency, answer_list) &&
+               object_verify_double_null<JUR_wtcontr>(urgency, answer_list);
+      }
    }
-   /* JB_rrcontr must be 0 */
-   if (ret) {
-      ret = object_verify_double_null<JB_rrcontr>(job, answer_list);
-    }
-   /* JB_dlcontr must be 0 */
-   if (ret) {
-      ret = object_verify_double_null<JB_dlcontr>(job, answer_list);
-    }
-   /* JB_wtcontr must be 0 */
-   if (ret) {
-      ret = object_verify_double_null<JB_wtcontr>(job, answer_list);
-    }
    // JB_ja_task_concurrency may only be given for array jobs
    if (ret) {
       uint32_t task_concurrency = job.get<JB_ja_task_concurrency>();

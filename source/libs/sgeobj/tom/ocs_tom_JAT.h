@@ -204,35 +204,13 @@ enum JAT_Field {
     */
    JAT_fshare,
    /**
-    * @brief Tickets
+    * @brief Task Tickets
     *
-    * Total number of tickets.
+    * The tickets and the priority of the task (JTIX), computed by the scheduler and set
+    * with the ticket and start orders. A task without the object has the values 0 (CS-913).
+    * Not spooled.
     */
-   JAT_tix,
-   /**
-    * @brief Override Tickets
-    *
-    * Override tickets.
-    */
-   JAT_oticket,
-   /**
-    * @brief Functional Tickets
-    *
-    * Functional tickets.
-    */
-   JAT_fticket,
-   /**
-    * @brief Sharetree Tickets
-    *
-    * Sharetree tickets.
-    */
-   JAT_sticket,
-   /**
-    * @brief Share
-    *
-    * Job targeted proportion set by scheduler.
-    */
-   JAT_share,
+   JAT_tickets,
    /**
     * @brief Suitable
     *
@@ -278,19 +256,6 @@ enum JAT_Field {
     */
    JAT_stop_initiate_time,
    /**
-    * @brief Priority
-    *
-    * The priority derived from weighted normalized tickets and weighted normalized
-    * static urgency. Changes with task due to GEEE ticket dependency.
-    */
-   JAT_prio,
-   /**
-    * @brief Normalized Tickets
-    *
-    * Relative importance due to JAT_tix amount in the range between 0.0 and 1.0.
-    */
-   JAT_ntix,
-   /**
     * @brief Wallclock Limit
     *
     * Wallclock_limit. Either requested (qsub -l h_rt=...) or the minimum of queue h_rt
@@ -327,6 +292,7 @@ namespace ocs::tom {
    struct FPET;
    struct GRU;
    struct JG;
+   struct JTIX;
    struct PE;
    struct PET;
    struct QIM;
@@ -387,11 +353,7 @@ namespace ocs::tom {
          {JAT_scaled_usage_list, "JAT_scaled_usage_list", FieldType::List, Flag::SpoolSublist},
          {JAT_reported_usage_list, "JAT_reported_usage_list", FieldType::List, Flag::SpoolSublist},
          {JAT_fshare, "JAT_fshare", FieldType::Uint32, Flag::SpoolSublist},
-         {JAT_tix, "JAT_tix", FieldType::Double, Flag::SpoolSublist},
-         {JAT_oticket, "JAT_oticket", FieldType::Double, Flag::SpoolSublist},
-         {JAT_fticket, "JAT_fticket", FieldType::Double, Flag::SpoolSublist},
-         {JAT_sticket, "JAT_sticket", FieldType::Double, Flag::SpoolSublist},
-         {JAT_share, "JAT_share", FieldType::Double, Flag::SpoolSublist},
+         {JAT_tickets, "JAT_tickets", FieldType::Object, Flag::None},
          {JAT_suitable, "JAT_suitable", FieldType::Uint32, Flag::None},
          {JAT_task_list, "JAT_task_list", FieldType::List, Flag::SpoolSublist},
          {JAT_finished_task_list, "JAT_finished_task_list", FieldType::List, Flag::SpoolSublist},
@@ -399,8 +361,6 @@ namespace ocs::tom {
          {JAT_pe_object, "JAT_pe_object", FieldType::Object, Flag::SpoolSublist},
          {JAT_next_pe_task_id, "JAT_next_pe_task_id", FieldType::Uint32, Flag::None},
          {JAT_stop_initiate_time, "JAT_stop_initiate_time", FieldType::Uint64, Flag::SpoolSublist},
-         {JAT_prio, "JAT_prio", FieldType::Double, Flag::None},
-         {JAT_ntix, "JAT_ntix", FieldType::Double, Flag::None},
          {JAT_wallclock_limit, "JAT_wallclock_limit", FieldType::Uint64, Flag::Spool},
          {JAT_message_list, "JAT_message_list", FieldType::List, Flag::Spool},
          {JAT_deleted_by, "JAT_deleted_by", FieldType::String, Flag::SpoolSublist},
@@ -448,6 +408,12 @@ namespace ocs::tom {
    template <>
    struct SubType<JAT_reported_usage_list> {
       using type = UA;   ///< the sub-type
+   };
+
+   /** @brief JAT_tickets holds elements of JTIX */
+   template <>
+   struct SubType<JAT_tickets> {
+      using type = JTIX;   ///< the sub-type
    };
 
    /** @brief JAT_task_list holds elements of PET */

@@ -217,10 +217,10 @@ ocs::QStatModelBase::get_sub_job_filter(const QStatParameter &parameter) {
    }
    if (parameter.show_ & QSTAT_DISPLAY_URGENCY) {
       what = std::move(what).merge(
-         ocs::tom::what<JB_deadline, JB_nurg, JB_urg, JB_rrcontr, JB_dlcontr, JB_wtcontr>());
+         ocs::tom::what<JB_deadline, JB_urgency>());
    }
    if (parameter.show_ & QSTAT_DISPLAY_PRIORITY) {
-      what = std::move(what).merge(ocs::tom::what<JB_nppri, JB_nurg, JB_priority>());
+      what = std::move(what).merge(ocs::tom::what<JB_nppri, JB_urgency, JB_priority>());
    }
    if (parameter.show_ & QSTAT_DISPLAY_RESOURCES) {
       what = std::move(what).merge(ocs::tom::what<JB_checkpoint_name, JB_request_set_list, JB_jid_request_list,
@@ -235,14 +235,10 @@ ocs::QStatModelBase::get_sub_job_filter(const QStatParameter &parameter) {
  */
 ocs::tom::What<ocs::tom::JAT>
 ocs::QStatModelBase::get_sub_ja_task_template_filter(const QStatParameter &parameter) {
-   auto what = ocs::tom::what<JAT_task_number, JAT_prio, JAT_hold, JAT_state, JAT_status, JAT_job_restarted,
+   auto what = ocs::tom::what<JAT_task_number, JAT_tickets, JAT_hold, JAT_state, JAT_status, JAT_job_restarted,
                               JAT_start_time>();
    if (parameter.show_ & QSTAT_DISPLAY_EXTENDED) {
-      what = std::move(what).merge(ocs::tom::what<JAT_ntix, JAT_scaled_usage_list, JAT_granted_pe, JAT_tix,
-                                                  JAT_oticket, JAT_fticket, JAT_sticket, JAT_share>());
-   }
-   if (parameter.show_ & QSTAT_DISPLAY_PRIORITY) {
-      what = std::move(what).merge(ocs::tom::what<JAT_ntix>());
+      what = std::move(what).merge(ocs::tom::what<JAT_scaled_usage_list, JAT_granted_pe>());
    }
    if (parameter.show_ & QSTAT_DISPLAY_RESOURCES) {
       what = std::move(what).merge(ocs::tom::what<JAT_granted_pe>());
@@ -260,13 +256,9 @@ ocs::QStatModelBase::get_sub_ja_task_template_filter(const QStatParameter &param
 ocs::tom::What<ocs::tom::JAT>
 ocs::QStatModelBase::get_sub_ja_task_filter(const QStatParameter &parameter) {
    auto what = ocs::tom::what<JAT_task_number, JAT_status, JAT_granted_destin_identifier_list, JAT_suitable,
-                              JAT_granted_pe, JAT_state, JAT_prio, JAT_hold, JAT_job_restarted, JAT_start_time>();
+                              JAT_granted_pe, JAT_state, JAT_tickets, JAT_hold, JAT_job_restarted, JAT_start_time>();
    if (parameter.show_ & QSTAT_DISPLAY_EXTENDED) {
-      what = std::move(what).merge(ocs::tom::what<JAT_ntix, JAT_scaled_usage_list, JAT_task_list, JAT_tix,
-                                                  JAT_oticket, JAT_fticket, JAT_sticket, JAT_share>());
-   }
-   if (parameter.show_ & QSTAT_DISPLAY_PRIORITY) {
-      what = std::move(what).merge(ocs::tom::what<JAT_ntix>());
+      what = std::move(what).merge(ocs::tom::what<JAT_scaled_usage_list, JAT_task_list>());
    }
    if (parameter.show_ & QSTAT_DISPLAY_TASKS) {
       what = std::move(what).merge(ocs::tom::what<JAT_task_list, JAT_usage_list, JAT_scaled_usage_list>());

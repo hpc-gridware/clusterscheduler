@@ -56,6 +56,7 @@
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
 
+#include "sgeobj/ocs_PriorityData.h"
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/sge_pe.h"
 #include "sgeobj/sge_ja_task.h"
@@ -284,7 +285,7 @@ static int handle_job(ocs::tom::ElementPtr<ocs::tom::JB> &owned_job, const ocs::
 
    /* now we have a queue and a job filled */
    DPRINTF("===>JOB_EXECUTION: >" sge_u32 "." sge_u32 "< with " sge_u32 " tickets\n", jobid, jataskid,
-           static_cast<uint32_t>(jatep.get<JAT_tix>()));
+           static_cast<uint32_t>(ocs_ja_task_get_tickets<JTIX_tix>(jatep)));
 
    /* initialize job */
    for (const auto gdil_ep : jatep.get<JAT_granted_destin_identifier_list>()) {

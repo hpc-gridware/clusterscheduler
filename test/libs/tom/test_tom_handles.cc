@@ -446,17 +446,17 @@ test_correct_counterparts() {
  */
 static void
 test_add() {
-   ElementPtr<JAT> task = ElementPtr<JAT>::create();
-   task->set<JAT_status>(1);
-   task->set<JAT_start_time>(100);
-   task->set<JAT_tix>(1.25);
-   task->add<JAT_status>(2);
-   task->add<JAT_start_time>(1000);
-   task->add<JAT_tix>(0.5);
+   ElementPtr<JB> job = ElementPtr<JB>::create();
+   job->set<JB_version>(1);
+   job->set<JB_submission_time>(100);
+   job->set<JB_nppri>(1.25);
+   job->add<JB_version>(2);
+   job->add<JB_submission_time>(1000);
+   job->add<JB_nppri>(0.5);
    // an offset of 0 changes nothing
-   task->add<JAT_status>(0);
+   job->add<JB_version>(0);
    CHECK(35, "add<F> adds to a 32 bit, a 64 bit and a double field, an offset of 0 changes nothing",
-         task->get<JAT_status>() == 3 && task->get<JAT_start_time>() == 1100 && task->get<JAT_tix>() == 1.75);
+         job->get<JB_version>() == 3 && job->get<JB_submission_time>() == 1100 && job->get<JB_nppri>() == 1.75);
 }
 
 /**
@@ -465,27 +465,27 @@ test_add() {
  */
 static void
 test_free_add() {
-   ListPtr<JAT> tasks = ListPtr<JAT>::create("tasks");
-   ocs::tom::ElementData *full = tasks->push_back(ElementPtr<JAT>::create()).raw();
+   ListPtr<JB> jobs = ListPtr<JB>::create("jobs");
+   ocs::tom::ElementData *full = jobs->push_back(ElementPtr<JB>::create()).raw();
    std::vector<int> seen;
    for (ocs::tom::ElementData *ep : {static_cast<ocs::tom::ElementData *>(nullptr), full}) {
-      seen.push_back(ocs::tom::add<JAT_status>(ep, 1));
-      seen.push_back(ocs::tom::add<JAT_tix>(ep, 1.0));
+      seen.push_back(ocs::tom::add<JB_version>(ep, 1));
+      seen.push_back(ocs::tom::add<JB_nppri>(ep, 1.0));
    }
-   seen.push_back(static_cast<int>(tasks->front().get<JAT_status>()));
+   seen.push_back(static_cast<int>(jobs->front().get<JB_version>()));
 
    // a field a reduced element does not hold throws AbsentField
-   ElementPtr<JAT> reduced = ElementPtr<JAT>::create(ocs::tom::layout<JAT_task_number>());
+   ElementPtr<JB> reduced = ElementPtr<JB>::create(ocs::tom::layout<JB_job_number>());
    int absent_throws = 0;
    for (int i = 0; i < 2; i++) {
       try {
-         static_cast<void>(i == 0 ? ocs::tom::add<JAT_status>(reduced.get().raw(), 1)
-                                  : ocs::tom::add<JAT_tix>(reduced.get().raw(), 1.0));
+         static_cast<void>(i == 0 ? ocs::tom::add<JB_version>(reduced.get().raw(), 1)
+                                  : ocs::tom::add<JB_nppri>(reduced.get().raw(), 1.0));
       } catch (const FieldException &e) {
          absent_throws += e.reason() == FieldException::Reason::AbsentField ? 1 : 0;
       }
    }
-   // a null element: -1; a full element: 0, the status 0 + 1
+   // a null element: -1; a full element: 0, the version 0 + 1
    CHECK(36, "ocs::tom::add<F>(ep, offset) gives -1 on a null element, 0 on a full one, and throws AbsentField on a "
              "field the element does not hold",
          seen == std::vector<int>({-1, -1, 0, 0, 1}) && absent_throws == 2);

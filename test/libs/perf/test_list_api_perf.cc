@@ -486,7 +486,7 @@ static void fill_job(const Element<JB> job, const std::uint32_t i) {
    job.set<JB_project>("project");
    job.set<JB_priority>(job_priority(i));
    job.set<JB_submission_time>(job_submission(i));
-   job.set<JB_urg>(i * 0.5);
+   job.set<JB_nppri>(i * 0.5);
    job.set<JB_notify>((i % 2) != 0);
 }
 
@@ -699,7 +699,7 @@ static void fill_job(ocs::tom::ElementData *job, const std::uint32_t i) {
    lSetString(job, JB_project, "project");
    lSetUlong(job, JB_priority, job_priority(i));
    lSetUlong64(job, JB_submission_time, job_submission(i));
-   lSetDouble(job, JB_urg, i * 0.5);
+   lSetDouble(job, JB_nppri, i * 0.5);
    lSetBool(job, JB_notify, (i % 2) != 0);
 }
 
@@ -1232,15 +1232,15 @@ static void op_get_double(Fixture &f, const Form form) {
 #if OCS_PERF_TOM
    if (form == Form::Typed) {
       const Element<JB> job = *f.job;
-      run("get_double", [&](std::uint64_t) { g_sink += static_cast<std::uint64_t>(job.get<JB_urg>()); });
+      run("get_double", [&](std::uint64_t) { g_sink += static_cast<std::uint64_t>(job.get<JB_nppri>()); });
    } else {
       const ocs::tom::ElementData *ep = f.job.get().raw();
-      run("get_double", [&](std::uint64_t) { g_sink += static_cast<std::uint64_t>(ocs::tom::get<JB_urg>(ep)); });
+      run("get_double", [&](std::uint64_t) { g_sink += static_cast<std::uint64_t>(ocs::tom::get<JB_nppri>(ep)); });
    }
 #else
    static_cast<void>(form);
    const ocs::tom::ElementData *ep = f.job;
-   run("get_double", [&](std::uint64_t) { g_sink += static_cast<std::uint64_t>(lGetDouble(ep, JB_urg)); });
+   run("get_double", [&](std::uint64_t) { g_sink += static_cast<std::uint64_t>(lGetDouble(ep, JB_nppri)); });
 #endif
 }
 
@@ -1253,15 +1253,15 @@ static void op_set_double(Fixture &f, const Form form) {
 #if OCS_PERF_TOM
    if (form == Form::Typed) {
       const Element<JB> job = *f.job;
-      run("set_double", [&](std::uint64_t i) { job.set<JB_urg>(static_cast<double>(i & 7)); });
+      run("set_double", [&](std::uint64_t i) { job.set<JB_nppri>(static_cast<double>(i & 7)); });
    } else {
       ocs::tom::ElementData *ep = f.job.get().raw();
-      run("set_double", [&](std::uint64_t i) { ocs::tom::set<JB_urg>(ep, static_cast<double>(i & 7)); });
+      run("set_double", [&](std::uint64_t i) { ocs::tom::set<JB_nppri>(ep, static_cast<double>(i & 7)); });
    }
 #else
    static_cast<void>(form);
    ocs::tom::ElementData *ep = f.job;
-   run("set_double", [&](std::uint64_t i) { lSetDouble(ep, JB_urg, static_cast<double>(i & 7)); });
+   run("set_double", [&](std::uint64_t i) { lSetDouble(ep, JB_nppri, static_cast<double>(i & 7)); });
 #endif
 }
 

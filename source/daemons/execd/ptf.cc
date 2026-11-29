@@ -79,6 +79,7 @@
 #include "uti/sge_uidgid.h"
 #include "uti/sge_stdlib.h"
 
+#include "sgeobj/ocs_PriorityData.h"
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/sge_conf.h"
@@ -573,7 +574,7 @@ ptf_process_job(const osjobid_t os_job_id, const char *task_id_str, const ocs::t
    DENTER(TOP_LAYER);
 
    u_long job_id = new_job.get<JB_job_number>();
-   double job_tickets = new_job.get<JB_ja_tasks>().front().get<JAT_tix>();
+   double job_tickets = ocs_ja_task_get_tickets<JTIX_tix>(new_job.get<JB_ja_tasks>().front());
    bool interactive = new_job.get<JB_script_file>() == nullptr;
 
    /*

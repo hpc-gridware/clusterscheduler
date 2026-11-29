@@ -160,6 +160,8 @@
 #include "sgeobj/tom/ocs_tom_RL.h"
 #include "sgeobj/tom/ocs_tom_HM.h"
 #include "sgeobj/tom/ocs_tom_CX.h"
+#include "sgeobj/tom/ocs_tom_JUR.h"
+#include "sgeobj/tom/ocs_tom_JTIX.h"
 
 namespace ocs::tom {
 
@@ -295,6 +297,8 @@ namespace ocs::tom {
       {"RL", RL::descriptor.e, RL::fields, std::size(RL::fields)},
       {"HM", HM::descriptor.e, HM::fields, std::size(HM::fields)},
       {"CX", CX::descriptor.e, CX::fields, std::size(CX::fields)},
+      {"JUR", JUR::descriptor.e, JUR::fields, std::size(JUR::fields)},
+      {"JTIX", JTIX::descriptor.e, JTIX::fields, std::size(JTIX::fields)},
    };
 
    /** @brief The sub-type of every list and object field that has one */
@@ -327,6 +331,7 @@ namespace ocs::tom {
       {JB_user_list, ST::descriptor.e},
       {JB_job_identifier_list, ID::descriptor.e},
       {JB_path_aliases, PA::descriptor.e},
+      {JB_urgency, JUR::descriptor.e},
       {JB_binding, BN::descriptor.e},
       {JB_grp_list, ST::descriptor.e},
       {JB_joker, VA::descriptor.e},
@@ -439,6 +444,7 @@ namespace ocs::tom {
       {JAT_usage_list, UA::descriptor.e},
       {JAT_scaled_usage_list, UA::descriptor.e},
       {JAT_reported_usage_list, UA::descriptor.e},
+      {JAT_tickets, JTIX::descriptor.e},
       {JAT_task_list, PET::descriptor.e},
       {JAT_finished_task_list, FPET::descriptor.e},
       {JAT_previous_usage_list, UA::descriptor.e},

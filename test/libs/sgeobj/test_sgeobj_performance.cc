@@ -216,7 +216,7 @@ update_jobs() {
          job.add<JB_version>(1);
          job.set<JB_script_file>("/bin/sleep");
          job.set<JB_jobshare>(i);
-         job.set<JB_urg>(job_id % 100);
+         job.set<JB_nppri>(job_id % 100);
          // add some sub objects, e.g. a gdil
       }
    }

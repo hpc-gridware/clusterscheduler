@@ -39,6 +39,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 
+#include "sgeobj/ocs_PriorityData.h"
 #include "sgeobj/sge_job.h"
 #include "sgeobj/sge_ja_task.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
@@ -92,7 +93,7 @@ do_ticket(ocs::gdi::ClientServerBase::struct_msg_t *aMsg) {
       if (job_ticket) {
          const auto task_ticket = job_ticket.emplace_back_in<JB_ja_tasks, JAT_task_number>(jataskid);
          if (task_ticket) {
-            task_ticket.set<JAT_tix>(ticket);
+            ocs_ja_task_set_tickets<JTIX_tix>(task_ticket, ticket);
          }
       }
    }

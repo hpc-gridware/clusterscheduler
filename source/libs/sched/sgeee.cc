@@ -60,6 +60,7 @@
 #include <cstring>
 #include <algorithm>
 #include <memory>
+#include <type_traits>
 #include <vector>
 #include <sys/types.h>
 #include <unistd.h>
@@ -73,6 +74,7 @@
 #include "uti/sge_stdlib.h"
 #include "uti/sge_unistd.h"
 
+#include "sgeobj/ocs_PriorityData.h"
 #include "sgeobj/ocs_ShareTree.h"
 #include "sgeobj/ocs_Usage.h"
 #include "sgeobj/ocs_UserProject.h"
@@ -455,11 +457,11 @@ task_ref_copy_to_ja_task(sge_task_ref_t *tref, const ocs::tom::Element<ocs::tom:
    if (ja_task != nullptr && tref != nullptr) {
       ja_task.set<JAT_task_number>(tref->ja_task_number);
 
-      ja_task.set<JAT_tix>(tref->ja_task_ticket);
-      ja_task.set<JAT_fticket>(tref->ja_task_fticket);
-      ja_task.set<JAT_sticket>(tref->ja_task_sticket);
-      ja_task.set<JAT_oticket>(tref->ja_task_oticket);
-      ja_task.set<JAT_share>(tref->ja_task_share);
+      ocs_ja_task_set_tickets<JTIX_tix>(ja_task, tref->ja_task_ticket);
+      ocs_ja_task_set_tickets<JTIX_fticket>(ja_task, tref->ja_task_fticket);
+      ocs_ja_task_set_tickets<JTIX_sticket>(ja_task, tref->ja_task_sticket);
+      ocs_ja_task_set_tickets<JTIX_oticket>(ja_task, tref->ja_task_oticket);
+      ocs_ja_task_set_tickets<JTIX_share>(ja_task, tref->ja_task_share);
       ja_task.set<JAT_fshare>(tref->ja_task_fshare);
 
    }
@@ -487,7 +489,7 @@ task_ref_copy_to_ja_task(sge_task_ref_t *tref, const ocs::tom::Element<ocs::tom:
  * when no array task is enrolled: then the job's task reference exists, and
  * otherwise it may be nullptr, as the macro this replaces relied on.
  *
- * @tparam F the field of the array task (`JAT`)
+ * @tparam F the field of the array task (`JAT`) or of its tickets (`JTIX`, in `JAT_tickets`)
  * @tparam T the type of the value in the task reference
  * @param ref the job's entry
  * @param ref_attr the member of the task reference that holds the value when no array task is enrolled
@@ -495,7 +497,14 @@ task_ref_copy_to_ja_task(sge_task_ref_t *tref, const ocs::tom::Element<ocs::tom:
  */
 template <auto F, typename T>
 static inline T ocs_ref_get(const sge_ref_t *ref, T sge_task_ref_t::*ref_attr) {
-   return ref->ja_task != nullptr ? static_cast<T>(ref->ja_task.get<F>()) : ref->tref->*ref_attr;
+   if (ref->ja_task == nullptr) {
+      return ref->tref->*ref_attr;
+   }
+   if constexpr (std::is_same_v<decltype(F), JTIX_Field>) {
+      return static_cast<T>(ocs_ja_task_get_tickets<F>(ref->ja_task));
+   } else {
+      return static_cast<T>(ref->ja_task.get<F>());
+   }
 }
 
 /**
@@ -504,7 +513,7 @@ static inline T ocs_ref_get(const sge_ref_t *ref, T sge_task_ref_t::*ref_attr) {
  * The task reference is touched only when no array task is enrolled, see
  * #ocs_ref_get.
  *
- * @tparam F the field of the array task (`JAT`)
+ * @tparam F the field of the array task (`JAT`) or of its tickets (`JTIX`, in `JAT_tickets`)
  * @tparam T the type of the value in the task reference
  * @param ref the job's entry
  * @param ref_attr the member of the task reference that holds the value when no array task is enrolled
@@ -512,10 +521,12 @@ static inline T ocs_ref_get(const sge_ref_t *ref, T sge_task_ref_t::*ref_attr) {
  */
 template <auto F, typename T>
 static inline void ocs_ref_set(const sge_ref_t *ref, T sge_task_ref_t::*ref_attr, const T value) {
-   if (ref->ja_task != nullptr) {
-      ref->ja_task.set<F>(value);
-   } else {
+   if (ref->ja_task == nullptr) {
       ref->tref->*ref_attr = value;
+   } else if constexpr (std::is_same_v<decltype(F), JTIX_Field>) {
+      ocs_ja_task_set_tickets<F>(ref->ja_task, value);
+   } else {
+      ref->ja_task.set<F>(value);
    }
 }
 
@@ -529,23 +540,23 @@ static inline void ocs_ref_set(const sge_ref_t *ref, T sge_task_ref_t::*ref_attr
 
 /** Functional tickets of the job */
 #define REF_GET_FTICKET(ref) \
-   ocs_ref_get<JAT_fticket>((ref), &sge_task_ref_t::ja_task_fticket)
+   ocs_ref_get<JTIX_fticket>((ref), &sge_task_ref_t::ja_task_fticket)
 
 /** Share tree tickets of the job */
 #define REF_GET_STICKET(ref) \
-   ocs_ref_get<JAT_sticket>((ref), &sge_task_ref_t::ja_task_sticket)
+   ocs_ref_get<JTIX_sticket>((ref), &sge_task_ref_t::ja_task_sticket)
 
 /** Override tickets of the job */
 #define REF_GET_OTICKET(ref) \
-   ocs_ref_get<JAT_oticket>((ref), &sge_task_ref_t::ja_task_oticket)
+   ocs_ref_get<JTIX_oticket>((ref), &sge_task_ref_t::ja_task_oticket)
 
 /** Total tickets of the job */
 #define REF_GET_TICKET(ref) \
-   ocs_ref_get<JAT_tix>((ref), &sge_task_ref_t::ja_task_ticket)
+   ocs_ref_get<JTIX_tix>((ref), &sge_task_ref_t::ja_task_ticket)
 
 /** Share of the job */
 #define REF_GET_SHARE(ref) \
-   ocs_ref_get<JAT_share>((ref), &sge_task_ref_t::ja_task_share)
+   ocs_ref_get<JTIX_share>((ref), &sge_task_ref_t::ja_task_share)
 
 /** Functional share of the job */
 #define REF_GET_FSHARE(ref) \
@@ -554,23 +565,23 @@ static inline void ocs_ref_set(const sge_ref_t *ref, T sge_task_ref_t::*ref_attr
 
 /** Sets the functional tickets of the job */
 #define REF_SET_FTICKET(ref, ticket) \
-   ocs_ref_set<JAT_fticket>((ref), &sge_task_ref_t::ja_task_fticket, static_cast<double>(ticket))
+   ocs_ref_set<JTIX_fticket>((ref), &sge_task_ref_t::ja_task_fticket, static_cast<double>(ticket))
 
 /** Sets the share tree tickets of the job */
 #define REF_SET_STICKET(ref, ticket) \
-   ocs_ref_set<JAT_sticket>((ref), &sge_task_ref_t::ja_task_sticket, static_cast<double>(ticket))
+   ocs_ref_set<JTIX_sticket>((ref), &sge_task_ref_t::ja_task_sticket, static_cast<double>(ticket))
 
 /** Sets the override tickets of the job */
 #define REF_SET_OTICKET(ref, ticket) \
-   ocs_ref_set<JAT_oticket>((ref), &sge_task_ref_t::ja_task_oticket, static_cast<double>(ticket))
+   ocs_ref_set<JTIX_oticket>((ref), &sge_task_ref_t::ja_task_oticket, static_cast<double>(ticket))
 
 /** Sets the total tickets of the job */
 #define REF_SET_TICKET(ref, ticket) \
-   ocs_ref_set<JAT_tix>((ref), &sge_task_ref_t::ja_task_ticket, static_cast<double>(ticket))
+   ocs_ref_set<JTIX_tix>((ref), &sge_task_ref_t::ja_task_ticket, static_cast<double>(ticket))
 
 /** Sets the share of the job */
 #define REF_SET_SHARE(ref, share) \
-   ocs_ref_set<JAT_share>((ref), &sge_task_ref_t::ja_task_share, static_cast<double>(share))
+   ocs_ref_set<JTIX_share>((ref), &sge_task_ref_t::ja_task_share, static_cast<double>(share))
 
 /** Sets the functional share of the job */
 #define REF_SET_FSHARE(ref, fshare) \
@@ -640,7 +651,7 @@ sgeee_resort_pending_jobs(const ocs::tom::List<ocs::tom::JB> job_list) {
              */
 
             if (do_nurg) {
-               nurg = next_job.get<JB_nurg>();
+               nurg = ocs_job_get_urgency<JUR_nurg>(next_job);
             }
             if (do_npri) {
                npri = next_job.get<JB_nppri>();
@@ -661,7 +672,7 @@ sgeee_resort_pending_jobs(const ocs::tom::List<ocs::tom::JB> job_list) {
        */
       if (tmp_task) {
          auto dechained_job = job_list.extract(next_job);
-         prio = tmp_task.get<JAT_prio>();
+         prio = ocs_ja_task_get_tickets<JTIX_prio>(tmp_task);
          for (const auto jep : job_list) {
             uint64_t start_time_of_job2 = jep.get<JB_submission_time>();
             uint32_t job_id2 = jep.get<JB_job_number>();
@@ -671,7 +682,7 @@ sgeee_resort_pending_jobs(const ocs::tom::List<ocs::tom::JB> job_list) {
             if (tmp_task2 == nullptr) {
                tmp_task2 = jep.get<JB_ja_template>().front();
             }
-            prio2 = tmp_task2.get<JAT_prio>();
+            prio2 = ocs_ja_task_get_tickets<JTIX_prio>(tmp_task2);
 	    /*
 	     * In case of equal priority we select the most senior job
 	     * in the system. This guy is marked either by smaller job
@@ -704,7 +715,7 @@ sgeee_resort_pending_jobs(const ocs::tom::List<ocs::tom::JB> job_list) {
  * @brief Recompute JAT prio based on changed ticket amount
  *
  * Each time when the ticket amount for in a JAT element is changed
- * the JAT_prio needs to be updated. The new ticket value is normalized
+ * the JTIX_prio needs to be updated. The new ticket value is normalized
  * and the priorty value is computed.
  *
  * @param tref The tref element that is related to the ticket change
@@ -724,11 +735,11 @@ recompute_prio(sge_task_ref_t *tref, const ocs::tom::Element<ocs::tom::JAT> task
    /* need to know min/max tix values to normalize new ticket value */
    tix_range_get(&min_tix, &max_tix);
    ntix = sge_normalize_value(tref->ja_task_ticket, min_tix, max_tix);
-   task.set<JAT_ntix>(ntix);
+   ocs_ja_task_set_tickets<JTIX_ntix>(task, ntix);
 
    /* prio changes, but only due to ntix update */
    prio = weight_urgency * nurg + weight_priority * npri + weight_ticket * ntix;
-   task.set<JAT_prio>(prio);
+   ocs_ja_task_set_tickets<JTIX_prio>(task, prio);
 
    DPRINTF("%f tickets for task " sge_u32 ": ntix = %f (min/max %f/%f), prio = %f\n",
            tref->ja_task_ticket, tref->ja_task_number, ntix, min_tix, max_tix, prio);
@@ -1981,11 +1992,7 @@ void
 sge_clear_job(const ocs::tom::Element<ocs::tom::JB> job, const bool is_clear_all) {
    DENTER(BASIS_LAYER);
    if (is_clear_all) {
-      job.set<JB_urg>(0.0);
-      job.set<JB_nurg>(0.0);
-      job.set<JB_dlcontr>(0.0);
-      job.set<JB_wtcontr>(0.0);
-      job.set<JB_rrcontr>(0.0);
+      ocs_job_clear_urgency(job);
 
       for (ocs::tom::Element<ocs::tom::JAT> ja_task : job.get<JB_ja_template>()) {
          sge_clear_ja_task(ja_task);
@@ -2006,13 +2013,7 @@ sge_clear_job(const ocs::tom::Element<ocs::tom::JB> job, const bool is_clear_all
 static void
 sge_clear_ja_task(const ocs::tom::Element<ocs::tom::JAT> ja_task) {
    DENTER(BASIS_LAYER);
-   ja_task.set<JAT_prio>(0);
-   ja_task.set<JAT_ntix>(0);
-   ja_task.set<JAT_tix>(0);
-   ja_task.set<JAT_oticket>(0);
-   ja_task.set<JAT_fticket>(0);
-   ja_task.set<JAT_sticket>(0);
-   ja_task.set<JAT_share>(0);
+   ocs_ja_task_clear_tickets(ja_task);
    for (ocs::tom::Element<ocs::tom::JG> granted_el : ja_task.get<JAT_granted_destin_identifier_list>()) {
       granted_el.set<JG_ticket>(0);
       granted_el.set<JG_oticket>(0);
@@ -3574,7 +3575,7 @@ sge_do_sgeee_priority(const ocs::tom::List<ocs::tom::JB> job_list, const double 
       jobid = job.get<JB_job_number>();
 
       if (do_nurg)
-         nsu = job.get<JB_nurg>();
+         nsu = ocs_job_get_urgency<JUR_nurg>(job);
       if (do_nprio)
          npri = job.get<JB_nppri>();
 
@@ -3620,8 +3621,8 @@ sgeee_priority(const ocs::tom::Element<ocs::tom::JAT> task, [[maybe_unused]] con
    const auto [weight_ticket, weight_urgency, weight_priority] = sconf_get_weight_ticket_urgency_priority();
 
    /* now compute normalized ticket amount (NTA) for each job/task */
-   nta = sge_normalize_value(task.get<JAT_tix>(), min_tix, max_tix);
-   task.set<JAT_ntix>(nta);
+   nta = sge_normalize_value(ocs_ja_task_get_tickets<JTIX_tix>(task), min_tix, max_tix);
+   ocs_ja_task_set_tickets<JTIX_ntix>(task, nta);
 
    /* combine per task NTA with per job normalized static urgency
       (NSU) and per job normalized POSIX priority (NPRI) into
@@ -3633,8 +3634,8 @@ sgeee_priority(const ocs::tom::Element<ocs::tom::JAT> task, [[maybe_unused]] con
       jobid, task.get<JAT_task_number>(), geee_priority,
       weight_urgency, nsu, weight_ticket, nta, weight_priority, npri);
 */
-   task.set<JAT_ntix>(nta);
-   task.set<JAT_prio>(geee_priority);
+   ocs_ja_task_set_tickets<JTIX_ntix>(task, nta);
+   ocs_ja_task_set_tickets<JTIX_prio>(task, geee_priority);
 
    DRETURN_VOID;
 }

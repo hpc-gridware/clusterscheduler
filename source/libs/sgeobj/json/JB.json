@@ -799,7 +799,7 @@
             "List of usernames (qsub/qalter -u username_list).",
             "qsub -u does not exist. Not part of a job, but only",
             "userd for qalter request as where condition. Could most",
-            "probably be passed via lCondition.",
+            "probably be passed via ocs::tom::WhereData.",
             "@todo change qalter, remove this attribute from job"
          ],
          "type": "List",
@@ -876,27 +876,17 @@
          ]
       },
       {
-         "name": "urg",
-         "summary": "Urgency",
+         "name": "urgency",
+         "summary": "Job Urgency",
          "description": [
-            "SGEEE. Absolute static urgency importance. The admin can use arbitrary",
-            "weighting factors in the formula used to determine this number. So any",
-            "value is possible. Needed only when scheduling code is run.",
+            "SGEEE. The urgency values of the job (JUR), computed by the scheduler and set",
+            "with the ticket orders. Needed only when scheduling code is run. A job without",
+            "the object has the urgency values 0 (CS-913).",
             "Not spooled."
          ],
-         "type": "Double",
-         "flags": []
-      },
-      {
-         "name": "nurg",
-         "summary": "Normalised Urgency",
-         "description": [
-            "SGEEE. Relative importance due to static urgency in the range between 0.0",
-            "and 1.0. No need to make this a per task attribute as long as waiting time",
-            "and deadline remain job attributes.",
-            "Not spooled."
-         ],
-         "type": "Double",
+         "type": "Object",
+         "subClassName": "JobUrgency",
+         "subFieldPrefix": "JUR",
          "flags": []
       },
       {
@@ -906,43 +896,6 @@
             "SGEEE. Relative importance due to Posix priority in the range between 0.0",
             "and 1.0. No need to make this a per task attribute as long as the POSIX",
             "priority remains a job attribute.",
-            "Not spooled."
-         ],
-         "type": "Double",
-         "flags": []
-      },
-      {
-         "name": "rrcontr",
-         "summary": "Relative Resource Contribution (?)",
-         "description": [
-            "SGEEE. Combined contribution to static urgency from all resources. This can",
-            "be any value. Actually this is a property of job category. This field is",
-            "needed only to provide it for diagnosis purposes it as per job information",
-            "via GDI.",
-            "Not spooled."
-         ],
-         "type": "Double",
-         "flags": []
-      },
-      {
-         "name": "dlcontr",
-         "summary": "Deadline Contribution",
-         "description": [
-            "SGEEE. Contribution to static urgency from waiting time. This can be any",
-            "value. No need to make this a per task attribute as long as waiting time",
-            "is a job attribute. Increases over time.",
-            "Not spooled."
-         ],
-         "type": "Double",
-         "flags": []
-      },
-      {
-         "name": "wtcontr",
-         "summary": "Waiting Time Contribution",
-         "description": [
-            "SGEEE. Contribution to static urgency from waiting time. This can be any",
-            "value. No need to make this a per task attribute as long as waiting time",
-            "is a job attribute. Increases over time.",
             "Not spooled."
          ],
          "type": "Double",

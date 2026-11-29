@@ -51,6 +51,7 @@
 #include "sgeobj/tom/ocs_tom_CQ.h"
 #include "sgeobj/tom/ocs_tom_EH.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
+#include "sgeobj/tom/ocs_tom_JUR.h"
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/tom/ocs_tom_PRO.h"
 #include "sgeobj/tom/ocs_tom_QU.h"
@@ -649,12 +650,13 @@ static void test_object_verify_field_constraints() {
    alp.reset();
 
    // T57: double field is 0.0 (default) → double_null passes
-   CHECK(57, "double field 0.0 → double_null passes",       object_verify_double_null<JB_urg>(*ep, &alp) == true);
+   auto urgency = ocs::tom::ElementPtr<ocs::tom::JUR>::create();
+   CHECK(57, "double field 0.0 → double_null passes",      object_verify_double_null<JUR_urg>(*urgency, &alp) == true);
    alp.reset();
 
    // T58: double field non-zero → double_null fails
-   ep->set<JB_urg>(0.5);
-   CHECK(58, "double field 0.5 → double_null fails",        object_verify_double_null<JB_urg>(*ep, &alp) == false);
+   urgency->set<JUR_urg>(0.5);
+   CHECK(58, "double field 0.5 → double_null fails",       object_verify_double_null<JUR_urg>(*urgency, &alp) == false);
    alp.reset();
 
 }
