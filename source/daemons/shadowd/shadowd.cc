@@ -47,6 +47,7 @@
  */
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <cstdlib>
 #include <sys/stat.h>
 #include <ctime>
@@ -582,42 +583,39 @@ check_if_valid_shadow(char *binpath, char *oldqmaster, const char *act_qmaster_f
 /**
  * @brief Look if the resolved host is in a file
  *
+ * Every word of the file is resolved and compared with @p host. Only whether the host is listed
+ * decides the result; an error when the file is closed afterwards does not change it.
+ *
  * @param host the resolved host name to look for
  * @param file the file with host names, separated by blanks, tabs, commas or newlines
- * @return 0 if present (also when closing the file fails), 1 if not, -1 if the file cannot be opened
+ * @return 0 if present, 1 if not, -1 if the file cannot be opened
  */
 static int
 host_in_file(const char *host, const char *file) {
    DENTER(TOP_LAYER);
 
-   FILE *fp;
-   char buf[512], *cp;
-
-   fp = fopen(file, "r");
-   if (!fp) {
+   // a failing fclose() does not matter: the file was only read
+   const std::unique_ptr<FILE, int (*)(FILE *)> fp{fopen(file, "r"), fclose};
+   if (fp == nullptr) {
       DRETURN(-1);
    }
 
-   while (fgets(buf, sizeof(buf), fp)) {
-      for (cp = strtok(buf, " \t\n,"); cp; cp = strtok(nullptr, " \t\n,")) {
+   int ret = 1;
+   char buf[512];
+   while (ret == 1 && fgets(buf, sizeof(buf), fp.get()) != nullptr) {
+      for (char *cp = strtok(buf, " \t\n,"); cp != nullptr; cp = strtok(nullptr, " \t\n,")) {
          char *raw_host = nullptr;
          cl_com_cached_gethostbyname(cp, &raw_host, nullptr, nullptr, nullptr);
          // commlib allocates the name with malloc(), it is released with free()
          const ocs::uti::c_ptr<char> resolved_host{raw_host};
-         if (resolved_host) {
-            if (!sge_hostcmp(host, resolved_host.get())) {
-               FCLOSE(fp);
-               DRETURN(0);
-            }
+         if (resolved_host && sge_hostcmp(host, resolved_host.get()) == 0) {
+            ret = 0;
+            break;
          }
       }
    }
 
-   FCLOSE(fp);
-   DRETURN(1);
-
-   FCLOSE_ERROR:
-DRETURN(0);
+   DRETURN(ret);
 }
 
 /*---------------------------------------------------------------------
