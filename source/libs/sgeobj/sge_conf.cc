@@ -883,10 +883,9 @@ static ocs::tom::ListPtr<ocs::tom::CF> sge_set_defined_defaults(const char *cell
 
    pConf = getConfEntry("execd_spool_dir", conf_entries);
    if ( pConf->value == nullptr ) {
-      size_t size = strlen(cell_root) + strlen(SPOOL_DIR) + 2;
-      auto new_value = (char *)sge_malloc(size * sizeof(char));
-      snprintf(new_value, size, "%s/%s", cell_root, SPOOL_DIR);
-      pConf->value = new_value;
+      // referenced by the static table for the rest of the process, never destroyed
+      const auto *default_spool_dir = ocs::uti::create<std::string>(std::string(cell_root) + "/" + SPOOL_DIR);
+      pConf->value = default_spool_dir->c_str();
    }
 
    auto config = ocs::tom::ListPtr<ocs::tom::CF>::create("");
