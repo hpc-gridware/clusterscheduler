@@ -1397,6 +1397,7 @@ int main(int argc, const char **argv) {
    bool forward_x11 = false;
    const char *host = nullptr;
    std::string inherit_host; // owns the host of qrsh -inherit, which host points to until it is replaced
+   std::optional<std::string> ijs_host; // owns the host a builtin IJS client connected from, host points to it
    char name[MAX_JOB_NAME + 1];
    std::optional<std::string> client_name_owner; // owns what client_name points to
    const char *client_name = nullptr;
@@ -1957,7 +1958,10 @@ int main(int argc, const char **argv) {
           */
          DPRINTF("waiting for connection\n");
          ret = comm_wait_for_connection(comm_handle, COMM_CLIENT,
-                                        QSH_SOCKET_FINAL_TIMEOUT, &host, &err_msg);
+                                        QSH_SOCKET_FINAL_TIMEOUT, ijs_host, &err_msg);
+         if (ijs_host) {
+            host = ijs_host->c_str();
+         }
          if (ret != COMM_RETVAL_OK) {
             ERROR(MSG_QSH_GOTNOCONNECTIONWITHINSECONDS_IS, QSH_SOCKET_FINAL_TIMEOUT, sge_dstring_get_string(&err_msg));
             sge_dstring_free(&err_msg);
@@ -2184,7 +2188,10 @@ int main(int argc, const char **argv) {
                 */
                DPRINTF("waiting for connection\n");
                sge_dstring_sprintf(&err_msg, "<null>");
-               ret = comm_wait_for_connection(comm_handle, COMM_CLIENT, random_poll, &host, &err_msg);
+               ret = comm_wait_for_connection(comm_handle, COMM_CLIENT, random_poll, ijs_host, &err_msg);
+               if (ijs_host) {
+                  host = ijs_host->c_str();
+               }
 
                if (ret != COMM_RETVAL_OK) {
                   if (ret == COMM_GOT_TIMEOUT) {

@@ -43,6 +43,9 @@
 #include <pty.h>
 #endif
 
+#include <optional>
+#include <string>
+
 #include "uti/sge_dstring.h"
 
 #include "comm/cl_data_types.h"
@@ -146,7 +149,7 @@ int comm_set_connection_param(COMM_HANDLE *handle, int param, int value,
 int comm_ignore_timeouts(bool b_ignore, dstring *err_msg);
 
 int comm_wait_for_connection(COMM_HANDLE *handle, const char *component,
-                             int wait_secs, const char **host, dstring *err_msg);
+                             int wait_secs, std::optional<std::string> &host, dstring *err_msg);
 int comm_get_connection_count(const COMM_HANDLE *handle, dstring *err_msg);
 
 unsigned long comm_write_message(COMM_HANDLE *handle,

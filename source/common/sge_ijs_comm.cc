@@ -787,7 +787,8 @@ int comm_ignore_timeouts(bool b_ignore, dstring *err_msg) {
  * @param handle Handle of the connection.
  * @param component Wait for a client with this component name.
  * @param wait_secs Wait at most wait_secs seconds.
- * @param host Name of the host from where the client connects.
+ * @param host Gets the name of the host from where the client connects; left as it is when no
+ *        client connected.
  * @param err_msg Gets the error reason in case of error.
  *
  * @return COMM_RETVAL_OK: A client is connected to us. COMM_GOT_TIMEOUT: 'wait_seconds' have elapsed. COMM_CANT_TRIGGER: err_msg contains the reason. COMM_CANT_SEARCH_ENDPOINT: err_msg contains the reason. COMM_INVALID_PARAMETER: handle = nullptr, err_msg doesn't contain an error reason.
@@ -799,12 +800,12 @@ int comm_ignore_timeouts(bool b_ignore, dstring *err_msg) {
 int comm_wait_for_connection(COMM_HANDLE *handle,
                              const char *component,
                              int wait_secs,
-                             const char **host,
+                             std::optional<std::string> &host,
                              dstring *err_msg) {
    DENTER(TOP_LAYER);
 
    if (handle == nullptr) {
-      return COMM_INVALID_PARAMETER;
+      DRETURN(COMM_INVALID_PARAMETER);
    }
 
    int ret_val = COMM_RETVAL_OK;
@@ -876,9 +877,8 @@ int comm_wait_for_connection(COMM_HANDLE *handle,
          if (endpoint_list->elem_count > 0) {
             /* A client connected to us, get its hostname */
             cl_endpoint_list_elem_t *endpoint = cl_endpoint_list_get_first_elem(endpoint_list);
-            sge_free(host);
-            *host = strdup(endpoint->endpoint->comp_host);
-            DPRINTF("A client from host %s has connected\n", *host);
+            host = endpoint->endpoint->comp_host;
+            DPRINTF("A client from host %s has connected\n", host->c_str());
          }
          cl_endpoint_list_cleanup(&endpoint_list);
       }
