@@ -2163,10 +2163,6 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
          jb_now = jep.get<JB_type>();
       }
 
-      if (petep != nullptr) {
-         fprintf(fp, "pe_task_id=%s\n", pe_task_id);
-      }
-
       pty_option = (int) jep.get<JB_pty>();
       if (pty_option < 0 || pty_option > 2) {
          pty_option = 2;   /* 2 = use default */

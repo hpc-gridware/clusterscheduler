@@ -50,6 +50,7 @@
 #include <cctype>
 #include <optional>
 #include <string>
+#include <unordered_map>
 
 #include "uti/config_file.h"
 #include "uti/sge_parse_num_par.h"
@@ -81,33 +82,38 @@ void set_error(const char *err_str) {
 }
 
 /**
- * @brief One entry of the configuration file, as a singly linked list node
+ * @brief The configuration entries, by name
  *
- * The list is built by #add_config_entry, which prepends, so entries are held
- * in reverse file order. Made with ocs::uti::create(), released with ocs::uti::destroy().
+ * The value is std::nullopt when the line had no value. An entry that is added again replaces the
+ * former value, so a name occurs only once; the getters return pointers into the stored values.
+ *
+ * @note MT-NOTE: not MT safe, the configuration is global; it is only used in execd and shepherd
  */
-typedef struct config_entry {
-   std::string name;                   ///< the entry's name
-   std::optional<std::string> value;   ///< the entry's value; std::nullopt when the line had no value
-   struct config_entry *next{nullptr}; ///< next entry, or nullptr at the end of the list
-} config_entry;
+static std::unordered_map<std::string, std::optional<std::string>> config_entries;
 
 /**
  * @brief The value of an entry as the modifiable C string the getters return
  *
- * @param entry the entry
- * @return the value, or nullptr when the entry has none; owned by the entry
+ * @param value the stored value of the entry
+ * @return the value, or nullptr when the entry has none; owned by the entry, valid until the entry is
+ *         replaced or the configuration is deleted
  */
 static char *
-entry_value(config_entry *entry) {
-   return entry->value ? entry->value->data() : nullptr;
+entry_value(std::optional<std::string> &value) {
+   return value ? value->data() : nullptr;
 }
 
-/*
- * MT-NOTE: libs/uti/config_file.c is not MT safe due to access to global 
- * MT-NOTE: variables. But currently it is used only in execd and shepherd 
+/**
+ * @brief Find an entry by name
+ *
+ * @param name the name to look for
+ * @return the stored value of the entry, or nullptr when there is no such entry
  */
-static config_entry *config_list = nullptr;
+static std::optional<std::string> *
+ocs_find_conf_entry(const char *name) {
+   const auto it = config_entries.find(name);
+   return it != config_entries.end() ? &it->second : nullptr;
+}
 
 /// Variables #replace_params accepts in a parallel environment's start and stop methods
 const char *pe_variables[] = {
@@ -267,43 +273,24 @@ int read_config(const char *fname) {
 }
 
 /**
- * @brief Prepend one entry to the global configuration list
+ * @brief Add one entry to the configuration, replacing an entry of the same name
  *
- * Does not check whether @p name is already present — use #set_conf_val when
- * the entry should be replaced rather than shadowed. Both strings are copied.
+ * Both strings are copied. Unlike #set_conf_val, a nullptr @p value is stored as an entry without a
+ * value. A value returned by the getters for @p name before is no longer valid afterwards.
  *
  * @param name the entry name
  * @param value the entry value, or nullptr for a name without a value
  * @return 0; out of memory terminates the process
  */
 int add_config_entry(const char *name, const char *value) {
-   auto *new_entry = ocs::uti::create<config_entry>();
-   new_entry->name = name;
+   // the value is copied before the map changes, so it may point into another entry
+   std::optional<std::string> new_value;
    if (value != nullptr) {
-      new_entry->value = value;
+      new_value = value;
    }
-
-   new_entry->next = config_list;
-   config_list = new_entry;
+   config_entries.insert_or_assign(name, std::move(new_value));
 
    return 0;
-}
-
-/**
- * @brief Find an entry by name, starting at @p ptr
- *
- * @param name the name to look for
- * @param ptr the list node to start at
- * @return the matching entry, or nullptr
- */
-static config_entry *find_conf_entry(const char *name, config_entry *ptr) {
-   while (ptr) {
-      if (ptr->name == name)
-         return ptr;
-
-      ptr = ptr->next;
-   }
-   return nullptr;
 }
 
 /**
@@ -314,12 +301,11 @@ static config_entry *find_conf_entry(const char *name, config_entry *ptr) {
  *
  * @param name the entry name
  * @return the value, or nullptr when there is no such entry; owned by the
- *         list, do not free
+ *         configuration, do not free
  */
 char *get_conf_val(const char *name) {
-   config_entry *ptr = find_conf_entry(name, config_list);
-   if (ptr) {
-      return entry_value(ptr);
+   if (auto *value = ocs_find_conf_entry(name); value != nullptr) {
+      return entry_value(*value);
    }
 
    char err_str[MAX_STRING_SIZE];
@@ -339,17 +325,14 @@ char *get_conf_val(const char *name) {
  * @param value the new value, which is copied
  */
 void set_conf_val(const char *name, const char *value) {
-   config_entry *pConfigEntry;
-
    if (name == nullptr || value == nullptr) {
       return;
    }
 
-   pConfigEntry = find_conf_entry(name, config_list);
-   if (pConfigEntry != nullptr) {
+   if (auto *stored = ocs_find_conf_entry(name); stored != nullptr) {
       /* avoid overwriting by itself */
-      if (entry_value(pConfigEntry) != value) {
-         pConfigEntry->value = value;
+      if (entry_value(*stored) != value) {
+         *stored = value;
       }
    } else {
       add_config_entry(name, value);
@@ -361,15 +344,13 @@ void set_conf_val(const char *name, const char *value) {
  *
  * @param name the entry name
  * @return the value, or nullptr when there is no such entry; owned by the
- *         list, do not free
+ *         configuration, do not free
  */
 char *search_conf_val(const char *name) {
-   config_entry *ptr = find_conf_entry(name, config_list);
-   if (ptr != nullptr) {
-      return entry_value(ptr);
-   } else {
-      return nullptr;
+   if (auto *value = ocs_find_conf_entry(name); value != nullptr) {
+      return entry_value(*value);
    }
+   return nullptr;
 }
 
 /**
@@ -391,14 +372,10 @@ char *search_nonone_conf_val(const char *name) {
 }
 
 /**
- * @brief Release every entry of the global configuration list
+ * @brief Release every entry of the configuration
  */
 void delete_config() {
-   while (config_list) {
-      config_entry *next = config_list->next;
-      ocs::uti::destroy(config_list);
-      config_list = next;
-   }
+   config_entries.clear();
 }
 
 /*!
@@ -560,7 +537,7 @@ int replace_params(
                }
             }
 
-            /* check if this variable is in the config_entry list */
+            /* check if this variable is in the configuration */
             if (!just_check) {
                value = get_conf_val(name);
                if (!value) {
