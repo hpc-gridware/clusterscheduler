@@ -74,8 +74,6 @@ const char *sge_basename(const char *name, int delim);
 
 const char *sge_jobname(const char *name);
 
-char *sge_strdup(char *old, const char *src);
-
 size_t sge_strlen(const char *str);
 
 char *sge_strtok(const char *str, const char *delimitor);

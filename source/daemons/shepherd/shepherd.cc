@@ -2611,7 +2611,7 @@ int fd_std_err             /* fd of stderr. -1 if not set */
    int fderr = -1;
    int fdin = -1;
    int poll_size = 0;
-   struct pollfd* pty_fds = nullptr;
+   std::vector<pollfd> pty_fds; // only for qsub -pty
 
    /* handle qsub -pty */
    if (fd_pty_master != -1) {
@@ -2658,7 +2658,7 @@ int fd_std_err             /* fd of stderr. -1 if not set */
       } else {
          poll_size = 1;
       }
-      pty_fds = ocs::uti::c_alloc<pollfd>(poll_size);
+      pty_fds.resize(poll_size); // value-initialised, revents start at 0
 
       pty_fds[0].fd = fd_pty_master;
       if (fdin != -1) {
@@ -2772,7 +2772,7 @@ int fd_std_err             /* fd of stderr. -1 if not set */
          int stop_poll = 1;   /* This flag will be reset if polling is still necessary */
 
          /* look for data to write */
-         ret = poll(pty_fds, poll_size, 10);
+         ret = poll(pty_fds.data(), poll_size, 10);
          if (ret > 0) {
             /* write the data from the job to the output-files */
             if (pty_fds[0].revents & POLLIN || pty_fds[0].revents & POLLPRI) {
@@ -2945,10 +2945,6 @@ int fd_std_err             /* fd of stderr. -1 if not set */
    }
    if (fdin != -1) {
       SGE_CLOSE(fdin);
-   }
-
-   if (pty_fds != nullptr) {
-      FREE(pty_fds);
    }
 
    /* CS-2226: the pidfd is per child (per wait_my_child call); close it

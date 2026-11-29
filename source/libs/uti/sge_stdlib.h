@@ -52,24 +52,6 @@
 #  define SGE_STRTOU_LONG32(S) strtoul(S, nullptr, 10)
 #endif
 
-/**
- * @brief Replacement for sge_free()
- *
- * Replacement for sge_free(). Accepts nullptr pointers.
- * After a call of this macro "cp" will be nullptr.
- *
- * @param ... pointer to a memory block
- *
- * @return nullptr
- *
- * @see #sge_free
- */
-#define FREE(x) \
-   if (x != nullptr) { \
-      free((char *)x); \
-      x = nullptr; \
-   }
-
 char *sge_malloc(size_t size);
 
 void *sge_realloc(void *ptr, size_t size, int do_abort);

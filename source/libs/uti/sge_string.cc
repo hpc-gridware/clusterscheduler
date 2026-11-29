@@ -439,39 +439,6 @@ void sge_free_saved_vars(struct saved_vars_s *context) {
 }
 
 /**
- * @brief Replacement for strdup()
- *
- * Duplicate string 's'. "Use" 'old_str' buffer.
- *
- * @param old_str buffer (will be freed)
- * @param s string
- *
- * @return malloced string
- *
- * @note MT-NOTE: sge_strdup() is MT safe
- */
-char *sge_strdup(char *old_str, const char *s) {
-   char *ret = nullptr;
-
-   /* 
-    * target (old_str) and source (s) might point to the same object!
-    * therefore free old_str only after the dup
-    */
-   if (s != nullptr) {
-      int n = strlen(s);
-      ret = sge_malloc(n + 1);
-      if (ret != nullptr) {
-         strcpy(ret, s);
-      }
-   }
-
-   /* free and nullptr the old_str pointer */
-   sge_free(&old_str);
-
-   return ret;
-}
-
-/**
  * @brief Strip blanks from string
  *
  * Strip all blanks contained in a string. The string is used
