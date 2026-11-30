@@ -1184,25 +1184,24 @@ bool spool_classic_default_write_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_li
       const char *tmpfilepath = sge_dstring_sprintf(&filepath_buffer, "%s/%s/.%s",
                                                     url, directory, filename);
 
-      /* spool; the file name returned is malloc'd by the flatfile writer */
-      const ocs::uti::c_ptr<const char> spooled_path{spool_flatfile_write_object(answer_list, object, false,
-                                                                                 field_info->fields,
-                                                                                 field_info->instr,
-                                                                                 SP_DEST_SPOOL, SP_FORM_ASCII,
-                                                                                 tmpfilepath, true)};
+      /* spool; the name is a copy, the next sprintf overwrites tmpfilepath */
+      const std::optional<std::string> spooled_path = spool_flatfile_write_object(answer_list, object, false,
+                                                                                  field_info->fields,
+                                                                                  field_info->instr, SP_DEST_SPOOL,
+                                                                                  SP_FORM_ASCII, tmpfilepath, true);
 
-      if (spooled_path == nullptr) {
+      if (!spooled_path) {
          ret = false;
       } else {
          /* spooling was ok: rename temporary to target file */
          filepath = sge_dstring_sprintf(&filepath_buffer, "%s/%s/%s",
                                         url, directory, filename);
 
-         if (rename(spooled_path.get(), filepath) == -1) {
+         if (rename(spooled_path->c_str(), filepath) == -1) {
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN,
                                     ANSWER_QUALITY_ERROR,
                                     MSG_ERRORRENAMING_SSS,
-                                    spooled_path.get(), filepath, strerror(errno));
+                                    spooled_path->c_str(), filepath, strerror(errno));
             ret = false;
          }
       }

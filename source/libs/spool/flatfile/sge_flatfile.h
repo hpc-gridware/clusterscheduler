@@ -65,6 +65,8 @@
  */
 
 #include <iosfwd>
+#include <optional>
+#include <string>
 
 #include "tom/ocs_Types.h"
 
@@ -197,7 +199,7 @@ extern const spool_flatfile_instr qconf_sub_name_value_comma_braced_sfi;   ///< 
  */
 
 
-const char *
+std::optional<std::string>
 spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ElementData *object,
                             bool is_root, const spooling_field *fields, const spool_flatfile_instr *instr,
                             const spool_flatfile_destination destination, const spool_flatfile_format format,
@@ -205,7 +207,7 @@ spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
                             std::ostream *stream = nullptr,
                             spool_flatfile_line_breaks line_breaks = SP_LINE_BREAKS_ENV);
 
-const char *
+std::optional<std::string>
 spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ListData *list,
                           const spooling_field *fields, const spool_flatfile_instr *instr,
                           const spool_flatfile_destination destination, const spool_flatfile_format format,

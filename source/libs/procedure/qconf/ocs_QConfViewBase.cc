@@ -85,10 +85,8 @@ ocs::QConfViewBase::show_object_list(std::ostream &os, const ocs::tom::ConstRawL
 
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    if (desc.read.write_as_list) {
-      // the name of the stream written, from strdup() in libs/spool
-      const ocs::uti::c_ptr<const char> filename{spool_flatfile_write_list(&alp, list, fields, desc.sfi,
-                                                                           SP_DEST_STREAM, format, nullptr,
-                                                                           false, &os, line_breaks_)};
+      spool_flatfile_write_list(&alp, list, fields, desc.sfi, SP_DEST_STREAM, format, nullptr, false, &os,
+                                line_breaks_);
    } else {
       bool is_first = true;
       for (const auto ep : list) {
@@ -96,9 +94,8 @@ ocs::QConfViewBase::show_object_list(std::ostream &os, const ocs::tom::ConstRawL
             os << "\n";
          }
          is_first = false;
-         const ocs::uti::c_ptr<const char> filename{
-            spool_flatfile_write_object(&alp, ep, desc.is_root, fields, desc.sfi, SP_DEST_STREAM, format,
-                                        nullptr, false, desc.json_type_name, &os, line_breaks_)};
+         spool_flatfile_write_object(&alp, ep, desc.is_root, fields, desc.sfi, SP_DEST_STREAM, format, nullptr,
+                                     false, desc.json_type_name, &os, line_breaks_);
       }
    }
    alp.reset();
@@ -155,10 +152,8 @@ ocs::QConfViewBase::show_object(std::ostream &os, const ocs::tom::ConstRawElemen
    const ocs::uti::c_ptr<spooling_field[]> owned_fields{owned ? fields : nullptr};
 
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   // the name of the stream written, from strdup() in libs/spool
-   const ocs::uti::c_ptr<const char> filename{
-      spool_flatfile_write_object(&alp, ep, desc.is_root, fields, desc.sfi, SP_DEST_STREAM, format, nullptr,
-                                  false, desc.json_type_name, &os, line_breaks_)};
+   spool_flatfile_write_object(&alp, ep, desc.is_root, fields, desc.sfi, SP_DEST_STREAM, format, nullptr, false,
+                               desc.json_type_name, &os, line_breaks_);
    alp.reset();
 
    DRETURN_VOID;

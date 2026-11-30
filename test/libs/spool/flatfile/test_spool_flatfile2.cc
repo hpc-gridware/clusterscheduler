@@ -36,8 +36,11 @@
  * @brief Further tests of the flatfile spooling format, beyond test_spool_flatfile
  */
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
+#include <string>
 #include <unistd.h>
 
 #include <sys/wait.h>
@@ -83,31 +86,44 @@ static int s_fail = 0;
       } \
    } while (0)
 
-static int diff(const char *file1, const char *file2) {
-   int ret = 1;
-   char **argv = (char **)sge_malloc(sizeof(char *) * 4);
-   const char *path = "/usr/bin/diff";
+/**
+ * @brief The C string of a written file name, for the C style spooling and file functions
+ *
+ * @param file the name spool_flatfile_write_object() or spool_flatfile_write_list() returned
+ * @return the name, or nullptr when the write failed
+ */
+static const char *path_of(const std::optional<std::string> &file) {
+   return file ? file->c_str() : nullptr;
+}
 
-   if (argv == nullptr || file1 == nullptr || file2 == nullptr) {
-      sge_free(&argv);
+/**
+ * @brief Compare two written files with diff(1)
+ *
+ * @param file1 the first file; std::nullopt when its write failed
+ * @param file2 the second file; std::nullopt when its write failed
+ * @return the exit status of diff: 0 when the files are identical; 1 when they differ, a write failed or diff
+ *         could not be run
+ */
+static int diff(const std::optional<std::string> &file1, const std::optional<std::string> &file2) {
+   if (!file1 || !file2) {
       return 1;
    }
 
-   if (!fork()) {
-      argv[0] = (char *)path;
-      argv[1] = (char *)file1;
-      argv[2] = (char *)file2;
-      argv[3] = nullptr;
-      execv(path, argv);
-   } else {
-      int stat_loc = 0;
-      wait(&stat_loc);
-      if (WIFEXITED(stat_loc)) {
-         ret = WEXITSTATUS(stat_loc);
-      }
+   const char *path = "/usr/bin/diff";
+   // built before fork(), the child only calls execv()
+   std::array<char *, 4> argv{const_cast<char *>(path), const_cast<char *>(file1->c_str()),
+                              const_cast<char *>(file2->c_str()), nullptr};
+   int ret = 1;
+   if (fork() == 0) {
+      execv(path, argv.data());
+      // diff could not be run: the child must not go on with the test
+      _exit(1);
    }
-
-   sge_free(&argv);
+   int stat_loc = 0;
+   wait(&stat_loc);
+   if (WIFEXITED(stat_loc)) {
+      ret = WEXITSTATUS(stat_loc);
+   }
    return ret;
 }
 
@@ -161,14 +177,14 @@ int main(int /*argc*/, char * /*argv*/[]) {
 
    // --- single-object round-trip ---
    {
-      const char *file1 = nullptr;
-      const char *file2 = nullptr;
+      std::optional<std::string> file1;
+      std::optional<std::string> file2;
       file1 = spool_flatfile_write_object(&alp, cqueue, false,
                                           CQ_fields, &qconf_sfi,
                                           SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
       ocs::tom::ElementPtr<ocs::tom::CQ> reread(spool_flatfile_read_object(&alp, ocs::tom::CQ::descriptor.e, nullptr,
                                                                            CQ_fields, nullptr, true, &qconf_sfi,
-                                                                           SP_FORM_ASCII, nullptr, file1));
+                                                                           SP_FORM_ASCII, nullptr, path_of(file1)));
       if (reread) {
          file2 = spool_flatfile_write_object(&alp, *reread, false,
                                              CQ_fields, &qconf_sfi,
@@ -177,17 +193,15 @@ int main(int /*argc*/, char * /*argv*/[]) {
       }
       CHECK(id, "CQ single-object write-read-write round-trip produces identical output",
             diff(file1, file2) == 0); id++;
-      sge_unlink(nullptr, file1);
-      sge_unlink(nullptr, file2);
-      sge_free(&file1);
-      sge_free(&file2);
+      sge_unlink(nullptr, path_of(file1));
+      sge_unlink(nullptr, path_of(file2));
       alp.reset();
    }
 
    // --- list round-trip (CE objects, the canonical qconf_ce_list_sfi use case) ---
    {
-      const char *file1 = nullptr;
-      const char *file2 = nullptr;
+      std::optional<std::string> file1;
+      std::optional<std::string> file2;
       ocs::tom::ListPtr<ocs::tom::CE> read_list;
 
       auto ce_list = ocs::tom::ListPtr<ocs::tom::CE>::create("CE List");
@@ -206,13 +220,13 @@ int main(int /*argc*/, char * /*argv*/[]) {
       file1 = spool_flatfile_write_list(&alp, *ce_list, CE_fields,
                                         &qconf_ce_list_sfi,
                                         SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
-      CHECK(id, "CE list write: spool_flatfile_write_list returns non-null", file1 != nullptr); id++;
+      CHECK(id, "CE list write: spool_flatfile_write_list returns non-null", file1.has_value()); id++;
 
-      if (file1 != nullptr) {
+      if (file1.has_value()) {
          read_list = ocs::tom::ListPtr<ocs::tom::CE>(spool_flatfile_read_list(&alp, ocs::tom::CE::descriptor.e,
                                                                               CE_fields, nullptr, true,
                                                                               &qconf_ce_list_sfi, SP_FORM_ASCII,
-                                                                              nullptr, file1));
+                                                                              nullptr, path_of(file1)));
       }
       CHECK(id, "CE list read: spool_flatfile_read_list returns non-null", read_list != nullptr); id++;
 
@@ -226,10 +240,8 @@ int main(int /*argc*/, char * /*argv*/[]) {
       }
       CHECK(id, "CE list write-read-write round-trip produces identical output",
             diff(file1, file2) == 0); id++;
-      sge_unlink(nullptr, file1);
-      sge_unlink(nullptr, file2);
-      sge_free(&file1);
-      sge_free(&file2);
+      sge_unlink(nullptr, path_of(file1));
+      sge_unlink(nullptr, path_of(file2));
       alp.reset();
       ce_list.reset();
    }

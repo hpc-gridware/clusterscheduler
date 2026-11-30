@@ -451,16 +451,14 @@ void release_fields(spooling_field *fields, const bool owned) {
 /**
  * @brief Copy a field list, as qconf_copy_fields() does before QConfTableView aligns it
  * @param fields the list
- * @return the copy, to be freed with sge_free()
+ * @return the copy, including the terminating NoName entry
  */
-spooling_field *copy_fields(const spooling_field *fields) {
+std::vector<spooling_field> copy_fields(const spooling_field *fields) {
    int n = 0;
    while (fields[n].nm != NoName) {
       n++;
    }
-   auto *copy = ocs::uti::c_alloc<spooling_field>(n + 1);
-   memcpy(copy, fields, sizeof(spooling_field) * (n + 1));
-   return copy;
+   return {fields, fields + n + 1};
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -480,10 +478,9 @@ std::string render_object(const tom::ConstRawElement ep, const Layout &layout, c
    const bool json = select_format(form);
    std::ostringstream os;
    tom::ListPtr<tom::AN> alp;
-   const char *name = spool_flatfile_write_object(&alp, ep, layout.is_root, fields, layout.instr, SP_DEST_STREAM,
-                                                  json ? SP_FORM_JSON : SP_FORM_ASCII, nullptr, form == Form::SPOOL,
-                                                  layout.json_type_name, &os, line_breaks_of(form));
-   sge_free(&name);
+   spool_flatfile_write_object(&alp, ep, layout.is_root, fields, layout.instr, SP_DEST_STREAM,
+                               json ? SP_FORM_JSON : SP_FORM_ASCII, nullptr, form == Form::SPOOL, layout.json_type_name,
+                               &os, line_breaks_of(form));
    if (!answers_ok(alp, what)) {
       return "";
    }
@@ -526,20 +523,18 @@ std::string render_list(const tom::ConstRawList lp, const ListCase &c, const spo
                         const Form form, const std::string &what) {
    const bool json = select_format(form);
    tom::ListPtr<tom::AN> alp;
-   spooling_field *aligned = nullptr;
+   std::vector<spooling_field> aligned;
    if (c.table) {
       aligned = copy_fields(fields);
-      spool_flatfile_align_list(&alp, lp, aligned, 3);
-      fields = aligned;
+      spool_flatfile_align_list(&alp, lp, aligned.data(), 3);
+      fields = aligned.data();
    }
 
    std::string text;
    if (!json || c.json == ListJson::PLAIN) {
       std::ostringstream os;
-      const char *name = spool_flatfile_write_list(&alp, lp, fields, c.instr, SP_DEST_STREAM,
-                                                   json ? SP_FORM_JSON : SP_FORM_ASCII, nullptr, false, &os,
-                                                   line_breaks_of(form));
-      sge_free(&name);
+      spool_flatfile_write_list(&alp, lp, fields, c.instr, SP_DEST_STREAM, json ? SP_FORM_JSON : SP_FORM_ASCII,
+                                nullptr, false, &os, line_breaks_of(form));
       text = os.str();
    } else {
       dstring out = DSTRING_INIT;
@@ -561,7 +556,6 @@ std::string render_list(const tom::ConstRawList lp, const ListCase &c, const spo
       text = (s != nullptr) ? s : "";
       sge_dstring_free(&out);
    }
-   sge_free(&aligned);
    if (!answers_ok(alp, what)) {
       return "";
    }

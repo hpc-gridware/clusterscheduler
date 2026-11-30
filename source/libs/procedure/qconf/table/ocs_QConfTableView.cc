@@ -83,10 +83,8 @@ ocs::QConfTableView::show_table(std::ostream &os, const ocs::tom::ListData *list
       os << ((text != nullptr) ? text : "");
       sge_dstring_free(&out);
    } else {
-      // the name of the stream written, from strdup() in libs/spool
-      const ocs::uti::c_ptr<const char> filename{spool_flatfile_write_list(&alp, list, fields, desc.read.list_sfi,
-                                                                           SP_DEST_STREAM, format, nullptr,
-                                                                           false, &os, line_breaks_)};
+      spool_flatfile_write_list(&alp, list, fields, desc.read.list_sfi, SP_DEST_STREAM, format, nullptr, false, &os,
+                                line_breaks_);
    }
    alp.reset();
 

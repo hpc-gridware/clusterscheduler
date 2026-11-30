@@ -40,7 +40,6 @@ source/libs/tom/ocs_ListCore.cc                           # string field values 
 source/libs/tom/ocs_SelectCore.cc                         # condition strings (FieldValue union)
 source/daemons/qmaster/sge_job_qmaster.cc                 # TOM string exchanged out of an element
 source/libs/spool/sge_spooling_utilities.cc               # spooling field lists, callers hold c_ptr
-source/libs/spool/flatfile/sge_flatfile.cc                # spool_flatfile_write_* results, callers hold c_ptr
 source/libs/spool/flatfile/sge_spooling_flatfile_scanner.cc # flex allocators
 source/libs/uti/sge_htable.cc                             # type-erased keys from the public dup functions
 source/libs/uti/sge_afsutil.cc                            # sge_read_token() result, wiped and freed by callers
@@ -83,11 +82,6 @@ test/libs/tom/test_tom_free.cc                            # TOM string exchange 
 test/libs/tom/test_tom_handles.cc                         # TOM string exchange API
 test/libs/tom/test_tom_soft_path.cc                       # TOM string exchange API, pack buffer bytes
 test/libs/spool/test_spool_bdb_roundtrip.cc               # Berkeley DB DB_DBT_MALLOC memory
-test/libs/spool/test_spool_golden.cc                      # spooling results (C memory)
-test/libs/spool/flatfile/test_spool_flatfile.cc           # spooling field lists and file names (C memory)
-test/libs/spool/flatfile/test_spool_flatfile2.cc          # spooling file names (C memory), argv array
-test/libs/spool/flatfile/test_spool_flatfile_fields.cc    # spooling field lists (C memory)
-test/libs/spool/flatfile/test_spool_flatfile_usage.cc     # spooling file names (C memory)
 test/libs/uti/test_uti_authinfo.cc                        # auth info and group arrays of the uti C producers
 test/libs/uti/test_uti_uidgid.cc                          # group arrays of the uti C producers
 test/libs/uti/test_uti_munge.cc                           # munge C memory

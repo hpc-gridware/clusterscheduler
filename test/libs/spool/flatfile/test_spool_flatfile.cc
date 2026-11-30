@@ -36,8 +36,11 @@
  * @brief Unit tests for flatfile in `libs/spool`
  */
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
+#include <string>
 #include <unistd.h>
 
 #include <sys/stat.h>
@@ -141,7 +144,17 @@ static int s_fail = 0;
       } \
    } while (0)
 
-static int diff(const char *file1, const char *file2);
+/**
+ * @brief The C string of a written file name, for the C style spooling and file functions
+ *
+ * @param file the name spool_flatfile_write_object() or spool_flatfile_write_list() returned
+ * @return the name, or nullptr when the write failed
+ */
+static const char *path_of(const std::optional<std::string> &file) {
+   return file ? file->c_str() : nullptr;
+}
+
+static int diff(const std::optional<std::string> &file1, const std::optional<std::string> &file2);
 static int PE_test();
 static int CAL_test();
 static int CK_test();
@@ -248,8 +261,8 @@ static int PE_test() {
    int ret = 0;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    auto ep = ocs::tom::ElementPtr<ocs::tom::PE>::create();
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
    
    /* Build a PE structure */
    
@@ -378,13 +391,13 @@ static int PE_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file1, false);
+                                       nullptr, false);
 
    /* Read a PE file using flatfile spooling */
    ep.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::PE>(spool_flatfile_read_object(&alp, ocs::tom::PE::descriptor.e, nullptr,
                                    PE_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
 
    /* Write a PE file using flatfile spooling */
    file2 = spool_flatfile_write_object(&alp, *ep, false,
@@ -392,15 +405,13 @@ static int PE_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file2, false);
+                                       nullptr, false);
 
    ep.reset();
    ret = diff(file1, file2);
    
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
 
    answer_list_output(&alp);   
 
@@ -415,7 +426,7 @@ static int CAL_test() {
    int ret = 0;
    ocs::tom::ElementPtr<ocs::tom::CAL> ep;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   const char *file1 = nullptr, *file2 = nullptr;
+   std::optional<std::string> file1, file2;
    
    auto ep_cal = ocs::tom::ElementPtr<ocs::tom::CAL>::create();   
    ep_cal->set<CAL_name>("Test_Name");
@@ -428,13 +439,13 @@ static int CAL_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file1, false);
+                                       nullptr, false);
    
    /* Read a CAL file using flatfile spooling */
    ep_cal.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::CAL>(spool_flatfile_read_object(&alp, ocs::tom::CAL::descriptor.e, nullptr,
                                    CAL_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    
    /* Write a CAL file using flatfile spooling */
    file2 = spool_flatfile_write_object(&alp, *ep, false,
@@ -442,16 +453,14 @@ static int CAL_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file2, false);
+                                       nullptr, false);
    
    ep.reset();
    
    ret = diff(file1, file2);
    
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    
    answer_list_output(&alp);   
    alp.reset();
@@ -467,7 +476,7 @@ static int CK_test() {
    int ret = 0;
    ocs::tom::ElementPtr<ocs::tom::CK> ep;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   const char *file1 = nullptr, *file2 = nullptr;
+   std::optional<std::string> file1, file2;
    
    auto ep_ck = ocs::tom::ElementPtr<ocs::tom::CK>::create();
    ep_ck->set<CK_name>("Test_Name");
@@ -487,13 +496,13 @@ static int CK_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file1, false);
+                                       nullptr, false);
    
    /* Read a CK file using flatfile spooling */
    ep_ck.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::CK>(spool_flatfile_read_object(&alp, ocs::tom::CK::descriptor.e, nullptr,
                                    CK_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
       
    /* Write a CK file using flatfile spooling */
    file2 = spool_flatfile_write_object(&alp, *ep, false,
@@ -501,16 +510,14 @@ static int CK_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file2, false);
+                                       nullptr, false);
    
    ep.reset();
    
    ret = diff(file1, file2);
    
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    
    answer_list_output(&alp);   
 
@@ -526,8 +533,8 @@ static int STN_test() {
    ocs::tom::ElementPtr<ocs::tom::STN> ep;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    spooling_field *fields = nullptr;
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
    
    auto ep_stn = ocs::tom::ElementPtr<ocs::tom::STN>::create();
    ep_stn->set<STN_name>("Test_Name");
@@ -587,6 +594,8 @@ static int STN_test() {
    ep_stn->set<STN_children>(std::move(lp));
 
    fields = sge_build_STN_field_list(true, true);
+   // C memory from c_alloc() in libs/spool
+   const ocs::uti::c_ptr<spooling_field[]> owned_fields{fields};
    
    /* Write a STN file using classic spooling */
    file1 = spool_flatfile_write_object(&alp, *ep_stn, false,
@@ -594,13 +603,13 @@ static int STN_test() {
                                        &qconf_name_value_list_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file1, false);
+                                       nullptr, false);
 
    /* Read a STN file using flatfile spooling */
    ep_stn.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::STN>(spool_flatfile_read_object(&alp, ocs::tom::STN::descriptor.e, nullptr,
                                    fields, nullptr, true, &qconf_name_value_list_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    
    /* Write a STN file using flatfile spooling */
    file2 = spool_flatfile_write_object(&alp, *ep, false,
@@ -608,17 +617,14 @@ static int STN_test() {
                                        &qconf_name_value_list_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file2, false);
+                                       nullptr, false);
    ep.reset();
 
    
    ret = diff(file1, file2);
    
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
-   sge_free(&fields);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
 
    answer_list_output(&alp);   
    
@@ -633,7 +639,7 @@ static int CE_test() {
    int ret = 0;
    ocs::tom::ElementPtr<ocs::tom::CE> ep;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   const char *file1 = nullptr, *file2 = nullptr;
+   std::optional<std::string> file1, file2;
    
    auto ep_ce = ocs::tom::ElementPtr<ocs::tom::CE>::create();
    ep_ce->set<CE_name>("Test_Name");
@@ -651,13 +657,13 @@ static int CE_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file1, false);
+                                       nullptr, false);
    
    /* Read a CE file using flatfile spooling */
    ep_ce.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::CE>(spool_flatfile_read_object(&alp, ocs::tom::CE::descriptor.e, nullptr,
                                    CE_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
          
    /* Write a CE file using flatfile spooling */
    file2 = spool_flatfile_write_object(&alp, *ep, false,
@@ -665,16 +671,14 @@ static int CE_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file2, false);
+                                       nullptr, false);
 
    ep.reset();
    
    ret = diff(file1, file2);
    
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    
    answer_list_output(&alp);   
    
@@ -688,8 +692,8 @@ static int CE_test() {
 static int CEL_test() {
    int ret = 0;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
    
    auto lp = ocs::tom::ListPtr<ocs::tom::CE>::create("Complex List");
    
@@ -723,13 +727,13 @@ static int CEL_test() {
                                      &qconf_ce_list_sfi,
                                      SP_DEST_TMP, 
                                      SP_FORM_ASCII, 
-                                     file1, false);
+                                     nullptr, false);
    
    /* Read a CE file using flatfile spooling */
    lp.reset();
    lp = ocs::tom::ListPtr<ocs::tom::CE>(spool_flatfile_read_list(&alp, ocs::tom::CE::descriptor.e,
                                    CE_fields, nullptr, true, &qconf_ce_list_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    
    /* Write a CEL file using flatfile spooling */
    file2 = spool_flatfile_write_list(&alp, *lp,
@@ -743,46 +747,43 @@ static int CEL_test() {
    
    ret = diff(file1, file2);
    
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    
    answer_list_output(&alp);   
    
    return ret;
 }
 
-static int diff(const char *file1, const char *file2) {
-   int ret = 1;
-   char **argv =(char **)sge_malloc(sizeof(char *) * 4);
-   SGE_ASSERT(argv != nullptr);
-   const char *path = "/usr/bin/diff";
-
-   if (file1 == nullptr || file2 == nullptr) {
+/**
+ * @brief Compare two written files with diff(1)
+ *
+ * @param file1 the first file; std::nullopt when its write failed
+ * @param file2 the second file; std::nullopt when its write failed
+ * @return the exit status of diff: 0 when the files are identical; 1 when they differ, a write failed or diff
+ *         could not be run
+ */
+static int diff(const std::optional<std::string> &file1, const std::optional<std::string> &file2) {
+   if (!file1 || !file2) {
       printf("file pointer is <nullptr>\n");
       return 1;
    }
-   
-   if(!fork()) {
-      argv[0] = (char *)path;
-      argv[1] = (char *)file1;
-      argv[2] = (char *)file2;
-      argv[3] = nullptr;
-      
-      execv(path, argv);
-      /* if execv return an error occurred */
+
+   const char *path = "/usr/bin/diff";
+   // built before fork(), the child only calls execv()
+   std::array<char *, 4> argv{const_cast<char *>(path), const_cast<char *>(file1->c_str()),
+                              const_cast<char *>(file2->c_str()), nullptr};
+   int ret = 1;
+   if (fork() == 0) {
+      execv(path, argv.data());
+      // diff could not be run: the child must not go on with the test
+      _exit(1);
    }
-   else {
-      int stat_loc = 0;
-      
-      wait(&stat_loc);
-      if (WIFEXITED(stat_loc)) {
-         ret = WEXITSTATUS(stat_loc);
-      }
+   int stat_loc = 0;
+   wait(&stat_loc);
+   if (WIFEXITED(stat_loc)) {
+      ret = WEXITSTATUS(stat_loc);
    }
-   
-   sge_free(&argv);
    return ret;
 }
 
@@ -1037,8 +1038,8 @@ static int UU_test() {
    ocs::tom::ElementPtr<ocs::tom::UU> user;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    spooling_field *fields = nullptr;
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
    
    auto user_uu = ocs::tom::ElementPtr<ocs::tom::UU>::create();
    user_uu->set<UU_name>("Test_Name");
@@ -1059,6 +1060,8 @@ static int UU_test() {
 
 
    fields = sge_build_UU_field_list(true);
+   // C memory from c_alloc() in libs/spool
+   const ocs::uti::c_ptr<spooling_field[]> owned_fields{fields};
 
    /* Write a UU file using flatfile spooling */
    file1 = spool_flatfile_write_object(&alp, *user_uu, false,
@@ -1066,25 +1069,22 @@ static int UU_test() {
                                      &qconf_sfi,
                                      SP_DEST_TMP,
                                      SP_FORM_ASCII, 
-                                     file1, false);
+                                     nullptr, false);
    user_uu.reset();
    user = ocs::tom::ElementPtr<ocs::tom::UU>(spool_flatfile_read_object(&alp, ocs::tom::UU::descriptor.e, nullptr,
                                    fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    file2 = spool_flatfile_write_object(&alp, *user, false,
                                      fields,
                                      &qconf_sfi,
                                      SP_DEST_TMP,
                                      SP_FORM_ASCII, 
-                                     file2, false);
+                                     nullptr, false);
    user.reset();
    ret = diff(file1, file2);
    
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
-   sge_free(&fields);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    
    answer_list_output(&alp);   
    
@@ -1100,8 +1100,8 @@ static int PR_test() {
    ocs::tom::ElementPtr<ocs::tom::PR> prj;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    spooling_field *fields = nullptr;
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
    
    auto prj_pr = ocs::tom::ElementPtr<ocs::tom::PR>::create();
    prj_pr->set<PR_name>("Test_Name");
@@ -1122,6 +1122,8 @@ static int PR_test() {
    prj_pr->set<PR_debited_job_usage>(buildDebitedUsageList());
 
    fields = sge_build_PR_field_list(true);
+   // C memory from c_alloc() in libs/spool
+   const ocs::uti::c_ptr<spooling_field[]> owned_fields{fields};
 
    /* Write a PR file using classic spooling */
    file1 = spool_flatfile_write_object(&alp, *prj_pr, false,
@@ -1129,13 +1131,13 @@ static int PR_test() {
                                      &qconf_sfi,
                                      SP_DEST_TMP,
                                      SP_FORM_ASCII, 
-                                     file1, false);
+                                     nullptr, false);
    
    /* Read a PR file using flatfile spooling */
    prj_pr.reset();
    prj = ocs::tom::ElementPtr<ocs::tom::PR>(spool_flatfile_read_object(&alp, ocs::tom::PR::descriptor.e, nullptr,
                                    fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
          
    /* Write a PR file using flatfile spooling */
    file2 = spool_flatfile_write_object(&alp, *prj, false,
@@ -1143,18 +1145,15 @@ static int PR_test() {
                                      &qconf_sfi,
                                      SP_DEST_TMP,
                                      SP_FORM_ASCII, 
-                                     file2, false);
+                                     nullptr, false);
 
    prj.reset();
    answer_list_output(&alp);   
    
    ret = diff(file1, file2);
    
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
-   sge_free(&fields);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    
    answer_list_output(&alp);   
    
@@ -1169,8 +1168,8 @@ static int US_test() {
    int ret = 0;
    ocs::tom::ElementPtr<ocs::tom::US> ep;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
    
    auto ep_us = ocs::tom::ElementPtr<ocs::tom::US>::create();
    ep_us->set<US_name>("Test_Name");
@@ -1200,13 +1199,13 @@ static int US_test() {
                                        &qconf_param_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file1, false);
+                                       nullptr, false);
 
    /* Read a US file using flatfile spooling */
    ep_us.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::US>(spool_flatfile_read_object(&alp, ocs::tom::US::descriptor.e, nullptr,
                                    US_fields, nullptr, true, &qconf_param_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
       
    /* Write a US file using flatfile spooling */
    file2 = spool_flatfile_write_object(&alp, *ep, false,
@@ -1214,15 +1213,13 @@ static int US_test() {
                                        &qconf_param_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file2, false);
+                                       nullptr, false);
    
    
    ret = diff(file1, file2);
    
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    
    ep.reset();
    
@@ -1240,8 +1237,8 @@ static int EH_test() {
    ocs::tom::ElementPtr<ocs::tom::EH> ep;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    spooling_field *fields = nullptr;
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
    
    auto ep_eh = ocs::tom::ElementPtr<ocs::tom::EH>::create();
    ep_eh->set<EH_name>(ocs::tom::Host("Test_Name"));
@@ -1434,6 +1431,8 @@ static int EH_test() {
    ep_eh->set<EH_auto_added_time>(1792143190772380);
 
    fields = sge_build_EH_field_list(true, false, false, false);
+   // C memory from c_alloc() in libs/spool
+   const ocs::uti::c_ptr<spooling_field[]> owned_fields{fields};
 
    /* Write a EH file using classic spooling */
    file1 = spool_flatfile_write_object(&alp, *ep_eh, false,
@@ -1441,13 +1440,13 @@ static int EH_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file1, false);
+                                       nullptr, false);
    
    /* Read a EH file using flatfile spooling */
    ep_eh.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::EH>(spool_flatfile_read_object(&alp, ocs::tom::EH::descriptor.e, nullptr,
                                    fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
       
    /* Write a EH file using flatfile spooling */
    file2 = spool_flatfile_write_object(&alp, *ep, false,
@@ -1455,15 +1454,12 @@ static int EH_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file2, false);
+                                       nullptr, false);
    
    ret = diff(file1, file2);
    
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
-   sge_free(&fields);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
 
    ep.reset();
 
@@ -1484,7 +1480,7 @@ static int CQ_test() {
    int ret = 0;
    ocs::tom::ElementPtr<ocs::tom::CQ> ep;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   const char *file1 = nullptr, *file2 = nullptr;
+   std::optional<std::string> file1, file2;
    
    auto ep_cq = ocs::tom::ElementPtr<ocs::tom::CQ>::create();
    
@@ -2253,13 +2249,13 @@ static int CQ_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file1, false);
+                                       nullptr, false);
    
    /* Read a CQ file using flatfile spooling */
    ep_cq.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::CQ>(spool_flatfile_read_object(&alp, ocs::tom::CQ::descriptor.e, nullptr,
                                    CQ_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    
    /* Write a CQ file using flatfile spooling */
    file2 = spool_flatfile_write_object(&alp, *ep, false,
@@ -2267,16 +2263,14 @@ static int CQ_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file2, false);
+                                       nullptr, false);
    
    ep.reset();
    
    ret = diff(file1, file2);
    
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    
    answer_list_output(&alp);   
    
@@ -2291,7 +2285,7 @@ static int SC_test() {
    int ret = 0;
    ocs::tom::ElementPtr<ocs::tom::SC> ep;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   const char *file1 = nullptr, *file2 = nullptr;
+   std::optional<std::string> file1, file2;
    
    auto ep_sc = ocs::tom::ElementPtr<ocs::tom::SC>::create();
    ep_sc->set<SC_algorithm>("algorithm");
@@ -2377,13 +2371,13 @@ static int SC_test() {
                                        &qconf_comma_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file1, false);
+                                       nullptr, false);
    
    /* Read a SC file using flatfile spooling */
    ep_sc.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::SC>(spool_flatfile_read_object(&alp, ocs::tom::SC::descriptor.e, nullptr,
                                    SC_fields, nullptr, true, &qconf_comma_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    
    /* Write a SC file using flatfile spooling */
    file2 = spool_flatfile_write_object(&alp, *ep, false,
@@ -2391,16 +2385,14 @@ static int SC_test() {
                                        &qconf_comma_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file2, false);
+                                       nullptr, false);
    
    ep.reset();
    
    ret = diff(file1, file2);
    
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    
    answer_list_output(&alp);   
    
@@ -2416,7 +2408,7 @@ static int QU_test() {
    ocs::tom::ElementPtr<ocs::tom::QU> ep;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    spooling_field *fields = nullptr;
-   const char *file1 = nullptr, *file2 = nullptr;
+   std::optional<std::string> file1, file2;
    
    auto ep_qu = ocs::tom::ElementPtr<ocs::tom::QU>::create();
    ep_qu->set<QU_qhostname>(ocs::tom::Host("Test_Name"));
@@ -2428,6 +2420,8 @@ static int QU_test() {
 
 
    fields = sge_build_QU_field_list(false, true);
+   // C memory from c_alloc() in libs/spool
+   const ocs::uti::c_ptr<spooling_field[]> owned_fields{fields};
    
    /* Write a QU file using classic spooling */
    file1 = spool_flatfile_write_object(&alp, *ep_qu, false,
@@ -2435,13 +2429,13 @@ static int QU_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file1, false);
+                                       nullptr, false);
    
    /* Read a QU file using flatfile spooling */
    ep_qu.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::QU>(spool_flatfile_read_object(&alp, ocs::tom::QU::descriptor.e, nullptr,
                                    fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    
    /* Write a QU file using flatfile spooling */
    file2 = spool_flatfile_write_object(&alp, *ep, false,
@@ -2449,17 +2443,14 @@ static int QU_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file2, false);
+                                       nullptr, false);
    
    ep.reset();
    
    ret = diff(file1, file2);
    
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
-   sge_free(&fields);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    
    answer_list_output(&alp);   
    
@@ -2474,7 +2465,7 @@ static int HGRP_test() {
    int ret = 0;
    ocs::tom::ElementPtr<ocs::tom::HGRP> ep;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   const char *file1 = nullptr, *file2 = nullptr;
+   std::optional<std::string> file1, file2;
    
    auto ep_hgrp = ocs::tom::ElementPtr<ocs::tom::HGRP>::create();
    ep_hgrp->set<HGRP_name>(ocs::tom::Host("Test_Name"));
@@ -2490,13 +2481,13 @@ static int HGRP_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file1, false);
+                                       nullptr, false);
    
    /* Read a HGRP file using flatfile spooling */
    ep_hgrp.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::HGRP>(spool_flatfile_read_object(&alp, ocs::tom::HGRP::descriptor.e, nullptr,
                                    HGRP_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    
    /* Write a HGRP file using flatfile spooling */
    file2 = spool_flatfile_write_object(&alp, *ep, false,
@@ -2504,15 +2495,13 @@ static int HGRP_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file2, false);
+                                       nullptr, false);
    ep.reset();
    
    ret = diff(file1, file2);
    
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    
    answer_list_output(&alp);   
    
@@ -2528,8 +2517,8 @@ static int CONF_test() {
    ocs::tom::ElementPtr<ocs::tom::CONF> ep;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    spooling_field *fields;
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
    
    auto ep_conf = ocs::tom::ElementPtr<ocs::tom::CONF>::create();
    ep_conf->set<CONF_version>(101);
@@ -2576,6 +2565,8 @@ static int CONF_test() {
    
 
    fields = sge_build_CONF_field_list(true);
+   // C memory from c_alloc() in libs/spool
+   const ocs::uti::c_ptr<spooling_field[]> owned_fields{fields};
    
    /* Write a CONF file using classic spooling */
    file1 = spool_flatfile_write_object(&alp, *ep_conf, false,
@@ -2583,14 +2574,14 @@ static int CONF_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file1, true);
+                                       nullptr, true);
 
    
    /* Read a CONF file using flatfile spooling */
    ep_conf.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::CONF>(spool_flatfile_read_object(&alp, ocs::tom::CONF::descriptor.e, nullptr,
                                    fields, nullptr, false, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
 
    /* Write a CONF file using flatfile spooling */
    file2 = spool_flatfile_write_object(&alp, *ep, false,
@@ -2598,17 +2589,14 @@ static int CONF_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file2, true);
+                                       nullptr, true);
 
    ep.reset();
    
    ret = diff(file1, file2);
    
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
-   sge_free(&fields);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    
    answer_list_output(&alp);   
    
@@ -2622,8 +2610,8 @@ static int CONF_test() {
 static int RQS_test() {
    int ret = 0;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
    auto rqs_list = ocs::tom::ListPtr<ocs::tom::RQS>::create("test");
 
    auto ep = ocs::tom::ElementPtr<ocs::tom::RQS>::create();
@@ -2733,25 +2721,23 @@ static int RQS_test() {
 
    /* Write a RQS file using classic spooling */
    file1 = spool_flatfile_write_list(&alp, *rqs_list, RQS_fields, &qconf_rqs_sfi, SP_DEST_TMP, SP_FORM_ASCII,
-                                     file1, false);
+                                     nullptr, false);
 
    /* Read a RQS file using flatfile spooling */
    rqs_list.reset();
    rqs_list = ocs::tom::ListPtr<ocs::tom::RQS>(spool_flatfile_read_list(&alp, ocs::tom::RQS::descriptor.e, RQS_fields,
                                                                         nullptr, true, &qconf_rqs_sfi, SP_FORM_ASCII,
-                                                                        nullptr, file1));
+                                                                        nullptr, path_of(file1)));
 
    /* Write a RQS file using flatfile spooling */
    file2 = spool_flatfile_write_list(&alp, *rqs_list, RQS_fields, &qconf_rqs_sfi, SP_DEST_TMP, SP_FORM_ASCII,
-                                     file2, false);
+                                     nullptr, false);
    rqs_list.reset();
 
    ret = diff(file1, file2);
 
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
 
    answer_list_output(&alp);
 
@@ -2766,7 +2752,7 @@ static int AR_test() {
    int ret = 0;
    ocs::tom::ElementPtr<ocs::tom::AR> ep;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   const char *file1 = nullptr, *file2 = nullptr;
+   std::optional<std::string> file1, file2;
    
    auto ep_ar = ocs::tom::ElementPtr<ocs::tom::AR>::create();
    ep_ar->set<AR_id>(1);
@@ -2830,13 +2816,13 @@ static int AR_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file1, true);
+                                       nullptr, true);
 
    /* Read a AR file using flatfile spooling */
    ep_ar.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::AR>(spool_flatfile_read_object(&alp, ocs::tom::AR::descriptor.e, nullptr,
                                    AR_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    
    /* Write a AR file using flatfile spooling */
    file2 = spool_flatfile_write_object(&alp, *ep, false,
@@ -2844,15 +2830,13 @@ static int AR_test() {
                                        &qconf_sfi,
                                        SP_DEST_TMP,
                                        SP_FORM_ASCII, 
-                                       file2, true);
+                                       nullptr, true);
    ep.reset();
 
    ret = diff(file1, file2);
   
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    
    answer_list_output(&alp);
    return ret;
@@ -2865,28 +2849,26 @@ static int AR_test() {
 static int PE_minimal_test() {
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    auto ep = ocs::tom::ElementPtr<ocs::tom::PE>::create();
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
 
    // only name set — all other fields remain at their defaults
    ep->set<PE_name>("minimal_pe");
 
    file1 = spool_flatfile_write_object(&alp, *ep, false,
                                        PE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file1, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::PE>(spool_flatfile_read_object(&alp, ocs::tom::PE::descriptor.e, nullptr,
                                    PE_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    file2 = spool_flatfile_write_object(&alp, *ep, false,
                                        PE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file2, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    int ret = diff(file1, file2);
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    answer_list_output(&alp);
    return ret;
 }
@@ -2913,16 +2895,14 @@ static int SPOOL_perm_test() {
    // Neutralise the ambient umask so the resulting mode is exactly what the
    // code requested (otherwise it would be mode & ~umask).
    mode_t old_umask = umask(0);
-   const char *result = spool_flatfile_write_object(&alp, *ep, false,
-                                                    PE_fields, &qconf_sfi,
-                                                    SP_DEST_SPOOL, SP_FORM_ASCII,
-                                                    path, false);
+   const std::optional<std::string> result = spool_flatfile_write_object(&alp, *ep, false, PE_fields, &qconf_sfi,
+                                                                         SP_DEST_SPOOL, SP_FORM_ASCII, path, false);
    umask(old_umask);
    ep.reset();
 
    int ret = 1;
    struct stat sb{};
-   if (result != nullptr && stat(path, &sb) == 0) {
+   if (result && stat(path, &sb) == 0) {
       const mode_t perm = sb.st_mode & 07777;
       if (perm == (S_IRUSR | S_IWUSR)) {
          ret = 0;
@@ -2934,7 +2914,6 @@ static int SPOOL_perm_test() {
    }
 
    unlink(path);
-   sge_free(&result);
    answer_list_output(&alp);
    return ret;
 }
@@ -3179,8 +3158,8 @@ static int SPOOL_key_safe_test() {
 static int CE_minimal_test() {
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    auto ep = ocs::tom::ElementPtr<ocs::tom::CE>::create();
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
 
    // minimum valid CE: name + shortcut + lowest valid enum values; no defaultval or urgency_weight
    ep->set<CE_name>("minimal_ce");
@@ -3191,20 +3170,18 @@ static int CE_minimal_test() {
 
    file1 = spool_flatfile_write_object(&alp, *ep, false,
                                        CE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file1, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::CE>(spool_flatfile_read_object(&alp, ocs::tom::CE::descriptor.e, nullptr,
                                    CE_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    file2 = spool_flatfile_write_object(&alp, *ep, false,
                                        CE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file2, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    int ret = diff(file1, file2);
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    answer_list_output(&alp);
    return ret;
 }
@@ -3216,28 +3193,26 @@ static int CE_minimal_test() {
 static int PE_zero_slots_test() {
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    auto ep = ocs::tom::ElementPtr<ocs::tom::PE>::create();
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
 
    ep->set<PE_name>("zero_slots_pe");
    ep->set<PE_slots>(0);
 
    file1 = spool_flatfile_write_object(&alp, *ep, false,
                                        PE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file1, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::PE>(spool_flatfile_read_object(&alp, ocs::tom::PE::descriptor.e, nullptr,
                                    PE_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    file2 = spool_flatfile_write_object(&alp, *ep, false,
                                        PE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file2, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    int ret = diff(file1, file2);
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    answer_list_output(&alp);
    return ret;
 }
@@ -3250,28 +3225,26 @@ static int PE_zero_slots_test() {
 static int PE_max_slots_test() {
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    auto ep = ocs::tom::ElementPtr<ocs::tom::PE>::create();
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
 
    ep->set<PE_name>("max_slots_pe");
    ep->set<PE_slots>(4294967295U);   ///< UINT32_MAX — stress-tests ulong serialization
 
    file1 = spool_flatfile_write_object(&alp, *ep, false,
                                        PE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file1, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::PE>(spool_flatfile_read_object(&alp, ocs::tom::PE::descriptor.e, nullptr,
                                    PE_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    file2 = spool_flatfile_write_object(&alp, *ep, false,
                                        PE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file2, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    int ret = diff(file1, file2);
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    answer_list_output(&alp);
    return ret;
 }
@@ -3283,8 +3256,8 @@ static int PE_max_slots_test() {
 static int CE_zero_values_test() {
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    auto ep = ocs::tom::ElementPtr<ocs::tom::CE>::create();
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
 
    // enum fields at minimum valid values; consumable=0 (CONSUMABLE_NO is genuinely 0);
    // string fields explicitly set to "0" — tests zero-valued numeric strings round-trip
@@ -3299,20 +3272,18 @@ static int CE_zero_values_test() {
 
    file1 = spool_flatfile_write_object(&alp, *ep, false,
                                        CE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file1, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::CE>(spool_flatfile_read_object(&alp, ocs::tom::CE::descriptor.e, nullptr,
                                    CE_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    file2 = spool_flatfile_write_object(&alp, *ep, false,
                                        CE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file2, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    int ret = diff(file1, file2);
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    answer_list_output(&alp);
    return ret;
 }
@@ -3324,8 +3295,8 @@ static int CE_zero_values_test() {
 static int CE_max_values_test() {
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    auto ep = ocs::tom::ElementPtr<ocs::tom::CE>::create();
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
 
    // large numeric string in urgency_weight — tests wide-value serialization
    ep->set<CE_name>("max_ce");
@@ -3339,20 +3310,18 @@ static int CE_max_values_test() {
 
    file1 = spool_flatfile_write_object(&alp, *ep, false,
                                        CE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file1, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::CE>(spool_flatfile_read_object(&alp, ocs::tom::CE::descriptor.e, nullptr,
                                    CE_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    file2 = spool_flatfile_write_object(&alp, *ep, false,
                                        CE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file2, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    int ret = diff(file1, file2);
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    answer_list_output(&alp);
    return ret;
 }
@@ -3365,8 +3334,8 @@ static int CE_max_values_test() {
 static int PE_spaces_test() {
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    auto ep = ocs::tom::ElementPtr<ocs::tom::PE>::create();
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
 
    // embedded spaces in proc args test token preservation across write/read
    ep->set<PE_name>("spaces_pe");
@@ -3380,20 +3349,18 @@ static int PE_spaces_test() {
 
    file1 = spool_flatfile_write_object(&alp, *ep, false,
                                        PE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file1, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::PE>(spool_flatfile_read_object(&alp, ocs::tom::PE::descriptor.e, nullptr,
                                    PE_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    file2 = spool_flatfile_write_object(&alp, *ep, false,
                                        PE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file2, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    int ret = diff(file1, file2);
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    answer_list_output(&alp);
    return ret;
 }
@@ -3406,8 +3373,8 @@ static int PE_spaces_test() {
 static int CE_special_test() {
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    auto ep = ocs::tom::ElementPtr<ocs::tom::CE>::create();
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
 
    // decimal and scientific notation strings test parser tolerance for unusual number formats
    ep->set<CE_name>("special_ce");
@@ -3421,20 +3388,18 @@ static int CE_special_test() {
 
    file1 = spool_flatfile_write_object(&alp, *ep, false,
                                        CE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file1, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::CE>(spool_flatfile_read_object(&alp, ocs::tom::CE::descriptor.e, nullptr,
                                    CE_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    file2 = spool_flatfile_write_object(&alp, *ep, false,
                                        CE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file2, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    int ret = diff(file1, file2);
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    answer_list_output(&alp);
    return ret;
 }
@@ -3447,8 +3412,8 @@ static int CE_special_test() {
 static int PE_empty_lists_test() {
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    auto ep = ocs::tom::ElementPtr<ocs::tom::PE>::create();
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
 
    // explicitly empty lists (not null) — verify they serialize identically to null lists
    ep->set<PE_name>("empty_lists_pe");
@@ -3458,20 +3423,18 @@ static int PE_empty_lists_test() {
 
    file1 = spool_flatfile_write_object(&alp, *ep, false,
                                        PE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file1, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::PE>(spool_flatfile_read_object(&alp, ocs::tom::PE::descriptor.e, nullptr,
                                    PE_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    file2 = spool_flatfile_write_object(&alp, *ep, false,
                                        PE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file2, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    int ret = diff(file1, file2);
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    answer_list_output(&alp);
    return ret;
 }
@@ -3484,8 +3447,8 @@ static int PE_empty_lists_test() {
 static int PE_large_list_test() {
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    auto ep = ocs::tom::ElementPtr<ocs::tom::PE>::create();
-   const char *file1 = nullptr;
-   const char *file2 = nullptr;
+   std::optional<std::string> file1;
+   std::optional<std::string> file2;
 
    ep->set<PE_name>("large_list_pe");
    ep->set<PE_slots>(10);
@@ -3504,20 +3467,18 @@ static int PE_large_list_test() {
 
    file1 = spool_flatfile_write_object(&alp, *ep, false,
                                        PE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file1, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    ep = ocs::tom::ElementPtr<ocs::tom::PE>(spool_flatfile_read_object(&alp, ocs::tom::PE::descriptor.e, nullptr,
                                    PE_fields, nullptr, true, &qconf_sfi,
-                                   SP_FORM_ASCII, nullptr, file1));
+                                   SP_FORM_ASCII, nullptr, path_of(file1)));
    file2 = spool_flatfile_write_object(&alp, *ep, false,
                                        PE_fields, &qconf_sfi,
-                                       SP_DEST_TMP, SP_FORM_ASCII, file2, false);
+                                       SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
    ep.reset();
    int ret = diff(file1, file2);
-   sge_unlink(nullptr, file1);
-   sge_unlink(nullptr, file2);
-   sge_free(&file1);
-   sge_free(&file2);
+   sge_unlink(nullptr, path_of(file1));
+   sge_unlink(nullptr, path_of(file2));
    answer_list_output(&alp);
    return ret;
 }

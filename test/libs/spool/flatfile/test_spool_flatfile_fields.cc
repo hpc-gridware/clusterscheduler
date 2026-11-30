@@ -184,15 +184,15 @@ test_write_unrenderable_field() {
 
    std::ostringstream os;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   const char *name = spool_flatfile_write_object(&alp, gdil.get(), true, fields, &qconf_sfi, SP_DEST_STREAM,
-                                                  SP_FORM_ASCII, nullptr, false, nullptr, &os, SP_LINE_BREAKS_OFF);
+   const std::optional<std::string> name = spool_flatfile_write_object(&alp, gdil.get(), true, fields, &qconf_sfi,
+                                                                       SP_DEST_STREAM, SP_FORM_ASCII, nullptr, false,
+                                                                       nullptr, &os, SP_LINE_BREAKS_OFF);
    print_answers(alp);
    const std::string text = os.str();
-   check("T12", "an object field is left out, the writer does not crash", name != nullptr);
+   check("T12", "an object field is left out, the writer does not crash", name.has_value());
    check("T13", "the other fields are written", text.find("all.q@host1") != std::string::npos);
    check("T14", "nothing is written for the object field", text.find("JG_queue") == std::string::npos);
    check("T15", "leaving out a field without a text form is no error", !answer_list_has_error(&alp));
-   sge_free(&name);
 }
 
 /**
@@ -207,6 +207,8 @@ test_write_unrenderable_field() {
 static void
 test_conf_admin_user_without_value() {
    spooling_field *fields = sge_build_CONF_field_list(true);
+   // C memory from c_alloc() in libs/spool
+   const ocs::uti::c_ptr<spooling_field[]> owned_fields{fields};
    check("T31", "the spooling fields of CONF exist", fields != nullptr);
    if (fields == nullptr) {
       return;
@@ -237,7 +239,6 @@ test_conf_admin_user_without_value() {
       check("T33", "admin_user with only blanks is refused with a message, the reader does not crash",
             !ep && answer_list_has_error(&alp));
    }
-   sge_free(&fields);
 }
 
 /**
@@ -270,12 +271,13 @@ static bool
 read_conf_json(const char *name, const char *value, ocs::tom::ListPtr<ocs::tom::AN> &alp) {
    bool read = false;
    spooling_field *fields = sge_build_CONF_field_list(true);
+   // C memory from c_alloc() in libs/spool
+   const ocs::uti::c_ptr<spooling_field[]> owned_fields{fields};
    if (fields != nullptr) {
       const std::string json = std::string("{\"") + name + "\": \"" + value + "\"}";
       auto ep = spool_json_read_object(&alp, ocs::tom::CONF::descriptor.e, fields, nullptr, json.c_str());
       read = static_cast<bool>(ep);
    }
-   sge_free(&fields);
    print_answers(alp);
    return read;
 }
@@ -341,13 +343,14 @@ read_conf_classic(const char *text, ocs::tom::ListPtr<ocs::tom::AN> &alp) {
    char path[64];
    ocs::tom::ElementPtr<ocs::tom::CONF> conf;
    spooling_field *fields = sge_build_CONF_field_list(true);
+   // C memory from c_alloc() in libs/spool
+   const ocs::uti::c_ptr<spooling_field[]> owned_fields{fields};
    if (fields != nullptr && write_tmp_file(text, path)) {
       conf = ocs::tom::ElementPtr<ocs::tom::CONF>::from_typed(
          spool_flatfile_read_object(&alp, ocs::tom::CONF::descriptor.e, nullptr, fields, nullptr, false,
                                     &qconf_sfi, SP_FORM_ASCII, nullptr, path));
       unlink(path);
    }
-   sge_free(&fields);
    print_answers(alp);
    return conf;
 }

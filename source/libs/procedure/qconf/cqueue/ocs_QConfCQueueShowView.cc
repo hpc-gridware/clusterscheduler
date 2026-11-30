@@ -180,11 +180,8 @@ ocs::QConfCQueueShowView::write_qinstance_list(std::ostream &os, ocs::tom::ListP
             os << "\n";
          }
          is_first = false;
-         // the name of the stream written, from strdup() in libs/spool
-         const ocs::uti::c_ptr<const char> fn{spool_flatfile_write_object(answer_list, qi, false, fields,
-                                                                          &qconf_sfi, SP_DEST_STREAM,
-                                                                          format, nullptr, false, "qinstance",
-                                                                          &os, line_breaks_)};
+         spool_flatfile_write_object(answer_list, qi, false, fields, &qconf_sfi, SP_DEST_STREAM, format, nullptr,
+                                     false, "qinstance", &os, line_breaks_);
       }
    }
 
@@ -206,11 +203,8 @@ ocs::QConfCQueueShowView::write_cqueue(std::ostream &os, ocs::tom::ListPtr<ocs::
 
    const spool_flatfile_format format =
       (output_format_ == ProcedureParameter::OutputFormat::JSON) ? SP_FORM_JSON : SP_FORM_ASCII;
-   // the name of the stream written, from strdup() in libs/spool
-   const ocs::uti::c_ptr<const char> outname{spool_flatfile_write_object(answer_list, cqueue, false, CQ_fields,
-                                                                         &qconf_sfi, SP_DEST_STREAM, format,
-                                                                         nullptr, false, nullptr, &os,
-                                                                         line_breaks_)};
+   spool_flatfile_write_object(answer_list, cqueue, false, CQ_fields, &qconf_sfi, SP_DEST_STREAM, format, nullptr,
+                               false, nullptr, &os, line_breaks_);
 
    DRETURN(!answer_list_has_error(answer_list));
 }

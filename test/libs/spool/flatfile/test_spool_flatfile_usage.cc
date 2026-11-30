@@ -24,6 +24,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 #include <string>
 
 #include "uti/sge_rmon_macros.h"
@@ -134,14 +135,14 @@ int main(int /*argc*/, char * /*argv*/[]) {
    const auto sconf = sconf_create_default();
    CHECK(id, "sconf_create_default returns a scheduler config", static_cast<bool>(sconf)); id++;
 
-   const char *file1 = spool_flatfile_write_object(&alp, sconf.get(), false,
-                                                   SC_fields, &qconf_comma_sfi,
-                                                   SP_DEST_TMP, SP_FORM_ASCII, nullptr, false);
-   CHECK(id, "scheduler config write returns non-null", file1 != nullptr); id++;
+   const std::optional<std::string> file1 = spool_flatfile_write_object(&alp, sconf.get(), false, SC_fields,
+                                                                        &qconf_comma_sfi, SP_DEST_TMP,
+                                                                        SP_FORM_ASCII, nullptr, false);
+   CHECK(id, "scheduler config write returns non-null", file1.has_value()); id++;
    alp.reset();
 
-   if (file1 != nullptr) {
-      std::string line = get_attribute_line(read_unwrapped(file1), "usage_weight_list");
+   if (file1.has_value()) {
+      std::string line = get_attribute_line(read_unwrapped(file1->c_str()), "usage_weight_list");
 
       CHECK(id, "usage_weight_list is written as name=value pairs only",
             line.find("cpu=1.000000,mem=0.000000,io=0.000000") != std::string::npos); id++;
@@ -150,7 +151,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
 
       ocs::tom::ElementPtr<ocs::tom::SC> reread(spool_flatfile_read_object(&alp, ocs::tom::SC::descriptor.e, nullptr,
                                                                            SC_fields, nullptr, true, &qconf_comma_sfi,
-                                                                           SP_FORM_ASCII, nullptr, file1));
+                                                                           SP_FORM_ASCII, nullptr, file1->c_str()));
       CHECK(id, "scheduler config read returns non-null", reread != nullptr); id++;
 
       if (reread != nullptr) {
@@ -164,8 +165,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
          reread.reset();
       }
 
-      sge_unlink(nullptr, file1);
-      sge_free(&file1);
+      sge_unlink(nullptr, file1->c_str());
       alp.reset();
    }
 

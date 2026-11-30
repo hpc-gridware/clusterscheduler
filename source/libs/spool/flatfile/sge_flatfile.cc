@@ -634,7 +634,7 @@ static FILE *
 spool_flatfile_open_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                          const spool_flatfile_destination destination,
                          const char *filepath_in,
-                         const char **filepath_out);
+                         std::string &filepath_out);
 
 static bool
 spool_flatfile_close_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, FILE *fd, const char *filepath,
@@ -644,17 +644,16 @@ int
 spool_flatfile_open_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                          const spool_flatfile_destination destination,
                          const char *filepath_in,
-                         const char **filepath_out);
+                         std::string &filepath_out);
 
 static bool
 spool_flatfile_close_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, int fd, const char *filepath,
                           const spool_flatfile_destination destination);
 #endif
 
-static const char *
-spool_flatfile_write_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const void *data, int data_len, 
-                          const spool_flatfile_destination destination, 
-                          const char *filepath, std::ostream *stream);
+static std::optional<std::string>
+spool_flatfile_write_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const void *data, int data_len,
+                          spool_flatfile_destination destination, const char *filepath, std::ostream *stream);
 
 static ocs::tom::RawElementPtr
 _spool_flatfile_read_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::FieldDescr *descr,
@@ -871,13 +870,13 @@ bool spool_flatfile_align_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, con
  * @param line_breaks whether long lines are broken, see
  *                    #spool_flatfile_line_breaks
  *
- * @return on success the name of the spool file / stream, else nullptr; when the
- *         fields cannot be written, nothing is written and an existing file is
- *         kept (CS-3217)
+ * @return on success the name of the spool file / stream, else std::nullopt;
+ *         when the fields cannot be written, nothing is written and an
+ *         existing file is kept (CS-3217)
  *
  * @see #spool_flatfile_write_object
  */
-const char *
+std::optional<std::string>
 spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ListData *list,
                           const spooling_field *fields_in, const spool_flatfile_instr *instr,
                           const spool_flatfile_destination destination, const spool_flatfile_format format,
@@ -886,14 +885,16 @@ spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const oc
    DENTER(FLATFILE_LAYER);
 
    dstring char_buffer = DSTRING_INIT;
-   const char *result = nullptr;
    const void *data = nullptr;
    size_t data_len  = 0;
    const spooling_field *fields = nullptr;
    spooling_field *my_fields = nullptr;
 
-   SGE_CHECK_POINTER_NULL(list, answer_list);
-   SGE_CHECK_POINTER_NULL(instr, answer_list);
+   if (list == nullptr || instr == nullptr) {
+      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_NULLELEMENTPASSEDTO_S,
+                              __func__);
+      DRETURN(std::nullopt);
+   }
 
    /* if fields are passed, use them, else retrieve them from instructions */
    if (fields_in != nullptr) {
@@ -904,7 +905,7 @@ spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const oc
       if (my_fields == nullptr) {
          /* message generated in spool_get_fields_to_spool */
          sge_dstring_free(&char_buffer);
-         DRETURN(nullptr);
+         DRETURN(std::nullopt);
       }
 
       if (format == SP_FORM_ASCII) {
@@ -913,7 +914,7 @@ spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const oc
                /* message generated in spool_flatfile_align_object */
                my_fields = spool_free_spooling_fields(my_fields);
                sge_dstring_free(&char_buffer);
-               DRETURN(nullptr);
+               DRETURN(std::nullopt);
             }
          }
       }
@@ -1005,10 +1006,11 @@ spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const oc
       if(my_fields != nullptr) {
          my_fields = spool_free_spooling_fields(my_fields);
       }
-      DRETURN(nullptr);
+      DRETURN(std::nullopt);
    }
 
-   result = spool_flatfile_write_data(answer_list, data, data_len, destination, filepath, stream);
+   std::optional<std::string> result = spool_flatfile_write_data(answer_list, data, data_len, destination,
+                                                                 filepath, stream);
 
    /* cleanup */
    sge_dstring_free(&char_buffer);
@@ -1046,13 +1048,13 @@ spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const oc
  * @param stream         the stream to write to when `destination` is
  *                       #SP_DEST_STREAM
  *
- * @return on success the name of the file or stream written, which the caller
- *         has to free, else nullptr; when the fields cannot be written, nothing
- *         is written and an existing file is kept (CS-3217)
+ * @return on success the name of the file or stream written, else std::nullopt;
+ *         when the fields cannot be written, nothing is written and an
+ *         existing file is kept (CS-3217)
  *
  * @see #spool_flatfile_write_list, #spool_flatfile_read_object
  */
-const char *
+std::optional<std::string>
 spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ElementData *object,
                             bool is_root, const spooling_field *fields_in, const spool_flatfile_instr *instr,
                             const spool_flatfile_destination destination, const spool_flatfile_format format,
@@ -1061,13 +1063,15 @@ spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
    DENTER(FLATFILE_LAYER);
 
    dstring char_buffer = DSTRING_INIT;
-   const char *result = nullptr;
    const void *data = nullptr;
    size_t data_len  = 0;
    spooling_field *my_fields = nullptr;
 
-   SGE_CHECK_POINTER_NULL(object, answer_list);
-   SGE_CHECK_POINTER_NULL(instr, answer_list);
+   if (object == nullptr || instr == nullptr) {
+      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_NULLELEMENTPASSEDTO_S,
+                              __func__);
+      DRETURN(std::nullopt);
+   }
 
    /* if no fields are passed, retrieve them from instructions */
    if (fields_in == nullptr) {
@@ -1076,7 +1080,7 @@ spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
                                             instr->spool_instr);
       if (my_fields == nullptr) {
          /* message generated in spool_get_fields_to_spool */
-         DRETURN(nullptr);
+         DRETURN(std::nullopt);
       }
 
       if (format == SP_FORM_ASCII) {
@@ -1084,7 +1088,7 @@ spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
             if (!spool_flatfile_align_object(answer_list, my_fields)) {
                /* message generated in spool_flatfile_align_object */
                my_fields = spool_free_spooling_fields(my_fields);
-               DRETURN(nullptr);
+               DRETURN(std::nullopt);
             }
          }
       }
@@ -1153,11 +1157,11 @@ spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
          my_fields = spool_free_spooling_fields(my_fields);
          fields_in = nullptr;
       }
-      DRETURN(nullptr);
+      DRETURN(std::nullopt);
    } 
 
-   result = spool_flatfile_write_data(answer_list, data, data_len, destination,
-                                      filepath, stream);
+   std::optional<std::string> result = spool_flatfile_write_data(answer_list, data, data_len, destination,
+                                                                 filepath, stream);
 
    /* cleanup */
    sge_dstring_free(&char_buffer);
@@ -1184,13 +1188,13 @@ spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
  *   already exists is set to 0600 as well, O_CREAT alone would keep it.
  * - SP_DEST_STDOUT / SP_DEST_STDERR: the corresponding standard stream.
  *
- * The name of the file/stream opened is returned in @p filepath_out; the caller
- * must free it. Use spool_flatfile_close_file() to close the result.
+ * The name of the file/stream opened is returned in @p filepath_out. Use
+ * spool_flatfile_close_file() to close the result.
  *
  * @param[out] answer_list  for error reporting
  * @param[in]  destination  what to open (spool file, temp file, std stream)
  * @param[in]  filepath_in  target filename for SP_DEST_SPOOL (optional otherwise)
- * @param[out] filepath_out name of the file/stream opened (caller frees)
+ * @param[out] filepath_out name of the file/stream opened; empty when nothing was opened
  * @return on success the open fd (or FILE* under USE_FOPEN); -1/nullptr on error
  *
  * @see spool_flatfile_close_file()
@@ -1203,7 +1207,7 @@ int
 spool_flatfile_open_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                          const spool_flatfile_destination destination,
                          const char *filepath_in,
-                         const char **filepath_out) {
+                         std::string &filepath_out) {
    DENTER(FLATFILE_LAYER);
 
 #ifdef USE_FOPEN
@@ -1212,7 +1216,7 @@ spool_flatfile_open_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
    int fd = -1;
 #endif
 
-   *filepath_out = nullptr;
+   filepath_out.clear();
 
    switch (destination) {
       case SP_DEST_SPOOL:
@@ -1251,7 +1255,7 @@ spool_flatfile_open_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                                     filepath_in, strerror(errno));
          }
 
-         *filepath_out = strdup(filepath_in);
+         filepath_out = filepath_in;
          break;
       case SP_DEST_TMP:
          {
@@ -1298,7 +1302,7 @@ spool_flatfile_open_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                DRETURN(fd);
             }
 #endif
-            *filepath_out = strdup(filepath_in);
+            filepath_out = filepath_in;
          }   
          break;
       case SP_DEST_STDOUT:
@@ -1308,7 +1312,7 @@ spool_flatfile_open_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
 
          flockfile(stdout);
          fflush(stdout);
-         *filepath_out = strdup("<stdout>");
+         filepath_out = "<stdout>";
          break;
       case SP_DEST_STDERR:
 #ifndef USE_FOPEN
@@ -1317,7 +1321,7 @@ spool_flatfile_open_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
 
          flockfile(stderr);
          fflush(stderr);
-         *filepath_out = strdup("<stderr>");
+         filepath_out = "<stderr>";
          break;
       case SP_DEST_STREAM:
          /* handled in spool_flatfile_write_data(), no file handle involved */
@@ -1401,47 +1405,43 @@ spool_flatfile_close_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, int fd, 
  * @param stream      the stream to write to when `destination` is
  *                    #SP_DEST_STREAM
  *
- * @return on success the name of the file or stream written, which the caller
- *         has to free, else nullptr
+ * @return on success the name of the file or stream written, else std::nullopt
  */
-static const char *
-spool_flatfile_write_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const void *data, int data_len,
-                          const spool_flatfile_destination destination,
-                          const char *filepath, std::ostream *stream) {
+static std::optional<std::string>
+spool_flatfile_write_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const void *data, const int data_len,
+                          const spool_flatfile_destination destination, const char *filepath, std::ostream *stream) {
    DENTER(FLATFILE_LAYER);
 
-#ifdef USE_FOPEN
-   FILE *fd = nullptr;
-#else
-   int fd = -1;
-#endif
-   const char *result = nullptr;
-
-   SGE_CHECK_POINTER_NULL(data, answer_list);
+   if (data == nullptr || (destination == SP_DEST_STREAM && stream == nullptr)) {
+      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_NULLELEMENTPASSEDTO_S,
+                              __func__);
+      DRETURN(std::nullopt);
+   }
 
    if (destination == SP_DEST_STREAM) {
-      SGE_CHECK_POINTER_NULL(stream, answer_list);
       stream->write(static_cast<const char *>(data), data_len);
       if (!stream->good()) {
          answer_list_add_sprintf(answer_list, STATUS_EDISK, ANSWER_QUALITY_ERROR,
                                  MSG_ERRORWRITINGFILE_SS, "<stream>", strerror(errno));
-         DRETURN(nullptr);
+         DRETURN(std::nullopt);
       }
-      DRETURN(strdup("<stream>"));
+      DRETURN(std::string("<stream>"));
    }
 
    PROF_START_MEASUREMENT(SGE_PROF_SPOOLINGIO);
 
    /* open/get filehandle */
-   fd = spool_flatfile_open_file(answer_list, destination, filepath, &result);
+   std::string result;
 #ifdef USE_FOPEN
+   FILE *fd = spool_flatfile_open_file(answer_list, destination, filepath, result);
    if (fd == nullptr) {
 #else
+   const int fd = spool_flatfile_open_file(answer_list, destination, filepath, result);
    if (fd == -1) {
 #endif
       /* message generated in spool_flatfile_open_file */
       PROF_STOP_MEASUREMENT(SGE_PROF_SPOOLINGIO);
-      DRETURN(nullptr);
+      DRETURN(std::nullopt);
    }
 
    /* write data */
@@ -1453,21 +1453,19 @@ spool_flatfile_write_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const vo
    {
       answer_list_add_sprintf(answer_list, STATUS_EDISK,
                               ANSWER_QUALITY_ERROR, MSG_ERRORWRITINGFILE_SS,
-                              result, strerror(errno));
-      spool_flatfile_close_file(answer_list, fd, result, destination);
+                              result.c_str(), strerror(errno));
+      spool_flatfile_close_file(answer_list, fd, result.c_str(), destination);
       unlink(filepath);
-      sge_free(&result);
       PROF_STOP_MEASUREMENT(SGE_PROF_SPOOLINGIO);
-      DRETURN(nullptr);
+      DRETURN(std::nullopt);
    }
 
    /* close file */
-   if (!spool_flatfile_close_file(answer_list, fd, result, destination)) {
+   if (!spool_flatfile_close_file(answer_list, fd, result.c_str(), destination)) {
       /* message generated in spool_flatfile_close_file */
       unlink(filepath);
-      sge_free(&result);
       PROF_STOP_MEASUREMENT(SGE_PROF_SPOOLINGIO);
-      DRETURN(nullptr);
+      DRETURN(std::nullopt);
    }
    PROF_STOP_MEASUREMENT(SGE_PROF_SPOOLINGIO);
 
