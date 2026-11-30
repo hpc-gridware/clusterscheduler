@@ -91,10 +91,11 @@ enum OR_Field {
     *
     * Sublist with order specific data, depending on the order type:
     *   - ORT_start_job:              empty
-    *   - ORT_tickets:                reduced job element
     *   - ORT_remove_immediate_job:   empty
     *   - ORT_job_schedd_info:        scheduler messages (SME)
-    *   - ORT_ptickets:               reduced job element
+    *   - ORT_sched_conf:             reduced scheduler configuration (SC)
+    * The ticket orders (ORT_tickets, ORT_ptickets) carry their values in OR_urgency
+    * and OR_tickets (CS-913).
     */
    OR_joker,
    /**
@@ -115,11 +116,36 @@ enum OR_Field {
     * Priority of a scheduled job after applying all policies.
     */
    OR_prio,
+   /**
+    * @brief Job Urgency
+    *
+    * The urgency values of the job (JUR) a ticket order (ORT_tickets, ORT_ptickets)
+    * sets; qmaster takes the object over into JB_urgency (CS-913).
+    */
+   OR_urgency,
+   /**
+    * @brief Task Tickets
+    *
+    * The tickets and the priority of the array task (JTIX) a ticket order
+    * (ORT_tickets, ORT_ptickets) sets; qmaster takes the object over into JAT_tickets
+    * of the task, or of the job's template for a task that is not enrolled (CS-913).
+    */
+   OR_tickets,
+   /**
+    * @brief Update Execution Daemons
+    *
+    * ORT_tickets only: the scheduler asks qmaster to pass the new tickets on to the
+    * execution daemons (reprioritization). Replaces the granted destination identifier
+    * list the reduced job of the joker used to carry as a marker (CS-913).
+    */
+   OR_update_execd,
 };
 
 namespace ocs::tom {
 
    struct GRU;
+   struct JTIX;
+   struct JUR;
    struct OQ;
 
    /**
@@ -141,6 +167,9 @@ namespace ocs::tom {
          {OR_pe, "OR_pe", FieldType::String, Flag::None},
          {OR_ntix, "OR_ntix", FieldType::Double, Flag::None},
          {OR_prio, "OR_prio", FieldType::Double, Flag::None},
+         {OR_urgency, "OR_urgency", FieldType::Object, Flag::None},
+         {OR_tickets, "OR_tickets", FieldType::Object, Flag::None},
+         {OR_update_execd, "OR_update_execd", FieldType::Bool, Flag::None},
       };
 
       /** @brief The descriptor of the list library, derived from the field table */
@@ -166,6 +195,18 @@ namespace ocs::tom {
    template <>
    struct SubType<OR_granted_resources_list> {
       using type = GRU;   ///< the sub-type
+   };
+
+   /** @brief OR_urgency holds elements of JUR */
+   template <>
+   struct SubType<OR_urgency> {
+      using type = JUR;   ///< the sub-type
+   };
+
+   /** @brief OR_tickets holds elements of JTIX */
+   template <>
+   struct SubType<OR_tickets> {
+      using type = JTIX;   ///< the sub-type
    };
 
 } // namespace ocs::tom

@@ -376,6 +376,8 @@ namespace ocs::tom {
       {CE_resource_map_list, RESL::descriptor.e},
       {OR_queuelist, OQ::descriptor.e},
       {OR_granted_resources_list, GRU::descriptor.e},
+      {OR_urgency, JUR::descriptor.e},
+      {OR_tickets, JTIX::descriptor.e},
       {OQ_binding_to_use, ST::descriptor.e},
       {OQ_granted_rsmaps, RESL::descriptor.e},
       {US_entries, UE::descriptor.e},

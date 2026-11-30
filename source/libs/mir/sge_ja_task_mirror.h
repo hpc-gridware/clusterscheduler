@@ -45,6 +45,8 @@
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
 
+#include "mir/sge_mirror.h"
+
 sge_callback_result
 ja_task_update_master_list(sge_evc_class_t *evc, sge_object_type type,
                            sge_event_action action, ocs::tom::Element<ocs::tom::ET> event, void *clientdata);

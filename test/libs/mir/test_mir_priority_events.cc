@@ -44,6 +44,7 @@
 #include "tom/ocs_List.h"
 #include "tom/ocs_Pack.h"
 
+#include "mir/sge_ja_task_mirror.h"
 #include "mir/sge_job_mirror.h"
 
 #include "ocs_module_test.h"
@@ -454,6 +455,75 @@ test_reduced_layouts() {
    }
 }
 
+/**
+ * @brief A job modify event as the event master builds it keeps the urgency the mirror holds and takes the
+ *        template tickets it carries [T19–T20]
+ *
+ * The event master leaves JB_urgency out of sgeE_JOB_MOD (the copy holds the field empty), because
+ * sgeE_JOB_URGENCY_MOD delivers it, and keeps the template with its tickets: the template is not a task of its
+ * own, the job modify event delivers it (CS-913).
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_job_mod_keeps_urgency() {
+   ocs_test_setup_jobs();
+   const auto payload = ocs_test_job(JOB_ID).clone();
+   // the event master's copy: no array tasks, no urgency; here with a changed priority and template tickets
+   static_cast<void>(payload->exchange<JB_ja_tasks>(ocs::tom::ListPtr<ocs::tom::JAT>()));
+   payload->set<JB_urgency>(ocs::tom::ElementPtr<ocs::tom::JUR>());
+   payload->set<JB_priority>(2048);
+   payload->get<JB_ja_template>().front().set<JAT_tickets>(ocs_test_tickets(900.0));
+   const auto expected = ocs_test_job(JOB_ID).clone();
+   expected->set<JB_priority>(2048);
+   expected->get<JB_ja_template>().front().set<JAT_tickets>(ocs_test_tickets(900.0));
+
+   // the job mirror resolves the category of a modified job in the master category list
+   ocs::DataStore::free_master_list(SGE_TYPE_CATEGORY);
+   static_cast<void>(ocs::DataStore::master_list_create<SGE_TYPE_CATEGORY>("test categories"));
+
+   const auto event = ocs_test_event<ocs::tom::JB>(sgeE_JOB_MOD, JOB_ID, 0, *payload);
+   const sge_callback_result result = ocs_test_apply(event);
+   ocs::DataStore::free_master_list(SGE_TYPE_CATEGORY);
+   const auto job = ocs_test_job(JOB_ID);
+
+   CHECK(19, "the job keeps its urgency and its array tasks, the other fields come from the event",
+         result == SGE_EMA_OK && job && ocs_job_get_urgency<JUR_urg>(job) == 100.0 + JOB_ID &&
+         job.get<JB_priority>() == 2048 && job.get<JB_ja_tasks>().size() == 2);
+   CHECK(20, "the template holds the tickets the event carried, nothing else differs",
+         ocs_ja_task_get_tickets<JTIX_tix>(job.get<JB_ja_template>().front()) == 900.0 &&
+         ocs_test_bytes(job) == ocs_test_bytes(*expected));
+}
+
+/**
+ * @brief An array task modify event as the event master builds it keeps the tickets the mirror holds [T21–T22]
+ *
+ * The event master leaves JAT_tickets out of sgeE_JATASK_MOD, because sgeE_JATASK_TICKETS_MOD delivers them
+ * (CS-913).
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_jatask_mod_keeps_tickets() {
+   ocs_test_setup_jobs();
+   const auto payload = ocs_test_job(JOB_ID).get<JB_ja_tasks>().find_first<JAT_task_number>(2).clone();
+   payload->set<JAT_tickets>(ocs::tom::ElementPtr<ocs::tom::JTIX>());
+   payload->set<JAT_status>(JTRANSFERING);
+   const auto expected = ocs_test_job(JOB_ID).clone();
+   expected->get<JB_ja_tasks>().find_first<JAT_task_number>(2).set<JAT_status>(JTRANSFERING);
+
+   const auto event = ocs_test_event<ocs::tom::JAT>(sgeE_JATASK_MOD, JOB_ID, 2, *payload);
+   const sge_callback_result result = ja_task_update_master_list(nullptr, SGE_TYPE_JATASK, SGE_EMA_MOD, *event,
+                                                                 nullptr);
+   const auto job = ocs_test_job(JOB_ID);
+   const auto task = job.get<JB_ja_tasks>().find_first<JAT_task_number>(2);
+
+   CHECK(21, "the task keeps its tickets, its status comes from the event",
+         result == SGE_EMA_OK && task && ocs_ja_task_get_tickets<JTIX_tix>(task) == 22.0 &&
+         task.get<JAT_status>() == JTRANSFERING);
+   CHECK(22, "nothing else of the job or its tasks differs", ocs_test_bytes(job) == ocs_test_bytes(*expected));
+}
+
 // ---------------------------------------------------------------------------
 
 /**
@@ -505,6 +575,18 @@ main(int argc, char *argv[]) {
        {"fill the master job list with a reduced job, once per layout", "apply the event the layout leaves out"},
        "every callback returns SGE_EMA_OK, every job is byte-identical to its state before",
        {}, {15, 16, 17, 18}, test_reduced_layouts},
+      {"PRIOEV-08", "a job modify event keeps the urgency of the mirror (CS-913)",
+       "the event master leaves JB_urgency out of sgeE_JOB_MOD and keeps the template tickets; the job mirror "
+       "keeps the urgency it holds and takes the template from the event",
+       {"fill the master job list", "apply a job modify event without urgency and with new template tickets"},
+       "the job keeps its urgency and its tasks, priority and template tickets come from the event",
+       {}, {19, 20}, test_job_mod_keeps_urgency},
+      {"PRIOEV-09", "an array task modify event keeps the tickets of the mirror (CS-913)",
+       "the event master leaves JAT_tickets out of sgeE_JATASK_MOD; the array task mirror keeps the tickets it "
+       "holds",
+       {"fill the master job list", "apply a task modify event without tickets and with a new status"},
+       "the task keeps its tickets, its status comes from the event",
+       {}, {21, 22}, test_jatask_mod_keeps_tickets},
    });
 
    ocs::DataStore::free_master_list(SGE_TYPE_JOB);

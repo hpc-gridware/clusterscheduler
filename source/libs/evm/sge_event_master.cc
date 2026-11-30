@@ -108,12 +108,15 @@
 #include "sgeobj/tom/ocs_tom_EV.h"
 #include "sgeobj/tom/ocs_tom_EVS.h"
 #include "sgeobj/tom/ocs_tom_EVR.h"
+#include "sgeobj/tom/ocs_tom_JAT.h"
+#include "sgeobj/tom/ocs_tom_JB.h"
 #include "sgeobj/tom/ocs_tom_JR.h"
 #include "sgeobj/tom/ocs_tom_REP.h"
 #include "sgeobj/tom/ocs_tom_RN.h"
 #include "sgeobj/tom/ocs_tom_UA.h"
 
 #include "evm/ocs_event_master.h"
+#include "evm/ocs_EventPayload.h"
 #include "evm/sge_event_master.h"
 
 #include "msg_common.h"
@@ -296,26 +299,6 @@ const int SOURCE_LIST[LIST_MAX][3] = {
  *****************************************************
  */
 
-/**
- * @brief What every event payload copy passes for lCopyElemHash()'s last argument
- *
- * CS-2634. A field marked #MT_NO_TRANSFER holds state that is meaningful only
- * in the process that built it, so it must not travel as event payload either.
- * The copy that builds the payload is told to leave such a field at what
- * lCreateElem() gave it, which costs nothing: the copy walks the whole object
- * anyway, and a marked sub-list is not even descended into.
- *
- * Doing it here rather than per subscriber means the value is never copied at
- * all. The packing layer honours the property on its own, but that only covers
- * the subscribers that go over the wire - the qmaster's own mirrors of the
- * derived data stores never pack, and would otherwise receive a copy of a value
- * that the receiving side discards in favour of its own.
- *
- * Every place that builds an event payload has to pass this. There are two,
- * both in this file: ocs_event_payload_clone(), which sge_add_event() and
- * sge_add_list_event() copy their objects with, and total_update_event().
- */
-static constexpr bool SKIP_NO_TRANSFER = true;
 
 /// Number of entries in #total_update_events, and of rows in #block_events
 #define total_update_eventsMAX 18
@@ -1300,88 +1283,6 @@ int sge_shutdown_dynamic_event_clients(const ocs::gdi::Packet *packet, ocs::tom:
    sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
    DRETURN(0);
 } /* sge_shutdown_dynamic_event_clients() */
-
-/**
- * @brief Copy an object for an event payload
- *
- * The copy every event payload is built with: without hash tables and without the fields marked
- * #MT_NO_TRANSFER (#SKIP_NO_TRANSFER). The typed handles have no clone() with these two choices, so the copy
- * of the list core is taken over; it has the type of the original.
- *
- * Hot path: no DENTER.
- *
- * @tparam T the object type
- * @param element the object, not an empty handle
- * @return the copy, owned by the caller
- */
-template <ocs::tom::ObjectType T>
-static ocs::tom::ElementPtr<T>
-ocs_event_payload_clone(const ocs::tom::ConstElement<T> element) {
-   return ocs::tom::ElementPtr<T>::from_typed(ocs::tom::copy_elem(element.raw(), false, SKIP_NO_TRANSFER));
-}
-
-/**
- * @brief Copy an object for an event payload, leaving out the sub-list of one list field
- *
- * The sub-list is taken out of the object for the copy and put back afterwards, also when the copy fails, so
- * the object is unchanged when the function returns. A modify event of a job, a cluster queue or an array task
- * does not carry the sub-list its own events deliver.
- *
- * Hot path: no DENTER.
- *
- * @tparam F the list field left out
- * @param element the object, not an empty handle; it must hold the field
- * @return the copy, owned by the caller
- */
-template <auto F>
-static ocs::tom::ElementPtr<typename ocs::tom::FieldTraits<F>::Type>
-ocs_event_payload_clone_without(const ocs::tom::Element<typename ocs::tom::FieldTraits<F>::Type> element) {
-   using T = typename ocs::tom::FieldTraits<F>::Type;
-   using Sub = typename ocs::tom::FieldTraits<F>::Sub;
-
-   auto sub_list = element.template exchange<F>(ocs::tom::ListPtr<Sub>());
-   ocs::tom::ElementPtr<T> copy;
-   try {
-      copy = ocs_event_payload_clone<T>(element);
-   } catch (...) {
-      static_cast<void>(element.template exchange<F>(std::move(sub_list)));
-      throw;
-   }
-   static_cast<void>(element.template exchange<F>(std::move(sub_list)));
-   return copy;
-}
-
-/**
- * @brief Copy an object for the payload of an event of a given type
- *
- * The modify events of jobs, cluster queues and array tasks leave out the sub-list that has events of its own
- * (array tasks, queue instances, parallel tasks); every other event carries the whole object.
- *
- * Hot path: no DENTER.
- *
- * @tparam T the object type
- * @param type the event type
- * @param element the object, not an empty handle
- * @return the copy, owned by the caller
- */
-template <ocs::tom::ObjectType T>
-static ocs::tom::ElementPtr<T>
-ocs_event_payload_copy(const ev_event type, const ocs::tom::Element<T> element) {
-   if constexpr (std::is_same_v<T, ocs::tom::JB>) {
-      if (type == sgeE_JOB_MOD) {
-         return ocs_event_payload_clone_without<JB_ja_tasks>(element);
-      }
-   } else if constexpr (std::is_same_v<T, ocs::tom::CQ>) {
-      if (type == sgeE_CQUEUE_MOD) {
-         return ocs_event_payload_clone_without<CQ_qinstances>(element);
-      }
-   } else if constexpr (std::is_same_v<T, ocs::tom::JAT>) {
-      if (type == sgeE_JATASK_MOD) {
-         return ocs_event_payload_clone_without<JAT_task_list>(element);
-      }
-   }
-   return ocs_event_payload_clone<T>(element);
-}
 
 /**
  * @brief Add an event for a given object

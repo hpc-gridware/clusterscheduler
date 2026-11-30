@@ -51,6 +51,7 @@
 #include "tom/ocs_List.h"
 #include "sgeobj/tom/ocs_tom_JAT.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
+#include "sgeobj/tom/ocs_tom_JTIX.h"
 #include "sgeobj/tom/ocs_tom_PET.h"
 #include "sgeobj/tom/ocs_tom_UA.h"
 
@@ -134,8 +135,8 @@ ja_task_update_master_list_usage(const ocs::tom::List<ocs::tom::JB> job_list,
  * Update the list of array tasks of a job
  * based on an event.
  * The function is called from the event mirroring interface.
- * An array tasks list of parallel tasks and the
- * scaled usage list are not updated in this function,
+ * An array tasks list of parallel tasks, the
+ * scaled usage list and the tickets (JAT_tickets, CS-913) are not updated in this function,
  * as this data is maintained by separate events.
  *
  * @param evc the event client the event arrived on
@@ -159,6 +160,9 @@ ja_task_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused
    // the lists of the array task kept across a modify event
    ocs::tom::ListPtr<ocs::tom::PET> pe_tasks;
    ocs::tom::ListPtr<ocs::tom::UA> usage;
+   // the tickets of the array task, kept across a modify event: only sgeE_JATASK_TICKETS_MOD changes them (CS-913)
+   ocs::tom::ElementPtr<ocs::tom::JTIX> tickets;
+   bool keep_tickets = false;
 
    char id_buffer[MAX_STRING_SIZE];
    dstring id_dstring;
@@ -190,6 +194,10 @@ ja_task_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused
 
       ocs_ja_task_exchange_kept_list<JAT_task_list>(ja_task, pe_tasks);
       ocs_ja_task_exchange_kept_list<JAT_scaled_usage_list>(ja_task, usage);
+      if (ja_task.has<JAT_tickets>()) {
+         tickets = ja_task.take<JAT_tickets>();
+         keep_tickets = true;
+      }
    }
 
    /* If an array job is deleted, a delete event is sent for
@@ -230,6 +238,10 @@ ja_task_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused
       ocs_ja_task_exchange_kept_list<JAT_scaled_usage_list>(ja_task, usage);
       pe_tasks.reset();
       usage.reset();
+      // what the event brought in is freed with the replacement
+      if (keep_tickets && ja_task.has<JAT_tickets>()) {
+         ja_task.set<JAT_tickets>(std::move(tickets));
+      }
    }
 
    if (action == SGE_EMA_ADD) {

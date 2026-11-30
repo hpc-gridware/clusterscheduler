@@ -241,6 +241,61 @@ ocs_follow_add_host_ticket_order(ocs::tom::ListPtr<ocs::tom::RTIC> &ticket_order
    DRETURN_VOID;
 }
 
+/**
+ * @brief Take the job urgency of a ticket order over into the job and send sgeE_JOB_URGENCY_MOD
+ *
+ * The order's sub-object (OR_urgency) replaces the job's (JB_urgency), the one held before is freed. An order
+ * without the sub-object leaves the job unchanged and sends nothing. The event carries only the new urgency;
+ * the modify event of the job does not carry it (CS-913).
+ *
+ * @param order the ticket order; its sub-object is taken out
+ * @param job the job the order is for
+ * @param now the time stamp of the event
+ * @param gdi_session the GDI session the event belongs to
+ */
+static void
+ocs_follow_take_urgency(const ocs::tom::Element<ocs::tom::OR> order, const ocs::tom::Element<ocs::tom::JB> job,
+                        const uint64_t now, const uint64_t gdi_session) {
+   DENTER(TOP_LAYER);
+   if (!order.get<OR_urgency>()) {
+      DRETURN_VOID;
+   }
+   job.set<JB_urgency>(order.take<OR_urgency>());
+   sge_add_event(now, sgeE_JOB_URGENCY_MOD, job.get<JB_job_number>(), 0, nullptr, nullptr, nullptr,
+                 job.get<JB_urgency>(), gdi_session);
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Take the task tickets of a ticket order over into an array task or the template and send
+ *        sgeE_JATASK_TICKETS_MOD
+ *
+ * The order's sub-object (OR_tickets) replaces the one of the task or of the job's template (JAT_tickets), the
+ * one held before is freed. An order without the sub-object leaves the task unchanged and sends nothing. The
+ * event carries the task number of the order, also for the template, and only the new tickets; the modify event
+ * of the task does not carry them (CS-913).
+ *
+ * @param order the ticket order; its sub-object is taken out
+ * @param ja_task the enrolled array task or the template of the job
+ * @param job_number the job number
+ * @param task_number the task number the order addresses
+ * @param now the time stamp of the event
+ * @param gdi_session the GDI session the event belongs to
+ */
+static void
+ocs_follow_take_tickets(const ocs::tom::Element<ocs::tom::OR> order, const ocs::tom::Element<ocs::tom::JAT> ja_task,
+                        const uint32_t job_number, const uint32_t task_number, const uint64_t now,
+                        const uint64_t gdi_session) {
+   DENTER(TOP_LAYER);
+   if (!order.get<OR_tickets>()) {
+      DRETURN_VOID;
+   }
+   ja_task.set<JAT_tickets>(order.take<OR_tickets>());
+   sge_add_event(now, sgeE_JATASK_TICKETS_MOD, job_number, task_number, nullptr, nullptr, nullptr,
+                 ja_task.get<JAT_tickets>(), gdi_session);
+   DRETURN_VOID;
+}
+
 /** @brief sets the next spooling time for stree/prj/user
  *
  *  This function sets the next spooling time. It is called by the scheduler
@@ -767,6 +822,11 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
          // @todo: can this be summarized with the mod event that will set the job in t-state?
          sge_add_event(now, enrolled_task ? sgeE_JATASK_ADD : sgeE_JATASK_MOD, job_number, task_number,
                        nullptr, nullptr, jep.get<JB_session>(), jatp, gdi_session);
+         if (!enrolled_task) {
+            // the modify event of the task does not carry the tickets, the add event does (CS-913)
+            sge_add_event(now, sgeE_JATASK_TICKETS_MOD, job_number, task_number, nullptr, nullptr, nullptr,
+                          jatp.get<JAT_tickets>(), gdi_session);
+         }
 
          if (sge_give_job(jep, jatp, master_qep, master_host, monitor, gdi_session)) {
             /* setting of queues in state unheard is done by sge_give_job() */
@@ -857,22 +917,26 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
                DRETURN(-2);
             }
 
+            // only the cleared sub-objects go out, with their own events (CS-913); the template is addressed
+            // with task number 0
+            // @todo CS-913 the task loop never runs (the scheduler sends no task number); 2.4 replaces it
+            uint32_t event_task_number = 0;
             while (jatp) {
                ocs_ja_task_clear_tickets(jatp);
+               sge_add_event(now, sgeE_JATASK_TICKETS_MOD, job_number, event_task_number, nullptr, nullptr, nullptr,
+                             jatp.get<JAT_tickets>(), gdi_session);
                if (task_number != 0) {   /* if task_number == 0, we only change the */
-                  sge_add_event(now, sgeE_JATASK_MOD, job_number, task_number, nullptr, nullptr, nullptr, jatp, gdi_session);
                   jatp = next_ja_task;   /* pending tickets, otherwise all */
                   next_ja_task = next_ja_task.next();
+                  event_task_number = jatp ? jatp.get<JAT_task_number>() : 0;
                } else {
                   jatp = nullptr;
                }
             }
 
             ocs_job_clear_urgency(jep);
-
-            // @todo CS-913 the values are in the sub-objects JB_urgency and JAT_tickets now; later steps send them
-            //       with their own events (only the sub-object as data) and change the order format
-            sge_add_event(now, sgeE_JOB_MOD, job_number, 0, nullptr, nullptr, nullptr, jep, gdi_session);
+            sge_add_event(now, sgeE_JOB_URGENCY_MOD, job_number, 0, nullptr, nullptr, nullptr,
+                          jep.get<JB_urgency>(), gdi_session);
          }
          break;
 
@@ -911,10 +975,8 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
                DRETURN(-2);
             }
 
-            bool send_task_event = true;
             jatp = job_search_task(jep, nullptr, task_number);
             if (!jatp) {
-               send_task_event = false;
                jatp = job_get_ja_task_template_pending(jep, task_number);
 
                if (!jatp) {
@@ -940,34 +1002,11 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
                DRETURN(0);
             }
 
-            /* modify jobs ticket amount */
-            ocs_ja_task_set_tickets<JTIX_tix>(jatp, ep.get<OR_ticket>());
-
-            /* check several fields to be updated */
-            // OR_joker names no sub-type in the model; for a ticket order it holds a reduced job
-            if (const auto joker = ep.get_as<OR_joker, ocs::tom::JB>().front(); joker) {
-
-               const auto joker_task = joker.get<JB_ja_tasks>().front();
-
-               ocs_ja_task_set_tickets<JTIX_oticket>(jatp, ocs_ja_task_get_tickets<JTIX_oticket>(joker_task));
-               ocs_ja_task_set_tickets<JTIX_fticket>(jatp, ocs_ja_task_get_tickets<JTIX_fticket>(joker_task));
-               ocs_ja_task_set_tickets<JTIX_sticket>(jatp, ocs_ja_task_get_tickets<JTIX_sticket>(joker_task));
-               ocs_ja_task_set_tickets<JTIX_share>(jatp, ocs_ja_task_get_tickets<JTIX_share>(joker_task));
-               ocs_ja_task_set_tickets<JTIX_prio>(jatp, ocs_ja_task_get_tickets<JTIX_prio>(joker_task));
-               ocs_ja_task_set_tickets<JTIX_ntix>(jatp, ocs_ja_task_get_tickets<JTIX_ntix>(joker_task));
-
-               // @todo do we really update the *job* values with every ja_task update?
-               ocs_job_set_urgency<JUR_nurg>(jep, ocs_job_get_urgency<JUR_nurg>(joker));
-               ocs_job_set_urgency<JUR_urg>(jep, ocs_job_get_urgency<JUR_urg>(joker));
-               ocs_job_set_urgency<JUR_rrcontr>(jep, ocs_job_get_urgency<JUR_rrcontr>(joker));
-               ocs_job_set_urgency<JUR_dlcontr>(jep, ocs_job_get_urgency<JUR_dlcontr>(joker));
-               ocs_job_set_urgency<JUR_wtcontr>(jep, ocs_job_get_urgency<JUR_wtcontr>(joker));
-            }
-
-            if (send_task_event) {
-               sge_add_event(now, sgeE_JATASK_MOD, job_number, task_number, nullptr, nullptr, nullptr, jatp, gdi_session);
-            }
-            sge_add_event(now, sgeE_JOB_MOD, job_number, 0, nullptr, nullptr, nullptr, jep, gdi_session);
+            /* take the tickets of the task (or of the template) and the urgency of the job over; only the two
+             * sub-objects go out, with their own events, the template one with the real task number (CS-913)
+             * @todo CS-913 the job urgency goes with every task order of the job; 2.4 sends it once per job */
+            ocs_follow_take_tickets(ep, jatp, job_number, task_number, now, gdi_session);
+            ocs_follow_take_urgency(ep, jep, now, gdi_session);
 
          }
          break;
@@ -1009,6 +1048,7 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
                DRETURN(-2);
             }
             jatp = job_search_task(jep, nullptr, task_number);
+            bool gdil_changed = false;
             if (!jatp) {
                // CS-3031: a finished task, for the reason given at ORT_ptickets.
                if (job_is_ja_task_defined(jep, task_number)) {
@@ -1032,37 +1072,17 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
                   DRETURN(0);
                }
             } else {
-               bool distribute_tickets = false;
-               /* modify jobs ticket amount and spool job */
-               ocs_ja_task_set_tickets<JTIX_tix>(jatp, ep.get<OR_ticket>());
+               /* take the tickets of the task and the urgency of the job over; only the two sub-objects go out,
+                  with their own events (CS-913) */
+               ocs_follow_take_tickets(ep, jatp, job_number, task_number, now, gdi_session);
+               ocs_follow_take_urgency(ep, jep, now, gdi_session);
                DPRINTF("TICKETS: " sge_u32 "." sge_u32 " %f tickets\n",
                        jep.get<JB_job_number>(), jatp.get<JAT_task_number>(), ocs_ja_task_get_tickets<JTIX_tix>(jatp));
 
-               /* check several fields to be updated */
-               // OR_joker names no sub-type in the model; for a ticket order it holds a reduced job
-               if (const auto joker = ep.get_as<OR_joker, ocs::tom::JB>().front(); joker) {
-
-                  const auto joker_task = joker.get<JB_ja_tasks>().front();
-                  distribute_tickets = (joker_task.has<JAT_granted_destin_identifier_list>()) ? true : false;
-
-                  ocs_ja_task_set_tickets<JTIX_oticket>(jatp, ocs_ja_task_get_tickets<JTIX_oticket>(joker_task));
-                  ocs_ja_task_set_tickets<JTIX_fticket>(jatp, ocs_ja_task_get_tickets<JTIX_fticket>(joker_task));
-                  ocs_ja_task_set_tickets<JTIX_sticket>(jatp, ocs_ja_task_get_tickets<JTIX_sticket>(joker_task));
-                  ocs_ja_task_set_tickets<JTIX_share>(jatp, ocs_ja_task_get_tickets<JTIX_share>(joker_task));
-                  ocs_ja_task_set_tickets<JTIX_prio>(jatp, ocs_ja_task_get_tickets<JTIX_prio>(joker_task));
-                  ocs_ja_task_set_tickets<JTIX_ntix>(jatp, ocs_ja_task_get_tickets<JTIX_ntix>(joker_task));
-
-                  ocs_job_set_urgency<JUR_nurg>(jep, ocs_job_get_urgency<JUR_nurg>(joker));
-                  ocs_job_set_urgency<JUR_urg>(jep, ocs_job_get_urgency<JUR_urg>(joker));
-                  ocs_job_set_urgency<JUR_rrcontr>(jep, ocs_job_get_urgency<JUR_rrcontr>(joker));
-                  ocs_job_set_urgency<JUR_dlcontr>(jep, ocs_job_get_urgency<JUR_dlcontr>(joker));
-                  ocs_job_set_urgency<JUR_wtcontr>(jep, ocs_job_get_urgency<JUR_wtcontr>(joker));
-               }
-
                /* tickets should only be further distributed in the scheduler reprioritize_interval. Only in
-                  those intervales does the ticket order structure contain a JAT_granted_destin_identifier_list.
-                  We use that as an identifier to go on, or not. */
-               if (distribute_tickets && topp != nullptr) {
+                  those intervals does the scheduler set OR_update_execd (CS-913: formerly a granted destination
+                  identifier list in the reduced job of the joker). */
+               if (ep.get<OR_update_execd>() && topp != nullptr) {
                   // the selection caches its reduction, so every ticket order of the host shares one layout
                   ocs::tom::What<ocs::tom::OR> what;
                   try {
@@ -1079,7 +1099,7 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
                   if (!what) {
                      // no selection, no ticket orders to distribute
                   } else if (ep.get<OR_queuelist>()) {
-                     /* cashed temporary hash list */
+                     /* cached temporary hash list */
                      auto host_tickets_cache = ocs::tom::ListPtr<ocs::tom::UA>::create("");
                      /* set granted slot tickets */
                      for (const auto oep : ep.get<OR_queuelist>()) {
@@ -1093,6 +1113,7 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
                            gdil_ep.set<JG_oticket>(oep.get<OQ_oticket>());
                            gdil_ep.set<JG_fticket>(oep.get<OQ_fticket>());
                            gdil_ep.set<JG_sticket>(oep.get<OQ_sticket>());
+                           gdil_changed = true;
 
                            auto chost_ep = host_tickets_cache->find_first<UA_name>(hostname);
                            if (!chost_ep) {
@@ -1118,8 +1139,12 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
                   }
                }
             }
-            sge_add_event(now, sgeE_JATASK_MOD, job_number, task_number, nullptr, nullptr, nullptr, jatp, gdi_session);
-            sge_add_event(now, sgeE_JOB_MOD, job_number, 0, nullptr, nullptr, nullptr, jep, gdi_session);
+            // the granted slot tickets (JG_*) of the task are part of its granted queues and still travel with its
+            // modify event (CS-913); the tickets and the urgency went out with their own events above
+            if (gdil_changed) {
+               sge_add_event(now, sgeE_JATASK_MOD, job_number, task_number, nullptr, nullptr, nullptr, jatp,
+                             gdi_session);
+            }
          }
          break;
 

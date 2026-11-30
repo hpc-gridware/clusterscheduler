@@ -85,10 +85,11 @@
          "description": [
             "Sublist with order specific data, depending on the order type:",
             "  - ORT_start_job:              empty",
-            "  - ORT_tickets:                reduced job element",
             "  - ORT_remove_immediate_job:   empty",
             "  - ORT_job_schedd_info:        scheduler messages (SME)",
-            "  - ORT_ptickets:               reduced job element"
+            "  - ORT_sched_conf:             reduced scheduler configuration (SC)",
+            "The ticket orders (ORT_tickets, ORT_ptickets) carry their values in OR_urgency",
+            "and OR_tickets (CS-913)."
          ],
          "type": "List",
          "subClassName": "ANY",
@@ -120,6 +121,42 @@
             "Priority of a scheduled job after applying all policies."
          ],
          "type": "Double",
+         "flags": []
+      },
+      {
+         "name": "urgency",
+         "summary": "Job Urgency",
+         "description": [
+            "The urgency values of the job (JUR) a ticket order (ORT_tickets, ORT_ptickets)",
+            "sets; qmaster takes the object over into JB_urgency (CS-913)."
+         ],
+         "type": "Object",
+         "subClassName": "JobUrgency",
+         "subFieldPrefix": "JUR",
+         "flags": []
+      },
+      {
+         "name": "tickets",
+         "summary": "Task Tickets",
+         "description": [
+            "The tickets and the priority of the array task (JTIX) a ticket order",
+            "(ORT_tickets, ORT_ptickets) sets; qmaster takes the object over into JAT_tickets",
+            "of the task, or of the job's template for a task that is not enrolled (CS-913)."
+         ],
+         "type": "Object",
+         "subClassName": "TaskTickets",
+         "subFieldPrefix": "JTIX",
+         "flags": []
+      },
+      {
+         "name": "update_execd",
+         "summary": "Update Execution Daemons",
+         "description": [
+            "ORT_tickets only: the scheduler asks qmaster to pass the new tickets on to the",
+            "execution daemons (reprioritization). Replaces the granted destination identifier",
+            "list the reduced job of the joker used to carry as a marker (CS-913)."
+         ],
+         "type": "Bool",
          "flags": []
       }
    ]

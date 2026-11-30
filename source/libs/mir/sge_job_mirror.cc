@@ -220,7 +220,8 @@ static bool job_update_master_list_usage(const ocs::tom::List<ocs::tom::JB> job_
  * are only used in scheduler, are not updated.
  * The priority data events (sgeE_JOB_URGENCY_MOD, sgeE_JATASK_TICKETS_MOD) only exchange the urgency of the job
  * or the tickets of one of its tasks or its template, see ocs_job_mirror_update_urgency() and
- * ocs_job_mirror_update_tickets().
+ * ocs_job_mirror_update_tickets(). A modify event of the job keeps the urgency the mirror holds (JB_urgency),
+ * as it keeps the array tasks; the template the event carries brings its tickets along (CS-913).
  *
  * @param evc the event client the event arrived on
  * @param type event type
@@ -241,6 +242,9 @@ job_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused]] c
    DENTER(TOP_LAYER);
    // the array tasks of the job, kept across a modify event
    ocs::tom::ListPtr<ocs::tom::JAT> ja_tasks;
+   // the urgency of the job, kept across a modify event: only sgeE_JOB_URGENCY_MOD changes it (CS-913)
+   ocs::tom::ElementPtr<ocs::tom::JUR> urgency;
+   bool keep_urgency = false;
    char id_buffer[MAX_STRING_SIZE];
    dstring id_dstring;
 
@@ -294,6 +298,12 @@ job_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused]] c
              // Preserve old ja_tasks list. Job update events will not contain them
              ja_tasks = job.exchange<JB_ja_tasks>(std::move(ja_tasks));
 
+             // Preserve the urgency; job update events do not contain it either (CS-913)
+             if (job.has<JB_urgency>() && event_job.has<JB_urgency>()) {
+                urgency = job.take<JB_urgency>();
+                keep_urgency = true;
+             }
+
              // @todo Why is that needed?
              const bool has_host = event_job.has<JB_host>();
              if (has_host) {
@@ -340,6 +350,18 @@ job_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused]] c
       // the list the event brought in comes back and is freed with the handle
       ja_tasks = new_job.exchange<JB_ja_tasks>(std::move(ja_tasks));
       ja_tasks.reset();
+   }
+
+   /* restore the urgency after modify event (CS-913) */
+   if (keep_urgency) {
+      const auto new_job = ocs::DataStore::master_list_rw<SGE_TYPE_JOB>().find_first<JB_job_number>(job_id);
+      if (!new_job) {
+         ERROR(MSG_JOB_CANTFINDJOBFORUPDATEIN_SS, job_get_id_string(job_id, 0, nullptr, &id_dstring),
+               "job_update_master_list");
+         DRETURN(SGE_EMA_FAILURE);
+      }
+      // what the event brought in is freed with the replacement
+      new_job.set<JB_urgency>(std::move(urgency));
    }
 
    DRETURN(SGE_EMA_OK);

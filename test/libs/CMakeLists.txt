@@ -22,6 +22,7 @@
 
 add_subdirectory(comm)
 add_subdirectory(drmaa)
+add_subdirectory(evm)
 add_subdirectory(gdi)
 add_subdirectory(mir)
 add_subdirectory(perf)

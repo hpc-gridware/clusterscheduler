@@ -105,12 +105,35 @@ void sge_add_schedd_info(ocs::tom::ListPtr<ocs::tom::OR> &or_list, int *global_m
 }
 
 /**
+ * @brief Copy the sub-object of an object field for an order, or create one with the values 0 if there is none
+ *
+ * A job without JB_urgency or an array task without JAT_tickets has the values 0 (CS-913); the ticket order
+ * carries them explicitly, so qmaster can take the sub-object over as it is.
+ *
+ * @tparam F the object field, JB_urgency or JAT_tickets
+ * @param element the job or the array task; it must hold the field
+ * @return the copy or the new sub-object, owned by the caller
+ */
+template <auto F>
+static ocs::tom::ElementPtr<typename ocs::tom::FieldTraits<F>::Sub>
+ocs_order_clone_or_create(const ocs::tom::ConstElement<typename ocs::tom::FieldTraits<F>::Type> element) {
+   using Sub = typename ocs::tom::FieldTraits<F>::Sub;
+   if (const auto sub_object = element.template get<F>(); sub_object) {
+      return sub_object.clone();
+   }
+   return ocs::tom::ElementPtr<Sub>::create();
+}
+
+/**
  * @brief Create a new order-list or add orders to an existing one
  *
  * - If the or_list is nullptr, a new one will be generated
  * - in case of a clear_pri order, the ja_task is important. If nullptr is put
  *   in for ja_task, only the pending tasks of the specified job are set to nullptr.
  *   If a ja_task is put in, all tasks of the job are set to nullptr
+ * - the ticket orders (ORT_tickets, ORT_ptickets) carry copies of the job's urgency (OR_urgency) and of the
+ *   task's tickets (OR_tickets), and ORT_tickets whether the execution daemons get the new tickets
+ *   (OR_update_execd); they carry no granted resources (CS-913)
  *
  * @param[in,out] or_list the order list; created if it is empty, freed and emptied if @p job is empty
  * @param type order type
@@ -171,46 +194,13 @@ void sge_create_orders(ocs::tom::ListPtr<ocs::tom::OR> &or_list, const uint32_t 
    }
 
    if (type == ORT_tickets || type == ORT_ptickets) {
-
-      // built once for the life of the process, so no use allocates
-      const auto tix_layout = ocs::tom::layout<JAT_task_number, JAT_tickets, JAT_granted_destin_identifier_list>();
-      const auto tix2_layout = ocs::tom::layout<JAT_task_number, JAT_tickets>();
-      const auto job_layout = ocs::tom::layout<JB_urgency, JB_ja_tasks>();
-      // the job and its task are reductions to the fields an order carries
-      auto jep = ocs::tom::ElementPtr<ocs::tom::JB>::create(job_layout);
-      auto jlist = ocs::tom::ListPtr<ocs::tom::JB>::create("", job_layout);
-
-      /* Create a reduced task list with only the required fields */
-      {
-         const auto task_layout = update_execd ? tix_layout : tix2_layout;
-         auto tlist = ocs::tom::ListPtr<ocs::tom::JAT>::create("", task_layout);
-         auto new_task = ocs::tom::ElementPtr<ocs::tom::JAT>::create(task_layout);
-         if (update_execd) {
-            new_task->set<JAT_granted_destin_identifier_list>(
-               ja_task.get<JAT_granted_destin_identifier_list>().clone(""));
-         }
-         const auto tempElem = tlist->push_back(std::move(new_task));
-
-         ocs_ja_task_set_tickets<JTIX_tix>(tempElem, ocs_ja_task_get_tickets<JTIX_tix>(ja_task));
-         ocs_ja_task_set_tickets<JTIX_oticket>(tempElem, ocs_ja_task_get_tickets<JTIX_oticket>(ja_task));
-         ocs_ja_task_set_tickets<JTIX_fticket>(tempElem, ocs_ja_task_get_tickets<JTIX_fticket>(ja_task));
-         ocs_ja_task_set_tickets<JTIX_sticket>(tempElem, ocs_ja_task_get_tickets<JTIX_sticket>(ja_task));
-         ocs_ja_task_set_tickets<JTIX_share>(tempElem, ocs_ja_task_get_tickets<JTIX_share>(ja_task));
-         ocs_ja_task_set_tickets<JTIX_prio>(tempElem, ocs_ja_task_get_tickets<JTIX_prio>(ja_task));
-         ocs_ja_task_set_tickets<JTIX_ntix>(tempElem, ocs_ja_task_get_tickets<JTIX_ntix>(ja_task));
-
-         jep->set<JB_ja_tasks>(std::move(tlist));
+      // the ticket orders carry the two sub-objects of the job and of the task (CS-913); a job or task without
+      // one sends one with the values 0, so qmaster always takes over a complete set
+      ep->set<OR_urgency>(ocs_order_clone_or_create<JB_urgency>(job));
+      ep->set<OR_tickets>(ocs_order_clone_or_create<JAT_tickets>(ja_task));
+      if (type == ORT_tickets) {
+         ep->set<OR_update_execd>(update_execd);
       }
-
-      /* Create a reduced job list with only the required fields */
-      const auto order_job = jlist->push_back(std::move(jep));
-      ocs_job_set_urgency<JUR_nurg>(order_job, ocs_job_get_urgency<JUR_nurg>(job));
-      ocs_job_set_urgency<JUR_urg>(order_job, ocs_job_get_urgency<JUR_urg>(job));
-      ocs_job_set_urgency<JUR_rrcontr>(order_job, ocs_job_get_urgency<JUR_rrcontr>(job));
-      ocs_job_set_urgency<JUR_dlcontr>(order_job, ocs_job_get_urgency<JUR_dlcontr>(job));
-      ocs_job_set_urgency<JUR_wtcontr>(order_job, ocs_job_get_urgency<JUR_wtcontr>(job));
-      // the joker of an order holds a list of any type (CS-3102); it takes the owner of any type
-      ep->set<OR_joker>(std::move(jlist));
    }
 
    ep->set<OR_type>(type);
@@ -228,9 +218,12 @@ void sge_create_orders(ocs::tom::ListPtr<ocs::tom::OR> &or_list, const uint32_t 
       }
 
       /* RSMAP: copy from JAT_granted_resources_list
-       * we can not lSwapList() it - it is still needed for debiting later
+       * we can not lSwapList() it - it is still needed for debiting later;
+       * qmaster never reads it from a ticket order (CS-913)
        */
-      ep->set<OR_granted_resources_list>(ja_task.get<JAT_granted_resources_list>().clone());
+      if (type != ORT_tickets && type != ORT_ptickets) {
+         ep->set<OR_granted_resources_list>(ja_task.get<JAT_granted_resources_list>().clone());
+      }
    }
 
    or_list->push_back(std::move(ep));

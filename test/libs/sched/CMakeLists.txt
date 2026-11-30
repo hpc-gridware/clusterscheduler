@@ -57,6 +57,12 @@ target_include_directories(test_sched_complex_schedd PRIVATE "./")
 target_link_libraries(test_sched_complex_schedd PRIVATE sched sgeobj gdi tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_sched_complex_schedd COMMAND test_sched_complex_schedd)
 
+# CS-913: the format of the ticket orders (sub-objects instead of a reduced job); needs no cluster
+add_executable(test_sched_ticket_orders test_sched_ticket_orders.cc)
+target_include_directories(test_sched_ticket_orders PRIVATE "./")
+target_link_libraries(test_sched_ticket_orders PRIVATE sched sgeobj gdi tom comm commlists uti ${SGE_LIBS})
+add_test(NAME test_sched_ticket_orders COMMAND test_sched_ticket_orders)
+
 if (INSTALL_SGE_TEST)
    install(TARGETS test_sched_eval_performance DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sched_resource_utilization DESTINATION testbin/${SGE_ARCH})
@@ -64,4 +70,5 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_sched_request_amount DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sched_default_request DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sched_complex_schedd DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_sched_ticket_orders DESTINATION testbin/${SGE_ARCH})
 endif ()
