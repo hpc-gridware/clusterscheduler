@@ -404,7 +404,7 @@ void process_job_report(lListElem *report, lListElem *hep, char *rhost, char *co
                            sge_event_spool(&answer_list, 0, sgeE_JATASK_MOD,
                                            jobid, jataskid, nullptr, nullptr,
                                            lGetString(jep, JB_session),
-                                           jep, jatep, nullptr, false, true, gdi_session);
+                                           jep, jatep, nullptr, true, true, gdi_session);
                         }
                         answer_list_output(&answer_list);
                      }
