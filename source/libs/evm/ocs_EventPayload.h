@@ -167,7 +167,7 @@ ocs_event_payload_clone_without(const ocs::tom::Element<typename ocs::tom::Field
  *
  * The modify events of jobs, cluster queues and array tasks leave out the sub-list that has events of its own
  * (array tasks, queue instances, parallel tasks), the modify events of jobs and array tasks also the job urgency
- * and the task tickets, which have events of their own (sgeE_JOB_URGENCY_MOD, sgeE_JATASK_TICKETS_MOD, CS-913);
+ * and the task tickets, which have events of their own (sgeE_JOB_URGENCY_MOD, sgeE_JOB_TICKETS_MOD, CS-913);
  * every other event carries the whole object, the add and list events the start state of the sub-objects.
  *
  * Hot path: no DENTER.

@@ -349,7 +349,7 @@ const int block_events[total_update_eventsMAX][9] = {
    {sgeE_EXECHOST_ADD,  sgeE_EXECHOST_DEL,  sgeE_EXECHOST_MOD,  -1, -1, -1, -1, -1, -1},
    {sgeE_CATEGORY_ADD,  sgeE_CATEGORY_DEL,  sgeE_CATEGORY_MOD,  -1, -1, -1, -1, -1, -1},
    {sgeE_JOB_ADD, sgeE_JOB_DEL, sgeE_JOB_MOD, sgeE_JOB_USAGE, sgeE_JOB_FINAL_USAGE, sgeE_JOB_FINISH,
-    sgeE_JOB_URGENCY_MOD, sgeE_JATASK_TICKETS_MOD, -1},
+    sgeE_JOB_URGENCY_MOD, sgeE_JOB_TICKETS_MOD, -1},
    {sgeE_JOB_SCHEDD_INFO_ADD, sgeE_JOB_SCHEDD_INFO_DEL, sgeE_JOB_SCHEDD_INFO_MOD, -1, -1, -1, -1, -1, -1},
    {sgeE_PE_ADD,              sgeE_PE_DEL,              sgeE_PE_MOD,              -1, -1, -1, -1, -1, -1},
    {sgeE_CQUEUE_ADD,          sgeE_CQUEUE_DEL,          sgeE_CQUEUE_MOD, sgeE_QINSTANCE_ADD, sgeE_QINSTANCE_DEL, sgeE_QINSTANCE_MOD, sgeE_QINSTANCE_SOS, sgeE_QINSTANCE_USOS, -1},
@@ -1396,7 +1396,7 @@ bool sge_add_list_event(const uint64_t timestamp, const ev_event type, const uin
 /*
  * The object types events carry. sge_add_event() and sge_add_event_for_client() are instantiated for every
  * object type of ocs_object_types (sge_persistence_qmaster.cc dispatches over them), for the job report of
- * sgeE_JOB_FINISH and for the sub-objects of sgeE_JOB_URGENCY_MOD (JUR) and sgeE_JATASK_TICKETS_MOD (JTIX);
+ * sgeE_JOB_FINISH and for the sub-objects of sgeE_JOB_URGENCY_MOD (JUR) and sgeE_JOB_TICKETS_MOD (JTIX);
  * sge_add_list_event() for the usage lists of sgeE_JOB_USAGE and sgeE_JOB_FINAL_USAGE.
  */
 

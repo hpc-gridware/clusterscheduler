@@ -306,6 +306,8 @@
  * | `sgeE_JOB_USAGE` | event job online usage |
  * | `sgeE_JOB_FINAL_USAGE` | event job final usage report after job end |
  * | `sgeE_JOB_FINISH` | job finally finished or aborted (user view) |
+ * | `sgeE_JOB_URGENCY_MOD` | the urgency of a job changed (JUR, job number) |
+ * | `sgeE_JOB_TICKETS_MOD` | the tickets of an array task or of the job template changed (JTIX, job and task number) |
  * | `sgeE_JOB_SCHEDD_INFO_LIST` | send job schedd info list at registration |
  * | `sgeE_JOB_SCHEDD_INFO_ADD` | event jobs schedd info added |
  * | `sgeE_JOB_SCHEDD_INFO_DEL` | event jobs schedd info deleted |
@@ -341,8 +343,6 @@
  * | `sgeE_HGROUP_ADD` | a host group was added |
  * | `sgeE_HGROUP_DEL` | a host group was deleted |
  * | `sgeE_HGROUP_MOD` | a host group was changed |
- * | `sgeE_JOB_URGENCY_MOD` | the urgency of a job changed (JUR, job number) |
- * | `sgeE_JATASK_TICKETS_MOD` | the tickets of an array task changed (JTIX, job and task number) |
  *
  * This list grows as further event situations are identified and interfaced.
  *

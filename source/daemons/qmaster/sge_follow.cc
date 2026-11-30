@@ -276,7 +276,7 @@ ocs_follow_take_urgency(const ocs::tom::Element<ocs::tom::OR> order, const ocs::
 
 /**
  * @brief Take the task tickets of a ticket order over into an array task or the template and send
- *        sgeE_JATASK_TICKETS_MOD, if they changed visibly
+ *        sgeE_JOB_TICKETS_MOD, if they changed visibly
  *
  * The order's sub-object (OR_tickets) replaces the one of the task or of the job's template (JAT_tickets) only
  * if one of the values qstat and the event clients show changes, see ocs_priority_take_tickets(); otherwise the
@@ -300,7 +300,7 @@ ocs_follow_take_tickets(const ocs::tom::Element<ocs::tom::OR> order, const ocs::
       DRETURN_VOID;
    }
    if (ocs_priority_take_tickets(ja_task, order.take<OR_tickets>())) {
-      sge_add_event(now, sgeE_JATASK_TICKETS_MOD, job_number, task_number, nullptr, nullptr, nullptr,
+      sge_add_event(now, sgeE_JOB_TICKETS_MOD, job_number, task_number, nullptr, nullptr, nullptr,
                     ja_task.get<JAT_tickets>(), gdi_session);
    }
    DRETURN_VOID;
@@ -836,7 +836,7 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
                        nullptr, nullptr, jep.get<JB_session>(), jatp, gdi_session);
          if (!enrolled_task) {
             // the modify event of the task does not carry the tickets, the add event does (CS-913)
-            sge_add_event(now, sgeE_JATASK_TICKETS_MOD, job_number, task_number, nullptr, nullptr, nullptr,
+            sge_add_event(now, sgeE_JOB_TICKETS_MOD, job_number, task_number, nullptr, nullptr, nullptr,
                           jatp.get<JAT_tickets>(), gdi_session);
          }
 
@@ -943,7 +943,7 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
             // stay as they are and send no event
             if (jatp.get<JAT_status>() == JIDLE &&
                 ocs_priority_take_tickets(jatp, ocs::tom::ElementPtr<ocs::tom::JTIX>())) {
-               sge_add_event(now, sgeE_JATASK_TICKETS_MOD, job_number, task_number, nullptr, nullptr, nullptr,
+               sge_add_event(now, sgeE_JOB_TICKETS_MOD, job_number, task_number, nullptr, nullptr, nullptr,
                              jatp.get<JAT_tickets>(), gdi_session);
             }
          }

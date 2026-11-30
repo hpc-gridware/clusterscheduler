@@ -693,7 +693,7 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_JOB_FINISH);
          // the urgency of a job and the tickets of its tasks or its template (CS-913)
          evc->ec_subscribe(evc, sgeE_JOB_URGENCY_MOD);
-         evc->ec_subscribe(evc, sgeE_JATASK_TICKETS_MOD);
+         evc->ec_subscribe(evc, sgeE_JOB_TICKETS_MOD);
          break;
       case SGE_TYPE_JOB_SCHEDD_INFO:
          evc->ec_subscribe(evc, sgeE_JOB_SCHEDD_INFO_LIST);
@@ -1008,7 +1008,7 @@ sge_mirror_unsubscribe_internal(sge_evc_class_t *evc, sge_object_type type) {
          evc->ec_unsubscribe(evc, sgeE_JOB_FINAL_USAGE);
          evc->ec_unsubscribe(evc, sgeE_JOB_FINISH);
          evc->ec_unsubscribe(evc, sgeE_JOB_URGENCY_MOD);
-         evc->ec_unsubscribe(evc, sgeE_JATASK_TICKETS_MOD);
+         evc->ec_unsubscribe(evc, sgeE_JOB_TICKETS_MOD);
          break;
       case SGE_TYPE_JOB_SCHEDD_INFO:
          evc->ec_unsubscribe(evc, sgeE_JOB_SCHEDD_INFO_LIST);
@@ -1343,9 +1343,9 @@ sge_mirror_process_event_list(sge_evc_class_t *evc, const ocs::tom::List<ocs::to
          case sgeE_JOB_USAGE:
          case sgeE_JOB_FINAL_USAGE:
          case sgeE_JOB_FINISH:
-         // the task tickets are mirrored as a job event: the target may be the template of the job (CS-913)
+         // the tickets event is a job event: its target is an enrolled task or the template of the job (CS-913)
          case sgeE_JOB_URGENCY_MOD:
-         case sgeE_JATASK_TICKETS_MOD:
+         case sgeE_JOB_TICKETS_MOD:
             ret = sge_mirror_process_event(evc, mirror_base, SGE_TYPE_JOB, SGE_EMA_MOD, event);
             break;
          case sgeE_JOB_SCHEDD_INFO_LIST:

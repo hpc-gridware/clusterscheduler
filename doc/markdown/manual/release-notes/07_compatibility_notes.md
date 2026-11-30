@@ -662,17 +662,19 @@ log for every attribute of a configuration file that contains a tab between two 
 
 ## Event Clients: Job Urgency and Task Tickets Have Events of Their Own
 
-The scheduler recalculates the urgency of every pending job and the tickets of every job in each scheduling run.
+The scheduler recalculates the urgency and the tickets of the jobs in each scheduling run.
 Up to 9.1, the qmaster distributed these values with the modify events of the job and of the array task, so a
 scheduling run caused a modify event for nearly every job. The values are now kept in two sub-objects, the
 urgency of a job and the tickets of an array task or of the template of a pending job. Two new event types
 distribute changes of them:
 
 - `sgeE_JOB_URGENCY_MOD` carries the urgency of one job; its keys are the job number.
-- `sgeE_JATASK_TICKETS_MOD` carries the tickets of one array task; its keys are the job and the task number. If
+- `sgeE_JOB_TICKETS_MOD` carries the tickets of one array task; its keys are the job and the task number. If
   the job holds the task enrolled, the tickets belong to that task, otherwise to the template of the job.
 
-A scheduling run sends the urgency and the tickets of the template at most once per job.
+A scheduling run sends the urgency and the tickets of the template at most once per job. The two event types
+follow `sgeE_JOB_FINISH` in the list of event types, so the numbers of all event types after `sgeE_JOB_FINISH`
+are higher by two than in 9.1.
 
 **Impact on event clients:** `sgeE_JOB_MOD` no longer carries the urgency of the job, and `sgeE_JATASK_MOD` no
 longer carries the tickets of the task. The list and add events still carry the complete objects. An event
@@ -683,14 +685,13 @@ tickets of the template as well, but only with the next modify event of the job.
 the template of a pending job reach a mirror only with the next `sgeE_JOB_MOD`, too.
 *qevent -all* prints the new events; its *-testsuite* and *-trigger* modes do not subscribe them.
 
-## qstat: Jobs Held Back by `maxujobs` Show Their Urgency and Tickets
+## qstat: Jobs Held Back by maxujobs Show Their Urgency and Tickets
 
-A pending job of a user who already runs `maxujobs` jobs (see *sched_conf(5)*) is not dispatched. The scheduler
-still calculates the urgency and the tickets of such a job in every scheduling run, but up to 9.1 it reset them
-to 0 afterwards, so *qstat* showed 0 in the `prior` column, for the urgency values (`-urg`), for the normalized
-urgency and tickets (`-pri`) and for the tickets (`-ext`) of these jobs. These jobs now show the values the
-scheduler calculated, like any other pending job. With `report_pjob_tickets` set to `false` they are treated
-like the other pending jobs as well.
+A pending job of a user who already runs `maxujobs` jobs (see xxqs_name_sxx_sched_conf(5)) is not dispatched.
+The scheduler still calculates the tickets of such a job in every scheduling run, and its urgency as well if
+`weight_urgency` is not 0 or `report_pjob_tickets` is `true`, but up to 9.1 it reset them to 0 afterwards, so
+*qstat* showed 0 in the `prior` column, for the urgency values (`-urg`), for the normalized urgency and tickets
+(`-pri`) and for the tickets (`-ext`) of these jobs. These jobs now show the same values as any other pending job.
 
 [//]: # (Each file has to end with two empty lines)
 

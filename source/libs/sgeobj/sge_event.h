@@ -245,6 +245,8 @@ typedef enum {
    sgeE_JOB_USAGE,                   ///< event job online usage
    sgeE_JOB_FINAL_USAGE,             ///< event job final usage report after job end
    sgeE_JOB_FINISH,                  ///< job finally finished or aborted (user view)
+   sgeE_JOB_URGENCY_MOD,             ///< event job urgency modify; carries the job's urgency (JUR), CS-913
+   sgeE_JOB_TICKETS_MOD,             ///< event job tickets modify; the tickets (JTIX) of a task or the template, CS-913
 
    sgeE_JOB_SCHEDD_INFO_LIST,        ///< send job schedd info list at registration
    sgeE_JOB_SCHEDD_INFO_ADD,         ///< event jobs schedd info added
@@ -319,9 +321,6 @@ typedef enum {
    sgeE_RL_ADD,                     ///< event role add
    sgeE_RL_DEL,                     ///< event role delete
    sgeE_RL_MOD,                     ///< event role modify
-
-   sgeE_JOB_URGENCY_MOD,             ///< event job urgency modify; carries the job's urgency (JUR), CS-913
-   sgeE_JATASK_TICKETS_MOD,          ///< event array task tickets modify; carries the task's tickets (JTIX), CS-913
 
    sgeE_EVENTSIZE                    ///< not an event; the number of values above
 } ev_event;

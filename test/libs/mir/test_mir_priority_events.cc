@@ -19,7 +19,7 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief Unit tests for the priority data events sgeE_JOB_URGENCY_MOD and sgeE_JATASK_TICKETS_MOD and their
+ * @brief Unit tests for the priority data events sgeE_JOB_URGENCY_MOD and sgeE_JOB_TICKETS_MOD and their
  *        mirror callbacks in `libs/mir` (CS-913)
  *
  * The events are built as the event master builds them (a list with a copy of the sub-object), sent through a
@@ -49,12 +49,13 @@
 
 #include "ocs_module_test.h"
 
-// event clients outside the source tree (the python bridge, gcs-qmon) keep numbers of events: the events before
-// the new ones keep the numbers they had before CS-913
-static_assert(sgeE_JOB_USAGE == 31 && sgeE_RL_MOD == 88,
-              "the events before the priority data events keep their numbers");
-static_assert(sgeE_JOB_URGENCY_MOD == sgeE_RL_MOD + 1 && sgeE_JATASK_TICKETS_MOD == sgeE_RL_MOD + 2 &&
-              sgeE_EVENTSIZE == sgeE_RL_MOD + 3, "the priority data events are appended at the end");
+// event clients outside the source tree (the python bridge, gcs-qmon) take the event numbers from the enum: the
+// priority data events follow the other job events, the events after them moved up by two
+static_assert(sgeE_JOB_USAGE == 31 && sgeE_JOB_FINISH == 33, "the job events before the priority data events");
+static_assert(sgeE_JOB_URGENCY_MOD == sgeE_JOB_FINISH + 1 && sgeE_JOB_TICKETS_MOD == sgeE_JOB_FINISH + 2 &&
+              sgeE_JOB_SCHEDD_INFO_LIST == sgeE_JOB_FINISH + 3,
+              "the priority data events follow sgeE_JOB_FINISH");
+static_assert(sgeE_RL_MOD == 90 && sgeE_EVENTSIZE == sgeE_RL_MOD + 1, "the role events are the last ones");
 
 namespace {
    constexpr uint32_t JOB_ID = 4711;         ///< the job of the master list
@@ -220,11 +221,11 @@ test_event_text() {
 
    const auto tickets = ocs_test_tickets(1.0);
    const auto tickets_event =
-      ocs_test_event<ocs::tom::JTIX>(sgeE_JATASK_TICKETS_MOD, JOB_ID, 2, *tickets);
+      ocs_test_event<ocs::tom::JTIX>(sgeE_JOB_TICKETS_MOD, JOB_ID, 2, *tickets);
    sge_dstring_init(&text, buffer, sizeof(buffer));
    const std::string tickets_text = event_text(*tickets_event, &text);
-   CHECK(2, "the text of sgeE_JATASK_TICKETS_MOD names the event, the job and the task",
-         tickets_text.find("JATASK_TICKETS") != std::string::npos &&
+   CHECK(2, "the text of sgeE_JOB_TICKETS_MOD names the event, the job and the task",
+         tickets_text.find("JOB_TICKETS") != std::string::npos &&
          tickets_text.find("4711.2") != std::string::npos);
 }
 
@@ -257,7 +258,7 @@ test_urgency_event() {
 }
 
 /**
- * @brief sgeE_JATASK_TICKETS_MOD for an enrolled task exchanges the tickets of that task only [T06–T08]
+ * @brief sgeE_JOB_TICKETS_MOD for an enrolled task exchanges the tickets of that task only [T06–T08]
  * @return nothing; CHECK records the results
  */
 static void
@@ -269,7 +270,7 @@ test_tickets_event_enrolled() {
    expected->get<JB_ja_tasks>().find_first<JAT_task_number>(2).set<JAT_tickets>(ocs_test_tickets(700.0));
 
    const auto payload = ocs_test_tickets(700.0);
-   const auto event = ocs_test_event<ocs::tom::JTIX>(sgeE_JATASK_TICKETS_MOD, JOB_ID, 2, *payload);
+   const auto event = ocs_test_event<ocs::tom::JTIX>(sgeE_JOB_TICKETS_MOD, JOB_ID, 2, *payload);
    const sge_callback_result result = ocs_test_apply(event);
    const auto job = ocs_test_job(JOB_ID);
    const auto task = job.get<JB_ja_tasks>().find_first<JAT_task_number>(2);
@@ -286,7 +287,7 @@ test_tickets_event_enrolled() {
 }
 
 /**
- * @brief sgeE_JATASK_TICKETS_MOD for a task that is not enrolled, or task 0, goes to the template [T09–T11]
+ * @brief sgeE_JOB_TICKETS_MOD for a task that is not enrolled, or task 0, goes to the template [T09–T11]
  * @return nothing; CHECK records the results
  */
 static void
@@ -296,7 +297,7 @@ test_tickets_event_template() {
    expected->get<JB_ja_template>().front().set<JAT_tickets>(ocs_test_tickets(800.0));
 
    const auto payload = ocs_test_tickets(800.0);
-   const auto event = ocs_test_event<ocs::tom::JTIX>(sgeE_JATASK_TICKETS_MOD, JOB_ID, 5, *payload);
+   const auto event = ocs_test_event<ocs::tom::JTIX>(sgeE_JOB_TICKETS_MOD, JOB_ID, 5, *payload);
    const sge_callback_result result = ocs_test_apply(event);
    const auto job = ocs_test_job(JOB_ID);
 
@@ -309,7 +310,7 @@ test_tickets_event_template() {
 
    expected->get<JB_ja_template>().front().set<JAT_tickets>(ocs_test_tickets(900.0));
    const auto payload_0 = ocs_test_tickets(900.0);
-   const auto event_0 = ocs_test_event<ocs::tom::JTIX>(sgeE_JATASK_TICKETS_MOD, JOB_ID, 0, *payload_0);
+   const auto event_0 = ocs_test_event<ocs::tom::JTIX>(sgeE_JOB_TICKETS_MOD, JOB_ID, 0, *payload_0);
    const sge_callback_result result_0 = ocs_test_apply(event_0);
    CHECK(11, "the event for task 0 sets the tickets of the template and nothing else",
          result_0 == SGE_EMA_OK && ocs_test_bytes(ocs_test_job(JOB_ID)) == ocs_test_bytes(*expected));
@@ -329,7 +330,7 @@ test_unknown_job() {
    const auto urgency_event = ocs_test_event<ocs::tom::JUR>(sgeE_JOB_URGENCY_MOD, UNKNOWN_JOB_ID, 0, *urgency);
    const auto tickets = ocs_test_tickets(1.0);
    const auto tickets_event =
-      ocs_test_event<ocs::tom::JTIX>(sgeE_JATASK_TICKETS_MOD, UNKNOWN_JOB_ID, 1, *tickets);
+      ocs_test_event<ocs::tom::JTIX>(sgeE_JOB_TICKETS_MOD, UNKNOWN_JOB_ID, 1, *tickets);
    const sge_callback_result urgency_result = ocs_test_apply(urgency_event);
    const sge_callback_result tickets_result = ocs_test_apply(tickets_event);
 
@@ -352,7 +353,7 @@ test_event_without_payload() {
    expected->get<JB_ja_tasks>().find_first<JAT_task_number>(1).set<JAT_tickets>(ocs::tom::ElementPtr<ocs::tom::JTIX>());
 
    const auto urgency_event = ocs_test_event<ocs::tom::JUR>(sgeE_JOB_URGENCY_MOD, JOB_ID, 0, nullptr);
-   const auto tickets_event = ocs_test_event<ocs::tom::JTIX>(sgeE_JATASK_TICKETS_MOD, JOB_ID, 1, nullptr);
+   const auto tickets_event = ocs_test_event<ocs::tom::JTIX>(sgeE_JOB_TICKETS_MOD, JOB_ID, 1, nullptr);
    const sge_callback_result urgency_result = ocs_test_apply(urgency_event);
    const sge_callback_result tickets_result = ocs_test_apply(tickets_event);
    const auto job = ocs_test_job(JOB_ID);
@@ -429,7 +430,7 @@ test_reduced_layouts() {
          ocs::tom::layout<JAT_task_number, JAT_status>());
       const std::string before = ocs_test_bytes(job);
       const auto payload = ocs_test_tickets(700.0);
-      const auto event = ocs_test_event<ocs::tom::JTIX>(sgeE_JATASK_TICKETS_MOD, JOB_ID, 5, *payload);
+      const auto event = ocs_test_event<ocs::tom::JTIX>(sgeE_JOB_TICKETS_MOD, JOB_ID, 5, *payload);
       const sge_callback_result result = ocs_test_apply(event);
       CHECK(16, "a template without JAT_tickets drops the event for a task not enrolled, the job stays unchanged",
             result == SGE_EMA_OK && ocs_test_bytes(ocs_test_job(JOB_ID)) == before);
@@ -438,7 +439,7 @@ test_reduced_layouts() {
       const auto job = ocs_test_setup_reduced_job(ocs::tom::layout<JB_job_number, JB_ja_tasks, JB_urgency>());
       const std::string before = ocs_test_bytes(job);
       const auto payload = ocs_test_tickets(700.0);
-      const auto event = ocs_test_event<ocs::tom::JTIX>(sgeE_JATASK_TICKETS_MOD, JOB_ID, 5, *payload);
+      const auto event = ocs_test_event<ocs::tom::JTIX>(sgeE_JOB_TICKETS_MOD, JOB_ID, 5, *payload);
       const sge_callback_result result = ocs_test_apply(event);
       CHECK(17, "a job without JB_ja_template drops the event for a task not enrolled, the job stays unchanged",
             result == SGE_EMA_OK && ocs_test_bytes(ocs_test_job(JOB_ID)) == before);
@@ -447,7 +448,7 @@ test_reduced_layouts() {
       const auto job = ocs_test_setup_reduced_job(ocs::tom::layout<JB_job_number, JB_ja_template, JB_urgency>());
       const std::string before = ocs_test_bytes(job);
       const auto payload = ocs_test_tickets(700.0);
-      const auto event = ocs_test_event<ocs::tom::JTIX>(sgeE_JATASK_TICKETS_MOD, JOB_ID, 1, *payload);
+      const auto event = ocs_test_event<ocs::tom::JTIX>(sgeE_JOB_TICKETS_MOD, JOB_ID, 1, *payload);
       const sge_callback_result result = ocs_test_apply(event);
       CHECK(18, "a job without JB_ja_tasks drops the event for task 1, the template keeps its tickets",
             result == SGE_EMA_OK && ocs_test_bytes(ocs_test_job(JOB_ID)) == before &&
@@ -498,7 +499,7 @@ test_job_mod_keeps_urgency() {
 /**
  * @brief An array task modify event as the event master builds it keeps the tickets the mirror holds [T21–T22]
  *
- * The event master leaves JAT_tickets out of sgeE_JATASK_MOD, because sgeE_JATASK_TICKETS_MOD delivers them
+ * The event master leaves JAT_tickets out of sgeE_JATASK_MOD, because sgeE_JOB_TICKETS_MOD delivers them
  * (CS-913).
  *
  * @return nothing; CHECK records the results
@@ -539,7 +540,7 @@ main(int argc, char *argv[]) {
 
    const int ret = ocs::module_test::run(argc, argv, {
       {"PRIOEV-01", "the priority data events have texts (CS-913)",
-       "event_text() renders sgeE_JOB_URGENCY_MOD and sgeE_JATASK_TICKETS_MOD with their keys",
+       "event_text() renders sgeE_JOB_URGENCY_MOD and sgeE_JOB_TICKETS_MOD with their keys",
        {"build both events", "render them"},
        "the texts name the event type, the job and, for the task event, the task",
        {}, {1, 2}, test_event_text},
@@ -549,12 +550,12 @@ main(int argc, char *argv[]) {
        "the job keeps its place and every other field, its urgency holds the new values",
        {}, {3, 4, 5}, test_urgency_event},
       {"PRIOEV-03", "the tickets event exchanges JAT_tickets of an enrolled task (CS-913)",
-       "the job mirror applies sgeE_JATASK_TICKETS_MOD to the enrolled task it addresses",
+       "the job mirror applies sgeE_JOB_TICKETS_MOD to the enrolled task it addresses",
        {"fill the master job list", "send a tickets event for task 2", "apply it"},
        "task 2 holds the new values, the other task, the template and the job are unchanged",
        {}, {6, 7, 8}, test_tickets_event_enrolled},
       {"PRIOEV-04", "the tickets event for a task not enrolled goes to the template (CS-913)",
-       "the job mirror applies sgeE_JATASK_TICKETS_MOD for a task not enrolled, or task 0, to JB_ja_template",
+       "the job mirror applies sgeE_JOB_TICKETS_MOD for a task not enrolled, or task 0, to JB_ja_template",
        {"fill the master job list", "apply a tickets event for task 5", "apply a tickets event for task 0"},
        "the template holds the new values, the enrolled tasks and the job are unchanged",
        {}, {9, 10, 11}, test_tickets_event_template},

@@ -435,8 +435,8 @@ const char *event_text(const ocs::tom::ConstElement<ocs::tom::ET> event, dstring
       sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "JOB_URGENCY",
                           job_get_id_string(intkey, intkey2, strkey, &id_dstring));
       break;
-   case sgeE_JATASK_TICKETS_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "JATASK_TICKETS",
+   case sgeE_JOB_TICKETS_MOD:
+      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "JOB_TICKETS",
                           job_get_id_string(intkey, intkey2, strkey, &id_dstring));
       break;
 

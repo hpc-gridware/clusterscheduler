@@ -36,12 +36,14 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "sgeobj/ocs_PriorityData.h"
 #include "sgeobj/sge_job.h"
 #include "sgeobj/sge_order.h"
 #include "sgeobj/sge_range.h"
+#include "sgeobj/sge_schedd_conf.h"
 #include "sgeobj/sge_object.h"
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
@@ -718,7 +720,7 @@ test_take_urgency_on_change() {
  *        event, only on a visible change; missing tickets equal tickets with the values 0 [T37–T41]
  *
  * ocs_priority_take_tickets() returning false is exactly the case in which sge_follow sends no
- * sgeE_JATASK_TICKETS_MOD.
+ * sgeE_JOB_TICKETS_MOD.
  *
  * @return nothing; CHECK records the results
  */
@@ -887,6 +889,104 @@ test_excluded_splits() {
          ocs_test_order_urgency_is(*instances_job_order, {}) && ocs_test_order_tickets_zero(*instances_job_order));
 }
 
+/**
+ * @brief Install a scheduler configuration with the defaults and the given `report_pjob_tickets`
+ * @param report_pjob_tickets the value of `report_pjob_tickets`
+ * @return true if the configuration was accepted; it is a new configuration then
+ */
+static bool
+ocs_test_set_report_pjob_tickets(const bool report_pjob_tickets) {
+   auto config = ocs::tom::ListPtr<ocs::tom::SC>::create("schedd config list");
+   config->push_back(sconf_create_default()).set<SC_report_pjob_tickets>(report_pjob_tickets);
+   ocs::tom::ListPtr<ocs::tom::AN> answer_list;
+   return sconf_set_config(config, &answer_list) && sconf_get_report_pjob_tickets() == report_pjob_tickets;
+}
+
+/**
+ * @brief The type and task number of every order of one job, in the order of the list
+ * @param orders the orders of a run
+ * @param job_number the job
+ * @return the pairs of type and task number
+ */
+static std::vector<std::pair<std::uint32_t, std::uint32_t>>
+ocs_test_order_shape(const order_t &orders, const uint32_t job_number) {
+   std::vector<std::pair<std::uint32_t, std::uint32_t>> shape;
+   if (orders.pendingOrderList) {
+      for (const auto order : ocs::tom::ConstList<ocs::tom::OR>(*orders.pendingOrderList)) {
+         if (order.get<OR_job_number>() == job_number) {
+            shape.emplace_back(order.get<OR_type>(), order.get<OR_ja_task_number>());
+         }
+      }
+   }
+   return shape;
+}
+
+/**
+ * @brief The orders of a run for the split of a maxujobs-excluded job with `report_pjob_tickets` false: the same
+ *        as for a pending job, a reset once after the configuration change and nothing afterwards [T53–T56]
+ *
+ * With `report_pjob_tickets` false the pending tickets and the urgency of queued jobs are not reported. The run
+ * right after the configuration change resets them: a clear order for each enrolled task and a job order with
+ * the values 0; later runs order nothing for them.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_excluded_split_without_pjob_tickets() {
+   constexpr uint32_t PENDING_JOB_ID = JOB_ID + 2;
+
+   const bool configured = ocs_test_set_report_pjob_tickets(false);
+   CHECK(53, "a scheduler configuration with report_pjob_tickets false is installed as a new configuration",
+         configured && sconf_is_new_config());
+
+   scheduler_all_data_t lists;
+   lists.queue_list = ocs::tom::ListPtr<ocs::tom::QU>::create("queues");
+
+   std::array<ocs::tom::ListPtr<ocs::tom::JB>, SPLIT_LAST> split_storage;
+   ocs::tom::ListPtr<ocs::tom::JB> *splitted_job_lists[SPLIT_LAST];
+   for (int split = SPLIT_FIRST; split < SPLIT_LAST; split++) {
+      splitted_job_lists[split] = &split_storage[split];
+   }
+   const auto excluded = ocs_test_pending_split(JOB_ID, 2000.0);
+   split_storage[SPLIT_PENDING_EXCLUDED] = ocs::tom::ListPtr<ocs::tom::JB>::create_like("excluded", *excluded);
+   split_storage[SPLIT_PENDING_EXCLUDED]->push_back(excluded->clone());
+   const auto pending = ocs_test_pending_split(PENDING_JOB_ID, 2000.0);
+   split_storage[SPLIT_PENDING] = ocs::tom::ListPtr<ocs::tom::JB>::create_like("pending", *pending);
+   split_storage[SPLIT_PENDING]->push_back(pending->clone());
+
+   // the run right after the configuration change
+   order_t reset_orders = ORDER_INIT;
+   ocs_sched_build_priority_orders(&lists, splitted_job_lists, &reset_orders);
+   const auto excluded_shape = ocs_test_order_shape(reset_orders, JOB_ID);
+   const std::vector<std::pair<std::uint32_t, std::uint32_t>> expected_shape{{ORT_clear_pri_info, 2},
+                                                                             {ORT_ptickets, 0}};
+   CHECK(54, "after the change the maxujobs-excluded job gets the orders of the pending job",
+         excluded_shape == ocs_test_order_shape(reset_orders, PENDING_JOB_ID));
+   ocs::tom::ConstElement<ocs::tom::OR> job_order;
+   if (reset_orders.pendingOrderList) {
+      for (const auto order : ocs::tom::ConstList<ocs::tom::OR>(*reset_orders.pendingOrderList)) {
+         if (order.get<OR_job_number>() == JOB_ID && order.get<OR_type>() == ORT_ptickets) {
+            job_order = order;
+         }
+      }
+   }
+   CHECK(55, "they are a reset: a clear order for the enrolled task, a job order with urgency and template 0",
+         excluded_shape == expected_shape && ocs_test_order_urgency_is(job_order, {}) &&
+         ocs_test_order_tickets_zero(job_order));
+
+   // a later run with the same configuration
+   sconf_reset_new_config();
+   order_t later_orders = ORDER_INIT;
+   ocs_sched_build_priority_orders(&lists, splitted_job_lists, &later_orders);
+   CHECK(56, "a later run orders nothing for the maxujobs-excluded job, like for the pending job",
+         ocs_test_order_shape(later_orders, JOB_ID).empty() &&
+         ocs_test_order_shape(later_orders, PENDING_JOB_ID).empty());
+
+   // the other scenarios rely on the default configuration
+   ocs_test_set_report_pjob_tickets(true);
+   sconf_reset_new_config();
+}
+
 // ---------------------------------------------------------------------------
 
 /**
@@ -964,7 +1064,7 @@ main(int argc, char *argv[]) {
        "only the first and the changed urgency and the first reset send the event; the held values stay otherwise",
        {}, {32, 33, 34, 35, 36}, test_take_urgency_on_change},
       {"TIXORD-12", "qmaster sends the tickets event only on a visible change (CS-913)",
-       "the worker takes the tickets of an order over and sends sgeE_JATASK_TICKETS_MOD only if a shown digit "
+       "the worker takes the tickets of an order over and sends sgeE_JOB_TICKETS_MOD only if a shown digit "
        "changes, for an enrolled task and for the template",
        {"take the same tickets twice for a task and the template", "take changed tickets, share and priority",
         "take zeros and nothing on a task without tickets", "reset set tickets twice"},
@@ -990,5 +1090,13 @@ main(int argc, char *argv[]) {
         "build the priority orders of the run"},
        "the maxujobs-excluded job gets its urgency, template and task tickets and no reset; the other one is reset",
        {}, {48, 49, 50, 51, 52}, test_excluded_splits},
+      {"TIXORD-16", "jobs excluded by maxujobs without reported pending tickets (CS-913)",
+       "with report_pjob_tickets false a job excluded by maxujobs gets the orders of a pending job: a reset once "
+       "after the configuration change, nothing in later runs",
+       {"install a scheduler configuration with report_pjob_tickets false",
+        "build the priority orders of a run with a maxujobs-excluded and a pending job",
+        "build them again in a later run"},
+       "the same orders for both jobs: a clear order and a job order with zeros, then none",
+       {}, {53, 54, 55, 56}, test_excluded_split_without_pjob_tickets},
    });
 }

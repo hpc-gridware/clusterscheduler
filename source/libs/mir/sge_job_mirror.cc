@@ -68,7 +68,7 @@ static bool job_update_master_list_usage(ocs::tom::List<ocs::tom::JB> job_list, 
 
 /**
  * @brief Take the sub-object out of the event of a priority data event (sgeE_JOB_URGENCY_MOD,
- *        sgeE_JATASK_TICKETS_MOD)
+ *        sgeE_JOB_TICKETS_MOD)
  *
  * The event carries a list with one element, the new sub-object. It is taken out of the event's list, which
  * stays in the event and is freed with it. An event without objects gives no sub-object: the values read 0
@@ -115,7 +115,7 @@ ocs_job_mirror_update_urgency(const ocs::tom::Element<ocs::tom::JB> job, const o
 }
 
 /**
- * @brief Apply an sgeE_JATASK_TICKETS_MOD event: exchange the tickets sub-object (JAT_tickets) of an array task
+ * @brief Apply an sgeE_JOB_TICKETS_MOD event: exchange the tickets sub-object (JAT_tickets) of an array task
  *        or of the job's template in place
  *
  * The event carries the real task number, also when qmaster stored the values in the template of a pending
@@ -218,7 +218,7 @@ static bool job_update_master_list_usage(const ocs::tom::List<ocs::tom::JB> job_
  * as they are maintained by separate events.
  * In addition, some scheduler specific attributes, that
  * are only used in scheduler, are not updated.
- * The priority data events (sgeE_JOB_URGENCY_MOD, sgeE_JATASK_TICKETS_MOD) only exchange the urgency of the job
+ * The priority data events (sgeE_JOB_URGENCY_MOD, sgeE_JOB_TICKETS_MOD) only exchange the urgency of the job
  * or the tickets of one of its tasks or its template, see ocs_job_mirror_update_urgency() and
  * ocs_job_mirror_update_tickets(). A modify event of the job keeps the urgency the mirror holds (JB_urgency),
  * as it keeps the array tasks; the template the event carries brings its tickets along (CS-913).
@@ -260,7 +260,7 @@ job_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused]] c
       if (event_type == sgeE_JOB_URGENCY_MOD) {
          DRETURN(ocs_job_mirror_update_urgency(job, event));
       }
-      if (event_type == sgeE_JATASK_TICKETS_MOD) {
+      if (event_type == sgeE_JOB_TICKETS_MOD) {
          DRETURN(ocs_job_mirror_update_tickets(job, event));
       }
 

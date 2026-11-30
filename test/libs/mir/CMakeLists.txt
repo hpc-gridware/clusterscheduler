@@ -40,7 +40,7 @@ target_include_directories(test_mir_cleanup_lock PRIVATE "./")
 target_link_libraries(test_mir_cleanup_lock PRIVATE mir evc gdi sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_mir_cleanup_lock COMMAND test_mir_cleanup_lock)
 
-# CS-913: the priority data events sgeE_JOB_URGENCY_MOD and sgeE_JATASK_TICKETS_MOD applied by the job mirror;
+# CS-913: the priority data events sgeE_JOB_URGENCY_MOD and sgeE_JOB_TICKETS_MOD applied by the job mirror;
 # it needs no cluster
 add_executable(test_mir_priority_events test_mir_priority_events.cc ../../../source/common/sig_handlers.cc)
 target_include_directories(test_mir_priority_events PRIVATE "./")

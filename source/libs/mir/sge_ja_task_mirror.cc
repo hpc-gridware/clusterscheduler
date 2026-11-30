@@ -160,7 +160,7 @@ ja_task_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused
    // the lists of the array task kept across a modify event
    ocs::tom::ListPtr<ocs::tom::PET> pe_tasks;
    ocs::tom::ListPtr<ocs::tom::UA> usage;
-   // the tickets of the array task, kept across a modify event: only sgeE_JATASK_TICKETS_MOD changes them (CS-913)
+   // the tickets of the array task, kept across a modify event: only sgeE_JOB_TICKETS_MOD changes them (CS-913)
    ocs::tom::ElementPtr<ocs::tom::JTIX> tickets;
    bool keep_tickets = false;
 
