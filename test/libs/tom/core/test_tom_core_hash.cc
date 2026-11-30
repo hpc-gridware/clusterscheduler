@@ -525,7 +525,6 @@ int main(int argc, char *argv[]) {
          results[s] = do_test(true, true, scales[s], num_names);
       }
 
-
       print_scaling(results);
 
    } else {

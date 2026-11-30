@@ -774,13 +774,18 @@ static int diff(const std::optional<std::string> &file1, const std::optional<std
    std::array<char *, 4> argv{const_cast<char *>(path), const_cast<char *>(file1->c_str()),
                               const_cast<char *>(file2->c_str()), nullptr};
    int ret = 1;
-   if (fork() == 0) {
+   const pid_t pid = fork();
+   if (pid == -1) {
+      // without a child there is no verdict: wait() would leave stat_loc 0 and report the files equal
+      return ret;
+   }
+   if (pid == 0) {
       execv(path, argv.data());
       // diff could not be run: the child must not go on with the test
       _exit(1);
    }
    int stat_loc = 0;
-   wait(&stat_loc);
+   waitpid(pid, &stat_loc, 0);
    if (WIFEXITED(stat_loc)) {
       ret = WEXITSTATUS(stat_loc);
    }

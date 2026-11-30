@@ -125,7 +125,7 @@ static void ids_count_status(const JobIds &ids, const int chunks, int *hold, int
  *
  * @param ids the job ids of a bulk job
  * @param id the id of the reaped job
- * @return 1 if the id belongs to the bulk job, 0 otherwise
+ * @return 1 if the id was found among the ids not yet reaped, 0 otherwise
  */
 static int ids_remove_id(JobIds &ids, const char *id) {
    for (auto &entry : ids) {

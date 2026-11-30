@@ -1194,7 +1194,7 @@ spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
  * @param[out] answer_list  for error reporting
  * @param[in]  destination  what to open (spool file, temp file, std stream)
  * @param[in]  filepath_in  target filename for SP_DEST_SPOOL (optional otherwise)
- * @param[out] filepath_out name of the file/stream opened; empty when nothing was opened
+ * @param[out] filepath_out name of the file/stream to open, also set when opening it failed
  * @return on success the open fd (or FILE* under USE_FOPEN); -1/nullptr on error
  *
  * @see spool_flatfile_close_file()
