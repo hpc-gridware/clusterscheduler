@@ -528,6 +528,7 @@ const char *sge_gettext_(int msg_id, const char *msg_str) {
       if (sge_message_hash_table == nullptr) {
          sge_message_hash_table = sge_htable_create(8,   /* 2^8 = 256 table start size */
                                                     dup_func_long,
+                                                    ocs_htable_release_long,
                                                     hash_func_long,
                                                     hash_compare_long);
       }

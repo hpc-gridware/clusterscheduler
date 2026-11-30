@@ -922,24 +922,25 @@ int main(int argc, char **argv) {
          shepherd_state = SSTATE_AFS_PROBLEM;
          shepherd_error(1, "AFS with incomplete specification requested");
       }
-      // sge_read_token() returns malloc() memory
-      ocs::uti::c_ptr<char> tokenbuf{sge_read_token(TOKEN_FILE)};
-      if (tokenbuf == nullptr) {
+      // the token wipes itself when it is reset or goes out of scope
+      auto token = ocs_read_token(TOKEN_FILE);
+      if (!token) {
          shepherd_state = SSTATE_AFS_PROBLEM;
          shepherd_error(1, "can't read AFS token");
       }
 
-      if (sge_afs_extend_token(set_token_cmd, tokenbuf.get(), job_owner,
+      if (sge_afs_extend_token(set_token_cmd, token->c_str(), job_owner,
                            atoi(token_extend_time), err_str, sizeof(err_str))) {
+         // shepherd_error() exits, no destructor runs: wipe the token first
+         token.reset();
          shepherd_state = SSTATE_AFS_PROBLEM;
-         shepherd_error(1, err_str);
+         shepherd_error(1, "%s", err_str);
       }
 
-      shepherd_trace(err_str);
+      shepherd_trace("%s", err_str);
       shepherd_trace("successfully set AFS token");
 
-      memset(tokenbuf.get(), 0, strlen(tokenbuf.get()));
-      tokenbuf.reset();
+      token.reset();
 
 
       if ((coshepherd_pid = start_token_cmd(0, coshepherd, set_token_cmd,

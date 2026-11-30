@@ -74,7 +74,8 @@ int cl_connection_list_setup(cl_raw_list_t **list_p, const char *list_name, int 
 
    /* create hashtable */
    if (create_hash) {
-      ldata->r_ht = sge_htable_create(4, dup_func_string, hash_func_string, hash_compare_string);
+      ldata->r_ht = sge_htable_create(4, dup_func_string, ocs_htable_release_string,
+                                      hash_func_string, hash_compare_string);
       if (ldata->r_ht == nullptr) {
          cl_raw_list_cleanup(list_p);
          sge_free(&ldata);

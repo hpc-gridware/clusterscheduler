@@ -216,16 +216,20 @@ tom_htable ocs::tom::detail::hash_create(const ocs::tom::FieldDescr *dp, const i
    /* create hash table for object keys */
    switch (mt_get_type(descr->mt)) {
       case MT_STRING:
-         ht = sge_htable_create(size, dup_func_string, hash_func_string, hash_compare_string);
+         ht = sge_htable_create(size, dup_func_string, ocs_htable_release_string,
+                                hash_func_string, hash_compare_string);
          break;
       case MT_HOST:
-         ht = sge_htable_create(size, dup_func_string, hash_func_string, hash_compare_string);
+         ht = sge_htable_create(size, dup_func_string, ocs_htable_release_string,
+                                hash_func_string, hash_compare_string);
          break;
       case MT_UINT32:
-         ht = sge_htable_create(size, dup_func_uint32_t, hash_func_uint32_t, hash_compare_uint32_t);
+         ht = sge_htable_create(size, dup_func_uint32_t, ocs_htable_release_uint32_t,
+                                hash_func_uint32_t, hash_compare_uint32_t);
          break;
       case MT_UINT64:
-         ht = sge_htable_create(size, dup_func_uint64_t, hash_func_uint64_t, hash_compare_uint64_t);
+         ht = sge_htable_create(size, dup_func_uint64_t, ocs_htable_release_uint64_t,
+                                hash_func_uint64_t, hash_compare_uint64_t);
          break;
       default:
          ht = nullptr;
@@ -235,7 +239,7 @@ tom_htable ocs::tom::detail::hash_create(const ocs::tom::FieldDescr *dp, const i
    /* (optionally) create hash table for non unique hash access */
    if (ht != nullptr) {
       if (!mt_is_unique(descr->mt)) {
-         nuht = sge_htable_create(size, dup_func_pointer,
+         nuht = sge_htable_create(size, dup_func_pointer, ocs_htable_release_pointer,
                                   hash_func_pointer, hash_compare_pointer);
          if (nuht == nullptr) {
             sge_htable_destroy(ht);

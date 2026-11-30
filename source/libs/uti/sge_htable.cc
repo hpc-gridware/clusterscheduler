@@ -73,6 +73,7 @@ typedef struct _htable_rec {
    long mask;                ///< number of slots minus 1, used to fold a hash value
    long numentries;          ///< number of entries currently stored
    const void *(*dup_func)(const void *);            ///< copies a key, see @ref uti_htable_dup
+   void (*release_func)(const void *);               ///< deletes a copied key, see @ref uti_htable_release
    int (*hash_func)(const void *);                   ///< hashes a key, see @ref uti_htable_hash
    int (*compare_func)(const void *, const void *);  ///< compares two keys, see @ref uti_htable_compare
 } htable_rec;
@@ -173,20 +174,22 @@ static void sge_htable_resize(htable ht, int grow) {
  * Creates an empty hash table and initializes its data structures.
  *
  * @code
- * htable ht = sge_htable_create(5, dup_func_uint32_t, hash_func_uint32_t,
- *                               hash_compare_uint32_t);
+ * htable ht = sge_htable_create(5, dup_func_uint32_t, ocs_htable_release_uint32_t,
+ *                               hash_func_uint32_t, hash_compare_uint32_t);
  * @endcode
  *
  * @param size log2 of the initial number of slots, so the table starts with
  *             `2^size` of them and grows by itself as entries are added;
  *             from 0 to 30, a larger value cannot be shifted in an `int`
  * @param dup_func copies a key, see @ref uti_htable_dup
+ * @param release_func deletes a key copied by @p dup_func, see @ref uti_htable_release
  * @param hash_func hashes a key, see @ref uti_htable_hash
  * @param compare_func compares two keys, see @ref uti_htable_compare
  * @return the new hash table, to be released with #sge_htable_destroy
  */
-htable sge_htable_create(int size,
+htable sge_htable_create(const int size,
                          const void *(*dup_func)(const void *),
+                         void (*release_func)(const void *),
                          int (*hash_func)(const void *),
                          int (*compare_func)(const void *, const void *)) {
    SGE_ASSERT(size >= 0 && size < std::numeric_limits<int>::digits);
@@ -198,6 +201,7 @@ htable sge_htable_create(int size,
    ht->table = ocs::uti::create_array<Bucket *>(static_cast<size_t>(ht->mask) + 1);
    ht->numentries = 0;
    ht->dup_func = dup_func;
+   ht->release_func = release_func;
    ht->hash_func = hash_func;
    ht->compare_func = compare_func;
    return ht;
@@ -220,10 +224,7 @@ void sge_htable_destroy(htable ht) {
    for (i = 0; i < ht->mask + 1; i++) {
       for (bucket = ht->table[i]; bucket; bucket = next) {
          next = bucket->next;
-         // the key is C memory from the dup function, see @ref uti_htable_dup
-         if (bucket->key != nullptr) {
-            sge_free(&(bucket->key));
-         }
+         ht->release_func(bucket->key);
          ocs::uti::destroy(bucket);
       }
    }
@@ -338,10 +339,7 @@ void sge_htable_delete(htable table, const void *key) {
         prev = &bucket->next) {
       if (table->compare_func(bucket->key, key) == 0) {
          *prev = bucket->next;
-         // the key is C memory from the dup function, see @ref uti_htable_dup
-         if (bucket->key != nullptr) {
-            sge_free(&(bucket->key));
-         }
+         table->release_func(bucket->key);
          ocs::uti::destroy(bucket);
          table->numentries--;
          if (table->numentries < (table->mask >> HASH_RESIZE_DOWN_THRESHOLD))
@@ -420,17 +418,10 @@ const char *sge_htable_statistics(htable ht, dstring *buffer) {
  * The table keeps its own copy of every key, see @ref uti_htable_dup.
  *
  * @param key the key to copy
- * @return the copy, owned by the hash table
+ * @return the copy, owned by the hash table, released with #ocs_htable_release_uint32_t
  */
 const void *dup_func_uint32_t(const void *key) {
-   uint32_t *dup_key = nullptr;
-   uint32_t *cast = (uint32_t *) key;
-
-   if ((dup_key = (uint32_t *) sge_malloc(sizeof(uint32_t))) != nullptr) {
-      *dup_key = *cast;
-   }
-
-   return dup_key;
+   return new uint32_t{*static_cast<const uint32_t *>(key)};
 }
 
 /** @brief Duplicate a `uint64_t` key
@@ -438,17 +429,10 @@ const void *dup_func_uint32_t(const void *key) {
  * The table keeps its own copy of every key, see @ref uti_htable_dup.
  *
  * @param key the key to copy
- * @return the copy, owned by the hash table
+ * @return the copy, owned by the hash table, released with #ocs_htable_release_uint64_t
  */
 const void *dup_func_uint64_t(const void *key) {
-   uint64_t *dup_key = nullptr;
-   uint64_t *cast = (uint64_t *) key;
-
-   if ((dup_key = (uint64_t *) sge_malloc(sizeof(uint64_t))) != nullptr) {
-      *dup_key = *cast;
-   }
-
-   return dup_key;
+   return new uint64_t{*static_cast<const uint64_t *>(key)};
 }
 
 /** @brief Duplicate a `long` key
@@ -456,46 +440,89 @@ const void *dup_func_uint64_t(const void *key) {
  * The table keeps its own copy of every key, see @ref uti_htable_dup.
  *
  * @param key the key to copy
- * @return the copy, owned by the hash table
+ * @return the copy, owned by the hash table, released with #ocs_htable_release_long
  */
 const void *dup_func_long(const void *key) {
-   long *dup_key = nullptr;
-   long *cast = (long *) key;
-
-   if ((dup_key = (long *) sge_malloc(sizeof(long))) != nullptr) {
-      *dup_key = *cast;
-   }
-   return dup_key;
+   return new long{*static_cast<const long *>(key)};
 }
 
 /** @brief Duplicate a pointer key
  *
- * The table keeps its own copy of every key, see @ref uti_htable_dup.
+ * The table keeps its own copy of every key, see @ref uti_htable_dup. The key is the address of a `char *`
+ * (as for #hash_func_pointer and #hash_compare_pointer), the copy holds the same pointer value; the object it
+ * points to is not copied.
  *
  * @param key the key to copy
- * @return the copy, owned by the hash table
+ * @return the copy, owned by the hash table, released with #ocs_htable_release_pointer
  */
 const void *dup_func_pointer(const void *key) {
-   char **dup_key = nullptr;
-   char **cast = (char **) key;
-
-   if ((dup_key = (char **) sge_malloc(sizeof(char *))) != nullptr) {
-      *dup_key = *cast;
-   }
-   return dup_key;
+   return new char *{*static_cast<char *const *>(key)};
 }
 
 /** @brief Duplicate a string key
  *
  * The table keeps its own copy of every key, see @ref uti_htable_dup.
  *
- * @param key the key to copy
- * @return the copy, owned by the hash table
+ * @param key the key to copy, a '\0' terminated string
+ * @return the copy, owned by the hash table, released with #ocs_htable_release_string
  */
 const void *dup_func_string(const void *key) {
-   return strdup((const char *) key);
+   const auto *str = static_cast<const char *>(key);
+   const size_t size = strlen(str) + 1;
+   auto *copy = new char[size];
+   memcpy(copy, str, size);
+   return copy;
 }
 
+/** @brief Release a `uint32_t` key made by #dup_func_uint32_t
+ *
+ * See @ref uti_htable_release.
+ *
+ * @param key the table's copy of the key
+ */
+void ocs_htable_release_uint32_t(const void *key) {
+   delete static_cast<const uint32_t *>(key);
+}
+
+/** @brief Release a `uint64_t` key made by #dup_func_uint64_t
+ *
+ * See @ref uti_htable_release.
+ *
+ * @param key the table's copy of the key
+ */
+void ocs_htable_release_uint64_t(const void *key) {
+   delete static_cast<const uint64_t *>(key);
+}
+
+/** @brief Release a `long` key made by #dup_func_long
+ *
+ * See @ref uti_htable_release.
+ *
+ * @param key the table's copy of the key
+ */
+void ocs_htable_release_long(const void *key) {
+   delete static_cast<const long *>(key);
+}
+
+/** @brief Release a pointer key made by #dup_func_pointer
+ *
+ * See @ref uti_htable_release. The object the pointer points to is not touched.
+ *
+ * @param key the table's copy of the key
+ */
+void ocs_htable_release_pointer(const void *key) {
+   delete static_cast<char *const *>(key);
+}
+
+/** @brief Release a string key made by #dup_func_string
+ *
+ * See @ref uti_htable_release.
+ *
+ * @param key the table's copy of the key
+ */
+void ocs_htable_release_string(const void *key) {
+   delete[] static_cast<const char *>(key);
+}
 
 /** @brief Hash value of a `uint32_t` key
  *

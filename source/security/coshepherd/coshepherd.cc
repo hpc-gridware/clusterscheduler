@@ -87,6 +87,16 @@ static void show_coshepherd_version() {
  * mostly idle process wakes up.
  */
 
+/**
+ * @brief Entry point of the coshepherd
+ *
+ * Reads the AFS token once and renews it every time it comes close to its expiry, until the token file is
+ * removed at the end of the job.
+ *
+ * @param argc number of command line arguments, 4 for a regular start
+ * @param argv `sge_coshepherd <command> <user> <token_extend_time>`, or `-help`
+ * @return 0 when the token file is gone, 1 for a usage error, for `-help` and when the token cannot be read
+ */
 int main(int argc, char *argv[])
 {
    SGE_STRUCT_STAT sb;
@@ -94,7 +104,6 @@ int main(int argc, char *argv[])
    static time_t last = 0;
    time_t last_token_set, token_extend_time, renew_before;
    char *command, *user;
-   char *tokenbuf;
    int i;
    char err_str[1024+128];
    bool done;
@@ -123,9 +132,11 @@ int main(int argc, char *argv[])
       DRETURN(1);
    }
 
-   if ((tokenbuf = sge_read_token(TOKEN_FILE)) == nullptr) {
+   // wiped when main() returns
+   const auto token = ocs_read_token(TOKEN_FILE);
+   if (!token) {
       DRETURN(1);
-   }   
+   }
    
    command = argv[1];
    user = argv[2];
@@ -160,7 +171,7 @@ int main(int argc, char *argv[])
 
       if (last_token_set + token_extend_time - renew_before < now) {
          DPRINTF("renewing AFS token : %s %s %d\n", command, user, token_extend_time);
-         if (sge_afs_extend_token(command, tokenbuf, user, token_extend_time, err_str, sizeof(err_str))) {
+         if (sge_afs_extend_token(command, token->c_str(), user, token_extend_time, err_str, sizeof(err_str))) {
             DPRINTF("AFS token renewal failed\n");
          } else {
             last_token_set = time(nullptr);
@@ -169,5 +180,5 @@ int main(int argc, char *argv[])
    }
    
    DPRINTF("token file was deleted\n");
-   return 0;
+   DRETURN(0);
 }

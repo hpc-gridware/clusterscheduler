@@ -1455,7 +1455,10 @@ spool_flatfile_write_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const vo
                               ANSWER_QUALITY_ERROR, MSG_ERRORWRITINGFILE_SS,
                               result.c_str(), strerror(errno));
       spool_flatfile_close_file(answer_list, fd, result.c_str(), destination);
-      unlink(filepath);
+      // remove the half-written file; for SP_DEST_TMP its name is only in result, filepath is nullptr
+      if (destination == SP_DEST_TMP || destination == SP_DEST_SPOOL) {
+         unlink(result.c_str());
+      }
       PROF_STOP_MEASUREMENT(SGE_PROF_SPOOLINGIO);
       DRETURN(std::nullopt);
    }
@@ -1463,7 +1466,9 @@ spool_flatfile_write_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const vo
    /* close file */
    if (!spool_flatfile_close_file(answer_list, fd, result.c_str(), destination)) {
       /* message generated in spool_flatfile_close_file */
-      unlink(filepath);
+      if (destination == SP_DEST_TMP || destination == SP_DEST_SPOOL) {
+         unlink(result.c_str());
+      }
       PROF_STOP_MEASUREMENT(SGE_PROF_SPOOLINGIO);
       DRETURN(std::nullopt);
    }

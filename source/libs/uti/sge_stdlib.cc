@@ -59,6 +59,10 @@
  * @return pointer to memory block
  *
  * @note MT-NOTE: sge_malloc() is MT safe
+ *
+ * @deprecated Only for the files listed in `test/code_checks/c_alloc_allowlist.txt` (ctest
+ *             check_c_alloc_sites), whose memory is exchanged with C code or not converted yet. New C++
+ *             code uses RAII: owning C++ types such as std::string, std::vector or std::unique_ptr.
  */
 char *sge_malloc(size_t size) {
    DENTER_(BASIS_LAYER);
@@ -117,6 +121,10 @@ void *ocs::uti::c_calloc(const size_t n, const size_t size) {
  * @return pointer to the (new) memory block
  *
  * @note MT-NOTE: sge_realloc() is MT safe
+ *
+ * @deprecated Only for the files listed in `test/code_checks/c_alloc_allowlist.txt` (ctest
+ *             check_c_alloc_sites), whose memory is exchanged with C code or not converted yet. New C++
+ *             code uses RAII: owning C++ types such as std::string, std::vector or std::unique_ptr.
  */
 void *sge_realloc(void *ptr, size_t size, int do_abort) {
    DENTER_(BASIS_LAYER);
@@ -148,6 +156,10 @@ void *sge_realloc(void *ptr, size_t size, int do_abort) {
  * @param cp pointer to a pointer of a memory block
  *
  * @note MT-NOTE: sge_free() is MT safe
+ *
+ * @deprecated Only for the files listed in `test/code_checks/c_alloc_allowlist.txt` (ctest
+ *             check_c_alloc_sites), whose memory is exchanged with C code or not converted yet. New C++
+ *             code uses RAII: owning C++ types such as std::string, std::vector or std::unique_ptr.
  */
 void sge_free(void *cp) {
    char **mem = (char **) cp;

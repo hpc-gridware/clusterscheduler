@@ -49,15 +49,22 @@
  * lists, without traversing the whole list to find one element. An element is
  * identified by a unique key. This implementation grows the table as needed.
  *
- * The table does not know the type of the key, so three callbacks are supplied
+ * The table does not know the type of the key, so four callbacks are supplied
  * when it is created with #sge_htable_create. Ready made sets exist for
- * `uint32_t`, `uint64_t`, `long` and string keys.
+ * `uint32_t`, `uint64_t`, `long`, pointer and string keys.
  *
  * @section uti_htable_dup The dup function
  *
  * The table cannot assume the caller's key stays valid for as long as the entry
  * lives, so it stores its own copy. `dup_func_<type>(const void *key)` returns
- * that copy.
+ * that copy, allocated with `new`.
+ *
+ * @section uti_htable_release The release function
+ *
+ * The table hands its copy of a key back to
+ * `ocs_htable_release_<type>(const void *key)` when the entry is deleted or the
+ * table is destroyed. It must match the dup function: only it knows the type
+ * behind the `void` pointer, and so how the copy has to be deleted.
  *
  * @section uti_htable_hash The hash function
  *
@@ -90,8 +97,8 @@ typedef void (*sge_htable_for_each_proc)(
         htable, const void *, const void **
 );
 
-htable sge_htable_create(int size, const void *(*dup_func)(const void *), int (*hash_func)(const void *),
-                         int (*compare_func)(const void *, const void *));
+htable sge_htable_create(int size, const void *(*dup_func)(const void *), void (*release_func)(const void *),
+                         int (*hash_func)(const void *), int (*compare_func)(const void *, const void *));
 
 void sge_htable_destroy(htable ht);
 
@@ -116,6 +123,16 @@ const void *dup_func_string(const void *key);
 const void *dup_func_long(const void *key);
 
 const void *dup_func_pointer(const void *key);
+
+void ocs_htable_release_uint32_t(const void *key);
+
+void ocs_htable_release_uint64_t(const void *key);
+
+void ocs_htable_release_string(const void *key);
+
+void ocs_htable_release_long(const void *key);
+
+void ocs_htable_release_pointer(const void *key);
 
 int hash_func_uint32_t(const void *key);
 

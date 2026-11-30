@@ -49,49 +49,91 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_unistd.h"
-#include "uti/sge_stdlib.h"
+
+/**
+ * @brief Create a token buffer of a fixed size, filled with zeros.
+ *
+ * @param size number of bytes, the token plus its terminating '\0'
+ */
+ocs::uti::AfsToken::AfsToken(const std::size_t size) : buffer_(size, '\0') {
+}
+
+/**
+ * @brief Wipe the token, then release its buffer.
+ */
+ocs::uti::AfsToken::~AfsToken() {
+   wipe();
+}
+
+/**
+ * @brief The writable buffer, for reading the token into it.
+ *
+ * @return the first byte of the buffer, may be `nullptr` for an empty buffer such as one that was moved from
+ */
+char *ocs::uti::AfsToken::data() noexcept {
+   return buffer_.data();
+}
+
+/**
+ * @brief The token as a C string.
+ *
+ * @return the token, terminated by the last byte of the buffer; may be `nullptr` for a token that was moved from
+ */
+const char *ocs::uti::AfsToken::c_str() const noexcept {
+   return buffer_.data();
+}
+
+/**
+ * @brief Overwrite the whole buffer with zeros.
+ *
+ * The writes go through a volatile pointer, so the compiler cannot drop them as dead stores to memory that is
+ * released right after.
+ */
+void ocs::uti::AfsToken::wipe() noexcept {
+   volatile char *bytes = buffer_.data();
+   for (std::size_t i = 0; i < buffer_.size(); ++i) {
+      bytes[i] = '\0';
+   }
+}
 
 /**
  * @brief Read token from file.
  *
  * @param[in] file Filename.
  *
- * @return Pointer to a malloced buffer or nullptr if error occurred. The buffer stays C memory, so the
- *         caller can wipe the token before it releases the buffer with `free()`.
+ * @return The token, or `std::nullopt` if the file cannot be stat'ed, opened or read completely. An empty file gives
+ *         an empty token, not `std::nullopt`. The token wipes itself before its memory is released, also when a
+ *         partly read token is dropped on an error path.
  *
- * @note MT-NOTE: sge_read_token() is MT safe.
+ * @note MT-NOTE: ocs_read_token() is MT safe.
  */
-char *sge_read_token(const char *file) {
+std::optional<ocs::uti::AfsToken> ocs_read_token(const char *file) {
    DENTER(TOP_LAYER);
 
    SGE_STRUCT_STAT sb;
    if (SGE_STAT(file, &sb)) {
-      DRETURN(nullptr);
+      DRETURN(std::nullopt);
    }
 
    const size_t size = sb.st_size + 1;
    if ((SGE_OFF_T) size != sb.st_size + 1) {
-      DRETURN(nullptr);
+      DRETURN(std::nullopt);
    }
-   // released on every error path, handed to the caller on success
-   ocs::uti::c_ptr<char> tokenbuf{sge_malloc(size)};
+   // wiped and released on every error path, handed to the caller on success
+   std::optional<ocs::uti::AfsToken> token{std::in_place, size};
 
    const int fd = SGE_OPEN2(file, O_RDONLY);
    if (fd == -1) {
-      DRETURN(nullptr);
+      DRETURN(std::nullopt);
    }
 
-   if (read(fd, tokenbuf.get(), sb.st_size) != sb.st_size) {
+   if (read(fd, token->data(), sb.st_size) != sb.st_size) {
       close(fd);
-      // do not leave a partly read token in freed memory
-      memset(tokenbuf.get(), 0, size);
-      DRETURN(nullptr);
+      DRETURN(std::nullopt);
    }
-
-   tokenbuf.get()[sb.st_size] = '\0';
 
    close(fd);
-   DRETURN(tokenbuf.release());
+   DRETURN(token);
 }
 
 /**
@@ -110,7 +152,7 @@ char *sge_read_token(const char *file) {
  *
  * @note MT-NOTE: sge_afs_extend_token() is not MT safe because it uses MT unsafe sge_peopen().
  */
-int sge_afs_extend_token(const char *command, char *tokenbuf, const char *user,
+int sge_afs_extend_token(const char *command, const char *tokenbuf, const char *user,
                          int token_extend_time, char *err_str, size_t err_str_size) {
    DENTER(TOP_LAYER);
 
@@ -149,7 +191,7 @@ int sge_afs_extend_token(const char *command, char *tokenbuf, const char *user,
       DRETURN(-1);
    }
 
-   return 0;
+   DRETURN(0);
 }
 
 /**

@@ -80,7 +80,7 @@
 typedef enum {
    SP_DEST_STDOUT,   ///< Standard output, for `qconf -s*`
    SP_DEST_STDERR,   ///< Standard error
-   SP_DEST_TMP,      ///< A temporary file, whose name is returned - this is what `qconf -m*` hands to the editor
+   SP_DEST_TMP,      ///< A temporary file, whose name is returned; used by the spool module tests only
    SP_DEST_SPOOL,    ///< The named file, for the classic spooling backend
    SP_DEST_STREAM    ///< A `std::ostream` handed in by the caller, for `qconf` output that has to reach a response buffer instead of a terminal (CS-1841)
 } spool_flatfile_destination;

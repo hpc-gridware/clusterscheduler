@@ -9,28 +9,28 @@ source/3rdparty/                                          # third-party code
 source/libs/comm/                                         # commlib, converted separately (CS-3262)
 
 # --- the helpers themselves ---
-source/libs/uti/sge_stdlib.cc                             # sge_malloc/sge_realloc/sge_free definitions
+source/libs/uti/sge_stdlib.cc                             # sge_malloc/realloc/free, c_calloc; sge_putenv() env string
 source/libs/uti/sge_stdlib.h                              # their declarations, free_deleter of ocs::uti::c_ptr
-source/libs/uti/sge_dstring.cc                            # dstring internals
+source/libs/uti/sge_dstring.cc                            # dynamic dstring buffer, vsnprintf() scratch buffers
 
 # --- code after fork() and before exec(), signal handler and IJS thread surroundings ---
-source/clients/qsh/ocs_qsh.cc                             # qsh child branch, quote_argument() before exec
-source/clients/qsh/sge_client_ijs.cc                      # g_hostname, IJS thread global (signal handler)
-source/daemons/shepherd/builtin_starter.cc                # shepherd child code before exec
-source/daemons/shepherd/ocs_shepherd_pty.cc               # Darwin ptys_open() runs in the child
-source/daemons/shepherd/sge_shepherd_ijs.cc               # IJS thread globals, commlib thread handles
-source/libs/uti/sge_parse_args.cc                         # convert_arg_list_to_vector(), only caller is the qsh child
-source/libs/uti/sge_stdio.cc                              # sge_peopen() child code, addenv() keeps putenv() strings
+source/clients/qsh/ocs_qsh.cc                             # child: quoted args and command line left for execvp()
+source/clients/qsh/sge_client_ijs.cc                      # g_hostname, strdup() copy read by the IJS threads
+source/daemons/shepherd/builtin_starter.cc                # child: paths, argv, env strings left for exec()
+source/daemons/shepherd/ocs_shepherd_pty.cc               # Darwin only: getgrnam_r() buffer of ptys_open()
+source/daemons/shepherd/sge_shepherd_ijs.cc               # commlib THREAD_HANDLEs freed here, strdup() globals
+source/libs/uti/sge_parse_args.cc                         # argv array the qsh child leaves for execvp()
+source/libs/uti/sge_stdio.cc                              # addenv() string kept by putenv(), child getpwnam_r() buffer
 
 # --- memory owned by commlib or the pack buffer ---
 source/common/sge_ijs_comm.cc                             # IJS send buffer, commlib frees it
 source/libs/uti/sge_monitor.cc                            # status text for qping, commlib frees it
-source/libs/uti/sge_hostname.cc                           # struct hostent copies consumed by commlib
+source/libs/uti/sge_hostname.cc                           # hostent deep copies, sge_copy_hostent()/sge_free_hostent()
 source/libs/tom/ocs_DumpCore.cc                           # bytes read from disk become the pack buffer
 source/libs/tom/ocs_Pack.h                                # copied bytes become the pack buffer
-source/libs/tom/ocs_PackCore.cc                           # pack buffer bytes (commlib frees them), auth info
-source/libs/sgeobj/sge_pack.cc                            # buffer handed to the pack buffer
-source/libs/uti/sge_component.cc                          # auth info and group array packed by tom
+source/libs/tom/ocs_PackCore.cc                           # pack bytes (commlib frees sent ones), strings, auth info
+source/libs/sgeobj/sge_pack.cc                            # hex_to_bytes() result the pack buffer did not take over
+source/libs/uti/sge_component.cc                          # auth info (munge_encode() mallocs), ocs_get_groups() arrays
 source/libs/gdi/ocs_gdi_ClientServerBase.cc               # group array from the uti C producer
 source/libs/gdi/ocs_gdi_Packet.cc                         # group array from the uti C producer
 
@@ -39,29 +39,27 @@ source/libs/tom/ocs_ElementCore.cc                        # string field values,
 source/libs/tom/ocs_ListCore.cc                           # string field values of copied elements
 source/libs/tom/ocs_SelectCore.cc                         # condition strings (FieldValue union)
 source/daemons/qmaster/sge_job_qmaster.cc                 # TOM string exchanged out of an element
-source/libs/spool/sge_spooling_utilities.cc               # spooling field lists, callers hold c_ptr
+source/libs/spool/sge_spooling_utilities.cc               # field arrays of the c_alloc() builders, strdup() names
 source/libs/spool/flatfile/sge_spooling_flatfile_scanner.cc # flex allocators
-source/libs/uti/sge_htable.cc                             # type-erased keys from the public dup functions
-source/libs/uti/sge_afsutil.cc                            # sge_read_token() result, wiped and freed by callers
 source/libs/uti/ocs_TerminationManager.cc                 # __cxa_demangle() needs a malloc() buffer
 
 # --- C sources, examples, platform code the lx gate does not compile ---
 source/dist/mpi/examples/testmpi.c                        # C example program
 source/libs/japi/howto/example.c                          # C example program
 source/libs/jdrmaa/com_sun_grid_drmaa_SessionImpl.c       # C (JNI)
-source/daemons/common/pdc.cc                              # Darwin process table, PDC_STANDALONE test program
-source/libs/uti/sge_getloadavg.cc                         # Solaris only
-source/libs/uti/sge_loadmem.cc                            # Solaris only
-source/libs/uti/sge_smf.cc                                # Solaris only
+source/daemons/common/pdc.cc                              # Darwin sysctl buffers, PDC_STANDALONE sgeview arrays
+source/libs/uti/sge_getloadavg.cc                         # Solaris only: kstat arrays grown with sge_realloc()
+source/libs/uti/sge_loadmem.cc                            # Solaris only: variable-size struct swaptable
+source/libs/uti/sge_smf.cc                                # Solaris only: strdup() SMF state, callers in this file
 source/utilbin/work.cc                                    # allocates memory on purpose (load generator)
 
 # --- module tests ---
 test/libs/uti/test_uti_stdlib.cc                          # tests the helpers
-test/libs/uti/test_uti_thread_local.cc                    # thread-local values released with free()
+test/libs/uti/test_uti_thread_local.cc                    # the test's own TLS destructor releases with free()
 test/libs/uti/test_uti_profiling.cc                       # measures malloc() in a thread on purpose
 test/misc/test_valgrind.cc                                # deliberate double free, not built
 test/misc/systemd/bus_teardown.c                          # C
-test/libs/drmaa/test_drmaa.cc                             # job id arrays for drmaa_synchronize(), run sequences
+test/libs/drmaa/test_drmaa.cc                             # cl_com_gethostname() result, job id arrays, run sequences
 test/libs/drmaa/test_drmaa_issue1768.cc                   # dirties a freed heap block on purpose (issue 1768)
 test/libs/drmaa/test_drmaa_issue1892.cc                   # dirties a freed heap block on purpose (issue 1892)
 test/libs/gdi/test_gdi_task_pack.cc                       # bytes handed to a pack buffer
@@ -69,16 +67,16 @@ test/libs/perf/test_list_api_perf.cc                      # bytes handed to a pa
 test/libs/sgeobj/test_sgeobj_hgroup.cc                    # bytes handed to a pack buffer
 test/libs/sgeobj/test_sgeobj_object.cc                    # bytes handed to a pack buffer
 test/libs/sgeobj/test_sgeobj_manop.cc                     # group array of a gdi packet
-test/libs/tom/core/test_tom_core_pack.cc                  # pack buffer bytes, TOM strings
+test/libs/tom/core/test_tom_core_pack.cc                  # pack buffer bytes, get_str()/hex_to_bytes() results
 test/libs/tom/core/test_tom_core_pack_format.cc           # bytes handed to a pack buffer
 test/libs/tom/core/test_tom_core_stats.cc                 # bytes handed to a pack buffer
-test/libs/tom/test_tom_raw_ops.cc                         # pack buffer bytes, TOM strings
-test/libs/tom/core/test_tom_core_descr.cc                 # descriptor copies from the C API
+test/libs/tom/test_tom_raw_ops.cc                         # pack buffer bytes, TOM strings, open_memstream() buffer
+test/libs/tom/core/test_tom_core_descr.cc                 # the test's own c_alloc() descriptor copies
 test/libs/tom/test_tom_free.cc                            # TOM string exchange API
 test/libs/tom/test_tom_handles.cc                         # TOM string exchange API
-test/libs/tom/test_tom_soft_path.cc                       # TOM string exchange API, pack buffer bytes
+test/libs/tom/test_tom_soft_path.cc                       # get_buf()/hex_to_bytes() results, open_memstream() buffer
 test/libs/spool/test_spool_bdb_roundtrip.cc               # Berkeley DB DB_DBT_MALLOC memory
-test/libs/uti/test_uti_authinfo.cc                        # auth info and group arrays of the uti C producers
+test/libs/uti/test_uti_authinfo.cc                        # component_get_auth_info() results, uti group arrays
 test/libs/uti/test_uti_uidgid.cc                          # group arrays of the uti C producers
 test/libs/uti/test_uti_munge.cc                           # munge C memory
-test/libs/uti/test_uti_bitfield.cc                        # c_alloc'd bitfield array
+test/libs/uti/test_uti_bitfield.cc                        # the test's own c_alloc() array of bitfields
