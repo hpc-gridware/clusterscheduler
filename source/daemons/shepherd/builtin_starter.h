@@ -59,4 +59,4 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
                    const char *shell_start_mode, int is_interactive, int is_qlogin, int is_rsh, int is_rlogin,
                    const char *str_title, int use_starter_method);
 int check_configured_method(const char *method, const char *name, char *err_str, size_t err_str_size);
-char* build_path(int type);
+std::string build_path(int type);

@@ -128,6 +128,21 @@ static int count_command(char *command) {
 }
 
 /**
+ * @brief The file name part of a path, the text after its last slash
+ *
+ * Unlike sge_basename() this never returns nullptr: a path without a slash is
+ * returned whole, a path ending in a slash gives an empty string.
+ *
+ * @param path the path; must outlive the returned pointer
+ * @return pointer into @p path
+ */
+static const char *
+file_name_of(const std::string &path) {
+   const auto pos = path.rfind('/');
+   return path.c_str() + (pos == std::string::npos ? 0 : pos + 1);
+}
+
+/**
  * @brief The shepherd's builtin starter, run in the child that becomes the job or one of its procedures
  *
  * It is also used to start the external starter command. Does not return: it execs the command or exits
@@ -154,10 +169,10 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
    int   is_rlogin = 0;
    int   is_qlogin_starter = 0;   /* Caution! There is a function qlogin_starter(), too! */
    char  *shell_path = nullptr;
-   char  *stdin_path = nullptr;
-   char  *stdout_path = nullptr;
-   char  *stderr_path = nullptr;
-   char  *stdin_path_for_fs = nullptr;
+   std::string stdin_path;
+   std::string stdout_path;
+   std::string stderr_path;      // stays empty when stderr is merged into stdout
+   std::string stdin_path_for_fs;
    const char  *target_user = nullptr;
    char  *intermediate_user = nullptr;
    char  fs_stdin_tmp_path[SGE_PATH_MAX] = "\"\"";
@@ -496,7 +511,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
       shell_start_mode = "unix_behaviour";
 
       if (strcmp(childname, "prolog") == 0 || strcmp(childname, "epilog") == 0) {
-         stdin_path = strdup("/dev/null");
+         stdin_path = "/dev/null";
          if (fs_stdin) {
             // we need the jobs stdin_path here in prolog, because the file must be copied
             stdin_path_for_fs = build_path(SGE_STDIN);
@@ -507,7 +522,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
          }
       } else {
          /* childname is "pe_start" or "pe_stop" */
-         stdin_path = strdup("/dev/null");
+         stdin_path = "/dev/null";
          stdin_path_for_fs = build_path(SGE_STDIN);
 
          stdout_path  = build_path(SGE_PAR_STDOUT);
@@ -525,7 +540,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
       use_login_shell = atoi(get_conf_val("use_login_shell"));
 
       stdin_path = build_path(SGE_STDIN);
-      stdin_path_for_fs = strdup(stdin_path);
+      stdin_path_for_fs = stdin_path;
       stdout_path = build_path(SGE_STDOUT);
       if (!merge_stderr) {
          stderr_path = build_path(SGE_STDERR);
@@ -533,14 +548,14 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
    }
 
    if (fs_stdin) {
-      if (stdin_path_for_fs && strlen(stdin_path_for_fs) > 0) {
+      if (!stdin_path_for_fs.empty()) {
          /* Generate fs_input_tmp_path (etc.) from tmpdir+stdin_path */
-         fs_stdin_file = strrchr(stdin_path_for_fs, '/') + 1;
+         fs_stdin_file = file_name_of(stdin_path_for_fs);
          snprintf(fs_stdin_tmp_path, sizeof(fs_stdin_tmp_path), "%s/%s", tmpdir, fs_stdin_file);
 
          /* Set fs_input_path to old stdin_path and then
             stdin_path to just generated fs_input_tmp_path */
-         strcpy(fs_stdin_path, stdin_path_for_fs);
+         sge_strlcpy(fs_stdin_path, stdin_path_for_fs.c_str(), sizeof(fs_stdin_path));
       }
 
       /* Modify stdin_path, stdout_path and stderr_path only if
@@ -551,48 +566,47 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
           strcmp(childname, "pe_start") &&
           strcmp(childname, "epilog") &&
           strcmp(childname, "pe_stop")) {
-         stdin_path = (char *)sge_realloc(stdin_path, strlen(fs_stdin_tmp_path) + 1, 1);
-         strcpy(stdin_path, fs_stdin_tmp_path);
+         stdin_path = fs_stdin_tmp_path;
       }
    }
 
    if (fs_stdout) {
-      if (stdout_path && strlen(stdout_path) > 0) {
-         fs_stdout_file = strrchr(stdout_path, '/') + 1;
+      if (!stdout_path.empty()) {
+         fs_stdout_file = file_name_of(stdout_path);
          snprintf(fs_stdout_tmp_path, sizeof(fs_stdout_tmp_path), "%s/%s", tmpdir, fs_stdout_file);
       }
 
-      if (stdout_path && strlen(stdout_path) > 0) {
-         strcpy(fs_stdout_path, stdout_path);
+      if (!stdout_path.empty()) {
+         sge_strlcpy(fs_stdout_path, stdout_path.c_str(), sizeof(fs_stdout_path));
       }
 
       /* prolog, pe_start, job, epilog and pe_stop get the
          file staged output (and error) file */
-      stdout_path = (char *)sge_realloc(stdout_path, strlen(fs_stdout_tmp_path) + 1, 1);
-      strcpy(stdout_path, fs_stdout_tmp_path);
+      stdout_path = fs_stdout_tmp_path;
    }
 
    if (fs_stderr) {
-      if (stderr_path && strlen(stderr_path) > 0) {
-         fs_stderr_file = strrchr( stderr_path, '/') + 1;
+      if (!stderr_path.empty()) {
+         fs_stderr_file = file_name_of(stderr_path);
          snprintf(fs_stderr_tmp_path, sizeof(fs_stderr_tmp_path), "%s/%s", tmpdir, fs_stderr_file);
       }
 
-      if (stderr_path && strlen(stderr_path) > 0) {
-         strcpy(fs_stderr_path, stderr_path);
+      if (!stderr_path.empty()) {
+         sge_strlcpy(fs_stderr_path, stderr_path.c_str(), sizeof(fs_stderr_path));
       }
 
       if (!merge_stderr) {
-         stderr_path = (char *)sge_realloc(stderr_path, strlen(fs_stderr_tmp_path) + 1, 1);
-         strcpy( stderr_path, fs_stderr_tmp_path );
+         stderr_path = fs_stderr_tmp_path;
       }
    }
 
    /* Now we have all paths generated, so we must
       write it to the config struct */
-   set_conf_val("stdin_path", stdin_path);
-   set_conf_val("stdout_path", stdout_path);
-   set_conf_val("stderr_path", stderr_path);
+   set_conf_val("stdin_path", stdin_path.c_str());
+   set_conf_val("stdout_path", stdout_path.c_str());
+   if (!merge_stderr) {
+      set_conf_val("stderr_path", stderr_path.c_str());
+   }
    set_conf_val("fs_stdin_path", fs_stdin_path);
    set_conf_val("fs_stdout_path", fs_stdout_path);
    set_conf_val("fs_stderr_path", fs_stderr_path);
@@ -646,9 +660,9 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
 
    cwd = get_conf_val("cwd");
 
-   sge_set_env_value("SGE_STDIN_PATH", stdin_path);
-   sge_set_env_value("SGE_STDOUT_PATH", stdout_path);
-   sge_set_env_value("SGE_STDERR_PATH", merge_stderr?stdout_path:stderr_path);
+   sge_set_env_value("SGE_STDIN_PATH", stdin_path.c_str());
+   sge_set_env_value("SGE_STDOUT_PATH", stdout_path.c_str());
+   sge_set_env_value("SGE_STDERR_PATH", merge_stderr ? stdout_path.c_str() : stderr_path.c_str());
    sge_set_env_value("SGE_CWD_PATH", cwd);
 
    /*
@@ -672,12 +686,12 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
        */
       if (!is_qlogin_starter && pty == 0) {
          /* need to open a file as fd0 for qsub jobs */
-         in = SGE_OPEN2(stdin_path, O_RDONLY);
+         in = SGE_OPEN2(stdin_path.c_str(), O_RDONLY);
 
          if (in == -1) {
             shepherd_state = SSTATE_OPEN_OUTPUT;
             shepherd_error(1, "error: can't open %s as dummy input file",
-                           stdin_path);
+                           stdin_path.c_str());
          }
       }
    }
@@ -698,15 +712,15 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
       /* open stdout - not for qsub -pty yes */
       if (pty == 0) {
          if (truncate_stderr_out) {
-            out = SGE_OPEN3(stdout_path, O_WRONLY | O_CREAT | O_APPEND | O_TRUNC, 0644);
+            out = SGE_OPEN3(stdout_path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_TRUNC, 0644);
          } else {
-            out = SGE_OPEN3(stdout_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+            out = SGE_OPEN3(stdout_path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
          }
 
          if (out==-1) {
             shepherd_state = SSTATE_OPEN_OUTPUT;
             shepherd_error(1, "error: can't open output file \"%s\": %s",
-                           stdout_path, strerror(errno));
+                           stdout_path.c_str(), strerror(errno));
          }
 
          if (out!=1) {
@@ -719,15 +733,15 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
             dup2(1, 2);
          } else {
             if (truncate_stderr_out) {
-               err = SGE_OPEN3(stderr_path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
+               err = SGE_OPEN3(stderr_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
             } else {
-               err = SGE_OPEN3(stderr_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+               err = SGE_OPEN3(stderr_path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
             }
 
             if (err == -1) {
                shepherd_state = SSTATE_OPEN_OUTPUT;
                shepherd_error(1, "error: can't open output file \"%s\": %s",
-                              stderr_path, strerror(errno));
+                              stderr_path.c_str(), strerror(errno));
             }
 
 #ifndef __INSURE__
@@ -1590,17 +1604,20 @@ check_configured_method(const char *method, const char *name, char *err_str, siz
  * task id, host - and appends the job's own name when the configured path is a
  * directory.
  *
+ * The result is always a copy: the configured value stays owned by the
+ * shepherd's configuration, so the caller may change or replace the returned
+ * path freely (CS-3281).
+ *
  * @param type which file: standard output, standard error or standard input
- * @return the path, which the caller owns; nullptr when it could not be built
+ * @return the path; empty when @p type is not one of the known files
  */
-char *
+std::string
 build_path(int type) {
    SGE_STRUCT_STAT statbuf{};
-   char *path, *base;
-   char *job_id, *job_name, *ja_task_id;
+   const char *base;
+   const char *job_id, *job_name, *ja_task_id;
    const char *name;
    const char *postfix;
-   int pathlen;
    char err_str[SGE_PATH_MAX+128];
 
    switch (type) {
@@ -1625,7 +1642,7 @@ build_path(int type) {
       postfix = "i";
       break;
    default:
-      return nullptr;
+      return {};
    }
 
    base = get_conf_val(name);
@@ -1660,27 +1677,25 @@ build_path(int type) {
       if (type == SGE_STDIN) {
          shepherd_state = SSTATE_OPEN_OUTPUT; /* job's failure */
          shepherd_error(1, SFQ " is a directory not a file", base);
-         return (char*)"/dev/null";
+         return "/dev/null";
       } else {
          job_name = get_conf_val("job_name");
          job_id = get_conf_val("job_id");
          ja_task_id = get_conf_val("ja_task_id");
 
-         pathlen = strlen(base) + strlen(job_name) + strlen(job_id) + strlen(ja_task_id) + 25;
-         path = sge_malloc(pathlen);
-         if (path == nullptr) {
-            shepherd_error(1, "malloc(%d) failed for %s@", pathlen, name);
-         }
-
+         std::string path{base};
+         path += '/';
+         path += job_name;
+         path += '.';
+         path += postfix;
+         path += job_id;
          if (atoi(ja_task_id)) {
-            snprintf(path, pathlen, "%s/%s.%s%s.%s", base, job_name, postfix, job_id, ja_task_id);
-         } else {
-            snprintf(path, pathlen, "%s/%s.%s%s", base, job_name, postfix, job_id);
+            path += '.';
+            path += ja_task_id;
          }
+         return path;
       }
    }
-
-   return path;
 }
 
 /****** Shepherd/parse_script_params() *****************************************

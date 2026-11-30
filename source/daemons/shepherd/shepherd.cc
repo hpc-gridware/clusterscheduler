@@ -2605,8 +2605,8 @@ int fd_std_err             /* fd of stderr. -1 if not set */
    int postponed_signal = 0; /* used for implementing SIGSTOP/SIGKILL notifiy mechanism */
    pid_t ctrl_pid[3];
    int wait_options = 0;
-   char* stdout_path = nullptr;
-   char* stderr_path = nullptr;
+   std::string stdout_path;
+   std::string stderr_path;
    char* stdin_path = nullptr;
    int fdout = -1;
    int fderr = -1;
@@ -2642,13 +2642,13 @@ int fd_std_err             /* fd of stderr. -1 if not set */
       }
 
       /* create the file as job_owner */
-      fdout = handle_io_file(stdout_path, job_owner, true);
+      fdout = handle_io_file(stdout_path.c_str(), job_owner, true);
       if (fdout == -1) {
          shepherd_signal_job(-pid, SIGTERM);
       }
 
       /* create the file as job_owner */
-      fderr = handle_io_file(stderr_path, job_owner, true);
+      fderr = handle_io_file(stderr_path.c_str(), job_owner, true);
       if (fderr == -1) {
          shepherd_signal_job(-pid, SIGTERM);
       }
@@ -2788,7 +2788,7 @@ int fd_std_err             /* fd of stderr. -1 if not set */
                      tmp_written = write(fdout, buffer, read_bytes);
                      if (tmp_written == -1) {
                         stop_job = 1;
-                        shepherd_trace("Could not write to %s. Error: %s", stdout_path, strerror(errno));
+                        shepherd_trace("Could not write to %s. Error: %s", stdout_path.c_str(), strerror(errno));
                      }
                      written_bytes += tmp_written;
                   }
@@ -2814,7 +2814,7 @@ int fd_std_err             /* fd of stderr. -1 if not set */
                         tmp_written = write(fderr, buffer, read_bytes);
                         if (tmp_written == -1) {
                            stop_job = 1;
-                           shepherd_trace("Could not write to %s. Error: %s", stderr_path, strerror(errno));
+                           shepherd_trace("Could not write to %s. Error: %s", stderr_path.c_str(), strerror(errno));
                         }
                         written_bytes += tmp_written;
                      }

@@ -412,6 +412,11 @@ enum {
    ST_TRANSFER_FILES_SINGLE_JOB,   ///< as ST_TRANSFER_FILES_BULK_JOB below, for a single job
    ST_TRANSFER_FILES_BULK_JOB,
       /**< Set Job InputHost:/InputPath, OutputHost:/OutputPath, ErrorHost:/ErrorPath */
+   ST_TRANSFER_FILES_RUN_JOB,
+      /**< - submit one job with DRMAA_TRANSFER_FILES and the given paths
+         - wait for it
+         - the job must have run and exited with 0 (CS-3281: the shepherd
+           aborted when a staged output path named a file) */
 
    ST_RESERVATION_FINISH_ORDER,
       /**< ensure three jobs finish in the order foreseen for reservation */
@@ -542,6 +547,9 @@ const struct test_name2number_map {
 
    { "ST_TRANSFER_FILES_BULK_JOB",               ST_TRANSFER_FILES_BULK_JOB,                 6, "<sleeper_job> <file_staging_flags "
          "{\"i\"|\"o\"|\"e\" }> <<merge_stderr {\"y\"|\"n\"}> [inputhost]:/inputpath> <[outputhost]:/outputpath> <[errorhost]:/errorpath>" },
+
+   { "ST_TRANSFER_FILES_RUN_JOB",                ST_TRANSFER_FILES_RUN_JOB,                  6, "<job> <file_staging_flags "
+         "{\"i\"|\"o\"|\"e\" }> <merge_stderr {\"y\"|\"n\"}> <[inputhost]:/inputpath> <[outputhost]:/outputpath> <[errorhost]:/errorpath>" },
 
    /* tests that have nothing to do with drmaa */
    { "ST_RESERVATION_FINISH_ORDER",              ST_RESERVATION_FINISH_ORDER,                4, "<sleeper_job> <native_spec0> <native_spec1> <native_spec2>" },
@@ -4353,6 +4361,99 @@ static int test(int *argc, char **argv[], int parse_args) {
          
          break;
       }
+   case ST_TRANSFER_FILES_RUN_JOB:
+      {
+         const char *job_path = nullptr;
+         const char *transfer_flags = nullptr;
+         const char *join = nullptr;
+         const char *paths[3] = {nullptr, nullptr, nullptr};
+         const char *path_attributes[3] = {DRMAA_INPUT_PATH, DRMAA_OUTPUT_PATH, DRMAA_ERROR_PATH};
+         const char *job_argv[] = {"1", nullptr};
+         char jobid[100];
+         int stat = 0;
+         int exited = 0;
+         int exit_status = 0;
+         int aborted = 0;
+
+         if (parse_args) {
+            job_path = NEXT_ARGV(argc, argv);
+            transfer_flags = NEXT_ARGV(argc, argv);
+            join = NEXT_ARGV(argc, argv);
+            for (auto &path : paths) {
+               path = NEXT_ARGV(argc, argv);
+               // "nullptr" on the command line leaves the attribute empty
+               if (strcmp(path, "nullptr") == 0) {
+                  path = "";
+               }
+            }
+         }
+
+         if (drmaa_init(nullptr, diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS) {
+            fprintf(stderr, "drmaa_init() failed: %s\n", diagnosis);
+            return 1;
+         }
+         report_session_key();
+
+         drmaa_allocate_job_template(&jt, nullptr, 0);
+         drmaa_set_attribute(jt, DRMAA_REMOTE_COMMAND, job_path, nullptr, 0);
+         drmaa_set_vector_attribute(jt, DRMAA_V_ARGV, job_argv, nullptr, 0);
+         if (drmaa_set_attribute(jt, DRMAA_TRANSFER_FILES, transfer_flags, diagnosis,
+                                 sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS) {
+            fprintf(stderr, "setting DRMAA_TRANSFER_FILES failed (delegated_file_staging off?): %s\n",
+                    diagnosis);
+            return 1;
+         }
+         drmaa_set_attribute(jt, DRMAA_JOIN_FILES, join, nullptr, 0);
+         for (int i = 0; i < 3; i++) {
+            // DRMAA rejects an empty path, so an omitted one is not set at all
+            if (paths[i][0] == '\0') {
+               continue;
+            }
+            if (drmaa_set_attribute(jt, path_attributes[i], paths[i], diagnosis,
+                                    sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS) {
+               fprintf(stderr, "setting %s to \"%s\" failed: %s\n", path_attributes[i], paths[i],
+                       diagnosis);
+               return 1;
+            }
+         }
+
+         if (drmaa_run_job(jobid, sizeof(jobid)-1, jt, diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS) {
+            fprintf(stderr, "drmaa_run_job() failed: %s\n", diagnosis);
+            return 1;
+         }
+         drmaa_delete_job_template(jt, nullptr, 0);
+         printf("submitted job \"%s\"\n", jobid);
+
+         if (drmaa_wait(jobid, nullptr, 0, &stat, DRMAA_TIMEOUT_WAIT_FOREVER, nullptr, diagnosis,
+                        sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS) {
+            fprintf(stderr, "drmaa_wait(\"%s\") failed: %s\n", jobid, diagnosis);
+            return 1;
+         }
+
+         drmaa_wifaborted(&aborted, stat, nullptr, 0);
+         if (aborted) {
+            fprintf(stderr, "job \"%s\" never ran\n", jobid);
+            return 1;
+         }
+         drmaa_wifexited(&exited, stat, nullptr, 0);
+         if (!exited) {
+            fprintf(stderr, "job \"%s\" did not exit normally\n", jobid);
+            return 1;
+         }
+         drmaa_wexitstatus(&exit_status, stat, nullptr, 0);
+         if (exit_status != 0) {
+            fprintf(stderr, "job \"%s\" exited with %d, expected 0\n", jobid, exit_status);
+            return 1;
+         }
+         printf("job \"%s\" ran and exited with 0\n", jobid);
+
+         if (drmaa_exit(diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS) {
+            fprintf(stderr, "drmaa_exit() failed: %s\n", diagnosis);
+            return 1;
+         }
+      }
+      break;
+
    case ST_TRANSFER_FILES_BULK_JOB:
       bBulkJob = true;
    case ST_TRANSFER_FILES_SINGLE_JOB:
