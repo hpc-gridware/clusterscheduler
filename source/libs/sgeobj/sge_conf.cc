@@ -931,6 +931,7 @@ int merge_configuration(lList **answer_list, u_long32 progid, const char *cell_r
       ptf_max_priority = -999;
       ptf_min_priority = -999;
       keep_active = KEEP_ACTIVE_FALSE;
+      pdc_interval = sge_gmt32_to_gmt64(1);
       script_timeout = 120;
 #ifdef LINUX
       enable_binding = true;
