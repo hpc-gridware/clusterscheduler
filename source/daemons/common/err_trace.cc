@@ -395,6 +395,27 @@ void shepherd_error(int do_exit, const char *format, ...) {
    }
 }
 
+/**
+ * @brief Write a failed password entry lookup of a user to the error file and exit.
+ *
+ * The message says whether the user does not exist or the lookup itself failed, e.g.
+ * because NIS or LDAP was not reachable.
+ *
+ * @param user         user name that was looked up
+ * @param lookup_error 0 if the user does not exist, else the error code of the lookup
+ *                     as returned by sge_getpwnam_r()
+ */
+void shepherd_error_user_lookup(const char *user, int lookup_error) {
+   const char *name = user != nullptr ? user : "<nullptr>";
+   if (lookup_error != 0) {
+      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+      shepherd_error(1, "can't get password entry for user \"%s\": %s", name,
+                     sge_strerror(lookup_error, &dstr_error));
+   } else {
+      shepherd_error(1, "user \"%s\" does not exist", name);
+   }
+}
+
 /** @brief Write a plain string to the error file, without format processing
  *
  * For text that may itself contain `%`, which shepherd_error() would try to

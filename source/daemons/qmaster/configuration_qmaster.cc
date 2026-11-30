@@ -900,8 +900,17 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
       } else if (!strcmp(name, "admin_user")) {
          struct passwd pw_struct;
          std::vector<char> buffer(get_pw_buffer_size());
-         if (strcasecmp(value, "none") && !sge_getpwnam_r(value, &pw_struct, buffer.data(), buffer.size())) {
-            ERROR(MSG_CONF_GOTINVALIDVALUEXASADMINUSER_S, value);
+         int lookup_error = 0;
+         if (strcasecmp(value, "none") != 0 &&
+             sge_getpwnam_r(value, &pw_struct, buffer.data(), buffer.size(), &lookup_error) ==
+             nullptr) {
+            if (lookup_error != 0) {
+               DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+               ERROR(MSG_CONF_CANTVERIFYADMINUSER_SS, value,
+                     sge_strerror(lookup_error, &dstr_error));
+            } else {
+               ERROR(MSG_CONF_GOTINVALIDVALUEXASADMINUSER_S, value);
+            }
             answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
             DRETURN(STATUS_EEXIST);
          }

@@ -346,235 +346,303 @@ exit:
    DRETURN(ret);
 } /* sge_switch2start_user() */
 
+/** @brief Size up to which the buffer of a passwd or group lookup is grown on ERANGE. */
+static constexpr size_t UIDGID_MAX_LOOKUP_BUFFER_SIZE = 16 * 1024 * 1024;
+
 /**
- * @brief Resolves user name to uid and gid
+ * @brief Check whether a return code of getpw*_r() or getgr*_r() means "entry not found".
  *
- * Resolves a username ('user') to it's uid (stored in 'puid') and
- * it's primary gid (stored in 'pgid').
- * 'retries' defines the number of (e.g. NIS/DNS) retries.
- * If 'puid' is nullptr the user name is resolved without saving it.
+ * POSIX reports a missing entry as return code 0 with a null result. Some platforms return
+ * ENOENT, ESRCH, EBADF or EPERM instead (see the getpwnam_r() man page). All other return
+ * codes are errors of the lookup itself, e.g. an unreachable NIS or LDAP server.
  *
- * @param user username
- * @param puid uid pointer
- * @param pgid gid pointer
- * @param retries number of retries
+ * @param rc return code of the lookup function
+ * @return true if rc means that the entry does not exist, false if the lookup failed
+ */
+static bool
+uidgid_is_not_found(const int rc) {
+   return rc == 0 || rc == ENOENT || rc == ESRCH || rc == EBADF || rc == EPERM;
+}
+
+/**
+ * @brief Run a passwd or group lookup and retry it on lookup errors only.
  *
- * @return exit state 0 - OK 1 - Error
+ * Calls 'lookup' until it finds the entry, reports that the entry does not exist, or failed
+ * 'attempts' times. Between two failed attempts it waits one second. A missing entry is
+ * not retried. If the buffer is too small (ERANGE) and 'buffer' is given, the buffer is
+ * enlarged and the lookup is repeated without counting an attempt. A lookup with a fixed
+ * buffer of its own returns ERANGE at once.
  *
+ * @tparam T       struct passwd or struct group
+ * @tparam F       callable int(char *buffer, size_t size, T **result) wrapping getpw*_r() or
+ *                 getgr*_r(); it gets nullptr and 0 when 'buffer' is nullptr
+ * @param lookup   the lookup
+ * @param buffer   buffer for the lookup, grown when too small; nullptr if the lookup uses a
+ *                 fixed buffer of its own
+ * @param attempts maximum number of attempts on lookup errors, values < 1 mean 1
+ * @param result   receives the entry, or nullptr if it does not exist or the lookup failed
+ * @return 0 if the entry was found or does not exist, else the error code of the last attempt
+ * @note MT-NOTE: uidgid_lookup() is MT safe if 'lookup' is MT safe.
+ */
+template<typename T, typename F>
+static int
+uidgid_lookup(F lookup, std::vector<char> *buffer, const int attempts, T **result) {
+   DENTER(UIDGID_LAYER);
+
+   int failed_attempts = 0;
+   while (true) {
+      *result = nullptr;
+      const int rc = buffer != nullptr ? lookup(buffer->data(), buffer->size(), result) :
+                                         lookup(nullptr, 0, result);
+      if (rc == 0 && *result != nullptr) {
+         DRETURN(0);
+      }
+      *result = nullptr;
+      if (uidgid_is_not_found(rc)) {
+         DRETURN(0);
+      }
+      if (rc == ERANGE && buffer != nullptr && !buffer->empty() &&
+          buffer->size() < UIDGID_MAX_LOOKUP_BUFFER_SIZE) {
+         buffer->resize(buffer->size() * 2);
+         continue;
+      }
+      failed_attempts++;
+      DPRINTF("lookup attempt %d failed: %d\n", failed_attempts, rc);
+      if (rc == ERANGE || failed_attempts >= attempts) {
+         DRETURN(rc);
+      }
+      sleep(1);
+   }
+}
+
+/**
+ * @brief Resolve a user name to its uid and primary gid.
+ *
+ * The lookup is retried on errors of the name service, e.g. NIS or LDAP not reachable,
+ * but not when the user does not exist. A failed lookup is logged.
+ *
+ * @param user    user name
+ * @param puid    receives the uid, may be nullptr
+ * @param pgid    receives the primary gid, may be nullptr
+ * @param retries maximum number of lookup attempts on name service errors
+ * @return 0 on success, 1 if the user does not exist, 2 if the lookup failed
  * @note MT-NOTE: sge_user2uid() is MT safe.
  */
 int
-sge_user2uid(const char *user, uid_t *puid, gid_t *pgid, int retries) {
+sge_user2uid(const char *user, uid_t *puid, gid_t *pgid, const int retries) {
    DENTER(UIDGID_LAYER);
 
-   struct passwd *pw;
-   struct passwd pwentry{};
+   struct passwd pw_entry{};
+   struct passwd *pw = nullptr;
    std::vector<char> buffer(get_pw_buffer_size());
+   const int rc = uidgid_lookup([&](char *buf, const size_t sz, struct passwd **res) {
+      return getpwnam_r(user, &pw_entry, buf, sz, res);
+   }, &buffer, retries, &pw);
 
-   do {
-      DPRINTF("name: %s retries: %d\n", user, retries);
-
-      if (!retries--) {
-         DRETURN(1);
-      }
-      if (getpwnam_r(user, &pwentry, buffer.data(), buffer.size(), &pw) != 0) {
-         pw = nullptr;
-      }
-   } while (pw == nullptr);
-
-   if (puid) {
+   if (rc != 0) {
+      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+      ERROR(MSG_UIDGID_GETPWNAMFAILED_SS, user, sge_strerror(rc, &dstr_error));
+      DRETURN(2);
+   }
+   if (pw == nullptr) {
+      DRETURN(1);
+   }
+   if (puid != nullptr) {
       *puid = pw->pw_uid;
    }
-   if (pgid) {
+   if (pgid != nullptr) {
       *pgid = pw->pw_gid;
    }
-
    DRETURN(0);
-} /* sge_user2uid() */
+}
 
 /**
- * @brief Resolve a group name to its gid
+ * @brief Resolve a group name to its gid.
  *
- * Resolves a groupname ('gname') to its gid (stored in 'gidp').
- * 'retries' defines the number of (e.g. NIS/DNS) retries.
- * If 'gidp' is nullptr the group name is resolved without saving it.
+ * The lookup is retried on errors of the name service, e.g. NIS or LDAP not reachable,
+ * but not when the group does not exist. A failed lookup is logged.
  *
- * @param gname group name
- * @param gidp gid pointer
- * @param retries number of retries
- *
- * @return exit state 0 - OK 1 - Error
- *
+ * @param gname   group name
+ * @param gidp    receives the gid, may be nullptr
+ * @param retries maximum number of lookup attempts on name service errors
+ * @return 0 on success, 1 if the group does not exist, 2 if the lookup failed
  * @note MT-NOTE: sge_group2gid() is MT safe.
  */
 int
-sge_group2gid(const char *gname, gid_t *gidp, int retries) {
+sge_group2gid(const char *gname, gid_t *gidp, const int retries) {
    DENTER(UIDGID_LAYER);
 
-   struct group *gr;
-   struct group gr_entry {};
+   struct group gr_entry{};
+   struct group *gr = nullptr;
    std::vector<char> buffer(get_group_buffer_size());
+   const int rc = uidgid_lookup([&](char *buf, const size_t sz, struct group **res) {
+      return getgrnam_r(gname, &gr_entry, buf, sz, res);
+   }, &buffer, retries, &gr);
 
-   do {
-      if (!retries--) {
-         DRETURN(1);
-      }
-      // getgrnam_r() returns the error number, it does not have to set errno
-      if (const int rc = getgrnam_r(gname, &gr_entry, buffer.data(), buffer.size(), &gr); rc != 0) {
-         if (rc == ERANGE) {
-            retries++;
-            buffer.resize(buffer.size() + 1024 * 32);
-         }
-         gr = nullptr;
-      }
-   } while (gr == nullptr);
-
-   if (gidp) {
+   if (rc != 0) {
+      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+      ERROR(MSG_UIDGID_GETGRNAMFAILED_SS, gname, sge_strerror(rc, &dstr_error));
+      DRETURN(2);
+   }
+   if (gr == nullptr) {
+      DRETURN(1);
+   }
+   if (gidp != nullptr) {
       *gidp = gr->gr_gid;
    }
-
    DRETURN(0);
-} /* sge_group2gid() */
+}
 
 /**
- * @brief Look up the passwd entry of a uid, retrying and growing the buffer when it is too small
+ * @brief Look up the passwd entry of a uid
  *
- * A failed lookup or a uid without entry is retried after a second, up to @p retries times. A buffer that
- * is too small (`getpwuid_r()` returns ERANGE, it does not have to set errno) is grown without using up a
- * retry or sleeping.
+ * The lookup is retried after a second on errors of the name service, e.g. NIS or LDAP not
+ * reachable, up to @p retries attempts; a uid without entry returns at once. A buffer that is
+ * too small (`getpwuid_r()` returns ERANGE, it does not have to set errno) is grown without
+ * using up an attempt or sleeping. Nothing is logged.
  *
- * @param uid the user id
- * @param pw the structure that receives the entry
- * @param buffer memory referenced by @p pw; sized with get_pw_buffer_size() when empty, grown when too
- *               small, so it must outlive the use of @p pw
- * @param retries number of retries when NIS or LDAP is slow to answer
- * @return @p pw filled in, or nullptr if the uid could not be resolved
+ * @param uid          the user id
+ * @param pw           the structure that receives the entry
+ * @param buffer       memory referenced by @p pw; sized with get_pw_buffer_size() when empty,
+ *                     grown when too small, so it must outlive the use of @p pw
+ * @param retries      maximum number of lookup attempts on name service errors
+ * @param lookup_error if not nullptr, receives 0 if the uid was found or has no entry, else
+ *                     the error code of the failed lookup
+ * @return @p pw filled in, or nullptr if the uid has no entry or the lookup failed
  *
  * @note MT-NOTE: ocs_getpwuid_r() is MT safe
  */
 struct passwd *
-ocs_getpwuid_r(const uid_t uid, struct passwd *pw, std::vector<char> &buffer, int retries) {
+ocs_getpwuid_r(const uid_t uid, struct passwd *pw, std::vector<char> &buffer, const int retries,
+               int *lookup_error) {
+   DENTER(UIDGID_LAYER);
+
    if (buffer.empty()) {
       buffer.resize(get_pw_buffer_size());
    }
 
    struct passwd *res = nullptr;
-   while (true) {
-      const int rc = getpwuid_r(uid, pw, buffer.data(), buffer.size(), &res);
-      if (rc == ERANGE) {
-         buffer.resize(buffer.size() + 1024);
-         continue;
-      }
-      if (rc == 0 && res != nullptr) {
-         return res;
-      }
-      if (!retries--) {
-         return nullptr;
-      }
-      sleep(1);
+   const int rc = uidgid_lookup([&](char *buf, const size_t sz, struct passwd **result) {
+      return getpwuid_r(uid, pw, buf, sz, result);
+   }, &buffer, retries, &res);
+
+   if (lookup_error != nullptr) {
+      *lookup_error = rc;
    }
+   DRETURN(res);
 }
 
 /**
- * @brief Look up the group entry of a gid, retrying and growing the buffer when it is too small
+ * @brief Look up the group entry of a gid
  *
- * A failed lookup is retried after a second, up to @p retries times; a gid without entry fails at once.
- * A buffer that is too small (`getgrgid_r()` returns ERANGE, it does not have to set errno) is grown
- * without using up a retry or sleeping. Unlike sge_getgrgid_r() it accepts an entry with an empty name.
+ * The lookup is retried after a second on errors of the name service, e.g. NIS or LDAP not
+ * reachable, up to @p retries attempts; a gid without entry returns at once. A buffer that is
+ * too small (`getgrgid_r()` returns ERANGE, it does not have to set errno) is grown without
+ * using up an attempt or sleeping. Unlike sge_getgrgid_r() it accepts an entry with an empty
+ * name, and it logs nothing.
  *
- * @param gid the group id
- * @param gr the structure that receives the entry
- * @param buffer memory referenced by @p gr; sized with get_group_buffer_size() when empty, grown when too
- *               small, so it must outlive the use of @p gr
- * @param retries number of retries when NIS or LDAP is slow to answer
- * @return @p gr filled in, or nullptr if the gid has no entry or could not be resolved
+ * @param gid          the group id
+ * @param gr           the structure that receives the entry
+ * @param buffer       memory referenced by @p gr; sized with get_group_buffer_size() when
+ *                     empty, grown when too small, so it must outlive the use of @p gr
+ * @param retries      maximum number of lookup attempts on name service errors
+ * @param lookup_error if not nullptr, receives 0 if the gid was found or has no entry, else
+ *                     the error code of the failed lookup
+ * @return @p gr filled in, or nullptr if the gid has no entry or the lookup failed
  *
  * @note MT-NOTE: ocs_getgrgid_r() is MT safe
  */
 struct group *
-ocs_getgrgid_r(const gid_t gid, struct group *gr, std::vector<char> &buffer, int retries) {
+ocs_getgrgid_r(const gid_t gid, struct group *gr, std::vector<char> &buffer, const int retries,
+               int *lookup_error) {
+   DENTER(UIDGID_LAYER);
+
    if (buffer.empty()) {
       buffer.resize(get_group_buffer_size());
    }
 
    struct group *res = nullptr;
-   while (true) {
-      const int rc = getgrgid_r(gid, gr, buffer.data(), buffer.size(), &res);
-      if (rc == ERANGE) {
-         buffer.resize(buffer.size() + 1024);
-         continue;
-      }
-      if (rc == 0) {
-         return res;
-      }
-      if (!retries--) {
-         return nullptr;
-      }
-      sleep(1);
+   const int rc = uidgid_lookup([&](char *buf, const size_t sz, struct group **result) {
+      return getgrgid_r(gid, gr, buf, sz, result);
+   }, &buffer, retries, &res);
+
+   if (lookup_error != nullptr) {
+      *lookup_error = rc;
    }
+   DRETURN(res);
 }
 
 /**
- * @brief Resolves uid to user name
+ * @brief Resolve a uid to the user name.
  *
- * Resolves uid to user name. if 'dst' is nullptr the function checks
- * only if the uid is resolvable.
+ * The lookup is retried on errors of the name service, e.g. NIS or LDAP not reachable,
+ * but not when the uid does not exist. Both cases are logged.
  *
- * @param uid user id
- * @param dst buffer for the username
- * @param sz buffersize
- * @param retries number of retries
- *
- * @return error state 0 - OK 1 - Error
- *
+ * @param uid     user id
+ * @param dst     receives the user name, may be nullptr to only check that the uid resolves
+ * @param sz      size of 'dst' in bytes
+ * @param retries maximum number of lookup attempts on name service errors
+ * @return 0 on success, 1 if the uid does not exist, 2 if the lookup failed
  * @note MT-NOTE: sge_uid2user() is MT safe.
  */
 int
-sge_uid2user(uid_t uid, char *dst, size_t sz, int retries) {
+sge_uid2user(const uid_t uid, char *dst, const size_t sz, const int retries) {
    DENTER(UIDGID_LAYER);
 
-   struct passwd pw_entry {};
+   struct passwd pw_entry{};
    std::vector<char> buffer(get_pw_buffer_size());
-
-   struct passwd *pw = ocs_getpwuid_r(uid, &pw_entry, buffer, retries);
+   int lookup_error = 0;
+   const struct passwd *pw = ocs_getpwuid_r(uid, &pw_entry, buffer, retries, &lookup_error);
+   if (lookup_error != 0) {
+      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+      ERROR(MSG_UIDGID_GETPWUIDFAILED_uS, uid, sge_strerror(lookup_error, &dstr_error));
+      DRETURN(2);
+   }
    if (pw == nullptr) {
-      ERROR(MSG_SYSTEM_GETPWUIDFAILED_uS, uid, strerror(errno));
+      ERROR(MSG_UIDGID_UIDUNKNOWN_u, uid);
       DRETURN(1);
    }
-   sge_strlcpy(dst, pw->pw_name, sz);
-
-   DRETURN(0);
-} /* sge_uid2user() */
-
-/** @brief Resolve gid to group name.
- *
- * Resolves gid to group name. If 'dst' is nullptr the function checks only if the gid is resolvable.
- *
- * @param gid [in] Group ID to resolve.
- * @param dst [out] Destination buffer to store the group name.
- * @param sz [in] Size of the destination buffer.
- * @param retries [in] Number of retries for resolving the group name.
- * @return 0 on success, 1 on failure.
- * @note This function is MT safe.
- */
-int
-sge_gid2group(gid_t gid, char *dst, const size_t sz, const int retries) {
-   DENTER(UIDGID_LAYER);
-
-   // try to find group entry. if not found after retries return error.
-   std::vector<char> buf(get_group_buffer_size());
-   struct group gr_entry {};
-   struct group *gr = sge_getgrgid_r(gid, &gr_entry, buf, retries);
-   if (gr == nullptr) {
-      DRETURN(1);
+   if (dst != nullptr) {
+      sge_strlcpy(dst, pw->pw_name, sz);
    }
-
-   // copy group name to destination buffer
-   sge_strlcpy(dst, gr->gr_name, sz);
    DRETURN(0);
 }
 
-/** @brief Resolve a group id to its name, with a one entry cache
+/**
+ * @brief Resolve a gid to the group name.
+ *
+ * The lookup is retried on errors of the name service, e.g. NIS or LDAP not reachable,
+ * but not when the gid does not exist. A failed lookup is logged by sge_getgrgid_r().
+ *
+ * @param gid     group id
+ * @param dst     receives the group name, may be nullptr to only check that the gid resolves
+ * @param sz      size of 'dst' in bytes
+ * @param retries maximum number of lookup attempts on name service errors
+ * @return 0 on success, 1 if the gid does not exist, 2 if the lookup failed
+ * @note MT-NOTE: sge_gid2group() is MT safe.
+ */
+int
+sge_gid2group(const gid_t gid, char *dst, const size_t sz, const int retries) {
+   DENTER(UIDGID_LAYER);
+
+   std::vector<char> buf(get_group_buffer_size());
+   struct group gr_entry{};
+   int lookup_error = 0;
+   const struct group *gr = sge_getgrgid_r(gid, &gr_entry, buf, retries, &lookup_error);
+   if (gr == nullptr) {
+      DRETURN(lookup_error != 0 ? 2 : 1);
+   }
+   if (dst != nullptr) {
+      sge_strlcpy(dst, gr->gr_name, sz);
+   }
+   DRETURN(0);
+}
+
+/**
+ * @brief Resolve a group id to its name, with a one entry cache
+ *
+ * The lookup is retried on errors of the name service, e.g. NIS or LDAP not reachable,
+ * but not when the gid does not exist. A failed lookup is logged.
  *
  * @param gid the group id to resolve
  * @param[in,out] last_gid gid resolved by the previous call; used as a cache so
@@ -582,27 +650,35 @@ sge_gid2group(gid_t gid, char *dst, const size_t sz, const int retries) {
  * @param[in,out] group_name receives the group name; the previous value is
  *                reused when it is set and @p gid equals @p last_gid, otherwise
  *                it is replaced. std::nullopt means that nothing is cached yet
- * @param retries number of retries when NIS or LDAP is slow to answer
- * @return 0 on success, 1 when the group could not be resolved
+ * @param retries maximum number of lookup attempts on name service errors
+ * @return 0 on success, 1 on an invalid parameter or when the gid does not exist,
+ *         2 when the lookup failed
  *
  * @note MT-NOTE: sge_gid2group() is MT safe
  */
 int
-sge_gid2group(const gid_t gid, gid_t *last_gid, std::optional<std::string> &group_name, int retries) {
-   DENTER(TOP_LAYER);
+sge_gid2group(const gid_t gid, gid_t *last_gid, std::optional<std::string> &group_name,
+              const int retries) {
+   DENTER(UIDGID_LAYER);
 
-   if (!last_gid) {
+   if (last_gid == nullptr) {
       DRETURN(1);
    }
 
-   if (!group_name || *last_gid != gid) {
+   if (!group_name.has_value() || *last_gid != gid) {
       std::vector<char> buf(get_group_buffer_size());
       struct group gr_entry {};
 
       /* Bugfix: Issuezilla 1256
        * We need to handle the case when the OS is unable to resolve the GID to
        * a name. [DT] */
-      struct group *gr = ocs_getgrgid_r(gid, &gr_entry, buf, retries);
+      int lookup_error = 0;
+      const struct group *gr = ocs_getgrgid_r(gid, &gr_entry, buf, retries, &lookup_error);
+      if (lookup_error != 0) {
+         DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+         ERROR(MSG_UIDGID_GETGRGIDFAILED_gS, gid, sge_strerror(lookup_error, &dstr_error));
+         DRETURN(2);
+      }
       if (gr == nullptr) {
          DRETURN(1);
       }
@@ -616,7 +692,7 @@ sge_gid2group(const gid_t gid, gid_t *last_gid, std::optional<std::string> &grou
       *last_gid = gid;
    }
    DRETURN(0);
-} /* _sge_gid2group() */
+}
 
 /**
  * @brief Get the buffer size required for getpw*_r
@@ -755,8 +831,16 @@ _sge_set_uid_gid_addgrp(const char *user, const char *intermediate_user, gid_t m
       user = intermediate_user;
    }
 
-   if (!(pw = sge_getpwnam_r(user, &pw_struct, buffer, size))) {
-      snprintf(err_str, err_str_size, MSG_SYSTEM_GETPWNAMFAILED_S, user);
+   int lookup_error = 0;
+   pw = sge_getpwnam_r(user, &pw_struct, buffer, size, &lookup_error);
+   if (pw == nullptr) {
+      if (lookup_error != 0) {
+         DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+         snprintf(err_str, err_str_size, MSG_UIDGID_GETPWNAMFAILED_SS, user,
+                  sge_strerror(lookup_error, &dstr_error));
+      } else {
+         snprintf(err_str, err_str_size, MSG_SYSTEM_USERDOESNOTEXIST_S, user);
+      }
       return 1;
    }
 
@@ -967,57 +1051,70 @@ sge_add_group(const gid_t add_grp_id, char *err_str, const size_t err_str_size, 
 }
 
 /**
- * @brief Return password file entry for a given user name
+ * @brief Return the password file entry for a user name.
  *
- * Search user database for a name. This function is just a wrapper for
- * 'getpwnam_r()', taking into account some additional possible errors.
- * For a detailed description see 'getpwnam_r()' man page.
+ * Wrapper for getpwnam_r(). The lookup is retried up to MAX_NIS_RETRIES times, one second
+ * apart, on errors of the name service, e.g. NIS or LDAP not reachable, but not when the
+ * user does not exist. A failed lookup is logged with the user name and the error.
  *
- * @param name points to user name
- * @param pw points to structure which will be updated upon success
- * @param buffer points to memory referenced by 'pw'
- * @param bufsize size of @p buffer in bytes
- *
- * @return Pointer to entry matching user name upon success, nullptr otherwise.
+ * @param name         user name
+ * @param pw           receives the entry
+ * @param buffer       memory referenced by @p pw
+ * @param bufsize      size of @p buffer in bytes
+ * @param lookup_error if not nullptr, receives 0 if the user was found or does not exist,
+ *                     else the error code of the failed lookup
+ * @return the entry, or nullptr if the user does not exist or the lookup failed
  *
  * @note MT-NOTE: sge_getpwnam_r() is MT safe.
  */
 struct passwd *
-sge_getpwnam_r(const char *name, struct passwd *pw, char *buffer, size_t bufsize) {
+sge_getpwnam_r(const char *name, struct passwd *pw, char *buffer, const size_t bufsize,
+               int *lookup_error) {
    DENTER(UIDGID_LAYER);
 
    struct passwd *res = nullptr;
-   int i = MAX_NIS_RETRIES;
+   int rc = 0;
+   if (name != nullptr) {
+      // the caller's buffer can not be grown, so uidgid_lookup() gets no buffer to manage
+      rc = uidgid_lookup([&](char *, size_t, struct passwd **result) {
+         return getpwnam_r(name, pw, buffer, bufsize, result);
+      }, static_cast<std::vector<char> *>(nullptr), MAX_NIS_RETRIES, &res);
+   }
 
-   while (i-- && !res) {
-      if (getpwnam_r(name, pw, buffer, bufsize, &res) != 0) {
-         res = nullptr;
-      }
+   if (rc != 0) {
+      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+      ERROR(MSG_UIDGID_GETPWNAMFAILED_SS, name, sge_strerror(rc, &dstr_error));
    }
 
    /* sometime on failure struct is non nullptr but name is empty */
-   if (res && !res->pw_name) {
+   if (res != nullptr && res->pw_name == nullptr) {
       res = nullptr;
    }
 
+   if (lookup_error != nullptr) {
+      *lookup_error = rc;
+   }
    DRETURN(res);
-} /* sge_getpwnam_r() */
+}
 
 /** @brief Return group information for a given group ID.
  *
- * Search account database for a group. This function is just a wrapper for
- * getgrgid_r(), taking into account some additional possible errors. For a
- * detailed description see getgrgid_r() man page.
+ * Wrapper for getgrgid_r(). The lookup is retried on errors of the name service, e.g. NIS
+ * or LDAP not reachable, but not when the group does not exist. A buffer that is too small
+ * is enlarged. A failed lookup is logged with the gid and the error.
  *
- *  @param gid group ID
- *  @param pg points to structure which will be updated upon success
- *  @param buffer memory referenced by 'pg'; sized with get_group_buffer_size() when empty and grown
- *                when too small, so it must outlive the use of @p pg
- *  @param retries number of retries to connect to NIS/LDAP
- *  @return Pointer to entry matching group information upon success, nullptr otherwise.
+ *  @param gid          group ID
+ *  @param pg           receives the entry
+ *  @param buffer       memory referenced by @p pg; sized with get_group_buffer_size() when
+ *                      empty and grown when too small, so it must outlive the use of @p pg
+ *  @param retries      maximum number of lookup attempts on name service errors
+ *  @param lookup_error if not nullptr, receives 0 if the group was found or does not exist,
+ *                      else the error code of the failed lookup
+ *  @return the entry, or nullptr if the group does not exist or the lookup failed
  */
 struct group *
-sge_getgrgid_r(const gid_t gid, struct group *pg, std::vector<char> &buffer, int retries) {
+sge_getgrgid_r(const gid_t gid, struct group *pg, std::vector<char> &buffer, const int retries,
+               int *lookup_error) {
    DENTER(UIDGID_LAYER);
 
    // ensure that the buffer is allocated
@@ -1026,23 +1123,23 @@ sge_getgrgid_r(const gid_t gid, struct group *pg, std::vector<char> &buffer, int
    }
 
    struct group *res = nullptr;
-   while (retries-- && !res) {
-      // getgrgid_r() returns the error number, it does not have to set errno
-      if (const int rc = getgrgid_r(gid, pg, buffer.data(), buffer.size(), &res); rc != 0) {
-         // check if buffer was too small
-         if (rc == ERANGE) {
-            retries++;
-            buffer.resize(buffer.size() + 1024);
-         }
-         res = nullptr;
-      }
+   const int rc = uidgid_lookup([&](char *buf, const size_t sz, struct group **result) {
+      return getgrgid_r(gid, pg, buf, sz, result);
+   }, &buffer, retries, &res);
+
+   if (rc != 0) {
+      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+      ERROR(MSG_UIDGID_GETGRGIDFAILED_gS, gid, sge_strerror(rc, &dstr_error));
    }
 
    // Check the result (pointer and empty string)
-   if (res && (res->gr_name == nullptr || res->gr_name[0] == '\0')) {
+   if (res != nullptr && (res->gr_name == nullptr || res->gr_name[0] == '\0')) {
       res = nullptr;
    }
 
+   if (lookup_error != nullptr) {
+      *lookup_error = rc;
+   }
    DRETURN(res);
 }
 

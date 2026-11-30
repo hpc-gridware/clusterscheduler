@@ -3102,11 +3102,12 @@ static int start_async_command(const char *descr, char *cmd) {
       // the getpwnam is only a verification - the result is not used - the buffer is released before the fork
       struct passwd pw_struct;
       std::vector<char> buffer(get_pw_buffer_size());
-      const struct passwd *pw = sge_getpwnam_r(get_conf_val("job_owner"), &pw_struct, buffer.data(), buffer.size());
+      int lookup_error = 0;
+      const struct passwd *pw = sge_getpwnam_r(get_conf_val("job_owner"), &pw_struct, buffer.data(),
+                                               buffer.size(), &lookup_error);
 
-      if (!pw) {
-         shepherd_error(1, "can't get password entry for user \"%s\"",
-                        get_conf_val("job_owner"));
+      if (pw == nullptr) {
+         shepherd_error_user_lookup(get_conf_val("job_owner"), lookup_error);
       }
    }
 
@@ -3425,9 +3426,11 @@ static int notify_tasker(uint32_t exit_status) {
        */
       const char *job_owner = get_conf_val("job_owner");
       std::vector<char> buffer(get_pw_buffer_size());
-      const struct passwd *pw = sge_getpwnam_r(job_owner, &pw_struct, buffer.data(), buffer.size());
+      int lookup_error = 0;
+      const struct passwd *pw = sge_getpwnam_r(job_owner, &pw_struct, buffer.data(), buffer.size(),
+                                               &lookup_error);
       if (pw == nullptr) {
-         shepherd_error(1, "can't get password entry for user \"%s\"", job_owner);
+         shepherd_error_user_lookup(job_owner, lookup_error);
       }
       if (chown(sig_info_file.c_str(), pw->pw_uid, -1) != 0) {
          dstring ds = DSTRING_INIT;

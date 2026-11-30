@@ -10,6 +10,23 @@ For details see the *Installation Guide*, chapter **"Enabling TLS Encryption"**.
 
 (Available in Open and Gridware Cluster Scheduler.)
 
+### Jobs Rescheduled When the User Lookup Fails
+
+When xxqs_name_sxx_execd starts a job, it looks up the password entry of the job owner. Up to now, every
+failed lookup put the job into error state with the message "Either the user does not exist or NIS error!".
+xxQS_NAMExx now tells the two cases apart:
+
+* **The user does not exist on the execution host.** The job is put into error state, as before. The
+  message says that the user does not exist.
+* **The lookup itself failed**, e.g. because the NIS or LDAP server was not reachable. The job is no longer
+  put into error state. It is rescheduled and can start again once the name service answers. The message
+  and the log of xxqs_name_sxx_execd name the user and the error that the lookup returned.
+
+A lookup that fails because of the name service is retried up to 10 times, one second apart. A lookup of a
+user, group, uid or gid that does not exist is no longer retried and returns at once.
+
+(Available in Open and Gridware Cluster Scheduler.)
+
 ### RSMAP Characteristics and Device Isolation
 
 A resource map (RSMAP) names the individual instances of a host resource — the GPUs in a node, its network interfaces, a pool of license seats — so that the scheduler can both count them and record which one each job received. Until now an instance was nothing more than a name. Anything an administrator knew about the hardware behind that name had to be encoded into the name itself and decoded again by a prolog script.

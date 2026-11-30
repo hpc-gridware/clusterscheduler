@@ -875,7 +875,7 @@
 #define MSG_SGETEXT_NOMEM                                _MESSAGE(23492, _("out of memory"))
 #define MSG_SGETEXT_CANT_OPEN_SS                         _MESSAGE(23493, _("can't open " SFQ " (" SFN ")"))
 #define MSG_GDI_UTEXT_TASK_OPR                           _MESSAGE(23494, _("delete all jobs given in list"))
-#define MSG_SYSTEM_GETPWNAMFAILED_S                      _MESSAGE(23495, _("can't get password entry for user " SFQ ". Either the user does not exist or NIS error!"))
+#define MSG_SYSTEM_USERDOESNOTEXIST_S                    _MESSAGE(23495, _("user " SFQ " does not exist"))
 #define MSG_SGETEXT_NULLPTRPASSED_S                      _MESSAGE(23497, _("nullptr ptr passed to " SFN "()"))
 #define MSG_ATTRIB_MISSINGATTRIBUTEXINCOMPLEXES_S        _MESSAGE(23498, _("missing attribute " SFQ " in complexes"))
 

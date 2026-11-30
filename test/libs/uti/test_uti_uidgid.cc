@@ -36,6 +36,7 @@
  * @brief Unit tests for uidgid in `libs/uti`
  */
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -54,6 +55,21 @@
 #include <sge_log.h>
 
 static int s_fail = 0;
+
+/** @brief A lookup of a missing entry must return faster than this (ms), without a retry pause */
+static constexpr long long MAX_NOT_FOUND_LOOKUP_MS = 500;
+
+/**
+ * @brief Milliseconds since a start time
+ *
+ * @param start the start time
+ * @return the elapsed time in milliseconds
+ */
+static long long
+elapsed_ms(const std::chrono::steady_clock::time_point start) {
+   const auto elapsed = std::chrono::steady_clock::now() - start;
+   return std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+}
 
 /** @def CHECK
  * @brief Assert one condition and record the result
@@ -344,6 +360,95 @@ int main(int argc, char *argv[]) {
       struct group gr{};
       CHECK(id, "ocs_getgrgid_r returns nullptr for a non-existent gid",
             ocs_getgrgid_r((gid_t)999999999, &gr, buf, 0) == nullptr); id++;
+   }
+
+   printf("\n--- missing entries are not retried (CS-3273) ---\n");
+   // A missing entry must be reported as "does not exist" (lookup error 0, return code 1) and
+   // must not be retried: each lookup has to return before the one second retry pause. A
+   // failing name service can not be provoked here, it would affect all processes of the host.
+   {
+      char missing_user[MAX_STRING_SIZE];
+      snprintf(missing_user, sizeof(missing_user), "ocs_no_such_user_%d",
+               static_cast<int>(getpid()));
+      const auto missing_uid = static_cast<uid_t>(999999999);
+      const auto missing_gid = static_cast<gid_t>(999999999);
+
+      // T31: sge_getpwnam_r reports a missing user with lookup error 0, at once
+      {
+         std::vector<char> buf(get_pw_buffer_size());
+         struct passwd pw{};
+         int lookup_error = -1;
+         const auto start = std::chrono::steady_clock::now();
+         const struct passwd *res = sge_getpwnam_r(missing_user, &pw, buf.data(), buf.size(),
+                                                   &lookup_error);
+         CHECK(id, "sge_getpwnam_r reports a missing user as not existing, without retries",
+               res == nullptr && lookup_error == 0 &&
+               elapsed_ms(start) < MAX_NOT_FOUND_LOOKUP_MS); id++;
+      }
+      // T32: sge_user2uid returns 1 for a missing user, at once
+      {
+         uid_t u;
+         gid_t g;
+         const auto start = std::chrono::steady_clock::now();
+         const int rc = sge_user2uid(missing_user, &u, &g, MAX_NIS_RETRIES);
+         CHECK(id, "sge_user2uid returns 1 for a missing user, without retries",
+               rc == 1 && elapsed_ms(start) < MAX_NOT_FOUND_LOOKUP_MS); id++;
+      }
+      // T33: sge_group2gid returns 1 for a missing group, at once
+      {
+         gid_t g;
+         const auto start = std::chrono::steady_clock::now();
+         const int rc = sge_group2gid(missing_user, &g, MAX_NIS_RETRIES);
+         CHECK(id, "sge_group2gid returns 1 for a missing group, without retries",
+               rc == 1 && elapsed_ms(start) < MAX_NOT_FOUND_LOOKUP_MS); id++;
+      }
+      // T34: sge_uid2user returns 1 for a missing uid, at once, also with MAX_NIS_RETRIES
+      {
+         char buf[MAX_STRING_SIZE];
+         const auto start = std::chrono::steady_clock::now();
+         const int rc = sge_uid2user(missing_uid, buf, sizeof(buf), MAX_NIS_RETRIES);
+         CHECK(id, "sge_uid2user returns 1 for a missing uid, without retries",
+               rc == 1 && elapsed_ms(start) < MAX_NOT_FOUND_LOOKUP_MS); id++;
+      }
+      // T35: sge_gid2group returns 1 for a missing gid, at once
+      {
+         char buf[MAX_STRING_SIZE];
+         const auto start = std::chrono::steady_clock::now();
+         const int rc = sge_gid2group(missing_gid, buf, sizeof(buf), MAX_NIS_RETRIES);
+         CHECK(id, "sge_gid2group returns 1 for a missing gid, without retries",
+               rc == 1 && elapsed_ms(start) < MAX_NOT_FOUND_LOOKUP_MS); id++;
+      }
+      // T36: the cached sge_gid2group returns 1 for a missing gid and caches nothing
+      {
+         gid_t last_gid = 0;
+         std::optional<std::string> name;
+         const auto start = std::chrono::steady_clock::now();
+         const int rc = sge_gid2group(missing_gid, &last_gid, name, MAX_NIS_RETRIES);
+         CHECK(id, "sge_gid2group (allocating overload) returns 1 for a missing gid, no retries",
+               rc == 1 && !name.has_value() && elapsed_ms(start) < MAX_NOT_FOUND_LOOKUP_MS); id++;
+      }
+      // T37: ocs_getpwuid_r reports a missing uid with lookup error 0, at once
+      {
+         std::vector<char> buf;
+         struct passwd pw{};
+         int lookup_error = -1;
+         const auto start = std::chrono::steady_clock::now();
+         const struct passwd *res = ocs_getpwuid_r(missing_uid, &pw, buf, MAX_NIS_RETRIES,
+                                                   &lookup_error);
+         CHECK(id, "ocs_getpwuid_r reports a missing uid as not existing, without retries",
+               res == nullptr && lookup_error == 0 &&
+               elapsed_ms(start) < MAX_NOT_FOUND_LOOKUP_MS); id++;
+      }
+      // T38: sge_getpwnam_r still finds the current user, with lookup error 0
+      {
+         std::vector<char> buf(get_pw_buffer_size());
+         struct passwd pw{};
+         int lookup_error = -1;
+         const struct passwd *res = sge_getpwnam_r(username, &pw, buf.data(), buf.size(),
+                                                   &lookup_error);
+         CHECK(id, "sge_getpwnam_r finds the current user",
+               res != nullptr && lookup_error == 0 && res->pw_uid == uid); id++;
+      }
    }
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);

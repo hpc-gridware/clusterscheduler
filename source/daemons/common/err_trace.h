@@ -66,6 +66,7 @@ void shepherd_error_chown(const char* job_owner);
 int  shepherd_trace(const char *format, ...);
 void shepherd_error(int do_exit, const char *format, ...);
 void shepherd_error_ptr(const char *text);
+void shepherd_error_user_lookup(const char *user, int lookup_error);
 void shepherd_write_exit_status( const char *exit_status );
 
 int get_shepherd_trace_fp();

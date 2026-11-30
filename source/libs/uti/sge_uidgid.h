@@ -105,16 +105,20 @@ sge_set_uid_gid_addgrp(const char *user, const char *intermediate_user, int min_
                        char *err_str, size_t err_str_size, int use_qsub_gid, gid_t qsub_gid, bool skip_silently);
 
 struct passwd *
-sge_getpwnam_r(const char *name, struct passwd *pw, char *buffer, size_t bufsize);
+sge_getpwnam_r(const char *name, struct passwd *pw, char *buffer, size_t bufsize,
+               int *lookup_error = nullptr);
 
 struct group *
-sge_getgrgid_r(gid_t gid, struct group *pg, std::vector<char> &buffer, int retries);
+sge_getgrgid_r(gid_t gid, struct group *pg, std::vector<char> &buffer, int retries,
+               int *lookup_error = nullptr);
 
 struct passwd *
-ocs_getpwuid_r(uid_t uid, struct passwd *pw, std::vector<char> &buffer, int retries);
+ocs_getpwuid_r(uid_t uid, struct passwd *pw, std::vector<char> &buffer, int retries,
+               int *lookup_error = nullptr);
 
 struct group *
-ocs_getgrgid_r(gid_t gid, struct group *gr, std::vector<char> &buffer, int retries);
+ocs_getgrgid_r(gid_t gid, struct group *gr, std::vector<char> &buffer, int retries,
+               int *lookup_error = nullptr);
 
 bool
 sge_is_user_superuser(const char *name);
