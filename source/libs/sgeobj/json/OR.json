@@ -71,15 +71,6 @@
          "flags": []
       },
       {
-         "name": "ticket",
-         "summary": "Number of Tickets",
-         "description": [
-            "Number of tickets a job got during scheduling."
-         ],
-         "type": "Double",
-         "flags": []
-      },
-      {
          "name": "joker",
          "summary": "Order Specific Data",
          "description": [
@@ -106,24 +97,6 @@
          "flags": []
       },
       {
-         "name": "ntix",
-         "summary": "Normalized Tickets",
-         "description": [
-            "Number of normalized job tickets."
-         ],
-         "type": "Double",
-         "flags": []
-      },
-      {
-         "name": "prio",
-         "summary": "Job Priority",
-         "description": [
-            "Priority of a scheduled job after applying all policies."
-         ],
-         "type": "Double",
-         "flags": []
-      },
-      {
          "name": "urgency",
          "summary": "Job Urgency",
          "description": [
@@ -141,7 +114,10 @@
          "description": [
             "The tickets and the priority of the array task (JTIX) a ticket order",
             "(ORT_tickets, ORT_ptickets) sets; qmaster takes the object over into JAT_tickets",
-            "of the task, or of the job's template for a task that is not enrolled (CS-913)."
+            "of the task, or of the job's template for a task that is not enrolled (CS-913).",
+            "A start order (ORT_start_job) carries the tickets of the task to start; qmaster",
+            "takes tix, ntix and prio from it. A ticket order to an execd carries the tickets",
+            "of the task on the host in tix."
          ],
          "type": "Object",
          "subClassName": "TaskTickets",

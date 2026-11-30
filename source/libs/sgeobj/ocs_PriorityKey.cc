@@ -196,3 +196,98 @@ double
 ocs_priority_key_share(const double value) {
    return fixed_point_key(value, 2, 1e2);
 }
+
+namespace {
+   /**
+    * @brief Whether a job urgency is absent or has all values exactly 0
+    * @param urgency the urgency sub-object; may be empty
+    * @return true if it is empty or all its values are 0
+    */
+   bool
+   urgency_is_exactly_zero(const ocs::tom::ConstElement<ocs::tom::JUR> urgency) {
+      return !urgency || (urgency.get<JUR_urg>() == 0.0 && urgency.get<JUR_nurg>() == 0.0 &&
+                          urgency.get<JUR_rrcontr>() == 0.0 && urgency.get<JUR_dlcontr>() == 0.0 &&
+                          urgency.get<JUR_wtcontr>() == 0.0);
+   }
+
+   /**
+    * @brief Whether task tickets are absent or have all values exactly 0
+    * @param tickets the tickets sub-object; may be empty
+    * @return true if it is empty or all its values are 0
+    */
+   bool
+   tickets_are_exactly_zero(const ocs::tom::ConstElement<ocs::tom::JTIX> tickets) {
+      return !tickets || (tickets.get<JTIX_tix>() == 0.0 && tickets.get<JTIX_oticket>() == 0.0 &&
+                          tickets.get<JTIX_fticket>() == 0.0 && tickets.get<JTIX_sticket>() == 0.0 &&
+                          tickets.get<JTIX_share>() == 0.0 && tickets.get<JTIX_prio>() == 0.0 &&
+                          tickets.get<JTIX_ntix>() == 0.0);
+   }
+} // namespace
+
+/**
+ * @brief Whether two job urgencies show the same values
+ *
+ * Compares the keys of all fields qstat and the event clients show: urg, rrcontr, dlcontr and wtcontr with
+ * ocs_priority_key_urgency(), nurg with ocs_priority_key_normalized(). A missing sub-object has the values 0.
+ *
+ * Exact zero is a value of its own: two urgencies are equal only if, besides the keys, both or neither are
+ * exactly 0 in every field (or missing), as the scheduler's ocs_urgency_is_zero() tells it. A change to or from
+ * exact zero is therefore always a change, even if it shows the same digits (0.3 and 0 both show as 0). The
+ * scheduler resets only values that are not exactly 0 and compares with what qmaster holds; if qmaster kept a
+ * remainder such as 0.3 after a reset, the scheduler would order the same reset in every run (CS-913).
+ *
+ * @param left the one urgency; may be empty
+ * @param right the other urgency; may be empty
+ * @return true if every key is equal and both or neither are exactly 0
+ */
+bool
+ocs_priority_urgency_visibly_equal(const ocs::tom::ConstElement<ocs::tom::JUR> left,
+                                   const ocs::tom::ConstElement<ocs::tom::JUR> right) {
+   if (urgency_is_exactly_zero(left) != urgency_is_exactly_zero(right)) {
+      return false;
+   }
+   const auto same = [&left, &right](const auto get, double (*key)(double)) {
+      return key(left ? get(left) : 0.0) == key(right ? get(right) : 0.0);
+   };
+   return same([](const auto u) { return u.template get<JUR_urg>(); }, ocs_priority_key_urgency) &&
+          same([](const auto u) { return u.template get<JUR_rrcontr>(); }, ocs_priority_key_urgency) &&
+          same([](const auto u) { return u.template get<JUR_dlcontr>(); }, ocs_priority_key_urgency) &&
+          same([](const auto u) { return u.template get<JUR_wtcontr>(); }, ocs_priority_key_urgency) &&
+          same([](const auto u) { return u.template get<JUR_nurg>(); }, ocs_priority_key_normalized);
+}
+
+/**
+ * @brief Whether two task tickets show the same values
+ *
+ * Compares the keys of all fields qstat and the event clients show: tix, oticket, fticket and sticket with
+ * ocs_priority_key_tickets(), share with ocs_priority_key_share(), prio and ntix with
+ * ocs_priority_key_normalized(). A missing sub-object has the values 0.
+ *
+ * Exact zero is a value of its own: two tickets sub-objects are equal only if, besides the keys, both or
+ * neither are exactly 0 in every field (or missing), as the scheduler's ocs_tickets_are_zero() tells it. A
+ * change to or from exact zero is therefore always a change, even if it shows the same digits (0.4 tickets and 0
+ * both show as 0). The scheduler resets only values that are not exactly 0 and compares with what qmaster
+ * holds; if qmaster kept a remainder such as 0.4 after a reset, the scheduler would order the same reset in
+ * every run (CS-913).
+ *
+ * @param left the one tickets sub-object; may be empty
+ * @param right the other tickets sub-object; may be empty
+ * @return true if every key is equal and both or neither are exactly 0
+ */
+bool
+ocs_priority_tickets_visibly_equal(const ocs::tom::ConstElement<ocs::tom::JTIX> left,
+                                   const ocs::tom::ConstElement<ocs::tom::JTIX> right) {
+   if (tickets_are_exactly_zero(left) != tickets_are_exactly_zero(right)) {
+      return false;
+   }
+   const auto same = [&left, &right](const auto get, double (*key)(double)) {
+      return key(left ? get(left) : 0.0) == key(right ? get(right) : 0.0);
+   };
+   return same([](const auto t) { return t.template get<JTIX_tix>(); }, ocs_priority_key_tickets) &&
+          same([](const auto t) { return t.template get<JTIX_oticket>(); }, ocs_priority_key_tickets) &&
+          same([](const auto t) { return t.template get<JTIX_fticket>(); }, ocs_priority_key_tickets) &&
+          same([](const auto t) { return t.template get<JTIX_sticket>(); }, ocs_priority_key_tickets) &&
+          same([](const auto t) { return t.template get<JTIX_share>(); }, ocs_priority_key_share) &&
+          same([](const auto t) { return t.template get<JTIX_prio>(); }, ocs_priority_key_normalized) &&
+          same([](const auto t) { return t.template get<JTIX_ntix>(); }, ocs_priority_key_normalized);
+}

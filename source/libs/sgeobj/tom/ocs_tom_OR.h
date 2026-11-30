@@ -81,12 +81,6 @@ enum OR_Field {
     */
    OR_granted_resources_list,
    /**
-    * @brief Number of Tickets
-    *
-    * Number of tickets a job got during scheduling.
-    */
-   OR_ticket,
-   /**
     * @brief Order Specific Data
     *
     * Sublist with order specific data, depending on the order type:
@@ -105,18 +99,6 @@ enum OR_Field {
     */
    OR_pe,
    /**
-    * @brief Normalized Tickets
-    *
-    * Number of normalized job tickets.
-    */
-   OR_ntix,
-   /**
-    * @brief Job Priority
-    *
-    * Priority of a scheduled job after applying all policies.
-    */
-   OR_prio,
-   /**
     * @brief Job Urgency
     *
     * The urgency values of the job (JUR) a ticket order (ORT_tickets, ORT_ptickets)
@@ -129,6 +111,9 @@ enum OR_Field {
     * The tickets and the priority of the array task (JTIX) a ticket order
     * (ORT_tickets, ORT_ptickets) sets; qmaster takes the object over into JAT_tickets
     * of the task, or of the job's template for a task that is not enrolled (CS-913).
+    * A start order (ORT_start_job) carries the tickets of the task to start; qmaster
+    * takes tix, ntix and prio from it. A ticket order to an execd carries the tickets
+    * of the task on the host in tix.
     */
    OR_tickets,
    /**
@@ -162,11 +147,8 @@ namespace ocs::tom {
          {OR_job_version, "OR_job_version", FieldType::Uint32, Flag::None},
          {OR_queuelist, "OR_queuelist", FieldType::List, Flag::None},
          {OR_granted_resources_list, "OR_granted_resources_list", FieldType::List, Flag::None},
-         {OR_ticket, "OR_ticket", FieldType::Double, Flag::None},
          {OR_joker, "OR_joker", FieldType::List, Flag::None},
          {OR_pe, "OR_pe", FieldType::String, Flag::None},
-         {OR_ntix, "OR_ntix", FieldType::Double, Flag::None},
-         {OR_prio, "OR_prio", FieldType::Double, Flag::None},
          {OR_urgency, "OR_urgency", FieldType::Object, Flag::None},
          {OR_tickets, "OR_tickets", FieldType::Object, Flag::None},
          {OR_update_execd, "OR_update_execd", FieldType::Bool, Flag::None},

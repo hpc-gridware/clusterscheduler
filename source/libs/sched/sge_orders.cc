@@ -127,6 +127,9 @@ ocs_order_clone_or_zero(const ocs::tom::ConstElement<T> sub_object) {
  *   ORT_tickets also whether the execution daemons get the new tickets (OR_update_execd); they carry neither
  *   the urgency of the job nor granted resources. The urgency of a job goes once per job and run with
  *   ocs_order_create_job_priority() (CS-913)
+ * - ORT_start_job carries a copy of the task's tickets as well; qmaster takes JTIX_tix, JTIX_ntix and JTIX_prio
+ *   from it (CS-913)
+ * - the granted queues with their tickets (OR_queuelist) go only with @p update_execd
  * - ORT_clear_pri_info addresses one enrolled task (@p ja_task), whose tickets qmaster resets (CS-913)
  *
  * @param[in,out] or_list the order list; created if it is empty, freed and emptied if @p job is empty
@@ -181,15 +184,9 @@ void sge_create_orders(ocs::tom::ListPtr<ocs::tom::OR> &or_list, const uint32_t 
    /* build order */
    auto ep=ocs::tom::ElementPtr<ocs::tom::OR>::create();
 
-   if(ja_task != nullptr) {
-      ep->set<OR_ticket>(ocs_ja_task_get_tickets<JTIX_tix>(ja_task));
-      ep->set<OR_ntix>(ocs_ja_task_get_tickets<JTIX_ntix>(ja_task));
-      ep->set<OR_prio>(ocs_ja_task_get_tickets<JTIX_prio>(ja_task));
-   }
-
-   if (type == ORT_tickets || type == ORT_ptickets) {
-      // the ticket orders of a task carry its tickets (CS-913); a task without them sends the values 0, so
-      // qmaster always takes over a complete set
+   if (type == ORT_tickets || type == ORT_ptickets || type == ORT_start_job) {
+      // the ticket orders and the start order of a task carry its tickets (CS-913); a task without them sends
+      // the values 0, so qmaster always takes over a complete set
       ep->set<OR_tickets>(ocs_order_clone_or_zero(ja_task.get<JAT_tickets>()));
       if (type == ORT_tickets) {
          ep->set<OR_update_execd>(update_execd);
@@ -263,9 +260,6 @@ ocs_order_create_job_priority(ocs::tom::ListPtr<ocs::tom::OR> &or_list, const oc
       order->set<OR_tickets>(ocs_order_clone_or_zero(tickets));
       if (*template_task) {
          order->set<OR_ja_task_number>(template_task->get<JAT_task_number>());
-         order->set<OR_ticket>(ocs_ja_task_get_tickets<JTIX_tix>(*template_task));
-         order->set<OR_ntix>(ocs_ja_task_get_tickets<JTIX_ntix>(*template_task));
-         order->set<OR_prio>(ocs_ja_task_get_tickets<JTIX_prio>(*template_task));
       }
    }
    or_list->push_back(std::move(order));

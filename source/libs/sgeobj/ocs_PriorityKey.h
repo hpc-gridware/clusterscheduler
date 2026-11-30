@@ -30,7 +30,14 @@
  * Every function maps NaN and -0 to 0 and keeps infinity, which the outputs show as `inf`.
  * A key formatted with the format of its value class gives the same text as the value
  * itself; only values that would show a negative zero ("-0.00000") or NaN show 0 instead.
+ *
+ * qmaster takes the urgency of a job and the tickets of a task from the scheduler's orders
+ * only where a key changes, see ocs_PriorityTake.h (CS-913).
  */
+
+#include "tom/ocs_Element.h"
+#include "sgeobj/tom/ocs_tom_JTIX.h"
+#include "sgeobj/tom/ocs_tom_JUR.h"
 
 /** @brief Urgency values above this limit are shown with three significant digits instead of integral */
 constexpr double OCS_PRIORITY_KEY_URGENCY_FIXED_MAX = 99999999;
@@ -46,3 +53,11 @@ ocs_priority_key_tickets(double value);
 
 double
 ocs_priority_key_share(double value);
+
+bool
+ocs_priority_urgency_visibly_equal(ocs::tom::ConstElement<ocs::tom::JUR> left,
+                                   ocs::tom::ConstElement<ocs::tom::JUR> right);
+
+bool
+ocs_priority_tickets_visibly_equal(ocs::tom::ConstElement<ocs::tom::JTIX> left,
+                                   ocs::tom::ConstElement<ocs::tom::JTIX> right);

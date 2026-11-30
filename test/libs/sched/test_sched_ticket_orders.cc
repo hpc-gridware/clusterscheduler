@@ -49,6 +49,8 @@
 
 #include "sched/ocs_JobPriorityMerge.h"
 #include "sched/sge_orders.h"
+#include "sched/sgeee.h"
+#include "sgeobj/ocs_PriorityTake.h"
 
 #include "ocs_module_test.h"
 
@@ -137,8 +139,7 @@ test_tickets_order() {
 
    CHECK(1, "one ORT_tickets order for the job and the task",
          order && order.get<OR_type>() == ORT_tickets && order.get<OR_job_number>() == JOB_ID &&
-         order.get<OR_ja_task_number>() == 2 && order.get<OR_job_version>() == 3 &&
-         order.get<OR_ticket>() == 300.0);
+         order.get<OR_ja_task_number>() == 2 && order.get<OR_job_version>() == 3);
    CHECK(2, "the task order carries no urgency of the job", order && !order.get<OR_urgency>());
    CHECK(3, "OR_tickets holds the tickets of the task, field by field",
          order && order.get<OR_tickets>() &&
@@ -200,9 +201,8 @@ test_order_holds_copies() {
 }
 
 /**
- * @brief The start order keeps its format, the clear order addresses the task: the start order carries the
- *        granted resources and no sub-objects, the clear order the task number, no sub-objects and no granted
- *        resources [T11–T12]
+ * @brief The start order carries the granted resources and the tickets of the task, no urgency; the clear order
+ *        addresses the task and carries no sub-objects and no granted resources [T11–T12]
  * @return nothing; CHECK records the results
  */
 static void
@@ -216,9 +216,10 @@ test_other_orders_unchanged() {
    const auto start = sent ? sent->front() : ocs::tom::Element<ocs::tom::OR>();
    const auto clear = start ? start.next() : ocs::tom::Element<ocs::tom::OR>();
 
-   CHECK(11, "the start order carries the granted resources and the tickets, no sub-objects",
+   CHECK(11, "the start order carries the granted resources and the tickets of the task, no urgency",
          start && start.get<OR_type>() == ORT_start_job && start.get<OR_granted_resources_list>().size() == 1 &&
-         start.get<OR_ticket>() == 300.0 && !start.get<OR_urgency>() && !start.get<OR_tickets>());
+         !start.get<OR_urgency>() && start.get<OR_tickets>() &&
+         ocs_test_bytes(start.get<OR_tickets>()) == ocs_test_bytes(task.get<JAT_tickets>()));
    CHECK(12, "the clear order addresses the task and carries no sub-objects and no granted resources",
          clear && clear.get<OR_type>() == ORT_clear_pri_info && clear.get<OR_ja_task_number>() == 2 &&
          !clear.get<OR_urgency>() && !clear.get<OR_tickets>() && !clear.get<OR_granted_resources_list>());
@@ -580,6 +581,218 @@ test_priority_reset_modes() {
    }
 }
 
+/**
+ * @brief A job urgency sub-object with the given values
+ * @param urg the urgency; rrcontr, dlcontr and wtcontr get the same value, nurg a tenth of a thousandth of it
+ * @return the sub-object
+ */
+static ocs::tom::ElementPtr<ocs::tom::JUR>
+ocs_test_urgency(const double urg) {
+   auto urgency = ocs::tom::ElementPtr<ocs::tom::JUR>::create();
+   urgency->set<JUR_urg>(urg);
+   urgency->set<JUR_rrcontr>(urg);
+   urgency->set<JUR_dlcontr>(urg);
+   urgency->set<JUR_wtcontr>(urg);
+   urgency->set<JUR_nurg>(urg / 10000.0);
+   return urgency;
+}
+
+/**
+ * @brief A task tickets sub-object with the given ticket count
+ * @param tix the tickets; oticket, fticket and sticket get the same value, share, prio and ntix fixed values
+ * @return the sub-object
+ */
+static ocs::tom::ElementPtr<ocs::tom::JTIX>
+ocs_test_tickets(const double tix) {
+   auto tickets = ocs::tom::ElementPtr<ocs::tom::JTIX>::create();
+   tickets->set<JTIX_tix>(tix);
+   tickets->set<JTIX_oticket>(tix);
+   tickets->set<JTIX_fticket>(tix);
+   tickets->set<JTIX_sticket>(tix);
+   tickets->set<JTIX_share>(0.25);
+   tickets->set<JTIX_prio>(0.5);
+   tickets->set<JTIX_ntix>(0.125);
+   return tickets;
+}
+
+/**
+ * @brief A remainder below the shown digits is no 0: the scheduler resets it once, qmaster takes the reset over
+ *        and sends the events, and the next run orders no reset again [T45–T47]
+ *
+ * A task had tickets 10, then 0.4, which shows as 0; qmaster took 0.4 over (a visible change). Then the job was
+ * held. The scheduler resets with IfSet what is not exactly 0. qmaster must take the reset over although 0.4 and
+ * 0 show the same digits, or the scheduler's mirror would keep 0.4 and the reset would be ordered in every run.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_priority_reset_invisible_remainder() {
+   // the split copy of the run holds what qmaster holds
+   const auto hold = ocs_test_held_split(true);
+   const auto task = hold->get<JB_ja_tasks>().find_first<JAT_task_number>(4);
+   ocs_ja_task_clear_tickets(task);
+   ocs_ja_task_set_tickets<JTIX_tix>(task, 0.4);
+   ocs_job_set_urgency<JUR_wtcontr>(*hold, 0.3);
+   const auto template_task = hold->get<JB_ja_template>().front();
+   ocs_ja_task_set_tickets<JTIX_tix>(template_task, 0.2);
+
+   // first run: one reset of the task, one job order resetting the urgency and the template
+   order_t first = ORDER_INIT;
+   ocs::JobPriorityMerge first_merge;
+   ocs_sched_add_priority_reset(&first, *hold, ocs::PriorityReset::IfSet, &first_merge);
+   ocs::tom::ListPtr<ocs::tom::OR> first_job_orders;
+   first_merge.create_orders(first_job_orders, nullptr);
+   const auto job_order = first_job_orders ? first_job_orders->front() : ocs::tom::Element<ocs::tom::OR>();
+   CHECK(45, "the first run resets the remainders: a clear order for the task, a job order with zeros",
+         first.pendingOrderList && ocs_test_clear_tasks(first) == std::vector<std::uint32_t>{4} && job_order &&
+         ocs_test_order_urgency_is(job_order, {}) && ocs_test_order_tickets_zero(job_order));
+
+   // qmaster takes the resets over and sends the events, although the values show the same digits
+   const bool task_event = ocs_priority_take_tickets(task, ocs::tom::ElementPtr<ocs::tom::JTIX>());
+   const bool urgency_event = ocs_priority_take_urgency(*hold, ocs::tom::ElementPtr<ocs::tom::JUR>());
+   const bool template_event = ocs_priority_take_tickets(template_task, ocs::tom::ElementPtr<ocs::tom::JTIX>());
+   CHECK(46, "qmaster takes the resets of the remainders over and sends the events; it holds exact zeros",
+         task_event && urgency_event && template_event && ocs_tickets_are_zero(task.get<JAT_tickets>()) &&
+         ocs_urgency_is_zero(hold->get<JB_urgency>()) && ocs_tickets_are_zero(template_task.get<JAT_tickets>()));
+
+   // the next run sees the exact zeros the events brought into the mirror: no reset any more
+   order_t second = ORDER_INIT;
+   ocs::JobPriorityMerge second_merge;
+   ocs_sched_add_priority_reset(&second, *hold, ocs::PriorityReset::IfSet, &second_merge);
+   ocs::tom::ListPtr<ocs::tom::OR> second_job_orders;
+   second_merge.create_orders(second_job_orders, nullptr);
+   CHECK(47, "the next run orders no reset again",
+         (!second.pendingOrderList || ocs_test_clear_tasks(second).empty()) &&
+         (!second_job_orders || second_job_orders->empty()));
+}
+
+/**
+ * @brief qmaster takes the urgency of an order over, and sends its event, only on a visible change: the same
+ *        urgency twice sends no second event, a changed one does, a change below the shown digits does not and
+ *        leaves the held values; a missing urgency equals one with the values 0 [T32–T36]
+ *
+ * ocs_priority_take_urgency() returning false is exactly the case in which sge_follow sends no
+ * sgeE_JOB_URGENCY_MOD.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_take_urgency_on_change() {
+   auto job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
+   job->set<JB_job_number>(JOB_ID);
+
+   const bool first = ocs_priority_take_urgency(*job, ocs_test_urgency(1000.0));
+   const bool second = ocs_priority_take_urgency(*job, ocs_test_urgency(1000.0));
+   CHECK(32, "the first urgency sends the event, the same urgency again sends none",
+         first && !second && ocs_job_get_urgency<JUR_urg>(*job) == 1000.0);
+
+   const bool changed = ocs_priority_take_urgency(*job, ocs_test_urgency(1001.0));
+   CHECK(33, "a changed urgency sends the event and is taken over",
+         changed && ocs_job_get_urgency<JUR_urg>(*job) == 1001.0 && ocs_job_get_urgency<JUR_wtcontr>(*job) == 1001.0);
+
+   // 1001.2 shows as 1001, nurg 0.10012 as 0.10012 - so change only the contributions below the shown digits
+   auto invisible = ocs_test_urgency(1001.0);
+   invisible->set<JUR_wtcontr>(1001.2);
+   const bool hidden = ocs_priority_take_urgency(*job, std::move(invisible));
+   CHECK(34, "a change below the shown digits sends no event and keeps the values held",
+         !hidden && ocs_job_get_urgency<JUR_wtcontr>(*job) == 1001.0);
+
+   auto bare = ocs::tom::ElementPtr<ocs::tom::JB>::create();
+   const bool zero_on_missing = ocs_priority_take_urgency(*bare, ocs::tom::ElementPtr<ocs::tom::JUR>::create());
+   const bool empty_on_missing = ocs_priority_take_urgency(*bare, ocs::tom::ElementPtr<ocs::tom::JUR>());
+   CHECK(35, "an urgency with the values 0, or none, on a job without one sends no event and adds none",
+         !zero_on_missing && !empty_on_missing && !bare->get<JB_urgency>());
+
+   const bool reset = ocs_priority_take_urgency(*job, ocs::tom::ElementPtr<ocs::tom::JUR>());
+   const bool reset_again = ocs_priority_take_urgency(*job, ocs::tom::ElementPtr<ocs::tom::JUR>::create());
+   CHECK(36, "a reset of a set urgency sends the event once, the values 0 again send none",
+         reset && !reset_again && job->get<JB_urgency>() && ocs_job_get_urgency<JUR_urg>(*job) == 0.0 &&
+         ocs_job_get_urgency<JUR_nurg>(*job) == 0.0);
+}
+
+/**
+ * @brief qmaster takes the tickets of an order over, for an enrolled task and for the template, and sends their
+ *        event, only on a visible change; missing tickets equal tickets with the values 0 [T37–T41]
+ *
+ * ocs_priority_take_tickets() returning false is exactly the case in which sge_follow sends no
+ * sgeE_JATASK_TICKETS_MOD.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_take_tickets_on_change() {
+   const auto job = ocs_test_job(true);
+   const auto task = job->get<JB_ja_tasks>().front();
+   const auto template_task = job->get<JB_ja_template>().front();
+
+   const bool task_new = ocs_priority_take_tickets(task, ocs_test_tickets(400.0));
+   const bool task_same = ocs_priority_take_tickets(task, ocs_test_tickets(400.0));
+   const bool task_fraction = ocs_priority_take_tickets(task, ocs_test_tickets(400.7));
+   CHECK(37, "a task: new tickets send the event, the same ones and a change of the fraction send none",
+         task_new && !task_same && !task_fraction && ocs_ja_task_get_tickets<JTIX_tix>(task) == 400.0);
+
+   auto share_changed = ocs_test_tickets(400.0);
+   share_changed->set<JTIX_share>(0.26);
+   auto prio_changed = ocs_test_tickets(400.0);
+   prio_changed->set<JTIX_prio>(0.50001);
+   const bool share_sends = ocs_priority_take_tickets(task, std::move(share_changed));
+   const bool prio_sends = ocs_priority_take_tickets(task, std::move(prio_changed));
+   CHECK(38, "a task: a changed share and a changed priority send the event",
+         share_sends && prio_sends && ocs_ja_task_get_tickets<JTIX_prio>(task) == 0.50001);
+
+   const bool template_new = ocs_priority_take_tickets(template_task, ocs_test_tickets(60.0));
+   const bool template_same = ocs_priority_take_tickets(template_task, ocs_test_tickets(60.0));
+   const bool template_changed = ocs_priority_take_tickets(template_task, ocs_test_tickets(61.0));
+   CHECK(39, "the template: new tickets send the event, the same ones none, changed ones again",
+         template_new && !template_same && template_changed &&
+         ocs_ja_task_get_tickets<JTIX_tix>(template_task) == 61.0);
+
+   const auto bare = job->get<JB_ja_tasks>().emplace_back<JAT_task_number>(9);
+   const bool zero_on_missing = ocs_priority_take_tickets(bare, ocs::tom::ElementPtr<ocs::tom::JTIX>::create());
+   const bool empty_on_missing = ocs_priority_take_tickets(bare, ocs::tom::ElementPtr<ocs::tom::JTIX>());
+   CHECK(40, "tickets with the values 0, or none, on a task without tickets send no event and add none",
+         !zero_on_missing && !empty_on_missing && !bare.get<JAT_tickets>());
+
+   const bool clear = ocs_priority_take_tickets(task, ocs::tom::ElementPtr<ocs::tom::JTIX>());
+   const bool clear_again = ocs_priority_take_tickets(task, ocs::tom::ElementPtr<ocs::tom::JTIX>());
+   CHECK(41, "a reset of set tickets sends the event once, a second reset none",
+         clear && !clear_again && ocs_ja_task_get_tickets<JTIX_tix>(task) == 0.0 &&
+         ocs_ja_task_get_tickets<JTIX_share>(task) == 0.0);
+}
+
+/**
+ * @brief The ticket orders carry the granted queues only when the tickets go to the execution daemons, and
+ *        that happens only with a reprioritize interval greater than 0 [T42–T44]
+ * @return nothing; CHECK records the results
+ */
+static void
+test_granted_queues_only_with_interval() {
+   constexpr uint64_t interval = 60'000'000;
+   constexpr uint64_t last = 1'000'000'000;
+   CHECK(42, "with the interval 0 the tickets never go to the execution daemons",
+         !ocs_sched_execd_tickets_due(0, last, last) && !ocs_sched_execd_tickets_due(0, last + interval, last));
+   CHECK(43, "with an interval the tickets go once it has passed",
+         !ocs_sched_execd_tickets_due(interval, last + interval - 1, last) &&
+         ocs_sched_execd_tickets_due(interval, last + interval, last));
+
+   const auto job = ocs_test_job(true);
+   const auto task = job->get<JB_ja_tasks>().front();
+   auto granted = ocs::tom::ListPtr<ocs::tom::JG>::create("granted");
+   const auto queue = granted->emplace_back<JG_qname>("all.q@host1");
+   queue.set<JG_slots>(2);
+   queue.set<JG_ticket>(150.0);
+   ocs::tom::ListPtr<ocs::tom::OR> orders;
+   sge_create_orders(orders, ORT_tickets, *job, task, *granted, false);
+   sge_create_orders(orders, ORT_tickets, *job, task, *granted, true);
+   const auto sent = ocs_test_round_trip(orders);
+   const auto quiet = sent ? sent->front() : ocs::tom::Element<ocs::tom::OR>();
+   const auto due = quiet ? quiet.next() : ocs::tom::Element<ocs::tom::OR>();
+   CHECK(44, "the granted queues go only with the update of the execution daemons",
+         quiet && !quiet.get<OR_queuelist>() && !quiet.get<OR_update_execd>() && due &&
+         due.get<OR_update_execd>() && due.get<OR_queuelist>().size() == 1 &&
+         due.get<OR_queuelist>().front().get<OQ_ticket>() == 150.0);
+}
+
 // ---------------------------------------------------------------------------
 
 /**
@@ -611,10 +824,11 @@ main(int argc, char *argv[]) {
        {"create ORT_tickets", "clear the task's tickets"},
        "the order keeps the values of the time it was built",
        {}, {10}, test_order_holds_copies},
-      {"TIXORD-04", "start order unchanged, clear order per task (CS-913)",
-       "the start order keeps its format, the reset addresses one enrolled task",
+      {"TIXORD-04", "start order with the task tickets, clear order per task (CS-913)",
+       "the start order carries the tickets of the task as sub-object, the reset addresses one enrolled task",
        {"create ORT_start_job and ORT_clear_pri_info", "send them through a pack buffer"},
-       "the start order still carries the granted resources, the clear order the task, neither sub-objects",
+       "the start order carries the granted resources and the task tickets, the clear order the task and no "
+       "sub-objects",
        {}, {11, 12}, test_other_orders_unchanged},
       {"TIXORD-05", "the listener accepts the ticket orders (CS-3125, CS-913)",
        "qmaster's listener checks the structure of the request data before a worker sees it",
@@ -649,5 +863,31 @@ main(int argc, char *argv[]) {
        {"reset held splits with IfSet, JobOnly and Always", "build the job orders"},
        "IfSet skips zero tasks and zero job values, JobOnly leaves the tasks alone, Always resets everything",
        {}, {27, 28, 29, 30, 31}, test_priority_reset_modes},
+      {"TIXORD-11", "qmaster sends the urgency event only on a visible change (CS-913)",
+       "the worker takes the urgency of an order over and sends sgeE_JOB_URGENCY_MOD only if a shown digit changes",
+       {"take the same urgency twice", "take a changed urgency", "take a change below the shown digits",
+        "take zeros and nothing on a job without urgency", "reset a set urgency twice"},
+       "only the first and the changed urgency and the first reset send the event; the held values stay otherwise",
+       {}, {32, 33, 34, 35, 36}, test_take_urgency_on_change},
+      {"TIXORD-12", "qmaster sends the tickets event only on a visible change (CS-913)",
+       "the worker takes the tickets of an order over and sends sgeE_JATASK_TICKETS_MOD only if a shown digit "
+       "changes, for an enrolled task and for the template",
+       {"take the same tickets twice for a task and the template", "take changed tickets, share and priority",
+        "take zeros and nothing on a task without tickets", "reset set tickets twice"},
+       "only new and changed tickets and the first reset send the event; a missing sub-object equals zeros",
+       {}, {37, 38, 39, 40, 41}, test_take_tickets_on_change},
+      {"TIXORD-13", "granted queues only with a reprioritize interval (CS-913)",
+       "the ticket orders carry the granted queues only in the runs that pass the tickets to the execds",
+       {"ask whether the execds are due with the interval 0 and with an interval",
+        "create ORT_tickets with and without the execd update", "send them through a pack buffer"},
+       "never due with the interval 0; the granted queues only with the execd update",
+       {}, {42, 43, 44}, test_granted_queues_only_with_interval},
+      {"TIXORD-14", "a remainder below the shown digits is reset exactly once (CS-913)",
+       "a change to or from exact zero always goes to qmaster's state and to the event clients, so the scheduler "
+       "does not order the reset of a remainder that shows as 0 in every run",
+       {"build a held split whose task tickets, urgency and template show as 0 but are not 0",
+        "reset the split with IfSet", "take the resets over as qmaster does", "reset the split again"},
+       "one clear order and one job order, all three events, then no reset any more",
+       {}, {45, 46, 47}, test_priority_reset_invisible_remainder},
    });
 }

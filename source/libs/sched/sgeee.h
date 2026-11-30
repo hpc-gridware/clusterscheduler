@@ -44,9 +44,12 @@
  * a `scheduler_all_data_t`.
  */
 
+#include <cstdint>
+
 #include "sgeobj/tom/ocs_tom_boundaries.h"
 #include "tom/ocs_Types.h"
 #include "sge_orders.h"
+
 #include "ocs_JobPriorityMerge.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
 #include "sgeobj/tom/ocs_tom_STN.h"
@@ -64,6 +67,9 @@ int sgeee_scheduler(scheduler_all_data_t *lists,
 void sgeee_resort_pending_jobs(ocs::tom::List<ocs::tom::JB> job_list);
  
 void sge_clear_job(ocs::tom::Element<ocs::tom::JB> job);
+
+bool
+ocs_sched_execd_tickets_due(uint64_t reprioritize_interval, uint64_t now, uint64_t last);
 
 void
 sge_build_sgeee_orders(scheduler_all_data_t *lists, ocs::tom::List<ocs::tom::JB> running_jobs,

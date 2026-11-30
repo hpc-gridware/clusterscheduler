@@ -3245,6 +3245,25 @@ sge_calc_node_targets(const ocs::tom::ConstElement<ocs::tom::STN> root,
 }
 
 /**
+ * @brief Whether the tickets of the running jobs go to the execution daemons in this scheduling run
+ *
+ * qmaster passes the tickets of ORT_tickets on to the execution daemons only with a reprioritize interval
+ * greater than 0, and the scheduler asks for it once per interval. Only then do the ticket orders carry the
+ * granted queues with their tickets (OR_queuelist) and OR_update_execd; with the interval 0 they would be
+ * built for nothing (CS-913).
+ *
+ * @param reprioritize_interval the reprioritize interval of the scheduler configuration in microseconds;
+ *                              0 switches the reprioritization off
+ * @param now the time of this scheduling run
+ * @param last the time of the last run that passed the tickets on
+ * @return true if the interval is greater than 0 and has passed since @p last
+ */
+bool
+ocs_sched_execd_tickets_due(const uint64_t reprioritize_interval, const uint64_t now, const uint64_t last) {
+   return reprioritize_interval > 0 && now >= last + reprioritize_interval;
+}
+
+/**
  * @brief Build orders for updating qmaster
  *
  * Builds generates the orderlist for sending the scheduling decisions
@@ -3527,9 +3546,9 @@ sgeee_scheduler(scheduler_all_data_t *lists,
    }
 
    {
-      uint64_t reprioritize_interval = sge_gmt32_to_gmt64(sconf_get_reprioritize_interval());
-      bool update_execd = (reprioritize_interval == 0 || (now >= (past + reprioritize_interval))) ? true : false;
-      if (update_execd){
+      const uint64_t reprioritize_interval = sge_gmt32_to_gmt64(sconf_get_reprioritize_interval());
+      const bool update_execd = ocs_sched_execd_tickets_due(reprioritize_interval, now, past);
+      if (update_execd) {
          past = now;
       }
       /* we are not calculation pending tickets here, only the running, finished jobs,

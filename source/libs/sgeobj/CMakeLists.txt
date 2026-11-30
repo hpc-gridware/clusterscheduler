@@ -101,6 +101,7 @@ set(LIBRARY_SOURCES
         ocs_MatchCache.cc
         ocs_ObjectContainer.cc
         ocs_PriorityKey.cc
+        ocs_PriorityTake.cc
         ocs_ResourceQuota.cc
         ocs_Role.cc
         ocs_Session.cc
