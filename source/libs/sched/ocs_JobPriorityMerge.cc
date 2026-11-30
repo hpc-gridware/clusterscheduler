@@ -174,7 +174,7 @@ ocs::JobPriorityMerge::create_orders(ocs::tom::ListPtr<ocs::tom::OR> &or_list,
 }
 
 /**
- * @brief Reset the priority values of a job split that has no computed values in this run
+ * @brief Reset the priority values of a job split whose values are not reported in this run
  *
  * The urgency and the template of the job go to the merge, which resets them only if no other split of the
  * job computed them. Every enrolled task of the split that is not running gets an ORT_clear_pri_info order,

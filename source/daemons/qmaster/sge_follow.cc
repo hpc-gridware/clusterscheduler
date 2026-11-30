@@ -894,10 +894,10 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
             * RESET THE TICKETS OF AN ENROLLED TASK
             *
             * The scheduler sends the order, addressed to the task, for an enrolled
-            * idle task with tickets in a hold, wait or error split, and for every
-            * enrolled idle task of a pending job once after
-            * report_pjob_tickets was switched off; never for the jobs excluded by
-            * maxujobs (CS-913). The urgency of the job and the tickets of its
+            * idle task with tickets in a hold, wait or error split, for every
+            * enrolled idle task of a job held back by maxujobs in each run, and for
+            * every enrolled idle task of a pending job once after
+            * report_pjob_tickets was switched off (CS-913). The urgency of the job and the tickets of its
             * template are reset with ORT_ptickets. A task that finished or started
             * meanwhile is left alone.
             *

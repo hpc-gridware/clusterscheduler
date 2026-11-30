@@ -3442,12 +3442,14 @@ ocs_sched_split_list(ocs::tom::ListPtr<ocs::tom::JB> *splitted_job_lists[], cons
  *        its final urgency and template tickets over all splits of the job (CS-913)
  *
  * - running split: the urgency of the job; the running tasks got their tickets before the dispatch
- * - pending, not started and maxujobs-excluded splits: the pending tickets of the enrolled tasks in the window,
- *   the urgency and the template; the excluded jobs are split off after the ticket and urgency calculation, so
- *   their copies hold the computed values like the pending ones
+ * - pending and not started splits: the pending tickets of the enrolled tasks in the window, the urgency and the
+ *   template
  * - waiting, max_aj_instances-excluded, error and hold splits: no computed values, their copies hold the qmaster
  *   state; what is not 0 yet is reset, the urgency and the template only if no other split of the job computed
  *   them
+ * - maxujobs-excluded split: reset like a held job, the enrolled idle tasks included. These jobs are split off
+ *   after the ticket and urgency calculation, so their copies hold computed values and not the qmaster state;
+ *   the reset goes out in every run, and qmaster sends events only for values that change
  *
  * @param lists all the lists of this scheduling run
  * @param splitted_job_lists the job lists by split, indexed by the SPLIT_* values; a nullptr entry is a split the
@@ -3467,7 +3469,7 @@ ocs_sched_build_priority_orders(scheduler_all_data_t *lists, ocs::tom::ListPtr<o
       priority_merge.add_urgency(job, ocs::JobPriorityMerge::UrgencySource::Running);
    }
 
-   for (const int split : {SPLIT_PENDING, SPLIT_NOT_STARTED, SPLIT_PENDING_EXCLUDED}) {
+   for (const int split : {SPLIT_PENDING, SPLIT_NOT_STARTED}) {
       sge_build_sgeee_orders(lists, ocs::tom::List<ocs::tom::JB>(), ocs_sched_split_list(splitted_job_lists, split),
                              ocs::tom::List<ocs::tom::JB>(), orders, false, 0, false, &priority_merge);
    }
@@ -3478,6 +3480,12 @@ ocs_sched_build_priority_orders(scheduler_all_data_t *lists, ocs::tom::ListPtr<o
       for (const auto job : ocs::tom::ConstList<ocs::tom::JB>(ocs_sched_split_list(splitted_job_lists, split))) {
          ocs_sched_add_priority_reset(orders, job, ocs::PriorityReset::IfSet, &priority_merge);
       }
+   }
+
+   // these copies hold computed values, so whether qmaster still holds values that are not 0 is unknown
+   for (const auto job :
+        ocs::tom::ConstList<ocs::tom::JB>(ocs_sched_split_list(splitted_job_lists, SPLIT_PENDING_EXCLUDED))) {
+      ocs_sched_add_priority_reset(orders, job, ocs::PriorityReset::Always, &priority_merge);
    }
 
    // one order per job with its final urgency and template tickets; before the split lists are trashed

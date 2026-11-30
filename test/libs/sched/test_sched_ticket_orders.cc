@@ -818,89 +818,52 @@ ocs_test_pending_split(const uint32_t job_number, const double urg) {
 }
 
 /**
- * @brief The orders of a run for the splits of a maxujobs-excluded job and a max_aj_instances-excluded job: the
- *        first keeps its computed values like a pending job, the second is reset [T48–T52]
- *
- * A job excluded by maxujobs is split off after the ticket and urgency calculation, its copy holds the computed
- * values. A job excluded by max_aj_instances is split off before, it was not computed in this run and its copy
- * holds the qmaster state.
- *
- * @return nothing; CHECK records the results
+ * @brief The split lists of a test run in the form ocs_sched_build_priority_orders() takes them, all empty at first
  */
-static void
-test_excluded_splits() {
-   scheduler_all_data_t lists;
-   lists.queue_list = ocs::tom::ListPtr<ocs::tom::QU>::create("queues");
-
-   std::array<ocs::tom::ListPtr<ocs::tom::JB>, SPLIT_LAST> split_storage;
-   ocs::tom::ListPtr<ocs::tom::JB> *splitted_job_lists[SPLIT_LAST];
-   for (int split = SPLIT_FIRST; split < SPLIT_LAST; split++) {
-      splitted_job_lists[split] = &split_storage[split];
-   }
-   const auto excluded = ocs_test_pending_split(JOB_ID, 2000.0);
-   split_storage[SPLIT_PENDING_EXCLUDED] = ocs::tom::ListPtr<ocs::tom::JB>::create_like("excluded", *excluded);
-   const auto excluded_copy = split_storage[SPLIT_PENDING_EXCLUDED]->push_back(excluded->clone());
-   const auto instances = ocs_test_pending_split(JOB_ID + 1, 3000.0);
-   split_storage[SPLIT_PENDING_EXCLUDED_INSTANCES] =
-           ocs::tom::ListPtr<ocs::tom::JB>::create_like("instances", *instances);
-   split_storage[SPLIT_PENDING_EXCLUDED_INSTANCES]->push_back(instances->clone());
-
-   order_t orders = ORDER_INIT;
-   ocs_sched_build_priority_orders(&lists, splitted_job_lists, &orders);
-
-   std::vector<ocs::tom::ConstElement<ocs::tom::OR>> excluded_orders;
-   std::vector<ocs::tom::ConstElement<ocs::tom::OR>> instances_orders;
-   if (orders.pendingOrderList) {
-      for (const auto order : ocs::tom::ConstList<ocs::tom::OR>(*orders.pendingOrderList)) {
-         (order.get<OR_job_number>() == JOB_ID ? excluded_orders : instances_orders).push_back(order);
+class OcsTestSplits {
+public:
+   /**
+    * @brief Point every split entry to its own empty list
+    */
+   OcsTestSplits() {
+      for (int split = SPLIT_FIRST; split < SPLIT_LAST; split++) {
+         lists_[split] = &storage_[split];
       }
    }
-   const auto has = [](const std::vector<ocs::tom::ConstElement<ocs::tom::OR>> &list, const uint32_t type) {
-      return std::any_of(list.begin(), list.end(),
-                         [type](const auto order) { return order.template get<OR_type>() == type; });
-   };
-   const auto job_order = [](const std::vector<ocs::tom::ConstElement<ocs::tom::OR>> &list) {
-      const auto found = std::find_if(list.begin(), list.end(), [](const auto order) {
-         return order.template get<OR_type>() == ORT_ptickets && order.template get<OR_urgency>();
-      });
-      return found != list.end() ? *found : ocs::tom::ConstElement<ocs::tom::OR>();
-   };
 
-   CHECK(48, "the maxujobs-excluded job gets no reset order",
-         !excluded_orders.empty() && !has(excluded_orders, ORT_clear_pri_info));
-   const auto excluded_job_order = job_order(excluded_orders);
-   CHECK(49, "the maxujobs-excluded job gets one job order with its computed urgency",
-         excluded_job_order && ocs_test_order_urgency_is(excluded_job_order, excluded_copy) &&
-         ocs_job_get_urgency<JUR_urg>(excluded_copy) == 2000.0);
-   CHECK(50, "the job order of the maxujobs-excluded job carries the computed template tickets",
-         excluded_job_order && excluded_job_order.get<OR_ja_task_number>() == 7 &&
-         excluded_job_order.get<OR_tickets>() && excluded_job_order.get<OR_tickets>().get<JTIX_tix>() == 50.0);
-   const auto task_order = std::find_if(excluded_orders.begin(), excluded_orders.end(), [](const auto order) {
-      return order.template get<OR_type>() == ORT_ptickets && order.template get<OR_ja_task_number>() == 2;
-   });
-   CHECK(51, "the enrolled task of the maxujobs-excluded job gets its computed pending tickets",
-         task_order != excluded_orders.end() && (*task_order).get<OR_tickets>() &&
-         (*task_order).get<OR_tickets>().get<JTIX_tix>() == 300.0 && !(*task_order).get<OR_urgency>());
+   OcsTestSplits(const OcsTestSplits &) = delete;
+   OcsTestSplits &operator=(const OcsTestSplits &) = delete;
 
-   const auto instances_job_order = std::find_if(instances_orders.begin(), instances_orders.end(),
-                                                 [](const auto order) { return order.template get<OR_urgency>(); });
-   CHECK(52, "the max_aj_instances-excluded job is reset: a clear order for its task, urgency and template 0",
-         has(instances_orders, ORT_clear_pri_info) && instances_job_order != instances_orders.end() &&
-         ocs_test_order_urgency_is(*instances_job_order, {}) && ocs_test_order_tickets_zero(*instances_job_order));
-}
+   /**
+    * @brief Add a copy of a job to a split list
+    * @param split the split, one of the SPLIT_* values
+    * @param job the job; the split list gets a copy of it
+    * @return the copy in the split list
+    */
+   ocs::tom::Element<ocs::tom::JB>
+   add(const int split, const ocs::tom::ElementPtr<ocs::tom::JB> &job) {
+      if (!storage_[split]) {
+         storage_[split] = ocs::tom::ListPtr<ocs::tom::JB>::create_like("split", *job);
+      }
+      return storage_[split]->push_back(job->clone());
+   }
 
-/**
- * @brief Install a scheduler configuration with the defaults and the given `report_pjob_tickets`
- * @param report_pjob_tickets the value of `report_pjob_tickets`
- * @return true if the configuration was accepted; it is a new configuration then
- */
-static bool
-ocs_test_set_report_pjob_tickets(const bool report_pjob_tickets) {
-   auto config = ocs::tom::ListPtr<ocs::tom::SC>::create("schedd config list");
-   config->push_back(sconf_create_default()).set<SC_report_pjob_tickets>(report_pjob_tickets);
-   ocs::tom::ListPtr<ocs::tom::AN> answer_list;
-   return sconf_set_config(config, &answer_list) && sconf_get_report_pjob_tickets() == report_pjob_tickets;
-}
+   /**
+    * @brief Build the priority orders of one run over the split lists
+    * @param lists all the lists of the run; only the queue list is read
+    * @return the orders of the run
+    */
+   order_t
+   build(scheduler_all_data_t &lists) {
+      order_t orders = ORDER_INIT;
+      ocs_sched_build_priority_orders(&lists, lists_.data(), &orders);
+      return orders;
+   }
+
+private:
+   std::array<ocs::tom::ListPtr<ocs::tom::JB>, SPLIT_LAST> storage_;   ///< the split lists
+   std::array<ocs::tom::ListPtr<ocs::tom::JB> *, SPLIT_LAST> lists_{}; ///< the split lists by SPLIT_* value
+};
 
 /**
  * @brief The type and task number of every order of one job, in the order of the list
@@ -922,12 +885,107 @@ ocs_test_order_shape(const order_t &orders, const uint32_t job_number) {
 }
 
 /**
- * @brief The orders of a run for the split of a maxujobs-excluded job with `report_pjob_tickets` false: the same
- *        as for a pending job, a reset once after the configuration change and nothing afterwards [T53–T56]
+ * @brief The job order of one job in the orders of a run: the ORT_ptickets order that carries the urgency
+ * @param orders the orders of a run
+ * @param job_number the job
+ * @return the order; empty if the job has none
+ */
+static ocs::tom::ConstElement<ocs::tom::OR>
+ocs_test_job_order(const order_t &orders, const uint32_t job_number) {
+   if (orders.pendingOrderList) {
+      for (const auto order : ocs::tom::ConstList<ocs::tom::OR>(*orders.pendingOrderList)) {
+         if (order.get<OR_job_number>() == job_number && order.get<OR_type>() == ORT_ptickets &&
+             order.get<OR_urgency>()) {
+            return order;
+         }
+      }
+   }
+   return {};
+}
+
+/**
+ * @brief Whether the orders of a job in a run are the reset of a job with the enrolled idle task 2: a clear
+ *        order for the task and a job order with the urgency and the template tickets 0
+ * @param orders the orders of a run
+ * @param job_number the job
+ * @return true if the job got exactly these orders
+ */
+static bool
+ocs_test_is_reset_of_task_2(const order_t &orders, const uint32_t job_number) {
+   const std::vector<std::pair<std::uint32_t, std::uint32_t>> expected{{ORT_clear_pri_info, 2}, {ORT_ptickets, 0}};
+   const auto job_order = ocs_test_job_order(orders, job_number);
+   return ocs_test_order_shape(orders, job_number) == expected && ocs_test_order_urgency_is(job_order, {}) &&
+          ocs_test_order_tickets_zero(job_order);
+}
+
+/**
+ * @brief The orders of a run for the splits of a maxujobs-excluded job and a max_aj_instances-excluded job: both
+ *        are reset, the maxujobs-excluded one also when its copy shows 0 [T48–T52, T57]
  *
- * With `report_pjob_tickets` false the pending tickets and the urgency of queued jobs are not reported. The run
- * right after the configuration change resets them: a clear order for each enrolled task and a job order with
- * the values 0; later runs order nothing for them.
+ * A job excluded by maxujobs is not dispatched; as in 9.1 its urgency and template tickets are reset to 0
+ * although the run computed them. Its enrolled idle tasks are reset as well, like those of a held job (CS-3279).
+ * The job is split off after the ticket and urgency calculation, so its copy holds computed values and not the
+ * qmaster state: the reset goes out in every run. A job excluded by max_aj_instances was not computed in this run,
+ * its copy holds the qmaster state.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_excluded_splits() {
+   scheduler_all_data_t lists;
+   lists.queue_list = ocs::tom::ListPtr<ocs::tom::QU>::create("queues");
+
+   OcsTestSplits splits;
+   splits.add(SPLIT_PENDING_EXCLUDED, ocs_test_pending_split(JOB_ID, 2000.0));
+   splits.add(SPLIT_PENDING_EXCLUDED_INSTANCES, ocs_test_pending_split(JOB_ID + 1, 3000.0));
+   const auto orders = splits.build(lists);
+
+   const auto excluded_shape = ocs_test_order_shape(orders, JOB_ID);
+   CHECK(48, "the maxujobs-excluded job gets no pending tickets for its enrolled task",
+         std::none_of(excluded_shape.begin(), excluded_shape.end(),
+                      [](const auto &order) { return order.first == ORT_ptickets && order.second == 2; }));
+   const auto excluded_job_order = ocs_test_job_order(orders, JOB_ID);
+   CHECK(49, "the maxujobs-excluded job gets one job order with the urgency 0",
+         excluded_job_order && ocs_test_order_urgency_is(excluded_job_order, {}));
+   CHECK(50, "the job order of the maxujobs-excluded job resets the template tickets, with task number 0",
+         excluded_job_order && excluded_job_order.get<OR_ja_task_number>() == 0 &&
+         ocs_test_order_tickets_zero(excluded_job_order));
+   CHECK(51, "the enrolled idle task of the maxujobs-excluded job gets a clear order, as a held one does",
+         ocs_test_is_reset_of_task_2(orders, JOB_ID));
+   CHECK(52, "the max_aj_instances-excluded job is reset: a clear order for its task, urgency and template 0",
+         ocs_test_is_reset_of_task_2(orders, JOB_ID + 1));
+
+   // the copy shows 0, which says nothing about the values qmaster holds
+   OcsTestSplits zero_splits;
+   const auto zero = ocs_test_pending_split(JOB_ID, 2000.0);
+   ocs_job_clear_urgency(*zero);
+   ocs_ja_task_clear_tickets(zero->get<JB_ja_template>().front());
+   ocs_ja_task_clear_tickets(zero->get<JB_ja_tasks>().front());
+   zero_splits.add(SPLIT_PENDING_EXCLUDED, zero);
+   CHECK(57, "a maxujobs-excluded job whose copy shows 0 is reset all the same",
+         ocs_test_is_reset_of_task_2(zero_splits.build(lists), JOB_ID));
+}
+
+/**
+ * @brief Install a scheduler configuration with the defaults and the given `report_pjob_tickets`
+ * @param report_pjob_tickets the value of `report_pjob_tickets`
+ * @return true if the configuration was accepted; it is a new configuration then
+ */
+static bool
+ocs_test_set_report_pjob_tickets(const bool report_pjob_tickets) {
+   auto config = ocs::tom::ListPtr<ocs::tom::SC>::create("schedd config list");
+   config->push_back(sconf_create_default()).set<SC_report_pjob_tickets>(report_pjob_tickets);
+   ocs::tom::ListPtr<ocs::tom::AN> answer_list;
+   return sconf_set_config(config, &answer_list) && sconf_get_report_pjob_tickets() == report_pjob_tickets;
+}
+
+/**
+ * @brief The orders of a run for the split of a maxujobs-excluded job with `report_pjob_tickets` false: the reset
+ *        in every run, while a pending job is reset once after the configuration change [T53–T56]
+ *
+ * With `report_pjob_tickets` false the pending tickets and the urgency of queued jobs are not reported; the run
+ * right after the configuration change resets them once. A job excluded by maxujobs is reset in every run as with
+ * `report_pjob_tickets` true, as in 9.1; qmaster sends events only for values that change.
  *
  * @return nothing; CHECK records the results
  */
@@ -942,49 +1000,98 @@ test_excluded_split_without_pjob_tickets() {
    scheduler_all_data_t lists;
    lists.queue_list = ocs::tom::ListPtr<ocs::tom::QU>::create("queues");
 
-   std::array<ocs::tom::ListPtr<ocs::tom::JB>, SPLIT_LAST> split_storage;
-   ocs::tom::ListPtr<ocs::tom::JB> *splitted_job_lists[SPLIT_LAST];
-   for (int split = SPLIT_FIRST; split < SPLIT_LAST; split++) {
-      splitted_job_lists[split] = &split_storage[split];
-   }
-   const auto excluded = ocs_test_pending_split(JOB_ID, 2000.0);
-   split_storage[SPLIT_PENDING_EXCLUDED] = ocs::tom::ListPtr<ocs::tom::JB>::create_like("excluded", *excluded);
-   split_storage[SPLIT_PENDING_EXCLUDED]->push_back(excluded->clone());
-   const auto pending = ocs_test_pending_split(PENDING_JOB_ID, 2000.0);
-   split_storage[SPLIT_PENDING] = ocs::tom::ListPtr<ocs::tom::JB>::create_like("pending", *pending);
-   split_storage[SPLIT_PENDING]->push_back(pending->clone());
+   OcsTestSplits splits;
+   splits.add(SPLIT_PENDING_EXCLUDED, ocs_test_pending_split(JOB_ID, 2000.0));
+   splits.add(SPLIT_PENDING, ocs_test_pending_split(PENDING_JOB_ID, 2000.0));
 
    // the run right after the configuration change
-   order_t reset_orders = ORDER_INIT;
-   ocs_sched_build_priority_orders(&lists, splitted_job_lists, &reset_orders);
-   const auto excluded_shape = ocs_test_order_shape(reset_orders, JOB_ID);
-   const std::vector<std::pair<std::uint32_t, std::uint32_t>> expected_shape{{ORT_clear_pri_info, 2},
-                                                                             {ORT_ptickets, 0}};
-   CHECK(54, "after the change the maxujobs-excluded job gets the orders of the pending job",
-         excluded_shape == ocs_test_order_shape(reset_orders, PENDING_JOB_ID));
-   ocs::tom::ConstElement<ocs::tom::OR> job_order;
-   if (reset_orders.pendingOrderList) {
-      for (const auto order : ocs::tom::ConstList<ocs::tom::OR>(*reset_orders.pendingOrderList)) {
-         if (order.get<OR_job_number>() == JOB_ID && order.get<OR_type>() == ORT_ptickets) {
-            job_order = order;
-         }
-      }
-   }
-   CHECK(55, "they are a reset: a clear order for the enrolled task, a job order with urgency and template 0",
-         excluded_shape == expected_shape && ocs_test_order_urgency_is(job_order, {}) &&
-         ocs_test_order_tickets_zero(job_order));
+   const auto reset_orders = splits.build(lists);
+   CHECK(54, "after the change the pending job is reset: a clear order for the task, urgency and template 0",
+         ocs_test_is_reset_of_task_2(reset_orders, PENDING_JOB_ID));
+   CHECK(55, "after the change the maxujobs-excluded job is reset the same way",
+         ocs_test_is_reset_of_task_2(reset_orders, JOB_ID));
 
    // a later run with the same configuration
    sconf_reset_new_config();
-   order_t later_orders = ORDER_INIT;
-   ocs_sched_build_priority_orders(&lists, splitted_job_lists, &later_orders);
-   CHECK(56, "a later run orders nothing for the maxujobs-excluded job, like for the pending job",
-         ocs_test_order_shape(later_orders, JOB_ID).empty() &&
-         ocs_test_order_shape(later_orders, PENDING_JOB_ID).empty());
+   const auto later_orders = splits.build(lists);
+   CHECK(56, "a later run orders nothing for the pending job and the reset again for the maxujobs-excluded job",
+         ocs_test_order_shape(later_orders, PENDING_JOB_ID).empty() &&
+         ocs_test_is_reset_of_task_2(later_orders, JOB_ID));
 
    // the other scenarios rely on the default configuration
    ocs_test_set_report_pjob_tickets(true);
    sconf_reset_new_config();
+}
+
+/**
+ * @brief A rescheduled job put on hold: the stale tickets of its enrolled task are reset, not only the urgency
+ *        and the template (CS-3279) [T58–T59]
+ *
+ * After `qmod -rj` the task of the job stays enrolled, idle and with the tickets it had while running. 9.1 reset
+ * only the urgency and the template of a held job and left these tickets in place, so `qstat -ext` showed them.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_rescheduled_held_task() {
+   scheduler_all_data_t lists;
+   lists.queue_list = ocs::tom::ListPtr<ocs::tom::QU>::create("queues");
+
+   // a job that is not an array job: task 2 only, rescheduled, with the tickets it had while running
+   const auto held = ocs_test_split_copy(1000.0);
+   const auto task = held->get<JB_ja_tasks>().front();
+   task.set<JAT_status>(JIDLE);
+   ocs_ja_task_set_tickets<JTIX_tix>(task, 1000.0);
+   ocs_ja_task_set_tickets<JTIX_ntix>(task, 1.0);
+   ocs_ja_task_set_tickets<JTIX_prio>(task, 0.56);
+
+   OcsTestSplits splits;
+   splits.add(SPLIT_HOLD, held);
+   const auto orders = splits.build(lists);
+   const auto shape = ocs_test_order_shape(orders, JOB_ID);
+   CHECK(58, "the enrolled task of the held job gets a clear order",
+         std::find(shape.begin(), shape.end(), std::pair<std::uint32_t, std::uint32_t>(ORT_clear_pri_info, 2)) !=
+                 shape.end());
+   CHECK(59, "the held job is reset: the clear order for its task, urgency and template 0",
+         ocs_test_is_reset_of_task_2(orders, JOB_ID));
+}
+
+/**
+ * @brief An array job with one running task and the other tasks held back by maxujobs or on hold: the job keeps
+ *        the urgency computed for the running task (CS-3280) [T60–T61]
+ *
+ * The urgency belongs to the job. 9.1 reset it for a job with any held back or held task, so `qstat -urg` showed
+ * 0 also for the running task. The template, from which the held back tasks are enrolled later, is reset.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_running_task_keeps_urgency() {
+   scheduler_all_data_t lists;
+   lists.queue_list = ocs::tom::ListPtr<ocs::tom::QU>::create("queues");
+
+   // the split of the running task 2, and the split of the tasks 8 and 9 that are not enrolled yet
+   const auto running = ocs_test_split_copy(1000.0);
+   const auto rest = ocs_test_pending_split(JOB_ID, 2000.0);
+   rest->get<JB_ja_tasks>().erase(rest->get<JB_ja_tasks>().front());
+
+   for (const int split : {SPLIT_PENDING_EXCLUDED, SPLIT_HOLD}) {
+      OcsTestSplits splits;
+      const auto running_copy = splits.add(SPLIT_RUNNING, running);
+      splits.add(split, rest);
+      const auto orders = splits.build(lists);
+      const auto job_order = ocs_test_job_order(orders, JOB_ID);
+      const std::vector<std::pair<std::uint32_t, std::uint32_t>> only_job_order{{ORT_ptickets, 0}};
+      const bool kept = ocs_test_order_shape(orders, JOB_ID) == only_job_order &&
+                        ocs_test_order_urgency_is(job_order, running_copy) &&
+                        ocs_job_get_urgency<JUR_urg>(running_copy) == 1000.0 && ocs_test_order_tickets_zero(job_order);
+      if (split == SPLIT_PENDING_EXCLUDED) {
+         CHECK(60, "running task and tasks held back by maxujobs: one job order with the running urgency, the "
+                   "template reset", kept);
+      } else {
+         CHECK(61, "running task and held tasks: one job order with the running urgency, the template reset", kept);
+      }
+   }
 }
 
 // ---------------------------------------------------------------------------
@@ -1083,20 +1190,32 @@ main(int argc, char *argv[]) {
         "reset the split with IfSet", "take the resets over as qmaster does", "reset the split again"},
        "one clear order and one job order, all three events, then no reset any more",
        {}, {45, 46, 47}, test_priority_reset_invisible_remainder},
-      {"TIXORD-15", "jobs excluded by maxujobs keep their computed values (CS-913)",
-       "a job excluded by maxujobs is split off after the ticket and urgency calculation and goes into the final "
-       "state like a pending job; a job excluded by max_aj_instances was not computed and is reset",
+      {"TIXORD-15", "jobs excluded by maxujobs are reset (CS-913, CS-3279)",
+       "a job excluded by maxujobs is reset as in 9.1, its enrolled idle tasks as those of a held job, in every "
+       "run; a job excluded by max_aj_instances was not computed and is reset",
        {"build the split lists of a run with a maxujobs-excluded and a max_aj_instances-excluded job",
-        "build the priority orders of the run"},
-       "the maxujobs-excluded job gets its urgency, template and task tickets and no reset; the other one is reset",
-       {}, {48, 49, 50, 51, 52}, test_excluded_splits},
+        "build the priority orders of the run", "build them for a maxujobs-excluded job whose copy shows 0"},
+       "both jobs get a clear order for the enrolled task and a job order with urgency and template 0, also when "
+       "the copy shows 0",
+       {}, {48, 49, 50, 51, 52, 57}, test_excluded_splits},
       {"TIXORD-16", "jobs excluded by maxujobs without reported pending tickets (CS-913)",
-       "with report_pjob_tickets false a job excluded by maxujobs gets the orders of a pending job: a reset once "
-       "after the configuration change, nothing in later runs",
+       "with report_pjob_tickets false a pending job is reset once after the configuration change, a job excluded "
+       "by maxujobs in every run",
        {"install a scheduler configuration with report_pjob_tickets false",
         "build the priority orders of a run with a maxujobs-excluded and a pending job",
         "build them again in a later run"},
-       "the same orders for both jobs: a clear order and a job order with zeros, then none",
+       "both jobs are reset after the change; later only the maxujobs-excluded job",
        {}, {53, 54, 55, 56}, test_excluded_split_without_pjob_tickets},
+      {"TIXORD-17", "a rescheduled and held job loses the tickets of its task (CS-3279)",
+       "qmod -rj leaves the task enrolled with the tickets it had while running; qhold must reset them",
+       {"build a held split of a job whose idle task has tickets", "build the priority orders of the run"},
+       "a clear order for the task and a job order with urgency and template 0",
+       {}, {58, 59}, test_rescheduled_held_task},
+      {"TIXORD-18", "a running task keeps the urgency of its array job (CS-3280)",
+       "the other tasks of the array job held back by maxujobs or on hold do not reset the job's urgency",
+       {"build a running split and a maxujobs-excluded split of one array job, build the orders",
+        "the same with a hold split"},
+       "one job order with the running urgency and the template reset, no other order",
+       {}, {60, 61}, test_running_task_keeps_urgency},
    });
 }

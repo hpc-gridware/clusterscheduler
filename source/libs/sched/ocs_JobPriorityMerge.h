@@ -30,7 +30,7 @@
  * - a value computed in any split wins: the urgency of a running or pending split, the template tickets of a
  *   pending split;
  * - only a job without a computed value gets the reset to 0, and only if one of its splits asks for it (hold,
- *   wait, error and excluded splits) and the value is not 0 yet.
+ *   wait, error and excluded splits) and the value is not 0 yet, or the split asks for the reset in any case.
  *
  * The merge lives for one scheduling run only. It refers to the job copies of the split lists, which must
  * outlive create_orders().
