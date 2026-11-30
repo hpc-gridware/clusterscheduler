@@ -40,7 +40,6 @@
 #include "sge_tq.h"
 
 
-#include "sge_err.h"
 #include "sge_log.h"
 #include "sge_mtutil.h"
 #include "sge_rmon_macros.h"

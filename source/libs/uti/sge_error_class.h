@@ -36,9 +36,8 @@
 /** @file
  * @brief A collector that accumulates several errors instead of just the last
  *
- * Where `sge_err.h` keeps one error per thread, this keeps a list per
- * object, so a validation pass can report everything that was wrong rather
- * than only the final failure.
+ * Keeps a list of errors per object, so a validation pass can report
+ * everything that was wrong rather than only the final failure.
  *
  * Written in the C "class" idiom that predates the C++ code in this library:
  * the struct carries an opaque handle plus a table of function pointers, and

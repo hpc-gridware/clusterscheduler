@@ -41,7 +41,6 @@
 #include <cstring>
 #include <fnmatch.h>
 
-#include "uti/sge_err.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_thread_ctrl.h"
