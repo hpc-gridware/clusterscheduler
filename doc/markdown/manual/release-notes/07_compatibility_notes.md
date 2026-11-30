@@ -683,5 +683,14 @@ tickets of the template as well, but only with the next modify event of the job.
 the template of a pending job reach a mirror only with the next `sgeE_JOB_MOD`, too.
 *qevent -all* prints the new events; its *-testsuite* and *-trigger* modes do not subscribe them.
 
+## qstat: Jobs Held Back by `maxujobs` Show Their Urgency and Tickets
+
+A pending job of a user who already runs `maxujobs` jobs (see *sched_conf(5)*) is not dispatched. The scheduler
+still calculates the urgency and the tickets of such a job in every scheduling run, but up to 9.1 it reset them
+to 0 afterwards, so *qstat* showed 0 in the `prior` column, for the urgency values (`-urg`), for the normalized
+urgency and tickets (`-pri`) and for the tickets (`-ext`) of these jobs. These jobs now show the values the
+scheduler calculated, like any other pending job. With `report_pjob_tickets` set to `false` they are treated
+like the other pending jobs as well.
+
 [//]: # (Each file has to end with two empty lines)
 

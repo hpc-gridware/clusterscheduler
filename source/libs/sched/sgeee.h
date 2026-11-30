@@ -77,6 +77,10 @@ sge_build_sgeee_orders(scheduler_all_data_t *lists, ocs::tom::List<ocs::tom::JB>
                        order_t *orders, bool update_usage_and_configuration, int seqno, bool update_execd,
                        ocs::JobPriorityMerge *merge);
 
+void
+ocs_sched_build_priority_orders(scheduler_all_data_t *lists, ocs::tom::ListPtr<ocs::tom::JB> *splitted_job_lists[],
+                                order_t *orders);
+
 /* CS-1239 step 5: share-tree compute primitives exposed so the qmaster
  * TET share-tree publish handler can recompute master-sharetree node
  * fields without depending on a scheduler_all_data_t. The scheduler

@@ -57,7 +57,6 @@ namespace ocs {
     */
    enum class PriorityReset : std::uint8_t {
       IfSet,    ///< the enrolled idle tasks and the job, only values that are not 0 in the split copy
-      JobOnly,  ///< only the job's urgency and template, in any case; the enrolled tasks are left alone
       Always    ///< the enrolled idle tasks and the job, in any case
    };
 

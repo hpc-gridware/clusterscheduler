@@ -177,10 +177,10 @@ ocs::JobPriorityMerge::create_orders(ocs::tom::ListPtr<ocs::tom::OR> &or_list,
  * @brief Reset the priority values of a job split that has no computed values in this run
  *
  * The urgency and the template of the job go to the merge, which resets them only if no other split of the
- * job computed them. With ocs::PriorityReset::IfSet and ocs::PriorityReset::Always every enrolled task of the
- * split that is not running gets an ORT_clear_pri_info order, addressed to the task; with IfSet only a task
- * whose tickets are not 0 yet, and the job's urgency and template only if they are not 0 yet: the split copy
- * holds the qmaster state then, the run does not clear it (CS-913).
+ * job computed them. Every enrolled task of the split that is not running gets an ORT_clear_pri_info order,
+ * addressed to the task; with ocs::PriorityReset::IfSet only a task whose tickets are not 0 yet, and the job's
+ * urgency and template only if they are not 0 yet: the split copy holds the qmaster state then, the run does not
+ * clear it (CS-913).
  *
  * @param orders the orders of the run; the reset orders are added to its pending order list and counted
  * @param job the split copy of the job
@@ -192,19 +192,17 @@ ocs_sched_add_priority_reset(order_t *orders, const ocs::tom::ConstElement<ocs::
                              const ocs::PriorityReset mode, ocs::JobPriorityMerge *merge) {
    DENTER(TOP_LAYER);
 
-   if (mode != ocs::PriorityReset::JobOnly) {
-      for (const auto ja_task : job.get<JB_ja_tasks>()) {
-         // a running task keeps its tickets, they come with ORT_tickets
-         if (ja_task.get<JAT_status>() != JIDLE) {
-            continue;
-         }
-         if (mode == ocs::PriorityReset::IfSet && ocs_tickets_are_zero(ja_task.get<JAT_tickets>())) {
-            continue;
-         }
-         sge_create_orders(orders->pendingOrderList, ORT_clear_pri_info, job, ja_task,
-                           ocs::tom::ConstList<ocs::tom::JG>(), false);
-         ocs_order_count_priority(orders->priorityOrders.built, orders->pendingOrderList->back());
+   for (const auto ja_task : job.get<JB_ja_tasks>()) {
+      // a running task keeps its tickets, they come with ORT_tickets
+      if (ja_task.get<JAT_status>() != JIDLE) {
+         continue;
       }
+      if (mode == ocs::PriorityReset::IfSet && ocs_tickets_are_zero(ja_task.get<JAT_tickets>())) {
+         continue;
+      }
+      sge_create_orders(orders->pendingOrderList, ORT_clear_pri_info, job, ja_task,
+                        ocs::tom::ConstList<ocs::tom::JG>(), false);
+      ocs_order_count_priority(orders->priorityOrders.built, orders->pendingOrderList->back());
    }
    if (merge != nullptr) {
       merge->add_reset(job, mode == ocs::PriorityReset::IfSet);
