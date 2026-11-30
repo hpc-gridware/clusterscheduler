@@ -43,6 +43,8 @@
 #include "sgeobj/tom/ocs_tom_ET.h"
 #include "tom/ocs_Element.h"
 
+#include "mir/sge_mirror.h"
+
 sge_callback_result
 job_update_master_list(sge_evc_class_t *evc, sge_object_type type,
                        sge_event_action action,

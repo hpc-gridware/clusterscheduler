@@ -637,6 +637,8 @@ int main(int argc, char *argv[]) {
                   evc->ec_unsubscribe(evc, sgeE_JOB_USAGE);
                   evc->ec_unsubscribe(evc, sgeE_JOB_FINAL_USAGE);
                   evc->ec_unsubscribe(evc, sgeE_JOB_FINISH);
+                  evc->ec_unsubscribe(evc, sgeE_JOB_URGENCY_MOD);
+                  evc->ec_unsubscribe(evc, sgeE_JATASK_TICKETS_MOD);
                /*   evc->ec_unsubscribe(evc, sgeE_JOB_ADD); */
                }
                break;
@@ -730,6 +732,8 @@ static void qevent_testsuite_mode(sge_evc_class_t *&evc) {
    // There are some JOB events we are not interested in.
    evc->ec_unsubscribe(evc, sgeE_JOB_USAGE);
    evc->ec_unsubscribe(evc, sgeE_JOB_FINAL_USAGE);
+   evc->ec_unsubscribe(evc, sgeE_JOB_URGENCY_MOD);
+   evc->ec_unsubscribe(evc, sgeE_JATASK_TICKETS_MOD);
 
    // We want a 5-second event delivery interval.
    evc->ec_set_edtime(evc, 5);

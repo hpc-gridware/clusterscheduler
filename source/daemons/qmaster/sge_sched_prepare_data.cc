@@ -425,6 +425,8 @@ sge_process_global_config_event([[maybe_unused]] sge_evc_class_t *evc, [[maybe_u
 
 /** @brief React to a job change once the mirror has applied it
  *
+ * The priority data events (sgeE_JOB_URGENCY_MOD, sgeE_JATASK_TICKETS_MOD) need no reaction.
+ *
  * @param evc the event client
  * @param type the object type the event is about
  * @param action what happened to it
@@ -437,6 +439,14 @@ sge_process_job_event_after([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unuse
                             const sge_event_action action, const ocs::tom::ConstElement<ocs::tom::ET> event,
                             [[maybe_unused]] void *clientdata) {
    DENTER(TOP_LAYER);
+
+   // the priority data events change a sub-object the mirror applied already; the job may be unknown (CS-913)
+   if (action == SGE_EMA_MOD) {
+      if (const uint32_t event_type = event.get<ET_type>();
+          event_type == sgeE_JOB_URGENCY_MOD || event_type == sgeE_JATASK_TICKETS_MOD) {
+         DRETURN(SGE_EMA_OK);
+      }
+   }
 
    uint32_t job_id = 0;
    ocs::tom::Element<ocs::tom::JB> job;

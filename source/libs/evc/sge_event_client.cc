@@ -341,6 +341,8 @@
  * | `sgeE_HGROUP_ADD` | a host group was added |
  * | `sgeE_HGROUP_DEL` | a host group was deleted |
  * | `sgeE_HGROUP_MOD` | a host group was changed |
+ * | `sgeE_JOB_URGENCY_MOD` | the urgency of a job changed (JUR, job number) |
+ * | `sgeE_JATASK_TICKETS_MOD` | the tickets of an array task changed (JTIX, job and task number) |
  *
  * This list grows as further event situations are identified and interfaced.
  *

@@ -52,6 +52,8 @@
 #include "sgeobj/tom/ocs_tom_CT.h"
 #include "sgeobj/tom/ocs_tom_JAT.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
+#include "sgeobj/tom/ocs_tom_JTIX.h"
+#include "sgeobj/tom/ocs_tom_JUR.h"
 #include "sgeobj/tom/ocs_tom_SME.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
@@ -63,6 +65,101 @@
 #include "mir/sge_pe_task_mirror.h"
 
 static bool job_update_master_list_usage(ocs::tom::List<ocs::tom::JB> job_list, ocs::tom::Element<ocs::tom::ET> event);
+
+/**
+ * @brief Take the sub-object out of the event of a priority data event (sgeE_JOB_URGENCY_MOD,
+ *        sgeE_JATASK_TICKETS_MOD)
+ *
+ * The event carries a list with one element, the new sub-object. It is taken out of the event's list, which
+ * stays in the event and is freed with it. An event without objects gives no sub-object: the values read 0
+ * then (CS-913).
+ *
+ * @tparam T the object type of the sub-object, JUR or JTIX
+ * @param event the event (ET)
+ * @return the sub-object, free and owned by the caller; empty if the event carried none
+ */
+template <ocs::tom::ObjectType T>
+static ocs::tom::ElementPtr<T>
+ocs_job_mirror_take_event_object(const ocs::tom::Element<ocs::tom::ET> event) {
+   const auto objects = ocs_mirror_event_objects<T>(event);
+   if (!objects || objects.empty()) {
+      return {};
+   }
+   return objects.extract(objects.front());
+}
+
+/**
+ * @brief Apply an sgeE_JOB_URGENCY_MOD event: exchange the urgency sub-object (JB_urgency) of a job in place
+ *
+ * The job stays where it is in the master list, only its sub-object is replaced. Nothing else of the job
+ * changes. A job the mirror does not hold, e.g. one a where clause of the client left out, and a job reduced to
+ * fields without JB_urgency are no error: the event is dropped (CS-913).
+ *
+ * @param job the job the event is addressed to, from the master list; may be empty
+ * @param event the event (ET); its sub-object (JUR) is taken over into the job
+ * @return always SGE_EMA_OK
+ */
+static sge_callback_result
+ocs_job_mirror_update_urgency(const ocs::tom::Element<ocs::tom::JB> job, const ocs::tom::Element<ocs::tom::ET> event) {
+   DENTER(TOP_LAYER);
+
+   if (!job || !job.has<JB_urgency>()) {
+      DPRINTF("dropping urgency event for job " sge_u32 " the mirror does not hold\n", event.get<ET_intkey>());
+      DRETURN(SGE_EMA_OK);
+   }
+
+   // the old sub-object is freed with the replacement
+   job.set<JB_urgency>(ocs_job_mirror_take_event_object<ocs::tom::JUR>(event));
+
+   DRETURN(SGE_EMA_OK);
+}
+
+/**
+ * @brief Apply an sgeE_JATASK_TICKETS_MOD event: exchange the tickets sub-object (JAT_tickets) of an array task
+ *        or of the job's template in place
+ *
+ * The event carries the real task number, also when qmaster stored the values in the template of a pending
+ * job. The same rule as for the ticket orders in qmaster applies: if the job holds the task enrolled, the task
+ * gets the sub-object, otherwise the template (JB_ja_template); a task number 0 always addresses the template.
+ * Nothing else of the job or the task changes. A job, task or template the mirror does not hold, or one reduced
+ * to fields without JAT_tickets, is no error: the event is dropped (CS-913). A job reduced to fields without
+ * JB_ja_tasks drops every event for a task number other than 0, because the task may be enrolled: the template
+ * is not touched then.
+ *
+ * @param job the job the event is addressed to, from the master list; may be empty
+ * @param event the event (ET); its sub-object (JTIX) is taken over into the task or the template
+ * @return always SGE_EMA_OK
+ */
+static sge_callback_result
+ocs_job_mirror_update_tickets(const ocs::tom::Element<ocs::tom::JB> job, const ocs::tom::Element<ocs::tom::ET> event) {
+   DENTER(TOP_LAYER);
+
+   const uint32_t ja_task_id = event.get<ET_intkey2>();
+   ocs::tom::Element<ocs::tom::JAT> target;
+   // without JB_ja_tasks the mirror cannot tell an enrolled task from one that is not: the template is not
+   // touched then, an enrolled task must never overwrite it
+   if (job && (ja_task_id == 0 || job.has<JB_ja_tasks>())) {
+      if (ja_task_id != 0) {
+         target = job_search_task(job, nullptr, ja_task_id);
+      }
+      if (!target && job.has<JB_ja_template>()) {
+         if (const auto templates = job.get<JB_ja_template>(); templates && !templates.empty()) {
+            target = templates.front();
+         }
+      }
+   }
+
+   if (!target || !target.has<JAT_tickets>()) {
+      DPRINTF("dropping tickets event for task " sge_u32 "." sge_u32 " the mirror does not hold\n",
+              event.get<ET_intkey>(), ja_task_id);
+      DRETURN(SGE_EMA_OK);
+   }
+
+   // the old sub-object is freed with the replacement
+   target.set<JAT_tickets>(ocs_job_mirror_take_event_object<ocs::tom::JTIX>(event));
+
+   DRETURN(SGE_EMA_OK);
+}
 
 /**
  * @brief Update usage for a jobs tasks
@@ -121,6 +218,9 @@ static bool job_update_master_list_usage(const ocs::tom::List<ocs::tom::JB> job_
  * as they are maintained by separate events.
  * In addition, some scheduler specific attributes, that
  * are only used in scheduler, are not updated.
+ * The priority data events (sgeE_JOB_URGENCY_MOD, sgeE_JATASK_TICKETS_MOD) only exchange the urgency of the job
+ * or the tickets of one of its tasks or its template, see ocs_job_mirror_update_urgency() and
+ * ocs_job_mirror_update_tickets().
  *
  * @param evc the event client the event arrived on
  * @param type event type
@@ -151,6 +251,14 @@ job_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused]] c
 
    if (action == SGE_EMA_MOD) {
       uint32_t event_type = event.get<ET_type>();
+
+      // the priority data events change one sub-object in place; an unknown job is no error for them
+      if (event_type == sgeE_JOB_URGENCY_MOD) {
+         DRETURN(ocs_job_mirror_update_urgency(job, event));
+      }
+      if (event_type == sgeE_JATASK_TICKETS_MOD) {
+         DRETURN(ocs_job_mirror_update_tickets(job, event));
+      }
 
       if (!job) {
          ERROR(MSG_JOB_CANTFINDJOBFORUPDATEIN_SS, job_get_id_string(job_id, 0, nullptr, &id_dstring),

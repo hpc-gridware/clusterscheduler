@@ -572,6 +572,22 @@ sge_mirror_error sge_mirror_subscribe(sge_evc_class_t *evc, sge_object_type type
    DRETURN(ret);
 }
 
+/**
+ * @brief Subscribe the events of one object type and register its callbacks
+ *
+ * The worker of sge_mirror_subscribe() for one object type: subscribes every event the type is mirrored with,
+ * for jobs also the usage, finish and priority data events (CS-913), and sets the where and what of the events
+ * that take them.
+ *
+ * @param evc the event client
+ * @param type the object type, not SGE_TYPE_ALL
+ * @param callback_before the component's callback before mirroring, or nullptr
+ * @param callback_after the component's callback after mirroring, or nullptr
+ * @param client_data data passed to the callbacks
+ * @param where the where clause for the events of the type, or nullptr
+ * @param what the fields the events of the type carry, or nullptr for all
+ * @return SGE_EM_OK or an error code
+ */
 static sge_mirror_error
 sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mirror_callback callback_before,
                               sge_mirror_callback callback_after, void *client_data, const ocs::tom::WhereData *where,
@@ -675,6 +691,9 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_JOB_USAGE);
          evc->ec_subscribe(evc, sgeE_JOB_FINAL_USAGE);
          evc->ec_subscribe(evc, sgeE_JOB_FINISH);
+         // the urgency of a job and the tickets of its tasks or its template (CS-913)
+         evc->ec_subscribe(evc, sgeE_JOB_URGENCY_MOD);
+         evc->ec_subscribe(evc, sgeE_JATASK_TICKETS_MOD);
          break;
       case SGE_TYPE_JOB_SCHEDD_INFO:
          evc->ec_subscribe(evc, sgeE_JOB_SCHEDD_INFO_LIST);
@@ -918,6 +937,16 @@ sge_mirror_error sge_mirror_unsubscribe(sge_evc_class_t *evc, sge_object_type ty
    DRETURN(ret);
 }
 
+/**
+ * @brief Unsubscribe the events of one object type and remove its callbacks
+ *
+ * The worker of sge_mirror_unsubscribe() for one object type, the counterpart of
+ * sge_mirror_subscribe_internal().
+ *
+ * @param evc the event client
+ * @param type the object type, not SGE_TYPE_ALL
+ * @return SGE_EM_OK or an error code
+ */
 static sge_mirror_error
 sge_mirror_unsubscribe_internal(sge_evc_class_t *evc, sge_object_type type) {
    DENTER(TOP_LAYER);
@@ -978,6 +1007,8 @@ sge_mirror_unsubscribe_internal(sge_evc_class_t *evc, sge_object_type type) {
          evc->ec_unsubscribe(evc, sgeE_JOB_USAGE);
          evc->ec_unsubscribe(evc, sgeE_JOB_FINAL_USAGE);
          evc->ec_unsubscribe(evc, sgeE_JOB_FINISH);
+         evc->ec_unsubscribe(evc, sgeE_JOB_URGENCY_MOD);
+         evc->ec_unsubscribe(evc, sgeE_JATASK_TICKETS_MOD);
          break;
       case SGE_TYPE_JOB_SCHEDD_INFO:
          evc->ec_unsubscribe(evc, sgeE_JOB_SCHEDD_INFO_LIST);
@@ -1312,6 +1343,9 @@ sge_mirror_process_event_list(sge_evc_class_t *evc, const ocs::tom::List<ocs::to
          case sgeE_JOB_USAGE:
          case sgeE_JOB_FINAL_USAGE:
          case sgeE_JOB_FINISH:
+         // the task tickets are mirrored as a job event: the target may be the template of the job (CS-913)
+         case sgeE_JOB_URGENCY_MOD:
+         case sgeE_JATASK_TICKETS_MOD:
             ret = sge_mirror_process_event(evc, mirror_base, SGE_TYPE_JOB, SGE_EMA_MOD, event);
             break;
          case sgeE_JOB_SCHEDD_INFO_LIST:

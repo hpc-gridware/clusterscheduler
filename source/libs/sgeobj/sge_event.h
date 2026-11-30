@@ -320,6 +320,9 @@ typedef enum {
    sgeE_RL_DEL,                     ///< event role delete
    sgeE_RL_MOD,                     ///< event role modify
 
+   sgeE_JOB_URGENCY_MOD,             ///< event job urgency modify; carries the job's urgency (JUR), CS-913
+   sgeE_JATASK_TICKETS_MOD,          ///< event array task tickets modify; carries the task's tickets (JTIX), CS-913
+
    sgeE_EVENTSIZE                    ///< not an event; the number of values above
 } ev_event;
 
