@@ -298,9 +298,10 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
 
    size = get_pw_buffer_size();
    buffer = sge_malloc(size);
-   pw = sge_getpwnam_r(target_user, &pw_struct, buffer, size);
-   if (!pw) {
-      shepherd_error(1, "can't get password entry for user \"%s\"", target_user);
+   int lookup_error = 0;
+   pw = sge_getpwnam_r(target_user, &pw_struct, buffer, size, &lookup_error);
+   if (pw == nullptr) {
+      shepherd_error_user_lookup(target_user, lookup_error);
    }
 
    umask(022);

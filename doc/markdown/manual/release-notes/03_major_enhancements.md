@@ -1,5 +1,24 @@
 # Major Enhancements
 
+## v9.1.9
+
+### Jobs Rescheduled When the User Lookup Fails
+
+When xxqs_name_sxx_execd starts a job, it looks up the password entry of the job owner. Up to now, every
+failed lookup put the job into error state with the message "Either the user does not exist or NIS error!".
+xxQS_NAMExx now tells the two cases apart:
+
+* **The user does not exist on the execution host.** The job is put into error state, as before. The
+  message says that the user does not exist.
+* **The lookup itself failed**, e.g. because the NIS or LDAP server was not reachable. The job is no longer
+  put into error state. It is rescheduled and can start again once the name service answers. The message
+  and the log of xxqs_name_sxx_execd name the user and the error that the lookup returned.
+
+A lookup that fails because of the name service is retried up to 10 times, one second apart. A lookup of a
+user, group, uid or gid that does not exist is no longer retried and returns at once.
+
+(Available in Open and Gridware Cluster Scheduler.)
+
 ## v9.1.8
 
 ### TLS Encryption with OpenSSL 4

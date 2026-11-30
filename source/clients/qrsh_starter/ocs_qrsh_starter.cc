@@ -738,8 +738,13 @@ static int startJob(char *command, char *wrapper, int noshell)
          size = get_pw_buffer_size();
          buffer = sge_malloc(size);
 
-         if ((pw = sge_getpwnam_r(userName, &pw_struct, buffer, size)) == nullptr) {
-            qrsh_error(MSG_QRSH_STARTER_CANNOTGETUSERINFO_S, strerror(errno));
+         int lookup_error = 0;
+         if ((pw = sge_getpwnam_r(userName, &pw_struct, buffer, size, &lookup_error)) == nullptr) {
+            if (lookup_error != 0) {
+               qrsh_error(MSG_QRSH_STARTER_CANNOTGETUSERINFO_S, strerror(lookup_error));
+            } else {
+               qrsh_error(MSG_SYSTEM_USERDOESNOTEXIST_S, userName);
+            }
             exit(EXIT_FAILURE);
          }
 

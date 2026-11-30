@@ -2765,11 +2765,11 @@ static int start_async_command(const char *descr, char *cmd)
 
    size = get_pw_buffer_size();
    buffer = sge_malloc(size);
-   pw = sge_getpwnam_r(get_conf_val("job_owner"), &pw_struct, buffer, size);
+   int lookup_error = 0;
+   pw = sge_getpwnam_r(get_conf_val("job_owner"), &pw_struct, buffer, size, &lookup_error);
 
-   if (!pw) {
-      shepherd_error(1, "can't get password entry for user \"%s\"",
-                     get_conf_val("job_owner"));
+   if (pw == nullptr) {
+      shepherd_error_user_lookup(get_conf_val("job_owner"), lookup_error);
    }
    /* the getpwnam is only a verification - the result is not used - free it */
    sge_free(&buffer);
@@ -3050,9 +3050,10 @@ static int notify_tasker(u_long32 exit_status)
       job_owner = get_conf_val("job_owner");
       size = get_pw_buffer_size();
       buffer = sge_malloc(size);
-      pw = sge_getpwnam_r(job_owner, &pw_struct, buffer, size);
+      int lookup_error = 0;
+      pw = sge_getpwnam_r(job_owner, &pw_struct, buffer, size, &lookup_error);
       if (pw == nullptr) {
-         shepherd_error(1, "can't get password entry for user \"%s\"", job_owner);
+         shepherd_error_user_lookup(job_owner, lookup_error);
       }
       if (chown(sig_info_file, pw->pw_uid, -1) != 0) {
          dstring ds = DSTRING_INIT;

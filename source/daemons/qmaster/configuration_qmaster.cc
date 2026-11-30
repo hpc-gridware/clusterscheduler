@@ -765,8 +765,16 @@ check_config(lList **alpp, lListElem *conf) {
 
          size = get_pw_buffer_size();
          buffer = sge_malloc(size);
-         if (strcasecmp(value, "none") && !sge_getpwnam_r(value, &pw_struct, buffer, size)) {
-            ERROR(MSG_CONF_GOTINVALIDVALUEXASADMINUSER_S, value);
+         int lookup_error = 0;
+         if (strcasecmp(value, "none") != 0 &&
+             sge_getpwnam_r(value, &pw_struct, buffer, size, &lookup_error) == nullptr) {
+            if (lookup_error != 0) {
+               DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+               ERROR(MSG_CONF_CANTVERIFYADMINUSER_SS, value,
+                     sge_strerror(lookup_error, &dstr_error));
+            } else {
+               ERROR(MSG_CONF_GOTINVALIDVALUEXASADMINUSER_S, value);
+            }
             answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
             sge_free(&buffer);
             DRETURN(STATUS_EEXIST);

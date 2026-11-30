@@ -662,10 +662,19 @@ int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_s
 
    pw_buffer_size = get_pw_buffer_size();
    pw_buffer = sge_malloc(pw_buffer_size);
-   pw = sge_getpwnam_r(lGetString(jep, JB_owner), &pw_struct, pw_buffer, pw_buffer_size);
-   if (!pw) {
-      snprintf(err_str, err_length, MSG_SYSTEM_GETPWNAMFAILED_S, lGetString(jep, JB_owner));
+   int lookup_error = 0;
+   pw = sge_getpwnam_r(lGetString(jep, JB_owner), &pw_struct, pw_buffer, pw_buffer_size,
+                       &lookup_error);
+   if (pw == nullptr) {
       sge_free(&pw_buffer);
+      if (lookup_error != 0) {
+         // the name service failed, e.g. NIS or LDAP not reachable: reschedule the job
+         DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+         snprintf(err_str, err_length, MSG_UIDGID_GETPWNAMFAILED_SS, lGetString(jep, JB_owner),
+                  sge_strerror(lookup_error, &dstr_error));
+         DRETURN(-1);
+      }
+      snprintf(err_str, err_length, MSG_SYSTEM_USERDOESNOTEXIST_S, lGetString(jep, JB_owner));
       DRETURN(-3); /* error only relevant for this user */
    }
 

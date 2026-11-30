@@ -38,7 +38,9 @@
 
 #include <unistd.h>
 
+#include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
+#include "uti/sge_time.h"
 #include "uti/sge_uidgid.h"
 
 #include <sge_rmon_macros.h>
@@ -100,6 +102,192 @@ int check_supplementary_groups() {
    }
    sge_free(&grp_array);
 
+   return ret;
+}
+
+/** @brief A lookup of a missing entry must return faster than this (us), i.e. without a retry. */
+static constexpr u_long64 MAX_NOT_FOUND_LOOKUP_TIME = 500000;
+
+/**
+ * @brief Check the duration of a lookup of a missing entry.
+ *
+ * @param what  description of the lookup for the output
+ * @param start time the lookup started, from sge_get_gmt64()
+ * @return true if the lookup returned without waiting for a retry
+ */
+static bool
+check_lookup_time(const char *what, const u_long64 start) {
+   const u_long64 duration = sge_get_gmt64() - start;
+   printf("%s took " sge_u64 " us\n", what, duration);
+   if (duration > MAX_NOT_FOUND_LOOKUP_TIME) {
+      fprintf(stderr, "%s took " sge_u64 " us, a missing entry must not be retried\n", what,
+              duration);
+      return false;
+   }
+   return true;
+}
+
+/**
+ * @brief Find a uid that has no password entry.
+ *
+ * @param uid receives the uid
+ * @return true if one was found
+ */
+static bool
+find_unused_uid(uid_t *uid) {
+   char buffer[16384];
+   for (uid_t candidate = 2147483000; candidate > 2147482000; candidate--) {
+      struct passwd pw_entry{};
+      struct passwd *pw = nullptr;
+      if (getpwuid_r(candidate, &pw_entry, buffer, sizeof(buffer), &pw) == 0 && pw == nullptr) {
+         *uid = candidate;
+         return true;
+      }
+   }
+   return false;
+}
+
+/**
+ * @brief Find a gid that has no group entry.
+ *
+ * @param gid receives the gid
+ * @return true if one was found
+ */
+static bool
+find_unused_gid(gid_t *gid) {
+   char buffer[16384];
+   for (gid_t candidate = 2147483000; candidate > 2147482000; candidate--) {
+      struct group gr_entry{};
+      struct group *gr = nullptr;
+      if (getgrgid_r(candidate, &gr_entry, buffer, sizeof(buffer), &gr) == 0 && gr == nullptr) {
+         *gid = candidate;
+         return true;
+      }
+   }
+   return false;
+}
+
+/**
+ * @brief Check that the lookup wrappers tell a missing user, group, uid or gid from a lookup error.
+ *
+ * A missing entry must be reported as "does not exist" (lookup error 0, return code 1) and
+ * must not be retried, i.e. each lookup must return without the one second retry pause.
+ * The current user must still be found. A failing name service can not be provoked here,
+ * as it would affect all other processes of the host.
+ *
+ * @return EXIT_SUCCESS or EXIT_FAILURE
+ */
+static int
+check_missing_entries() {
+   int ret = EXIT_SUCCESS;
+
+   char name[MAX_STRING_SIZE];
+   snprintf(name, sizeof(name), "ocs_no_such_user_%d", static_cast<int>(getpid()));
+
+   size_t size = get_pw_buffer_size();
+   char *buffer = sge_malloc(size);
+   struct passwd pw_entry{};
+   struct passwd *pw = nullptr;
+   if (getpwnam_r(name, &pw_entry, buffer, size, &pw) != 0 || pw != nullptr) {
+      printf("skipping the checks of a missing user, %s exists or can't be looked up\n", name);
+   } else {
+      int lookup_error = -1;
+      u_long64 start = sge_get_gmt64();
+      pw = sge_getpwnam_r(name, &pw_entry, buffer, size, &lookup_error);
+      if (pw != nullptr || lookup_error != 0) {
+         fprintf(stderr, "sge_getpwnam_r(%s): expected \"does not exist\", got entry %p, "
+                 "lookup error %d\n", name, static_cast<void *>(pw), lookup_error);
+         ret = EXIT_FAILURE;
+      }
+      if (!check_lookup_time("sge_getpwnam_r() of a missing user", start)) {
+         ret = EXIT_FAILURE;
+      }
+
+      start = sge_get_gmt64();
+      uid_t uid;
+      gid_t gid;
+      int rc = sge_user2uid(name, &uid, &gid, MAX_NIS_RETRIES);
+      if (rc != 1) {
+         fprintf(stderr, "sge_user2uid(%s): expected 1, got %d\n", name, rc);
+         ret = EXIT_FAILURE;
+      }
+      if (!check_lookup_time("sge_user2uid() of a missing user", start)) {
+         ret = EXIT_FAILURE;
+      }
+
+      start = sge_get_gmt64();
+      rc = sge_group2gid(name, &gid, MAX_NIS_RETRIES);
+      if (rc != 1) {
+         fprintf(stderr, "sge_group2gid(%s): expected 1, got %d\n", name, rc);
+         ret = EXIT_FAILURE;
+      }
+      if (!check_lookup_time("sge_group2gid() of a missing group", start)) {
+         ret = EXIT_FAILURE;
+      }
+   }
+
+   uid_t unused_uid;
+   if (find_unused_uid(&unused_uid)) {
+      char user[MAX_STRING_SIZE];
+      const u_long64 start = sge_get_gmt64();
+      const int rc = sge_uid2user(unused_uid, user, sizeof(user), MAX_NIS_RETRIES);
+      if (rc != 1) {
+         fprintf(stderr, "sge_uid2user(" uid_t_fmt "): expected 1, got %d\n", unused_uid, rc);
+         ret = EXIT_FAILURE;
+      }
+      if (!check_lookup_time("sge_uid2user() of a missing uid", start)) {
+         ret = EXIT_FAILURE;
+      }
+   } else {
+      printf("skipping the check of a missing uid, found no unused uid\n");
+   }
+
+   gid_t unused_gid;
+   if (find_unused_gid(&unused_gid)) {
+      char group[MAX_STRING_SIZE];
+      u_long64 start = sge_get_gmt64();
+      int rc = sge_gid2group(unused_gid, group, sizeof(group), MAX_NIS_RETRIES);
+      if (rc != 1) {
+         fprintf(stderr, "sge_gid2group(" gid_t_fmt "): expected 1, got %d\n", unused_gid, rc);
+         ret = EXIT_FAILURE;
+      }
+      if (!check_lookup_time("sge_gid2group() of a missing gid", start)) {
+         ret = EXIT_FAILURE;
+      }
+
+      gid_t last_gid = 0;
+      char *group_name = nullptr;
+      start = sge_get_gmt64();
+      rc = sge_gid2group(unused_gid, &last_gid, &group_name, MAX_NIS_RETRIES);
+      if (rc != 1 || group_name != nullptr) {
+         fprintf(stderr, "cached sge_gid2group(" gid_t_fmt "): expected 1, got %d\n", unused_gid,
+                 rc);
+         ret = EXIT_FAILURE;
+      }
+      if (!check_lookup_time("cached sge_gid2group() of a missing gid", start)) {
+         ret = EXIT_FAILURE;
+      }
+      sge_free(&group_name);
+   } else {
+      printf("skipping the check of a missing gid, found no unused gid\n");
+   }
+
+   // the current user must still be found
+   char user[MAX_STRING_SIZE];
+   if (sge_uid2user(getuid(), user, sizeof(user), MAX_NIS_RETRIES) != 0) {
+      fprintf(stderr, "sge_uid2user(" uid_t_fmt ") failed for the current user\n", getuid());
+      ret = EXIT_FAILURE;
+   } else {
+      int lookup_error = -1;
+      pw = sge_getpwnam_r(user, &pw_entry, buffer, size, &lookup_error);
+      if (pw == nullptr || lookup_error != 0 || pw->pw_uid != getuid()) {
+         fprintf(stderr, "sge_getpwnam_r(%s) did not find the current user, lookup error %d\n",
+                 user, lookup_error);
+         ret = EXIT_FAILURE;
+      }
+   }
+
+   sge_free(&buffer);
    return ret;
 }
 
@@ -194,6 +382,9 @@ int main(int argc, char *argv[]) {
    int ret = check_get_buffer_size();
    if (ret == EXIT_SUCCESS) {
       ret = check_supplementary_groups();
+   }
+   if (ret == EXIT_SUCCESS) {
+      ret = check_missing_entries();
    }
    return ret;
 }

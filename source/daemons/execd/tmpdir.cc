@@ -164,9 +164,14 @@ int sge_remove_tmpdir(const char *dir, const char *job_owner, u_long32 jobid, u_
    std::vector<std::string> aside;
    uid_t owner_uid;
    sge_dstring_clear(&err_str);
-   if (job_owner == nullptr || sge_user2uid(job_owner, &owner_uid, nullptr, MAX_NIS_RETRIES) != 0) {
+   const int lookup = job_owner == nullptr ? 1 :
+                      sge_user2uid(job_owner, &owner_uid, nullptr, MAX_NIS_RETRIES);
+   if (lookup != 0) {
       // without the owner's uid a live directory of the owner cannot be told apart, keep everything
-      ERROR(MSG_SYSTEM_GETPWNAMFAILED_S, job_owner != nullptr ? job_owner : "");
+      // a failed lookup (2) has already been logged by sge_user2uid()
+      if (lookup == 1) {
+         ERROR(MSG_SYSTEM_USERDOESNOTEXIST_S, job_owner != nullptr ? job_owner : "");
+      }
       ret = -1;
    } else if (ocs_moved_aside_paths(tmpstr, owner_uid, aside, &err_str) != 0) {
       ERROR(SFNMAX, err_str_buffer);
