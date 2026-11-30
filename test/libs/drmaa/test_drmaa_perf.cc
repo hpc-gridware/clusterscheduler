@@ -43,6 +43,7 @@
 #include <pthread.h>
 
 #include <ctime>
+#include <vector>
 #include <sys/types.h>
 #include <sys/time.h>
 
@@ -64,8 +65,8 @@ const char *native_spec = "-w n";   ///< the native specification every job carr
 char *job_path = nullptr;   ///< the job to submit
 char **job_args = nullptr;  ///< its arguments
 
-char *scenario = nullptr;   ///< which submission pattern to run
-char *site_b = nullptr;     ///< the second cluster, for the cross-site scenarios
+const char *scenario = nullptr;   ///< which submission pattern to run; points into argv
+const char *site_b = nullptr;     ///< the second cluster, for the cross-site scenarios; points into argv
 
 drmaa_job_template_t *jt;   ///< the template every job is submitted from
 /** @} */
@@ -100,6 +101,13 @@ static void usage() {
  */
 #define DELTA_SECONDS(t1, t2) (((double)t2.tv_sec - (double)t1.tv_sec) + ((double)t2.tv_usec - (double)t1.tv_usec)/1000000)
 
+/**
+ * @brief Submit jobs through DRMAA, optionally wait for them, and print how long it took
+ *
+ * @param argc the number of arguments
+ * @param argv the options (see usage()), then the job and its arguments
+ * @return 0 on success, 1 on a usage or DRMAA error
+ */
 int main(int argc, char *argv[]) {
    char diagnosis[DRMAA_ERROR_STRING_BUFFER];
    char *s, jobid[100];
@@ -191,7 +199,7 @@ int main(int argc, char *argv[]) {
             usage();
             return 1;
          }
-         scenario = strdup(argv[i]);
+         scenario = argv[i];
         
          s++;
          if (strcmp("hostgroup", s) && strcmp("resource", s) && 
@@ -200,7 +208,7 @@ int main(int argc, char *argv[]) {
             usage();
             return 1;
          }
-         site_b = strdup(s);
+         site_b = s;
          i++; 
 
       } else {
@@ -251,9 +259,7 @@ int main(int argc, char *argv[]) {
          if (submit_jobs(&argv[i]))
              return 1;
       } else {
-         pthread_t *ids = nullptr;
-         ids = (pthread_t *)sge_malloc(sizeof (pthread_t) * nthreads);
-         SGE_ASSERT(ids != nullptr);
+         std::vector<pthread_t> ids(nthreads);
 
          for (i = 0; i < nthreads; i++) {
             if (pthread_create(&ids[i], nullptr, submit_jobs, nullptr)) {

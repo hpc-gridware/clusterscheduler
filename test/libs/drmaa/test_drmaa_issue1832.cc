@@ -39,10 +39,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
+#include <string>
+#include <vector>
 #include <unistd.h>
 
 #include "drmaa.h"
-#include "uti/sge_stdlib.h"
 
 /*
  * This test validates the required DRMAA functionality for the -hold_jid_ad option.
@@ -56,20 +58,34 @@ int do_exit = 1; ///< fail when an exit status cannot be determined; clear it fo
 
 static char errorbuf[DRMAA_ERROR_STRING_BUFFER];
 
+/// The job ids of one bulk job, one per chunk; std::nullopt once the job is reaped
+using JobIds = std::vector<std::optional<std::string>>;
+
 static
 drmaa_job_template_t *create_job_template(const char *job_path, const char *job_name, const char *pred_name, int seconds, int hold);
 
-static void ids_count_status(char **ids, int size, int chunks, int *hold, int *pending, int *running, int *done) {
-   int j, drmaa_errno, status;
+/**
+ * @brief Count the tasks of a bulk job per state
+ *
+ * @param ids the job ids of the bulk job
+ * @param chunks how many tasks one id stands for
+ * @param[in,out] hold incremented by the tasks on hold
+ * @param[in,out] pending incremented by the pending tasks
+ * @param[in,out] running incremented by the running tasks
+ * @param[in,out] done incremented by the finished and reaped tasks
+ */
+static void ids_count_status(const JobIds &ids, const int chunks, int *hold, int *pending, int *running, int *done) {
+   int drmaa_errno, status;
 
-   for (j = 0; j < size; j++) {
-
-      if (!ids[j]) {
+   for (const auto &id : ids) {
+      if (!id) {
          *done += chunks;
          continue; /* drmaa_job_ps() won't work for already reaped jobs */
       }
-      while ((drmaa_errno = drmaa_job_ps(ids[j], &status, errorbuf, sizeof(errorbuf)-1))==DRMAA_ERRNO_DRM_COMMUNICATION_FAILURE)
+      while ((drmaa_errno = drmaa_job_ps(id->c_str(), &status, errorbuf, sizeof(errorbuf) - 1)) ==
+             DRMAA_ERRNO_DRM_COMMUNICATION_FAILURE) {
          sleep(1);
+      }
 
       if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
          fprintf(stderr, "drmaa_job_ps failed: %s\n", errorbuf);
@@ -104,20 +120,32 @@ static void ids_count_status(char **ids, int size, int chunks, int *hold, int *p
    return;
 }
 
-static int ids_remove_id(char **ids, int size, const char *id) {
-   int j, found = 0;
-
-   for (j = 0; j < size; j++) {
-      if (ids[j] && !strcmp(id, ids[j])) {
-         sge_free(&(ids[j]));
-         found = 1;
-         break;
+/**
+ * @brief Mark a job as reaped
+ *
+ * @param ids the job ids of a bulk job
+ * @param id the id of the reaped job
+ * @return 1 if the id belongs to the bulk job, 0 otherwise
+ */
+static int ids_remove_id(JobIds &ids, const char *id) {
+   for (auto &entry : ids) {
+      if (entry && *entry == id) {
+         entry.reset();
+         return 1;
       }
    }
-   return found;
+   return 0;
 }
 
-static void state_monitor(char **ids_a, int chunks_a, char **ids_b, int chunks_b) {
+/**
+ * @brief Reap the finished jobs and print the task states as one line of characters
+ *
+ * @param ids_a the job ids of job A
+ * @param chunks_a how many tasks one id of job A stands for
+ * @param ids_b the job ids of job B
+ * @param chunks_b how many tasks one id of job B stands for
+ */
+static void state_monitor(JobIds &ids_a, const int chunks_a, JobIds &ids_b, const int chunks_b) {
    int j, status, drmaa_errno;
    int hold = 0, pending = 0, running = 0, done = 0;
 
@@ -139,8 +167,8 @@ static void state_monitor(char **ids_a, int chunks_a, char **ids_b, int chunks_b
          int exited, exit_status;
 
          /* mark the job as done and reaped */
-         if (!ids_remove_id(ids_a, BULK_SIZE/chunks_a, jobid))
-            ids_remove_id(ids_b, BULK_SIZE/chunks_b, jobid);
+         if (!ids_remove_id(ids_a, jobid))
+            ids_remove_id(ids_b, jobid);
 
          if (do_exit) {
             if (drmaa_wifexited(&exited, status, nullptr, 0) != DRMAA_ERRNO_SUCCESS) {
@@ -164,8 +192,8 @@ static void state_monitor(char **ids_a, int chunks_a, char **ids_b, int chunks_b
    } while (drmaa_errno != DRMAA_ERRNO_EXIT_TIMEOUT);
 
    if (do_ps) {
-      ids_count_status(ids_a, BULK_SIZE/chunks_a, chunks_a, &hold, &pending, &running, &done);
-      ids_count_status(ids_b, BULK_SIZE/chunks_b, chunks_b, &hold, &pending, &running, &done);
+      ids_count_status(ids_a, chunks_a, &hold, &pending, &running, &done);
+      ids_count_status(ids_b, chunks_b, &hold, &pending, &running, &done);
    } else {
       for (j = 0; j < BULK_SIZE/chunks_a; j++) 
          if (!ids_a[j]) done += chunks_a;
@@ -181,22 +209,25 @@ static void state_monitor(char **ids_a, int chunks_a, char **ids_b, int chunks_b
    putchar('\n');
 }
 
+/**
+ * @brief Check that job B waits for job A task by task, and that every job finishes
+ *
+ * @param jobids_a the job ids of job A
+ * @param chunks_a how many tasks one id of job A stands for
+ * @param jobids_b the job ids of job B
+ * @param chunks_b how many tasks one id of job B stands for
+ */
 static void
-validate_jobs(drmaa_job_ids_t *jobids_a, int chunks_a, drmaa_job_ids_t *jobids_b, int chunks_b) {
+validate_jobs(drmaa_job_ids_t *jobids_a, const int chunks_a, drmaa_job_ids_t *jobids_b, const int chunks_b) {
    int j, status, drmaa_errno;
    char jobid[512];
    const char *all_jobs[] = { "DRMAA_JOB_IDS_SESSION_ALL" };
-   char **ids_a, **ids_b;
 
    printf("JobA: chunksize %d chunks %d\n", chunks_a, BULK_SIZE/chunks_a);
    printf("JobB: chunksize %d chunks %d\n", chunks_b, BULK_SIZE/chunks_b);
 
-   ids_a = (char **)sge_malloc(sizeof(char *)*BULK_SIZE/chunks_a);
-   ids_b = (char **)sge_malloc(sizeof(char *)*BULK_SIZE/chunks_b);
-   if (!ids_a || !ids_b) {
-      fprintf(stderr, "sge_malloc() failed\n");
-      exit(1);
-   }
+   JobIds ids_a(BULK_SIZE/chunks_a);
+   JobIds ids_b(BULK_SIZE/chunks_b);
 
    /* dup job A ids and verify user hold due to -h */
    for (j = 0; j < BULK_SIZE/chunks_a; j++) {
@@ -218,7 +249,7 @@ validate_jobs(drmaa_job_ids_t *jobids_a, int chunks_a, drmaa_job_ids_t *jobids_b
          fprintf(stderr, "drmaa_job_ps failed: didn't return DRMAA_PS_USER_ON_HOLD but %d\n", status);
          exit(1);
       }
-      ids_a[j] = strdup(jobid);
+      ids_a[j] = jobid;
    }
 
    /* dup job B ids and verify system hold due to -hold_jid_ad */
@@ -244,14 +275,16 @@ validate_jobs(drmaa_job_ids_t *jobids_a, int chunks_a, drmaa_job_ids_t *jobids_b
          exit(1);
       }
 
-      ids_b[j] = strdup(jobid);
+      ids_b[j] = jobid;
    }
 
    state_monitor(ids_a, chunks_a, ids_b, chunks_b);
    /* release job A */
    for (j = 0; j < BULK_SIZE/chunks_a; j++) {
-      printf("drmaa_control(%s, DRMAA_CONTROL_RELEASE)\n", ids_a[j]);
-      if (drmaa_control(ids_a[j], DRMAA_CONTROL_RELEASE, errorbuf, sizeof(errorbuf)-1) != DRMAA_ERRNO_SUCCESS) {
+      // job A is on hold until here, so none of its ids is reaped yet
+      printf("drmaa_control(%s, DRMAA_CONTROL_RELEASE)\n", ids_a[j]->c_str());
+      if (drmaa_control(ids_a[j]->c_str(), DRMAA_CONTROL_RELEASE, errorbuf, sizeof(errorbuf) - 1) !=
+          DRMAA_ERRNO_SUCCESS) {
          fprintf(stderr, "drmaa_job_ps failed: %s\n", errorbuf);
          exit(1);
       }
@@ -261,16 +294,6 @@ validate_jobs(drmaa_job_ids_t *jobids_a, int chunks_a, drmaa_job_ids_t *jobids_b
       state_monitor(ids_a, chunks_a, ids_b, chunks_b);
    }
    state_monitor(ids_a, chunks_a, ids_b, chunks_b);
-
-   for (j = 0; j < BULK_SIZE/chunks_a; j++) {
-      sge_free(&(ids_a[j]));
-   }   
-   sge_free(&ids_a);
-
-   for (j = 0; j < BULK_SIZE/chunks_b; j++) {
-      sge_free(&(ids_b[j]));
-   }   
-   sge_free(&ids_b);
 }
 
 static drmaa_job_template_t *create_job_template(const char *job_path, const char *job_name, const char *pred_name, int seconds, int hold) {

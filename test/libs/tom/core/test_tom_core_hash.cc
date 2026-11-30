@@ -63,6 +63,8 @@
 #endif
 
 #include <cinttypes>
+#include <string>
+#include <vector>
 
 /** @brief Make this translation unit the one that defines the descriptors
  *
@@ -158,19 +160,21 @@ static void usage(const char *argv0) {
    exit(EXIT_FAILURE);
 }
 
-static const char *random_string(int length) {
-   static char buf[1000];
-   int i;
-
-   for (i = 0; i < length; i++) {
-      buf[i] = rand() % 26 + 64;
+/**
+ * @brief A string of random characters between '@' and 'Y'
+ *
+ * @param length the number of characters
+ * @return the string
+ */
+static std::string random_string(const int length) {
+   std::string s;
+   for (int i = 0; i < length; i++) {
+      s += static_cast<char>(rand() % 26 + 64);
    }
-   buf[i] = 0;
-
-   return strdup(buf);
+   return s;
 }
 
-const char **names = nullptr;   ///< the attribute names of #DESCR, for the output
+std::vector<std::string> names;   ///< the attribute names of #DESCR, for the output
 
 const char *HEADER_FORMAT = "%s %s %8s %8s %8s %8s %8s %8s %8s %8s %8s %8s %8s\n";   ///< column headings of the timing table
 const char *DATA_FORMAT   = "%s %s %8.3lf %8.3lf %8.3lf %8.3lf %8.3lf %8.3lf %8.3lf (%6d) %8.3lf (%6d) %8ld\n";   ///< one row of it, matching #HEADER_FORMAT
@@ -252,7 +256,7 @@ static void fill_list(const ocs::tom::RawList lp, const int num_objects, const i
    ocs::tom::ListData *raw = lp.raw();   // never nullptr, so add_elem_ulong() does not replace it
    for (int i = 0; i < num_objects; i++) {
       ocs::tom::ElementData *ep = ocs::tom::add_elem_ulong(raw, NM_ULONG, static_cast<uint32_t>(i), DESCR);
-      ocs::tom::set(ep, NM_STRING, names[rand() % num_names]);
+      ocs::tom::set(ep, NM_STRING, names[rand() % num_names].c_str());
    }
 }
 
@@ -295,10 +299,10 @@ static void check_correctness(const int num_objects, const int num_names) {
    total_iterated = 0;
    for (i = 0; i < num_names; i++) {
       const void *iterator = nullptr;
-      ocs::tom::ElementData *next_ep = ocs::tom::lookup_first<ocs::tom::FieldType::String>(lp, pos_string, names[i],
-                                                                                           &iterator);
+      ocs::tom::ElementData *next_ep = ocs::tom::lookup_first<ocs::tom::FieldType::String>(lp, pos_string,
+                                                                                           names[i].c_str(), &iterator);
       while ((ep = next_ep) != nullptr) {
-         next_ep = ocs::tom::lookup_next<ocs::tom::FieldType::String>(lp, pos_string, names[i], &iterator);
+         next_ep = ocs::tom::lookup_next<ocs::tom::FieldType::String>(lp, pos_string, names[i].c_str(), &iterator);
          total_iterated++;
       }
    }
@@ -315,7 +319,7 @@ static void check_correctness(const int num_objects, const int num_names) {
 
    for (i = 0; i < num_objects; i++) {
       ep = find_key(lp, rand() % num_objects);
-      ocs::tom::set(ep, NM_STRING, names[rand() % num_names]);
+      ocs::tom::set(ep, NM_STRING, names[rand() % num_names].c_str());
    }
    CHECK(7, "unique hash intact after non-unique attr changes", find_key(lp, 0) != nullptr);
 
@@ -331,10 +335,10 @@ static void check_correctness(const int num_objects, const int num_names) {
 
    for (i = 0; i < num_names; i++) {
       const void *iterator = nullptr;
-      ocs::tom::ElementData *next_ep = ocs::tom::lookup_first<ocs::tom::FieldType::String>(lp, pos_string, names[i],
-                                                                                           &iterator);
+      ocs::tom::ElementData *next_ep = ocs::tom::lookup_first<ocs::tom::FieldType::String>(lp, pos_string,
+                                                                                           names[i].c_str(), &iterator);
       while ((ep = next_ep) != nullptr) {
-         next_ep = ocs::tom::lookup_next<ocs::tom::FieldType::String>(lp, pos_string, names[i], &iterator);
+         next_ep = ocs::tom::lookup_next<ocs::tom::FieldType::String>(lp, pos_string, names[i].c_str(), &iterator);
          lp.erase(ep);
       }
    }
@@ -409,9 +413,9 @@ static BenchTimes do_test(const bool unique_hash, const bool non_unique_hash,
    for (i = 0; i < num_names; i++) {
       const void *iterator = nullptr;
       ocs::tom::ElementData *next_ep;
-      next_ep = ocs::tom::lookup_first<ocs::tom::FieldType::String>(lp, pos_string, names[i], &iterator);
+      next_ep = ocs::tom::lookup_first<ocs::tom::FieldType::String>(lp, pos_string, names[i].c_str(), &iterator);
       while ((ep = next_ep) != nullptr) {
-         next_ep = ocs::tom::lookup_next<ocs::tom::FieldType::String>(lp, pos_string, names[i], &iterator);
+         next_ep = ocs::tom::lookup_next<ocs::tom::FieldType::String>(lp, pos_string, names[i].c_str(), &iterator);
       }
    }
    clock_gettime(CLOCK_MONOTONIC, &ts1);
@@ -431,7 +435,7 @@ static BenchTimes do_test(const bool unique_hash, const bool non_unique_hash,
    clock_gettime(CLOCK_MONOTONIC, &ts0);
    for (i = 0; i < num_objects; i++) {
       ep = find_key(lp, rand() % num_objects);
-      ocs::tom::set(ep, NM_STRING, names[rand() % num_names]);
+      ocs::tom::set(ep, NM_STRING, names[rand() % num_names].c_str());
    }
    clock_gettime(CLOCK_MONOTONIC, &ts1);
    bt.mod_str = elapsed(ts0, ts1);
@@ -453,9 +457,9 @@ static BenchTimes do_test(const bool unique_hash, const bool non_unique_hash,
    for (i = 0; i < num_names; i++) {
       const void *iterator = nullptr;
       ocs::tom::ElementData *next_ep;
-      next_ep = ocs::tom::lookup_first<ocs::tom::FieldType::String>(lp, pos_string, names[i], &iterator);
+      next_ep = ocs::tom::lookup_first<ocs::tom::FieldType::String>(lp, pos_string, names[i].c_str(), &iterator);
       while ((ep = next_ep) != nullptr) {
-         next_ep = ocs::tom::lookup_next<ocs::tom::FieldType::String>(lp, pos_string, names[i], &iterator);
+         next_ep = ocs::tom::lookup_next<ocs::tom::FieldType::String>(lp, pos_string, names[i].c_str(), &iterator);
          lp.erase(ep);
          bt.objs_del_str++;
       }
@@ -505,10 +509,8 @@ int main(int argc, char *argv[]) {
       static const int num_names = 10;
       BenchTimes results[3];
 
-      names = (const char **)sge_malloc(num_names * sizeof(const char *));
-      SGE_ASSERT(names != nullptr);
       for (i = 0; i < num_names; i++) {
-         names[i] = random_string(10);
+         names.push_back(random_string(10));
       }
 
       printf("\n--- correctness checks (1000 objects) ---\n");
@@ -523,9 +525,6 @@ int main(int argc, char *argv[]) {
          results[s] = do_test(true, true, scales[s], num_names);
       }
 
-      for (i = 0; i < num_names; i++) {
-         sge_free(&(names[i]));
-      }
 
       print_scaling(results);
 
@@ -536,10 +535,8 @@ int main(int argc, char *argv[]) {
       bool uh         = atoi(argv[3]) != 0;
       bool nuh        = atoi(argv[4]) != 0;
 
-      names = (const char **)sge_malloc(num_names * sizeof(const char *));
-      SGE_ASSERT(names != nullptr);
       for (i = 0; i < num_names; i++) {
-         names[i] = random_string(10);
+         names.push_back(random_string(10));
       }
 
       printf("\n--- correctness checks (%d objects) ---\n", num_objects);
@@ -552,9 +549,6 @@ int main(int argc, char *argv[]) {
 
       do_test(uh, nuh, num_objects, num_names);
 
-      for (i = 0; i < num_names; i++) {
-         sge_free(&(names[i]));
-      }
    }
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);

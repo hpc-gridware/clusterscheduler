@@ -61,12 +61,9 @@ test/libs/uti/test_uti_thread_local.cc                    # thread-local values 
 test/libs/uti/test_uti_profiling.cc                       # measures malloc() in a thread on purpose
 test/misc/test_valgrind.cc                                # deliberate double free, not built
 test/misc/systemd/bus_teardown.c                          # C
-test/libs/drmaa/test_drmaa.cc                             # DRMAA C API memory, local arrays
-test/libs/drmaa/test_drmaa_issue1768.cc                   # DRMAA C API, local buffer
-test/libs/drmaa/test_drmaa_issue1832.cc                   # DRMAA C API memory, local arrays
-test/libs/drmaa/test_drmaa_issue1892.cc                   # DRMAA C API, local buffer
-test/libs/drmaa/test_drmaa_mcpu.cc                        # thread arguments
-test/libs/drmaa/test_drmaa_perf.cc                        # option copies, thread array
+test/libs/drmaa/test_drmaa.cc                             # job id arrays for drmaa_synchronize(), run sequences
+test/libs/drmaa/test_drmaa_issue1768.cc                   # dirties a freed heap block on purpose (issue 1768)
+test/libs/drmaa/test_drmaa_issue1892.cc                   # dirties a freed heap block on purpose (issue 1892)
 test/libs/gdi/test_gdi_task_pack.cc                       # bytes handed to a pack buffer
 test/libs/perf/test_list_api_perf.cc                      # bytes handed to a pack buffer, descriptor copy
 test/libs/sgeobj/test_sgeobj_hgroup.cc                    # bytes handed to a pack buffer
@@ -77,7 +74,6 @@ test/libs/tom/core/test_tom_core_pack_format.cc           # bytes handed to a pa
 test/libs/tom/core/test_tom_core_stats.cc                 # bytes handed to a pack buffer
 test/libs/tom/test_tom_raw_ops.cc                         # pack buffer bytes, TOM strings
 test/libs/tom/core/test_tom_core_descr.cc                 # descriptor copies from the C API
-test/libs/tom/core/test_tom_core_hash.cc                  # string keys of the hash API
 test/libs/tom/test_tom_free.cc                            # TOM string exchange API
 test/libs/tom/test_tom_handles.cc                         # TOM string exchange API
 test/libs/tom/test_tom_soft_path.cc                       # TOM string exchange API, pack buffer bytes

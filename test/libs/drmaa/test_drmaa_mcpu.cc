@@ -40,6 +40,7 @@
 #include <pthread.h>
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 #include "drmaa.h"
 
 #include <uti/sge_log.h>
@@ -50,6 +51,12 @@
 #define CMD "/tmp/sleeper.sh"     ///< the job the test submits; must exist on the execution hosts
 #define CATEGORY "test"           ///< the job category, so the submitted jobs are recognisable
 
+/// What main() hands to a thread; created with ocs::uti::create(), the thread destroys it
+struct RunArgs {
+   int run;    ///< the number of the run
+   int thread; ///< the number of the thread in the run
+};
+
 /** @brief Handle code
  *
  * @param code see the description above
@@ -59,13 +66,21 @@
  * @return non-zero or true when the case passed
  */
 int handle_code(int code, char *msg, int r, int t);
-/** @brief Run
+/**
+ * @brief Submit one job from a thread of its own and follow it until it finishes
  *
- * @param arg see the description above
-  * @return the thread's result; the tests ignore it
+ * @param arg the RunArgs of the thread, made with ocs::uti::create(); the thread destroys it
+ * @return always nullptr; problems are printed as EXCEPTION lines
  */
 void *run(void *arg);
 
+/**
+ * @brief Run 20 rounds of 50 threads that each submit a job through one DRMAA session
+ *
+ * @param argc unused
+ * @param argv unused
+ * @return 0; problems are printed as EXCEPTION lines
+ */
 int main(int argc, char **argv) {
    int ret = DRMAA_ERRNO_SUCCESS;
    char error[DRMAA_ERROR_STRING_BUFFER + 1];
@@ -74,10 +89,7 @@ int main(int argc, char **argv) {
    int threads = 50;
    int run_count = 0;
    int thread_count = 0;
-   pthread_t *ids = nullptr;
-    
-   ids = (pthread_t *)sge_malloc(sizeof (pthread_t) * threads);
-   SGE_ASSERT(ids != nullptr);
+   std::vector<pthread_t> ids(threads);
     
    ret = drmaa_init(CELL, error, DRMAA_ERROR_STRING_BUFFER);
    if (handle_code(ret, error, -1, 0) == 1) {
@@ -88,12 +100,7 @@ int main(int argc, char **argv) {
       printf("-1 0 STARTING RUN %d %ld\n", run_count, time(nullptr));
         
       for (thread_count = 0; thread_count < threads; thread_count++) {
-         int *arg = (int *)sge_malloc(sizeof (int) * 2);
-
-         SGE_ASSERT(arg != nullptr);
-            
-         arg[0] = run_count;
-         arg[1] = thread_count;
+         auto *arg = ocs::uti::create<RunArgs>(run_count, thread_count);
 
          if (pthread_create(&ids[thread_count], nullptr, run, arg) != 0) {
             printf("%d %d EXCEPTION: Couldn't create thread %ld\n", run_count,
@@ -127,14 +134,15 @@ void *run(void *arg) {
    char error[DRMAA_ERROR_STRING_BUFFER + 1];
     
    drmaa_job_template_t *jt = nullptr;
-   int run = ((int *)arg)[0];
-   int thread = ((int *)arg)[1];
+   auto *args = static_cast<RunArgs *>(arg);
+   int run = args->run;
+   int thread = args->thread;
    char jobid[DRMAA_JOBNAME_BUFFER + 1];
    int queued = 1;
    int running = 0;
    int status = -1;
     
-   free(arg);
+   ocs::uti::destroy(args);
     
    ret = drmaa_allocate_job_template(&jt, error, DRMAA_ERROR_STRING_BUFFER);
    if (handle_code(ret, error, run, thread) == 1) {
