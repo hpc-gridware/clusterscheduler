@@ -25,6 +25,7 @@ set(LIBRARY_SOURCES
       load_correction.cc
       ocs_BindingSchedd.cc
       ocs_CategorySchedd.cc
+      ocs_JobPriorityMerge.cc
       schedd_message.cc
       schedd_monitor.cc
       sge_complex_schedd.cc

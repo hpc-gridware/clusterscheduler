@@ -36,6 +36,7 @@
  * @brief Batching the scheduler's orders and sending them to qmaster
  */
 
+#include <array>
 #include <cstring>
 
 #include "uti/sge_rmon_macros.h"
@@ -135,6 +136,9 @@ sge_schedd_add_gdi_order_request(order_t *orders, ocs::tom::ListPtr<ocs::tom::AN
       *order_list = nullptr;
       orders->numberSendOrders += static_cast<uint32_t>(batch->size());
       orders->numberSendPackages++;
+      // the priority orders per kind, counted before the request takes the batch over (CS-913)
+      std::array<uint32_t, ocs::PRIORITY_ORDER_KINDS> priority_orders{};
+      ocs_order_count_priority(priority_orders, ocs::tom::ConstList<ocs::tom::OR>(*batch));
 
       /*
        * the request takes the batch over, which saves a copy operation; order_list is nullptr afterwards
@@ -143,6 +147,9 @@ sge_schedd_add_gdi_order_request(order_t *orders, ocs::tom::ListPtr<ocs::tom::AN
                                     ocs::gdi::Command::ADD, ocs::gdi::SubCommand::NONE, std::move(batch));
 
       if (order_id != -1) {
+         for (std::size_t kind = 0; kind < ocs::PRIORITY_ORDER_KINDS; ++kind) {
+            orders->priorityOrders.sent[kind] += priority_orders[kind];
+         }
          sge_sl_insert(Master_Request_Queue.request_list, gdi_multi, SGE_SL_BACKWARD);
       } else {
          answer_list_log(answer_list, false, false);

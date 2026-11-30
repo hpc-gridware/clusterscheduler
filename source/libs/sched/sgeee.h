@@ -47,6 +47,7 @@
 #include "sgeobj/tom/ocs_tom_boundaries.h"
 #include "tom/ocs_Types.h"
 #include "sge_orders.h"
+#include "ocs_JobPriorityMerge.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
 #include "sgeobj/tom/ocs_tom_STN.h"
 #include "tom/ocs_Element.h"
@@ -62,12 +63,13 @@ int sgeee_scheduler(scheduler_all_data_t *lists,
 
 void sgeee_resort_pending_jobs(ocs::tom::List<ocs::tom::JB> job_list);
  
-void sge_clear_job(ocs::tom::Element<ocs::tom::JB> job, bool is_clear_all);
+void sge_clear_job(ocs::tom::Element<ocs::tom::JB> job);
 
 void
 sge_build_sgeee_orders(scheduler_all_data_t *lists, ocs::tom::List<ocs::tom::JB> running_jobs,
                        ocs::tom::List<ocs::tom::JB> queued_jobs, ocs::tom::List<ocs::tom::JB> finished_jobs,
-                       order_t *orders, bool update_usage_and_configuration, int seqno, bool update_execd);
+                       order_t *orders, bool update_usage_and_configuration, int seqno, bool update_execd,
+                       ocs::JobPriorityMerge *merge);
 
 /* CS-1239 step 5: share-tree compute primitives exposed so the qmaster
  * TET share-tree publish handler can recompute master-sharetree node

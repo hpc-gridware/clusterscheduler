@@ -105,40 +105,34 @@ void sge_add_schedd_info(ocs::tom::ListPtr<ocs::tom::OR> &or_list, int *global_m
 }
 
 /**
- * @brief Copy the sub-object of an object field for an order, or create one with the values 0 if there is none
- *
- * A job without JB_urgency or an array task without JAT_tickets has the values 0 (CS-913); the ticket order
- * carries them explicitly, so qmaster can take the sub-object over as it is.
- *
- * @tparam F the object field, JB_urgency or JAT_tickets
- * @param element the job or the array task; it must hold the field
+ * @brief Copy a sub-object for an order, or create one with the values 0 for an empty handle
+ * @tparam T the object type of the sub-object, JUR or JTIX
+ * @param sub_object the sub-object; may be empty
  * @return the copy or the new sub-object, owned by the caller
  */
-template <auto F>
-static ocs::tom::ElementPtr<typename ocs::tom::FieldTraits<F>::Sub>
-ocs_order_clone_or_create(const ocs::tom::ConstElement<typename ocs::tom::FieldTraits<F>::Type> element) {
-   using Sub = typename ocs::tom::FieldTraits<F>::Sub;
-   if (const auto sub_object = element.template get<F>(); sub_object) {
+template <ocs::tom::ObjectType T>
+static ocs::tom::ElementPtr<T>
+ocs_order_clone_or_zero(const ocs::tom::ConstElement<T> sub_object) {
+   if (sub_object) {
       return sub_object.clone();
    }
-   return ocs::tom::ElementPtr<Sub>::create();
+   return ocs::tom::ElementPtr<T>::create();
 }
 
 /**
  * @brief Create a new order-list or add orders to an existing one
  *
  * - If the or_list is nullptr, a new one will be generated
- * - in case of a clear_pri order, the ja_task is important. If nullptr is put
- *   in for ja_task, only the pending tasks of the specified job are set to nullptr.
- *   If a ja_task is put in, all tasks of the job are set to nullptr
- * - the ticket orders (ORT_tickets, ORT_ptickets) carry copies of the job's urgency (OR_urgency) and of the
- *   task's tickets (OR_tickets), and ORT_tickets whether the execution daemons get the new tickets
- *   (OR_update_execd); they carry no granted resources (CS-913)
+ * - the ticket orders of a task (ORT_tickets, ORT_ptickets) carry a copy of the task's tickets (OR_tickets),
+ *   ORT_tickets also whether the execution daemons get the new tickets (OR_update_execd); they carry neither
+ *   the urgency of the job nor granted resources. The urgency of a job goes once per job and run with
+ *   ocs_order_create_job_priority() (CS-913)
+ * - ORT_clear_pri_info addresses one enrolled task (@p ja_task), whose tickets qmaster resets (CS-913)
  *
  * @param[in,out] or_list the order list; created if it is empty, freed and emptied if @p job is empty
  * @param type order type
  * @param job job
- * @param ja_task ja_task ref or nullptr(there is only one case, where it can be nullptr)
+ * @param ja_task the array task the order is for; may be empty for orders that address only the job
  * @param granted granted queue list
  * @param update_execd should the execd get new ticket values?
  *
@@ -194,10 +188,9 @@ void sge_create_orders(ocs::tom::ListPtr<ocs::tom::OR> &or_list, const uint32_t 
    }
 
    if (type == ORT_tickets || type == ORT_ptickets) {
-      // the ticket orders carry the two sub-objects of the job and of the task (CS-913); a job or task without
-      // one sends one with the values 0, so qmaster always takes over a complete set
-      ep->set<OR_urgency>(ocs_order_clone_or_create<JB_urgency>(job));
-      ep->set<OR_tickets>(ocs_order_clone_or_create<JAT_tickets>(ja_task));
+      // the ticket orders of a task carry its tickets (CS-913); a task without them sends the values 0, so
+      // qmaster always takes over a complete set
+      ep->set<OR_tickets>(ocs_order_clone_or_zero(ja_task.get<JAT_tickets>()));
       if (type == ORT_tickets) {
          ep->set<OR_update_execd>(update_execd);
       }
@@ -219,9 +212,9 @@ void sge_create_orders(ocs::tom::ListPtr<ocs::tom::OR> &or_list, const uint32_t 
 
       /* RSMAP: copy from JAT_granted_resources_list
        * we can not lSwapList() it - it is still needed for debiting later;
-       * qmaster never reads it from a ticket order (CS-913)
+       * qmaster never reads it from a ticket or reset order (CS-913)
        */
-      if (type != ORT_tickets && type != ORT_ptickets) {
+      if (type != ORT_tickets && type != ORT_ptickets && type != ORT_clear_pri_info) {
          ep->set<OR_granted_resources_list>(ja_task.get<JAT_granted_resources_list>().clone());
       }
    }
@@ -231,6 +224,99 @@ void sge_create_orders(ocs::tom::ListPtr<ocs::tom::OR> &or_list, const uint32_t 
    DRETURN_VOID;
 }
 
+
+/**
+ * @brief Add the order for the priority values of a job: its urgency and the tickets of its template
+ *
+ * The order (ORT_ptickets) is the one order per job and scheduling run that carries the job urgency
+ * (OR_urgency); it also carries the tickets of the job's template (OR_tickets) if asked to. A part that is
+ * asked for with an empty handle goes out with the values 0, which is how the scheduler resets it. The order
+ * addresses the template with its task number, or with task number 0 when the template is reset or not part
+ * of the order (CS-913).
+ *
+ * @param[in,out] or_list the order list; created if it is empty
+ * @param job the job (its number and version address the order)
+ * @param urgency the urgency to send; std::nullopt sends none, an empty handle the values 0
+ * @param template_task the template whose tickets to send; std::nullopt sends none, an empty handle the
+ *                      values 0 for the template
+ */
+void
+ocs_order_create_job_priority(ocs::tom::ListPtr<ocs::tom::OR> &or_list, const ocs::tom::ConstElement<ocs::tom::JB> job,
+                              const std::optional<ocs::tom::ConstElement<ocs::tom::JUR>> urgency,
+                              const std::optional<ocs::tom::ConstElement<ocs::tom::JAT>> template_task) {
+   DENTER(TOP_LAYER);
+
+   if (!or_list) {
+      or_list = ocs::tom::ListPtr<ocs::tom::OR>::create("orderlist");
+   }
+
+   auto order = ocs::tom::ElementPtr<ocs::tom::OR>::create();
+   order->set<OR_type>(ORT_ptickets);
+   order->set<OR_job_number>(job.get<JB_job_number>());
+   order->set<OR_job_version>(job.get<JB_version>());
+   if (urgency) {
+      order->set<OR_urgency>(ocs_order_clone_or_zero(*urgency));
+   }
+   if (template_task) {
+      const auto tickets =
+         *template_task ? template_task->get<JAT_tickets>() : ocs::tom::ConstElement<ocs::tom::JTIX>();
+      order->set<OR_tickets>(ocs_order_clone_or_zero(tickets));
+      if (*template_task) {
+         order->set<OR_ja_task_number>(template_task->get<JAT_task_number>());
+         order->set<OR_ticket>(ocs_ja_task_get_tickets<JTIX_tix>(*template_task));
+         order->set<OR_ntix>(ocs_ja_task_get_tickets<JTIX_ntix>(*template_task));
+         order->set<OR_prio>(ocs_ja_task_get_tickets<JTIX_prio>(*template_task));
+      }
+   }
+   or_list->push_back(std::move(order));
+
+   DRETURN_VOID;
+}
+
+/**
+ * @brief The priority order kind of an order, for the counters of a scheduling run
+ * @param order the order
+ * @return the kind, std::nullopt for an order that is no priority order (start, configuration, ...)
+ */
+std::optional<ocs::PriorityOrder>
+ocs_order_priority_kind(const ocs::tom::ConstElement<ocs::tom::OR> order) {
+   switch (order.get<OR_type>()) {
+      case ORT_tickets:
+         return ocs::PriorityOrder::Tickets;
+      case ORT_ptickets:
+         return order.get<OR_urgency>() ? ocs::PriorityOrder::Job : ocs::PriorityOrder::PendingTickets;
+      case ORT_clear_pri_info:
+         return ocs::PriorityOrder::Clear;
+      default:
+         return std::nullopt;
+   }
+}
+
+/**
+ * @brief Count one order in the per-kind counters of the priority orders; other orders are not counted
+ * @param counters the counters, indexed by ocs::PriorityOrder
+ * @param order the order
+ */
+void
+ocs_order_count_priority(std::array<std::uint32_t, ocs::PRIORITY_ORDER_KINDS> &counters,
+                         const ocs::tom::ConstElement<ocs::tom::OR> order) {
+   if (const auto kind = ocs_order_priority_kind(order); kind) {
+      ++counters[static_cast<std::size_t>(*kind)];
+   }
+}
+
+/**
+ * @brief Count the orders of a list in the per-kind counters of the priority orders
+ * @param counters the counters, indexed by ocs::PriorityOrder
+ * @param order_list the orders; may be empty
+ */
+void
+ocs_order_count_priority(std::array<std::uint32_t, ocs::PRIORITY_ORDER_KINDS> &counters,
+                         const ocs::tom::ConstList<ocs::tom::OR> order_list) {
+   for (const auto order : order_list) {
+      ocs_order_count_priority(counters, order);
+   }
+}
 
 /* CS-1239: create_delete_job_orders removed - the worker thread now buries
  * the finished job inline (sge_commit_job(COMMIT_ST_FINISHED_FAILED_EE)

@@ -879,7 +879,15 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
          break;
 
          /* -----------------------------------------------------------------------
-            * SET PRIORITY VALUES TO nullptr
+            * RESET THE TICKETS OF AN ENROLLED TASK
+            *
+            * The scheduler sends the order, addressed to the task, for an enrolled
+            * idle task with tickets in a hold, wait or error split, and for every
+            * enrolled idle task of a pending job once after
+            * report_pjob_tickets was switched off; never for the jobs excluded by
+            * maxujobs (CS-913). The urgency of the job and the tickets of its
+            * template are reset with ORT_ptickets. A task that finished or started
+            * meanwhile is left alone.
             *
             * modifications performed on the job are not spooled
             * ----------------------------------------------------------------------- */
@@ -895,8 +903,6 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
                DRETURN(-2);
             }
 
-            task_number = ep.get<OR_ja_task_number>();
-
             const auto jep = master_job_list.find_first<JB_job_number>(job_number);
             if (!jep) {
                // CS-2765: INFO, not a warning and certainly not an error. The
@@ -908,35 +914,25 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
                DRETURN(0); /* it's ok - job has exited - forget about him */
             }
 
-            auto next_ja_task = jep.get<JB_ja_tasks>().front();
-
-            /* we have to iterate over the ja-tasks and the template */
-            jatp = job_get_ja_task_template_pending(jep, 0);
-            if (!jatp) {
-               ERROR(MSG_JOB_FINDJOBTASK_UU, static_cast<uint32_t>(0), job_number);
+            task_number = ep.get<OR_ja_task_number>();
+            if (task_number == 0) {
+               ERROR(MSG_JOB_NOORDERTASK_US, job_number, "ORT_clear_pri_info");
                DRETURN(-2);
             }
 
-            // only the cleared sub-objects go out, with their own events (CS-913); the template is addressed
-            // with task number 0
-            // @todo CS-913 the task loop never runs (the scheduler sends no task number); 2.4 replaces it
-            uint32_t event_task_number = 0;
-            while (jatp) {
-               ocs_ja_task_clear_tickets(jatp);
-               sge_add_event(now, sgeE_JATASK_TICKETS_MOD, job_number, event_task_number, nullptr, nullptr, nullptr,
-                             jatp.get<JAT_tickets>(), gdi_session);
-               if (task_number != 0) {   /* if task_number == 0, we only change the */
-                  jatp = next_ja_task;   /* pending tickets, otherwise all */
-                  next_ja_task = next_ja_task.next();
-                  event_task_number = jatp ? jatp.get<JAT_task_number>() : 0;
-               } else {
-                  jatp = nullptr;
-               }
+            jatp = job_search_task(jep, nullptr, task_number);
+            if (!jatp) {
+               // CS-3031: a finished task, for the reason given at ORT_ptickets.
+               INFO(MSG_JOB_FINDJOBTASK_UU, task_number, job_number);
+               DRETURN(0);
             }
 
-            ocs_job_clear_urgency(jep);
-            sge_add_event(now, sgeE_JOB_URGENCY_MOD, job_number, 0, nullptr, nullptr, nullptr,
-                          jep.get<JB_urgency>(), gdi_session);
+            // a task that is running keeps its tickets, they come with ORT_tickets
+            if (jatp.get<JAT_status>() == JIDLE) {
+               ocs_ja_task_clear_tickets(jatp);
+               sge_add_event(now, sgeE_JATASK_TICKETS_MOD, job_number, task_number, nullptr, nullptr, nullptr,
+                             jatp.get<JAT_tickets>(), gdi_session);
+            }
          }
          break;
 
@@ -946,6 +942,12 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
           * Modify the tickets of pending jobs for the sole purpose of being
           * able to display and sort the pending jobs list based on the
           * expected execution order.
+          *
+          * The order addresses an enrolled pending task (its tickets), or the
+          * job (CS-913): the job's urgency, once per job and scheduling run,
+          * and possibly the tickets of its template, which the order addresses
+          * with the task number of the template or with 0. A job order without
+          * the tickets carries only the urgency.
           *
           * modifications performed on the job are not spooled
           * ----------------------------------------------------------------------- */
@@ -969,13 +971,23 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
                DRETURN(0); /* it's ok - job has exited - forget about him */
             }
 
+            // a job order: the urgency of the job, before anything about the task can end the order
+            ocs_follow_take_urgency(ep, jep, now, gdi_session);
             task_number = ep.get<OR_ja_task_number>();
-            if (task_number == 0) {
-               ERROR(MSG_JOB_NOORDERTASK_US, job_number, "ORT_ptickets");
-               DRETURN(-2);
+            if (!ep.get<OR_tickets>()) {
+               // only the urgency of the job
+               break;
             }
-
-            jatp = job_search_task(jep, nullptr, task_number);
+            if (task_number == 0) {
+               // the tickets of the template, reset by the scheduler
+               jatp = job_get_ja_task_template_pending(jep, 0);
+               if (!jatp) {
+                  ERROR(MSG_JOB_FINDJOBTASK_UU, task_number, job_number);
+                  DRETURN(-2);
+               }
+            } else {
+               jatp = job_search_task(jep, nullptr, task_number);
+            }
             if (!jatp) {
                jatp = job_get_ja_task_template_pending(jep, task_number);
 
@@ -1002,11 +1014,9 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
                DRETURN(0);
             }
 
-            /* take the tickets of the task (or of the template) and the urgency of the job over; only the two
-             * sub-objects go out, with their own events, the template one with the real task number (CS-913)
-             * @todo CS-913 the job urgency goes with every task order of the job; 2.4 sends it once per job */
+            /* take the tickets of the task (or of the template) over; only the sub-object goes out, with its
+             * own event, the template one with the task number of the order (CS-913) */
             ocs_follow_take_tickets(ep, jatp, job_number, task_number, now, gdi_session);
-            ocs_follow_take_urgency(ep, jep, now, gdi_session);
 
          }
          break;
@@ -1072,10 +1082,9 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
                   DRETURN(0);
                }
             } else {
-               /* take the tickets of the task and the urgency of the job over; only the two sub-objects go out,
-                  with their own events (CS-913) */
+               /* take the tickets of the task over; only the sub-object goes out, with its own event. The
+                  urgency of the job comes once per job and run with ORT_ptickets (CS-913) */
                ocs_follow_take_tickets(ep, jatp, job_number, task_number, now, gdi_session);
-               ocs_follow_take_urgency(ep, jep, now, gdi_session);
                DPRINTF("TICKETS: " sge_u32 "." sge_u32 " %f tickets\n",
                        jep.get<JB_job_number>(), jatp.get<JAT_task_number>(), ocs_ja_task_get_tickets<JTIX_tix>(jatp));
 

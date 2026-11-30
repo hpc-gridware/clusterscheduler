@@ -58,18 +58,19 @@
  */
 enum {
    ORT_start_job = 1,            ///< start the job on the queues named in the order
-   ORT_tickets,                  ///< update a running job's ticket values
-   ORT_ptickets,                 ///< update a pending job's ticket values
+   ORT_tickets,                  ///< update a running task's ticket values
+   ORT_ptickets,                 ///< update a pending task's ticket values, or a job's urgency and template tickets
    ORT_remove_immediate_job,     ///< an immediate job could not be scheduled and has to go
    ORT_sched_conf,               ///< the scheduler configuration changed
    ORT_suspend_on_threshold,     ///< suspend the job because a threshold was exceeded
    ORT_unsuspend_on_threshold,   ///< resume a job suspended by a threshold
    ORT_job_schedd_info,          ///< deliver the reason messages for pending jobs
    /**
-    * @brief Reset priority information
+    * @brief Reset the ticket values of one enrolled task
     *
-    * The `ja_task_number` field has a special meaning with this order: 0
-    * resets only pending jobs, anything else resets pending and running ones.
+    * The order addresses the task with `ja_task_number`; a running task is
+    * left alone. The urgency of a job and the tickets of its template are
+    * reset with ORT_ptickets carrying the values 0 (CS-913).
     */
    ORT_clear_pri_info
 };

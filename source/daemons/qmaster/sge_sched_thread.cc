@@ -268,27 +268,41 @@ void scheduler_method(sge_evc_class_t *evc, ocs::tom::ListPtr<ocs::tom::AN> *ans
 
    PROF_START_MEASUREMENT(SGE_PROF_SCHEDLIB4);
    {
-      int clean_jobs[] = {SPLIT_WAITING_DUE_TO_PREDECESSOR,
-                          SPLIT_WAITING_DUE_TO_TIME,
-                          SPLIT_PENDING_EXCLUDED,
-                          SPLIT_PENDING_EXCLUDED_INSTANCES,
-                          SPLIT_ERROR,
-                          SPLIT_HOLD};
-      int max = 6;
+      // the urgency of a job and the tickets of its template go once per job at the end of the run, with the
+      // final state over all splits of the job; the merge lives for this run only (CS-913)
+      ocs::JobPriorityMerge priority_merge;
 
-      for (int i = 0; i < max; ++i) {
-         /* clear SGEEE fields for queued jobs */
-         for (const auto job : ocs::tom::ConstList<ocs::tom::JB>(splitted_job_lists[clean_jobs[i]]->get())) {
-            sge_create_orders(orders.pendingOrderList, ORT_clear_pri_info, job, ocs::tom::ConstElement<ocs::tom::JAT>(),
-                              ocs::tom::ConstList<ocs::tom::JG>(), false);
+      // the running split: every running task got its tickets in phase A, the job's urgency goes here; jobs
+      // started in this run are in this split as well
+      for (const auto job : ocs::tom::ConstList<ocs::tom::JB>(splitted_job_lists[SPLIT_RUNNING]->get())) {
+         priority_merge.add_urgency(job, ocs::JobPriorityMerge::UrgencySource::Running);
+      }
+
+      // the pending splits: the tickets of the enrolled tasks in the window, the urgency and the template
+      sge_build_sgeee_orders(lists, ocs::tom::List<ocs::tom::JB>(), splitted_job_lists[SPLIT_PENDING]->get(),
+                             ocs::tom::List<ocs::tom::JB>(), &orders, false, 0, false, &priority_merge);
+      sge_build_sgeee_orders(lists, ocs::tom::List<ocs::tom::JB>(), splitted_job_lists[SPLIT_NOT_STARTED]->get(),
+                             ocs::tom::List<ocs::tom::JB>(), &orders, false, 0, false, &priority_merge);
+
+      // the splits without computed values: their enrolled tasks are reset, and the job's urgency and template
+      // unless another split of the job computed them; only what is not 0 yet, the run does not clear these
+      // copies, so they hold the qmaster state
+      for (const int split : {SPLIT_WAITING_DUE_TO_PREDECESSOR, SPLIT_WAITING_DUE_TO_TIME,
+                              SPLIT_PENDING_EXCLUDED_INSTANCES, SPLIT_ERROR, SPLIT_HOLD}) {
+         for (const auto job : ocs::tom::ConstList<ocs::tom::JB>(splitted_job_lists[split]->get())) {
+            ocs_sched_add_priority_reset(&orders, job, ocs::PriorityReset::IfSet, &priority_merge);
          }
       }
-   }
-   sge_build_sgeee_orders(lists, ocs::tom::List<ocs::tom::JB>(), splitted_job_lists[SPLIT_PENDING]->get(),
-                          ocs::tom::List<ocs::tom::JB>(), &orders, false, 0, false);
+      // the jobs excluded by maxujobs are split off after the ticket calculation, their copies hold computed
+      // values: as before, only the job's urgency and template are reset (in every run), their enrolled tasks
+      // are left alone
+      for (const auto job : ocs::tom::ConstList<ocs::tom::JB>(splitted_job_lists[SPLIT_PENDING_EXCLUDED]->get())) {
+         ocs_sched_add_priority_reset(&orders, job, ocs::PriorityReset::JobOnly, &priority_merge);
+      }
 
-   sge_build_sgeee_orders(lists, ocs::tom::List<ocs::tom::JB>(), splitted_job_lists[SPLIT_NOT_STARTED]->get(),
-                          ocs::tom::List<ocs::tom::JB>(), &orders, false, 0, false);
+      // one order per job with its final urgency and template tickets; before the split lists are trashed
+      priority_merge.create_orders(orders.pendingOrderList, &orders.priorityOrders);
+   }
 
    /* generated scheduler messages, thus we have to call it */
    trash_splitted_jobs(evc->monitor_next_run, splitted_job_lists);
@@ -361,6 +375,17 @@ void scheduler_method(sge_evc_class_t *evc, ocs::tom::ListPtr<ocs::tom::AN> *ans
                       sconf_get_pe_alg_value(SCHEDD_PE_BINARY),
                       sconf_get_pe_alg_value(SCHEDD_PE_HIGH_FIRST)
               );
+
+      // the priority orders of the run per kind, built and sent (CS-913)
+      const auto &built = orders.priorityOrders.built;
+      const auto &sent = orders.priorityOrders.sent;
+      const auto kind = [](const ocs::PriorityOrder k) { return static_cast<std::size_t>(k); };
+      PROFILING("PROF: priority orders built/sent: " sge_u32 "/" sge_u32 " tickets, " sge_u32 "/" sge_u32
+                " ptickets, " sge_u32 "/" sge_u32 " job, " sge_u32 "/" sge_u32 " clear",
+                built[kind(ocs::PriorityOrder::Tickets)], sent[kind(ocs::PriorityOrder::Tickets)],
+                built[kind(ocs::PriorityOrder::PendingTickets)], sent[kind(ocs::PriorityOrder::PendingTickets)],
+                built[kind(ocs::PriorityOrder::Job)], sent[kind(ocs::PriorityOrder::Job)],
+                built[kind(ocs::PriorityOrder::Clear)], sent[kind(ocs::PriorityOrder::Clear)]);
    }
 
    PROF_START_MEASUREMENT(SGE_PROF_CUSTOM5);
