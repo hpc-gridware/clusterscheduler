@@ -660,5 +660,28 @@ so a running cluster and its backups keep the shorter value; the change matters 
 again from a file or with `qconf -mconf` that still has the tab. The upgrade procedure writes a warning to its
 log for every attribute of a configuration file that contains a tab between two words.
 
+## Event Clients: Job Urgency and Task Tickets Have Events of Their Own
+
+The scheduler recalculates the urgency of every pending job and the tickets of every job in each scheduling run.
+Up to 9.1, the qmaster distributed these values with the modify events of the job and of the array task, so a
+scheduling run caused a modify event for nearly every job. The values are now kept in two sub-objects, the
+urgency of a job and the tickets of an array task or of the template of a pending job. Two new event types
+distribute changes of them:
+
+- `sgeE_JOB_URGENCY_MOD` carries the urgency of one job; its keys are the job number.
+- `sgeE_JATASK_TICKETS_MOD` carries the tickets of one array task; its keys are the job and the task number. If
+  the job holds the task enrolled, the tickets belong to that task, otherwise to the template of the job.
+
+A scheduling run sends the urgency and the tickets of the template at most once per job.
+
+**Impact on event clients:** `sgeE_JOB_MOD` no longer carries the urgency of the job, and `sgeE_JATASK_MOD` no
+longer carries the tickets of the task. The list and add events still carry the complete objects. An event
+client that reads the urgency or the tickets of tasks has to subscribe the new event types; the event mirror
+subscribes them together with the job events and applies them to the mirrored jobs. `sgeE_JOB_MOD` still
+carries the template of the job with its tickets, so a client that subscribes only `sgeE_JOB_MOD` gets the
+tickets of the template as well, but only with the next modify event of the job. The number and the state of
+the template of a pending job reach a mirror only with the next `sgeE_JOB_MOD`, too.
+*qevent -all* prints the new events; its *-testsuite* and *-trigger* modes do not subscribe them.
+
 [//]: # (Each file has to end with two empty lines)
 
