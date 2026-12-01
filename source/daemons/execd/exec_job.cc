@@ -649,6 +649,12 @@ int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_s
            used_slots + 1);
    qinstance_set_slots_used(master_q, used_slots + 1);
 
+   // for debugging: fail the start once its slot is counted, like a start which fails here
+   if (getenv("FAILURE_BEFORE_EXEC") != nullptr) {
+      snprintf(err_str, err_length, "FAILURE_BEFORE_EXEC");
+      DRETURN(-1);
+   }
+
    pw_buffer_size = get_pw_buffer_size();
    pw_buffer = sge_malloc(pw_buffer_size);
    pw = sge_getpwnam_r(lGetString(jep, JB_owner), &pw_struct, pw_buffer, pw_buffer_size);
