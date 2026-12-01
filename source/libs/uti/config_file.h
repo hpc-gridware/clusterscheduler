@@ -48,7 +48,7 @@ char *search_conf_val(const char *name);
 
 char *search_nonone_conf_val(const char *name);
 
-int replace_params(const char *src, char *dst, int dst_len, const char **allowed);
+int replace_params(const char *src, std::string *dst, const char **allowed);
 
 bool config_is_absolute_script_path(const char *path);
 

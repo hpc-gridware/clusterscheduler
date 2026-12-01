@@ -140,8 +140,9 @@ int  received_signal=0;  /* set by signal handler, when a signal arrives */
 
 
 /* module variables */
-static char ckpt_command[2048], migr_command[2048];
-static char rest_command[2048], clean_command[2048];
+// the expanded checkpointing commands, "none" when there is none (CS-3282: no fixed length)
+static std::string ckpt_command, migr_command;
+static std::string rest_command, clean_command;
 
 static int notify;      /* 0 if no notify or # of seconds to delay signal */
 static int exit_status_for_qrsh = 0;
@@ -161,11 +162,9 @@ static int do_wait(pid_t pid);
 
 /* checkpointing functions */
 static int check_ckpttype();
-static void set_ckpt_params(int ckpt_type, char *ckpt_command, int ckpt_len,
-   char *migr_command, int migr_len, char *clean_command, int clean_len,
-   int *ckpt_interval);
-static void set_ckpt_restart_command(const char *childname, int ckpt_type,
-   char *rest_command, int rest_len);
+static void set_ckpt_params(int ckpt_type, std::string &ckpt_command, std::string &migr_command,
+                            std::string &clean_command, int *ckpt_interval);
+static void set_ckpt_restart_command(const char *childname, int ckpt_type, std::string &rest_command);
 
 static void handle_job_pid(int ckpt_type, int pid, int *ckpt_pid);
 
@@ -383,10 +382,19 @@ FCLOSE_ERROR:
    return ret;
 }
 
+/**
+ * @brief Run the prolog of the queue, if one is configured
+ *
+ * @param timeout seconds the prolog may run
+ * @param ckpt_type the checkpointing type bits of the job (CKPT_*)
+ * @param is_interactive whether the job is an interactive one
+ * @return 0 when there is no prolog or it succeeded; SSTATE_BEFORE_PROLOG when it could not be
+ *         started; SSTATE_PROLOG_FAILED when it exited with non-zero
+ */
 static int do_prolog(int timeout, int ckpt_type, bool is_interactive)
 {
    char *prolog;
-   char command[10000];
+   std::string command;
    int exit_status;
 
    shepherd_state = SSTATE_BEFORE_PROLOG;
@@ -396,8 +404,8 @@ static int do_prolog(int timeout, int ckpt_type, bool is_interactive)
    if (strcasecmp("none", prolog)) {
       int i, n_exit_status = count_exit_status();
 
-      replace_params(prolog, command, sizeof(command)-1, prolog_epilog_variables);
-      exit_status = start_child("prolog", command, nullptr, timeout, ckpt_type, is_interactive);
+      replace_params(prolog, &command, prolog_epilog_variables);
+      exit_status = start_child("prolog", command.data(), nullptr, timeout, ckpt_type, is_interactive);
 
       if (n_exit_status<(i=count_exit_status())) {
          shepherd_trace("exit states increased from %d to %d", n_exit_status, i);
@@ -434,10 +442,19 @@ static int do_prolog(int timeout, int ckpt_type, bool is_interactive)
    return 0;
 }
 
+/**
+ * @brief Run the epilog of the queue, if one is configured
+ *
+ * @param timeout seconds the epilog may run
+ * @param ckpt_type the checkpointing type bits of the job (CKPT_*)
+ * @param is_interactive_job whether the job is an interactive one
+ * @return 0 when there is no epilog or it succeeded; SSTATE_BEFORE_EPILOG when it could not be
+ *         started; SSTATE_EPILOG_FAILED when it exited with non-zero
+ */
 static int do_epilog(int timeout, int ckpt_type, bool is_interactive_job)
 {
    char *epilog;
-   char command[10000];
+   std::string command;
    int exit_status;
 
    shepherd_state = SSTATE_BEFORE_EPILOG;
@@ -447,8 +464,8 @@ static int do_epilog(int timeout, int ckpt_type, bool is_interactive_job)
       int i, n_exit_status = count_exit_status();
 
       /* start epilog */
-      replace_params(epilog, command, sizeof(command)-1, prolog_epilog_variables);
-      exit_status = start_child("epilog", command, nullptr, timeout, ckpt_type, is_interactive_job);
+      replace_params(epilog, &command, prolog_epilog_variables);
+      exit_status = start_child("epilog", command.data(), nullptr, timeout, ckpt_type, is_interactive_job);
       if (n_exit_status<(i=count_exit_status())) {
          shepherd_trace("exit states increased from %d to %d", n_exit_status, i);
          /*
@@ -481,10 +498,20 @@ static int do_epilog(int timeout, int ckpt_type, bool is_interactive_job)
    return 0;
 }
 
+/**
+ * @brief Run the start procedure of the parallel environment, if one is configured
+ *
+ * @param timeout seconds the procedure may run
+ * @param ckpt_type the checkpointing type bits of the job (CKPT_*)
+ * @param[out] pe_pid receives the pid of the procedure, which is not killed when it succeeds
+ * @param is_interactive_job whether the job is an interactive one
+ * @return 0 when there is no start procedure or it succeeded; SSTATE_BEFORE_PESTART when it could
+ *         not be started; SSTATE_PESTART_FAILED when it exited with non-zero
+ */
 static int do_pe_start(int timeout, int ckpt_type, pid_t *pe_pid, bool is_interactive_job)
 {
    char *pe_start;
-   char command[10000];
+   std::string command;
    int exit_status;
 
    shepherd_state = SSTATE_BEFORE_PESTART;
@@ -494,15 +521,15 @@ static int do_pe_start(int timeout, int ckpt_type, pid_t *pe_pid, bool is_intera
    if (strcasecmp("none", pe_start)) {
       int i, n_exit_status = count_exit_status();
 
-      shepherd_trace(pe_start);
-      replace_params(pe_start, command, sizeof(command)-1, pe_variables);
-      shepherd_trace(command);
+      shepherd_trace("%s", pe_start);
+      replace_params(pe_start, &command, pe_variables);
+      shepherd_trace("%s", command.c_str());
 
       /*
          starters of parallel environments may not get killed
          in case of success - so we save their pid for later use
       */
-      exit_status = start_child("pe_start", command, pe_pid, timeout, ckpt_type, is_interactive_job);
+      exit_status = start_child("pe_start", command.data(), pe_pid, timeout, ckpt_type, is_interactive_job);
       if (n_exit_status<(i=count_exit_status())) {
          shepherd_trace("exit states increased from %d to %d", n_exit_status, i);
          /*
@@ -542,10 +569,20 @@ static int do_pe_start(int timeout, int ckpt_type, pid_t *pe_pid, bool is_intera
    return 0;
 }
 
+/**
+ * @brief Run the stop procedure of the parallel environment, if one is configured
+ *
+ * @param timeout seconds the procedure may run
+ * @param ckpt_type the checkpointing type bits of the job (CKPT_*)
+ * @param pe_pid the pid of the start procedure
+ * @param is_interactive_job whether the job is an interactive one
+ * @return 0 when there is no stop procedure or it succeeded; SSTATE_BEFORE_PESTOP when it could
+ *         not be started; SSTATE_PESTOP_FAILED when it exited with non-zero
+ */
 static int do_pe_stop(int timeout, int ckpt_type, pid_t *pe_pid, bool is_interactive_job)
 {
    char *pe_stop;
-   char command[10000];
+   std::string command;
    int exit_status;
 
    pe_stop = get_conf_val("pe_stop");
@@ -554,10 +591,10 @@ static int do_pe_stop(int timeout, int ckpt_type, pid_t *pe_pid, bool is_interac
 
       shepherd_state = SSTATE_BEFORE_PESTOP;
 
-      shepherd_trace(pe_stop);
-      replace_params(pe_stop, command, sizeof(command)-1, pe_variables);
-      shepherd_trace(command);
-      exit_status = start_child("pe_stop", command, nullptr, timeout, ckpt_type, is_interactive_job);
+      shepherd_trace("%s", pe_stop);
+      replace_params(pe_stop, &command, pe_variables);
+      shepherd_trace("%s", command.c_str());
+      exit_status = start_child("pe_stop", command.data(), nullptr, timeout, ckpt_type, is_interactive_job);
 
       /* send a kill to pe_start process
        *
@@ -1027,22 +1064,19 @@ int main(int argc, char **argv)
    return return_code;
 }
 
-/********************************************************************
- start child process
- returns exit status of script
-
-PARAMETER
-
-   pidp
-
-      If nullptr the process gets killed after child exit
-      to ensure nothing hangs around.
-
-      If non nullptr a kill is only sent in case of an error.
-      In case of no errors the pid is saved in *pidp
-      for later use.
-
- *******************************************************************/
+/**
+ * @brief Start a child - the job or one of its procedures - and wait for its end
+ *
+ * @param childname "prolog", "pe_start", "job", "pe_stop" or "epilog"
+ * @param script_file the command line or script to start; for a procedure the expanded method,
+ *        which the child may modify
+ * @param[out] pidp nullptr to kill the process group after the child exited, so nothing hangs
+ *        around; otherwise a kill is only sent on an error, and the pid is saved here for later use
+ * @param timeout seconds the child may run, 0 for no limit
+ * @param ckpt_type the checkpointing type bits of the job (CKPT_*)
+ * @param is_interactive_job whether the job is an interactive one
+ * @return the exit status of the child
+ */
 static int start_child(
    const char *childname,
    /* prolog, job, epilog */
@@ -1100,12 +1134,11 @@ static int start_child(
    }
 
    if (ISSET(ckpt_info.type, CKPT_REST_KERNEL) && strcmp(childname, "job") == 0) {
-      set_ckpt_restart_command(childname, ckpt_info.type,
-                               rest_command, sizeof(rest_command) -1);
+      set_ckpt_restart_command(childname, ckpt_info.type, rest_command);
       shepherd_trace("restarting job from checkpoint arena");
 
       shepherd_trace("restarting job from checkpoint arena");
-      pid = start_async_command("restart", rest_command);
+      pid = start_async_command("restart", rest_command.data());
    } else { /* not job or job and not checkpointing */
       if (!g_new_interactive_job_support || !is_interactive) {
          if (use_pty == YES && strcasecmp(script_file, JOB_TYPE_STR_QSH) != 0) {
@@ -1184,14 +1217,7 @@ static int start_child(
    }
 
    /* Does not affect pe/prolog/epilog etc. since ckpt_type is set to 0 */
-   set_ckpt_params(ckpt_info.type,
-                   ckpt_command,
-                   sizeof(ckpt_command) - 1,
-                   migr_command,
-                   sizeof(migr_command) - 1,
-                   clean_command,
-                   sizeof(clean_command) - 1,
-                   &(ckpt_info.interval));
+   set_ckpt_params(ckpt_info.type, ckpt_command, migr_command, clean_command, &(ckpt_info.interval));
 
    if (received_signal > 0 && received_signal != SIGALRM) {
       int sig = map_signal(received_signal);
@@ -1270,7 +1296,7 @@ static int start_child(
          shepherd_trace("%s exited due to signal but not due to checkpoint", childname);
          if (ISSET(ckpt_info.type, CKPT_KERNEL)) {
             shepherd_trace("starting ckpt clean command");
-            start_clean_command(clean_command);
+            start_clean_command(clean_command.data());
          }
       }
 
@@ -1303,7 +1329,7 @@ static int start_child(
          unlink("checkpointed");
          if (ISSET(ckpt_info.type, CKPT_KERNEL)) {
             shepherd_trace("starting ckpt clean command");
-            start_clean_command(clean_command);
+            start_clean_command(clean_command.data());
          }
       }
 
@@ -1927,25 +1953,15 @@ void shepherd_deliver_signal(int sig, int pid, int *postponed_signal,
    shepconf_deliver_signal_or_method(sig, pid, ctrl_pid);
 }
 
-/****** shepherd/core/shepconf_deliver_signal_or_method() *********************************
-*  NAME
-*     shepherd_find_method() -- find the notify_name for a signal
-*
-*  SYNOPSIS
-*     static void shepconf_deliver_signal_or_method(int sig, int pid,
-*                                                   pid_t *ctrl_pid)
-*
-*  FUNCTION
-*
-*    deliver a signal to a process or start a user defined method
-*    (terminate_method, resume_method or suspend_method)
-*
-*  INPUTS
-*     int pid               - the signal which sould be delivered
-*     int pid               - pid of the job
-*     pid_t *ctrl_pid       - pid of applications which might be started
-*
-*******************************************************************************/
+/**
+ * @brief Deliver a signal to the job or start the user defined method that replaces it
+ *
+ * The methods are terminate_method, resume_method and suspend_method.
+ *
+ * @param sig the signal to deliver
+ * @param pid pid of the job
+ * @param[in,out] ctrl_pid pid of a method that might be started, -999 when none is running
+ */
 static void shepconf_deliver_signal_or_method(int sig, int pid, pid_t *ctrl_pid) {
 
    const char* method_name = shepherd_find_method(sig);
@@ -1969,10 +1985,10 @@ static void shepconf_deliver_signal_or_method(int sig, int pid, pid_t *ctrl_pid)
                      sge_dstring_get_string(&method), -pid,
                      sge_sys_sig2str(sig));
       if (*ctrl_pid == -999) {
-         char command[10000];
+         std::string command;
 
-         replace_params(sge_dstring_get_string(&method), command, sizeof(command)-1, ctrl_method_variables);
-         *ctrl_pid = start_async_command(method_name, command);
+         replace_params(sge_dstring_get_string(&method), &command, ctrl_method_variables);
+         *ctrl_pid = start_async_command(method_name, command.data());
       } else {
          shepherd_trace("Skipped start of suspend: previous command "
                         "(pid= " pid_t_fmt ") is still active", *ctrl_pid);
@@ -2161,7 +2177,30 @@ static int check_ckpttype()
    return ckpt_type;
 }
 
-/*------------------------------------------------------------------------*/
+/**
+ * @brief Handle what woke up the wait loop of a child: a signal or the end of a process
+ *
+ * Forwards received signals to the job or its methods, starts the checkpoint and migrate commands,
+ * and books the end of the job, a control method, the checkpoint or migrate command or the
+ * coshepherd.
+ *
+ * @param npid the pid wait returned, -1 when a signal interrupted it
+ * @param pid pid of the job
+ * @param[in,out] postponed_signal a signal that could not be delivered yet, 0 for none
+ * @param[in,out] ctrl_pid pids of the running control methods, -999 for none
+ * @param p_ckpt_info checkpointing type, interval and pid of the job
+ * @param[in,out] ckpt_cmd_pid pid of the running checkpoint command, -999 for none
+ * @param[in,out] rest_ckpt_interval seconds until the next regular checkpoint
+ * @param timeout seconds the child may run, 0 for no limit
+ * @param[in,out] migr_cmd_pid pid of the running migrate command, -999 for none
+ * @param[in,out] kill_job_after_checkpoint set when the job is to be killed after the checkpoint
+ * @param status the wait status of @p npid
+ * @param[in,out] inArena set once a checkpoint was written successfully
+ * @param[in,out] inCkpt set while a checkpoint or migrate command runs
+ * @param childname name of the child, for the trace
+ * @param[out] job_status receives the wait status of the job when it ended
+ * @param[out] job_pid set to -999 when the job ended
+ */
 static void handle_signals_and_methods(
    int npid,
    int pid,
@@ -2204,7 +2243,7 @@ static void handle_signals_and_methods(
             if (p_ckpt_info->interval) {
                if (p_ckpt_info->type & CKPT_KERNEL) {
                   shepherd_trace("initiate regular kernel level checkpoint");
-                  *ckpt_cmd_pid = start_async_command("ckpt", ckpt_command);
+                  *ckpt_cmd_pid = start_async_command("ckpt", ckpt_command.data());
                   rest_ckpt_interval = 0;
                   if (*ckpt_cmd_pid == -1) {
                      *ckpt_cmd_pid = -999;
@@ -2233,7 +2272,7 @@ static void handle_signals_and_methods(
          shepherd_trace("initiate checkpoint due to migration request");
          rest_ckpt_interval = 0; /* disable regular checkpoint */
          if (!(*inCkpt)) {
-            *migr_cmd_pid = start_async_command("migrate", migr_command);
+            *migr_cmd_pid = start_async_command("migrate", migr_command.data());
             if (*migr_cmd_pid == -1) {
                *migr_cmd_pid = -999;
             } else {
@@ -2632,42 +2671,47 @@ int fd_std_err             /* fd of stderr. -1 if not set */
    return job_status;
 }
 
-/*-------------------------------------------------------------------------
- * set_ckpt_params
- * may not be called before "job_pid" is known and set in the configuration
- * don't do anything for non ckpt jobs except setting ckpt_interval = 0
- *-------------------------------------------------------------------------*/
-static void set_ckpt_params(int ckpt_type, char *ckpt_command, int ckpt_len,
-                            char *migr_command, int migr_len,
-                            char *clean_command, int clean_len,
-                            int *ckpt_interval)
+/**
+ * @brief Expand the checkpoint, migrate and clean commands and get the checkpoint interval
+ *
+ * May not be called before "job_pid" is known and set in the configuration. For a job without
+ * checkpointing nothing is done except setting the interval to 0.
+ *
+ * @param ckpt_type the checkpointing type bits of the job (CKPT_*)
+ * @param[out] ckpt_command receives the checkpoint command, "none" if there is none
+ * @param[out] migr_command receives the migrate command, "none" if there is none
+ * @param[out] clean_command receives the clean command, "none" if there is none
+ * @param[out] ckpt_interval receives the checkpoint interval in seconds, 0 for none
+ */
+static void set_ckpt_params(int ckpt_type, std::string &ckpt_command, std::string &migr_command,
+                            std::string &clean_command, int *ckpt_interval)
 {
-   char *cmd;
+   const char *cmd;
 
-   strcpy(ckpt_command, "none");
-   strcpy(migr_command, "none");
-   strcpy(clean_command,"none");
+   ckpt_command = "none";
+   migr_command = "none";
+   clean_command = "none";
 
    if (ckpt_type & CKPT_KERNEL) {
       cmd = get_conf_val("ckpt_command");
       if (strcasecmp("none", cmd)) {
-         shepherd_trace(cmd);
-         replace_params(cmd, ckpt_command, ckpt_len, ckpt_variables);
-         shepherd_trace(ckpt_command);
+         shepherd_trace("%s", cmd);
+         replace_params(cmd, &ckpt_command, ckpt_variables);
+         shepherd_trace("%s", ckpt_command.c_str());
       }
 
       cmd = get_conf_val("ckpt_migr_command");
       if (strcasecmp("none", cmd)) {
-         shepherd_trace(cmd);
-         replace_params(cmd, migr_command, migr_len, ckpt_variables);
-         shepherd_trace(migr_command);
+         shepherd_trace("%s", cmd);
+         replace_params(cmd, &migr_command, ckpt_variables);
+         shepherd_trace("%s", migr_command.c_str());
       }
 
       cmd = get_conf_val("ckpt_clean_command");
       if (strcasecmp("none", cmd)) {
-         shepherd_trace(cmd);
-         replace_params(cmd, clean_command, clean_len, ckpt_variables);
-         shepherd_trace(clean_command);
+         shepherd_trace("%s", cmd);
+         replace_params(cmd, &clean_command, ckpt_variables);
+         shepherd_trace("%s", clean_command.c_str());
       }
    }
 
@@ -2684,21 +2728,22 @@ static void set_ckpt_params(int ckpt_type, char *ckpt_command, int ckpt_len,
    }
 }
 
-/*-------------------------------------------------------------------------
- * set_ckpt_restart_command
- *   may only be called for childname == "job" and in case of restarting
- *   a kernel level checkpointing mechanism
- *   This sets the config entry "job_pid" from "ckpt_pid", which was saved
- *   during the migration.
- *   "job_pid" is the original pid of the checkpointed job and not the pid
- *   of the restart command.
- *-------------------------------------------------------------------------*/
-static void set_ckpt_restart_command(const char *childname, int ckpt_type,
-                                     char *rest_command, int rest_len)
+/**
+ * @brief Set the config entry "job_pid" and expand the restart command of a checkpointed job
+ *
+ * May only be called for childname == "job" and in case of restarting a kernel level
+ * checkpointing mechanism. "job_pid" is set from "ckpt_pid", which was saved during the
+ * migration: it is the original pid of the checkpointed job, not the pid of the restart command.
+ *
+ * @param childname the name of the child, the restart command is only set for "job"
+ * @param ckpt_type the checkpointing type bits (CKPT_*)
+ * @param[out] rest_command receives the restart command, "none" if there is none
+ */
+static void set_ckpt_restart_command(const char *childname, int ckpt_type, std::string &rest_command)
 {
-   char *cmd;
+   const char *cmd;
 
-   strcpy(rest_command, "none");
+   rest_command = "none";
 
    /* Need to retrieve job pid here */
    if (add_config_entry("job_pid", get_conf_val("ckpt_pid"))) {
@@ -2709,9 +2754,9 @@ static void set_ckpt_restart_command(const char *childname, int ckpt_type,
    if ((!strcmp(childname, "job")) && (ckpt_type & CKPT_REST_KERNEL)) {
       cmd = get_conf_val("ckpt_rest_command");
       if (strcasecmp("none", cmd)) {
-         shepherd_trace(cmd);
-         replace_params(cmd, rest_command, rest_len, ckpt_variables);
-         shepherd_trace(rest_command);
+         shepherd_trace("%s", cmd);
+         replace_params(cmd, &rest_command, ckpt_variables);
+         shepherd_trace("%s", rest_command.c_str());
       }
    }
 }

@@ -266,7 +266,7 @@ int pe_validate(lListElem *pep, lList **alpp, int startup, const lList *master_u
    /* -------- start_proc_args */
    NULL_OUT_NONE(pep, PE_start_proc_args);
    s = lGetString(pep, PE_start_proc_args);
-   if (s != nullptr && replace_params(s, nullptr, 0, pe_variables)) {
+   if (s != nullptr && replace_params(s, nullptr, pe_variables)) {
       if (alpp == nullptr) {
          ERROR(MSG_PE_STARTPROCARGS_SS, pe_name, err_msg);
       } else {
@@ -279,7 +279,7 @@ int pe_validate(lListElem *pep, lList **alpp, int startup, const lList *master_u
    /* -------- stop_proc_args */
    NULL_OUT_NONE(pep, PE_stop_proc_args);
    s = lGetString(pep, PE_stop_proc_args);
-   if (s != nullptr && replace_params(s, nullptr, 0, pe_variables)) {
+   if (s != nullptr && replace_params(s, nullptr, pe_variables)) {
       if (alpp == nullptr) {
          ERROR(MSG_PE_STOPPROCARGS_SS, pe_name, err_msg);
       } else {

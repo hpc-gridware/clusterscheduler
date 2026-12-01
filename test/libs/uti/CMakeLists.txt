@@ -125,6 +125,12 @@ target_include_directories(test_uti_tq PRIVATE "./")
 target_link_libraries(test_uti_tq PRIVATE uti commlists ${SGE_LIBS})
 add_test(NAME test_uti_tq COMMAND test_uti_tq)
 
+# CS-3282: replace_params() expands without a length limit
+add_executable(test_uti_config_file test_uti_config_file.cc)
+target_include_directories(test_uti_config_file PRIVATE "./")
+target_link_libraries(test_uti_config_file PRIVATE uti commlists ${SGE_LIBS})
+add_test(NAME test_uti_config_file COMMAND test_uti_config_file)
+
 add_executable(test_uti_time test_uti_time.cc)
 target_include_directories(test_uti_time PRIVATE "./")
 target_link_libraries(test_uti_time PRIVATE uti commlists ${SGE_LIBS})
@@ -190,5 +196,5 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_uti_dir_symlink DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_thread_local DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_threads DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_uti_config_file DESTINATION testbin/${SGE_ARCH})
 endif ()
-

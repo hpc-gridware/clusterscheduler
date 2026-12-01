@@ -367,171 +367,119 @@ bool config_is_absolute_script_path(const char *path) {
    return path[0] == '/' || strncmp(path, sge_root_prefix, sizeof(sge_root_prefix) - 1) == 0;
 }
 
-/* JG: TODO: Cleanup:
- * config_file shouldn't be part of utilib, but this is necessary 
- * due to dependencies with other modules.
- * To resolve it:
- * replace_params calls a function checking if a config value is 
- * available (but this should only be called in shepherd).
- * In qmaster replace_params is also called, but qmaster has no 
- * config list - and would not need the checking function 
- * Solution: Pass a function pointer for a checking function.
- * qmaster (resp. the functions validating pe and ckpt etc. in libgdi)
- * pass nullptr as checking function, schepherd etc. passes a function pointer.
- * replace_params should be moved to sge_string (libuti),
- * config_file could be moved to libspool.
- */
-
-/*
-   replace_params()
-
-DESCRIPTION 
-
-   can be used to 
-      check if all variables contained in src are allowed
-   or to 
-      build a new string in dst by replacing allowed variables
-      from config_list 
-
-   a variable starts with a "$" sign 
-   the name contains of chars from isalnum() or "_" 
-
-   the allowed variable names are given using a string array 
-   that contains accessable variables or all variable from 
-   config list are allowed if nullptr is passed
-
-ERROR
-
-   0  no error    
-
-   there are two classes of errors:
-      -1 a lack of an __allowed__ variable in the config_list   - execd damaged
-      1  a syntax error or a request of a not allowed variable - pe damaged
-  
-REM
-   
-   may be the config_list should be passed as an argument
-
-*/
-int replace_params(
-        const char *src,
-        char *dst,
-        int dst_len,
-        const char **allowed
-) {
-   char err_str[MAX_STRING_SIZE];
-   char name[256];
-   size_t name_len;
-   const char *sp;
-   size_t dp_pos = 0;
-/*
-   size_t max_dst_len = dst_len - 1;
-*/
-   const char **spp;
-   char *value = nullptr;
-   int just_check = 0;
-
-
-/* CR: TODO!
- * 
- *   The dst_len parameter is ignored, because fixing the missing buffer overwrite   
- *   problem caused problems in functions calling replace_params(). Every calling
- *   function must set the correct buffer length of dst. This is currently not the
- *   case. Therefore I disabled the buffer overwrite check by outcommenting the
- *   "&& dp_pos < max_dst_len" and size_t max_dst_len = dst_len - 1 part.
- *   See Issue: #1383
+/**
+ * @brief Check or expand `$variable` references in a string
  *
+ * A variable starts with `$` and its name continues for as long as the
+ * characters are alphanumeric or `_`.
+ *
+ * The function has two modes, selected by @p dst:
+ * - **validate only** (@p dst is nullptr) — checks that every variable in
+ *   @p src is allowed, without consulting the configuration list
+ * - **expand** — additionally looks each variable up in the configuration list
+ *   and stores the result in @p dst
+ *
+ * The expansion has no length limit: the values of path variables come from the
+ * user and may add up to more than any fixed buffer (CS-3282).
+ *
+ * @param src the string to check or expand; nullptr is treated as empty
+ * @param dst receives the expanded string, or nullptr to only validate; on an
+ *        error it is left empty
+ * @param allowed nullptr-terminated array of permitted variable names, or
+ *        nullptr to permit every name in the configuration list
+ * @return 0 on success; 1 for a syntax error or a variable that is not in
+ *         @p allowed (a damaged pe or ckpt definition); -1 for a variable that
+ *         is allowed but missing from the configuration list (a damaged execd)
+ *
+ * @todo config_file should not be part of libuti, but this is necessary due to
+ *       dependencies with other modules. replace_params calls a function
+ *       checking if a config value is available, but this should only be
+ *       called in shepherd; qmaster calls replace_params too and has no config
+ *       list. Solution: pass a function pointer for the checking function,
+ *       nullptr from qmaster. replace_params could then move to sge_string and
+ *       config_file to libspool.
  */
+int replace_params(const char *src, std::string *dst, const char **allowed) {
+   char err_str[MAX_STRING_SIZE];
+   const bool just_check = dst == nullptr;
 
-   /* does caller just want to validate */
-   if (!dst) {
-      just_check = 1;
+   if (!just_check) {
+      dst->clear();
    }
 
-   /* handle nullptr string as src */
-   if (src == nullptr) {
-      sp = "";
-   } else {
-      sp = src;
-   }
+   // a nullptr src is treated as an empty string
+   const char *sp = src != nullptr ? src : "";
    while (*sp) {
-      switch (*sp) {
-         case '$':
+      if (*sp != '$') {
+         if (!just_check) {
+            *dst += *sp;
+         }
+         sp++;
+         continue;
+      }
 
-            /* eat '$' */
-            sp++;
+      // eat '$', the name continues while the characters are alphanumeric or '_'
+      sp++;
+      size_t name_len = 0;
+      while (isalnum(static_cast<unsigned char>(sp[name_len])) || sp[name_len] == '_') {
+         name_len++;
+      }
 
-            /* get variable length */
-            name_len = 0;
-            /* here get variable names defined */
-            while (isalnum((int) sp[name_len]) || sp[name_len] == '_') {
-               name_len++;
+      if (name_len == 0) {
+         snprintf(err_str, sizeof(err_str), SFNMAX, MSG_CONF_ATLEASTONECHAR);
+         if (config_errfunc) {
+            config_errfunc(err_str);
+         }
+         if (!just_check) {
+            dst->clear();
+         }
+         return 1;
+      }
+
+      // a name longer than 255 characters is rejected, as it always was
+      if (name_len > 255) {
+         snprintf(err_str, sizeof(err_str), MSG_CONF_REFVAR_S, sp);
+         if (config_errfunc) {
+            config_errfunc(err_str);
+         }
+         if (!just_check) {
+            dst->clear();
+         }
+         return 1;
+      }
+
+      const std::string name(sp, name_len);
+      sp += name_len;
+
+      // check if this variable is allowed - it may be known by us but not by the user
+      if (allowed != nullptr) {
+         const char **spp = allowed;
+         while (*spp != nullptr && name != *spp) {
+            spp++;
+         }
+         if (*spp == nullptr) {
+            snprintf(err_str, sizeof(err_str), MSG_CONF_UNKNOWNVAR_S, name.c_str());
+            if (config_errfunc) {
+               config_errfunc(err_str);
             }
-
-            if (name_len == 0) {
-               snprintf(err_str, sizeof(err_str), SFNMAX, MSG_CONF_ATLEASTONECHAR);
-               if (config_errfunc)
-                  config_errfunc(err_str);
-               return 1;
-            }
-
-            if (name_len > (sizeof(name) - 1)) {
-               snprintf(err_str, sizeof(err_str), MSG_CONF_REFVAR_S, sp);
-               if (config_errfunc)
-                  config_errfunc(err_str);
-               return 1;
-            }
-
-            /* copy variable name in local buffer */
-            strncpy(name, sp, name_len);
-            name[name_len] = '\0';
-
-            /* eat variable name */
-            sp += name_len;
-
-            /* check if this variable is allowed */
-            if (allowed) {
-               for (spp = allowed; *spp && strcmp(*spp, name); spp++);
-
-               if (!*spp) {
-                  /* this variable may be known by us but not by the user */
-                  snprintf(err_str, sizeof(err_str), MSG_CONF_UNKNOWNVAR_S, name);
-                  if (config_errfunc) {
-                     config_errfunc(err_str);
-                  }
-                  return 1;
-               }
-            }
-
-            /* check if this variable is in the config_entry list */
             if (!just_check) {
-               value = get_conf_val(name);
-               if (!value) {
-                  /* error func is called by get_conf_val() */
-                  return -1;/* Arghh! we have promised to serve such a variable */
-               }
+               dst->clear();
             }
+            return 1;
+         }
+      }
 
-            /* copy value into dst buffer */
-            if (!just_check) {
-               while (*value /* && dp_pos < max_dst_len */ ) {
-                  dst[dp_pos++] = *value++;
-               }
-            }
-            break;
-
-         default:
-            if (!just_check /* && dp_pos < max_dst_len */ ) {
-               dst[dp_pos++] = *sp;
-            }
-            sp++;
-            break;
+      if (!just_check) {
+         // the variable must be in the configuration, get_conf_val() reports a miss
+         const char *value = get_conf_val(name.c_str());
+         if (value == nullptr) {
+            dst->clear();
+            return -1;
+         }
+         *dst += value;
       }
    }
 
-   if (!just_check) {
-      dst[dp_pos] = '\0';
-   }
    return 0;
 }
 

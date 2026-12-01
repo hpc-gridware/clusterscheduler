@@ -600,7 +600,7 @@ check_config_script_path(lList **alpp, const char *name, const char *path, const
 
    // ensure that the variables are valid
    config_errfunc = set_error;
-   if (replace_params(path, nullptr, 0, allowed) != 0) {
+   if (replace_params(path, nullptr, allowed) != 0) {
       ERROR(MSG_CONF_PARAMETERXINCONFIGURATION_SS, name, err_msg);
       answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
       DRETURN(false);

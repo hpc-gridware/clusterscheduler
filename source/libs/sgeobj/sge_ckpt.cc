@@ -294,8 +294,7 @@ int ckpt_validate(const lListElem *this_elem, lList **alpp)
    }
 
    for (i = 0; ckpt_commands[i].nm != NoName; i++) {
-      if (replace_params(lGetString(this_elem, ckpt_commands[i].nm),
-               nullptr, 0, ckpt_variables)) {
+      if (replace_params(lGetString(this_elem, ckpt_commands[i].nm), nullptr, ckpt_variables)) {
          ERROR(MSG_OBJ_CKPTENV_SSS, ckpt_commands[i].text, lGetString(this_elem, CK_name), err_msg);
          answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
          DRETURN(STATUS_EEXIST);

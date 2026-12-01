@@ -173,6 +173,8 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
    int size;
    bool skip_silently = false;
    int pty;
+   std::string script_command;   // the expanded procedure command line, script_file points into it
+   std::string starter_method_path;
    bool is_the_job = strcmp(childname, "job") == 0;
 
    foreground = false; // VX sends SIGTTOU if trace messages go to foreground
@@ -602,21 +604,21 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
    /* Now we have to generate the command line for prolog, pe_start, epilog
     * or pe_stop from the config values
     */
-   if (!strcmp(childname, "prolog")) {
-      replace_params( get_conf_val("prolog"),
-         script_file, sizeof(script_file)-1, prolog_epilog_variables );
-      target_user = parse_script_params(&script_file);
-   } else if (!strcmp(childname, "epilog")) {
-      replace_params( get_conf_val("epilog"),
-         script_file, sizeof(script_file)-1, prolog_epilog_variables );
-      target_user = parse_script_params(&script_file);
-   } else if (!strcmp(childname, "pe_start")) {
-      replace_params( get_conf_val("pe_start"),
-         script_file, sizeof(script_file)-1, pe_variables );
-      target_user = parse_script_params(&script_file);
-   } else if (!strcmp(childname, "pe_stop")) {
-      replace_params( get_conf_val("pe_stop"),
-         script_file, sizeof(script_file)-1, pe_variables );
+   /* The procedures are expanded once more: the paths stored above may differ from the ones the
+    * parent expanded with (file staging). The result goes into a string of its own, the parent's
+    * command buffer is not written (CS-3282). */
+   const char *procedure = nullptr;
+   const char **procedure_variables = nullptr;
+   if (!strcmp(childname, "prolog") || !strcmp(childname, "epilog")) {
+      procedure = get_conf_val(childname);
+      procedure_variables = prolog_epilog_variables;
+   } else if (!strcmp(childname, "pe_start") || !strcmp(childname, "pe_stop")) {
+      procedure = get_conf_val(childname);
+      procedure_variables = pe_variables;
+   }
+   if (procedure != nullptr) {
+      replace_params(procedure, &script_command, procedure_variables);
+      script_file = script_command.data();
       target_user = parse_script_params(&script_file);
    }
 
@@ -726,11 +728,9 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
        strcasecmp(starter_method, "none")) {
 
       // expand the special variables, e.g. $sge_root, an error is reported via config_errfunc
-      static char starter_method_path[10000];
-      replace_params(starter_method, starter_method_path, sizeof(starter_method_path) - 1,
-                     prolog_epilog_variables);
+      replace_params(starter_method, &starter_method_path, prolog_epilog_variables);
       sge_set_env_value("SGE_STARTER_SHELL_PATH", shell_path);
-      shell_path = starter_method_path;
+      shell_path = starter_method_path.data();
       use_starter_method = 1;
       sge_set_env_value("SGE_STARTER_SHELL_START_MODE", shell_start_mode);
       if (!strcasecmp("unix_behavior", shell_start_mode))

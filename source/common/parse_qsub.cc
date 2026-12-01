@@ -1556,7 +1556,7 @@ lList *cull_parse_cmdline(
          }
 
          // check if the given allocation rule (e.g., $pe_slots) is correct
-         if (replace_params(*sp, nullptr, 0, pe_alloc_rule_variables) != 0) {
+         if (replace_params(*sp, nullptr, pe_alloc_rule_variables) != 0) {
             answer_list_add_sprintf(&answer, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR,
                                     MSG_PARSE_INVALIDOPTIONARGUMENT_SS, "-par", *sp);
             DRETURN(answer);

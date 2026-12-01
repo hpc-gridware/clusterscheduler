@@ -109,7 +109,7 @@ attr_mod_procedure(lList **alpp, lListElem *qep, lListElem *new_ep, int nm, cons
          }
 
          /* ensure that variables are valid */
-         if (replace_params(script, nullptr, 0, variables)) {
+         if (replace_params(script, nullptr, variables)) {
             ERROR(MSG_GDI_VARS_SS, attr_name, err_msg);
             answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
             DRETURN(STATUS_EEXIST);
