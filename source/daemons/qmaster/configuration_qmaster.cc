@@ -48,6 +48,7 @@
 #include "uti/config_file.h"
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_hostname.h"
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
@@ -167,7 +168,7 @@ sge_read_configuration(const ocs::tom::ElementData *aSpoolContext, ocs::tom::Lis
                        ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_WRITE);
 
    // read the spooled list
    spool_read_list(answer_list, aSpoolContext, config_list, SGE_TYPE_CONFIG);
@@ -210,7 +211,7 @@ sge_read_configuration(const ocs::tom::ElementData *aSpoolContext, ocs::tom::Lis
    for (const auto conf : configs) {
       conf_sort_entries(conf);
    }
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+   conf_lock.unlock();
 
    answer_list_output(answer_list);
 
@@ -602,7 +603,7 @@ sge_update_heard_from_timeout() {
    const auto config_list = ocs::DataStore::master_list<SGE_TYPE_CONFIG>();
    uint32_t max_load_report_time = 0;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    for (const auto conf : config_list) {
       const auto entry = conf.find_first_in<CONF_entries, CF_name>("load_report_time");
       uint32_t load_report_time = 0;
@@ -611,7 +612,7 @@ sge_update_heard_from_timeout() {
          max_load_report_time = std::max(max_load_report_time, load_report_time);
       }
    }
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
 
    const uint32_t timeout = std::max(mconf_get_max_unheard(), 3 * max_load_report_time);
    DPRINTF("%s: HEARD_FROM_TIMEOUT is " sge_u32 "\n", __func__, timeout);
@@ -1134,13 +1135,13 @@ ocs::tom::RawListPtr
 sge_get_configuration(const ocs::tom::WhereData *condition, const ocs::tom::WhatData *enumeration) {
    DENTER(TOP_LAYER);
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    const auto config_list = ocs::DataStore::master_list<SGE_TYPE_CONFIG>();
 
    auto conf = ocs::tom::select_as("", config_list, condition, enumeration, ocs::tom::Hashing::Off);
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
 
    DRETURN(conf);
 }
@@ -1159,7 +1160,7 @@ sge_get_config_version_for_host(const char *aName) {
    char unique_name[CL_MAXHOSTNAMELEN];
    int ret = -1;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    const auto config_list = ocs::DataStore::master_list<SGE_TYPE_CONFIG>();
 
@@ -1187,7 +1188,7 @@ sge_get_config_version_for_host(const char *aName) {
       version = conf.get<CONF_version>();
    }
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
 
    DRETURN(version);
 }

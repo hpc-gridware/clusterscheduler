@@ -72,6 +72,7 @@
 
 #include "uti/sge.h"
 #include "uti/config_file.h"
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
@@ -1210,10 +1211,12 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
       }
    }
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+   // one guard for the whole function: it is released wherever other code runs or the mconf_get_*()
+   // getters take the read lock, and holds nothing on every return
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_WRITE);
    clean_conf();
    setConfFromList(*merged);
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+   conf_lock.unlock();
 
    /* put contents of qmaster_params and execd_params
       into some convenient global variables */
@@ -1230,7 +1233,7 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
       bool mtrace_before = qmaster_conf.enable_mtrace;
 #endif
 
-      SGE_LOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+      conf_lock.lock();
       // every default comes from qmaster_params_t, so a removed token reverts.
       // It has to happen after mtrace_before was taken above, otherwise both are
       // always equal and removing ENABLE_MTRACE would never reach muntrace().
@@ -1493,7 +1496,7 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
             }
          }
       }
-      SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+      conf_lock.unlock();
       sge_free_saved_vars(conf_context);
       conf_context = nullptr;
 
@@ -1514,7 +1517,7 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
 
       conf_update_thread_profiling(nullptr);
 
-      SGE_LOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+      conf_lock.lock();
       // every default comes from execd_params_t, so a removed token reverts
       execd_conf = {};
 
@@ -1702,7 +1705,7 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
             continue;
          }
       }
-      SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+      conf_lock.unlock();
       sge_free_saved_vars(conf_context);
       conf_context = nullptr;
 
@@ -1711,7 +1714,7 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
       */
       set_thread_prof_status_by_name("Execd Thread", execd_conf.prof_execd_thrd);
 
-      SGE_LOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+      conf_lock.lock();
       /* parse reporting parameters */
       // every default comes from reporting_params_t, so a removed token reverts
       reporting_conf = {};
@@ -1787,12 +1790,12 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
             continue;
          }
       }
-      SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+      conf_lock.unlock();
       sge_free_saved_vars(conf_context);
       conf_context=nullptr;
 
       /* parse binding parameters */
-      SGE_LOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+      conf_lock.lock();
 
       // every default comes from binding_params_t, so a removed token reverts
       binding_conf = {};
@@ -1848,12 +1851,12 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
             continue;
          }
       }
-      SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+      conf_lock.unlock();
       sge_free_saved_vars(conf_context);
       conf_context=nullptr;
 
       /* parse JSV parameters */
-      SGE_LOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+      conf_lock.lock();
 
       // every default comes from jsv_params_t, so a removed key reverts (CS-2568)
       jsv_conf = {};
@@ -1893,7 +1896,7 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
             continue;
          }
       }
-      SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+      conf_lock.unlock();
       sge_free_saved_vars(conf_context);
       conf_context=nullptr;
    }
@@ -1930,7 +1933,7 @@ void sge_show_conf() {
    int old_verbose = log_state_get_log_verbose();
    log_state_set_log_verbose(0);
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    INFO(MSG_CONF_USING_US, Master_Config.loglevel, "loglevel");
    INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.execd_spool_dir), "execd_spool_dir");
@@ -2000,7 +2003,7 @@ void sge_show_conf() {
 
    INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.topology_file), "topology_file");
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
 
    // reset to original setting
    log_state_set_log_verbose(old_verbose);
@@ -2418,11 +2421,11 @@ std::optional<std::string> mconf_get_mail_tag() {
 ocs::tom::ListPtr<ocs::tom::US> mconf_get_user_lists() {
    DENTER(BASIS_LAYER);
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    auto user_lists = ocs::tom::ConstList<ocs::tom::US>(Master_Config.user_lists).clone("user_lists");
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(user_lists);
 }
 
@@ -2437,11 +2440,11 @@ ocs::tom::ListPtr<ocs::tom::US> mconf_get_user_lists() {
 ocs::tom::ListPtr<ocs::tom::US> mconf_get_xuser_lists() {
    DENTER(BASIS_LAYER);
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    auto xuser_lists = ocs::tom::ConstList<ocs::tom::US>(Master_Config.xuser_lists).clone("xuser_lists");
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(xuser_lists);
 }
 
@@ -2456,11 +2459,11 @@ ocs::tom::ListPtr<ocs::tom::US> mconf_get_xuser_lists() {
 ocs::tom::ListPtr<ocs::tom::PR> mconf_get_projects() {
    DENTER(BASIS_LAYER);
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    auto projects = ocs::tom::ConstList<ocs::tom::PR>(Master_Config.projects).clone("projects");
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(projects);
 }
 
@@ -2475,11 +2478,11 @@ ocs::tom::ListPtr<ocs::tom::PR> mconf_get_projects() {
 ocs::tom::ListPtr<ocs::tom::PR> mconf_get_xprojects() {
    DENTER(BASIS_LAYER);
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    auto xprojects = ocs::tom::ConstList<ocs::tom::PR>(Master_Config.xprojects).clone("xprojects");
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(xprojects);
 }
 
