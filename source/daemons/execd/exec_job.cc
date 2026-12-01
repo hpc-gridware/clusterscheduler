@@ -854,6 +854,12 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
            used_slots + 1);
    qinstance_set_slots_used(master_q, used_slots + 1);
 
+   // for debugging: fail the start once its slot is counted, like a start which fails here
+   if (getenv("FAILURE_BEFORE_EXEC") != nullptr) {
+      snprintf(err_str, err_length, "FAILURE_BEFORE_EXEC");
+      DRETURN(-1);
+   }
+
    // buffer of sge_getpwnam_r(), pw points into it; released below, see "do not access pw->*"
    std::vector<char> pw_buffer(get_pw_buffer_size());
    int lookup_error = 0;

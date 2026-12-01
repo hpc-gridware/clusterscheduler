@@ -959,12 +959,7 @@ static int exec_job_or_task(const ocs::tom::Element<ocs::tom::JB> jep, const ocs
 #endif
    }
 
-   if (getenv("FAILURE_BEFORE_EXEC")) {
-      pid = -1; 
-      strcpy(err_str, "FAILURE_BEFORE_EXEC");
-   } else {
-      pid = sge_exec_job(jep, jatep, petep, err_str, 256);
-   }   
+   pid = sge_exec_job(jep, jatep, petep, err_str, 256);
 
    if (pid < 0) {
       switch (pid) {
