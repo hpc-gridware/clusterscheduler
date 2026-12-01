@@ -61,6 +61,7 @@
 
 #include "tom/ocs_Types.h"
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
@@ -456,14 +457,14 @@ static ocs::tom::Element<ocs::tom::SC> ocs_sconf_elem_rw() {
 bool sconf_set_config(ocs::tom::ListPtr<ocs::tom::SC> &config, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    // the new configuration goes into the master list for the validation; the previous one is kept aside
    auto store = ocs::DataStore::replace_master_list<SGE_TYPE_SCHEDD_CONF>(std::move(config));
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   guard.unlock();
    const bool ret = sconf_validate_config_(answer_list);
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   guard.lock();
 
    if (ret) {
       // the configuration now belongs to the master list, the previous one is freed
@@ -480,12 +481,12 @@ bool sconf_set_config(ocs::tom::ListPtr<ocs::tom::SC> &config, ocs::tom::ListPtr
          // the slot held nullptr: nothing comes back
          ocs::DataStore::replace_master_list<SGE_TYPE_SCHEDD_CONF>(std::move(default_list)).reset();
       }
-      sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+      guard.unlock();
       sconf_validate_config_(nullptr);
-      sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+      guard.lock();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   guard.unlock();
    DRETURN(ret);
 }
 
@@ -504,14 +505,14 @@ bool sconf_is_valid_load_formula(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                                  const ocs::tom::ConstList<ocs::tom::CE> centry_list) {
    DENTER(TOP_LAYER);
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    const auto schedd_conf = ocs_sconf_elem();
    const char *load_formula = schedd_conf.get<SC_load_formula>();
    sge_strip_blanks((char *)load_formula);
    bool is_valid = validate_load_formula(load_formula, answer_list, centry_list, SGE_ATTR_LOAD_FORMULA);
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   guard.unlock();
    DRETURN(is_valid);
 }
 
@@ -602,7 +603,7 @@ bool sconf_is_centry_referenced(const ocs::tom::ConstElement<ocs::tom::CE> centr
 
    bool ret = false;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       const char *name = centry.get<CE_name>();
@@ -618,7 +619,7 @@ bool sconf_is_centry_referenced(const ocs::tom::ConstElement<ocs::tom::CE> centr
       }
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   guard.unlock();
    DRETURN(ret);
 }
 
@@ -655,7 +656,7 @@ uint32_t sconf_get_load_adjustment_decay_time() {
    uint32_t uval;
    const char *time = nullptr;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    time = get_load_adjustment_decay_time_str();
 
@@ -663,7 +664,6 @@ uint32_t sconf_get_load_adjustment_decay_time() {
       uval = _DEFAULT_LOAD_ADJUSTMENTS_DECAY_TIME;
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return uval;
 }
 
@@ -679,11 +679,11 @@ uint32_t sconf_get_load_adjustment_decay_time() {
 ocs::tom::ListPtr<ocs::tom::CE> sconf_get_job_load_adjustments() {
    DENTER(BASIS_LAYER);
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    auto load_adjustments = get_job_load_adjustments().clone("load_adj_copy");
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   guard.unlock();
    DRETURN(load_adjustments);
 }
 
@@ -719,22 +719,22 @@ static ocs::tom::ConstList<ocs::tom::CE> get_job_load_adjustments() {
 std::optional<std::string> sconf_get_load_formula() {
    std::optional<std::string> formula;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const char *value = get_load_formula(); value != nullptr) {
       formula = value;
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   guard.unlock();
    return formula;
 }
 
 /**
- * @brief The `queue_sort_method` attribute of the scheduler configuration
+ * @brief The `load_formula` attribute of the scheduler configuration
  *
- * That is in which order queues are tried when a job is dispatched.
+ * That is the expression the hosts are sorted by.
  *
- * @return the configured value
+ * @return the configured value, `DEFAULT_LOAD_FORMULA` if no configuration is set
  *
  * @note MT-NOTE: is not MT safe, the calling function needs to lock LOCK_SCHED_CONF(read)
  */
@@ -761,13 +761,12 @@ static const char *get_load_formula() {
 uint32_t sconf_get_queue_sort_method() {
    uint32_t sort_method = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       sort_method = sc_ep.get<SC_queue_sort_method>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return sort_method;
 }
 
@@ -783,13 +782,12 @@ uint32_t sconf_get_queue_sort_method() {
 uint32_t sconf_get_maxujobs() {
    uint32_t jobs = MAXUJOBS;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       jobs = sc_ep.get<SC_maxujobs>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return jobs;
 }
 
@@ -824,14 +822,13 @@ uint32_t sconf_get_schedule_interval() {
    uint32_t uval = _SCHEDULE_TIME;
    const char *time = nullptr;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    time = get_schedule_interval_str();
    if (!extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, time, nullptr, 0, 0, true) ) {
          uval = _SCHEDULE_TIME;
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return uval;
 }
 
@@ -867,7 +864,7 @@ uint32_t sconf_get_reprioritize_interval() {
    uint32_t uval = REPRIORITIZE_INTERVAL_I;
    const char *time = nullptr;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    time = reprioritize_interval_str();
 
@@ -875,7 +872,6 @@ uint32_t sconf_get_reprioritize_interval() {
       uval = REPRIORITIZE_INTERVAL_I;
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return uval;
 }
 
@@ -914,10 +910,10 @@ void sconf_disable_schedd_job_info() {
  */
 schedd_pe_algorithm sconf_best_pe_alg() {
    schedd_pe_algorithm alg;
-
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
-   alg = pe_algorithm;
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   {
+      const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
+      alg = pe_algorithm;
+   }
 
    if (alg != SCHEDD_PE_AUTO) {
       return alg;
@@ -1059,12 +1055,10 @@ void sconf_reset_jobs() {
  */
 uint32_t sconf_get_schedd_job_info() {
    uint32_t info = 0;
-
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
-
-   info = pos.c_is_schedd_job_info;
-
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   {
+      const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
+      info = pos.c_is_schedd_job_info;
+   }
 
    if (info == SCHEDD_JOB_INFO_FALSE) {
       GET_SPECIFIC(sc_state_t, sc_state, sc_state_init, sc_state_key);
@@ -1086,13 +1080,12 @@ uint32_t sconf_get_schedd_job_info() {
 bool sconf_is_id_in_schedd_job_info_range(uint32_t job_number) {
    bool is_in_range = false;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    // the cached range is a process-lifetime static of RN elements; read per job, so no check
    is_in_range = range_list_is_id_within(ocs::tom::ConstList<ocs::tom::RN>::from_typed(pos.c_schedd_job_info_range),
                                          job_number);
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return is_in_range;
 }
 
@@ -1125,11 +1118,11 @@ static const char *get_algorithm() {
 ocs::tom::ListPtr<ocs::tom::UA> sconf_get_usage_weight_list() {
    DENTER(BASIS_LAYER);
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    auto weight_list = get_usage_weight_list().clone("copy_weight");
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   guard.unlock();
    DRETURN(weight_list);
 }
 
@@ -1166,13 +1159,12 @@ static ocs::tom::ConstList<ocs::tom::UA> get_usage_weight_list() {
 double sconf_get_weight_user() {
    double weight = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       weight = sc_ep.get<SC_weight_user>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return weight;
 }
 
@@ -1188,13 +1180,12 @@ double sconf_get_weight_user() {
 double sconf_get_weight_department() {
    double weight = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       weight = sc_ep.get<SC_weight_department>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return weight;
 }
 
@@ -1210,13 +1201,12 @@ double sconf_get_weight_department() {
 double sconf_get_weight_project() {
    double weight = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       weight = sc_ep.get<SC_weight_project>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return weight;
 }
 
@@ -1232,13 +1222,12 @@ double sconf_get_weight_project() {
 double sconf_get_weight_job() {
    double weight = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       weight = sc_ep.get<SC_weight_job>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return weight;
 }
 
@@ -1254,13 +1243,12 @@ double sconf_get_weight_job() {
 uint32_t sconf_get_weight_tickets_share() {
    double weight = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       weight = sc_ep.get<SC_weight_tickets_share>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return weight;
 }
 
@@ -1276,13 +1264,12 @@ uint32_t sconf_get_weight_tickets_share() {
 uint32_t sconf_get_weight_tickets_functional() {
    double weight = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       weight = sc_ep.get<SC_weight_tickets_functional>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return weight;
 }
 
@@ -1298,13 +1285,12 @@ uint32_t sconf_get_weight_tickets_functional() {
 uint32_t sconf_get_halftime() {
    uint32_t halftime = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       halftime = sc_ep.get<SC_halftime>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return halftime;
 }
 
@@ -1321,13 +1307,13 @@ uint32_t sconf_get_halftime() {
 void sconf_set_weight_tickets_override(const uint32_t active) {
    DENTER(BASIS_LAYER);
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem_rw(); sc_ep) {
       sc_ep.set<SC_weight_tickets_override>(active);
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   guard.unlock();
    DRETURN_VOID;
 }
 
@@ -1343,13 +1329,12 @@ void sconf_set_weight_tickets_override(const uint32_t active) {
 uint32_t sconf_get_weight_tickets_override() {
    uint32_t tickets = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       tickets = sc_ep.get<SC_weight_tickets_override>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return tickets;
 }
 
@@ -1365,13 +1350,12 @@ uint32_t sconf_get_weight_tickets_override() {
 double sconf_get_compensation_factor() {
    double factor = 1;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       factor = sc_ep.get<SC_compensation_factor>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return factor;
 }
 
@@ -1387,13 +1371,12 @@ double sconf_get_compensation_factor() {
 double sconf_get_weight_ticket() {
    double  weight = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       weight = sc_ep.get<SC_weight_ticket>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return weight;
 }
 
@@ -1413,7 +1396,7 @@ std::tuple<double, double, double> sconf_get_weight_ticket_urgency_priority() {
    double urgency = 0.0;
    double priority = 0.0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       ticket = sc_ep.get<SC_weight_ticket>();
@@ -1421,7 +1404,6 @@ std::tuple<double, double, double> sconf_get_weight_ticket_urgency_priority() {
       priority = sc_ep.get<SC_weight_priority>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return {ticket, urgency, priority};
 }
 
@@ -1437,13 +1419,12 @@ std::tuple<double, double, double> sconf_get_weight_ticket_urgency_priority() {
 double sconf_get_weight_waiting_time() {
    double weight = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       weight = sc_ep.get<SC_weight_waiting_time>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return weight;
 }
 
@@ -1459,13 +1440,12 @@ double sconf_get_weight_waiting_time() {
 double sconf_get_weight_deadline() {
    double weight = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       weight = sc_ep.get<SC_weight_deadline>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return weight;
 }
 
@@ -1481,13 +1461,12 @@ double sconf_get_weight_deadline() {
 double sconf_get_weight_urgency() {
    double weight = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       weight = sc_ep.get<SC_weight_urgency>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return weight;
 }
 
@@ -1506,13 +1485,12 @@ double sconf_get_weight_urgency() {
 uint32_t sconf_get_max_reservations() {
    uint32_t max_res = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       max_res = sc_ep.get<SC_max_reservation>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return max_res;
 }
 
@@ -1547,13 +1525,12 @@ static const char *get_default_duration_str() {
 double sconf_get_weight_priority() {
    double weight = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       weight = sc_ep.get<SC_weight_priority>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return weight;
 }
 
@@ -1570,13 +1547,12 @@ double sconf_get_weight_priority() {
 bool sconf_get_share_override_tickets() {
    bool is_share = false;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       is_share = sc_ep.get<SC_share_override_tickets>() ? true : false;
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return is_share;
 }
 /**
@@ -1589,13 +1565,12 @@ bool sconf_get_share_override_tickets() {
 bool sconf_get_share_functional_shares() {
    bool is_share = true;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       is_share = sc_ep.get<SC_share_functional_shares>() ? true : false;
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return is_share;
 }
 
@@ -1611,13 +1586,12 @@ bool sconf_get_share_functional_shares() {
 bool sconf_get_report_pjob_tickets() {
    bool is_report = true;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       is_report = sc_ep.get<SC_report_pjob_tickets>() ? true : false;
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return is_report;
 }
 
@@ -1633,13 +1607,12 @@ bool sconf_get_report_pjob_tickets() {
 uint32_t sconf_get_flush_submit_sec() {
    uint32_t flush_sec = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       flush_sec = sc_ep.get<SC_flush_submit_sec>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return flush_sec;
 }
 
@@ -1655,13 +1628,12 @@ uint32_t sconf_get_flush_submit_sec() {
 uint32_t sconf_get_flush_finish_sec() {
    uint32_t flush_sec = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       flush_sec = sc_ep.get<SC_flush_finish_sec>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return flush_sec;
 }
 
@@ -1678,13 +1650,12 @@ uint32_t sconf_get_flush_finish_sec() {
 uint32_t sconf_get_max_functional_jobs_to_schedule() {
    uint32_t amount = 200;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       amount = sc_ep.get<SC_max_functional_jobs_to_schedule>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return amount;
 }
 
@@ -1700,13 +1671,12 @@ uint32_t sconf_get_max_functional_jobs_to_schedule() {
 uint32_t sconf_get_max_pending_tasks_per_job() {
    uint32_t max_pending = 50;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       max_pending = sc_ep.get<SC_max_pending_tasks_per_job>();
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return max_pending;
 }
 
@@ -1742,13 +1712,13 @@ static const char *get_halflife_decay_list_str() {
 ocs::tom::ListPtr<ocs::tom::UA> sconf_get_halflife_decay_list() {
    DENTER(BASIS_LAYER);
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    // the cache is a process-lifetime static, filled with UA elements in sconf_validate_config_()
    auto decay_list =
       ocs::tom::ConstList<ocs::tom::UA>::from_typed(pos.c_halflife_decay_list).clone("copy_decay_list");
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   guard.unlock();
    DRETURN(decay_list);
 }
 
@@ -1773,11 +1743,10 @@ static bool is_config_set() {
 bool sconf_is() {
    bool is = false;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    is = is_config_set();
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return is;
 }
 
@@ -1798,13 +1767,13 @@ bool sconf_is() {
 ocs::tom::ListPtr<ocs::tom::SC> sconf_get_config_list() {
    DENTER(TOP_LAYER);
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    // the master list is a process-lifetime global holding SC elements only
    const auto master_list = ocs::DataStore::master_list<SGE_TYPE_SCHEDD_CONF>();
    auto copy_list = master_list.clone("sched_conf_copy");
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   guard.unlock();
    DRETURN(copy_list);
 }
 
@@ -1826,7 +1795,7 @@ void sconf_print_config(){
 
    sconf_validate_config_(nullptr);
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    /* --- SC_algorithm */
    s = get_algorithm();
@@ -1871,7 +1840,7 @@ void sconf_print_config(){
                   0);
    INFO(MSG_ATTRIB_USINGXFORY_SS, tmp_buffer, "job_load_adjustments");
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   guard.unlock();
 
    /* --- SC_maxujobs */
    uval = sconf_get_maxujobs();
@@ -1978,23 +1947,24 @@ void sconf_print_config(){
 bool sconf_is_new_config() {
    bool is_new_config = false;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    is_new_config = pos.new_config;
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return is_new_config;
 }
 
 /**
- * @brief MT-NOTE:  is MT safe, uses LOCK_SCHED_CONF(write)
+ * @brief Marks the current scheduler configuration as read
+ *
+ * After the call, #sconf_is_new_config returns false until the next configuration is validated.
+ *
+ * @note MT-NOTE: is MT safe, uses LOCK_SCHED_CONF(write)
  */
 void sconf_reset_new_config() {
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    pos.new_config = false;
-
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
 }
 
 /**
@@ -2022,7 +1992,7 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
       DRETURN(true);
    }
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
    ocs_sconf_reset_cache();
 
    pos.new_config = true;
@@ -2073,11 +2043,11 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
       }
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   guard.unlock();
 
    max_reservation = sconf_get_max_reservations();
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   guard.lock();
 
    /* --- SC_algorithm */
    s = get_algorithm();
@@ -2285,7 +2255,7 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
       ret = false;
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   guard.unlock();
 
    /* --- SC_load_formula */
    {
@@ -2323,21 +2293,21 @@ bool sconf_validate_config(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const o
    bool ret = true;
 
    if (config) {
-      sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+      ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
       // the master list is swapped for the time of the check: the slot borrows the caller's list, and the stored
       // list is kept aside unowned, so neither list is freed here. A throwing check would leave the borrowed list
       // in the slot and the stored one aside, as before; it runs under Sched_Conf_Lock and is fatal anyway
       ocs::tom::ListData *store = ocs::DataStore::replace_master_list<SGE_TYPE_SCHEDD_CONF>(
          ocs::tom::ListPtr<ocs::tom::SC>::from_typed(config.raw())).release();
-      sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+      guard.unlock();
 
       ret = sconf_validate_config_(answer_list);
 
-      sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+      guard.lock();
       // the caller's list comes back out of the slot and stays with the caller
       static_cast<void>(ocs::DataStore::replace_master_list<SGE_TYPE_SCHEDD_CONF>(
          ocs::tom::ListPtr<ocs::tom::SC>::from_typed(store)).release());
-      sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+      guard.unlock();
 
       sconf_validate_config_(nullptr);
    }
@@ -2449,7 +2419,7 @@ void sconf_ph_fill_array(policy_hierarchy_t array[]) {
    int i;
    const char *policy_hierarchy_string = nullptr;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    if (const auto sc_ep = ocs_sconf_elem(); sc_ep != nullptr) {
       policy_hierarchy_string = sc_ep.get<SC_policy_hierarchy>();
@@ -2481,7 +2451,7 @@ void sconf_ph_fill_array(policy_hierarchy_t array[]) {
       }
    }
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   guard.unlock();
    DRETURN_VOID;
 }
 
@@ -2981,11 +2951,10 @@ void sconf_set_tmp_sme(ocs::tom::ElementPtr<ocs::tom::SME> &&sme) {
 uint32_t sconf_get_duration_offset() {
    uint32_t offset = 0;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    offset = pos.s_duration_offset;
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return offset;
 }
 
@@ -3004,11 +2973,10 @@ uint32_t sconf_get_duration_offset() {
 bool serf_get_active() {
    bool is = false;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    is = current_serf_do_monitoring;
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return is;
 }
 
@@ -3024,10 +2992,9 @@ bool serf_get_active() {
 bool sconf_get_profiling() {
    bool profiling = false;
 
-   sge_mutex_lock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
+   const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    profiling = schedd_profiling;
 
-   sge_mutex_unlock("Sched_Conf_Lock", "", __LINE__, &pos.mutex);
    return profiling;
 }
