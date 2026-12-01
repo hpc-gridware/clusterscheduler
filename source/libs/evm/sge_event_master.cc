@@ -65,6 +65,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_cond.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_lock.h"
@@ -408,8 +409,6 @@ static int event_master_control_cond_init_ret = ocs::uti::condition_initialize(&
 static void       init_send_events();
 static void       flush_events(ocs::tom::Element<ocs::tom::EV> event_client, int interval);
 static void       total_update(ocs::tom::Element<ocs::tom::EV> event_client, uint64_t gdi_session);
-static ocs::DataStore::Id ev_total_update_enter_global();
-static void       ev_total_update_leave_global(ocs::DataStore::Id active_ds);
 static void       build_subscription(ocs::tom::Element<ocs::tom::EV> event_el);
 static void       free_subscription_array(subscription_t *sub_array);
 static void       remove_event_client(ocs::tom::Element<ocs::tom::EV> client, bool lock_event_master);
@@ -420,6 +419,77 @@ static int        eventclient_subscribed(ocs::tom::ConstElement<ocs::tom::EV> ev
                                          const char *session);
 static bool       eventclient_selects_fields(ocs::tom::ConstElement<ocs::tom::EV> event_client, ev_event event);
 static int        purge_event_list(ocs::tom::List<ocs::tom::ET> event_list, uint32_t event_number);
+
+namespace {
+/**
+ * @brief Puts this thread into the GLOBAL data store for a total update, and back on destruction
+ *
+ * A scoped guard: the constructor enters, the destructor (or leave()) restores the data store and
+ * releases the lock, also on an exception. Declare it *before* the guard of the event client list
+ * lock, so that the destruction order releases that lock first.
+ *
+ * total_update() copies the qmaster's master lists to an event client, so it has to read the
+ * GLOBAL data store. An internal event client - the scheduler, a mirror - does not go through
+ * the event master thread: it calls sge_add_event_client() and therefore total_update() in its
+ * own thread, where ocs::DataStore has that thread's own snapshot selected. Reading the lists
+ * there means the client builds its total update out of the very data the update is meant to
+ * deliver, and a client whose snapshot is empty sends itself empty lists - after which every
+ * MOD event it receives fails with "element does not exist" and it never recovers (CS-2624).
+ *
+ * Must be constructed *before* the event client list lock is taken. LOCK_GLOBAL is always acquired
+ * before that lock - see send_events() - and acquiring the two the other way round deadlocks
+ * against it as soon as a writer queues for LOCK_GLOBAL: the writer makes the new reader wait,
+ * the reader holds the event client list lock, and send_events() holds a read lock and waits for
+ * that very lock.
+ *
+ * An external event client is registered from a worker thread, which already has GLOBAL active
+ * and already holds the lock, so nothing is acquired twice.
+ */
+class EnterGlobalDataStore {
+   ocs::DataStore::Id active_ds_; ///< the data store that was active before
+   ocs::uti::ScopedLock lock_;    ///< the GLOBAL read lock, taken only when GLOBAL was not active
+
+public:
+   /**
+    * @brief Takes the GLOBAL read lock and selects the GLOBAL data store unless it is already active
+    *
+    * The lock first, the data store second, and the other way round when leaving. Which lock is
+    * taken does not depend on the active data store - sge_lock() picks it from the LOCK_GLOBAL
+    * constant - but the order decides whether there is an instant in which this thread points at
+    * the GLOBAL lists without holding the lock on them. This way there is not one.
+    */
+   EnterGlobalDataStore()
+      : active_ds_(ocs::DataStore::get_active_ds()),
+        lock_(LOCK_GLOBAL, LOCK_READ, active_ds_ != ocs::DataStore::Id::GLOBAL) {
+      if (lock_.owns_lock()) {
+         ocs::DataStore::select_active_ds(ocs::DataStore::Id::GLOBAL);
+      }
+   }
+
+   EnterGlobalDataStore(const EnterGlobalDataStore &) = delete;
+   EnterGlobalDataStore &operator=(const EnterGlobalDataStore &) = delete;
+
+   /**
+    * @brief Restores the data store; the lock member is released afterwards
+    */
+   ~EnterGlobalDataStore() {
+      leave();
+   }
+
+   /**
+    * @brief Restores the previously active data store, then releases the GLOBAL read lock
+    *
+    * Does nothing when the GLOBAL data store was already active on construction or leave() was
+    * called before.
+    */
+   void leave() {
+      if (lock_.owns_lock()) {
+         ocs::DataStore::select_active_ds(active_ds_);
+         lock_.unlock();
+      }
+   }
+};
+} // namespace
 
 static ocs::tom::ElementPtr<ocs::tom::ET> sge_create_event(uint32_t, uint64_t, ev_event, uint32_t, uint32_t,
                                                           const char*, const char*, ocs::tom::RawListPtr);
@@ -487,7 +557,7 @@ void sge_cleanup_event_master_control(void *arg) {
    DENTER(TOP_LAYER);
 
    // there shouldn't be anybody left accessing the event master control anymore, but just to be sure
-   sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
 
    // remove leftover event clients
    {
@@ -511,7 +581,8 @@ void sge_cleanup_event_master_control(void *arg) {
    pthread_mutex_destroy(&Event_Master_Control.cond_mutex);
    pthread_mutex_destroy(&Event_Master_Control.request_mutex);
 
-   sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   // released before the mutex is destroyed; the guard holds nothing afterwards
+   ev_lock.unlock();
    pthread_mutex_destroy(&Event_Master_Control.mutex);
 
    DRETURN_VOID;
@@ -605,14 +676,14 @@ int sge_add_event_client(const ocs::gdi::Packet *packet, ocs::tom::ElementData *
    /* The registration ends in a total_update(), which has to read the qmaster's master lists
     * and not this thread's own snapshot (CS-2624). Entered before the event master mutex,
     * because LOCK_GLOBAL is always taken before it - see send_events(). */
-   const ocs::DataStore::Id entry_ds = ev_total_update_enter_global();
+   EnterGlobalDataStore global_ds;
 
    /* Acquire the event master mutex - we access the event client list */
-   sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
 
    if (Event_Master_Control.is_prepare_shutdown) {
-      sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
-      ev_total_update_leave_global(entry_ds);
+      ev_lock.unlock();
+      global_ds.leave();
       ERROR(SFNMAX, MSG_EVE_QMASTERISGOINGDOWN);
       answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
       DRETURN(STATUS_ESEMANTIC);
@@ -636,8 +707,8 @@ int sge_add_event_client(const ocs::gdi::Packet *packet, ocs::tom::ElementData *
       id = allocate_new_dynamic_id(alpp);
 
       if (id == 0) {
-         sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
-         ev_total_update_leave_global(entry_ds);
+         ev_lock.unlock();
+         global_ds.leave();
          DRETURN(STATUS_ESEMANTIC);
       }
 
@@ -656,8 +727,8 @@ int sge_add_event_client(const ocs::gdi::Packet *packet, ocs::tom::ElementData *
       ** and manager/operator
       */
       if (update_func == nullptr && !manop_is_manager(packet)) {
-         sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
-         ev_total_update_leave_global(entry_ds);
+         ev_lock.unlock();
+         global_ds.leave();
          ERROR(SFNMAX, MSG_WRONG_USER_FORFIXEDID);
          answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
          DRETURN(STATUS_ESEMANTIC);
@@ -716,8 +787,8 @@ int sge_add_event_client(const ocs::gdi::Packet *packet, ocs::tom::ElementData *
    /* flush initial list events */
    flush_events(ep, 0);
 
-   sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
-   ev_total_update_leave_global(entry_ds);
+   ev_lock.unlock();
+   global_ds.leave();
 
    INFO(MSG_SGETEXT_ADDEDTOLIST_SSSS, packet->user, packet->host, name, MSG_EVE_EVENTCLIENT);
    answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
@@ -762,10 +833,11 @@ int sge_mod_event_client(ocs::tom::ElementData *clio, ocs::tom::ListPtr<ocs::tom
    evr->set<EVR_timestamp>(sge_get_gmt64());
    evr->set<EVR_event_client>(client.clone());
 
-   sge_mutex_lock("event_master_request_mutex", __func__, __LINE__, &Event_Master_Control.request_mutex);
-   // the request list is owned by the event master; the handle lives only while the mutex is held
-   ocs::tom::List<ocs::tom::EVR>(Event_Master_Control.requests).push_back(std::move(evr));
-   sge_mutex_unlock("event_master_request_mutex", __func__, __LINE__, &Event_Master_Control.request_mutex);
+   {
+      ocs::uti::ScopedMutex request_lock("event_master_request_mutex", &Event_Master_Control.request_mutex);
+      // the request list is owned by the event master; the handle lives only while the mutex is held
+      ocs::tom::List<ocs::tom::EVR>(Event_Master_Control.requests).push_back(std::move(evr));
+   }
 
    DEBUG(MSG_SGETEXT_MODIFIEDINLIST_SSSS, ruser, rhost, client.get<EV_name>(), MSG_EVE_EVENTCLIENT);
 
@@ -804,19 +876,19 @@ static void
 sge_event_master_process_mod_event_client(const ocs::tom::Element<ocs::tom::EVR> request, monitoring_t *monitor) {
    DENTER(TOP_LAYER);
 
-   MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_READ), monitor);
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_READ, monitor);
 
    const auto clio = request.get<EVR_event_client>();
 
    /* try to find event_client */
    uint32_t id = clio.get<EV_id>();
 
-   sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
    const auto event_client = get_event_client(id);
 
    if (!event_client) {
-      sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
-      SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);
+      ev_lock.unlock();
+      global_lock.unlock();
       ERROR(MSG_EVE_UNKNOWNEVCLIENT_US, id, "modify");
       DRETURN_VOID;
    }
@@ -828,15 +900,15 @@ sge_event_master_process_mod_event_client(const ocs::tom::Element<ocs::tom::EVR>
 
    /* check for validity */
    if (ev_d_time < 1) {
-      sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
-      SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);
+      ev_lock.unlock();
+      global_lock.unlock();
       ERROR(MSG_EVE_INVALIDINTERVAL_U, ev_d_time);
       DRETURN_VOID;
    }
 
    if (clio.get<EV_changed>() && static_cast<const ocs::tom::ListData *>(clio.get<EV_subscribed>()) == nullptr) {
-      sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
-      SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);
+      ev_lock.unlock();
+      global_lock.unlock();
       ERROR(SFNMAX, MSG_EVE_INVALIDSUBSCRIPTION);
       DRETURN_VOID;
    }
@@ -905,8 +977,8 @@ sge_event_master_process_mod_event_client(const ocs::tom::Element<ocs::tom::EVR>
    DEBUG(MSG_SGETEXT_MODIFIEDINLIST_SSSS, thread_config ? thread_config->thread_name : "-NA-", "master host",
          event_client.get<EV_name>(), MSG_EVE_EVENTCLIENT);
 
-   sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
-   SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);
+   ev_lock.unlock();
+   global_lock.unlock();
 
    DRETURN_VOID;
 } /* sge_event_master_process_mod_event_client() */
@@ -924,20 +996,20 @@ terminate_event_client(uint32_t event_client_id, bool check_owner, uid_t uid) {
    DENTER(TOP_LAYER);
    bool ret = false;
 
-   sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
 
    DPRINTF("terminate_event_client id = %d\n", (int) event_client_id);
 
    const auto client = get_event_client(event_client_id);
    if (!client) {
-      sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+      ev_lock.unlock();
       ERROR(MSG_EVE_UNKNOWNEVCLIENT_US, event_client_id, "remove");
    } else if (check_owner && client.get<EV_uid>() != static_cast<uint32_t>(uid)) {
-      sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+      ev_lock.unlock();
       ERROR(MSG_EVE_NOTOWNER_SUU, "exit", event_client_id, uid);
    } else {
       client.set<EV_state>(EV_terminated);
-      sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+      ev_lock.unlock();
       ret = true;
    }
 
@@ -993,7 +1065,8 @@ sge_remove_event_client_of_user(uint32_t event_client_id, uid_t uid) {
  * At least one dynamic event client is allowed.
  *
  * @param new_value the new maximum number of dynamic event clients
- * @return true when the value was accepted
+ * @return the maximum now in effect: @p new_value, or less if the file descriptor limit
+ *         of the qmaster communication handle does not allow it
  *
  * @note MT-NOTE: sge_set_max_dynamic_event_clients() is MT safe
  */
@@ -1003,7 +1076,7 @@ sge_set_max_dynamic_event_clients(uint32_t new_value) {
 
    uint32_t max = new_value;
 
-   sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
 
    /* Set the max event clients if it changed. */
    if (max != Event_Master_Control.max_event_clients) {
@@ -1071,7 +1144,7 @@ sge_set_max_dynamic_event_clients(uint32_t new_value) {
       answer_list_output(&answer_list);
 
    } /* if */
-   sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ev_lock.unlock();
 
    DRETURN(max);
 }
@@ -1089,26 +1162,26 @@ uint32_t
 sge_get_max_dynamic_event_clients() {
    DENTER(TOP_LAYER);
 
-   sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
    uint32_t ret = Event_Master_Control.max_event_clients;
-   sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ev_lock.unlock();
 
    DRETURN(ret);
 }
 
 /**
-* @brief Get the number of event clients
-*
-* @return uint32_t - number of event clients (length of the client list)
-*/
+ * @brief Get the number of event clients
+ *
+ * @return number of registered event clients (length of the client list)
+ */
 uint32_t
 sge_get_num_event_clients() {
    DENTER(TOP_LAYER);
 
-   sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
    // the client list is owned by the event master; the handle lives only while the mutex is held
    const auto ret = static_cast<uint32_t>(ocs::tom::ConstList<ocs::tom::EV>(Event_Master_Control.clients).size());
-   sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ev_lock.unlock();
 
    DRETURN(ret);
 }
@@ -1121,7 +1194,7 @@ sge_get_num_event_clients() {
  *
  * @param event_client_id id of the event client
  *
- * @return TRUE if client is in the event client list
+ * @return true if the client is in the event client list
  *
  * @note MT-NOTE: sge_has_event_client() is MT safe, it uses the internal locks
  */
@@ -1131,9 +1204,9 @@ sge_has_event_client(uint32_t event_client_id) {
 
    bool ret;
 
-   sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
    ret = static_cast<bool>(get_event_client(event_client_id));
-   sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ev_lock.unlock();
 
    DRETURN(ret);
 }
@@ -1147,7 +1220,8 @@ sge_has_event_client(uint32_t event_client_id) {
  * @param where where condition
  * @param what what enumeration
  *
- * @return list with elements of type 'EV'.
+ * @return list with copies of the matching elements of type 'EV', owned by the caller;
+ *         nullptr if there is no client list or no match
  *
  * @note MT-NOTE: sge_select_event_clients() is MT safe
  *       MT-NOTE:
@@ -1160,12 +1234,12 @@ sge_select_event_clients(const char *list_name, const ocs::tom::WhereData *where
 
    ocs::tom::ListData *lst = nullptr;
 
-   sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
    if (Event_Master_Control.clients != nullptr) {
       // named as the caller says, no list for no match (hashed), every field for no selection - as lSelect()
       lst = ocs::tom::select_as(list_name, Event_Master_Control.clients, where, what, ocs::tom::Hashing::On).release();
    }
-   sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ev_lock.unlock();
 
    DRETURN(lst);
 } /* sge_select_event_clients() */
@@ -1182,7 +1256,8 @@ sge_select_event_clients(const char *list_name, const ocs::tom::WhereData *where
  * @param event_client_id event client ID
  * @param alpp answer list for info and errors
  *
- * @return operation not permitted ESRCH - client with given client id is unknown 0     - otherwise
+ * @return 0 on success, EPERM if the requestor may not shut the client down, EINVAL if the
+ *         client id is invalid or no such client is registered
  *
  * @note MT-NOTE: sge_shutdown_event_client() is MT safe, it uses the global lock
  *       and internal ones.
@@ -1201,12 +1276,12 @@ sge_shutdown_event_client(const ocs::gdi::Packet *packet, uint32_t event_client_
       DRETURN(EINVAL);
    }
 
-   sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
    client = get_event_client(event_client_id);
 
    if (client) {
       if (!manop_is_manager(packet) && (packet->uid != client.get<EV_uid>())) {
-         sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+         ev_lock.unlock();
          answer_list_add(alpp, MSG_COM_NOSHUTDOWNPERMS, STATUS_DENIED,
                          ANSWER_QUALITY_ERROR);
          DRETURN(EPERM);
@@ -1228,7 +1303,7 @@ sge_shutdown_event_client(const ocs::gdi::Packet *packet, uint32_t event_client_
       ret = EINVAL;
    }
 
-   sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ev_lock.unlock();
 
    DRETURN(ret);
 } /* sge_shutdown_event_client */
@@ -1245,9 +1320,9 @@ sge_shutdown_event_client(const ocs::gdi::Packet *packet, uint32_t event_client_
  *
  * @param packet the request, which carries the requesting user
  * @param alpp answer list for info and errors
- * @param monitor monitoring handle
+ * @param monitor monitoring handle, not used
  *
- * @return operation not permitted 0     - otherwise
+ * @return 0 on success, EPERM if the requestor is no manager
  *
  * @note MT-NOTES: sge_shutdown_dynamic_event_clients() is MT safe, it uses the
  *       global_lock and internal ones.
@@ -1263,7 +1338,7 @@ int sge_shutdown_dynamic_event_clients(const ocs::gdi::Packet *packet, ocs::tom:
       DRETURN(EPERM);
    }
 
-   sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
    // the client list is owned by the event master; the handle lives only while the mutex is held
    for (const auto client : ocs::tom::ConstList<ocs::tom::EV>(Event_Master_Control.clients)) {
       id = client.get<EV_id>();
@@ -1280,7 +1355,7 @@ int sge_shutdown_dynamic_event_clients(const ocs::gdi::Packet *packet, ocs::tom:
       answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
    } /* for_each */
 
-   sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ev_lock.unlock();
    DRETURN(0);
 } /* sge_shutdown_dynamic_event_clients() */
 
@@ -1499,7 +1574,8 @@ add_unique_id_to_evr(const ocs::tom::Element<ocs::tom::EVR> evr, const uint64_t 
    }
 }
 
-/** @brief Number committed event requests and queue them for the event master
+/**
+ * @brief Number committed event requests and queue them for the event master
  *
  * Either a single request or a list of requests is passed, not both.
  *
@@ -1536,8 +1612,8 @@ add_list_event_for_client_after_commit(ocs::tom::ElementPtr<ocs::tom::EVR> &&evr
    ocs::SessionManager::set_write_unique_id(gdi_session, unique_id);
 
    // Add the request to the event master request list
-   sge_mutex_lock("event_master_request_mutex", __func__, __LINE__, &Event_Master_Control.request_mutex);
    {
+      ocs::uti::ScopedMutex request_lock("event_master_request_mutex", &Event_Master_Control.request_mutex);
       // the request list is owned by the event master; the handle lives only while the mutex is held
       const ocs::tom::List<ocs::tom::EVR> requests(Event_Master_Control.requests);
       if (single_evr) {
@@ -1546,7 +1622,6 @@ add_list_event_for_client_after_commit(ocs::tom::ElementPtr<ocs::tom::EVR> &&evr
          requests.splice(evr_list);
       }
    }
-   sge_mutex_unlock("event_master_request_mutex", __func__, __LINE__, &Event_Master_Control.request_mutex);
 
    sge_event_master_flush_requests();
    DRETURN_VOID;
@@ -1651,7 +1726,8 @@ sge_event_master_process_send(const ocs::tom::Element<ocs::tom::EVR> request, mo
          auto event = event_list.extract(first);
          type = static_cast<ev_event>(event->get<ET_type>());
 
-         sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+         // declared after the event, so it is released before the event dies at the end of the iteration
+         ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
          // One subscriber takes the original event instead of a copy (CS-3247). It is served last, because the
          // event is empty afterwards. A subscriber without a field selection is preferred: only for it the
          // copy would be a full clone of the payload. All other subscribers get a copy as before.
@@ -1684,7 +1760,7 @@ sge_event_master_process_send(const ocs::tom::Element<ocs::tom::EVR> request, mo
          if (taker) {
             add_list_event_direct(taker, event, false);
          }
-         sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+         ev_lock.unlock();
 
          if (!added) {
             MONITOR_EDT_SKIP(monitor);
@@ -1693,7 +1769,7 @@ sge_event_master_process_send(const ocs::tom::Element<ocs::tom::EVR> request, mo
    } else {
       DPRINTF("Processing event for client %d.\n", ec_id);
 
-      sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+      ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
 
       const auto event_client = get_event_client(ec_id);
 
@@ -1716,7 +1792,7 @@ sge_event_master_process_send(const ocs::tom::Element<ocs::tom::EVR> request, mo
          }
       }
 
-      sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+      ev_lock.unlock();
    }
    DRETURN_VOID;
 }
@@ -1740,10 +1816,11 @@ store_ack_request(uint32_t operation, uint32_t event_client_id, uint32_t event_n
    evr->set<EVR_event_number>(event_number);
    evr->set<EVR_uid>(static_cast<uint32_t>(uid));
 
-   sge_mutex_lock("event_master_request_mutex", __func__, __LINE__, &Event_Master_Control.request_mutex);
-   // the request list is owned by the event master; the handle lives only while the mutex is held
-   ocs::tom::List<ocs::tom::EVR>(Event_Master_Control.requests).push_back(std::move(evr));
-   sge_mutex_unlock("event_master_request_mutex", __func__, __LINE__, &Event_Master_Control.request_mutex);
+   {
+      ocs::uti::ScopedMutex request_lock("event_master_request_mutex", &Event_Master_Control.request_mutex);
+      // the request list is owned by the event master; the handle lives only while the mutex is held
+      ocs::tom::List<ocs::tom::EVR>(Event_Master_Control.requests).push_back(std::move(evr));
+   }
 
    sge_event_master_flush_requests();
    DRETURN_VOID;
@@ -1814,7 +1891,7 @@ sge_event_master_process_ack(const ocs::tom::ConstElement<ocs::tom::EVR> request
 
    const uint32_t event_client_id = request.get<EVR_event_client_id>();
 
-   sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
 
    const auto client = get_event_client(event_client_id);
 
@@ -1845,7 +1922,7 @@ sge_event_master_process_ack(const ocs::tom::ConstElement<ocs::tom::EVR> request
       }
    } /* else */
 
-   sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ev_lock.unlock();
    DRETURN_VOID;
 } /* sge_handle_event_ack() */
 
@@ -1862,7 +1939,7 @@ sge_event_master_process_ack(const ocs::tom::ConstElement<ocs::tom::EVR> request
 void sge_deliver_events_immediately(uint32_t event_client_id) {
    DENTER(TOP_LAYER);
 
-   sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
 
    if (const auto client = get_event_client(event_client_id); !client) {
       ERROR(MSG_EVE_UNKNOWNEVCLIENT_US, event_client_id, "deliver events immediately");
@@ -1871,7 +1948,7 @@ void sge_deliver_events_immediately(uint32_t event_client_id) {
       sge_event_master_flush_requests(true);
    }
 
-   sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ev_lock.unlock();
    DRETURN_VOID;
 } /* sge_deliver_event_immediately() */
 
@@ -1884,9 +1961,9 @@ void sge_deliver_events_immediately(uint32_t event_client_id) {
  * @param monitor monitoring handle
  * @param gdi_session the session the resync belongs to
  *
- * @return resync successful -1 - otherwise
+ * @return 0 on success, -1 if no scheduler event client is registered
  *
- * @note MT-NOTE: sge_resync_schedd() in NOT MT safe.
+ * @note MT-NOTE: sge_resync_schedd() is NOT MT safe.
  */
 int sge_resync_schedd(monitoring_t *monitor, uint64_t gdi_session) {
    DENTER(TOP_LAYER);
@@ -1894,10 +1971,10 @@ int sge_resync_schedd(monitoring_t *monitor, uint64_t gdi_session) {
    int ret = -1;
 
    // total_update() reads the master lists, so this thread has to be in the GLOBAL data store -
-   // entered before the event master mutex, see ev_total_update_enter_global()
-   const ocs::DataStore::Id entry_ds = ev_total_update_enter_global();
+   // entered before the event master mutex, see EnterGlobalDataStore
+   EnterGlobalDataStore global_ds;
 
-   sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
 
    if (const auto client = get_event_client(EV_ID_SCHEDD)) {
       ERROR(MSG_EVE_REINITEVENTCLIENT_S, client.get<EV_name>());
@@ -1910,8 +1987,8 @@ int sge_resync_schedd(monitoring_t *monitor, uint64_t gdi_session) {
       ret = -1;
    }
 
-   sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
-   ev_total_update_leave_global(entry_ds);
+   ev_lock.unlock();
+   global_ds.leave();
    DRETURN(ret);
 } /* sge_resync_schedd() */
 
@@ -1987,24 +2064,25 @@ init_send_events() {
 
 
 /**
- * @brief Waits for a weakup
+ * @brief Wait until the event master is woken up or the delivery interval has passed
  *
- * waits for a weakup
+ * Returns at once if a wake-up was signalled since the last call, otherwise waits on the
+ * condition variable for at most EVENT_DELIVERY_INTERVAL_S seconds. Resets the wake-up flag.
  *
  * @note MT-NOTE: is MT safe
  */
 void sge_event_master_wait_next() {
    DENTER(TOP_LAYER);
 
-   sge_mutex_lock("event_master_cond_mutex", __func__, __LINE__, &Event_Master_Control.cond_mutex);
+   ocs::uti::ScopedMutex cond_lock("event_master_cond_mutex", &Event_Master_Control.cond_mutex);
 
    if (!Event_Master_Control.delivery_signaled) {
-      ocs::uti::condition_timedwait(&Event_Master_Control.cond_var, &Event_Master_Control.cond_mutex, EVENT_DELIVERY_INTERVAL_S);
+      ocs::uti::cond_timedwait(&Event_Master_Control.cond_var, cond_lock, EVENT_DELIVERY_INTERVAL_S);
    }
 
    Event_Master_Control.delivery_signaled = false;
 
-   sge_mutex_unlock("event_master_cond_mutex", __func__, __LINE__, &Event_Master_Control.cond_mutex);
+   cond_lock.unlock();
 
    DRETURN_VOID;
 }
@@ -2034,9 +2112,7 @@ remove_event_client(const ocs::tom::Element<ocs::tom::EV> client, const bool loc
       client.set<EV_sub_array>(nullptr);
    }
 
-   if (lock_event_master) {
-      sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
-   }
+   ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex, lock_event_master);
 
    // the client list is owned by the event master; the handle lives only while the mutex is held
    ocs::tom::List<ocs::tom::EV>(Event_Master_Control.clients).erase(client);
@@ -2046,8 +2122,8 @@ remove_event_client(const ocs::tom::Element<ocs::tom::EV> client, const bool loc
       answer_list_output(&answer_list);
    }
 
-   if (lock_event_master) {
-      sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   if (ev_lock.owns_lock()) {
+      ev_lock.unlock();
    }
 
    DRETURN_VOID;
@@ -2085,7 +2161,7 @@ void sge_event_master_send_events(const ocs::tom::Element<ocs::tom::REP> report,
    event_client_update_func_t update_func = nullptr;
    void *update_func_arg = nullptr;
 
-   sge_mutex_lock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
 
    uint64_t now = sge_get_gmt64();
    // the client list is owned by the event master; the handles live only while the mutex is held
@@ -2251,7 +2327,7 @@ void sge_event_master_send_events(const ocs::tom::Element<ocs::tom::REP> report,
       event_client = next_event_client;
    } /* while */
 
-   sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+   ev_lock.unlock();
    DRETURN_VOID;
 } /* send_events() */
 
@@ -2296,58 +2372,6 @@ flush_events(const ocs::tom::Element<ocs::tom::EV> event_client, const int inter
 } /* flush_events() */
 
 /**
- * @brief put this thread into the GLOBAL data store for a total update
- *
- * total_update() copies the qmaster's master lists to an event client, so it has to read the
- * GLOBAL data store. An internal event client - the scheduler, a mirror - does not go through
- * the event master thread: it calls sge_add_event_client() and therefore total_update() in its
- * own thread, where ocs::DataStore has that thread's own snapshot selected. Reading the lists
- * there means the client builds its total update out of the very data the update is meant to
- * deliver, and a client whose snapshot is empty sends itself empty lists - after which every
- * MOD event it receives fails with "element does not exist" and it never recovers (CS-2624).
- *
- * Must be called *before* the event client list lock is taken. LOCK_GLOBAL is always acquired
- * before that lock - see send_events() - and acquiring the two the other way round deadlocks
- * against it as soon as a writer queues for LOCK_GLOBAL: the writer makes the new reader wait,
- * the reader holds the event client list lock, and send_events() holds a read lock and waits for
- * that very lock.
- *
- * An external event client is registered from a worker thread, which already has GLOBAL active
- * and already holds the lock, so nothing is acquired twice.
- *
- * @return the data store to hand back to ev_total_update_leave_global()
- */
-static ocs::DataStore::Id
-ev_total_update_enter_global() {
-   const ocs::DataStore::Id active_ds = ocs::DataStore::get_active_ds();
-
-   if (active_ds != ocs::DataStore::Id::GLOBAL) {
-      // The lock first, the data store second, and the other way round when leaving. Which lock
-      // is taken does not depend on the active data store - sge_lock() picks it from the
-      // LOCK_GLOBAL constant - but the order decides whether there is an instant in which this
-      // thread points at the GLOBAL lists without holding the lock on them. This way there is
-      // not one.
-      SGE_LOCK(LOCK_GLOBAL, LOCK_READ);
-      ocs::DataStore::select_active_ds(ocs::DataStore::Id::GLOBAL);
-   }
-
-   return active_ds;
-}
-
-/**
- * @brief restore what ev_total_update_enter_global() changed
- *
- * @param active_ds what ev_total_update_enter_global() returned
- */
-static void
-ev_total_update_leave_global(ocs::DataStore::Id active_ds) {
-   if (active_ds != ocs::DataStore::Id::GLOBAL) {
-      ocs::DataStore::select_active_ds(active_ds);
-      SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);
-   }
-}
-
-/**
  * @brief Send all data to eventclient
  *
  * Sends all complete lists it subscribed to an eventclient.
@@ -2364,7 +2388,7 @@ ev_total_update_leave_global(ocs::DataStore::Id active_ds) {
  *       MT-NOTE: The lists are read from the data store which is active for the calling
  *       MT-NOTE: thread, and that must be GLOBAL - a thread reading its own snapshot
  *       MT-NOTE: would send the client the data the update is meant to deliver (CS-2624).
- *       MT-NOTE: Callers establish that with ev_total_update_enter_global() *before*
+ *       MT-NOTE: Callers establish that with an EnterGlobalDataStore guard *before*
  *       MT-NOTE: taking the event client list lock, because LOCK_GLOBAL is always
  *       MT-NOTE: acquired before it - see send_events().
  */
@@ -2373,7 +2397,7 @@ total_update(const ocs::tom::Element<ocs::tom::EV> event_client, const uint64_t 
    DENTER(TOP_LAYER);
 
    // The lists read below are the ones of the data store this thread has active, and
-   // that has to be GLOBAL - see the note above and ev_total_update_enter_global().
+   // that has to be GLOBAL - see the note above and EnterGlobalDataStore.
    blockEvents(event_client, sgeE_ALL_EVENTS, true);
 
    // A client registering via GDI gets its total update inside the transaction the worker opens
@@ -3431,27 +3455,28 @@ static void blockEvents(const ocs::tom::Element<ocs::tom::EV> event_client, cons
 }
 
 /**
-* @brief flush all requests
-*
-* Triggers immediate processing of all requests.
-* After processing requests the events are delivered to clients.
-*
-* @note The former name of the function (set_flush) suggested that events were immediately flushed.
-*       This is not the case! First all requests are processed, only then the events are delivered.
-*       Processing the events can take some time (e.g. when a total update of a client is requested.
-*       We might want to set a flag to signal that the existing events shall be delivered first.
-*
-* @param force - if true, the delivery (the condition variable) is signalled again, even if it was already signaled
-*/
+ * @brief flush all requests
+ *
+ * Triggers immediate processing of all requests.
+ * After processing requests the events are delivered to clients.
+ *
+ * @note The former name of the function (set_flush) suggested that events were immediately flushed.
+ *       This is not the case! First all requests are processed, only then the events are delivered.
+ *       Processing the events can take some time (e.g. when a total update of a client is requested.
+ *       We might want to set a flag to signal that the existing events shall be delivered first.
+ *
+ * @param force if true, the delivery (the condition variable) is signalled again, even if it was
+ *              already signalled
+ */
 void sge_event_master_flush_requests(bool force) {
    DENTER(TOP_LAYER);
 
-   sge_mutex_lock("event_master_cond_mutex", __func__, __LINE__, &Event_Master_Control.cond_mutex);
+   ocs::uti::ScopedMutex cond_lock("event_master_cond_mutex", &Event_Master_Control.cond_mutex);
    if (!Event_Master_Control.delivery_signaled || force) {
       Event_Master_Control.delivery_signaled = true;
       pthread_cond_signal(&Event_Master_Control.cond_var);
    }
-   sge_mutex_unlock("event_master_cond_mutex", __func__, __LINE__, &Event_Master_Control.cond_mutex);
+   cond_lock.unlock();
 
    DRETURN_VOID;
 }
@@ -3502,16 +3527,16 @@ void sge_event_master_process_requests(monitoring_t *monitor) {
     * get the request list
     * put a new empty list in place to allow new requests while we process the old ones
     */
-   sge_mutex_lock("event_master_request_mutex", __func__, __LINE__, &Event_Master_Control.request_mutex);
+   {
+      ocs::uti::ScopedMutex request_lock("event_master_request_mutex", &Event_Master_Control.request_mutex);
 
-   if (!ocs::tom::ConstList<ocs::tom::EVR>(Event_Master_Control.requests).empty()) {
-      // the request list is owned by the event master and of EVR; this thread takes it over
-      requests = ocs::tom::ListPtr<ocs::tom::EVR>(Event_Master_Control.requests);
-      Event_Master_Control.requests =
-         ocs::tom::ListPtr<ocs::tom::EVR>::create("Event Master Requests", ocs::tom::Hashing::Off).release();
+      if (!ocs::tom::ConstList<ocs::tom::EVR>(Event_Master_Control.requests).empty()) {
+         // the request list is owned by the event master and of EVR; this thread takes it over
+         requests = ocs::tom::ListPtr<ocs::tom::EVR>(Event_Master_Control.requests);
+         Event_Master_Control.requests =
+            ocs::tom::ListPtr<ocs::tom::EVR>::create("Event Master Requests", ocs::tom::Hashing::Off).release();
+      }
    }
-
-   sge_mutex_unlock("event_master_request_mutex", __func__, __LINE__, &Event_Master_Control.request_mutex);
 
    /* if there have been any requests - process them */
    if (requests) {
