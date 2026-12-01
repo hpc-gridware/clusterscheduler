@@ -357,44 +357,29 @@ rqs_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lListElem *ep, lList **a
    DRETURN(STATUS_OK);
 }
 
-/****** sge_resource_quota_qmaster/rqs_reinit_consumable_actual_list() **************
-*  NAME
-*     rqs_reinit_consumable_actual_list() -- debit running jobs
-*
-*  SYNOPSIS
-*     static bool rqs_reinit_consumable_actual_list(lListElem *rqs, lList 
-*     **answer_list) 
-*
-*  FUNCTION
-*     Newly added resource quota sets need to be debited for all running jos
-*     This is done by this function
-*
-*  INPUTS
-*     lListElem *rqs     - resource quota set (RQS_Type)
-*     lList **answer_list - answer list
-*
-*  RESULT
-*     bool - always true
-*
-*  NOTES
-*     MT-NOTE: rqs_reinit_consumable_actual_list() is not MT safe 
-*
-*******************************************************************************/
+/**
+ * @brief Recalculates the usage of a resource quota set from the running jobs
+ *
+ * The usage of all rules of the set is cleared, then the running jobs are booked into it again.
+ * This is done when a set was added, or its rules or its enabled flag were changed.
+ *
+ * Jobs running in an advance reservation are skipped: they are booked into the reservation, not
+ * into resource quota sets, and their end does not give anything back to the sets either.
+ *
+ * @note MT-NOTE: rqs_reinit_consumable_actual_list() is not MT safe
+ *
+ * @param rqs resource quota set (RQS_Type)
+ * @param answer_list answer list
+ * @return always true
+ */
 static bool
 rqs_reinit_consumable_actual_list(lListElem *rqs, lList **answer_list) {
-   bool ret = true;
-   const lList *master_centry_list = *ocs::DataStore::get_master_list(SGE_TYPE_CENTRY);
-   const lList *master_userset_list = *ocs::DataStore::get_master_list(SGE_TYPE_USERSET);
-   const lList *master_hgroup_list = *ocs::DataStore::get_master_list(SGE_TYPE_HGROUP);
-   const lList *master_job_list = *ocs::DataStore::get_master_list(SGE_TYPE_JOB);
-   const lList *master_pe_list = *ocs::DataStore::get_master_list(SGE_TYPE_PE);
-
    DENTER(TOP_LAYER);
 
-   if (rqs != nullptr) {
-      lListElem *job;
-      const lListElem *rule = nullptr;
+   bool ret = true;
 
+   if (rqs != nullptr) {
+      const lListElem *rule = nullptr;
       for_each_ep(rule, lGetList(rqs, RQS_rule)) {
          lListElem *limit = nullptr;
          for_each_rw(limit, lGetList(rule, RQR_limit)) {
@@ -408,19 +393,25 @@ rqs_reinit_consumable_actual_list(lListElem *rqs, lList **answer_list) {
          DRETURN(ret);
       }
 
+      const lList *master_centry_list = *ocs::DataStore::get_master_list(SGE_TYPE_CENTRY);
+      const lList *master_userset_list = *ocs::DataStore::get_master_list(SGE_TYPE_USERSET);
+      const lList *master_hgroup_list = *ocs::DataStore::get_master_list(SGE_TYPE_HGROUP);
+      const lList *master_job_list = *ocs::DataStore::get_master_list(SGE_TYPE_JOB);
+
+      lListElem *job;
       for_each_rw(job, master_job_list) {
+         // jobs running in an advance reservation are not booked into resource quota sets
+         if (lGetUlong(job, JB_ar) != 0) {
+            continue;
+         }
+
          const lList *ja_task_list = lGetList(job, JB_ja_tasks);
          const lListElem *ja_task = nullptr;
 
          for_each_ep(ja_task, ja_task_list) {
             const lList *gdi_list = lGetList(ja_task, JAT_granted_destin_identifier_list);
             bool is_master_task = true;
-
-            const char *pe_name = lGetString(ja_task, JAT_granted_pe);
-            const lListElem *pe = nullptr;
-            if (pe_name != nullptr) {
-               pe = pe_list_locate(master_pe_list, pe_name);
-            }
+            const lListElem *pe = lGetObject(ja_task, JAT_pe_object);
 
             const lListElem *gdil_ep;
             const char *last_hostname = nullptr;
