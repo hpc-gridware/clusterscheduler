@@ -121,6 +121,8 @@ int cl_com_gethostname(char **unique_hostname, struct in_addr *copy_addr, struct
 
 int cl_com_host_list_refresh(cl_raw_list_t *host_list);
 
+int cl_com_host_list_forget_host(const char *hostname, int *removed);
+
 int cl_com_cached_gethostbyname(const char *hostname, char **unique_hostname, struct in_addr *copy_addr,
                                 struct hostent **he_copy, int *system_error_value);
 

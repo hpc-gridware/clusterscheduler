@@ -30,6 +30,8 @@
 #include <atomic>
 #include <cassert>
 #include <bitset>
+#include <cerrno>
+#include <climits>
 #include <cstring>
 #include <mutex>
 #include <string_view>
@@ -75,6 +77,9 @@ int ocs::Bootstrap::scheduler_thread_count = 0;
 bool ocs::Bootstrap::ignore_fqdn = false;
 std::optional<std::string> *ocs::Bootstrap::address_from_hostname = nullptr;
 bool ocs::Bootstrap::trust_client_hostname = false;
+int ocs::Bootstrap::host_cache_life_time = 0;
+int ocs::Bootstrap::host_cache_update_time = 0;
+int ocs::Bootstrap::host_cache_reresolve_time = 0;
 
 /**
  * @brief Set one of the string entries, creating its never destroyed storage on first use
@@ -303,11 +308,36 @@ param_matches(const char *param, const std::string_view key, const char **value)
 }
 
 /**
+ * @brief Reads a time of the host name cache from the communication_params.
+ *
+ * @param param the whole parameter, for the warning
+ * @param value the value after the '='
+ * @param time  set to the time in seconds if the value is a positive number, kept otherwise
+ */
+static void
+parse_host_cache_time(const char *param, const char *value, int &time) {
+   DENTER(TOP_LAYER);
+
+   char *end = nullptr;
+   errno = 0;
+   unsigned long seconds = strtoul(value, &end, 10);
+   if (*value == '\0' || *value == '-' || end == nullptr || *end != '\0' || errno != 0 ||
+       seconds == 0 || seconds > INT_MAX) {
+      WARNING(MSG_UTI_INVALIDHOSTCACHETIME_S, param);
+   } else {
+      time = static_cast<int>(seconds);
+   }
+
+   DRETURN_VOID;
+}
+
+/**
  * @brief Read the comma separated communication_params of the bootstrap file
  *
- * Both parameters relax a check the communication library performs on incoming
- * connections, so both default to off and only take effect where an administrator
- * has asked for them.
+ * address_from_hostname and trust_client_hostname relax a check the communication
+ * library performs on incoming connections, so both default to off and only take effect
+ * where an administrator has asked for them. The host_cache_* times set the host name
+ * cache of the communication library; unset, the library uses its defaults.
  *
  * An unknown parameter is reported rather than passed over quietly. A setting that
  * is accepted without complaint but has no effect is hard to tell apart from one
@@ -342,6 +372,12 @@ ocs::Bootstrap::set_communication_params(const char *new_communication_params) {
          uint32_t value;
          parse_ulong_val(nullptr, &value, CEntry::Type::BOOL, str_value, nullptr, 0);
          trust_client_hostname = value != 0;
+      } else if (param_matches(param, "host_cache_life_time=", &str_value)) {
+         parse_host_cache_time(param, str_value, host_cache_life_time);
+      } else if (param_matches(param, "host_cache_update_time=", &str_value)) {
+         parse_host_cache_time(param, str_value, host_cache_update_time);
+      } else if (param_matches(param, "host_cache_reresolve_time=", &str_value)) {
+         parse_host_cache_time(param, str_value, host_cache_reresolve_time);
       } else {
          WARNING(MSG_UTI_UNKNOWNCOMMUNICATIONPARAM_S, param);
       }
@@ -445,6 +481,9 @@ ocs::Bootstrap::log_all_parameter() {
    DPRINTF("   scheduler_threads         >%d<\n", scheduler_thread_count);
    DPRINTF("   address_from_hostname     >%s<\n", get_string_entry(address_from_hostname));
    DPRINTF("   trust_client_hostname     >%s<\n", trust_client_hostname ? "true" : "false");
+   DPRINTF("   host_cache_life_time      >%d<\n", host_cache_life_time);
+   DPRINTF("   host_cache_update_time    >%d<\n", host_cache_update_time);
+   DPRINTF("   host_cache_reresolve_time >%d<\n", host_cache_reresolve_time);
 
    DRETURN_VOID;
 }
@@ -803,4 +842,35 @@ bool
 ocs::Bootstrap::get_trust_client_hostname() {
    ensure_initialized();
    return trust_client_hostname;
+}
+
+/**
+ * @brief Life time of an entry of the host name cache of the commlib.
+ * @return the time in seconds, 0 if communication_params does not set it
+ */
+int
+ocs::Bootstrap::get_host_cache_life_time() {
+   ensure_initialized();
+   return host_cache_life_time;
+}
+
+/**
+ * @brief Time after which an entry of the host name cache of the commlib is resolved again.
+ * @return the time in seconds, 0 if communication_params does not set it
+ */
+int
+ocs::Bootstrap::get_host_cache_update_time() {
+   ensure_initialized();
+   return host_cache_update_time;
+}
+
+/**
+ * @brief Time after which an entry of the host name cache of the commlib which could not be
+ *        resolved is resolved again.
+ * @return the time in seconds, 0 if communication_params does not set it
+ */
+int
+ocs::Bootstrap::get_host_cache_reresolve_time() {
+   ensure_initialized();
+   return host_cache_reresolve_time;
 }

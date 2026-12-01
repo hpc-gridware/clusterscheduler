@@ -103,6 +103,9 @@ int cl_host_list_remove_host(cl_raw_list_t *list_p, cl_com_host_spec_t *delhost,
 
 int cl_host_list_set_alias_file(cl_raw_list_t *list_p, const char *host_alias_file);
 
+int cl_host_list_set_times(cl_raw_list_t *list_p, unsigned long entry_life_time,
+                           unsigned long entry_update_time, unsigned long entry_reresolve_time);
+
 int cl_host_list_set_alias_file_dirty(cl_raw_list_t *list_p);
 
 

@@ -146,6 +146,8 @@
 #define MSG_UTI_SECURITYMODEREMOVED_S           _MESSAGE(49105, _("security mode " SFQ " is no longer supported - use \"tls\" and/or \"munge\" instead"))
 #define MSG_UTI_UNKNOWNSECURITYMODE_S           _MESSAGE(49106, _("unknown security mode " SFQ " in the bootstrap file"))
 #define MSG_UTI_INVALIDADDRESSFORMAT_S          _MESSAGE(49104, _("address_from_hostname format " SFQ " does not hold four %%d and cannot yield an IPv4 address - host names are resolved as usual"))
+#define MSG_UTI_INVALIDHOSTCACHETIME_S          _MESSAGE(49107, _(SFQ " in communication_params of the bootstrap file is not a positive number of seconds - it has no effect"))
+#define MSG_UTI_HOSTCACHETIMESNOTFIT_III         _MESSAGE(49108, _("host_cache_life_time %d, host_cache_update_time %d and host_cache_reresolve_time %d in communication_params of the bootstrap file do not fit together - the host name cache keeps its times"))
 
 #define MSG_UTI_SGEROOTNOTADIRECTORY_S          _MESSAGE(49110, _("$SGE_ROOT=" SFN " is not a directory"))
 #define MSG_UTI_DIRECTORYNOTEXIST_S             _MESSAGE(49111, _("directory doesn't exist: " PFNMAX))

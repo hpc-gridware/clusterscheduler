@@ -2650,6 +2650,29 @@ int cl_com_set_alias_file(const char *alias_file) {
    return ret_val;
 }
 
+/** @brief Set the times of the host name cache of the commlib
+ *
+ * See cl_host_list_set_times() for the rules. A time of 0 keeps the current one.
+ *
+ * @param entry_life_time      life time of an entry in seconds
+ * @param entry_update_time    time after which an entry is resolved again, in seconds
+ * @param entry_reresolve_time time after which an entry that could not be resolved is resolved
+ *                             again, in seconds
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS if the times do not fit together,
+ *         CL_RETVAL_NO_FRAMEWORK_INIT if the commlib is not set up
+ */
+int cl_com_set_host_list_times(unsigned long entry_life_time, unsigned long entry_update_time,
+                               unsigned long entry_reresolve_time) {
+   int ret_val = CL_RETVAL_NO_FRAMEWORK_INIT;
+
+   if (cl_com_host_list != nullptr) {
+      ret_val = cl_host_list_set_times(cl_com_get_host_list(), entry_life_time, entry_update_time,
+                                       entry_reresolve_time);
+   }
+
+   return ret_val;
+}
+
 /** @brief Force the alias file to be read again on next use
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  *

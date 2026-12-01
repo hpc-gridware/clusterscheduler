@@ -42,6 +42,7 @@
 #include <cerrno>
 #include <cstring>
 #include <climits>
+#include <vector>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -1891,6 +1892,140 @@ static int cl_com_dup_host(char **host_dest, const char *source, cl_host_resolve
          break;
    }
    return retval;
+}
+
+/** @brief Tell whether a cached host name is the host being forgotten
+ *
+ * @param name      a name of a cache entry, may be nullptr
+ * @param wanted    the name of the host being forgotten, already in the compare form
+ * @param method    the resolve method of the host list
+ * @param domain    the default domain of the host list, may be nullptr
+ * @return true if the names denote the same host
+ */
+static bool cl_com_host_list_name_matches(const char *name, const char *wanted,
+                                          cl_host_resolve_method_t method, const char *domain) {
+   if (name == nullptr) {
+      return false;
+   }
+   char *compare_name = nullptr;
+   if (cl_com_dup_host(&compare_name, name, method, domain) != CL_RETVAL_OK) {
+      return false;
+   }
+   bool matches = compare_name != nullptr && strcasecmp(compare_name, wanted) == 0;
+   sge_free(&compare_name);
+   return matches;
+}
+
+/** @brief Remove a host from the host name cache of the commlib
+ *
+ * Removes every entry the host left in the cache: the entries looked up by its name and the
+ * entries looked up by its address, which hold the name the address resolved to. An address
+ * which the host's name resolved to is dropped as well, whatever name it resolved to, so that
+ * a new host using the address is resolved again at its first connection.
+ *
+ * Without this, a name stays cached until the entry is resolved again after the update time of
+ * the cache, and a new host which takes over the address of a removed one is refused until then:
+ * the name the address resolves to does not match the name the new host announces.
+ *
+ * Removing an entry is always safe, the next lookup of the name or address resolves it again.
+ * A refresh of the cache which is resolving entries at the same time puts its copy of the list
+ * back when it is done, and with it the removed entries; they are then dropped or resolved again
+ * after the update time as before.
+ *
+ * @param hostname the name of the host
+ * @param removed  if not nullptr, set to the number of removed entries
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS, CL_RETVAL_MALLOC or a locking error
+ */
+int cl_com_host_list_forget_host(const char *hostname, int *removed) {
+   if (removed != nullptr) {
+      *removed = 0;
+   }
+   if (hostname == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+
+   cl_raw_list_t *host_list = cl_com_get_host_list();
+   if (host_list == nullptr) {
+      // no cache, nothing to forget
+      return CL_RETVAL_OK;
+   }
+
+   int ret_val = cl_raw_list_lock(host_list);
+   if (ret_val != CL_RETVAL_OK) {
+      return ret_val;
+   }
+
+   auto *ldata = (cl_host_list_data_t *) host_list->list_data;
+   if (ldata == nullptr) {
+      cl_raw_list_unlock(host_list);
+      return CL_RETVAL_NO_FRAMEWORK_INIT;
+   }
+
+   char *wanted = nullptr;
+   ret_val = cl_com_dup_host(&wanted, hostname, ldata->resolve_method, ldata->local_domain_name);
+   if (ret_val != CL_RETVAL_OK || wanted == nullptr) {
+      cl_raw_list_unlock(host_list);
+      return ret_val != CL_RETVAL_OK ? ret_val : CL_RETVAL_MALLOC;
+   }
+
+   // first the entries of the name, and the addresses they hold
+   std::vector<in_addr_t> addresses;
+   for (cl_host_list_elem_t *elem = cl_host_list_get_first_elem(host_list); elem != nullptr;
+        elem = cl_host_list_get_next_elem(elem)) {
+      const cl_com_host_spec_t *spec = elem->host_spec;
+      if (spec->in_addr != nullptr &&
+          (cl_com_host_list_name_matches(spec->unresolved_name, wanted, ldata->resolve_method,
+                                         ldata->local_domain_name) ||
+           cl_com_host_list_name_matches(spec->resolved_name, wanted, ldata->resolve_method,
+                                         ldata->local_domain_name))) {
+         addresses.push_back(spec->in_addr->s_addr);
+      }
+   }
+
+   // then remove every entry which holds the name or one of these addresses
+   int count = 0;
+   cl_host_list_elem_t *elem = cl_host_list_get_first_elem(host_list);
+   while (elem != nullptr) {
+      cl_host_list_elem_t *act_elem = elem;
+      elem = cl_host_list_get_next_elem(elem);
+      cl_com_host_spec_t *spec = act_elem->host_spec;
+
+      bool forget = cl_com_host_list_name_matches(spec->unresolved_name, wanted,
+                                                  ldata->resolve_method, ldata->local_domain_name) ||
+                    cl_com_host_list_name_matches(spec->resolved_name, wanted,
+                                                  ldata->resolve_method, ldata->local_domain_name);
+      if (!forget && spec->in_addr != nullptr) {
+         for (in_addr_t address : addresses) {
+            if (address == spec->in_addr->s_addr) {
+               forget = true;
+               break;
+            }
+         }
+      }
+      if (!forget) {
+         continue;
+      }
+
+      if (spec->unresolved_name != nullptr) {
+         CL_LOG_STR(CL_LOG_INFO, "removing host entry:", spec->unresolved_name);
+         if (ldata->ht != nullptr) {
+            sge_htable_delete(ldata->ht, spec->unresolved_name);
+         }
+      } else {
+         CL_LOG_STR(CL_LOG_INFO, "removing address entry of host:",
+                    spec->resolved_name != nullptr ? spec->resolved_name : "(unresolved)");
+      }
+      cl_raw_list_remove_elem(host_list, act_elem->raw_elem);
+      cl_com_free_hostspec(&spec);
+      sge_free(&act_elem);
+      count++;
+   }
+   sge_free(&wanted);
+
+   if (removed != nullptr) {
+      *removed = count;
+   }
+   return cl_raw_list_unlock(host_list);
 }
 
 /** @brief Choose short or fully qualified host comparison

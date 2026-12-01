@@ -134,6 +134,9 @@ int cl_com_set_alias_file(const char *alias_file);
 
 int cl_com_set_alias_file_dirty();
 
+int cl_com_set_host_list_times(unsigned long entry_life_time, unsigned long entry_update_time,
+                               unsigned long entry_reresolve_time);
+
 int cl_com_append_host_alias(char *local_resolved_name, char *alias_name);
 
 int cl_com_remove_host_alias(char *alias_name);

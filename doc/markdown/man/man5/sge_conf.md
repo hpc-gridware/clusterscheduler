@@ -660,7 +660,9 @@ The value is a time, written either as a number of seconds or in the form *hours
 host has been unknown to the master daemon for that long, the host is taken out of the host groups it is a member
 of and deleted from the execution host list, which removes its queue instances with it. This is what keeps a host
 that disappeared without shutting its execution daemon down - a cloud instance that was reclaimed, for example -
-from appearing in the output of xxqs_name_sxx_qhost(1) and xxqs_name_sxx_qstat(1) for good.
+from appearing in the output of xxqs_name_sxx_qhost(1) and xxqs_name_sxx_qstat(1) for good. The master daemon also
+drops the host's name and address from its host name cache, so that a new host can take over the address at once;
+see *communication_params* in xxqs_name_sxx_bootstrap(5) for the cache.
 
 A host which an administrator added is never removed, however long it has been unreachable. A host which still has
 jobs running is kept until they are gone. A host group is kept even when its last member is removed from it,

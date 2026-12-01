@@ -112,6 +112,9 @@ namespace ocs {
       // communication_params
       static std::optional<std::string> *address_from_hostname;
       static bool trust_client_hostname;
+      static int host_cache_life_time;
+      static int host_cache_update_time;
+      static int host_cache_reresolve_time;
 
       static const char*
       get_name_for_sec_mode(bs_sec_mode_t mode) noexcept;
@@ -235,6 +238,15 @@ namespace ocs {
 
       static bool
       get_trust_client_hostname();
+
+      static int
+      get_host_cache_life_time();
+
+      static int
+      get_host_cache_update_time();
+
+      static int
+      get_host_cache_reresolve_time();
    };
 
 }

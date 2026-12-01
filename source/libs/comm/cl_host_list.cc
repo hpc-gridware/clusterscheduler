@@ -268,6 +268,85 @@ int cl_host_list_setup(cl_raw_list_t **list_p,
    return ret_val;
 }
 
+/** @brief Pick the value of one cache time for cl_host_list_set_times()
+ *
+ * The environment variable of the daemon takes precedence: it is the way to change the time for
+ * one daemon only. Without it, the requested value is used, or the current one if none was
+ * requested.
+ *
+ * @param env_name  name of the environment variable for this time
+ * @param requested the requested time in seconds, 0 for none
+ * @param current   the time the list uses now
+ * @return the time the list is to use
+ */
+static unsigned long cl_host_list_pick_time(const char *env_name, unsigned long requested,
+                                            unsigned long current) {
+   if (cl_util_get_ulong_value(getenv(env_name)) > 0) {
+      return current;
+   }
+   if (requested > 0) {
+      return requested;
+   }
+   return current;
+}
+
+/** @brief Change the times of a host list after its setup
+ *
+ * The times are taken over together, and only if they fit together: each one is at most its
+ * maximum (CL_HOST_LIST_MAX_*), and the life time is longer than the update time, which is longer
+ * than the reresolve time. Otherwise the list keeps the times it has. A time whose environment
+ * variable (SGE_COMMLIB_HOST_LIST_*) is set for the daemon keeps the value of the variable.
+ *
+ * @param list_p              the host list
+ * @param entry_life_time     life time of an entry in seconds, 0 keeps the current one
+ * @param entry_update_time   time after which an entry is resolved again, 0 keeps the current one
+ * @param entry_reresolve_time time after which an entry that could not be resolved is resolved
+ *                            again, 0 keeps the current one
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS if the times do not fit, or a locking error
+ */
+int cl_host_list_set_times(cl_raw_list_t *list_p, unsigned long entry_life_time,
+                           unsigned long entry_update_time, unsigned long entry_reresolve_time) {
+   if (list_p == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+
+   int ret_val = cl_raw_list_lock(list_p);
+   if (ret_val != CL_RETVAL_OK) {
+      return ret_val;
+   }
+
+   auto *ldata = (cl_host_list_data_t *) list_p->list_data;
+   if (ldata == nullptr) {
+      cl_raw_list_unlock(list_p);
+      return CL_RETVAL_NO_FRAMEWORK_INIT;
+   }
+
+   unsigned long life_time = cl_host_list_pick_time("SGE_COMMLIB_HOST_LIST_LIFE_TIME",
+                                                    entry_life_time, ldata->entry_life_time);
+   unsigned long update_time = cl_host_list_pick_time("SGE_COMMLIB_HOST_LIST_UPDATE_TIME",
+                                                      entry_update_time, ldata->entry_update_time);
+   unsigned long reresolve_time = cl_host_list_pick_time("SGE_COMMLIB_HOST_LIST_RERESOLVE_TIME",
+                                                         entry_reresolve_time,
+                                                         ldata->entry_reresolve_time);
+
+   if (life_time > CL_HOST_LIST_MAX_LIFE_TIME || update_time > CL_HOST_LIST_MAX_UPDATE_TIME ||
+       reresolve_time > CL_HOST_LIST_MAX_RERESOLVE_TIME ||
+       life_time <= update_time || update_time <= reresolve_time) {
+      cl_raw_list_unlock(list_p);
+      CL_LOG(CL_LOG_ERROR, "host list times do not fit together, keeping the current ones");
+      return CL_RETVAL_PARAMS;
+   }
+
+   ldata->entry_life_time = life_time;
+   ldata->entry_update_time = update_time;
+   ldata->entry_reresolve_time = reresolve_time;
+   CL_LOG_INT(CL_LOG_INFO, "entry_life_time is", (int) ldata->entry_life_time);
+   CL_LOG_INT(CL_LOG_INFO, "entry_update_time is", (int) ldata->entry_update_time);
+   CL_LOG_INT(CL_LOG_INFO, "entry_reresolve_time is", (int) ldata->entry_reresolve_time);
+
+   return cl_raw_list_unlock(list_p);
+}
+
 /** @brief Copy a host cache, locking the source
  * @param destination receives the copy
  * @param source the list to copy

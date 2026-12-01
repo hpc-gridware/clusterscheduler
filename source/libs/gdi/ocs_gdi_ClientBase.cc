@@ -504,6 +504,24 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
       DRETURN(cl_ret);
    }
 
+   // the times of the host name cache, unset ones keep the defaults of the commlib; times
+   // which do not fit together are reported, but a daemon starts with the defaults anyway
+   int cache_life_time = Bootstrap::get_host_cache_life_time();
+   int cache_update_time = Bootstrap::get_host_cache_update_time();
+   int cache_reresolve_time = Bootstrap::get_host_cache_reresolve_time();
+   if (cache_life_time != 0 || cache_update_time != 0 || cache_reresolve_time != 0) {
+      cl_ret = cl_com_set_host_list_times(cache_life_time, cache_update_time, cache_reresolve_time);
+      if (cl_ret == CL_RETVAL_PARAMS) {
+         WARNING(MSG_UTI_HOSTCACHETIMESNOTFIT_III, cache_life_time, cache_update_time,
+                 cache_reresolve_time);
+      } else if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
+         answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                 "cl_com_set_host_list_times failed: %s",
+                                 cl_get_error_text(cl_ret));
+         DRETURN(cl_ret);
+      }
+   }
+
    /*
    ** reresolve qualified hostname with use of host aliases
    ** (corresponds to reresolve_me_qualified_hostname)
