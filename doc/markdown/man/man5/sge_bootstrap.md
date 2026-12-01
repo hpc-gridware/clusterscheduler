@@ -145,9 +145,13 @@ For TLS security mode the following parameter can be set:
 
 ## *communication_params*
 
-This optional setting allows to pass additional parameters to the communication library. Multiple parameters are separated by commas. Changing it requires a re-start of all xxQS_NAMExx components. The installation writes *none*, which is also what an absent setting means; both parameters below are then off.
+This optional setting allows to pass additional parameters to the communication library. Multiple parameters are
+separated by commas. Changing it requires a re-start of all xxQS_NAMExx components. The installation writes *none*,
+which is also what an absent setting means; all parameters below then have their defaults.
 
-Each of them relaxes a check the communication library performs on incoming connections. They exist for clients a name service cannot describe, and enabling one is a statement that the network the daemons can be reached from is trusted to that extent.
+*address_from_hostname* and *trust_client_hostname* each relax a check the communication library performs on incoming
+connections. They exist for clients a name service cannot describe, and enabling one is a statement that the network the
+daemons can be reached from is trusted to that extent.
 
 * `address_from_hostname=<format>`: Takes the IPv4 address of a host out of its name instead of resolving the name, and builds a name back from an address in the same way. It is unset by default. It is meant for clients whose host name carries their address and which no name service knows, for example containers on a private network. The format holds exactly four `%d`, one for each octet of the address, for example `ip-%d-%d-%d-%d`. They are filled from the address left to right and are not numbered. A doubled percent stands for a literal one. A format holding any other number of placeholders, or any conversion other than `%d`, is refused and reported when the file is read, and host names are then resolved as usual.
 
@@ -158,6 +162,31 @@ Each of them relaxes a check the communication library performs on incoming conn
 * `trust_client_hostname=true|false`: Accepts the host name a client announces when it connects, without holding it against the host name the address of the incoming connection resolves to. The default is `false`. It is meant for clients which reach a daemon through address translation, for example from a container network: their traffic carries the address of the host which forwards it, so the announced name and the address it arrives from never agree, and the connection is refused.
 
     With this parameter set, a client can announce any host name it likes. Everything which is decided by host name then rests on that claim, including whether a host is a submit host or an administrative host. Only enable it on a network where every host which can reach the daemons is trusted, or where the request is authenticated by other means, see *security_mode* above.
+
+The communication library keeps the results of host name and address lookups in a cache. The following parameters set
+how long an entry is used. All three are given in seconds. The lifetime has to be longer than the update time, and the
+update time longer than the reresolve time; if the configured times do not fit together, the components report it and
+keep the times they have.
+
+* `host_cache_life_time=<seconds>`: Time after which an entry is removed from the cache. The default is 600 seconds, the
+  maximum one day (86400 seconds).
+
+* `host_cache_update_time=<seconds>`: Time after which the name or address of an entry is looked up again. A changed
+  name service entry is seen by the components at the latest after this time. The default is 120 seconds, the maximum
+  1800 seconds.
+
+* `host_cache_reresolve_time=<seconds>`: Time after which an entry whose lookup failed is looked up again. The default
+  is 60 seconds, the maximum 600 seconds.
+
+    The environment variables SGE_COMMLIB_HOST_LIST_LIFE_TIME, SGE_COMMLIB_HOST_LIST_UPDATE_TIME and
+    SGE_COMMLIB_HOST_LIST_RERESOLVE_TIME set the same times for a single component, which is started with them. They
+    take precedence over these parameters.
+
+    xxqs_name_sxx_qmaster removes an execution host from its cache when the host is deleted, with `qconf -de` or by the
+    AUTO_REMOVE_HOSTS_AFTER parameter of *qmaster_params*, see xxqs_name_sxx_conf(5). A new host which takes over the
+    address of the deleted one is then looked up again at its first connection, and is not refused because the address
+    still resolves to the old name in the cache. Lookups which a name service caches itself, for example by nscd or
+    systemd-resolved, are not affected by these parameters.
 
 ## *listener_threads*
 

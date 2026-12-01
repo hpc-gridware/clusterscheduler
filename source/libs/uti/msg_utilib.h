@@ -141,6 +141,8 @@
 #define MSG_UTI_CANNOTRESOLVEBOOTSTRAPFILE      _MESSAGE(49100, _("cannot resolve name of bootstrap file"))
 #define MSG_UTI_UNKNOWNCOMMUNICATIONPARAM_S     _MESSAGE(49101, _("unknown parameter " SFQ " in communication_params of the bootstrap file - it has no effect"))
 #define MSG_UTI_INVALIDADDRESSFORMAT_S          _MESSAGE(49104, _("address_from_hostname format " SFQ " does not hold four %%d and cannot yield an IPv4 address - host names are resolved as usual"))
+#define MSG_UTI_INVALIDHOSTCACHETIME_S          _MESSAGE(49107, _(SFQ " in communication_params of the bootstrap file is not a positive number of seconds - it has no effect"))
+#define MSG_UTI_HOSTCACHETIMESNOTFIT_III         _MESSAGE(49108, _("host_cache_life_time %d, host_cache_update_time %d and host_cache_reresolve_time %d in communication_params of the bootstrap file do not fit together - the host name cache keeps its times"))
 #define MSG_UTI_CANNOTLOCATEATTRIBUTE_SS        _MESSAGE(49102, _("cannot read attribute <" SFN "> from bootstrap file " SFN))
 #define MSG_UTI_CANNOTLOCATEATTRIBUTEMAN_SS     _MESSAGE(49103, _("cannot read attribute <" SFN "> from management.properties file " SFN))
 

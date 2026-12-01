@@ -71,6 +71,7 @@
 #include "sgeobj/msg_sgeobjlib.h"
 
 #include "comm/commlib.h"
+#include "comm/cl_communication.h"
 
 #include "sched/sge_job_schedd.h"
 #include "sched/sge_resource_utilization.h"
@@ -415,6 +416,14 @@ int sge_del_host(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lListElem *hep,
 
    INFO(MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, unique, name);
    answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+
+   // CS-3272: a new host may take over the address at once, e.g. in a cloud
+   if (target == ocs::gdi::Target::SGE_EH_LIST) {
+      int forgotten = 0;
+      if (cl_com_host_list_forget_host(unique, &forgotten) == CL_RETVAL_OK && forgotten > 0) {
+         INFO(MSG_HOST_FORGOTTENINHOSTCACHE_IS, forgotten, unique);
+      }
+   }
    DRETURN(STATUS_OK);
 }
 

@@ -25,6 +25,11 @@ target_include_directories(test_comm_xml_parse PRIVATE "./")
 target_link_libraries(test_comm_xml_parse PRIVATE comm commlists uti ${SGE_LIBS})
 add_test(NAME test_comm_xml_parse COMMAND test_comm_xml_parse)
 
+add_executable(test_comm_host_list test_comm_host_list.cc)
+target_include_directories(test_comm_host_list PRIVATE "./")
+target_link_libraries(test_comm_host_list PRIVATE comm commlists uti ${SGE_LIBS})
+add_test(NAME test_comm_host_list COMMAND test_comm_host_list)
+
 if (INSTALL_SGE_TEST)
-   install(TARGETS test_comm_xml_parse DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_comm_xml_parse test_comm_host_list DESTINATION testbin/${SGE_ARCH})
 endif ()
