@@ -43,6 +43,7 @@
 #include <sys/resource.h>
 #include <cerrno>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -64,6 +65,7 @@
 #include "comm/cl_communication.h"
 #include "comm/cl_tcp_framework.h"
 #include "comm/lists/cl_parameter_list.h"
+#include "comm/lists/cl_raw_list_lock.h"
 #include "comm/lists/cl_util.h"
 
 #include "comm/msg_commlib.h"
@@ -1141,14 +1143,19 @@ int cl_com_specify_ssl_configuration(cl_ssl_setup_t *new_config) {
    return ret_val;
 }
 
-/** @brief Replace the process wide SSL configuration
+/**
+ * @brief Replace the process wide SSL configuration
+ *
+ * Only the client certificate file is taken over from @p new_config. The update is done while holding
+ * cl_com_ssl_setup_mutex; a scoped guard releases it also if an exception leaves the region.
+ *
  * @param new_config the new certificates and keys
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if no SSL configuration exists yet
  */
 int cl_com_update_ssl_configuration(cl_ssl_setup_t *new_config) {
    int ret_val = CL_RETVAL_OK;
 
-   pthread_mutex_lock(&cl_com_ssl_setup_mutex);
+   ocs::uti::ScopedMutex ssl_setup_lock("cl_com_ssl_setup_mutex", &cl_com_ssl_setup_mutex);
    if (cl_com_ssl_setup_config != nullptr) {
 #if defined(OCS_WITH_OPENSSL)
       CL_LOG(CL_LOG_INFO, "updating ssl setup configuration");
@@ -1163,7 +1170,7 @@ int cl_com_update_ssl_configuration(cl_ssl_setup_t *new_config) {
       CL_LOG(CL_LOG_WARNING, "ssl configuration does not (yet) exist, cannot update it");
       ret_val = CL_RETVAL_PARAMS;
    }
-   pthread_mutex_unlock(&cl_com_ssl_setup_mutex);
+   ssl_setup_lock.unlock();
 
    return ret_val;
 }
@@ -1189,17 +1196,23 @@ static void cl_com_free_ssl_contexts(cl_com_handle_t *handle) {
 #endif
 }
 
-/** @brief Create a participant
+/**
+ * @brief Create a participant
  *
- * @param commlib_error      receives the `CL_RETVAL_*` code, may be nullptr
- * @param framework          transport to use
- * @param data_flow_type     stream or message oriented
- * @param service_provider   true to listen for clients
- * @param handle_port        the port to listen on, or to connect to
- * @param tcp_connect_mode   whether outgoing connects use a reserved port
- * @param component_name     our own name, e.g. `"qmaster"`
- * @param component_id       our own id
- * @param select_sec_timeout how long one `poll()` waits
+ * Creates a commlib handle, sets up its lists, its TLS contexts and, depending on cl_com_create_threads,
+ * its service, read and write threads, and appends it to cl_com_handle_list. The handle list is locked
+ * for the whole setup, cl_com_ssl_setup_mutex inside it while the TLS contexts are created. Both are
+ * held by scoped guards, so an exception thrown during the setup does not leave them locked.
+ *
+ * @param commlib_error       receives the `CL_RETVAL_*` code, may be nullptr
+ * @param framework           transport to use
+ * @param data_flow_type      stream or message oriented
+ * @param service_provider    true to listen for clients
+ * @param handle_port         the port to listen on, or to connect to
+ * @param tcp_connect_mode    whether outgoing connects use a reserved port
+ * @param component_name      our own name, e.g. `"qmaster"`
+ * @param component_id        our own id
+ * @param select_sec_timeout  how long one `poll()` waits
  * @param select_usec_timeout microseconds added to that
  *
  * @return the new handle, or nullptr - in which case `commlib_error` says why
@@ -1254,7 +1267,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    }
 
    /* first lock handle list */
-   cl_raw_list_lock(cl_com_handle_list);
+   cl::RawListLock handle_list_lock(cl_com_handle_list);
 
    elem = cl_handle_list_get_first_elem(cl_com_handle_list);
    while (elem != nullptr) {
@@ -1265,7 +1278,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             /* we have this handle already in list */
             CL_LOG(CL_LOG_ERROR, "component not unique");
             cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_ENDPOINT_NOT_UNIQUE, nullptr);
-            cl_raw_list_unlock(cl_com_handle_list);
+            handle_list_lock.unlock();
             if (commlib_error) {
                *commlib_error = CL_RETVAL_LOCAL_ENDPOINT_NOT_UNIQUE;
             }
@@ -1279,7 +1292,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    if (return_value != CL_RETVAL_OK) {
       CL_LOG(CL_LOG_ERROR, cl_get_error_text(return_value));
       cl_commlib_push_application_error(CL_LOG_ERROR, return_value, nullptr);
-      cl_raw_list_unlock(cl_com_handle_list);
+      handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = return_value;
       }
@@ -1293,7 +1306,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       sge_free(&local_hostname);
       CL_LOG(CL_LOG_ERROR, "malloc() error");
       cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_MALLOC, nullptr);
-      cl_raw_list_unlock(cl_com_handle_list);
+      handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = CL_RETVAL_MALLOC;
       }
@@ -1316,16 +1329,16 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       case CL_CT_TCP:
          break;
       case CL_CT_SSL_TLS: {
-         pthread_mutex_lock(&cl_com_ssl_setup_mutex);
+         ocs::uti::ScopedMutex ssl_setup_lock("cl_com_ssl_setup_mutex", &cl_com_ssl_setup_mutex);
          if (cl_com_ssl_setup_config == nullptr) {
             CL_LOG(CL_LOG_ERROR, "use cl_com_specify_ssl_configuration() to specify a ssl configuration");
             sge_free(&local_hostname);
             sge_free(&new_handle);
-            cl_raw_list_unlock(cl_com_handle_list);
+            handle_list_lock.unlock();
             if (commlib_error) {
                *commlib_error = CL_RETVAL_NO_FRAMEWORK_INIT;
             }
-            pthread_mutex_unlock(&cl_com_ssl_setup_mutex);
+            ssl_setup_lock.unlock();
             cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_FRAMEWORK_INIT, nullptr);
             return nullptr;
          }
@@ -1349,11 +1362,11 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             if (new_handle->ssl_server_context == nullptr) {
                sge_free(&local_hostname);
                sge_free(&new_handle);
-               cl_raw_list_unlock(cl_com_handle_list);
+               handle_list_lock.unlock();
                if (commlib_error) {
                   *commlib_error = CL_RETVAL_SSL_COULD_NOT_CREATE_CONTEXT;
                }
-               pthread_mutex_unlock(&cl_com_ssl_setup_mutex);
+               ssl_setup_lock.unlock();
                cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_FRAMEWORK_INIT, sge_dstring_get_string(&dstr_error));
                return nullptr;
             }
@@ -1364,17 +1377,17 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
                sge_free(&local_hostname);
                cl_com_free_ssl_contexts(new_handle);
                sge_free(&new_handle);
-               cl_raw_list_unlock(cl_com_handle_list);
+               handle_list_lock.unlock();
                if (commlib_error) {
                   *commlib_error = CL_RETVAL_SSL_COULD_NOT_CREATE_CONTEXT;
                }
-               pthread_mutex_unlock(&cl_com_ssl_setup_mutex);
+               ssl_setup_lock.unlock();
                cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_FRAMEWORK_INIT,
                                                  sge_dstring_get_string(&dstr_error));
                return nullptr;
             }
          }
-         pthread_mutex_unlock(&cl_com_ssl_setup_mutex);
+         ssl_setup_lock.unlock();
          break;
 #endif
       }
@@ -1397,7 +1410,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       sge_free(&local_hostname);
       cl_com_free_ssl_contexts(new_handle);
       sge_free(&new_handle);
-      cl_raw_list_unlock(cl_com_handle_list);
+      handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = CL_RETVAL_NO_FRAMEWORK_INIT;
       }
@@ -1474,7 +1487,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       cl_com_free_ssl_contexts(new_handle);
       sge_free(&new_handle);
       sge_free(&local_hostname);
-      cl_raw_list_unlock(cl_com_handle_list);
+      handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = CL_RETVAL_TO_LESS_FILEDESCRIPTORS;
       }
@@ -1501,7 +1514,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       cl_com_free_ssl_contexts(new_handle);
       sge_free(&new_handle);
       sge_free(&local_hostname);
-      cl_raw_list_unlock(cl_com_handle_list);
+      handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = CL_RETVAL_MALLOC;
       }
@@ -1523,7 +1536,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       cl_com_free_ssl_contexts(new_handle);
       sge_free(&new_handle);
       sge_free(&local_hostname);
-      cl_raw_list_unlock(cl_com_handle_list);
+      handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = CL_RETVAL_MALLOC;
       }
@@ -1538,7 +1551,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       cl_com_free_ssl_contexts(new_handle);
       sge_free(&new_handle);
       sge_free(&local_hostname);
-      cl_raw_list_unlock(cl_com_handle_list);
+      handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = CL_RETVAL_MALLOC;
       }
@@ -1557,7 +1570,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       cl_com_free_ssl_contexts(new_handle);
       sge_free(&new_handle);
       sge_free(&local_hostname);
-      cl_raw_list_unlock(cl_com_handle_list);
+      handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = CL_RETVAL_MUTEX_ERROR;
       }
@@ -1579,7 +1592,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       cl_com_free_ssl_contexts(new_handle);
       sge_free(&new_handle);
       sge_free(&local_hostname);
-      cl_raw_list_unlock(cl_com_handle_list);
+      handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = CL_RETVAL_MUTEX_ERROR;
       }
@@ -1602,7 +1615,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       cl_com_free_ssl_contexts(new_handle);
       sge_free(&new_handle);
       sge_free(&local_hostname);
-      cl_raw_list_unlock(cl_com_handle_list);
+      handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = CL_RETVAL_MALLOC;
       }
@@ -1628,7 +1641,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       cl_com_free_ssl_contexts(new_handle);
       sge_free(&new_handle);
       sge_free(&local_hostname);
-      cl_raw_list_unlock(cl_com_handle_list);
+      handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = return_value;
       }
@@ -1653,7 +1666,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       cl_com_free_ssl_contexts(new_handle);
       sge_free(&new_handle);
       sge_free(&local_hostname);
-      cl_raw_list_unlock(cl_com_handle_list);
+      handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = return_value;
       }
@@ -1680,7 +1693,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       cl_com_free_ssl_contexts(new_handle);
       sge_free(&new_handle);
       sge_free(&local_hostname);
-      cl_raw_list_unlock(cl_com_handle_list);
+      handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = return_value;
       }
@@ -1708,7 +1721,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       cl_com_free_ssl_contexts(new_handle);
       sge_free(&new_handle);
       sge_free(&local_hostname);
-      cl_raw_list_unlock(cl_com_handle_list);
+      handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = return_value;
       }
@@ -1745,7 +1758,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          cl_com_free_handle_statistic(&(new_handle->statistic));
          cl_com_free_ssl_contexts(new_handle);
          sge_free(&new_handle);
-         cl_raw_list_unlock(cl_com_handle_list);
+         handle_list_lock.unlock();
          if (commlib_error) {
             *commlib_error = return_value;
          }
@@ -1784,7 +1797,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
          cl_com_free_ssl_contexts(new_handle);
          sge_free(&new_handle);
-         cl_raw_list_unlock(cl_com_handle_list);
+         handle_list_lock.unlock();
          if (commlib_error) {
             *commlib_error = return_value;
          }
@@ -1968,7 +1981,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       cl_com_free_handle_statistic(&(new_handle->statistic));
       cl_com_free_ssl_contexts(new_handle);
       sge_free(&new_handle);
-      cl_raw_list_unlock(cl_com_handle_list);
+      handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = return_value;
       }
@@ -1976,7 +1989,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       return nullptr;
    }
    cl_handle_list_append_handle(cl_com_handle_list, new_handle, 0);
-   cl_raw_list_unlock(cl_com_handle_list);
+   handle_list_lock.unlock();
    CL_LOG(CL_LOG_INFO, "new handle created");
    if (commlib_error) {
       *commlib_error = CL_RETVAL_OK;
