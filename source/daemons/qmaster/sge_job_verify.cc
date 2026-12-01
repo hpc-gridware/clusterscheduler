@@ -1024,9 +1024,8 @@ sge_job_verify_adjust(lListElem *jep, lList **alpp, lList **lpp,
       }
    }
 
-   job_suc_pre(jep);
-
-   job_suc_pre_ad(jep);
+   // the job is linked to its predecessors by sge_gdi_add_job() when it is added, verification
+   // runs twice with JSV and may still fail afterwards (CS-3276)
 
    DRETURN(ret);
 }

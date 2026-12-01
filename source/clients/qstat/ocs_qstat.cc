@@ -2144,7 +2144,8 @@ qstat_show_job(lList *jid_list, u_long32 isXML, qstat_env_t *qstat_env) {
                     "%I%I%I%I"
                     "%I%I%I%I%I"
 
-                    "%I%I%I"
+                    "%I%I%I->%T"
+                    "(%I)%I->%T(%I)%I"
                     "%I%I%I%I%I"
                     "%I%I%I%I%I"
                     "%I%I%I%I"
@@ -2168,7 +2169,9 @@ qstat_show_job(lList *jid_list, u_long32 isXML, qstat_env_t *qstat_env) {
             JB_reserve, JB_mail_options, JB_stdin_path_list, JB_priority,
             JB_restart, JB_verify, JB_script_size, JB_pe, JB_pe_range,
 
-            JB_jid_request_list, JB_ja_ad_request_list, JB_verify_suitable_queues,
+            JB_jid_request_list, JB_ja_ad_request_list, JB_ja_ad_predecessor_list, JRE_Type,
+            JRE_job_number, JB_ja_ad_successor_list, JRE_Type, JRE_job_number,
+            JB_verify_suitable_queues,
             JB_soft_wallclock_gmt, JB_hard_wallclock_gmt, JB_override_tickets, JB_version, JB_ja_structure,
             JB_ja_n_h_ids, JB_ja_u_h_ids, JB_ja_s_h_ids, JB_ja_o_h_ids, JB_ja_a_h_ids,
             JB_type, JB_binding, JB_ja_task_concurrency, JB_pty,

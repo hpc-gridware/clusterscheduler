@@ -300,10 +300,17 @@ sge_gdi_add_job(lListElem **jep, lList **alpp, lList **lpp,
                                                  master_userset_list, master_project_list, master_rqs_list,
                                                  true, packet->gdi_session);
 
+   // link the job to its predecessors once; this also drops predecessors that have already ended
+   // from its predecessor list, before the job is spooled and sent to the event clients
+   job_suc_pre(*jep);
+   job_suc_pre_ad(*jep);
+
    // Handle job spooling and event
    if (!sge_event_spool(alpp, 0, sgeE_JOB_ADD,
                         lGetUlong(*jep, JB_job_number), 0, nullptr, nullptr, nullptr,
                         *jep, nullptr, nullptr, true, true, packet->gdi_session)) {
+      job_suc_pre_remove(*jep);
+      job_suc_pre_ad_remove(*jep);
       spool_transaction(&spool_answer_list, spool_get_default_context(), STC_rollback);
       answer_list_output(&spool_answer_list);
       ERROR(MSG_JOB_NOWRITE_U, lGetUlong(*jep, JB_job_number));
@@ -332,6 +339,8 @@ sge_gdi_add_job(lListElem **jep, lList **alpp, lList **lpp,
 
    /* add into job list */
    if (job_list_add_job(master_job_list, "master job list", lCopyElem(*jep), 0)) {
+      job_suc_pre_remove(*jep);
+      job_suc_pre_ad_remove(*jep);
       answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
       DRETURN(STATUS_EUNKNOWN);
    }
@@ -1437,34 +1446,11 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, lListElem 
             jid_predecessor_list */
 
          if (trigger & RECHAIN_JID_HOLD) {
-            lListElem *suc_jobep, *jid;
-            for_each_rw(jid, lGetList(jobep, JB_jid_predecessor_list)) {
-               u_long32 pre_ident = lGetUlong(jid, JRE_job_number);
-
-               DPRINTF(" JOB #" sge_u32": P: " sge_u32"\n", jobid, pre_ident);
-
-               if ((suc_jobep = lGetElemUlongRW(*master_job_list, JB_job_number, pre_ident))) {
-                  lListElem *temp_job = lGetElemUlongRW(lGetList(suc_jobep, JB_jid_successor_list), JRE_job_number, jobid);
-                  DPRINTF("  JOB " sge_u32 " removed from trigger list of job " sge_u32 "\n", jobid, pre_ident);
-                  lRemoveElem(lGetListRW(suc_jobep, JB_jid_successor_list), &temp_job);
-               }
-            }
+            job_suc_pre_remove(jobep);
          }
 
          if (trigger & RECHAIN_JA_AD_HOLD) {
-            lListElem *suc_jobep, *jid;
-            for_each_rw(jid, lGetList(jobep, JB_ja_ad_predecessor_list)) {
-               u_long32 pre_ident = lGetUlong(jid, JRE_job_number);
-
-               DPRINTF(" JOB #" sge_u32 ": P: " sge_u32"\n", jobid, pre_ident);
-
-               if ((suc_jobep = lGetElemUlongRW(*master_job_list, JB_job_number, pre_ident))) {
-                  lListElem *temp_job = lGetElemUlongRW(lGetList(suc_jobep, JB_ja_ad_successor_list), JRE_job_number,
-                                                        jobid);
-                  DPRINTF("  JOB " sge_u32 " removed from trigger list of job " sge_u32 "\n", jobid, pre_ident);
-                  lRemoveElem(lGetListRW(suc_jobep, JB_ja_ad_successor_list), &temp_job);
-               }
-            }
+            job_suc_pre_ad_remove(jobep);
          }
 
          /* write data back into job list  */
@@ -1677,6 +1663,75 @@ void job_suc_pre(lListElem *jep) {
 void job_suc_pre_ad(lListElem *jep) {
    DENTER(TOP_LAYER);
    job_suc_pre_doit(jep, true);
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Remove a job from the successor lists of its predecessors
+ *
+ * Undoes job_suc_pre_doit(): the job is removed once from the successor list of every job in
+ * its predecessor list, so a predecessor listed twice loses both entries. Without this a
+ * predecessor keeps one entry for every dependent job that was deleted or ended while it was
+ * still in the qmaster (CS-3276).
+ *
+ * The links are neither spooled nor sent to the event clients, so no event is needed.
+ *
+ * @param jep        the dependent job
+ * @param array_deps true for the -hold_jid_ad links, false for the -hold_jid links
+ *
+ * @note MT-NOTE: job_suc_pre_remove_doit() is MT safe if the caller holds the global lock
+ */
+static void job_suc_pre_remove_doit(const lListElem *jep, const bool array_deps) {
+   DENTER(TOP_LAYER);
+
+   const int pre_nm = array_deps ? JB_ja_ad_predecessor_list : JB_jid_predecessor_list;
+   const int suc_nm = array_deps ? JB_ja_ad_successor_list : JB_jid_successor_list;
+   const u_long32 jobid = lGetUlong(jep, JB_job_number);
+   const lList *master_job_list = *ocs::DataStore::get_master_list(SGE_TYPE_JOB);
+
+   const lListElem *pre;
+   for_each_ep(pre, lGetList(jep, pre_nm)) {
+      const u_long32 pre_ident = lGetUlong(pre, JRE_job_number);
+      lListElem *pre_jep = lGetElemUlongRW(master_job_list, JB_job_number, pre_ident);
+      if (pre_jep != nullptr) {
+         DPRINTF("removing job " sge_u32 " from the successor list of job " sge_u32 "\n", jobid,
+                 pre_ident);
+         lDelSubUlong(pre_jep, JRE_job_number, jobid, suc_nm);
+      }
+   }
+
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Remove a job from the successor lists of its -hold_jid predecessors
+ *
+ * Counterpart of job_suc_pre(), called when the job leaves the qmaster and before its
+ * -hold_jid links are rebuilt.
+ *
+ * @param jep the dependent job
+ *
+ * @note MT-NOTE: job_suc_pre_remove() is MT safe if the caller holds the global lock
+ */
+void job_suc_pre_remove(const lListElem *jep) {
+   DENTER(TOP_LAYER);
+   job_suc_pre_remove_doit(jep, false);
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Remove a job from the successor lists of its -hold_jid_ad predecessors
+ *
+ * Counterpart of job_suc_pre_ad(), called when the job leaves the qmaster and before its
+ * -hold_jid_ad links are rebuilt.
+ *
+ * @param jep the dependent job
+ *
+ * @note MT-NOTE: job_suc_pre_ad_remove() is MT safe if the caller holds the global lock
+ */
+void job_suc_pre_ad_remove(const lListElem *jep) {
+   DENTER(TOP_LAYER);
+   job_suc_pre_remove_doit(jep, true);
    DRETURN_VOID;
 }
 

@@ -106,6 +106,12 @@ void
 job_suc_pre_ad(lListElem *jep);
 
 void
+job_suc_pre_remove(const lListElem *jep);
+
+void
+job_suc_pre_ad_remove(const lListElem *jep);
+
+void
 sge_init_job_number();
 
 void

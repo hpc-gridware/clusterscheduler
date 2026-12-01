@@ -772,6 +772,8 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
 
       if (!ep || !(qnm = lGetString(ep, JG_qname)) || !(hnm = lGetHost(ep, JG_qhostname))) {
          ERROR(MSG_JOB_UNKNOWNGDIL4TJ_UU, jobid, jataskid);
+         job_suc_pre_remove(jep);
+         job_suc_pre_ad_remove(jep);
          lDelElemUlong(master_job_list, JB_job_number, jobid);
          SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
          DRETURN_VOID;
@@ -1884,6 +1886,10 @@ sge_bury_job(const char *sge_root, lListElem *job, u_long32 job_id, lListElem *j
 
       /* and this too, also flushes task dependency cache */
       release_successor_jobs_ad(job, gdi_session);
+
+      // the job is no longer a successor of its predecessors (CS-3276)
+      job_suc_pre_remove(job);
+      job_suc_pre_ad_remove(job);
 
       /*
        * security hook
