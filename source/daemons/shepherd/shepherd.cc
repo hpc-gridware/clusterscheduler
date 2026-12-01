@@ -2348,7 +2348,7 @@ static void handle_signals_and_methods(
                if (p_ckpt_info->type & CKPT_KERNEL) {
                   shepherd_trace("initiate regular kernel level checkpoint");
                   *ckpt_cmd_pid = start_async_command("ckpt", ckpt_command.data());
-                  rest_ckpt_interval = 0;
+                  *rest_ckpt_interval = 0;
                   if (*ckpt_cmd_pid == -1) {
                      *ckpt_cmd_pid = -999;
                      *rest_ckpt_interval = p_ckpt_info->interval;
@@ -2374,7 +2374,7 @@ static void handle_signals_and_methods(
          }
       } else if (p_ckpt_info->pid && (received_signal == SIGTTOU)) {
          shepherd_trace("initiate checkpoint due to migration request");
-         rest_ckpt_interval = 0; /* disable regular checkpoint */
+         *rest_ckpt_interval = 0; /* disable regular checkpoint */
          if (!(*inCkpt)) {
             *migr_cmd_pid = start_async_command("migrate", migr_command.data());
             if (*migr_cmd_pid == -1) {
@@ -2754,17 +2754,34 @@ int fd_std_err             /* fd of stderr. -1 if not set */
       }
 
       if (sr_use_fifo && job_pid > 0 && fd_pty_master == -1) {
-         /* CS-2226: event-wait on { FIFO data, job exit } - no coalescing
+         /* CS-2226: event-wait on { FIFO data, job exit, command exit } - no coalescing
           * signal doorbell. Other signals still EINTR poll() (SA_INTERRUPT)
           * and are processed below exactly as in the legacy path. Once the
           * job has exited (job_pid == 0) suspend/resume is moot, so we drop
           * back to the legacy blocking wait3() to drain ckpt/ctrl children
           * without busy-polling a reaped pidfd. */
-         struct pollfd sp[2];
-         sp[0].fd = g_sr_fifo_fd; sp[0].events = POLLIN; sp[0].revents = 0;
-         sp[1].fd = sr_pidfd;     sp[1].events = POLLIN; sp[1].revents = 0;
+         std::vector<struct pollfd> sp{{g_sr_fifo_fd, POLLIN, 0}, {sr_pidfd, POLLIN, 0}};
+         /* The checkpoint, migration and control method commands are children as well. Their exit
+          * has to wake the wait, or a finished command is only reaped with the next signal, and the
+          * regular checkpoint timer, which is off while a checkpoint command runs, never restarts.
+          * A pidfd of a child that has already exited is readable at once, so no exit is missed.
+          * If a pidfd cannot be opened, the wait falls back to a one second poll. */
+         int poll_timeout = -1;
+         for (const pid_t cmd_pid : {ckpt_cmd_pid, migr_cmd_pid, ctrl_pid[0], ctrl_pid[1], ctrl_pid[2]}) {
+            if (cmd_pid > 0) {
+               const int cmd_pidfd = sr_pidfd_open(cmd_pid);
+               if (cmd_pidfd >= 0) {
+                  sp.push_back({cmd_pidfd, POLLIN, 0});
+               } else {
+                  poll_timeout = 1000;
+               }
+            }
+         }
 
-         int pr = poll(sp, 2, -1);
+         int pr = poll(sp.data(), sp.size(), poll_timeout);
+         for (size_t i = 2; i < sp.size(); i++) {
+            close(sp[i].fd);
+         }
          if (pr > 0 && (sp[0].revents & POLLIN)) {
             /* drain ordered records into the existing ring buffer and
              * dispatch them via the existing path (freeze/thaw, notify,
