@@ -2244,7 +2244,7 @@ static void handle_signals_and_methods(
                if (p_ckpt_info->type & CKPT_KERNEL) {
                   shepherd_trace("initiate regular kernel level checkpoint");
                   *ckpt_cmd_pid = start_async_command("ckpt", ckpt_command.data());
-                  rest_ckpt_interval = 0;
+                  *rest_ckpt_interval = 0;
                   if (*ckpt_cmd_pid == -1) {
                      *ckpt_cmd_pid = -999;
                      *rest_ckpt_interval = p_ckpt_info->interval;
@@ -2270,7 +2270,7 @@ static void handle_signals_and_methods(
          }
       } else if (p_ckpt_info->pid && (received_signal == SIGTTOU)) {
          shepherd_trace("initiate checkpoint due to migration request");
-         rest_ckpt_interval = 0; /* disable regular checkpoint */
+         *rest_ckpt_interval = 0; /* disable regular checkpoint */
          if (!(*inCkpt)) {
             *migr_cmd_pid = start_async_command("migrate", migr_command.data());
             if (*migr_cmd_pid == -1) {
