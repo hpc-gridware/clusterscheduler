@@ -332,17 +332,19 @@ rqs_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstEle
 
 
 /**
- * @brief Debit running jobs
+ * @brief Recalculates the usage of a resource quota set from the running jobs
  *
- * Newly added resource quota sets need to be debited for all running jos
- * This is done by this function
+ * The usage of all rules of the set is cleared, then the running jobs are booked into it again.
+ * This is done when a set was added, or its rules or its enabled flag were changed.
+ *
+ * Jobs running in an advance reservation are skipped: they are booked into the reservation, not
+ * into resource quota sets, and their end does not give anything back to the sets either.
+ *
+ * @note MT-NOTE: rqs_reinit_consumable_actual_list() is not MT safe
  *
  * @param rqs resource quota set (RQS)
  * @param answer_list answer list
- *
  * @return always true
- *
- * @note MT-NOTE: rqs_reinit_consumable_actual_list() is not MT safe
  */
 static bool
 rqs_reinit_consumable_actual_list(const ocs::tom::Element<ocs::tom::RQS> rqs,
@@ -350,11 +352,6 @@ rqs_reinit_consumable_actual_list(const ocs::tom::Element<ocs::tom::RQS> rqs,
    DENTER(TOP_LAYER);
 
    bool ret = true;
-   const auto master_centry_list = ocs::DataStore::master_list<SGE_TYPE_CENTRY>();
-   const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
-   const auto master_hgroup_list = ocs::DataStore::master_list<SGE_TYPE_HGROUP>();
-   const auto master_job_list = ocs::DataStore::master_list<SGE_TYPE_JOB>();
-   const auto master_pe_list = ocs::DataStore::master_list<SGE_TYPE_PE>();
 
    if (rqs) {
       for (const auto rule : rqs.get<RQS_rule>()) {
@@ -367,15 +364,20 @@ rqs_reinit_consumable_actual_list(const ocs::tom::Element<ocs::tom::RQS> rqs,
          DRETURN(ret);
       }
 
+      const auto master_centry_list = ocs::DataStore::master_list<SGE_TYPE_CENTRY>();
+      const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
+      const auto master_hgroup_list = ocs::DataStore::master_list<SGE_TYPE_HGROUP>();
+      const auto master_job_list = ocs::DataStore::master_list<SGE_TYPE_JOB>();
+
       for (const auto job : master_job_list) {
+         // jobs running in an advance reservation are not booked into resource quota sets
+         if (job.get<JB_ar>() != 0) {
+            continue;
+         }
+
          for (const auto ja_task : job.get<JB_ja_tasks>()) {
             bool is_master_task = true;
-
-            const char *pe_name = ja_task.get<JAT_granted_pe>();
-            ocs::tom::ConstElement<ocs::tom::PE> pe;
-            if (pe_name != nullptr) {
-               pe = master_pe_list.find_first<PE_name>(pe_name);
-            }
+            const ocs::tom::ConstElement<ocs::tom::PE> pe = ja_task.get<JAT_pe_object>();
 
             const char *last_hostname = nullptr;
             for (const auto gdil_ep : ja_task.get<JAT_granted_destin_identifier_list>()) {
