@@ -50,6 +50,7 @@
 #include <string>
 #include <vector>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -135,7 +136,7 @@ jsv_create(const char *name, const char *context, ocs::tom::ListPtr<ocs::tom::AN
          new_jsv->set<JSV_last_mod>(st.st_mtime);
          new_jsv->set<JSV_test>(false);
 
-         sge_mutex_lock("jsv_list", __func__, __LINE__, &jsv_mutex);
+         ocs::uti::ScopedMutex jsv_lock("jsv_list", &jsv_mutex);
 
          if (jsv_list == nullptr) {
             // the list lives as long as the process, so it stays a raw static
@@ -143,7 +144,7 @@ jsv_create(const char *name, const char *context, ocs::tom::ListPtr<ocs::tom::AN
          }
          ret = ocs::tom::List<ocs::tom::JSV>(jsv_list).push_front(std::move(new_jsv));
 
-         sge_mutex_unlock("jsv_list", __func__, __LINE__, &jsv_mutex);
+         jsv_lock.unlock();
       } else {
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                                  MSG_JSV_EXISTS_S, scriptfile);
@@ -631,7 +632,7 @@ bool jsv_list_remove(const char *name, const char *context) {
    bool ret = true;
 
    if (name != nullptr && context != nullptr) {
-      sge_mutex_lock("jsv_list", __func__, __LINE__, &jsv_mutex);
+      ocs::uti::ScopedMutex jsv_lock("jsv_list", &jsv_mutex);
       const ocs::tom::List<ocs::tom::JSV> list(jsv_list);
       const auto jsvs = list.find_all<JSV_context>(context);
       for (auto jsv_next = jsvs.begin(); jsv_next != jsvs.end();) {
@@ -644,7 +645,7 @@ bool jsv_list_remove(const char *name, const char *context) {
             list.erase(jsv);
          }
       }
-      sge_mutex_unlock("jsv_list", __func__, __LINE__, &jsv_mutex);
+      jsv_lock.unlock();
    }
    DRETURN(ret);
 }
@@ -672,9 +673,9 @@ jsv_is_enabled(const char *context) {
       const std::optional<std::string> jsv_url = mconf_get_jsv_url();
       jsv_list_update("jsv", context, nullptr, ocs_conf_c_str(jsv_url));
    }
-   sge_mutex_lock("jsv_list", __func__, __LINE__, &jsv_mutex);
+   ocs::uti::ScopedMutex jsv_lock("jsv_list", &jsv_mutex);
    ret = !ocs::tom::List<ocs::tom::JSV>(jsv_list).empty();
-   sge_mutex_unlock("jsv_list", __func__, __LINE__, &jsv_mutex);
+   jsv_lock.unlock();
    DRETURN(ret);
 }
 
@@ -692,7 +693,7 @@ bool jsv_list_remove_all() {
 
    bool ret = true;
 
-   sge_mutex_lock("jsv_list", __func__, __LINE__, &jsv_mutex);
+   ocs::uti::ScopedMutex jsv_lock("jsv_list", &jsv_mutex);
    const ocs::tom::List<ocs::tom::JSV> list(jsv_list);
    auto jsv_next = list.front();
    while (jsv_next) {
@@ -701,7 +702,7 @@ bool jsv_list_remove_all() {
       jsv_stop(jsv, nullptr, true);
       list.erase(jsv);
    }
-   sge_mutex_unlock("jsv_list", __func__, __LINE__, &jsv_mutex);
+   jsv_lock.unlock();
    DRETURN(ret);
 }
 
@@ -750,7 +751,7 @@ bool jsv_list_update(const char *name, const char *context,
          bool not_parsed = true;
          bool use_old_url = (jsv_url == nullptr) ? true : false;
 
-         sge_mutex_lock("jsv_list", __func__, __LINE__, &jsv_mutex);
+         ocs::uti::ScopedMutex jsv_lock("jsv_list", &jsv_mutex);
 
          ret = true;
          const ocs::tom::List<ocs::tom::JSV> list(jsv_list);
@@ -828,7 +829,7 @@ bool jsv_list_update(const char *name, const char *context,
             sge_dstring_free(&path);
          }
 
-         sge_mutex_unlock("jsv_list", __func__, __LINE__, &jsv_mutex);
+         jsv_lock.unlock();
       }
 
       /*
@@ -892,7 +893,6 @@ bool jsv_do_verify(const char *context, ocs::tom::ElementPtr<ocs::tom::JB> &job,
    if (context != nullptr) {
       // the configured jsv_url in the server context, no value in the client context
       std::optional<std::string> jsv_url;
-      bool holding_mutex = false;
 
       /*
        * Depending on the context either provide a nullptr pointer to
@@ -915,8 +915,7 @@ bool jsv_do_verify(const char *context, ocs::tom::ElementPtr<ocs::tom::JB> &job,
       jsv_list_update("jsv", context, answer_list, ocs_conf_c_str(jsv_url));
       DPRINTF("JSV list for current thread updated\n");
 
-      sge_mutex_lock("jsv_list", __func__, __LINE__, &jsv_mutex);
-      holding_mutex = true;
+      ocs::uti::ScopedMutex jsv_lock("jsv_list", &jsv_mutex);
 
       /*
        * execute JSV scripts for this thread
@@ -979,13 +978,15 @@ bool jsv_do_verify(const char *context, ocs::tom::ElementPtr<ocs::tom::JB> &job,
              */
             if (holding_lock) {
                DPRINTF("JSV releases global lock for verification process\n");
-               sge_mutex_unlock("jsv_list", __func__, __LINE__, &jsv_mutex);
-               holding_mutex = false;
-               SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
-               DPRINTF("Client/master will start communication with JSV\n");
-               ret &= jsv_do_communication(jsv, answer_list);
-               DPRINTF("JSV acquires global lock which was hold before communication with JSV\n");
-               SGE_LOCK(LOCK_GLOBAL, LOCK_WRITE);
+               jsv_lock.unlock();
+               {
+                  // the caller's GLOBAL write lock is given up for the communication and taken back
+                  // when the block ends, also when the communication throws
+                  ocs::uti::ScopedUnlock global_unlock(LOCK_GLOBAL, LOCK_WRITE);
+                  DPRINTF("Client/master will start communication with JSV\n");
+                  ret &= jsv_do_communication(jsv, answer_list);
+                  DPRINTF("JSV acquires global lock which was hold before communication with JSV\n");
+               }
             } else {
                DPRINTF("Client/master will start communication with JSV\n");
                ret &= jsv_do_communication(jsv, answer_list);
@@ -1022,8 +1023,8 @@ bool jsv_do_verify(const char *context, ocs::tom::ElementPtr<ocs::tom::JB> &job,
             ret &= jsv_stop(jsv, answer_list, true);
          } 
       }
-      if (holding_mutex) {
-         sge_mutex_unlock("jsv_list", __func__, __LINE__, &jsv_mutex);
+      if (jsv_lock.owns_lock()) {
+         jsv_lock.unlock();
       }
    }
    DRETURN(ret);
