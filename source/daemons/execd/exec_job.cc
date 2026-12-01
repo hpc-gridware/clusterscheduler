@@ -845,6 +845,15 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    master_q = responsible_queue(jep, jatep, petep);
    SGE_ASSERT((master_q));
 
+   // Count the slot of this start before anything can fail. The acknowledgement of a failed start
+   // gives the slot back in remove_acked_job_exit(); a start which failed before its slot was counted
+   // took the count to -1 there, sge_execd kept the job and ignored every later delivery of it
+   // (CS-3290). QU_job_slots_used holds the number of slots this job uses in the queue instance.
+   used_slots = qinstance_slots_used(master_q);
+   DPRINTF("%s: used slots increased from %d to %d\n", master_q.get<QU_full_name>(), used_slots,
+           used_slots + 1);
+   qinstance_set_slots_used(master_q, used_slots + 1);
+
    // buffer of sge_getpwnam_r(), pw points into it; released below, see "do not access pw->*"
    std::vector<char> pw_buffer(get_pw_buffer_size());
    int lookup_error = 0;
@@ -866,10 +875,8 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
    umask(022);
 
-   /* make tmpdir only when this is the first task that gets started
-      in this queue instance. QU_job_slots_used holds actual number of used
-      slots for this job in the queue */
-   if (!(used_slots = qinstance_slots_used(master_q))) {
+   // make tmpdir only when this is the first task of the job that gets started in this queue instance
+   if (used_slots == 0) {
       bool planted = false;
       if (!(sge_make_tmpdir(master_q, job_id, ja_task_id,
                             pw->pw_uid, pw->pw_gid, tmpdir, SGE_PATH_MAX, planted))) {
@@ -896,11 +903,6 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
          }
       }
    }
-
-   /* increment used slots */
-   DPRINTF("%s: used slots increased from %d to %d\n", master_q.get<QU_full_name>(), used_slots,
-           used_slots + 1);
-   qinstance_set_slots_used(master_q, used_slots + 1);
 
    nhosts = get_nhosts(gdil);
    pe_slots = 0;

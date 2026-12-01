@@ -48,5 +48,7 @@ char *sge_make_tmpdir(ocs::tom::ConstElement<ocs::tom::QU> qep, uint32_t jobid, 
 char *sge_get_tmpdir(ocs::tom::ConstElement<ocs::tom::QU> qep, uint32_t jobid, uint32_t jataskid, char *tmpdir,
                      size_t tmpdir_size);
 
+bool sge_tmpdir_is_present(const char *dir, uint32_t jobid, uint32_t jataskid, const char *queue_name);
+
 int sge_remove_tmpdir(const char *dir, const char *job_owner, uint32_t jobid,
                       uint32_t jataskid, const char *queue_name);
