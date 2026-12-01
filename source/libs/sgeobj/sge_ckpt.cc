@@ -241,7 +241,7 @@ int ckpt_validate(const ocs::tom::ConstElement<ocs::tom::CK> this_elem, ocs::tom
       { this_elem.get<CK_clean_command>(), "clean_command" }
    };
    for (const auto &command : ckpt_commands) {
-      if (replace_params(command.value, nullptr, 0, ckpt_variables)) {
+      if (replace_params(command.value, nullptr, ckpt_variables)) {
          ERROR(MSG_OBJ_CKPTENV_SSS, command.text, this_elem.get<CK_name>(), err_msg);
          answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
          DRETURN(STATUS_EEXIST);

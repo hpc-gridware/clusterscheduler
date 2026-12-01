@@ -219,7 +219,7 @@ int pe_validate(const ocs::tom::Element<ocs::tom::PE> pep, ocs::tom::ListPtr<ocs
    /* -------- start_proc_args */
    ocs_null_out_none<PE_start_proc_args>(pep);
    s = pep.get<PE_start_proc_args>();
-   if (s != nullptr && replace_params(s, nullptr, 0, pe_variables)) {
+   if (s != nullptr && replace_params(s, nullptr, pe_variables)) {
       if (alpp == nullptr) {
          ERROR(MSG_PE_STARTPROCARGS_SS, pe_name, err_msg);
       } else {
@@ -232,7 +232,7 @@ int pe_validate(const ocs::tom::Element<ocs::tom::PE> pep, ocs::tom::ListPtr<ocs
    /* -------- stop_proc_args */
    ocs_null_out_none<PE_stop_proc_args>(pep);
    s = pep.get<PE_stop_proc_args>();
-   if (s != nullptr && replace_params(s, nullptr, 0, pe_variables)) {
+   if (s != nullptr && replace_params(s, nullptr, pe_variables)) {
       if (alpp == nullptr) {
          ERROR(MSG_PE_STOPPROCARGS_SS, pe_name, err_msg);
       } else {
