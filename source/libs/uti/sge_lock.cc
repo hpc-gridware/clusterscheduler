@@ -203,21 +203,21 @@ void sge_try_lock(sge_locktype_t aType, sge_lockmode_t aMode, const char *func, 
 #endif
 
    if (aMode == LOCK_READ) {
-      DPRINTF("%s() about to try lock rwlock \"%s\" for reading\n", func, locktype_names[aType]);
+      DPRINTF("%s about to try lock rwlock \"%s\" for reading\n", func, locktype_names[aType]);
 #ifdef SGE_USE_LOCK_FIFO
       res = sge_fifo_try_lock(SGE_RW_Locks[aType], true) ? 0 : 1;
 #else
       res = pthread_rwlock_tryrdlock(SGE_RW_Locks[aType]);
 #endif
-      DPRINTF("%s() try locked rwlock \"%s\" for reading\n", func, locktype_names[aType]);
+      DPRINTF("%s try locked rwlock \"%s\" for reading\n", func, locktype_names[aType]);
    } else if (aMode == LOCK_WRITE) {
-      DPRINTF("%s() about to try lock rwlock \"%s\" for writing\n", func, locktype_names[aType]);
+      DPRINTF("%s about to try lock rwlock \"%s\" for writing\n", func, locktype_names[aType]);
 #ifdef SGE_USE_LOCK_FIFO
       res = sge_fifo_try_lock(SGE_RW_Locks[aType], false) ? 0 : 1;
 #else
       res = pthread_rwlock_trywrlock(SGE_RW_Locks[aType]);
 #endif
-      DPRINTF("%s() try locked rwlock \"%s\" for writing\n", func, locktype_names[aType]);
+      DPRINTF("%s try locked rwlock \"%s\" for writing\n", func, locktype_names[aType]);
    } else {
       DPRINTF("wrong try lock type for global lock\n");
    }
@@ -245,7 +245,7 @@ void sge_try_lock(sge_locktype_t aType, sge_lockmode_t aMode, const char *func, 
  *
  * @param aType which data store to lock, see #sge_locktype_t
  * @param aMode shared or exclusive, see #sge_lockmode_t
- * @param func name of the calling function, for the lock trace
+ * @param func full signature of the calling function, for the lock trace
  * @param anID identifies the caller, see #sge_locker_id
  * @return true when the lock was taken, false when it was already held
  */
@@ -326,7 +326,7 @@ bool sge_try_lock(sge_locktype_t aType, sge_lockmode_t aMode, const char *func, 
  *
  * @param aType lock to acquire
  * @param aMode lock mode
- * @param func name of the calling function, for the lock trace
+ * @param func full signature of the calling function, for the lock trace
  * @param anID locker id
  *
  * @note MT-NOTE: sge_lock() is MT safe
@@ -348,21 +348,21 @@ void sge_lock(sge_locktype_t aType, sge_lockmode_t aMode, const char *func, sge_
 #endif   
 
    if (aMode == LOCK_READ) {
-      DPRINTF("%s() about to lock rwlock \"%s\" for reading\n", func, locktype_names[aType]);
+      DPRINTF("%s about to lock rwlock \"%s\" for reading\n", func, locktype_names[aType]);
 #ifdef SGE_USE_LOCK_FIFO
       res = sge_fifo_lock(SGE_RW_Locks[aType], true) ? 0 : 1;
 #else
       res = pthread_rwlock_rdlock(SGE_RW_Locks[aType]);
 #endif
-      DPRINTF("%s() locked rwlock \"%s\" for reading\n", func, locktype_names[aType]);
+      DPRINTF("%s locked rwlock \"%s\" for reading\n", func, locktype_names[aType]);
    } else if (aMode == LOCK_WRITE) {
-       DPRINTF("%s() about to lock rwlock \"%s\" for writing\n", func, locktype_names[aType]);
+       DPRINTF("%s about to lock rwlock \"%s\" for writing\n", func, locktype_names[aType]);
 #ifdef SGE_USE_LOCK_FIFO
       res = sge_fifo_lock(SGE_RW_Locks[aType], false) ? 0 : 1;
 #else
       res = pthread_rwlock_wrlock(SGE_RW_Locks[aType]);
 #endif
-      DPRINTF("%s() locked rwlock \"%s\" for writing\n", func, locktype_names[aType]);
+      DPRINTF("%s locked rwlock \"%s\" for writing\n", func, locktype_names[aType]);
    } else {
       DPRINTF("wrong lock type for global lock\n");
    }   
@@ -465,7 +465,7 @@ void sge_lock(sge_locktype_t aType, sge_lockmode_t aMode, const char *func, sge_
  *
  * @param aType lock to release
  * @param aMode lock mode in which the lock has been acquired
- * @param func name of the calling function, for the lock trace
+ * @param func full signature of the calling function, for the lock trace
  * @param anID locker id
  *
  * @note MT-NOTE: sge_unlock() is MT safe
@@ -486,7 +486,7 @@ void sge_unlock(sge_locktype_t aType, sge_lockmode_t aMode, const char *func, sg
       ocs::TerminationManager::trigger_abort();
    }
    LOCK_HELD_BOOK(aType, aMode, -1);
-   DPRINTF("%s() unlocked rwlock \"%s\"\n", func, locktype_names[aType]);
+   DPRINTF("%s unlocked rwlock \"%s\"\n", func, locktype_names[aType]);
 
 #ifdef PRINT_LOCK
    {
@@ -645,7 +645,7 @@ ocs_lock_release_early() {
       ocs::TerminationManager::trigger_abort();
    }
 #endif
-   sge_unlock(early_release_type, LOCK_READ, __func__, sge_locker_id());
+   sge_unlock(early_release_type, LOCK_READ, std::source_location::current().function_name(), sge_locker_id());
    early_release_type = NUM_OF_LOCK_TYPES;
    DRETURN(true);
 }

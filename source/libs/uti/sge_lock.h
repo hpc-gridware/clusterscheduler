@@ -39,6 +39,7 @@
  */
 
 #include <cinttypes>
+#include <source_location>
 #include "uti/sge_rmon_macros.h"
 
 #if 0
@@ -110,8 +111,11 @@ bool
 ocs_lock_withdraw_early_release();
 
 /// try to take a lock, reporting the calling function automatically
-#define SGE_TRY_LOCK(type, mode) sge_try_lock(type, mode, __func__, sge_locker_id())
+#define SGE_TRY_LOCK(type, mode) \
+   sge_try_lock(type, mode, std::source_location::current().function_name(), sge_locker_id())
 /// take a lock, reporting the calling function automatically
-#define SGE_LOCK(type, mode) sge_lock(type, mode, __func__, sge_locker_id())
+#define SGE_LOCK(type, mode) \
+   sge_lock(type, mode, std::source_location::current().function_name(), sge_locker_id())
 /// release a lock, reporting the calling function automatically
-#define SGE_UNLOCK(type, mode) sge_unlock(type, mode, __func__, sge_locker_id())
+#define SGE_UNLOCK(type, mode) \
+   sge_unlock(type, mode, std::source_location::current().function_name(), sge_locker_id())

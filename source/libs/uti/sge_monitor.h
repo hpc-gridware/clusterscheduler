@@ -174,7 +174,7 @@ typedef bool (*json_output_func)(const char *json_string);
  * Threads with extra metrics attach an extension: #ext_type says which, and
  * #ext_data points at #m_gdi_t, #m_lis_t or #m_sch_t accordingly.
  */
-typedef struct {
+typedef struct monitoring_s {
    /*--- init data ------------*/
    const char *thread_name;               ///< name shown in the output
    time_t monitor_time;                   ///< length of one measuring interval; 0 disables monitoring

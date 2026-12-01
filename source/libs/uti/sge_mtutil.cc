@@ -41,6 +41,8 @@
 #include <cstring>
 #include <sys/time.h>
 
+#include <atomic>
+
 /* do not compile in monitoring code */
 #ifndef NO_SGE_COMPILE_DEBUG
 #define NO_SGE_COMPILE_DEBUG
@@ -50,9 +52,88 @@
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_TerminationManager.h"
+#include "uti/ocs_ScopedLock.h"
 
 /* enable or disable lock printing*/
 /* #define PRINT_LOCK */
+
+#if defined(ENABLE_DEBUG_CHECKS)
+/// how many mutexes the bookkeeping of one thread can identify; more are counted but not identified
+static constexpr int MUTEXES_HELD_MAX = 64;
+
+/// the mutexes the calling thread holds through sge_mutex_lock(), most recent last; a plain array, so that
+/// nothing is destroyed at thread or process exit before the last sge_mutex_lock() call there
+static thread_local pthread_mutex_t *mutexes_held_by_thread[MUTEXES_HELD_MAX];
+
+/// number of valid entries in mutexes_held_by_thread
+static thread_local int mutexes_held_identified = 0;
+
+/// number of mutexes the calling thread holds through sge_mutex_lock() beyond the identified ones
+static thread_local int mutexes_held_unidentified = 0;
+
+/// how many unlocks of a mutex the calling thread did not hold are still reported, per process
+static std::atomic<int> foreign_unlock_reports{20};
+
+/**
+ * @brief Books a mutex the calling thread has just locked
+ *
+ * @param mutex the mutex
+ */
+static void
+mutex_held_book_lock(pthread_mutex_t *mutex) {
+   if (mutexes_held_identified < MUTEXES_HELD_MAX) {
+      mutexes_held_by_thread[mutexes_held_identified++] = mutex;
+   } else {
+      mutexes_held_unidentified++;
+   }
+}
+
+/**
+ * @brief Books a mutex the calling thread is about to unlock, and reports an unlock by a non-owner
+ *
+ * Unlocking a default pthread mutex the thread does not hold is undefined behaviour. As long as raw
+ * pthread_mutex_lock() calls and sge_mutex_*() calls are mixed, a mutex taken raw and released here looks
+ * the same, so a mismatch is only logged as CRITICAL (the first 20 per process) instead of aborting. The
+ * other mix, sge_mutex_lock() and a raw pthread_mutex_unlock(), leaves the entry booked: mutexes_held() then
+ * counts it until the thread locks and unlocks that mutex through sge_mutex_*() again.
+ *
+ * @param mutex_name name of the mutex, for the report
+ * @param func the calling function, for the report
+ * @param mutex the mutex
+ */
+static void
+mutex_held_book_unlock(const char *mutex_name, const char *func, pthread_mutex_t *mutex) {
+   int i = mutexes_held_identified - 1;
+   while (i >= 0 && mutexes_held_by_thread[i] != mutex) {
+      i--;
+   }
+   if (i >= 0) {
+      for (int j = i; j < mutexes_held_identified - 1; j++) {
+         mutexes_held_by_thread[j] = mutexes_held_by_thread[j + 1];
+      }
+      mutexes_held_identified--;
+   } else if (mutexes_held_unidentified > 0) {
+      // one of the mutexes beyond the identified ones, its owner cannot be checked
+      mutexes_held_unidentified--;
+   } else if (foreign_unlock_reports.load(std::memory_order_relaxed) > 0 && foreign_unlock_reports.fetch_sub(1) > 0) {
+      CRITICAL("%s unlocks mutex \"%s\" which the calling thread did not lock through sge_mutex_lock()", func,
+               mutex_name);
+   }
+}
+
+namespace ocs::uti {
+   int
+   mutexes_held() {
+      return mutexes_held_identified + mutexes_held_unidentified;
+   }
+} // namespace ocs::uti
+
+#define MUTEX_HELD_BOOK_LOCK(mutex) mutex_held_book_lock(mutex)
+#define MUTEX_HELD_BOOK_UNLOCK(name, func, mutex) mutex_held_book_unlock(name, func, mutex)
+#else
+#define MUTEX_HELD_BOOK_LOCK(mutex)
+#define MUTEX_HELD_BOOK_UNLOCK(name, func, mutex)
+#endif
 
 /**
  * @brief Mutex locking wrapper with rmon monitoring
@@ -80,7 +161,7 @@ void sge_mutex_lock(const char *mutex_name, const char *func, int line, pthread_
 
    int res = -1;
 
-   DPRINTF("%s() line %d: about to lock mutex \"%s\" : " sge_u64 "\n", func, line, mutex_name, sge_get_gmt64());
+   DPRINTF("%s line %d: about to lock mutex \"%s\" : " sge_u64 "\n", func, line, mutex_name, sge_get_gmt64());
 
 #ifdef PRINT_LOCK
    {
@@ -94,8 +175,9 @@ void sge_mutex_lock(const char *mutex_name, const char *func, int line, pthread_
       CRITICAL(MSG_LCK_MUTEXLOCKFAILED_SSS, func, mutex_name, strerror(res));
       ocs::TerminationManager::trigger_abort();
    }
+   MUTEX_HELD_BOOK_LOCK(mutex);
  
-   DPRINTF("%s() line %d: locked mutex \"%s\" : " sge_u64 "\n", func, line, mutex_name, sge_get_gmt64());
+   DPRINTF("%s line %d: locked mutex \"%s\" : " sge_u64 "\n", func, line, mutex_name, sge_get_gmt64());
  
 #ifdef PRINT_LOCK
    {
@@ -117,6 +199,7 @@ void sge_mutex_lock(const char *mutex_name, const char *func, int line, pthread_
       CRITICAL(MSG_LCK_MUTEXLOCKFAILED_SSS, func, mutex_name, strerror(res));
       ocs::TerminationManager::trigger_abort();
    }
+   MUTEX_HELD_BOOK_LOCK(mutex);
 
    DRETURN_VOID;
 } /* sge_mutex_lock() */
@@ -149,6 +232,7 @@ void sge_mutex_unlock(const char *mutex_name, const char *func, int line, pthrea
 
    int res = -1;
 
+   MUTEX_HELD_BOOK_UNLOCK(mutex_name, func, mutex);
    if (( res = pthread_mutex_unlock(mutex)) != 0)
    {
       CRITICAL(MSG_LCK_MUTEXUNLOCKFAILED_SSS, func, mutex_name, strerror(res));
@@ -163,7 +247,7 @@ void sge_mutex_unlock(const char *mutex_name, const char *func, int line, pthrea
    }   
 #endif  
    
-   DPRINTF("%s() line %d: unlocked mutex \"%s\"\n", func, line, mutex_name);
+   DPRINTF("%s line %d: unlocked mutex \"%s\"\n", func, line, mutex_name);
    
    DRETURN_VOID;
 } /* sge_mutex_unlock() */
@@ -174,6 +258,7 @@ void sge_mutex_unlock(const char *mutex_name, const char *func, int line, pthrea
 
    int res = -1;
 
+   MUTEX_HELD_BOOK_UNLOCK(mutex_name, func, mutex);
    if ((res = pthread_mutex_unlock(mutex)) != 0) {
       CRITICAL(MSG_LCK_MUTEXUNLOCKFAILED_SSS, func, mutex_name, strerror(res));
       ocs::TerminationManager::trigger_abort();
