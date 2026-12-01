@@ -131,6 +131,12 @@ void
 job_suc_pre_ad(ocs::tom::Element<ocs::tom::JB> jep);
 
 void
+job_suc_pre_remove(ocs::tom::ConstElement<ocs::tom::JB> jep);
+
+void
+job_suc_pre_ad_remove(ocs::tom::ConstElement<ocs::tom::JB> jep);
+
+void
 sge_init_job_number();
 
 void

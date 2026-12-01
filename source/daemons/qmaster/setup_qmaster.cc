@@ -1728,6 +1728,8 @@ debit_all_jobs_from_qs() {
             ERROR(MSG_CONFIG_CANTFINDARXREFERENCEDINJOBY_UU, ar_id, jep.get<JB_job_number>());
             // the job was counted for its owner's max_u_jobs in setup_qmaster() (CS-3174)
             suser_unregister_job(jep, master_suser_list);
+            job_suc_pre_remove(jep);
+            job_suc_pre_ad_remove(jep);
             master_job_list.erase(jep);
             continue;
          } else {

@@ -813,6 +813,8 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
 
       if (!ep || !(qnm = ep.get<JG_qname>()) || !(hnm = ep.get<JG_qhostname>())) {
          ERROR(MSG_JOB_UNKNOWNGDIL4TJ_UU, jobid, jataskid);
+         job_suc_pre_remove(jep);
+         job_suc_pre_ad_remove(jep);
          master_job_list.erase<JB_job_number>(jobid);
          // the master job list is freed when its last job goes, as the free erase() did
          if (master_job_list.empty()) {
@@ -2120,6 +2122,10 @@ sge_finish_ja_task([[maybe_unused]] const char *sge_root, ocs::tom::Element<ocs:
 
    if (job_done) {
       release_successor_jobs(job, gdi_session);
+
+      // the job is no longer a successor of its predecessors (CS-3276)
+      job_suc_pre_remove(job);
+      job_suc_pre_ad_remove(job);
 
       // release the SUSER slot the JB held
       const auto master_suser_list = ocs::DataStore::master_list_rw<SGE_TYPE_SUSER>();
