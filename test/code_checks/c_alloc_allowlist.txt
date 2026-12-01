@@ -7,6 +7,7 @@
 # --- whole directories ---
 source/3rdparty/                                          # third-party code
 source/libs/comm/                                         # commlib, converted separately (CS-3262)
+test/libs/comm/                                           # commlib tests hand C memory to commlib, converted with it (CS-3262)
 
 # --- the helpers themselves ---
 source/libs/uti/sge_stdlib.cc                             # sge_malloc/realloc/free, c_calloc; sge_putenv() env string
