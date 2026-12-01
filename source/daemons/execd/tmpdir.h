@@ -28,7 +28,7 @@
  * 
  *   All Rights Reserved.
  * 
- *  Portions of this software are Copyright (c) 2024 HPC-Gridware GmbH
+ *  Portions of this software are Copyright (c) 2024-2026 HPC-Gridware GmbH
  *
  ************************************************************************/
 /*___INFO__MARK_END__*/
@@ -40,6 +40,8 @@ char *sge_make_tmpdir(lListElem *qep, u_long32 jobid, u_long32 jataskid,
                       uid_t uid, gid_t gid, char *tmpdir, size_t tmpdir_size);
 
 char *sge_get_tmpdir(lListElem *qep, u_long32 jobid, u_long32 jataskid, char *tmpdir, size_t tmpdir_size);
+
+bool sge_tmpdir_is_present(const char *dir, u_long32 jobid, u_long32 jataskid, const char *queue_name);
 
 int sge_remove_tmpdir(const char *dir, const char *job_owner, u_long32 jobid, 
                       u_long32 jataskid, const char *queue_name);
