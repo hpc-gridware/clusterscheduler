@@ -36,6 +36,7 @@
 #include "sge_hostname.h"
 #include "sge_log.h"
 #include "sge_mtutil.h"
+#include "uti/ocs_ScopedLock.h"
 #include "sge_security.h"
 #include "sge_string.h"
 #include "sge_uidgid.h"
@@ -455,12 +456,12 @@ component_ts0_init_hosts() {
  * Otherwise, data is initialized on demand.
  */
 void component_ts0_init() {
-   sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    component_ts0_init_user();
    if (!component_ts0_data.hosts_initialized) {
       component_ts0_init_hosts();
    }
-   sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   guard.unlock();
 }
 
 /**
@@ -469,13 +470,13 @@ void component_ts0_init() {
  * The function shall be called in the component's exit function.
  */
 void component_ts0_destroy() {
-   sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
 
    for (int i = COMPONENT_FIRST_USER; i < COMPONENT_NUM_USERS; i++) {
       component_ts0_destroy_user(component_user_type_t(i));
    }
 
-   sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   guard.unlock();
 }
 
 /**
@@ -604,13 +605,13 @@ sge_exit_func_t component_get_exit_func() {
 gid_t component_get_gid() {
    gid_t ret;
 
-   sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
    if (!user->user_initialized) {
       component_ts0_init_user();
    }
    ret = user->gid;
-   sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   guard.unlock();
 
    return ret;
 }
@@ -623,13 +624,13 @@ gid_t component_get_gid() {
 const char *component_get_groupname() {
    const char *ret;
 
-   sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
    if (!user->user_initialized) {
       component_ts0_init_user();
    }
    ret = user->groupname;
-   sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   guard.unlock();
 
    return ret;
 }
@@ -661,12 +662,12 @@ size_t component_get_log_buffer_size() {
 const char *component_get_qualified_hostname() {
    const char *qualified_hostname;
 
-   sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    if (!component_ts0_data.hosts_initialized) {
       component_ts0_init_hosts();
    }
    qualified_hostname = component_ts0_data.qualified_hostname;
-   sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   guard.unlock();
 
    return qualified_hostname;
 }
@@ -678,7 +679,7 @@ const char *component_get_qualified_hostname() {
  * @param[out] grp_array Array of supplementary group elements.
  */
 void component_get_supplementray_groups(int *amount, ocs_grp_elem_t **grp_array) {
-   sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    // Lazy initialize of supplementary groups.
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
    if (!user->supplementary_grp_initialized) {
@@ -688,7 +689,7 @@ void component_get_supplementray_groups(int *amount, ocs_grp_elem_t **grp_array)
    // Pass values to caller
    *amount = user->amount;
    *grp_array = user->grp_array;
-   sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   guard.unlock();
 }
 
 /**
@@ -719,13 +720,13 @@ const char *component_get_thread_name() {
 uid_t component_get_uid() {
    uid_t ret;
 
-   sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
    if (!user->user_initialized) {
       component_ts0_init_user();
    }
    ret = user->uid;
-   sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   guard.unlock();
 
    return ret;
 }
@@ -738,12 +739,12 @@ uid_t component_get_uid() {
 const char *component_get_unqualified_hostname() {
    const char *unqualified_hostname;
 
-   sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    if (!component_ts0_data.hosts_initialized) {
       component_ts0_init_hosts();
    }
    unqualified_hostname = component_ts0_data.unqualified_hostname;
-   sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   guard.unlock();
 
    return unqualified_hostname;
 }
@@ -756,13 +757,13 @@ const char *component_get_unqualified_hostname() {
 const char *component_get_username() {
    const char * ret;
 
-   sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
    if (!user->user_initialized) {
       component_ts0_init_user();
    }
    ret = user->username;
-   sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   guard.unlock();
 
    return ret;
 }
@@ -839,12 +840,12 @@ void component_set_qmaster_internal(bool qmaster_internal) {
  * @param[in] qualified_hostname Qualified hostname to set.
  */
 void component_set_qualified_hostname(const char *qualified_hostname) {
-   sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    if (!component_ts0_data.hosts_initialized) {
       component_ts0_init_hosts();
    }
    set_qualified_hostname(qualified_hostname);
-   sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   guard.unlock();
 }
 
 /**
@@ -887,7 +888,7 @@ void component_do_log() {
    DPRINTF("   exit_func                        >%p<\n", tl->exit_func);
 
    // thread shared info
-   sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    DPRINTF("HOST ===\n");
    DPRINTF("   qualified_hostname               >%s<\n", component_ts0_data.qualified_hostname);
    DPRINTF("   unqualified_hostname             >%s<\n", component_ts0_data.unqualified_hostname);
@@ -904,7 +905,7 @@ void component_do_log() {
          DPRINTF("      grp_array               >%s< >%d<\n", user->grp_array[i].name, user->grp_array[i].id);
       }
    }
-   sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   guard.unlock();
 
    DRETURN_VOID;
 }
@@ -920,14 +921,14 @@ void component_do_log() {
  */
 void
 component_set_current_user_type(component_user_type_t type) {
-   sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    if (type >= COMPONENT_FIRST_USER && type < COMPONENT_NUM_USERS) {
       component_ts0_data.current_user = type;
       if (!component_ts0_data.users[type].user_initialized) {
          component_ts0_init_user();
       }
    }
-   sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   guard.unlock();
 }
 
 /**
@@ -950,7 +951,7 @@ component_get_auth_info() {
    // non-recursive mutex, so logging while holding it deadlocks the thread.
    dstring error_dstr = DSTRING_INIT;
 
-   sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
 
    // initialize the unencrypted auth info if not already done
@@ -1036,7 +1037,7 @@ component_get_auth_info() {
       }
    }
 
-   sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   guard.unlock();
 
    if (sge_dstring_strlen(&error_dstr) > 0) {
       ERROR(SFNMAX, sge_dstring_get_string(&error_dstr));

@@ -40,6 +40,7 @@
 #include <cerrno>
 #include <pthread.h>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_rmon_macros.h"
@@ -139,14 +140,14 @@ te_delete_all_or_one_time_event(te_type_t aType, uint32_t aKey1, uint32_t aKey2,
       }
    }
 
-   sge_mutex_lock("event_control_mutex", __func__, __LINE__, &Event_Control.mutex);
+   ocs::uti::ScopedMutex guard("event_control_mutex", &Event_Control.mutex);
 
    // Event_Control.list is a process-lifetime global created as TE in te_init()
    const auto event_list = ocs::tom::List<ocs::tom::TE>::from_typed(Event_Control.list);
    if (event_list.empty()) {
       DPRINTF("%s: event list empty!\n", __func__);
 
-      sge_mutex_unlock("event_control_mutex", __func__, __LINE__, &Event_Control.mutex);
+      guard.unlock();
 
       DRETURN(0);
    }
@@ -162,7 +163,7 @@ te_delete_all_or_one_time_event(te_type_t aType, uint32_t aKey1, uint32_t aKey2,
       DPRINTF("%s: did delete %d event!\n", __func__, res);
    }
 
-   sge_mutex_unlock("event_control_mutex", __func__, __LINE__, &Event_Control.mutex);
+   guard.unlock();
 
    DRETURN(res);
 }
@@ -256,13 +257,13 @@ void te_register_event_handler(te_handler_t aHandler, te_type_t aType) {
 
    SGE_ASSERT(aHandler != nullptr);
 
-   sge_mutex_lock("handler_table_mutex", __func__, __LINE__, &Handler_Tbl.mutex);
+   ocs::uti::ScopedMutex guard("handler_table_mutex", &Handler_Tbl.mutex);
 
    Handler_Tbl.list.push_back({aType, aHandler});
 
    DPRINTF("%s: handler #%zu for event type %d\n", __func__, Handler_Tbl.list.size() - 1, aType);
 
-   sge_mutex_unlock("handler_table_mutex", __func__, __LINE__, &Handler_Tbl.mutex);
+   guard.unlock();
 
    DRETURN_VOID;
 } /* te_register_event_handler() */
@@ -385,7 +386,7 @@ te_add_event(te_event_t anEvent) {
    DPRINTF("%s: (t:" sge_u32" w:" sge_u64" m:" sge_u32" s:%s)\n", __func__, static_cast<uint32_t>(anEvent->type),
            when, static_cast<uint32_t>(anEvent->mode), te_str_key_for_message(anEvent));
 
-   sge_mutex_lock("event_control_mutex", __func__, __LINE__, &Event_Control.mutex);
+   ocs::uti::ScopedMutex guard("event_control_mutex", &Event_Control.mutex);
 
    le->set<TE_seqno>(Event_Control.seq_no++);
 
@@ -417,7 +418,7 @@ te_add_event(te_event_t anEvent) {
       DPRINTF("%s: did signal delivery thread!\n", __func__);
    }
 
-   sge_mutex_unlock("event_control_mutex", __func__, __LINE__, &Event_Control.mutex);
+   guard.unlock();
 
    DRETURN_VOID;
 } /* te_add_event() */
@@ -733,7 +734,7 @@ void te_scan_table_and_deliver(te_event_t anEvent, monitoring_t *monitor) {
            __func__, static_cast<uint32_t>(anEvent->type), anEvent->when, static_cast<uint32_t>(anEvent->mode),
            te_str_key_for_message(anEvent));
 
-   sge_mutex_lock("handler_table_mutex", __func__, __LINE__, &Handler_Tbl.mutex);
+   ocs::uti::ScopedMutex guard("handler_table_mutex", &Handler_Tbl.mutex);
 
    for (const auto &entry : Handler_Tbl.list) {
       if (entry.type == anEvent->type) {
@@ -742,7 +743,7 @@ void te_scan_table_and_deliver(te_event_t anEvent, monitoring_t *monitor) {
       }
    }
 
-   sge_mutex_unlock("handler_table_mutex", __func__, __LINE__, &Handler_Tbl.mutex);
+   guard.unlock();
 
    if (handler != nullptr) {
       handler(anEvent, monitor);

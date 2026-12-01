@@ -27,6 +27,7 @@
 #include "sgeobj/tom/ocs_tom_CT.h"
 #include "tom/ocs_Element.h"
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_rmon_macros.h"
@@ -70,17 +71,17 @@ namespace ocs {
          rapidjson::Writer<rapidjson::StringBuffer> writer(json_buffer);
 
          // we need to protect the usage_pattern_list via the config_mutex
-         sge_mutex_lock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+         ocs::uti::ScopedMutex config_guard(config_mutex_name.c_str(), &config_mutex);
          ret = sge_write_rusage(nullptr, &writer, job_report, job, ja_task, category_string, &usage_pattern_list, 0,
                                 false, false);
-         sge_mutex_unlock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+         config_guard.unlock();
 
          if (ret) {
             // append data to buffer
             json_buffer.Put('\n');
-            sge_mutex_lock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+            ocs::uti::ScopedMutex buffer_guard(typeid(*this).name(), &buffer_mutex);
             buffer += json_buffer.GetString();
-            sge_mutex_unlock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+            buffer_guard.unlock();
 
             // If immediate flushing is enabled, flush the buffer now
             if (accounting_immediate_flush) {

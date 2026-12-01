@@ -51,6 +51,7 @@
 #include "sgeobj/tom/ocs_tom_US.h"
 #include "sgeobj/tom/ocs_tom_UU.h"
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
@@ -102,17 +103,17 @@ namespace ocs {
       bool do_intermediate = intermediate_usage_written(job_report, ja_task) || intermediate;
 
       // we need to protect the usage_pattern_list via the config_mutex
-      sge_mutex_lock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+      ocs::uti::ScopedMutex config_guard(config_mutex_name.c_str(), &config_mutex);
       bool ret = sge_write_rusage(nullptr, &writer, job_report, job, ja_task, category_string, &usage_pattern_list, 0,
                              do_intermediate, true);
-      sge_mutex_unlock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+      config_guard.unlock();
 
       if (ret) {
          // append data to buffer
          json_buffer.Put('\n');
-         sge_mutex_lock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+         ocs::uti::ScopedMutex buffer_guard(typeid(*this).name(), &buffer_mutex);
          buffer += json_buffer.GetString();
-         sge_mutex_unlock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+         buffer_guard.unlock();
       }
 
       DRETURN(ret);
@@ -121,8 +122,8 @@ namespace ocs {
    /**
     * @brief Emit a single JSONL online_usage record for the running job.
     *
-    * When pe_task is non-null the record carries that pe_task's scaled
-    * usage and a pe_taskid field. When pe_task is null the record carries
+    * When pe_task is a valid handle the record carries that pe_task's scaled
+    * usage and a pe_taskid field. When pe_task is empty the record carries
     * the ja_task's scaled usage; if aggregate_pe_tasks is set, scaled
     * usage of every pe_task in `ja_task->JAT_task_list` is summed into the
     * ja_task value (matching the convention used by sge_write_rusage when
@@ -140,7 +141,7 @@ namespace ocs {
     * @param job_report the job report the execution host sent
     * @param job the job (`JB`)
     * @param ja_task the array task
-    * @param pe_task the PE task, or nullptr for the ja_task's own usage
+    * @param pe_task the PE task, or an empty handle for the ja_task's own usage
     * @param aggregate_pe_tasks whether the PE tasks are summed into the ja_task value
     * @return true on success
     *
@@ -161,9 +162,9 @@ namespace ocs {
 
       // take a snapshot of the configured variable names
       std::vector<std::string> vars;
-      sge_mutex_lock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+      ocs::uti::ScopedMutex config_guard(config_mutex_name.c_str(), &config_mutex);
       vars = online_usage_vars;
-      sge_mutex_unlock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+      config_guard.unlock();
 
       if (vars.empty()) {
          DRETURN(true);
@@ -249,16 +250,18 @@ namespace ocs {
       DRETURN(true);
    }
 
-   /** @brief Append one finished JSON object to the buffer
-    * @param stringBuffer the rendered object
+   /**
+    * @brief Appends one finished JSON object to the buffer, terminated by a newline
+    *
+    * @param stringBuffer the rendered object; the newline is appended to it
     */
    void
    JsonReportingFileWriter::create_record(rapidjson::StringBuffer &stringBuffer) {
       stringBuffer.Put('\n');
 
-      sge_mutex_lock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+      ocs::uti::ScopedMutex buffer_guard(typeid(*this).name(), &buffer_mutex);
       buffer += stringBuffer.GetString();
-      sge_mutex_unlock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+      buffer_guard.unlock();
    }
 
    /** @brief Write a new_job record for a job that has just been submitted
@@ -788,7 +791,7 @@ namespace ocs {
     *
     * Written only when a sharelog interval is configured and a share tree exists.
     *
-    * @param monitor monitors the use of the global lock
+    * @param monitor monitor of the calling thread; the time spent waiting for the global lock is booked in it
     */
    void
    JsonReportingFileWriter::create_sharelog_record(monitoring_t *monitor) {
@@ -796,10 +799,10 @@ namespace ocs {
 
       if (sharelog_interval > 0) {
          // only create sharelog entries if we have a sharetree
-         MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_READ), monitor);
+         ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_READ, monitor);
          const auto master_stree_list = ocs::DataStore::master_list<SGE_TYPE_SHARETREE>();
          if (master_stree_list.empty()) {
-            SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);
+            global_lock.unlock();
          } else {
             rapidjson::StringBuffer stringBuffer;
 
@@ -825,7 +828,7 @@ namespace ocs {
                                 master_userset_list,
                                 true, false, nullptr, &format);
 
-            SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);
+            global_lock.unlock();
             create_record(stringBuffer);
          }
       }

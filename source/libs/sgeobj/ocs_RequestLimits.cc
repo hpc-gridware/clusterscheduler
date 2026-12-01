@@ -22,6 +22,7 @@
  * @brief Limits on how large or frequent a GDI request may be
  */
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -37,19 +38,23 @@ static const char *RequestLimitMutexName = "RequestLimitMutex";
 ocs::RequestLimits *ocs::RequestLimits::instance = nullptr;
 pthread_mutex_t ocs::RequestLimits::mutex = PTHREAD_MUTEX_INITIALIZER;
 
-/** @brief Returns the instance of the RequestLimits class.
- * @return Reference to the RequestLimits instance.
+/**
+ * @brief Returns the instance of the RequestLimits class, creating it on the first call
+ *
+ * The instance is created under the class mutex, so concurrent first calls create only one instance.
+ *
+ * @return reference to the RequestLimits instance
  */
 ocs::RequestLimits&
 ocs::RequestLimits::get_instance() {
-   sge_mutex_lock(RequestLimitMutexName, __func__, __LINE__,  &mutex);
+   ocs::uti::ScopedMutex guard(RequestLimitMutexName, &mutex);
 
    // create the instance if it does not exist
    if (instance == nullptr) {
       instance = new RequestLimits();
    }
 
-   sge_mutex_unlock(RequestLimitMutexName, __func__, __LINE__,  &mutex);
+   guard.unlock();
 
    // return the instance as reference
    return *instance;

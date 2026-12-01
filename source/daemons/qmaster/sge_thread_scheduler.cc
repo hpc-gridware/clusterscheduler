@@ -47,6 +47,7 @@
 #include "comm/cl_commlib.h"
 
 #include "uti/ocs_DebugParam.h"
+#include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_cond.h"
 #include "uti/ocs_gperf.h"
 #include "uti/sge_bootstrap_files.h"
@@ -219,7 +220,11 @@ sge_scheduler_cleanup_where_what(void *where_what) {
    DRETURN_VOID;
 }
 
-/** @brief Wait until the events for the next scheduling run have arrived
+/**
+ * @brief Wait until the events for the next scheduling run have arrived
+ *
+ * Waits at most SCHEDULER_TIMEOUT_S seconds for the event master to trigger the scheduler, takes over the new
+ * events and acknowledges them to the event master.
  *
  * @param evc the event client
  * @param event_list receives the events that arrived (`ET`); left as it is when the wait timed out
@@ -232,10 +237,10 @@ sge_scheduler_wait_for_event(sge_evc_class_t *evc, ocs::tom::ListPtr<ocs::tom::E
    bool do_ack = false;
 
 
-   sge_mutex_lock("event_control_mutex", __func__, __LINE__, &Scheduler_Control.mutex);
+   ocs::uti::ScopedMutex guard("event_control_mutex", &Scheduler_Control.mutex);
 
    if (!Scheduler_Control.triggered) {
-      wait_ret = ocs::uti::condition_timedwait(&Scheduler_Control.cond_var, &Scheduler_Control.mutex, SCHEDULER_TIMEOUT_S);
+      wait_ret = ocs::uti::cond_timedwait(&Scheduler_Control.cond_var, guard, SCHEDULER_TIMEOUT_S);
 
       /*
        * if pthread_cond_timedwait returns 0, we were triggered by event master
@@ -255,7 +260,7 @@ sge_scheduler_wait_for_event(sge_evc_class_t *evc, ocs::tom::ListPtr<ocs::tom::E
       do_ack = true;
    }
 
-   sge_mutex_unlock("event_control_mutex", __func__, __LINE__, &Scheduler_Control.mutex);
+   guard.unlock();
 
    if (do_ack) {
       if (event_list->find_first<ET_type>(sgeE_ACK_TIMEOUT)) {
@@ -301,7 +306,7 @@ sge_scheduler_initialize(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
       }
    }
 
-   sge_mutex_lock("master scheduler struct", __func__, __LINE__, &(Master_Scheduler.mutex));
+   ocs::uti::ScopedMutex guard("master scheduler struct", &(Master_Scheduler.mutex));
 
    if (!Master_Scheduler.is_running) {
       bool start_thread = true;
@@ -351,32 +356,31 @@ sge_scheduler_initialize(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
       ERROR(MSG_THREAD_XISRUNNING_S, to_cstr(SCHEDD_THREAD));
       answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
    }
-   sge_mutex_unlock("master scheduler struct", __func__, __LINE__, &(Master_Scheduler.mutex));
+   guard.unlock();
    DRETURN_VOID;
 }
 
 /**
  * @brief Cleanup the scheduler thread
  *
- * Cleanup the scheduler thread.
+ * Releases what the scheduler thread allocated: deletes its cl_thread without waiting for termination, trashes
+ * the thread pool and flags the scheduler as not running, so that a new scheduler can start.
  * This function has to be executed only by the scheduler thread.
  * Ideally it should be the last function executed when the
  * pthread cancellation point is passed.
  * 'Master_Scheduler' is accessed by this function.
  *
+ * @param arg cleanup handler argument, unused
+ *
  * @note MT-NOTE: sge_scheduler_cleanup_thread() is MT safe
  *
  * @see #sge_scheduler_initialize, #sge_scheduler_cleanup_thread, #sge_scheduler_terminate, #sge_scheduler_main
- */
-/** @brief Release what the scheduler thread allocated
- *
- * @param arg the thread argument
  */
 void
 sge_scheduler_cleanup_thread([[maybe_unused]] void *arg) {
    DENTER(TOP_LAYER);
 
-   sge_mutex_lock("master scheduler struct", __func__, __LINE__, &(Master_Scheduler.mutex));
+   ocs::uti::ScopedMutex guard("master scheduler struct", &(Master_Scheduler.mutex));
 
    if (Master_Scheduler.is_running) {
       /*
@@ -405,7 +409,7 @@ sge_scheduler_cleanup_thread([[maybe_unused]] void *arg) {
       Master_Scheduler.is_running = false;
    }
 
-   sge_mutex_unlock("master scheduler struct", __func__, __LINE__, &(Master_Scheduler.mutex));
+   guard.unlock();
 
    DRETURN_VOID;
 }
@@ -427,7 +431,7 @@ void
 sge_scheduler_terminate(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
 
-   sge_mutex_lock("master scheduler struct", __func__, __LINE__, &(Master_Scheduler.mutex));
+   ocs::uti::ScopedMutex guard("master scheduler struct", &(Master_Scheduler.mutex));
 
    if (Master_Scheduler.is_running) {
       cl_thread_settings_t *thread = cl_thread_list_get_first_thread(Main_Control.scheduler_thread_pool);
@@ -443,7 +447,7 @@ sge_scheduler_terminate(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
        */
       ;
 
-      sge_mutex_unlock("master scheduler struct", __func__, __LINE__, &(Master_Scheduler.mutex));
+      guard.unlock();
 
       pthread_join(thread_id, nullptr);
 
@@ -452,7 +456,7 @@ sge_scheduler_terminate(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
        * from it (CS-2979) */
       answer_list_add(answer_list, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
    } else {
-      sge_mutex_unlock("master scheduler struct", __func__, __LINE__, &(Master_Scheduler.mutex));
+      guard.unlock();
 
       ERROR(MSG_THREAD_XNOTRUNNING_S, to_cstr(SCHEDD_THREAD));
       answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
