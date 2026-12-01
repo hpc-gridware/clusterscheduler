@@ -27,7 +27,7 @@
  * 
  *   All Rights Reserved.
  * 
- *  Portions of this software are Copyright (c) 2023-2025 HPC-Gridware GmbH
+ *  Portions of this software are Copyright (c) 2023-2026 HPC-Gridware GmbH
  *
  ************************************************************************/
 /*___INFO__MARK_END__*/
@@ -108,6 +108,40 @@ sge_make_tmpdir(const lListElem *qep, const u_long32 jobid, const u_long32 jatas
    }
 
    DRETURN(tmpdir);
+}
+
+/**
+ * @brief Tell whether anything is at the path of a job's temporary directory
+ *
+ * A start which failed before the temporary directory was made, or because it could not be made,
+ * leaves nothing to remove (CS-3290). sge_remove_tmpdir() would report the missing directory as an
+ * error and look the job owner up, which may be what made the start fail.
+ *
+ * @param dir the configured parent of the temporary directories (QU_tmpdir), may be nullptr
+ * @param jobid the job
+ * @param jataskid the array task
+ * @param queue_name the queue instance, part of the directory's name
+ * @return true if an entry of any type is at the path, false if there is none or no parent is
+ *         configured
+ */
+bool sge_tmpdir_is_present(const char *dir, u_long32 jobid, u_long32 jataskid, const char *queue_name) {
+   DENTER(TOP_LAYER);
+
+   if (dir == nullptr) {
+      DRETURN(false);
+   }
+
+   stringT tmpstr;
+   snprintf(tmpstr, sizeof(tmpstr), "%s/" sge_u32 "." sge_u32 ".%s", dir, jobid, jataskid, queue_name);
+
+   // as root, like sge_make_tmpdir(), the parent may not be searchable for the admin user
+   SGE_STRUCT_STAT statbuf{};
+   sge_switch2start_user();
+   const bool present = SGE_LSTAT(tmpstr, &statbuf) == 0;
+   sge_switch2admin_user();
+
+   DPRINTF("TMPDIR %s is %s\n", tmpstr, present ? "present" : "not present");
+   DRETURN(present);
 }
 
 /**

@@ -1043,9 +1043,17 @@ void remove_acked_job_exit(u_long32 job_id, u_long32 ja_task_id, const char *pe_
        */
       if (used_slots == 0) {
          if (lGetUlong(jatep, JAT_status) != JSLAVE || pe_task_id_str != nullptr) {
-         sge_remove_tmpdir(lGetString(master_q, QU_tmpdir), 
-                           lGetString(jep, JB_owner), lGetUlong(jep, JB_job_number), 
-                           ja_task_id, lGetString(master_q, QU_qname));
+            const char *queue_tmpdir = lGetString(master_q, QU_tmpdir);
+            const char *queue_name = lGetString(master_q, QU_qname);
+            // a start which failed before its TMPDIR was made has nothing to remove (CS-3290)
+            if (jr != nullptr && lGetUlong(jr, JR_failed) == SSTATE_FAILURE_BEFORE_JOB &&
+                !sge_tmpdir_is_present(queue_tmpdir, job_id, ja_task_id, queue_name)) {
+               DPRINTF("start of job " sge_u32 "." sge_u32 " failed before its TMPDIR was made\n", job_id,
+                       ja_task_id);
+            } else {
+               sge_remove_tmpdir(queue_tmpdir, lGetString(jep, JB_owner), lGetUlong(jep, JB_job_number),
+                                 ja_task_id, queue_name);
+            }
          }
       }
 
