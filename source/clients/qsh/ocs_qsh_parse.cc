@@ -461,7 +461,10 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_qsh_parameter(const uint32_t prog_numb
       const auto list = ep.get_as<SPA_argval_lListT, ocs::tom::PN>();
       const char *file = list.front().get<PN_path>();
 
-      jsv_list_add("jsv_switch", JSV_CONTEXT_CLIENT, nullptr, file);
+      // CS-3318: a -jsv value that cannot be parsed ends the submission with the parser's error
+      if (!jsv_list_add("jsv_switch", JSV_CONTEXT_CLIENT, &answer, file)) {
+         DRETURN(answer);
+      }
       cmdline.erase(ep);
    }
 

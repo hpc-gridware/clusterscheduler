@@ -584,15 +584,18 @@ bool jsv_list_add(const char *name, const char *context, ocs::tom::ListPtr<ocs::
 
       sge_dstring_append(&input, jsv_url);
       in_client = (strcmp(context, JSV_CONTEXT_CLIENT) == 0) ? true : false;
-      jsv_url_parse(&input, answer_list, &type, &user, &path, in_client);
-
-      const auto new_jsv = jsv_create(name, context, answer_list, jsv_url,
-                                      sge_dstring_get_string(&type),
-                                      sge_dstring_get_string(&user),
-                                      sge_dstring_get_string(&path));
-      if (!new_jsv) {
+      // CS-3318: a JSV is created only from a URL that could be parsed
+      if (!jsv_url_parse(&input, answer_list, &type, &user, &path, in_client)) {
          ret = false;
-      }   
+      } else {
+         const auto new_jsv = jsv_create(name, context, answer_list, jsv_url,
+                                         sge_dstring_get_string(&type),
+                                         sge_dstring_get_string(&user),
+                                         sge_dstring_get_string(&path));
+         if (!new_jsv) {
+            ret = false;
+         }
+      }
 
       /* cleanup */
       sge_dstring_free(&input);
