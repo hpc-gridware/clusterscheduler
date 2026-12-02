@@ -1249,7 +1249,8 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, lListElem 
    }
 
    if (jsv_is_modify_rejected(alpp, jep)) {
-      DRETURN(ret);
+      // CS-3316: ret is still STATUS_OK from verify_job_list_filter(), the rejection must not report success
+      DRETURN(STATUS_DENIED);
    }
 
    {
