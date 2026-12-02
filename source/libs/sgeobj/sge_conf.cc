@@ -2047,7 +2047,7 @@ static void clean_conf() {
  */
 void conf_update_thread_profiling(const char *thread_name) {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    if (thread_name == nullptr) {
       set_thread_prof_status_by_name("Signal Thread", qmaster_conf.prof_signal_thrd);
       set_thread_prof_status_by_name("Scheduler Thread", qmaster_conf.prof_scheduler_thrd);
@@ -2070,7 +2070,7 @@ void conf_update_thread_profiling(const char *thread_name) {
          set_thread_prof_status_by_name("TEvent Thread", qmaster_conf.prof_tevent_thrd);
       }
    }
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN_VOID;
 }
 
@@ -2098,11 +2098,11 @@ static void ocs_strip_trailing_blanks(std::optional<std::string> &str) {
  */
 std::optional<std::string> mconf_get_execd_spool_dir() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.execd_spool_dir;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2116,11 +2116,11 @@ std::optional<std::string> mconf_get_execd_spool_dir() {
  */
 std::optional<std::string> mconf_get_mailer() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.mailer;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2134,11 +2134,11 @@ std::optional<std::string> mconf_get_mailer() {
  */
 std::optional<std::string> mconf_get_xterm() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.xterm;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2152,11 +2152,11 @@ std::optional<std::string> mconf_get_xterm() {
  */
 std::optional<std::string> mconf_get_load_sensor() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.load_sensor;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2170,11 +2170,11 @@ std::optional<std::string> mconf_get_load_sensor() {
  */
 std::optional<std::string> mconf_get_prolog() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.prolog;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2188,11 +2188,11 @@ std::optional<std::string> mconf_get_prolog() {
  */
 std::optional<std::string> mconf_get_epilog() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.epilog;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2206,11 +2206,11 @@ std::optional<std::string> mconf_get_epilog() {
  */
 std::optional<std::string> mconf_get_shell_start_mode() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.shell_start_mode;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2224,11 +2224,11 @@ std::optional<std::string> mconf_get_shell_start_mode() {
  */
 std::optional<std::string> mconf_get_login_shells() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.login_shells;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2245,11 +2245,11 @@ uint32_t mconf_get_min_uid() {
 
    uint32_t min_uid;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    min_uid = Master_Config.min_uid;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(min_uid);
 }
 
@@ -2266,11 +2266,11 @@ uint32_t mconf_get_min_gid() {
 
    uint32_t min_gid;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    min_gid = Master_Config.min_gid;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(min_gid);
 }
 
@@ -2287,11 +2287,11 @@ uint32_t mconf_get_load_report_time() {
 
    uint32_t load_report_time;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    load_report_time = Master_Config.load_report_time;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(load_report_time);
 }
 
@@ -2308,11 +2308,11 @@ uint32_t mconf_get_max_unheard() {
 
    uint32_t max_unheard;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    max_unheard = Master_Config.max_unheard;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(max_unheard);
 }
 
@@ -2329,11 +2329,11 @@ uint32_t mconf_get_loglevel() {
 
    uint32_t loglevel;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    loglevel = Master_Config.loglevel;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(loglevel);
 }
 
@@ -2347,11 +2347,11 @@ uint32_t mconf_get_loglevel() {
  */
 std::optional<std::string> mconf_get_enforce_project() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.enforce_project;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2365,11 +2365,11 @@ std::optional<std::string> mconf_get_enforce_project() {
  */
 std::optional<std::string> mconf_get_enforce_user() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.enforce_user;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2384,11 +2384,11 @@ std::optional<std::string> mconf_get_enforce_user() {
  */
 std::optional<std::string> mconf_get_administrator_mail() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.administrator_mail;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2402,11 +2402,11 @@ std::optional<std::string> mconf_get_administrator_mail() {
  */
 std::optional<std::string> mconf_get_mail_tag() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.mail_tag;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2496,11 +2496,11 @@ ocs::tom::ListPtr<ocs::tom::PR> mconf_get_xprojects() {
  */
 std::optional<std::string> mconf_get_set_token_cmd() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.set_token_cmd;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2514,11 +2514,11 @@ std::optional<std::string> mconf_get_set_token_cmd() {
  */
 std::optional<std::string> mconf_get_pag_cmd() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.pag_cmd;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2535,11 +2535,11 @@ uint32_t mconf_get_token_extend_time() {
 
    uint32_t token_extend_time;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    token_extend_time = Master_Config.token_extend_time;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(token_extend_time);
 }
 
@@ -2553,11 +2553,11 @@ uint32_t mconf_get_token_extend_time() {
  */
 std::optional<std::string> mconf_get_shepherd_cmd() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.shepherd_cmd;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2571,11 +2571,11 @@ std::optional<std::string> mconf_get_shepherd_cmd() {
  */
 std::optional<std::string> mconf_get_qmaster_params() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.qmaster_params;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2589,11 +2589,11 @@ std::optional<std::string> mconf_get_qmaster_params() {
  */
 std::optional<std::string> mconf_get_execd_params() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.execd_params;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2607,11 +2607,11 @@ std::optional<std::string> mconf_get_execd_params() {
  */
 std::optional<std::string> mconf_get_reporting_params() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.reporting_params;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2625,11 +2625,11 @@ std::optional<std::string> mconf_get_reporting_params() {
  */
 std::optional<std::string> mconf_get_binding_params() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.binding_params;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2643,11 +2643,11 @@ std::optional<std::string> mconf_get_binding_params() {
  */
 std::optional<std::string> mconf_get_jsv_params() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.jsv_params;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2661,11 +2661,11 @@ std::optional<std::string> mconf_get_jsv_params() {
  */
 std::optional<std::string> mconf_get_gid_range() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.gid_range;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2679,11 +2679,11 @@ std::optional<std::string> mconf_get_gid_range() {
  */
 std::optional<std::string> mconf_get_port_range() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.port_range;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2697,11 +2697,11 @@ std::optional<std::string> mconf_get_port_range() {
  */
 std::optional<std::string> mconf_get_qlogin_daemon() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.qlogin_daemon;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2715,11 +2715,11 @@ std::optional<std::string> mconf_get_qlogin_daemon() {
  */
 std::optional<std::string> mconf_get_qlogin_command() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.qlogin_command;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2733,11 +2733,11 @@ std::optional<std::string> mconf_get_qlogin_command() {
  */
 std::optional<std::string> mconf_get_rsh_daemon() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.rsh_daemon;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2750,11 +2750,11 @@ std::optional<std::string> mconf_get_rsh_daemon() {
  */
 void mconf_set_new_config(bool new_config) {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_WRITE);
 
    is_new_config = new_config;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+   conf_lock.unlock();
    DRETURN_VOID;
 }
 
@@ -2772,11 +2772,11 @@ bool mconf_is_new_config() {
 
    bool is;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    is = is_new_config;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(is);
 }
 
@@ -2790,11 +2790,11 @@ bool mconf_is_new_config() {
  */
 std::optional<std::string> mconf_get_rsh_command() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.rsh_command;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2808,11 +2808,11 @@ std::optional<std::string> mconf_get_rsh_command() {
  */
 std::optional<std::string> mconf_get_jsv_url() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = jsv_conf.url;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2830,11 +2830,11 @@ std::optional<std::string> mconf_get_jsv_url() {
  */
 std::optional<std::string> mconf_get_jsv_allowed_mod() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::string allowed = jsv_conf.allowed_mod;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
 
    std::replace(allowed.begin(), allowed.end(), ';', ',');
    std::optional<std::string> ret = std::move(allowed);
@@ -2852,11 +2852,11 @@ std::optional<std::string> mconf_get_jsv_allowed_mod() {
  */
 std::optional<std::string> mconf_get_gdi_request_limits() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.gdi_request_limits;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    ocs_strip_trailing_blanks(ret);
    DRETURN(ret);
 }
@@ -2871,11 +2871,11 @@ std::optional<std::string> mconf_get_gdi_request_limits() {
  */
 std::optional<std::string> mconf_get_rlogin_daemon() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.rlogin_daemon;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2889,11 +2889,11 @@ std::optional<std::string> mconf_get_rlogin_daemon() {
  */
 std::optional<std::string> mconf_get_rlogin_command() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.rlogin_command;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -2910,11 +2910,11 @@ uint32_t mconf_get_reschedule_unknown() {
 
    uint32_t reschedule_unknown;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    reschedule_unknown = Master_Config.reschedule_unknown;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(reschedule_unknown);
 }
 
@@ -2931,11 +2931,11 @@ uint32_t mconf_get_max_aj_instances() {
 
    uint32_t max_aj_instances;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    max_aj_instances = Master_Config.max_aj_instances;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(max_aj_instances);
 }
 
@@ -2952,11 +2952,11 @@ uint32_t mconf_get_max_aj_tasks() {
 
    uint32_t max_aj_tasks;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    max_aj_tasks = Master_Config.max_aj_tasks;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(max_aj_tasks);
 }
 
@@ -2973,11 +2973,11 @@ uint32_t mconf_get_max_u_jobs() {
 
    uint32_t max_u_jobs;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    max_u_jobs = Master_Config.max_u_jobs;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(max_u_jobs);
 }
 
@@ -2994,11 +2994,11 @@ uint32_t mconf_get_max_jobs() {
 
    uint32_t max_jobs;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    max_jobs = Master_Config.max_jobs;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(max_jobs);
 }
 
@@ -3015,11 +3015,11 @@ uint32_t mconf_get_max_advance_reservations() {
 
    uint32_t max_advance_reservations;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    max_advance_reservations = Master_Config.max_advance_reservations;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(max_advance_reservations);
 }
 
@@ -3036,11 +3036,11 @@ uint32_t mconf_get_max_advance_reservations() {
  */
 uint32_t mconf_get_finished_jobs_keep_time() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    const uint32_t value = Master_Config.finished_jobs_keep_time;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(value);
 }
 
@@ -3057,11 +3057,11 @@ uint32_t mconf_get_finished_jobs_keep_time() {
  */
 uint32_t mconf_get_finished_jobs_max() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    const uint32_t value = Master_Config.finished_jobs_max;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(value);
 }
 
@@ -3078,11 +3078,11 @@ uint32_t mconf_get_auto_user_fshare() {
 
    uint32_t auto_user_fshare;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    auto_user_fshare = Master_Config.auto_user_fshare;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(auto_user_fshare);
 }
 
@@ -3099,11 +3099,11 @@ uint32_t mconf_get_auto_user_oticket() {
 
    uint32_t auto_user_oticket;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    auto_user_oticket = Master_Config.auto_user_oticket;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(auto_user_oticket);
 }
 
@@ -3117,11 +3117,11 @@ uint32_t mconf_get_auto_user_oticket() {
  */
 std::optional<std::string> mconf_get_auto_user_default_project() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.auto_user_default_project;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3138,11 +3138,11 @@ uint32_t mconf_get_auto_user_delete_time() {
 
    uint32_t auto_user_delete_time;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    auto_user_delete_time = Master_Config.auto_user_delete_time;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(auto_user_delete_time);
 }
 
@@ -3156,11 +3156,11 @@ uint32_t mconf_get_auto_user_delete_time() {
  */
 std::optional<std::string> mconf_get_delegated_file_staging() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = Master_Config.delegated_file_staging;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3179,11 +3179,11 @@ bool mconf_is_monitor_message() {
 
   bool is;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    is = qmaster_conf.is_monitor_message;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(is);
 }
 
@@ -3200,11 +3200,11 @@ bool mconf_get_use_qidle() {
 
    bool idle;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    idle = execd_conf.use_qidle;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(idle);
 }
 
@@ -3221,11 +3221,11 @@ bool mconf_get_forbid_reschedule() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.forbid_reschedule;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3242,11 +3242,11 @@ bool mconf_get_forbid_apperror() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.forbid_apperror;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3263,11 +3263,11 @@ bool mconf_get_acct_reserved_usage() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = execd_conf.acct_reserved_usage;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3284,11 +3284,11 @@ bool mconf_get_sharetree_reserved_usage() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = execd_conf.sharetree_reserved_usage;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3305,11 +3305,11 @@ keep_active_t mconf_get_keep_active() {
 
    keep_active_t ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = execd_conf.keep_active;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3326,9 +3326,9 @@ usage_collection_t mconf_get_usage_collection() {
 
    usage_collection_t ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    ret = execd_conf.usage_collection;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
 
    DRETURN(ret);
 }
@@ -3346,10 +3346,10 @@ bool mconf_get_enable_mem_details() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = execd_conf.enable_mem_details;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3366,10 +3366,10 @@ bool mconf_get_enable_addgrp_kill() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = execd_conf.enable_addgrp_kill;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3391,9 +3391,9 @@ bool mconf_get_enable_addgrp_kill() {
  */
 uint64_t mconf_get_pdc_interval() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    uint64_t ret = execd_conf.pdc_interval;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3410,10 +3410,10 @@ bool mconf_get_enable_reschedule_kill() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.enable_reschedule_kill;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3430,10 +3430,10 @@ bool mconf_get_enable_reschedule_slave() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.enable_reschedule_slave;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3450,10 +3450,10 @@ bool mconf_get_old_reschedule_behavior() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.old_reschedule_behavior;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3467,9 +3467,9 @@ bool mconf_get_old_reschedule_behavior() {
  */
 std::string mconf_get_gperf_name() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    std::string ret = qmaster_conf.gperf_name;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3483,9 +3483,9 @@ std::string mconf_get_gperf_name() {
  */
 std::string mconf_get_gperf_threads() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    std::string ret = qmaster_conf.gperf_threads;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3502,10 +3502,10 @@ bool mconf_get_old_reschedule_behavior_array_job() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.old_reschedule_behavior_array_job;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3522,11 +3522,11 @@ bool mconf_get_simulate_execds() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.simulate_execds;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3543,11 +3543,11 @@ bool mconf_get_simulate_jobs() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = execd_conf.simulate_jobs;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3564,11 +3564,11 @@ long mconf_get_ptf_max_priority() {
 
    long ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = execd_conf.ptf_max_priority;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3585,11 +3585,11 @@ long mconf_get_ptf_min_priority() {
 
    long ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = execd_conf.ptf_min_priority;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3606,11 +3606,11 @@ bool mconf_get_use_qsub_gid() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = execd_conf.use_qsub_gid;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3627,11 +3627,11 @@ int mconf_get_notify_susp_type() {
 
    int ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = execd_conf.notify_susp_type;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3645,11 +3645,11 @@ int mconf_get_notify_susp_type() {
  */
 std::optional<std::string> mconf_get_notify_susp() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = notify_susp;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3666,11 +3666,11 @@ int mconf_get_notify_kill_type() {
 
    int ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = execd_conf.notify_kill_type;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3684,11 +3684,11 @@ int mconf_get_notify_kill_type() {
  */
 std::optional<std::string> mconf_get_notify_kill() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::optional<std::string> ret = notify_kill;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3705,11 +3705,11 @@ bool mconf_get_disable_reschedule() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.disable_reschedule;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3726,11 +3726,11 @@ bool mconf_get_disable_secondary_ds() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.disable_secondary_ds;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3747,11 +3747,11 @@ bool mconf_get_disable_secondary_ds_reader() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.disable_secondary_ds_reader;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3768,11 +3768,11 @@ bool mconf_get_disable_secondary_ds_execd() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.disable_secondary_ds_execd;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3789,11 +3789,11 @@ bool mconf_get_disable_automatic_session() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.disable_automatic_sessions;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3810,11 +3810,11 @@ int mconf_get_scheduler_timeout() {
 
    int timeout;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    timeout = qmaster_conf.scheduler_timeout;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(timeout);
 }
 
@@ -3828,37 +3828,47 @@ int mconf_get_scheduler_timeout() {
 void mconf_set_max_dynamic_event_clients(int value) {
    DENTER(BASIS_LAYER);
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_WRITE);
 
    qmaster_conf.max_dynamic_event_clients = value;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+   conf_lock.unlock();
    DRETURN_VOID;
 }
 
+/**
+ * @brief The maximum number of dynamic event clients of the master configuration
+ *
+ * @return the `max_dynamic_event_clients` value from `qmaster_params`
+ */
 int mconf_get_max_dynamic_event_clients() {
    DENTER(BASIS_LAYER);
 
    int ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.max_dynamic_event_clients;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
+/**
+ * @brief The maximum number of ids of an RSMAP complex
+ *
+ * @return the configured maximum
+ */
 int mconf_get_max_rsmap_ids() {
    DENTER(BASIS_LAYER);
 
    int ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = max_rsmap_ids;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3875,11 +3885,11 @@ bool mconf_get_set_lib_path() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = execd_conf.set_lib_path;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3896,11 +3906,11 @@ bool mconf_get_inherit_env() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = execd_conf.inherit_env;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3915,9 +3925,9 @@ bool mconf_get_inherit_env() {
 bool mconf_get_enable_hwloc() {
    DENTER(BASIS_LAYER);
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    const bool ret = execd_conf.enable_hwloc;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
 
    DRETURN(ret);
 }
@@ -3936,11 +3946,11 @@ int mconf_get_spool_time() {
 
    int ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.spool_time;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -3971,9 +3981,9 @@ int mconf_get_spool_time() {
 int mconf_get_matcher_cache_time() {
    DENTER(BASIS_LAYER);
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    int value = qmaster_conf.matcher_cache_time;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
 
    if (value < 0) {
       value = MATCHER_CACHE_TIME_DEF;
@@ -3982,12 +3992,17 @@ int mconf_get_matcher_cache_time() {
    DRETURN(value);
 }
 
+/**
+ * @brief The sharetree tick interval of the master configuration
+ *
+ * @return the configured interval, clamped to the range STREE_TICK_INTERVAL_MIN to STREE_TICK_INTERVAL_MAX
+ */
 int mconf_get_sharetree_tick_interval() {
    DENTER(BASIS_LAYER);
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    int value = qmaster_conf.sharetree_tick_interval;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
 
    if (value < STREE_TICK_INTERVAL_MIN) {
       value = STREE_TICK_INTERVAL_MIN;
@@ -4011,9 +4026,9 @@ int mconf_get_sharetree_tick_interval() {
 int mconf_get_finished_jobs_sweep_interval() {
    DENTER(BASIS_LAYER);
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    int value = qmaster_conf.finished_jobs_sweep_interval;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
 
    if (value < FINISHED_JOBS_SWEEP_INTERVAL_MIN) {
       value = FINISHED_JOBS_SWEEP_INTERVAL_MIN;
@@ -4038,9 +4053,9 @@ int mconf_get_finished_jobs_sweep_interval() {
 int mconf_get_finished_jobs_sweep_batch() {
    DENTER(BASIS_LAYER);
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    int value = qmaster_conf.finished_jobs_sweep_batch;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
 
    if (value < FINISHED_JOBS_SWEEP_BATCH_MIN) {
       value = FINISHED_JOBS_SWEEP_BATCH_MIN;
@@ -4064,11 +4079,11 @@ int mconf_get_max_ds_deviation() {
 
    int ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.max_ds_deviation;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4085,11 +4100,11 @@ uint32_t mconf_get_monitor_time() {
 
    uint32_t monitor;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    monitor = qmaster_conf.monitor_time;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(monitor);
 
 }
@@ -4107,11 +4122,11 @@ bool mconf_get_do_accounting() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = reporting_conf.do_accounting;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 
 }
@@ -4129,11 +4144,11 @@ bool mconf_get_do_reporting() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = reporting_conf.do_reporting;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 
 }
@@ -4151,11 +4166,11 @@ bool mconf_get_do_monitoring() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = reporting_conf.do_monitoring;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 
 }
@@ -4173,11 +4188,11 @@ bool mconf_get_do_joblog() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = reporting_conf.do_joblog;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 
 }
@@ -4195,11 +4210,11 @@ int mconf_get_reporting_flush_time() {
 
    int ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = reporting_conf.reporting_flush_time;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 
 }
@@ -4217,11 +4232,11 @@ int mconf_get_accounting_flush_time() {
 
    int ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = reporting_conf.accounting_flush_time;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4241,11 +4256,11 @@ int mconf_get_accounting_flush_time() {
  */
 bool mconf_get_reporting_sync_write() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    bool ret = reporting_conf.reporting_sync_write;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4262,11 +4277,11 @@ bool mconf_get_old_accounting() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = reporting_conf.old_accounting;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4283,11 +4298,11 @@ bool mconf_get_old_reporting() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = reporting_conf.old_reporting;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4304,11 +4319,11 @@ int mconf_get_sharelog_time() {
 
    int ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = reporting_conf.sharelog_time;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4325,11 +4340,11 @@ int mconf_get_log_consumables() {
 
    int ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = reporting_conf.log_consumables;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4344,11 +4359,11 @@ std::vector<std::pair<std::string, std::string>> mconf_get_usage_patterns() {
    DENTER(BASIS_LAYER);
    std::vector<std::pair<std::string, std::string>> ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = reporting_conf.usage_patterns;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4511,11 +4526,11 @@ std::vector<std::string> mconf_get_online_usage_vars() {
 
    std::vector<std::string> ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = reporting_conf.online_usage_vars;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4532,11 +4547,11 @@ bool mconf_get_enable_forced_qdel() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.enable_forced_qdel;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 
 }
@@ -4551,12 +4566,12 @@ bool mconf_get_enable_forced_qdel() {
  */
 bool mconf_get_enable_sup_grp_eval() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    bool ret = false;
 #if defined(WITH_EXTENSIONS)
    ret = qmaster_conf.enable_sup_grp_eval;
 #endif
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 
 }
@@ -4573,11 +4588,11 @@ bool mconf_get_enable_sup_grp_eval() {
  */
 void mconf_set_enable_sup_grp_eval(bool value) {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_WRITE);
 #if defined(WITH_EXTENSIONS)
    qmaster_conf.enable_sup_grp_eval = value;
 #endif
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+   conf_lock.unlock();
    DRETURN_VOID;
 }
 
@@ -4594,9 +4609,9 @@ bool mconf_get_enable_enforce_master_limit() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    ret = qmaster_conf.enable_enforce_master_limit;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 
 }
@@ -4614,9 +4629,9 @@ bool mconf_get_enable_test_sleep_after_request() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    ret = qmaster_conf.enable_test_sleep_after_request;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 
 }
@@ -4631,9 +4646,9 @@ bool mconf_get_enable_test_sleep_after_request() {
  */
 int mconf_get_test_mirror_callback_error() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    int ret = qmaster_conf.test_mirror_callback_error;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4650,9 +4665,9 @@ bool mconf_get_enable_forced_qdel_if_unknown() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    ret = qmaster_conf.enable_forced_qdel_if_unknown;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4667,9 +4682,9 @@ bool mconf_get_enable_forced_qdel_if_unknown() {
  */
 bool mconf_get_notify_execds_on_conf_change() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    bool ret = qmaster_conf.notify_execds_on_conf_change;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4687,9 +4702,9 @@ bool mconf_get_allow_any_submithosts() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    ret = qmaster_conf.allow_any_submithosts;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4705,9 +4720,9 @@ bool mconf_get_allow_any_submithosts() {
 std::string mconf_get_auto_add_hosts() {
    DENTER(BASIS_LAYER);
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    std::string ret = qmaster_conf.auto_add_hosts;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4725,9 +4740,9 @@ uint32_t mconf_get_auto_remove_hosts_after() {
 
    uint32_t ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    ret = qmaster_conf.auto_remove_hosts_after;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4744,9 +4759,9 @@ bool mconf_get_ignore_ngroups_max_limit() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    ret = execd_conf.ignore_ngroups_max_limit;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4763,9 +4778,9 @@ bool mconf_get_enable_systemd() {
 
    bool ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    ret = execd_conf.enable_systemd;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4782,11 +4797,11 @@ bool mconf_get_enable_submit_lib_path() {
 
    int ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.enable_submit_lib_path;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4803,11 +4818,11 @@ bool mconf_get_enable_submit_ld_preload() {
 
    int ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = qmaster_conf.enable_submit_ld_preload;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4824,11 +4839,11 @@ int mconf_get_max_job_deletion_time() {
 
    int deletion_time;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    deletion_time = qmaster_conf.max_job_deletion_time;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(deletion_time);
 }
 
@@ -4842,11 +4857,11 @@ int mconf_get_max_job_deletion_time() {
  */
 std::string mconf_get_h_descriptors() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::string ret = execd_conf.h_descriptors;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4860,11 +4875,11 @@ std::string mconf_get_h_descriptors() {
  */
 std::string mconf_get_s_descriptors() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::string ret = execd_conf.s_descriptors;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4878,11 +4893,11 @@ std::string mconf_get_s_descriptors() {
  */
 std::string mconf_get_h_maxproc() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::string ret = execd_conf.h_maxproc;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4896,11 +4911,11 @@ std::string mconf_get_h_maxproc() {
  */
 std::string mconf_get_s_maxproc() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::string ret = execd_conf.s_maxproc;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4914,11 +4929,11 @@ std::string mconf_get_s_maxproc() {
  */
 std::string mconf_get_h_memorylocked() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::string ret = execd_conf.h_memorylocked;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4932,11 +4947,11 @@ std::string mconf_get_h_memorylocked() {
  */
 std::string mconf_get_s_memorylocked() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::string ret = execd_conf.s_memorylocked;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4950,11 +4965,11 @@ std::string mconf_get_s_memorylocked() {
  */
 std::string mconf_get_h_locks() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::string ret = execd_conf.h_locks;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4968,11 +4983,11 @@ std::string mconf_get_h_locks() {
  */
 std::string mconf_get_s_locks() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    std::string ret = execd_conf.s_locks;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -4990,11 +5005,11 @@ int mconf_get_jsv_threshold() {
 
    int threshold;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    threshold = jsv_conf.threshold;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(threshold);
 }
 
@@ -5011,11 +5026,11 @@ int mconf_get_jsv_timeout() {
 
    int timeout;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    timeout = jsv_conf.timeout;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(timeout);
 }
 
@@ -5036,11 +5051,11 @@ uint32_t mconf_get_systemd_timeout() {
 
    uint32_t ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = execd_conf.systemd_timeout;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -5060,11 +5075,11 @@ double mconf_get_memory_max_factor() {
 
    double ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = execd_conf.memory_max_factor;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -5081,11 +5096,11 @@ uint32_t mconf_get_script_timeout() {
 
    uint32_t ret;
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    ret = execd_conf.script_timeout;
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -5099,11 +5114,11 @@ uint32_t mconf_get_script_timeout() {
  */
 std::tuple<uint32_t, bool, bool> mconf_get_monitoring_options() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    auto ret =  std::make_tuple(qmaster_conf.monitor_time, qmaster_conf.is_monitor_message, reporting_conf.do_monitoring);
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -5121,9 +5136,9 @@ std::tuple<uint32_t, bool, bool> mconf_get_monitoring_options() {
  */
 bool mconf_is_binding_enabled() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    bool ret = binding_conf.is_binding_enabled;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -5137,9 +5152,9 @@ bool mconf_is_binding_enabled() {
  */
 bool mconf_do_implicit_binding() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    bool ret = binding_conf.do_implicit_binding;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -5153,9 +5168,9 @@ bool mconf_do_implicit_binding() {
  */
 bool mconf_schedule_on_any_host() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    bool ret = binding_conf.schedule_on_any_host;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -5169,9 +5184,9 @@ bool mconf_schedule_on_any_host() {
  */
 binding_mode_t mconf_get_binding_mode() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    binding_mode_t ret = binding_conf.binding_mode;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -5185,9 +5200,9 @@ binding_mode_t mconf_get_binding_mode() {
  */
 ocs::BindingUnit::Unit mconf_get_default_binding_unit() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    ocs::BindingUnit::Unit ret = binding_conf.default_binding_unit;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -5201,9 +5216,9 @@ ocs::BindingUnit::Unit mconf_get_default_binding_unit() {
  */
 std::string mconf_get_binding_filter() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    std::string ret = binding_conf.binding_filter;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -5217,9 +5232,9 @@ std::string mconf_get_binding_filter() {
  */
 std::string mconf_get_topology_file() {
    DENTER(BASIS_LAYER);
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    std::string ret = Master_Config.topology_file.value_or(std::string{});
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -5235,9 +5250,9 @@ char mconf_get_ijs_escape_char() {
    DENTER(BASIS_LAYER);
 
    char ret;
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    ret = qmaster_conf.s_ijs_escape_char;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -5253,9 +5268,9 @@ int mconf_get_ijs_keepalive_interval() {
    DENTER(BASIS_LAYER);
 
    int ret;
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    ret = qmaster_conf.s_ijs_keepalive_interval;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -5271,9 +5286,9 @@ int mconf_get_ijs_keepalive_count() {
    DENTER(BASIS_LAYER);
 
    int ret;
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    ret = qmaster_conf.s_ijs_keepalive_count;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
@@ -5289,9 +5304,9 @@ int mconf_get_ijs_reconnect_timeout() {
    DENTER(BASIS_LAYER);
 
    int ret;
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
    ret = qmaster_conf.s_ijs_reconnect_timeout;
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
    DRETURN(ret);
 }
 
