@@ -28,7 +28,7 @@ from typing import Callable, Dict, List, Optional, Set
 @dataclass
 class JSV:
     # ---- config ----
-    logging_enabled: bool = True
+    logging_enabled: bool = False
     logfile: str = field(default_factory=lambda: f"/tmp/jsv_{os.getpid()}.log")
 
     # ---- protocol state ----
@@ -53,8 +53,17 @@ class JSV:
         if not self.logging_enabled:
             return
         try:
-            with open(self.logfile, "a", encoding="utf-8") as f:
-                f.write(msg + "\n")
+            # CS-3302: the log holds every job's parameters and environment. It is created for
+            # the JSV's user only (0600), a symbolic link is not followed, and a file that
+            # belongs to another user is not written to.
+            flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(self.logfile, flags, 0o600)
+            try:
+                if os.fstat(fd).st_uid != os.geteuid():
+                    return
+                os.write(fd, (msg + "\n").encode("utf-8", "surrogateescape"))
+            finally:
+                os.close(fd)
         except Exception:
             # logging must never break protocol
             pass
