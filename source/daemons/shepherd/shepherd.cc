@@ -3440,12 +3440,13 @@ static int notify_tasker(uint32_t exit_status) {
       if (!value)
          value = "";
 
+      // CS-3319: the values are escaped like all values of the file
       if (!strcmp(name, "PVM_TASKER_PID"))
-         pvm_tasker_pid = value;
+         pvm_tasker_pid = ocs_env_file_decode_value(value);
       if (!strcmp(name, "SIG_INFO_FILE"))
-         sig_info_file = value;
+         sig_info_file = ocs_env_file_decode_value(value);
       if (!strcmp(name, "PVM_TASK_ID"))
-         pvm_task_id = value;
+         pvm_task_id = ocs_env_file_decode_value(value);
 
       /*
        * CS-2764: this used to call sge_set_env_value(name, value) here, which put the whole

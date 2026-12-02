@@ -2501,6 +2501,26 @@ job_verify(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::ListPtr<ocs
       }
    }
 
+   // CS-3319: a job context is shown, spooled and passed to a JSV line by line, a line break in a
+   // name or a value would end the line and is rejected
+   const auto has_line_break = [](const char *s) { return s != nullptr && strpbrk(s, "\n\r") != nullptr; };
+   if (const auto context_list = job.get<JB_context>(); context_list) {
+      for (const auto ep : context_list) {
+         if (has_line_break(ep.get<VA_variable>()) || has_line_break(ep.get<VA_value>())) {
+            answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JOB_CONTEXT_LINEBREAK_S,
+                                    ep.get<VA_variable>());
+            DRETURN(false);
+         }
+      }
+   }
+   for (const auto change_ep : job_get_context_change(job)) {
+      if (has_line_break(change_ep.get<CX_variable>()) || has_line_break(change_ep.get<CX_value>())) {
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JOB_CONTEXT_LINEBREAK_S,
+                                 change_ep.get<CX_variable>());
+         DRETURN(false);
+      }
+   }
+
    const struct { ocs::tom::ConstList<ocs::tom::PN> list; const char *name; } path_lists[] = {
       {job.get<JB_stdout_path_list>(), "stdout path"},
       {job.get<JB_stderr_path_list>(), "stderr path"},

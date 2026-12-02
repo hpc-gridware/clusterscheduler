@@ -249,13 +249,8 @@ void var_list_dump_to_file(const ocs::tom::ConstList<ocs::tom::VA> varl, FILE *f
        */
       const char *env_name = elem.get<VA_variable>();
       const char *env_value = elem.get<VA_value>();
-      const auto new_env_value = sge_replace_substring(env_value, "\n", "\\n");
-
-      if (!new_env_value) {
-         fprintf(file, "%s=%s\n", env_name, env_value);
-      } else {
-         fprintf(file, "%s=%s\n", env_name, new_env_value->c_str());
-      }
+      // CS-3319: newline and backslash are escaped, see ocs_env_file_encode_value()
+      fprintf(file, "%s=%s\n", env_name, ocs_env_file_encode_value(env_value).c_str());
    }
    DRETURN_VOID;
 }

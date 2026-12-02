@@ -448,4 +448,7 @@
 #define MSG_JSV_LINEBREAK_S                    _MESSAGE(64607, _("job is rejected: a value of the job contains a line break and cannot be passed to the JSV: " SFQ))
 #define MSG_JSV_ENVNAME_S                      _MESSAGE(64608, _("job is rejected: the name of the environment variable " SFQ " contains a blank, \"=\" or a control character and cannot be passed to the JSV"))
 
+// CS-3319: a job context variable is shown and spooled line by line, a line break would break the line format
+#define MSG_JOB_CONTEXT_LINEBREAK_S            _MESSAGE(64609, _("the job context variable " SFQ " contains a line break, which is not allowed in a job context"))
+
 // clang-format on

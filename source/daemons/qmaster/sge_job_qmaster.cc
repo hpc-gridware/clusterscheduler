@@ -156,6 +156,7 @@
 #include "sge_qmod_qmaster.h"
 #include "evm/sge_event_master.h"
 #include "msg_common.h"
+#include "sgeobj/msg_sgeobjlib.h"
 #include "msg_qmaster.h"
 #include "sge_queue_event_master.h"
 
@@ -3049,6 +3050,28 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
    /* ---- JB_context and JB_context_change */
    // a context sent as such replaces the job's context, the instructions of -ac, -sc and -dc change it (CS-3058)
    bool context_modified = false;
+   {
+      // CS-3319: as at submission, a line break in a context name or value is rejected
+      const auto has_line_break = [](const char *s) { return s != nullptr && strpbrk(s, "\n\r") != nullptr; };
+      if (jep.has<JB_context>()) {
+         for (const auto ep : jep.get<JB_context>()) {
+            if (has_line_break(ep.get<VA_variable>()) || has_line_break(ep.get<VA_value>())) {
+               answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JOB_CONTEXT_LINEBREAK_S,
+                                       ep.get<VA_variable>());
+               DRETURN(STATUS_ESYNTAX);
+            }
+         }
+      }
+      if (jep.has<JB_context_change>()) {
+         for (const auto ep : jep.get<JB_context_change>()) {
+            if (has_line_break(ep.get<CX_variable>()) || has_line_break(ep.get<CX_value>())) {
+               answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JOB_CONTEXT_LINEBREAK_S,
+                                       ep.get<CX_variable>());
+               DRETURN(STATUS_ESYNTAX);
+            }
+         }
+      }
+   }
    if (jep.has<JB_context>()) {
       DPRINTF("got new JB_context\n");
       new_job.set<JB_context>(jep.get<JB_context>().clone("context_list"));

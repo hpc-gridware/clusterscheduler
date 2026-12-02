@@ -263,19 +263,23 @@ static std::optional<std::string> setEnvironment(const char *jobdir, std::option
          continue;
       }
 
+      // CS-3319: execd escapes newline and backslash in the values (ocs_env_file_encode_value())
       if (strncmp(line, "QRSH_COMMAND=", 13) == 0) {
-         command = line + 13;
+         command = ocs_env_file_decode_value(line + 13);
       } else if (strncmp(line, "QRSH_WRAPPER=", 13) == 0) {
          if (*(line + 13) == 0) {
             fprintf(stderr, "%s\n", MSG_QRSH_STARTER_EMPTY_WRAPPER);
          } else {
-            wrapper = line + 13;
+            wrapper = ocs_env_file_decode_value(line + 13);
          }
       } else {
-         // sge_replace_substring() returns std::nullopt when there is nothing to replace
-         const auto new_line = sge_replace_substring(line, "\\n", "\n");
+         // only the value is encoded, the name ends at the first "="
+         std::string variable{line};
+         if (const size_t eq = variable.find('='); eq != std::string::npos) {
+            variable = variable.substr(0, eq + 1) + ocs_env_file_decode_value(line + eq + 1);
+         }
          /* set variable */
-         const int put_ret = sge_putenv(new_line ? new_line->c_str() : line);
+         const int put_ret = sge_putenv(variable.c_str());
          if (put_ret == 0) {
             FCLOSE(envFile);
             return std::nullopt;

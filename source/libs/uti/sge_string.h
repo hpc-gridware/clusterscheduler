@@ -145,4 +145,6 @@ std::vector<char *> ocs_argv_from_strings(std::vector<std::string> &strings);
 std::vector<char *> string_list(char *str, const char *delis);
 
 std::optional<std::string> sge_replace_substring(const char *input, const char *search, const char *replace);
+std::string ocs_env_file_encode_value(const char *value);
+std::string ocs_env_file_decode_value(const char *value);
 #endif

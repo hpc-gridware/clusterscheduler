@@ -1005,13 +1005,7 @@ int sge_set_environment(bool scrub_loader_vars) {
          continue;
       }
 
-      // shepherd child, single-threaded: the allocation is the same as with the former malloc() result
-      const auto new_value = sge_replace_substring(value, "\\n", "\n");
-      if (!new_value) {
-         sge_set_env_value(name, value);
-      } else {
-         sge_set_env_value(name, new_value->c_str());
-      }
+      sge_set_env_value(name, ocs_env_file_decode_value(value).c_str());
    }
 
    FCLOSE(fp);
