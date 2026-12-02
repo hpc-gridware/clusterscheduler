@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <sys/socket.h>
 #include <arpa/inet.h>
 
 #include "uti/sge_stdlib.h"
