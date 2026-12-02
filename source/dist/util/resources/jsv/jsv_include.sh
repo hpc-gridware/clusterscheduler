@@ -1574,16 +1574,27 @@ jsv_handle_env_command()
 # private function 
 jsv_send_command()
 {
-   echo "$@"
+   # CS-3297: printf instead of echo, the echo builtin of some shells (e.g. dash)
+   # interprets backslashes and would change the values sent back.
+   # The arguments are joined with one blank without using $*, whose separator
+   # depends on IFS, which some callers change.
+   __jsv_send_line="$1"
+   shift
+   for __jsv_send_arg in "$@"; do
+      __jsv_send_line="$__jsv_send_line $__jsv_send_arg"
+   done
+   printf '%s\n' "$__jsv_send_line"
 
-   jsv_script_log "<<< $@"
+   jsv_script_log "<<< $__jsv_send_line"
+   unset __jsv_send_line
+   unset __jsv_send_arg
 }
 
 # private function
 jsv_script_log()
 {
    if [ $__jsv_logging_enabled = true ]; then
-      echo "$@" >>$__jsv_logfile
+      printf '%s\n' "$*" >>$__jsv_logfile
    fi
 }
 
@@ -1691,17 +1702,21 @@ jsv_main()
       else
          if [ "$__jsv_input" != "" ]; then
             jsv_script_log ">>> $__jsv_input"     
-            __jsv_first=`$SGE_ROOT/utilbin/$ARCH/echo_raw $__jsv_input | cut -d' ' -f 1`
-            __jsv_second=`$SGE_ROOT/utilbin/$ARCH/echo_raw $__jsv_input | cut -d' ' -f 2`
-            __jsv_remaining=`$SGE_ROOT/utilbin/$ARCH/echo_raw $__jsv_input | cut -d' ' -f 3-`
+            # CS-3297: the line is passed quoted to the printf builtin. The former unquoted
+            # echo_raw $__jsv_input let the shell split it into words and expand wildcards,
+            # and a line above 128 KiB exceeded the argument limit of an external program.
+            # %s prints the line as it is, without interpreting backslashes.
+            __jsv_first=`printf '%s\n' "$__jsv_input" | cut -d' ' -f 1`
+            __jsv_second=`printf '%s\n' "$__jsv_input" | cut -d' ' -f 2`
+            __jsv_remaining=`printf '%s\n' "$__jsv_input" | cut -d' ' -f 3-`
             if [ "$__jsv_first" = "QUIT" ]; then
                __jsv_quit=true
             elif [ "$__jsv_first" = "PARAM" ]; then
                jsv_handle_param_command "$__jsv_second" "$__jsv_remaining"
             elif [ "$__jsv_first" = "ENV" ]; then
-               __jsv_third=`$SGE_ROOT/utilbin/$ARCH/echo_raw $__jsv_input | cut -d' ' -f 3`
-               __jsv_len=`$SGE_ROOT/utilbin/$ARCH/echo_raw "$__jsv_first $__jsv_second $__jsv_third " | wc -c`
-               __jsv_data=`$SGE_ROOT/utilbin/$ARCH/echo_raw $__jsv_input | cut -c ${__jsv_len}-`
+               __jsv_third=`printf '%s\n' "$__jsv_input" | cut -d' ' -f 3`
+               __jsv_len=`printf '%s\n' "$__jsv_first $__jsv_second $__jsv_third " | wc -c`
+               __jsv_data=`printf '%s\n' "$__jsv_input" | cut -c ${__jsv_len}-`
                jsv_handle_env_command "$__jsv_second" "$__jsv_third" "$__jsv_data"
             elif [ "$__jsv_first" = "START" ]; then
                jsv_handle_start_command 
