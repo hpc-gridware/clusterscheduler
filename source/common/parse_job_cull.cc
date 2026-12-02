@@ -456,7 +456,10 @@ lList *cull_parse_job_parameter(u_long32 uid, const char *username, const char *
       const lList *list = lGetList(ep, SPA_argval_lListT);
       const char *file = lGetString(lFirst(list), PN_path);
 
-      jsv_list_add("jsv_switch", JSV_CONTEXT_CLIENT, nullptr, file);
+      // CS-3318: a -jsv value that cannot be parsed ends the submission with the parser's error
+      if (!jsv_list_add("jsv_switch", JSV_CONTEXT_CLIENT, &answer, file)) {
+         DRETURN(answer);
+      }
       lRemoveElem(cmdline, &ep);
    }
 
