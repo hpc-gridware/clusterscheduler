@@ -235,7 +235,10 @@ proc jsv_split_subparams {value} {
       if {[string compare $c "\["] == 0} {
          incr depth
       } elseif {[string compare $c "\]"] == 0} {
-         incr depth -1
+         # CS-3305: like sge_centry.cc, an unmatched "]" never takes the depth below 0
+         if {$depth > 0} {
+            incr depth -1
+         }
       }
       if {[string compare $c ","] == 0 && $depth == 0} {
          lappend token_list $token

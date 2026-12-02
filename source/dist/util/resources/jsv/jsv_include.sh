@@ -762,7 +762,8 @@ __jsv_split_subparams() {
 
       case "$__jsv_sp_char" in
          "[") __jsv_sp_depth=$((__jsv_sp_depth + 1)) ;;
-         "]") __jsv_sp_depth=$((__jsv_sp_depth - 1)) ;;
+         # CS-3305: like sge_centry.cc, an unmatched "]" never takes the depth below 0
+         "]") [ $__jsv_sp_depth -gt 0 ] && __jsv_sp_depth=$((__jsv_sp_depth - 1)) ;;
       esac
 
       if [ "$__jsv_sp_char" = "," ] && [ $__jsv_sp_depth -eq 0 ]; then

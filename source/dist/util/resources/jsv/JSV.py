@@ -117,7 +117,9 @@ class JSV:
             if c == "[":
                 depth += 1
             elif c == "]":
-                depth -= 1
+                # CS-3305: like sge_centry.cc, an unmatched "]" never takes the depth below 0
+                if depth > 0:
+                    depth -= 1
             if c == "," and depth == 0:
                 tokens.append(token)
                 token = ""
