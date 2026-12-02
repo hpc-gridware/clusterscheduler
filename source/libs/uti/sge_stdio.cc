@@ -41,6 +41,7 @@
 #include <cstring>
 #include <sys/resource.h>
 #include <sys/wait.h>
+#include <grp.h>
 #include <pwd.h>
 #include <csignal>
 #include <fcntl.h>
@@ -390,15 +391,12 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
    struct passwd *pw = nullptr;
    struct passwd pw_struct {};
    std::vector<char> pw_buffer;
-   uid_t myuid;
-   uid_t tuid;
+   uid_t tuid = geteuid();
    gid_t tgid = (gid_t) -1;
-
-   if (sge_has_admin_user()) {
-      sge_switch2start_user();
-   }
-   myuid = geteuid();
-   tuid = myuid;
+   // CS-3309: the credentials are changed in the child only. The effective ids belong to the process,
+   // switching to root here made every thread of qmaster run as root until the switch back.
+   bool switch_user = false;
+   std::vector<gid_t> groups;
 
    /* 
     * open pipes - close on failure 
@@ -410,9 +408,6 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
             close(pipefds[i][1]);
          }
          ERROR(MSG_SYSTEM_FAILOPENPIPES_SS, command, strerror(errno));
-         if (sge_has_admin_user()) {
-            sge_switch2admin_user();
-         }
          DRETURN(-1);
       }
    }
@@ -446,38 +441,54 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
       pw = sge_getpwnam_r(user, &pw_struct, pw_buffer.data(), pw_buffer.size());
       if (pw == nullptr) {
          ERROR(MSG_SYSTEM_NOUSERFOUND_SS, user, strerror(errno));
-         if (sge_has_admin_user()) {
-            sge_switch2admin_user();
+         for (i = 0; i < 3; i++) {
+            close(pipefds[i][0]);
+            close(pipefds[i][1]);
          }
          DRETURN(-1);
       }
 
       DPRINTF("was able to resolve user\n");
 
-      /* 
-       * only prepare change of user if target user is different from current one
+      /*
+       * CS-3309: switch whenever the real or the effective uid differs from the target user:
+       * qmaster runs with the real uid root and the effective uid of the admin user, and a child
+       * that kept the real uid root could become root again.
        */
-      if (myuid != pw->pw_uid) {
-         int res;
-
-         if (myuid != SGE_SUPERUSER_UID) {
+      if (getuid() != pw->pw_uid || geteuid() != pw->pw_uid) {
+         if (getuid() != SGE_SUPERUSER_UID && geteuid() != SGE_SUPERUSER_UID) {
             DPRINTF("only root is allowed to switch to a different user\n");
             ERROR(SFNMAX, MSG_SYSTEM_NOROOTRIGHTSTOSWITCHUSER);
+            for (i = 0; i < 3; i++) {
+               close(pipefds[i][0]);
+               close(pipefds[i][1]);
+            }
             DRETURN(-2);
          }
 
-         DPRINTF("Before initgroups\n");
-
-         res = initgroups(pw->pw_name, pw->pw_gid);
-         if (res) {
-            ERROR(MSG_SYSTEM_INITGROUPSFORUSERFAILED_ISS, res, user, strerror(errno));
-            sge_exit(1);
+         /*
+          * The supplementary groups are looked up here and set in the child with setgroups(), a plain
+          * system call. initgroups() in the parent gave qmaster the groups of the JSV user for good,
+          * and in the child of a multi-threaded process it could deadlock, as it reads the group
+          * database. A failure is returned instead of terminating the process.
+          */
+         int ngroups = 32;
+         groups.resize(ngroups);
+         while (getgrouplist(pw->pw_name, pw->pw_gid, groups.data(), &ngroups) == -1) {
+            if (ngroups <= static_cast<int>(groups.size()) || ngroups > 65536) {
+               ERROR(MSG_SYSTEM_INITGROUPSFORUSERFAILED_ISS, -1, user, "getgrouplist() failed");
+               for (i = 0; i < 3; i++) {
+                  close(pipefds[i][0]);
+                  close(pipefds[i][1]);
+               }
+               DRETURN(-1);
+            }
+            groups.resize(ngroups);
          }
-
-         DPRINTF("Initgroups was successful\n");
+         groups.resize(ngroups);
+         switch_user = true;
       }
       DPRINTF("user = %s\n", user);
-      DPRINTF("myuid = %d\n", (int) myuid);
       if (pw != nullptr) {
          tuid = pw->pw_uid;
          tgid = pw->pw_gid;
@@ -546,17 +557,20 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
          sge_exit(1);
       }
 
-      if (pw != nullptr) {
-         /* drop the primary group before the uid - initgroups() (called in the
-          * parent) only sets the supplementary groups, so without this setgid()
-          * the child would keep the parent's (root) gid (CS-2333). Must
-          * precede setuid() while we are still privileged.
-          * Use the captured tgid (CS-2333). */
+      if (switch_user) {
+         /* CS-3309: become root (the real uid root allows it), then set the supplementary groups,
+          * the primary group (CS-2333) and last the uid, which sets the real, effective and saved
+          * uid. seteuid(), setgroups(), setgid() and setuid() are system calls, safe after fork(). */
+         if (geteuid() != SGE_SUPERUSER_UID && seteuid(SGE_SUPERUSER_UID) != 0) {
+            sge_exit(1);
+         }
+         if (setgroups(groups.size(), groups.data()) != 0) {
+            sge_exit(1);
+         }
          if (setgid(tgid)) {
             sge_exit(1);
          }
-         int lret = setuid(tuid);
-         if (lret) {
+         if (setuid(tuid)) {
             sge_exit(1);
          }
       }
@@ -589,9 +603,6 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
           ERROR(MSG_SMF_FORK_FAILED_SS, "sge_peopen()", err_str);
       }
 #endif
-      if (sge_has_admin_user()) {
-         sge_switch2admin_user();
-      }
       DRETURN(-1);
    }
 
@@ -614,9 +625,6 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
       *fp_err = fdopen(pipefds[2][0], "r");
    }
 
-   if (sge_has_admin_user()) {
-      sge_switch2admin_user();
-   }
    DRETURN(pid);
 }
 
