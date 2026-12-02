@@ -165,7 +165,15 @@ jsv_on_verify()
 
    if [ "`jsv_get_param pe_name`" != "" ]; then
       slots=`jsv_get_param pe_min`
-      i=`echo "$slots % 16" | bc`
+      # CS-3314: shell arithmetic on a checked value instead of bc, which evaluates any
+      # expression
+      case "$slots" in
+         ""|*[!0-9]*)
+            jsv_reject "Parallel job has no numeric slot request"
+            return
+            ;;
+      esac
+      i=$((slots % 16))
 
       if [ $i -gt 0 ]; then
          jsv_reject "Parallel job does not request a multiple of 16 slots"
@@ -204,7 +212,16 @@ jsv_on_verify()
 
       if [ "$has_ac_a" = "true" ]; then
          ac_a_value=`jsv_sub_get_param ac a`
-         new_value=`echo "$ac_a_value + 1" | bc`
+         # CS-3314: shell arithmetic on a checked value instead of bc; a value like
+         # 2^99999999 kept bc and with it the JSV busy
+         case "$ac_a_value" in
+            ""|*[!0-9]*|??????????*)
+               new_value=1
+               ;;
+            *)
+               new_value=$((ac_a_value + 1))
+               ;;
+         esac
 
          jsv_sub_add_param ac a $new_value
       else
