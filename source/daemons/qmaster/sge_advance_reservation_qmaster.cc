@@ -1854,9 +1854,10 @@ ar_initialize_resource_booking(lListElem *ar) {
 /**
  * @brief Removes all jobs of an advance reservation
  *
- * Pending tasks are removed at once. A task which has a task element is removed at once when the
- * deletion is forced, otherwise it is marked as deleted and the reservation is removed when the
- * last of these tasks has ended, see job_exit().
+ * Pending tasks are removed at once, also those which have a task element but were never sent to
+ * an execution host, e.g. tasks in error state (CS-3296). A task which runs is removed at once
+ * when the deletion is forced, otherwise it is marked as deleted and the reservation is removed
+ * when the last of these tasks has ended, see job_exit().
  *
  * @note MT-NOTE: sge_ar_remove_all_jobs() is not MT safe
  *
@@ -1913,7 +1914,9 @@ sge_ar_remove_all_jobs(u_long32 ar_id, int forced, monitoring_t *monitor, u_long
                   continue;
                }
 
-               if (forced) {
+               // a task which waits to be sent to an execution host, e.g. one in error state,
+               // never ends on its own and is removed at once (CS-3296)
+               if (forced || lGetUlong(tmp_task, JAT_status) == JIDLE) {
                   sge_commit_job(jep, tmp_task, nullptr, COMMIT_ST_FINISHED_FAILED_EE,
                                  COMMIT_DEFAULT | COMMIT_NEVER_RAN, monitor, gdi_session);
                } else {
