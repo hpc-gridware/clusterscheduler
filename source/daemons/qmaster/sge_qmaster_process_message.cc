@@ -53,6 +53,13 @@
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/ocs_RequestLimits.h"
 #include "sgeobj/sge_manop.h"
+#include "sgeobj/sge_object.h"
+#include "sgeobj/cull/sge_all_listsL.h"
+
+#include "cull/cull.h"
+#include "cull/cull_parse.h"
+#include "cull/cull_whatP.h"
+#include "cull/cull_whereP.h"
 
 #include "gdi/ocs_gdi_ClientServerBase.h"
 #include "gdi/ocs_gdi_security.h"
@@ -275,7 +282,169 @@ sge_qmaster_process_message(monitoring_t *monitor) {
    }
 
    DRETURN_VOID;
-} /* sge_qmaster_process_message */
+} /**
+ * @brief The object type of the target of a request task (CS-3125)
+ *
+ * The type of the table entry of the target, or for the targets without
+ * generic handling the one type their objects have, else the type of the
+ * master list of the target (job scheduling info, categories).
+ *
+ * @param task the request task
+ * @return the full descriptor of the type, or nullptr when the target has no fixed object type
+ */
+static const lDescr *
+ocs_request_object_type(const ocs::gdi::Task *task) {
+   DENTER(TOP_LAYER);
+   const gdi_object_t *object = get_gdi_object(task->target);
+   if (object != nullptr && object->type != nullptr) {
+      DRETURN(object->type);
+   }
+   // targets without generic handling, whose objects still have one type
+   switch (task->target) {
+      case ocs::gdi::Target::SGE_JB_LIST:    DRETURN(JB_Type);
+      case ocs::gdi::Target::SGE_EV_LIST:    DRETURN(EV_Type);
+      case ocs::gdi::Target::SGE_CONF_LIST:  DRETURN(CONF_Type);
+      case ocs::gdi::Target::SGE_SC_LIST:    DRETURN(SC_Type);
+      case ocs::gdi::Target::SGE_STN_LIST:   DRETURN(STN_Type);
+      case ocs::gdi::Target::SGE_ORDER_LIST: DRETURN(OR_Type);
+      default:                               break;
+   }
+   if (object != nullptr && object->list_type != SGE_TYPE_NONE) {
+      DRETURN(object_type_get_descr(object->list_type));
+   }
+   DRETURN(nullptr);
+}
+
+/**
+ * @brief Whether a condition fits a type: every field it compares is the field of the type at the position the
+ *        condition names, with the type the condition compares (CS-3125)
+ *
+ * lCompare() reads the field at the position the condition carries and
+ * aborts the process if the field has another type there, and the position is
+ * not checked against the length of the descriptor, so position, field and
+ * type are checked, not only the field. A condition on the elements of a list
+ * field is checked against the sub-type the field declares; one without a
+ * declared sub-type is not looked into.
+ *
+ * @param cp the condition, or nullptr
+ * @param descr the full descriptor of the type
+ * @return true if the condition fits or is nullptr
+ */
+static bool
+ocs_request_where_fits(const lCondition *cp, const lDescr *descr) {
+   DENTER(TOP_LAYER);
+   if (cp == nullptr) {
+      DRETURN(true);
+   }
+   switch (cp->op) {
+      case AND:
+      case OR:
+         DRETURN(ocs_request_where_fits(cp->operand.log.first, descr) &&
+                 ocs_request_where_fits(cp->operand.log.second, descr));
+      case NEG:
+         DRETURN(ocs_request_where_fits(cp->operand.log.first, descr));
+      case SUBSCOPE:
+      case EQUAL:
+      case NOT_EQUAL:
+      case LOWER_EQUAL:
+      case LOWER:
+      case GREATER_EQUAL:
+      case GREATER:
+      case BITMASK:
+      case STRCASECMP:
+      case PATTERNCMP:
+      case HOSTNAMECMP: {
+         const int pos = cp->operand.cmp.pos;
+         const int type = mt_get_type(cp->operand.cmp.mt);
+         if (pos < 0 || pos >= lCountDescr(descr) || descr[pos].nm != cp->operand.cmp.nm ||
+             mt_get_type(descr[pos].mt) != type) {
+            DRETURN(false);
+         }
+         if (type == lListT) {
+            // a condition on the elements of the sub-list
+            const lDescr *sub_type = object_get_subtype(cp->operand.cmp.nm);
+            DRETURN(sub_type == nullptr || ocs_request_where_fits(cp->operand.cmp.val.cp, sub_type));
+         }
+         DRETURN(true);
+      }
+      default:
+         DRETURN(false);
+   }
+}
+
+/**
+ * @brief Whether a selection of fields fits a type, the selections of its sub-lists and sub-objects included
+ *        (CS-3125)
+ *
+ * Every selected field must be the field of the type at the position the
+ * selection names, with the type the selection names; lPartialDescr() reads
+ * the descriptor at that position before it checks it. A nested selection is
+ * allowed on a list or object field only and is checked against the sub-type
+ * the field declares; one for a field without a declared sub-type is not
+ * looked into.
+ *
+ * @param enp the selection, or nullptr
+ * @param descr the full descriptor of the type
+ * @return true if the selection fits or is nullptr
+ */
+static bool
+ocs_request_what_fits(const lEnumeration *enp, const lDescr *descr) {
+   DENTER(TOP_LAYER);
+   if (enp == nullptr) {
+      DRETURN(true);
+   }
+   if (enp[0].pos == WHAT_ALL || enp[0].pos == WHAT_NONE) {
+      DRETURN(true);
+   }
+   const int n = lCountDescr(descr);
+   for (int i = 0; mt_get_type(enp[i].mt) != lEndT; i++) {
+      const int pos = enp[i].pos;
+      if (pos < 0 || pos >= n || descr[pos].nm != enp[i].nm ||
+          mt_get_type(descr[pos].mt) != mt_get_type(enp[i].mt)) {
+         DRETURN(false);
+      }
+      if (enp[i].ep != nullptr) {
+         const int type = mt_get_type(descr[pos].mt);
+         if (type != lListT && type != lObjectT) {
+            DRETURN(false);
+         }
+         const lDescr *sub_type = object_get_subtype(enp[i].nm);
+         if (sub_type != nullptr && !ocs_request_what_fits(enp[i].ep, sub_type)) {
+            DRETURN(false);
+         }
+      }
+   }
+   DRETURN(true);
+}
+
+/**
+ * @brief Whether the condition and the selection of fields of a request task fit the object type of its target,
+ *        or are absent (CS-3125)
+ *
+ * qmaster selects with them from the master list of the target, in the
+ * listener, worker or reader thread or straight into the answer when it packs
+ * it. Both come from the client: a condition of another type made lCompare()
+ * abort qmaster. A target without a fixed object type does not select with
+ * them; they are not checked then.
+ *
+ * @param task the request task
+ * @return true if both fit the object type of the target, are absent, or the target has no fixed object type
+ */
+static bool
+ocs_request_selection_is_well_typed(const ocs::gdi::Task *task) {
+   DENTER(TOP_LAYER);
+   if (task->condition == nullptr && task->enumeration == nullptr) {
+      DRETURN(true);
+   }
+   const lDescr *object_type = ocs_request_object_type(task);
+   if (object_type == nullptr) {
+      DRETURN(true);
+   }
+   DRETURN(ocs_request_where_fits(task->condition, object_type) &&
+           ocs_request_what_fits(task->enumeration, object_type));
+}
+
+/* sge_qmaster_process_message */
 
 ocs::DataStore::Id
 get_most_restrictive_datastore(ocs::DataStore::Id type1, ocs::DataStore::Id type2) {
@@ -425,6 +594,21 @@ do_gdi_packet(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, monitoring_t *moni
          CRITICAL(MSG_SEC_CRED_SSSI, packet->user, packet->host, packet->commproc, (int) packet->commproc_id);
          answer_list_add(&(packet->tasks[0]->answer_list), SGE_EVENT, STATUS_ENOSUCHUSER, ANSWER_QUALITY_ERROR);
          local_ret = false;   // CS-3128: a refused sender must not have its request executed
+      }
+   }
+
+   // CS-3125: the condition and the selection of every task must fit the object type of its target; a packet
+   // with one malformed task is refused as a whole
+   if (local_ret) {
+      for (const auto *task : packet->tasks) {
+         if (!ocs_request_selection_is_well_typed(task)) {
+            WARNING(MSG_QMASTER_REQUESTSELECTION_SSSS, packet->user, packet->host,
+                    ocs::gdi::Command::toString(task->command).c_str(),
+                    ocs::gdi::Target::targetToString(task->target).c_str());
+            answer_list_add(&(packet->tasks[0]->answer_list), SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+            local_ret = false;
+            break;
+         }
       }
    }
 

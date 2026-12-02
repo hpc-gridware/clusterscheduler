@@ -44,6 +44,13 @@ target_link_libraries(test_qmaster_job_exec_file PRIVATE clientscommon gdi sched
 add_test(NAME test_qmaster_job_exec_file COMMAND test_qmaster_job_exec_file)
 set_tests_properties(test_qmaster_job_exec_file PROPERTIES DISABLED TRUE)
 
+# CS-3125: the structure check of GDI requests in the listener thread; needs a running qmaster
+add_executable(test_qmaster_request_structure test_qmaster_request_structure.cc)
+target_include_directories(test_qmaster_request_structure PRIVATE "./")
+target_link_libraries(test_qmaster_request_structure PRIVATE gdi sgeobj cull comm commlists uti ${SGE_LIBS})
+add_test(NAME test_qmaster_request_structure COMMAND test_qmaster_request_structure)
+set_tests_properties(test_qmaster_request_structure PROPERTIES DISABLED TRUE)
+
 add_executable(test_qmaster_rusage
       test_qmaster_rusage.cc
       ../../../source/daemons/qmaster/sge_rusage.cc)
@@ -127,5 +134,6 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_qmaster_rusage DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_calendar DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_job_exec_file DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_qmaster_request_structure DESTINATION testbin/${SGE_ARCH})
 endif ()
 
