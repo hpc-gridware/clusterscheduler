@@ -79,8 +79,9 @@ class JSV:
             pass
 
     def send(self, cmd: str) -> None:
-        print(cmd)
-        sys.stdout.flush()
+        # CS-3313: bytes that are no valid UTF-8 came in as surrogates and go out unchanged
+        sys.stdout.buffer.write((cmd + "\n").encode("utf-8", "surrogateescape"))
+        sys.stdout.buffer.flush()
         self._script_log(f"<<< {cmd}")
 
     def log_info(self, msg: str) -> None:
@@ -148,8 +149,10 @@ class JSV:
         return tokens
 
     @staticmethod
-    def _parse_subparams(raw: str) -> Dict[str, str]:
-        out: Dict[str, str] = {}
+    def _parse_subparams(raw: str) -> Dict[str, Optional[str]]:
+        # CS-3313: a sub-parameter without "=" has the value None, "k=" has the empty value,
+        # so that writing the list back keeps "k=" instead of turning it into "k"
+        out: Dict[str, Optional[str]] = {}
         if not raw:
             return out
         for token in JSV._split_subparams(raw):
@@ -160,26 +163,27 @@ class JSV:
                 k, v = token.split("=", 1)
                 out[k] = v
             else:
-                out[token] = ""
+                out[token] = None
         return out
 
     @staticmethod
-    def _format_subparams(d: Dict[str, str]) -> str:
+    def _format_subparams(d: Dict[str, Optional[str]]) -> str:
         # Keep insertion order (dicts keep it in CPython 3.6, guaranteed from 3.7).
         parts: List[str] = []
         for k, v in d.items():
-            parts.append(f"{k}={v}" if v else k)
+            parts.append(k if v is None else f"{k}={v}")
         return ",".join(parts)
 
     def sub_is_param(self, suffix: str, sub: str) -> bool:
         return sub in self._parse_subparams(self.get_param(suffix))
 
     def sub_get_param(self, suffix: str, sub: str) -> str:
-        return self._parse_subparams(self.get_param(suffix)).get(sub, "")
+        return self._parse_subparams(self.get_param(suffix)).get(sub) or ""
 
     def sub_add_param(self, suffix: str, sub: str, value: str = "") -> None:
-        d: Dict[str, str] = self._parse_subparams(self.get_param(suffix)) if self.is_param(suffix) else {}
-        d[sub] = value
+        d: Dict[str, Optional[str]] = self._parse_subparams(self.get_param(suffix)) if self.is_param(suffix) else {}
+        # an added sub-parameter without a value is written without "=", as before
+        d[sub] = value if value != "" else None
         newval: str = self._format_subparams(d)
         self.params[suffix] = newval
         self.send(f"PARAM {suffix} {newval}")
@@ -187,7 +191,7 @@ class JSV:
     def sub_del_param(self, suffix: str, sub: str) -> None:
         if not self.is_param(suffix):
             return
-        d: Dict[str, str] = self._parse_subparams(self.get_param(suffix))
+        d: Dict[str, Optional[str]] = self._parse_subparams(self.get_param(suffix))
         d.pop(sub, None)
         newval: str = self._format_subparams(d)
         self.params[suffix] = newval
@@ -287,16 +291,19 @@ class JSV:
         self._script_log("")
 
         while not self.quit_flag:
-            line = sys.stdin.readline()
-            if not line:
+            # CS-3313: read bytes, a job value that is no valid UTF-8 must not end the JSV
+            raw = sys.stdin.buffer.readline()
+            if not raw:
                 break
 
-            line = line.rstrip("\n")
-            if not line:
+            line = raw.decode("utf-8", "surrogateescape").rstrip("\n")
+            if not line.strip():
                 continue
 
             self._script_log(f">>> {line}")
-            parts = line.split()
+            # CS-3313: the fields are separated by single blanks; the value is the rest of the line
+            # and keeps its blanks
+            parts = line.split(" ")
             cmd = parts[0]
 
             if cmd == "QUIT":
@@ -313,16 +320,16 @@ class JSV:
                     if len(parts) < 2:
                         self.send("ERROR JSV script got PARAM command without key")
                         continue
-                    key = parts[1]
-                    value = " ".join(parts[2:]) if len(parts) > 2 else ""
+                    _, key, *rest = line.split(" ", 2)
+                    value = rest[0] if rest else ""
                     self.params[key] = value
                 else:
                     self.send(f"ERROR JSV script got PARAM command but is in state {self.state}")
 
             elif cmd == "ENV":
-                if self.state == "started" and len(parts) >= 4 and parts[1] == "ADD":
-                    key = parts[2]
-                    value = " ".join(parts[3:])
+                if self.state == "started" and len(parts) >= 3 and parts[1] == "ADD":
+                    _, _, key, *rest = line.split(" ", 3)
+                    value = rest[0] if rest else ""
                     self.envs[key] = value
                     self.all_envs.add(key)
                 else:
