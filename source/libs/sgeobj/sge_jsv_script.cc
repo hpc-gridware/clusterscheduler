@@ -2270,6 +2270,12 @@ jsv_cull_attr2switch_name(const int cull_attr, const lListElem *job) {
       ret = "w";
    } else if (cull_attr == JB_script_file) {
       ret = "CMDNAME";
+   } else if (cull_attr == JB_job_args) {
+      // CS-3304: the job arguments are named like the JSV parameter CMDARGS, as the script is CMDNAME
+      ret = "CMDARGS";
+   } else if (cull_attr == JB_ja_task_concurrency) {
+      // CS-3304: qalter -tc
+      ret = "tc";
    }
    DRETURN(ret);
 }
