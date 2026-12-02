@@ -311,6 +311,9 @@ jsv_start(lListElem *jsv, lList **answer_list)
             lSetRef(jsv, JSV_in, fp_in);
             lSetRef(jsv, JSV_out, fp_out);
             lSetRef(jsv, JSV_err, fp_err);
+            // CS-3308: an incomplete line of a former process must not be joined with the new one
+            lSetString(jsv, JSV_out_pending, "");
+            lSetString(jsv, JSV_err_pending, "");
 
             /* we need it non blocking */
             fcntl(fileno(fp_out), F_SETFL, O_NONBLOCK);
@@ -392,6 +395,9 @@ jsv_stop(lListElem *jsv, lList **answer_list, bool try_soft_quit) {
       lSetRef(jsv, JSV_in, nullptr);
       lSetRef(jsv, JSV_out, nullptr);
       lSetRef(jsv, JSV_err, nullptr);
+      // CS-3308: an incomplete line of a former process must not be joined with the new one
+      lSetString(jsv, JSV_out_pending, "");
+      lSetString(jsv, JSV_err_pending, "");
 
       INFO(MSG_JSV_STOPPED_S, scriptfile);
 

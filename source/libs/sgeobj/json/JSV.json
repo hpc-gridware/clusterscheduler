@@ -191,5 +191,21 @@
 				}],
 			"type":	"lStringT",
 			"flags":	[]
+		}, {
+			"name":	"out_pending",
+			"summary":	"Start of an incomplete answer line",
+			"description":	[{
+					"line":	"The start of an answer line the script has not finished writing yet; the pipe is non-blocking, so a read can end in the middle of a line (CS-3308)."
+				}],
+			"type":	"lStringT",
+			"flags":	[]
+		}, {
+			"name":	"err_pending",
+			"summary":	"Start of an incomplete error line",
+			"description":	[{
+					"line":	"Like JSV_out_pending, for the standard error stream of the script."
+				}],
+			"type":	"lStringT",
+			"flags":	[]
 		}]
 }

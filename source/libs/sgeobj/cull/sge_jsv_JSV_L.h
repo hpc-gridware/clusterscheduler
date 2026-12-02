@@ -98,6 +98,12 @@
 *    SGE_STRING(JSV_result) - @todo add summary
 *    @todo add description
 *
+*    SGE_STRING(JSV_out_pending) - Start of an incomplete answer line
+*    The start of an answer line the script has not finished writing yet; the pipe is non-blocking, so a read can end in the middle of a line (CS-3308).
+*
+*    SGE_STRING(JSV_err_pending) - Start of an incomplete error line
+*    Like JSV_out_pending, for the standard error stream of the script.
+*
 */
 
 enum {
@@ -122,7 +128,9 @@ enum {
    JSV_soft_shutdown,
    JSV_test,
    JSV_test_pos,
-   JSV_result
+   JSV_result,
+   JSV_out_pending,
+   JSV_err_pending
 };
 
 LISTDEF(JSV_Type)
@@ -148,6 +156,8 @@ LISTDEF(JSV_Type)
    SGE_BOOL(JSV_test, CULL_DEFAULT)
    SGE_ULONG(JSV_test_pos, CULL_DEFAULT)
    SGE_STRING(JSV_result, CULL_DEFAULT)
+   SGE_STRING(JSV_out_pending, CULL_DEFAULT)
+   SGE_STRING(JSV_err_pending, CULL_DEFAULT)
 LISTEND
 
 NAMEDEF(JSVN)
@@ -173,6 +183,8 @@ NAMEDEF(JSVN)
    NAME("JSV_test")
    NAME("JSV_test_pos")
    NAME("JSV_result")
+   NAME("JSV_out_pending")
+   NAME("JSV_err_pending")
 NAMEEND
 
 #define JSV_SIZE sizeof(JSVN)/sizeof(char *)

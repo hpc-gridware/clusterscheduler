@@ -50,7 +50,9 @@ enum {
    JSV_soft_shutdown,
    JSV_test,
    JSV_test_pos,
-   JSV_result
+   JSV_result,
+   JSV_out_pending,
+   JSV_err_pending
 };
 
 constexpr const int JSV_Type[] = {
@@ -76,6 +78,8 @@ constexpr const int JSV_Type[] = {
    JSV_test,
    JSV_test_pos,
    JSV_result,
+   JSV_out_pending,
+   JSV_err_pending,
    AttributeStatic::END_OF_ATTRIBUTES
 };
 
@@ -101,7 +105,9 @@ constexpr const int JSV_Type[] = {
    {JSV_soft_shutdown, "JSV_soft_shutdown", AttributeStatic::BOOL, nullptr, AttributeStatic::NO_POS, AttributeStatic::NO_HASH, false, false}, \
    {JSV_test, "JSV_test", AttributeStatic::BOOL, nullptr, AttributeStatic::NO_POS, AttributeStatic::NO_HASH, false, false}, \
    {JSV_test_pos, "JSV_test_pos", AttributeStatic::UINT32, nullptr, AttributeStatic::NO_POS, AttributeStatic::NO_HASH, false, false}, \
-   {JSV_result, "JSV_result", AttributeStatic::STRING, nullptr, AttributeStatic::NO_POS, AttributeStatic::NO_HASH, false, false} \
+   {JSV_result, "JSV_result", AttributeStatic::STRING, nullptr, AttributeStatic::NO_POS, AttributeStatic::NO_HASH, false, false}, \
+   {JSV_out_pending, "JSV_out_pending", AttributeStatic::STRING, nullptr, AttributeStatic::NO_POS, AttributeStatic::NO_HASH, false, false}, \
+   {JSV_err_pending, "JSV_err_pending", AttributeStatic::STRING, nullptr, AttributeStatic::NO_POS, AttributeStatic::NO_HASH, false, false} \
 
 } // end namespace
 
