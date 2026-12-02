@@ -107,6 +107,30 @@ __jsv_saved_ifs="$IFS"
 __jsv_sp_separator="
 "
 
+# private function
+# Succeeds if $1 is a valid shell variable name. Names built from protocol
+# data or from arguments reach eval only after this check (CS-3298).
+__jsv_is_name()
+{
+   case "$1" in
+      ""|[0-9]*|*[!A-Za-z0-9_]*)
+         return 1
+         ;;
+   esac
+   return 0
+}
+
+# private function
+# Sets the variable named $1 to the value $2. The value is expanded inside
+# eval, never before it, so it is stored as it is and never run as shell
+# code (CS-3298).
+__jsv_set_var()
+{
+   if __jsv_is_name "$1"; then
+      eval "$1=\"\$2\""
+   fi
+}
+
 ###### jsv/jsv_clear_params() ##################################################
 #  NAME
 #     jsv_clear_params() -- Clears all received job parameters.
@@ -388,7 +412,7 @@ jsv_get_env()
 jsv_add_env() 
 {
    __jsv_name="jsv_env_$1"
-   eval "$__jsv_name=$2"
+   __jsv_set_var "$__jsv_name" "$2"
    jsv_send_command ENV ADD "$1" "$2"
    unset __jsv_name
 }
@@ -435,7 +459,7 @@ jsv_add_env()
 jsv_mod_env() 
 {
    __jsv_name="jsv_env_$1"
-   eval "$__jsv_name=$2"
+   __jsv_set_var "$__jsv_name" "$2"
    jsv_send_command ENV MOD "$1" "$2"
    unset __jsv_name
 }
@@ -662,7 +686,7 @@ jsv_get_param()
 jsv_set_param()
 {
    __jsv_name="jsv_param_$1"
-   eval "$__jsv_name=$2"
+   __jsv_set_var "$__jsv_name" "$2"
    jsv_send_command PARAM "$1" "$2"
    unset __jsv_name
 }
