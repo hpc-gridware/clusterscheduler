@@ -2201,6 +2201,60 @@ jsv_handle_env_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::Lis
 }
 
 /**
+ * @brief Read one complete line from a stream of a JSV process
+ *
+ * The pipes of a JSV are non-blocking. ocs_read_line() stops at end of file, which getc() also returns while the
+ * script has not written more yet, and returns what it got as a line: the start of a line the script writes in
+ * several parts was handled as a command and the rest became the first answer for the next job (CS-3308).
+ * This function keeps an incomplete line in the JSV element and returns a line only once it is complete. Like
+ * ocs_read_line() it skips empty lines and leading whitespace. When the script has closed the stream, the
+ * incomplete rest is returned as the last line.
+ *
+ * @tparam PendingField JSV_out_pending or JSV_err_pending, the field that keeps the incomplete line of the stream
+ * @param jsv the JSV
+ * @param fp the stream, stdout or stderr of the JSV process
+ * @param line receives the line without its newline
+ * @return true if a line was read, false if there is no complete line yet
+ */
+template <auto PendingField>
+static bool
+jsv_read_line(const ocs::tom::Element<ocs::tom::JSV> jsv, FILE *fp, std::string &line) {
+   DENTER(TOP_LAYER);
+   if (fp == nullptr) {
+      DRETURN(false);
+   }
+   const char *kept = jsv.get<PendingField>();
+   std::string pending = kept != nullptr ? kept : "";
+
+   clearerr(fp);
+   int c;
+   while ((c = getc(fp)) != EOF) {
+      if (c == '\n') {
+         if (const size_t start = pending.find_first_not_of(" \t\r\f\v"); start != std::string::npos) {
+            line = pending.substr(start);
+            jsv.set<PendingField>("");
+            DRETURN(true);
+         }
+         pending.clear();
+      } else {
+         pending.push_back(static_cast<char>(c));
+      }
+   }
+
+   // the script closed the stream: hand out what is left
+   if (feof(fp) && !ferror(fp)) {
+      if (const size_t start = pending.find_first_not_of(" \t\r\f\v"); start != std::string::npos) {
+         line = pending.substr(start);
+         jsv.set<PendingField>("");
+         DRETURN(true);
+      }
+      pending.clear();
+   }
+   jsv.set<PendingField>(pending.c_str());
+   DRETURN(false);
+}
+
+/**
  * @brief Starts communicating with a JSV script
  *
  * Start a communication cycle to verify one job. The job to
@@ -2225,7 +2279,7 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
     * to JSV but the initialization code might also cause errors....
     */
    std::string input;
-   while (ocs_read_line(static_cast<FILE *>(jsv.get<JSV_err>()), input)) {
+   while (jsv_read_line<JSV_err_pending>(jsv, static_cast<FILE *>(jsv.get<JSV_err>()), input)) {
       ERROR(MSG_JSV_LOGMSG_S, input.c_str());
       // SGE_EVENT holds a line from the JSV script, never a format
       answer_list_add(answer_list, SGE_EVENT, STATUS_DENIED, ANSWER_QUALITY_ERROR);
@@ -2276,7 +2330,7 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
                }
                if (ret) {
                   DPRINTF("JSV process gets START command\n");
-                  while (ocs_read_line(static_cast<FILE *>(jsv.get<JSV_err>()), input)) {
+                  while (jsv_read_line<JSV_err_pending>(jsv, static_cast<FILE *>(jsv.get<JSV_err>()), input)) {
                      ERROR(MSG_JSV_LOGMSG_S, input.c_str());
                   }
                   ret &= jsv_send_command(jsv, answer_list, "START");
@@ -2319,7 +2373,7 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
              * but do this only if there was no message an the stderr stream.
              */
             if (ret) {
-               if (ocs_read_line(out_stream, input)) {
+               if (jsv_read_line<JSV_out_pending>(jsv, out_stream, input)) {
                   dstring sub_command = DSTRING_INIT;
                   dstring command = DSTRING_INIT;
                   dstring args = DSTRING_INIT;
@@ -2340,7 +2394,7 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
                   jsv_split_commandline(input.c_str(), &command, &sub_command, &args);
                   const char *command_str = sge_dstring_get_string(&command);
                   /*
-                   * ocs_read_line() returns no line of blanks only, so there always is a command.
+                   * jsv_read_line() returns no line of blanks only, so there always is a command.
                    * Should there be none, it is answered like an unknown command (CS-3139).
                    */
                   if (command_str == nullptr) {
@@ -2384,7 +2438,7 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
              * script before next check, do not communicate with script anymore during shutdown.
              * The last message in the stderr stream will be sent as answer to the calling function.
              */
-            while (ocs_read_line(err_stream, input)) {
+            while (jsv_read_line<JSV_err_pending>(jsv, err_stream, input)) {
                ERROR(MSG_JSV_LOGMSG_S, input.c_str());
                // SGE_EVENT holds a line from the JSV script, never a format
                answer_list_add(answer_list, SGE_EVENT, STATUS_DENIED, ANSWER_QUALITY_ERROR);

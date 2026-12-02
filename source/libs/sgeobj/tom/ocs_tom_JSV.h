@@ -170,6 +170,19 @@ enum JSV_Field {
     * The last result string the script sent, kept for the test comparison and for the error message.
     */
    JSV_result,
+   /**
+    * @brief Pending Output
+    *
+    * The start of an answer line the script has not finished writing yet. The pipe is non-blocking, so a read
+    * can end in the middle of a line; the rest follows with the next read (CS-3308).
+    */
+   JSV_out_pending,
+   /**
+    * @brief Pending Error Output
+    *
+    * Like JSV_out_pending, for the standard error stream of the script.
+    */
+   JSV_err_pending,
 };
 
 namespace ocs::tom {
@@ -205,6 +218,8 @@ namespace ocs::tom {
          {JSV_test, "JSV_test", FieldType::Bool, Flag::None},
          {JSV_test_pos, "JSV_test_pos", FieldType::Uint32, Flag::None},
          {JSV_result, "JSV_result", FieldType::String, Flag::None},
+         {JSV_out_pending, "JSV_out_pending", FieldType::String, Flag::NoTransfer},
+         {JSV_err_pending, "JSV_err_pending", FieldType::String, Flag::NoTransfer},
       };
 
       /** @brief The descriptor of the list library, derived from the field table */

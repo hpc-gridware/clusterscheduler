@@ -323,6 +323,9 @@ bool jsv_start(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr<ocs
             jsv.set<JSV_in>(fp_in);
             jsv.set<JSV_out>(fp_out);
             jsv.set<JSV_err>(fp_err);
+            // CS-3308: an incomplete line of a former process must not be joined with the new one
+            jsv.set<JSV_out_pending>("");
+            jsv.set<JSV_err_pending>("");
 
             /* we need it non blocking */
             fcntl(fileno(fp_out), F_SETFL, O_NONBLOCK);
@@ -394,6 +397,9 @@ jsv_stop(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr<ocs::tom:
       jsv.set<JSV_in>(nullptr);
       jsv.set<JSV_out>(nullptr);
       jsv.set<JSV_err>(nullptr);
+      // CS-3308: an incomplete line of a former process must not be joined with the new one
+      jsv.set<JSV_out_pending>("");
+      jsv.set<JSV_err_pending>("");
 
       INFO(MSG_JSV_STOPPED_S, scriptfile);
 
