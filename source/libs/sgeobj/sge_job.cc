@@ -3271,6 +3271,22 @@ job_verify(const lListElem *job, lList **answer_list, bool do_cull_verify)
       if (context_list != nullptr) {
          ret = var_list_verify(context_list, answer_list);
       }
+      // CS-3319: a job context is shown, spooled and passed to a JSV line by line, a line break in
+      // a name or a value would end the line and is rejected
+      const lListElem *ep;
+      for_each_ep(ep, context_list) {
+         if (!ret) {
+            break;
+         }
+         const char *name = lGetString(ep, VA_variable);
+         const char *value = lGetString(ep, VA_value);
+         if ((name != nullptr && strpbrk(name, "\n\r") != nullptr) ||
+             (value != nullptr && strpbrk(value, "\n\r") != nullptr)) {
+            answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JOB_CONTEXT_LINEBREAK_S,
+                                    name != nullptr ? name : "");
+            ret = false;
+         }
+      }
    }
 
    if (ret) {

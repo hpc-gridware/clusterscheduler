@@ -137,6 +137,9 @@ Adds the given name/value pair(s) to the job's context. *Value* may be omitted. 
 argument to the list of context variables for the job. Multiple `-ac`, `-dc`, and `-sc` options may be given. 
 The order is important here.
 
+Names and values of context variables must not contain a line break; such a job is rejected, and so is a `qalter`
+request that would add one. Backslashes and other characters are kept as they are.
+
 The outcome of the evaluation of all `-ac`, `-dc`, and `-sc` is passed to defined JSV instances as parameter with the 
 name *ac*. (see `-jsv` option below or find more information concerning JSV in xxqs_name_sxx_jsv(1))
 
@@ -1621,6 +1624,9 @@ See also xxqs_name_sxx_conf(5), attributes `*_command` and `*_daemon` for more i
 
 `qalter` allows changing this option even while the job executes. The modified parameter will only be in effect 
 after a restart or migration of the job, however.
+
+The values reach the job unchanged, including backslashes and line breaks: a value `a\nb` arrives as the four
+characters `a`, `\`, `n`, `b`, a value with a real line break as two lines.
 
 All environment variables specified with `-v`, `-V` or the *DISPLAY* variable provided with `-display` will be 
 exported to the defined JSV instances only optionally when this is requested explicitly during the job submission 

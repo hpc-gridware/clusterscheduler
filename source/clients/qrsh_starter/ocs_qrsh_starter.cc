@@ -283,7 +283,8 @@ static char *setEnvironment(const char *jobdir, char **wrapper)
             FCLOSE(envFile);
             return nullptr;
          }
-         strcpy(command, line + 13);
+         // CS-3319: execd escapes newline and backslash, the decoded value is never longer
+         strcpy(command, ocs_env_file_decode_value(line + 13).c_str());
       } else if (strncmp(line, "QRSH_WRAPPER=", 13) == 0) {
          if (*(line + 13) == 0) {
             fprintf(stderr, "%s\n", MSG_QRSH_STARTER_EMPTY_WRAPPER);
@@ -294,18 +295,16 @@ static char *setEnvironment(const char *jobdir, char **wrapper)
                FCLOSE(envFile);
                return nullptr;
             }
-            strcpy(*wrapper, line + 13);
+            strcpy(*wrapper, ocs_env_file_decode_value(line + 13).c_str());
          }
       } else {
-         const char *new_line = sge_replace_substring(line, "\\n", "\n");
-         int put_ret;
-         /* set variable */
-         if (new_line != nullptr) {
-            put_ret = sge_putenv(new_line);
-            sge_free(&new_line);
-         } else {
-            put_ret = sge_putenv(line);
+         // CS-3319: only the value is encoded, the name ends at the first "="
+         std::string variable{line};
+         if (const size_t eq = variable.find('='); eq != std::string::npos) {
+            variable = variable.substr(0, eq + 1) + ocs_env_file_decode_value(line + eq + 1);
          }
+         /* set variable */
+         const int put_ret = sge_putenv(variable.c_str());
          if (put_ret == 0) {
             sge_free(&line);
             FCLOSE(envFile);

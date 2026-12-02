@@ -365,14 +365,8 @@ void var_list_dump_to_file(const lList *varl, FILE *file)
        */
       const char *env_name = lGetString(elem, VA_variable);
       const char *env_value = lGetString(elem, VA_value);
-      const char *new_env_value = sge_replace_substring(env_value, "\n", "\\n");
-
-      if (new_env_value == nullptr) {
-         fprintf(file, "%s=%s\n", env_name, env_value);
-      } else {
-         fprintf(file, "%s=%s\n", env_name, new_env_value);
-         sge_free(&new_env_value);
-      }
+      // CS-3319: newline and backslash are escaped, see ocs_env_file_encode_value()
+      fprintf(file, "%s=%s\n", env_name, ocs_env_file_encode_value(env_value).c_str());
    }
 }
 

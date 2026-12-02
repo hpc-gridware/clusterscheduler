@@ -935,7 +935,6 @@ int sge_set_environment(bool scrub_loader_vars) {
    std::string buf;
    char *name, *value, err_str[10000];
    int line=0;
-   const char *new_value = nullptr;
 
    setup_environment();
 
@@ -967,13 +966,8 @@ int sge_set_environment(bool scrub_loader_vars) {
          continue;
       }
 
-      new_value = sge_replace_substring(value, "\\n", "\n");
-      if (new_value == nullptr) {
-         sge_set_env_value(name, value);
-      } else {
-         sge_set_env_value(name, new_value);
-         sge_free(&new_value);
-      }
+      // CS-3319: execd escapes newline and backslash, see ocs_env_file_encode_value()
+      sge_set_env_value(name, ocs_env_file_decode_value(value).c_str());
    }
 
    FCLOSE(fp);

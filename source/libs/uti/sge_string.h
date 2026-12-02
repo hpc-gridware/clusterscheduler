@@ -34,6 +34,7 @@
 /*___INFO__MARK_END__*/
 
 #include <array>
+#include <string>
 #include "sge_dstring.h"
 
 struct saved_vars_s {
@@ -109,6 +110,8 @@ const char *sge_strerror(int errnum, dstring *buffer);
 bool sge_str_is_number(const char *string);
 
 const char *sge_replace_substring(const char *input, const char *search, const char *replace);
+std::string ocs_env_file_encode_value(const char *value);
+std::string ocs_env_file_decode_value(const char *value);
 
 const char *sge_str_move_left(char *start, char *substr);
 

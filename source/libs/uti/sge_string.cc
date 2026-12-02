@@ -1625,3 +1625,53 @@ sge_str_reverse(char *str) {
       str[len - i - 1] = temp;
    }
 }
+
+/**
+ * @brief Encode a value for the `environment` file of a job
+ *
+ * The file holds one `name=value` per line. A newline in the value is written as "\n" and, so that a literal
+ * "\n" in a value is not taken for one, a backslash as "\\" (CS-3319). ocs_env_file_decode_value() reverses it.
+ *
+ * @param value the value, may be nullptr
+ * @return the encoded value
+ */
+std::string
+ocs_env_file_encode_value(const char *value) {
+   std::string encoded;
+   for (const char *c = value; c != nullptr && *c != '\0'; c++) {
+      if (*c == '\\') {
+         encoded += "\\\\";
+      } else if (*c == '\n') {
+         encoded += "\\n";
+      } else {
+         encoded += *c;
+      }
+   }
+   return encoded;
+}
+
+/**
+ * @brief Decode a value of the `environment` file of a job
+ *
+ * Reverses ocs_env_file_encode_value() in one pass: "\\" becomes a backslash and "\n" a newline, so a literal
+ * "\n", written as "\\n", stays a backslash and an "n" (CS-3319). Any other backslash sequence is kept.
+ *
+ * @param value the value as read from the file, may be nullptr
+ * @return the decoded value
+ */
+std::string
+ocs_env_file_decode_value(const char *value) {
+   std::string decoded;
+   for (const char *c = value; c != nullptr && *c != '\0'; c++) {
+      if (*c == '\\' && c[1] == '\\') {
+         decoded += '\\';
+         c++;
+      } else if (*c == '\\' && c[1] == 'n') {
+         decoded += '\n';
+         c++;
+      } else {
+         decoded += *c;
+      }
+   }
+   return decoded;
+}

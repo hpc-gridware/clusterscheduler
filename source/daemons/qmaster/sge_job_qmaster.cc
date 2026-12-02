@@ -117,6 +117,7 @@
 #include "sge_qmod_qmaster.h"
 #include "evm/sge_event_master.h"
 #include "msg_common.h"
+#include "sgeobj/msg_sgeobjlib.h"
 #include "msg_qmaster.h"
 #include "sge_queue_event_master.h"
 
@@ -3026,6 +3027,18 @@ mod_job_attributes(const ocs::gdi::Packet *packet, lListElem *new_job, lListElem
    /* ---- JB_context */
    if ((pos = lGetPosViaElem(jep, JB_context, SGE_NO_ABORT)) >= 0) {
       DPRINTF("got new JB_context\n");
+      // CS-3319: as at submission, a line break in a context name or value is rejected
+      const lListElem *ctx_ep;
+      for_each_ep(ctx_ep, lGetList(jep, JB_context)) {
+         const char *name = lGetString(ctx_ep, VA_variable);
+         const char *value = lGetString(ctx_ep, VA_value);
+         if ((name != nullptr && strpbrk(name, "\n\r") != nullptr) ||
+             (value != nullptr && strpbrk(value, "\n\r") != nullptr)) {
+            answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JOB_CONTEXT_LINEBREAK_S,
+                                    name != nullptr ? name : "");
+            DRETURN(STATUS_ESYNTAX);
+         }
+      }
       set_context(lGetListRW(jep, JB_context), new_job);
       *trigger |= MOD_EVENT;
       snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_CONTEXT, jobid);
