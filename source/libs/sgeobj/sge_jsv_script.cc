@@ -2281,6 +2281,15 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
                   }
                   ret &= jsv_send_command(jsv, answer_list, "START");
                }
+               if (!ret) {
+                  // CS-3303: the JSV could not be restarted, its streams are closed (nullptr);
+                  // end the communication and restart it with the next job instead of reading
+                  // from the closed streams below
+                  DPRINTF("JSV - restart failed\n");
+                  jsv.set<JSV_restart>(true);
+                  jsv.set<JSV_soft_shutdown>(false);
+                  jsv.set<JSV_done>(true);
+               }
                start_time = sge_get_gmt64();
                do_retry = false;
             } else {
@@ -2294,6 +2303,16 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
          } else {
             const auto err_stream = static_cast<FILE *>(jsv.get<JSV_err>());
             const auto out_stream = static_cast<FILE *>(jsv.get<JSV_out>());
+            if (err_stream == nullptr || out_stream == nullptr) {
+               // CS-3303: never read from a JSV whose process is not running
+               answer_list_add_sprintf(answer_list, STATUS_DENIED, ANSWER_QUALITY_ERROR,
+                                       "got no response from JSV script " SFQ, jsv.get<JSV_command>());
+               jsv.set<JSV_restart>(true);
+               jsv.set<JSV_soft_shutdown>(false);
+               jsv.set<JSV_done>(true);
+               ret = false;
+               continue;
+            }
 
             /* 
              * read a line from the script or wait some time before you try again
