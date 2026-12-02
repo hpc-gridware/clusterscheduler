@@ -1851,33 +1851,29 @@ ar_initialize_resource_booking(lListElem *ar) {
    DRETURN_VOID;
 }
 
-/****** sge_advance_reservation_qmaster/sge_ar_remove_all_jobs() ***************
-*  NAME
-*     sge_ar_remove_all_jobs() -- removes all jobs of an AR
-*
-*  SYNOPSIS
-*     void sge_ar_remove_all_jobs(sge_gdi_ctx_class_t *ctx, u_long32 
-*     ar_id, monitoring_t *monitor) 
-*
-*  FUNCTION
-*     The function deletes all jobs (and tasks) requested the advance
-*     reservation
-*
-*  INPUTS
-*     sge_gdi_ctx_class_t *ctx - context handler
-*     u_long32 ar_id           - advance reservation id
-*     monitoring_t *monitor    - monitoring structure
-*
-*  NOTES
-*     MT-NOTE: sge_ar_remove_all_jobs() is not MT safe 
-*******************************************************************************/
+/**
+ * @brief Removes all jobs of an advance reservation
+ *
+ * Pending tasks are removed at once. A task which has a task element is removed at once when the
+ * deletion is forced, otherwise it is marked as deleted and the reservation is removed when the
+ * last of these tasks has ended, see job_exit().
+ *
+ * @note MT-NOTE: sge_ar_remove_all_jobs() is not MT safe
+ *
+ * @param ar_id the advance reservation
+ * @param forced remove running tasks at once (qrdel -f)
+ * @param monitor monitoring structure
+ * @param gdi_session the GDI session of the request
+ * @return true if no task is left in the reservation, false if running tasks were only marked as
+ *         deleted
+ */
 bool
 sge_ar_remove_all_jobs(u_long32 ar_id, int forced, monitoring_t *monitor, u_long64 gdi_session) {
+   DENTER(TOP_LAYER);
+
    lListElem *nextjep, *jep;
    lListElem *tmp_task;
    bool ret = true;
-
-   DENTER(TOP_LAYER);
 
    nextjep = lFirstRW(*ocs::DataStore::get_master_list(SGE_TYPE_JOB));
    while ((jep = nextjep)) {
@@ -1903,6 +1899,11 @@ sge_ar_remove_all_jobs(u_long32 ar_id, int forced, monitoring_t *monitor, u_long
                /* delete all enrolled pending tasks */
                DPRINTF("removing enrolled task %d.%d\n", lGetUlong(jep, JB_job_number), task_number);
                tmp_task = lGetSubUlongRW(jep, JAT_task_number, task_number, JB_ja_tasks);
+
+               // the id of a finished task is still defined, but its task element is gone (CS-3295)
+               if (tmp_task == nullptr) {
+                  continue;
+               }
 
                /* 
                 * if task is already in status deleted and was signaled
