@@ -33,7 +33,7 @@
 /*___INFO__MARK_END__*/
 
 #include <cstdio>
-#include <cstring>
+#include <string>
 
 /*
  * Implements a binary which reads in from stdin in "raw" mode thill 
@@ -48,22 +48,29 @@
  * command.
  */
 
-#define BUF_SIZE 8 * 1024
+/**
+ * @brief Copy one line of standard input, of any length, to standard output
+ *
+ * The shell JSV library calls this once per protocol line on the pipe from the client or sge_qmaster, so it
+ * must not consume anything after the newline: standard input is unbuffered and is read one character at a
+ * time. A line can have any length (CS-3294). The former fixed buffer of 8 KiB returned only the start of a
+ * longer line and left the rest in the pipe, where the next call read it as a line of its own - the JSV then
+ * took a piece of a value for an unknown command and the job was rejected.
+ *
+ * @return 0 if a complete line was read, a non-zero value if the end of the input was reached
+ */
+int main() {
+   setvbuf(stdin, nullptr, _IONBF, 0);
 
-int main(int argc, char *argv[])
-{
-   char buffer[BUF_SIZE];
-   char *ret;
-
-   setvbuf(stdin,nullptr,_IONBF,0);
-
-   ret = fgets(buffer, BUF_SIZE, stdin);
-   if (ret != nullptr) {
-      size_t length = strlen(ret);
-
-      while (length-- > 0) {
-         fputc(*(ret++), stdout);
+   std::string line;
+   int c;
+   while ((c = getc(stdin)) != EOF) {
+      line.push_back(static_cast<char>(c));
+      if (c == '\n') {
+         break;
       }
    }
+
+   fwrite(line.data(), 1, line.size(), stdout);
    return feof(stdin);
 }
