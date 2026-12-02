@@ -2,6 +2,12 @@
 
 ## v9.1.9
 
+### Hardened Job Submission Verifier (JSV) Protocol
+
+The JSV protocol and the JSV libraries were hardened against values that could change the meaning of a protocol
+line, and environment values are now escaped in both directions; see
+[Upgrade Notes](06_upgrade_notes.md) for what this means for JSVs that implement the protocol themselves.
+
 ### Jobs Rescheduled When the User Lookup Fails
 
 When xxqs_name_sxx_execd starts a job, it looks up the password entry of the job owner. Up to now, every
