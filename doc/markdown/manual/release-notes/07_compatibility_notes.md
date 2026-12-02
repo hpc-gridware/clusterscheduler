@@ -105,19 +105,10 @@ all users as in version 9.1.x, e.g. `qstat -u '*' -j job_id`.
 
 ## JSV: Environment Values Are Escaped in Both Directions
 
-In the JSV protocol, the values of environment variables (*env_commands*) were escaped only partly: control
-characters were sent as `\n`, `\t`, ..., but a backslash was sent as it is, so a literal `\n` could not be told
-from a newline, and the values a JSV sent back were not decoded. Now a backslash is sent as `\\` as well, and
-*ENV ADD* and *ENV MOD* values sent by a JSV are decoded with the same rules (see xxqs_name_sxx_jsv(1)). Blanks in
-the value part of a JSV answer are kept; they were collapsed into one before.
-
-**Impact:** a JSV built on one of the JSV libraries delivered with xxQS_NAMExx (shell, Perl, Python, Tcl, Go) needs
-no change: the libraries decode and encode the values, and the JSV sees the real values. A JSV that implemented
-the protocol itself sees a backslash in an environment value as `\\` and has to send a backslash in an
-*ENV ADD*/*ENV MOD* value as `\\`.
-
-The shell JSV library now returns all values exactly as they are. Its getters used `echo`, which, depending on the
-shell, interpreted backslash sequences and expanded wildcards in a value.
+In the JSV protocol a backslash in an environment value is now sent as `\\`, the values of *ENV ADD* and
+*ENV MOD* answers are decoded, and blanks in answer values are kept. JSVs built on the delivered JSV libraries need
+no change; JSVs that implement the protocol themselves have to be adapted, see
+[Upgrade Notes](06_upgrade_notes.md).
 
 ## Spool Files Created With Owner-Only Permissions (0600)
 

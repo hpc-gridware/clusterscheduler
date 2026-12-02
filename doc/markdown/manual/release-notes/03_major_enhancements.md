@@ -465,6 +465,12 @@ to `-s f` (retained finished jobs) or, for accounting history beyond the retenti
 
 (Available in Open and Gridware Cluster Scheduler.)
 
+### Hardened Job Submission Verifier (JSV) Protocol
+
+The JSV protocol and the JSV libraries were hardened against values that could change the meaning of a protocol
+line, and environment values are now escaped in both directions; see
+[Upgrade Notes](06_upgrade_notes.md) for what this means for JSVs that implement the protocol themselves.
+
 ### Hostname Patterns in Host Groups
 
 A host group member has always named a host, or referenced another group. It can now also

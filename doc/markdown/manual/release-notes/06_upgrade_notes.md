@@ -353,6 +353,35 @@ names the value. Move the JSV script to a path without blanks and commas, set *j
 save the configuration again and repeat the upgrade. See [Compatibility Notes](07_compatibility_notes.md) for the
 details of the new attribute.
 
+## JSV Protocol: What Changes for Own JSV Implementations
+
+The JSV protocol was hardened. JSVs built on one of the JSV libraries delivered with
+xxQS_NAMExx (shell, Perl, Python, Tcl and the Go library) need no change; the libraries handle the new rules. A
+site that implemented the protocol itself, or that copied and changed a library, has to check the following
+points before the upgrade (see xxqs_name_sxx_jsv(1)):
+
+- **Environment values are escaped in both directions.** In *ENV ADD* lines sent to a JSV, a backslash is now
+  sent as `\\`, in addition to the escape sequences for control characters (`\n`, `\r`, `\t`, `\a`, `\b`,
+  `\v`) used before. The values of *ENV ADD* and *ENV MOD* lines a JSV sends back are decoded with the same rules.
+  A JSV has to decode the values it receives and has to send a backslash as `\\` and a line break as `\n`;
+  before, a backslash arrived unchanged, so a literal `\n` could not be told from a line break.
+- **Blanks in values are kept.** The value of a *PARAM* or *ENV* line a JSV sends back is the rest of the line
+  after one blank, runs of blanks included; before, they were collapsed into one. A JSV that pads values with
+  blanks sends them as part of the value now. An empty value still deletes a parameter (`PARAM ac`).
+- **No line breaks inside a line.** Client and qmaster never send a value with a line break to a JSV: a job whose
+  arguments contain a line break, whose environment has a variable name with a blank, a `=` or a control character,
+  or whose context contains a line break is rejected before the JSV sees it. A JSV must not send a value with a
+  line break either; the libraries refuse such a value and report an error.
+- **Long and split lines.** Lines of any length are read completely, and an answer line a JSV writes in several
+  parts is read as one line. A JSV must end each line with a newline.
+- **jsv_allowed_mod.** `qalter -tc` and changes of the job arguments are checked against *allowed_mod* of
+  *jsv_params* now, under the names `tc` and `CMDARGS`. Add them to *allowed_mod* if users may still change them
+  while a server JSV is configured.
+- **Shell JSV library.** The getters return values exactly as they are. Before, depending on the shell, they
+  interpreted backslash sequences and expanded wildcards in a value; a JSV that relied on that has to be checked.
+- **Python JSV library.** It no longer writes a log file unless `JSV(logging_enabled=True)` is given; the log
+  files of all libraries are created for the JSV's user only.
+
 [//]: # (Each file has to end with two empty lines)
 
 
