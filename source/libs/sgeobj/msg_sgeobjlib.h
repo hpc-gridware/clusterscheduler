@@ -409,4 +409,8 @@
 // CS-3134: a job script file name that qmaster did not set is never read, written or deleted
 #define MSG_JOB_INVALIDEXECFILE_SS             _MESSAGE(64601, _("refusing script file " SFQ " of job " SFQ ": it is not the job's spooled script"))
 
+// CS-3301: a job attribute sent to a JSV must not contain a line break or forge a protocol field
+#define MSG_JSV_LINEBREAK_S                    _MESSAGE(64602, _("job is rejected: a value of the job contains a line break and cannot be passed to the JSV: " SFQ))
+#define MSG_JSV_ENVNAME_S                      _MESSAGE(64603, _("job is rejected: the name of the environment variable " SFQ " contains a blank, \"=\" or a control character and cannot be passed to the JSV"))
+
 // clang-format on

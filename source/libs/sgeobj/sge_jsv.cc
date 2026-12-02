@@ -35,6 +35,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <cstring>
+#include <string>
 #include <ctime>
 #include <unistd.h>
 #include <sys/poll.h>
@@ -558,6 +559,15 @@ jsv_send_command(lListElem *jsv, lList **answer_list, const char *message)
    const char *new_message = nullptr;
 
    DENTER(TOP_LAYER);
+   // CS-3301: a protocol line ends at the first line break. A value of the job containing one
+   // would let the submitting user add protocol lines of his choice (PARAM USER, BEGIN, ...),
+   // so such a line is never sent; the caller rejects the job.
+   if (strpbrk(message, "\n\r") != nullptr) {
+      std::string shown{message, strcspn(message, "\n\r")};
+      answer_list_add_sprintf(answer_list, STATUS_DENIED, ANSWER_QUALITY_ERROR, MSG_JSV_LINEBREAK_S, shown.c_str());
+      DRETURN(false);
+   }
+
    sge_dstring_sprintf(&buffer, "%s\n", message);
    new_message = sge_dstring_get_string(&buffer);
    DPRINTF("JSV(%s) >> %s\n", lGetString(jsv, JSV_context), message);
