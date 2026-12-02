@@ -162,6 +162,14 @@ target_include_directories(test_uti_config_file PRIVATE "./")
 target_link_libraries(test_uti_config_file PRIVATE uti commlists ${SGE_LIBS})
 add_test(NAME test_uti_config_file COMMAND test_uti_config_file)
 
+# CS-3278: the TLS certificate carries host names longer than 64 characters
+if (WITH_OPENSSL)
+   add_executable(test_uti_openssl_hostname test_uti_openssl_hostname.cc)
+   target_include_directories(test_uti_openssl_hostname PRIVATE "./")
+   target_link_libraries(test_uti_openssl_hostname PRIVATE uti commlists ${SGE_LIBS})
+   add_test(NAME test_uti_openssl_hostname COMMAND test_uti_openssl_hostname)
+endif ()
+
 add_executable(test_uti_time test_uti_time.cc)
 target_include_directories(test_uti_time PRIVATE "./")
 target_link_libraries(test_uti_time PRIVATE uti commlists ${SGE_LIBS})
@@ -277,5 +285,8 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_uti_dir_symlink DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_thread_local DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_threads DESTINATION testbin/${SGE_ARCH})
+   if (WITH_OPENSSL)
+      install(TARGETS test_uti_openssl_hostname DESTINATION testbin/${SGE_ARCH})
+   endif ()
 endif ()
 

@@ -291,5 +291,7 @@
 #define MSG_OPENSSL_CANNOT_USE_KEY_FILE_SS         _MESSAGE(59310, _("cannot use private key file: " PFQMAX ": " SFN4))
 #define MSG_OPENSSL_CERT_KEY_MISMATCH_SSS          _MESSAGE(59312, _("certificate " PFQMAX " and private key " PFQMAX " do not belong together; the certificate was created by installation " SFN4 " - remove the stale file or reinstall"))
 #define MSG_OPENSSL_EMPTY_CERT_PATH                _MESSAGE(59311, _("certificate path is empty in configuration of client context"))
+#define MSG_OPENSSL_CANNOT_CREATE_CERT_SSS         _MESSAGE(59327, _("cannot create the certificate for host " SFQ ", " SFN " failed: " SFN4))
+#define MSG_OPENSSL_CERT_WITHOUT_HOSTNAME_SS       _MESSAGE(59328, _("certificate " PFQMAX " does not carry the host name " SFQ ", creating a new one"))
 
 // clang-format on

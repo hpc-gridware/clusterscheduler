@@ -22,6 +22,7 @@
 #if defined(OCS_WITH_OPENSSL)
 #include <openssl/ssl.h>
 #include <openssl/err.h>
+#include <openssl/x509v3.h>
 
 #if OPENSSL_VERSION_MAJOR != 3 && OPENSSL_VERSION_MAJOR != 4
 #error "Only OpenSSL versions 3 and 4 are supported"
@@ -124,6 +125,11 @@ namespace ocs::uti {
    using X509_set_subject_name_func_t = decltype(&::X509_set_subject_name);
    using X509_set_version_func_t = decltype(&::X509_set_version);
    using X509_sign_func_t = decltype(&::X509_sign);
+   using X509V3_EXT_nconf_nid_func_t = decltype(&::X509V3_EXT_nconf_nid);
+   using X509V3_set_ctx_func_t = decltype(&::X509V3_set_ctx);
+   using X509_EXTENSION_free_func_t = decltype(&::X509_EXTENSION_free);
+   using X509_add_ext_func_t = decltype(&::X509_add_ext);
+   using X509_check_host_func_t = decltype(&::X509_check_host);
    /// @endcond
 
    /**
@@ -211,6 +217,11 @@ namespace ocs::uti {
       static X509_set_subject_name_func_t X509_set_subject_name_func;
       static X509_set_version_func_t X509_set_version_func;
       static X509_sign_func_t X509_sign_func;
+      static X509V3_EXT_nconf_nid_func_t X509V3_EXT_nconf_nid_func;
+      static X509V3_set_ctx_func_t X509V3_set_ctx_func;
+      static X509_EXTENSION_free_func_t X509_EXTENSION_free_func;
+      static X509_add_ext_func_t X509_add_ext_func;
+      static X509_check_host_func_t X509_check_host_func;
 
    public:
       // static methods
@@ -261,6 +272,8 @@ namespace ocs::uti {
 
          bool verify_create_directories(bool switch_user, bool called_as_root, dstring *error_dstr, bool &created_dirs) const;
          bool certificate_recreate_required(dstring *error_dstr);
+         X509 *create_certificate(EVP_PKEY *pkey, int start_offset, int lifetime,
+                                  dstring *error_dstr) const;
          std::string installation_tag() const;
          /**
           * @brief Set when the certificate on disk belongs to another installation.
