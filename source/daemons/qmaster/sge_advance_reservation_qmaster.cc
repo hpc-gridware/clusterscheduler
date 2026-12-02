@@ -2004,19 +2004,20 @@ ar_initialize_resource_booking(const ocs::tom::Element<ocs::tom::AR> ar) {
 }
 
 /**
- * @brief Removes all jobs of an AR
+ * @brief Removes all jobs of an advance reservation
  *
- * The function deletes all jobs (and tasks) requested the advance
- * reservation
- *
- * @param ar_id advance reservation id
- * @param monitor monitoring structure
- * @param forced see the brief above
- * @param gdi_session the session the change belongs to
- *
- * @return true if all jobs of the AR could be removed
+ * Pending tasks are removed at once. A task which has a task element is removed at once when the
+ * deletion is forced, otherwise it is marked as deleted and the reservation is removed when the
+ * last of these tasks has ended, see job_exit().
  *
  * @note MT-NOTE: sge_ar_remove_all_jobs() is not MT safe
+ *
+ * @param ar_id the advance reservation
+ * @param forced remove running tasks at once (qrdel -f)
+ * @param monitor monitoring structure
+ * @param gdi_session the GDI session of the request
+ * @return true if no task is left in the reservation, false if running tasks were only marked as
+ *         deleted
  */
 bool
 sge_ar_remove_all_jobs(uint32_t ar_id, int forced, monitoring_t *monitor, uint64_t gdi_session) {
@@ -2050,6 +2051,11 @@ sge_ar_remove_all_jobs(uint32_t ar_id, int forced, monitoring_t *monitor, uint64
                /* delete all enrolled pending tasks */
                DPRINTF("removing enrolled task %d.%d\n", jep.get<JB_job_number>(), task_number);
                const auto tmp_task = jep.find_first_in_rw<JB_ja_tasks, JAT_task_number>(task_number);
+
+               // the id of a finished task is still defined, but its task element is gone (CS-3295)
+               if (tmp_task == nullptr) {
+                  continue;
+               }
 
                /* 
                 * if task is already in status deleted and was signaled
