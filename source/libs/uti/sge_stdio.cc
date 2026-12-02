@@ -509,6 +509,24 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
     */
    if (pid == 0) {
       /*
+       * CS-3317: the threads of qmaster block all signals, and a child inherits the mask of the
+       * thread that forked it. Unblock all signals and reset the dispositions, so that the
+       * command and everything it starts can be signalled and see SIGPIPE. sigprocmask() and
+       * sigaction() are async-signal-safe.
+       */
+      sigset_t no_signals;
+      sigemptyset(&no_signals);
+      sigprocmask(SIG_SETMASK, &no_signals, nullptr);
+      struct sigaction default_action {};
+      default_action.sa_handler = SIG_DFL;
+      sigemptyset(&default_action.sa_mask);
+      for (int sig = 1; sig < NSIG; sig++) {
+         if (sig != SIGKILL && sig != SIGSTOP) {
+            sigaction(sig, &default_action, nullptr);
+         }
+      }
+
+      /*
        * close all fd's except that ones mentioned in keep_open 
        */
       int keep_open[6];
