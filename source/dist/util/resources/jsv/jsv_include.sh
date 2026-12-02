@@ -134,6 +134,32 @@ __jsv_value_of()
 }
 
 # private function
+# Decodes an environment value of the JSV protocol (CS-3315): "\\\\" becomes a
+# backslash, "\\n", "\\r", "\\t", "\\a", "\\b" and "\\v" the control characters.
+# Every backslash of the value is part of such a sequence, so printf %b sees
+# no other one. The "x" keeps trailing newlines, which `` would remove.
+__jsv_env_decode()
+{
+   __jsv_env_decoded=`printf '%bx' "$1"`
+   printf '%s' "${__jsv_env_decoded%x}"
+   unset __jsv_env_decoded
+}
+
+# private function
+# Encodes an environment value for the JSV protocol (CS-3315), the reverse of
+# __jsv_env_decode(). awk joins the lines with the two characters "\\n".
+__jsv_env_encode()
+{
+   printf '%s\n' "$1" | sed -e 's/\\/\\\\/g' \
+                             -e "s/`printf '\t'`/\\\\t/g" \
+                             -e "s/`printf '\r'`/\\\\r/g" \
+                             -e "s/`printf '\a'`/\\\\a/g" \
+                             -e "s/`printf '\b'`/\\\\b/g" \
+                             -e "s/`printf '\v'`/\\\\v/g" \
+                      | awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }'
+}
+
+# private function
 # Sets the variable named $1 to the value $2. The value is expanded inside
 # eval, never before it, so it is stored as it is and never run as shell
 # code (CS-3298).
@@ -420,7 +446,8 @@ jsv_add_env()
 {
    __jsv_name="jsv_env_$1"
    __jsv_set_var "$__jsv_name" "$2"
-   jsv_send_command ENV ADD "$1" "$2"
+   # CS-3315: the value goes out escaped, the JSV keeps the real one
+   jsv_send_command ENV ADD "$1" "`__jsv_env_encode "$2"`"
    unset __jsv_name
 }
 
@@ -467,7 +494,8 @@ jsv_mod_env()
 {
    __jsv_name="jsv_env_$1"
    __jsv_set_var "$__jsv_name" "$2"
-   jsv_send_command ENV MOD "$1" "$2"
+   # CS-3315: the value goes out escaped, the JSV keeps the real one
+   jsv_send_command ENV MOD "$1" "`__jsv_env_encode "$2"`"
    unset __jsv_name
 }
 
@@ -1593,6 +1621,9 @@ jsv_handle_env_command()
          # name; other variables stay in the job but are not visible to the JSV
          if __jsv_is_name "$__jsv_name"; then
             __jsv_all_envs="$__jsv_all_envs $__jsv_name"
+            # CS-3315: the value arrives escaped, the JSV sees the real one
+            __jsv_data=`__jsv_env_decode "$__jsv_data"; printf x`
+            __jsv_data="${__jsv_data%x}"
             eval "jsv_env_${__jsv_name}=\"\${__jsv_data}\""
          else
             jsv_script_log "ignoring environment variable with invalid name \"$__jsv_name\""

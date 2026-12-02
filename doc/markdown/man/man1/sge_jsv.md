@@ -115,6 +115,17 @@ the modifier *ADD*.
 JSV instances modify the set of environment variables by sending back *env_commands* and by using the *modifiers* 
 *ADD*, *MOD* and *DEL*.
 
+The *value* of an *env_command* is the rest of the line after the blank that follows the *name*, blanks included.
+It is escaped in both directions: a backslash is written as `\\`, a newline as `\n`, a carriage return as `\r`,
+a tab as `\t`, an alert as `\a`, a backspace as `\b` and a vertical tab as `\v`. A literal `\n` in a value is
+therefore sent as `\\n`. The JSV libraries delivered with xxQS_NAMExx decode the values they receive and encode the
+values they send, so a JSV built on them works with the real values. A JSV which implements the protocol itself
+has to decode and encode the values in the same way.
+
+A *name* is the name of an environment variable; it never contains a blank, a `=` or a control character. A job
+with such a variable is rejected before it is passed to a JSV. No command sent to or by a JSV may contain a line
+break inside a value; client and qmaster reject such a job, and the JSV libraries refuse to send such a value.
+
     param_command := 'PARAM' ' ' param_parameter ' ' value ;
     param_parameter := submit_parameter \| pseudo_parameter ;
     submit_parameter := 'b' \| 'masterq' \| ... ;

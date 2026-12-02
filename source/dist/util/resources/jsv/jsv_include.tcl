@@ -144,6 +144,10 @@ proc jsv_get_env {suffix} {
    return $ret
 }
 
+# CS-3315: escape sequences of environment values in the JSV protocol
+set jsv_env_decode_map [list "\\\\" "\\" "\\n" "\n" "\\r" "\r" "\\t" "\t" "\\a" "\a" "\\b" "\b" "\\v" "\v"]
+set jsv_env_encode_map [list "\\" "\\\\" "\n" "\\n" "\r" "\\r" "\t" "\\t" "\a" "\\a" "\b" "\\b" "\v" "\\v"]
+
 proc jsv_add_env {suffix value} {
    set name "jsv_env_$suffix"
    set exists [llength [info globals $name]]
@@ -151,7 +155,8 @@ proc jsv_add_env {suffix value} {
 
    global $name
    set $name $value
-   jsv_send_command "ENV ADD $suffix $value"
+   global jsv_env_encode_map
+   jsv_send_command "ENV ADD $suffix [string map $jsv_env_encode_map $value]"
 }
 
 proc jsv_mod_env {suffix value} {
@@ -161,7 +166,8 @@ proc jsv_mod_env {suffix value} {
 
    global $name
    set $name $value
-   jsv_send_command "ENV MOD $suffix $value"
+   global jsv_env_encode_map
+   jsv_send_command "ENV MOD $suffix [string map $jsv_env_encode_map $value]"
 }
 
 proc jsv_del_env {suffix} {
@@ -439,8 +445,9 @@ proc jsv_handle_param_command {param value} {
    }
 }
 
-proc jsv_handle_env_command {action param value_list} {
+proc jsv_handle_env_command {action param value} {
    global jsv_all_envs
+   global jsv_env_decode_map
    global state
 
    if {[string compare "started" $state] == 0} {
@@ -451,7 +458,8 @@ proc jsv_handle_env_command {action param value_list} {
             lappend jsv_all_envs $param
          }
          global $variable
-         set $variable [join $value_list " "]
+         # CS-3315: the value arrives escaped, the JSV sees the real one
+         set $variable [string map $jsv_env_decode_map $value]
       } 
    } else {
       jsv_send_command "ERROR JSV script got ENV command but is in state $state"
@@ -598,9 +606,9 @@ proc jsv_main {} {
             # "gpu=2[same=id]", and every reader of the parameter sees them.
             jsv_handle_param_command "$second" [join [lrange $arguments 2 end] " "]
          } elseif {[string compare "ENV" $first] == 0} {
-            set third [lindex $remaining 0]
-            set remaining [lrange $remaining 1 [llength $remaining]]
-            jsv_handle_env_command "$second" "$third" "$remaining"
+            # the value is the rest of the line as the string it arrived as, see PARAM
+            set third [lindex $arguments 2]
+            jsv_handle_env_command "$second" "$third" [join [lrange $arguments 3 end] " "]
          } elseif {[string compare "START" $first] == 0} {
             jsv_handle_start_command 
          } elseif {[string compare "BEGIN" $first] == 0} {

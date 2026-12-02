@@ -215,12 +215,29 @@ sub jsv_split_subparams {
    return @tokens;
 }
 
+# CS-3315: escape sequences of environment values in the JSV protocol
+my %env_decode = ('\\' => "\\", 'n' => "\n", 'r' => "\r", 't' => "\t", 'a' => "\a", 'b' => "\b", 'v' => "\x0b");
+my %env_encode = reverse %env_decode;
+
+sub env_decode {
+   my ($val) = @_;
+   $val =~ s/\\([\\nrtabv])/$env_decode{$1}/g;
+   return $val;
+}
+
+sub env_encode {
+   my ($val) = @_;
+   $val =~ s/([\\\n\r\t\a\x08\x0b])/\\$env_encode{$1}/g;
+   return $val;
+}
+
 sub handle_command_env {
    my ($action, $key, @val) = @_;
 
    if ($state eq 'started') {
       if ($action eq 'ADD') {
-         $env{$key} = join ' ', @val;
+         # CS-3315: the value arrives escaped, the JSV sees the real one
+         $env{$key} = env_decode(join ' ', @val);
       }
    } else {
       jsv_send_error("JSV script got ENV command but is in state $state");
@@ -259,14 +276,14 @@ sub jsv_add_env {
    my ($key, $val) = @_;
    $env{$key} = $val;
 
-   jsv_send_command("ENV ADD $key $val");
+   jsv_send_command("ENV ADD $key " . env_encode($val));
 }
 
 sub jsv_mod_env {
    my ($key, $val) = @_;
    $env{$key} = $val;
 
-   jsv_send_command("ENV MOD $key $val");
+   jsv_send_command("ENV MOD $key " . env_encode($val));
 }
 
 sub jsv_del_env {

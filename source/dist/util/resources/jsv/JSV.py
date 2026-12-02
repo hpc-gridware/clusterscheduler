@@ -206,14 +206,35 @@ class JSV:
     def get_env(self, name: str) -> str:
         return self.envs.get(name, "")
 
+    # CS-3315: escape sequences of environment values in the JSV protocol
+    _ENV_DECODE = {"\\": "\\", "n": "\n", "r": "\r", "t": "\t", "a": "\a", "b": "\b", "v": "\v"}
+    _ENV_ENCODE = {v: "\\" + k for k, v in _ENV_DECODE.items()}
+
+    @staticmethod
+    def _env_decode(value: str) -> str:
+        out: List[str] = []
+        i = 0
+        while i < len(value):
+            if value[i] == "\\" and i + 1 < len(value) and value[i + 1] in JSV._ENV_DECODE:
+                out.append(JSV._ENV_DECODE[value[i + 1]])
+                i += 2
+            else:
+                out.append(value[i])
+                i += 1
+        return "".join(out)
+
+    @staticmethod
+    def _env_encode(value: str) -> str:
+        return "".join(JSV._ENV_ENCODE.get(c, c) for c in value)
+
     def add_env(self, name: str, value: str) -> None:
         self.envs[name] = value
         self.all_envs.add(name)
-        self.send(f"ENV ADD {name} {value}")
+        self.send(f"ENV ADD {name} {self._env_encode(value)}")
 
     def mod_env(self, name: str, value: str) -> None:
         self.envs[name] = value
-        self.send(f"ENV MOD {name} {value}")
+        self.send(f"ENV MOD {name} {self._env_encode(value)}")
 
     def del_env(self, name: str) -> None:
         if name in self.envs:
@@ -325,7 +346,8 @@ class JSV:
                 if self.state == "started" and len(parts) >= 3 and parts[1] == "ADD":
                     _, _, key, *rest = line.split(" ", 3)
                     value = rest[0] if rest else ""
-                    self.envs[key] = value
+                    # CS-3315: the value arrives escaped, the JSV sees the real one
+                    self.envs[key] = self._env_decode(value)
                     self.all_envs.add(key)
                 else:
                     self.send(f"ERROR JSV script got ENV command but is in state {self.state}")
