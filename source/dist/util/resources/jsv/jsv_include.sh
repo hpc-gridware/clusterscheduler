@@ -1568,7 +1568,13 @@ jsv_handle_param_command()
       __jsv_param="$1"
       __jsv_value="$2"
 
-      eval "jsv_param_$__jsv_param=\"\${__jsv_value}\""
+      # CS-3299: the name comes from the protocol, only a valid shell name may
+      # reach eval
+      if __jsv_is_name "$__jsv_param"; then
+         eval "jsv_param_$__jsv_param=\"\${__jsv_value}\""
+      else
+         jsv_script_log "ignoring PARAM with invalid name \"$__jsv_param\""
+      fi
       unset __jsv_param
       unset __jsv_value
    else
@@ -1584,8 +1590,15 @@ jsv_handle_env_command()
       __jsv_name="$2"
       __jsv_data="$3"
       if [ "$__jsv_action" = "ADD" ]; then
-         __jsv_all_envs="$__jsv_all_envs $__jsv_name"
-         eval "jsv_env_${__jsv_name}=\"\${__jsv_data}\""
+         # CS-3299: the name of a job environment variable is chosen by the
+         # submitting user and must never reach eval unless it is a valid shell
+         # name; other variables stay in the job but are not visible to the JSV
+         if __jsv_is_name "$__jsv_name"; then
+            __jsv_all_envs="$__jsv_all_envs $__jsv_name"
+            eval "jsv_env_${__jsv_name}=\"\${__jsv_data}\""
+         else
+            jsv_script_log "ignoring environment variable with invalid name \"$__jsv_name\""
+         fi
       fi
       unset __jsv_action
       unset __jsv_name
