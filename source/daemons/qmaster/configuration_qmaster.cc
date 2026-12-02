@@ -48,6 +48,7 @@
 #include "uti/config_file.h"
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_hostname.h"
+#include "uti/ocs_FaultPoint.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -1481,6 +1482,8 @@ conf_exists_by_name(const char *aConfName) {
    DENTER(TOP_LAYER);
 
    ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
+   // reached by qconf -dconf only, before the deletion changes anything
+   OCS_FAULT_POINT("conf_exists");
 
    const auto config_list = ocs::DataStore::master_list<SGE_TYPE_CONFIG>();
 

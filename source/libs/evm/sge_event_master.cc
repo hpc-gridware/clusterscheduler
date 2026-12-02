@@ -65,6 +65,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "uti/ocs_FaultPoint.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_cond.h"
 #include "uti/sge_hostname.h"
@@ -1235,6 +1236,7 @@ sge_select_event_clients(const char *list_name, const ocs::tom::WhereData *where
    ocs::tom::ListData *lst = nullptr;
 
    ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
+   OCS_FAULT_POINT("evm_select_clients");
    if (Event_Master_Control.clients != nullptr) {
       // named as the caller says, no list for no match (hashed), every field for no selection - as lSelect()
       lst = ocs::tom::select_as(list_name, Event_Master_Control.clients, where, what, ocs::tom::Hashing::On).release();

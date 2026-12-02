@@ -72,7 +72,9 @@
 
 #include "uti/sge.h"
 #include "uti/config_file.h"
+#include "uti/ocs_FaultPoint.h"
 #include "uti/ocs_ScopedLock.h"
+#include "uti/sge_component.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
@@ -413,6 +415,8 @@ struct qmaster_params_t {
    bool enable_test_sleep_after_request = false;
    /// `__TEST_MIRROR_CALLBACK_ERROR` -- test hook that fails mirror callbacks (CS-3032)
    int test_mirror_callback_error = 0;
+   /// `__TEST_FAULT` -- test hook: the name of the fault point qmaster arms, see ocs_FaultPoint.h
+   std::string test_fault;
    /// `ENABLE_FORCED_QDEL_IF_UNKNOWN` -- force deletion while the host is unknown
    bool enable_forced_qdel_if_unknown = false;
    /// `NOTIFY_EXECDS_ON_CONF_CHANGE` -- notify the execution daemons about a configuration change
@@ -1342,6 +1346,9 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
             }
             continue;
          }
+         if (parse_string_param(s, "__TEST_FAULT", qmaster_conf.test_fault)) {
+            continue;
+         }
          if (parse_bool_param(s, "ENABLE_FORCED_QDEL_IF_UNKNOWN", &qmaster_conf.enable_forced_qdel_if_unknown)) {
             continue;
          }
@@ -1496,9 +1503,16 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
             }
          }
       }
+      const std::string test_fault = qmaster_conf.test_fault;
       conf_lock.unlock();
       sge_free_saved_vars(conf_context);
       conf_context = nullptr;
+
+      // only qmaster arms a fault point: a client that merges the configuration must not throw in its own copy
+      // of a region (e.g. the client side of jsv_do_verify())
+      if (component_get_component_id() == QMASTER) {
+         ocs::uti::fault_point_arm(test_fault);
+      }
 
 #ifdef LINUX
       /* enable/disable GNU malloc library facility for recording of all

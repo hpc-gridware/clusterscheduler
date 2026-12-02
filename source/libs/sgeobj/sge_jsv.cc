@@ -50,6 +50,7 @@
 #include <string>
 #include <vector>
 
+#include "uti/ocs_FaultPoint.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_lock.h"
@@ -674,6 +675,8 @@ jsv_is_enabled(const char *context) {
       jsv_list_update("jsv", context, nullptr, ocs_conf_c_str(jsv_url));
    }
    ocs::uti::ScopedMutex jsv_lock("jsv_list", &jsv_mutex);
+   // reached by every job submission; in qmaster the caller holds LOCK_GLOBAL for writing as well
+   OCS_FAULT_POINT("jsv_enabled");
    ret = !ocs::tom::List<ocs::tom::JSV>(jsv_list).empty();
    jsv_lock.unlock();
    DRETURN(ret);
