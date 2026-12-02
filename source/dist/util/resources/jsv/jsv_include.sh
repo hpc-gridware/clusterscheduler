@@ -1629,7 +1629,15 @@ jsv_send_command()
 jsv_script_log()
 {
    if [ $__jsv_logging_enabled = true ]; then
-      printf '%s\n' "$*" >>$__jsv_logfile
+      # CS-3311: the log holds job data. Create it for the JSV's user only, and write
+      # only to a regular file that belongs to the JSV's user and is no symbolic link.
+      if [ ! -e "$__jsv_logfile" ] && [ ! -h "$__jsv_logfile" ]; then
+         (umask 077; set -C; : > "$__jsv_logfile") 2>/dev/null
+      fi
+      if [ -h "$__jsv_logfile" ] || [ ! -f "$__jsv_logfile" ] || [ ! -O "$__jsv_logfile" ]; then
+         return
+      fi
+      printf '%s\n' "$*" >>"$__jsv_logfile"
    fi
 }
 

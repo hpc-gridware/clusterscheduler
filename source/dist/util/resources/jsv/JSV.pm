@@ -66,7 +66,8 @@ use FindBin;
 ##########################################################################
 # global variables
 my %config = (
-   log_file        => '/tmp/jsv_'.getppid().'.log',
+   # CS-3311: the JSV's own pid, all JSVs of one qmaster or client shared getppid()
+   log_file        => '/tmp/jsv_'.$$.'.log',
    logging_enabled => 0,
    head_incoming   => '>>>',
    head_outgoing   => '<<<',
@@ -442,7 +443,17 @@ sub job_handle {
       return unless $config{logging_enabled};
 
       # don't do any error handling, if we can't log, it's not the end of the world
-      open $fh, '>>', $config{log_file};
+      # CS-3311: the log holds job data. It is created for the JSV's user only (0600), a
+      # symbolic link is not followed, and a file of another user is not written to.
+      use Fcntl qw(O_WRONLY O_CREAT O_APPEND);
+      my $nofollow = eval { Fcntl::O_NOFOLLOW() } || 0;
+      sysopen($fh, $config{log_file}, O_WRONLY | O_CREAT | O_APPEND | $nofollow, 0600) or return;
+      my @st = stat($fh);
+      if (!@st || $st[4] != $>) {
+         close $fh;
+         undef $fh;
+         return;
+      }
 
       # no buffering of logging file handle
       my $old_fh = select $fh;
