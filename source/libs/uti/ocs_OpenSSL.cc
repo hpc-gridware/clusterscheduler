@@ -153,6 +153,11 @@ namespace ocs::uti {
    X509_set_subject_name_func_t OpenSSL::X509_set_subject_name_func = nullptr;
    X509_set_version_func_t OpenSSL::X509_set_version_func = nullptr;
    X509_sign_func_t OpenSSL::X509_sign_func = nullptr;
+   X509V3_EXT_nconf_nid_func_t OpenSSL::X509V3_EXT_nconf_nid_func = nullptr;
+   X509V3_set_ctx_func_t OpenSSL::X509V3_set_ctx_func = nullptr;
+   X509_EXTENSION_free_func_t OpenSSL::X509_EXTENSION_free_func = nullptr;
+   X509_add_ext_func_t OpenSSL::X509_add_ext_func = nullptr;
+   X509_check_host_func_t OpenSSL::X509_check_host_func = nullptr;
 
    /**
     * @brief Initializes the OpenSSL library by loading libssl and resolving all required functions.
@@ -793,6 +798,49 @@ namespace ocs::uti {
             ret = false;
          }
       }
+      if (ret) {
+         func = "X509V3_EXT_nconf_nid";
+         X509V3_EXT_nconf_nid_func =
+               reinterpret_cast<X509V3_EXT_nconf_nid_func_t>(dlsym(libssl_handle, func));
+         if (X509V3_EXT_nconf_nid_func == nullptr) {
+            sge_dstring_sprintf(error_dstr, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            ret = false;
+         }
+      }
+      if (ret) {
+         func = "X509V3_set_ctx";
+         X509V3_set_ctx_func = reinterpret_cast<X509V3_set_ctx_func_t>(dlsym(libssl_handle, func));
+         if (X509V3_set_ctx_func == nullptr) {
+            sge_dstring_sprintf(error_dstr, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            ret = false;
+         }
+      }
+      if (ret) {
+         func = "X509_EXTENSION_free";
+         X509_EXTENSION_free_func =
+               reinterpret_cast<X509_EXTENSION_free_func_t>(dlsym(libssl_handle, func));
+         if (X509_EXTENSION_free_func == nullptr) {
+            sge_dstring_sprintf(error_dstr, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            ret = false;
+         }
+      }
+      if (ret) {
+         func = "X509_add_ext";
+         X509_add_ext_func = reinterpret_cast<X509_add_ext_func_t>(dlsym(libssl_handle, func));
+         if (X509_add_ext_func == nullptr) {
+            sge_dstring_sprintf(error_dstr, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            ret = false;
+         }
+      }
+      if (ret) {
+         func = "X509_check_host";
+         X509_check_host_func =
+               reinterpret_cast<X509_check_host_func_t>(dlsym(libssl_handle, func));
+         if (X509_check_host_func == nullptr) {
+            sge_dstring_sprintf(error_dstr, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            ret = false;
+         }
+      }
 
       if (ret) {
          // this should actually not be necessary unless we want to change the default settings
@@ -1270,6 +1318,20 @@ namespace ocs::uti {
          }
       }
 
+      // Does the certificate carry our host name?
+      //
+      // Certificates created before CS-3278 have no host name at all when it is longer than
+      // 64 characters, and no client accepts them. They are not expired, so without this check
+      // they would be used until the end of their lifetime. This also covers a host which got
+      // a new name.
+      if (ok && !ret) {
+         const char *hostname = component_get_qualified_hostname();
+         if (hostname != nullptr && X509_check_host_func(cert, hostname, 0, 0, nullptr) != 1) {
+            INFO(MSG_OPENSSL_CERT_WITHOUT_HOSTNAME_SS, cert_path.c_str(), hostname);
+            ret = true;
+         }
+      }
+
       // Is the private key there at all?
       //
       // An installation from before the key path carried the cell keeps its key
@@ -1336,6 +1398,139 @@ namespace ocs::uti {
    }
 
    /**
+    * @brief Creates the self-signed certificate of this context.
+    *
+    * The certificate names the host twice:
+    * - in a subjectAltName (DNS) extension: clients check the host name with SSL_set1_host() or
+    *   SSL_set1_dnsname(), which use the subjectAltName when there is one; it has no length limit
+    * - in the CN, but only if the name fits: X.509 limits the CN to 64 characters, and OpenSSL
+    *   refuses a longer one (CS-3278)
+    *
+    * The OU carries the installation tag, see installation_tag().
+    * When the subject stays empty (a long host name and no installation tag), the subjectAltName
+    * is marked critical, as RFC 5280 requires.
+    *
+    * @param pkey The key of the certificate, it also signs the certificate.
+    * @param start_offset Offset of the start of the validity from now, in seconds.
+    * @param lifetime Offset of the end of the validity from now, in seconds.
+    * @param error_dstr Output parameter for the error message.
+    *
+    * @return The certificate, or nullptr on error. The caller frees it with X509_free_func().
+    */
+   X509 *OpenSSL::OpenSSLContext::create_certificate(EVP_PKEY *pkey, int start_offset, int lifetime,
+                                                     dstring *error_dstr) const {
+      DENTER(TOP_LAYER);
+
+      const char *hostname = component_get_qualified_hostname();
+      // the OpenSSL call which failed, nullptr as long as all went fine
+      const char *failed = nullptr;
+
+      ERR_clear_error_func();
+
+      if (hostname == nullptr || hostname[0] == '\0') {
+         hostname = "";
+         failed = "component_get_qualified_hostname";
+      }
+
+      X509 *x509 = nullptr;
+      if (failed == nullptr) {
+         x509 = X509_new_func();
+         if (x509 == nullptr) {
+            failed = "X509_new";
+         }
+      }
+      if (failed == nullptr && X509_set_version_func(x509, X509_VERSION_3) != 1) {
+         failed = "X509_set_version";
+      }
+      if (failed == nullptr && ASN1_INTEGER_set_func(X509_get_serialNumber_func(x509), 1) != 1) {
+         failed = "ASN1_INTEGER_set";
+      }
+      if (failed == nullptr &&
+          X509_gmtime_adj_func(X509_getm_notBefore_func(x509), start_offset) == nullptr) {
+         failed = "X509_gmtime_adj";
+      }
+      if (failed == nullptr &&
+          X509_gmtime_adj_func(X509_getm_notAfter_func(x509), lifetime) == nullptr) {
+         failed = "X509_gmtime_adj";
+      }
+      if (failed == nullptr && X509_set_pubkey_func(x509, pkey) != 1) {
+         failed = "X509_set_pubkey";
+      }
+
+      // Build the name, it is the subject and the issuer of the self-signed certificate.
+      bool empty_name = true;
+      if (failed == nullptr) {
+         X509_NAME *name = X509_NAME_new_func();
+         if (name == nullptr) {
+            failed = "X509_NAME_new";
+         }
+         if (failed == nullptr && strlen(hostname) <= ub_common_name) {
+            const auto *cn = reinterpret_cast<const unsigned char *>(hostname);
+            if (X509_NAME_add_entry_by_txt_func(name, "CN", MBSTRING_ASC, cn, -1, -1, 0) != 1) {
+               failed = "X509_NAME_add_entry_by_txt(CN)";
+            } else {
+               empty_name = false;
+            }
+         }
+         // Which installation does this certificate belong to? The host name is checked by the
+         // clients, so the installation goes into the OU. It lets a daemon tell "my key does not
+         // match my certificate" from "this certificate belongs to a different installation,
+         // do not touch it". See CS-2487.
+         const std::string tag = installation_tag();
+         if (failed == nullptr && !tag.empty()) {
+            const auto *ou = reinterpret_cast<const unsigned char *>(tag.c_str());
+            if (X509_NAME_add_entry_by_txt_func(name, "OU", MBSTRING_ASC, ou, -1, -1, 0) != 1) {
+               failed = "X509_NAME_add_entry_by_txt(OU)";
+            } else {
+               empty_name = false;
+            }
+         }
+         if (failed == nullptr && X509_set_subject_name_func(x509, name) != 1) {
+            failed = "X509_set_subject_name";
+         }
+         if (failed == nullptr && X509_set_issuer_name_func(x509, name) != 1) {
+            failed = "X509_set_issuer_name";
+         }
+         if (name != nullptr) {
+            X509_NAME_free_func(name);
+         }
+      }
+
+      // The host name as subjectAltName.
+      if (failed == nullptr) {
+         X509V3_CTX ext_ctx{};
+         X509V3_set_ctx_func(&ext_ctx, x509, x509, nullptr, nullptr, 0);
+         std::string san = empty_name ? "critical,DNS:" : "DNS:";
+         san += hostname;
+         X509_EXTENSION *ext =
+               X509V3_EXT_nconf_nid_func(nullptr, &ext_ctx, NID_subject_alt_name, san.c_str());
+         if (ext == nullptr) {
+            failed = "X509V3_EXT_nconf_nid(subjectAltName)";
+         } else {
+            if (X509_add_ext_func(x509, ext, -1) != 1) {
+               failed = "X509_add_ext(subjectAltName)";
+            }
+            X509_EXTENSION_free_func(ext);
+         }
+      }
+
+      if (failed == nullptr && X509_sign_func(x509, pkey, EVP_sha256_func()) <= 0) {
+         failed = "X509_sign";
+      }
+
+      if (failed != nullptr) {
+         sge_dstring_sprintf(error_dstr, MSG_OPENSSL_CANNOT_CREATE_CERT_SSS, hostname, failed,
+                             get_error_message());
+         if (x509 != nullptr) {
+            X509_free_func(x509);
+            x509 = nullptr;
+         }
+      }
+
+      DRETURN(x509);
+   }
+
+   /**
     * @brief Configures an SSL_CTX for server-side operation with certificate and private key.
     *
     * This function handles the complete setup of an SSL server context:
@@ -1349,7 +1544,8 @@ namespace ocs::uti {
     * - 2048-bit RSA key with exponent RSA_F4
     * - X.509 v3 certificate
     * - Self-signed with SHA-256 signature
-    * - Common Name (CN) set to qualified hostname
+    * - qualified hostname as subjectAltName and, if it fits, as Common Name (CN),
+    *   see create_certificate()
     * - Lifetime configurable via bootstrap_get_cert_lifetime()
     * - Renewal scheduled at 75% of lifetime
     *
@@ -1444,35 +1640,13 @@ namespace ocs::uti {
          DPRINTF("creating certificate with lifetime %d and a start offset of %d\n",
                  certificate_lifetime, certificate_start_offset);
 
-         // @todo can we create the certificate from some template?
-         // @todo additional error handling?
-         X509 *x509 = X509_new_func();
-
-         X509_set_version_func(x509, 2);
-         ASN1_INTEGER_set_func(X509_get_serialNumber_func(x509), 1);
-         X509_gmtime_adj_func(X509_getm_notBefore_func(x509), certificate_start_offset);
-         X509_gmtime_adj_func(X509_getm_notAfter_func(x509), certificate_lifetime);
-         X509_set_pubkey_func(x509, pkey);
-
-         // build the name, it is used as subject and as issuer name of the self-signed certificate
-         X509_NAME *name = X509_NAME_new_func();
-         X509_NAME_add_entry_by_txt_func(name, "CN", MBSTRING_ASC, (unsigned char *)component_get_qualified_hostname(), -1, -1, 0);
-         // Which installation does this certificate belong to? The CN must stay
-         // the hostname - clients verify it with SSL_set1_host() or SSL_set1_dnsname() - so
-         // the installation goes into the OU. It lets a daemon tell "my key does not
-         // match my certificate" from "this certificate belongs to a different
-         // installation, do not touch it". See CS-2487.
-         const std::string tag = installation_tag();
-         if (!tag.empty()) {
-            X509_NAME_add_entry_by_txt_func(name, "OU", MBSTRING_ASC, (unsigned char *)tag.c_str(), -1, -1, 0);
+         X509 *x509 =
+               create_certificate(pkey, certificate_start_offset, certificate_lifetime, error_dstr);
+         if (x509 == nullptr) {
+            ret = false;
          }
-         X509_set_subject_name_func(x509, name);
-         X509_set_issuer_name_func(x509, name);
-         X509_NAME_free_func(name);
 
-         X509_sign_func(x509, pkey, EVP_sha256_func());
-
-         if (file_based) {
+         if (ret && file_based) {
             // we need to be root to be able to write in the key directory
             DPRINTF("=====> switch_user: %d, called_as_root: %d\n", switch_user, called_as_root);
             if (switch_user && !called_as_root) {
@@ -1549,7 +1723,9 @@ namespace ocs::uti {
             renewal_time = sge_get_gmt64() + sge_gmt32_to_gmt64(certificate_lifetime - certificate_lifetime / 4);
          }
 
-         X509_free_func(x509);
+         if (x509 != nullptr) {
+            X509_free_func(x509);
+         }
       }
       if (pkey != nullptr) {
          EVP_PKEY_free_func(pkey);
