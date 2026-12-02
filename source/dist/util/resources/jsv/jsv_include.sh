@@ -123,6 +123,19 @@ __jsv_is_name()
 }
 
 # private function
+# Prints the value of the variable named $1, or $__jsv_undef if it is unset or
+# empty. The value is printed with printf in quotes: no word splitting, no
+# wildcard expansion and no backslash interpretation of echo (CS-3306).
+__jsv_value_of()
+{
+   if __jsv_is_name "$1"; then
+      eval "printf '%s\\n' \"\${$1:-\$__jsv_undef}\""
+   else
+      printf '%s\n' "$__jsv_undef"
+   fi
+}
+
+# private function
 # Sets the variable named $1 to the value $2. The value is expanded inside
 # eval, never before it, so it is stored as it is and never run as shell
 # code (CS-3298).
@@ -158,8 +171,7 @@ jsv_clear_params()
 {
    for __jsv_i in $__jsv_all_params; do
       __jsv_name="jsv_param_${__jsv_i}"
-      __jsv_command=`eval "echo \$\{$__jsv_name\:\-$__jsv_undef\}"`
-      __jsv_isdef=`eval "echo $__jsv_command"`
+      __jsv_isdef=`__jsv_value_of "$__jsv_name"`
       if [ "$__jsv_isdef" != "$__jsv_undef" ]; then
          unset $__jsv_name
       fi
@@ -194,8 +206,7 @@ jsv_clear_envs()
 {
    for __jsv_i in $__jsv_all_envs; do
       __jsv_name="jsv_env_$__jsv_i"
-      __jsv_command=`eval "echo \$\{$__jsv_name\:\-$__jsv_undef\}"`
-      __jsv_isdef=`eval "echo $__jsv_command"`
+      __jsv_isdef=`__jsv_value_of "$__jsv_name"`
       if [ "$__jsv_isdef" != "$__jsv_undef" ]; then
          unset $__jsv_name
       fi
@@ -234,10 +245,9 @@ jsv_show_params()
 {
    for __jsv_i in $__jsv_all_params; do
       __jsv_name="jsv_param_$__jsv_i"
-      __jsv_command=`eval "echo \$\{$__jsv_name\:\-$__jsv_undef\}"`
-      __jsv_isdef=`eval "echo $__jsv_command"`
+      __jsv_isdef=`__jsv_value_of "$__jsv_name"`
       if [ "$__jsv_isdef" != "$__jsv_undef" ]; then
-         eval "echo LOG INFO got param $__jsv_i=\${$__jsv_name}"
+         printf '%s\n' "LOG INFO got param $__jsv_i=$__jsv_isdef"
       fi
       unset __jsv_name
       unset __jsv_command
@@ -272,10 +282,9 @@ jsv_show_envs()
 {
    for __jsv_i in $__jsv_all_envs; do
       __jsv_name="jsv_env_$__jsv_i"
-      __jsv_command=`eval "echo \$\{$__jsv_name\:\-$__jsv_undef\}"`
-      __jsv_isdef=`eval "echo $__jsv_command"`
+      __jsv_isdef=`__jsv_value_of "$__jsv_name"`
       if [ "$__jsv_isdef" != "$__jsv_undef" ]; then
-         eval "echo LOG INFO got env $__jsv_i=\${$__jsv_name}"
+         printf '%s\n' "LOG INFO got env $__jsv_i=$__jsv_isdef"
       fi
       unset __jsv_name
       unset __jsv_command
@@ -313,8 +322,7 @@ jsv_show_envs()
 jsv_is_env() 
 {
    __jsv_name="jsv_env_$1"
-   __jsv_command=`eval "echo \$\{$__jsv_name\:\-$__jsv_undef\}"`
-   __jsv_isdef=`eval "echo $__jsv_command"`
+   __jsv_isdef=`__jsv_value_of "$__jsv_name"`
    if [ "$__jsv_isdef" != "$__jsv_undef" ]; then
       echo true 
    else
@@ -362,10 +370,9 @@ jsv_is_env()
 jsv_get_env() 
 {
    __jsv_name="jsv_env_$1"
-   __jsv_command=`eval "echo \$\{$__jsv_name\:\-$__jsv_undef\}"`
-   __jsv_isdef=`eval "echo $__jsv_command"`
+   __jsv_isdef=`__jsv_value_of "$__jsv_name"`
    if [ "$__jsv_isdef" != "$__jsv_undef" ]; then
-      eval "echo \${$__jsv_name}" 
+      printf '%s\n' "$__jsv_isdef"
    fi
    unset __jsv_name
    unset __jsv_command
@@ -501,8 +508,7 @@ jsv_mod_env()
 jsv_del_env() 
 {
    __jsv_name="jsv_env_$1"
-   __jsv_command=`eval "echo \$\{$__jsv_name\:\-$__jsv_undef\}"`
-   __jsv_isdef=`eval "echo $__jsv_command"`
+   __jsv_isdef=`__jsv_value_of "$__jsv_name"`
    if [ "$__jsv_isdef" != "$__jsv_undef" ]; then
       eval "unset $__jsv_name" 
       jsv_send_command ENV DEL "$1" 
@@ -607,8 +613,7 @@ jsv_del_env()
 jsv_is_param() 
 {
    __jsv_name="jsv_param_$1"
-   __jsv_command=`eval "echo \$\{$__jsv_name\:\-$__jsv_undef\}"`
-   __jsv_isdef=`eval "echo $__jsv_command"`
+   __jsv_isdef=`__jsv_value_of "$__jsv_name"`
    if [ "$__jsv_isdef" != "$__jsv_undef" ]; then
       echo true 
    else
@@ -649,10 +654,9 @@ jsv_is_param()
 jsv_get_param() 
 {
    __jsv_name="jsv_param_$1"
-   __jsv_command=`eval "echo \$\{$__jsv_name\:\-$__jsv_undef\}"`
-   __jsv_isdef=`eval "echo $__jsv_command"`
+   __jsv_isdef=`__jsv_value_of "$__jsv_name"`
    if [ "$__jsv_isdef" != "$__jsv_undef" ]; then
-      eval "echo \${$__jsv_name}" 
+      printf '%s\n' "$__jsv_isdef"
    fi
    unset __jsv_name
    unset __jsv_command
@@ -720,8 +724,7 @@ jsv_set_param()
 jsv_del_param() 
 {
    __jsv_name="jsv_param_$1"
-   __jsv_command=`eval "echo \$\{$__jsv_name\:\-$__jsv_undef\}"`
-   __jsv_isdef=`eval "echo $__jsv_command"`
+   __jsv_isdef=`__jsv_value_of "$__jsv_name"`
    if [ "$__jsv_isdef" != "$__jsv_undef" ]; then
       eval "unset \${$__jsv_name}" 
       jsv_send_command PARAM "$1" ""
@@ -852,8 +855,7 @@ jsv_sub_is_param() {
    __jsv_ret="false"
    __jsv_name="jsv_param_$1"
    __jsv_sub_name="$2" 
-   __jsv_command=`eval "echo \$\{$__jsv_name\:\-$__jsv_undef\}"`
-   __jsv_list=`eval "echo $__jsv_command"`
+   __jsv_list=`__jsv_value_of "$__jsv_name"`
    if [ "$__jsv_list" != "$__jsv_undef" ]; then
       __jsv_split_subparams "$__jsv_list"
       IFS="$__jsv_sp_separator"
@@ -941,8 +943,7 @@ jsv_sub_del_param()
    __jsv_param_name="$1"
    __jsv_name="jsv_param_$__jsv_param_name"
    __jsv_sub_name="$2" 
-   __jsv_command=`eval "echo \$\{$__jsv_name\:\-$__jsv_undef\}"`
-   __jsv_list=`eval "echo $__jsv_command"`
+   __jsv_list=`__jsv_value_of "$__jsv_name"`
    __jsv_new_param=""
    if [ "$__jsv_list" != "$__jsv_undef" ]; then
 
@@ -1050,8 +1051,7 @@ jsv_sub_get_param()
    __jsv_param_name="$1"
    __jsv_name="jsv_param_$__jsv_param_name"
    __jsv_sub_name="$2" 
-   __jsv_command=`eval "echo \$\{$__jsv_name\:\-$__jsv_undef\}"`
-   __jsv_list=`eval "echo $__jsv_command"`
+   __jsv_list=`__jsv_value_of "$__jsv_name"`
    if [ "$__jsv_list" != "$__jsv_undef" ]; then
 
       # split token between ',' character
@@ -1067,7 +1067,7 @@ jsv_sub_get_param()
          __jsv_sp_key="${__jsv_i%%=*}"
          if [ "$__jsv_sp_key" = "$__jsv_sub_name" ]; then
             if [ "$__jsv_i" != "$__jsv_sp_key" ]; then
-               echo "${__jsv_i#*=}"
+               printf '%s\n' "${__jsv_i#*=}"
             fi
             break
          fi
@@ -1144,8 +1144,7 @@ jsv_sub_add_param()
    __jsv_name="jsv_param_$__jsv_param_name"
    __jsv_sub_name="$2" 
    __jsv_value="$3"
-   __jsv_command=`eval "echo \$\{$__jsv_name\:\-$__jsv_undef\}"`
-   __jsv_list=`eval "echo $__jsv_command"`
+   __jsv_list=`__jsv_value_of "$__jsv_name"`
    __jsv_new_param=""
    if [ "$__jsv_list" = "$__jsv_undef" ]; then
       __jsv_list=""
