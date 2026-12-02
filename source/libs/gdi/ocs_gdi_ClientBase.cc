@@ -48,6 +48,7 @@
 #endif
 
 #include "comm/commlib.h"
+#include "comm/lists/cl_raw_list_lock.h"
 
 #include "uti/ocs_Munge.h"
 #include "uti/msg_utilib.h"
@@ -63,6 +64,7 @@
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_time.h"
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge.h"
 
@@ -133,10 +135,10 @@ static sge_gdi_com_error_t sge_gdi_communication_error = {CL_RETVAL_OK,
  *
  * This function should never block. Treat it as a kind of signal handler.
  *
- * The error_message parameter is freed by the commlib.
+ * The error entry and its texts are owned and freed by the commlib.
  *
- * @param cl_error commlib error number
- * @param error_message additional error text message
+ * @param commlib_error the error the commlib reports (error number, type, info text, already logged flag);
+ *                      nullptr is ignored
  *
  * @note MT-NOTE: general_communication_error() is MT safe
  *       (static struct variable "sge_gdi_communication_error" is used)
@@ -150,8 +152,7 @@ ocs::gdi::ClientBase::general_communication_error(const cl_application_error_lis
       struct timeval now{};
       unsigned long time_diff;
 
-      sge_mutex_lock("general_communication_error_mutex",
-                     __func__, __LINE__, &general_communication_error_mutex);
+      ocs::uti::ScopedMutex error_lock("general_communication_error_mutex", &general_communication_error_mutex);
 
       /* save the communication error to react later */
       sge_gdi_communication_error.com_error = commlib_error->cl_error;
@@ -270,12 +271,21 @@ ocs::gdi::ClientBase::general_communication_error(const cl_application_error_lis
             }
          }
       }
-      sge_mutex_unlock("general_communication_error_mutex",
-                       __func__, __LINE__, &general_communication_error_mutex);
+      error_lock.unlock();
    }
    DRETURN_VOID;
 }
 
+/**
+ * @brief Flush the commlib log list into the logging of this component
+ *
+ * Writes every entry of the list through the logging macros if the log level allows it, otherwise to stdout,
+ * and removes it from the list. The list is locked while it is flushed.
+ *
+ * @param list_p the commlib log list
+ * @return CL_RETVAL_OK on success, CL_RETVAL_LOG_NO_LOGLIST if @p list_p is nullptr, otherwise the error of
+ *         locking or unlocking the list
+ */
 int
 ocs::gdi::ClientBase::log_flush_func(cl_raw_list_t *list_p) {
    DENTER(COMMD_LAYER);
@@ -286,8 +296,9 @@ ocs::gdi::ClientBase::log_flush_func(cl_raw_list_t *list_p) {
       DRETURN(CL_RETVAL_LOG_NO_LOGLIST);
    }
 
-   if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-      DRETURN(ret_val);
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      DRETURN(list_lock.error());
    }
 
    cl_log_list_elem_t *elem = cl_log_list_get_first_elem(list_p);
@@ -335,35 +346,30 @@ ocs::gdi::ClientBase::log_flush_func(cl_raw_list_t *list_p) {
       elem = cl_log_list_get_first_elem(list_p);
    }
 
-   if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
+   if ((ret_val = list_lock.unlock()) != CL_RETVAL_OK) {
       DRETURN(ret_val);
    }
    DRETURN(CL_RETVAL_OK);
 }
 
 /**
- * @brief Return gdi error flag state
+ * @brief Ask whether a particular communication error has occurred
  *
- * This function returns the error flag for the specified error type
+ * Returns the error flag that #general_communication_error recorded for the given error type.
  *
- * @return true: error has occured, false: error never occured
+ * @param progid the component asking; qmaster and execd never report SGE_COM_ENDPOINT_NOT_UNIQUE
+ * @param error_type which error to ask about
+ * @param reset_error_flag true to clear the flag while reading it
+ * @return true when that error has occurred since it was last cleared
  *
  * @note MT-NOTE: sge_get_com_error_flag() is MT safe
  *
  * @see #general_communication_error
  */
-/**
- * @brief Ask whether a particular communication error has occurred
- *
- * @param progid the component asking
- * @param error_type which error to ask about
- * @param reset_error_flag true to clear the flag while reading it
- * @return true when that error has occurred since it was last cleared
- */
 bool ocs::gdi::ClientBase::sge_get_com_error_flag(uint32_t progid, sge_gdi_stored_com_error_t error_type, bool reset_error_flag) {
    DENTER(GDI_LAYER);
    bool ret_val = false;
-   sge_mutex_lock("general_communication_error_mutex", __func__, __LINE__, &general_communication_error_mutex);
+   ocs::uti::ScopedMutex error_lock("general_communication_error_mutex", &general_communication_error_mutex);
 
    /*
     * never add a default case for that switch, because of compiler warnings
@@ -397,7 +403,7 @@ bool ocs::gdi::ClientBase::sge_get_com_error_flag(uint32_t progid, sge_gdi_store
          }
       }
    }
-   sge_mutex_unlock("general_communication_error_mutex", __func__, __LINE__, &general_communication_error_mutex);
+   error_lock.unlock();
    DRETURN(ret_val);
 }
 

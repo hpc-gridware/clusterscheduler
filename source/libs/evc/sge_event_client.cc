@@ -38,6 +38,7 @@
 #include <optional>
 #include <utility>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_cond.h"
 #include "uti/sge_error_class.h"
 #include "uti/sge_log.h"
@@ -596,6 +597,7 @@ void sge_evc_class_destroy(sge_evc_class_t **pst) {
 
 /**
  * @brief Free the state of an event client: wake up the threads waiting on it, the new events and the client
+ *
  * @param sge_evc the state; nullptr afterwards. A null holder or state frees nothing
  */
 static void sge_evc_destroy(sge_evc_t **sge_evc) {
@@ -608,9 +610,9 @@ static void sge_evc_destroy(sge_evc_t **sge_evc) {
    /*
    ** signal all threads waiting on condition before destroy
    */
-   pthread_mutex_lock(&((*sge_evc)->event_control.mutex));
+   ocs::uti::ScopedMutex control_lock("event_control_mutex", &((*sge_evc)->event_control.mutex));
    pthread_cond_broadcast(&((*sge_evc)->event_control.cond_var));
-   pthread_mutex_unlock(&((*sge_evc)->event_control.mutex));
+   control_lock.unlock();
 
    pthread_cond_destroy(&((*sge_evc)->event_control.cond_var));
    pthread_mutex_destroy(&((*sge_evc)->event_control.mutex));
@@ -965,7 +967,7 @@ ec2_deregister_local(sge_evc_class_t *thiz) {
          DRETURN(false);
       }
 
-      sge_mutex_lock("event_control_mutex", __func__, __LINE__, &(evco->mutex));
+      ocs::uti::ScopedMutex control_lock("event_control_mutex", &(evco->mutex));
 
       evco->exit = true;
 
@@ -978,7 +980,7 @@ ec2_deregister_local(sge_evc_class_t *thiz) {
       printf("EVENT_CLIENT %d has been signaled at %s\n", thiz->ec_get_id(thiz), sge_ctime64(sge_get_gmt64(), &dsbuf));
       }
 #endif
-      sge_mutex_unlock("event_control_mutex", __func__, __LINE__, &(evco->mutex));
+      control_lock.unlock();
 
       if (id != 0 && evc_local && evc_local->remove_func) {
          evc_local->remove_func(id);
@@ -2683,7 +2685,7 @@ static bool ec2_get_local(sge_evc_class_t *thiz, ocs::tom::ListData **elist, boo
       thiz->ec_register(thiz, exit_on_qmaster_down, nullptr);
    }
 
-   sge_mutex_lock("evco_event_thread_cond_mutex", __func__, __LINE__, &(evco->mutex));
+   ocs::uti::ScopedMutex control_lock("evco_event_thread_cond_mutex", &(evco->mutex));
 
    uint64_t current_time = sge_get_gmt64();
    uint64_t timeout = sge_gmt32_to_gmt64(EC_TIMEOUT_S);
@@ -2692,7 +2694,7 @@ static bool ec2_get_local(sge_evc_class_t *thiz, ocs::tom::ListData **elist, boo
 #ifdef EVC_DEBUG
 printf("EVENT_CLIENT %d beginning to wait at %s\n", thiz->ec_get_id(thiz), sge_ctime64(sge_get_gmt64(), &ds_buffer));
 #endif
-      ocs::uti::condition_timedwait(&(evco->cond_var), &(evco->mutex), EC_TIMEOUT_S);
+      ocs::uti::cond_timedwait(&(evco->cond_var), control_lock, EC_TIMEOUT_S);
 #ifdef EVC_DEBUG
 printf("EVENT_CLIENT %d ends to wait at %s\n", thiz->ec_get_id(thiz), sge_ctime64(sge_get_gmt64(), &ds_buffer));
 #endif
@@ -2706,8 +2708,7 @@ printf("EVENT_CLIENT %d ends to wait at %s\n", thiz->ec_get_id(thiz), sge_ctime6
    DPRINTF("EVENT_CLIENT id=%d TAKES FROM EVENT QUEUE at %s\n", thiz->ec_get_id(thiz),
            sge_ctime64(sge_get_gmt64(), &ds_buffer));
 
-   sge_mutex_unlock("evco_event_thread_cond_mutex", __func__, __LINE__,
-                    &(evco->mutex));
+   control_lock.unlock();
 
    thiz->ec_ack(thiz);
    thiz->ec_set_busy(thiz, 1);
@@ -2779,7 +2780,7 @@ ec2_signal_local(sge_evc_class_t *thiz, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
    const auto report_events = report.get_as<REP_list, ocs::tom::ET>();
    int num_events = static_cast<int>(report_events.size());
    if (num_events > 0) {
-      sge_mutex_lock("event_control_mutex", __func__, __LINE__, &(evco->mutex));
+      ocs::uti::ScopedMutex control_lock("event_control_mutex", &(evco->mutex));
       // the event list of an event report holds events (ET), adopted checked
       auto report_list =
          ocs::tom::adopt<ocs::tom::ET>(report.exchange<REP_list>(ocs::tom::ListPtr<ocs::tom::ET>{}));
@@ -2799,7 +2800,7 @@ DSTRING_STATIC(dsbuf, 64);
 printf("EVENT_CLIENT %d has been signaled at %s\n", thiz->ec_get_id(thiz), sge_ctime64(sge_get_gmt64(), &dsbuf));
 }
 #endif
-      sge_mutex_unlock("event_control_mutex", __func__, __LINE__, &(evco->mutex));
+      control_lock.unlock();
    }
 
    DRETURN(num_events);
@@ -2851,9 +2852,9 @@ ec2_evco_triggered(sge_evc_class_t *thiz) {
    if (evco == nullptr) {
       DRETURN(false);
    }
-   sge_mutex_lock("event_control_mutex", __func__, __LINE__, &(evco->mutex));
+   ocs::uti::ScopedMutex control_lock("event_control_mutex", &(evco->mutex));
    bool ret = evco->triggered;
-   sge_mutex_unlock("event_control_mutex", __func__, __LINE__, &(evco->mutex));
+   control_lock.unlock();
 
    DRETURN(ret);
 }
@@ -2874,9 +2875,9 @@ ec2_evco_exit(sge_evc_class_t *thiz) {
    if (evco == nullptr) {
       DRETURN(false);
    }
-   sge_mutex_lock("event_control_mutex", __func__, __LINE__, &(evco->mutex));
+   ocs::uti::ScopedMutex control_lock("event_control_mutex", &(evco->mutex));
    bool ret = evco->exit;
-   sge_mutex_unlock("event_control_mutex", __func__, __LINE__, &(evco->mutex));
+   control_lock.unlock();
 
    DRETURN(ret);
 }

@@ -27,6 +27,7 @@
 #include <cinttypes>
 #include <memory>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_cond.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -246,6 +247,8 @@ ocs::gdi::Packet::create_multi_answer(ocs::tom::ListPtr<ocs::tom::MA> &malp) {
  * they call this function to wait that they can access the packet
  * structure again.
  *
+ * The wait is repeated every CLIENT_WAIT_TIME_S seconds until the packet is marked as handled.
+ *
  * @note MT-NOTE: wait_till_handled() is MT safe
  *
  * @see `sge_gdi_packet_queue_wait_for_new_packet()`, `sge_gdi_packet_queue_store_notify()`, #broadcast_that_handled, #get_is_handled
@@ -254,14 +257,14 @@ void
 ocs::gdi::Packet::wait_till_handled() {
    DENTER(TOP_LAYER);
 
-   sge_mutex_lock(GDI_PACKET_MUTEX, __func__, __LINE__, &mutex);
+   ocs::uti::ScopedMutex packet_lock(GDI_PACKET_MUTEX, &mutex);
 
    while (!is_handled) {
       DPRINTF("waiting for packet to be handling by worker\n");
-      uti::condition_timedwait(&cond, &mutex, CLIENT_WAIT_TIME_S);
+      ocs::uti::cond_timedwait(&cond, packet_lock, CLIENT_WAIT_TIME_S);
    }
 
-   sge_mutex_unlock(GDI_PACKET_MUTEX, __func__, __LINE__, &mutex);
+   packet_lock.unlock();
 
    DPRINTF("got signal that packet is handled\n");
 
@@ -278,7 +281,7 @@ ocs::gdi::Packet::wait_till_handled() {
  * ocs::gdi::Client::sge_gdi_packet_wait_till_handled() might block when it is called
  * afterwards.
  *
- * @return true    packet was already handled by a worker false   packet is not done.
+ * @return true if the packet was already handled by a worker, false if it is not done yet
  *
  * @note MT-NOTE: ocs::gdi::Client::sge_gdi_packet_is_handled() is MT safe
  *
@@ -287,20 +290,27 @@ ocs::gdi::Packet::wait_till_handled() {
 bool
 ocs::gdi::Packet::get_is_handled() {
    DENTER(TOP_LAYER);
-   sge_mutex_lock(GDI_PACKET_MUTEX, __func__, __LINE__, &mutex);
+   ocs::uti::ScopedMutex packet_lock(GDI_PACKET_MUTEX, &mutex);
    bool ret = is_handled;
-   sge_mutex_unlock(GDI_PACKET_MUTEX, __func__, __LINE__, &mutex);
+   packet_lock.unlock();
    DRETURN(ret);
 }
 
+/**
+ * @brief Marks the packet as handled and wakes up all threads waiting for it
+ *
+ * Counterpart of #wait_till_handled, called by the worker thread that finished the packet.
+ *
+ * @note MT-NOTE: broadcast_that_handled() is MT safe
+ */
 void ocs::gdi::Packet::broadcast_that_handled() {
    DENTER(TOP_LAYER);
 
-   sge_mutex_lock(GDI_PACKET_MUTEX, __func__, __LINE__, &mutex);
+   ocs::uti::ScopedMutex packet_lock(GDI_PACKET_MUTEX, &mutex);
    is_handled = true;
    DPRINTF("broadcast that packet is handled\n");
    pthread_cond_broadcast(&cond);
-   sge_mutex_unlock(GDI_PACKET_MUTEX, __func__, __LINE__, &mutex);
+   packet_lock.unlock();
 
    DRETURN_VOID;
 }

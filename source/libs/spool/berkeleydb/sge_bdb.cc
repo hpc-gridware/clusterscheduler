@@ -183,11 +183,14 @@ bool spool_berkeleydb_create_environment(ocs::tom::ListPtr<ocs::tom::AN> *answer
       ret = false;
    }
 
+   // set when the info structure is locked below, which happens only if ret is still true here
+   bool info_locked = false;
    if (ret) {
       /* we have to lock the info structure, as multiple threads might try
        * to open the env in parallel.
        */
-      bdb_lock_info(info);
+      bdb_lock_info(info); // OCS_RAW_LOCK: bdb_info has no guard, released below if info_locked
+      info_locked = true;
 
       /* check, if env has been initialized in the meantime */
       env = bdb_get_env(info);
@@ -335,8 +338,10 @@ bool spool_berkeleydb_create_environment(ocs::tom::ListPtr<ocs::tom::AN> *answer
       }
    }
 
-   /* now unlock the info structure */
-   bdb_unlock_info(info);
+   /* now unlock the info structure, if it was locked above */
+   if (info_locked) {
+      bdb_unlock_info(info);
+   }
 
    DRETURN(ret);
 }
@@ -364,7 +369,7 @@ bool spool_berkeleydb_open_database(ocs::tom::ListPtr<ocs::tom::AN> *answer_list
       /* we have to lock info, as multiple threads might try to (re)open
        * the database connection in parallel 
        */
-      bdb_lock_info(info);
+      bdb_lock_info(info); // OCS_RAW_LOCK: the bdb_info mutex is opaque and has no guard yet
        
       env = bdb_get_env(info);
 
@@ -479,7 +484,7 @@ bool spool_berkeleydb_close_database(ocs::tom::ListPtr<ocs::tom::AN> *answer_lis
    dbname = bdb_get_dbname(info, &dbname_dstring);
 
    /* lock the database info, multiple threads might try to close it */
-   bdb_lock_info(info);
+   bdb_lock_info(info); // OCS_RAW_LOCK: the bdb_info mutex is opaque and has no guard yet
    env = bdb_get_env(info);
    if (env == nullptr) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 

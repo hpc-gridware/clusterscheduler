@@ -45,6 +45,7 @@
 #include <cstring>
 #include <pthread.h>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_rmon_macros.h"
@@ -481,7 +482,7 @@ void print_hdr(dstring *out, const format_t *format) {
 
    int i;
 
-   sge_mutex_lock("sharetree_printing", __func__, __LINE__, &mtx);
+   ocs::uti::ScopedMutex print_lock("sharetree_printing", &mtx);
    
    if (format->field_names) {
       struct saved_vars_s *context = nullptr;
@@ -508,7 +509,7 @@ void print_hdr(dstring *out, const format_t *format) {
    sge_dstring_sprintf_append(out, "%s", format->line_delim);
    sge_dstring_sprintf_append(out, "%s", format->rec_delim);
 
-   sge_mutex_unlock("sharetree_printing", __func__, __LINE__, &mtx);
+   print_lock.unlock();
    DRETURN_VOID;
 }
 
@@ -567,7 +568,7 @@ void sge_sharetree_print(dstring *out, rapidjson::StringBuffer *jsonBuffer,
     * The sharetree calculation and output uses lots of global variables
     * Better control access to them through a mutex.
     */
-   sge_mutex_lock("sharetree_printing", __func__, __LINE__, &mtx);
+   ocs::uti::ScopedMutex print_lock("sharetree_printing", &mtx);
 
    auto root = sharetree->front();
 
@@ -582,7 +583,7 @@ void sge_sharetree_print(dstring *out, rapidjson::StringBuffer *jsonBuffer,
    print_nodes(out, jsonBuffer, root, ocs::tom::ConstElement<ocs::tom::STN>(), ocs::tom::ConstElement<ocs::tom::PR>(),
                users, projects, group_nodes, names, format, "");
 
-   sge_mutex_unlock("sharetree_printing", __func__, __LINE__, &mtx);
+   print_lock.unlock();
 
    // the owning handle frees our sharetree copy
    DRETURN_VOID;
