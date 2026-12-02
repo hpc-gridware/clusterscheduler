@@ -167,17 +167,11 @@ qconf_purge_from_procedure(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monit
       fields.push_back(CQ_hostlist);
    }
 
-   // the reduction is given at run time by the fields that lost an entry
+   // the reduction is given at run time by the fields that lost an entry; a reduced copy that cannot be made
+   // (no memory) throws, and the exception net of the GDI task answers the request with the error - nothing has
+   // been written up to here, the purge worked on a copy
    const auto what = ocs::tom::what<ocs::tom::CQ>(fields);
-   ocs::tom::ElementPtr<ocs::tom::CQ> reduced;
-   try {
-      reduced = copy->select(what, ocs::tom::Hashing::Off);
-   } catch (const ocs::RuntimeException &) {
-      // no memory (ListCoreError, an ocs::RuntimeException): no reduced copy, as lSelectElemPack() gave none; a
-      // worker thread must not see the exception
-   } catch (const ocs::tom::FieldException &) {
-      // no reduced copy, as lSelectElemPack() gave none; a worker thread must not see the exception
-   }
+   auto reduced = copy->select(what, ocs::tom::Hashing::Off);
    copy.reset();
 
    // the on_success hook of cluster queues leaves nothing for after the request

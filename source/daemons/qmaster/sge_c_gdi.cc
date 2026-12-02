@@ -39,17 +39,23 @@
 #include <cstring>
 #include <cstdlib>
 #include <cerrno>
+#include <exception>
 #include <sstream>
 #include <memory>
 #include <string>
 #include <type_traits>
 #include <utility>
 
+#include "uti/ocs_Exception.h"
+#include "uti/ocs_TerminationManager.h"
+#include "uti/ocs_ScopedLock.h"
+#include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "tom/ocs_Types.h"
 
+#include "sgeobj/ocs_AnswerException.h"
 #include "sgeobj/ocs_AutoAddHosts.h"
 #include "sgeobj/sge_object.h"
 #include "sgeobj/ocs_DataStore.h"
@@ -295,6 +301,160 @@ void sge_clean_lists() {
 
 }
 
+/** @brief How the exception net of a GDI task classifies what it caught */
+enum class OcsGdiTaskFailure {
+   RUNTIME, ///< an ocs::RuntimeException: an error the code has to expect, e.g. no memory, input it cannot parse
+   LOGIC,   ///< an ocs::LogicException, e.g. an ocs::tom::FieldException: a programming error
+   OTHER    ///< any other std::exception
+};
+
+/** @brief The locks a thread holds, as far as debug builds book them */
+struct OcsGdiTaskLocks {
+   uint32_t rw_mask{0}; ///< bit n set if the thread holds qmaster lock n in either mode
+   int mutexes{0};      ///< the mutexes the thread holds through sge_mutex_lock() and ocs::uti::ScopedMutex
+};
+
+#if defined(ENABLE_DEBUG_CHECKS)
+/**
+ * @brief The qmaster locks and the mutexes the calling thread holds
+ *
+ * Only in builds with ENABLE_DEBUG_CHECKS, where sge_lock.cc books the
+ * qmaster locks and sge_mutex.cc the mutexes per thread. Raw
+ * pthread_mutex_lock() calls are not counted.
+ *
+ * @return the qmaster locks as a bit mask and the number of mutexes held
+ */
+static OcsGdiTaskLocks
+ocs_gdi_task_locks_held() {
+   DENTER(TOP_LAYER);
+   OcsGdiTaskLocks held;
+   for (int i = 0; i < NUM_OF_LOCK_TYPES; ++i) {
+      if (ocs_lock_is_held(static_cast<sge_locktype_t>(i))) {
+         held.rw_mask |= (1U << i);
+      }
+   }
+   held.mutexes = ocs::uti::mutexes_held();
+   DRETURN(held);
+}
+#endif
+
+/**
+ * @brief Answer a GDI task whose handling ended in an exception
+ *
+ * Logs the exception with the command and target of the task and adds an
+ * error answer to the task, so the client gets an answer and qmaster goes on
+ * with the next task. A data list that references a master list for the
+ * postponed selection is dropped: the selection must not run after a failure.
+ *
+ * Debug builds check that the exception left no qmaster lock and no more
+ * mutexes held than the thread held before the task began, and abort if it
+ * did: such a lock was taken without a guard in code that is not exception
+ * safe, and it would block every other thread for good. Use
+ * ocs::uti::ScopedLock or ocs::uti::ScopedMutex there.
+ *
+ * @param packet       the client request
+ * @param task         the GDI task that failed; its answer list receives the error
+ * @param failure      what kind of exception was caught
+ * @param message      the message of the exception
+ * @param answers      the answer list an ocs::AnswerException carried, added to the task instead of the message;
+ *                     an empty handle if there is none
+ * @param locks_before the locks the thread held when the task began, see ocs_gdi_task_locks_held(); none in
+ *                     builds without ENABLE_DEBUG_CHECKS
+ */
+static void
+ocs_gdi_task_failed(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const OcsGdiTaskFailure failure,
+                    const char *message, ocs::tom::ListPtr<ocs::tom::AN> &&answers,
+                    [[maybe_unused]] const OcsGdiTaskLocks &locks_before) {
+   DENTER(TOP_LAYER);
+   ocs::tom::ListPtr<ocs::tom::AN> carried = std::move(answers);
+
+   const std::string command = ocs::gdi::to_string(task->command);
+   const std::string target = ocs::gdi::to_string(task->target);
+   if (message == nullptr) {
+      message = "";
+   }
+   if (failure == OcsGdiTaskFailure::RUNTIME) {
+      ERROR(MSG_QMASTER_TASKEXCEPTION_SSSSS, command.c_str(), target.c_str(), packet->user, packet->host, message);
+   } else {
+      CRITICAL(MSG_QMASTER_TASKEXCEPTION_SSSSS, command.c_str(), target.c_str(), packet->user, packet->host,
+               message);
+   }
+   if (carried) {
+      answer_list_append_list(&(task->answer_list), &carried);
+   } else {
+      answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+   }
+
+   if (task->do_select_pack_simultaneous) {
+      // data_list references a master list, it is not freed
+      task->do_select_pack_simultaneous = false;
+      task->data_list = nullptr;
+   }
+
+#if defined(ENABLE_DEBUG_CHECKS)
+   const OcsGdiTaskLocks held = ocs_gdi_task_locks_held();
+   if (const uint32_t leaked = held.rw_mask & ~locks_before.rw_mask; leaked != 0 ||
+                                                                       held.mutexes > locks_before.mutexes) {
+      CRITICAL("GDI task %s %s left locks held after an exception (qmaster locks 0x%x, mutexes %d before, %d after)",
+               command.c_str(), target.c_str(), leaked, locks_before.mutexes, held.mutexes);
+      ocs::TerminationManager::trigger_abort();
+   }
+#endif
+   DRETURN_VOID;
+}
+
+/**
+ * @brief The exception net of one GDI task: run its handling, and answer the task if it throws
+ *
+ * Request data (objects, condition, selection) come from clients. Before
+ * this net an exception escaping a listener, reader or worker thread
+ * terminated qmaster, so code on request paths had to take a soft path
+ * instead of throwing. Now typed code handling a task may throw: the
+ * exception is logged, the task gets an error answer (STATUS_EUNKNOWN, the
+ * message; the answers an ocs::AnswerException carries instead) and qmaster
+ * goes on with the next task of the request.
+ *
+ * Caught are ocs::AnswerException, ocs::RuntimeException, ocs::LogicException
+ * (ocs::tom::FieldException included) and, as last resort, std::exception.
+ * Nothing else is caught: in particular not the forced unwinding of a thread
+ * that is cancelled, which must not be swallowed.
+ *
+ * The net does not roll back: what the task changed before the throw stays
+ * changed, as for a task that fails half way today (e.g. in a multi-object
+ * request the objects before the failing one are added). The locks the
+ * caller holds around the task are not touched; locks taken inside the
+ * handling must be exception safe (ocs::uti::ScopedLock, ocs::uti::ScopedMutex), see ocs_gdi_task_failed().
+ *
+ * @tparam Handler a callable without arguments
+ * @param packet the client request
+ * @param task   the GDI task being handled
+ * @param handle the handling of the task
+ * @return true if the handling ended normally, false if it threw and the task was answered with the error
+ */
+template <typename Handler>
+static bool
+ocs_gdi_task_net(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, Handler &&handle) {
+   DENTER(TOP_LAYER);
+#if defined(ENABLE_DEBUG_CHECKS)
+   const OcsGdiTaskLocks locks_before = ocs_gdi_task_locks_held();
+#else
+   const OcsGdiTaskLocks locks_before;
+#endif
+   try {
+      handle();
+      DRETURN(true);
+   } catch (ocs::AnswerException &e) {
+      ocs_gdi_task_failed(packet, task, OcsGdiTaskFailure::RUNTIME, e.what(), e.take_answer_list(), locks_before);
+   } catch (const ocs::RuntimeException &e) {
+      ocs_gdi_task_failed(packet, task, OcsGdiTaskFailure::RUNTIME, e.what(), {}, locks_before);
+   } catch (const ocs::LogicException &e) {
+      ocs_gdi_task_failed(packet, task, OcsGdiTaskFailure::LOGIC, e.what(), {}, locks_before);
+   } catch (const std::exception &e) {
+      ocs_gdi_task_failed(packet, task, OcsGdiTaskFailure::OTHER, e.what(), {}, locks_before);
+   }
+   DRETURN(false);
+}
+
 /** @brief Handle the part of a request that the listener thread can do alone
  *
  * A read-only request that can be answered from the listener's own view never
@@ -328,21 +488,23 @@ sge_c_gdi_process_in_listener(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
    DPRINTF("GDI %s %s (%s/%s) (%s/%d/%s/%d)\n", operation_name, target_name, packet->host, packet->commproc,
            packet->user, (int) packet->uid, packet->group, (int) packet->gid);
 
+   // each handler runs under the exception net of the task: a task that throws is answered with the error, the
+   // caller's LOCK_LISTENER is released by the caller as for any other task
    sge_pack_buffer *pb = &(packet->pb);
    switch (operation) {
       case ocs::gdi::Command::TRIGGER:
          MONITOR_LIS_GDI_TRIG(monitor);
-         sge_c_gdi_trigger_in_listener(packet, task, monitor);
+         ocs_gdi_task_net(packet, task, [&] { sge_c_gdi_trigger_in_listener(packet, task, monitor); });
          packet->pack_task(task, answer_list, pb, has_next);
          DRETURN(true);
       case ocs::gdi::Command::PERMCHECK:
          MONITOR_LIS_GDI_PERM(monitor);
-         sge_c_gdi_permcheck(packet, task, monitor);
+         ocs_gdi_task_net(packet, task, [&] { sge_c_gdi_permcheck(packet, task, monitor); });
          packet->pack_task(task, answer_list, pb, has_next);
          DRETURN(true);
       case ocs::gdi::Command::GET:
          MONITOR_LIS_GDI_GET(monitor);
-         sge_c_gdi_get_in_listener(ao, packet, task, monitor);
+         ocs_gdi_task_net(packet, task, [&] { sge_c_gdi_get_in_listener(ao, packet, task, monitor); });
          packet->pack_task(task, answer_list, pb, has_next);
          DRETURN(true);
       default:
@@ -353,28 +515,15 @@ sge_c_gdi_process_in_listener(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
    DRETURN(false);
 }
 
-/** @brief May this client execute this request at all?
+/** @brief May this client execute this request at all? The checks without the exception net
  *
  * @param packet the client request
  * @param task the GDI task being answered
  * @return true when the request is permitted
- *
- * @note MT-NOTE: sge_c_gdi_check_execution_permission() is NOT MT safe on its own.
- *
- *       CS-2633. The checks below resolve the reserved manager/operator usersets
- *       and the reserved @admin_hosts/@submit_hosts host groups in the data store
- *       of the calling thread. The mirror thread of that store removes and frees
- *       elements while merging events, so THE CALLER MUST HOLD THE READ LOCK of
- *       the store it is bound to - LOCK_LISTENER in the listener threads.
- *
- *       Do not move the lock in here. The helpers this dispatches to are also
- *       reached from sge_c_gdi_get_in_listener(), which already runs under that
- *       lock. LOCK_LISTENER is a FIFO reader/writer lock (sge_lock_fifo.cc) in
- *       which a reader queues as soon as a writer is waiting, so acquiring it
- *       recursively deadlocks the thread against the mirror.
+ * @see sge_c_gdi_check_execution_permission(), which runs this under the exception net of the task
  */
-bool
-sge_c_gdi_check_execution_permission(ocs::gdi::Packet *packet, ocs::gdi::Task *task) {
+static bool
+ocs_gdi_check_execution_permission(ocs::gdi::Packet *packet, ocs::gdi::Task *task) {
    DENTER(TOP_LAYER);
 
    switch (const ocs::gdi::Command cmd = task->command) {
@@ -434,6 +583,39 @@ sge_c_gdi_check_execution_permission(ocs::gdi::Packet *packet, ocs::gdi::Task *t
    DRETURN(true);
 }
 
+/** @brief May this client execute this request at all?
+ *
+ * Runs the checks under the exception net of the task (see ocs_gdi_task_net()):
+ * a check that throws refuses the request, with the error in the answer list
+ * of the task.
+ *
+ * @param packet the client request
+ * @param task the GDI task being answered
+ * @return true when the request is permitted
+ *
+ * @note MT-NOTE: sge_c_gdi_check_execution_permission() is NOT MT safe on its own.
+ *
+ *       CS-2633. The checks below resolve the reserved manager/operator usersets
+ *       and the reserved @admin_hosts/@submit_hosts host groups in the data store
+ *       of the calling thread. The mirror thread of that store removes and frees
+ *       elements while merging events, so THE CALLER MUST HOLD THE READ LOCK of
+ *       the store it is bound to - LOCK_LISTENER in the listener threads.
+ *
+ *       Do not move the lock in here. The helpers this dispatches to are also
+ *       reached from sge_c_gdi_get_in_listener(), which already runs under that
+ *       lock. LOCK_LISTENER is a FIFO reader/writer lock (sge_lock_fifo.cc) in
+ *       which a reader queues as soon as a writer is waiting, so acquiring it
+ *       recursively deadlocks the thread against the mirror.
+ */
+bool
+sge_c_gdi_check_execution_permission(ocs::gdi::Packet *packet, ocs::gdi::Task *task) {
+   DENTER(TOP_LAYER);
+   // a check that throws leaves it false: the request is refused (fail closed)
+   bool permitted = false;
+   ocs_gdi_task_net(packet, task, [&] { permitted = ocs_gdi_check_execution_permission(packet, task); });
+   DRETURN(permitted);
+}
+
 /* ------------------------------------------------------------ */
 /** @brief Handle a request that needs a worker thread
  * @param packet the client request
@@ -464,55 +646,61 @@ sge_c_gdi_process_in_worker(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
    DPRINTF("GDI %s %s (%s/%s) (%s/%d/%s/%d)\n", operation_name, target_name, packet->host, packet->commproc,
            packet->user, (int) packet->uid, packet->group, (int) packet->gid);
 
+   // The handling runs under the exception net of the task: a task that throws is answered with the error and
+   // the request goes on with the next task. The caller holds LOCK_GLOBAL or LOCK_READER around all tasks and
+   // releases it as for any other task; sge_commit() after the task loop commits the events of what the failed
+   // task changed before the throw.
    sge_pack_buffer *pb = &(packet->pb);
-   switch (command) {
-      case ocs::gdi::Command::GET:
-         MONITOR_GDI_GET(monitor);
-         sge_c_gdi_get_in_worker(ao, packet, task, monitor);
-         break;
-      case ocs::gdi::Command::ADD:
-         MONITOR_GDI_ADD(monitor);
-         sge_c_gdi_add(packet, task, ao, command, sub_command, monitor);
-         break;
-      case ocs::gdi::Command::DEL:
-         MONITOR_GDI_DEL(monitor);
-         sge_c_gdi_del(packet, task, command, sub_command, monitor);
-         break;
-      case ocs::gdi::Command::MOD:
-         MONITOR_GDI_MOD(monitor);
-         sge_c_gdi_mod(ao, packet, task, command, sub_command, monitor);
-         break;
-      case ocs::gdi::Command::COPY:
-         MONITOR_GDI_CP(monitor);
-         sge_c_gdi_copy(ao, packet, task, sub_command, monitor);
-         break;
-      case ocs::gdi::Command::TRIGGER:
-         MONITOR_GDI_TRIG(monitor);
-         sge_c_gdi_trigger_in_worker(packet, task, monitor);
-         break;
-      case ocs::gdi::Command::PERMCHECK:
-         MONITOR_GDI_PERM(monitor);
-         sge_c_gdi_permcheck(packet, task, monitor);
-         break;
-      // The two procedure commands share a dispatch, which refuses a procedure
-      // whose entry declares the other one, but they are counted apart: a read
-      // is served from a reader thread, a modification serialises the daemon
-      // under the global write lock.
-      // @todo CS-1913 the remaining monitoring work for procedures is the
-      //       per-procedure breakdown and timing; the two request counters are
-      //       in place since CS-2822.
-      case ocs::gdi::Command::GET_PROCEDURE:
-         MONITOR_GDI_PROC_GET(monitor);
-         sge_c_gdi_procedure(ao, packet, task, command, sub_command, monitor);
-         break;
-      case ocs::gdi::Command::MOD_PROCEDURE:
-         MONITOR_GDI_PROC_MOD(monitor);
-         sge_c_gdi_procedure(ao, packet, task, command, sub_command, monitor);
-         break;
-      default:
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_SGETEXT_UNKNOWNOP);
-         answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
-   }
+   ocs_gdi_task_net(packet, task, [&] {
+      switch (command) {
+         case ocs::gdi::Command::GET:
+            MONITOR_GDI_GET(monitor);
+            sge_c_gdi_get_in_worker(ao, packet, task, monitor);
+            break;
+         case ocs::gdi::Command::ADD:
+            MONITOR_GDI_ADD(monitor);
+            sge_c_gdi_add(packet, task, ao, command, sub_command, monitor);
+            break;
+         case ocs::gdi::Command::DEL:
+            MONITOR_GDI_DEL(monitor);
+            sge_c_gdi_del(packet, task, command, sub_command, monitor);
+            break;
+         case ocs::gdi::Command::MOD:
+            MONITOR_GDI_MOD(monitor);
+            sge_c_gdi_mod(ao, packet, task, command, sub_command, monitor);
+            break;
+         case ocs::gdi::Command::COPY:
+            MONITOR_GDI_CP(monitor);
+            sge_c_gdi_copy(ao, packet, task, sub_command, monitor);
+            break;
+         case ocs::gdi::Command::TRIGGER:
+            MONITOR_GDI_TRIG(monitor);
+            sge_c_gdi_trigger_in_worker(packet, task, monitor);
+            break;
+         case ocs::gdi::Command::PERMCHECK:
+            MONITOR_GDI_PERM(monitor);
+            sge_c_gdi_permcheck(packet, task, monitor);
+            break;
+         // The two procedure commands share a dispatch, which refuses a procedure
+         // whose entry declares the other one, but they are counted apart: a read
+         // is served from a reader thread, a modification serialises the daemon
+         // under the global write lock.
+         // @todo CS-1913 the remaining monitoring work for procedures is the
+         //       per-procedure breakdown and timing; the two request counters are
+         //       in place since CS-2822.
+         case ocs::gdi::Command::GET_PROCEDURE:
+            MONITOR_GDI_PROC_GET(monitor);
+            sge_c_gdi_procedure(ao, packet, task, command, sub_command, monitor);
+            break;
+         case ocs::gdi::Command::MOD_PROCEDURE:
+            MONITOR_GDI_PROC_MOD(monitor);
+            sge_c_gdi_procedure(ao, packet, task, command, sub_command, monitor);
+            break;
+         default:
+            snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_SGETEXT_UNKNOWNOP);
+            answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
+      }
+   });
 
    /*
     * CS-2753: bring @exec_hosts back in line with the execution host list, once
@@ -536,7 +724,8 @@ sge_c_gdi_process_in_worker(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
     */
    if (task->exec_hostgroup_out_of_sync) {
       task->exec_hostgroup_out_of_sync = false;
-      host_sync_exec_hostgroup(packet, task, monitor, true);
+      // under its own net: a task that threw after changing the execution host list is still followed
+      ocs_gdi_task_net(packet, task, [&] { host_sync_exec_hostgroup(packet, task, monitor, true); });
    }
 
    // send the response

@@ -178,33 +178,30 @@ namespace ocs {
 
    /** @brief Select from a master list for a server model, with the results lSelect() gave
     *
-    * The server models (`*ModelServer::fetch_data()`) run in a qmaster worker
-    * thread, where an exception that escapes terminates the daemon, and their
-    * views tell "no list" from an empty one. So unlike ConstList<T>::select()
-    * this gives an empty handle, not an empty list, when nothing is selected,
-    * and an empty handle instead of an exception when the selection fails
-    * (no memory, a field the source does not hold) - as lSelect() did. The
-    * result is named "", as the callers named it with lSelect().
+    * The views of the server models (`*ModelServer::fetch_data()`) tell "no
+    * list" from an empty one. So unlike ConstList<T>::select() this gives an
+    * empty handle, not an empty list, when nothing is selected, as lSelect()
+    * did. The result is named "", as the callers named it with lSelect().
+    *
+    * A selection that fails (no memory, a field the source does not hold)
+    * throws. The server models run in a qmaster worker or reader thread under
+    * the exception net of the GDI task (sge_c_gdi.cc), which answers the
+    * request with the error; before that net the failure gave an empty handle,
+    * because an exception escaping the thread terminated qmaster.
     *
     * @tparam T the object type
     * @param list the master list; an empty handle selects nothing
     * @param where the condition; an empty one selects every element
     * @param what the fields to copy
-    * @return the selection, an empty handle if nothing was selected or the selection failed
+    * @return the selection, an empty handle if nothing was selected
+    * @throw ocs::RuntimeException if there is no memory or a selected field is absent
+    * @throw ocs::tom::FieldException if @p what is empty
     */
    template <ocs::tom::ObjectType T>
    [[nodiscard]] ocs::tom::ListPtr<T> ocs_procedure_select(const ocs::tom::ConstList<T> list,
                                                            const ocs::tom::Where<T> &where,
                                                            const ocs::tom::What<T> &what) {
-      ocs::tom::ListPtr<T> selected;
-      try {
-         selected = list.select(where, what, "");
-      } catch (const ocs::RuntimeException &) {
-         // no memory: every allocation error of the list core is a ListCoreError, an ocs::RuntimeException
-         return {};
-      } catch (const ocs::tom::FieldException &) {
-         return {};
-      }
+      ocs::tom::ListPtr<T> selected = list.select(where, what, "");
       if (selected != nullptr && selected->empty()) {
          selected.reset();
       }

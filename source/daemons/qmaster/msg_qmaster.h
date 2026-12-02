@@ -484,6 +484,7 @@
 #define MSG_CONF_GOTINVALIDVALUEXASADMINUSER_S        _MESSAGE(33552, _("denied: got invalid value " SFQ " as admin_user"))
 #define MSG_CONF_CANTVERIFYADMINUSER_SS               _MESSAGE(34028, _("denied: can't verify admin_user " SFQ ": " SFN))
 #define MSG_HOST_FORGOTTENINHOSTCACHE_IS             _MESSAGE(34029, _("removed %d entries of host " SFQ " from the host name cache"))
+#define MSG_QMASTER_TASKEXCEPTION_SSSSS            _MESSAGE(34030, _("request " SFN " " SFN " of " SFN "@" SFN " failed with an internal error: " SFNMAX))
 #define MSG_QMASTER_REQUESTSELECTION_SSSS         _MESSAGE(34031, _("refused request of " SFN "@" SFN ": the condition or the field selection of " SFN " " SFN " does not fit the object type"))
 #define MSG_CONF_PARAMETERXINCONFIGURATION_SS         _MESSAGE(33553, _("denied: parameter " SFQ " in configuration: " SFQ))
 #define MSG_CONF_INFNOTALLOWEDFORATTRXINCONFLISTOFY_SS _MESSAGE(33554, _("infinity not allowed for attribute " SFQ " in configuration list of " SFQ))
