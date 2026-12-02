@@ -93,6 +93,10 @@ my %param = ();
 # values of the environment sent to this script
 my %env = ();
 
+# CS-3312: order of the sub-parameters of each list parameter as they were received, so that
+# writing a list back keeps it
+my %sub_order = ();
+
 
 ##########################################################################
 # functions
@@ -137,6 +141,7 @@ sub handle_command_begin {
       $handler{on_verify}->();
       %env = ();
       %param = ();
+      %sub_order = ();
    } else {
       jsv_send_error("JSV script got BEGIN command but is in state $state");
    }
@@ -145,7 +150,10 @@ sub handle_command_begin {
 {
    my %is_list_command = ();
    @is_list_command{
-      qw(ac e hold_jid hold_jid_ad i l_hard l_soft M m masterq o pe q q_hard q_soft S u)
+      # CS-3312: every list parameter the client or qmaster sends
+      qw(ac e hold_jid hold_jid_ad i M m masterq o S u
+         l_hard l_soft global_l_hard global_l_soft master_l_hard slave_l_hard
+         q_hard q_soft global_q_hard global_q_soft master_q_hard slave_q_hard)
    } = ();
 
 sub handle_command_param {
@@ -157,11 +165,14 @@ sub handle_command_param {
          # parse $val into hashref
          #   $val contains something like 'foo=bar,baz=blub' or 'foo,bar,baz'
          my %h;
+         my @order;
          for my $item (jsv_split_subparams($val)) {
             my ($k,$v) = split /=/, $item, 2;
+            push @order, $k unless exists $h{$k};
             $h{$k} = $v;
          }
          $param{$key} = { %h };
+         $sub_order{$key} = [ @order ];
       } else {
          $param{$key} = $val;
       }
@@ -293,14 +304,19 @@ sub jsv_get_param {
 }
 
 sub stringify {
-   my ($val) = @_;
+   my ($val, $key) = @_;
 
    if (ref $val eq 'HASH') {
       # stringify the hashref
       # { foo => 'bar', baz => 'boz' } gets stringified to 'foo=bar,baz=boz'
       # { foo => undef, baz => undef } gets stringified to 'foo,baz'
       # { foo => undef, baz => 'boz' } gets stringified to 'foo,baz=boz'
-      $val = join(',', map { my $v = $val->{$_}; (defined $v) ? "$_=$v" : "$_"} keys %$val);
+      # CS-3312: the sub-parameters keep the order they were received in, new ones follow
+      # in sorted order (a hash has no order of its own)
+      my @keys = grep { exists $val->{$_} } @{ $sub_order{$key // ''} || [] };
+      my %seen = map { $_ => 1 } @keys;
+      push @keys, sort grep { !$seen{$_} } keys %$val;
+      $val = join(',', map { my $v = $val->{$_}; (defined $v) ? "$_=$v" : "$_"} @keys);
    }
 
    return $val;
@@ -310,7 +326,7 @@ sub jsv_set_param {
    my ($key, $val) = @_;
    $param{$key} = $val;
 
-   $val = stringify($val);
+   $val = stringify($val, $key);
    jsv_send_command("PARAM $key $val");
 }
 
@@ -495,7 +511,9 @@ sub jsv_main {
 
       last if $cmd eq 'QUIT';
 
-      if (exists $handler{$cmd}) {
+      # CS-3312: only the protocol commands, written in capitals, are dispatched; the handler
+      # table also holds the callbacks on_start and on_verify
+      if ($cmd =~ /^[A-Z]+$/ && exists $handler{$cmd}) {
          $handler{$cmd}->(@arg);
       } else {
          jsv_send_error("JSV script got unknown command '$cmd'");
