@@ -508,7 +508,7 @@ jsv_del_env()
    __jsv_name="jsv_env_$1"
    __jsv_isdef=`__jsv_value_of "$__jsv_name"`
    if [ "$__jsv_isdef" != "$__jsv_undef" ]; then
-      eval "unset $__jsv_name" 
+      unset "$__jsv_name"
       jsv_send_command ENV DEL "$1" 
    fi
    unset __jsv_name
@@ -723,7 +723,8 @@ jsv_del_param()
    __jsv_name="jsv_param_$1"
    __jsv_isdef=`__jsv_value_of "$__jsv_name"`
    if [ "$__jsv_isdef" != "$__jsv_undef" ]; then
-      eval "unset \${$__jsv_name}" 
+      # CS-3307: unset the parameter itself, not the variables named in its value
+      unset "$__jsv_name"
       jsv_send_command PARAM "$1" ""
    fi
    unset __jsv_name
