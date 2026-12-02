@@ -2505,6 +2505,12 @@ jsv_field2switch_name(const int field_nm, const ocs::tom::ConstElement<ocs::tom:
       ret = "w";
    } else if (field_nm == JB_script_file) {
       ret = "CMDNAME";
+   } else if (field_nm == JB_job_args) {
+      // CS-3304: the job arguments are named like the JSV parameter CMDARGS, as the script is CMDNAME
+      ret = "CMDARGS";
+   } else if (field_nm == JB_ja_task_concurrency) {
+      // CS-3304: qalter -tc
+      ret = "tc";
    }
    DRETURN(ret);
 }
