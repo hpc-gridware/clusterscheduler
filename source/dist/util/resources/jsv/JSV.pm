@@ -190,7 +190,8 @@ sub jsv_split_subparams {
       if ($c eq '[') {
          $depth++;
       } elsif ($c eq ']') {
-         $depth--;
+         # CS-3305: like sge_centry.cc, an unmatched "]" never takes the depth below 0
+         $depth-- if $depth > 0;
       }
       if ($c eq ',' && $depth == 0) {
          push @tokens, $token;
