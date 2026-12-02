@@ -42,6 +42,7 @@
 #include <utility>
 #include <unistd.h>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -622,7 +623,7 @@ do_gdi_packet(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, monitoring_t *moni
       // The order LISTENER -> MASTER_CONF is safe: LOCK_LISTENER is acquired in
       // this file alone, so no configuration path can ever take the two the other
       // way round.
-      SGE_LOCK(LOCK_LISTENER, LOCK_READ);
+      ocs::uti::ScopedLock listener_lock(LOCK_LISTENER, LOCK_READ);
       if (!manop_is_manager(packet)) {
          ocs::RequestLimits& limits_instance = ocs::RequestLimits::get_instance();
          limits_instance.parse_from_config(&packet->tasks[0]->answer_list);
@@ -635,7 +636,7 @@ do_gdi_packet(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, monitoring_t *moni
             local_ret = false;
          }
       }
-      SGE_UNLOCK(LOCK_LISTENER, LOCK_READ);
+      listener_lock.unlock();
    }
 #endif
 
@@ -658,14 +659,14 @@ do_gdi_packet(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, monitoring_t *moni
       // which already runs under this lock further below. LOCK_LISTENER is a FIFO
       // lock (sge_lock_fifo.cc) where a reader queues as soon as a writer waits, so
       // taking it recursively deadlocks against the mirror thread.
-      SGE_LOCK(LOCK_LISTENER, LOCK_READ);
+      ocs::uti::ScopedLock listener_lock(LOCK_LISTENER, LOCK_READ);
       for (auto *task : packet->tasks) {
          local_ret = sge_c_gdi_check_execution_permission(packet, task);
          if (!local_ret) {
             break;
          }
       }
-      SGE_UNLOCK(LOCK_LISTENER, LOCK_READ);
+      listener_lock.unlock();
    }
 
    // handle errors that might have happened above and then exit
@@ -704,9 +705,9 @@ do_gdi_packet(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, monitoring_t *moni
    // and needs the same guard. Released again immediately: the LISTENER branch
    // below takes it for the execution itself, and the READER/GLOBAL branches must
    // not hold it while they hand the packet to a queue.
-   SGE_LOCK(LOCK_LISTENER, LOCK_READ);
+   ocs::uti::ScopedLock listener_lock(LOCK_LISTENER, LOCK_READ);
    const ocs::DataStore::Id ds_type = get_gdi_executor_ds(packet);
-   SGE_UNLOCK(LOCK_LISTENER, LOCK_READ);
+   listener_lock.unlock();
    bool ds_enabled = !mconf_get_disable_secondary_ds();
    if (ds_enabled && ds_type == ocs::DataStore::LISTENER) {
       // prepare pack=buffer for the clients answer
@@ -716,13 +717,13 @@ do_gdi_packet(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, monitoring_t *moni
       packet->pack_header(&tmp_answer_list, &packet->pb);
 
       // handle the requests
-      SGE_LOCK(LOCK_LISTENER, LOCK_READ);
+      listener_lock.lock();
       for (size_t i = 0; i < packet->tasks.size(); ++i) {
          bool has_next = (i < packet->tasks.size() - 1);
          ocs::gdi::Task *task = packet->tasks[i];
          sge_c_gdi_process_in_listener(packet, task, &(task->answer_list), monitor, has_next);
       }
-      SGE_UNLOCK(LOCK_LISTENER, LOCK_READ);
+      listener_lock.unlock();
 
       // send the response
       MONITOR_MESSAGES_OUT(monitor);

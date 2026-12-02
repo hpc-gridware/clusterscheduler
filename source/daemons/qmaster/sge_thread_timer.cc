@@ -41,6 +41,7 @@
 #include <cstring>
 #include <vector>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_bootstrap_env.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_mtutil.h"
@@ -115,21 +116,25 @@ sge_timer_cleanup_monitor(monitoring_t *monitor) {
    DRETURN_VOID;
 }
 
-/** CS-1239: drain the per-finish user/project dirty FIFOs to the spool backend.
+/**
+ * @brief Drain the per-finish user/project dirty FIFOs to the spool backend (CS-1239)
  *
  * Self-rescheduling one-shot event: pulls up to a 100ms work budget from the
  * FIFOs under LOCK_GLOBAL (read), then re-arms itself at +1s while the queue
  * is still non-empty (resume-drain cadence), or at +STREE_SPOOL_INTERVAL when
  * caught up (idle cadence). The cadence knob lives in qmaster_params
  * (mconf_get_spool_time, default 240s).
+ *
+ * @param anEvent the timed event, not used
+ * @param monitor monitoring handle the waiting time for LOCK_GLOBAL is booked to
  */
 static void
 sge_sharetree_spool_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
    DENTER(TOP_LAYER);
 
-   MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_READ), monitor);
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_READ, monitor);
    const int remaining = ocs::SharetreeUsage::spool_budget(100, ocs::SessionManager::GDI_SESSION_NONE);
-   SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);
+   global_lock.unlock();
 
    const uint32_t next_in_s = (remaining > 0) ? 1u : static_cast<uint32_t>(mconf_get_spool_time());
    te_event_t ev = te_new_event(sge_get_gmt64() + sge_gmt32_to_gmt64(next_in_s),
@@ -211,7 +216,7 @@ sge_sharetree_tick_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
    const uint64_t curr_time = sge_get_gmt64();
    const auto decay_list = ocs::Usage::get_decay_list();
 
-   MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_WRITE), monitor);
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE, monitor);
 
    /* CS-1239: short-circuit when no master share tree is configured. The
     * decay walk would mark every user / project event-dirty for nothing (no
@@ -221,7 +226,7 @@ sge_sharetree_tick_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
     * calc_usage.md) by checking the direct indicator. Matching gate is in
     * sge_book_finished_job_usage. */
    if (!ocs::DataStore::master_list<SGE_TYPE_SHARETREE>().front()) {
-      SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+      global_lock.unlock();
 
       const uint32_t next_in_s = static_cast<uint32_t>(mconf_get_sharetree_tick_interval());
       te_event_t ev = te_new_event(sge_get_gmt64() + sge_gmt32_to_gmt64(next_in_s),
@@ -326,7 +331,7 @@ sge_sharetree_tick_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
       sge_commit(ocs::SessionManager::GDI_SESSION_NONE);
    }
 
-   SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+   global_lock.unlock();
 
    const uint32_t next_in_s = static_cast<uint32_t>(mconf_get_sharetree_tick_interval());
    te_event_t ev = te_new_event(sge_get_gmt64() + sge_gmt32_to_gmt64(next_in_s),
@@ -388,7 +393,7 @@ sge_finished_jobs_sweep_handler(te_event_t anEvent, monitoring_t *monitor) {
       DRETURN_VOID;
    }
 
-   MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_WRITE), monitor);
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE, monitor);
 
    struct PruneCandidate {
       ocs::tom::Element<ocs::tom::JB> job;
@@ -457,7 +462,7 @@ sge_finished_jobs_sweep_handler(te_event_t anEvent, monitoring_t *monitor) {
                        ocs::SessionManager::GDI_SESSION_NONE);
    }
 
-   SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+   global_lock.unlock();
 
    /* Self-reschedule at +sweep_interval. Runtime tunable changes take effect
     * on the next tick; sge_reschedule_finished_jobs_sweep() (called from
@@ -687,9 +692,9 @@ sge_timer_terminate() {
    }
 
    // wake up the timer thread(s)
-   sge_mutex_lock("event_control_mutex", __func__, __LINE__, &Event_Control.mutex);
+   ocs::uti::ScopedMutex event_lock("event_control_mutex", &Event_Control.mutex);
    pthread_cond_broadcast(&Event_Control.cond_var);
-   sge_mutex_unlock("event_control_mutex", __func__, __LINE__, &Event_Control.mutex);
+   event_lock.unlock();
 
    cl_thread_settings_t *thread = cl_thread_list_get_first_thread(Main_Control.timer_thread_pool);
    while (thread != nullptr) {
@@ -721,20 +726,20 @@ sge_timer_terminate() {
  *
  * @param arg not used
  *
- * @return none
+ * @return does not return
  *
- * @note MT-NOTE: 'timed_event_thread()' is a thread function. Do NOT use this
+ * @note MT-NOTE: 'sge_timer_main()' is a thread function. Do NOT use this
  *       MT-NOTE: function in any other way!
  *       MT-NOTE:
- *       MT-NOTE: If the event list is empty, 'timed_event_thread()' will wait until
+ *       MT-NOTE: If the event list is empty, 'sge_timer_main()' will wait until
  *       MT-NOTE: an event has been added.
  *       MT-NOTE:
  *       MT-NOTE: If no event is due, i.e. the due date of the next event does lie
- *       MT-NOTE: ahead, 'timed_event_thread()' does wait until the next event does
+ *       MT-NOTE: ahead, 'sge_timer_main()' does wait until the next event does
  *       MT-NOTE: become due, or an event which is due earlier has been added. If
  *       MT-NOTE: an event has been deleted while waiting ('Event_Control.deleted'
  *       MT-NOTE: equals 'true'), skip the current event and start over. The
- *       MT-NOTE: deleted event maybe the event 'timed_event_thread()' has been
+ *       MT-NOTE: deleted event maybe the event 'sge_timer_main()' has been
  *       MT-NOTE: waiting for.
  *       MT-NOTE:
  *       MT-NOTE: Before 'te_scan_table_and_deliver()' is invoked,
@@ -781,7 +786,7 @@ sge_timer_main(void *arg) {
 
       thread_start_stop_profiling();
 
-      sge_mutex_lock("event_control_mutex", __func__, __LINE__, &Event_Control.mutex);
+      ocs::uti::ScopedMutex event_lock("event_control_mutex", &Event_Control.mutex);
 
       te_check_time(sge_get_gmt64());
 
@@ -806,7 +811,7 @@ sge_timer_main(void *arg) {
          if ((Event_Control.next < te->when) || Event_Control.deleted) {
             DPRINTF("%s: event list changed - next:" sge_u64 " --> start over\n", __func__, Event_Control.next);
 
-            sge_mutex_unlock("event_control_mutex", __func__, __LINE__, &Event_Control.mutex);
+            event_lock.unlock();
 
             if (!sge_thread_has_shutdown_started()) {
                te_free_event(&te);
@@ -835,7 +840,7 @@ sge_timer_main(void *arg) {
       if (!list_changed) {
          event_list.erase(le);
 
-         sge_mutex_unlock("event_control_mutex", __func__, __LINE__, &Event_Control.mutex);
+         event_lock.unlock();
       }
 
       if (!sge_thread_has_shutdown_started()) {

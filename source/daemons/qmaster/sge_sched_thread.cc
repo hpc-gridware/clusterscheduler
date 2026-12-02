@@ -43,6 +43,7 @@
 #  include <sys/stream.h>
 #endif
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_profiling.h"
@@ -134,9 +135,9 @@ select_assign_debit(ocs::tom::ListPtr<ocs::tom::QU> &queue_list, ocs::tom::ListP
 void
 st_set_flag_new_global_conf(bool new_value) {
    DENTER(TOP_LAYER);
-   sge_mutex_lock("event_control_mutex", __func__, __LINE__, &Scheduler_Control.mutex);
+   ocs::uti::ScopedMutex scheduler_lock("event_control_mutex", &Scheduler_Control.mutex);
    Scheduler_Control.new_global_conf = new_value;
-   sge_mutex_unlock("event_control_mutex", __func__, __LINE__, &Scheduler_Control.mutex);
+   scheduler_lock.unlock();
    DRETURN_VOID;
 }
 
@@ -149,9 +150,9 @@ st_get_flag_new_global_conf() {
 
    bool ret = false;
 
-   sge_mutex_lock("event_control_mutex", __func__, __LINE__, &Scheduler_Control.mutex);
+   ocs::uti::ScopedMutex scheduler_lock("event_control_mutex", &Scheduler_Control.mutex);
    ret = Scheduler_Control.new_global_conf;
-   sge_mutex_unlock("event_control_mutex", __func__, __LINE__, &Scheduler_Control.mutex);
+   scheduler_lock.unlock();
    DRETURN(ret);
 }
 

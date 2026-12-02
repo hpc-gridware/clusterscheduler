@@ -45,6 +45,7 @@
 /* common/ */
 #include <cinttypes>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_bootstrap_files.h"
@@ -83,7 +84,7 @@ void event_update_func(uint32_t ec_id, ocs::tom::ListPtr<ocs::tom::AN> *alpp, oc
                        void *arg) {
    DENTER(TOP_LAYER);
 
-   sge_mutex_lock("event_control_mutex", __func__, __LINE__, &Scheduler_Control.mutex);
+   ocs::uti::ScopedMutex scheduler_lock("event_control_mutex", &Scheduler_Control.mutex);
    
    // the report list of an event delivery, its first report carries the events (REP_list, ET)
    const auto report = ocs::tom::List<ocs::tom::REP>::from_typed(event_list).front();
@@ -103,7 +104,7 @@ void event_update_func(uint32_t ec_id, ocs::tom::ListPtr<ocs::tom::AN> *alpp, oc
 
    pthread_cond_signal(&Scheduler_Control.cond_var);
 
-   sge_mutex_unlock("event_control_mutex", __func__, __LINE__, &Scheduler_Control.mutex);
+   scheduler_lock.unlock();
 
    DRETURN_VOID;
 }

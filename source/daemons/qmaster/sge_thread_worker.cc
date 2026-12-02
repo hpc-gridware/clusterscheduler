@@ -40,6 +40,7 @@
 #include <cstring>
 
 #include "ocs_Bootstrap.h"
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_os.h"
@@ -295,14 +296,8 @@ sge_worker_main(void *arg) {
             is_only_read_request = false;
          }
 
-         /*
-          * acquire the correct lock
-          */
-         if (is_only_read_request) {
-            MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_READ), p_monitor);
-         } else {
-            MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_WRITE), p_monitor);
-         }
+         // acquire the correct lock, read for read-only requests, write otherwise
+         ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, is_only_read_request ? LOCK_READ : LOCK_WRITE, p_monitor);
 
          // handle the request (GDI/Report/Ack ...
          if (packet->request_type == PACKET_GDI_REQUEST) {
@@ -333,14 +328,7 @@ sge_worker_main(void *arg) {
             DPRINTF("unknown request type %d\n", packet->request_type);
          }
 
-         /*
-          * do unlock
-          */
-         if (is_only_read_request) {
-            SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);
-         } else {
-            SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
-         }
+         global_lock.unlock();
 
          if (packet->request_type == PACKET_GDI_REQUEST) {
             /*

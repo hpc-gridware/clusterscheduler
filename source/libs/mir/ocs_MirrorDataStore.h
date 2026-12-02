@@ -109,6 +109,67 @@ namespace ocs {
       /// Unlock the data store, see lock()
       virtual void unlock();
 
+      /**
+       * @brief Scoped lock of a mirrored data store
+       *
+       * Calls the virtual lock() of the store on construction and unlock() on destruction, also when the code in
+       * between throws. With a try lock (see #do_try_lock) the lock may not be taken: owns_lock() tells.
+       */
+      class Lock {
+         MirrorDataStore &store_; ///< the locked data store
+         bool owns_;              ///< whether this guard holds the lock of the store
+
+      public:
+         /// Tag for the constructor of the cleanup handlers
+         struct ForCleanup {};
+
+         /**
+          * @brief Takes the lock of the store, a try lock if the store is set up for it
+          *
+          * @param store the data store
+          */
+         explicit Lock(MirrorDataStore &store) : store_(store), owns_(store.lock()) {
+         }
+
+         /**
+          * @brief Takes the lock of the store for a cleanup handler, waiting as long as it takes
+          *
+          * @param store the data store
+          */
+         Lock(MirrorDataStore &store, ForCleanup) : store_(store), owns_(true) {
+            store.lock_for_cleanup();
+         }
+
+         Lock(const Lock &) = delete;
+         Lock &operator=(const Lock &) = delete;
+
+         /**
+          * @brief Releases the lock if this guard still holds it
+          */
+         ~Lock() {
+            unlock();
+         }
+
+         /**
+          * @brief Whether this guard holds the lock of the store
+          *
+          * @return true if the lock is held
+          */
+         [[nodiscard]] bool owns_lock() const noexcept {
+            return owns_;
+         }
+
+         /**
+          * @brief Releases the lock if this guard holds it
+          */
+         void unlock() {
+            if (owns_) {
+               owns_ = false;
+               store_.unlock();
+            }
+         }
+      };
+
       static void event_mirror_update_func([[maybe_unused]] uint32_t ec_id,
                                            [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                                            ocs::tom::ListData *event_list, void *arg);

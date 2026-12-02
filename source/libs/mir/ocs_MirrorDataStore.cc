@@ -31,6 +31,7 @@
 #include <functional>
 #include <iostream>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_cond.h"
 #include "uti/sge_component.h"
 #include "uti/sge_mtutil.h"
@@ -116,9 +117,9 @@ void
 ocs::MirrorDataStore::thread_cleanup_event_client(void *arg) {
    DENTER(TOP_LAYER);
    auto *mirror = static_cast<MirrorDataStore *>(arg);
-   mirror->lock_for_cleanup();
+   Lock ds_lock(*mirror, Lock::ForCleanup{});
    sge_mirror_shutdown(&mirror->evc);
-   mirror->unlock();
+   ds_lock.unlock();
    DRETURN_VOID;
 }
 
@@ -133,13 +134,15 @@ void
 ocs::MirrorDataStore::thread_cleanup_data_store(void *arg) {
    DENTER(TOP_LAYER);
    auto *mirror = static_cast<MirrorDataStore *>(arg);
-   mirror->lock_for_cleanup();
+   Lock ds_lock(*mirror, Lock::ForCleanup{});
    DataStore::free_all_master_lists();
-   mirror->unlock();
+   ds_lock.unlock();
    DRETURN_VOID;
 }
 
 /**
+ * @brief Hand a list of events from the event master to a mirror thread
+ *
  * Will be called by event master to pass a list of events to a mirror thread (main method of this class).
  * Triggers also the wakeup of the mirror thread so that it can process the received events.
  *
@@ -155,7 +158,7 @@ ocs::MirrorDataStore::event_mirror_update_func([[maybe_unused]] uint32_t ec_id,
    DENTER(TOP_LAYER);
    auto *mirror_thread = static_cast<MirrorDataStore *>(arg);
 
-   sge_mutex_lock(mirror_thread->mutex_name.c_str(), __func__, __LINE__, &mirror_thread->mutex);
+   ocs::uti::ScopedMutex mirror_lock(mirror_thread->mutex_name.c_str(), &mirror_thread->mutex);
 
    // move the events from control of event master to the event mirror thread
    // the event master hands over one report (REP) whose event list holds events (ET); the report list is
@@ -175,7 +178,7 @@ ocs::MirrorDataStore::event_mirror_update_func([[maybe_unused]] uint32_t ec_id,
    mirror_thread->triggered = true;
    pthread_cond_signal(&mirror_thread->cond_var);
 
-   sge_mutex_unlock(mirror_thread->mutex_name.c_str(), __func__, __LINE__, &mirror_thread->mutex);
+   mirror_lock.unlock();
 
    DRETURN_VOID;
 }
@@ -188,9 +191,9 @@ ocs::MirrorDataStore::block_till_initial_events_handled() {
    volatile bool wait = true;
 
    do {
-      sge_mutex_lock(mutex_name.c_str(), __func__, __LINE__, &mutex);
+      ocs::uti::ScopedMutex mirror_lock(mutex_name.c_str(), &mutex);
       wait = !did_handle_initial_events;
-      sge_mutex_unlock(mutex_name.c_str(), __func__, __LINE__, &mutex);
+      mirror_lock.unlock();
 
       if (wait) {
          DPRINTF("still waiting for initial events to be handled\n");
@@ -217,16 +220,16 @@ ocs::MirrorDataStore::wait_for_event() {
 
    // fetch events
    {
-      sge_mutex_lock(mutex_name.c_str(), __func__, __LINE__, &mutex);
+      ocs::uti::ScopedMutex mirror_lock(mutex_name.c_str(), &mutex);
 
       // if we did not receive a signal about new events then we will wait for one
       if (!triggered) {
          if (evc->ec_need_new_registration(evc)) {
             // a client which still has to register again gets no events (CS-3032),
             // return after a while so that the main loop retries the registration
-            ocs::uti::condition_timedwait(&cond_var, &mutex, REGISTRATION_RETRY_S);
+            ocs::uti::cond_timedwait(&cond_var, mirror_lock, REGISTRATION_RETRY_S);
          } else {
-            pthread_cond_wait(&cond_var, &mutex);
+            ocs::uti::cond_wait(&cond_var, mirror_lock);
          }
       }
 
@@ -237,7 +240,7 @@ ocs::MirrorDataStore::wait_for_event() {
          do_ack = true;
       }
 
-      sge_mutex_unlock(mutex_name.c_str(), __func__, __LINE__, &mutex);
+      mirror_lock.unlock();
    }
 
    // acknowledge events
@@ -418,7 +421,8 @@ ocs::MirrorDataStore::main([[maybe_unused]] void *arg) {
          do_try_lock = (max_wait_time > wait_time);
          while (!got_lock) {
             // acquire lock. first try to get the lock. Only if we have to wait to long we will enforce to get the lock
-            got_lock = lock();
+            Lock ds_lock(*this);
+            got_lock = ds_lock.owns_lock();
 
             // we got the lock and can process the events
             if (got_lock) {
@@ -452,7 +456,7 @@ ocs::MirrorDataStore::main([[maybe_unused]] void *arg) {
                event_list.reset();
 
                // Unlock the data store
-               unlock();
+               ds_lock.unlock();
             } else {
                // we did not get the lock. wait a short time before retry. if the max wait time is consumed
                // then continue with a hard lock instead of a try lock
@@ -513,7 +517,7 @@ ocs::MirrorDataStore::main([[maybe_unused]] void *arg) {
 }
 
 /**
- * Trigger the event mirror thread to wakeup.
+ * @brief Trigger the event mirror thread to wakeup.
  *
  * Mirror threads wait for new events in MirrorDataStore::wait_for_event(). This method is used by event master
  * to wake up a mirror thread so that it processes the events that event master wants to deliver.
@@ -524,8 +528,8 @@ void
 ocs::MirrorDataStore::wakeup() {
    DENTER(TOP_LAYER);
    DPRINTF("wakeup call of event mirror to process events\n");
-   sge_mutex_lock(mutex_name.c_str(), __func__, __LINE__, &mutex);
+   ocs::uti::ScopedMutex mirror_lock(mutex_name.c_str(), &mutex);
    pthread_cond_signal(&cond_var);
-   sge_mutex_unlock(mutex_name.c_str(), __func__, __LINE__, &mutex);
+   mirror_lock.unlock();
    DRETURN_VOID;
 }

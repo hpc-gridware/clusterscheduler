@@ -31,6 +31,7 @@
 #  include <pybind11/embed.h>
 #endif
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_nprocs.h"
@@ -65,6 +66,64 @@
 #include <ocs_gdi_ClientServerBase.h>
 #include "sgeobj/sge_answer.h"
 #include "tom/ocs_PackCore.h"
+
+namespace {
+   /**
+    * @brief The LOCK_READER guard of one request, with the early-release protocol of the reader
+    *
+    * A read-only request with a single task offers its read lock for early release: a stored procedure gives it
+    * up through ocs_lock_release_early() once it has its own copy of the data, so the mirror thread can apply
+    * events while the procedure renders. A plain ocs::uti::ScopedLock must not hold such a lock, because it would
+    * release it a second time. This guard withdraws the offer first and releases the lock only if nobody has
+    * released it early - also when the request handling throws, which clears the thread-local offer as well.
+    */
+   class ReaderRequestLock {
+      ocs::uti::ScopedLock lock_; ///< LOCK_READER, read for read-only requests, write otherwise
+      bool offered_;              ///< whether the read lock is offered for early release
+
+   public:
+      /**
+       * @brief Takes LOCK_READER and offers it for early release if asked to
+       *
+       * @param read_only take the lock for reading instead of writing
+       * @param offer offer the read lock for early release; ignored for a write lock
+       * @param monitor monitoring handle the waiting time is booked to
+       */
+      ReaderRequestLock(const bool read_only, const bool offer, monitoring_t *monitor)
+         : lock_(LOCK_READER, read_only ? LOCK_READ : LOCK_WRITE, monitor), offered_(read_only && offer) {
+         if (offered_) {
+            ocs_lock_offer_early_release(LOCK_READER);
+         }
+      }
+
+      ReaderRequestLock(const ReaderRequestLock &) = delete;
+      ReaderRequestLock &operator=(const ReaderRequestLock &) = delete;
+
+      /**
+       * @brief Releases the lock unless it was released early or unlock() was called before
+       */
+      ~ReaderRequestLock() {
+         unlock();
+      }
+
+      /**
+       * @brief Withdraws an open early-release offer and releases the lock if this thread still holds it
+       */
+      void unlock() {
+         if (offered_) {
+            offered_ = false;
+            if (!ocs_lock_withdraw_early_release()) {
+               // a stored procedure has released it already
+               static_cast<void>(lock_.release());
+               return;
+            }
+         }
+         if (lock_.owns_lock()) {
+            lock_.unlock();
+         }
+      }
+   };
+} // namespace
 
 /** @brief Release the monitoring state when the reader thread ends
  *
@@ -137,7 +196,7 @@ sge_reader_terminate() {
    DRETURN_VOID;
 }
 
-/** @brief One the reader thread: it answers read-only requests from a mirror data store
+/** @brief Main of the reader thread: it answers read-only requests from a mirror data store
  *
  * @param arg the thread argument
  * @return the thread's exit value
@@ -238,14 +297,7 @@ sge_reader_main(void *arg) {
          // procedure renders (CS-3008). With more tasks the next one still needs the lock.
          const bool offer_early_release = is_only_read_request && packet->request_type == PACKET_GDI_REQUEST
                                           && packet->tasks.size() == 1;
-         if (is_only_read_request) {
-            MONITOR_WAIT_TIME(SGE_LOCK(LOCK_READER, LOCK_READ), p_monitor);
-            if (offer_early_release) {
-               ocs_lock_offer_early_release(LOCK_READER);
-            }
-         } else {
-            MONITOR_WAIT_TIME(SGE_LOCK(LOCK_READER, LOCK_WRITE), p_monitor);
-         }
+         ReaderRequestLock reader_lock(is_only_read_request, offer_early_release, p_monitor);
 
 #ifdef WITH_PYTHON_IN_QMASTER
          // We need to open a new scope here so that at the end the GIL is released
@@ -293,17 +345,8 @@ sge_reader_main(void *arg) {
 #endif
 
 
-         /*
-          * do unlock
-          */
-         if (is_only_read_request) {
-            // unless a stored procedure has already released it
-            if (!offer_early_release || ocs_lock_withdraw_early_release()) {
-               SGE_UNLOCK(LOCK_READER, LOCK_READ);
-            }
-         } else {
-            SGE_UNLOCK(LOCK_READER, LOCK_WRITE);
-         }
+         // unless a stored procedure has already released it
+         reader_lock.unlock();
 
          if (packet->request_type == PACKET_GDI_REQUEST) {
             /*
