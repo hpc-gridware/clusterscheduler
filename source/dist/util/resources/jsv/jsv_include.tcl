@@ -529,7 +529,15 @@ proc jsv_script_log {args} {
    global logfile
 
    if {[string compare "true" $logging_enabled] == 0} {
-      set fd [open $logfile "a+"] 
+      # CS-3311: the log holds job data. It is created for the JSV's user only (0600), and
+      # written only if it is a regular file of the JSV's user, not a symbolic link.
+      # file lstat also sees a dangling symbolic link, which file exists does not
+      if {![catch {file lstat $logfile log_stat}] && ($log_stat(type) != "file" || ![file owned $logfile])} {
+         return
+      }
+      if {[catch {open $logfile {WRONLY CREAT APPEND} 0600} fd]} {
+         return
+      }
 
       puts $fd [lindex $args 0]
       close $fd
