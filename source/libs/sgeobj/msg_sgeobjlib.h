@@ -444,4 +444,8 @@
 // CS-2568: jsv_timeout and jsv_threshold of qmaster_params moved to jsv_params and have no effect there
 #define MSG_CONF_PARAM_MOVED_SSSS              _MESSAGE(64606, _(SFQ " in " SFQ " has no effect any more - set " SFQ " in " SFQ " instead"))
 
+// CS-3301: a job attribute sent to a JSV must not contain a line break or forge a protocol field
+#define MSG_JSV_LINEBREAK_S                    _MESSAGE(64607, _("job is rejected: a value of the job contains a line break and cannot be passed to the JSV: " SFQ))
+#define MSG_JSV_ENVNAME_S                      _MESSAGE(64608, _("job is rejected: the name of the environment variable " SFQ " contains a blank, \"=\" or a control character and cannot be passed to the JSV"))
+
 // clang-format on

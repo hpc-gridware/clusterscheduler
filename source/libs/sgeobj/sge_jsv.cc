@@ -46,6 +46,7 @@
 #include <unistd.h>
 #include <sys/poll.h>
 #include <optional>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -528,6 +529,15 @@ bool jsv_send_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::List
    bool ret = true;
    dstring buffer = DSTRING_INIT;
    const char *new_message = nullptr;
+
+   // CS-3301: a protocol line ends at the first line break. A value of the job containing one
+   // would let the submitting user add protocol lines of his choice (PARAM USER, BEGIN, ...),
+   // so such a line is never sent; the caller rejects the job.
+   if (strpbrk(message, "\n\r") != nullptr) {
+      std::string shown{message, strcspn(message, "\n\r")};
+      answer_list_add_sprintf(answer_list, STATUS_DENIED, ANSWER_QUALITY_ERROR, MSG_JSV_LINEBREAK_S, shown.c_str());
+      DRETURN(false);
+   }
 
    sge_dstring_sprintf(&buffer, "%s\n", message);
    new_message = sge_dstring_get_string(&buffer);
