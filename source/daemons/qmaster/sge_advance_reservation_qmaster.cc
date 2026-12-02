@@ -44,6 +44,7 @@
 #include <string>
 
 #include "uti/ocs_Pattern.h"
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -784,7 +785,7 @@ sge_get_ar_id(monitoring_t *monitor) {
    uint32_t ar_id;
    bool is_store_ar = false;
 
-   sge_mutex_lock("ar_id_mutex", "sge_get_ar_id", __LINE__, &ar_id_control.ar_id_mutex);
+   ocs::uti::ScopedMutex ar_id_lock("ar_id_mutex", &ar_id_control.ar_id_mutex);
 
    if (ar_id_control.ar_id >= std::numeric_limits<uint32_t>::max()) {
       DPRINTF("highest ar number std::numeric_limits<uint32_t>::max() %d reached, starting over with 1\n", std::numeric_limits<uint32_t>::max());
@@ -795,7 +796,7 @@ sge_get_ar_id(monitoring_t *monitor) {
    ar_id_control.changed = true;
    ar_id = ar_id_control.ar_id;
 
-   sge_mutex_unlock("ar_id_mutex", "sge_get_ar_id", __LINE__, &ar_id_control.ar_id_mutex);
+   ar_id_lock.unlock();
 
    if (is_store_ar) {
       sge_store_ar_id(nullptr, monitor);
@@ -823,15 +824,13 @@ sge_store_ar_id(te_event_t anEvent, monitoring_t *monitor) {
    uint32_t ar_id = 0;
    bool changed = false;
 
-   sge_mutex_lock("ar_id_mutex", "sge_store_ar_id", __LINE__,
-                  &ar_id_control.ar_id_mutex);
+   ocs::uti::ScopedMutex ar_id_lock("ar_id_mutex", &ar_id_control.ar_id_mutex);
    if (ar_id_control.changed) {
       ar_id = ar_id_control.ar_id;
       ar_id_control.changed = false;
       changed = true;
    }
-   sge_mutex_unlock("ar_id_mutex", "sge_store_ar_id", __LINE__,
-                    &ar_id_control.ar_id_mutex);
+   ar_id_lock.unlock();
 
    /* here we got a race condition that can (very unlikely)
       cause concurrent writing of the sequence number file  */
@@ -882,18 +881,16 @@ sge_init_ar_id() {
    guess_ar_id = guess_highest_ar_id();
    ar_id = std::max(ar_id, guess_ar_id);
 
-   sge_mutex_lock("ar_id_mutex", "sge_init_ar_id", __LINE__,
-                  &ar_id_control.ar_id_mutex);
+   ocs::uti::ScopedMutex ar_id_lock("ar_id_mutex", &ar_id_control.ar_id_mutex);
    ar_id_control.ar_id = ar_id;
    ar_id_control.changed = true;
-   sge_mutex_unlock("ar_id_mutex", "sge_init_ar_id", __LINE__,
-                    &ar_id_control.ar_id_mutex);
+   ar_id_lock.unlock();
 
    DRETURN_VOID;
 }
 
 /**
- * @brief Guesses the histest ar id
+ * @brief Guesses the highest ar id
  *
  * Iterates over all granted advance reservations in the cluster and determines
  * the highest id
@@ -910,7 +907,7 @@ guess_highest_ar_id() {
 
    /* this function is called during qmaster startup and not while it is running,
       we do not need to monitor this lock */
-   SGE_LOCK(LOCK_GLOBAL, LOCK_READ);
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_READ);
 
    const auto master_ar_list = ocs::DataStore::master_list<SGE_TYPE_AR>();
 
@@ -918,7 +915,7 @@ guess_highest_ar_id() {
       maxid = std::max(maxid, ar.get<AR_id>());
    }
 
-   SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);
+   global_lock.unlock();
 
    DRETURN(maxid);
 }
@@ -951,14 +948,14 @@ sge_ar_event_handler(te_event_t anEvent, monitoring_t *monitor) {
     Jobs requesting a longer runtime will not be scheduled.
     The AR requester needs to keep this in mind when he creates a new AR.
     */
-   MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_WRITE), monitor);
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE, monitor);
 
    const auto master_ar_list = ocs::DataStore::master_list_rw<SGE_TYPE_AR>();
 
    const auto ar = master_ar_list.find_first<AR_id>(ar_id);
    if (!ar) {
       ERROR(MSG_EVE_TE4AR_U, ar_id);
-      SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+      global_lock.unlock();
       DRETURN_VOID;
    }
 
@@ -1011,7 +1008,7 @@ sge_ar_event_handler(te_event_t anEvent, monitoring_t *monitor) {
       sge_ar_send_mail(ar, MAIL_AT_BEGINNING);
    }
 
-   SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+   global_lock.unlock();
 
    DRETURN_VOID;
 }

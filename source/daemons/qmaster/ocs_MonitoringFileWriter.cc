@@ -25,6 +25,7 @@
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_rmon_macros.h"
@@ -50,15 +51,21 @@ namespace ocs {
       return true;
    }
 
+   /**
+    * @brief Append a monitoring snapshot to the buffer that the next flush writes out
+    *
+    * @param json_data the snapshot, already rendered as JSON
+    * @return true
+    */
    bool
    MonitoringFileWriter::create_monitoring_record(const char *json_data) {
       DENTER(TOP_LAYER);
 
       // append data to buffer
-      sge_mutex_lock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+      ocs::uti::ScopedMutex buffer_lock(typeid(*this).name(), &buffer_mutex);
       this->buffer += json_data;
       this->buffer += "\n";
-      sge_mutex_unlock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+      buffer_lock.unlock();
 
       DRETURN(true);
    }

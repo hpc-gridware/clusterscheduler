@@ -40,6 +40,7 @@
 #include <climits>
 #include <fnmatch.h>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_lock.h"
@@ -1189,7 +1190,7 @@ resend_signal_event(te_event_t anEvent, monitoring_t *monitor) {
    uint32_t jataskid = te_get_second_numeric_key(anEvent);
    const char *queue = te_get_alphanumeric_key(anEvent);
 
-   MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_WRITE), monitor);
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE, monitor);
 
    const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
 
@@ -1200,7 +1201,7 @@ resend_signal_event(te_event_t anEvent, monitoring_t *monitor) {
       ocs::tom::Element<ocs::tom::JAT> jatep = nullptr;
       if (!jep || !(jatep = job_search_task(jep, nullptr, jataskid))) {
          ERROR(MSG_EVE_RESENTSIGNALTASK_UU, jobid, jataskid);
-         SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+         global_lock.unlock();
          DRETURN_VOID;
       }
 
@@ -1213,7 +1214,7 @@ resend_signal_event(te_event_t anEvent, monitoring_t *monitor) {
       const ocs::tom::Element<ocs::tom::QU> qep = cqueue_list_locate_qinstance(master_cqueue_list, queue);
       if (!qep) {
          ERROR(MSG_EVE_RESENTSIGNALQ_S, queue);
-         SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+         global_lock.unlock();
          DRETURN_VOID;
       }
 
@@ -1221,7 +1222,7 @@ resend_signal_event(te_event_t anEvent, monitoring_t *monitor) {
                        ocs::tom::Element<ocs::tom::JAT>(), monitor);
    }
 
-   SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+   global_lock.unlock();
 
    DRETURN_VOID;
 }

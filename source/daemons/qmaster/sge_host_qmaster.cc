@@ -43,6 +43,7 @@
 #include <string>
 #include <vector>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_lock.h"
@@ -1239,11 +1240,6 @@ sge_update_load_values(const char *rhost, const char* real_host, const ocs::tom:
 }
 
 
-/* ----------------------------------------
-
-   trash old load values 
-   
-*/
 /** @brief Drop load values that have outlived their configured lifetime
  *
  * A value nobody refreshes must not go on influencing scheduling for ever;
@@ -1261,7 +1257,7 @@ sge_load_value_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
    uint64_t now = sge_get_gmt64();
    bool simulate_execds = mconf_get_simulate_execds();
 
-   MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_WRITE), monitor);
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE, monitor);
 
    const auto master_exechost_list = ocs::DataStore::master_list_rw<SGE_TYPE_EXECHOST>();
    const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
@@ -1333,7 +1329,7 @@ sge_load_value_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
 
    mconf_set_new_config(false);
 
-   SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+   global_lock.unlock();
 
    DRETURN_VOID;
 }
@@ -1833,7 +1829,7 @@ sge_automatic_host_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
    uint64_t now = sge_get_gmt64();
    uint64_t limit = sge_gmt32_to_gmt64(remove_after);
 
-   MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_WRITE), monitor);
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE, monitor);
    const auto master_ehost_list = ocs::DataStore::master_list_rw<SGE_TYPE_EXECHOST>();
 
    // not a range-for: hosts are deleted from the list we walk
@@ -1904,7 +1900,7 @@ sge_automatic_host_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
          unknown_since.erase(hostname);
       }
    }
-   SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+   global_lock.unlock();
 
    DRETURN_VOID;
 }

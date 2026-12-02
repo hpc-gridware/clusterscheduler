@@ -45,6 +45,7 @@
 #include <string>
 
 #include "uti/ocs_Pattern.h"
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -3415,7 +3416,7 @@ sge_get_job_number(monitoring_t *monitor) {
    uint32_t job_nr;
    bool is_store_job = false;
 
-   sge_mutex_lock("job_number_mutex", "sge_get_job_number", __LINE__, &job_number_control.job_number_mutex);
+   ocs::uti::ScopedMutex job_number_lock("job_number_mutex", &job_number_control.job_number_mutex);
 
    if (job_number_control.job_number >= std::numeric_limits<uint32_t>::max()) {
       DPRINTF("highest job number std::numeric_limits<uint32_t>::max() " sge_u32 " reached, starting over with 1\n", std::numeric_limits<uint32_t>::max());
@@ -3433,7 +3434,7 @@ sge_get_job_number(monitoring_t *monitor) {
    job_number_control.changed = true;
    job_nr = job_number_control.job_number;
 
-   sge_mutex_unlock("job_number_mutex", "sge_get_job_number", __LINE__, &job_number_control.job_number_mutex);
+   job_number_lock.unlock();
 
    if (is_store_job) {
       sge_store_job_number(nullptr, monitor);
@@ -3467,12 +3468,10 @@ void sge_init_job_number() {
    guess_job_nr = guess_highest_job_number();
    job_nr = MAX(job_nr, guess_job_nr);
 
-   sge_mutex_lock("job_number_mutex", "sge_init_job_number", __LINE__,
-                  &job_number_control.job_number_mutex);
+   ocs::uti::ScopedMutex job_number_lock("job_number_mutex", &job_number_control.job_number_mutex);
    job_number_control.job_number = job_nr;
    job_number_control.changed = true;
-   sge_mutex_unlock("job_number_mutex", "sge_init_job_number", __LINE__,
-                    &job_number_control.job_number_mutex);
+   job_number_lock.unlock();
 
    DRETURN_VOID;
 }
@@ -3491,15 +3490,13 @@ void sge_store_job_number(te_event_t anEvent, monitoring_t *monitor) {
    uint32_t job_nr = 0;
    bool changed = false;
 
-   sge_mutex_lock("job_number_mutex", "sge_store_job_number", __LINE__,
-                  &job_number_control.job_number_mutex);
+   ocs::uti::ScopedMutex job_number_lock("job_number_mutex", &job_number_control.job_number_mutex);
    if (job_number_control.changed) {
       job_nr = job_number_control.job_number;
       job_number_control.changed = false;
       changed = true;
    }
-   sge_mutex_unlock("job_number_mutex", "sge_store_job_number", __LINE__,
-                    &job_number_control.job_number_mutex);
+   job_number_lock.unlock();
 
    /* here we got a race condition that can (very unlikely)
       cause concurrent writing of the sequence number file  */
@@ -3537,7 +3534,7 @@ static uint32_t guess_highest_job_number() {
    /* this function is called during qmaster startup and not while it is running,
       we do not need to monitor this lock */
 
-   SGE_LOCK(LOCK_GLOBAL, LOCK_READ);
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_READ);
 
    const auto master_job_list = ocs::DataStore::master_list<SGE_TYPE_JOB>();
 
@@ -3545,7 +3542,7 @@ static uint32_t guess_highest_job_number() {
       maxid = MAX(maxid, jep.get<JB_job_number>());
    }
 
-   SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);
+   global_lock.unlock();
 
    DRETURN(maxid);
 }

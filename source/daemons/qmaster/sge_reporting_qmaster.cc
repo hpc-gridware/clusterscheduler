@@ -38,6 +38,7 @@
 
 #include <ctime>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_mtutil.h"
@@ -286,9 +287,9 @@ ocs::ClassicAccountingFileWriter::create_acct_record(ocs::tom::ListPtr<ocs::tom:
                              category_string, nullptr, REPORTING_DELIMITER, false, false);
       if (ret) {
          /* write accounting file */
-         sge_mutex_lock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+         ocs::uti::ScopedMutex buffer_lock(typeid(*this).name(), &buffer_mutex);
          buffer += sge_dstring_get_string(&job_dstring);
-         sge_mutex_unlock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+         buffer_lock.unlock();
       }
 
       // If immediate flushing is enabled, flush the buffer now
@@ -313,13 +314,13 @@ ocs::ClassicAccountingFileWriter::create_acct_record(ocs::tom::ListPtr<ocs::tom:
  */
 void
 ocs::ClassicReportingFileWriter::create_record(const char *type, const char *data) {
-   sge_mutex_lock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+   ocs::uti::ScopedMutex buffer_lock(typeid(*this).name(), &buffer_mutex);
    buffer += std::to_string(sge_gmt64_to_time_t(sge_get_gmt64()));
    buffer += REPORTING_DELIMITER;
    buffer += type;
    buffer += REPORTING_DELIMITER;
    buffer += data;
-   sge_mutex_unlock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+   buffer_lock.unlock();
 }
 
 /**
@@ -866,7 +867,7 @@ ocs::ClassicReportingFileWriter::create_sharelog_record(monitoring_t *monitor) {
       format.line_prefix = "sharelog";
 
       /* dump the sharetree data - only create sharelog entries if we have a sharetree */
-      MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_READ), monitor);
+      ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_READ, monitor);
 
       const auto master_stree_list = ocs::DataStore::master_list<SGE_TYPE_SHARETREE>();
       const bool has_sharetree = !master_stree_list.empty();
@@ -882,14 +883,14 @@ ocs::ClassicReportingFileWriter::create_sharelog_record(monitoring_t *monitor) {
                              true, false, nullptr, &format);
       }
 
-      SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);
+      global_lock.unlock();
 
       if (has_sharetree) {
          /* write data to reporting buffer */
          // @todo use create_record
-         sge_mutex_lock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+         ocs::uti::ScopedMutex buffer_lock(typeid(*this).name(), &buffer_mutex);
          buffer += sge_dstring_get_string(&data_dstring);
-         sge_mutex_unlock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+         buffer_lock.unlock();
       }
 
       /* cleanup */
@@ -977,9 +978,9 @@ ocs::ClassicReportingFileWriter::create_new_ar_record(ocs::tom::ListPtr<ocs::tom
                               ar.get<AR_id>(), REPORTING_DELIMITER,
                               (owner != nullptr) ? owner : "");
    // @todo use create_record
-   sge_mutex_lock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+   ocs::uti::ScopedMutex buffer_lock(typeid(*this).name(), &buffer_mutex);
    buffer += sge_dstring_get_string(&dstr);
-   sge_mutex_unlock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+   buffer_lock.unlock();
 
    sge_dstring_free(&dstr);
 
@@ -1043,9 +1044,9 @@ ocs::ClassicReportingFileWriter::create_ar_attribute_record(ocs::tom::ListPtr<oc
                               sge_dstring_get_string(&ar_granted_resources));
 
    // @todo use create_record
-   sge_mutex_lock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+   ocs::uti::ScopedMutex buffer_lock(typeid(*this).name(), &buffer_mutex);
    buffer += sge_dstring_get_string(&dstr);
-   sge_mutex_unlock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+   buffer_lock.unlock();
 
    sge_dstring_free(&ar_granted_resources);
    sge_dstring_free(&dstr);
@@ -1100,9 +1101,9 @@ ocs::ClassicReportingFileWriter::create_ar_log_record(ocs::tom::ListPtr<ocs::tom
                               (ar_description != nullptr) ? ar_description : "");
 
    // @todo use create_record
-   sge_mutex_lock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+   ocs::uti::ScopedMutex buffer_lock(typeid(*this).name(), &buffer_mutex);
    buffer += sge_dstring_get_string(&dstr);
-   sge_mutex_unlock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+   buffer_lock.unlock();
 
    sge_dstring_free(&state_string);
    sge_dstring_free(&dstr);
@@ -1153,9 +1154,9 @@ bool ocs::ClassicReportingFileWriter::create_ar_acct_record(ocs::tom::ListPtr<oc
    }
 
    // @todo use create_record
-   sge_mutex_lock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+   ocs::uti::ScopedMutex buffer_lock(typeid(*this).name(), &buffer_mutex);
    buffer += sge_dstring_get_string(&dstr);
-   sge_mutex_unlock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+   buffer_lock.unlock();
 
    sge_dstring_free(&dstr);
 

@@ -39,6 +39,7 @@
 #include <cstring>
 #include <sys/time.h>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -291,14 +292,14 @@ void sge_calendar_event_handler(te_event_t anEvent, monitoring_t *monitor) {
 
    const char *cal_name = te_get_alphanumeric_key(anEvent);
 
-   MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_WRITE), monitor);
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE, monitor);
 
    const auto master_calendar_list = ocs::DataStore::master_list_rw<SGE_TYPE_CALENDAR>();
 
    const ocs::tom::Element<ocs::tom::CAL> cep = master_calendar_list.find_first<CAL_name>(cal_name);
    if (!cep) {
       ERROR(MSG_EVE_TE4CAL_S, cal_name);
-      SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+      global_lock.unlock();
       DRETURN_VOID;
    }
 
@@ -316,7 +317,7 @@ void sge_calendar_event_handler(te_event_t anEvent, monitoring_t *monitor) {
    packet.gdi_session = ocs::SessionManager::GDI_SESSION_NONE;
    calendar_update_queue_states(&packet, &task, cep, nullptr, monitor);
 
-   SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+   global_lock.unlock();
 
    DRETURN_VOID;
 } /* sge_calendar_event_handler() */

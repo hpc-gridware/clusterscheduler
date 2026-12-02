@@ -40,6 +40,7 @@
 #include <cstring>
 #include <pthread.h>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
@@ -316,7 +317,7 @@ ocs_follow_take_tickets(const ocs::tom::Element<ocs::tom::OR> order, const ocs::
 void
 set_next_stree_spooling_time() {
    DENTER(TOP_LAYER);
-   sge_mutex_lock("follow_last_update_mutex", __func__, __LINE__, &Follow_Control.last_update_mutex);
+   ocs::uti::ScopedMutex last_update_lock("follow_last_update_mutex", &Follow_Control.last_update_mutex);
 
    if (Follow_Control.is_spooling != NOT_DEFINED) {
       const uint64_t spool_interval = sge_gmt32_to_gmt64(mconf_get_spool_time());
@@ -338,7 +339,7 @@ set_next_stree_spooling_time() {
       Follow_Control.is_spooling = NOT_DEFINED;
    }
 
-   sge_mutex_unlock("follow_last_update_mutex", __func__, __LINE__, &Follow_Control.last_update_mutex);
+   last_update_lock.unlock();
    DRETURN_VOID;
 }
 
@@ -355,7 +356,7 @@ do_stree_spooling() {
    DENTER(TOP_LAYER);
    bool is_spool = false;
 
-   sge_mutex_lock("follow_last_update_mutex", __func__, __LINE__, &Follow_Control.last_update_mutex);
+   ocs::uti::ScopedMutex last_update_lock("follow_last_update_mutex", &Follow_Control.last_update_mutex);
    if (Follow_Control.is_spooling == NOT_DEFINED) {
       Follow_Control.now = sge_get_gmt64();
 
@@ -374,7 +375,7 @@ do_stree_spooling() {
          Follow_Control.is_spooling = DONOT_SPOOL;
       }
    }
-   sge_mutex_unlock("follow_last_update_mutex", __func__, __LINE__, &Follow_Control.last_update_mutex);
+   last_update_lock.unlock();
    DRETURN(is_spool);
 }
 

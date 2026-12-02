@@ -49,6 +49,7 @@
 #include <unistd.h>
 #include <type_traits>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -656,7 +657,7 @@ sge_automatic_user_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
       uint64_t now = sge_get_gmt64();
       uint64_t next_delete = now + auto_user_delete_time;
 
-      MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_WRITE), monitor);
+      ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE, monitor);
       const auto master_user_list = ocs::DataStore::master_list_rw<SGE_TYPE_USER>();
       const auto master_suser_list = ocs::DataStore::master_list<SGE_TYPE_SUSER>();
 
@@ -701,7 +702,7 @@ sge_automatic_user_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
             }
          }
       }
-      SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+      global_lock.unlock();
    }
 
    DRETURN_VOID;
@@ -839,7 +840,7 @@ void sge_userprj_spool(uint64_t gdi_session) {
    uint64_t now = sge_get_gmt64();
 
    /* this function is used on qmaster shutdown, no need to monitor this lock */
-   SGE_LOCK(LOCK_GLOBAL, LOCK_READ);
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_READ);
 
    for (const auto elem : ocs::DataStore::master_list_rw<SGE_TYPE_USER>(true)) {
       const char *name = elem.get<UU_name>();
@@ -853,7 +854,7 @@ void sge_userprj_spool(uint64_t gdi_session) {
                       true, gdi_session);
    }
 
-   SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);
+   global_lock.unlock();
 
    answer_list_output(&answer_list);
 

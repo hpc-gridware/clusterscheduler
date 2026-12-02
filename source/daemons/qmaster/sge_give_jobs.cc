@@ -43,6 +43,7 @@
 #include <ctime>
 #include <signal.h>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_bootstrap_env.h"
 #include "uti/sge_hostname.h"
@@ -765,7 +766,7 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
    const uint32_t jobid = te_get_first_numeric_key(anEvent);
    const uint32_t jataskid = te_get_second_numeric_key(anEvent);
 
-   MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_WRITE), monitor);
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE, monitor);
 
    const auto master_job_list = ocs::DataStore::master_list_rw<SGE_TYPE_JOB>();
    const auto master_cqueue_list = ocs::DataStore::master_list<SGE_TYPE_CQUEUE>();
@@ -777,7 +778,7 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
 
    if (!jep || !jatep) {
       WARNING(MSG_COM_RESENDUNKNOWNJOB_UU, jobid, jataskid);
-      SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+      global_lock.unlock();
       DRETURN_VOID;
    }
 
@@ -801,7 +802,7 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
          }
       }
 
-      SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+      global_lock.unlock();
 
       DRETURN_VOID;
    }
@@ -820,7 +821,7 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
          if (master_job_list.empty()) {
             ocs::DataStore::replace_master_list<SGE_TYPE_JOB>(nullptr);
          }
-         SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+         global_lock.unlock();
          DRETURN_VOID;
       }
 
@@ -831,7 +832,7 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
          // a list that becomes empty is freed and the field set to nullptr; the free erase() on a copy of the
          // list pointer left a dangling pointer in JB_ja_tasks then
          jep.erase_in<JB_ja_tasks, JAT_task_number>(jataskid);
-         SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+         global_lock.unlock();
          DRETURN_VOID;
       }
 
@@ -841,13 +842,13 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
          // a list that becomes empty is freed and the field set to nullptr; the free erase() on a copy of the
          // list pointer left a dangling pointer in JB_ja_tasks then
          jep.erase_in<JB_ja_tasks, JAT_task_number>(jataskid);
-         SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+         global_lock.unlock();
          DRETURN_VOID;
       }
 
       if (qinstance_state_is_unknown(mqep)) {
          trigger_job_resend(now, hep, jobid, jataskid, 0);
-         SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+         global_lock.unlock();
          DRETURN_VOID; /* try later again */
       }
 
@@ -866,7 +867,7 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
                          jatep.get<JAT_task_number>(), 0);
    }
 
-   SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+   global_lock.unlock();
 
    DRETURN_VOID;
 }

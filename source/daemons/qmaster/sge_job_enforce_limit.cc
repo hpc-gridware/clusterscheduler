@@ -39,6 +39,7 @@
 #include <cinttypes>
 #include "sge.h"
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_component.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -304,7 +305,7 @@ sge_job_enfoce_limit_handler(te_event_t event, monitoring_t *monitor) {
       uint32_t job_id = te_get_first_numeric_key(event);
       uint32_t ja_task_id = te_get_second_numeric_key(event);
 
-      MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_WRITE), monitor);
+      ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE, monitor);
 
       /*
        * Either we will receive a valid job and task id or the value 0 for both.
@@ -416,7 +417,7 @@ sge_job_enfoce_limit_handler(te_event_t event, monitoring_t *monitor) {
          }
       }
 
-      SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+      global_lock.unlock();
    }
    DRETURN_VOID;
 }

@@ -37,6 +37,7 @@
  */
 #include <cstring>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_component.h"
 #include "uti/sge_dstring.h"
@@ -146,7 +147,7 @@ void reschedule_unknown_event(te_event_t anEvent, monitoring_t *monitor) {
    uint64_t new_timeout;
    const char *hostname = te_get_alphanumeric_key(anEvent);
 
-   MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_WRITE), monitor);
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE, monitor);
 
    const auto master_list = ocs::DataStore::master_list<SGE_TYPE_CQUEUE>();
 
@@ -210,7 +211,7 @@ void reschedule_unknown_event(te_event_t anEvent, monitoring_t *monitor) {
 
    Error:
 
-   SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
+   global_lock.unlock();
    DRETURN_VOID;
 }
 

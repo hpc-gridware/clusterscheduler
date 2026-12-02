@@ -1229,12 +1229,12 @@ sge_get_configuration_for_host(const char *aName) {
       sge_strlcpy(unique_name, aName, sizeof(unique_name));
    }
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    const auto config_list = ocs::DataStore::master_list<SGE_TYPE_CONFIG>();
    auto conf = config_list.find_first<CONF_name>(ocs::tom::Host(unique_name)).clone();
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
 
    DRETURN(conf);
 }
@@ -1363,7 +1363,7 @@ exchange_conf_by_name(char *aConfName, const ocs::tom::ConstElement<ocs::tom::CO
    /* Make sure, 'aNewConf' does have a unique name */
    aNewConf.set<CONF_name>(ocs::tom::Host(old_conf_name));
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_WRITE);
 
    const auto config_list = ocs::DataStore::master_list_rw<SGE_TYPE_CONFIG>();
 
@@ -1373,7 +1373,7 @@ exchange_conf_by_name(char *aConfName, const ocs::tom::ConstElement<ocs::tom::CO
 
    const auto elem = config_list.push_back(aNewConf.clone());
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+   conf_lock.unlock();
 
    sge_event_spool(anAnswer, 0, sgeE_CONFIG_MOD, 0, 0, old_conf_name, nullptr, nullptr, elem, nullptr, nullptr, true,
                    true, gdi_session);
@@ -1430,12 +1430,12 @@ do_add_config(char *aConfName, const ocs::tom::ConstElement<ocs::tom::CONF> aCon
 
    auto copy = aConf.clone();
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_WRITE);
 
    const auto config_list = ocs::DataStore::master_list_rw<SGE_TYPE_CONFIG>();
    const auto elem = config_list.push_back(std::move(copy));
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+   conf_lock.unlock();
 
    sge_event_spool(anAnswer, 0, sgeE_CONFIG_ADD, 0, 0, aConfName, nullptr, nullptr, elem, nullptr, nullptr, true, true,
                    gdi_session);
@@ -1453,7 +1453,7 @@ static int
 remove_conf_by_name(char *aConfName) {
    DENTER(TOP_LAYER);
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_WRITE);
 
    const auto config_list = ocs::DataStore::master_list_rw<SGE_TYPE_CONFIG>();
 
@@ -1461,7 +1461,7 @@ remove_conf_by_name(char *aConfName) {
       config_list.erase(elem);
    }
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_WRITE);
+   conf_lock.unlock();
 
    DRETURN(0);
 }
@@ -1480,13 +1480,13 @@ static bool
 conf_exists_by_name(const char *aConfName) {
    DENTER(TOP_LAYER);
 
-   SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
+   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
 
    const auto config_list = ocs::DataStore::master_list<SGE_TYPE_CONFIG>();
 
    const bool exists = static_cast<bool>(config_list.find_first<CONF_name>(ocs::tom::Host(aConfName)));
 
-   SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
+   conf_lock.unlock();
 
    DRETURN(exists);
 }

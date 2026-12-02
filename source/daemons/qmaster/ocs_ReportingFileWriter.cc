@@ -28,6 +28,7 @@
 #include <string>
 #include <unistd.h>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
@@ -84,7 +85,7 @@ namespace ocs {
     * reporting params (@see ReportingFileWriter::update_config())
     */
    void ReportingFileWriter::initialize() {
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       // create the Writers
       if (mconf_get_old_accounting()) {
          writers[CLASSIC_ACCOUNTING] = new ClassicAccountingFileWriter;
@@ -102,52 +103,50 @@ namespace ocs {
       if (mconf_get_do_monitoring()) {
          writers[JSON_MONITORING] = new MonitoringFileWriter;
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
 
       // make Writers read their configuration
       update_config_all();
    }
 
-   /**
-    * shutdown all writers
-    */
-/** @brief Flush and close every writer */
+   /** @brief Shut down all writers: delete every writer, which flushes and closes it */
    void ReportingFileWriter::shutdown() {
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       for (int i = 0; i < NUM_WRITERS; i++) {
          if (writers[i] != nullptr) {
             delete writers[i];
             writers[i] = nullptr;
          }
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
    }
 
    /**
-    * triggers flushing data to file for all configured writers
-    * writers decide if they actually need to flush data
+    * @brief Flush every writer now
     *
-    * @return true on success, else false
+    * Triggers flushing data to file for all configured writers;
+    * the writers decide if they actually need to flush data.
+    *
+    * @return true when all of them succeeded, else false
     */
-/** @brief Flush every writer now
- * @return true when all of them succeeded
- */
    bool ReportingFileWriter::flush_all() {
       bool ret = true;
 
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       for (auto w: writers) {
          if (w != nullptr && !w->flush()) {
             ret = false;
          }
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
 
       return ret;
    }
 
    /**
-    * triggers actions of all configured writers, e.g.
+    * @brief Trigger the periodic actions of all configured writers
+    *
+    * Triggers actions of all configured writers, e.g.
     * - writing of the sharelog
     * - flushing of data
     *
@@ -158,7 +157,7 @@ namespace ocs {
    uint64_t ReportingFileWriter::trigger_all(monitoring_t *monitor) {
       uint64_t next_trigger = std::numeric_limits<uint64_t>::max();
 
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       for (auto w: writers) {
          if (w != nullptr) {
             uint64_t next = w->trigger(monitor);
@@ -167,7 +166,7 @@ namespace ocs {
             }
          }
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
 
       return next_trigger;
    }
@@ -185,16 +184,16 @@ namespace ocs {
       const std::string current_reporting_params = mconf_get_reporting_params().value_or(std::string{});
 
       // check if the config has changed and update it
-      sge_mutex_lock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+      ocs::uti::ScopedMutex config_lock(config_mutex_name.c_str(), &config_mutex);
       if (current_reporting_params != reporting_params) {
          config_changed = true;
          reporting_params = current_reporting_params;
       }
-      sge_mutex_unlock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+      config_lock.unlock();
 
       if (config_changed) {
          // if we switched accounting type, update the writers
-         sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+         ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
          if (mconf_get_old_accounting()) {
             // we might have switched accounting type to classic
             if (writers[CLASSIC_ACCOUNTING] == nullptr) {
@@ -260,25 +259,25 @@ namespace ocs {
                writers[JSON_MONITORING] = nullptr;
             }
          }
-         sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+         writer_lock.unlock();
 
          // usage patterns for accounting
          std::vector<std::pair<std::string, std::string>> new_usage_pattern_list = mconf_get_usage_patterns();
-         sge_mutex_lock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+         config_lock.lock();
          usage_pattern_list = std::move(new_usage_pattern_list);
-         sge_mutex_unlock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+         config_lock.unlock();
 
          // online_usage variables
          std::vector<std::string> new_online_usage_vars = mconf_get_online_usage_vars();
-         sge_mutex_lock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+         config_lock.lock();
          online_usage_vars = std::move(new_online_usage_vars);
-         sge_mutex_unlock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+         config_lock.unlock();
 
          // sync_write flag - fsync accounting/reporting/monitoring files before close
          bool new_sync_write = mconf_get_reporting_sync_write();
-         sge_mutex_lock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+         config_lock.lock();
          sync_write = new_sync_write;
-         sge_mutex_unlock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+         config_lock.unlock();
 
          // now configure all active Writers
          for (auto w: writers) {
@@ -304,13 +303,13 @@ namespace ocs {
                                                const ocs::tom::ConstElement<ocs::tom::JB> job) {
       bool ret = true;
 
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       for (auto w: writers) {
          if (w != nullptr && !w->create_new_job_record(answer_list, job)) {
             ret = false;
          }
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
 
       return ret;
    }
@@ -338,7 +337,7 @@ namespace ocs {
                                              const char *message) {
       bool ret = true;
 
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       for (auto w: writers) {
          if (w != nullptr &&
              !w->create_job_log(answer_list, event_time, type, user, host, job_report, job, ja_task, pe_task,
@@ -346,7 +345,7 @@ namespace ocs {
             ret = false;
          }
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
 
       return ret;
    }
@@ -367,13 +366,13 @@ namespace ocs {
                                                  const bool intermediate) {
       bool ret = true;
 
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       for (auto w: writers) {
          if (w != nullptr && !w->create_acct_record(answer_list, job_report, job, ja_task, intermediate)) {
             ret = false;
          }
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
 
       return ret;
    }
@@ -409,36 +408,36 @@ namespace ocs {
                                                     const bool aggregate_pe_tasks) {
       bool ret = true;
 
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       for (auto w: writers) {
          if (w != nullptr &&
              !w->create_online_usage_record(answer_list, job_report, job, ja_task, pe_task, aggregate_pe_tasks)) {
             ret = false;
          }
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
 
       return ret;
    }
 
 
    /**
+    * @brief Does the configuration ask for usage of running jobs?
+    *
     * True iff `reporting_params=online_usage=...` is configured with at
     * least one variable. Callers use this as a fast gate before invoking
     * the dispatcher on every job report from sge_execd, so feature-off
     * configurations pay only a single mutex'd vector-empty check per JR.
     *
-    * @see create_online_usage_records()
-    */
-   /** @brief Does the configuration ask for usage of running jobs?
     * @return true when online usage has to be collected
+    * @see create_online_usage_records()
     */
    bool ReportingFileWriter::is_online_usage_required() {
       bool required;
 
-      sge_mutex_lock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+      ocs::uti::ScopedMutex config_lock(config_mutex_name.c_str(), &config_mutex);
       required = !online_usage_vars.empty();
-      sge_mutex_unlock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+      config_lock.unlock();
 
       return required;
    }
@@ -454,13 +453,13 @@ namespace ocs {
                                                  const uint64_t report_time) {
       bool ret = true;
 
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       for (auto w: writers) {
          if (w != nullptr && !w->create_host_record(answer_list, host, report_time)) {
             ret = false;
          }
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
 
       return ret;
    }
@@ -480,13 +479,13 @@ namespace ocs {
                                                        const uint64_t report_time) {
       bool ret = true;
 
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       for (auto w: writers) {
          if (w != nullptr && !w->create_host_consumable_record(answer_list, host, job, report_time)) {
             ret = false;
          }
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
 
       return ret;
    }
@@ -503,13 +502,13 @@ namespace ocs {
                                                   const uint64_t report_time) {
       bool ret = true;
 
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       for (auto w: writers) {
          if (w != nullptr && !w->create_queue_record(answer_list, queue, report_time)) {
             ret = false;
          }
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
 
       return ret;
    }
@@ -530,13 +529,13 @@ namespace ocs {
                                                              const uint64_t report_time) {
       bool ret = true;
 
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       for (auto w: writers) {
          if (w != nullptr && !w->create_queue_consumable_record(answer_list, host, queue, job, report_time)) {
             ret = false;
          }
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
 
       return ret;
    }
@@ -553,13 +552,13 @@ namespace ocs {
                                                    const uint64_t report_time) {
       bool ret = true;
 
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       for (auto w: writers) {
          if (w != nullptr && !w->create_new_ar_record(answer_list, ar, report_time)) {
             ret = false;
          }
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
 
       return ret;
    }
@@ -577,13 +576,13 @@ namespace ocs {
                                                     const uint64_t report_time) {
       bool ret = true;
 
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       for (auto w: writers) {
          if (w != nullptr && !w->create_ar_attribute_record(answer_list, ar, report_time)) {
             ret = false;
          }
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
 
       return ret;
    }
@@ -603,13 +602,13 @@ namespace ocs {
                                                    const uint64_t report_time) {
       bool ret = true;
 
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       for (auto w: writers) {
          if (w != nullptr && !w->create_ar_log_record(answer_list, ar, state, ar_description, report_time)) {
             ret = false;
          }
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
 
       return ret;
    }
@@ -626,13 +625,13 @@ namespace ocs {
                                                     const uint64_t report_time) {
       bool ret = true;
 
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       for (auto w: writers) {
          if (w != nullptr && !w->create_ar_acct_record(answer_list, ar, report_time)) {
             ret = false;
          }
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
 
       return ret;
    }
@@ -645,13 +644,13 @@ namespace ocs {
    bool ReportingFileWriter::create_monitoring_records(const char *json_data) {
       bool ret = true;
 
-      sge_mutex_lock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
       for (auto w: writers) {
          if (w != nullptr && !w->create_monitoring_record(json_data)) {
             ret = false;
          }
       }
-      sge_mutex_unlock(writer_mutex_name.c_str(), __func__, __LINE__, &writer_mutex);
+      writer_lock.unlock();
 
       return ret;
    }
@@ -769,6 +768,8 @@ namespace ocs {
 
 
    /**
+    * @brief Write what is buffered out to the file
+    *
     * If there is data to write then flush it to file.
     * If the file does not yet exist then a comment containing the OCS version
     * is written to the head of the file.
@@ -779,15 +780,12 @@ namespace ocs {
     *
     * @return true on success, false on error
     */
-/** @brief Write what is buffered out to the file
- * @return true on success
- */
    bool ReportingFileWriter::flush() {
       DENTER(TOP_LAYER);
 
       bool ret = true;
 
-      sge_mutex_lock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+      ocs::uti::ScopedMutex buffer_lock(typeid(*this).name(), &buffer_mutex);
 
       /* do we have anything to write? */
       size_t size = buffer.length();
@@ -808,9 +806,9 @@ namespace ocs {
          }
 
          // snapshot the sync_write flag once per flush so the whole cycle is consistent
-         sge_mutex_lock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+         ocs::uti::ScopedMutex config_lock(config_mutex_name.c_str(), &config_mutex);
          bool do_sync = sync_write;
-         sge_mutex_unlock(config_mutex_name.c_str(), __func__, __LINE__, &config_mutex);
+         config_lock.unlock();
 
          FILE *fp = fopen(filename.c_str(), "a");
          if (fp == nullptr) {
@@ -870,7 +868,7 @@ namespace ocs {
          buffer.clear();
       }
 
-      sge_mutex_unlock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+      buffer_lock.unlock();
 
       DRETURN(ret);
    }
