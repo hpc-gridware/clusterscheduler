@@ -398,8 +398,15 @@ sub jsv_show_envs {
 }
 
 sub jsv_send_command {
-   print "@_\n";
-   jsv_script_log($config{head_outgoing},@_);
+   my $line = "@_";
+   # CS-3322: a value with a line break would add protocol lines of its own;
+   # such a line is never sent, the JSV reports an error and the job is rejected
+   if ($line =~ /[\r\n]/) {
+      jsv_script_log($config{head_outgoing}, 'refusing to send a line with a line break');
+      $line = 'ERROR JSV script tried to send a value with a line break';
+   }
+   print "$line\n";
+   jsv_script_log($config{head_outgoing}, $line);
 }
 
 sub jsv_send_error {

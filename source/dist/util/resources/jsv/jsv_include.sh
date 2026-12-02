@@ -1618,6 +1618,16 @@ jsv_send_command()
    for __jsv_send_arg in "$@"; do
       __jsv_send_line="$__jsv_send_line $__jsv_send_arg"
    done
+   # CS-3322: a value with a line break would add protocol lines of its own;
+   # such a line is never sent, the JSV reports an error and the job is rejected
+   __jsv_send_cr=`printf '\r'`
+   case "$__jsv_send_line" in
+      *"$__jsv_sp_separator"*|*"$__jsv_send_cr"*)
+         jsv_script_log "refusing to send a line with a line break"
+         __jsv_send_line="ERROR JSV script tried to send a value with a line break"
+         ;;
+   esac
+   unset __jsv_send_cr
    printf '%s\n' "$__jsv_send_line"
 
    jsv_script_log "<<< $__jsv_send_line"

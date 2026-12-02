@@ -461,6 +461,12 @@ proc jsv_handle_env_command {action param value_list} {
 proc jsv_send_command {args} {
    set command [lindex $args 0]
 
+   # CS-3322: a value with a line break would add protocol lines of its own;
+   # such a line is never sent, the JSV reports an error and the job is rejected
+   if {[string first "\n" $command] >= 0 || [string first "\r" $command] >= 0} {
+      jsv_script_log "refusing to send a line with a line break"
+      set command "ERROR JSV script tried to send a value with a line break"
+   }
    puts $command
    flush stdout
    jsv_script_log "<<< $command"
