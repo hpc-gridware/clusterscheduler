@@ -79,6 +79,11 @@ class JSV:
             pass
 
     def send(self, cmd: str) -> None:
+        # CS-3322: a value with a line break would add protocol lines of its own;
+        # such a line is never sent, the JSV reports an error and the job is rejected
+        if "\n" in cmd or "\r" in cmd:
+            self._script_log("refusing to send a line with a line break")
+            cmd = "ERROR JSV script tried to send a value with a line break"
         # CS-3313: bytes that are no valid UTF-8 came in as surrogates and go out unchanged
         sys.stdout.buffer.write((cmd + "\n").encode("utf-8", "surrogateescape"))
         sys.stdout.buffer.flush()
