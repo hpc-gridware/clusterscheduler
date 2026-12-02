@@ -44,6 +44,7 @@
 #include <sys/stat.h>
 
 #include "uti/msg_utilib.h"
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
@@ -70,6 +71,21 @@ typedef struct {
 
 static log_state_t Log_State = {PTHREAD_MUTEX_INITIALIZER, TMP_ERR_FILE_SNBU, LOG_WARNING, 0, 1, -1, 0};
 
+/**
+ * @brief Writes one line to the message file, if the calling component is a daemon that has one
+ *
+ * Opens the message file on first use, keeps it open and reopens it after a log rotation. The line is formatted
+ * before and written after the region that holds `Log_State.mutex`.
+ *
+ * @param prog_number component id; only qmaster, execd, schedd and shadowd write to the message file
+ * @param prog_or_thread_name name of the thread; checked against the thread name pattern of the debug parameters
+ * @param thread_id id of the thread
+ * @param unqualified_hostname host name shown in the line
+ * @param level severity character shown in the line
+ * @param msg the message text
+ *
+ * @note MT-NOTE: sge_do_log() is MT safe
+ */
 static void
 sge_do_log(uint32_t prog_number, const char *prog_or_thread_name, int thread_id,
            const char *unqualified_hostname, int level, const char *msg) {
@@ -88,7 +104,7 @@ sge_do_log(uint32_t prog_number, const char *prog_or_thread_name, int thread_id,
       const char *msg_str = sge_dstring_sprintf_append(&msg_dstr, "|%12.12s|%02d|%s|%c|%s\n", prog_or_thread_name, thread_id, unqualified_hostname, level, msg);
       const ssize_t len = sge_dstring_strlen(&msg_dstr);
 
-      sge_mutex_lock("Log_State_Lock", __func__, __LINE__, &Log_State.mutex);
+      ocs::uti::ScopedMutex guard("Log_State_Lock", &Log_State.mutex);
 
       // throttled inode check: detect log rotation at most once every 5 seconds
       if (Log_State.log_fd >= 0 && now - Log_State.last_inode_check > 5 * 1000000ULL) {
@@ -119,7 +135,7 @@ sge_do_log(uint32_t prog_number, const char *prog_or_thread_name, int thread_id,
          fd = fcntl(log_fd, F_DUPFD_CLOEXEC, 3);
       }
 
-      sge_mutex_unlock("Log_State_Lock", __func__, __LINE__, &Log_State.mutex);
+      guard.unlock();
 
       // write is outside the lock; O_APPEND makes individual write() calls atomic
       if (fd >= 0) {
@@ -137,14 +153,12 @@ sge_do_log(uint32_t prog_number, const char *prog_or_thread_name, int thread_id,
 /**
  * @brief Return log level
  *
- * Return log level
- *
- * @return uint32_t
+ * @return configured log level, one of the `LOG_*` values; warnings and more severe messages are always written
  */
 int log_state_get_log_level() {
-   sge_mutex_lock("Log_State_Lock", __func__, __LINE__, &Log_State.mutex);
+   ocs::uti::ScopedMutex guard("Log_State_Lock", &Log_State.mutex);
    int level = Log_State.log_level;
-   sge_mutex_unlock("Log_State_Lock", __func__, __LINE__, &Log_State.mutex);
+   guard.unlock();
    return level;
 }
 
@@ -165,9 +179,9 @@ int log_state_get_log_level() {
  *      BUGBUG-AD: synchronization.
  */
 const char *log_state_get_log_file() {
-   sge_mutex_lock("Log_State_Lock", __func__, __LINE__, &Log_State.mutex);
+   ocs::uti::ScopedMutex guard("Log_State_Lock", &Log_State.mutex);
    const char *file = Log_State.log_file;
-   sge_mutex_unlock("Log_State_Lock", __func__, __LINE__, &Log_State.mutex);
+   guard.unlock();
    return file;
 }
 
@@ -183,9 +197,9 @@ const char *log_state_get_log_file() {
  * @see #log_state_set_log_verbose
  */
 int log_state_get_log_verbose() {
-   sge_mutex_lock("Log_State_Lock", __func__, __LINE__, &Log_State.mutex);
+   ocs::uti::ScopedMutex guard("Log_State_Lock", &Log_State.mutex);
    int verbose = Log_State.verbose;
-   sge_mutex_unlock("Log_State_Lock", __func__, __LINE__, &Log_State.mutex);
+   guard.unlock();
    return verbose;
 }
 
@@ -199,16 +213,18 @@ int log_state_get_log_verbose() {
  * @see #log_state_get_log_level
  */
 void log_state_set_log_level(uint32_t theLevel) {
-   sge_mutex_lock("Log_State_Lock", __func__, __LINE__, &Log_State.mutex);
+   ocs::uti::ScopedMutex guard("Log_State_Lock", &Log_State.mutex);
    Log_State.log_level = theLevel;
-   sge_mutex_unlock("Log_State_Lock", __func__, __LINE__, &Log_State.mutex);
+   guard.unlock();
 }
 
-/** @brief Set the file log messages are written to
+/**
+ * @brief Set the file log messages are written to
+ *
  * @param file path of the message file
  */
 void log_state_set_log_file(const char *file) {
-   sge_mutex_lock("Log_State_Lock", __func__, __LINE__, &Log_State.mutex);
+   ocs::uti::ScopedMutex guard("Log_State_Lock", &Log_State.mutex);
    // close the persistent fd so it is re-opened against the new path on next use. A thread
    // which is writing a line right now works on a duplicate of its own, so this cannot pull
    // the descriptor out from under it.
@@ -217,7 +233,7 @@ void log_state_set_log_file(const char *file) {
       Log_State.log_fd = -1;
    }
    Log_State.log_file = file;
-   sge_mutex_unlock("Log_State_Lock", __func__, __LINE__, &Log_State.mutex);
+   guard.unlock();
 }
 
 /**
@@ -230,9 +246,9 @@ void log_state_set_log_file(const char *file) {
  * @see #log_state_get_log_verbose
  */
 void log_state_set_log_verbose(int i) {
-   sge_mutex_lock("Log_State_Lock", __func__, __LINE__, &Log_State.mutex);
+   ocs::uti::ScopedMutex guard("Log_State_Lock", &Log_State.mutex);
    Log_State.verbose = i;
-   sge_mutex_unlock("Log_State_Lock", __func__, __LINE__, &Log_State.mutex);
+   guard.unlock();
 }
 
 /**
@@ -246,9 +262,9 @@ void log_state_set_log_verbose(int i) {
  * @param i 0 or 1
  */
 void log_state_set_log_as_admin_user(int i) {
-   sge_mutex_lock("Log_State_Lock", __func__, __LINE__, &Log_State.mutex);
+   ocs::uti::ScopedMutex guard("Log_State_Lock", &Log_State.mutex);
    Log_State.log_as_admin_user = i;
-   sge_mutex_unlock("Log_State_Lock", __func__, __LINE__, &Log_State.mutex);
+   guard.unlock();
 }
 
 /** @brief Write one message to the message file and, when verbose, to stderr

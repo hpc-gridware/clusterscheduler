@@ -36,6 +36,7 @@
  * @brief Implementation of the thread safe task queue
  */
 
+#include "ocs_ScopedLock.h"
 #include "ocs_cond.h"
 #include "sge_tq.h"
 
@@ -254,9 +255,9 @@ sge_tq_get_waiting_count(sge_tq_queue_t *queue) {
    uint32_t count = 0;
 
    if (queue != nullptr) {
-      sge_mutex_lock(TQ_MUTEX_NAME, __func__, __LINE__, sge_sl_get_mutex(queue->list));
+      ocs::uti::ScopedMutex guard(TQ_MUTEX_NAME, sge_sl_get_mutex(queue->list));
       count = queue->waiting;
-      sge_mutex_unlock(TQ_MUTEX_NAME, __func__, __LINE__, sge_sl_get_mutex(queue->list));
+      guard.unlock();
    }
    DRETURN(count);
 }
@@ -266,11 +267,10 @@ sge_tq_get_waiting_count(sge_tq_queue_t *queue) {
  *
  * This function creates a new task using 'type' and 'data'. The new
  * task will then be appended to 'queue'. If there are threads waiting
- * in sge_tq_wait_for_task() then one of those waiting threads will be
- * triggered so that it will wake up.
+ * in sge_tq_wait_for_task() then all of them wake up and one gets the task.
  *
  * If there are multiple threads waiting then it might happen that
- * always the same thread wakes up to catch the task (starvation).
+ * always the same thread catches the task (starvation).
  *
  * @param queue task queue
  * @param type task type
@@ -295,14 +295,14 @@ sge_tq_store_notify(sge_tq_queue_t *queue, sge_tq_type_t type, void *data) {
       ret &= sge_tq_task_create(&new_task, type, data);
 
       /* insert the task in the list and notify one waiting thread if there is one */
-      sge_mutex_lock(TQ_MUTEX_NAME, __func__, __LINE__, sge_sl_get_mutex(queue->list));
+      ocs::uti::ScopedMutex guard(TQ_MUTEX_NAME, sge_sl_get_mutex(queue->list));
       if (ret) {
          ret = sge_sl_insert(queue->list, new_task, SGE_SL_BACKWARD);
       }
       if (ret && queue->waiting > 0) {
          sge_tq_wakeup_waiting(queue);
       }
-      sge_mutex_unlock(TQ_MUTEX_NAME, __func__, __LINE__, sge_sl_get_mutex(queue->list));
+      guard.unlock();
    }
    DRETURN(ret);
 }
@@ -324,12 +324,12 @@ void
 sge_tq_wakeup_waiting(sge_tq_queue_t *queue) {
    DENTER(TQ_LAYER);
    if (queue != nullptr) {
-      sge_mutex_lock(TQ_MUTEX_NAME, __func__, __LINE__, sge_sl_get_mutex(queue->list));
+      ocs::uti::ScopedMutex guard(TQ_MUTEX_NAME, sge_sl_get_mutex(queue->list));
 
       /* wake up all threads waiting for a task */
       pthread_cond_broadcast(&(queue->cond));
 
-      sge_mutex_unlock(TQ_MUTEX_NAME, __func__, __LINE__, sge_sl_get_mutex(queue->list));
+      guard.unlock();
    }
    DRETURN_VOID;
 }
@@ -376,7 +376,7 @@ sge_tq_wait_for_task(sge_tq_queue_t *queue, int seconds,
       key.type = type;
       *data = nullptr;
 
-      sge_mutex_lock(TQ_MUTEX_NAME, __func__, __LINE__, sge_sl_get_mutex(queue->list));
+      ocs::uti::ScopedMutex guard(TQ_MUTEX_NAME, sge_sl_get_mutex(queue->list));
 
       /*
        * block until either
@@ -388,7 +388,7 @@ sge_tq_wait_for_task(sge_tq_queue_t *queue, int seconds,
       if (ret && elem == nullptr && !sge_thread_has_shutdown_started()) {
          queue->waiting++;
          do {
-            ocs::uti::condition_timedwait(&(queue->cond), sge_sl_get_mutex(queue->list), seconds);
+            ocs::uti::cond_timedwait(&(queue->cond), guard, seconds);
             ret = sge_sl_elem_search(queue->list, &elem, &key, sge_tq_task_compare_type, SGE_SL_FORWARD);
          } while (ret && elem == nullptr && !sge_thread_has_shutdown_started());
          queue->waiting--;
@@ -406,12 +406,13 @@ sge_tq_wait_for_task(sge_tq_queue_t *queue, int seconds,
          }
       }
 
-      sge_mutex_unlock(TQ_MUTEX_NAME, __func__, __LINE__, sge_sl_get_mutex(queue->list));
+      guard.unlock();
    }
    DRETURN(ret);
 }
 
-/** @brief Move all elements from src to dst if cmp_func returns true
+/**
+ * @brief Move all elements from src to dst if cmp_func returns true
  *
  * This function moves all elements from src to dst if cmp_func returns true.
  * The elements are moved in the order they are found in the list. The
@@ -422,16 +423,16 @@ sge_tq_wait_for_task(sge_tq_queue_t *queue, int seconds,
  * @param src - source queue
  * @param dst - destination queue
  * @param cmp_func - compare function
- * @return true if all elements were moved, false otherwise
+ * @return number of moved elements
  */
 int
 sge_tq_move_from_to_if(sge_tq_queue_t *src, sge_tq_queue_t *dst, sge_sl_compare_f cmp_func) {
    DENTER(TOP_LAYER);
    int count = 0;
 
-   // lock sequence is not problem for deadlocks as long as no one else is using src as dst and dst as src at the same time.
-   sge_mutex_lock(TQ_MUTEX_NAME, __func__, __LINE__, &src->list->mutex);
-   sge_mutex_lock(TQ_MUTEX_NAME, __func__, __LINE__, &dst->list->mutex);
+   // the lock sequence cannot deadlock as long as no one else uses src as dst and dst as src at the same time
+   ocs::uti::ScopedMutex src_guard(TQ_MUTEX_NAME, &src->list->mutex);
+   ocs::uti::ScopedMutex dst_guard(TQ_MUTEX_NAME, &dst->list->mutex);
 
    sge_sl_elem_t *thiz = nullptr;
    sge_sl_elem_t *next = nullptr;
@@ -449,8 +450,8 @@ sge_tq_move_from_to_if(sge_tq_queue_t *src, sge_tq_queue_t *dst, sge_sl_compare_
       count++;
    }
 
-   sge_mutex_unlock(TQ_MUTEX_NAME, __func__, __LINE__, &dst->list->mutex);
-   sge_mutex_unlock(TQ_MUTEX_NAME, __func__, __LINE__, &src->list->mutex);
+   dst_guard.unlock();
+   src_guard.unlock();
 
    DRETURN(count);
 }

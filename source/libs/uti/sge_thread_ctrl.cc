@@ -38,6 +38,7 @@
 
 #include <pthread.h>
 
+#include "ocs_ScopedLock.h"
 #include "sge_mtutil.h"
 #include "sge_rmon_macros.h"
 #include "sge_time.h"
@@ -70,9 +71,9 @@ thread_control_t Thread_Control = {
 bool
 sge_thread_has_shutdown_started() {
    DENTER(THREAD_LAYER);
-   sge_mutex_lock(THREAD_CONTROL_MUTEX, __func__, __LINE__, &Thread_Control.mutex);
+   ocs::uti::ScopedMutex guard(THREAD_CONTROL_MUTEX, &Thread_Control.mutex);
    bool res = Thread_Control.shutdown_started;
-   sge_mutex_unlock(THREAD_CONTROL_MUTEX, __func__, __LINE__, &Thread_Control.mutex);
+   guard.unlock();
    DRETURN(res);
 }
 
@@ -93,12 +94,12 @@ void
 sge_thread_notify_all_waiting() {
    DENTER(THREAD_LAYER);
 
-   sge_mutex_lock(THREAD_CONTROL_MUTEX, __func__, __LINE__, &Thread_Control.mutex);
+   ocs::uti::ScopedMutex guard(THREAD_CONTROL_MUTEX, &Thread_Control.mutex);
 
    Thread_Control.shutdown_started = true;
    pthread_cond_broadcast(&Thread_Control.cond_var);
 
-   sge_mutex_unlock(THREAD_CONTROL_MUTEX, __func__, __LINE__, &Thread_Control.mutex);
+   guard.unlock();
 
    DRETURN_VOID;
 }
@@ -116,11 +117,11 @@ sge_thread_notify_all_waiting() {
 void
 sge_thread_wait_for_signal() {
    DENTER(THREAD_LAYER);
-   sge_mutex_lock(THREAD_CONTROL_MUTEX, __func__, __LINE__, &Thread_Control.mutex);
+   ocs::uti::ScopedMutex guard(THREAD_CONTROL_MUTEX, &Thread_Control.mutex);
    while (!Thread_Control.shutdown_started) {
-      pthread_cond_wait(&Thread_Control.cond_var, &Thread_Control.mutex);
+      ocs::uti::cond_wait(&Thread_Control.cond_var, guard);
    }
-   sge_mutex_unlock(THREAD_CONTROL_MUTEX, __func__, __LINE__, &Thread_Control.mutex);
+   guard.unlock();
    DRETURN_VOID;
 }
 

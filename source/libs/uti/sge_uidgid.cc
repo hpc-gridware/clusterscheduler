@@ -63,6 +63,7 @@
 #endif
 
 #include "uti/msg_utilib.h"
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_component.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
@@ -1164,10 +1165,9 @@ sge_is_user_superuser(const char *name) {
  *
  * Set user and group id of admin user.
  *
+ * @param user_name name of the admin user; the pointer is stored, not the string
  * @param theUID user id of admin user
  * @param theGID group id of admin user
- *
- * @return none
  *
  * @note MT-NOTE: set_admin_user() is MT safe.
  */
@@ -1175,12 +1175,12 @@ static void
 set_admin_user(const char *user_name, uid_t theUID, gid_t theGID) {
    DENTER(UIDGID_LAYER);
 
-   sge_mutex_lock("admin_user_mutex", __func__, __LINE__, &admin_user.mutex);
+   ocs::uti::ScopedMutex guard("admin_user_mutex", &admin_user.mutex);
    admin_user.user_name = user_name;
    admin_user.uid = theUID;
    admin_user.gid = theGID;
    admin_user.initialized = true;
-   sge_mutex_unlock("admin_user_mutex", __func__, __LINE__, &admin_user.mutex);
+   guard.unlock();
 
    DPRINTF("auid=%ld; agid=%ld\n", (long) theUID, (long) theGID);
 
@@ -1208,10 +1208,10 @@ set_admin_user(const char *user_name, uid_t theUID, gid_t theGID) {
  * }
  * @endcode
  *
- * @param theUID pointer to user id storage.
- * @param theGID pointer to group id storage.
+ * @param[out] theUID pointer to user id storage.
+ * @param[out] theGID pointer to group id storage.
  *
- * @return Returns ESRCH, if no admin user has been initialized.
+ * @return 0 on success, ESRCH if no admin user has been initialized
  *
  * @note MT-NOTE: get_admin_user() is MT safe.
  */
@@ -1219,11 +1219,11 @@ static int
 get_admin_user(uid_t *theUID, gid_t *theGID) {
    DENTER(UIDGID_LAYER);
 
-   sge_mutex_lock("admin_user_mutex", __func__, __LINE__, &admin_user.mutex);
+   ocs::uti::ScopedMutex guard("admin_user_mutex", &admin_user.mutex);
    uid_t uid = admin_user.uid;
    gid_t gid = admin_user.gid;
    bool init = admin_user.initialized;
-   sge_mutex_unlock("admin_user_mutex", __func__, __LINE__, &admin_user.mutex);
+   guard.unlock();
 
    int res = ESRCH;
    if (init) {

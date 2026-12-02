@@ -53,6 +53,7 @@
 #endif
 
 #include "uti/msg_utilib.h"
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
@@ -111,24 +112,15 @@ static struct servent *sge_getservbyname_r(struct servent *se_result, const char
    return nullptr;
 }
 
-/**
- * @brief Get qmaster port
- *
- * This function returns the TCP/IP port of the qmaster daemon. It returns
- * a cached value from a previous run. The cached value will be refreshed
- * every 10 Minutes. The port may come from environment variable
- * SGE_QMASTER_PORT or the services files entry "sge_qmaster".
- *
- * @param from_services Pointer to a boolean which is set to true when the port value comes from the services file.
- *
- * @return port of qmaster
- */
+/// seconds a cached port is used before it is resolved again
 #define SGE_PORT_CACHE_TIMEOUT 60*10   /* 10 Min. */
 
-/** @brief TCP port qmaster listens on
+/**
+ * @brief TCP port qmaster listens on
  *
- * Taken from `SGE_QMASTER_PORT` when set, otherwise from the services database.
- * The result is cached, so later calls do not repeat the lookup.
+ * Taken from the environment variable `SGE_QMASTER_PORT` when set, otherwise from the entry "sge_qmaster" of the
+ * services database. The result is cached and refreshed every 10 minutes. If a refresh fails, the cached port is
+ * used further on; without a cached port the process exits.
  *
  * @param[out] from_services set to true when the value came from the services
  *             database rather than the environment; may be nullptr
@@ -145,7 +137,7 @@ int sge_get_qmaster_port(bool *from_services) {
    static int cached_port = -1;
    static bool is_port_from_services_file = false;
 
-   sge_mutex_lock("get_qmaster_port_mutex", __func__, __LINE__, &get_qmaster_port_mutex);
+   ocs::uti::ScopedMutex guard("get_qmaster_port_mutex", &get_qmaster_port_mutex);
 
    /* check for reresolve timeout */
    gettimeofday(&now, nullptr);
@@ -161,7 +153,7 @@ int sge_get_qmaster_port(bool *from_services) {
          *from_services = is_port_from_services_file;
       }
       DPRINTF("returning cached port value: %d\n", int_port);
-      sge_mutex_unlock("get_qmaster_port_mutex", __func__, __LINE__, &get_qmaster_port_mutex);
+      guard.unlock();
       DRETURN(int_port);
    }
 
@@ -197,7 +189,7 @@ int sge_get_qmaster_port(bool *from_services) {
          WARNING(MSG_UTI_USING_CACHED_PORT_SI, "sge_qmaster", cached_port);
          int_port = cached_port;
       } else {
-         sge_mutex_unlock("get_qmaster_port_mutex", __func__, __LINE__, &get_qmaster_port_mutex);
+         guard.unlock();
          sge_exit(1);
       }
    } else {
@@ -209,15 +201,17 @@ int sge_get_qmaster_port(bool *from_services) {
       cached_port = int_port;
    }
 
-   sge_mutex_unlock("get_qmaster_port_mutex", __func__, __LINE__, &get_qmaster_port_mutex);
+   guard.unlock();
 
    DRETURN(int_port);
 }
 
-/** @brief TCP port execd listens on
+/**
+ * @brief TCP port execd listens on
  *
- * Taken from `SGE_EXECD_PORT` when set, otherwise from the services database.
- * The result is cached.
+ * Taken from the environment variable `SGE_EXECD_PORT` when set, otherwise from the entry "sge_execd" of the
+ * services database. The result is cached and refreshed every 10 minutes. If a refresh fails, the cached port is
+ * used further on; without a cached port the process exits.
  *
  * @return the port number
  */
@@ -231,7 +225,7 @@ int sge_get_execd_port() {
    static long next_timeout = 0;
    static int cached_port = -1;
 
-   sge_mutex_lock("get_execd_port_mutex", __func__, __LINE__, &get_execd_port_mutex);
+   ocs::uti::ScopedMutex guard("get_execd_port_mutex", &get_execd_port_mutex);
 
    /* check for reresolve timeout */
    gettimeofday(&now, nullptr);
@@ -242,8 +236,8 @@ int sge_get_execd_port() {
    if (cached_port >= 0 && next_timeout > now.tv_sec) {
       int_port = cached_port;
       DPRINTF("returning cached port value: %d\n", int_port);
-      sge_mutex_unlock("get_execd_port_mutex", __func__, __LINE__, &get_execd_port_mutex);
-      return int_port;
+      guard.unlock();
+      DRETURN(int_port);
    }
 
    port = getenv("SGE_EXECD_PORT");
@@ -269,7 +263,7 @@ int sge_get_execd_port() {
          WARNING(MSG_UTI_USING_CACHED_PORT_SI, "sge_execd", cached_port);
          int_port = cached_port;
       } else {
-         sge_mutex_unlock("get_execd_port_mutex", __func__, __LINE__, &get_execd_port_mutex);
+         guard.unlock();
          sge_exit(1);
       }
    } else {
@@ -281,7 +275,7 @@ int sge_get_execd_port() {
       cached_port = int_port;
    }
 
-   sge_mutex_unlock("get_execd_port_mutex", __func__, __LINE__, &get_execd_port_mutex);
+   guard.unlock();
 
    DRETURN(int_port);
 
@@ -461,7 +455,7 @@ struct hostent *sge_gethostbyname(const char *name, int *system_error_retval) {
 #define SGE_GETHOSTBYNAME_FOUND
    DPRINTF (("Getting host by name - Mutex guarded\n"));
 
-   sge_mutex_lock("hostbyname", __func__, __LINE__, &hostbyname_mutex);
+   ocs::uti::ScopedMutex guard("hostbyname", &hostbyname_mutex);
 
    he = gethostbyname(name);
    l_errno = h_errno;
@@ -471,7 +465,7 @@ struct hostent *sge_gethostbyname(const char *name, int *system_error_retval) {
       /* do NOT free he, there was no malloc() */
       he = new_he;
    }
-   sge_mutex_unlock("hostbyname", __func__, __LINE__, &hostbyname_mutex);
+   guard.unlock();
 
 #endif
 
@@ -658,7 +652,7 @@ struct hostent *sge_gethostbyaddr(const struct in_addr *addr, int *system_error_
    /* This is for everone else. */
    DPRINTF (("Getting host by addr - Mutex guarded\n"));
    
-   sge_mutex_lock("hostbyaddr", __func__, __LINE__, &hostbyaddr_mutex);
+   ocs::uti::ScopedMutex guard("hostbyaddr", &hostbyaddr_mutex);
 
    /* JG: TODO: shouldn't it always be sizeof(struct in_addr)? */
    he = gethostbyaddr((const char *)addr, 4, AF_INET);
@@ -669,7 +663,7 @@ struct hostent *sge_gethostbyaddr(const struct in_addr *addr, int *system_error_
       /* do not free he, there was no malloc() */
       he = new_he;
    }
-   sge_mutex_unlock("hostbyaddr", __func__, __LINE__, &hostbyaddr_mutex);
+   guard.unlock();
 #endif
 
 #ifndef SGE_GETHOSTBYADDR_FOUND

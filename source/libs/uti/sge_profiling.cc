@@ -43,6 +43,7 @@
 #include <pthread.h>
 
 #include "uti/msg_utilib.h"
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_log.h"
@@ -1268,6 +1269,8 @@ static void prof_info_level_init(prof_level i, int thread_num) {
  * of MAX_THREAD_NUM threads
  * mallocs memory for each thread if nedded
  *
+ * @param num id of the thread that gets an entry, unless it has one already
+ *
  * @note MT-NOTE: init_array() is MT safe
  */
 static void init_array(pthread_t num) {
@@ -1280,7 +1283,7 @@ static void init_array(pthread_t num) {
       ocs::TerminationManager::trigger_abort();
    }
 
-   pthread_mutex_lock(&thrdInfo_mutex);
+   ocs::uti::ScopedMutex guard("thrdInfo_mutex", &thrdInfo_mutex);
 
    for (i = 0; i < MAX_THREAD_NUM; i++) {
       if (theInfo[i] != nullptr && theInfo[i][SGE_PROF_ALL].thread_id == num) {
@@ -1306,7 +1309,7 @@ static void init_array(pthread_t num) {
       }
    }
 
-   pthread_mutex_unlock(&thrdInfo_mutex);
+   guard.unlock();
 
    DRETURN_VOID;
 
@@ -1323,14 +1326,14 @@ static void init_array(pthread_t num) {
 static void init_array_first() {
 
    if (sge_prof_array_initialized == 0) {
-      pthread_mutex_lock(&thrdInfo_mutex);
+      ocs::uti::ScopedMutex guard("thrdInfo_mutex", &thrdInfo_mutex);
 
       if (pthread_key_create(&thread_id_key, nullptr) == 0) {
          theInfo = ocs::uti::create_array<sge_prof_info_t *>(MAX_THREAD_NUM);
          sge_prof_array_initialized = 1;
       }
 
-      pthread_mutex_unlock(&thrdInfo_mutex);
+      guard.unlock();
    }
 
 }
@@ -1350,13 +1353,13 @@ static void init_thread_info() {
       return;
    }
 
-   pthread_mutex_lock(&thrdInfo_mutex);
+   ocs::uti::ScopedMutex guard("thrdInfo_mutex", &thrdInfo_mutex);
 
    if (thrdInfo == nullptr) {
       thrdInfo = ocs::uti::create_array<sge_thread_info_t>(MAX_THREAD_NUM);
    }
 
-   pthread_mutex_unlock(&thrdInfo_mutex);
+   guard.unlock();
 
 }
 
@@ -1386,14 +1389,14 @@ void set_thread_name(pthread_t thread_id, const char *thread_name) {
    thread_num = get_prof_info_thread_id(thread_id);
 
    if ((thread_num >= 0) && (thread_num < MAX_THREAD_NUM)) {
-      pthread_mutex_lock(&thrdInfo_mutex);
+      ocs::uti::ScopedMutex guard("thrdInfo_mutex", &thrdInfo_mutex);
 
       thrdInfo[thread_num].thrd_id = thread_id;
       thrdInfo[thread_num].thrd_name = thread_name;
       thrdInfo[thread_num].prof_is_active = false;
       thrdInfo[thread_num].is_terminated = 0;
 
-      pthread_mutex_unlock(&thrdInfo_mutex);
+      guard.unlock();
    }
 }
 
@@ -1420,13 +1423,13 @@ void set_thread_prof_status_by_id(pthread_t thread_id, bool prof_status) {
 
    thread_num = get_prof_info_thread_id(thread_id);
 
-   pthread_mutex_lock(&thrdInfo_mutex);
+   ocs::uti::ScopedMutex guard("thrdInfo_mutex", &thrdInfo_mutex);
 
    if (thrdInfo[thread_num].thrd_id == thread_id) {
       thrdInfo[thread_num].prof_is_active = prof_status;
    }
 
-   pthread_mutex_unlock(&thrdInfo_mutex);
+   guard.unlock();
 }
 
 
@@ -1435,7 +1438,7 @@ void set_thread_prof_status_by_id(pthread_t thread_id, bool prof_status) {
  *
  * set the thread profiling status of the thread with the given id and name
  *
- * @return ok return 1 - thread_name = nullptr
+ * @return 0 on success or when profiling is disabled, 1 if thread_name is nullptr
  *
  * @note MT-NOTE: set_thread_prof_status_by_name() is MT safe
  *
@@ -1454,7 +1457,7 @@ int set_thread_prof_status_by_name(const char *thread_name, bool prof_status) {
 
    init_thread_info();
 
-   pthread_mutex_lock(&thrdInfo_mutex);
+   ocs::uti::ScopedMutex guard("thrdInfo_mutex", &thrdInfo_mutex);
 
    for (i = 0; i < MAX_THREAD_NUM; i++) {
       if (thrdInfo[i].thrd_name != nullptr) {
@@ -1464,7 +1467,7 @@ int set_thread_prof_status_by_name(const char *thread_name, bool prof_status) {
       }
    }
 
-   pthread_mutex_unlock(&thrdInfo_mutex);
+   guard.unlock();
 
    return 0;
 }
@@ -1481,7 +1484,7 @@ static void sge_prof_cleanup() {
       return;
    }
 
-   pthread_mutex_lock(&thrdInfo_mutex);
+   ocs::uti::ScopedMutex guard("thrdInfo_mutex", &thrdInfo_mutex);
 
    pthread_key_delete(thread_id_key);
 
@@ -1502,7 +1505,7 @@ static void sge_prof_cleanup() {
 
    sge_prof_array_initialized = 0;
 
-   pthread_mutex_unlock(&thrdInfo_mutex);
+   guard.unlock();
 
 }
 
@@ -1527,11 +1530,11 @@ bool thread_prof_active_by_id(pthread_t thread_id) {
       thread_num = get_prof_info_thread_id(thread_id);
 
       if ((thread_num >= 0) && (thread_num < MAX_THREAD_NUM)) {
-         pthread_mutex_lock(&thrdInfo_mutex);
+         ocs::uti::ScopedMutex guard("thrdInfo_mutex", &thrdInfo_mutex);
 
          ret = thrdInfo[thread_num].prof_is_active;
 
-         pthread_mutex_unlock(&thrdInfo_mutex);
+         guard.unlock();
       }
    }
 
@@ -1559,7 +1562,7 @@ bool thread_prof_active_by_name(const char *thread_name) {
 
       init_thread_info();
 
-      pthread_mutex_lock(&thrdInfo_mutex);
+      ocs::uti::ScopedMutex guard("thrdInfo_mutex", &thrdInfo_mutex);
 
       for (c = 0; c < MAX_THREAD_NUM; c++) {
          if (thrdInfo[c].thrd_name != nullptr && strstr(thrdInfo[c].thrd_name, thread_name)) {
@@ -1568,7 +1571,7 @@ bool thread_prof_active_by_name(const char *thread_name) {
          }
       }
 
-      pthread_mutex_unlock(&thrdInfo_mutex);
+      guard.unlock();
    }
 
    return ret;

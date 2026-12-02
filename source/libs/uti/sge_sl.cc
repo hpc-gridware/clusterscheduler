@@ -40,6 +40,7 @@
 #include <cstdio>
 #include <vector>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_sl.h"
@@ -184,7 +185,7 @@ sge_sl_dechain(sge_sl_list_t *list, sge_sl_elem_t *elem) {
    bool ret = true;
 
    if (list != nullptr && elem != nullptr) {
-      sge_mutex_lock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      ocs::uti::ScopedMutex guard(SL_MUTEX_NAME, &list->mutex);
       if (elem->prev) {
          elem->prev->next = elem->next;
       } else {
@@ -200,7 +201,7 @@ sge_sl_dechain(sge_sl_list_t *list, sge_sl_elem_t *elem) {
       elem->prev = nullptr;
 
       list->elements--;
-      sge_mutex_unlock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      guard.unlock();
    }
    DRETURN(ret);
 }
@@ -230,7 +231,7 @@ sge_sl_insert_before(sge_sl_list_t *list, sge_sl_elem_t *new_elem, sge_sl_elem_t
    if (list != nullptr && new_elem != nullptr && elem != nullptr) {
       sge_sl_elem_t *last;
 
-      sge_mutex_lock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      ocs::uti::ScopedMutex guard(SL_MUTEX_NAME, &list->mutex);
       last = elem->prev;
       if (last == nullptr) {
          elem->prev = new_elem;
@@ -243,7 +244,7 @@ sge_sl_insert_before(sge_sl_list_t *list, sge_sl_elem_t *new_elem, sge_sl_elem_t
          new_elem->next = elem;
       }
       list->elements++;
-      sge_mutex_unlock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      guard.unlock();
    }
    DRETURN(ret);
 }
@@ -272,7 +273,7 @@ sge_sl_append_after(sge_sl_list_t *list, sge_sl_elem_t *new_elem, sge_sl_elem_t 
    if (list != nullptr && new_elem != nullptr && elem != nullptr) {
       sge_sl_elem_t *current;
 
-      sge_mutex_lock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      ocs::uti::ScopedMutex guard(SL_MUTEX_NAME, &list->mutex);
       current = elem->next;
       if (current == nullptr) {
          elem->next = new_elem;
@@ -285,7 +286,7 @@ sge_sl_append_after(sge_sl_list_t *list, sge_sl_elem_t *new_elem, sge_sl_elem_t 
          new_elem->next = current;
       }
       list->elements++;
-      sge_mutex_unlock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      guard.unlock();
    }
    DRETURN(ret);
 }
@@ -348,7 +349,7 @@ sge_sl_elem_next(sge_sl_list_t *list,
    bool ret = true;
 
    if (list != nullptr && elem != nullptr) {
-      sge_mutex_lock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      ocs::uti::ScopedMutex guard(SL_MUTEX_NAME, &list->mutex);
       if (*elem != nullptr) {
          if (direction == SGE_SL_FORWARD) {
             *elem = (*elem)->next;
@@ -362,7 +363,7 @@ sge_sl_elem_next(sge_sl_list_t *list,
             *elem = list->last;
          }
       }
-      sge_mutex_unlock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      guard.unlock();
    }
    DRETURN(ret);
 }
@@ -429,7 +430,7 @@ sge_sl_elem_search(sge_sl_list_t *list, sge_sl_elem_t **elem, void *key,
       sge_sl_elem_t *next = nullptr;
       sge_sl_elem_t *current = nullptr;
 
-      sge_mutex_lock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      ocs::uti::ScopedMutex guard(SL_MUTEX_NAME, &list->mutex);
       if (*elem != nullptr) {
          if (direction == SGE_SL_FORWARD) {
             next = (*elem)->next;
@@ -452,7 +453,7 @@ sge_sl_elem_search(sge_sl_list_t *list, sge_sl_elem_t **elem, void *key,
          }
       }
       *elem = current;
-      sge_mutex_unlock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      guard.unlock();
    }
    DRETURN(ret);
 }
@@ -535,14 +536,14 @@ sge_sl_destroy(sge_sl_list_t **list, sge_sl_destroy_f destroy) {
       sge_sl_elem_t *current;
 
       /* destroy content */
-      sge_mutex_lock(SL_MUTEX_NAME, __func__, __LINE__, &(*list)->mutex);
+      ocs::uti::ScopedMutex guard(SL_MUTEX_NAME, &(*list)->mutex);
       next = (*list)->first;
       while ((current = next) != nullptr) {
          next = current->next;
 
          ret &= sge_sl_elem_destroy(&current, destroy);
       }
-      sge_mutex_unlock(SL_MUTEX_NAME, __func__, __LINE__, &(*list)->mutex);
+      guard.unlock();
 
       /* final destroy */
       pthread_mutex_destroy(&(*list)->mutex);
@@ -614,7 +615,7 @@ void
 sge_sl_elem_insert(sge_sl_list_t *list, sge_sl_elem_t *new_elem, sge_sl_direction_t direction) {
    DENTER(SL_LAYER);
    if (list != nullptr && new_elem != nullptr) {
-      sge_mutex_lock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      ocs::uti::ScopedMutex guard(SL_MUTEX_NAME, &list->mutex);
       if (direction == SGE_SL_FORWARD) {
          if (list->first != nullptr) {
             list->first->prev = new_elem;
@@ -635,7 +636,7 @@ sge_sl_elem_insert(sge_sl_list_t *list, sge_sl_elem_t *new_elem, sge_sl_directio
          }
       }
       list->elements++;
-      sge_mutex_unlock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      guard.unlock();
    }
    DRETURN_VOID;
 }
@@ -719,7 +720,7 @@ sge_sl_insert_search(sge_sl_list_t *list, void *data, sge_sl_compare_f compare) 
          sge_sl_elem_t *last = nullptr;
          sge_sl_elem_t *current = nullptr;
 
-         sge_mutex_lock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+         ocs::uti::ScopedMutex guard(SL_MUTEX_NAME, &list->mutex);
          current = list->first;
          while (current != nullptr &&
                 compare((const void *) &data, (const void *) &current->data) > 0) {
@@ -745,7 +746,7 @@ sge_sl_insert_search(sge_sl_list_t *list, void *data, sge_sl_compare_f compare) 
             new_elem->next = current;
          }
          list->elements++;
-         sge_mutex_unlock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+         guard.unlock();
       }
    }
    DRETURN(ret);
@@ -768,7 +769,7 @@ void
 sge_sl_data(sge_sl_list_t *list, void **data, sge_sl_direction_t direction) {
    DENTER(SL_LAYER);
    if (list != nullptr && data != nullptr) {
-      sge_mutex_lock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      ocs::uti::ScopedMutex guard(SL_MUTEX_NAME, &list->mutex);
       if (direction == SGE_SL_FORWARD && list->first != nullptr) {
          *data = list->first->data;
       } else if (direction == SGE_SL_BACKWARD && list->last != nullptr) {
@@ -776,8 +777,9 @@ sge_sl_data(sge_sl_list_t *list, void **data, sge_sl_direction_t direction) {
       } else {
          *data = nullptr;
       }
-      sge_mutex_unlock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      guard.unlock();
    }
+   DRETURN_VOID;
 }
 
 /**
@@ -809,14 +811,14 @@ sge_sl_data_search(sge_sl_list_t *list, void *key, void **data,
    if (list != nullptr && data != nullptr && compare != nullptr) {
       sge_sl_elem_t *elem = nullptr;
 
-      sge_mutex_lock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      ocs::uti::ScopedMutex guard(SL_MUTEX_NAME, &list->mutex);
       ret &= sge_sl_elem_search(list, &elem, key, compare, direction);
       if (ret && elem != nullptr) {
          *data = elem->data;
       } else {
          *data = nullptr;
       }
-      sge_mutex_unlock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      guard.unlock();
    }
    DRETURN(ret);
 }
@@ -846,7 +848,7 @@ sge_sl_delete(sge_sl_list_t *list,
    if (list != nullptr) {
       sge_sl_elem_t *elem;
 
-      sge_mutex_lock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      ocs::uti::ScopedMutex guard(SL_MUTEX_NAME, &list->mutex);
       if (direction == SGE_SL_FORWARD) {
          elem = list->first;
       } else {
@@ -856,7 +858,7 @@ sge_sl_delete(sge_sl_list_t *list,
       if (ret) {
          ret &= sge_sl_elem_destroy(&elem, destroy);
       }
-      sge_mutex_unlock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      guard.unlock();
    }
    DRETURN(ret);
 }
@@ -891,7 +893,7 @@ sge_sl_delete_search(sge_sl_list_t *list, void *key, sge_sl_destroy_f destroy,
    if (list != nullptr && key != nullptr && compare != nullptr) {
       sge_sl_elem_t *elem = nullptr;
 
-      sge_mutex_lock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      ocs::uti::ScopedMutex guard(SL_MUTEX_NAME, &list->mutex);
       ret &= sge_sl_elem_search(list, &elem, key, compare, direction);
       if (ret) {
          ret &= sge_sl_dechain(list, elem);
@@ -899,7 +901,7 @@ sge_sl_delete_search(sge_sl_list_t *list, void *key, sge_sl_destroy_f destroy,
       if (ret) {
          ret &= sge_sl_elem_destroy(&elem, destroy);
       }
-      sge_mutex_unlock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      guard.unlock();
    }
    DRETURN(ret);
 }
@@ -922,9 +924,9 @@ sge_sl_get_elem_count(sge_sl_list_t *list) {
    uint32_t elems = 0;
 
    if (list != nullptr) {
-      sge_mutex_lock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      ocs::uti::ScopedMutex guard(SL_MUTEX_NAME, &list->mutex);
       elems = list->elements;
-      sge_mutex_unlock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      guard.unlock();
    }
    DRETURN(elems);
 }
@@ -951,7 +953,7 @@ sge_sl_sort(sge_sl_list_t *list, sge_sl_compare_f compare) {
    bool ret = true;
 
    if (list != nullptr && compare != nullptr) {
-      sge_mutex_lock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      ocs::uti::ScopedMutex guard(SL_MUTEX_NAME, &list->mutex);
       std::vector<void *> pointer_array(list->elements);
       sge_sl_elem_t *elem = nullptr;
 
@@ -971,7 +973,7 @@ sge_sl_sort(sge_sl_list_t *list, sge_sl_compare_f compare) {
       for_each_sl(elem, list) {
          elem->data = pointer_array[i++];
       }
-      sge_mutex_unlock(SL_MUTEX_NAME, __func__, __LINE__, &list->mutex);
+      guard.unlock();
    }
    DRETURN(ret);
 }

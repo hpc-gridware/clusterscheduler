@@ -49,6 +49,7 @@
 #endif
 
 #include "symbols.h"
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -836,10 +837,10 @@ sge_strerror(int errnum, dstring *buffer) {
    static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
    const char *ret;
 
-   pthread_mutex_lock(&mtx);
+   ocs::uti::ScopedMutex guard("strerror_mutex", &mtx);
    ret = strerror(errnum);
    ret = sge_dstring_copy_string(buffer, ret);
-   pthread_mutex_unlock(&mtx);
+   guard.unlock();
 
    return ret;
 }

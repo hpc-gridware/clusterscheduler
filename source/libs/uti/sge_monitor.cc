@@ -51,6 +51,7 @@
 
 #include "uti/msg_utilib.h"
 #include "uti/ocs_JsonUtil.h"
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_monitor.h"
@@ -179,14 +180,14 @@ void sge_monitor_free(monitoring_t *monitor) {
    DENTER(GDI_LAYER);
 
    if (monitor->pos != -1) {
-      sge_mutex_lock("sge_monitor_init", __func__, __LINE__, &(Output[monitor->pos].Output_Mutex));
+      ocs::uti::ScopedMutex output_guard("sge_monitor_init", &(Output[monitor->pos].Output_Mutex));
 
       Output[monitor->pos].output = nullptr;
       Output[monitor->pos].name = nullptr;
       Output[monitor->pos].warning_timeout = NO_WARNING;
       Output[monitor->pos].error_timeout = NO_ERROR;
 
-      sge_mutex_unlock("sge_monitor_init", __func__, __LINE__, &(Output[monitor->pos].Output_Mutex));
+      output_guard.unlock();
    }
 
    sge_dstring_free(monitor->output_line1);
@@ -205,12 +206,12 @@ void sge_monitor_free(monitoring_t *monitor) {
    monitor->thread_name = nullptr;
 
 #if defined(LINUX) || defined(SOLARIS)
-   sge_mutex_lock("sge_monitor_status", __func__, __LINE__, &global_mutex);
+   ocs::uti::ScopedMutex global_guard("sge_monitor_status", &global_mutex);
    if (mallinfo_shlib_handle != nullptr) {
       dlclose(mallinfo_shlib_handle);
       mallinfo_shlib_handle = nullptr;
    }
-   sge_mutex_unlock("sge_monitor_status", __func__, __LINE__, &global_mutex);
+   global_guard.unlock();
 #endif
 
    DRETURN_VOID;
@@ -236,7 +237,7 @@ sge_monitor_init(monitoring_t *monitor, const char *thread_name, extension_t ext
                  long error_timeout, json_output_func json_output) {
    DENTER(GDI_LAYER);
 
-   sge_mutex_lock("sge_monitor_status", __func__, __LINE__, &global_mutex);
+   ocs::uti::ScopedMutex global_guard("sge_monitor_status", &global_mutex);
    if (!Output_initialized) {
       Output_initialized = true;
       for (int i = 0; i < MAX_OUTPUT_LINES; i++) {
@@ -244,13 +245,13 @@ sge_monitor_init(monitoring_t *monitor, const char *thread_name, extension_t ext
          Output[i].Output_Mutex = PTHREAD_MUTEX_INITIALIZER;
       }
    }
-   sge_mutex_unlock("sge_monitor_status", __func__, __LINE__, &global_mutex);
+   global_guard.unlock();
 
    /*
     * initialize the mallinfo function pointer if it is available
     */
 #if defined(LINUX) || defined(SOLARIS)
-   sge_mutex_lock("sge_monitor_status", __func__, __LINE__, &global_mutex);
+   ocs::uti::ScopedMutex mallinfo_guard("sge_monitor_status", &global_mutex);
    if (!mallinfo_initialized) {
       const char *function_name = "mallinfo";
 
@@ -268,7 +269,7 @@ sge_monitor_init(monitoring_t *monitor, const char *thread_name, extension_t ext
 #pragma GCC diagnostic pop
       }
    }
-   sge_mutex_unlock("sge_monitor_status", __func__, __LINE__, &global_mutex);
+   mallinfo_guard.unlock();
 #endif
 
    monitor->thread_name = thread_name;
@@ -344,7 +345,7 @@ sge_monitor_init(monitoring_t *monitor, const char *thread_name, extension_t ext
       gettimeofday(&time, nullptr);
 
       for (i = 0; i < MAX_OUTPUT_LINES; i++) {
-         sge_mutex_lock("sge_monitor_init", __func__, __LINE__, &(Output[i].Output_Mutex));
+         ocs::uti::ScopedMutex output_guard("sge_monitor_init", &(Output[i].Output_Mutex));
          if (Output[i].name == nullptr) {
             monitor->pos = i;
             Output[i].output = monitor->output_line1;
@@ -352,10 +353,10 @@ sge_monitor_init(monitoring_t *monitor, const char *thread_name, extension_t ext
             Output[i].warning_timeout = warning_timeout;
             Output[i].error_timeout = error_timeout;
             Output[i].update_time = time.tv_sec;
-            sge_mutex_unlock("sge_monitor_init", __func__, __LINE__, &(Output[i].Output_Mutex));
+            output_guard.unlock();
             break;
          }
-         sge_mutex_unlock("sge_monitor_init", __func__, __LINE__, &(Output[i].Output_Mutex));
+         output_guard.unlock();
       }
 
       sge_set_last_wait_time(monitor, time);
@@ -395,7 +396,7 @@ uint32_t sge_monitor_status(char **info_message, uint32_t monitor_time) {
 
    sge_dstring_init(&ddate, date, sizeof(date));
 
-   sge_mutex_lock("sge_monitor_status", __func__, __LINE__, &global_mutex);
+   ocs::uti::ScopedMutex global_guard("sge_monitor_status", &global_mutex);
 
    sge_dstring_clear(&Info_Line);
 
@@ -408,7 +409,7 @@ uint32_t sge_monitor_status(char **info_message, uint32_t monitor_time) {
 
       for (i = 0; i < MAX_OUTPUT_LINES; i++) {
 
-         sge_mutex_lock("sge_monitor_status", __func__, __LINE__, &(Output[i].Output_Mutex));
+         ocs::uti::ScopedMutex output_guard("sge_monitor_status", &(Output[i].Output_Mutex));
          if (Output[i].name != nullptr) {
             char state = 'R';
             double time = now.tv_usec - Output[i].last_wait_time.tv_usec;
@@ -423,7 +424,7 @@ uint32_t sge_monitor_status(char **info_message, uint32_t monitor_time) {
             }
             sge_dstring_sprintf_append(&Info_Line, MSG_UTI_MONITOR_INFO_SCF, Output[i].name, state, time);
          }
-         sge_mutex_unlock("sge_monitor_status", __func__, __LINE__, &(Output[i].Output_Mutex));
+         output_guard.unlock();
       }
 
       if (error_count > 0) {
@@ -464,14 +465,14 @@ uint32_t sge_monitor_status(char **info_message, uint32_t monitor_time) {
       sge_dstring_append(&Info_Line, "\n");
 
       for (i = 0; i < MAX_OUTPUT_LINES; i++) {
-         sge_mutex_lock("sge_monitor_status", __func__, __LINE__, &(Output[i].Output_Mutex));
+         ocs::uti::ScopedMutex output_guard("sge_monitor_status", &(Output[i].Output_Mutex));
          if (Output[i].name != nullptr) {
             append_time(Output[i].update_time, &Info_Line, false);
             sge_dstring_append(&Info_Line, " | ");
             sge_dstring_append_dstring(&Info_Line, Output[i].output);
             sge_dstring_append(&Info_Line, "\n");
          }
-         sge_mutex_unlock("sge_monitor_status", __func__, __LINE__, &(Output[i].Output_Mutex));
+         output_guard.unlock();
       }
    } else {
       sge_dstring_append(&Info_Line, MSG_UTI_MONITOR_DISABLED);
@@ -480,7 +481,7 @@ uint32_t sge_monitor_status(char **info_message, uint32_t monitor_time) {
 
    *info_message = strdup(sge_dstring_get_string(&Info_Line));
 
-   sge_mutex_unlock("sge_monitor_status", __func__, __LINE__, &global_mutex);
+   global_guard.unlock();
    DRETURN(ret);
 }
 
@@ -500,11 +501,11 @@ void sge_set_last_wait_time(monitoring_t *monitor, struct timeval wait_time) {
    DENTER(GDI_LAYER);
 
    if (monitor->pos != -1) {
-      sge_mutex_lock("sge_monitor_init", __func__, __LINE__, &(Output[monitor->pos].Output_Mutex));
+      ocs::uti::ScopedMutex output_guard("sge_monitor_init", &(Output[monitor->pos].Output_Mutex));
 
       Output[monitor->pos].last_wait_time = wait_time;
 
-      sge_mutex_unlock("sge_monitor_init", __func__, __LINE__, &(Output[monitor->pos].Output_Mutex));
+      output_guard.unlock();
    }
    DRETURN_VOID;
 }
@@ -614,11 +615,11 @@ void sge_monitor_output(monitoring_t *monitor) {
       }
 
       if (monitor->pos != -1) {
-         sge_mutex_lock("sge_monitor_init", __func__, __LINE__, &(Output[monitor->pos].Output_Mutex));
+         ocs::uti::ScopedMutex output_guard("sge_monitor_init", &(Output[monitor->pos].Output_Mutex));
          dstring *tmp = Output[monitor->pos].output;
          Output[monitor->pos].output = monitor->work_line;
          Output[monitor->pos].update_time = after.tv_sec;
-         sge_mutex_unlock("sge_monitor_init", __func__, __LINE__, &(Output[monitor->pos].Output_Mutex));
+         output_guard.unlock();
 
          monitor->work_line = tmp;
       }
