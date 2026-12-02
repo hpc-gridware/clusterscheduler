@@ -33,6 +33,13 @@
  * wrong type in a reduced exec host element (the global host, modified only
  * in its access list - and refused, so it is not changed).
  *
+ * The condition and the field selection of a request are checked the same
+ * way: a GET of the calendars with a condition built on the job type (another
+ * field of another type at the position it names), with a condition whose
+ * position lies beyond the calendar type, and with a selection of job fields.
+ * The first aborted qmaster in the evaluation of the condition, the second
+ * read past the descriptor of the calendar type.
+ *
  * Not wired into a plain "ctest" run: it needs a cluster. Registered DISABLED,
  * like test_qmaster_procedure_mod, and installed into testbin/ so a testsuite
  * check can drive it.
@@ -50,6 +57,7 @@
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/tom/ocs_tom_CAL.h"
 #include "sgeobj/tom/ocs_tom_EH.h"
+#include "tom/detail/ocs_WhereP.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_Select.h"
 
@@ -111,6 +119,34 @@ refused(const ocs::gdi::Target target, const ocs::gdi::Command command, ocs::tom
    }
    alp.reset();
    data.reset();
+   return error;
+}
+
+/** @brief Send a GET of the calendars with a condition and a selection, and report whether qmaster refused it as
+ *         a syntax error
+ *
+ * @param where the condition, as a client may send it; taken over
+ * @param what the selection, as a client may send it; taken over
+ * @return true when the answer holds an error of status STATUS_ESYNTAX
+ */
+static bool
+calendar_get_refused(ocs::tom::WhereData *where, ocs::tom::WhatData *what) {
+   ocs::tom::ListPtr<ocs::tom::CAL> lp;
+   const auto typed_where = ocs::tom::Where<ocs::tom::CAL>::from_typed(where);
+   const auto typed_what = ocs::tom::What<ocs::tom::CAL>::from_typed(what);
+   auto alp = ocs::gdi::Client::sge_gdi(ocs::gdi::Target::CAL_LIST, ocs::gdi::Command::GET,
+                                        ocs::gdi::SubCommand::NONE, lp, typed_where, typed_what);
+   bool error = false;
+   for (const ocs::tom::ConstElement<ocs::tom::AN> aep : alp.get()) {
+      if (aep.get<AN_quality>() == ANSWER_QUALITY_ERROR && aep.get<AN_status>() == STATUS_ESYNTAX) {
+         error = true;
+      }
+   }
+   if (!error) {
+      answer_list_output(&alp);
+   }
+   alp.reset();
+   lp.reset();
    return error;
 }
 
@@ -214,8 +250,31 @@ main(int /*argc*/, char * /*argv*/[]) {
             refused(ocs::gdi::Target::EH_LIST, ocs::gdi::Command::MOD, std::move(lp)));
    }
 
-   CHECK(5, "qmaster still answers after the refused requests", calendar_readable());
-   CHECK(6, "the test calendar could be removed again", calendar_request(ocs::gdi::Command::DEL));
+   // T05: a condition built on the job type - JB_job_number, a number, at the position of CAL_name, a string;
+   // the evaluation aborted qmaster at the first calendar (the test calendar exists)
+   {
+      auto where = ocs::tom::field<JB_job_number>() == 1U;
+      CHECK(5, "a condition of another type is refused",
+            calendar_get_refused(where.release(), ocs::tom::what_all<ocs::tom::CAL>().release()));
+   }
+
+   // T06: a condition on CAL_name whose position lies beyond the calendar type - it was read unchecked
+   {
+      auto where = ocs::tom::field<CAL_name>() == CAL_NAME;
+      ocs::tom::WhereData *cp = where.release();
+      cp->operand.cmp.pos = 1000;
+      CHECK(6, "a condition with a position beyond the type is refused",
+            calendar_get_refused(cp, ocs::tom::what_all<ocs::tom::CAL>().release()));
+   }
+
+   // T07: a selection of job fields - it gave an empty answer before, now it is refused
+   {
+      auto what = ocs::tom::what<JB_job_number>();
+      CHECK(7, "a field selection of another type is refused", calendar_get_refused(nullptr, what.release()));
+   }
+
+   CHECK(8, "qmaster still answers after the refused requests", calendar_readable());
+   CHECK(9, "the test calendar could be removed again", calendar_request(ocs::gdi::Command::DEL));
 
    ocs::gdi::ClientBase::shutdown();
 

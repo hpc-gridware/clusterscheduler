@@ -942,6 +942,23 @@ namespace ocs::tom {
                                       const ocs::tom::WhatData *what, Hashing hashing);
 
    /**
+    * @brief Whether a condition from outside the process fits a type (CS-3125); see its definition
+    * @param where the condition, or nullptr
+    * @param descr the full descriptor of the type
+    * @return true if the condition fits or is nullptr
+    */
+   [[nodiscard]] bool where_fits(const ocs::tom::WhereData *where, const ocs::tom::FieldDescr *descr) noexcept;
+
+   /**
+    * @brief Whether a field selection from outside the process fits a type, nested selections included
+    *        (CS-3125); see its definition
+    * @param what the selection, or nullptr
+    * @param descr the full descriptor of the type
+    * @return true if the selection fits or is nullptr
+    */
+   [[nodiscard]] bool what_fits_deep(const ocs::tom::WhatData *what, const ocs::tom::FieldDescr *descr) noexcept;
+
+   /**
     * @brief A copy of one element reduced to a selection if it fulfils a condition, as lSelectElemPack() did
     *
     * Differences from select(const ocs::tom::ElementData *, ...): the condition is

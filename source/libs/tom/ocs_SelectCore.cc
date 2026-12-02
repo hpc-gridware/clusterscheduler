@@ -42,6 +42,7 @@
 #include "tom/ocs_ElementCore.h"
 #include "tom/ocs_FieldException.h"
 #include "tom/ocs_ListCore.h"
+#include "tom/ocs_Model.h"
 #include "tom/ocs_Raw.h"
 
 namespace ocs::tom {
@@ -1041,3 +1042,100 @@ bool ocs::tom::detail::what_fits(const ocs::tom::WhatData *enp, const ocs::tom::
    return true;
 }
 
+/**
+ * @brief Whether a condition fits a type: every field it compares is the field of the type at the position the
+ *        condition names, with the type the condition compares (CS-3125)
+ *
+ * The evaluation reads the field at the position the condition carries and
+ * aborts the process if the field has another type there (field_value()), and
+ * it does not check the position against the length of the descriptor, so
+ * position, field and type are checked here, not only the field. A condition
+ * on the elements of a list field is checked against the sub-type the model
+ * declares for the field; one on a field without a declared sub-type is not
+ * looked into. For a condition that comes from outside the process, before it
+ * is evaluated.
+ *
+ * @param where the condition, or nullptr
+ * @param descr the full descriptor of the type
+ * @return true if the condition fits or is nullptr, false if it does not or @p descr is nullptr
+ */
+bool ocs::tom::where_fits(const ocs::tom::WhereData *where, const ocs::tom::FieldDescr *descr) noexcept {
+   if (where == nullptr) {
+      return true;
+   }
+   if (descr == nullptr) {
+      return false;
+   }
+   switch (where->op) {
+      case AND:
+      case OR:
+         return where_fits(where->operand.log.first, descr) && where_fits(where->operand.log.second, descr);
+      case NEG:
+         return where_fits(where->operand.log.first, descr);
+      case SUBSCOPE:
+      case EQUAL:
+      case NOT_EQUAL:
+      case LOWER_EQUAL:
+      case LOWER:
+      case GREATER_EQUAL:
+      case GREATER:
+      case BITMASK:
+      case STRCASECMP:
+      case PATTERNCMP:
+      case HOSTNAMECMP: {
+         const int pos = where->operand.cmp.pos;
+         const int type = mt_get_type(where->operand.cmp.mt);
+         if (pos < 0 || pos >= ocs::tom::descr_length(descr) || descr[pos].nm != where->operand.cmp.nm ||
+             descr[pos].off == TOM_ABSENT || mt_get_type(descr[pos].mt) != type) {
+            return false;
+         }
+         if (type == MT_LIST) {
+            // a condition on the elements of the sub-list
+            const ocs::tom::FieldDescr *sub = ocs::tom::sub_type(where->operand.cmp.nm);
+            return sub == nullptr || where_fits(where->operand.cmp.val.cp, sub);
+         }
+         return true;
+      }
+      default:
+         return false;
+   }
+}
+
+/**
+ * @brief Whether a field selection fits a type, the selections of its sub-lists and sub-objects included
+ *        (CS-3125)
+ *
+ * detail::what_fits() for the selection itself; a nested selection is allowed
+ * on a list or object field only and is checked against the sub-type the model
+ * declares for the field; one on a field without a declared sub-type is not
+ * looked into.
+ *
+ * @param what the selection, or nullptr
+ * @param descr the full descriptor of the type
+ * @return true if the selection fits or is nullptr, false if it does not or @p descr is nullptr
+ */
+bool ocs::tom::what_fits_deep(const ocs::tom::WhatData *what, const ocs::tom::FieldDescr *descr) noexcept {
+   if (what == nullptr) {
+      return true;
+   }
+   if (!ocs::tom::detail::what_fits(what, descr)) {
+      return false;
+   }
+   if (what[0].pos == WHAT_ALL || what[0].pos == WHAT_NONE) {
+      return true;
+   }
+   for (int i = 0; what[i].nm != NoName; i++) {
+      if (what[i].ep == nullptr) {
+         continue;
+      }
+      const int type = mt_get_type(descr[what[i].pos].mt);
+      if (type != MT_LIST && type != MT_OBJECT) {
+         return false;
+      }
+      const ocs::tom::FieldDescr *sub = ocs::tom::sub_type(what[i].nm);
+      if (sub != nullptr && !what_fits_deep(what[i].ep, sub)) {
+         return false;
+      }
+   }
+   return true;
+}

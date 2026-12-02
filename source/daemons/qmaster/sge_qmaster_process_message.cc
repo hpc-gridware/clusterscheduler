@@ -274,6 +274,33 @@ sge_qmaster_process_message(monitoring_t *monitor) {
 } /* sge_qmaster_process_message */
 
 /**
+ * @brief The object type of the target of a request task (CS-3125)
+ *
+ * The type of the table entry of the target, or for the targets without
+ * generic handling the one type their objects have.
+ *
+ * @param task the request task
+ * @return the full descriptor of the type, or nullptr when the target has no fixed object type
+ */
+static const ocs::tom::FieldDescr *
+ocs_request_object_type(const ocs::gdi::Task *task) {
+   const gdi_object_t *object = get_gdi_object(task->target);
+   if (object != nullptr && object->type != nullptr) {
+      return object->type;
+   }
+   // targets without generic handling, whose request data still has one type
+   switch (task->target) {
+      case ocs::gdi::Target::JB_LIST:    return ocs::tom::JB::descriptor.e;
+      case ocs::gdi::Target::EV_LIST:    return ocs::tom::EV::descriptor.e;
+      case ocs::gdi::Target::CONF_LIST:  return ocs::tom::CONF::descriptor.e;
+      case ocs::gdi::Target::SC_LIST:    return ocs::tom::SC::descriptor.e;
+      case ocs::gdi::Target::STN_LIST:   return ocs::tom::STN::descriptor.e;
+      case ocs::gdi::Target::ORDER_LIST: return ocs::tom::OR::descriptor.e;
+      default:                           return nullptr;
+   }
+}
+
+/**
  * @brief The descriptor of the objects a client sends for a target and command (CS-3125)
  *
  * Adding, modifying and copying send objects of the target's type; deleting
@@ -289,20 +316,7 @@ sge_qmaster_process_message(monitoring_t *monitor) {
  */
 static const ocs::tom::FieldDescr *
 ocs_request_data_type(const ocs::gdi::Task *task, const ocs::tom::FieldDescr *data_descr) {
-   const gdi_object_t *object = get_gdi_object(task->target);
-   const ocs::tom::FieldDescr *object_type = object != nullptr ? object->type : nullptr;
-   if (object_type == nullptr) {
-      // targets without generic handling, whose request data still has one type
-      switch (task->target) {
-         case ocs::gdi::Target::JB_LIST:    object_type = ocs::tom::JB::descriptor.e;   break;
-         case ocs::gdi::Target::EV_LIST:    object_type = ocs::tom::EV::descriptor.e;   break;
-         case ocs::gdi::Target::CONF_LIST:  object_type = ocs::tom::CONF::descriptor.e; break;
-         case ocs::gdi::Target::SC_LIST:    object_type = ocs::tom::SC::descriptor.e;   break;
-         case ocs::gdi::Target::STN_LIST:   object_type = ocs::tom::STN::descriptor.e;  break;
-         case ocs::gdi::Target::ORDER_LIST: object_type = ocs::tom::OR::descriptor.e;   break;
-         default:                           break;
-      }
-   }
+   const ocs::tom::FieldDescr *object_type = ocs_request_object_type(task);
 
    switch (task->command) {
       case ocs::gdi::Command::ADD:
@@ -350,6 +364,42 @@ ocs_request_data_is_well_typed(const ocs::gdi::Task *task) {
       return true;
    }
    return ocs_object_list_verify_type(data, ocs_request_data_type(task, data.descr()));
+}
+
+/**
+ * @brief Whether the condition and the selection of fields of a request task fit the object type of its target,
+ *        or are absent (CS-3125)
+ *
+ * qmaster selects with them from the master list of the target, in the
+ * listener, worker or reader thread or straight into the answer when it packs
+ * it. The evaluation of a condition whose field has another type at the
+ * position the condition names aborts qmaster, and the position itself is not
+ * checked against the type; both come from the client. The type is that of
+ * ocs_request_object_type(), else the type of the master list of the target
+ * (job scheduling info, categories). A target without either does not select
+ * with them, and procedures carry their parameters in the data; they are not
+ * checked then.
+ *
+ * @param task the request task
+ * @return true if both fit the object type of the target, are absent, or the target has no fixed object type
+ */
+static bool
+ocs_request_selection_is_well_typed(const ocs::gdi::Task *task) {
+   if (task->condition == nullptr && task->enumeration == nullptr) {
+      return true;
+   }
+   const ocs::tom::FieldDescr *object_type = ocs_request_object_type(task);
+   if (object_type == nullptr && task->target != ocs::gdi::Target::PROCEDURE) {
+      const gdi_object_t *object = get_gdi_object(task->target);
+      if (object != nullptr && object->list_type != SGE_TYPE_NONE) {
+         object_type = object_type_get_descr(object->list_type);
+      }
+   }
+   if (object_type == nullptr) {
+      return true;
+   }
+   return ocs::tom::where_fits(task->condition.get(), object_type) &&
+          ocs::tom::what_fits_deep(task->enumeration.get(), object_type);
 }
 
 /** @brief The data store that satisfies both of two requirements
@@ -531,12 +581,20 @@ do_gdi_packet(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, monitoring_t *moni
       }
    }
 
-   // CS-3125: the data of every task must have the structure its target and command expect; a packet with
-   // one malformed task is refused as a whole, as the request limits below decide the whole packet at once
+   // CS-3125: the data, the condition and the selection of every task must have the structure its target and
+   // command expect; a packet with one malformed task is refused as a whole, as the request limits below decide
+   // the whole packet at once
    if (local_ret) {
       for (const auto *task : packet->tasks) {
          if (!ocs_request_data_is_well_typed(task)) {
             WARNING(MSG_QMASTER_REQUESTSTRUCTURE_SSSS, packet->user, packet->host,
+                    ocs::gdi::to_string(task->command).c_str(), ocs::gdi::to_string(task->target).c_str());
+            answer_list_add(&(packet->tasks[0]->answer_list), SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+            local_ret = false;
+            break;
+         }
+         if (!ocs_request_selection_is_well_typed(task)) {
+            WARNING(MSG_QMASTER_REQUESTSELECTION_SSSS, packet->user, packet->host,
                     ocs::gdi::to_string(task->command).c_str(), ocs::gdi::to_string(task->target).c_str());
             answer_list_add(&(packet->tasks[0]->answer_list), SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
             local_ret = false;
