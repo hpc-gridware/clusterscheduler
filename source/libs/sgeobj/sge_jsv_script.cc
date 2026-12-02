@@ -146,28 +146,33 @@ struct jsv_command_t_ {
 static bool
 jsv_split_commandline(const char *input, dstring *command, dstring *subcommand, dstring *args) {
    DENTER(TOP_LAYER);
+   // CS-3315: the command and the sub command end at a blank, the arguments are the rest of the
+   // line after one blank, as they are: runs of blanks in a value are kept
    if (input != nullptr) {
-      struct saved_vars_s *ctx = nullptr;
-
-      if (const char *token1 = sge_strtok_r(input, " ", &ctx); token1 != nullptr) {
-         sge_dstring_append(command, token1);
-         if (const char *token2 = sge_strtok_r(nullptr, " ", &ctx); token2 != nullptr) {
-            bool first = true;
-
-            sge_dstring_append(subcommand, token2);
-            const char *arg = sge_strtok_r(nullptr, " ", &ctx);
-            while (arg != nullptr) {
-               if (first) {
-                  first = false;
-               } else {
-                  sge_dstring_append(args, " ");
-               }
-               sge_dstring_append(args, arg);
-               arg = sge_strtok_r(nullptr, " ", &ctx);
+      const char *p = input;
+      while (*p == ' ') {
+         p++;
+      }
+      const char *end = strchr(p, ' ');
+      if (*p != '\0') {
+         std::string token1{p, end != nullptr ? static_cast<size_t>(end - p) : strlen(p)};
+         sge_dstring_append(command, token1.c_str());
+      }
+      if (end != nullptr) {
+         p = end;
+         while (*p == ' ') {
+            p++;
+         }
+         end = strchr(p, ' ');
+         if (*p != '\0') {
+            std::string token2{p, end != nullptr ? static_cast<size_t>(end - p) : strlen(p)};
+            sge_dstring_append(subcommand, token2.c_str());
+            // an empty rest means no arguments, as before: "PARAM ac " deletes ac
+            if (end != nullptr && end[1] != '\0') {
+               sge_dstring_append(args, end + 1);
             }
          }
       }
-      sge_free_saved_vars(ctx);
    }
    DRETURN(true);
 }
@@ -175,26 +180,17 @@ jsv_split_commandline(const char *input, dstring *command, dstring *subcommand, 
 static bool
 jsv_split_token(const dstring *input, dstring *token, dstring *args) {
    DENTER(TOP_LAYER);
-
+   // CS-3315: the token ends at the first blank, the arguments are the rest after it, as they are
    if (const char *i = sge_dstring_get_string(input); i != nullptr) {
-      struct saved_vars_s *ctx = nullptr;
-
-      if (const char *token1 = sge_strtok_r(i, " ", &ctx); token1 != nullptr) {
-         bool first = true;
-
-         sge_dstring_append(token, token1);
-         const char *arg = sge_strtok_r(nullptr, " ", &ctx);
-         while (arg != nullptr) {
-            if (first) {
-               first = false;
-            } else {
-               sge_dstring_append(args, " ");
-            }
-            sge_dstring_append(args, arg);
-            arg = sge_strtok_r(nullptr, " ", &ctx);
-         }
+      const char *end = strchr(i, ' ');
+      std::string token1{i, end != nullptr ? static_cast<size_t>(end - i) : strlen(i)};
+      if (!token1.empty()) {
+         sge_dstring_append(token, token1.c_str());
       }
-      sge_free_saved_vars(ctx);
+      // an empty rest means no arguments, as before
+      if (end != nullptr && end[1] != '\0') {
+         sge_dstring_append(args, end + 1);
+      }
    }
    DRETURN(true);
 }
@@ -2018,8 +2014,10 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
                char in[] = {
                   '\\', '\n', '\r', '\t', '\a', '\b', '\v', '\0'
                };
+               // CS-3315: the backslash is escaped too, so a literal "\n" in a value is not taken for a
+               // newline; the JSV libraries and jsv_handle_env_command() decode with the same table
                const char *out[] = {
-                  "\\", "\\n", "\\r", "\\t", "\\a", "\\b", "\\v", ""
+                  "\\\\", "\\n", "\\r", "\\t", "\\a", "\\b", "\\v", ""
                };
                int j = 0;
                bool already_handled = false;
@@ -2095,6 +2093,42 @@ jsv_handle_log_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::Lis
 }
 
 /**
+ * @brief Decode an environment value of an ENV ADD or ENV MOD answer of a JSV
+ *
+ * Reverses the escaping of the values sent to a JSV: "\\" becomes a backslash, "\n", "\r", "\t", "\a", "\b"
+ * and "\v" the control characters; any other sequence is kept as it is (CS-3315).
+ *
+ * @param value the value as the JSV sent it
+ * @return the decoded value
+ */
+static std::string
+jsv_env_value_decode(const char *value) {
+   std::string decoded;
+   for (const char *c = value; c != nullptr && *c != '\0'; c++) {
+      if (*c == '\\' && c[1] != '\0') {
+         char out = '\0';
+         switch (c[1]) {
+            case '\\': out = '\\'; break;
+            case 'n': out = '\n'; break;
+            case 'r': out = '\r'; break;
+            case 't': out = '\t'; break;
+            case 'a': out = '\a'; break;
+            case 'b': out = '\b'; break;
+            case 'v': out = '\v'; break;
+            default: break;
+         }
+         if (out != '\0') {
+            decoded += out;
+            c++;
+            continue;
+         }
+      }
+      decoded += *c;
+   }
+   return decoded;
+}
+
+/**
  * @brief Handle an ENV line of a JSV script, which adds, modifies or deletes an environment variable of the job
  *
  * A line without the modification or the variable name is answered as invalid, like one with an
@@ -2149,7 +2183,8 @@ jsv_handle_env_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::Lis
             if (!env_variable) {
                env_variable = new_job.emplace_back_in<JB_env_list, VA_variable>(var);
             }
-            env_variable.set<VA_value>(val);
+            // CS-3315: the value comes escaped like the values sent to the JSV
+            env_variable.set<VA_value>(jsv_env_value_decode(val).c_str());
          } else if (strcmp("DEL", mod) == 0) {
             if (env_variable) {
                env_list.erase(env_variable);
