@@ -59,7 +59,12 @@ proc jsv_on_verify {} {
 
    if {[string compare [jsv_get_param "pe_name"] ""] != 0} {
       set slots [jsv_get_param "pe_min"]
-      set i [expr $slots % 16]
+      # CS-3310: braced expr, a value is never evaluated as a Tcl script
+      if {![string is integer -strict $slots]} {
+         jsv_reject "Parallel job has no numeric slot request"
+         return
+      }
+      set i [expr {$slots % 16}]
 
       if {$i > 0} {
          jsv_reject "Parallel job does not request a multiple of 16 slots"
@@ -95,7 +100,13 @@ proc jsv_on_verify {} {
    
       if {$has_ac_a == 1} {
          set ac_a_value [jsv_sub_get_param "ac" "a"]
-         set new_value [expr $c_a_value + 1]
+         # CS-3310: the value is checked and expr braced, a value like "[exec ...]" is
+         # never evaluated as a Tcl script
+         if {[string is integer -strict $ac_a_value]} {
+            set new_value [expr {$ac_a_value + 1}]
+         } else {
+            set new_value 1
+         }
 
          jsv_sub_add_param "ac" "a" $new_value
       } else {
