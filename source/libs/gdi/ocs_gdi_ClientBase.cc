@@ -39,6 +39,9 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <string>
+
+#include <unistd.h>
 
 #include "uti/ocs_Bootstrap.h"
 
@@ -61,6 +64,7 @@
 #include "uti/sge_security.h"
 #include "uti/sge_string.h"
 #include "uti/sge_stdio.h"
+#include "uti/sge_stdlib.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_time.h"
@@ -849,6 +853,8 @@ int ocs::gdi::ClientBase::shutdown() {
 /**
  * @brief Read the active qmaster host out of the `act_qmaster` file
  *
+ * Logs the reason if the file cannot be opened, is empty or contains a name that is too long.
+ *
  * @param[out] master_host receives the host name
  * @param master_file path of the `act_qmaster` file
  * @param[out] err_str receives the reason on failure
@@ -905,6 +911,7 @@ ocs::gdi::ClientBase::get_qm_name(char *master_host, const char *master_file, ch
    len = cp - first;
 
    if (len == 0) {
+      ERROR(MSG_GDI_MASTERHOSTNAMEHASZEROLENGTH_S, master_file);
       if (err_str) {
          snprintf(err_str, err_str_size, MSG_GDI_MASTERHOSTNAMEHASZEROLENGTH_S, master_file);
       }
@@ -913,6 +920,7 @@ ocs::gdi::ClientBase::get_qm_name(char *master_host, const char *master_file, ch
    }
 
    if (len > CL_MAXHOSTNAMELEN - 1) {
+      ERROR(MSG_GDI_MASTERHOSTNAMEEXCEEDSCHARS_SI, master_file, CL_MAXHOSTNAMELEN - 1);
       if (err_str) {
          snprintf(err_str, err_str_size, MSG_GDI_MASTERHOSTNAMEEXCEEDSCHARS_SI, master_file, CL_MAXHOSTNAMELEN - 1);
       }
@@ -927,44 +935,48 @@ FCLOSE_ERROR:
    DRETURN(-1);
 }
 
-/*********************************************************************
- Write the actual qmaster into the master_file
- -> master_file and master_host
- <- return -1   error in err_str
-            0   means OK
-
-   NOTES
-      MT-NOTE: write_qm_name() is MT safe
- *********************************************************************/
 /**
  * @brief Write the active qmaster host into the `act_qmaster` file
  *
+ * Writes a temporary file in the same directory and renames it, so that a reader sees either the old or the new
+ * content, never an empty file. If the file is a symbolic link, its target is replaced and the link stays.
+ *
  * @param master_host the host to record
  * @param master_file path of the `act_qmaster` file
- * @param[out] err_str receives the reason on failure
+ * @param[out] err_str receives the reason on failure, may be nullptr
  * @param err_str_size size of @p err_str
- * @return 0 on success, -1 on error
+ * @return 0 on success, -1 on error; the old file is unchanged then
+ *
+ * @note MT-NOTE: write_qm_name() is MT safe
  */
 int
 ocs::gdi::ClientBase::write_qm_name(const char *master_host, const char *master_file, char *err_str, size_t err_str_size) {
-   FILE *fp;
-   if (!(fp = fopen(master_file, "w"))) {
-      if (err_str)
-         snprintf(err_str, err_str_size,  MSG_GDI_OPENWRITEMASTERHOSTNAMEFAILED_SS, master_file, strerror(errno));
-      return -1;
+   DENTER(TOP_LAYER);
+
+   // realpath() fails if the file does not exist yet
+   const ocs::uti::c_ptr<char> real{realpath(master_file, nullptr)};
+   const std::string target = real != nullptr ? real.get() : master_file;
+   const std::string tmp = target + ".tmp." + std::to_string(getpid());
+
+   FILE *fp = fopen(tmp.c_str(), "w");
+   if (fp == nullptr) {
+      if (err_str != nullptr) {
+         snprintf(err_str, err_str_size, MSG_GDI_OPENWRITEMASTERHOSTNAMEFAILED_SS, tmp.c_str(), strerror(errno));
+      }
+      DRETURN(-1);
    }
 
-   if (fprintf(fp, "%s\n", master_host) == EOF) {
-      if (err_str)
+   // a full file system can show up as late as in fclose()
+   bool ok = fprintf(fp, "%s\n", master_host) >= 0;
+   ok = fclose(fp) == 0 && ok;
+   if (!ok || rename(tmp.c_str(), target.c_str()) != 0) {
+      if (err_str != nullptr) {
          snprintf(err_str, err_str_size, MSG_GDI_WRITEMASTERHOSTNAMEFAILED_S, master_file);
-      FCLOSE(fp);
-      return -1;
+      }
+      unlink(tmp.c_str());
+      DRETURN(-1);
    }
-
-   FCLOSE(fp);
-   return 0;
-FCLOSE_ERROR:
-   return -1;
+   DRETURN(0);
 }
 
 /**
