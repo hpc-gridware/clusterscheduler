@@ -119,6 +119,7 @@
 
 #define MSG_GDI_MUNGE_INIT_FAILED_S          _MESSAGE(55016, _("Munge initialization failed: " SFNMAX))
 #define MSG_GDI_PARSING_AUTHINFO_FAILED_SSIS _MESSAGE(55017, _("parsing auth info failed for " SFN "/" SFN "/%uh: " SFN))
+#define MSG_GDI_TLS_CERT_NOT_FOUND_SSS       _MESSAGE(55025, _("the certificate file " PFQMAX " of " SFN " on host " SFQ " does not exist"))
 #define MSG_GDI_TLS_CLIENT_CERT_DEFERRED_S   _MESSAGE(55018, _("qmaster client certificate file " PFQMAX " is not yet available; deferring client TLS setup until act_qmaster points to a host with a valid certificate"))
 
 // the check of the sender information of a request received (moved from the list library)

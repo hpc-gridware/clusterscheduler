@@ -169,10 +169,21 @@ ocs::gdi::ClientServerBase::gdi_send_message(int synchron, const char *tocomproc
 #if defined(OCS_WITH_OPENSSL)
             DPRINTF("using communication lib with TLS framework (execd_handle)\n");
             communication_framework = CL_CT_SSL_TLS;
+            // the execd names its certificate after its resolved host name, but the caller may
+            // have given a short name or an alias, e.g. qrsh -inherit <host> (CS-3288)
+            char *resolved_host = nullptr;
+            commlib_error = cl_com_cached_gethostbyname(tohost, &resolved_host, nullptr, nullptr,
+                                                        nullptr);
+            if (commlib_error != CL_RETVAL_OK) {
+               ERROR(MSG_GDI_CANT_CREATE_HANDLE_TOEXECD_S, tocomproc);
+               ERROR(SFNMAX, cl_get_error_text(commlib_error));
+               DRETURN(commlib_error);
+            }
             ocs::tom::ListPtr<ocs::tom::AN> answer_list;
             commlib_error = gdi_setup_tls_config(true, false, &answer_list,
                                                  component_get_qualified_hostname(), 0,
-                                                 tohost, execd_port, tocomproc);
+                                                 resolved_host, execd_port, tocomproc);
+            sge_free(&resolved_host);
             if (commlib_error != CL_RETVAL_OK) {
                answer_list_output(&answer_list);
                DRETURN(commlib_error);
@@ -812,7 +823,16 @@ ocs::gdi::ClientServerBase::gdi_setup_tls_config(bool needs_client, bool is_serv
    // to an unreachable / not-yet-installed master (e.g., during failover or
    // initial install), and the 30-retry/30 s loop around prepare_enroll()
    // exhausts itself before act_qmaster can be corrected (see CS-2258).
+   //
+   // Only the connection to sge_qmaster can be deferred. A missing certificate of another
+   // component, e.g. of the execd for qrsh -inherit, is an error (CS-3288).
    if (needs_client && !client_cert_path.empty() && !sge_is_file(client_cert_path.c_str())) {
+      if (strcmp(target_commproc, to_cstr(QMASTER)) != 0) {
+         answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                 MSG_GDI_TLS_CERT_NOT_FOUND_SSS, client_cert_path.c_str(),
+                                 target_commproc, target_host);
+         DRETURN(CL_RETVAL_UNKNOWN);
+      }
       WARNING(MSG_GDI_TLS_CLIENT_CERT_DEFERRED_S, client_cert_path.c_str());
       client_cert_path.clear();
       gdi_data_set_tls_client_cert_pending(true);
