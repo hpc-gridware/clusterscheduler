@@ -42,6 +42,7 @@
 
 #include "comm/cl_host_alias_list.h"
 #include "comm/cl_commlib.h"
+#include "comm/lists/cl_raw_list_lock.h"
 
 /** @brief Create the alias table
  * @param list_p receives the new list
@@ -74,14 +75,14 @@ int cl_host_alias_list_cleanup(cl_raw_list_t **list_p) {
    }
 
    /* delete all entries in list */
-   cl_raw_list_lock(*list_p);
+   cl::RawListLock list_lock(*list_p);
    while ((elem = cl_host_alias_list_get_first_elem(*list_p)) != nullptr) {
       cl_raw_list_remove_elem(*list_p, elem->raw_elem);
       sge_free(&(elem->local_resolved_hostname));
       sge_free(&(elem->alias_name));
       sge_free(&elem);
    }
-   cl_raw_list_unlock(*list_p);
+   list_lock.unlock();
    ret_val = cl_raw_list_cleanup(list_p);
    CL_LOG(CL_LOG_INFO, "host alias cleanup done");
    return ret_val;
@@ -97,7 +98,6 @@ int cl_host_alias_list_cleanup(cl_raw_list_t **list_p) {
 int cl_host_alias_list_append_host(cl_raw_list_t *list_p, const char *local_resolved_name, const char *alias_name, int lock_list) {
 
    cl_host_alias_list_elem_t *new_elem = nullptr;
-   int ret_val;
    char *help = nullptr;
 
    if (list_p == nullptr || local_resolved_name == nullptr || alias_name == nullptr) {
@@ -127,27 +127,22 @@ int cl_host_alias_list_append_host(cl_raw_list_t *list_p, const char *local_reso
 #endif
 
    /* lock the list */
-   if (lock_list == 1) {
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, lock_list == 1);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    /* add new element list */
    new_elem = (cl_host_alias_list_elem_t *) sge_malloc(sizeof(cl_host_alias_list_elem_t));
    if (new_elem == nullptr) {
-      if (lock_list == 1) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
    new_elem->local_resolved_hostname = strdup(local_resolved_name);
    if (new_elem->local_resolved_hostname == nullptr) {
       sge_free(&new_elem);
-      if (lock_list == 1) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
@@ -155,9 +150,7 @@ int cl_host_alias_list_append_host(cl_raw_list_t *list_p, const char *local_reso
    if (new_elem->alias_name == nullptr) {
       sge_free(&(new_elem->local_resolved_hostname));
       sge_free(&new_elem);
-      if (lock_list == 1) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
@@ -166,20 +159,12 @@ int cl_host_alias_list_append_host(cl_raw_list_t *list_p, const char *local_reso
       sge_free(&(new_elem->local_resolved_hostname));
       sge_free(&(new_elem->alias_name));
       sge_free(&new_elem);
-      if (lock_list == 1) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
 
-   /* unlock the thread list */
-   if (lock_list == 1) {
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
-   }
-   return CL_RETVAL_OK;
+   return list_lock.unlock();
 }
 
 /** @brief Remove one alias
@@ -190,18 +175,15 @@ int cl_host_alias_list_append_host(cl_raw_list_t *list_p, const char *local_reso
  */
 int cl_host_alias_list_remove_host(cl_raw_list_t *list_p, cl_host_alias_list_elem_t *element, int lock_list) {
    cl_host_alias_list_elem_t *elem = nullptr;
-   int ret_val = CL_RETVAL_OK;
    int function_return = CL_RETVAL_UNKNOWN;
 
    if (list_p == nullptr || element == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   if (lock_list != 0) {
-      /* lock list */
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, lock_list != 0);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    elem = cl_host_alias_list_get_first_elem(list_p);
@@ -219,11 +201,8 @@ int cl_host_alias_list_remove_host(cl_raw_list_t *list_p, cl_host_alias_list_ele
       elem = cl_host_alias_list_get_next_elem(elem);
    }
 
-   if (lock_list != 0) {
-      /* unlock list */
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+      return unlock_result;
    }
    return function_return;
 }
@@ -236,7 +215,6 @@ int cl_host_alias_list_remove_host(cl_raw_list_t *list_p, cl_host_alias_list_ele
  */
 int cl_host_alias_list_get_local_resolved_name(cl_raw_list_t *list_p, char *alias_name, char **local_resolved_name) {
    cl_host_alias_list_elem_t *elem = nullptr;
-   int ret_val;
    if (list_p == nullptr || alias_name == nullptr || local_resolved_name == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -245,8 +223,9 @@ int cl_host_alias_list_get_local_resolved_name(cl_raw_list_t *list_p, char *alia
       return CL_RETVAL_PARAMS;
    }
 
-   if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
 
@@ -254,9 +233,9 @@ int cl_host_alias_list_get_local_resolved_name(cl_raw_list_t *list_p, char *alia
    while (elem != nullptr) {
       if (strcasecmp(alias_name, elem->alias_name) == 0) {
          *local_resolved_name = strdup(elem->local_resolved_hostname);
-         if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
+         if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
             sge_free(local_resolved_name);
-            return ret_val;
+            return unlock_result;
          }
          if (*local_resolved_name == nullptr) {
             return CL_RETVAL_MALLOC;
@@ -266,8 +245,8 @@ int cl_host_alias_list_get_local_resolved_name(cl_raw_list_t *list_p, char *alia
       elem = cl_host_alias_list_get_next_elem(elem);
    }
 
-   if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+      return unlock_result;
    }
    return CL_RETVAL_UNKNOWN;
 }
@@ -280,7 +259,6 @@ int cl_host_alias_list_get_local_resolved_name(cl_raw_list_t *list_p, char *alia
  */
 int cl_host_alias_list_get_alias_name(cl_raw_list_t *list_p, const char *local_resolved_name, char **alias_name) {
    cl_host_alias_list_elem_t *elem = nullptr;
-   int ret_val;
    if (list_p == nullptr || local_resolved_name == nullptr || alias_name == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -289,17 +267,18 @@ int cl_host_alias_list_get_alias_name(cl_raw_list_t *list_p, const char *local_r
       return CL_RETVAL_PARAMS;
    }
 
-   if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    elem = cl_host_alias_list_get_first_elem(list_p);
    while (elem != nullptr) {
       if (strcasecmp(local_resolved_name, elem->local_resolved_hostname) == 0) {
          *alias_name = strdup(elem->alias_name);
-         if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
+         if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
             sge_free(alias_name);
-            return ret_val;
+            return unlock_result;
          }
          if (*alias_name == nullptr) {
             return CL_RETVAL_MALLOC;
@@ -309,8 +288,8 @@ int cl_host_alias_list_get_alias_name(cl_raw_list_t *list_p, const char *local_r
       elem = cl_host_alias_list_get_next_elem(elem);
    }
 
-   if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+      return unlock_result;
    }
    return CL_RETVAL_UNKNOWN;
 }

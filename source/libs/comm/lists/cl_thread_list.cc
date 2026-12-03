@@ -45,6 +45,7 @@
 #include "uti/sge_stdlib.h"
 
 #include "comm/lists/cl_lists.h"
+#include "comm/lists/cl_raw_list_lock.h"
 
 /* this functions must lock / unlock the raw list manually */
 static int cl_thread_list_add_thread(cl_raw_list_t *list_p, cl_thread_settings_t *thread_config);  /* CR check */
@@ -167,17 +168,18 @@ int cl_thread_list_create_thread(cl_raw_list_t *list_p,
    }
 
    /* lock the thread list */
-   if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
       cl_thread_shutdown(thread_p);
       cl_thread_join(thread_p);
       cl_thread_cleanup(thread_p);
       free(thread_p);
-      return ret_val;
+      return list_lock.error();
    }
 
    /* add new thread to thread list */
    if ((ret_val = cl_thread_list_add_thread(list_p, thread_p)) != CL_RETVAL_OK) {
-      cl_raw_list_unlock(list_p);
+      list_lock.unlock();
       cl_thread_shutdown(thread_p);
       cl_thread_join(thread_p);
       cl_thread_cleanup(thread_p);
@@ -186,11 +188,7 @@ int cl_thread_list_create_thread(cl_raw_list_t *list_p,
    }
 
    /* unlock the thread list */
-   if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
-   }
-
-   return CL_RETVAL_OK;
+   return list_lock.unlock();
 }
 
 /** @brief Shut a thread down by id and remove it
@@ -203,29 +201,30 @@ int cl_thread_list_delete_thread_by_id(cl_raw_list_t *list_p, int id) {   /* CR 
    int ret_val = CL_RETVAL_OK;
 
    /* lock thread list */
-   if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    /* get thread by id */
    if ((thread = cl_thread_list_get_thread_by_id(list_p, id)) == nullptr) {
-      cl_raw_list_unlock(list_p);
+      list_lock.unlock();
       return CL_RETVAL_PARAMS;
    }
 
    /* remove thread from list */
    if ((ret_val = cl_thread_list_del_thread(list_p, thread)) != CL_RETVAL_OK) {
-      cl_raw_list_unlock(list_p);
+      list_lock.unlock();
       return ret_val;
    }
 
    /* unlock thread list */
-   if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
       cl_thread_shutdown(thread);
       cl_thread_join(thread);
       cl_thread_cleanup(thread);
       free(thread);
-      return ret_val;
+      return unlock_result;
    }
 
    /* trigger thread shutdwon */
@@ -264,23 +263,24 @@ int cl_thread_list_delete_thread(cl_raw_list_t *list_p, cl_thread_settings_t *th
    }
 
    /* lock thread list */
-   if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    /* remove thread from list */
    if ((ret_val = cl_thread_list_del_thread(list_p, thread)) != CL_RETVAL_OK) {
-      cl_raw_list_unlock(list_p);
+      list_lock.unlock();
       return ret_val;
    }
 
    /* unlock thread list */
-   if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
       cl_thread_shutdown(thread);
       cl_thread_join(thread);
       cl_thread_cleanup(thread);
       free(thread);
-      return ret_val;
+      return unlock_result;
    }
 
    /* trigger thread shutdwon */
@@ -323,23 +323,24 @@ int cl_thread_list_delete_thread_without_join(cl_raw_list_t *list_p, cl_thread_s
    }
 
    /* lock thread list */
-   if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    /* remove thread from list */
    if ((ret_val = cl_thread_list_del_thread(list_p, thread)) != CL_RETVAL_OK) {
-      cl_raw_list_unlock(list_p);
+      list_lock.unlock();
       return ret_val;
    }
 
    /* unlock thread list */
-   if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
       cl_thread_shutdown(thread);
       cl_thread_join(thread);
       cl_thread_cleanup(thread);
       free(thread);
-      return ret_val;
+      return unlock_result;
    }
 
    /* cleanup stuff */

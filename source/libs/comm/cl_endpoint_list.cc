@@ -42,6 +42,7 @@
 
 #include "comm/cl_endpoint_list.h"
 #include "comm/cl_commlib.h"
+#include "comm/lists/cl_raw_list_lock.h"
 
 /** @brief Create the endpoint list
  * @param list_p receives the new list
@@ -175,13 +176,13 @@ int cl_endpoint_list_cleanup(cl_raw_list_t **list_p) {
    }
 
    // delete all entries in the list
-   cl_raw_list_lock(*list_p);
+   cl::RawListLock list_lock(*list_p);
    while ((elem = cl_endpoint_list_get_first_elem(*list_p)) != nullptr) {
       cl_raw_list_remove_elem(*list_p, elem->raw_elem);
       cl_com_free_endpoint(&(elem->endpoint));
       sge_free(&elem);
    }
-   cl_raw_list_unlock(*list_p);
+   list_lock.unlock();
 
    // clean list private data
    ldata = (cl_endpoint_list_data_t *)(*list_p)->list_data;
@@ -211,7 +212,6 @@ int cl_endpoint_list_cleanup(cl_raw_list_t **list_p) {
 int cl_endpoint_list_define_endpoint(cl_raw_list_t *list_p, cl_com_endpoint_t *endpoint, int service_port,
                                      cl_xml_connection_autoclose_t autoclose, bool is_static) {
 
-   int ret_val = CL_RETVAL_OK;
    struct timeval now;
    cl_com_endpoint_t *dup_endpoint = nullptr;
    cl_endpoint_list_elem_t *new_elem = nullptr;
@@ -222,8 +222,9 @@ int cl_endpoint_list_define_endpoint(cl_raw_list_t *list_p, cl_com_endpoint_t *e
    }
 
    /* lock the list and check for duplicate entry */
-   if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    elem = cl_endpoint_list_get_elem_endpoint(list_p, endpoint);
@@ -240,15 +241,12 @@ int cl_endpoint_list_define_endpoint(cl_raw_list_t *list_p, cl_com_endpoint_t *e
       }
 
       /* unlock the list */
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
-      return CL_RETVAL_OK;
+      return list_lock.unlock();
    }
 
    /* unlock the list */
-   if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+      return unlock_result;
    }
 
    /* create a copy of endpoint */
@@ -272,12 +270,12 @@ int cl_endpoint_list_define_endpoint(cl_raw_list_t *list_p, cl_com_endpoint_t *e
    new_elem->last_used = now.tv_sec;
 
    /* lock the list */
-   if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   if (const int lock_result = list_lock.lock(); lock_result != CL_RETVAL_OK) {
+      return lock_result;
    }
    new_elem->raw_elem = cl_raw_list_append_elem(list_p, (void *) new_elem);
    if (new_elem->raw_elem == nullptr) {
-      cl_raw_list_unlock(list_p);
+      list_lock.unlock();
       cl_com_free_endpoint(&dup_endpoint);
       sge_free(&new_elem);
       return CL_RETVAL_MALLOC;
@@ -289,11 +287,7 @@ int cl_endpoint_list_define_endpoint(cl_raw_list_t *list_p, cl_com_endpoint_t *e
    }
 
    /* unlock the list */
-   if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
-   }
-
-   return CL_RETVAL_OK;
+   return list_lock.unlock();
 }
 
 /** @brief The recorded autoclose mode of a component
@@ -305,7 +299,6 @@ int cl_endpoint_list_define_endpoint(cl_raw_list_t *list_p, cl_com_endpoint_t *e
 int cl_endpoint_list_get_autoclose_mode(cl_raw_list_t *list_p, cl_com_endpoint_t *endpoint,
                                         cl_xml_connection_autoclose_t *autoclose) {
    int back = CL_RETVAL_UNKNOWN_ENDPOINT;
-   int ret_val = CL_RETVAL_OK;
    cl_endpoint_list_elem_t *elem = nullptr;
 
    if (list_p == nullptr || endpoint == nullptr || autoclose == nullptr) {
@@ -315,8 +308,9 @@ int cl_endpoint_list_get_autoclose_mode(cl_raw_list_t *list_p, cl_com_endpoint_t
    *autoclose = CL_CM_AC_UNDEFINED;
 
    /* lock list */
-   if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    elem = cl_endpoint_list_get_elem_endpoint(list_p, endpoint);
@@ -328,8 +322,8 @@ int cl_endpoint_list_get_autoclose_mode(cl_raw_list_t *list_p, cl_com_endpoint_t
    }
 
    /* unlock list */
-   if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+      return unlock_result;
    }
    return back;
 }
@@ -342,7 +336,6 @@ int cl_endpoint_list_get_autoclose_mode(cl_raw_list_t *list_p, cl_com_endpoint_t
  */
 int cl_endpoint_list_get_service_port(cl_raw_list_t *list_p, cl_com_endpoint_t *endpoint, int *service_port) {
    int back = CL_RETVAL_UNKNOWN_ENDPOINT;
-   int ret_val = CL_RETVAL_OK;
    cl_endpoint_list_elem_t *elem = nullptr;
 
    if (list_p == nullptr || endpoint == nullptr || service_port == nullptr) {
@@ -352,8 +345,9 @@ int cl_endpoint_list_get_service_port(cl_raw_list_t *list_p, cl_com_endpoint_t *
    *service_port = 0;
 
    /* lock list */
-   if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    elem = cl_endpoint_list_get_elem_endpoint(list_p, endpoint);
@@ -364,8 +358,8 @@ int cl_endpoint_list_get_service_port(cl_raw_list_t *list_p, cl_com_endpoint_t *
    }
 
    /* unlock list */
-   if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+      return unlock_result;
    }
    return back;
 }
@@ -380,7 +374,6 @@ int
 cl_endpoint_list_get_last_touch_time(cl_raw_list_t *list_p, cl_com_endpoint_t *endpoint, unsigned long *touch_time) {
 
    int back = CL_RETVAL_UNKNOWN_ENDPOINT;
-   int ret_val = CL_RETVAL_OK;
    cl_endpoint_list_elem_t *elem = nullptr;
 
 
@@ -395,8 +388,9 @@ cl_endpoint_list_get_last_touch_time(cl_raw_list_t *list_p, cl_com_endpoint_t *e
    }
 
    /* lock list */
-   if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    elem = cl_endpoint_list_get_elem_endpoint(list_p, endpoint);
@@ -410,8 +404,8 @@ cl_endpoint_list_get_last_touch_time(cl_raw_list_t *list_p, cl_com_endpoint_t *e
    }
 
    /* unlock list */
-   if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+      return unlock_result;
    }
    return back;
 
@@ -424,7 +418,6 @@ cl_endpoint_list_get_last_touch_time(cl_raw_list_t *list_p, cl_com_endpoint_t *e
  */
 int cl_endpoint_list_undefine_endpoint(cl_raw_list_t *list_p, cl_com_endpoint_t *endpoint) {
    int back = CL_RETVAL_UNKNOWN_ENDPOINT;
-   int ret_val = CL_RETVAL_OK;
    cl_endpoint_list_elem_t *elem = nullptr;
 
    if (list_p == nullptr || endpoint == nullptr) {
@@ -432,8 +425,9 @@ int cl_endpoint_list_undefine_endpoint(cl_raw_list_t *list_p, cl_com_endpoint_t 
    }
 
    /* lock list */
-   if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    elem = cl_endpoint_list_get_elem_endpoint(list_p, endpoint);
@@ -452,8 +446,8 @@ int cl_endpoint_list_undefine_endpoint(cl_raw_list_t *list_p, cl_com_endpoint_t 
    }
 
    /* unlock list */
-   if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+      return unlock_result;
    }
    return back;
 }

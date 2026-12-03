@@ -48,6 +48,7 @@
 #include "comm/cl_app_message_queue.h"
 #include "comm/cl_message_list.h"
 #include "comm/cl_communication.h"
+#include "comm/lists/cl_raw_list_lock.h"
 
 /** @brief Create a connection list
  * @param list_p receives the new list
@@ -137,7 +138,6 @@ char *cl_create_endpoint_string(cl_com_endpoint_t *endpoint) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_connection_list_append_connection(cl_raw_list_t *list_p, cl_com_connection_t *connection, int do_lock) {
-   int ret_val;
    cl_connection_list_elem_t *new_elem = nullptr;
    cl_connection_list_data_t *ldata;
 
@@ -156,17 +156,14 @@ int cl_connection_list_append_connection(cl_raw_list_t *list_p, cl_com_connectio
    new_elem->connection = connection;
 
    /* lock the list */
-   if (do_lock != 0) {
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, do_lock != 0);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    new_elem->raw_elem = cl_raw_list_append_elem(list_p, (void *) new_elem);
    if (new_elem->raw_elem == nullptr) {
-      if (do_lock != 0) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       sge_free(&new_elem);
       return CL_RETVAL_MALLOC;
    }
@@ -186,13 +183,7 @@ int cl_connection_list_append_connection(cl_raw_list_t *list_p, cl_com_connectio
       }
    }
 
-   /* unlock the thread list */
-   if (do_lock != 0) {
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
-   }
-   return CL_RETVAL_OK;
+   return list_lock.unlock();
 }
 
 /** @brief Take a connection out of a handle
@@ -203,7 +194,6 @@ int cl_connection_list_append_connection(cl_raw_list_t *list_p, cl_com_connectio
  */
 int cl_connection_list_remove_connection(cl_raw_list_t *list_p, cl_com_connection_t *connection, int do_lock) {
    int function_return = CL_RETVAL_CONNECTION_NOT_FOUND;
-   int ret_val = CL_RETVAL_OK;
    int is_do_free = 0;
    cl_connection_list_elem_t *elem = nullptr;
    cl_connection_list_data_t *ldata = nullptr;
@@ -212,10 +202,9 @@ int cl_connection_list_remove_connection(cl_raw_list_t *list_p, cl_com_connectio
       return CL_RETVAL_PARAMS;
    }
    /* lock list */
-   if (do_lock != 0) {
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, do_lock != 0);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    ldata = (cl_connection_list_data_t *)list_p->list_data;
@@ -244,13 +233,11 @@ int cl_connection_list_remove_connection(cl_raw_list_t *list_p, cl_com_connectio
    }
 
    /* unlock the thread list */
-   if (do_lock != 0) {
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         if (is_do_free == 1) {
-            sge_free(&elem);
-         }
-         return ret_val;
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+      if (is_do_free == 1) {
+         sge_free(&elem);
       }
+      return unlock_result;
    }
 
    if (is_do_free == 1) {
@@ -286,8 +273,9 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
    }
 
    /* lock list */
-   if ((ret_val = cl_raw_list_lock(handle->connection_list)) != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock connection_list_lock(handle->connection_list);
+   if (!connection_list_lock.ok()) {
+      return connection_list_lock.error();
    }
 
    gettimeofday(&now, nullptr);
@@ -447,7 +435,7 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
    }
 
    /* unlock list */
-   if ((ret_val = cl_raw_list_unlock(handle->connection_list)) != CL_RETVAL_OK) {
+   if ((ret_val = connection_list_lock.unlock()) != CL_RETVAL_OK) {
       CL_LOG(CL_LOG_ERROR, "error unlocking list");
    }
 
@@ -457,12 +445,12 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
       cl_message_list_elem_t *message_list_elem = nullptr;
 
       pthread_mutex_lock(handle->messages_ready_mutex);
-      cl_raw_list_lock(handle->received_message_queue);
+      cl::RawListLock received_queue_lock(handle->received_message_queue);
       while ((elem = cl_connection_list_get_first_elem(delete_connections)) != nullptr) {
          /* get connection from elem */
          connection = elem->connection;
 
-         cl_raw_list_lock(connection->received_message_list);
+         cl::RawListLock received_list_lock(connection->received_message_list);
          while ((message_list_elem = cl_message_list_get_first_elem(connection->received_message_list)) != nullptr) {
             message = message_list_elem->message;
             if (message->message_state == CL_MS_READY) {
@@ -487,10 +475,10 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
             sge_free(&message_list_elem);
             cl_com_free_message(&message);
          }
-         cl_raw_list_unlock(connection->received_message_list);
+         received_list_lock.unlock();
 
          /* remove all messages from send_message_list */
-         cl_raw_list_lock(connection->send_message_list);
+         cl::RawListLock send_list_lock(connection->send_message_list);
          while ((message_list_elem = cl_message_list_get_first_elem(connection->send_message_list)) != nullptr) {
             message = message_list_elem->message;
             CL_LOG(CL_LOG_ERROR, "deleting unsend message for connection");
@@ -498,7 +486,7 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
             sge_free(&message_list_elem);
             cl_com_free_message(&message);
          }
-         cl_raw_list_unlock(connection->send_message_list);
+         send_list_lock.unlock();
 
          /* remove elem from delete_connections list */
          cl_raw_list_remove_elem(delete_connections, elem->raw_elem);
@@ -509,7 +497,7 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
             CL_LOG(CL_LOG_ERROR, "error closing connection");
          }
       }
-      cl_raw_list_unlock(handle->received_message_queue);
+      received_queue_lock.unlock();
       pthread_mutex_unlock(handle->messages_ready_mutex);
 
       cl_connection_list_cleanup(&delete_connections);

@@ -40,6 +40,7 @@
 
 #include "comm/cl_fd_list.h"
 #include "comm/cl_commlib.h"
+#include "comm/lists/cl_raw_list_lock.h"
 
 /** @brief Create the descriptor list
  * @param list_p receives the new list
@@ -81,7 +82,6 @@ int cl_fd_list_cleanup(cl_raw_list_t **list_p) {
  */
 int cl_fd_list_register_fd(cl_raw_list_t *list_p, cl_com_fd_data_t *fd, int lock_list) {
 
-   int ret_val;
    cl_fd_list_elem_t *new_elem = nullptr;
 
    if (fd == nullptr || list_p == nullptr) {
@@ -89,18 +89,15 @@ int cl_fd_list_register_fd(cl_raw_list_t *list_p, cl_com_fd_data_t *fd, int lock
    }
 
    /* lock the list */
-   if (lock_list == 1) {
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, lock_list == 1);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    /* add a new elemt to the list */
    new_elem = (cl_fd_list_elem_t *) sge_malloc(sizeof(cl_fd_list_elem_t));
    if (new_elem == nullptr) {
-      if (lock_list == 1) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
@@ -108,19 +105,11 @@ int cl_fd_list_register_fd(cl_raw_list_t *list_p, cl_com_fd_data_t *fd, int lock
    new_elem->raw_elem = cl_raw_list_append_elem(list_p, (void *) new_elem);
    if (new_elem->raw_elem == nullptr) {
       sge_free(&new_elem);
-      if (lock_list == 1) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
-   /* unlock the list */
-   if (lock_list == 1) {
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
-   }
-   return CL_RETVAL_OK;
+   return list_lock.unlock();
 }
 
 /** @brief Take an application descriptor out
@@ -130,30 +119,20 @@ int cl_fd_list_register_fd(cl_raw_list_t *list_p, cl_com_fd_data_t *fd, int lock
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_fd_list_unregister_fd(cl_raw_list_t *list_p, cl_fd_list_elem_t *elem, int lock_list) {
-   int ret_val = CL_RETVAL_OK;
-
    if (list_p == nullptr || elem == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   if (lock_list != 0) {
-      /* lock list */
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, lock_list != 0);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    cl_raw_list_remove_elem(list_p, elem->raw_elem);
    sge_free(&(elem->data));
    sge_free(&elem);
 
-   if (lock_list != 0) {
-      /* unlock list */
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
-   }
-   return ret_val;
+   return list_lock.unlock();
 }
 
 /** @brief The first descriptor

@@ -47,6 +47,7 @@
 #include "uti/sge_stdlib.h"
 
 #include "comm/lists/cl_lists.h"
+#include "comm/lists/cl_raw_list_lock.h"
 #include "comm/lists/cl_util.h"
 
 static pthread_mutex_t global_cl_log_list_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -480,7 +481,6 @@ int
 cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const char *module_name, const char *log_text,
                 const char *log_param) {
 
-   int ret_val;
    int ret_val2;
    cl_thread_settings_t *thread_config = nullptr;
    cl_log_list_data_t *ldata = nullptr;
@@ -519,8 +519,9 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
          return CL_RETVAL_OK;  /* never try logging without list data ( this happens on setting up the log list ) */
       }
 
-      if ((ret_val = cl_raw_list_lock(thread_config->thread_log_list)) != CL_RETVAL_OK) {
-         return ret_val;
+      cl::RawListLock log_list_lock(thread_config->thread_log_list);
+      if (!log_list_lock.ok()) {
+         return log_list_lock.error();
       }
 
       snprintf(help, 64, "%s (t@%ld/pid=%ld)", thread_config->thread_name, (unsigned long) pthread_self(),
@@ -536,8 +537,8 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
                                      log_text,
                                      log_param);
 
-      if ((ret_val = cl_raw_list_unlock(thread_config->thread_log_list)) != CL_RETVAL_OK) {
-         return ret_val;
+      if (const int unlock_result = log_list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+         return unlock_result;
       }
       if (ldata != nullptr) {
          if (ldata->flush_type == CL_LOG_IMMEDIATE) {
@@ -564,9 +565,10 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
             pthread_mutex_unlock(&global_cl_log_list_mutex);
             return CL_RETVAL_OK;  /* never try logging without list data ( this happens on setting up the log list ) */
          }
-         if ((ret_val = cl_raw_list_lock(global_cl_log_list)) != CL_RETVAL_OK) {
+         cl::RawListLock log_list_lock(global_cl_log_list);
+         if (!log_list_lock.ok()) {
             pthread_mutex_unlock(&global_cl_log_list_mutex);
-            return ret_val;
+            return log_list_lock.error();
          }
 
          snprintf(help, 64, "unknown (t@%ld/pid=%ld)", (unsigned long) pthread_self(), (unsigned long) getpid());
@@ -581,9 +583,9 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
                                         log_text,
                                         log_param);
 
-         if ((ret_val = cl_raw_list_unlock(global_cl_log_list)) != CL_RETVAL_OK) {
+         if (const int unlock_result = log_list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
             pthread_mutex_unlock(&global_cl_log_list_mutex);
-            return ret_val;
+            return unlock_result;
          }
          if (ldata != nullptr) {
             if (ldata->flush_type == CL_LOG_IMMEDIATE) {
@@ -758,7 +760,6 @@ int cl_log_list_flush() {        /* CR check */
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_log_list_flush_list(cl_raw_list_t *list_p) {        /* CR check */
-   int ret_val;
    cl_log_list_elem_t *elem = nullptr;
    struct timeval now;
 
@@ -767,8 +768,9 @@ int cl_log_list_flush_list(cl_raw_list_t *list_p) {        /* CR check */
       return CL_RETVAL_LOG_NO_LOGLIST;
    }
 
-   if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
@@ -799,10 +801,7 @@ int cl_log_list_flush_list(cl_raw_list_t *list_p) {        /* CR check */
       fflush(stdout);
    }
 
-   if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
-   }
-   return CL_RETVAL_OK;
+   return list_lock.unlock();
 }
 
 

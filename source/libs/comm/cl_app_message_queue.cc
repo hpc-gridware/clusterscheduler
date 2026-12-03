@@ -39,6 +39,7 @@
 #include "uti/sge_stdlib.h"
 
 #include "comm/cl_app_message_queue.h"
+#include "comm/lists/cl_raw_list_lock.h"
 
 /** @brief Create a send or receive queue
  * @param list_p receives the new list
@@ -84,7 +85,6 @@ int cl_app_message_queue_append(cl_raw_list_t *list_p,
                                 unsigned long snd_tag,
                                 int do_lock) {
 
-   int ret_val;
    cl_app_message_queue_elem_t *new_elem = nullptr;
 
    if (list_p == nullptr) {
@@ -107,28 +107,19 @@ int cl_app_message_queue_append(cl_raw_list_t *list_p,
    new_elem->raw_elem = nullptr;
 
    /* lock the list */
-   if (do_lock != 0) {
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, do_lock != 0);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    new_elem->raw_elem = cl_raw_list_append_elem(list_p, (void *) new_elem);
    if (new_elem->raw_elem == nullptr) {
-      if (do_lock != 0) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       sge_free(&new_elem);
       return CL_RETVAL_MALLOC;
    }
 
-   /* unlock the thread list */
-   if (do_lock != 0) {
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
-   }
-   return CL_RETVAL_OK;
+   return list_lock.unlock();
 }
 
 /** @brief Take entries belonging to a connection off the queue
@@ -142,7 +133,6 @@ int cl_app_message_queue_append(cl_raw_list_t *list_p,
 int cl_app_message_queue_remove(cl_raw_list_t *list_p, cl_com_connection_t *connection, int do_lock,
                                 bool remove_all_elements) {
    int function_return = CL_RETVAL_CONNECTION_NOT_FOUND;
-   int ret_val = CL_RETVAL_OK;
    cl_app_message_queue_elem_t *elem = nullptr;
    cl_app_message_queue_elem_t *next_elem = nullptr;
 
@@ -152,10 +142,9 @@ int cl_app_message_queue_remove(cl_raw_list_t *list_p, cl_com_connection_t *conn
    }
 
    /* lock list */
-   if (do_lock != 0) {
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, do_lock != 0);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    elem = cl_app_message_queue_get_first_elem(list_p);
@@ -175,10 +164,8 @@ int cl_app_message_queue_remove(cl_raw_list_t *list_p, cl_com_connection_t *conn
 
 
    /* unlock the thread list */
-   if (do_lock != 0) {
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+      return unlock_result;
    }
 
    return function_return;

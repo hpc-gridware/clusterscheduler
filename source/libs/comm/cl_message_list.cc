@@ -41,6 +41,7 @@
  */
 
 #include "comm/cl_message_list.h"
+#include "comm/lists/cl_raw_list_lock.h"
 
 
 /** @brief Create a message list
@@ -69,7 +70,6 @@ int cl_message_list_cleanup(cl_raw_list_t **list_p) {  /* CR check */
  */
 int cl_message_list_append_message(cl_raw_list_t *list_p, cl_com_message_t *message, int lock_list) {  /* CR check */
 
-   int ret_val;
    cl_message_list_elem_t *new_elem = nullptr;
 
    if (message == nullptr || list_p == nullptr) {
@@ -84,31 +84,22 @@ int cl_message_list_append_message(cl_raw_list_t *list_p, cl_com_message_t *mess
    new_elem->message = message;
 
    /* lock the list */
-   if (lock_list == 1) {
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         sge_free(&new_elem);
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, lock_list == 1);
+   if (!list_lock.ok()) {
+      sge_free(&new_elem);
+      return list_lock.error();
    }
 
    new_elem->raw_elem = cl_raw_list_append_elem(list_p, (void *) new_elem);
    if (new_elem->raw_elem == nullptr) {
       sge_free(&new_elem);
-      if (lock_list == 1) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
    gettimeofday(&(message->message_insert_time), nullptr);
 
-   /* unlock the thread list */
-   if (lock_list == 1) {
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
-   }
-   return CL_RETVAL_OK;
+   return list_lock.unlock();
 }
 
 
@@ -120,18 +111,15 @@ int cl_message_list_append_message(cl_raw_list_t *list_p, cl_com_message_t *mess
  */
 int cl_message_list_remove_message(cl_raw_list_t *list_p, cl_com_message_t *message, int lock_list) {  /*CR check */
    int function_return = CL_RETVAL_CONNECTION_NOT_FOUND;
-   int ret_val = CL_RETVAL_OK;
    cl_message_list_elem_t *elem = nullptr;
 
    if (list_p == nullptr || message == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   if (lock_list != 0) {
-      /* lock list */
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, lock_list != 0);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    elem = cl_message_list_get_first_elem(list_p);
@@ -148,11 +136,8 @@ int cl_message_list_remove_message(cl_raw_list_t *list_p, cl_com_message_t *mess
       elem = cl_message_list_get_next_elem(elem);
    }
 
-   if (lock_list != 0) {
-      /* unlock list */
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+      return unlock_result;
    }
    return function_return;
 }

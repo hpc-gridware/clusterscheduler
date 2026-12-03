@@ -39,6 +39,7 @@
 #include <cstring>
 #include <cstdlib>
 #include "comm/lists/cl_parameter_list.h"
+#include "comm/lists/cl_raw_list_lock.h"
 
 #include "uti/sge_string.h"
 #include "uti/sge_stdlib.h"
@@ -71,14 +72,14 @@ int cl_parameter_list_cleanup(cl_raw_list_t **list_p) {
    }
 
    /* delete all entries in list */
-   cl_raw_list_lock(*list_p);
+   cl::RawListLock list_lock(*list_p);
    while ((elem = cl_parameter_list_get_first_elem(*list_p)) != nullptr) {
       cl_raw_list_remove_elem(*list_p, elem->raw_elem);
       free(elem->parameter);
       free(elem->value);
       free(elem);
    }
-   cl_raw_list_unlock(*list_p);
+   list_lock.unlock();
    return cl_raw_list_cleanup(list_p);
 }
 
@@ -92,7 +93,6 @@ int cl_parameter_list_cleanup(cl_raw_list_t **list_p) {
  */
 int cl_parameter_list_append_parameter(cl_raw_list_t *list_p, const char *parameter, const char *value, int lock_list) {
 
-   int ret_val;
    cl_parameter_list_elem_t *new_elem = nullptr;
 
    if (parameter == nullptr || value == nullptr || list_p == nullptr) {
@@ -100,28 +100,23 @@ int cl_parameter_list_append_parameter(cl_raw_list_t *list_p, const char *parame
    }
 
    /* lock the list */
-   if (lock_list == 1) {
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, lock_list == 1);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    /* add new element list */
    new_elem = (cl_parameter_list_elem_t *) sge_malloc(sizeof(cl_parameter_list_elem_t));
 
    if (new_elem == nullptr) {
-      if (lock_list == 1) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
    new_elem->parameter = strdup(parameter);
    if (new_elem->parameter == nullptr) {
       free(new_elem);
-      if (lock_list == 1) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
@@ -129,9 +124,7 @@ int cl_parameter_list_append_parameter(cl_raw_list_t *list_p, const char *parame
    if (new_elem->value == nullptr) {
       free(new_elem->parameter);
       free(new_elem);
-      if (lock_list == 1) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
@@ -140,21 +133,13 @@ int cl_parameter_list_append_parameter(cl_raw_list_t *list_p, const char *parame
       free(new_elem->parameter);
       free(new_elem->value);
       free(new_elem);
-      if (lock_list == 1) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
    CL_LOG_STR(CL_LOG_INFO, "adding new parameter:", new_elem->parameter);
    CL_LOG_STR(CL_LOG_INFO, "value is            :", new_elem->value);
 
-   /* unlock the list */
-   if (lock_list == 1) {
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
-   }
-   return CL_RETVAL_OK;
+   return list_lock.unlock();
 }
 
 /** @brief Remove the pair with this name
@@ -165,7 +150,6 @@ int cl_parameter_list_append_parameter(cl_raw_list_t *list_p, const char *parame
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_parameter_list_remove_parameter(cl_raw_list_t *list_p, const char *parameter, int lock_list) {
-   int ret_val = CL_RETVAL_OK;
    int function_return = CL_RETVAL_UNKNOWN_PARAMETER;
    cl_parameter_list_elem_t *elem = nullptr;
 
@@ -173,11 +157,9 @@ int cl_parameter_list_remove_parameter(cl_raw_list_t *list_p, const char *parame
       return CL_RETVAL_PARAMS;
    }
 
-   if (lock_list != 0) {
-      /* lock list */
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, lock_list != 0);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    elem = cl_parameter_list_get_first_elem(list_p);
@@ -195,11 +177,8 @@ int cl_parameter_list_remove_parameter(cl_raw_list_t *list_p, const char *parame
       elem = cl_parameter_list_get_next_elem(elem);
    }
 
-   if (lock_list != 0) {
-      /* unlock list */
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+      return unlock_result;
    }
    return function_return;
 }
@@ -275,7 +254,6 @@ int cl_parameter_list_get_param_string(cl_raw_list_t *list_p, char **param_strin
    cl_parameter_list_elem_t *elem = nullptr;
    cl_parameter_list_elem_t *next_elem = nullptr;
    cl_parameter_list_elem_t *first_elem = nullptr;
-   int ret_val = CL_RETVAL_OK;
    size_t malloc_size = 0;
 
    if (list_p == nullptr || param_string == nullptr) {
@@ -287,20 +265,16 @@ int cl_parameter_list_get_param_string(cl_raw_list_t *list_p, char **param_strin
    }
 
 
-   if (lock_list == 1) {
-      /* lock list */
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, lock_list == 1);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    /* If we have no elems, return empty malloced string */
    if (cl_raw_list_get_elem_count(list_p) == 0) {
       *param_string = strdup("");
-      if (lock_list == 1) {
-         if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-            return ret_val;
-         }
+      if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+         return unlock_result;
       }
       if (*param_string == nullptr) {
          return CL_RETVAL_MALLOC;
@@ -328,10 +302,8 @@ int cl_parameter_list_get_param_string(cl_raw_list_t *list_p, char **param_strin
    *param_string = (char *)calloc(malloc_size, sizeof(char));
    if (*param_string == nullptr) {
       /*unlock parameter list*/
-      if (lock_list == 1) {
-         if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-            return ret_val;
-         }
+      if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+         return unlock_result;
       }
       return CL_RETVAL_MALLOC;
    }
@@ -354,11 +326,5 @@ int cl_parameter_list_get_param_string(cl_raw_list_t *list_p, char **param_strin
       elem = next_elem;
    }
 
-   /*unlock parameter list*/
-   if (lock_list == 1) {
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
-   }
-   return CL_RETVAL_OK;
+   return list_lock.unlock();
 }

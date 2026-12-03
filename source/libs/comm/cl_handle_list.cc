@@ -37,6 +37,7 @@
  */
 
 #include "comm/cl_handle_list.h"
+#include "comm/lists/cl_raw_list_lock.h"
 
 #include "uti/sge_stdlib.h"
 
@@ -66,7 +67,6 @@ int cl_handle_list_cleanup(cl_raw_list_t **list_p) {   /* CR check */
  */
 int cl_handle_list_append_handle(cl_raw_list_t *list_p, cl_com_handle_t *handle, int do_lock) {  /* CR check */
 
-   int ret_val;
    cl_handle_list_elem_t *new_elem = nullptr;
 
    if (handle == nullptr || list_p == nullptr) {
@@ -74,18 +74,15 @@ int cl_handle_list_append_handle(cl_raw_list_t *list_p, cl_com_handle_t *handle,
    }
 
    /* lock the list */
-   if (do_lock != 0) {
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, do_lock != 0);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    /* add new element list */
    new_elem = (cl_handle_list_elem_t *) sge_malloc(sizeof(cl_handle_list_elem_t));
    if (new_elem == nullptr) {
-      if (do_lock != 0) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
@@ -93,19 +90,11 @@ int cl_handle_list_append_handle(cl_raw_list_t *list_p, cl_com_handle_t *handle,
    new_elem->raw_elem = cl_raw_list_append_elem(list_p, (void *) new_elem);
    if (new_elem->raw_elem == nullptr) {
       sge_free(&new_elem);
-      if (do_lock != 0) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
-   /* unlock the list */
-   if (do_lock != 0) {
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
-   }
-   return CL_RETVAL_OK;
+   return list_lock.unlock();
 }
 
 
@@ -116,7 +105,6 @@ int cl_handle_list_append_handle(cl_raw_list_t *list_p, cl_com_handle_t *handle,
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_handle_list_remove_handle(cl_raw_list_t *list_p, cl_com_handle_t *handle, int do_lock) {  /* CR check */
-   int ret_val = CL_RETVAL_OK;
    int ret_val2 = CL_RETVAL_HANDLE_NOT_FOUND;
    cl_handle_list_elem_t *elem = nullptr;
 
@@ -125,10 +113,9 @@ int cl_handle_list_remove_handle(cl_raw_list_t *list_p, cl_com_handle_t *handle,
    }
 
    /* lock list */
-   if (do_lock != 0) {
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, do_lock != 0);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    elem = cl_handle_list_get_first_elem(list_p);
@@ -136,9 +123,7 @@ int cl_handle_list_remove_handle(cl_raw_list_t *list_p, cl_com_handle_t *handle,
       if (elem->handle == handle) {
          /* found matching element */
          if (cl_raw_list_remove_elem(list_p, elem->raw_elem) == nullptr) {
-            if (do_lock != 0) {
-               cl_raw_list_unlock(list_p);
-            }
+            list_lock.unlock();
             return CL_RETVAL_HANDLE_NOT_FOUND;
          }
          sge_free(&elem);
@@ -149,10 +134,8 @@ int cl_handle_list_remove_handle(cl_raw_list_t *list_p, cl_com_handle_t *handle,
    }
 
    /* unlock list */
-   if (do_lock != 0) {
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+      return unlock_result;
    }
 
    return ret_val2;

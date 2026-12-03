@@ -44,6 +44,7 @@
 
 #include "comm/cl_application_error_list.h"
 #include "comm/cl_commlib.h"
+#include "comm/lists/cl_raw_list_lock.h"
 
 /** @brief Create the error queue
  * @param list_p receives the new list
@@ -93,7 +94,7 @@ int cl_application_error_list_cleanup(cl_raw_list_t **list_p) {
    }
 
    /* delete all entries in list */
-   cl_raw_list_lock(*list_p);
+   cl::RawListLock list_lock(*list_p);
 
    /* first delete list_data list */
    if ((*list_p)->list_data != nullptr) {
@@ -109,7 +110,7 @@ int cl_application_error_list_cleanup(cl_raw_list_t **list_p) {
       sge_free(&(elem->cl_info));
       sge_free(&elem);
    }
-   cl_raw_list_unlock(*list_p);
+   list_lock.unlock();
    ret_val = cl_raw_list_cleanup(list_p);
    CL_LOG(CL_LOG_INFO, "application error list cleanup done");
    return ret_val;
@@ -134,7 +135,6 @@ int cl_application_error_list_push_error(cl_raw_list_t *list_p, cl_log_t cl_err_
 
    cl_application_error_list_elem_t *new_elem = nullptr;
    cl_application_error_list_elem_t *al_list_elem = nullptr;
-   int ret_val;
    bool do_log = true;
 
    if (list_p == nullptr || cl_info == nullptr) {
@@ -142,10 +142,9 @@ int cl_application_error_list_push_error(cl_raw_list_t *list_p, cl_log_t cl_err_
    }
 
    /* lock the list */
-   if (lock_list == 1) {
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, lock_list == 1);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    /* check if we should log this error */
@@ -156,9 +155,8 @@ int cl_application_error_list_push_error(cl_raw_list_t *list_p, cl_log_t cl_err_
 
       logged_error_list = (cl_raw_list_t *) list_p->list_data;
 
-      if (lock_list == 1) {
-         cl_raw_list_lock(logged_error_list);
-      }
+      /* held until the end of this block */
+      const cl::RawListLock logged_error_list_lock(logged_error_list, lock_list == 1);
       gettimeofday(&now, nullptr);
 
       al_list_elem = cl_application_error_list_get_first_elem(logged_error_list);
@@ -188,17 +186,12 @@ int cl_application_error_list_push_error(cl_raw_list_t *list_p, cl_log_t cl_err_
          }
          al_list_elem = cl_application_error_list_get_next_elem(al_list_elem);
       }
-      if (lock_list == 1) {
-         cl_raw_list_unlock(logged_error_list);
-      }
    }
 
    /* add new element into application error push list */
    new_elem = (cl_application_error_list_elem_t *) sge_malloc(sizeof(cl_application_error_list_elem_t));
    if (new_elem == nullptr) {
-      if (lock_list == 1) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
@@ -228,9 +221,7 @@ int cl_application_error_list_push_error(cl_raw_list_t *list_p, cl_log_t cl_err_
 
    if (new_elem->cl_info == nullptr) {
       sge_free(&new_elem);
-      if (lock_list == 1) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
@@ -238,19 +229,11 @@ int cl_application_error_list_push_error(cl_raw_list_t *list_p, cl_log_t cl_err_
    if (new_elem->raw_elem == nullptr) {
       sge_free(&(new_elem->cl_info));
       sge_free(&new_elem);
-      if (lock_list == 1) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
-   /* unlock the thread list */
-   if (lock_list == 1) {
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
-   }
-   return CL_RETVAL_OK;
+   return list_lock.unlock();
 }
 
 /** @brief The first error

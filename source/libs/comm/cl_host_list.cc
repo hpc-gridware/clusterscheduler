@@ -45,6 +45,7 @@
 #include "uti/sge_hostname.h"
 #include "uti/sge_stdlib.h"
 
+#include "comm/lists/cl_raw_list_lock.h"
 #include "comm/lists/cl_util.h"
 #include "comm/cl_host_list.h"
 #include "comm/cl_host_alias_list.h"
@@ -310,14 +311,14 @@ int cl_host_list_set_times(cl_raw_list_t *list_p, unsigned long entry_life_time,
       return CL_RETVAL_PARAMS;
    }
 
-   int ret_val = cl_raw_list_lock(list_p);
-   if (ret_val != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    auto *ldata = (cl_host_list_data_t *) list_p->list_data;
    if (ldata == nullptr) {
-      cl_raw_list_unlock(list_p);
+      list_lock.unlock();
       return CL_RETVAL_NO_FRAMEWORK_INIT;
    }
 
@@ -332,7 +333,7 @@ int cl_host_list_set_times(cl_raw_list_t *list_p, unsigned long entry_life_time,
    if (life_time > CL_HOST_LIST_MAX_LIFE_TIME || update_time > CL_HOST_LIST_MAX_UPDATE_TIME ||
        reresolve_time > CL_HOST_LIST_MAX_RERESOLVE_TIME ||
        life_time <= update_time || update_time <= reresolve_time) {
-      cl_raw_list_unlock(list_p);
+      list_lock.unlock();
       CL_LOG(CL_LOG_ERROR, "host list times do not fit together, keeping the current ones");
       return CL_RETVAL_PARAMS;
    }
@@ -344,7 +345,7 @@ int cl_host_list_set_times(cl_raw_list_t *list_p, unsigned long entry_life_time,
    CL_LOG_INT(CL_LOG_INFO, "entry_update_time is", (int) ldata->entry_update_time);
    CL_LOG_INT(CL_LOG_INFO, "entry_reresolve_time is", (int) ldata->entry_reresolve_time);
 
-   return cl_raw_list_unlock(list_p);
+   return list_lock.unlock();
 }
 
 /** @brief Copy a host cache, locking the source
@@ -517,7 +518,6 @@ cl_host_list_data_t *cl_host_list_get_data(cl_raw_list_t *list_p) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_host_list_set_alias_file_dirty(cl_raw_list_t *list_p) {
-   int ret_val;
    cl_host_list_data_t *ldata = nullptr;
 
    if (list_p == nullptr) {
@@ -525,9 +525,9 @@ int cl_host_list_set_alias_file_dirty(cl_raw_list_t *list_p) {
    }
 
    /* lock host list */
-   ret_val = cl_raw_list_lock(list_p);
-   if (ret_val != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    /* list_p should be a hostlist */
@@ -535,16 +535,12 @@ int cl_host_list_set_alias_file_dirty(cl_raw_list_t *list_p) {
    if (ldata != nullptr) {
       ldata->alias_file_changed = 1;
    } else {
-      cl_raw_list_unlock(list_p);
+      list_lock.unlock();
       return CL_RETVAL_NO_FRAMEWORK_INIT;
    }
 
    /* unlock host list */
-   ret_val = cl_raw_list_unlock(list_p);
-   if (ret_val != CL_RETVAL_OK) {
-      return ret_val;
-   }
-   return CL_RETVAL_OK;
+   return list_lock.unlock();
 }
 
 /** @brief Point the cache at an alias file
@@ -553,7 +549,6 @@ int cl_host_list_set_alias_file_dirty(cl_raw_list_t *list_p) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_host_list_set_alias_file(cl_raw_list_t *list_p, const char *host_alias_file) {
-   int ret_val;
    cl_host_list_data_t *ldata = nullptr;
 
    if (list_p == nullptr || host_alias_file == nullptr) {
@@ -561,9 +556,9 @@ int cl_host_list_set_alias_file(cl_raw_list_t *list_p, const char *host_alias_fi
    }
 
    /* lock host list */
-   ret_val = cl_raw_list_lock(list_p);
-   if (ret_val != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    /* list_p should be a hostlist */
@@ -577,20 +572,16 @@ int cl_host_list_set_alias_file(cl_raw_list_t *list_p, const char *host_alias_fi
       CL_LOG_STR(CL_LOG_INFO, "using host alias file:", ldata->host_alias_file);
       ldata->alias_file_changed = 1;
       if (ldata->host_alias_file == nullptr) {
-         cl_raw_list_unlock(list_p);
+         list_lock.unlock();
          return CL_RETVAL_MALLOC;
       }
    } else {
-      cl_raw_list_unlock(list_p);
+      list_lock.unlock();
       return CL_RETVAL_NO_FRAMEWORK_INIT;
    }
 
    /* unlock host list */
-   ret_val = cl_raw_list_unlock(list_p);
-   if (ret_val != CL_RETVAL_OK) {
-      return ret_val;
-   }
-   return CL_RETVAL_OK;
+   return list_lock.unlock();
 }
 
 /** @brief Free the host cache and everything in it
@@ -611,13 +602,13 @@ int cl_host_list_cleanup(cl_raw_list_t **list_p) {
    }
 
    /* delete all entries in list */
-   cl_raw_list_lock(*list_p);
+   cl::RawListLock list_lock(*list_p);
    while ((elem = cl_host_list_get_first_elem(*list_p)) != nullptr) {
       cl_raw_list_remove_elem(*list_p, elem->raw_elem);
       cl_com_free_hostspec(&(elem->host_spec));
       sge_free(&elem);
    }
-   cl_raw_list_unlock(*list_p);
+   list_lock.unlock();
 
    /* clean list private data */
    ldata = (cl_host_list_data_t *)(*list_p)->list_data;
@@ -647,7 +638,6 @@ int cl_host_list_cleanup(cl_raw_list_t **list_p) {
  */
 int cl_host_list_append_host(cl_raw_list_t *list_p, cl_com_host_spec_t *host, int lock_list) {
 
-   int ret_val;
    cl_host_list_elem_t *new_elem = nullptr;
 
    if (host == nullptr || list_p == nullptr) {
@@ -655,18 +645,15 @@ int cl_host_list_append_host(cl_raw_list_t *list_p, cl_com_host_spec_t *host, in
    }
 
    /* lock the list */
-   if (lock_list == 1) {
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, lock_list == 1);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    /* add new element list */
    new_elem = (cl_host_list_elem_t *) sge_malloc(sizeof(cl_host_list_elem_t));
    if (new_elem == nullptr) {
-      if (lock_list == 1) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
@@ -674,9 +661,7 @@ int cl_host_list_append_host(cl_raw_list_t *list_p, cl_com_host_spec_t *host, in
    new_elem->raw_elem = cl_raw_list_append_elem(list_p, (void *) new_elem);
    if (new_elem->raw_elem == nullptr) {
       sge_free(&new_elem);
-      if (lock_list == 1) {
-         cl_raw_list_unlock(list_p);
-      }
+      list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
 
@@ -688,13 +673,7 @@ int cl_host_list_append_host(cl_raw_list_t *list_p, cl_com_host_spec_t *host, in
       }
    }
 
-   /* unlock the thread list */
-   if (lock_list == 1) {
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
-   }
-   return CL_RETVAL_OK;
+   return list_lock.unlock();
 }
 
 /** @brief Take a host out of the cache
@@ -704,7 +683,6 @@ int cl_host_list_append_host(cl_raw_list_t *list_p, cl_com_host_spec_t *host, in
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_host_list_remove_host(cl_raw_list_t *list_p, cl_com_host_spec_t *host, int lock_list) {
-   int ret_val = CL_RETVAL_OK;
    int function_return = CL_RETVAL_UNKNOWN_HOST_ERROR;
    cl_host_list_elem_t *elem = nullptr;
 
@@ -712,11 +690,9 @@ int cl_host_list_remove_host(cl_raw_list_t *list_p, cl_com_host_spec_t *host, in
       return CL_RETVAL_PARAMS;
    }
 
-   if (lock_list != 0) {
-      /* lock list */
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   cl::RawListLock list_lock(list_p, lock_list != 0);
+   if (!list_lock.ok()) {
+      return list_lock.error();
    }
 
    elem = cl_host_list_get_elem_host(list_p, host->unresolved_name);
@@ -736,11 +712,8 @@ int cl_host_list_remove_host(cl_raw_list_t *list_p, cl_com_host_spec_t *host, in
       sge_free(&elem);
    }
 
-   if (lock_list != 0) {
-      /* unlock list */
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
-      }
+   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
+      return unlock_result;
    }
    return function_return;
 }
