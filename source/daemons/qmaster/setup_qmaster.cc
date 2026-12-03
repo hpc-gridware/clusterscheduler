@@ -1278,10 +1278,10 @@ setup_qmaster() {
          suser_register_new_job(jep, mconf_get_max_u_jobs(), 1, master_suser_list);
 
          /* doing this operation we need the complete job list read in */
-         job_suc_pre(jep);
+         job_suc_pre(jep, false, ocs::SessionManager::GDI_SESSION_NONE);
 
          /* also do this for array dependency predecessors */
-         job_suc_pre_ad(jep);
+         job_suc_pre_ad(jep, false, ocs::SessionManager::GDI_SESSION_NONE);
 
          /* array successor jobs need to have their cache rebuilt. this will
             do nothing spectacular if the AD reqest list for this job is empty. */
@@ -1728,8 +1728,8 @@ debit_all_jobs_from_qs() {
             ERROR(MSG_CONFIG_CANTFINDARXREFERENCEDINJOBY_UU, ar_id, jep.get<JB_job_number>());
             // the job was counted for its owner's max_u_jobs in setup_qmaster() (CS-3174)
             suser_unregister_job(jep, master_suser_list);
-            job_suc_pre_remove(jep);
-            job_suc_pre_ad_remove(jep);
+            job_suc_pre_remove(jep, false, ocs::SessionManager::GDI_SESSION_NONE);
+            job_suc_pre_ad_remove(jep, false, ocs::SessionManager::GDI_SESSION_NONE);
             master_job_list.erase(jep);
             continue;
          } else {

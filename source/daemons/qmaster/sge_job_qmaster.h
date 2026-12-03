@@ -125,16 +125,18 @@ sge_add_jatask_event(ev_event type, ocs::tom::ConstElement<ocs::tom::JB> jep, oc
                      uint64_t gdi_request);
 
 void
-job_suc_pre(ocs::tom::Element<ocs::tom::JB> jep);
+job_suc_pre(ocs::tom::Element<ocs::tom::JB> jep, bool send_events, uint64_t gdi_session);
 
 void
-job_suc_pre_ad(ocs::tom::Element<ocs::tom::JB> jep);
+job_suc_pre_ad(ocs::tom::Element<ocs::tom::JB> jep, bool send_events, uint64_t gdi_session);
 
 void
-job_suc_pre_remove(ocs::tom::ConstElement<ocs::tom::JB> jep);
+job_suc_pre_remove(ocs::tom::ConstElement<ocs::tom::JB> jep, bool send_events,
+                   uint64_t gdi_session);
 
 void
-job_suc_pre_ad_remove(ocs::tom::ConstElement<ocs::tom::JB> jep);
+job_suc_pre_ad_remove(ocs::tom::ConstElement<ocs::tom::JB> jep, bool send_events,
+                      uint64_t gdi_session);
 
 void
 sge_init_job_number();
