@@ -1126,6 +1126,18 @@ jsv_send_path_list(lListElem *jsv, lList **answer_list, const char *prefix, cons
    DRETURN(true);
 }
 
+/**
+ * @brief Answer the STARTED line of a JSV script with the parameters of the job
+ *
+ * Sends one PARAM line per attribute of the old job, the protocol version first.
+ *
+ * @param jsv the JSV (JSV_Type), holding the old job
+ * @param answer_list receives errors
+ * @param c the command, STARTED
+ * @param s not used
+ * @param a not used
+ * @return true if all parameters were sent, false on an error
+ */
 static bool
 jsv_handle_started_command(lListElem *jsv, lList **answer_list, const dstring *c, const dstring *s, const dstring *a) {
    DENTER(TOP_LAYER);
@@ -1139,8 +1151,9 @@ jsv_handle_started_command(lListElem *jsv, lList **answer_list, const dstring *c
    lSetString(jsv, JSV_result, "");
 
    // JSV VERSION <major>.<minor> (read-only)
+   // CS-3315: 1.1 tells a JSV that environment values are escaped in both directions
    sge_dstring_clear(&buffer);
-   sge_dstring_sprintf(&buffer, "%s VERSION 1.0", prefix);
+   sge_dstring_sprintf(&buffer, "%s VERSION 1.1", prefix);
    ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
 
    // JSV CONTEXT "client"|"server" (read-only)

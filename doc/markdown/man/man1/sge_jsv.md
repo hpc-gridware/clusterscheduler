@@ -120,7 +120,7 @@ It is escaped in both directions: a backslash is written as `\\`, a newline as `
 a tab as `\t`, an alert as `\a`, a backspace as `\b` and a vertical tab as `\v`. A literal `\n` in a value is
 therefore sent as `\\n`. The JSV libraries delivered with xxQS_NAMExx decode the values they receive and encode the
 values they send, so a JSV built on them works with the real values. A JSV which implements the protocol itself
-has to decode and encode the values in the same way.
+has to decode and encode the values in the same way if the parameter *VERSION* is 1.1 or higher.
 
 A *name* is the name of an environment variable; it never contains a blank, a `=` or a control character. A job
 with such a variable is rejected before it is passed to a JSV. No command sent to or by a JSV may contain a line
@@ -253,8 +253,11 @@ part of the verification process. The group name is passed as parameter with the
 
 VERSION  
 *VERSION* will always be sent as part of a job verification process and it will always be the first parameter 
-which is sent. It will contain a version number of the format \<major>.\<minor>. In version 6.2u2 and
-higher the value will be '**1.0**'. The value of this parameter can't be changed.
+which is sent. It will contain a version number of the format \<major>.\<minor>. The value is '**1.1**' in
+version 9.1.9 and higher, and '**1.0**' in the versions before. With version 1.1 or higher, the values of
+*env_commands* are escaped in both directions, as described above. With version 1.0, a backslash is not escaped and
+the values sent by a JSV are not decoded. A JSV should compare the two numbers, not the text. The value of this
+parameter can't be changed.
 
 # EXAMPLE
 
@@ -269,7 +272,7 @@ communication protocol are omitted.
        START
                                SEND ENV
                                STARTED
-       PARAM VERSION 1.0
+       PARAM VERSION 1.1
        PARAM CONTEXT client
        PARAM CLIENT qsub
        PARAM USER ernst
