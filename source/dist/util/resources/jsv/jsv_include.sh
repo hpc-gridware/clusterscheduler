@@ -619,7 +619,7 @@ jsv_del_env()
 #        CLIENT         name of the submit client (e.g qsub, qmon, ...)
 #        CONTEXT        "client" or "server"
 #        GROUP          unix group of the job submitter
-#        VERSION        1.0
+#        VERSION        1.1
 #        JOB_ID         0 in client context or job id of the job in 
 #                       server context
 #        SCRIPT         script path

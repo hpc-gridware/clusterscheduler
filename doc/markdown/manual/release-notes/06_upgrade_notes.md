@@ -365,6 +365,9 @@ points before the upgrade (see xxqs_name_sxx_jsv(1)):
   `\v`) used before. The values of *ENV ADD* and *ENV MOD* lines a JSV sends back are decoded with the same rules.
   A JSV has to decode the values it receives and has to send a backslash as `\\` and a line break as `\n`;
   before, a backslash arrived unchanged, so a literal `\n` could not be told from a line break.
+- **The protocol version is 1.1.** The first parameter sent to a JSV is `PARAM VERSION 1.1` now; it was `1.0` before.
+  A JSV that has to work with older versions too can use it to decide: 1.1 or higher means that environment values
+  are escaped in both directions, 1.0 means the old behaviour. A JSV that accepts only `1.0` has to be adapted.
 - **Blanks in values are kept.** The value of a *PARAM* or *ENV* line a JSV sends back is the rest of the line
   after one blank, runs of blanks included; before, they were collapsed into one. A JSV that pads values with
   blanks sends them as part of the value now. An empty value still deletes a parameter (`PARAM ac`).

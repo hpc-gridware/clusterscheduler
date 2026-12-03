@@ -1374,8 +1374,9 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
    jsv.set<JSV_result>("");
 
    // JSV VERSION <major>.<minor> (read-only)
+   // CS-3315: 1.1 tells a JSV that environment values are escaped in both directions
    sge_dstring_clear(&buffer);
-   sge_dstring_sprintf(&buffer, "%s VERSION 1.0", prefix);
+   sge_dstring_sprintf(&buffer, "%s VERSION 1.1", prefix);
    ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
 
    // JSV CONTEXT "client"|"server" (read-only)
