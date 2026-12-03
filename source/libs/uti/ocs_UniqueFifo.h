@@ -33,10 +33,12 @@ namespace ocs {
    /**
     * @brief A queue that ignores duplicate pushes, preserving arrival order
     *
-    *  Combines a std::deque (for fair
-    *  drain in arrival order) with an std::unordered_set (for O(1) dedup on
-    *  push); the two backing containers are kept in sync internally and
-    *  cannot be desynced from outside.
+    *  Combines a std::unordered_set, which owns the values and finds duplicates
+    *  in O(1), with a std::deque of pointers into it (for fair drain in arrival
+    *  order). The elements of the set do not move, not even on a rehash. The two
+    *  containers are kept in sync internally, also when a push throws, and
+    *  cannot be desynced from outside. Not copyable, because the pointers of a
+    *  copy would refer to the original.
     *
     *  Useful when a producer can mark the same key dirty many times before a
     *  consumer drains it, and the consumer wants each key processed exactly
@@ -49,19 +51,33 @@ namespace ocs {
    template <typename T, typename Hash = std::hash<T>, typename Equal = std::equal_to<T>>
    class UniqueFifo {
    public:
+      /// An empty queue
+      UniqueFifo() = default;
+
+      UniqueFifo(const UniqueFifo &) = delete;
+      UniqueFifo &operator=(const UniqueFifo &) = delete;
+
       /**
        * @brief Enqueue a value at the tail if it is not already present
        *
-       * A duplicate push is silently dropped.
+       * A duplicate push is silently dropped. If the push throws, for example
+       * because memory is short, the queue is unchanged and the value can be
+       * pushed again.
        *
        * @param value the value to enqueue
        * @return true if it was newly added, false if it was already queued
        */
       bool push(T value) {
-         if (!seen_.insert(value).second) {
+         const auto [it, inserted] = values_.insert(std::move(value));
+         if (!inserted) {
             return false;
          }
-         order_.push_back(std::move(value));
+         try {
+            order_.push_back(&*it);
+         } catch (...) {
+            values_.erase(it);
+            throw;
+         }
          return true;
       }
 
@@ -72,10 +88,9 @@ namespace ocs {
        * @warning The caller must ensure the queue is not #empty first.
        */
       T pop_front() {
-         T value = std::move(order_.front());
+         auto node = values_.extract(*order_.front());
          order_.pop_front();
-         seen_.erase(value);
-         return value;
+         return std::move(node.value());
       }
 
       /**
@@ -97,11 +112,11 @@ namespace ocs {
       /// Discard every queued element
       void clear() noexcept {
          order_.clear();
-         seen_.clear();
+         values_.clear();
       }
 
    private:
-      std::deque<T> order_;                       ///< the elements, in arrival order
-      std::unordered_set<T, Hash, Equal> seen_;   ///< the same elements, for O(1) duplicate detection
+      std::unordered_set<T, Hash, Equal> values_;   ///< the queued elements
+      std::deque<const T *> order_;                 ///< pointers to them, in arrival order
    };
 }
