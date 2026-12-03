@@ -39,8 +39,6 @@
 
 #include <cinttypes>
 
-#include "uti/sge_error_class.h"
-
 
 void
 gdi_data_mt_done();
@@ -59,12 +57,6 @@ gdi_data_get_timestamp_qmaster_file();
 
 void
 gdi_data_set_timestamp_qmaster_file(uint64_t timestamp_qmaster_file);
-
-sge_error_class_t *
-gdi_data_get_error_handle();
-
-void
-gdi_data_set_error_handle(sge_error_class_t *error_handle);
 
 int
 gdi_data_get_last_commlib_error();

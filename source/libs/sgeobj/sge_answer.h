@@ -39,7 +39,7 @@
  * @see sge_answer.cc
  */
 
-#include "uti/sge_error_class.h"
+#include "uti/sge_dstring.h"
 #include "sgeobj/tom/ocs_tom_MA.h"
 #include "sgeobj/tom/ocs_tom_AN.h"
 #include "tom/ocs_Element.h"
@@ -151,4 +151,3 @@ int show_answer(const ocs::tom::ConstList<ocs::tom::AN> alp);
 
 int show_answer_list(const ocs::tom::ConstList<ocs::tom::AN> alp);
 
-void answer_list_from_sge_error(sge_error_class_t *eh, ocs::tom::ListPtr<ocs::tom::AN> *alpp, bool clear_errors);

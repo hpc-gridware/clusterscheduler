@@ -40,7 +40,6 @@
 
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_cond.h"
-#include "uti/sge_error_class.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_profiling.h"

@@ -84,8 +84,6 @@
 #define MSG_GDI_WRITEMASTERHOSTNAMEFAILED_S              _MESSAGE(43105, _("can't write qmaster hostname into " SFQ))
 #define MSG_GDI_FOPEN_FAILED                             _MESSAGE(43106, _("fopen(" SFQ ") failed: " SFN))
 
-#define MSG_GDI_READMASTERNAMEFAILED_S                   _MESSAGE(43107, _("unable to read qmaster name: " SFN))
-
 #define MSG_GDI_CANT_SEND_MSG_TO_PORT_ON_HOST_SUSS       _MESSAGE(43118, _("unable to send message to " SFN " using port " sge_u32 " on host " SFQ ": " SFN4))
 #define MSG_GDI_UNABLE_TO_CONNECT_SUS                    _MESSAGE(43119, _("unable to contact " SFN " using port " sge_u32 " on host " SFQ))
 #define MSG_GDI_GETGRGIDXFAILEDERRORX_U                  _MESSAGE(43120, _("unable to resolve group name for group ID, " sge_u32))

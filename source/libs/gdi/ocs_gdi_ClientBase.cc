@@ -978,11 +978,7 @@ const char *
 ocs::gdi::ClientBase::gdi_get_act_master_host(bool reread) {
    DENTER(BASIS_LAYER);
 
-   sge_error_class_t *eh = gdi_data_get_error_handle();
-   static bool error_already_logged = false;
-
    if (const char *old_master_host = gdi_data_get_master_host(); old_master_host == nullptr || reread) {
-      char err_str[SGE_PATH_MAX + 128];
       char master_name[CL_MAXHOSTNAMELEN];
       uint64_t now = sge_get_gmt64();
 
@@ -996,14 +992,10 @@ ocs::gdi::ClientBase::gdi_get_act_master_host(bool reread) {
          DPRINTF("re-read actual qmaster file\n");
          gdi_data_set_timestamp_qmaster_file(now);
 
-         if (ocs::gdi::ClientBase::get_qm_name(master_name, bootstrap_get_act_qmaster_file(), err_str, sizeof(err_str)) == -1) {
-            if (eh != nullptr && !error_already_logged) {
-               eh->error(eh, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_GDI_READMASTERNAMEFAILED_S, err_str);
-               error_already_logged = true;
-            }
+         // get_qm_name() logs the reason itself
+         if (ocs::gdi::ClientBase::get_qm_name(master_name, bootstrap_get_act_qmaster_file(), nullptr, 0) == -1) {
             DRETURN(nullptr);
          }
-         error_already_logged = false;
          DPRINTF("(re-)read act_qmaster file. Old master host: " SFQ ". New master host " SFQ "\n",
             old_master_host != nullptr ? old_master_host : "<nullptr>", master_name);
          /*

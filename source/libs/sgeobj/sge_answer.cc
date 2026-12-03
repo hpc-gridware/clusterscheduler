@@ -893,27 +893,3 @@ int show_answer_list(const ocs::tom::ConstList<ocs::tom::AN> alp) {
    
    DRETURN(ret);
 }
-
-/**
- * @brief Turn the errors collected in an error handler into answer elements
- *
- * @param eh the error handler to read; nullptr is ignored
- * @param[out] alpp receives one element per error; nullptr is ignored
- * @param clear_errors true to drop the errors from `eh` afterwards
- */
-void answer_list_from_sge_error(sge_error_class_t *eh, ocs::tom::ListPtr<ocs::tom::AN> *alpp, bool clear_errors) {
-   sge_error_iterator_class_t *iter = nullptr;
-   
-   if (eh == nullptr || alpp == nullptr) {
-      return;
-   }
-   iter = eh->iterator(eh);
-   while (iter && iter->next(iter)) {
-      answer_list_add(alpp, iter->get_message(iter), iter->get_type(iter), (answer_quality_t)iter->get_quality(iter));
-   }
-   if (clear_errors) {
-      sge_error_class_clear(eh);
-   }
-
-   sge_error_iterator_class_destroy(&iter);
-}

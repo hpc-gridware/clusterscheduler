@@ -39,7 +39,6 @@
 #include <cinttypes>
 #include <string>
 
-#include "uti/sge_error_class.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 #include "uti/sge_mtutil.h"
@@ -52,7 +51,6 @@
 typedef struct {
    uint32_t request_id;              ///< incremented per request, so an answer can be matched to it
    bool is_setup;                    ///< has this thread completed the GDI setup?
-   sge_error_class_t *error_handle;  ///< collector the GDI reports its errors into
    int last_commlib_error;           ///< the commlib error the last call ran into
 } sge_gdi_tl_t;
 
@@ -112,7 +110,6 @@ gdi_data_log_tl_parameter(sge_gdi_tl_t *tl) {
    DPRINTF("GDI LOCAL ===\n");
    DPRINTF("   request_id                >%d<\n", tl->request_id);
    DPRINTF("   is_setup                  >%s<\n", tl->is_setup ? "true" : "false");
-   DPRINTF("   error_handle              >%p<\n", tl->error_handle);
    DPRINTF("   last_commlib_error        >%d<\n", tl->last_commlib_error);
    DRETURN_VOID;
 }
@@ -133,8 +130,7 @@ gdi_data_log_ts_parameter() {
 /**
  * @brief Initialise the GDI state of the calling thread
  *
- * The state comes zeroed from ocs::uti::create() in GET_SPECIFIC; this creates the error collector and logs
- * the state.
+ * The state comes zeroed from ocs::uti::create() in GET_SPECIFIC; this logs it.
  *
  * @param tl the new thread local state
  */
@@ -142,7 +138,6 @@ static void
 gdi_data_tl_init(sge_gdi_tl_t *tl) {
    DENTER(TOP_LAYER);
    tl->is_setup = false;
-   tl->error_handle = sge_error_class_create();
    gdi_data_log_tl_parameter(tl);
    DRETURN_VOID;
 }
@@ -150,8 +145,7 @@ gdi_data_tl_init(sge_gdi_tl_t *tl) {
 /**
  * @brief Release the GDI state of an exiting thread
  *
- * Registered with `pthread_key_create()`. Destroys the error collector and the state, which was made with
- * ocs::uti::create() by GET_SPECIFIC.
+ * Registered with `pthread_key_create()`. The state was made with ocs::uti::create() by GET_SPECIFIC.
  *
  * @param tl the thread's sge_gdi_tl_t
  */
@@ -159,7 +153,6 @@ static void
 gdi_data_tl_destroy(void *tl) {
    auto *_tl = static_cast<sge_gdi_tl_t *>(tl);
 
-   sge_error_class_destroy(&_tl->error_handle);
    ocs::uti::destroy(_tl);
 }
 
@@ -309,28 +302,6 @@ gdi_data_get_tls_client_cert_pending() {
 void
 gdi_data_set_tls_client_cert_pending(bool tls_client_cert_pending) {
    ts.tls_client_cert_pending = tls_client_cert_pending;
-}
-
-/**
- * @brief The error collector of the calling thread
- *
- * @return the collector; owned by thread-local storage
- */
-sge_error_class_t *
-gdi_data_get_error_handle() {
-   GET_SPECIFIC(sge_gdi_tl_t, tl, gdi_data_tl_init, gdi_data_tl_key);
-   return tl->error_handle;
-}
-
-/**
- * @brief Replace the error collector of the calling thread
- *
- * @param error_handle the collector to use
- */
-void
-gdi_data_set_error_handle(sge_error_class_t *error_handle) {
-   GET_SPECIFIC(sge_gdi_tl_t, tl, gdi_data_tl_init, gdi_data_tl_key);
-   tl->error_handle = error_handle;
 }
 
 /**
