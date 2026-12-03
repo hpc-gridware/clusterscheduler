@@ -1156,10 +1156,10 @@ setup_qmaster() {
          job_normalize_priority(jep, lGetUlong(jep, JB_priority));
 
          /* doing this operation we need the complete job list read in */
-         job_suc_pre(jep);
+         job_suc_pre(jep, false, ocs::SessionManager::GDI_SESSION_NONE);
 
          /* also do this for array dependency predecessors */
-         job_suc_pre_ad(jep);
+         job_suc_pre_ad(jep, false, ocs::SessionManager::GDI_SESSION_NONE);
 
          /* array successor jobs need to have their cache rebuilt. this will
             do nothing spectacular if the AD reqest list for this job is empty. */
@@ -1422,8 +1422,8 @@ static void debit_all_jobs_from_qs() {
          ar = lGetElemUlongRW(master_ar_list, AR_id, ar_id);
          if (ar == nullptr) {
             ERROR(MSG_CONFIG_CANTFINDARXREFERENCEDINJOBY_UU, ar_id, lGetUlong(jep, JB_job_number));
-            job_suc_pre_remove(jep);
-            job_suc_pre_ad_remove(jep);
+            job_suc_pre_remove(jep, false, ocs::SessionManager::GDI_SESSION_NONE);
+            job_suc_pre_ad_remove(jep, false, ocs::SessionManager::GDI_SESSION_NONE);
             lRemoveElem(master_job_list, &jep);
             continue;
          } else {

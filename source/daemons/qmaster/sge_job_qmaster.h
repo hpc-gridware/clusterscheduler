@@ -100,16 +100,16 @@ void
 sge_add_jatask_event(ev_event type, lListElem *jep, lListElem *jatask, u_long64 gdi_request);
 
 void
-job_suc_pre(lListElem *jep);
+job_suc_pre(lListElem *jep, bool send_events, u_long64 gdi_session);
 
 void
-job_suc_pre_ad(lListElem *jep);
+job_suc_pre_ad(lListElem *jep, bool send_events, u_long64 gdi_session);
 
 void
-job_suc_pre_remove(const lListElem *jep);
+job_suc_pre_remove(const lListElem *jep, bool send_events, u_long64 gdi_session);
 
 void
-job_suc_pre_ad_remove(const lListElem *jep);
+job_suc_pre_ad_remove(const lListElem *jep, bool send_events, u_long64 gdi_session);
 
 void
 sge_init_job_number();

@@ -303,15 +303,15 @@ sge_gdi_add_job(lListElem **jep, lList **alpp, lList **lpp,
 
    // link the job to its predecessors once; this also drops predecessors that have already ended
    // from its predecessor list, before the job is spooled and sent to the event clients
-   job_suc_pre(*jep);
-   job_suc_pre_ad(*jep);
+   job_suc_pre(*jep, true, packet->gdi_session);
+   job_suc_pre_ad(*jep, true, packet->gdi_session);
 
    // Handle job spooling and event
    if (!sge_event_spool(alpp, 0, sgeE_JOB_ADD,
                         lGetUlong(*jep, JB_job_number), 0, nullptr, nullptr, nullptr,
                         *jep, nullptr, nullptr, true, true, packet->gdi_session)) {
-      job_suc_pre_remove(*jep);
-      job_suc_pre_ad_remove(*jep);
+      job_suc_pre_remove(*jep, true, packet->gdi_session);
+      job_suc_pre_ad_remove(*jep, true, packet->gdi_session);
       spool_transaction(&spool_answer_list, spool_get_default_context(), STC_rollback);
       answer_list_output(&spool_answer_list);
       ERROR(MSG_JOB_NOWRITE_U, lGetUlong(*jep, JB_job_number));
@@ -340,8 +340,8 @@ sge_gdi_add_job(lListElem **jep, lList **alpp, lList **lpp,
 
    /* add into job list */
    if (job_list_add_job(master_job_list, "master job list", lCopyElem(*jep), 0)) {
-      job_suc_pre_remove(*jep);
-      job_suc_pre_ad_remove(*jep);
+      job_suc_pre_remove(*jep, true, packet->gdi_session);
+      job_suc_pre_ad_remove(*jep, true, packet->gdi_session);
       answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
       DRETURN(STATUS_EUNKNOWN);
    }
@@ -1448,11 +1448,11 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, lListElem 
             jid_predecessor_list */
 
          if (trigger & RECHAIN_JID_HOLD) {
-            job_suc_pre_remove(jobep);
+            job_suc_pre_remove(jobep, true, packet->gdi_session);
          }
 
          if (trigger & RECHAIN_JA_AD_HOLD) {
-            job_suc_pre_ad_remove(jobep);
+            job_suc_pre_ad_remove(jobep, true, packet->gdi_session);
          }
 
          /* write data back into job list  */
@@ -1464,10 +1464,10 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, lListElem 
          }
          /* no need to spool these mods */
          if (trigger & RECHAIN_JID_HOLD) {
-            job_suc_pre(new_job);
+            job_suc_pre(new_job, true, packet->gdi_session);
          }
          if (trigger & RECHAIN_JA_AD_HOLD) {
-            job_suc_pre_ad(new_job);
+            job_suc_pre_ad(new_job, true, packet->gdi_session);
          }
 
          // close the spooling transaction
@@ -1520,19 +1520,33 @@ void sge_add_jatask_event(ev_event type, lListElem *jep, lListElem *jatask, u_lo
    DRETURN_VOID;
 }
 
-/*
-   build up jid hold links for a job
-   no need to spool them or to send
-   events to update schedd data
-*/
-static void job_suc_pre_doit(lListElem *jep, bool array_deps) {
+/**
+ * @brief Build the hold links of a job to its predecessors
+ *
+ * The job is added to the successor list of every predecessor that has not ended yet.
+ * Predecessors that do not exist or have ended are removed from the predecessor list of the job.
+ *
+ * The successor lists are not spooled, they are rebuilt at qmaster startup. The event clients
+ * get them with the job: for each predecessor whose successor list changed, a sgeE_JOB_MOD event
+ * is sent when send_events is true (CS-3293). The event of the dependent job itself is sent by
+ * the caller.
+ *
+ * @param jep         the dependent job
+ * @param array_deps  true for the -hold_jid_ad links, false for the -hold_jid links
+ * @param send_events true to send a sgeE_JOB_MOD event for each changed predecessor
+ * @param gdi_session the GDI session of the request that made the change
+ *
+ * @note MT-NOTE: job_suc_pre_doit() is MT safe if the caller holds the global lock
+ */
+static void job_suc_pre_doit(lListElem *jep, const bool array_deps, const bool send_events,
+                             const u_long64 gdi_session) {
+   DENTER(TOP_LAYER);
+
    lListElem *parent_jep;
    const lListElem *task;
    const lListElem *prep;
    int pre_nm, suc_nm;
    const lList *master_job_list = *ocs::DataStore::get_master_list(SGE_TYPE_JOB);
-
-   DENTER(TOP_LAYER);
 
    if (array_deps) {
       pre_nm = JB_ja_ad_predecessor_list;
@@ -1590,6 +1604,9 @@ static void job_suc_pre_doit(lListElem *jep, bool array_deps) {
 
             /* add jid to successor_list of parent job */
             lAddSubUlong(parent_jep, JRE_job_number, lGetUlong(jep, JB_job_number), suc_nm, JRE_Type);
+            if (send_events) {
+               sge_add_job_event(sgeE_JOB_MOD, parent_jep, nullptr, gdi_session);
+            }
 
             prep = lNext(prep);
          } else {
@@ -1608,63 +1625,41 @@ static void job_suc_pre_doit(lListElem *jep, bool array_deps) {
    DRETURN_VOID;
 }
 
-/****** sge_job_qmaster/job_suc_pre() ******************************************
-*  NAME
-*     job_suc_pre() -- build job depencency hold links
-*
-*  SYNOPSIS
-*     void job_suc_pre(lListElem *jep)
-*
-*  FUNCTION
-*     Builds the hold links for job dependencies,
-*     both in the dependent job, as well in its predecessor jobs.
-*
-*  INPUTS
-*     lListElem *jep - the dependent job
-*
-*  NOTES
-*     MT-NOTE: job_suc_pre() is MT safe if the caller holds the global lock
-*
-*     no need to spool the dependency links or to send events to
-*     update event clients - this is done in the calling functions
-*
-*  SEE ALSO
-*     sge_job_qmaster/job_suc_pre_doit()
-*     sge_job_qmaster/job_suc_pre_ad()
-*******************************************************************************/
-void job_suc_pre(lListElem *jep) {
+/**
+ * @brief Build the -hold_jid links of a job
+ *
+ * Adds the job to the successor list of each of its -hold_jid predecessors, see
+ * job_suc_pre_doit().
+ *
+ * @param jep         the dependent job
+ * @param send_events true to send a sgeE_JOB_MOD event for each changed predecessor, false
+ *                    while the qmaster reads in the jobs at startup
+ * @param gdi_session the GDI session of the request that made the change
+ *
+ * @note MT-NOTE: job_suc_pre() is MT safe if the caller holds the global lock
+ */
+void job_suc_pre(lListElem *jep, const bool send_events, const u_long64 gdi_session) {
    DENTER(TOP_LAYER);
-   job_suc_pre_doit(jep, false);
+   job_suc_pre_doit(jep, false, send_events, gdi_session);
    DRETURN_VOID;
 }
 
-/****** sge_job_qmaster/job_suc_pre_ad() ******************************************
-*  NAME
-*     job_suc_pre_ad() -- build job array task depencency hold links
-*
-*  SYNOPSIS
-*     void job_suc_pre_ad(lListElem *jep)
-*
-*  FUNCTION
-*     Builds the hold links for job array task dependencies,
-*     both in the dependent job, as well in its predecessor jobs.
-*
-*  INPUTS
-*     lListElem *jep - the dependent job
-*
-*  NOTES
-*     MT-NOTE: job_suc_pre_ad() is MT safe if the caller holds the global lock
-*
-*     no need to spool the dependency links or to send events to
-*     update event clients - this is done in the calling functions
-*
-*  SEE ALSO
-*     sge_job_qmaster/job_suc_pre_doit()
-*     sge_job_qmaster/job_suc_pre()
-*******************************************************************************/
-void job_suc_pre_ad(lListElem *jep) {
+/**
+ * @brief Build the -hold_jid_ad links of a job
+ *
+ * Adds the job to the array successor list of each of its -hold_jid_ad predecessors, see
+ * job_suc_pre_doit().
+ *
+ * @param jep         the dependent job
+ * @param send_events true to send a sgeE_JOB_MOD event for each changed predecessor, false
+ *                    while the qmaster reads in the jobs at startup
+ * @param gdi_session the GDI session of the request that made the change
+ *
+ * @note MT-NOTE: job_suc_pre_ad() is MT safe if the caller holds the global lock
+ */
+void job_suc_pre_ad(lListElem *jep, const bool send_events, const u_long64 gdi_session) {
    DENTER(TOP_LAYER);
-   job_suc_pre_doit(jep, true);
+   job_suc_pre_doit(jep, true, send_events, gdi_session);
    DRETURN_VOID;
 }
 
@@ -1676,14 +1671,18 @@ void job_suc_pre_ad(lListElem *jep) {
  * predecessor keeps one entry for every dependent job that was deleted or ended while it was
  * still in the qmaster (CS-3276).
  *
- * The links are neither spooled nor sent to the event clients, so no event is needed.
+ * The links are not spooled. For each predecessor whose successor list changed, a sgeE_JOB_MOD
+ * event is sent when send_events is true, so that the event clients see the change (CS-3293).
  *
- * @param jep        the dependent job
- * @param array_deps true for the -hold_jid_ad links, false for the -hold_jid links
+ * @param jep         the dependent job
+ * @param array_deps  true for the -hold_jid_ad links, false for the -hold_jid links
+ * @param send_events true to send a sgeE_JOB_MOD event for each changed predecessor
+ * @param gdi_session the GDI session of the request that made the change
  *
  * @note MT-NOTE: job_suc_pre_remove_doit() is MT safe if the caller holds the global lock
  */
-static void job_suc_pre_remove_doit(const lListElem *jep, const bool array_deps) {
+static void job_suc_pre_remove_doit(const lListElem *jep, const bool array_deps,
+                                    const bool send_events, const u_long64 gdi_session) {
    DENTER(TOP_LAYER);
 
    const int pre_nm = array_deps ? JB_ja_ad_predecessor_list : JB_jid_predecessor_list;
@@ -1695,10 +1694,13 @@ static void job_suc_pre_remove_doit(const lListElem *jep, const bool array_deps)
    for_each_ep(pre, lGetList(jep, pre_nm)) {
       const u_long32 pre_ident = lGetUlong(pre, JRE_job_number);
       lListElem *pre_jep = lGetElemUlongRW(master_job_list, JB_job_number, pre_ident);
-      if (pre_jep != nullptr) {
+      if (pre_jep != nullptr && lGetSubUlong(pre_jep, JRE_job_number, jobid, suc_nm) != nullptr) {
          DPRINTF("removing job " sge_u32 " from the successor list of job " sge_u32 "\n", jobid,
                  pre_ident);
          lDelSubUlong(pre_jep, JRE_job_number, jobid, suc_nm);
+         if (send_events) {
+            sge_add_job_event(sgeE_JOB_MOD, pre_jep, nullptr, gdi_session);
+         }
       }
    }
 
@@ -1711,13 +1713,16 @@ static void job_suc_pre_remove_doit(const lListElem *jep, const bool array_deps)
  * Counterpart of job_suc_pre(), called when the job leaves the qmaster and before its
  * -hold_jid links are rebuilt.
  *
- * @param jep the dependent job
+ * @param jep         the dependent job
+ * @param send_events true to send a sgeE_JOB_MOD event for each changed predecessor, false
+ *                    while the qmaster reads in the jobs at startup
+ * @param gdi_session the GDI session of the request that made the change
  *
  * @note MT-NOTE: job_suc_pre_remove() is MT safe if the caller holds the global lock
  */
-void job_suc_pre_remove(const lListElem *jep) {
+void job_suc_pre_remove(const lListElem *jep, const bool send_events, const u_long64 gdi_session) {
    DENTER(TOP_LAYER);
-   job_suc_pre_remove_doit(jep, false);
+   job_suc_pre_remove_doit(jep, false, send_events, gdi_session);
    DRETURN_VOID;
 }
 
@@ -1727,13 +1732,17 @@ void job_suc_pre_remove(const lListElem *jep) {
  * Counterpart of job_suc_pre_ad(), called when the job leaves the qmaster and before its
  * -hold_jid_ad links are rebuilt.
  *
- * @param jep the dependent job
+ * @param jep         the dependent job
+ * @param send_events true to send a sgeE_JOB_MOD event for each changed predecessor, false
+ *                    while the qmaster reads in the jobs at startup
+ * @param gdi_session the GDI session of the request that made the change
  *
  * @note MT-NOTE: job_suc_pre_ad_remove() is MT safe if the caller holds the global lock
  */
-void job_suc_pre_ad_remove(const lListElem *jep) {
+void job_suc_pre_ad_remove(const lListElem *jep, const bool send_events,
+                           const u_long64 gdi_session) {
    DENTER(TOP_LAYER);
-   job_suc_pre_remove_doit(jep, true);
+   job_suc_pre_remove_doit(jep, true, send_events, gdi_session);
    DRETURN_VOID;
 }
 
