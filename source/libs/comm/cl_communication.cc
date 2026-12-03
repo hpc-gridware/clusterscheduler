@@ -1850,7 +1850,7 @@ static int cl_com_dup_host(char **host_dest, const char *source, cl_host_resolve
                   }
                }
 
-               sge_strlcpy(*host_dest, source, hostlen);
+               sge_strlcpy(*host_dest, source, hostlen + 1);
             } else {
                /* length = hostlength + domainlength + '.' */
                unsigned long length = hostlen + strlen(domain) + 1;
@@ -1881,7 +1881,7 @@ static int cl_com_dup_host(char **host_dest, const char *source, cl_host_resolve
                }
             }
 
-            sge_strlcpy(*host_dest, source, hostlen);
+            sge_strlcpy(*host_dest, source, hostlen + 1);
          }
          retval = CL_RETVAL_OK;
       }
