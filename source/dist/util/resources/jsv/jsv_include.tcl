@@ -91,6 +91,9 @@ proc jsv_clear_envs {} {
    }
 }
 
+## @brief Report all known job parameters as info messages
+#
+# @return none
 proc jsv_show_params {} {
    global jsv_all_params
 
@@ -101,14 +104,20 @@ proc jsv_show_params {} {
       if {$exists == 1} {
          global $name
          set value [set $name]
-         puts "LOG INFO got param $name=$value"
+         jsv_send_command "LOG INFO got param $name=$value"
       }
    }
 
 }
 
+## @brief Report all known job environment variables as info messages
+#
+# CS-3328: the values are shown escaped, a line break in a value would add protocol lines.
+#
+# @return none
 proc jsv_show_envs {} {
    global jsv_all_envs
+   global jsv_env_encode_map
 
    foreach suffix $jsv_all_envs {
       set name "jsv_env_$suffix"
@@ -117,7 +126,7 @@ proc jsv_show_envs {} {
       if {$exists == 1} {
          global $name
          set value [set $name]
-         puts "LOG INFO got env $name=$value"
+         jsv_send_command "LOG INFO got env $name=[string map $jsv_env_encode_map $value]"
       }
    }
 } 

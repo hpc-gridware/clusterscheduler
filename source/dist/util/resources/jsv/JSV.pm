@@ -413,7 +413,9 @@ sub jsv_show_params {
 } 
 
 sub jsv_show_envs {
-   show_hash('env', \%env);
+   # CS-3328: the values are shown escaped, a line break in a value cannot be sent
+   my %shown = map { $_ => env_encode($env{$_}) } keys %env;
+   show_hash('env', \%shown);
 }
 
 sub jsv_send_command {

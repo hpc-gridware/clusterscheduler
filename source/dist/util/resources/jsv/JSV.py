@@ -366,7 +366,8 @@ class JSV:
                 for k, v in self.params.items():
                     self.log_info(f"got param {k}={v}")
                 for k, v in self.envs.items():
-                    self.log_info(f"got env {k}={v}")
+                    # CS-3328: the value is shown escaped, a line break in it cannot be sent
+                    self.log_info(f"got env {k}={self._env_encode(v)}")
 
             else:
                 self.send(f'ERROR JSV script got unknown command "{cmd}"')

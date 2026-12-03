@@ -273,7 +273,7 @@ jsv_show_params()
       __jsv_name="jsv_param_$__jsv_i"
       __jsv_isdef=`__jsv_value_of "$__jsv_name"`
       if [ "$__jsv_isdef" != "$__jsv_undef" ]; then
-         printf '%s\n' "LOG INFO got param $__jsv_i=$__jsv_isdef"
+         jsv_send_command "LOG INFO got param $__jsv_i=$__jsv_isdef"
       fi
       unset __jsv_name
       unset __jsv_command
@@ -310,7 +310,8 @@ jsv_show_envs()
       __jsv_name="jsv_env_$__jsv_i"
       __jsv_isdef=`__jsv_value_of "$__jsv_name"`
       if [ "$__jsv_isdef" != "$__jsv_undef" ]; then
-         printf '%s\n' "LOG INFO got env $__jsv_i=$__jsv_isdef"
+         # CS-3328: the value is shown escaped, a line break in it would add protocol lines
+         jsv_send_command "LOG INFO got env $__jsv_i=`__jsv_env_encode "$__jsv_isdef"`"
       fi
       unset __jsv_name
       unset __jsv_command
