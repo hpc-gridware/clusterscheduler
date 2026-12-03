@@ -20,6 +20,7 @@
 
 # test/libs
 
+add_subdirectory(comm)
 add_subdirectory(cull)
 add_subdirectory(drmaa)
 add_subdirectory(mir)
