@@ -1,11 +1,14 @@
 {
    "$schema": "https://json-schema.org/draft/2020-12/schema",
    "$id": "https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-object-root.schema.json",
+   "description": "Any file of source/libs/sgeobj/json: an object definition file or the object catalog all_types.json.",
    "oneOf": [
       {
+         "description": "An object definition file, <fieldPrefix>.json.",
          "$ref": "../v9.2/ocs-object-definition-file.schema.json"
       },
       {
+         "description": "The object catalog, all_types.json.",
          "$ref": "../v9.2/ocs-object-catalog-file.schema.json"
       }
    ]

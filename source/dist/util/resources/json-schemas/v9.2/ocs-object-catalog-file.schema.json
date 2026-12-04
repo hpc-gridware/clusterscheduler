@@ -1,6 +1,7 @@
 {
    "$schema": "https://json-schema.org/draft/2020-12/schema",
    "$id": "https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-object-catalog-file.schema.json",
+   "description": "The object catalog, source/libs/sgeobj/json/all_types.json: the object types gen_types generates and the order of their field number ranges. A definition file the catalog does not list generates nothing.",
    "type": "object",
    "required": [
       "summary",
@@ -9,12 +10,15 @@
    ],
    "properties": {
       "summary": {
+         "description": "One line about the catalog. Documentation only: gen_types does not read it.",
          "type": "string"
       },
       "description": {
+         "description": "Lines about the catalog. Documentation only: gen_types does not read them.",
          "$ref": "../v9.2/ocs-object-common.schema.json#/$defs/descriptionBlock"
       },
       "types": {
+         "description": "The object types, in the order of their field number ranges (ocs_tom_boundaries.h): the first range starts at 1*BASIC_UNIT, each next one directly after the previous one. Inserting, removing or reordering a type, or changing a size, renumbers every field of the types after it.",
          "type": "array",
          "items": {
             "$ref": "#/$defs/catalogTypeEntry"
@@ -24,6 +28,7 @@
    "additionalProperties": true,
    "$defs": {
       "catalogTypeEntry": {
+         "description": "One object type.",
          "type": "object",
          "required": [
             "className",
@@ -33,15 +38,19 @@
          ],
          "properties": {
             "className": {
+               "description": "The CamelCase name of the type. Documentation only: gen_types does not read it.",
                "type": "string"
             },
             "fieldPrefix": {
+               "description": "The type's prefix; gen_types reads <fieldPrefix>.json from the same directory, writes ocs_tom_<fieldPrefix>.h and takes every generated name from this value.",
                "type": "string"
             },
             "nameSpec": {
+               "description": "The area the type belongs to, e.g. job. Documentation only: no code reads it.",
                "type": "string"
             },
             "size_in_basic_units": {
+               "description": "The length of the type's field number range in units of BASIC_UNIT (50): <fieldPrefix>_UPPERBOUND = <fieldPrefix>_LOWERBOUND + size_in_basic_units*BASIC_UNIT - 1. gen_types does not check that the fields fit: a type with more fields than its range overlaps the next one, which install_model() refuses with a CRITICAL message; the last type may outgrow its range unnoticed.",
                "type": "integer"
             }
          },

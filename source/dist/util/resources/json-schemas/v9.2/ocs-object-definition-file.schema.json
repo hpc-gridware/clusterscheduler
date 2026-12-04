@@ -1,6 +1,7 @@
 {
    "$schema": "https://json-schema.org/draft/2020-12/schema",
    "$id": "https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-object-definition-file.schema.json",
+   "description": "An object definition file, source/libs/sgeobj/json/<fieldPrefix>.json: one object type of the typed object model. gen_types writes it as source/libs/sgeobj/tom/ocs_tom_<fieldPrefix>.h if all_types.json lists the type.",
    "type": "object",
    "required": [
       "className",
@@ -11,16 +12,20 @@
    ],
    "properties": {
       "className": {
+         "description": "The name of the type in CamelCase, e.g. Job. Documentation only: gen_types does not read it.",
          "type": "string",
          "pattern": "^[A-Z][A-Za-z0-9]*$"
       },
       "summary": {
+         "description": "One line about the type: the @brief of the generated struct and of the header's @file block, and part of the @brief of the field enumeration.",
          "type": "string"
       },
       "description": {
+         "description": "The body of the generated struct's Doxygen comment.",
          "$ref": "../v9.2/ocs-object-common.schema.json#/$defs/descriptionBlock"
       },
       "fieldPrefix": {
+         "description": "The type's prefix, e.g. JB; must equal the file name (JB.json) and the type's entry in all_types.json. gen_types does not read it: the struct ocs::tom::JB, the field enumeration JB_Field and the field names (JB_job_number) come from the catalog's fieldPrefix. ANY is reserved: as subFieldPrefix it means no sub-type.",
          "type": "string",
          "pattern": "^[A-Z]{2,8}$",
          "not": {
@@ -28,6 +33,7 @@
          }
       },
       "attributes": {
+         "description": "The fields, in the order of their field numbers: the first one is <fieldPrefix>_LOWERBOUND, each next one the following number. Appending a field keeps the numbers of the others; inserting, removing or reordering renumbers the fields after the change.",
          "type": "array",
          "minItems": 1,
          "items": {
@@ -38,6 +44,7 @@
    "additionalProperties": true,
    "$defs": {
       "attribute": {
+         "description": "One field of the type.",
          "type": "object",
          "required": [
             "name",
@@ -48,26 +55,33 @@
          ],
          "properties": {
             "name": {
+               "description": "The field name without the prefix; the field is <fieldPrefix>_<name>, e.g. job_number becomes JB_job_number.",
                "type": "string",
                "minLength": 1
             },
             "summary": {
+               "description": "One line about the field: the @brief of its enumerator.",
                "type": "string",
                "minLength": 1
             },
             "description": {
+               "description": "The body of the enumerator's Doxygen comment.",
                "$ref": "../v9.2/ocs-object-common.schema.json#/$defs/descriptionBlock"
             },
             "type": {
+               "description": "The field type.",
                "$ref": "../v9.2/ocs-object-common.schema.json#/$defs/attributeType"
             },
             "flags": {
+               "description": "The flags of the field.",
                "$ref": "../v9.2/ocs-object-common.schema.json#/$defs/flags"
             },
             "subClassName": {
+               "description": "The CamelCase name of the element type of a List, Object or Ref field. Documentation only: gen_types does not read it. Required, with subFieldPrefix, for List, Object and Ref; not allowed for other types.",
                "type": "string"
             },
             "subFieldPrefix": {
+               "description": "The prefix of the element type of a List, Object or Ref field. For List and Object, a type listed in all_types.json becomes the field's sub-type (SubType<F>, an entry of all_sub_types), so the field is typed; ANY, or a type the catalog does not list (gen_types warns), leaves it untyped. For Ref it is documentation only.",
                "type": "string",
                "pattern": "^[A-Z]{2,8}$"
             }

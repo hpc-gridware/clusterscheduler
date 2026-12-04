@@ -1,30 +1,62 @@
 {
    "$schema": "https://json-schema.org/draft/2020-12/schema",
    "$id": "https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-object-common.schema.json",
+   "description": "Definitions shared by the object definition files (source/libs/sgeobj/json/<fieldPrefix>.json) and the object catalog (all_types.json), from which gen_types generates the object types of the typed object model (source/libs/sgeobj/tom/ocs_tom_*.h).",
    "$defs": {
       "descriptionBlock": {
+         "description": "Lines of a description. gen_types copies every string verbatim as one line of the Doxygen comment, after the @brief line; it neither wraps nor joins lines.",
          "type": "array",
          "minItems": 1,
          "items": {
+            "description": "One line of the comment, not empty.",
             "type": "string",
             "minLength": 1
          }
       },
       "flagName": {
+         "description": "A flag of an attribute. gen_types maps it to ocs::tom::Flag; the descriptor carries it as an MT_* bit of the field's mt word (tom/ocs_Types.h).",
          "type": "string",
-         "enum": [
-            "CONFIGURE",
-            "HASH",
-            "NO_SPOOL",
-            "NO_TRANSFER",
-            "PRIMARY_KEY",
-            "SPOOL",
-            "SPOOL_PROJECT",
-            "SPOOL_SUBLIST",
-            "UNIQUE"
+         "oneOf": [
+            {
+               "const": "CONFIGURE",
+               "description": "Flag::Configure, MT_CONFIGURE: meant for fields that configuration functions may change. No code acts on it; dump_object_model prints it."
+            },
+            {
+               "const": "HASH",
+               "description": "Flag::Hash, MT_HASH: lookups by this field in a list with hashing use a hash table. Only on Uint32, Uint64, String and Host; on any other type the generated header does not compile (check_hash_flags). Without UNIQUE the table holds several elements per key."
+            },
+            {
+               "const": "NO_SPOOL",
+               "description": "Flag::NoSpool, MT_NO_SPOOL: never spooled. The classic spool files of jobs, array tasks, PE tasks and advance reservations, which hold every field, hold this one with the value of a new element (0, nullptr, no sub-list or sub-object) in its place, also inside sub-lists and sub-objects. BerkeleyDB and PostgreSQL write only fields with a spool flag, so there it equals having none. Must not be combined with SPOOL, SPOOL_SUBLIST or SPOOL_PROJECT: the generated header does not compile (check_spool_flags)."
+            },
+            {
+               "const": "NO_TRANSFER",
+               "description": "Flag::NoTransfer, MT_NO_TRANSFER: the value stays in the process. Packing (GDI, events, BerkeleyDB, PostgreSQL, classic job, task and advance reservation files) writes the value of a new element in the field's place, and the event master's payload copy leaves the field at that value. Classic configuration files are not packed and ignore it."
+            },
+            {
+               "const": "PRIMARY_KEY",
+               "description": "Flag::PrimaryKey, MT_PRIMARY_KEY: the key of the type. Implies neither HASH nor UNIQUE. object_get_primary_key() returns the first field with this flag; object_has_type() takes an element that holds that field for one of the type."
+            },
+            {
+               "const": "SPOOL",
+               "description": "Flag::Spool, MT_SPOOL: the field is spooled. BerkeleyDB and PostgreSQL write and read the fields carrying SPOOL, SPOOL_SUBLIST or SPOOL_PROJECT, at every level of sub-lists and sub-objects. Classic spooling selects SPOOL fields only for the scheduler configuration; the other configuration objects use hand-written field lists, and the files of jobs, array tasks, PE tasks and advance reservations hold every field."
+            },
+            {
+               "const": "SPOOL_PROJECT",
+               "description": "Flag::SpoolProject, MT_SPOOL_PROJECT: spooled with a project. BerkeleyDB and PostgreSQL treat it like SPOOL; no classic spooling selection uses it."
+            },
+            {
+               "const": "SPOOL_SUBLIST",
+               "description": "Flag::SpoolSublist, MT_SPOOL_SUBLIST: spooled where the type is the element type of a sub-list. BerkeleyDB and PostgreSQL treat it like SPOOL; classic spooling of the scheduler configuration selects it in sub-lists instead of SPOOL."
+            },
+            {
+               "const": "UNIQUE",
+               "description": "Flag::Unique, MT_UNIQUE: no two elements of a list hold the same value. Only on Uint32, Uint64, String and Host (check_hash_flags). Enforced when spool data is read (ocs::spool::DuplicateFilter), for the sub-lists of an object checked by ocs_object_verify_unique_keys(), and, together with HASH only, by the list: the debug checks on every add and set, and in every build a lookup that builds the hash table throws DuplicateKey on a repeated key."
+            }
          ]
       },
       "flags": {
+         "description": "The flags of an attribute, each at most once, in any order; an empty array means none (Flag::None).",
          "type": "array",
          "uniqueItems": true,
          "items": {
@@ -32,21 +64,57 @@
          }
       },
       "attributeType": {
+         "description": "The type of an attribute: the ocs::tom::FieldType of the generated field and the C++ type of its value.",
          "type": "string",
-         "description": "The field types of the object type definition files.",
-         "enum": [
-            "Bool",
-            "Double",
-            "Host",
-            "Int32",
-            "Int64",
-            "List",
-            "Object",
-            "Ref",
-            "String",
-            "Timestamp",
-            "Uint32",
-            "Uint64"
+         "oneOf": [
+            {
+               "const": "Bool",
+               "description": "FieldType::Bool, bool."
+            },
+            {
+               "const": "Double",
+               "description": "FieldType::Double, double."
+            },
+            {
+               "const": "Host",
+               "description": "FieldType::Host, ocs::tom::Host: a host name owned by the element, compared like host names."
+            },
+            {
+               "const": "Int32",
+               "description": "FieldType::Int32, std::int32_t. Has no pack encoding: typed pack() of a type holding one does not compile, raw packing fails unless a selection or a flag filter leaves the field out."
+            },
+            {
+               "const": "Int64",
+               "description": "FieldType::Int64, std::int64_t. Has no pack encoding: typed pack() of a type holding one does not compile, raw packing fails unless a selection or a flag filter leaves the field out."
+            },
+            {
+               "const": "List",
+               "description": "FieldType::List: a list owned by the element; List<Sub> if subFieldPrefix names a type of the catalog, else untyped (ListData *)."
+            },
+            {
+               "const": "Object",
+               "description": "FieldType::Object: one element owned by the element; Element<Sub> if subFieldPrefix names a type of the catalog, else untyped (ElementData *)."
+            },
+            {
+               "const": "Ref",
+               "description": "FieldType::Ref, void *: an opaque pointer the element does not own. Never packed: nothing is written, nullptr is read."
+            },
+            {
+               "const": "String",
+               "description": "FieldType::String, const char *: owned by the element; nullptr means not set."
+            },
+            {
+               "const": "Timestamp",
+               "description": "Generated as FieldType::Uint64, std::uint64_t; the name only documents that the value is a time."
+            },
+            {
+               "const": "Uint32",
+               "description": "FieldType::Uint32, std::uint32_t."
+            },
+            {
+               "const": "Uint64",
+               "description": "FieldType::Uint64, std::uint64_t."
+            }
          ]
       }
    }
