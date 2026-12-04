@@ -47,36 +47,41 @@
 #include "comm/lists/cl_raw_list_lock.h"
 
 /** @brief Create the error queue
- * @param list_p receives the new list
+ *
+ * Creates the list and the "already logged data" list it carries in `list_data`. Both are built in local
+ * pointers and `*list_p` is set only when both exist, so no other thread can see a half built list and no list
+ * lock is needed here. When the second list cannot be created, the first one is freed again and `*list_p` stays
+ * nullptr.
+ *
+ * @param list_p receives the new list; must point at a nullptr
  * @param list_name name for log messages
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_application_error_list_setup(cl_raw_list_t **list_p, const char *list_name) {
-   int ret_val = CL_RETVAL_OK;
-   int ret_val2 = CL_RETVAL_OK;
+   if (list_p == nullptr || *list_p != nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+
+   cl_raw_list_t *new_list = nullptr;
+   int ret_val = cl_raw_list_setup(&new_list, list_name, 1);
+   if (ret_val != CL_RETVAL_OK) {
+      return ret_val;
+   }
+
    cl_raw_list_t *logged_error_list = nullptr;
-
-   ret_val = cl_raw_list_setup(list_p, list_name, 1);
-   if (ret_val == CL_RETVAL_OK) {
-      // raw: on error cl_application_error_list_cleanup() frees the list and sets *list_p to nullptr, so the
-      // unlock below gets nullptr; a guard would unlock the freed list
-      cl_raw_list_lock(*list_p); // OCS_RAW_LOCK: the error path frees the list before the unlock
-      ret_val2 = cl_raw_list_setup(&logged_error_list, "already logged data", 1);
-      if (ret_val2 != CL_RETVAL_OK) {
-         CL_LOG_STR(CL_LOG_ERROR, "error creating already logged data list:", cl_get_error_text(ret_val2));
-         cl_application_error_list_cleanup(list_p);
-         ret_val = ret_val2;
-      } else {
-         (*list_p)->list_data = (void *) logged_error_list;
-         CL_LOG(CL_LOG_INFO, "created already logged data list");
-      }
-      cl_raw_list_unlock(*list_p);
+   ret_val = cl_raw_list_setup(&logged_error_list, "already logged data", 1);
+   if (ret_val != CL_RETVAL_OK) {
+      CL_LOG_STR(CL_LOG_ERROR, "error creating already logged data list:", cl_get_error_text(ret_val));
+      // the new list is still empty and has no list_data, cl_raw_list_cleanup() frees it completely
+      cl_raw_list_cleanup(&new_list);
+      return ret_val;
    }
+   new_list->list_data = logged_error_list;
+   CL_LOG(CL_LOG_INFO, "created already logged data list");
 
-   if (list_name != nullptr) {
-      CL_LOG_STR(CL_LOG_INFO, "application error list setup ok for list:", list_name);
-   }
-   return ret_val;
+   *list_p = new_list;
+   CL_LOG_STR(CL_LOG_INFO, "application error list setup ok for list:", list_name);
+   return CL_RETVAL_OK;
 }
 
 /** @brief Free the error queue and everything in it
