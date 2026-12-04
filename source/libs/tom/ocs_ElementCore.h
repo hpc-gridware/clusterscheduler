@@ -325,11 +325,14 @@ namespace ocs::tom {
    /**
     * @brief Check the keys of an element against a list before it is added to it (N-H-18)
     *
-    * For every unique field it looks the element's key up in the list, through
-    * the field's hash table where the list has one or reaches the hash
-    * threshold, building the table if needed, and linearly otherwise. Nothing
-    * is changed, so a throw leaves list and element as they were. Does nothing
-    * in a release build or while the checks are suspended.
+    * Checked are only the fields that carry both flags, HASH and UNIQUE
+    * (#MT_HASH, #MT_UNIQUE), and that the element holds; a field that is
+    * UNIQUE without HASH is never checked. For each of them it looks the
+    * element's key up in the list, through the field's hash table where the
+    * list has one or reaches the hash threshold, building the table if
+    * needed, and linearly otherwise. Nothing is changed, so a throw leaves
+    * list and element as they were. Does nothing in a release build or while
+    * the checks are suspended.
     *
     * @param lp the list
     * @param ep the element to add, not yet in the list
@@ -346,8 +349,9 @@ namespace ocs::tom {
     * @brief Check a new value of a unique field against the element's list before it is stored (N-H-18)
     *
     * Like #check_unique_on_add, for one field of an element that is in a
-    * list. Does nothing for an element in no list, for a field that is not
-    * unique, in a release build and while the checks are suspended.
+    * list. Does nothing for an element in no list, for a field that does not
+    * carry both HASH and UNIQUE, in a release build and while the checks are
+    * suspended.
     *
     * @param ep the element
     * @param pos the field's position
