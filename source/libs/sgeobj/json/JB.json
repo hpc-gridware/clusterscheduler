@@ -638,10 +638,10 @@
       },
       {
          "name": "cred",
-         "summary": "DCE/Kerberos/TLS Credentials",
+         "summary": "TLS certificate of the qrsh server",
          "description": [
-            "DCE/Kerberos credentials. Also used for TLS encryption to transport the credentials",
-            "from qrsh to the sge_execd, which will store it in the job's active_jobs directory."
+            "Public certificate (PEM) of the qrsh server, used for the TLS encryption of the qrsh connection.",
+            "It is transported to the sge_execd, which stores it in the job's active_jobs directory."
          ],
          "type": "String",
          "flags": []

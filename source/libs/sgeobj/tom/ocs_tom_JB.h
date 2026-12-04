@@ -371,10 +371,10 @@ enum JB_Field {
     */
    JB_pe_range,
    /**
-    * @brief DCE/Kerberos/TLS Credentials
+    * @brief TLS certificate of the qrsh server
     *
-    * DCE/Kerberos credentials. Also used for TLS encryption to transport the credentials
-    * from qrsh to the sge_execd, which will store it in the job's active_jobs directory.
+    * Public certificate (PEM) of the qrsh server, used for the TLS encryption of the qrsh connection.
+    * It is transported to the sge_execd, which stores it in the job's active_jobs directory.
     */
    JB_cred,
    /**
