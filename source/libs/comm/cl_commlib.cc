@@ -312,9 +312,8 @@ static int cl_message_list_remove_receive(cl_com_connection_t *c, cl_com_message
  */
 cl_raw_list_t *cl_com_get_host_list() {
    cl_raw_list_t *host_list = nullptr;
-   pthread_mutex_lock(&cl_com_host_list_mutex);
+   ocs::uti::ScopedMutex host_list_mutex_lock("cl_com_host_list_mutex", &cl_com_host_list_mutex);
    host_list = cl_com_host_list;
-   pthread_mutex_unlock(&cl_com_host_list_mutex);
    return host_list;
 }
 
@@ -323,9 +322,8 @@ cl_raw_list_t *cl_com_get_host_list() {
  */
 cl_raw_list_t *cl_com_get_endpoint_list() {
    cl_raw_list_t *endpoint_list = nullptr;
-   pthread_mutex_lock(&cl_com_endpoint_list_mutex);
+   ocs::uti::ScopedMutex endpoint_list_mutex_lock("cl_com_endpoint_list_mutex", &cl_com_endpoint_list_mutex);
    endpoint_list = cl_com_endpoint_list;
-   pthread_mutex_unlock(&cl_com_endpoint_list_mutex);
    return endpoint_list;
 }
 
@@ -334,9 +332,8 @@ cl_raw_list_t *cl_com_get_endpoint_list() {
  */
 cl_raw_list_t *cl_com_get_log_list() {
    cl_raw_list_t *log_list = nullptr;
-   pthread_mutex_lock(&cl_com_log_list_mutex);
+   ocs::uti::ScopedMutex log_list_mutex_lock("cl_com_log_list_mutex", &cl_com_log_list_mutex);
    log_list = cl_com_log_list;
-   pthread_mutex_unlock(&cl_com_log_list_mutex);
    return log_list;
 }
 
@@ -345,9 +342,8 @@ cl_raw_list_t *cl_com_get_log_list() {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_set_status_func(cl_app_status_func_t status_func) {
-   pthread_mutex_lock(&cl_com_application_mutex);
+   ocs::uti::ScopedMutex application_mutex_lock("cl_com_application_mutex", &cl_com_application_mutex);
    cl_com_application_status_func = *status_func;
-   pthread_mutex_unlock(&cl_com_application_mutex);
    return CL_RETVAL_OK;
 }
 
@@ -364,8 +360,8 @@ int cl_com_get_parameter_list_value(const char *parameter, char **value) {
       return CL_RETVAL_PARAMS;
    }
 
-   pthread_mutex_lock(&cl_com_parameter_list_mutex);
-   cl_raw_list_lock(cl_com_parameter_list);
+   ocs::uti::ScopedMutex parameter_list_mutex_lock("cl_com_parameter_list_mutex", &cl_com_parameter_list_mutex);
+   cl::RawListLock parameter_list_lock(cl_com_parameter_list);
    elem = cl_parameter_list_get_first_elem(cl_com_parameter_list);
    while (elem != nullptr) {
       if (strcmp(elem->parameter, parameter) == 0) {
@@ -380,8 +376,6 @@ int cl_com_get_parameter_list_value(const char *parameter, char **value) {
       }
       elem = cl_parameter_list_get_next_elem(elem);
    }
-   cl_raw_list_unlock(cl_com_parameter_list);
-   pthread_mutex_unlock(&cl_com_parameter_list_mutex);
    return retval;
 }
 
@@ -396,9 +390,8 @@ int cl_com_get_parameter_list_string(char **param_string) {
       return CL_RETVAL_PARAMS;
    }
 
-   pthread_mutex_lock(&cl_com_parameter_list_mutex);
+   ocs::uti::ScopedMutex parameter_list_mutex_lock("cl_com_parameter_list_mutex", &cl_com_parameter_list_mutex);
    retval = cl_parameter_list_get_param_string(cl_com_parameter_list, param_string, 1);
-   pthread_mutex_unlock(&cl_com_parameter_list_mutex);
    return retval;
 }
 
@@ -415,9 +408,9 @@ int cl_com_set_parameter_list_value(const char *parameter, const char *value) {
       return CL_RETVAL_PARAMS;
    }
 
-   pthread_mutex_lock(&cl_com_parameter_list_mutex);
+   ocs::uti::ScopedMutex parameter_list_mutex_lock("cl_com_parameter_list_mutex", &cl_com_parameter_list_mutex);
 
-   cl_raw_list_lock(cl_com_parameter_list);
+   cl::RawListLock parameter_list_lock(cl_com_parameter_list);
    elem = cl_parameter_list_get_first_elem(cl_com_parameter_list);
    while (elem != nullptr) {
       if (strcmp(elem->parameter, parameter) == 0) {
@@ -437,8 +430,6 @@ int cl_com_set_parameter_list_value(const char *parameter, const char *value) {
    if (retval == CL_RETVAL_UNKNOWN_PARAMETER) {
       retval = cl_parameter_list_append_parameter(cl_com_parameter_list, parameter, value, 0);
    }
-   cl_raw_list_unlock(cl_com_parameter_list);
-   pthread_mutex_unlock(&cl_com_parameter_list_mutex);
    return retval;
 }
 
@@ -448,9 +439,8 @@ int cl_com_set_parameter_list_value(const char *parameter, const char *value) {
  */
 int cl_com_remove_parameter_list_value(const char *parameter) {
    int retval = CL_RETVAL_OK;
-   pthread_mutex_lock(&cl_com_parameter_list_mutex);
+   ocs::uti::ScopedMutex parameter_list_mutex_lock("cl_com_parameter_list_mutex", &cl_com_parameter_list_mutex);
    retval = cl_parameter_list_remove_parameter(cl_com_parameter_list, parameter, 1);
-   pthread_mutex_unlock(&cl_com_parameter_list_mutex);
    return retval;
 }
 
@@ -513,9 +503,8 @@ int cl_com_update_parameter_list(char *parameter) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_set_error_func(cl_error_func_t error_func) {
-   pthread_mutex_lock(&cl_com_error_mutex);
+   ocs::uti::ScopedMutex error_mutex_lock("cl_com_error_mutex", &cl_com_error_mutex);
    cl_com_error_status_func = *error_func;
-   pthread_mutex_unlock(&cl_com_error_mutex);
    return CL_RETVAL_OK;
 }
 
@@ -524,9 +513,8 @@ int cl_com_set_error_func(cl_error_func_t error_func) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_set_tag_name_func(cl_tag_name_func_t tag_name_func) {
-   pthread_mutex_lock(&cl_com_tag_name_mutex);
+   ocs::uti::ScopedMutex tag_name_mutex_lock("cl_com_tag_name_mutex", &cl_com_tag_name_mutex);
    cl_com_tag_name_func = *tag_name_func;
-   pthread_mutex_unlock(&cl_com_tag_name_mutex);
    return CL_RETVAL_OK;
 }
 
@@ -540,14 +528,14 @@ int cl_com_setup_callback_functions(cl_com_connection_t *connection) {
    }
 
    /* set global error function from application */
-   pthread_mutex_lock(&cl_com_error_mutex);
+   ocs::uti::ScopedMutex error_mutex_lock("cl_com_error_mutex", &cl_com_error_mutex);
    connection->error_func = cl_com_error_status_func;
-   pthread_mutex_unlock(&cl_com_error_mutex);
+   error_mutex_lock.unlock();
 
    /* set global tag name function from application */
-   pthread_mutex_lock(&cl_com_tag_name_mutex);
+   ocs::uti::ScopedMutex tag_name_mutex_lock("cl_com_tag_name_mutex", &cl_com_tag_name_mutex);
    connection->tag_name_func = cl_com_tag_name_func;
-   pthread_mutex_unlock(&cl_com_tag_name_mutex);
+   tag_name_mutex_lock.unlock();
 
    return CL_RETVAL_OK;
 }
@@ -571,7 +559,7 @@ int cl_commlib_push_application_error(cl_log_t cl_err_type, int cl_error, const 
       retval = CL_RETVAL_PARAMS;
    }
 
-   pthread_mutex_lock(&cl_com_error_mutex);
+   ocs::uti::ScopedMutex error_mutex_lock("cl_com_error_mutex", &cl_com_error_mutex);
    if (cl_com_error_status_func != nullptr) {
       CL_LOG_STR(CL_LOG_INFO, "add application error id: ", cl_get_error_text(cl_error));
       CL_LOG_STR(CL_LOG_INFO, "add application error: ", cl_info);
@@ -582,10 +570,17 @@ int cl_commlib_push_application_error(cl_log_t cl_err_type, int cl_error, const 
       CL_LOG_STR(CL_LOG_ERROR, "ignore application error id: ", cl_get_error_text(cl_error));
       CL_LOG_STR(CL_LOG_ERROR, "ignore application error: ", cl_info);
    }
-   pthread_mutex_unlock(&cl_com_error_mutex);
    return retval;
 }
 
+/**
+ * @brief Hand the queued application errors to the application's error function
+ *
+ * Only called in the application's context (not by a commlib thread). cl_com_error_mutex and the application
+ * error list are held by scoped guards while the list is drained.
+ *
+ * @return CL_RETVAL_OK
+ */
 static int cl_commlib_check_callback_functions() {
    /*
     * This function will call application callback functions in context
@@ -619,8 +614,8 @@ static int cl_commlib_check_callback_functions() {
       CL_LOG(CL_LOG_INFO, "called by commlib external thread");
 
       /* here we are in application context, we can call trigger functions */
-      pthread_mutex_lock(&cl_com_error_mutex);
-      cl_raw_list_lock(cl_com_application_error_list);
+      ocs::uti::ScopedMutex error_mutex_lock("cl_com_error_mutex", &cl_com_error_mutex);
+      cl::RawListLock error_list_lock(cl_com_application_error_list);
       while ((elem = cl_application_error_list_get_first_elem(cl_com_application_error_list)) != nullptr) {
          cl_raw_list_remove_elem(cl_com_application_error_list, elem->raw_elem);
 
@@ -636,8 +631,6 @@ static int cl_commlib_check_callback_functions() {
          sge_free(&elem);
          elem = nullptr;
       }
-      cl_raw_list_unlock(cl_com_application_error_list);
-      pthread_mutex_unlock(&cl_com_error_mutex);
    }
    return CL_RETVAL_OK;
 }
@@ -661,11 +654,10 @@ static int cl_commlib_check_callback_functions() {
 bool cl_com_setup_commlib_complete() {
    bool setup_complete = false;
 
-   pthread_mutex_lock(&cl_com_log_list_mutex);
+   ocs::uti::ScopedMutex log_list_mutex_lock("cl_com_log_list_mutex", &cl_com_log_list_mutex);
    if (cl_com_log_list != nullptr) {
       setup_complete = true;
    }
-   pthread_mutex_unlock(&cl_com_log_list_mutex);
    return setup_complete;
 }
 
@@ -720,7 +712,7 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
    char *help = nullptr;
 
    /* setup global log list */
-   pthread_mutex_lock(&cl_com_log_list_mutex);
+   ocs::uti::ScopedMutex log_list_mutex_lock("cl_com_log_list_mutex", &cl_com_log_list_mutex);
    help = getenv("SGE_COMMLIB_DEBUG_RESOLVE");
    if (help != nullptr) {
       if (cl_commlib_debug_resolvable_hosts == nullptr) {
@@ -762,12 +754,12 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
       ret_val = cl_log_list_setup(&cl_com_log_list, "main", 0, /* CL_LOG_FLUSHED */ CL_LOG_IMMEDIATE, flush_func);
 #endif
       if (cl_com_log_list == nullptr) {
-         pthread_mutex_unlock(&cl_com_log_list_mutex);
+         log_list_mutex_lock.unlock();
          cl_com_cleanup_commlib();
          return ret_val;
       }
    }
-   pthread_mutex_unlock(&cl_com_log_list_mutex);
+   log_list_mutex_lock.unlock();
    cl_log_list_set_log_level(cl_com_log_list, debug_level);
 
    if (duplicate_call) {
@@ -783,67 +775,68 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
    }
 
    /* setup global application error list */
-   pthread_mutex_lock(&cl_com_application_error_list_mutex);
+   ocs::uti::ScopedMutex error_list_mutex_lock("cl_com_application_error_list_mutex",
+                                               &cl_com_application_error_list_mutex);
    if (cl_com_application_error_list == nullptr) {
       ret_val = cl_application_error_list_setup(&cl_com_application_error_list, "application errors");
       if (cl_com_application_error_list == nullptr) {
-         pthread_mutex_unlock(&cl_com_application_error_list_mutex);
+         error_list_mutex_lock.unlock();
          cl_com_cleanup_commlib();
          return ret_val;
       }
    }
-   pthread_mutex_unlock(&cl_com_application_error_list_mutex);
+   error_list_mutex_lock.unlock();
 
    /* setup global cl_com_handle_list */
-   pthread_mutex_lock(&cl_com_handle_list_mutex);
+   ocs::uti::ScopedMutex handle_list_mutex_lock("cl_com_handle_list_mutex", &cl_com_handle_list_mutex);
    if (cl_com_handle_list == nullptr) {
       ret_val = cl_handle_list_setup(&cl_com_handle_list, "handle list");
       if (cl_com_handle_list == nullptr) {
-         pthread_mutex_unlock(&cl_com_handle_list_mutex);
+         handle_list_mutex_lock.unlock();
          cl_com_cleanup_commlib();
          return ret_val;
       }
    }
-   pthread_mutex_unlock(&cl_com_handle_list_mutex);
+   handle_list_mutex_lock.unlock();
 
    /* setup global host list */
-   pthread_mutex_lock(&cl_com_host_list_mutex);
+   ocs::uti::ScopedMutex host_list_mutex_lock("cl_com_host_list_mutex", &cl_com_host_list_mutex);
    if (cl_com_host_list == nullptr) {
       ret_val = cl_host_list_setup(&cl_com_host_list, "global_host_cache", CL_SHORT, nullptr, nullptr, 0, 0, 0, true);
       if (cl_com_host_list == nullptr) {
-         pthread_mutex_unlock(&cl_com_host_list_mutex);
+         host_list_mutex_lock.unlock();
          cl_com_cleanup_commlib();
          return ret_val;
       }
    }
-   pthread_mutex_unlock(&cl_com_host_list_mutex);
+   host_list_mutex_lock.unlock();
 
    /* setup global endpoint list */
-   pthread_mutex_lock(&cl_com_endpoint_list_mutex);
+   ocs::uti::ScopedMutex endpoint_list_mutex_lock("cl_com_endpoint_list_mutex", &cl_com_endpoint_list_mutex);
    if (cl_com_endpoint_list == nullptr) {
       ret_val = cl_endpoint_list_setup(&cl_com_endpoint_list, "global_endpoint_list", 0, 0, true);
       if (cl_com_endpoint_list == nullptr) {
-         pthread_mutex_unlock(&cl_com_endpoint_list_mutex);
+         endpoint_list_mutex_lock.unlock();
          cl_com_cleanup_commlib();
          return ret_val;
       }
    }
-   pthread_mutex_unlock(&cl_com_endpoint_list_mutex);
+   endpoint_list_mutex_lock.unlock();
 
    /* setup global parameter list */
-   pthread_mutex_lock(&cl_com_parameter_list_mutex);
+   ocs::uti::ScopedMutex parameter_list_mutex_lock("cl_com_parameter_list_mutex", &cl_com_parameter_list_mutex);
    if (cl_com_parameter_list == nullptr) {
       ret_val = cl_parameter_list_setup(&cl_com_parameter_list, "global_parameter_list");
       if (cl_com_parameter_list == nullptr) {
-         pthread_mutex_unlock(&cl_com_parameter_list_mutex);
+         parameter_list_mutex_lock.unlock();
          cl_com_cleanup_commlib();
          return ret_val;
       }
    }
-   pthread_mutex_unlock(&cl_com_parameter_list_mutex);
+   parameter_list_mutex_lock.unlock();
 
    /* setup global thread list */
-   pthread_mutex_lock(&cl_com_thread_list_mutex);
+   ocs::uti::ScopedMutex thread_list_mutex_lock("cl_com_thread_list_mutex", &cl_com_thread_list_mutex);
    switch (cl_com_create_threads) {
       case CL_NO_THREAD: {
          CL_LOG(CL_LOG_INFO, "no threads enabled");
@@ -853,7 +846,7 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
          if (cl_com_thread_list == nullptr) {
             ret_val = cl_thread_list_setup(&cl_com_thread_list, "global_thread_list");
             if (cl_com_thread_list == nullptr) {
-               pthread_mutex_unlock(&cl_com_thread_list_mutex);
+               thread_list_mutex_lock.unlock();
                CL_LOG(CL_LOG_ERROR, "could not setup thread list");
                cl_com_cleanup_commlib();
                return ret_val;
@@ -873,7 +866,7 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
             }
 
             if (ret_val != CL_RETVAL_OK) {
-               pthread_mutex_unlock(&cl_com_thread_list_mutex);
+               thread_list_mutex_lock.unlock();
                CL_LOG(CL_LOG_ERROR, "could not start trigger_thread");
                cl_com_cleanup_commlib();
                return ret_val;
@@ -882,7 +875,7 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
          break;
       }
    }
-   pthread_mutex_unlock(&cl_com_thread_list_mutex);
+   thread_list_mutex_lock.unlock();
 
    CL_LOG(CL_LOG_INFO, "cl_comm_setup_commlib() done");
    cl_commlib_check_callback_functions();
@@ -903,10 +896,10 @@ int cl_com_cleanup_commlib() {
    cl_handle_list_elem_t *elem = nullptr;
 
    /* lock handle list mutex */
-   pthread_mutex_lock(&cl_com_handle_list_mutex);
+   ocs::uti::ScopedMutex handle_list_mutex_lock("cl_com_handle_list_mutex", &cl_com_handle_list_mutex);
 
    if (cl_com_handle_list == nullptr) {
-      pthread_mutex_unlock(&cl_com_handle_list_mutex);
+      handle_list_mutex_lock.unlock();
       /* cleanup already called or cl_com_setup_commlib() was not called */
       return CL_RETVAL_PARAMS;
    }
@@ -922,7 +915,7 @@ int cl_com_cleanup_commlib() {
 
    CL_LOG(CL_LOG_INFO, "cleanup thread list ...");
    /* cleanup global thread list */
-   pthread_mutex_lock(&cl_com_thread_list_mutex);
+   ocs::uti::ScopedMutex thread_list_mutex_lock("cl_com_thread_list_mutex", &cl_com_thread_list_mutex);
    switch (cl_com_create_threads) {
       case CL_NO_THREAD:
          CL_LOG(CL_LOG_INFO, "no threads enabled");
@@ -947,7 +940,7 @@ int cl_com_cleanup_commlib() {
 
    cl_thread_cleanup_global_thread_config_key();
 
-   pthread_mutex_unlock(&cl_com_thread_list_mutex);
+   thread_list_mutex_lock.unlock();
 
    CL_LOG(CL_LOG_INFO, "cleanup thread list done");
 
@@ -956,32 +949,33 @@ int cl_com_cleanup_commlib() {
 
    /* cleanup global cl_com_handle_list */
    cl_handle_list_cleanup(&cl_com_handle_list);
-   pthread_mutex_unlock(&cl_com_handle_list_mutex);
+   handle_list_mutex_lock.unlock();
 
 
    CL_LOG(CL_LOG_INFO, "cleanup endpoint list ...");
-   pthread_mutex_lock(&cl_com_endpoint_list_mutex);
+   ocs::uti::ScopedMutex endpoint_list_mutex_lock("cl_com_endpoint_list_mutex", &cl_com_endpoint_list_mutex);
    cl_endpoint_list_cleanup(&cl_com_endpoint_list);
-   pthread_mutex_unlock(&cl_com_endpoint_list_mutex);
+   endpoint_list_mutex_lock.unlock();
 
    CL_LOG(CL_LOG_INFO, "cleanup host list ...");
-   pthread_mutex_lock(&cl_com_host_list_mutex);
+   ocs::uti::ScopedMutex host_list_mutex_lock("cl_com_host_list_mutex", &cl_com_host_list_mutex);
    cl_host_list_cleanup(&cl_com_host_list);
-   pthread_mutex_unlock(&cl_com_host_list_mutex);
+   host_list_mutex_lock.unlock();
 
    CL_LOG(CL_LOG_INFO, "cleanup parameter list ...");
-   pthread_mutex_lock(&cl_com_parameter_list_mutex);
+   ocs::uti::ScopedMutex parameter_list_mutex_lock("cl_com_parameter_list_mutex", &cl_com_parameter_list_mutex);
    cl_parameter_list_cleanup(&cl_com_parameter_list);
-   pthread_mutex_unlock(&cl_com_parameter_list_mutex);
+   parameter_list_mutex_lock.unlock();
 
    CL_LOG(CL_LOG_INFO, "cleanup application error list ...");
-   pthread_mutex_lock(&cl_com_application_error_list_mutex);
+   ocs::uti::ScopedMutex error_list_mutex_lock("cl_com_application_error_list_mutex",
+                                               &cl_com_application_error_list_mutex);
    cl_application_error_list_cleanup(&cl_com_application_error_list);
-   pthread_mutex_unlock(&cl_com_application_error_list_mutex);
+   error_list_mutex_lock.unlock();
 
    CL_LOG(CL_LOG_INFO, "cleanup log list ...");
    /* cleanup global cl_com_log_list */
-   pthread_mutex_lock(&cl_com_log_list_mutex);
+   ocs::uti::ScopedMutex log_list_mutex_lock("cl_com_log_list_mutex", &cl_com_log_list_mutex);
    if (cl_commlib_debug_resolvable_hosts != nullptr) {
       sge_free(&cl_commlib_debug_resolvable_hosts);
    }
@@ -992,7 +986,6 @@ int cl_com_cleanup_commlib() {
       sge_free(&cl_commlib_debug_unresolvable_hosts);
    }
    cl_log_list_cleanup(&cl_com_log_list);
-   pthread_mutex_unlock(&cl_com_log_list_mutex);
 
    return CL_RETVAL_OK;
 }
@@ -1042,7 +1035,7 @@ int cl_commlib_get_connection_param(cl_com_handle_t *handle, int parameter, int 
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_commlib_set_global_param(cl_global_settings_params_t parameter, bool value) {
-   pthread_mutex_lock(&cl_com_global_settings_mutex);
+   ocs::uti::ScopedMutex global_settings_lock("cl_com_global_settings_mutex", &cl_com_global_settings_mutex);
    switch (parameter) {
       case CL_COMMLIB_DELAYED_LISTEN: {
          cl_com_global_settings.delayed_listen = value;
@@ -1053,7 +1046,6 @@ int cl_commlib_set_global_param(cl_global_settings_params_t parameter, bool valu
          break;
       }
    }
-   pthread_mutex_unlock(&cl_com_global_settings_mutex);
    return CL_RETVAL_OK;
 }
 
@@ -1063,7 +1055,7 @@ int cl_commlib_set_global_param(cl_global_settings_params_t parameter, bool valu
  */
 bool cl_commlib_get_global_param(cl_global_settings_params_t parameter) {
    bool retval = false;
-   pthread_mutex_lock(&cl_com_global_settings_mutex);
+   ocs::uti::ScopedMutex global_settings_lock("cl_com_global_settings_mutex", &cl_com_global_settings_mutex);
    switch (parameter) {
       case CL_COMMLIB_DELAYED_LISTEN: {
          retval = cl_com_global_settings.delayed_listen;
@@ -1074,7 +1066,6 @@ bool cl_commlib_get_global_param(cl_global_settings_params_t parameter) {
          break;
       }
    }
-   pthread_mutex_unlock(&cl_com_global_settings_mutex);
    return retval;
 }
 
@@ -1091,12 +1082,11 @@ bool cl_commlib_get_global_param(cl_global_settings_params_t parameter) {
  * @return #CL_RETVAL_OK
  */
 int cl_commlib_set_address_from_hostname(const char *format) {
-   pthread_mutex_lock(&cl_com_global_settings_mutex);
+   ocs::uti::ScopedMutex global_settings_lock("cl_com_global_settings_mutex", &cl_com_global_settings_mutex);
    sge_free(&(cl_com_global_settings.address_from_hostname));
    if (format != nullptr && *format != '\0') {
       cl_com_global_settings.address_from_hostname = strdup(format);
    }
-   pthread_mutex_unlock(&cl_com_global_settings_mutex);
    return CL_RETVAL_OK;
 }
 
@@ -1114,9 +1104,8 @@ const char *cl_commlib_get_address_from_hostname() {
       return cl_commlib_env_address_from_hostname;
    }
 
-   pthread_mutex_lock(&cl_com_global_settings_mutex);
+   ocs::uti::ScopedMutex global_settings_lock("cl_com_global_settings_mutex", &cl_com_global_settings_mutex);
    const char *retval = cl_com_global_settings.address_from_hostname;
-   pthread_mutex_unlock(&cl_com_global_settings_mutex);
    return retval;
 }
 
@@ -1127,7 +1116,7 @@ const char *cl_commlib_get_address_from_hostname() {
 int cl_com_specify_ssl_configuration(cl_ssl_setup_t *new_config) {
    int ret_val = CL_RETVAL_OK;
 
-   pthread_mutex_lock(&cl_com_ssl_setup_mutex);
+   ocs::uti::ScopedMutex ssl_setup_lock("cl_com_ssl_setup_mutex", &cl_com_ssl_setup_mutex);
    if (cl_com_ssl_setup_config != nullptr) {
       CL_LOG(CL_LOG_INFO, "resetting ssl setup configuration");
       cl_com_free_ssl_setup(&cl_com_ssl_setup_config);
@@ -1138,7 +1127,7 @@ int cl_com_specify_ssl_configuration(cl_ssl_setup_t *new_config) {
    if (ret_val != CL_RETVAL_OK) {
       CL_LOG_STR(CL_LOG_WARNING, "Cannot set ssl setup configuration! Reason:", cl_get_error_text(ret_val));
    }
-   pthread_mutex_unlock(&cl_com_ssl_setup_mutex);
+   ssl_setup_lock.unlock();
 
    return ret_val;
 }
@@ -2050,7 +2039,7 @@ int cl_commlib_handle_update_ssl_client_context(cl_com_handle_t *handle) {
  * The handle threads trigger each other with cl_thread_trigger_event(). A thread must not be
  * cleaned up and freed while another handle thread can still trigger it, therefore all threads
  * are first removed from the thread list, cancelled and joined, and only then their settings are
- * cleaned up and freed.
+ * cleaned up and freed. The thread list is locked by a scoped guard only while the threads are removed from it.
  *
  * @param handle the commlib handle whose threads are deleted
  * @return CL_RETVAL_OK or the error of the first thread that could not be joined or cleaned up
@@ -2064,13 +2053,13 @@ static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle) {
    handle->read_thread = nullptr;
    handle->service_thread = nullptr;
 
-   cl_raw_list_lock(cl_com_thread_list);
+   cl::RawListLock thread_list_lock(cl_com_thread_list);
    for (cl_thread_settings_t *thread : threads) {
       if (thread != nullptr) {
          cl_thread_list_delete_thread_from_list(cl_com_thread_list, thread);
       }
    }
-   cl_raw_list_unlock(cl_com_thread_list);
+   thread_list_lock.unlock();
 
    for (cl_thread_settings_t *thread : threads) {
       if (thread != nullptr) {
@@ -2113,6 +2102,11 @@ static bool debug_commlib_shutdown = getenv("SGE_DEBUG_COMMLIB_SHUTDOWN") != nul
  * @param return_for_messages return #CL_RETVAL_MESSAGE_IN_BUFFER instead of
  *        shutting down when messages are still unread, so the application can
  *        drain them first
+ *
+ * The handle list is locked by a scoped guard until the handle is removed from it; the connection list, the send
+ * message queue and the messages ready mutex are held by guards only around the regions that use them, and
+ * none of them is held when the lists of the handle are freed.
+ *
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages) {
@@ -2134,7 +2128,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       return CL_RETVAL_PARAMS;
    }
 
-   cl_raw_list_lock(cl_com_handle_list);
+   cl::RawListLock handle_list_lock(cl_com_handle_list);
 
    CL_LOG(CL_LOG_INFO, "shutting down handle ...");
    if (handle->do_shutdown == 0) {
@@ -2145,7 +2139,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
    }
 
    /* flush send message queue */
-   cl_raw_list_lock(handle->send_message_queue);
+   cl::RawListLock send_queue_lock(handle->send_message_queue);
    while ((mq_elem = cl_app_message_queue_get_first_elem(handle->send_message_queue)) != nullptr) {
       CL_LOG(CL_LOG_INFO, "flushing send message queue ...");
 
@@ -2162,7 +2156,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       cl_com_free_endpoint(&(mq_elem->snd_destination));
       sge_free(&mq_elem);
    }
-   cl_raw_list_unlock(handle->send_message_queue);
+   send_queue_lock.unlock();
 
    if (return_for_messages) {
       handle->do_shutdown = 1; /* stop accepting new connections , don't delete any messages */
@@ -2176,7 +2170,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       connection_list_empty = true;
       trigger_write = false;
 
-      cl_raw_list_lock(handle->connection_list);
+      cl::RawListLock connection_list_lock(handle->connection_list);
       cl_connection_list_elem_t *elem = cl_connection_list_get_first_elem(handle->connection_list);
       while (elem != nullptr) {
          connection_list_empty = false;
@@ -2199,7 +2193,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
          }
          elem = cl_connection_list_get_next_elem(elem);
       }
-      cl_raw_list_unlock(handle->connection_list);
+      connection_list_lock.unlock();
 
 
       /*
@@ -2212,12 +2206,12 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
          /* still waiting for messages */
          switch (cl_com_create_threads) {
             case CL_NO_THREAD: {
-               pthread_mutex_lock(handle->messages_ready_mutex);
+               ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
                if (handle->messages_ready_for_read != 0) {
-                  pthread_mutex_unlock(handle->messages_ready_mutex);
+                  messages_ready_lock.unlock();
                   /* return for messages */
                   if (return_for_messages) {
-                     cl_raw_list_unlock(cl_com_handle_list);
+                     handle_list_lock.unlock();
                      CL_LOG(CL_LOG_INFO, "delivering MESSAGES");
                      return CL_RETVAL_MESSAGE_IN_BUFFER;
                   } else {
@@ -2240,7 +2234,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
                      }
                   }
                } else {
-                  pthread_mutex_unlock(handle->messages_ready_mutex);
+                  messages_ready_lock.unlock();
                }
                cl_commlib_trigger(handle, 1);
                break;
@@ -2250,13 +2244,13 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
                   cl_thread_trigger_event(handle->write_thread);
                }
 
-               pthread_mutex_lock(handle->messages_ready_mutex);
+               ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
                if (handle->messages_ready_for_read != 0) {
-                  pthread_mutex_unlock(handle->messages_ready_mutex);
+                  messages_ready_lock.unlock();
 
                   if (return_for_messages) {
                      /* return for messages */
-                     cl_raw_list_unlock(cl_com_handle_list);
+                     handle_list_lock.unlock();
                      CL_LOG(CL_LOG_ERROR, "delivering MESSAGES");
                      return CL_RETVAL_MESSAGE_IN_BUFFER;
                   } else {
@@ -2275,7 +2269,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
                   }
 
                } else {
-                  pthread_mutex_unlock(handle->messages_ready_mutex);
+                  messages_ready_lock.unlock();
                }
 
                CL_LOG(CL_LOG_INFO, "APPLICATION WAITING for CCRM");
@@ -2292,7 +2286,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
          }
 
          /* shutdown stream connections when there are no more message connections */
-         cl_raw_list_lock(handle->connection_list);
+         connection_list_lock.lock();
          elem = cl_connection_list_get_first_elem(handle->connection_list);
          while (elem) {
             connection_list_empty = false;
@@ -2304,12 +2298,11 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
                      /* don't close STREAM connection when there are debug clients
                      and debug data list is not empty */
 
-                     cl_raw_list_lock(handle->debug_client_setup->dc_debug_list);
+                     cl::RawListLock debug_list_lock(handle->debug_client_setup->dc_debug_list);
                      if (cl_raw_list_get_elem_count(handle->debug_client_setup->dc_debug_list) == 0) {
                         elem->connection->connection_state = CL_CLOSING;
                         elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
-                     cl_raw_list_unlock(handle->debug_client_setup->dc_debug_list);
                   } else {
                      /* debug clients are not connected, just close stream connections */
                      elem->connection->connection_state = CL_CLOSING;
@@ -2319,7 +2312,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
             }
             elem = cl_connection_list_get_next_elem(elem);
          }
-         cl_raw_list_unlock(handle->connection_list);
+         connection_list_lock.unlock();
 
          cl_commlib_handle_debug_clients(handle, true);
       }
@@ -2338,16 +2331,16 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
    CL_LOG(CL_LOG_INFO, "shutdown of handle");
 
    /* remove handle from list */
-   cl_raw_list_lock(handle->connection_list);
+   cl::RawListLock connection_list_lock(handle->connection_list);
    cl_connection_list_elem_t *elem = cl_connection_list_get_first_elem(handle->connection_list);
    if (elem != nullptr) {
       CL_LOG(CL_LOG_WARNING, "######### connection list is not empty ##########");
       CL_LOG(CL_LOG_WARNING, "This means some clients are not correctly shutdown");
    }
-   cl_raw_list_unlock(handle->connection_list);
+   connection_list_lock.unlock();
 
    ret_val = cl_handle_list_remove_handle(cl_com_handle_list, handle, 0);
-   cl_raw_list_unlock(cl_com_handle_list);
+   handle_list_lock.unlock();
 
 
    /* only shutdown handle if handle was removed from list */
@@ -2397,7 +2390,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       }
 
       /* cleanup all connection list entries */
-      cl_raw_list_lock(handle->connection_list);
+      connection_list_lock.lock();
 
       /* mark each connection to close */
       elem = cl_connection_list_get_first_elem(handle->connection_list);
@@ -2406,7 +2399,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
          elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
          elem = cl_connection_list_get_next_elem(elem);
       }
-      cl_raw_list_unlock(handle->connection_list);
+      connection_list_lock.unlock();
 
       cl_connection_list_destroy_connections_to_close(handle);
 
@@ -2546,6 +2539,9 @@ int cl_com_get_max_connection_close_mode(cl_com_handle_t *handle, cl_max_count_t
 }
 
 /** @brief How many connections this handle accepts at once
+ *
+ * The connection list is locked by a scoped guard while the limit is set.
+ *
  * @param handle the handle
  * @param value the limit
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
@@ -2555,13 +2551,13 @@ int cl_com_set_max_connections(cl_com_handle_t *handle, unsigned long value) {
       return CL_RETVAL_PARAMS;
    }
 
-   if (cl_raw_list_lock(handle->connection_list) != CL_RETVAL_OK) {
+   cl::RawListLock connection_list_lock(handle->connection_list);
+   if (!connection_list_lock.ok()) {
       CL_LOG(CL_LOG_ERROR, "could not lock connection list");
       return CL_RETVAL_LOCK_ERROR;
    }
    CL_LOG_INT(CL_LOG_INFO, "setting max. connection count to ", (int) value);
    handle->max_open_connections = value;
-   cl_raw_list_unlock(handle->connection_list);
    return CL_RETVAL_OK;
 }
 
@@ -2580,6 +2576,9 @@ int cl_com_get_max_connections(cl_com_handle_t *handle, unsigned long *value) {
 }
 
 /** @brief Find an existing handle by the name it was created under
+ *
+ * The handle list is locked by a scoped guard while it is searched; an unlock error gives nullptr.
+ *
  * @param component_name the name
  * @param component_id the id; 0 matches the first handle of that name
  * @return the handle, or nullptr
@@ -2598,7 +2597,8 @@ cl_com_handle_t *cl_com_get_handle(const char *component_name, unsigned long com
    }
 
    /* lock list */
-   if (cl_raw_list_lock(cl_com_handle_list) != CL_RETVAL_OK) {
+   cl::RawListLock handle_list_lock(cl_com_handle_list);
+   if (!handle_list_lock.ok()) {
       CL_LOG(CL_LOG_WARNING, "cl_com_get_handle() - lock error");
       return nullptr;
    }
@@ -2627,7 +2627,7 @@ cl_com_handle_t *cl_com_get_handle(const char *component_name, unsigned long com
    }
 
    /* unlock list */
-   if (cl_raw_list_unlock(cl_com_handle_list) != CL_RETVAL_OK) {
+   if (handle_list_lock.unlock() != CL_RETVAL_OK) {
       CL_LOG(CL_LOG_WARNING, "cl_com_get_handle() - unlock error");
       return nullptr;
    }
@@ -2734,6 +2734,9 @@ int cl_com_append_host_alias(char *local_resolved_name, char *alias_name) {
 }
 
 /** @brief Remove one host alias
+ *
+ * The host alias list is locked by a scoped guard while it is searched.
+ *
  * @param alias_name the alias
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
@@ -2750,7 +2753,7 @@ int cl_com_remove_host_alias(char *alias_name) {
       return CL_RETVAL_NO_FRAMEWORK_INIT;
    }
 
-   cl_raw_list_lock(ldata->host_alias_list);
+   cl::RawListLock alias_list_lock(ldata->host_alias_list);
    elem = cl_host_alias_list_get_first_elem(ldata->host_alias_list);
    while (elem) {
       if (strcmp(elem->alias_name, alias_name) == 0) {
@@ -2759,7 +2762,7 @@ int cl_com_remove_host_alias(char *alias_name) {
          CL_LOG_STR(CL_LOG_INFO, "aliased name       :", elem->alias_name);
 
          ret_val = cl_host_alias_list_remove_host(ldata->host_alias_list, elem, 0);
-         cl_raw_list_unlock(ldata->host_alias_list);
+         alias_list_lock.unlock();
          if (ret_val != CL_RETVAL_OK) {
             CL_LOG(CL_LOG_ERROR, "error removing host alias");
          }
@@ -2767,7 +2770,6 @@ int cl_com_remove_host_alias(char *alias_name) {
       }
       elem = cl_host_alias_list_get_next_elem(elem);
    }
-   cl_raw_list_unlock(ldata->host_alias_list);
    return CL_RETVAL_UNKNOWN;
 }
 
@@ -2974,6 +2976,10 @@ int cl_com_get_known_endpoint_port_from_name(char *unresolved_comp_host, const c
 }
 
 /** @brief The descriptors this handle is using
+ *
+ * cl_com_handle_list_mutex, the handle list and the connection list are held by scoped guards while the
+ * descriptors are collected.
+ *
  * @param handle the handle
  * @param fdArrayBack receives the array; the caller frees it
  * @param fdCountBack receives how many
@@ -2996,16 +3002,16 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, int **fdArrayBack, unsigned l
    *fdCountBack = 0;
 
    /* lock handle list mutex */
-   pthread_mutex_lock(&cl_com_handle_list_mutex);
+   ocs::uti::ScopedMutex handle_list_mutex_lock("cl_com_handle_list_mutex", &cl_com_handle_list_mutex);
 
    if (cl_com_handle_list == nullptr) {
-      pthread_mutex_unlock(&cl_com_handle_list_mutex);
+      handle_list_mutex_lock.unlock();
       CL_LOG(CL_LOG_ERROR, "cl_com_setup_commlib() not called");
       return CL_RETVAL_PARAMS;
    }
 
    /* first lock handle list */
-   cl_raw_list_lock(cl_com_handle_list);
+   cl::RawListLock handle_list_lock(cl_com_handle_list);
 
    if (handle->service_handler != nullptr) {
       if (cl_com_connection_get_fd(handle->service_handler, &handle_fd) == CL_RETVAL_OK) {
@@ -3015,15 +3021,12 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, int **fdArrayBack, unsigned l
       }
    }
 
-   cl_raw_list_lock(handle->connection_list);
+   cl::RawListLock connection_list_lock(handle->connection_list);
 
    fd_count += cl_raw_list_get_elem_count(handle->connection_list);
    if (fd_count > 0) {
       fd_array = (int *) sge_malloc(sizeof(int) * fd_count);
       if (fd_array == nullptr) {
-         cl_raw_list_unlock(handle->connection_list);
-         cl_raw_list_unlock(cl_com_handle_list);
-         pthread_mutex_unlock(&cl_com_handle_list_mutex);
          return CL_RETVAL_MALLOC;
       }
    }
@@ -3049,9 +3052,9 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, int **fdArrayBack, unsigned l
       }
       elem = cl_connection_list_get_next_elem(elem);
    }
-   cl_raw_list_unlock(handle->connection_list);
-   cl_raw_list_unlock(cl_com_handle_list);
-   pthread_mutex_unlock(&cl_com_handle_list_mutex);
+   connection_list_lock.unlock();
+   handle_list_lock.unlock();
+   handle_list_mutex_lock.unlock();
 
    if (fdArrayIndex == 0) {
       if (fd_array != nullptr) {
@@ -3180,7 +3183,8 @@ int cl_com_remove_allowed_host(cl_com_handle_t *handle, char *hostname) {
  *
  * In #CL_NO_THREAD mode this is the only thing that moves data - it has to be
  * called from the application's main loop. In #CL_RW_THREAD mode the commlib's
- * own threads do the work and this only waits.
+ * own threads do the work and this only waits. The messages ready mutex is held by a scoped guard only while
+ * the number of ready messages is checked, not during the wait.
  *
  * @param handle the handle
  * @param synchron block until something happens, rather than returning at once
@@ -3197,15 +3201,15 @@ int cl_commlib_trigger(cl_com_handle_t *handle, int synchron) {
          case CL_RW_THREAD: {
             int ret_val = CL_RETVAL_OK;
             /* application has nothing to do, wait for next message */
-            pthread_mutex_lock(handle->messages_ready_mutex);
+            ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
             if (handle->messages_ready_for_read == 0 && synchron == 1) {
                CL_LOG(CL_LOG_INFO, "NO MESSAGES to READ, WAITING ...");
-               pthread_mutex_unlock(handle->messages_ready_mutex);
+               messages_ready_lock.unlock();
                ret_val = cl_thread_wait_for_thread_condition(handle->app_condition,
                                                              handle->select_sec_timeout,
                                                              handle->select_usec_timeout);
             } else {
-               pthread_mutex_unlock(handle->messages_ready_mutex);
+               messages_ready_lock.unlock();
             }
             if (ret_val != CL_RETVAL_OK) {
                return ret_val;
@@ -3217,14 +3221,22 @@ int cl_commlib_trigger(cl_com_handle_t *handle, int synchron) {
    return CL_RETVAL_PARAMS;
 }
 
-/* this function looks for read/write/read_write ready external file descriptors
-   and calls their callback funcitons */
+/**
+ * @brief Call the callback functions of the external file descriptors that are ready
+ *
+ * The file descriptor list is locked by a scoped guard while it is walked; a descriptor whose callback fails is
+ * unregistered.
+ *
+ * @param handle the handle the descriptors belong to
+ * @param mode which readiness counts: reading, writing or both
+ * @return true if at least one callback was called successfully
+ */
 static bool cl_com_trigger_external_fds(cl_com_handle_t *handle, cl_select_method_t mode) {
    bool retval = false;
 
    if (handle->file_descriptor_list != nullptr) {
       cl_fd_list_elem_t *fd;
-      cl_raw_list_lock(handle->file_descriptor_list);
+      cl::RawListLock fd_list_lock(handle->file_descriptor_list);
       fd = cl_fd_list_get_first_elem(handle->file_descriptor_list);
       while (fd) {
          bool read = fd->data->read_ready;
@@ -3270,14 +3282,22 @@ static bool cl_com_trigger_external_fds(cl_com_handle_t *handle, cl_select_metho
          }
          fd = cl_fd_list_get_next_elem(fd);
       }
-      cl_raw_list_unlock(handle->file_descriptor_list);
    }
 
    return retval;
 }
 
-/* this function is used for no thread implementation and must be called
-   permanent to get data into the data structures and lists */
+/**
+ * @brief Do one round of the commlib work without commlib threads
+ *
+ * Used in CL_NO_THREAD mode, where it must be called permanently to get data into the data structures and
+ * lists: refreshes the caches, polls, reads and writes the connections and accepts new ones. The connection list
+ * is locked by a scoped guard while the connections are read and written.
+ *
+ * @param handle the handle
+ * @param synchron 1 to wait in poll() for the select timeout of the handle, else return at once
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a handle, else the result of the poll
+ */
 static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
    cl_connection_list_elem_t *elem = nullptr;
 
@@ -3331,7 +3351,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
    ignore_timeouts = cl_com_get_ignore_timeouts_flag();
 
    /* read / write messages */
-   cl_raw_list_lock(handle->connection_list);
+   cl::RawListLock connection_list_lock(handle->connection_list);
 
    elem = cl_connection_list_get_first_elem(handle->connection_list);
    while (elem) {
@@ -3555,7 +3575,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
       cl_raw_list_append_dechained_elem(handle->connection_list, elem->raw_elem);
    }
 
-   cl_raw_list_unlock(handle->connection_list);
+   connection_list_lock.unlock();
 
    /* look for read/write_ready external file descriptors and call their callback functions */
    cl_com_trigger_external_fds(handle, CL_RW_SELECT);
@@ -4432,6 +4452,15 @@ static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connec
    return return_value;
 }
 
+/**
+ * @brief Find a connection to close when the handle reached its maximum number of connections
+ *
+ * Depending on the close mode of the handle the oldest auto-close message connection is asked to close. The
+ * connection list is locked by a scoped guard during the check.
+ *
+ * @param handle the handle
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a handle
+ */
 static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
    cl_connection_list_elem_t *elem = nullptr;
 
@@ -4443,7 +4472,7 @@ static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
    if (handle->max_con_close_mode != CL_ON_MAX_COUNT_OFF) {
 
       /* first lock the connection list */
-      cl_raw_list_lock(handle->connection_list);
+      cl::RawListLock connection_list_lock(handle->connection_list);
 
       /* check if we exceed the max. connection count */
       if (cl_raw_list_get_elem_count(handle->connection_list) >= handle->max_open_connections) {
@@ -4536,11 +4565,21 @@ static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
             CL_LOG(CL_LOG_ERROR, "new connections enabled again");
          }
       }
-      cl_raw_list_unlock(handle->connection_list);
    }
    return CL_RETVAL_OK;
 }
 
+/**
+ * @brief Send the queued debug messages to the connected debug clients (`qping -dump`)
+ *
+ * The connection list is locked by a scoped guard if @p lock_list is set; the debug message list and the send
+ * message lists are held by guards only around the regions that use them. Without a connected debug client the
+ * debug message creation is turned off.
+ *
+ * @param handle the handle
+ * @param lock_list whether to lock the connection list; false if the caller holds its lock
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS, CL_RETVAL_DEBUG_CLIENTS_NOT_ENABLED or CL_RETVAL_UNKNOWN
+ */
 static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_list) {
 
    cl_connection_list_elem_t *elem = nullptr;
@@ -4566,18 +4605,16 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_li
       return CL_RETVAL_UNKNOWN;
    }
 
-   if (lock_list) {
-      cl_raw_list_lock(handle->connection_list);
-   }
+   cl::RawListLock connection_list_lock(handle->connection_list, lock_list);
 
-   cl_raw_list_lock(handle->debug_client_setup->dc_debug_list);
+   cl::RawListLock debug_list_lock(handle->debug_client_setup->dc_debug_list);
    CL_LOG_INT(CL_LOG_INFO, "elements to flush:",
               (int) cl_raw_list_get_elem_count(handle->debug_client_setup->dc_debug_list));
-   cl_raw_list_unlock(handle->debug_client_setup->dc_debug_list);
+   debug_list_lock.unlock();
 
    while (!list_empty) {
       log_string = nullptr;
-      cl_raw_list_lock(handle->debug_client_setup->dc_debug_list);
+      debug_list_lock.lock();
       string_elem = cl_string_list_get_first_elem(handle->debug_client_setup->dc_debug_list);
       if (string_elem != nullptr) {
          cl_raw_list_remove_elem(handle->debug_client_setup->dc_debug_list, string_elem->raw_elem);
@@ -4587,7 +4624,7 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_li
       } else {
          list_empty = true;
       }
-      cl_raw_list_unlock(handle->debug_client_setup->dc_debug_list);
+      debug_list_lock.unlock();
 
       if (log_string != nullptr) {
          elem = cl_connection_list_get_first_elem(handle->connection_list);
@@ -4605,7 +4642,7 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_li
                                         connection->remote->comp_name,
                                         (int) connection->remote->comp_id);
 
-                     cl_raw_list_lock(connection->send_message_list);
+                     cl::RawListLock send_list_lock(connection->send_message_list);
 
                      cl_com_setup_message(&message,
                                           connection,
@@ -4615,7 +4652,7 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_li
                                           0,
                                           0);
                      cl_message_list_append_send(connection, message, 0);
-                     cl_raw_list_unlock(connection->send_message_list);
+                     send_list_lock.unlock();
                      flushed_client = true;
                   }
                }
@@ -4631,15 +4668,15 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_li
       /* no connected debug clients, turn off debug message flushing */
       CL_LOG(CL_LOG_ERROR, "disable debug client message creation");
       handle->debug_client_setup->dc_mode = CL_DEBUG_CLIENT_OFF;
-      pthread_mutex_lock(&cl_com_debug_client_callback_func_mutex);
+      ocs::uti::ScopedMutex callback_func_lock("cl_com_debug_client_callback_func_mutex",
+                                               &cl_com_debug_client_callback_func_mutex);
       if (cl_com_debug_client_callback_func != nullptr) {
          cl_com_debug_client_callback_func(0, handle->debug_client_setup->dc_app_log_level);
       }
-      pthread_mutex_unlock(&cl_com_debug_client_callback_func_mutex);
    }
 
    if (lock_list) {
-      cl_raw_list_unlock(handle->connection_list);
+      connection_list_lock.unlock();
    }
 
    if (flushed_client) {
@@ -4675,7 +4712,7 @@ int cl_com_get_actual_statistic_data(cl_com_handle_t *handle, cl_com_handle_stat
       return CL_RETVAL_MALLOC;
    }
 
-   cl_raw_list_lock(handle->connection_list);
+   cl::RawListLock connection_list_lock(handle->connection_list);
    if ((ret_val = cl_commlib_calculate_statistic(handle, true, 0)) == CL_RETVAL_OK) {
       memcpy(*statistics, handle->statistic, sizeof(cl_com_handle_statistic_t));
       (*statistics)->application_info = nullptr;
@@ -4685,7 +4722,7 @@ int cl_com_get_actual_statistic_data(cl_com_handle_t *handle, cl_com_handle_stat
          (*statistics)->application_info = strdup("not available");
       }
    }
-   cl_raw_list_unlock(handle->connection_list);
+   connection_list_lock.unlock();
 
    if ((*statistics)->application_info == nullptr) {
       cl_com_free_handle_statistic(statistics);
@@ -4695,6 +4732,14 @@ int cl_com_get_actual_statistic_data(cl_com_handle_t *handle, cl_com_handle_stat
    return ret_val;
 }
 
+/**
+ * @brief Remove an external file descriptor from the file descriptor list of a handle
+ *
+ * @param handle the handle
+ * @param fd the descriptor
+ * @param lock non zero to lock the list (by a scoped guard); 0 if the caller holds its lock
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS if the descriptor is not registered, else the error of the unregister
+ */
 static int cl_commlib_external_fd_unregister(cl_com_handle_t *handle, int fd, int lock) {
    int ret_val = CL_RETVAL_PARAMS;
    cl_fd_list_elem_t *elem = nullptr;
@@ -4703,9 +4748,7 @@ static int cl_commlib_external_fd_unregister(cl_com_handle_t *handle, int fd, in
       return CL_RETVAL_PARAMS;
    }
 
-   if (lock != 0) {
-      cl_raw_list_lock(handle->file_descriptor_list);
-   }
+   cl::RawListLock fd_list_lock(handle->file_descriptor_list, lock != 0);
 
    elem = cl_fd_list_get_first_elem(handle->file_descriptor_list);
 
@@ -4718,7 +4761,7 @@ static int cl_commlib_external_fd_unregister(cl_com_handle_t *handle, int fd, in
       elem = cl_fd_list_get_next_elem(elem);
    }
    if (lock != 0) {
-      cl_raw_list_unlock(handle->file_descriptor_list);
+      fd_list_lock.unlock();
    }
 
    return ret_val;
@@ -4728,6 +4771,9 @@ static int cl_commlib_external_fd_unregister(cl_com_handle_t *handle, int fd, in
  *
  * Saves the application from running a second event loop beside the
  * commlib's.
+ *
+ * The connection list, cl_com_external_fd_list_setup_mutex and the file descriptor list are held by scoped guards
+ * one after the other; the setup mutex is released on a failed list setup too.
  *
  * @param handle the handle
  * @param fd the descriptor
@@ -4757,26 +4803,26 @@ int cl_com_external_fd_register(cl_com_handle_t *handle,
       return CL_RETVAL_DUP_SOCKET_FD_ERROR;
    }
 
-   cl_raw_list_lock(handle->connection_list);
+   cl::RawListLock connection_list_lock(handle->connection_list);
    con_elem = cl_connection_list_get_first_elem(handle->connection_list);
    while (con_elem) {
       cl_com_connection_get_fd(con_elem->connection, &con_fd);
       if (fd == con_fd) {
-         cl_raw_list_unlock(handle->connection_list);
          return CL_RETVAL_DUP_SOCKET_FD_ERROR;
       }
       con_elem = cl_connection_list_get_next_elem(con_elem);
    }
-   cl_raw_list_unlock(handle->connection_list);
+   connection_list_lock.unlock();
 
-   pthread_mutex_lock(&cl_com_external_fd_list_setup_mutex);
+   ocs::uti::ScopedMutex fd_list_setup_lock("cl_com_external_fd_list_setup_mutex",
+                                            &cl_com_external_fd_list_setup_mutex);
    if (handle->file_descriptor_list == nullptr) {
       if ((ret_val = cl_fd_list_setup(&(handle->file_descriptor_list), "external file descriptor list")) !=
           CL_RETVAL_OK) {
          return ret_val;
       }
    }
-   pthread_mutex_unlock(&cl_com_external_fd_list_setup_mutex);
+   fd_list_setup_lock.unlock();
 
    new_fd = (cl_com_fd_data_t *) sge_malloc(sizeof(cl_com_fd_data_t));
    if (new_fd == nullptr) {
@@ -4794,13 +4840,12 @@ int cl_com_external_fd_register(cl_com_handle_t *handle,
 
    /* if the fd already extists, delete it */
 
-   cl_raw_list_lock(handle->file_descriptor_list);
+   cl::RawListLock fd_list_lock(handle->file_descriptor_list);
    if (cl_commlib_external_fd_unregister(handle, fd, 0) == CL_RETVAL_OK) {
       CL_LOG(CL_LOG_WARNING, "fd was already registered, will be overwritten with the new one");
    }
 
    ret_val = cl_fd_list_register_fd(handle->file_descriptor_list, new_fd, 0);
-   cl_raw_list_unlock(handle->file_descriptor_list);
 
    return ret_val;
 }
@@ -4827,7 +4872,7 @@ int cl_com_external_fd_set_write_ready(cl_com_handle_t *handle, int fd) {
       return CL_RETVAL_PARAMS;
    }
 
-   cl_raw_list_lock(handle->file_descriptor_list);
+   cl::RawListLock fd_list_lock(handle->file_descriptor_list);
    elem = cl_fd_list_get_first_elem(handle->file_descriptor_list);
 
    while (elem) {
@@ -4840,8 +4885,6 @@ int cl_com_external_fd_set_write_ready(cl_com_handle_t *handle, int fd) {
       elem = cl_fd_list_get_next_elem(elem);
    }
 
-   cl_raw_list_unlock(handle->file_descriptor_list);
-
    return ret_val;
 }
 
@@ -4850,9 +4893,9 @@ int cl_com_external_fd_set_write_ready(cl_com_handle_t *handle, int fd) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_set_application_debug_client_callback_func(cl_app_debug_client_func_t debug_client_callback_func) {
-   pthread_mutex_lock(&cl_com_debug_client_callback_func_mutex);
+   ocs::uti::ScopedMutex callback_func_lock("cl_com_debug_client_callback_func_mutex",
+                                            &cl_com_debug_client_callback_func_mutex);
    cl_com_debug_client_callback_func = *debug_client_callback_func;
-   pthread_mutex_unlock(&cl_com_debug_client_callback_func_mutex);
    return CL_RETVAL_OK;
 }
 
@@ -4949,6 +4992,8 @@ int cl_com_application_debug(cl_com_handle_t *handle, const char *message) {
  * Lets a long running service pick up a replaced certificate without a
  * restart.
  *
+ * The connection list of the handle is locked by a scoped guard while the context is checked and replaced.
+ *
  * @param handle the handle
  * @param was_renewed set true when the context was rebuilt
  * @param error_dstr receives the reason when it could not be
@@ -4961,7 +5006,7 @@ int cl_commlib_check_refresh_server_context(cl_com_handle_t *handle, bool &was_r
 
    // We lock the connection list.
    // This should ensure that the openssl context will not be accessed (when creating new connections).
-   cl_raw_list_lock(handle->connection_list);
+   cl::RawListLock connection_list_lock(handle->connection_list);
 
    if (handle != nullptr && handle->ssl_server_context != nullptr) {
       if (handle->ssl_server_context->certificate_recreate_required()) {
@@ -4991,12 +5036,23 @@ int cl_commlib_check_refresh_server_context(cl_com_handle_t *handle, bool &was_r
    }
 
    // Now the handle can be used again to work on connections.
-   cl_raw_list_unlock(handle->connection_list);
+   connection_list_lock.unlock();
 
    DRETURN(ret_val);
 }
 #endif
 
+/**
+ * @brief Update the statistics of a handle, at most once a second unless forced
+ *
+ * The connection list is locked by a scoped guard if @p lock_list is set, cl_com_application_mutex while the
+ * status function of the application is called.
+ *
+ * @param handle the handle
+ * @param force_update update even if the last update is less than a second ago
+ * @param lock_list whether to lock the connection list; false if the caller holds its lock
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a handle
+ */
 static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_update, bool lock_list) {
    cl_connection_list_elem_t *elem = nullptr;
    struct timeval now;
@@ -5030,9 +5086,7 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_up
       }
    }
 
-   if (lock_list) {
-      cl_raw_list_lock(handle->connection_list);
-   }
+   cl::RawListLock connection_list_lock(handle->connection_list, lock_list);
    gettimeofday(&now, nullptr);  /* right after getting the lock */
 
    handle->last_statistic_update_time.tv_sec = now.tv_sec;
@@ -5047,7 +5101,7 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_up
    handle->statistic->last_update.tv_usec = now.tv_usec;
 
    /* get application status */
-   pthread_mutex_lock(&cl_com_application_mutex);
+   ocs::uti::ScopedMutex application_mutex_lock("cl_com_application_mutex", &cl_com_application_mutex);
    handle->statistic->application_status = 99999;
    if (cl_com_application_status_func != nullptr) {
       if (handle->statistic->application_info != nullptr) {
@@ -5055,7 +5109,7 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_up
       }
       handle->statistic->application_status = cl_com_application_status_func(&(handle->statistic->application_info));
    }
-   pthread_mutex_unlock(&cl_com_application_mutex);
+   application_mutex_lock.unlock();
 
    con_per_second = handle->statistic->new_connections / handle_time_range;
 
@@ -5157,7 +5211,7 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_up
    handle->statistic->real_bytes_received = 0;
 
    if (lock_list) {
-      cl_raw_list_unlock(handle->connection_list);
+      connection_list_lock.unlock();
    }
    return CL_RETVAL_OK;
 }
