@@ -82,3 +82,7 @@ cl_connection_list_elem_t *cl_connection_list_get_next_elem(cl_connection_list_e
 cl_connection_list_elem_t *cl_connection_list_get_last_elem(cl_connection_list_elem_t *elem);
 
 char *cl_create_endpoint_string(cl_com_endpoint_t *endpoint);
+
+bool ocs_connection_list_hash_store(cl_raw_list_t *list_p, const cl_connection_list_elem_t *elem);
+
+void ocs_connection_list_hash_delete(cl_raw_list_t *list_p, const cl_connection_list_elem_t *elem);

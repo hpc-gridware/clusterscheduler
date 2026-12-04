@@ -57,6 +57,17 @@
  * returned the error, so a caller could not tell that the list no longer references the connection.
  * OPENCON-05 makes the unlock fail the way OPENCON-04 does, through the key release function of the hash
  * table, which sge_htable_delete() calls while the list is locked.
+ *
+ * CS-3347, hash table of the connection list: sge_htable_store() replaces an entry with the same key without
+ * a word. The key of an endpoint concatenated address, name and id without a separator, so different
+ * endpoints could share it ("execd1" with id 2 and "execd" with id 12 on one host); then the second
+ * connection replaced the first one's entry, and lookups returned the wrong connection (OPENCON-06). Adding
+ * a second connection to an endpoint that is in the hash table already replaced the entry as well
+ * (OPENCON-07). Removing a connection that is not in the hash table, but whose endpoint is, removed the other
+ * connection's list element and freed it (OPENCON-08), and cl_connection_list_destroy_connections_to_close()
+ * deleted the other connection's hash entry when it closed such a connection (OPENCON-09). Without the fix,
+ * OPENCON-06 to OPENCON-08 leave elements in their lists, which cl_connection_list_cleanup() does not free,
+ * so a failing run leaks them.
  */
 
 #include <cstdio>
@@ -68,6 +79,7 @@
 #include <netinet/in.h>
 #include <pthread.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #include "comm/cl_commlib.h"
@@ -669,6 +681,302 @@ test_remove_unlock_fails() {
    }
 }
 
+/** @brief Create a connection object that holds only a remote endpoint, which is all the list functions read
+ * @param name component name of the remote endpoint
+ * @param id component id of the remote endpoint
+ * @param s_addr address of the remote endpoint in network byte order
+ * @return the connection, released with ocs_test_free_bare_connection(), or nullptr
+ */
+static cl_com_connection_t *
+ocs_test_create_bare_connection(const char *name, unsigned long id, in_addr_t s_addr) {
+   auto *connection = static_cast<cl_com_connection_t *>(calloc(1, sizeof(cl_com_connection_t)));
+   if (connection == nullptr) {
+      return nullptr;
+   }
+   struct in_addr in_addr{};
+   in_addr.s_addr = s_addr;
+   connection->remote = cl_com_create_endpoint("localhost", name, id, &in_addr);
+   if (connection->remote == nullptr) {
+      free(connection);
+      return nullptr;
+   }
+   return connection;
+}
+
+/** @brief Release a connection made by ocs_test_create_bare_connection()
+ * @param connection the connection, set to nullptr
+ * @return nothing
+ */
+static void
+ocs_test_free_bare_connection(cl_com_connection_t **connection) {
+   if (*connection != nullptr) {
+      cl_com_free_endpoint(&(*connection)->remote);
+      free(*connection);
+      *connection = nullptr;
+   }
+}
+
+/** @brief The list element the hash table of a connection list holds for an endpoint
+ * @param list the connection list
+ * @param endpoint the endpoint
+ * @return the element, or nullptr if the hash table has no entry for the endpoint's key
+ */
+static const cl_connection_list_elem_t *
+ocs_test_hashed_elem(cl_raw_list_t *list, const cl_com_endpoint_t *endpoint) {
+   const auto *ldata = static_cast<cl_connection_list_data_t *>(list->list_data);
+   const void *found = nullptr;
+   if (sge_htable_lookup(ldata->r_ht, endpoint->hash_id, &found) != True) {
+      return nullptr;
+   }
+   return static_cast<const cl_connection_list_elem_t *>(found);
+}
+
+/** @brief The list element of a connection, searched without the hash table
+ * @param list the connection list
+ * @param connection the connection
+ * @return the element, or nullptr if the connection is not in the list
+ */
+static cl_connection_list_elem_t *
+ocs_test_list_elem(cl_raw_list_t *list, const cl_com_connection_t *connection) {
+   for (auto *elem = cl_connection_list_get_first_elem(list); elem != nullptr;
+        elem = cl_connection_list_get_next_elem(elem)) {
+      if (elem->connection == connection) {
+         return elem;
+      }
+   }
+   return nullptr;
+}
+
+/**
+ * @brief Different endpoints get different hash keys, and the connection list finds each connection (CS-3347)
+ * @return nothing; CHECK records the results
+ */
+static void
+test_hash_key_unique() {
+   printf("\n--- OPENCON: different endpoints whose parts concatenate to the same text ---\n");
+
+   // without a separator both pairs gave the same key: "<addr>execd12" and "123x4"
+   const in_addr_t loopback = htonl(INADDR_LOOPBACK);
+   cl_com_connection_t *first = ocs_test_create_bare_connection("execd1", 2, loopback);
+   cl_com_connection_t *second = ocs_test_create_bare_connection("execd", 12, loopback);
+   cl_com_connection_t *third = ocs_test_create_bare_connection("3x", 4, 12);
+   cl_com_connection_t *fourth = ocs_test_create_bare_connection("23x", 4, 1);
+   cl_raw_list_t *list = nullptr;
+   const bool prepared = first != nullptr && second != nullptr && third != nullptr && fourth != nullptr &&
+                         cl_connection_list_setup(&list, "test connection list", 1, true) == CL_RETVAL_OK;
+   CHECK(51, "OPENCON: four connections and a connection list with a hash table are prepared", prepared);
+
+   if (prepared) {
+      printf("   keys: \"%s\" \"%s\" \"%s\" \"%s\"\n", first->remote->hash_id, second->remote->hash_id,
+             third->remote->hash_id, fourth->remote->hash_id);
+      CHECK(52, "OPENCON: execd1/2 and execd/12 on one host get different keys",
+            strcmp(first->remote->hash_id, second->remote->hash_id) != 0);
+      CHECK(53, "OPENCON: 3x/4 on address 12 and 23x/4 on address 1 get different keys",
+            strcmp(third->remote->hash_id, fourth->remote->hash_id) != 0);
+
+      const int ret_first = cl_connection_list_append_connection(list, first, 1);
+      const int ret_second = cl_connection_list_append_connection(list, second, 1);
+      const cl_connection_list_elem_t *found_first = cl_connection_list_get_elem_endpoint(list, first->remote);
+      const cl_connection_list_elem_t *found_second = cl_connection_list_get_elem_endpoint(list, second->remote);
+      printf("   adds returned %s and %s\n", cl_get_error_text(ret_first), cl_get_error_text(ret_second));
+
+      CHECK(54, "OPENCON: both connections are added", ret_first == CL_RETVAL_OK && ret_second == CL_RETVAL_OK);
+      CHECK(55, "OPENCON: the lookup of execd1/2 finds its own connection",
+            found_first != nullptr && found_first->connection == first);
+      CHECK(56, "OPENCON: the lookup of execd/12 finds its own connection",
+            found_second != nullptr && found_second->connection == second);
+
+      // remove by pointer: an element the list still holds after the remove is released by the list cleanup
+      if (ret_first == CL_RETVAL_OK) {
+         cl_connection_list_remove_connection(list, first, 1);
+      }
+      if (ret_second == CL_RETVAL_OK) {
+         cl_connection_list_remove_connection(list, second, 1);
+      }
+   }
+
+   if (list != nullptr) {
+      cl_connection_list_cleanup(&list);
+   }
+   ocs_test_free_bare_connection(&first);
+   ocs_test_free_bare_connection(&second);
+   ocs_test_free_bare_connection(&third);
+   ocs_test_free_bare_connection(&fourth);
+}
+
+/**
+ * @brief A second connection to an endpoint in the hash table is not added, the first stays found (CS-3347)
+ * @return nothing; CHECK records the results
+ */
+static void
+test_hash_store_duplicate() {
+   printf("\n--- OPENCON: a second connection to an endpoint that is in the hash table already ---\n");
+
+   const in_addr_t loopback = htonl(INADDR_LOOPBACK);
+   cl_com_connection_t *first = ocs_test_create_bare_connection("server", 1, loopback);
+   cl_com_connection_t *second = ocs_test_create_bare_connection("server", 1, loopback);
+   cl_raw_list_t *list = nullptr;
+   bool prepared = first != nullptr && second != nullptr &&
+                   cl_connection_list_setup(&list, "test connection list", 1, true) == CL_RETVAL_OK;
+   prepared = prepared && cl_connection_list_append_connection(list, first, 1) == CL_RETVAL_OK;
+   CHECK(61, "OPENCON: a connection is in a connection list with a hash table", prepared);
+
+   if (prepared) {
+      const int ret = cl_connection_list_append_connection(list, second, 1);
+      const unsigned long in_list = cl_raw_list_get_elem_count(list);
+      const cl_connection_list_elem_t *hashed = ocs_test_hashed_elem(list, first->remote);
+      printf("   the second add returned %s, %lu connections in the list\n", cl_get_error_text(ret), in_list);
+
+      CHECK(62, "OPENCON: the second add returns CL_RETVAL_ENDPOINT_NOT_UNIQUE", ret == CL_RETVAL_ENDPOINT_NOT_UNIQUE);
+      CHECK(63, "OPENCON: the second connection is not in the list", ocs_test_list_elem(list, second) == nullptr);
+      CHECK(64, "OPENCON: the list holds one connection", in_list == 1);
+      CHECK(65, "OPENCON: the hash table still finds the first connection",
+            hashed != nullptr && hashed->connection == first);
+
+      cl_connection_list_remove_connection(list, first, 1);
+      if (ret == CL_RETVAL_OK) {
+         cl_connection_list_remove_connection(list, second, 1);
+      }
+   }
+
+   if (list != nullptr) {
+      cl_connection_list_cleanup(&list);
+   }
+   ocs_test_free_bare_connection(&first);
+   ocs_test_free_bare_connection(&second);
+}
+
+/**
+ * @brief Removing a connection that is not in the hash table leaves the connection that is (CS-3347)
+ * @return nothing; CHECK records the results
+ */
+static void
+test_remove_unhashed() {
+   printf("\n--- OPENCON: remove a connection whose endpoint the hash table holds for another connection ---\n");
+
+   const in_addr_t loopback = htonl(INADDR_LOOPBACK);
+   cl_com_connection_t *hashed_con = ocs_test_create_bare_connection("server", 1, loopback);
+   cl_com_connection_t *unhashed_con = ocs_test_create_bare_connection("server", 1, loopback);
+   cl_raw_list_t *list = nullptr;
+   bool prepared = hashed_con != nullptr && unhashed_con != nullptr &&
+                   cl_connection_list_setup(&list, "test connection list", 1, true) == CL_RETVAL_OK;
+   prepared = prepared && cl_connection_list_append_connection(list, hashed_con, 1) == CL_RETVAL_OK;
+   if (prepared) {
+      // an accepted connection is added before its endpoint is known; this one stays out of the hash table
+      cl_com_endpoint_t *remote = unhashed_con->remote;
+      unhashed_con->remote = nullptr;
+      prepared = cl_connection_list_append_connection(list, unhashed_con, 1) == CL_RETVAL_OK;
+      unhashed_con->remote = remote;
+   }
+   CHECK(71, "OPENCON: a hashed and an unhashed connection to one endpoint are in a connection list", prepared);
+
+   if (prepared) {
+      const cl_connection_list_elem_t *hashed_elem = ocs_test_list_elem(list, hashed_con);
+      const int ret = cl_connection_list_remove_connection(list, unhashed_con, 1);
+      const cl_connection_list_elem_t *hashed = ocs_test_hashed_elem(list, hashed_con->remote);
+      const bool hashed_in_list = ocs_test_list_elem(list, hashed_con) == hashed_elem && hashed_elem != nullptr;
+      const bool unhashed_in_list = ocs_test_list_elem(list, unhashed_con) != nullptr;
+      printf("   the remove returned %s, hashed connection in list: %s, unhashed connection in list: %s\n",
+             cl_get_error_text(ret), hashed_in_list ? "yes" : "no", unhashed_in_list ? "yes" : "no");
+
+      CHECK(72, "OPENCON: the remove returns CL_RETVAL_OK", ret == CL_RETVAL_OK);
+      CHECK(73, "OPENCON: the unhashed connection is no longer in the list", !unhashed_in_list);
+      CHECK(74, "OPENCON: the hashed connection keeps its list element", hashed_in_list);
+      CHECK(75, "OPENCON: the hash table still finds the hashed connection",
+            hashed != nullptr && hashed == hashed_elem);
+
+      if (hashed_in_list) {
+         cl_connection_list_remove_connection(list, hashed_con, 1);
+      }
+      if (unhashed_in_list) {
+         cl_connection_list_remove_connection(list, unhashed_con, 1);
+      }
+   }
+
+   if (list != nullptr) {
+      cl_connection_list_cleanup(&list);
+   }
+   ocs_test_free_bare_connection(&hashed_con);
+   ocs_test_free_bare_connection(&unhashed_con);
+}
+
+/**
+ * @brief Destroying a closed connection that is not in the hash table keeps the other connection's hash entry
+ *        (CS-3347)
+ * @return nothing; CHECK records the results
+ */
+static void
+test_destroy_unhashed() {
+   printf("\n--- OPENCON: destroy a closed connection whose endpoint the hash table holds for another one ---\n");
+
+   int error = CL_RETVAL_OK;
+   cl_com_handle_t *handle = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, true, 0, CL_TCP_DEFAULT,
+                                                  "server", 1, 1, 0);
+   CHECK(81, "OPENCON: a handle is created", handle != nullptr);
+   if (handle == nullptr) {
+      return;
+   }
+
+   struct in_addr in_addr{};
+   in_addr.s_addr = htonl(INADDR_LOOPBACK);
+   cl_com_connection_t *alive = nullptr;
+   cl_com_connection_t *closed = nullptr;
+   bool prepared = cl_com_setup_connection(handle, &alive) == CL_RETVAL_OK &&
+                   cl_com_setup_connection(handle, &closed) == CL_RETVAL_OK;
+   if (prepared) {
+      // a working connection, far from any timeout
+      alive->remote = cl_com_create_endpoint("localhost", "client", 1, &in_addr);
+      alive->connection_state = CL_CONNECTED;
+      alive->connection_sub_state = CL_COM_WORK;
+      gettimeofday(&alive->last_transfer_time, nullptr);
+      alive->handler = handle;
+      prepared = alive->remote != nullptr &&
+                 cl_connection_list_append_connection(handle->connection_list, alive, 1) == CL_RETVAL_OK;
+   }
+   if (prepared) {
+      // an accepted connection that was refused before it got into the hash table, its shutdown done
+      prepared = cl_connection_list_append_connection(handle->connection_list, closed, 1) == CL_RETVAL_OK;
+      if (prepared) {
+         closed->remote = cl_com_create_endpoint("localhost", "client", 1, &in_addr);
+         closed->connection_state = CL_CLOSING;
+         closed->connection_sub_state = CL_COM_SHUTDOWN_DONE;
+         closed->handler = handle;
+         closed = nullptr; // the list owns it now
+      }
+   }
+   CHECK(82, "OPENCON: a working hashed and a closed unhashed connection to one endpoint are in the list", prepared);
+
+   if (prepared) {
+      cl_connection_list_destroy_connections_to_close(handle);
+
+      const unsigned long in_list = cl_raw_list_get_elem_count(handle->connection_list);
+      const cl_connection_list_elem_t *alive_elem = ocs_test_list_elem(handle->connection_list, alive);
+      const cl_connection_list_elem_t *hashed = ocs_test_hashed_elem(handle->connection_list, alive->remote);
+      printf("   %lu connections in the list, hash entry of the endpoint: %s\n", in_list,
+             hashed == nullptr ? "none" : (hashed == alive_elem ? "the working connection" : "another element"));
+
+      CHECK(83, "OPENCON: the closed connection was destroyed, the working one is left", in_list == 1 &&
+            alive_elem != nullptr);
+      CHECK(84, "OPENCON: the hash table still finds the working connection",
+            hashed != nullptr && hashed == alive_elem);
+      CHECK(85, "OPENCON: the lookup of the endpoint finds the working connection",
+            cl_connection_list_get_elem_endpoint(handle->connection_list, alive->remote) == alive_elem);
+
+      if (alive_elem != nullptr && cl_connection_list_remove_connection(handle->connection_list, alive, 1) ==
+                                   CL_RETVAL_OK) {
+         cl_com_close_connection(&alive);
+      }
+      alive = nullptr; // else the handle shutdown closes it
+   }
+   if (alive != nullptr) {
+      cl_com_close_connection(&alive);
+   }
+   if (closed != nullptr) {
+      cl_com_close_connection(&closed);
+   }
+   CHECK(86, "OPENCON: the handle shuts down", cl_commlib_shutdown_handle(handle, false) == CL_RETVAL_OK);
+}
+
 /**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
@@ -728,6 +1036,33 @@ int main(int argc, char *argv[]) {
        "the remove returns CL_RETVAL_OK, logs the unlock error, and the connection is neither in the list nor in "
        "the hash table",
        {}, {41, 42, 43, 44, 45, 46}, test_remove_unlock_fails},
+      {"OPENCON-06", "different endpoints get different hash keys (CS-3347)",
+       "cl_create_endpoint_string() separates address, name and id, so that endpoints whose parts concatenate to "
+       "the same text do not share a key of the connection list's hash table",
+       {"create endpoints execd1/2 and execd/12 on one host, and 3x/4 on address 12 and 23x/4 on address 1",
+        "add the first pair to a connection list with a hash table and look both up"},
+       "the keys differ, both adds succeed and each lookup finds its own connection",
+       {}, {51, 52, 53, 54, 55, 56}, test_hash_key_unique},
+      {"OPENCON-07", "a second connection to an endpoint in the hash table is not added (CS-3347)",
+       "cl_connection_list_append_connection() refuses a connection whose endpoint key the hash table holds for "
+       "another connection instead of replacing that entry",
+       {"add a connection to a connection list with a hash table", "add a second connection to the same endpoint"},
+       "the second add returns CL_RETVAL_ENDPOINT_NOT_UNIQUE and changes nothing, the hash table finds the first",
+       {}, {61, 62, 63, 64, 65}, test_hash_store_duplicate},
+      {"OPENCON-08", "removing a connection that is not in the hash table (CS-3347)",
+       "cl_connection_list_remove_connection() removes the given connection, also when the hash table holds its "
+       "endpoint for another connection, and leaves that connection and its hash entry alone",
+       {"add a connection with a hashed endpoint and a second one to the same endpoint that is not hashed",
+        "remove the second connection"},
+       "the remove returns CL_RETVAL_OK, the second connection is gone, the first is in list and hash table",
+       {}, {71, 72, 73, 74, 75}, test_remove_unhashed},
+      {"OPENCON-09", "destroying a closed connection that is not in the hash table (CS-3347)",
+       "cl_connection_list_destroy_connections_to_close() deletes the hash entry of a destroyed connection only "
+       "if the entry is that connection's",
+       {"put a working hashed connection and a closed unhashed connection to the same endpoint into the "
+        "connection list of a handle", "destroy the connections to close"},
+       "the closed connection is gone, the hash table and the lookup still find the working connection",
+       {}, {81, 82, 83, 84, 85, 86}, test_destroy_unhashed},
    });
 
    cl_com_cleanup_commlib();
