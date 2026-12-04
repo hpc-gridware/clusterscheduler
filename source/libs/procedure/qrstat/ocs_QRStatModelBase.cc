@@ -35,44 +35,39 @@
 #include "gdi/ocs_gdi_Client.h"
 
 #include "qrstat/ocs_QRStatModelBase.h"
-#include "qrstat/ocs_QRStatParameterClient.h"
 #include "sgeobj/sge_answer.h"
 
 /** @brief The advance reservation fields the report needs
  *
- * Which fields those are depends on the parameters - a summary needs far
- * fewer than a full listing.
+ * Exactly the fields QRStatController::process_request() reads, which depend
+ * on the parameters, not on the output format: the views render only what the
+ * controller hands them.
+ *
+ * - always: id, name, owner, state, start and end time, duration;
+ * - with `-explain` or a full listing (`-ar`): the reserved queue instances,
+ *   whose messages are printed; kept whole, the controller reads only
+ *   QU_message_list of each;
+ * - for a full listing: the fields of the detail block.
+ *
+ * Read by nothing: AR_reserved_hosts, AR_verify, AR_resource_utilization,
+ * AR_queue_list and AR_type.
  *
  * @param parameter the parsed parameters
  * @return the selection
  */
 ocs::tom::What<ocs::tom::AR> ocs::QRStatModelBase::get_ar_what(QRStatParameter& parameter) {
-   // Core attributes
-   auto what = ocs::tom::what<AR_id, AR_name, AR_owner, AR_start_time, AR_end_time, AR_duration, AR_state,
-                              AR_reserved_queues, AR_reserved_hosts>();
+   auto what = ocs::tom::what<AR_id, AR_name, AR_owner, AR_start_time, AR_end_time, AR_duration, AR_state>();
 
-   // for XML or JSON output
-   if (parameter.get_output_format() != QRStatParameterClient::OutputFormat::PLAIN) {
-      what = std::move(what).merge(
-         ocs::tom::what<AR_account, AR_project, AR_owner, AR_group, AR_submission_time, AR_verify,
-                        AR_error_handling, AR_checkpoint_name, AR_resource_list, AR_resource_utilization,
-                        AR_queue_list, AR_granted_slots, AR_mail_options, AR_mail_list, AR_pe, AR_pe_range,
-                        AR_allocation_rule, AR_acl_list, AR_xacl_list, AR_type>());
+   if (parameter.is_explain() || !parameter.is_summary()) {
+      what = std::move(what).merge(ocs::tom::what<AR_reserved_queues>());
    }
 
-   // required for full AR output
    if (!parameter.is_summary()) {
       what = std::move(what).merge(
-         ocs::tom::what<AR_account, AR_project, AR_owner, AR_group, AR_submission_time, AR_verify,
-                        AR_error_handling, AR_checkpoint_name, AR_resource_list, AR_resource_utilization,
-                        AR_queue_list, AR_granted_slots, AR_mail_options, AR_mail_list, AR_pe, AR_pe_range,
-                        AR_allocation_rule, AR_master_queue_list, AR_acl_list, AR_xacl_list, AR_type,
-                        AR_reserved_queues, AR_reserved_hosts, AR_binding, AR_granted_resources_list>());
-   }
-
-   // required for -explain
-   if (parameter.is_explain()) {
-      what = std::move(what).merge(ocs::tom::what<AR_error_handling>());
+         ocs::tom::what<AR_submission_time, AR_group, AR_account, AR_project, AR_binding, AR_resource_list,
+                        AR_error_handling, AR_granted_resources_list, AR_granted_slots, AR_pe, AR_pe_range,
+                        AR_allocation_rule, AR_master_queue_list, AR_checkpoint_name, AR_mail_options,
+                        AR_mail_list, AR_acl_list, AR_xacl_list>());
    }
    return what;
 }

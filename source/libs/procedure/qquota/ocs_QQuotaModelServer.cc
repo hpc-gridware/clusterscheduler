@@ -41,6 +41,15 @@
  * lSelect() gave: an empty handle when nothing was selected, see
  * ocs_procedure_select().
  *
+ * The resource quota sets and the complex entries, which give the type of
+ * every limited resource, are always copied. The user sets, the host groups
+ * and the execution hosts with the job load adjustments only when the sets
+ * or the filters of the request need them, see reads_user_set_list(),
+ * reads_hgroup_list() and reads_exec_host_list(); otherwise they stay empty
+ * handles, which QQuotaController::process_request() then never resolves
+ * anything against. The load adjustments are an empty list then, not nullptr
+ * (CS-3008).
+ *
  * @param answer_list receives error messages
  * @param host_name_list the hosts the user asked for; all hosts when empty
  * @return true
@@ -58,25 +67,28 @@ bool ocs::QQuotaModelServer::fetch_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_
    centry_list_ = ocs_procedure_select(master_ce_list, ocs::tom::Where<ocs::tom::CE>(), get_centry_what());
    DPRINTF("complex entries: " sge_u32"\n", static_cast<uint32_t>(centry_list_->size()));
 
-   const auto master_user_set_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
-   user_set_list_ =
-      ocs_procedure_select(master_user_set_list, ocs::tom::Where<ocs::tom::US>(), get_user_set_what());
-   DPRINTF("user sets: " sge_u32"\n", static_cast<uint32_t>(user_set_list_->size()));
+   if (reads_user_set_list(*rqs_list_, user_list_)) {
+      const auto master_user_set_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
+      user_set_list_ =
+         ocs_procedure_select(master_user_set_list, ocs::tom::Where<ocs::tom::US>(), get_user_set_what());
+      DPRINTF("user sets: " sge_u32"\n", static_cast<uint32_t>(user_set_list_->size()));
+   }
 
-   const auto master_hgroup_list = ocs::DataStore::master_list<SGE_TYPE_HGROUP>();
-   hgroup_list_ = ocs_procedure_select(master_hgroup_list, ocs::tom::Where<ocs::tom::HGRP>(), get_hgroup_what());
-   DPRINTF("host groups: " sge_u32"\n", static_cast<uint32_t>(hgroup_list_->size()));
+   if (reads_hgroup_list(*rqs_list_, host_name_list)) {
+      const auto master_hgroup_list = ocs::DataStore::master_list<SGE_TYPE_HGROUP>();
+      hgroup_list_ = ocs_procedure_select(master_hgroup_list, ocs::tom::Where<ocs::tom::HGRP>(), get_hgroup_what());
+      DPRINTF("host groups: " sge_u32"\n", static_cast<uint32_t>(hgroup_list_->size()));
+   }
 
-   const auto master_exec_host_list = ocs::DataStore::master_list<SGE_TYPE_EXECHOST>();
-   exec_host_list_ = ocs_procedure_select(master_exec_host_list, get_host_where(host_name_list), get_host_what());
-   DPRINTF("execution hosts: " sge_u32"\n", static_cast<uint32_t>(exec_host_list_->size()))
+   if (reads_exec_host_list(*rqs_list_)) {
+      const auto master_exec_host_list = ocs::DataStore::master_list<SGE_TYPE_EXECHOST>();
+      exec_host_list_ =
+         ocs_procedure_select(master_exec_host_list, get_host_where(host_name_list), get_host_what());
+      DPRINTF("execution hosts: " sge_u32"\n", static_cast<uint32_t>(exec_host_list_->size()));
 
-   // QHostModelClient fetches the configuration additionally which is not required in the server context
-   ;
-
-   const auto sc = ocs::DataStore::master_list<SGE_TYPE_SCHEDD_CONF>().front();
-   if (sc != nullptr) {
-      job_load_adjustments_ = sc.get<SC_job_load_adjustments>().clone("load_adj_copy");
+      if (const auto sc = ocs::DataStore::master_list<SGE_TYPE_SCHEDD_CONF>().front(); sc != nullptr) {
+         job_load_adjustments_ = sc.get<SC_job_load_adjustments>().clone("load_adj_copy");
+      }
    }
    // An empty list, not nullptr, when none are configured: the sched helpers read nullptr as "fetch them
    // from the data store of the calling thread" (LOAD_ADJUSTMENTS_LATE_FETCH in get_attribute()), which

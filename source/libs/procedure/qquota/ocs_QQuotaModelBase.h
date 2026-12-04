@@ -64,6 +64,8 @@ namespace ocs {
       ocs::tom::ListPtr<ocs::tom::RQS> rqs_list_;       ///< The resource quota sets being reported
       /// Job load adjustments of the scheduler configuration, never an empty handle after a successful fetch_data()
       ocs::tom::ListPtr<ocs::tom::CE> job_load_adjustments_;
+      /// The users of `-u`, set by make_snapshot() for the time of fetch_data(): a user group needs the user sets
+      ocs::tom::ConstList<ocs::tom::ST> user_list_;
 
    public:
       /** @brief The resource quota sets being reported
@@ -123,6 +125,14 @@ namespace ocs {
       static ocs::tom::What<ocs::tom::EH> get_host_what();
 
       static ocs::tom::Where<ocs::tom::EH> get_host_where(ocs::tom::ConstList<ocs::tom::ST> host_list);
+
+      static bool reads_user_set_list(ocs::tom::ConstList<ocs::tom::RQS> rqs_list,
+                                      ocs::tom::ConstList<ocs::tom::ST> user_list);
+
+      static bool reads_hgroup_list(ocs::tom::ConstList<ocs::tom::RQS> rqs_list,
+                                    ocs::tom::ConstList<ocs::tom::ST> host_list);
+
+      static bool reads_exec_host_list(ocs::tom::ConstList<ocs::tom::RQS> rqs_list);
 
       virtual bool fetch_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                               ocs::tom::ConstList<ocs::tom::ST> host_list);

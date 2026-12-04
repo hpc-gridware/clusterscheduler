@@ -45,6 +45,15 @@
  * lSelect() gave: an empty handle when nothing was selected, see
  * ocs_procedure_select().
  *
+ * The execution hosts, the complex entries and the job load adjustments are
+ * read for every host row: QHostViewBase::show_host() resolves architecture,
+ * processors, load and memory of each host through get_attribute_by_name(),
+ * which needs the complex entries and the load adjustments. The parallel
+ * environments are read only by the job rows of `qhost -j`
+ * (QHostViewBase::show_jobs_per_queue() and QHostViewBase::show_job()) and
+ * are copied only then, like the jobs; otherwise they stay an empty handle,
+ * which the views never reach.
+ *
  * @param answer_list receives error messages
  * @param hostname_list the hosts the user asked for; all hosts when empty
  * @param user_name_list the users the user asked for; all users when empty
@@ -68,13 +77,13 @@ bool ocs::QHostModelServer::fetch_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_l
    if ((show & QHOST_DISPLAY_JOBS) == QHOST_DISPLAY_JOBS) {
       const auto master_job_list = ocs::DataStore::master_list<SGE_TYPE_JOB>();
       job_list_ = ocs_procedure_select(master_job_list, get_job_where(user_name_list, show), get_job_what());
+
+      const auto master_pe_list = ocs::DataStore::master_list<SGE_TYPE_PE>();
+      pe_list_ = ocs_procedure_select(master_pe_list, ocs::tom::Where<ocs::tom::PE>(), get_pe_what());
    }
 
    const auto master_centry_list = ocs::DataStore::master_list<SGE_TYPE_CENTRY>();
    centry_list_ = ocs_procedure_select(master_centry_list, ocs::tom::Where<ocs::tom::CE>(), get_centry_what());
-
-   const auto master_pe_list = ocs::DataStore::master_list<SGE_TYPE_PE>();
-   pe_list_ = ocs_procedure_select(master_pe_list, ocs::tom::Where<ocs::tom::PE>(), get_pe_what());
 
    const auto sc = ocs::DataStore::master_list<SGE_TYPE_SCHEDD_CONF>().front();
    if (sc != nullptr) {
