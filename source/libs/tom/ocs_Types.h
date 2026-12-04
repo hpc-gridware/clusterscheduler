@@ -100,7 +100,8 @@ extern const char *multitypes[];
  * the list core itself, and #MT_NO_SPOOL, a field flag added later, follows those. It was appended rather than
  * inserted because the mt word is packed and spooled: a classic spool file may hold a descriptor field by field,
  * whose #MT_IS_REDUCED bit is read back, so the bits of existing flags keep their numbers. 9.2 may still renumber
- * them, lines of different minor releases do not talk to each other.
+ * them, lines of different minor releases do not talk to each other. For the same reason bit 4 stays free: it held
+ * MT_CONFIGURE, a flag no code evaluated, until it was removed (CS-3338); a new field flag takes it first.
  */
 inline constexpr int MT_FLAG_SHIFT = 8;                                   ///< bit of the first flag, above the type byte
 inline constexpr int MT_DEFAULT = 0;                                      ///< no flag
@@ -108,7 +109,6 @@ inline constexpr int MT_PRIMARY_KEY = 1 << (MT_FLAG_SHIFT + 0);           ///< p
 inline constexpr int MT_HASH = 1 << (MT_FLAG_SHIFT + 1);                  ///< lookups by this field use a hash table; non unique unless #MT_UNIQUE is also given
 inline constexpr int MT_UNIQUE = 1 << (MT_FLAG_SHIFT + 2);                ///< the value is unique across a list
 inline constexpr int MT_NO_TRANSFER = 1 << (MT_FLAG_SHIFT + 3);           ///< the value stays inside the process; neither packed nor sent in events
-inline constexpr int MT_CONFIGURE = 1 << (MT_FLAG_SHIFT + 4);             ///< the field may be changed by configuration functions; not yet implemented
 inline constexpr int MT_SPOOL = 1 << (MT_FLAG_SHIFT + 5);                 ///< the field is written when the object is spooled
 inline constexpr int MT_SPOOL_SUBLIST = 1 << (MT_FLAG_SHIFT + 6);         ///< spooled also where the type is the sub-type of another one
 inline constexpr int MT_SPOOL_PROJECT = 1 << (MT_FLAG_SHIFT + 7);         ///< the field is spooled with a project

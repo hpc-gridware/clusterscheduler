@@ -69,7 +69,6 @@ namespace ocs::tom {
       Hash = MT_HASH >> MT_FLAG_SHIFT,                  ///< lookups by this field use a hash table
       Unique = MT_UNIQUE >> MT_FLAG_SHIFT,              ///< no two elements of a list hold the same value in this field
       NoTransfer = MT_NO_TRANSFER >> MT_FLAG_SHIFT,     ///< the value stays inside the process
-      Configure = MT_CONFIGURE >> MT_FLAG_SHIFT,        ///< the field may be changed by configuration functions
       Spool = MT_SPOOL >> MT_FLAG_SHIFT,                ///< the field is written when the object is spooled
       SpoolSublist = MT_SPOOL_SUBLIST >> MT_FLAG_SHIFT, ///< spooled where the type is the sub-type of another one
       SpoolProject = MT_SPOOL_PROJECT >> MT_FLAG_SHIFT, ///< the field is spooled with a project

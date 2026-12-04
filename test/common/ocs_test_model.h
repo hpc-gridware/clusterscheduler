@@ -66,9 +66,8 @@ namespace ocs::module_test {
       const std::pair<int, ocs::tom::Flag> map[] = {
          {MT_PRIMARY_KEY, ocs::tom::Flag::PrimaryKey}, {MT_HASH, ocs::tom::Flag::Hash},
          {MT_UNIQUE, ocs::tom::Flag::Unique}, {MT_NO_TRANSFER, ocs::tom::Flag::NoTransfer},
-         {MT_CONFIGURE, ocs::tom::Flag::Configure}, {MT_SPOOL, ocs::tom::Flag::Spool},
-         {MT_SPOOL_SUBLIST, ocs::tom::Flag::SpoolSublist}, {MT_SPOOL_PROJECT, ocs::tom::Flag::SpoolProject},
-         {MT_NO_SPOOL, ocs::tom::Flag::NoSpool},
+         {MT_SPOOL, ocs::tom::Flag::Spool}, {MT_SPOOL_SUBLIST, ocs::tom::Flag::SpoolSublist},
+         {MT_SPOOL_PROJECT, ocs::tom::Flag::SpoolProject}, {MT_NO_SPOOL, ocs::tom::Flag::NoSpool},
       };
       ocs::tom::Flag flags = ocs::tom::Flag::None;
       for (const auto &[bit, flag] : map) {

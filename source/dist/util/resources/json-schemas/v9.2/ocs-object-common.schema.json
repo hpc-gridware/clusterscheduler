@@ -18,10 +18,6 @@
          "type": "string",
          "oneOf": [
             {
-               "const": "CONFIGURE",
-               "description": "Flag::Configure, MT_CONFIGURE: meant for fields that configuration functions may change. No code acts on it; dump_object_model prints it."
-            },
-            {
                "const": "HASH",
                "description": "Flag::Hash, MT_HASH: lookups by this field in a list with hashing use a hash table. Only on Uint32, Uint64, String and Host; on any other type the generated header does not compile (check_hash_flags). Without UNIQUE the table holds several elements per key."
             },

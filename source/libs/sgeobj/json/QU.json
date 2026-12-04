@@ -68,9 +68,7 @@
             "Position of this queue in the scheduling order, used when the scheduler is configured to sort queues by sequence number rather than by load."
          ],
          "type": "Uint32",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "nsuspend",
@@ -79,9 +77,7 @@
             "How many jobs are suspended at once when a suspend threshold is exceeded, and resumed at once when it falls back."
          ],
          "type": "Uint32",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "qtype",
@@ -90,9 +86,7 @@
             "Whether the queue accepts batch jobs, interactive jobs, or both."
          ],
          "type": "Uint32",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "job_slots",
@@ -101,9 +95,7 @@
             "How many jobs may run in this instance at once. The scheduler compares it against the slots already used."
          ],
          "type": "Uint32",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "tmpdir",
@@ -112,9 +104,7 @@
             "Where the execution daemon creates the per-job temporary directory it advertises as $TMPDIR."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "shell",
@@ -123,9 +113,7 @@
             "The shell a job script is started with, when the start mode calls for one."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "calendar",
@@ -134,9 +122,7 @@
             "The calendar that enables, disables or suspends this queue by time of day and day of week."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "priority",
@@ -145,9 +131,7 @@
             "The nice value jobs in this queue are started with."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "processors",
@@ -156,9 +140,7 @@
             "The processor set jobs are bound to, on the platforms that support one."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "prolog",
@@ -167,9 +149,7 @@
             "A command run as a preamble before the job, in the job's environment. A non-zero exit puts the queue into error state."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "epilog",
@@ -178,9 +158,7 @@
             "A command run after the job, in the job's environment, whatever the job's own exit status was."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "shell_start_mode",
@@ -189,9 +167,7 @@
             "How the job script is handed to the shell: as a script argument, on stdin, or by exec."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "starter_method",
@@ -200,9 +176,7 @@
             "Replaces the default way of starting the job, for jobs that need a wrapper."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "suspend_method",
@@ -211,9 +185,7 @@
             "Replaces the default SIGSTOP when the job is suspended."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "resume_method",
@@ -222,9 +194,7 @@
             "Replaces the default SIGCONT when the job is resumed."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "terminate_method",
@@ -233,9 +203,7 @@
             "Replaces the default SIGKILL when the job is deleted."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "initial_state",
@@ -244,9 +212,7 @@
             "The state the instance takes when it is first created or when its execution daemon restarts: enabled, disabled, or whatever it was."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "rerun",
@@ -255,9 +221,7 @@
             "Default for jobs whose execution host crashed: rerun them elsewhere, or report them as failed. A job may override it with qsub -r."
          ],
          "type": "Bool",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "s_rt",
@@ -266,9 +230,7 @@
             "Wall clock time after which the job is warned with SIGUSR1 and then killed once QU_notify has passed."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "h_rt",
@@ -277,9 +239,7 @@
             "Wall clock time after which the job is killed outright."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "s_cpu",
@@ -288,9 +248,7 @@
             "Combined CPU time of all the job's processes after which it is sent SIGXCPU."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "h_cpu",
@@ -299,9 +257,7 @@
             "Combined CPU time after which the job is killed."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "s_fsize",
@@ -310,9 +266,7 @@
             "Largest file the job may create before it is warned."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "h_fsize",
@@ -321,9 +275,7 @@
             "Largest file the job may create."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "s_data",
@@ -332,9 +284,7 @@
             "Data segment size after which the job is warned."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "h_data",
@@ -343,9 +293,7 @@
             "Largest data segment the job may allocate."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "s_stack",
@@ -354,9 +302,7 @@
             "Stack size after which the job is warned."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "h_stack",
@@ -365,9 +311,7 @@
             "Largest stack the job may use."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "s_core",
@@ -376,9 +320,7 @@
             "Core file size after which the job is warned."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "h_core",
@@ -387,9 +329,7 @@
             "Largest core file the job may write."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "s_rss",
@@ -398,9 +338,7 @@
             "Resident set size after which the job is warned."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "h_rss",
@@ -409,9 +347,7 @@
             "Largest resident set the job may hold."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "s_vmem",
@@ -420,9 +356,7 @@
             "Virtual memory after which the job is warned. For a parallel job the limit applies per slot on the host."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "h_vmem",
@@ -431,9 +365,7 @@
             "Virtual memory after which the job is killed. For a parallel job the limit applies per slot on the host."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "suspend_interval",
@@ -442,9 +374,7 @@
             "How long to wait between two suspend rounds, so a threshold is not acted on faster than the load can react."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "min_cpu_interval",
@@ -453,9 +383,7 @@
             "Shortest time between two automatic checkpoints, whatever shorter interval the checkpointing environment or the job asks for."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "notify",
@@ -464,9 +392,7 @@
             "How long to wait between the warning signal and the real suspend or kill signal, for jobs submitted with qsub -notify."
          ],
          "type": "String",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "ckpt_list",
@@ -477,9 +403,7 @@
          "type": "List",
          "subClassName": "ST",
          "subFieldPrefix": "ST",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "pe_list",
@@ -490,9 +414,7 @@
          "type": "List",
          "subClassName": "ST",
          "subFieldPrefix": "ST",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "owner_list",
@@ -503,9 +425,7 @@
          "type": "List",
          "subClassName": "US",
          "subFieldPrefix": "US",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "acl",
@@ -516,9 +436,7 @@
          "type": "List",
          "subClassName": "US",
          "subFieldPrefix": "US",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "xacl",
@@ -529,9 +447,7 @@
          "type": "List",
          "subClassName": "US",
          "subFieldPrefix": "US",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "projects",
@@ -542,9 +458,7 @@
          "type": "List",
          "subClassName": "PR",
          "subFieldPrefix": "PR",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "xprojects",
@@ -555,9 +469,7 @@
          "type": "List",
          "subClassName": "PR",
          "subFieldPrefix": "PR",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "consumable_config_list",
@@ -568,9 +480,7 @@
          "type": "List",
          "subClassName": "CE",
          "subFieldPrefix": "CE",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "load_thresholds",
@@ -581,9 +491,7 @@
          "type": "List",
          "subClassName": "CE",
          "subFieldPrefix": "CE",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "suspend_thresholds",
@@ -594,9 +502,7 @@
          "type": "List",
          "subClassName": "CE",
          "subFieldPrefix": "CE",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "subordinate_list",
@@ -607,9 +513,7 @@
          "type": "List",
          "subClassName": "SO",
          "subFieldPrefix": "SO",
-         "flags": [
-            "CONFIGURE"
-         ]
+         "flags": []
       },
       {
          "name": "state",
