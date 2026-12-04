@@ -42,5 +42,10 @@
 #include "sgeobj/tom/ocs_tom_MR.h"
 #include "tom/ocs_List.h"
 
+void sge_send_mail(const char *mailer, int mailer_has_subj_line, const char *user, const char *host, const char *subj,
+                   const char *buf);
+
+void ocs_mail_set_timeout(int seconds);
+
 void mail_to_users(uint32_t progid, ocs::tom::ConstList<ocs::tom::MR> user_list, const char *subj, const char *buf,
                const char *mail_type);

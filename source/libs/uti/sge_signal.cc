@@ -341,3 +341,33 @@ int sge_thread_block_all_signals(sigset_t *oldsigmask) {
    }
    return ret;
 }
+
+/**
+ * @brief Give a forked child the signal state of a freshly started program
+ *
+ * A child inherits the signal mask of the thread that forked it and the dispositions of the process,
+ * and exec() keeps the mask and every ignored signal. The threads of qmaster block all signals, and
+ * qmaster ignores `SIGCHLD`; a program started from there would run with every signal blocked and
+ * could not wait for its own children (CS-3317, CS-3343). The function sets every disposition to
+ * `SIG_DFL` and unblocks all signals.
+ *
+ * Call it in the child right after fork(), before anything else: from then on no handler of the
+ * parent can run in the child. Only sigaction() and sigprocmask() are called, both
+ * async-signal-safe. The dispositions are reset before the mask is cleared, so that a signal pending
+ * in the child is not delivered to a handler of the parent.
+ *
+ * @note MT-NOTE: ocs_reset_signals_in_child() is meant for a single-threaded child after fork()
+ */
+void ocs_reset_signals_in_child() {
+   struct sigaction default_action {};
+   default_action.sa_handler = SIG_DFL;
+   sigemptyset(&default_action.sa_mask);
+   for (int sig = 1; sig < NSIG; sig++) {
+      if (sig != SIGKILL && sig != SIGSTOP) {
+         sigaction(sig, &default_action, nullptr);
+      }
+   }
+   sigset_t no_signals;
+   sigemptyset(&no_signals);
+   sigprocmask(SIG_SETMASK, &no_signals, nullptr);
+}

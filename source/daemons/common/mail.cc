@@ -40,7 +40,6 @@
 #include <csignal>
 #include <cstring>
 #include <sys/types.h>
-#include <sys/resource.h>
 #include <sys/wait.h>
 #include <cstdlib>
 #include <optional>
@@ -49,6 +48,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_os.h"
 #include "uti/sge_rmon_macros.h"
+#include "uti/sge_signal.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
@@ -61,7 +61,6 @@
 #include "tom/ocs_List.h"
 
 #include "mail.h"
-#include "sig_handlers.h"
 #include "msg_common.h"
 #include "msg_daemons_common.h"
 
@@ -69,24 +68,29 @@
 #   include "uti/sge_smf.h"
 #endif
 
-#if defined(SOLARIS)
-/* wait3() prototype is available only if _XOPEN_SOURCE_EXTENDED is defined */
-pid_t wait3(int *, int, struct rusage *);
-#endif
+/** @brief Seconds a mailer may run before it is killed, see ocs_mail_set_timeout() */
+static int ocs_mail_timeout = 60;
 
-static void sge_send_mail(uint32_t progid, const char *mailer, int mailer_has_subj_line, const char *user,
-                          const char *host, const char *subj, const char *buf);
+/** @brief Set how long a mailer may run before it is killed
+ *
+ * The daemons keep the default of 60 seconds; the module test shortens it.
+ *
+ * @param seconds the limit in seconds, values below 1 are taken as 1
+ */
+void ocs_mail_set_timeout(const int seconds) {
+   ocs_mail_timeout = seconds < 1 ? 1 : seconds;
+}
 
 /** @brief Send one message to every recipient in a list
  *
- * @param progid which daemon is sending
+ * @param progid which daemon is sending, unused
  * @param user_list mail recipients list (MR), may be an empty handle
  * @param subj subject line
  * @param buf message contents
  * @param mail_type what the mail is about, used in the log
  */
-void mail_to_users(const uint32_t progid, const ocs::tom::ConstList<ocs::tom::MR> user_list, const char *subj,
-               const char *buf, const char *mail_type) {
+void mail_to_users([[maybe_unused]] const uint32_t progid, const ocs::tom::ConstList<ocs::tom::MR> user_list,
+                   const char *subj, const char *buf, const char *mail_type) {
    DENTER(TOP_LAYER);
 
    // the mailer is read before sge_send_mail() forks, the child uses the parent's copy
@@ -110,7 +114,7 @@ void mail_to_users(const uint32_t progid, const ocs::tom::ConstList<ocs::tom::MR
          } else {
             INFO(MSG_MAIL_MAILUSERHOST_SSSSS, mail_type, user, host, mailer, subj ? subj : MSG_MAIL_NOSUBJ);
          }
-         sge_send_mail(progid, mailer, mailer_has_subj_line, user, host, subj, buf);
+         sge_send_mail(mailer, mailer_has_subj_line, user, host, subj, buf);
       }
    }
 
@@ -131,9 +135,9 @@ enum ocs_mail_child_code : int {
    OCS_MAIL_CHILD_NODUP = 4,   ///< dup2() of the mailer's stdin failed
    OCS_MAIL_CHILD_NOEXEC = 5,  ///< exec() of the mailer failed
    OCS_MAIL_CHILD_NOWRITE = 6, ///< the message could not be written to the mailer
-   OCS_MAIL_CHILD_WAIT0 = 7,   ///< wait3() returned 0, the mailer was killed
+   OCS_MAIL_CHILD_WAIT0 = 7,   ///< waiting for the mailer failed, the mailer was killed
    OCS_MAIL_CHILD_TIMEOUT = 8, ///< the mailer did not finish in time and was killed
-   OCS_MAIL_CHILD_STOPPED = 9, ///< the mailer was stopped and was killed
+   OCS_MAIL_CHILD_STOPPED = 9, ///< no longer used: the mailer is waited for without WUNTRACED
    OCS_MAIL_CHILD_SIGNALED = 10 ///< the mailer was terminated by a signal
 };
 
@@ -161,20 +165,41 @@ ocs_mail_child_fail(const int status_fd, const ocs_mail_child_code code, const i
    _exit(code);
 }
 
+/** @brief Set by ocs_mail_alarm_handler() in the intermediate mail child when the mailer's time is up */
+static volatile sig_atomic_t ocs_mail_time_is_up = 0;
+
+/**
+ * @brief `SIGALRM` handler of the intermediate mail child: the mailer's time is up
+ *
+ * Installed without `SA_RESTART`, so the write to the mailer and the wait for it return `EINTR`. The
+ * handler arms the alarm again: should the signal arrive just before the child enters one of these
+ * calls, the next one interrupts it a second later. Calls only alarm(), which is async-signal-safe.
+ *
+ * @param sig the signal number, unused
+ */
+static void
+ocs_mail_alarm_handler([[maybe_unused]] const int sig) {
+   ocs_mail_time_is_up = 1;
+   alarm(1);
+}
+
 /**
  * @brief Write a whole buffer to a file descriptor
  *
  * Called in a forked child: only write(), which is async-signal-safe. An interrupted write is
- * repeated.
+ * repeated until the mailer's time is up (CS-3343).
  *
  * @param fd file descriptor to write to
  * @param data the bytes to write
  * @param size number of bytes
- * @return true if every byte was written, false on error
+ * @return true if every byte was written, false on error or when the time is up
  */
 static bool
 ocs_mail_write_all(const int fd, const char *data, size_t size) {
    while (size > 0) {
+      if (ocs_mail_time_is_up) {
+         return false;
+      }
       const ssize_t n = write(fd, data, size);
       if (n < 0) {
          if (errno == EINTR) {
@@ -218,9 +243,9 @@ ocs_mail_log_child_status(const char *mailer, const ocs_mail_child_status &statu
  * @brief Send one message to one recipient through the mailer, in the background
  *
  * Forks an intermediate child, which forks the mailer with the message on its stdin, writes the
- * message and waits up to 60 s for the mailer. The parent does not wait for the intermediate child;
- * it waits only until the mailer has been exec'ed, reading a close-on-exec status pipe: end of file
- * means the mailer runs, a ocs_mail_child_status means its start failed, and the parent logs it.
+ * message and waits for the mailer. The parent does not wait for the intermediate child; it waits
+ * only until the mailer has been exec'ed, reading a close-on-exec status pipe: end of file means the
+ * mailer runs, a ocs_mail_child_status means its start failed, and the parent logs it.
  *
  * The children are copies of a multi-threaded daemon. They leave only through exec() or _exit(),
  * never through exit(), which would run the daemon's atexit handlers and static destructors (e.g.
@@ -228,7 +253,15 @@ ocs_mail_log_child_status(const char *mailer, const ocs_mail_child_status &statu
  * mailer started is visible only as the exit code of the intermediate child: the mailer's exit code,
  * or one of ocs_mail_child_code.
  *
- * @param progid which daemon is sending
+ * The intermediate child first gives up the signal state it inherited (CS-3343): in qmaster the
+ * forking worker thread blocks all signals and `SIGCHLD` is ignored, and the mailer would keep both
+ * across exec(). The mailer is forked with all dispositions at `SIG_DFL` and nothing blocked. Then the
+ * intermediate child ignores `SIGPIPE`, so that a mailer that exits early makes the write fail, and
+ * arms an alarm of ocs_mail_set_timeout() seconds (60 by default) that covers writing the message and
+ * waiting for the mailer; when it fires, the mailer is killed.
+ *
+ * Declared in mail.h for the module test test_common_mail; the daemons call mail_to_users().
+ *
  * @param mailer path of the mailer
  * @param mailer_has_subj_line pass the subject with -s
  * @param user recipient user, nothing is sent if nullptr
@@ -236,26 +269,20 @@ ocs_mail_log_child_status(const char *mailer, const ocs_mail_child_status &statu
  * @param subj subject line
  * @param buf message contents
  */
-static void
-sge_send_mail(const uint32_t progid, const char *mailer, const int mailer_has_subj_line, const char *user,
-              const char *host, const char *subj, const char *buf) {
+void
+sge_send_mail(const char *mailer, const int mailer_has_subj_line, const char *user, const char *host,
+              const char *subj, const char *buf) {
    DENTER(TOP_LAYER);
 
    int pid;
-   int pid2;
    int i;
    int pipefds[2];
    int status_fds[2];
    stringT user_str;
-   bool done;
-   struct rusage rusage;
-   int status;
 
    if (!user) {
       DRETURN_VOID;
    }
-
-   alarm(0);
 
    // everything the children need is prepared here, before fork()
    if (host) {
@@ -300,6 +327,7 @@ sge_send_mail(const uint32_t progid, const char *mailer, const int mailer_has_su
    }
 
    // intermediate child: no logging and no exit() from here on, see the function's description
+   ocs_reset_signals_in_child();
    SETPGRP;
 
    int keep_open[1] = {status_fds[1]};
@@ -313,7 +341,8 @@ sge_send_mail(const uint32_t progid, const char *mailer, const int mailer_has_su
       ocs_mail_child_fail(status_fds[1], OCS_MAIL_CHILD_NOFORK, errno);
    }
    if (!pid) {
-      // mailer child: the status pipe is closed by a successful exec()
+      // mailer child: the signal state is the reset one of the intermediate child, the status pipe is
+      // closed by a successful exec()
       if (dup2(pipefds[0], 0) < 0) {
          ocs_mail_child_fail(status_fds[1], OCS_MAIL_CHILD_NODUP, errno);
       }
@@ -328,43 +357,43 @@ sge_send_mail(const uint32_t progid, const char *mailer, const int mailer_has_su
       ocs_mail_child_fail(status_fds[1], OCS_MAIL_CHILD_NOEXEC, errno);
    }
 
+   // the mailer's time starts now: the alarm interrupts writing the message and waiting for the mailer
+   struct sigaction alarm_action {};
+   alarm_action.sa_handler = ocs_mail_alarm_handler;
+   sigemptyset(&alarm_action.sa_mask);
+   alarm_action.sa_flags = 0;
+   sigaction(SIGALRM, &alarm_action, nullptr);
+   struct sigaction ignore_action {};
+   ignore_action.sa_handler = SIG_IGN;
+   sigemptyset(&ignore_action.sa_mask);
+   sigaction(SIGPIPE, &ignore_action, nullptr);
+   alarm(ocs_mail_timeout);
+
    // the mailer has its own copy of the write end, the parent reads end of file once it exec'ed
    close(status_fds[1]);
    close(pipefds[0]);
    const bool written = ocs_mail_write_all(pipefds[1], buf, strlen(buf)) &&
                         ocs_mail_write_all(pipefds[1], "\n", 1);
-   if (close(pipefds[1]) != 0 || !written) {
+   const bool closed = close(pipefds[1]) == 0;
+   if (ocs_mail_time_is_up) {
+      kill(pid, SIGKILL);
+      _exit(OCS_MAIL_CHILD_TIMEOUT);
+   }
+   if (!closed || !written) {
       _exit(OCS_MAIL_CHILD_NOWRITE);
    }
 
-   sge_setup_sig_handlers(progid);
-
-   done = false;
-   while (!done) {
-      alarm(60);                /* max time to allow for mail */
-      sigprocmask(SIG_SETMASK, &io_mask, &omask);
-      sigaction(SIGALRM, &sigalrm_vec, &sigalrm_ovec);
-
-      pid2 = wait3(&status, 0, &rusage);
-
-      alarm(0);
-      if (pid2 == 0) {          /* how could this happen? */
-         kill(pid, SIGKILL);
-         _exit(OCS_MAIL_CHILD_WAIT0);
-      }
-
-      if (pid2 == -1) {         /* alarm must have went off */
-         kill(pid, SIGKILL);
-         _exit(OCS_MAIL_CHILD_TIMEOUT);
-      }
-
-      if (WIFSTOPPED(status)) { /* how could this happen? */
-         kill(pid, SIGKILL);
-         _exit(OCS_MAIL_CHILD_STOPPED);
-      }
-
-      // the mailer's own exit code, or a code of our own if a signal ended it
-      _exit(WIFEXITED(status) ? WEXITSTATUS(status) : OCS_MAIL_CHILD_SIGNALED);
+   int status;
+   pid_t waited;
+   while ((waited = waitpid(pid, &status, 0)) == -1 && errno == EINTR && !ocs_mail_time_is_up) {
+      // interrupted by a signal other than the alarm, wait again
    }
-   _exit(0);
+   alarm(0);
+   if (waited != pid) {
+      kill(pid, SIGKILL);
+      _exit(ocs_mail_time_is_up ? OCS_MAIL_CHILD_TIMEOUT : OCS_MAIL_CHILD_WAIT0);
+   }
+
+   // the mailer's own exit code, or a code of our own if a signal ended it
+   _exit(WIFEXITED(status) ? WEXITSTATUS(status) : OCS_MAIL_CHILD_SIGNALED);
 }

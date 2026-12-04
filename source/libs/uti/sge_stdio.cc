@@ -50,6 +50,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_os.h"
 #include "uti/sge_rmon_macros.h"
+#include "uti/sge_signal.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
@@ -180,10 +181,11 @@ ocs_peopen_parent_exec_ok(const pid_t pid, int status_fds[2], int pipefds[3][2],
  * another user, and returns the pid so the caller can control the process.
  * Close it again with #sge_peclose.
  *
- * The user is looked up before fork(). The child sets up its streams, switches the user and
- * execs the shell; it leaves only through exec() or _exit(), never through exit(), which would run
- * the atexit handlers and static destructors of the parent in the copy. A failed exec() is reported
- * to the parent through a close-on-exec status pipe; the parent then reaps the child and returns -1.
+ * The user is looked up before fork(). The child resets its signal state with
+ * ocs_reset_signals_in_child() (CS-3343), sets up its streams, switches the user and execs the shell;
+ * it leaves only through exec() or _exit(), never through exit(), which would run the atexit handlers
+ * and static destructors of the parent in the copy. A failed exec() is reported to the parent through
+ * a close-on-exec status pipe; the parent then reaps the child and returns -1.
  * A failure before the exec() makes the child write a message to its stderr and _exit(1), which the
  * caller sees as exit code 1 in #sge_peclose.
  *
@@ -256,6 +258,10 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
    pid = fork();
 #endif
    if (pid == 0) {  /* child */
+      // CS-3343: the command must not inherit the signal mask of the forking thread or an ignored
+      // signal of the parent, see ocs_reset_signals_in_child()
+      ocs_reset_signals_in_child();
+
       int keep_open[7];
       keep_open[0] = 0;
       keep_open[1] = 1;
@@ -598,20 +604,9 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
       /*
        * CS-3317: the threads of qmaster block all signals, and a child inherits the mask of the
        * thread that forked it. Unblock all signals and reset the dispositions, so that the
-       * command and everything it starts can be signalled and see SIGPIPE. sigprocmask() and
-       * sigaction() are async-signal-safe.
+       * command and everything it starts can be signalled and see SIGPIPE.
        */
-      sigset_t no_signals;
-      sigemptyset(&no_signals);
-      sigprocmask(SIG_SETMASK, &no_signals, nullptr);
-      struct sigaction default_action {};
-      default_action.sa_handler = SIG_DFL;
-      sigemptyset(&default_action.sa_mask);
-      for (int sig = 1; sig < NSIG; sig++) {
-         if (sig != SIGKILL && sig != SIGSTOP) {
-            sigaction(sig, &default_action, nullptr);
-         }
-      }
+      ocs_reset_signals_in_child();
 
       /*
        * close all fd's except that ones mentioned in keep_open 
