@@ -58,7 +58,9 @@ int cl_application_error_list_setup(cl_raw_list_t **list_p, const char *list_nam
 
    ret_val = cl_raw_list_setup(list_p, list_name, 1);
    if (ret_val == CL_RETVAL_OK) {
-      cl_raw_list_lock(*list_p);
+      // raw: on error cl_application_error_list_cleanup() frees the list and sets *list_p to nullptr, so the
+      // unlock below gets nullptr; a guard would unlock the freed list
+      cl_raw_list_lock(*list_p); // OCS_RAW_LOCK: the error path frees the list before the unlock
       ret_val2 = cl_raw_list_setup(&logged_error_list, "already logged data", 1);
       if (ret_val2 != CL_RETVAL_OK) {
          CL_LOG_STR(CL_LOG_ERROR, "error creating already logged data list:", cl_get_error_text(ret_val2));
