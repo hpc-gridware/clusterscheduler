@@ -647,6 +647,40 @@ test_jatask_mod_keeps_queue_tickets() {
          task && ocs_ja_task_get_tickets<JTIX_tix>(task) == 22.0 && task.get<JAT_status>() == JTRANSFERING);
 }
 
+/**
+ * @brief The queue instance tickets of a payload reach their queue instances also in another order [T28]
+ *
+ * The payload normally lists the queue instances in the order of the granted queue list, which the receiver
+ * walks in step; an entry out of that order is searched for (CS-3330).
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_queue_tickets_other_order() {
+   ocs_test_setup_jobs();
+   ocs_test_grant(ocs_test_task_2(), {{"all.q@host1", 0.0}, {"all.q@host2", 0.0}, {"all.q@host3", 0.0}});
+
+   auto payload = ocs_test_tickets(900.0);
+   const auto queues = payload->get_or_create<JTIX_queues>();
+   for (const auto &[name, base] : {std::pair<const char *, double>{"all.q@host3", 30.0},
+                                    std::pair<const char *, double>{"all.q@host1", 10.0},
+                                    std::pair<const char *, double>{"all.q@host2", 20.0}}) {
+      auto entry = ocs_test_tickets(base);
+      entry->set<JTIX_qname>(name);
+      queues.push_back(std::move(entry));
+   }
+   ocs_priority_apply_tickets_payload(ocs_test_task_2(), std::move(payload));
+
+   const auto granted = ocs_test_task_2().get<JAT_granted_destin_identifier_list>();
+   const auto tix = [&granted](const char *name) {
+      return ocs_granted_queue_get_tickets<JTIX_tix>(granted.find_first<JG_qname>(name));
+   };
+   CHECK(28, "every queue instance gets the entry of its name, whatever the order of the payload",
+         tix("all.q@host1") == 10.0 && tix("all.q@host2") == 20.0 && tix("all.q@host3") == 30.0 &&
+         ocs_ja_task_get_tickets<JTIX_tix>(ocs_test_task_2()) == 900.0 &&
+         !ocs_test_task_2().get<JAT_tickets>().get<JTIX_queues>());
+}
+
 // ---------------------------------------------------------------------------
 
 /**
@@ -724,6 +758,11 @@ main(int argc, char *argv[]) {
         "apply a task modify event with one old and one new queue instance"},
        "the old queue instance keeps its tickets, the new one has none",
        {}, {26, 27}, test_jatask_mod_keeps_queue_tickets},
+      {"PRIOEV-12", "queue instance tickets in another order reach their queue instances (CS-3330)",
+       "the receiver walks the payload in the order of the granted queue list and searches an entry out of order",
+       {"fill the master job list, task 2 in three queue instances", "apply a payload with the entries reversed"},
+       "every queue instance holds the tickets of its entry",
+       {}, {28}, test_queue_tickets_other_order},
    });
 
    ocs::DataStore::free_master_list(SGE_TYPE_JOB);

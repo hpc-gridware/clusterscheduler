@@ -22,6 +22,7 @@
  * @brief qmaster takes the job urgency and the task tickets of a scheduler order over only on a visible change
  */
 
+#include <cstring>
 #include <utility>
 
 #include "sgeobj/ocs_PriorityKey.h"
@@ -200,7 +201,9 @@ ocs_priority_take_queue_tickets_list(const ocs::tom::Element<ocs::tom::JAT> ja_t
  * Every granted queue instance that holds the field gets the entry of @p queues named after it (JTIX_qname),
  * or no tickets sub-object if there is none: the list is the complete state of the queue instance tickets.
  * The entries lose their name on the way in. Entries without a queue instance of their name are freed with
- * the list (CS-3330).
+ * the list (CS-3330). The entries are expected in the order of the granted queue list, as
+ * ocs_priority_tickets_payload() and ocs_priority_take_queue_tickets_list() build them, which makes the
+ * function linear in the number of queue instances; another order is searched for and costs more.
  *
  * @param ja_task the array task; a reduced one without the granted queue list is left alone
  * @param queues the tickets of the queue instances, taken over; may be empty
@@ -216,8 +219,17 @@ ocs_priority_put_queue_tickets(const ocs::tom::Element<ocs::tom::JAT> ja_task,
          continue;
       }
       ocs::tom::ElementPtr<ocs::tom::JTIX> entry;
-      if (queues) {
-         if (const auto found = queues->find_first<JTIX_qname>(granted.get<JG_qname>()); found) {
+      if (queues && !queues->empty()) {
+         // the payload lists the queue instances in the order of the granted queue list, and every entry taken
+         // leaves the list: the entry of this queue instance is the first one, unless the order differs or the
+         // queue instance has no entry; only then the list is searched
+         const char *const qname = granted.get<JG_qname>();
+         auto found = queues->front();
+         const char *const front_qname = found.get<JTIX_qname>();
+         if (qname == nullptr || front_qname == nullptr || std::strcmp(qname, front_qname) != 0) {
+            found = queues->find_first<JTIX_qname>(qname);
+         }
+         if (found) {
             entry = queues->extract(found);
             entry->set<JTIX_qname>(nullptr);
          }

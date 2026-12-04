@@ -736,9 +736,10 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
              *  and gets untagged when ack has arrived
              */
             if (pe && pe.get<PE_control_slaves>()) {
-               // the tickets of the queue instance; an order queue without them leaves none, which reads 0
-               if (const auto queue_tickets = oep.get<OQ_tickets>(); queue_tickets) {
-                  gdil_ep.set<JG_tickets>(queue_tickets.clone());
+               // the tickets of the queue instance go over from the order, which is freed after it was followed;
+               // the task tickets were read from it before. An order queue without them leaves none, which reads 0
+               if (oep.get<OQ_tickets>()) {
+                  gdil_ep.set<JG_tickets>(oep.take<OQ_tickets>());
                }
 
                /* the master host is the host of the master queue */
