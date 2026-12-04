@@ -101,25 +101,98 @@ int cl_connection_list_cleanup(cl_raw_list_t **list_p) {
    return cl_raw_list_cleanup(list_p);
 }
 
+/** @brief Render an endpoint as `addr:name:id`, the key of the endpoint in the commlib hash tables
+ *
+ * The parts are separated, so that different endpoints get different keys (CS-3347): the address and the id
+ * are numbers without a `:`, so the first and the last `:` delimit the name, whatever it contains. Without a
+ * separator "execd1" with id 2 and "execd" with id 12 on one host got the same key.
+ *
+ * @param endpoint the endpoint
+ * @return the text, which the caller frees, or nullptr
+ */
 char *cl_create_endpoint_string(cl_com_endpoint_t *endpoint) {
    char help[2048]; /* max length of endpoint name is 256 */
    if (endpoint == nullptr) {
       return nullptr;
    }
-   snprintf(help, 2048, "%lu%s%lu", (unsigned long) endpoint->addr.s_addr, endpoint->comp_name, endpoint->comp_id);
+   snprintf(help, sizeof(help), "%lu:%s:%lu", (unsigned long) endpoint->addr.s_addr, endpoint->comp_name,
+            endpoint->comp_id);
    return strdup(help);
 }
 
+/** @brief Enter a list element into the hash table of its connection list under the key of its remote endpoint
+ *
+ * sge_htable_store() replaces an entry with the same key silently; the connection of that entry could then
+ * neither be found nor taken out of the hash table any more. So the function refuses a key the hash table
+ * holds for another element and logs that (CS-3347). The caller holds the list lock.
+ *
+ * @param list_p the connection list
+ * @param elem the element, in the list already
+ * @return true if the element is in the hash table now, or nothing is to be stored because the list has no hash
+ *         table or the connection no remote endpoint key; false if the hash table holds the key for another
+ *         element
+ */
+bool ocs_connection_list_hash_store(cl_raw_list_t *list_p, const cl_connection_list_elem_t *elem) {
+   const auto *ldata = static_cast<cl_connection_list_data_t *>(list_p->list_data);
+   const cl_com_endpoint_t *remote = elem->connection->remote;
+   if (ldata == nullptr || ldata->r_ht == nullptr || remote == nullptr || remote->hash_id == nullptr) {
+      return true;
+   }
+   const void *found = nullptr;
+   if (sge_htable_lookup(ldata->r_ht, remote->hash_id, &found) == True && found != elem) {
+      CL_LOG_STR(CL_LOG_ERROR, "connection list hash table holds the endpoint for another connection:",
+                 remote->hash_id);
+      return false;
+   }
+   sge_htable_store(ldata->r_ht, remote->hash_id, elem);
+   return true;
+}
+
+/** @brief Take a list element out of the hash table of its connection list
+ *
+ * Deletes the entry under the key of the element's remote endpoint only if the entry is this element: a
+ * connection that never got into the hash table, e.g. an accepted connection refused before its endpoint was
+ * known to be unique, has the key of another connection's entry (CS-3347). The caller holds the list lock.
+ *
+ * @param list_p the connection list
+ * @param elem the element
+ * @return nothing
+ */
+void ocs_connection_list_hash_delete(cl_raw_list_t *list_p, const cl_connection_list_elem_t *elem) {
+   const auto *ldata = static_cast<cl_connection_list_data_t *>(list_p->list_data);
+   const cl_com_endpoint_t *remote = elem->connection->remote;
+   if (ldata == nullptr || ldata->r_ht == nullptr || remote == nullptr || remote->hash_id == nullptr) {
+      return;
+   }
+   const void *found = nullptr;
+   if (sge_htable_lookup(ldata->r_ht, remote->hash_id, &found) == True && found == elem) {
+      sge_htable_delete(ldata->r_ht, remote->hash_id);
+   }
+}
+
+/** @brief Add a connection to a handle
+ *
+ * The function either adds the connection completely or leaves no trace (CS-3347):
+ * - #CL_RETVAL_OK: the connection is in the list and, if its remote endpoint has a hash id and the list a hash
+ *   table, in the hash table. The list references it from now on, the caller must not free it. This holds
+ *   also when unlocking the list fails after the connection was added: that failure is logged, not returned,
+ *   because the caller would otherwise free a connection the list still references.
+ * - any other code: neither the list nor its hash table references the connection, and what the function
+ *   allocated is freed again. The connection stays the caller's, who has to close it. The hash table holding
+ *   the connection's endpoint for another connection already gives #CL_RETVAL_ENDPOINT_NOT_UNIQUE.
+ *
+ * @param list_p the list
+ * @param connection the connection
+ * @param do_lock take the list lock; pass 0 when the caller already holds it
+ * @return #CL_RETVAL_OK if the connection was added, else a `CL_RETVAL_*` code
+ */
 int cl_connection_list_append_connection(cl_raw_list_t *list_p, cl_com_connection_t *connection, int do_lock) {
    int ret_val;
    cl_connection_list_elem_t *new_elem = nullptr;
-   cl_connection_list_data_t *ldata;
 
    if (connection == nullptr || list_p == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-
-   ldata = (cl_connection_list_data_t *)list_p->list_data;
 
    /* add new element list */
    new_elem = (cl_connection_list_elem_t *) sge_malloc(sizeof(cl_connection_list_elem_t));
@@ -132,6 +205,7 @@ int cl_connection_list_append_connection(cl_raw_list_t *list_p, cl_com_connectio
    /* lock the list */
    if (do_lock != 0) {
       if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
+         sge_free(&new_elem);
          return ret_val;
       }
    }
@@ -145,88 +219,109 @@ int cl_connection_list_append_connection(cl_raw_list_t *list_p, cl_com_connectio
       return CL_RETVAL_MALLOC;
    }
 
-   /* insert into hash */
-   if (connection->remote != nullptr) {
-      /*
-       * The endpoint is added to the hash if its endpoint data is already filled.
-       * This is the case for all connections which are opened by the local handle (application).
-       * For remote client connections (which are accepted by local handle) this is not the case.
-       * Client connections are added when the endpoint is resolved (CRM message is generated).
-       */
-      if (ldata->r_ht != nullptr) {
-         if (connection->remote->hash_id != nullptr) {
-            sge_htable_store(ldata->r_ht, connection->remote->hash_id, new_elem);
-         }
+   /*
+    * insert into hash
+    *
+    * The endpoint is added to the hash if its endpoint data is already filled.
+    * This is the case for all connections which are opened by the local handle (application).
+    * For remote client connections (which are accepted by local handle) this is not the case.
+    * Client connections are added when the endpoint is resolved (CRM message is generated).
+    */
+   if (!ocs_connection_list_hash_store(list_p, new_elem)) {
+      cl_raw_list_remove_elem(list_p, new_elem->raw_elem);
+      if (do_lock != 0) {
+         cl_raw_list_unlock(list_p);
       }
+      sge_free(&new_elem);
+      return CL_RETVAL_ENDPOINT_NOT_UNIQUE;
    }
 
-   /* unlock the thread list */
+   // the connection is in the list now: an unlock failure must not make the caller free it
    if (do_lock != 0) {
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
+      if (cl_raw_list_unlock(list_p) != CL_RETVAL_OK) {
+         CL_LOG(CL_LOG_ERROR, "added connection, but could not unlock the connection list");
       }
    }
    return CL_RETVAL_OK;
 }
 
+/** @brief Take a connection out of a handle
+ *
+ * The counterpart of cl_connection_list_append_connection() (CS-3347): the function either removes the
+ * connection completely or changes nothing.
+ * - #CL_RETVAL_OK: neither the list nor its hash table references the connection any longer, and the list
+ *   element is freed. The connection itself is not touched, it belongs to the caller again. This holds also
+ *   when unlocking the list fails after the connection was removed: that failure is logged, not returned,
+ *   because the caller would otherwise take the connection for still referenced by the list.
+ * - any other code: the list is unchanged, a connection that was in it stays there.
+ *
+ * @param list_p the list
+ * @param connection the connection
+ * @param do_lock take the list lock; pass 0 when the caller already holds it
+ * @return #CL_RETVAL_OK if the connection was removed, #CL_RETVAL_CONNECTION_NOT_FOUND if it was not in the list,
+ *         else a `CL_RETVAL_*` code
+ */
 int cl_connection_list_remove_connection(cl_raw_list_t *list_p, cl_com_connection_t *connection, int do_lock) {
-   int function_return = CL_RETVAL_CONNECTION_NOT_FOUND;
-   int ret_val = CL_RETVAL_OK;
-   int is_do_free = 0;
-   cl_connection_list_elem_t *elem = nullptr;
-   cl_connection_list_data_t *ldata = nullptr;
-
    if (list_p == nullptr || connection == nullptr) {
       return CL_RETVAL_PARAMS;
    }
    /* lock list */
    if (do_lock != 0) {
-      if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-         return ret_val;
+      if (const int lock_result = cl_raw_list_lock(list_p); lock_result != CL_RETVAL_OK) {
+         return lock_result;
       }
    }
 
-   ldata = (cl_connection_list_data_t *)list_p->list_data;
+   /*
+    * The hash table finds the element fast, but it holds only connections whose endpoint was unique when they
+    * were entered: its entry for the endpoint may be another connection's (CS-3347), then search the list.
+    */
+   cl_connection_list_elem_t *elem = nullptr;
+   const auto *ldata = static_cast<cl_connection_list_data_t *>(list_p->list_data);
    if (ldata->r_ht != nullptr && connection->remote != nullptr && connection->remote->hash_id != nullptr) {
-      if (sge_htable_lookup(ldata->r_ht, connection->remote->hash_id, (const void **) &elem) == True) {
-         /* found matching element */
-         cl_raw_list_remove_elem(list_p, elem->raw_elem);
-         is_do_free = 1;
-         function_return = CL_RETVAL_OK;
-         sge_htable_delete(ldata->r_ht, connection->remote->hash_id);
+      const void *found = nullptr;
+      if (sge_htable_lookup(ldata->r_ht, connection->remote->hash_id, &found) == True &&
+          static_cast<const cl_connection_list_elem_t *>(found)->connection == connection) {
+         elem = static_cast<cl_connection_list_elem_t *>(const_cast<void *>(found));
       }
-   } else {
-      /* Search without having hash table */
-      CL_LOG(CL_LOG_INFO, "no hash table available, searching sequencial");
+   }
+   if (elem == nullptr) {
       elem = cl_connection_list_get_first_elem(list_p);
-      while (elem != nullptr) {
-         if (elem->connection == connection) {
-            /* found matching element */
-            cl_raw_list_remove_elem(list_p, elem->raw_elem);
-            is_do_free = 1;
-            function_return = CL_RETVAL_OK;
-            break;
-         }
+      while (elem != nullptr && elem->connection != connection) {
          elem = cl_connection_list_get_next_elem(elem);
       }
    }
-
-   /* unlock the thread list */
-   if (do_lock != 0) {
-      if ((ret_val = cl_raw_list_unlock(list_p)) != CL_RETVAL_OK) {
-         if (is_do_free == 1) {
-            sge_free(&elem);
-         }
-         return ret_val;
-      }
+   if (elem != nullptr) {
+      ocs_connection_list_hash_delete(list_p, elem);
+      cl_raw_list_remove_elem(list_p, elem->raw_elem);
    }
 
-   if (is_do_free == 1) {
-      sge_free(&elem);
+   /* unlock the list */
+   const int unlock_result = do_lock != 0 ? cl_raw_list_unlock(list_p) : CL_RETVAL_OK;
+   if (elem == nullptr) {
+      // nothing changed, so an unlock failure is the result
+      return unlock_result != CL_RETVAL_OK ? unlock_result : CL_RETVAL_CONNECTION_NOT_FOUND;
    }
 
-   return function_return;
+   // the connection is out of the list now: an unlock failure must not make the caller believe it is still in it
+   if (unlock_result != CL_RETVAL_OK) {
+      CL_LOG(CL_LOG_ERROR, "removed connection, but could not unlock the connection list");
+   }
+   sge_free(&elem);
+   return CL_RETVAL_OK;
 }
+
+/** @brief Release every connection that has finished closing
+ *
+ * A connection is not freed the moment it closes - it may still be referenced from a message queue - so the
+ * service thread sweeps them here instead. A connection is taken out of the list and the hash table while the
+ * list is locked and is closed after the list is unlocked. When unlocking fails, the failure is logged and the
+ * taken connections are closed anyway, because nothing references them any longer (CS-3347).
+ *
+ * @param handle the handle
+ * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code; when connections were taken out, the result of
+ *         closing them, not the unlock error. The callers ignore it.
+ */
 
 int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
    int ret_val = CL_RETVAL_OK;
@@ -350,7 +445,6 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
        * and removed after unlocking the connection list
        */
       if (connection->connection_state == CL_CLOSING) {
-         cl_connection_list_data_t *ldata = nullptr;
          if (connection->connection_sub_state == CL_COM_DO_SHUTDOWN) {
             ret_val = cl_com_connection_complete_shutdown(connection);
             if (ret_val != CL_RETVAL_OK) {
@@ -393,14 +487,9 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
          handle->statistic->real_bytes_sent += connection->statistic->real_bytes_sent;
          handle->statistic->real_bytes_received += connection->statistic->real_bytes_received;
 
+         // only the connection's own hash entry: a refused connection may carry another connection's key
+         ocs_connection_list_hash_delete(handle->connection_list, act_elem);
          cl_raw_list_dechain_elem(handle->connection_list, act_elem->raw_elem);
-
-         if (connection->remote != nullptr) {
-            ldata = (cl_connection_list_data_t *)handle->connection_list->list_data;
-            if (ldata->r_ht != nullptr && connection->remote != nullptr && connection->remote->hash_id != nullptr) {
-               sge_htable_delete(ldata->r_ht, connection->remote->hash_id);
-            }
-         }
 
          cl_raw_list_append_dechained_elem(delete_connections, act_elem->raw_elem);
       }

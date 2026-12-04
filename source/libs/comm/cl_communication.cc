@@ -3739,14 +3739,20 @@ int cl_com_malloc_poll_array(cl_com_poll_t *poll_handle, unsigned long nr_of_mal
    return CL_RETVAL_OK;
 }
 
-/* If timeout is 0 then the function will return after one read try, the
-   caller has to call this function again */
-
-/* return values CL_RETVAL_OK - connection is connected
-                 CL_RETVAL_UNCOMPLETE_READ  - waiting for client data
-                 CL_RETVAL_UNCOMPLETE_WRITE - could not send all data
-*/
-/* caller has to lock the connection list */
+/** @brief Carry an accepted connection through its connect handshake
+ *
+ * Follows #cl_com_connection_complete_accept: reads the GMSH and the CM of the client, resolves and checks the
+ * client's endpoint, enters a unique endpoint into the hash table of the connection list and sends the CRM.
+ * With a timeout of 0 the function returns after one read try, and the caller calls it again. The caller holds
+ * the lock of the connection list.
+ *
+ * @param connection_list the handle's connections
+ * @param elem the connection being completed
+ * @param timeout when to give up
+ * @param select_mode what the connection was polled for
+ * @return #CL_RETVAL_OK when the connection is connected, #CL_RETVAL_UNCOMPLETE_READ while waiting for client data,
+ *         #CL_RETVAL_UNCOMPLETE_WRITE when not all data could be sent, else a `CL_RETVAL_*` code
+ */
 int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connection_list_elem_t *elem, long timeout,
                                        cl_select_method_t select_mode) {
    struct timeval now;
@@ -4367,8 +4373,6 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
                   }
                   CL_LOG(CL_LOG_ERROR, connection_status_text);
                } else {
-                  cl_connection_list_data_t *ldata = (cl_connection_list_data_t *)connection_list->list_data;
-
                   CL_LOG(CL_LOG_INFO, "new client is unique, add it to hash");
 
                   /*
@@ -4376,10 +4380,14 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
                    *
                    * Incoming (accepted) connections are added to the hash when the
                    * client endpoint name is resovled. Here the client is unique and
-                   * we can create a hash key for the endpoint.
+                   * we can create a hash key for the endpoint. The lookup above ran under
+                   * the same list lock, so the store cannot meet another connection's entry;
+                   * if it did, it logs, leaves that entry and refuses this client (CS-3347).
                    */
-                  if (ldata->r_ht != nullptr && connection->remote != nullptr && connection->remote->hash_id != nullptr) {
-                     sge_htable_store(ldata->r_ht, connection->remote->hash_id, elem);
+                  if (!ocs_connection_list_hash_store(connection_list, elem)) {
+                     connection->crm_state = CL_CRM_CS_ENDPOINT_NOT_UNIQUE;
+                     connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_UNIQUE;
+                     connection_status_text = MSG_CL_TCP_FW_CONNECTION_STATUS_TEXT_ENDPOINT_NOT_UNIQUE_ERROR;
                   }
                }
             } else {

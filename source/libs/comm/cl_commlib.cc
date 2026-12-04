@@ -3296,7 +3296,13 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
          new_con->handler = handle->service_handler->handler;
          CL_LOG(CL_LOG_INFO, "adding new client");
          new_con->read_buffer_timeout_time = now.tv_sec + handle->open_connection_timeout;
-         cl_connection_list_append_connection(handle->connection_list, new_con, 1);
+         int append_ret = cl_connection_list_append_connection(handle->connection_list, new_con, 1);
+         if (append_ret != CL_RETVAL_OK) {
+            // not in the list, so nothing else closes the accepted connection (CS-3347)
+            CL_LOG_STR(CL_LOG_ERROR, "can't add new client connection into connection list:",
+                       cl_get_error_text(append_ret));
+            cl_com_close_connection(&new_con);
+         }
          new_con = nullptr;
       }
    }
@@ -7682,7 +7688,13 @@ static void *cl_com_handle_read_thread(void *t_conf) {
             CL_LOG(CL_LOG_INFO, "adding new client");
             gettimeofday(&now, nullptr);
             new_con->read_buffer_timeout_time = now.tv_sec + handle->open_connection_timeout;
-            cl_connection_list_append_connection(handle->connection_list, new_con, 1);
+            int append_ret = cl_connection_list_append_connection(handle->connection_list, new_con, 1);
+            if (append_ret != CL_RETVAL_OK) {
+               // not in the list, so nothing else closes the accepted connection (CS-3347)
+               CL_LOG_STR(CL_LOG_ERROR, "can't add new client connection into connection list:",
+                          cl_get_error_text(append_ret));
+               cl_com_close_connection(&new_con);
+            }
             handle->statistic->new_connections = handle->statistic->new_connections + 1;
             new_con = nullptr;
          }
