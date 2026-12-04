@@ -125,7 +125,7 @@ static int sge_get_message_id_output_implementation();
  * @param localeDir path to the localization directory; if nullptr, sge_init_language tries to get the
  *                  localization directory path from the environment variable "GRIDLOCALEDIR"
  *
- * @return true for success, false on error.
+ * @return 1 (true) for success, 0 (false) on error
  *
  * @note MT-NOTE: sge_init_languagefunc() is guarded by language_mutex
  *
@@ -330,10 +330,10 @@ int sge_init_languagefunc(char *package, char *localeDir) {
  * must called before any call to sge_init_language() and
  * sge_gettext().
  *
- * @param gettext_func_type pointer for gettext()
- * @param setlocale_func_type pointer for setlocale()
- * @param bindtextdomain_func_type pointer for bindtextdomain()
- * @param textdomain_func_type pointer for textdomain()
+ * @param new_gettext pointer for gettext(), or nullptr
+ * @param new_setlocale pointer for setlocale(), or nullptr
+ * @param new_bindtextdomain pointer for bindtextdomain(), or nullptr
+ * @param new_textdomain pointer for textdomain(), or nullptr
  *
  * @note MT-NOTE: sge_init_language_func() is guarded by language_mutex
  *
@@ -408,21 +408,21 @@ void sge_set_message_id_output(int flag) {
 /**
  * @brief Check if message id should be added
  *
- * This function returns the value stored in the static global
- * variable sge_message_id_view_flag.
+ * Returns whether the calling thread adds message ids to its messages, see
+ * sge_get_message_id_output_implementation().
  *
- * @return value of sge_message_id_view_flag
+ * @return 1 if every message gets its id, 0 if message ids are disabled or the
+ *         calling thread has no flag, otherwise the flag of the calling thread
  *
- * @note MT-NOTE: sge_get_message_id_output() is guarded by language_mutex
+ * @note MT-NOTE: sge_get_message_id_output() is MT safe: the message id flags are atomic and the
+ *       MT-NOTE: flag of the thread is thread specific, so it takes no lock
  *
  * @see #sge_init_language, #sge_init_language_func, #sge_gettext, #sge_gettext_, #sge_gettext__, #sge_get_message_id_output, #sge_set_message_id_output, #sge_get_message_id_output_implementation
  */
 int sge_get_message_id_output() {
    DENTER_(TOP_LAYER);
 
-   ocs::uti::ScopedMutex guard("language_mutex", &language_mutex);
    const int ret = sge_get_message_id_output_implementation();
-   guard.unlock();
 
    DRETURN_(ret);
 }
