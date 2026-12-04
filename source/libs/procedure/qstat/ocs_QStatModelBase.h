@@ -224,7 +224,7 @@ namespace ocs {
       static ocs::tom::Where<ocs::tom::JB> get_job_view_where(ocs::tom::ConstList<ocs::tom::ST> job_view_list,
                                                               ocs::tom::ConstList<ocs::tom::ST> user_list);
 
-      static ocs::tom::What<ocs::tom::JB> get_job_view_what();
+      static ocs::tom::What<ocs::tom::JB> get_job_view_what(const QStatParameter &parameter);
 
       static ocs::tom::What<ocs::tom::SME> get_sme_what();
 

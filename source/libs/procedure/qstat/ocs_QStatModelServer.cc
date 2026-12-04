@@ -64,7 +64,7 @@ ocs::QStatModelServer::fetch_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, 
    if (parameter.get_jid_list() != nullptr) {
       jlp = ocs_procedure_select(master_job_list,
                                  get_job_view_where(parameter.get_jid_list(), parameter.get_user_list()),
-                                 get_job_view_what());
+                                 get_job_view_what(parameter));
    }
 
    if (parameter.need_queues_) {

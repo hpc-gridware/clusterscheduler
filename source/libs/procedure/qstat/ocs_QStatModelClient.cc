@@ -93,7 +93,7 @@ bool ocs::QStatModelClient::fetch_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_l
    int job_view_id = -1;
    if (parameter.get_jid_list() != nullptr) {
       const auto job_view_where = get_job_view_where(parameter.get_jid_list(), parameter.get_user_list());
-      const auto job_view_what = get_job_view_what();
+      const auto job_view_what = get_job_view_what(parameter);
 
       /* get job list for qtstat -j output */
       job_view_id = gdi_multi.request(answer_list, gdi::Mode::RECORD, gdi::Target::JB_LIST, gdi::Command::GET,

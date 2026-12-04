@@ -61,6 +61,7 @@
 #include "sgeobj/tom/ocs_tom_JAT.h"
 #include "sgeobj/tom/ocs_tom_JRE.h"
 #include "sgeobj/tom/ocs_tom_MES.h"
+#include "sgeobj/tom/ocs_tom_PET.h"
 #include "sgeobj/tom/ocs_tom_PR.h"
 #include "sgeobj/tom/ocs_tom_QU.h"
 #include "sgeobj/tom/ocs_tom_RN.h"
@@ -250,6 +251,10 @@ ocs::QStatModelBase::get_sub_ja_task_template_filter(const QStatParameter &param
 }
 
 /** @brief The fields of the enrolled array tasks of a job (`JB_ja_tasks`) the listing needs
+ *
+ * `-ext` reads of a PE task only the queue it runs in and its usage; `-t`
+ * reads the whole PE task, and the merge keeps it whole then.
+ *
  * @param parameter the parsed parameters
  * @return the selection
  */
@@ -258,7 +263,9 @@ ocs::QStatModelBase::get_sub_ja_task_filter(const QStatParameter &parameter) {
    auto what = ocs::tom::what<JAT_task_number, JAT_status, JAT_granted_destin_identifier_list, JAT_suitable,
                               JAT_granted_pe, JAT_state, JAT_tickets, JAT_hold, JAT_job_restarted, JAT_start_time>();
    if (parameter.show_ & QSTAT_DISPLAY_EXTENDED) {
-      what = std::move(what).merge(ocs::tom::what<JAT_scaled_usage_list, JAT_task_list>());
+      what = std::move(what).merge(
+         ocs::tom::what<JAT_scaled_usage_list>().with<JAT_task_list>(
+            ocs::tom::what<PET_granted_destin_identifier_list, PET_scaled_usage>()));
    }
    if (parameter.show_ & QSTAT_DISPLAY_TASKS) {
       what = std::move(what).merge(ocs::tom::what<JAT_task_list, JAT_usage_list, JAT_scaled_usage_list>());
@@ -636,9 +643,22 @@ bool ocs::QStatModelBase::reads_hgrp_list(const QStatParameter &parameter) {
  * JB_ja_ad_request_list is named twice, as the selection always did; the
  * selection holds it twice, which selects it once.
  *
+ * The XML view writes the selected jobs as they are, every selected field
+ * included, so for XML the PE tasks of an array task are taken whole. The
+ * plain and JSON views read only the usage of a PE task, see
+ * QStatJobViewBase::accumulate_usage(), and get only that.
+ *
+ * @param parameter the parsed parameters, for the output format
  * @return the selection, with the enrolled tasks and the job references narrowed to the fields needed
  */
-ocs::tom::What<ocs::tom::JB> ocs::QStatModelBase::get_job_view_what() {
+ocs::tom::What<ocs::tom::JB> ocs::QStatModelBase::get_job_view_what(const QStatParameter &parameter) {
+   auto ja_task_what = ocs::tom::what<JAT_state, JAT_status, JAT_hold, JAT_task_number, JAT_scaled_usage_list,
+                                      JAT_job_restarted, JAT_task_list, JAT_message_list, JAT_start_time,
+                                      JAT_end_time, JAT_granted_resources_list,
+                                      JAT_granted_destin_identifier_list>();
+   if (parameter.get_output_format() != QStatParameter::OutputFormat::XML) {
+      ja_task_what = std::move(ja_task_what).nest<JAT_task_list>(ocs::tom::what<PET_scaled_usage>());
+   }
    return ocs::tom::what<JB_job_number, JB_ar, JB_exec_file, JB_submission_time,
                          JB_submission_command_line, JB_owner, JB_uid, JB_group, JB_gid,
                          JB_account, JB_merge_stderr, JB_mail_list, JB_project,
@@ -655,10 +675,7 @@ ocs::tom::What<ocs::tom::JB> ocs::QStatModelBase::get_job_view_what() {
                          JB_type, JB_binding, JB_ja_task_concurrency, JB_pty, JB_suspend_remote,
                          JB_grp_list, JB_sync_options, JB_category_id, JB_path_aliases, JB_ja_ad_predecessor_list,
                          JB_ja_ad_request_list, JB_ja_ad_successor_list>()
-      .with<JB_ja_tasks>(ocs::tom::what<JAT_state, JAT_status, JAT_hold, JAT_task_number, JAT_scaled_usage_list,
-                                        JAT_job_restarted, JAT_task_list, JAT_message_list, JAT_start_time,
-                                        JAT_end_time, JAT_granted_resources_list,
-                                        JAT_granted_destin_identifier_list>())
+      .with<JB_ja_tasks>(std::move(ja_task_what))
       .with<JB_jid_predecessor_list>(ocs::tom::what<JRE_job_number>())
       .with<JB_jid_successor_list>(ocs::tom::what<JRE_job_number>());
 }

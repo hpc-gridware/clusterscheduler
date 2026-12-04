@@ -39,6 +39,7 @@
 #include "tom/ocs_List.h"
 #include "tom/ocs_Select.h"
 #include "sgeobj/tom/ocs_tom_JAT.h"
+#include "sgeobj/tom/ocs_tom_PET.h"
 
 #include "sched/sge_select_queue.h"
 
@@ -292,15 +293,26 @@ ocs::tom::Where<ocs::tom::JB> ocs::QHostModelBase::get_job_where(const ocs::tom:
 }
 
 /** @brief The job fields the model needs
- * @return the selection
+ *
+ * The fields the job rows of `qhost -j` read, in QHostViewBase::show_jobs_per_queue() and
+ * QHostViewBase::show_job(). The fields of the extended, urgency and priority columns that
+ * were selected before stay selected, although `qhost` never asks for these columns; JB_urgency
+ * and JB_nppri, which the urgency and priority columns read, never were (CS-3334). The environment, the
+ * requests, the hold id lists and the other fields no row reads are not copied; of an array
+ * task only the fields the rows read, of its PE tasks only the queue and the usage.
+ *
+ * @return the selection, with the enrolled tasks and their PE tasks narrowed to the fields needed
  */
 ocs::tom::What<ocs::tom::JB> ocs::QHostModelBase::get_job_what() {
-   return ocs::tom::what<JB_job_number, JB_script_file, JB_owner, JB_group, JB_type,
-                         JB_pe, JB_checkpoint_name, JB_jid_predecessor_list, JB_env_list, JB_priority,
-                         JB_jobshare, JB_job_name, JB_project, JB_department, JB_submission_time,
-                         JB_deadline, JB_override_tickets, JB_pe_range, JB_request_set_list, JB_ja_structure,
-                         JB_ja_tasks, JB_ja_n_h_ids, JB_ja_u_h_ids, JB_ja_s_h_ids, JB_ja_o_h_ids,
-                         JB_ja_a_h_ids>();
+   auto pe_task_what = ocs::tom::what<PET_granted_destin_identifier_list, PET_scaled_usage>();
+   auto ja_task_what = ocs::tom::what<JAT_task_number, JAT_status, JAT_state, JAT_hold, JAT_job_restarted,
+                                      JAT_start_time, JAT_granted_pe, JAT_granted_destin_identifier_list,
+                                      JAT_suitable, JAT_tickets, JAT_scaled_usage_list>()
+                          .with<JAT_task_list>(std::move(pe_task_what));
+   return ocs::tom::what<JB_job_number, JB_owner, JB_type, JB_pe, JB_jid_predecessor_list, JB_priority,
+                         JB_job_name, JB_project, JB_department, JB_submission_time, JB_deadline,
+                         JB_override_tickets, JB_pe_range>()
+      .with<JB_ja_tasks>(std::move(ja_task_what));
 }
 
 /** @brief The complex entry fields the model needs
