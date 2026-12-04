@@ -155,31 +155,6 @@ void *sge_realloc(void *ptr, size_t size, int do_abort) {
 }
 
 /**
- * @brief Replacement for free
- *
- * Replacement for free function. Accepts nullptr pointers.
- *
- * @param cp pointer to a pointer of a memory block
- *
- * @note MT-NOTE: sge_free() is MT safe
- *
- * @deprecated Only for the files listed in `test/code_checks/c_alloc_allowlist.txt` (ctest
- *             check_c_alloc_sites), whose memory is exchanged with C code or not converted yet. New C++
- *             code uses RAII: owning C++ types such as std::string, std::vector or std::unique_ptr.
- *             Replacements in sge_stdlib.h: ocs::uti::destroy() / ocs::uti::destroy_array() for memory from
- *             ocs::uti::create<T>() / ocs::uti::create_array<T>(), and ocs::uti::c_ptr<T>, which releases C
- *             memory (from c_alloc(), `malloc()` or `strdup()`) on every path out of its scope.
- */
-void sge_free(void *cp) {
-   char **mem = (char **) cp;
-
-   if (mem != nullptr && *mem != nullptr) {
-      free(*mem);
-      *mem = nullptr;
-   }
-}
-
-/**
  * @brief Get an environment variable
  *
  * The function searches the environment list for a

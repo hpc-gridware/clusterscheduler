@@ -197,6 +197,35 @@ test_c_alloc() {
 }
 
 /**
+ * @brief sge_free() takes the address of any pointer, const and void included, and accepts nullptr (CS-3348)
+ *
+ * The wrong uses - a pointer instead of its address, a void pointer - must not compile; the build checks
+ * them with the sources in compile_fail/.
+ */
+static void
+test_sge_free() {
+   char *text = strdup("text");
+   sge_free(&text);
+   CHECK(40, "sge_free() of a char pointer nulls it", text == nullptr);
+
+   const char *constant = strdup("constant");
+   sge_free(&constant);
+   CHECK(41, "sge_free() of a pointer to const nulls it", constant == nullptr);
+
+   void *untyped = malloc(16);
+   sge_free(&untyped);
+   CHECK(42, "sge_free() of a void pointer nulls it", untyped == nullptr);
+
+   char *null_text = nullptr;
+   sge_free(&null_text);
+   CHECK(43, "sge_free() of a nullptr pointer leaves it nullptr", null_text == nullptr);
+
+   char **null_address = nullptr;
+   sge_free(null_address);
+   CHECK(44, "sge_free() of a nullptr address does nothing", null_address == nullptr);
+}
+
+/**
  * @brief c_ptr owns memory from C calls and releases it with free()
  */
 static void
@@ -258,5 +287,11 @@ int main(int argc, char *argv[]) {
         "hold a strdup() result as const char"},
        "the blocks are reachable while owned and released on reset() and at scope end",
        {}, {30, 31, 32, 33, 34, 35, 36}, test_c_ptr},
+      {"STDLIB-05", "sge_free() (CS-3348)",
+       "sge_free() takes the address of a pointer of any type, releases the memory and nulls the pointer; a pointer "
+       "instead of its address does not compile (compile_fail/)",
+       {"release a char, a const char and a void pointer", "pass a nullptr pointer and a nullptr address"},
+       "every pointer is nullptr afterwards, nothing crashes",
+       {}, {40, 41, 42, 43, 44}, test_sge_free},
    });
 }

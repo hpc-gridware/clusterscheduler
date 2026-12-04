@@ -56,7 +56,47 @@ char *sge_malloc(size_t size);
 
 void *sge_realloc(void *ptr, size_t size, int do_abort);
 
-void sge_free(void *cp);
+/**
+ * @brief Release C memory and set the pointer to it to `nullptr` - the replacement for `free()`
+ *
+ * Takes the address of the pointer, `sge_free(&ptr)`, and accepts a `nullptr` pointer. Only the address of
+ * a pointer compiles (CS-3348): `sge_free(ptr)` hits the deleted overload below. Before, the function took
+ * a `void *`, so `sge_free(ptr)` compiled, read the first bytes of the memory block as a pointer and freed
+ * that.
+ *
+ * @tparam T type of the memory block, may be `const` or `void`
+ * @param cp address of the pointer to the memory block
+ *
+ * @note MT-NOTE: sge_free() is MT safe
+ *
+ * @deprecated Only for the files listed in `test/code_checks/c_alloc_allowlist.txt` (ctest
+ *             check_c_alloc_sites), whose memory is exchanged with C code or not converted yet. New C++
+ *             code uses RAII: owning C++ types such as std::string, std::vector or std::unique_ptr.
+ *             Replacements in sge_stdlib.h: ocs::uti::destroy() / ocs::uti::destroy_array() for memory from
+ *             ocs::uti::create<T>() / ocs::uti::create_array<T>(), and ocs::uti::c_ptr<T>, which releases C
+ *             memory (from c_alloc(), `malloc()` or `strdup()`) on every path out of its scope.
+ */
+template <typename T>
+void
+sge_free(T **cp) {
+   if (cp != nullptr && *cp != nullptr) {
+      ::free(const_cast<void *>(static_cast<const void *>(*cp)));
+      *cp = nullptr;
+   }
+}
+
+/**
+ * @brief sge_free() of a pointer instead of its address does not compile (CS-3348)
+ *
+ * Chosen for every argument that is not the address of a pointer, `void *` included; the address of a
+ * pointer selects the more specialised sge_free(T **).
+ *
+ * @tparam T type the argument points to
+ * @param cp the wrong argument
+ */
+template <typename T>
+void
+sge_free(T *cp) = delete;
 
 namespace ocs::uti {
 

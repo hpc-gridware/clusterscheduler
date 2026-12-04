@@ -161,6 +161,29 @@ target_include_directories(test_uti_stdlib PRIVATE "./")
 target_link_libraries(test_uti_stdlib PRIVATE uti commlists ${SGE_LIBS})
 add_test(NAME test_uti_stdlib COMMAND test_uti_stdlib)
 
+# CS-3348: sge_free() accepts only the address of a pointer. Each source of compile_fail/ is compiled with the flags
+# of test_uti_stdlib as part of the build, which fails if one compiles or fails with another error than the one it
+# names; test_uti_stdlib holds the correct uses.
+string(TOUPPER "${CMAKE_BUILD_TYPE}" build_type_upper)
+foreach (name sge_free_of_pointer sge_free_of_void_pointer)
+   set(stamp ${CMAKE_CURRENT_BINARY_DIR}/compile_fail_${name}.stamp)
+   add_custom_command(OUTPUT ${stamp}
+           COMMAND ${CMAKE_COMMAND}
+                   -DCOMPILER=${CMAKE_CXX_COMPILER}
+                   "-DFLAGS=${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${build_type_upper}}"
+                   -DSTANDARD=${CMAKE_CXX_STANDARD}
+                   "-DINCLUDES=$<TARGET_PROPERTY:test_uti_stdlib,INCLUDE_DIRECTORIES>"
+                   "-DDEFINES=$<TARGET_PROPERTY:test_uti_stdlib,COMPILE_DEFINITIONS>"
+                   -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/${name}.cc
+                   -DSTAMP=${stamp}
+                   -P ${CMAKE_SOURCE_DIR}/test/libs/tom/expect_compile_failure.cmake
+           DEPENDS compile_fail/${name}.cc ${CMAKE_SOURCE_DIR}/test/libs/tom/expect_compile_failure.cmake
+                   test_uti_stdlib
+           COMMENT "Checking that compile_fail/${name}.cc does not compile"
+           VERBATIM)
+   add_custom_target(test_uti_compile_fail_${name} ALL DEPENDS ${stamp})
+endforeach ()
+
 # CS-3282: replace_params() expands without a length limit
 add_executable(test_uti_config_file test_uti_config_file.cc)
 target_include_directories(test_uti_config_file PRIVATE "./")

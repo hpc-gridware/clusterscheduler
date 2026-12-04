@@ -46,7 +46,7 @@ endforeach ()
 execute_process(COMMAND ${COMPILER} ${args} ${SOURCE}
                 RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE output)
 if (result EQUAL 0)
-   message(FATAL_ERROR "${SOURCE} compiled, but the typed object model must reject it")
+   message(FATAL_ERROR "${SOURCE} compiled, but it must be rejected")
 endif ()
 if (NOT output MATCHES "${expect}")
    message(FATAL_ERROR "${SOURCE} failed, but not with the expected error (${expect}):\n${output}")

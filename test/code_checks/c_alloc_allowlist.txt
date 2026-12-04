@@ -10,8 +10,8 @@ source/libs/comm/                                         # commlib, converted s
 test/libs/comm/                                           # commlib tests hand C memory to commlib, converted with it (CS-3262)
 
 # --- the helpers themselves ---
-source/libs/uti/sge_stdlib.cc                             # sge_malloc/realloc/free, c_calloc; sge_putenv() env string
-source/libs/uti/sge_stdlib.h                              # their declarations, free_deleter of ocs::uti::c_ptr
+source/libs/uti/sge_stdlib.cc                             # sge_malloc/realloc, c_calloc; sge_putenv() env string
+source/libs/uti/sge_stdlib.h                              # their declarations, sge_free(), free_deleter of ocs::uti::c_ptr
 source/libs/uti/sge_dstring.cc                            # dynamic dstring buffer, vsnprintf() scratch buffers
 
 # --- code after fork() and before exec(), signal handler and IJS thread surroundings ---
@@ -56,6 +56,7 @@ source/utilbin/work.cc                                    # allocates memory on 
 
 # --- module tests ---
 test/libs/uti/test_uti_stdlib.cc                          # tests the helpers
+test/libs/uti/compile_fail/                               # sge_free() calls that must not compile (CS-3348)
 test/libs/uti/test_uti_thread_local.cc                    # the test's own TLS destructor releases with free()
 test/libs/uti/test_uti_profiling.cc                       # measures malloc() in a thread on purpose
 test/misc/test_valgrind.cc                                # deliberate double free, not built
