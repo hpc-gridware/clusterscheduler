@@ -38,39 +38,15 @@
          "flags": []
       },
       {
-         "name": "ticket",
-         "summary": "Total Tickets",
+         "name": "tickets",
+         "summary": "Queue Instance Tickets",
          "description": [
-            "Total SGEEE tickets for slots."
+            "The tickets of the slots in the queue instance (JTIX): total (JTIX_tix), override, functional",
+            "and sharetree tickets; the other fields stay 0. Without the object the values are 0 (CS-3330)."
          ],
-         "type": "Double",
-         "flags": []
-      },
-      {
-         "name": "oticket",
-         "summary": "Override Tickets",
-         "description": [
-            "Total SGEEE override tickets."
-         ],
-         "type": "Double",
-         "flags": []
-      },
-      {
-         "name": "fticket",
-         "summary": "Functional Tickets",
-         "description": [
-            "Total SGEEE functional tickets."
-         ],
-         "type": "Double",
-         "flags": []
-      },
-      {
-         "name": "sticket",
-         "summary": "Sharetree Tickets",
-         "description": [
-            "Total SGEEE sharetree tickets."
-         ],
-         "type": "Double",
+         "type": "Object",
+         "subClassName": "TaskTickets",
+         "subFieldPrefix": "JTIX",
          "flags": []
       },
       {

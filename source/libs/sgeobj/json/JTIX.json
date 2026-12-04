@@ -3,8 +3,10 @@
    "summary": "Task Tickets",
    "description": [
       "The tickets and the priority the scheduler computes for an array task (JAT_tickets)",
-      "and sends to qmaster with the ticket orders. Not spooled.",
-      "A task without this object has the values 0."
+      "or for one of its granted queue instances (JG_tickets, OQ_tickets), and sends to qmaster",
+      "with the ticket orders. Not spooled.",
+      "A task or granted queue instance without this object has the values 0.",
+      "At queue instance level only the ticket values are used, the other fields stay 0."
    ],
    "fieldPrefix": "JTIX",
    "attributes": [
@@ -70,6 +72,29 @@
             "Relative importance due to JTIX_tix amount in the range between 0.0 and 1.0."
          ],
          "type": "Double",
+         "flags": []
+      },
+      {
+         "name": "qname",
+         "summary": "Queue Instance Name",
+         "description": [
+            "The granted queue instance (JG_qname) the tickets of an entry of JTIX_queues belong to.",
+            "Set only in the entries of JTIX_queues (CS-3330)."
+         ],
+         "type": "String",
+         "flags": []
+      },
+      {
+         "name": "queues",
+         "summary": "Granted Queue Instance Tickets",
+         "description": [
+            "The tickets of the granted queue instances of the task (JG_tickets), one entry per queue",
+            "instance that has them, keyed by JTIX_qname. Set only in the payload of sgeE_JOB_TICKETS_MOD,",
+            "where the receiver moves the entries into the granted queue instances of the task (CS-3330)."
+         ],
+         "type": "List",
+         "subClassName": "TaskTickets",
+         "subFieldPrefix": "JTIX",
          "flags": []
       }
    ]

@@ -47,6 +47,7 @@
 
 #include "sgeobj/sge_job.h"
 #include "sgeobj/ocs_DataStore.h"
+#include "sgeobj/ocs_PriorityTake.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
 #include "sgeobj/tom/ocs_tom_JAT.h"
@@ -136,8 +137,9 @@ ja_task_update_master_list_usage(const ocs::tom::List<ocs::tom::JB> job_list,
  * based on an event.
  * The function is called from the event mirroring interface.
  * An array tasks list of parallel tasks, the
- * scaled usage list and the tickets (JAT_tickets, CS-913) are not updated in this function,
- * as this data is maintained by separate events.
+ * scaled usage list, the tickets (JAT_tickets, CS-913) and the tickets of the granted
+ * queue instances (JG_tickets, CS-3330) are not updated in this function, as this data is
+ * maintained by separate events.
  *
  * @param evc the event client the event arrived on
  * @param type event type
@@ -163,6 +165,9 @@ ja_task_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused
    // the tickets of the array task, kept across a modify event: only sgeE_JOB_TICKETS_MOD changes them (CS-913)
    ocs::tom::ElementPtr<ocs::tom::JTIX> tickets;
    bool keep_tickets = false;
+   // the tickets of the granted queue instances, by queue instance name: only sgeE_JOB_TICKETS_MOD changes them
+   // (CS-3330)
+   ocs::tom::ListPtr<ocs::tom::JTIX> queue_tickets;
 
    char id_buffer[MAX_STRING_SIZE];
    dstring id_dstring;
@@ -198,6 +203,7 @@ ja_task_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused
          tickets = ja_task.take<JAT_tickets>();
          keep_tickets = true;
       }
+      queue_tickets = ocs_priority_take_queue_tickets_list(ja_task);
    }
 
    /* If an array job is deleted, a delete event is sent for
@@ -242,6 +248,8 @@ ja_task_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused
       if (keep_tickets && ja_task.has<JAT_tickets>()) {
          ja_task.set<JAT_tickets>(std::move(tickets));
       }
+      // a granted queue instance of the new task gets the tickets the old one of its name held, or none
+      ocs_priority_put_queue_tickets(ja_task, std::move(queue_tickets));
    }
 
    if (action == SGE_EMA_ADD) {

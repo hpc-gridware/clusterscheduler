@@ -81,29 +81,14 @@ enum JG_Field {
     */
    JG_tag_slave_job,
    /**
-    * @brief Total Tickets
+    * @brief Granted Queue Instance Tickets
     *
-    * Total amount of tickets assigned to slots.
+    * The tickets assigned to the slots of the queue instance (JTIX): total (JTIX_tix), override,
+    * functional and sharetree tickets; the other fields stay 0. Computed by the scheduler and set
+    * with the start and ticket orders. Without the object the values are 0. Not spooled. Changed
+    * only with sgeE_JOB_TICKETS_MOD, which carries them in JTIX_queues (CS-3330).
     */
-   JG_ticket,
-   /**
-    * @brief Override Tickets
-    *
-    * Override tickets assigned to slots.
-    */
-   JG_oticket,
-   /**
-    * @brief Functional Tickets
-    *
-    * Functional tickets assigned to slots.
-    */
-   JG_fticket,
-   /**
-    * @brief Sharetree Tickets
-    *
-    * Sharetree tickets assigned to slots.
-    */
-   JG_sticket,
+   JG_tickets,
    /**
     * @brief Job Class Override Tickets
     *
@@ -139,6 +124,7 @@ enum JG_Field {
 
 namespace ocs::tom {
 
+   struct JTIX;
    struct RESL;
    struct ST;
 
@@ -159,10 +145,7 @@ namespace ocs::tom {
          {JG_slots, "JG_slots", FieldType::Uint32, Flag::SpoolSublist},
          {JG_queue, "JG_queue", FieldType::Object, Flag::None},
          {JG_tag_slave_job, "JG_tag_slave_job", FieldType::Uint32, Flag::None},
-         {JG_ticket, "JG_ticket", FieldType::Double, Flag::None},
-         {JG_oticket, "JG_oticket", FieldType::Double, Flag::None},
-         {JG_fticket, "JG_fticket", FieldType::Double, Flag::None},
-         {JG_sticket, "JG_sticket", FieldType::Double, Flag::None},
+         {JG_tickets, "JG_tickets", FieldType::Object, Flag::None},
          {JG_jcoticket, "JG_jcoticket", FieldType::Double, Flag::None},
          {JG_jcfticket, "JG_jcfticket", FieldType::Double, Flag::None},
          {JG_processors, "JG_processors", FieldType::String, Flag::None},
@@ -181,6 +164,12 @@ namespace ocs::tom {
    template <>
    struct TypeOf<JG_Field> {
       using type = JG;   ///< the object type
+   };
+
+   /** @brief JG_tickets holds elements of JTIX */
+   template <>
+   struct SubType<JG_tickets> {
+      using type = JTIX;   ///< the sub-type
    };
 
    /** @brief JG_binding_to_use holds elements of ST */

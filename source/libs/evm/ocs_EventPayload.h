@@ -33,6 +33,8 @@
 #include "sgeobj/tom/ocs_tom_CQ.h"
 #include "sgeobj/tom/ocs_tom_JAT.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
+#include "sgeobj/tom/ocs_tom_JG.h"
+#include "sgeobj/tom/ocs_tom_JTIX.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_FieldTraits.h"
 #include "tom/ocs_List.h"
@@ -163,12 +165,37 @@ ocs_event_payload_clone_without(const ocs::tom::Element<typename ocs::tom::Field
 }
 
 /**
+ * @brief Remove the tickets of the granted queue instances from the payload copy of an array task
+ *
+ * The tickets of a granted queue instance (JG_tickets) travel with sgeE_JOB_TICKETS_MOD like the task tickets,
+ * so the modify event of the task leaves them out as it leaves out JAT_tickets (CS-3330). The copy is changed,
+ * the object it was made from is not.
+ *
+ * Hot path: no DENTER.
+ *
+ * @param copy the payload copy of the array task, not an empty handle
+ */
+inline void
+ocs_event_payload_strip_queue_tickets(const ocs::tom::Element<ocs::tom::JAT> copy) {
+   if (!copy.has<JAT_granted_destin_identifier_list>()) {
+      return;
+   }
+   for (const auto granted : copy.get<JAT_granted_destin_identifier_list>()) {
+      if (granted.has<JG_tickets>() && granted.get<JG_tickets>()) {
+         granted.set<JG_tickets>(ocs::tom::ElementPtr<ocs::tom::JTIX>());
+      }
+   }
+}
+
+/**
  * @brief Copy an object for the payload of an event of a given type
  *
  * The modify events of jobs, cluster queues and array tasks leave out the sub-list that has events of its own
  * (array tasks, queue instances, parallel tasks), the modify events of jobs and array tasks also the job urgency
  * and the task tickets, which have events of their own (sgeE_JOB_URGENCY_MOD, sgeE_JOB_TICKETS_MOD, CS-913);
- * every other event carries the whole object, the add and list events the start state of the sub-objects.
+ * the modify event of an array task also the tickets of its granted queue instances, which travel with
+ * sgeE_JOB_TICKETS_MOD (CS-3330); every other event carries the whole object, the add and list events the start
+ * state of the sub-objects.
  *
  * Hot path: no DENTER.
  *
@@ -192,7 +219,9 @@ ocs_event_payload_copy(const ev_event type, const ocs::tom::Element<T> element) 
       }
    } else if constexpr (std::is_same_v<T, ocs::tom::JAT>) {
       if (type == sgeE_JATASK_MOD) {
-         return ocs_event_payload_clone_without<JAT_task_list, JAT_tickets>(element);
+         auto copy = ocs_event_payload_clone_without<JAT_task_list, JAT_tickets>(element);
+         ocs_event_payload_strip_queue_tickets(*copy);
+         return copy;
       }
    }
    return ocs_event_payload_clone<T>(element);

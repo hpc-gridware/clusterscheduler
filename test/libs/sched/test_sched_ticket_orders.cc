@@ -785,7 +785,7 @@ test_granted_queues_only_with_interval() {
    auto granted = ocs::tom::ListPtr<ocs::tom::JG>::create("granted");
    const auto queue = granted->emplace_back<JG_qname>("all.q@host1");
    queue.set<JG_slots>(2);
-   queue.set<JG_ticket>(150.0);
+   ocs_granted_queue_set_tickets<JTIX_tix>(queue, 150.0);
    ocs::tom::ListPtr<ocs::tom::OR> orders;
    sge_create_orders(orders, ORT_tickets, *job, task, *granted, false);
    sge_create_orders(orders, ORT_tickets, *job, task, *granted, true);
@@ -795,7 +795,7 @@ test_granted_queues_only_with_interval() {
    CHECK(44, "the granted queues go only with the update of the execution daemons",
          quiet && !quiet.get<OR_queuelist>() && !quiet.get<OR_update_execd>() && due &&
          due.get<OR_update_execd>() && due.get<OR_queuelist>().size() == 1 &&
-         due.get<OR_queuelist>().front().get<OQ_ticket>() == 150.0);
+         ocs_order_queue_get_tickets<JTIX_tix>(due.get<OR_queuelist>().front()) == 150.0);
 }
 
 /**

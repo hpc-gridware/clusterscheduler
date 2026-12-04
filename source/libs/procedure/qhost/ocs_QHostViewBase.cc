@@ -870,17 +870,22 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
       if ((pe_name = jatep.get<JAT_granted_pe>()) && (pe = pe_list.find_first<PE_name>(pe_name)) &&
           pe.get<PE_control_slaves>() && slots &&
           (gdil_ep = jatep.find_first_in<JAT_granted_destin_identifier_list, JG_qname>(queue_name))) {
+         // the tickets of the granted queue instance (JG_tickets); 0 without the sub-object (CS-3330)
+         const double queue_tix = ocs_granted_queue_get_tickets<JTIX_tix>(gdil_ep);
+         const double queue_otickets = ocs_granted_queue_get_tickets<JTIX_oticket>(gdil_ep);
+         const double queue_ftickets = ocs_granted_queue_get_tickets<JTIX_fticket>(gdil_ep);
+         const double queue_stickets = ocs_granted_queue_get_tickets<JTIX_sticket>(gdil_ep);
          if (slot == 0) {
-            tickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_ticket>()));
-            otickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_oticket>()));
-            ftickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_fticket>()));
-            stickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_sticket>()));
+            tickets = static_cast<u_long>(ocs_priority_key_tickets(queue_tix));
+            otickets = static_cast<u_long>(ocs_priority_key_tickets(queue_otickets));
+            ftickets = static_cast<u_long>(ocs_priority_key_tickets(queue_ftickets));
+            stickets = static_cast<u_long>(ocs_priority_key_tickets(queue_stickets));
          } else {
             if (slots) {
-               tickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_ticket>() / slots));
-               otickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_oticket>() / slots));
-               ftickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_fticket>() / slots));
-               stickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_sticket>() / slots));
+               tickets = static_cast<u_long>(ocs_priority_key_tickets(queue_tix / slots));
+               otickets = static_cast<u_long>(ocs_priority_key_tickets(queue_otickets / slots));
+               ftickets = static_cast<u_long>(ocs_priority_key_tickets(queue_ftickets / slots));
+               stickets = static_cast<u_long>(ocs_priority_key_tickets(queue_stickets / slots));
             } else {
                tickets = otickets = ftickets = stickets = 0;
             }

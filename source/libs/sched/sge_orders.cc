@@ -129,7 +129,7 @@ ocs_order_clone_or_zero(const ocs::tom::ConstElement<T> sub_object) {
  *   ocs_order_create_job_priority() (CS-913)
  * - ORT_start_job carries a copy of the task's tickets as well; qmaster takes JTIX_tix, JTIX_ntix and JTIX_prio
  *   from it (CS-913)
- * - the granted queues with their tickets (OR_queuelist) go only with @p update_execd
+ * - the granted queues with their tickets (OR_queuelist, OQ_tickets, CS-3330) go only with @p update_execd
  * - ORT_clear_pri_info addresses one enrolled task (@p ja_task), whose tickets qmaster resets (CS-913)
  *
  * @param[in,out] or_list the order list; created if it is empty, freed and emptied if @p job is empty
@@ -169,10 +169,8 @@ void sge_create_orders(ocs::tom::ListPtr<ocs::tom::OR> &or_list, const uint32_t 
             ep2->set<OQ_binding_to_use>(gel.get<JG_binding_to_use>().clone("binding_to_use"));
             ep2->set<OQ_dest_queue>(gel.get<JG_qname>());
             ep2->set<OQ_dest_version>(gel.get<JG_qversion>());
-            ep2->set<OQ_ticket>(gel.get<JG_ticket>());
-            ep2->set<OQ_oticket>(gel.get<JG_oticket>());
-            ep2->set<OQ_fticket>(gel.get<JG_fticket>());
-            ep2->set<OQ_sticket>(gel.get<JG_sticket>());
+            // the tickets of the queue instance; a queue instance without them sends the values 0 (CS-3330)
+            ep2->set<OQ_tickets>(ocs_order_clone_or_zero(gel.get<JG_tickets>()));
             if (ql == nullptr) {
                ql = ocs::tom::ListPtr<ocs::tom::OQ>::create("orderlist");
             }

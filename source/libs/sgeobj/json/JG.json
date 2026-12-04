@@ -82,39 +82,17 @@
          "flags": []
       },
       {
-         "name": "ticket",
-         "summary": "Total Tickets",
+         "name": "tickets",
+         "summary": "Granted Queue Instance Tickets",
          "description": [
-            "Total amount of tickets assigned to slots."
+            "The tickets assigned to the slots of the queue instance (JTIX): total (JTIX_tix), override,",
+            "functional and sharetree tickets; the other fields stay 0. Computed by the scheduler and set",
+            "with the start and ticket orders. Without the object the values are 0. Not spooled. Changed",
+            "only with sgeE_JOB_TICKETS_MOD, which carries them in JTIX_queues (CS-3330)."
          ],
-         "type": "Double",
-         "flags": []
-      },
-      {
-         "name": "oticket",
-         "summary": "Override Tickets",
-         "description": [
-            "Override tickets assigned to slots."
-         ],
-         "type": "Double",
-         "flags": []
-      },
-      {
-         "name": "fticket",
-         "summary": "Functional Tickets",
-         "description": [
-            "Functional tickets assigned to slots."
-         ],
-         "type": "Double",
-         "flags": []
-      },
-      {
-         "name": "sticket",
-         "summary": "Sharetree Tickets",
-         "description": [
-            "Sharetree tickets assigned to slots."
-         ],
-         "type": "Double",
+         "type": "Object",
+         "subClassName": "TaskTickets",
+         "subFieldPrefix": "JTIX",
          "flags": []
       },
       {

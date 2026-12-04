@@ -58,29 +58,12 @@ enum OQ_Field {
     */
    OQ_dest_version,
    /**
-    * @brief Total Tickets
+    * @brief Queue Instance Tickets
     *
-    * Total SGEEE tickets for slots.
+    * The tickets of the slots in the queue instance (JTIX): total (JTIX_tix), override, functional
+    * and sharetree tickets; the other fields stay 0. Without the object the values are 0 (CS-3330).
     */
-   OQ_ticket,
-   /**
-    * @brief Override Tickets
-    *
-    * Total SGEEE override tickets.
-    */
-   OQ_oticket,
-   /**
-    * @brief Functional Tickets
-    *
-    * Total SGEEE functional tickets.
-    */
-   OQ_fticket,
-   /**
-    * @brief Sharetree Tickets
-    *
-    * Total SGEEE sharetree tickets.
-    */
-   OQ_sticket,
+   OQ_tickets,
    /**
     * @brief Binding that should be used
     *
@@ -98,6 +81,7 @@ enum OQ_Field {
 
 namespace ocs::tom {
 
+   struct JTIX;
    struct RESL;
    struct ST;
 
@@ -115,10 +99,7 @@ namespace ocs::tom {
          {OQ_slots, "OQ_slots", FieldType::Uint32, Flag::None},
          {OQ_dest_queue, "OQ_dest_queue", FieldType::String, Flag::None},
          {OQ_dest_version, "OQ_dest_version", FieldType::Uint32, Flag::None},
-         {OQ_ticket, "OQ_ticket", FieldType::Double, Flag::None},
-         {OQ_oticket, "OQ_oticket", FieldType::Double, Flag::None},
-         {OQ_fticket, "OQ_fticket", FieldType::Double, Flag::None},
-         {OQ_sticket, "OQ_sticket", FieldType::Double, Flag::None},
+         {OQ_tickets, "OQ_tickets", FieldType::Object, Flag::None},
          {OQ_binding_to_use, "OQ_binding_to_use", FieldType::List, Flag::None},
          {OQ_granted_rsmaps, "OQ_granted_rsmaps", FieldType::List, Flag::None},
       };
@@ -134,6 +115,12 @@ namespace ocs::tom {
    template <>
    struct TypeOf<OQ_Field> {
       using type = OQ;   ///< the object type
+   };
+
+   /** @brief OQ_tickets holds elements of JTIX */
+   template <>
+   struct SubType<OQ_tickets> {
+      using type = JTIX;   ///< the sub-type
    };
 
    /** @brief OQ_binding_to_use holds elements of ST */

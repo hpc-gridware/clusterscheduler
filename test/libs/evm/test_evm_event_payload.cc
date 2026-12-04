@@ -61,7 +61,8 @@ namespace {
    }
 
    /**
-    * @brief A job with an urgency, a template with tickets and two enrolled tasks with tickets
+    * @brief A job with an urgency, a template with tickets and two enrolled tasks with tickets; task 2 runs in
+    *        two granted queue instances, the first of them with tickets (CS-3330)
     * @return the job
     */
    ocs::tom::ElementPtr<ocs::tom::JB>
@@ -78,6 +79,12 @@ namespace {
          ocs_ja_task_set_tickets<JTIX_tix>(task, 10.0 * task_id);
          task.get_or_create<JAT_task_list>().emplace_back<PET_id>("pe-task");
       }
+      const auto running = job->get<JB_ja_tasks>().find_first<JAT_task_number>(2);
+      const auto first = running.get_or_create<JAT_granted_destin_identifier_list>().emplace_back<JG_qname>(
+         "all.q@host1");
+      ocs_granted_queue_set_tickets<JTIX_tix>(first, 15.0);
+      ocs_granted_queue_set_tickets<JTIX_oticket>(first, 5.0);
+      running.get<JAT_granted_destin_identifier_list>().emplace_back<JG_qname>("all.q@host2");
       return job;
    }
 }
@@ -158,6 +165,31 @@ test_reduced_without_urgency() {
          payload->get<JB_job_number>() == 42 && ocs_test_bytes(*job) == before);
 }
 
+/**
+ * @brief The task modify payload lacks the tickets of the granted queue instances, the add payload carries them;
+ *        the task is unchanged [T08–T09]
+ * @return nothing; CHECK records the results
+ */
+static void
+test_jatask_mod_queue_tickets() {
+   const auto job = ocs_test_job();
+   const auto task = job->get<JB_ja_tasks>().find_first<JAT_task_number>(2);
+   const std::string before = ocs_test_bytes(task);
+   const auto payload = ocs_event_payload_copy<ocs::tom::JAT>(sgeE_JATASK_MOD, task);
+   const auto add_payload = ocs_event_payload_copy<ocs::tom::JAT>(sgeE_JATASK_ADD, task);
+
+   const auto granted = payload ? payload->get<JAT_granted_destin_identifier_list>() : ocs::tom::List<ocs::tom::JG>();
+   CHECK(8, "the task modify payload keeps the granted queue instances, but none holds tickets",
+         granted && granted.size() == 2 && !granted.front().get<JG_tickets>() &&
+         !granted.find_first<JG_qname>("all.q@host2").get<JG_tickets>());
+   const auto first = task.get<JAT_granted_destin_identifier_list>().front();
+   const auto add_first = add_payload ? add_payload->get<JAT_granted_destin_identifier_list>().front()
+                                      : ocs::tom::Element<ocs::tom::JG>();
+   CHECK(9, "the task keeps its queue instance tickets, the add payload carries them",
+         ocs_test_bytes(task) == before && ocs_granted_queue_get_tickets<JTIX_tix>(first) == 15.0 && add_first &&
+         ocs_granted_queue_get_tickets<JTIX_oticket>(add_first) == 5.0);
+}
+
 // ---------------------------------------------------------------------------
 
 /**
@@ -191,5 +223,10 @@ main(int argc, char *argv[]) {
        {"build a job without JB_urgency in its layout", "copy it without JB_ja_tasks and JB_urgency"},
        "the copy has no JB_urgency and no tasks; the job is unchanged",
        {}, {7}, test_reduced_without_urgency},
+      {"EVPAY-05", "the task modify payload leaves out the queue instance tickets (CS-3330)",
+       "sgeE_JATASK_MOD carries the granted queue instances without JG_tickets, sgeE_JATASK_ADD with them",
+       {"build a task with two granted queue instances, one with tickets", "copy it for both events"},
+       "the modify copy has no JG_tickets, the add copy has them; the task is unchanged",
+       {}, {8, 9}, test_jatask_mod_queue_tickets},
    });
 }

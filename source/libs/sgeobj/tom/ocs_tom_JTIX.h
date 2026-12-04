@@ -81,6 +81,21 @@ enum JTIX_Field {
     * Relative importance due to JTIX_tix amount in the range between 0.0 and 1.0.
     */
    JTIX_ntix,
+   /**
+    * @brief Queue Instance Name
+    *
+    * The granted queue instance (JG_qname) the tickets of an entry of JTIX_queues belong to.
+    * Set only in the entries of JTIX_queues (CS-3330).
+    */
+   JTIX_qname,
+   /**
+    * @brief Granted Queue Instance Tickets
+    *
+    * The tickets of the granted queue instances of the task (JG_tickets), one entry per queue
+    * instance that has them, keyed by JTIX_qname. Set only in the payload of sgeE_JOB_TICKETS_MOD,
+    * where the receiver moves the entries into the granted queue instances of the task (CS-3330).
+    */
+   JTIX_queues,
 };
 
 namespace ocs::tom {
@@ -89,8 +104,10 @@ namespace ocs::tom {
     * @brief Task Tickets
     *
     * The tickets and the priority the scheduler computes for an array task (JAT_tickets)
-    * and sends to qmaster with the ticket orders. Not spooled.
-    * A task without this object has the values 0.
+    * or for one of its granted queue instances (JG_tickets, OQ_tickets), and sends to qmaster
+    * with the ticket orders. Not spooled.
+    * A task or granted queue instance without this object has the values 0.
+    * At queue instance level only the ticket values are used, the other fields stay 0.
     */
    struct JTIX {
       /** @brief The fields: number, name, type and flags, in the order of the field numbers */
@@ -102,6 +119,8 @@ namespace ocs::tom {
          {JTIX_share, "JTIX_share", FieldType::Double, Flag::None},
          {JTIX_prio, "JTIX_prio", FieldType::Double, Flag::None},
          {JTIX_ntix, "JTIX_ntix", FieldType::Double, Flag::None},
+         {JTIX_qname, "JTIX_qname", FieldType::String, Flag::None},
+         {JTIX_queues, "JTIX_queues", FieldType::List, Flag::None},
       };
 
       /** @brief The descriptor of the list library, derived from the field table */
@@ -115,6 +134,12 @@ namespace ocs::tom {
    template <>
    struct TypeOf<JTIX_Field> {
       using type = JTIX;   ///< the object type
+   };
+
+   /** @brief JTIX_queues holds elements of JTIX */
+   template <>
+   struct SubType<JTIX_queues> {
+      using type = JTIX;   ///< the sub-type
    };
 
 } // namespace ocs::tom

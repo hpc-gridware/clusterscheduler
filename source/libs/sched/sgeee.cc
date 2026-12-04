@@ -1968,11 +1968,15 @@ calc_job_tickets(sge_ref_t *ref) {
             job_tickets_per_slot = 0;
          }
 
-         granted_el.set<JG_fticket>(job_ftickets_per_slot*slots + granted_el.get<JG_jcfticket>());
-         granted_el.set<JG_oticket>(job_otickets_per_slot*slots + granted_el.get<JG_jcoticket>());
-         granted_el.set<JG_sticket>(job_stickets_per_slot*slots);
-         granted_el.set<JG_ticket>(job_tickets_per_slot*slots +
-                   granted_el.get<JG_jcoticket>() + granted_el.get<JG_jcfticket>());
+         // the tickets sub-object of the queue instance (JG_tickets) is created on demand (CS-3330)
+         ocs_granted_queue_set_tickets<JTIX_fticket>(granted_el, job_ftickets_per_slot * slots +
+                                                                 granted_el.get<JG_jcfticket>());
+         ocs_granted_queue_set_tickets<JTIX_oticket>(granted_el, job_otickets_per_slot * slots +
+                                                                 granted_el.get<JG_jcoticket>());
+         ocs_granted_queue_set_tickets<JTIX_sticket>(granted_el, job_stickets_per_slot * slots);
+         ocs_granted_queue_set_tickets<JTIX_tix>(granted_el, job_tickets_per_slot * slots +
+                                                             granted_el.get<JG_jcoticket>() +
+                                                             granted_el.get<JG_jcfticket>());
 
       }
    }
@@ -2009,10 +2013,7 @@ sge_clear_ja_task(const ocs::tom::Element<ocs::tom::JAT> ja_task) {
    DENTER(BASIS_LAYER);
    ocs_ja_task_clear_tickets(ja_task);
    for (ocs::tom::Element<ocs::tom::JG> granted_el : ja_task.get<JAT_granted_destin_identifier_list>()) {
-      granted_el.set<JG_ticket>(0);
-      granted_el.set<JG_oticket>(0);
-      granted_el.set<JG_fticket>(0);
-      granted_el.set<JG_sticket>(0);
+      ocs_granted_queue_clear_tickets(granted_el);
       granted_el.set<JG_jcoticket>(0);
       granted_el.set<JG_jcfticket>(0);
    }

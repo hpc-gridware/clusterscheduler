@@ -692,5 +692,12 @@ tickets of the template as well, but only with the next modify event of the job.
 the template of a pending job reach a mirror only with the next `sgeE_JOB_MOD`, too.
 *qevent -all* prints the new events; its *-testsuite* and *-trigger* modes do not subscribe them.
 
+The tickets of the granted queue instances of a running task (the per-slot tickets that *qstat -ext -g t* and
+*qhost -j* show for tightly integrated parallel jobs) travel with `sgeE_JOB_TICKETS_MOD` as well. If a granted
+queue instance of the task holds tickets, the payload of the event carries them in the list `JTIX_queues`, one
+entry per queue instance, named by `JTIX_qname`; the event mirror moves them into the granted queue instances
+(`JG_tickets`). `sgeE_JATASK_MOD` no longer carries them, and a change of these tickets no longer sends a
+modify event of the task.
+
 [//]: # (Each file has to end with two empty lines)
 

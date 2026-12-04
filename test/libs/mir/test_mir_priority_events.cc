@@ -29,13 +29,16 @@
  */
 
 #include <cstring>
+#include <initializer_list>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "uti/sge_dstring.h"
 
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/ocs_PriorityData.h"
+#include "sgeobj/ocs_PriorityTake.h"
 #include "sgeobj/sge_event.h"
 #include "sgeobj/sge_job.h"
 #include "sgeobj/tom/ocs_tom_all.h"
@@ -197,6 +200,32 @@ namespace {
    ocs::tom::Element<ocs::tom::JB>
    ocs_test_job(const uint32_t job_id) {
       return ocs::DataStore::master_list_rw<SGE_TYPE_JOB>().find_first<JB_job_number>(job_id);
+   }
+
+   /**
+    * @brief Let a task run in granted queue instances, each with the tickets given for it (CS-3330)
+    * @param task the array task
+    * @param queues the queue instance names and the JTIX_tix base of their tickets, 0 for none
+    */
+   void
+   ocs_test_grant(const ocs::tom::Element<ocs::tom::JAT> task,
+                  const std::initializer_list<std::pair<const char *, double>> queues) {
+      const auto granted = task.get_or_create<JAT_granted_destin_identifier_list>();
+      for (const auto &[name, base] : queues) {
+         const auto queue = granted.emplace_back<JG_qname>(name);
+         if (base != 0.0) {
+            queue.set<JG_tickets>(ocs_test_tickets(base));
+         }
+      }
+   }
+
+   /**
+    * @brief The array task 2 of the job JOB_ID in the master list
+    * @return the task
+    */
+   ocs::tom::Element<ocs::tom::JAT>
+   ocs_test_task_2() {
+      return ocs_test_job(JOB_ID).get<JB_ja_tasks>().find_first<JAT_task_number>(2);
    }
 }
 
@@ -525,6 +554,99 @@ test_jatask_mod_keeps_tickets() {
    CHECK(22, "nothing else of the job or its tasks differs", ocs_test_bytes(job) == ocs_test_bytes(*expected));
 }
 
+/**
+ * @brief sgeE_JOB_TICKETS_MOD carries the tickets of the granted queue instances and the mirror moves them into
+ *        the queue instances [T23–T25]
+ *
+ * The payload is built as qmaster builds it (ocs_priority_tickets_payload()) and goes through a pack buffer. It is
+ * the complete state: a queue instance without an entry has no tickets afterwards (CS-3330).
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_tickets_event_queue_tickets() {
+   ocs_test_setup_jobs();
+   ocs_test_grant(ocs_test_task_2(), {{"all.q@host1", 1.0}, {"all.q@host2", 2.0}, {"all.q@host3", 0.0}});
+
+   // the task as qmaster holds it: new task tickets, tickets in host1 and host3, none in host2
+   const auto source = ocs_test_task_2().clone();
+   source->set<JAT_tickets>(ocs_test_tickets(700.0));
+   const auto source_granted = source->get<JAT_granted_destin_identifier_list>();
+   source_granted.find_first<JG_qname>("all.q@host1").set<JG_tickets>(ocs_test_tickets(50.0));
+   source_granted.find_first<JG_qname>("all.q@host2").set<JG_tickets>(ocs::tom::ElementPtr<ocs::tom::JTIX>());
+   source_granted.find_first<JG_qname>("all.q@host3").set<JG_tickets>(ocs_test_tickets(60.0));
+   const auto expected = ocs_test_job(JOB_ID).clone();
+   const auto expected_task = expected->get<JB_ja_tasks>().find_first<JAT_task_number>(2);
+   static_cast<void>(expected->get<JB_ja_tasks>().extract(expected_task));
+   // task 2 is the last task, so the expected job holds the tasks in the order of the master list
+   expected->get<JB_ja_tasks>().push_back(source->clone());
+
+   const auto payload = ocs_priority_tickets_payload(*source);
+   const auto queues = payload->get<JTIX_queues>();
+   CHECK(23, "the payload carries the task tickets and one named entry per queue instance with tickets",
+         payload->get<JTIX_tix>() == 700.0 && queues && queues.size() == 2 &&
+         queues.find_first<JTIX_qname>("all.q@host1").get<JTIX_tix>() == 50.0 &&
+         queues.find_first<JTIX_qname>("all.q@host3").get<JTIX_tix>() == 60.0 &&
+         !source->get<JAT_tickets>().get<JTIX_queues>());
+
+   const auto event = ocs_test_event<ocs::tom::JTIX>(sgeE_JOB_TICKETS_MOD, JOB_ID, 2, *payload);
+   const sge_callback_result result = ocs_test_apply(event);
+   const auto task = ocs_test_task_2();
+   const auto granted = task.get<JAT_granted_destin_identifier_list>();
+   CHECK(24, "the task holds the payload's state: task tickets, host1 and host3 tickets, none in host2",
+         result == SGE_EMA_OK && ocs_ja_task_get_tickets<JTIX_tix>(task) == 700.0 &&
+         ocs_granted_queue_get_tickets<JTIX_tix>(granted.find_first<JG_qname>("all.q@host1")) == 50.0 &&
+         !granted.find_first<JG_qname>("all.q@host2").get<JG_tickets>() &&
+         ocs_granted_queue_get_tickets<JTIX_sticket>(granted.find_first<JG_qname>("all.q@host3")) == 63.0 &&
+         ocs_test_bytes(ocs_test_job(JOB_ID)) == ocs_test_bytes(*expected));
+
+   // a payload without queue instance tickets: qmaster holds none, so the mirror holds none afterwards
+   const auto plain = ocs_test_tickets(800.0);
+   const auto plain_event = ocs_test_event<ocs::tom::JTIX>(sgeE_JOB_TICKETS_MOD, JOB_ID, 2, *plain);
+   const sge_callback_result plain_result = ocs_test_apply(plain_event);
+   bool none_left = true;
+   for (const auto queue : ocs_test_task_2().get<JAT_granted_destin_identifier_list>()) {
+      none_left = none_left && !queue.get<JG_tickets>();
+   }
+   CHECK(25, "a payload without JTIX_queues leaves no queue instance tickets",
+         plain_result == SGE_EMA_OK && none_left && ocs_ja_task_get_tickets<JTIX_tix>(ocs_test_task_2()) == 800.0);
+}
+
+/**
+ * @brief An array task modify event keeps the queue instance tickets the mirror holds [T26–T27]
+ *
+ * The event master leaves JG_tickets out of sgeE_JATASK_MOD; the mirror gives every granted queue instance of the
+ * new task the tickets the queue instance of its name held, or none (CS-3330).
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_jatask_mod_keeps_queue_tickets() {
+   ocs_test_setup_jobs();
+   ocs_test_grant(ocs_test_task_2(), {{"all.q@host1", 1.0}, {"all.q@host2", 2.0}});
+
+   // the payload as the event master builds it: no task tickets, no queue instance tickets; host2 is gone,
+   // host3 is new
+   const auto payload = ocs_test_task_2().clone();
+   payload->set<JAT_tickets>(ocs::tom::ElementPtr<ocs::tom::JTIX>());
+   payload->set<JAT_status>(JTRANSFERING);
+   payload->set<JAT_granted_destin_identifier_list>(ocs::tom::ListPtr<ocs::tom::JG>());
+   ocs_test_grant(*payload, {{"all.q@host1", 0.0}, {"all.q@host3", 0.0}});
+
+   const auto event = ocs_test_event<ocs::tom::JAT>(sgeE_JATASK_MOD, JOB_ID, 2, *payload);
+   const sge_callback_result result = ja_task_update_master_list(nullptr, SGE_TYPE_JATASK, SGE_EMA_MOD, *event,
+                                                                 nullptr);
+   const auto task = ocs_test_task_2();
+   const auto granted = task ? task.get<JAT_granted_destin_identifier_list>() : ocs::tom::List<ocs::tom::JG>();
+   CHECK(26, "the queue instances come from the event, host1 keeps its tickets, the new host3 has none",
+         result == SGE_EMA_OK && granted && granted.size() == 2 &&
+         ocs_granted_queue_get_tickets<JTIX_tix>(granted.find_first<JG_qname>("all.q@host1")) == 1.0 &&
+         !granted.find_first<JG_qname>("all.q@host3").get<JG_tickets>() &&
+         !granted.find_first<JG_qname>("all.q@host2"));
+   CHECK(27, "the task keeps its tickets, its status comes from the event",
+         task && ocs_ja_task_get_tickets<JTIX_tix>(task) == 22.0 && task.get<JAT_status>() == JTRANSFERING);
+}
+
 // ---------------------------------------------------------------------------
 
 /**
@@ -588,6 +710,20 @@ main(int argc, char *argv[]) {
        {"fill the master job list", "apply a task modify event without tickets and with a new status"},
        "the task keeps its tickets, its status comes from the event",
        {}, {21, 22}, test_jatask_mod_keeps_tickets},
+      {"PRIOEV-10", "the tickets event carries the queue instance tickets (CS-3330)",
+       "qmaster puts the tickets of the granted queue instances into JTIX_queues of the tickets event; the job "
+       "mirror moves them into JG_tickets, the payload is the complete state",
+       {"fill the master job list, task 2 in three queue instances", "build the payload as qmaster does",
+        "apply it", "apply a payload without queue instance tickets"},
+       "the queue instances hold the payload's tickets, none where the payload has no entry",
+       {}, {23, 24, 25}, test_tickets_event_queue_tickets},
+      {"PRIOEV-11", "an array task modify event keeps the queue instance tickets (CS-3330)",
+       "the event master leaves JG_tickets out of sgeE_JATASK_MOD; the array task mirror keeps them per queue "
+       "instance name",
+       {"fill the master job list, task 2 in two queue instances with tickets",
+        "apply a task modify event with one old and one new queue instance"},
+       "the old queue instance keeps its tickets, the new one has none",
+       {}, {26, 27}, test_jatask_mod_keeps_queue_tickets},
    });
 
    ocs::DataStore::free_master_list(SGE_TYPE_JOB);

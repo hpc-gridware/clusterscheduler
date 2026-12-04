@@ -27,15 +27,20 @@
  * the sub-object has the values 0: the getters read 0 then, the setters create the sub-object
  * on demand, and the clear functions zero an existing sub-object without creating one.
  *
- * The element must hold the field: a reduced element without JB_urgency or JAT_tickets makes
+ * The tickets of a granted queue instance (JG_tickets) and of a queue of an order (OQ_tickets) use the
+ * same sub-object type and the same rule (CS-3330).
+ *
+ * The element must hold the field: a reduced element without JB_urgency, JAT_tickets or JG_tickets makes
  * the accessors throw FieldException with reason AbsentField, as every typed accessor does.
  */
 
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_JAT.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
+#include "sgeobj/tom/ocs_tom_JG.h"
 #include "sgeobj/tom/ocs_tom_JTIX.h"
 #include "sgeobj/tom/ocs_tom_JUR.h"
+#include "sgeobj/tom/ocs_tom_OQ.h"
 
 /**
  * @brief Read an urgency value of a job
@@ -128,4 +133,61 @@ ocs_ja_task_clear_tickets(const ocs::tom::Element<ocs::tom::JAT> ja_task) {
       tickets.set<JTIX_prio>(0.0);
       tickets.set<JTIX_ntix>(0.0);
    }
+}
+
+/**
+ * @brief Read a ticket value of a granted queue instance
+ * @tparam F the field of the tickets, JTIX_tix, JTIX_oticket, JTIX_fticket or JTIX_sticket
+ * @param granted the granted queue instance
+ * @return the value, 0 if the queue instance has no tickets sub-object
+ */
+template <JTIX_Field F>
+[[nodiscard]] double
+ocs_granted_queue_get_tickets(const ocs::tom::ConstElement<ocs::tom::JG> granted) {
+   const auto tickets = granted.get<JG_tickets>();
+   return tickets ? tickets.template get<F>() : 0.0;
+}
+
+/**
+ * @brief Set a ticket value of a granted queue instance, creating the tickets sub-object if it has none
+ * @tparam F the field of the tickets, JTIX_tix, JTIX_oticket, JTIX_fticket or JTIX_sticket
+ * @param granted the granted queue instance
+ * @param value the value
+ */
+template <JTIX_Field F>
+void
+ocs_granted_queue_set_tickets(const ocs::tom::Element<ocs::tom::JG> granted, const double value) {
+   auto tickets = granted.get<JG_tickets>();
+   if (!tickets) {
+      granted.set<JG_tickets>(ocs::tom::ElementPtr<ocs::tom::JTIX>::create());
+      tickets = granted.get<JG_tickets>();
+   }
+   tickets.template set<F>(value);
+}
+
+/**
+ * @brief Set the ticket values of a granted queue instance to 0; one without the tickets sub-object stays without
+ * @param granted the granted queue instance
+ */
+inline void
+ocs_granted_queue_clear_tickets(const ocs::tom::Element<ocs::tom::JG> granted) {
+   if (const auto tickets = granted.get<JG_tickets>(); tickets) {
+      tickets.set<JTIX_tix>(0.0);
+      tickets.set<JTIX_oticket>(0.0);
+      tickets.set<JTIX_fticket>(0.0);
+      tickets.set<JTIX_sticket>(0.0);
+   }
+}
+
+/**
+ * @brief Read a ticket value of a queue of an order
+ * @tparam F the field of the tickets, JTIX_tix, JTIX_oticket, JTIX_fticket or JTIX_sticket
+ * @param order_queue the queue of the order
+ * @return the value, 0 if the queue has no tickets sub-object
+ */
+template <JTIX_Field F>
+[[nodiscard]] double
+ocs_order_queue_get_tickets(const ocs::tom::ConstElement<ocs::tom::OQ> order_queue) {
+   const auto tickets = order_queue.get<OQ_tickets>();
+   return tickets ? tickets.template get<F>() : 0.0;
 }

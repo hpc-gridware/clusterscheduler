@@ -1335,10 +1335,10 @@ select_assign_debit(ocs::tom::ListPtr<ocs::tom::QU> &queue_list, ocs::tom::ListP
 
          for (const auto granted_el : *a.gdil) {
             uint32_t granted_slots = granted_el.get<JG_slots>();
-            granted_el.set<JG_ticket>(job_tickets_per_slot * granted_slots);
-            granted_el.set<JG_oticket>(job_otickets_per_slot * granted_slots);
-            granted_el.set<JG_fticket>(job_ftickets_per_slot * granted_slots);
-            granted_el.set<JG_sticket>(job_stickets_per_slot * granted_slots);
+            ocs_granted_queue_set_tickets<JTIX_tix>(granted_el, job_tickets_per_slot * granted_slots);
+            ocs_granted_queue_set_tickets<JTIX_oticket>(granted_el, job_otickets_per_slot * granted_slots);
+            ocs_granted_queue_set_tickets<JTIX_fticket>(granted_el, job_ftickets_per_slot * granted_slots);
+            ocs_granted_queue_set_tickets<JTIX_sticket>(granted_el, job_stickets_per_slot * granted_slots);
          }
          *total_running_job_tickets += ocs_ja_task_get_tickets<JTIX_tix>(ja_task);
       }

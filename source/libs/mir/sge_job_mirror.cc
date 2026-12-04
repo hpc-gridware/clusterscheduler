@@ -49,6 +49,7 @@
 
 #include "sgeobj/sge_job.h"
 #include "sgeobj/ocs_DataStore.h"
+#include "sgeobj/ocs_PriorityTake.h"
 #include "sgeobj/tom/ocs_tom_CT.h"
 #include "sgeobj/tom/ocs_tom_JAT.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
@@ -122,12 +123,15 @@ ocs_job_mirror_update_urgency(const ocs::tom::Element<ocs::tom::JB> job, const o
  * job. The same rule as for the ticket orders in qmaster applies: if the job holds the task enrolled, the task
  * gets the sub-object, otherwise the template (JB_ja_template); a task number 0 always addresses the template.
  * Nothing else of the job or the task changes. A job, task or template the mirror does not hold, or one reduced
- * to fields without JAT_tickets, is no error: the event is dropped (CS-913). A job reduced to fields without
+ * to fields without JAT_tickets, is no error: the event is dropped (CS-913). The tickets of the granted queue
+ * instances the event carries (JTIX_queues) go into the granted queue instances of the task (JG_tickets), see
+ * ocs_priority_apply_tickets_payload() (CS-3330). A job reduced to fields without
  * JB_ja_tasks drops every event for a task number other than 0, because the task may be enrolled: the template
  * is not touched then.
  *
  * @param job the job the event is addressed to, from the master list; may be empty
- * @param event the event (ET); its sub-object (JTIX) is taken over into the task or the template
+ * @param event the event (ET); its sub-object (JTIX) is taken over into the task or the template, its queue
+ *        instance tickets into the granted queue instances
  * @return always SGE_EMA_OK
  */
 static sge_callback_result
@@ -155,8 +159,8 @@ ocs_job_mirror_update_tickets(const ocs::tom::Element<ocs::tom::JB> job, const o
       DRETURN(SGE_EMA_OK);
    }
 
-   // the old sub-object is freed with the replacement
-   target.set<JAT_tickets>(ocs_job_mirror_take_event_object<ocs::tom::JTIX>(event));
+   // the old sub-objects are freed with the replacement
+   ocs_priority_apply_tickets_payload(target, ocs_job_mirror_take_event_object<ocs::tom::JTIX>(event));
 
    DRETURN(SGE_EMA_OK);
 }

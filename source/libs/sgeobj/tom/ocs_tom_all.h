@@ -378,6 +378,7 @@ namespace ocs::tom {
       {OR_granted_resources_list, GRU::descriptor.e},
       {OR_urgency, JUR::descriptor.e},
       {OR_tickets, JTIX::descriptor.e},
+      {OQ_tickets, JTIX::descriptor.e},
       {OQ_binding_to_use, ST::descriptor.e},
       {OQ_granted_rsmaps, RESL::descriptor.e},
       {US_entries, UE::descriptor.e},
@@ -387,6 +388,7 @@ namespace ocs::tom {
       {PE_resource_utilization, RUE::descriptor.e},
       {PE_joker, VA::descriptor.e},
       {CONF_entries, CF::descriptor.e},
+      {JG_tickets, JTIX::descriptor.e},
       {JG_binding_to_use, ST::descriptor.e},
       {JG_granted_rsmaps, RESL::descriptor.e},
       {PR_usage, UA::descriptor.e},
@@ -575,6 +577,7 @@ namespace ocs::tom {
       {RL_user_list, US::descriptor.e},
       {RL_parent_role_list, ST::descriptor.e},
       {RL_joker, VA::descriptor.e},
+      {JTIX_queues, JTIX::descriptor.e},
    };
 
 } // namespace ocs::tom

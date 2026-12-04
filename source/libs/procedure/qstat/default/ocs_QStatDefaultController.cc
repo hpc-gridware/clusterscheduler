@@ -542,18 +542,23 @@ void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::
       if ((pe_name=jatep.get<JAT_granted_pe>()) &&
            (pe=model.get_pe_list().find_first<PE_name>(pe_name)) &&
            pe.get<PE_control_slaves>() && slots) {
+         // the tickets of the granted queue instance (JG_tickets); 0 without the sub-object (CS-3330)
+         const double queue_tix = ocs_granted_queue_get_tickets<JTIX_tix>(gdil_ep);
+         const double queue_otickets = ocs_granted_queue_get_tickets<JTIX_oticket>(gdil_ep);
+         const double queue_ftickets = ocs_granted_queue_get_tickets<JTIX_fticket>(gdil_ep);
+         const double queue_stickets = ocs_granted_queue_get_tickets<JTIX_sticket>(gdil_ep);
          if (slot == 0) {
-            summary.tickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_ticket>()));
-            summary.otickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_oticket>()));
-            summary.ftickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_fticket>()));
-            summary.stickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_sticket>()));
+            summary.tickets = static_cast<u_long>(ocs_priority_key_tickets(queue_tix));
+            summary.otickets = static_cast<u_long>(ocs_priority_key_tickets(queue_otickets));
+            summary.ftickets = static_cast<u_long>(ocs_priority_key_tickets(queue_ftickets));
+            summary.stickets = static_cast<u_long>(ocs_priority_key_tickets(queue_stickets));
          }
          else {
             if (slots) {
-               summary.tickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_ticket>() / slots));
-               summary.otickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_oticket>() / slots));
-               summary.ftickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_fticket>() / slots));
-               summary.stickets = static_cast<u_long>(ocs_priority_key_tickets(gdil_ep.get<JG_sticket>() / slots));
+               summary.tickets = static_cast<u_long>(ocs_priority_key_tickets(queue_tix / slots));
+               summary.otickets = static_cast<u_long>(ocs_priority_key_tickets(queue_otickets / slots));
+               summary.ftickets = static_cast<u_long>(ocs_priority_key_tickets(queue_ftickets / slots));
+               summary.stickets = static_cast<u_long>(ocs_priority_key_tickets(queue_stickets / slots));
             }
             else {
                summary.tickets = summary.otickets = summary.ftickets = summary.stickets = 0;
