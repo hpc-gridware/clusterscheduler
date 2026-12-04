@@ -35,7 +35,12 @@ target_include_directories(test_comm_compare_hosts PRIVATE "./")
 target_link_libraries(test_comm_compare_hosts PRIVATE comm commlists uti ${SGE_LIBS})
 add_test(NAME test_comm_compare_hosts COMMAND test_comm_compare_hosts)
 
+add_executable(test_comm_open_connection test_comm_open_connection.cc)
+target_include_directories(test_comm_open_connection PRIVATE "./")
+target_link_libraries(test_comm_open_connection PRIVATE comm commlists uti ${SGE_LIBS})
+add_test(NAME test_comm_open_connection COMMAND test_comm_open_connection)
+
 if (INSTALL_SGE_TEST)
-   install(TARGETS test_comm_xml_parse test_comm_host_list test_comm_compare_hosts
+   install(TARGETS test_comm_xml_parse test_comm_host_list test_comm_compare_hosts test_comm_open_connection
            DESTINATION testbin/${SGE_ARCH})
 endif ()
