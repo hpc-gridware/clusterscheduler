@@ -31,11 +31,13 @@
  *
  ************************************************************************/
 /*___INFO__MARK_END__*/
+#include <algorithm>
 #include <cstring>
 #include <cstdlib>
 #include <cerrno>
 #include <cctype>
 #include <fnmatch.h>
+#include <string>
 
 #include "uti/ocs_Pattern.h"
 #include "uti/sge_dstring.h"
@@ -6068,8 +6070,79 @@ static int show_eventclients()
 
 
 
-static int show_processors(bool has_binding_param)
-{
+/** @brief The default width of the host name column of `qconf -sep` */
+static constexpr int SEP_HOST_WIDTH_DEFAULT = 24;
+/** @brief The smallest width of the host name column of `qconf -sep` SGE_LONG_HOSTNAMES may set */
+static constexpr int SEP_HOST_WIDTH_MIN = 10;
+
+/**
+ * @brief The width of the host name column of `qconf -sep`
+ *
+ * Taken from the environment variable SGE_LONG_HOSTNAMES (CS-3211), as qstat takes the width of
+ * its queue name column from SGE_LONG_QNAMES:
+ * - a positive number is the width, but at least #SEP_HOST_WIDTH_MIN
+ * - -1 is the length of the longest host name in @p host_list, but at least #SEP_HOST_WIDTH_MIN
+ * - anything else, or the variable not set, is #SEP_HOST_WIDTH_DEFAULT
+ *
+ * @param host_list the execution hosts that are shown
+ * @return the width
+ */
+static int show_processors_host_width(const lList *host_list) {
+   DENTER(TOP_LAYER);
+
+   const char *env = getenv("SGE_LONG_HOSTNAMES");
+   if (env == nullptr || *env == '\0') {
+      DRETURN(SEP_HOST_WIDTH_DEFAULT);
+   }
+
+   char *end = nullptr;
+   const long value = strtol(env, &end, 10);
+   if (*end != '\0' || value == 0 || value < -1) {
+      DRETURN(SEP_HOST_WIDTH_DEFAULT);
+   }
+
+   int width = SEP_HOST_WIDTH_MIN;
+   if (value == -1) {
+      const lListElem *ep;
+      for_each_ep(ep, host_list) {
+         const char *name = lGetHost(ep, EH_name);
+         if (name != nullptr) {
+            width = std::max(width, static_cast<int>(strlen(name)));
+         }
+      }
+   } else {
+      width = static_cast<int>(std::max(value, static_cast<long>(width)));
+   }
+
+   DRETURN(width);
+}
+
+/**
+ * @brief Print the separator line of the `qconf -sep` table
+ *
+ * @param host_width the width of the host name column
+ * @param has_binding_param the table has the socket and core columns
+ */
+static void show_processors_separator(const int host_width, const bool has_binding_param) {
+   DENTER(TOP_LAYER);
+
+   // the host name column with its blank, the processor and the arch column
+   int length = host_width + 1 + 10 + 12;
+   if (has_binding_param) {
+      length += 6 + 6;
+   }
+   printf("%s\n", std::string(length, '=').c_str());
+
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Show the processors of each execution host, `qconf -sep`
+ *
+ * @param has_binding_param also show the sockets and cores, `qconf -sep -cb`
+ * @return 0 on success, -1 if the execution hosts could not be fetched
+ */
+static int show_processors(bool has_binding_param) {
    DENTER(TOP_LAYER);
    const char *cp = nullptr;
    u_long32 sum = 0;
@@ -6099,23 +6172,23 @@ static int show_processors(bool has_binding_param)
    if (lp != nullptr && lGetNumberOfElem(lp) > 0) {
       lPSortList(lp,"%I+", EH_name);
 
+      // a host name longer than the column is cut, unless SGE_LONG_HOSTNAMES widens it
+      const int host_width = show_processors_host_width(lp);
+
       if (has_binding_param) {
-         printf("%-25.24s%10.9s%6.5s%6.5s%12.11s\n", MSG_TABLE_HOST, MSG_TABLE_PROCESSORS, 
-            MSG_TABLE_SOCKETS, MSG_TABLE_CORES, MSG_TABLE_ARCH);
+         printf("%-*.*s%10.9s%6.5s%6.5s%12.11s\n", host_width + 1, host_width, MSG_TABLE_HOST,
+                MSG_TABLE_PROCESSORS, MSG_TABLE_SOCKETS, MSG_TABLE_CORES, MSG_TABLE_ARCH);
       } else {
-         printf("%-25.24s%10.9s%12.11s\n", MSG_TABLE_HOST, MSG_TABLE_PROCESSORS, MSG_TABLE_ARCH);
+         printf("%-*.*s%10.9s%12.11s\n", host_width + 1, host_width, MSG_TABLE_HOST,
+                MSG_TABLE_PROCESSORS, MSG_TABLE_ARCH);
       }
-      printf("===============================================");
-      if (has_binding_param) {
-         printf("============");
-      }
-      printf("\n");
+      show_processors_separator(host_width, has_binding_param);
       for_each_ep(ep, lp) {
          const lListElem *arch_elem = lGetSubStr(ep, HL_name, "arch", EH_load_list);
          u_long32 sockets = 0;
          u_long32 cores = 0;
 
-         printf("%-25.24s", ((cp = lGetHost(ep, EH_name)) ? cp : ""));
+         printf("%-*.*s", host_width + 1, host_width, ((cp = lGetHost(ep, EH_name)) ? cp : ""));
          printf("%10" sge_fu32, lGetUlong(ep, EH_processors));
 
          if (has_binding_param) {
@@ -6143,13 +6216,9 @@ static int show_processors(bool has_binding_param)
          socket_sum += sockets;
          core_sum += cores;
       }
-      printf("===============================================");
-      if (has_binding_param) {
-         printf("============");
-      }
-      printf("\n");
-        
-      printf("%-25.24s%10" sge_fu32, MSG_TABLE_SUM_F, sum);
+      show_processors_separator(host_width, has_binding_param);
+
+      printf("%-*.*s%10" sge_fu32, host_width + 1, host_width, MSG_TABLE_SUM_F, sum);
       if (has_binding_param) { 
          if (socket_sum > 0) {
             printf("%6" sge_fu32, socket_sum);
