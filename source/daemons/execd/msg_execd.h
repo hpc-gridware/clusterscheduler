@@ -150,11 +150,6 @@
 
 #define MSG_EXECD_NOSHEPHERD_SSS       _MESSAGE(29108, _("unable to find shepherd executable neither in architecture directory " PFNMAX " nor in " SFN ": " SFN))
 #define MSG_EXECD_NOSHEPHERDWRAP_SS    _MESSAGE(29109, _("unable to find shepherd wrapper command " SFN ": " SFN))
-#define MSG_EXECD_NOCOSHEPHERD_SSS     _MESSAGE(29111, _("unable to find coshepherd executable neither in architecture directory " PFNMAX " nor in " SFN ": " SFN))
-#define MSG_EXECD_AFSCONFINCOMPLETE    _MESSAGE(29112, _("incomplete AFS configuration - set_token_cmd and token_extend_time must be configured"))
-#define MSG_EXECD_NOCREATETOKENFILE_S  _MESSAGE(29113, _("can't create token file: " PFNMAX))
-#define MSG_EXECD_TOKENZERO            _MESSAGE(29114, _("AFS token does not exist or has zero length"))
-#define MSG_EXECD_NOWRITETOKEN_S       _MESSAGE(29115, _("can't write token to token file: " PFNMAX))
 #define MSG_MAIL_STARTBODY_UUSSSSS     _MESSAGE(29116, _("Job-array task " sge_u32 "." sge_u32 " (" SFN ") Started\n User       = " SFN "\n Queue      = " SFN "\n Host       = " SFN "\n Start Time = " SFN))
 #define MSG_MAIL_STARTBODY_USSSSS      _MESSAGE(29117, _("Job " sge_u32 " (" SFN ") Started\n User       = " SFN "\n Queue      = " SFN "\n Host       = " SFN "\n Start Time = " SFN))
 #define MSG_EXECD_NOFORK_S             _MESSAGE(29119, _("fork failed: " SFN))

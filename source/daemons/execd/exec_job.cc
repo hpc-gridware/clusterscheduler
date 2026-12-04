@@ -52,7 +52,6 @@
 #include <vector>
 
 #include "uti/ocs_Systemd.h"
-#include "uti/sge_afsutil.h"
 #include "uti/sge_arch.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_bootstrap_env.h"
@@ -741,9 +740,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    // Declared up here because the FCLOSE() gotos below must not cross an initialization.
    // The strings allocate in sge_execd before the fork, the child only uses c_str() and data().
    std::string exec_path;
-   std::string exec_pag_cmdline;
    std::string ps_name;
-   bool exec_pag = false;
    bool exec_bg;
 #if defined (OCS_WITH_SYSTEMD)
    uint64_t systemd_timeout;
@@ -759,7 +756,6 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    dstring active_dir;
 
    char shepherd_path[SGE_PATH_MAX] = "",
-           coshepherd_path[SGE_PATH_MAX] = "",
            tmpdir[SGE_PATH_MAX] = "",
            active_dir_buffer[SGE_PATH_MAX] = "",
            shell_path[SGE_PATH_MAX] = "",
@@ -817,11 +813,9 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    // copies of configuration values, read in sge_execd before the fork; declared up here because the
    // FCLOSE() gotos below must not cross an initialization
    std::optional<std::string> shell_start_mode;
-   std::optional<std::string> pag_cmd;
    std::optional<std::string> notify_kill;
    std::optional<std::string> notify_susp;
    std::optional<std::string> shepherd_cmd;
-   std::optional<std::string> set_token_cmd;
 
    sge_dstring_init(&cwd_out, cwd_out_buffer, sizeof(cwd_out_buffer));
    sge_dstring_init(&active_dir, active_dir_buffer, sizeof(active_dir_buffer));
@@ -2135,24 +2129,6 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       }
    }
 
-   /* if "pag_cmd" is not set, do not use AFS setup for this host */
-   pag_cmd = mconf_get_pag_cmd();
-   if (ocs::Bootstrap::has_security_mode(ocs::Bootstrap::BS_SEC_MODE_AFS) && pag_cmd &&
-       !pag_cmd->empty() && strcasecmp(pag_cmd->c_str(), "none")) {
-      fprintf(fp, "use_afs=1\n");
-
-      shepherd_name = SGE_COSHEPHERD;
-      snprintf(coshepherd_path, sizeof(coshepherd_path), "%s/%s/%s", binary_path, sge_get_arch(), shepherd_name);
-      fprintf(fp, "coshepherd=%s\n", coshepherd_path);
-      set_token_cmd = mconf_get_set_token_cmd();
-      fprintf(fp, "set_token_cmd=%s\n", set_token_cmd ? set_token_cmd->c_str() : "none");
-      set_token_cmd.reset();
-      fprintf(fp, "token_extend_time=%d\n", (int) mconf_get_token_extend_time());
-   } else {
-      fprintf(fp, "use_afs=0\n");
-   }
-   pag_cmd.reset();
-
    fprintf(fp, "admin_user=%s\n", admin_user);
 
    /* notify method */
@@ -2339,7 +2315,6 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    exec_bg = !ISTRACE;
    exec_path = shepherd_path;
 
-   pag_cmd = mconf_get_pag_cmd();
    shepherd_cmd = mconf_get_shepherd_cmd();
    if (shepherd_cmd && !shepherd_cmd->empty() &&
        strcasecmp(shepherd_cmd->c_str(), "none")) {
@@ -2349,51 +2324,6 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       }
       exec_path = *shepherd_cmd;
    }
-   else if (ocs::Bootstrap::has_security_mode(ocs::Bootstrap::BS_SEC_MODE_AFS) && pag_cmd &&
-              !pag_cmd->empty() && strcasecmp(pag_cmd->c_str(), "none")) {
-      int fd, len;
-      const char *cp;
-
-      if (SGE_STAT(coshepherd_path, &buf)) {
-         shepherd_name = SGE_COSHEPHERD;
-         snprintf(coshepherd_path, sizeof(coshepherd_path), "%s/%s", binary_path, shepherd_name);
-         if (SGE_STAT(coshepherd_path, &buf)) {
-            snprintf(err_str, err_length, MSG_EXECD_NOCOSHEPHERD_SSS, arch, coshepherd_path, strerror(errno));
-            DRETURN(-2);
-         }
-      }
-      set_token_cmd = mconf_get_set_token_cmd();
-      if (!set_token_cmd ||
-          set_token_cmd->empty() || !mconf_get_token_extend_time()) {
-         snprintf(err_str, err_length, SFNMAX, MSG_EXECD_AFSCONFINCOMPLETE);
-         DRETURN(-2);
-      }
-      set_token_cmd.reset();
-
-      /* JG: TODO (254) use function sge_get_active_job.... */
-      str_fname = sge_dstring_sprintf(&dstr_fname, "%s/%s", active_dir_buffer, TOKEN_FILE);
-      if ((fd = SGE_OPEN3(str_fname, O_RDWR | O_CREAT | O_TRUNC, 0600)) == -1) {
-         snprintf(err_str, err_length, MSG_EXECD_NOCREATETOKENFILE_S, strerror(errno));
-         DRETURN(-2);
-      }
-
-      cp = jep.get<JB_tgt>();
-      if (!cp || !(len = strlen(cp))) {
-         snprintf(err_str, err_length, SFNMAX, MSG_EXECD_TOKENZERO);
-         DRETURN(-3); /* problem of this user */
-      }
-      if (write(fd, cp, len) != len) {
-         snprintf(err_str, err_length, MSG_EXECD_NOWRITETOKEN_S, strerror(errno));
-         DRETURN(-2);
-      }
-      close(fd);
-
-      // the shepherd is started by the PAG command
-      exec_pag = true;
-      exec_path = *pag_cmd;
-      exec_pag_cmdline = std::string("exec ") + shepherd_path + (exec_bg ? " -bg" : "");
-   }
-   pag_cmd.reset();
    shepherd_cmd.reset();
 
    /* send mail to users if requested */
@@ -2551,9 +2481,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    }
 
    if (starting_shepherd_ok) {
-      if (exec_pag) {
-         execlp(exec_path.c_str(), exec_path.c_str(), "-c", exec_pag_cmdline.c_str(), nullptr);
-      } else if (exec_bg) {
+      if (exec_bg) {
          execlp(exec_path.c_str(), ps_name.c_str(), "-bg", nullptr);
       } else {
          execlp(exec_path.c_str(), ps_name.c_str(), nullptr);

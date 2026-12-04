@@ -100,7 +100,6 @@ static bool g_keep_files_open = true; /* default: Open files at start and keep
                                                   them open for writing */
 static pthread_mutex_t g_trace_mutex;
 
-extern pid_t coshepherd_pid;   ///< The co-shepherd of an interactive job, so its pid can be stamped into the trace
 extern int   shepherd_state;  ///< holds exit status for shepherd_error()
 extern bool  g_new_interactive_job_support;   ///< Whether the built-in interactive job support is in use
 bool foreground = true; ///< make shepherd_trace() write to both trace file and stdout for debugging
@@ -368,12 +367,6 @@ void shepherd_error(int do_exit, const char *format, ...) {
       sh_str2file(header_str, nullptr, shepherd_exit_status_fp);
 	}
 	
-   if (coshepherd_pid > 0) {
-      sge_switch2start_user();
-      kill(coshepherd_pid, SIGTERM);
-      sge_switch2admin_user();
-   }   
-     
    if (!g_new_interactive_job_support && 
       search_conf_val("qrsh_control_port") != nullptr) {
       char local_buffer[1024];

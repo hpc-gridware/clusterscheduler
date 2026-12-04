@@ -28,7 +28,6 @@ add_subdirectory(clients)
 add_subdirectory(common)
 add_subdirectory(daemons)
 add_subdirectory(dist)
-add_subdirectory(security)
 add_subdirectory(utilbin)
 
 if (INSTALL_SGE_COMMON)

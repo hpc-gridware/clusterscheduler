@@ -92,7 +92,6 @@ if (DOXYGEN_FOUND)
          source/daemons/execd
         source/daemons/qmaster
         source/common
-        source/security
         source/clients
 
         # The second repository. Paths stay relative to the clusterscheduler

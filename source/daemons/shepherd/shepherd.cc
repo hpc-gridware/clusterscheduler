@@ -74,7 +74,6 @@
 #include "uti/sge_uidgid.h"
 #include "uti/sge_signal.h"
 #include "uti/sge_time.h"
-#include "uti/sge_afsutil.h"
 #include "uti/sge_os.h"
 #include "uti/ocs_Systemd.h"
 
@@ -194,7 +193,6 @@ static int start_child(const char *childname, char *script_file, pid_t *pidp,
 static int wait_my_builtin_ijs_child(int pid, const char *childname, int timeout,
    ckpt_info_t *p_ckpt_info, ijs_fds_t *p_ijs_fds, struct rusage *rusage,
    dstring *dstr_error);
-static int do_wait(pid_t pid);
 
 /* checkpointing functions */
 static int check_ckpttype();
@@ -207,8 +205,6 @@ static void handle_job_pid(int ckpt_type, int pid, int *ckpt_pid);
 static int start_async_command(const char *descr, char *cmd);
 static void start_clean_command(char *cmd);
 
-static pid_t start_token_cmd(int wait_for_finish, const char *cmd,
-   const char *arg1, const char *arg2, const char *arg3);
 
 /* overridable control methods */
 static void verify_method(const char *method_name);
@@ -746,7 +742,7 @@ static void show_shepherd_version() {
 /**
  * @brief Entry point of the shepherd
  *
- * Reads the configuration file of the job directory, sets up the processor set, binding and AFS token,
+ * Reads the configuration file of the job directory, sets up the processor set and binding,
  * runs prolog, pe_start, job, pe_stop and epilog, and writes the exit status of the job for execd.
  *
  * @param argc number of command line arguments
@@ -757,7 +753,7 @@ int main(int argc, char **argv) {
    char err_str[2*SGE_PATH_MAX+128];
    char *admin_user;
    char *script_file;
-   char *pe, *cp;
+   char *pe;
    pid_t pe_pid;
    int script_timeout;
    int exit_status = 0;
@@ -944,51 +940,6 @@ int main(int argc, char **argv) {
    ocs::BindingShepherd::do_thread_binding();
 #endif
 
-   /*
-    * this blocks sge_shepherd until the first time the token is
-    * successfully set, then we start the sge_coshepherd in background
-    */
-   if ((cp = search_conf_val("use_afs")) && atoi(cp) > 0) {
-      char *coshepherd = search_conf_val("coshepherd");
-      char *set_token_cmd = search_conf_val("set_token_cmd");
-      char *job_owner = search_conf_val("job_owner");
-      char *token_extend_time = search_conf_val("token_extend_time");
-
-      shepherd_trace("beginning AFS setup");
-      if (!(coshepherd && set_token_cmd && job_owner && token_extend_time)) {
-         shepherd_state = SSTATE_AFS_PROBLEM;
-         shepherd_error(1, "AFS with incomplete specification requested");
-      }
-      // the token wipes itself when it is reset or goes out of scope
-      auto token = ocs_read_token(TOKEN_FILE);
-      if (!token) {
-         shepherd_state = SSTATE_AFS_PROBLEM;
-         shepherd_error(1, "can't read AFS token");
-      }
-
-      if (sge_afs_extend_token(set_token_cmd, token->c_str(), job_owner,
-                           atoi(token_extend_time), err_str, sizeof(err_str))) {
-         // shepherd_error() exits, no destructor runs: wipe the token first
-         token.reset();
-         shepherd_state = SSTATE_AFS_PROBLEM;
-         shepherd_error(1, "%s", err_str);
-      }
-
-      shepherd_trace("%s", err_str);
-      shepherd_trace("successfully set AFS token");
-
-      token.reset();
-
-
-      if ((coshepherd_pid = start_token_cmd(0, coshepherd, set_token_cmd,
-                                            job_owner, token_extend_time)) < 0) {
-         shepherd_state = SSTATE_AFS_PROBLEM;
-         shepherd_error(1, "can't start coshepherd");
-      }
-
-      shepherd_trace("AFS setup done");
-   }
-
    pe = get_conf_val("pe");
    if (!strcasecmp(pe, "none")) {
       pe = nullptr;
@@ -1085,13 +1036,6 @@ int main(int argc, char **argv) {
     * Free previously created processor set
     */
    sge_pset_free_processor_set();
-
-   if (coshepherd_pid > 0) {
-      shepherd_trace("sending SIGTERM to sge_coshepherd");
-      sge_switch2start_user();
-      kill(coshepherd_pid, SIGTERM);
-      sge_switch2admin_user();
-   }
 
    if (!SGE_STAT("exit_status", &buf) && buf.st_size) {
       shepherd_read_exit_status_file(&return_code);
@@ -2269,8 +2213,7 @@ static int check_ckpttype() {
  * @brief Handle what woke up the wait loop of a child: a signal or the end of a process
  *
  * Forwards received signals to the job or its methods, starts the checkpoint and migrate commands,
- * and books the end of the job, a control method, the checkpoint or migrate command or the
- * coshepherd.
+ * and books the end of the job, a control method or the checkpoint or migrate command.
  *
  * @param npid the pid wait returned, -1 when a signal interrupted it
  * @param pid pid of the job
@@ -2471,11 +2414,6 @@ static void handle_signals_and_methods(
          suspend_retry_count = 0;
          suspend_retry_saved_alarm = 0;
       }
-   }
-
-   if ((npid == coshepherd_pid) && ((WIFSIGNALED(status) || WIFEXITED(status)))) {
-      shepherd_trace("reaped sge_coshepherd");
-      coshepherd_pid = -999;
    }
 
    /* CS-2373: alarm(0) at the top of this function paused any pending notify
@@ -3507,56 +3445,6 @@ static int notify_tasker(uint32_t exit_status) {
 FCLOSE_ERROR:
    shepherd_error(1, MSG_FILE_ERRORCLOSEINGXY_SS, filename, strerror(errno));
    return 1;
-}
-
-/*------------------------------------------------------------------*/
-static pid_t start_token_cmd(int wait_for_finish, const char *cmd,
-                             const char *arg1, const char *arg2, const char *arg3) {
-   pid_t pid;
-   pid_t ret;
-
-   pid = fork();
-   if (pid < 0) {
-      return -1;
-   } else if (pid == 0) {
-      if (!wait_for_finish && (getenv("SGE_DEBUG_LEVEL"))) {
-         putenv((char *)"SGE_DEBUG_LEVEL=0 0 0 0 0 0 0 0");
-      }
-      execle(cmd, cmd, arg1, arg2, arg3, nullptr, sge_get_environment ());
-      exit(1);
-   } else if (wait_for_finish) {
-        ret = do_wait(pid);
-        return ret;
-   } else {
-      return pid;
-   }
-
-   /* just to please insure */
-   return -1;
-}
-
-/*------------------------------------------------------------------*/
-static int do_wait(pid_t pid) {
-   pid_t npid;
-   int status, exit_status;
-
-   /* This loop only ends if the process exited normally or
-    * died through signal
-    */
-   do {
-      npid = waitpid(pid, &status, 0);
-   } while ((npid <= 0) || (!WIFSIGNALED(status) && !WIFEXITED(status)) ||
-            (npid != pid));
-
-   if (WIFEXITED(status)) {
-      exit_status = WEXITSTATUS(status);
-   } else if (WIFSIGNALED(status)) {
-      exit_status = 128 + WTERMSIG(status);
-   } else {
-      exit_status = 255;
-   }
-
-   return exit_status;
 }
 
 /*-------------------------------------------------------------------

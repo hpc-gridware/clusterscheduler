@@ -90,7 +90,9 @@
 #define SSTATE_OPEN_OUTPUT         26   ///< opening input/output file
 #define SSTATE_NO_SHELL            27   ///< searching requested shell
 #define SSTATE_NO_CWD              28   ///< changing into working directory
-#define SSTATE_AFS_PROBLEM         29   ///< setting up AFS credentials
+/// setting up AFS credentials; not set since the AFS support was removed in 9.2 (CS-3326),
+/// the code and its text stay to explain older accounting records
+#define SSTATE_AFS_PROBLEM         29
 #define SSTATE_APPERROR            30   ///< rescheduling on application error
 #define SSTATE_UNUSED1             31   ///< reserved, never reported
 #define SSTATE_UNUSED2             32   ///< reserved, never reported
@@ -127,5 +129,3 @@ const char *get_sstate_description(int sstate);
  * failed.
  */
 extern int shepherd_state;
-/** @brief The pid of the co-shepherd, or a negative value when there is none */
-extern pid_t coshepherd_pid;

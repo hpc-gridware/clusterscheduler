@@ -1093,8 +1093,7 @@ EXCLUDE_SYMLINKS       = NO
 # as empty entries.
 #
 # The vendored and generated files below are excluded for the reasons given in
-# Doxyfile.strict; source/security/gss and krb are the unbuilt Kerberos trees
-# (task 41).
+# Doxyfile.strict.
 EXCLUDE_PATTERNS       = */._* \
                          */msg_*.h \
                          */sge_spooling_flatfile_scanner.cc \
@@ -1104,8 +1103,6 @@ EXCLUDE_PATTERNS       = */._* \
                          */source/3rdparty/* \
                          */source/dist/* \
                          */source/experimental/* \
-                         */source/security/gss/* \
-                         */source/security/krb/* \
                          */dump_object_model/cJSON.*
 
 # The EXCLUDE_SYMBOLS tag can be used to specify one or more symbol names

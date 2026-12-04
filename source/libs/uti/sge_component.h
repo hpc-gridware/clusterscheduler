@@ -41,7 +41,6 @@
 
 #define SGE_PREFIX      "sge_"          ///< prefix shared by the daemon binaries
 #define SGE_SHEPHERD    "sge_shepherd"  ///< binary supervising one job on the execution host
-#define SGE_COSHEPHERD  "sge_coshepherd"///< binary supervising a job's tasks alongside the shepherd
 #define SGE_SHADOWD     "sge_shadowd"   ///< binary watching the qmaster and taking over on failure
 #define PE_HOSTFILE     "pe_hostfile"   ///< name of the file listing a parallel job's hosts
 

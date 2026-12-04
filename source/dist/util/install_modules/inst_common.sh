@@ -424,7 +424,7 @@ CheckBinaries()
    # check if all binaries are available that are needed for the execution service
    missing_exec=false
    if [ "$EXECD" != "undef" ]; then
-      BIN_FILES_EXEC="$SGE_BIN/sge_coshepherd $SGE_BIN/sge_execd $SGE_BIN/sge_shepherd $SGE_UTILBIN/qrsh_starter"
+      BIN_FILES_EXEC="$SGE_BIN/sge_execd $SGE_BIN/sge_shepherd $SGE_UTILBIN/qrsh_starter"
 
       for f in $BIN_FILES_EXEC; do
          if [ ! -f "$f" ]; then

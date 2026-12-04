@@ -901,7 +901,6 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
    */
    case SSTATE_OPEN_OUTPUT:
    case SSTATE_NO_CWD:
-   case SSTATE_AFS_PROBLEM:
    case SSTATE_APPERROR:
       general_failure = GFSTATE_JOB;
       jr.set<JR_general_failure>(general_failure);

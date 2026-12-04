@@ -39,7 +39,6 @@
 
 
 int shepherd_state = SSTATE_BEFORE_PROLOG;
-pid_t coshepherd_pid = -999;
 
 /** @brief The phrase naming the step an `SSTATE_*` value stands for
  *
