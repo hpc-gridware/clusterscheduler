@@ -60,6 +60,65 @@ static int cl_log_list_add_log(cl_raw_list_t *list_p, const char *thread_name, i
                                const char *module_name, int thread_id, int thread_state, cl_log_t log_type,
                                const char *message, const char *parameter); /* CR check */
 
+/** @brief Whether a message of a level passes the level of a log list
+ * @param ldata the list data of the log list, nullptr while the list is being set up
+ * @param log_type the level of the message
+ * @return true if the message is to be queued
+ */
+static bool ocs_cl_log_list_level_passes(const cl_log_list_data_t *ldata, const cl_log_t log_type) {
+   return ldata != nullptr && ldata->current_log_level >= log_type && ldata->current_log_level != CL_LOG_OFF;
+}
+
+/** @brief Find out whether the calling thread's log list takes a message of a level
+ *
+ * A commlib thread uses its own log list, any other thread the global one. The list data of the global list is
+ * only read while #global_cl_log_list_mutex is held: cl_log_list_cleanup() frees it right after it has reset
+ * #global_cl_log_list under that mutex.
+ *
+ * @param log_type the level of the message
+ * @param do_log set to true if the message is to be queued
+ * @return #CL_RETVAL_OK, or #CL_RETVAL_LOG_NO_LOGLIST for a commlib thread without a log list
+ */
+static int ocs_cl_log_list_check_level(const cl_log_t log_type, bool &do_log) {
+   do_log = false;
+   if (const cl_thread_settings_t *thread_config = cl_thread_get_thread_config(); thread_config != nullptr) {
+      if (thread_config->thread_log_list == nullptr) {
+         return CL_RETVAL_LOG_NO_LOGLIST;
+      }
+      const auto *ldata = static_cast<cl_log_list_data_t *>(thread_config->thread_log_list->list_data);
+      do_log = ocs_cl_log_list_level_passes(ldata, log_type);
+   } else {
+      /* TODO: This happens to threads of application which have not started commlib setup function. A thread
+       *       config should be provided for these threads, or the application should use commlib threads
+       *       ( lists/thread module ) */
+      ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
+      if (global_cl_log_list != nullptr) {
+         const auto *ldata = static_cast<cl_log_list_data_t *>(global_cl_log_list->list_data);
+         do_log = ocs_cl_log_list_level_passes(ldata, log_type);
+      }
+   }
+   return CL_RETVAL_OK;
+}
+
+/** @brief Write out a log list through its flush function
+ *
+ * For the global log list the caller holds #global_cl_log_list_mutex, so that cl_log_list_cleanup() cannot free
+ * the list while it is flushed.
+ *
+ * @param list_p the log list
+ * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ */
+static int ocs_cl_log_list_flush_with_function(cl_raw_list_t *list_p) {
+   if (list_p == nullptr) {
+      return CL_RETVAL_LOG_NO_LOGLIST;
+   }
+   if (const auto *ldata = static_cast<cl_log_list_data_t *>(list_p->list_data);
+       ldata != nullptr && ldata->flush_function != nullptr) {
+      return ldata->flush_function(list_p);
+   }
+   return cl_log_list_flush_list(list_p);
+}
+
 #if 0
 /* this functions are not needed */
 static cl_log_list_elem_t* cl_log_list_get_next_elem(cl_raw_list_t* list_p, cl_log_list_elem_t* elem);
@@ -300,7 +359,9 @@ static cl_log_list_elem_t* cl_log_list_get_last_elem(cl_raw_list_t* list_p, cl_l
  * @param creator_name name of the creating thread
  * @param creator_id id of the creating thread
  * @param flush_type when queued messages are written out
- * @param flush_func the application's writer, may be nullptr for the default
+ * @param flush_func the application's writer, may be nullptr for the default; it is called with the global
+ *                   log list mutex held for application threads, so it must not log through `CL_LOG*` or
+ *                   call cl_log_list_flush()
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_log_list_setup(cl_raw_list_t **list_p, const char *creator_name, int creator_id,
@@ -587,10 +648,9 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
          if (const int unlock_result = log_list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
             return unlock_result;
          }
-         if (ldata != nullptr) {
-            if (ldata->flush_type == CL_LOG_IMMEDIATE) {
-               cl_log_list_flush();
-            }
+         if (ldata->flush_type == CL_LOG_IMMEDIATE) {
+            // global_cl_log_list_mutex is still held, cl_log_list_flush() would take it again
+            ocs_cl_log_list_flush_with_function(global_cl_log_list);
          }
          return ret_val2;
       }
@@ -615,54 +675,15 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
 int cl_log_list_log_ssi(cl_log_t log_type, int line, const char *function_name, const char *module_name,
                         const char *log_text,
                         const char *log_1, const char *log_2, int log_3) {
-   int ret_val;
+   bool do_log = false;
+   if (const int ret_val = ocs_cl_log_list_check_level(log_type, do_log); ret_val != CL_RETVAL_OK || !do_log) {
+      return ret_val;
+   }
+
    char my_buffer[512];
-   cl_thread_settings_t *thread_config = nullptr;
-   cl_log_list_data_t *ldata = nullptr;
-   const char *help_null = "nullptr";
-   const char *log_param1 = nullptr;
-   const char *log_param2 = nullptr;
-
-   /* get the thread configuration for the calling thread */
-   thread_config = cl_thread_get_thread_config();
-   if (thread_config != nullptr) {
-      if (thread_config->thread_log_list == nullptr) {
-         return CL_RETVAL_LOG_NO_LOGLIST;
-      }
-      ldata = (cl_log_list_data_t *)thread_config->thread_log_list->list_data;
-   } else {
-      /* TODO 1 of 2 :
-       *  This happens to threads of application which have not started 
-       *  commlib setup function. A thread config should be provided for these
-       *  threads, or the application should use commlib threads ( lists/thread module ) 
-       */
-      ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
-      if (global_cl_log_list != nullptr) {
-         ldata = (cl_log_list_data_t *)global_cl_log_list->list_data;
-      }
-   }
-
-   if (ldata != nullptr) {
-      if (ldata->current_log_level < log_type || ldata->current_log_level == CL_LOG_OFF) {
-         return CL_RETVAL_OK;  /* message log doesn't match current log level or is switched off */
-      }
-   } else {
-      return CL_RETVAL_OK;  /* never try logging without list data ( this happens on setting up the log list ) */
-   }
-   if (log_1 == nullptr) {
-      log_param1 = help_null;
-   } else {
-      log_param1 = log_1;
-   }
-
-   if (log_2 == nullptr) {
-      log_param2 = help_null;
-   } else {
-      log_param2 = log_2;
-   }
-   snprintf(my_buffer, 512, "\"%s/%s/%d\"", log_param1, log_param2, log_3);
-   ret_val = cl_log_list_log(log_type, line, function_name, module_name, log_text, my_buffer);
-   return ret_val;
+   snprintf(my_buffer, sizeof(my_buffer), "\"%s/%s/%d\"", log_1 != nullptr ? log_1 : "nullptr",
+            log_2 != nullptr ? log_2 : "nullptr", log_3);
+   return cl_log_list_log(log_type, line, function_name, module_name, log_text, my_buffer);
 }
 
 /** @brief Queue one log message with a number appended
@@ -679,76 +700,32 @@ int cl_log_list_log_ssi(cl_log_t log_type, int line, const char *function_name, 
  */
 int cl_log_list_log_int(cl_log_t log_type, int line, const char *function_name, const char *module_name,
                         const char *log_text, int param) {
-   int ret_val;
+   bool do_log = false;
+   if (const int ret_val = ocs_cl_log_list_check_level(log_type, do_log); ret_val != CL_RETVAL_OK || !do_log) {
+      return ret_val;
+   }
+
    char my_int_buffer[512];
-   cl_thread_settings_t *thread_config = nullptr;
-   cl_log_list_data_t *ldata = nullptr;
-
-   /* get the thread configuration for the calling thread */
-   thread_config = cl_thread_get_thread_config();
-   if (thread_config != nullptr) {
-      if (thread_config->thread_log_list == nullptr) {
-         return CL_RETVAL_LOG_NO_LOGLIST;
-      }
-      ldata = (cl_log_list_data_t *)thread_config->thread_log_list->list_data;
-   } else {
-      /* TODO 1 of 2 :
-       *  This happens to threads of application which have not started 
-       *  commlib setup function. A thread config should be provided for these
-       *  threads, or the application should use commlib threads ( lists/thread module ) 
-       */
-      ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
-      if (global_cl_log_list != nullptr) {
-         ldata = (cl_log_list_data_t *)global_cl_log_list->list_data;
-      }
-   }
-
-   if (ldata != nullptr) {
-      if (ldata->current_log_level < log_type || ldata->current_log_level == CL_LOG_OFF) {
-         return CL_RETVAL_OK;  /* message log doesn't match current log level or is switched off */
-      }
-   } else {
-      return CL_RETVAL_OK;  /* never try logging without list data ( this happens on setting up the log list ) */
-   }
-
-   snprintf(my_int_buffer, 512, "%d", param);
-   ret_val = cl_log_list_log(log_type, line, function_name, module_name, log_text, my_int_buffer);
-   return ret_val;
+   snprintf(my_int_buffer, sizeof(my_int_buffer), "%d", param);
+   return cl_log_list_log(log_type, line, function_name, module_name, log_text, my_int_buffer);
 }
 
 /** @brief Write out what is queued in the calling thread's log list
+ *
+ * A commlib thread flushes its own log list. Any other thread flushes the global one, and holds
+ * #global_cl_log_list_mutex for the whole flush, so that cl_log_list_cleanup() cannot free the list under it.
+ *
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_log_list_flush() {        /* CR check */
-   cl_raw_list_t *list_p = nullptr;
-   cl_thread_settings_t *thread_config = nullptr;
-   cl_log_list_data_t *ldata = nullptr;
-
-   /* get the thread configuration for the calling thread */
-   thread_config = cl_thread_get_thread_config();
-   if (thread_config == nullptr) {
-      /* This thread has had no setup by commlib, it must be an
-       * application thread
-       */
-      list_p = global_cl_log_list;
-   } else {
+   if (const cl_thread_settings_t *thread_config = cl_thread_get_thread_config(); thread_config != nullptr) {
       /* This is a commlib internal thread use thread config */
-      list_p = thread_config->thread_log_list;
+      return ocs_cl_log_list_flush_with_function(thread_config->thread_log_list);
    }
 
-   if (list_p == nullptr) {
-      return CL_RETVAL_LOG_NO_LOGLIST;
-   }
-
-   /* here we have a log list pointer, check if
-    * there is a log function definition */
-   if (list_p->list_data != nullptr) {
-      ldata = (cl_log_list_data_t *) list_p->list_data;
-      if (ldata->flush_function != nullptr) {
-         return ldata->flush_function(list_p);
-      }
-   }
-   return cl_log_list_flush_list(list_p);
+   /* This thread has had no setup by commlib, it must be an application thread */
+   ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
+   return ocs_cl_log_list_flush_with_function(global_cl_log_list);
 }
 
 /** @brief Write out what is queued in a given log list
