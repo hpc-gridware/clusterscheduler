@@ -188,6 +188,56 @@ dbwriter.conf"
    ExecuteAsAdmin $CHMOD 644 "$SGE_ROOT/$SGE_CELL/common/bootstrap"
 }
 
+## @brief Set PRODUCT_MODE for an upgrade from the security_mode of the backup
+#
+# security_mode is a comma separated list of none, munge and tls, as sge_qmaster reads it; a missing entry
+# means none. Every mode of the list is kept, combined modes like munge,tls included (CS-3353). Any other
+# mode - a removed one like afs, csp, dce or kerberos, or a typo - ends the upgrade: sge_qmaster would refuse
+# to start with it, and falling back to none would run the cluster without the security it was set up with.
+# A copy upgrade adds the modes requested with -munge and -tls. An upgrade in place reuses the cell, ignores
+# them and leaves them false. SetProductMode checks that sge_qmaster is compiled with every mode.
+#
+# @param $1 the cell directory of the backup, holding its bootstrap file
+# @param $2 the upgrade mode, upgrade or copy
+# @param $3 the backup directory to name in the message, the one the user entered
+# @return 0 and PRODUCT_MODE set to none, munge, tls or munge,tls; exits with 1 for a mode that cannot be kept
+SetUpgradeProductMode()
+{
+   upgrade_security_mode=`BootstrapGetValue "$1" "security_mode"`
+   if [ "$2" = upgrade ]; then
+      TLS=false
+      MUNGE=false
+   fi
+   # no file name expansion of the list, a "*" in it is a mode like any other
+   set -f
+   for upgrade_mode in `echo "$upgrade_security_mode" | tr ',' ' '`; do
+      case "$upgrade_mode" in
+         tls)
+            TLS=true
+            ;;
+         munge)
+            MUNGE=true
+            ;;
+         [nN][oO][nN][eE])
+            ;;
+         *)
+            set +f
+            $INFOTEXT "\nThe backup uses the security mode %s, which this version does not support." "$upgrade_mode"
+            $INFOTEXT "Set security_mode to none, tls and/or munge in %s/cell/bootstrap and repeat the upgrade.\n" "$3"
+            exit 1
+            ;;
+      esac
+   done
+   set +f
+   unset upgrade_security_mode upgrade_mode
+   SetProductMode
+   if [ "$2" = upgrade ]; then
+      # the setup of the cell is reused, nothing may act on the switches later on
+      TLS=false
+      MUNGE=false
+   fi
+}
+
 #-------------------------------------------------------------------------------
 # ReplaceKeystorePassword: replace the com.sun.grid.jgdi.management.jmxremote.ssl.serverKeystorePassword
 # $1 - management.properties

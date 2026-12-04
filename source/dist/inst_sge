@@ -427,6 +427,10 @@ if [ "$UPDATE" = true ]; then
       exit 2
    fi
 
+   # The product mode keeps every security mode of the backup, munge,tls included (CS-3353);
+   # a mode that cannot be kept ends the upgrade before anything is changed
+   SetUpgradeProductMode "${UPGRADE_BACKUP_DIR}/cell" "${UPGRADE_MODE:-copy}" "$original_backup_directory"
+
    # Depending on mode we might need new ports
    if [ "$UPGRADE_MODE" != "upgrade" ]; then
       # Just copy the configuration to a new SGE_CELL
@@ -482,24 +486,6 @@ if [ "$UPDATE" = true ]; then
       ProcessSGEClusterName qmaster
    fi
    SetPermissions
-
-   # Detect the product mode
-   PRODUCT_MODE=`BootstrapGetValue "${UPGRADE_BACKUP_DIR}/cell" "security_mode"`
-   if [ "$UPGRADE_MODE" = "copy" ]; then
-      case $PRODUCT_MODE in
-         tls)
-            TLS=true
-            ;;
-         munge)
-            MUNGE=true
-            ;;
-      esac
-      SetProductMode
-   else
-      # We don't care about switches, setup is going to be reused
-      TLS=false
-      MUNGE=false
-   fi
 
    # Load and upgrade old cell
    RestoreCell "${UPGRADE_BACKUP_DIR}/cell"
