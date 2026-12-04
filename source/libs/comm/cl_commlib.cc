@@ -3601,7 +3601,18 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
    return retval;
 }
 
-/* WARNING: connection_list must be locked by caller */
+/**
+ * @brief Read data of a connection and handle what was received
+ *
+ * The connection list must be locked by the caller. For a stream connection the data goes to the received message
+ * list directly (debug client commands are handled here). For a message connection the messages ready mutex and
+ * the received message queue of the handler and the received message list of the connection are held by scoped
+ * guards (lock order: mutex, queue, list) until the message is complete or the read is incomplete; protocol
+ * messages (SIM, SIRM, AM, CCM, CCRM) are handled after the guards released their locks.
+ *
+ * @param connection the connection to read from
+ * @return CL_RETVAL_OK, CL_RETVAL_UNCOMPLETE_READ if the message is not complete yet, else a `CL_RETVAL_*` code
+ */
 static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
    cl_com_message_t *message = nullptr;
    cl_message_list_elem_t *message_list_element = nullptr;
@@ -3686,22 +3697,22 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                      switch (connection->handler->debug_client_setup->dc_mode) {
                         case CL_DEBUG_CLIENT_MSG:
                         case CL_DEBUG_CLIENT_OFF: {
-                           pthread_mutex_lock(&cl_com_debug_client_callback_func_mutex);
+                           ocs::uti::ScopedMutex callback_func_lock("cl_com_debug_client_callback_func_mutex",
+                                                                    &cl_com_debug_client_callback_func_mutex);
                            if (cl_com_debug_client_callback_func != nullptr) {
                               cl_com_debug_client_callback_func(0,
                                                                 connection->handler->debug_client_setup->dc_app_log_level);
                            }
-                           pthread_mutex_unlock(&cl_com_debug_client_callback_func_mutex);
                            break;
                         }
                         case CL_DEBUG_CLIENT_ALL:
                         case CL_DEBUG_CLIENT_APP: {
-                           pthread_mutex_lock(&cl_com_debug_client_callback_func_mutex);
+                           ocs::uti::ScopedMutex callback_func_lock("cl_com_debug_client_callback_func_mutex",
+                                                                    &cl_com_debug_client_callback_func_mutex);
                            if (cl_com_debug_client_callback_func != nullptr) {
                               cl_com_debug_client_callback_func(1,
                                                                 connection->handler->debug_client_setup->dc_app_log_level);
                            }
-                           pthread_mutex_unlock(&cl_com_debug_client_callback_func_mutex);
                            break;
                         }
                      }
@@ -3777,11 +3788,11 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
             if (connection->handler != nullptr) {
                cl_com_handle_t *handle = connection->handler;
                /* increase counter for ready messages */
-               pthread_mutex_lock(handle->messages_ready_mutex);
+               ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
                handle->messages_ready_for_read = handle->messages_ready_for_read + 1;
                cl_app_message_queue_append(handle->received_message_queue, connection, nullptr, CL_MIH_MAT_UNDEFINED, nullptr,
                                            0, 0, 0, 1);
-               pthread_mutex_unlock(handle->messages_ready_mutex);
+               messages_ready_lock.unlock();
 
                cl_thread_trigger_thread_condition(handle->app_condition, 1);
 
@@ -3805,11 +3816,13 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
             3) handle->messages_ready_mutex
       */
 
-      if (connection->handler != nullptr) {
-         pthread_mutex_lock(connection->handler->messages_ready_mutex);
-         cl_raw_list_lock(connection->handler->received_message_queue);
-      }
-      cl_raw_list_lock(connection->received_message_list);
+      const bool has_handler = connection->handler != nullptr;
+      ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex",
+                                                has_handler ? connection->handler->messages_ready_mutex : nullptr,
+                                                has_handler);
+      cl::RawListLock received_queue_lock(has_handler ? connection->handler->received_message_queue : nullptr,
+                                          has_handler);
+      cl::RawListLock received_list_lock(connection->received_message_list);
 
       message = nullptr;
       /* try to find actual message */
@@ -3825,10 +3838,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
          /* create a new message */
          return_value = cl_com_create_message(&message);
          if (return_value != CL_RETVAL_OK) {
-            cl_raw_list_unlock(connection->received_message_list);
+            received_list_lock.unlock();
             if (connection->handler != nullptr) {
-               cl_raw_list_unlock(connection->handler->received_message_queue);
-               pthread_mutex_unlock(connection->handler->messages_ready_mutex);
+               received_queue_lock.unlock();
+               messages_ready_lock.unlock();
             }
             CL_LOG(CL_LOG_ERROR, "error creating new empty read message");
             return return_value;
@@ -3836,10 +3849,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
          message->message_state = CL_MS_INIT_RCV;
          return_value = cl_message_list_append_receive(connection, message, 0);
          if (return_value != CL_RETVAL_OK) {
-            cl_raw_list_unlock(connection->received_message_list);
+            received_list_lock.unlock();
             if (connection->handler != nullptr) {
-               cl_raw_list_unlock(connection->handler->received_message_queue);
-               pthread_mutex_unlock(connection->handler->messages_ready_mutex);
+               received_queue_lock.unlock();
+               messages_ready_lock.unlock();
             }
             CL_LOG(CL_LOG_ERROR, "error appending new empty read message");
             return return_value;
@@ -3866,10 +3879,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
          return_value = cl_com_read_GMSH(connection, &size);
          if (return_value != CL_RETVAL_OK) {
             /* header is not complete, try later */
-            cl_raw_list_unlock(connection->received_message_list);
+            received_list_lock.unlock();
             if (connection->handler != nullptr) {
-               cl_raw_list_unlock(connection->handler->received_message_queue);
-               pthread_mutex_unlock(connection->handler->messages_ready_mutex);
+               received_queue_lock.unlock();
+               messages_ready_lock.unlock();
             }
             CL_LOG_STR(CL_LOG_INFO, "cl_com_read_GMSH returned", cl_get_error_text(return_value));
 
@@ -3906,6 +3919,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                 (connection->data_read_buffer_pos - connection->data_read_buffer_processed);
          if ((size + connection->data_read_buffer_pos) >= connection->data_buffer_size) {
             CL_LOG(CL_LOG_ERROR, "stream buffer to small");
+            // the guards release the three locks here, the raw calls returned with all of them held
             return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
          }
          if (size > 0) {
@@ -3915,10 +3929,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
 
             connection->data_read_buffer_pos = connection->data_read_buffer_pos + data_read;
             if (return_value != CL_RETVAL_OK) {
-               cl_raw_list_unlock(connection->received_message_list);
+               received_list_lock.unlock();
                if (connection->handler != nullptr) {
-                  cl_raw_list_unlock(connection->handler->received_message_queue);
-                  pthread_mutex_unlock(connection->handler->messages_ready_mutex);
+                  received_queue_lock.unlock();
+                  messages_ready_lock.unlock();
                }
                CL_LOG_STR(CL_LOG_INFO, "cl_com_read returned:", cl_get_error_text(return_value));
 
@@ -3937,10 +3951,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                                          connection->read_gmsh_header->dl, &mih_message);
 
          if (return_value != CL_RETVAL_OK) {
-            cl_raw_list_unlock(connection->received_message_list);
+            received_list_lock.unlock();
             if (connection->handler != nullptr) {
-               cl_raw_list_unlock(connection->handler->received_message_queue);
-               pthread_mutex_unlock(connection->handler->messages_ready_mutex);
+               received_queue_lock.unlock();
+               messages_ready_lock.unlock();
             }
             CL_LOG_STR(CL_LOG_INFO, "cl_xml_parse_MIH returned", cl_get_error_text(return_value));
             return return_value;
@@ -3956,10 +3970,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
          cl_com_free_mih_message(&mih_message);
          message->message = (cl_byte_t *) sge_malloc(sizeof(cl_byte_t) * message->message_length);
          if (message->message == nullptr) {
-            cl_raw_list_unlock(connection->received_message_list);
+            received_list_lock.unlock();
             if (connection->handler != nullptr) {
-               cl_raw_list_unlock(connection->handler->received_message_queue);
-               pthread_mutex_unlock(connection->handler->messages_ready_mutex);
+               received_queue_lock.unlock();
+               messages_ready_lock.unlock();
             }
             return CL_RETVAL_MALLOC;
          }
@@ -3978,10 +3992,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                                        &size);
             message->message_rcv_pointer = message->message_rcv_pointer + size;
             if (return_value != CL_RETVAL_OK) {
-               cl_raw_list_unlock(connection->received_message_list);
+               received_list_lock.unlock();
                if (connection->handler != nullptr) {
-                  cl_raw_list_unlock(connection->handler->received_message_queue);
-                  pthread_mutex_unlock(connection->handler->messages_ready_mutex);
+                  received_queue_lock.unlock();
+                  messages_ready_lock.unlock();
                }
                CL_LOG_STR(CL_LOG_INFO, "cl_com_read returned:", cl_get_error_text(return_value));
 
@@ -4072,10 +4086,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
          switch (message->message_df) {
             case CL_MIH_DF_SIM: {
                return_value = cl_message_list_remove_receive(connection, message, 0);
-               cl_raw_list_unlock(connection->received_message_list);
+               received_list_lock.unlock();
                if (connection->handler != nullptr) {
-                  cl_raw_list_unlock(connection->handler->received_message_queue);
-                  pthread_mutex_unlock(connection->handler->messages_ready_mutex);
+                  received_queue_lock.unlock();
+                  messages_ready_lock.unlock();
                }
 
                if (return_value != CL_RETVAL_OK) {
@@ -4127,10 +4141,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
             }
             case CL_MIH_DF_SIRM: {
                return_value = cl_message_list_remove_receive(connection, message, 0);
-               cl_raw_list_unlock(connection->received_message_list);
+               received_list_lock.unlock();
                if (connection->handler != nullptr) {
-                  cl_raw_list_unlock(connection->handler->received_message_queue);
-                  pthread_mutex_unlock(connection->handler->messages_ready_mutex);
+                  received_queue_lock.unlock();
+                  messages_ready_lock.unlock();
                }
                if (return_value != CL_RETVAL_OK) {
                   return return_value;
@@ -4146,7 +4160,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                CL_LOG_INT(CL_LOG_INFO, "received SIRM message for sent SIM message with id:", (int) sirm_message->mid);
 
                /* set sirm flag for sent SIM message with ack id from sirm */
-               cl_raw_list_lock(connection->send_message_list);
+               cl::RawListLock send_list_lock(connection->send_message_list);
                message_list_elem = cl_message_list_get_first_elem(connection->send_message_list);
                sent_message = nullptr;
                while (message_list_elem != nullptr) {
@@ -4165,17 +4179,17 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                   CL_LOG_INT(CL_LOG_INFO, "got SIRM message for SIM message id", (int) sirm_message->mid);
                   sent_message->message_sirm = sirm_message;
                }
-               cl_raw_list_unlock(connection->send_message_list);
+               send_list_lock.unlock();
 
                cl_com_free_message(&message);
                return CL_RETVAL_OK;
             }
             case CL_MIH_DF_AM: {
                return_value = cl_message_list_remove_receive(connection, message, 0);
-               cl_raw_list_unlock(connection->received_message_list);
+               received_list_lock.unlock();
                if (connection->handler != nullptr) {
-                  cl_raw_list_unlock(connection->handler->received_message_queue);
-                  pthread_mutex_unlock(connection->handler->messages_ready_mutex);
+                  received_queue_lock.unlock();
+                  messages_ready_lock.unlock();
                }
                if (return_value != CL_RETVAL_OK) {
                   return return_value;
@@ -4191,7 +4205,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                CL_LOG_INT(CL_LOG_INFO, "received ACK message. Id of ACK message:", (int) message->message_id);
 
                /* set ack flag for sent message with ack id from send_message_list */
-               cl_raw_list_lock(connection->send_message_list);
+               cl::RawListLock send_list_lock(connection->send_message_list);
                message_list_elem = cl_message_list_get_first_elem(connection->send_message_list);
                sent_message = nullptr;
                while (message_list_elem != nullptr) {
@@ -4209,7 +4223,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                   CL_LOG_INT(CL_LOG_INFO, "got ACK message for message id", (int) ack_message->mid);
                   sent_message->message_ack_flag = 1;
                }
-               cl_raw_list_unlock(connection->send_message_list);
+               send_list_lock.unlock();
 
 
                cl_com_free_message(&message);
@@ -4218,10 +4232,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
             }
             case CL_MIH_DF_CCM: {
                return_value = cl_message_list_remove_receive(connection, message, 0);
-               cl_raw_list_unlock(connection->received_message_list);
+               received_list_lock.unlock();
                if (connection->handler != nullptr) {
-                  cl_raw_list_unlock(connection->handler->received_message_queue);
-                  pthread_mutex_unlock(connection->handler->messages_ready_mutex);
+                  received_queue_lock.unlock();
+                  messages_ready_lock.unlock();
                }
                if (return_value != CL_RETVAL_OK) {
                   return return_value;
@@ -4273,10 +4287,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
             }
             case CL_MIH_DF_CCRM: {
                return_value = cl_message_list_remove_receive(connection, message, 0);
-               cl_raw_list_unlock(connection->received_message_list);
+               received_list_lock.unlock();
                if (connection->handler != nullptr) {
-                  cl_raw_list_unlock(connection->handler->received_message_queue);
-                  pthread_mutex_unlock(connection->handler->messages_ready_mutex);
+                  received_queue_lock.unlock();
+                  messages_ready_lock.unlock();
                }
 
                if (return_value != CL_RETVAL_OK) {
@@ -4333,19 +4347,26 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
          }
       }
 
-      cl_raw_list_unlock(connection->received_message_list);
+      received_list_lock.unlock();
 
       if (connection->handler != nullptr) {
-         cl_raw_list_unlock(connection->handler->received_message_queue);
-         pthread_mutex_unlock(connection->handler->messages_ready_mutex);
+         received_queue_lock.unlock();
+         messages_ready_lock.unlock();
       }
 
    }
    return return_value;
 }
 
-/* This function removes all messages in sent_message_list in protocol state where
-   the ack timeout is reached (e.g. ACK messages and SIM messages)*/
+/**
+ * @brief Remove the messages of the send message list whose acknowledge timeout is reached
+ *
+ * Applies to messages in protocol state (e.g. ACK messages and SIM messages). The send message list is locked by
+ * a scoped guard while it is walked.
+ *
+ * @param connection the connection
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a connection
+ */
 static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connection) {
    cl_com_message_t *message = nullptr;
    cl_message_list_elem_t *message_list_elem = nullptr;
@@ -4387,7 +4408,7 @@ static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connec
       CL_LOG(CL_LOG_INFO,"checking timeouts for ack messages");
 #endif
       /* lock received messages list */
-      cl_raw_list_lock(connection->send_message_list);
+      cl::RawListLock send_list_lock(connection->send_message_list);
 
       /* get current timeout time */
       gettimeofday(&now, nullptr);
@@ -4447,7 +4468,7 @@ static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connec
          message_list_elem = next_message_list_elem;
       }
       /* unlock received messages list */
-      cl_raw_list_unlock(connection->send_message_list);
+      send_list_lock.unlock();
    }
    return return_value;
 }
@@ -5251,6 +5272,16 @@ static int cl_commlib_finish_request_completeness(cl_com_connection_t *connectio
    return CL_RETVAL_OK;
 }
 
+/**
+ * @brief Write the next message, or the rest of it, of the send message list of a connection
+ *
+ * The connection list must be locked by the caller. The send message list is locked by a scoped guard while the
+ * message is written; on an incomplete write the lock is released before the write timeout is recalculated.
+ *
+ * @param connection the connection to write to
+ * @return CL_RETVAL_OK, CL_RETVAL_SEND_ERROR if the message could not be sent completely, else the error of the
+ *         write or another `CL_RETVAL_*` code
+ */
 static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
    cl_com_message_t *message = nullptr;
    cl_message_list_elem_t *message_list_elem = nullptr;
@@ -5265,14 +5296,13 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
 
    if (connection->data_flow_type == CL_CM_CT_STREAM) {
 
-      cl_raw_list_lock(connection->send_message_list);
+      cl::RawListLock send_list_lock(connection->send_message_list);
 
       message_list_elem = cl_message_list_get_first_elem(connection->send_message_list);
       if (message_list_elem != nullptr) {
          message = message_list_elem->message;
       } else {
          connection->data_write_flag = CL_COM_DATA_NOT_READY;
-         cl_raw_list_unlock(connection->send_message_list);
          return CL_RETVAL_OK;
       }
 
@@ -5291,13 +5321,11 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
                                      &written);
          message->message_snd_pointer = message->message_snd_pointer + written;
          if (return_value != CL_RETVAL_OK) {
-            cl_raw_list_unlock(connection->send_message_list);
             return return_value;
          }
          if (message->message_snd_pointer == message->message_length) {
             message->message_state = CL_MS_READY;
          } else {
-            cl_raw_list_unlock(connection->send_message_list);
             return CL_RETVAL_SEND_ERROR;
          }
       }
@@ -5316,7 +5344,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
             connection->data_write_flag = CL_COM_DATA_READY;
          }
 
-         cl_raw_list_unlock(connection->send_message_list);
+         send_list_lock.unlock();
 
          /* set last transfer time of connection */
          gettimeofday(&connection->last_transfer_time, nullptr);
@@ -5331,7 +5359,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
       }
    } else if (connection->data_flow_type == CL_CM_CT_MESSAGE) {
 
-      cl_raw_list_lock(connection->send_message_list);
+      cl::RawListLock send_list_lock(connection->send_message_list);
       message = nullptr;
 #ifdef CL_DO_COMMLIB_DEBUG
       CL_LOG_INT(CL_LOG_INFO,"number of messages in send list:",(int)cl_raw_list_get_elem_count(connection->send_message_list));
@@ -5351,7 +5379,6 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
 
       if (message == nullptr) {
          connection->data_write_flag = CL_COM_DATA_NOT_READY;
-         cl_raw_list_unlock(connection->send_message_list);
          return CL_RETVAL_OK;
       }
 
@@ -5370,13 +5397,11 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
          mih_message_size += cl_util_get_ulong_number_length(message->message_response_id);
 
          if (connection->data_buffer_size < (mih_message_size + 1)) {
-            cl_raw_list_unlock(connection->send_message_list);
             return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
          }
 
          gmsh_message_size = CL_GMSH_MESSAGE_SIZE + cl_util_get_ulong_number_length(mih_message_size);
          if (connection->data_buffer_size < (gmsh_message_size + 1)) {
-            cl_raw_list_unlock(connection->send_message_list);
             return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
          }
          snprintf((char *) connection->data_write_buffer, connection->data_buffer_size, CL_GMSH_MESSAGE,
@@ -5400,7 +5425,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
          connection->data_write_buffer_pos = connection->data_write_buffer_pos + written;
          connection->data_write_buffer_to_send = connection->data_write_buffer_to_send - written;
          if (return_value != CL_RETVAL_OK) {
-            cl_raw_list_unlock(connection->send_message_list);
+            send_list_lock.unlock();
 
             /* recalculate timeout when some data was written */
             if (written > 0) {
@@ -5411,7 +5436,6 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
             return return_value;
          }
          if (connection->data_write_buffer_to_send > 0) {
-            cl_raw_list_unlock(connection->send_message_list);
             return CL_RETVAL_SEND_ERROR;
          }
          connection->statistic->real_bytes_sent =
@@ -5450,7 +5474,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
          connection->data_write_buffer_pos = connection->data_write_buffer_pos + written;
          connection->data_write_buffer_to_send = connection->data_write_buffer_to_send - written;
          if (return_value != CL_RETVAL_OK) {
-            cl_raw_list_unlock(connection->send_message_list);
+            send_list_lock.unlock();
 
             /* recalculate timeout when some data was written */
             if (written > 0) {
@@ -5461,7 +5485,6 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
             return return_value;
          }
          if (connection->data_write_buffer_to_send > 0) {
-            cl_raw_list_unlock(connection->send_message_list);
             return CL_RETVAL_SEND_ERROR;
          }
          connection->statistic->real_bytes_sent =
@@ -5478,7 +5501,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
                                      &written);
          message->message_snd_pointer = message->message_snd_pointer + written;
          if (return_value != CL_RETVAL_OK) {
-            cl_raw_list_unlock(connection->send_message_list);
+            send_list_lock.unlock();
 
             /* recalculate timeout when some data was written */
             if (written > 0) {
@@ -5492,7 +5515,6 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
             cl_thread_trigger_thread_condition(connection->handler->app_condition, 1);
             message->message_state = CL_MS_READY;
          } else {
-            cl_raw_list_unlock(connection->send_message_list);
             return CL_RETVAL_SEND_ERROR;
          }
       }
@@ -5641,7 +5663,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
             connection->data_write_flag = CL_COM_DATA_NOT_READY;
          }
       }
-      cl_raw_list_unlock(connection->send_message_list);
+      send_list_lock.unlock();
    }
    return return_value;
 }
@@ -5649,6 +5671,10 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
 
 /* receive message from host, component, component id from handle */
 /** @brief Take the next received message
+ *
+ * The messages ready mutex, the received message queue and the received message list of a connection are held by
+ * scoped guards while a ready message is searched (lock order: mutex, queue, list); none of them is held while the
+ * function waits for a message.
  *
  * @param handle the handle
  * @param un_resolved_hostname host of the peer, as written by the caller
@@ -5707,7 +5733,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
       /* If messages_ready_for_read is > 0 there are messages with state CL_MS_READY in receive
        * message lists for application
        */
-      pthread_mutex_lock(handle->messages_ready_mutex);
+      ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
       if (handle->messages_ready_for_read != 0) {
          cl_app_message_queue_elem_t *app_mq_elem = nullptr;
 
@@ -5720,7 +5746,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
           */
 
 
-         cl_raw_list_lock(handle->received_message_queue);
+         cl::RawListLock received_queue_lock(handle->received_message_queue);
          app_mq_elem = cl_app_message_queue_get_first_elem(handle->received_message_queue);
          while (app_mq_elem != nullptr) {
             connection = app_mq_elem->rcv_connection;
@@ -5728,7 +5754,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
             /* TODO: filter messages for endpoint, if specified and open connection if necessary  (use cl_commlib_open_connection()) */
 
             /* try to find complete received message in received message list of this connection */
-            cl_raw_list_lock(connection->received_message_list);
+            cl::RawListLock received_list_lock(connection->received_message_list);
             message_elem = cl_message_list_get_first_elem(connection->received_message_list);
             while (message_elem) {
                if (message_elem->message->message_state == CL_MS_READY) {
@@ -5742,9 +5768,6 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                            the response id is not the same. -> We have to wait for the correct message */
                         if (response_mid > connection->last_send_message_id || connection->last_send_message_id == 0) {
                            CL_LOG(CL_LOG_WARNING, "protocol error: can't wait for unsent message!!!");
-                           cl_raw_list_unlock(connection->received_message_list);
-                           cl_raw_list_unlock(handle->received_message_queue);
-                           pthread_mutex_unlock(handle->messages_ready_mutex);
                            return CL_RETVAL_PROTOCOL_ERROR;
                         }
 
@@ -5779,7 +5802,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                      cl_message_list_remove_receive(connection, *message, 0);
 
                      /* release the message list */
-                     cl_raw_list_unlock(connection->received_message_list);
+                     received_list_lock.unlock();
 
                      if (sender != nullptr) {
                         *sender = cl_com_dup_endpoint(connection->remote);
@@ -5801,8 +5824,8 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                      /* decrease counter for ready messages */
                      handle->messages_ready_for_read = handle->messages_ready_for_read - 1;
                      cl_app_message_queue_remove(handle->received_message_queue, connection, 0, false);
-                     cl_raw_list_unlock(handle->received_message_queue);
-                     pthread_mutex_unlock(handle->messages_ready_mutex);
+                     received_queue_lock.unlock();
+                     messages_ready_lock.unlock();
 
                      if (message_sent) {
                         switch (cl_com_create_threads) {
@@ -5825,12 +5848,12 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                message_elem = cl_message_list_get_next_elem(message_elem);
             }
             /* unlock message list */
-            cl_raw_list_unlock(connection->received_message_list);
+            received_list_lock.unlock();
 
             app_mq_elem = cl_app_message_queue_get_next_elem(app_mq_elem);
          }
-         cl_raw_list_unlock(handle->received_message_queue);
-         pthread_mutex_unlock(handle->messages_ready_mutex);
+         received_queue_lock.unlock();
+         messages_ready_lock.unlock();
          CL_LOG(CL_LOG_INFO, "got no message, but thought there should be one");
 
          /* cl_commlib_received is used together with cl_commlib_trigger.
@@ -5850,30 +5873,28 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                // but also by application code, e.g., to wake up a thread from receiving messages.
                // If the app_condition was triggered, but no new messages were received,
                // we leave the while loop waiting for messages.
-               pthread_mutex_lock(handle->messages_ready_mutex);
+               messages_ready_lock.lock();
                if (handle->messages_ready_for_read == 0) {
                   CL_LOG(CL_LOG_INFO, "app_condition has been triggered and no new messages, leaving while loop (1)");
                   //done_on_app_condition_triggered = true;
                }
-               pthread_mutex_unlock(handle->messages_ready_mutex);
+               messages_ready_lock.unlock();
 #endif
             }
          }
       } else {
-         pthread_mutex_unlock(handle->messages_ready_mutex);
+         messages_ready_lock.unlock();
 
          /* return if there are no connections in list */
          /* check if it is possible to receive messages */
          if (!handle->service_provider) {
-            cl_raw_list_lock(handle->send_message_queue);
+            cl::RawListLock send_queue_lock(handle->send_message_queue);
             if (cl_connection_list_get_first_elem(handle->send_message_queue) == nullptr) {
-               cl_raw_list_lock(handle->connection_list);
+               cl::RawListLock connection_list_lock(handle->connection_list);
                if (cl_connection_list_get_first_elem(handle->connection_list) == nullptr) {
                   leave_reason = CL_RETVAL_CONNECTION_NOT_FOUND;
                }
-               cl_raw_list_unlock(handle->connection_list);
             }
-            cl_raw_list_unlock(handle->send_message_queue);
          }
       }
 
@@ -5899,12 +5920,12 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                   // but also by application code, e.g., to wake up a thread from receiving messages.
                   // If the app_condition was triggered, but no new messages were received,
                   // we leave the while loop waiting for messages.
-                  pthread_mutex_lock(handle->messages_ready_mutex);
+                  messages_ready_lock.lock();
                   if (handle->messages_ready_for_read == 0) {
                      CL_LOG(CL_LOG_INFO, "app_condition has been triggered and no new messages, leaving while loop (2)");
                      done_on_app_condition_triggered = true;
                   }
-                  pthread_mutex_unlock(handle->messages_ready_mutex);
+                  messages_ready_lock.unlock();
                }
 #endif
                break;
@@ -5944,6 +5965,8 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
  */
 /** @brief Find endpoints matching a pattern
  *
+ * The connection list and then the global endpoint list are locked by scoped guards while they are searched.
+ *
  * @param handle the handle
  * @param un_resolved_hostname host of the peer, as written by the caller
  * @param component_name name of the peer component, e.g. `"qmaster"`
@@ -5982,7 +6005,7 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
       return retval;
    }
 
-   cl_raw_list_lock(handle->connection_list);
+   cl::RawListLock connection_list_lock(handle->connection_list);
    elem = cl_connection_list_get_first_elem(handle->connection_list);
    while (elem) {
       connection = elem->connection;
@@ -6012,7 +6035,7 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
          }
       }
    }
-   cl_raw_list_unlock(handle->connection_list);
+   connection_list_lock.unlock();
 
    if (!only_connected) {
       /* also search in known endpoint list for matching connections */
@@ -6022,7 +6045,7 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
          cl_endpoint_list_elem_t *endpoint_elem = nullptr;
          cl_endpoint_list_elem_t *act_endpoint_elem = nullptr;
 
-         cl_raw_list_lock(global_endpoint_list);
+         cl::RawListLock endpoint_list_lock(global_endpoint_list);
          endpoint_elem = cl_endpoint_list_get_first_elem(global_endpoint_list);
          while (endpoint_elem) {
             act_endpoint_elem = endpoint_elem;
@@ -6062,7 +6085,6 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
 
             }
          }
-         cl_raw_list_unlock(global_endpoint_list);
       }
    }
    sge_free(&resolved_hostname);
@@ -6284,6 +6306,9 @@ static int cl_commlib_send_ccrm_message(cl_com_connection_t *connection) {
 */
 /** @brief Has a sent message been acknowledged?
  *
+ * The connection list and the send message list of the connection are held by scoped guards while the message is
+ * searched; neither is held while the function waits.
+ *
  * @param handle the handle
  * @param un_resolved_hostname host of the peer, as written by the caller
  * @param component_name name of the peer component, e.g. `"qmaster"`
@@ -6338,7 +6363,7 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
    while (do_stop == 0) {
       found_message = 0;
       /* lock handle connection list */
-      cl_raw_list_lock(handle->connection_list);
+      cl::RawListLock connection_list_lock(handle->connection_list);
 
       connection = nullptr;
       elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
@@ -6346,7 +6371,7 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
          connection = elem->connection;
 
          /* check for message acknowledge */
-         cl_raw_list_lock(connection->send_message_list);
+         cl::RawListLock send_list_lock(connection->send_message_list);
 
          message_list_elem = cl_message_list_get_first_elem(connection->send_message_list);
          while (message_list_elem != nullptr && found_message == 0) {
@@ -6358,13 +6383,13 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
                if (message->message_ack_flag == 1) {
                   cl_message_list_remove_send(connection, message, 0);
                   cl_com_free_message(&message);
-                  cl_raw_list_unlock(connection->send_message_list);
+                  send_list_lock.unlock();
 
                   if (cl_com_handle_ccm_process(connection) == CL_RETVAL_OK) {
                      message_added = 1;
                   }
 
-                  cl_raw_list_unlock(handle->connection_list);
+                  connection_list_lock.unlock();
                   sge_free(&unique_hostname);
                   sge_free(&(receiver.hash_id));
                   CL_LOG_INT(CL_LOG_INFO, "got message acknowledge:", (int) mid);
@@ -6389,15 +6414,14 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
             }
             message_list_elem = next_message_list_elem;
          }
-         cl_raw_list_unlock(connection->send_message_list);
       } else {
          CL_LOG_STR(CL_LOG_ERROR, "can't find connection to:", receiver.comp_host);
-         cl_raw_list_unlock(handle->connection_list);
+         connection_list_lock.unlock();
          sge_free(&unique_hostname);
          sge_free(&(receiver.hash_id));
          return CL_RETVAL_CONNECTION_NOT_FOUND;
       }
-      cl_raw_list_unlock(handle->connection_list);
+      connection_list_lock.unlock();
 
       if (found_message == 0) {
          CL_LOG_INT(CL_LOG_ERROR, "message not found or removed because of ack timeout", (int) mid);
@@ -6430,6 +6454,10 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
 /** @brief Open a connection to a peer up front
  *
  * Not normally needed - sending to a peer opens the connection on demand.
+ *
+ * The connection list mutex of the handle is held by a scoped guard for the whole function, so that no other
+ * thread opens a connection to the same endpoint; the connection list is locked by a second guard only while it
+ * is searched and while the new connection is added.
  *
  * @param handle the handle
  * @param un_resolved_hostname host of the peer, as written by the caller
@@ -6488,10 +6516,10 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
 
    /* lock handle mutex, because we don't want to allow more threads to create a new
       connection for the same receiver endpoint */
-   pthread_mutex_lock(handle->connection_list_mutex);
+   ocs::uti::ScopedMutex connection_list_mutex_lock("connection_list_mutex", handle->connection_list_mutex);
 
    /* lock handle connection list */
-   cl_raw_list_lock(handle->connection_list);
+   cl::RawListLock connection_list_lock(handle->connection_list);
    connection = nullptr;
    elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
    if (elem != nullptr) {
@@ -6593,14 +6621,13 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
          ret_val = CL_RETVAL_CONNECTION_GOING_DOWN;
       }
 
-      cl_raw_list_unlock(handle->connection_list);
+      connection_list_lock.unlock();
       sge_free(&unique_hostname);
       sge_free(&(receiver.hash_id));
       receiver.comp_host = nullptr;
-      pthread_mutex_unlock(handle->connection_list_mutex);
       return ret_val;
    }
-   cl_raw_list_unlock(handle->connection_list);
+   connection_list_lock.unlock();
 
    /*
     * There is no connection to the endpoint in the connection list.
@@ -6615,8 +6642,6 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
       sge_free(&unique_hostname);
       sge_free(&(receiver.hash_id));
       receiver.comp_host = nullptr;
-      /* unlock connection list */
-      pthread_mutex_unlock(handle->connection_list_mutex);
       return ret_val;
    }
 
@@ -6639,16 +6664,13 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
       sge_free(&(receiver.hash_id));
       receiver.comp_host = nullptr;
 
-      /* unlock connection list */
-      pthread_mutex_unlock(handle->connection_list_mutex);
-
       return ret_val;
    }
    new_con->handler = handle;
 
 
    /* lock connection list */
-   cl_raw_list_lock(handle->connection_list);
+   connection_list_lock.lock();
 
    /* Check if this connection is unique */
    elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
@@ -6656,30 +6678,26 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    if (elem == nullptr) {
       /* endpoint is unique, add it to connection list */
       ret_val = cl_connection_list_append_connection(handle->connection_list, new_con, 0);
-      cl_raw_list_unlock(handle->connection_list);
+      connection_list_lock.unlock();
    } else {
       if (elem->connection->connection_state != CL_CLOSING) {
          CL_LOG(CL_LOG_INFO, "try to open connection to already connected endpoint");
 
-         cl_raw_list_unlock(handle->connection_list);
+         connection_list_lock.unlock();
          cl_com_close_connection(&new_con);
          sge_free(&unique_hostname);
          sge_free(&(receiver.hash_id));
          receiver.comp_host = nullptr;
 
-         /* unlock connection list */
-         pthread_mutex_unlock(handle->connection_list_mutex);
          return CL_RETVAL_OK;
       } else {
          CL_LOG(CL_LOG_ERROR, "client not unique error, can't add opened connection into connection list");
-         cl_raw_list_unlock(handle->connection_list);
+         connection_list_lock.unlock();
          cl_com_close_connection(&new_con);
          sge_free(unique_hostname);
          sge_free(&(receiver.hash_id));
          receiver.comp_host = nullptr;
 
-         /* unlock connection list */
-         pthread_mutex_unlock(handle->connection_list_mutex);
          return CL_RETVAL_ENDPOINT_NOT_UNIQUE;
       }
    }
@@ -6691,7 +6709,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    CL_LOG(CL_LOG_INFO, "new connection created");
    handle->statistic->new_connections = handle->statistic->new_connections + 1;
    /* unlock connection list */
-   pthread_mutex_unlock(handle->connection_list_mutex);
+   connection_list_mutex_lock.unlock();
 
    switch (cl_com_create_threads) {
       case CL_NO_THREAD:
@@ -6708,6 +6726,10 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
 }
 
 /** @brief Close the connection to a peer
+ *
+ * The send message queue, the connection list, the received message list of the connection and the messages ready
+ * mutex are held by scoped guards only around the regions that use them; none of them is held while the function
+ * waits for the removal of the connection.
  *
  * @param handle the handle
  * @param un_resolved_hostname host of the peer, as written by the caller
@@ -6758,7 +6780,7 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
    }
 
    /* flush send message queue */
-   cl_raw_list_lock(handle->send_message_queue);
+   cl::RawListLock send_queue_lock(handle->send_message_queue);
    while ((mq_elem = cl_app_message_queue_get_first_elem(handle->send_message_queue)) != nullptr) {
       CL_LOG(CL_LOG_INFO, "flushing send message queue ...");
 
@@ -6775,11 +6797,11 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
       cl_com_free_endpoint(&(mq_elem->snd_destination));
       sge_free(&mq_elem);
    }
-   cl_raw_list_unlock(handle->send_message_queue);
+   send_queue_lock.unlock();
 
 
    /* lock handle connection list */
-   cl_raw_list_lock(handle->connection_list);
+   cl::RawListLock connection_list_lock(handle->connection_list);
 
    connection = nullptr;
    elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
@@ -6807,7 +6829,7 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
       }
    }
 
-   cl_raw_list_unlock(handle->connection_list);
+   connection_list_lock.unlock();
 
    if (trigger_write) {
       switch (cl_com_create_threads) {
@@ -6833,7 +6855,7 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
          connection_removed = true;
 
          /* is connection still in list ??? */
-         cl_raw_list_lock(handle->connection_list);
+         connection_list_lock.lock();
 
          elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
          if (elem != nullptr) {
@@ -6843,7 +6865,7 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
             connection = elem->connection;
             connection_removed = false;
 
-            cl_raw_list_lock(connection->received_message_list);
+            cl::RawListLock received_list_lock(connection->received_message_list);
             if (cl_raw_list_get_elem_count(connection->received_message_list) > 0) {
                message_elem = cl_message_list_get_first_elem(connection->received_message_list);
                while (message_elem) {
@@ -6866,10 +6888,10 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
                         cl_message_list_remove_receive(connection, message, 0);
 
                         /* decrease counter for ready messages */
-                        pthread_mutex_lock(handle->messages_ready_mutex);
+                        ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
                         handle->messages_ready_for_read = handle->messages_ready_for_read - 1;
                         cl_app_message_queue_remove(handle->received_message_queue, connection, 1, false);
-                        pthread_mutex_unlock(handle->messages_ready_mutex);
+                        messages_ready_lock.unlock();
 
                         /* delete message */
                         cl_com_free_message(&message);
@@ -6878,9 +6900,8 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
                }
 
             }
-            cl_raw_list_unlock(connection->received_message_list);
          }
-         cl_raw_list_unlock(handle->connection_list);
+         connection_list_lock.unlock();
 
          if (!connection_removed) {
             switch (cl_com_create_threads) {
@@ -6913,7 +6934,8 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
 
 /** @brief Ask a peer how it is doing
  *
- * Sends a SIM and returns the SIRM - this is what `qping` does.
+ * Sends a SIM and returns the SIRM - this is what `qping` does. The connection list and the send message list of
+ * the connection are held by scoped guards while the answer is searched; neither is held while the function waits.
  *
  * @param handle the handle
  * @param un_resolved_hostname host of the peer, as written by the caller
@@ -7004,13 +7026,13 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
    while (do_stop == 0) {
       found_message = 0;
       /* lock handle connection list */
-      cl_raw_list_lock(handle->connection_list);
+      cl::RawListLock connection_list_lock(handle->connection_list);
 
       elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
       if (elem != nullptr) {
          connection = elem->connection;
          /* check for message acknowledge */
-         cl_raw_list_lock(connection->send_message_list);
+         cl::RawListLock send_list_lock(connection->send_message_list);
 
          message_list_elem = cl_message_list_get_first_elem(connection->send_message_list);
          while (message_list_elem != nullptr && found_message == 0) {
@@ -7024,13 +7046,13 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
                   *status = message->message_sirm;
                   message->message_sirm = nullptr;
                   cl_com_free_message(&message);
-                  cl_raw_list_unlock(connection->send_message_list);
+                  send_list_lock.unlock();
 
                   if (cl_com_handle_ccm_process(connection) == CL_RETVAL_OK) {
                      new_message_added = 1;
                   }
 
-                  cl_raw_list_unlock(handle->connection_list);
+                  connection_list_lock.unlock();
                   sge_free(&unique_hostname);
                   sge_free(&(receiver.hash_id));
                   CL_LOG_INT(CL_LOG_INFO, "got SIRM for SIM with id:", (int) my_mid);
@@ -7071,15 +7093,14 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
             }
             message_list_elem = next_message_list_elem;
          }
-         cl_raw_list_unlock(connection->send_message_list);
       } else {
          CL_LOG(CL_LOG_ERROR, "no connection FOUND");
-         cl_raw_list_unlock(handle->connection_list);
+         connection_list_lock.unlock();
          sge_free(&unique_hostname);
          sge_free(&(receiver.hash_id));
          return CL_RETVAL_CONNECTION_NOT_FOUND;
       }
-      cl_raw_list_unlock(handle->connection_list);
+      connection_list_lock.unlock();
 
       if (found_message == 0) {
          CL_LOG_INT(CL_LOG_ERROR, "SIM not found or removed because of SIRM ack timeout - msg_id was", (int) my_mid);
@@ -7108,6 +7129,22 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
    return CL_RETVAL_UNKNOWN;
 }
 
+/**
+ * @brief Add a message, or a SIM, to the send message list of the connection to an endpoint
+ *
+ * The connection list is locked by a scoped guard. If there is no connection to the endpoint yet, the lock is
+ * released, the connection is opened with cl_commlib_open_connection() and the list is locked again.
+ *
+ * @param handle the handle
+ * @param endpoint the receiver
+ * @param ack_type the acknowledge type of the message; CL_MIH_MAT_UNDEFINED sends a SIM
+ * @param data the message data, nullptr for a SIM; the caller keeps ownership on an error
+ * @param size the length of @p data, 0 for a SIM
+ * @param response_mid the id of the message this one answers, or 0
+ * @param tag the message tag
+ * @param mid receives the id of the new message, may be nullptr
+ * @return CL_RETVAL_OK, CL_RETVAL_SEND_ERROR if the connection does not accept messages, else a `CL_RETVAL_*` code
+ */
 static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                                                    cl_com_endpoint_t *endpoint,
                                                    cl_xml_ack_type_t ack_type,
@@ -7158,14 +7195,14 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
       return CL_RETVAL_HANDLE_SHUTDOWN_IN_PROGRESS;
    }
 
-   cl_raw_list_lock(handle->connection_list);
+   cl::RawListLock connection_list_lock(handle->connection_list);
    elem = cl_connection_list_get_elem_endpoint(handle->connection_list, endpoint);
    if (elem == nullptr) {
       /*
        * This code only is executed when the message
        * was NOT added to the connection
        */
-      cl_raw_list_unlock(handle->connection_list);
+      connection_list_lock.unlock();
       CL_LOG_STR_STR_INT(CL_LOG_INFO, "cannot add message - will open connection to:",
                          endpoint->comp_host, endpoint->comp_name, (int) endpoint->comp_id);
 
@@ -7179,12 +7216,12 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
          return return_value;
       }
 
-      cl_raw_list_lock(handle->connection_list);
+      connection_list_lock.lock();
       elem = cl_connection_list_get_elem_endpoint(handle->connection_list, endpoint);
       /* we cannot send the message */
       if (elem == nullptr) {
          /* we can not open the connection, return send error */
-         cl_raw_list_unlock(handle->connection_list);
+         connection_list_lock.unlock();
          CL_LOG_STR_STR_INT(CL_LOG_ERROR, "cannot get connection pointer for:",
                             endpoint->comp_host, endpoint->comp_name, (int) endpoint->comp_id);
          return CL_RETVAL_SEND_ERROR;
@@ -7203,7 +7240,6 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                          connection->remote->comp_host,
                          connection->remote->comp_name,
                          (int) connection->remote->comp_id);
-      cl_raw_list_unlock(handle->connection_list);
       return CL_RETVAL_SEND_ERROR;
    }
 
@@ -7217,7 +7253,6 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                          connection->remote->comp_host,
                          connection->remote->comp_name,
                          (int) connection->remote->comp_id);
-      cl_raw_list_unlock(handle->connection_list);
       return CL_RETVAL_SEND_ERROR;
    }
 
@@ -7246,7 +7281,6 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                                connection->remote->comp_host,
                                connection->remote->comp_name,
                                (int) connection->remote->comp_id);
-            cl_raw_list_unlock(handle->connection_list);
             return CL_RETVAL_SEND_ERROR;
          }
          case CL_COM_SENDING_CCRM: {
@@ -7259,7 +7293,6 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                                connection->remote->comp_host,
                                connection->remote->comp_name,
                                (int) connection->remote->comp_id);
-            cl_raw_list_unlock(handle->connection_list);
             return CL_RETVAL_SEND_ERROR;
          }
          case CL_COM_DONE: {
@@ -7272,7 +7305,6 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                                connection->remote->comp_host,
                                connection->remote->comp_name,
                                (int) connection->remote->comp_id);
-            cl_raw_list_unlock(handle->connection_list);
             return CL_RETVAL_SEND_ERROR;
          }
          case CL_COM_SENDING_CCM: {
@@ -7285,7 +7317,6 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                                connection->remote->comp_host,
                                connection->remote->comp_name,
                                (int) connection->remote->comp_id);
-            cl_raw_list_unlock(handle->connection_list);
             return CL_RETVAL_SEND_ERROR;
          }
          default: {
@@ -7294,7 +7325,6 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                                connection->remote->comp_host,
                                connection->remote->comp_name,
                                (int) connection->remote->comp_id);
-            cl_raw_list_unlock(handle->connection_list);
             return CL_RETVAL_UNKNOWN;
          }
       }
@@ -7309,7 +7339,6 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
       CL_LOG_INT(CL_LOG_ERROR, "response_mid to send    :", (int) response_mid);
 
       CL_LOG(CL_LOG_ERROR, "Protocol error: haven't received such a high message id till now");
-      cl_raw_list_unlock(handle->connection_list);
       return CL_RETVAL_PROTOCOL_ERROR;
    }
 
@@ -7326,7 +7355,6 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
       /* Setup message object */
       return_value = cl_com_setup_message(&message, connection, data, size, ack_type, response_mid, tag);
       if (return_value != CL_RETVAL_OK) {
-         cl_raw_list_unlock(handle->connection_list);
          return return_value;
       }
 
@@ -7340,7 +7368,6 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
           */
          message->message = nullptr;
          cl_com_free_message(&message);
-         cl_raw_list_unlock(handle->connection_list);
          return return_value;
       }
 
@@ -7358,18 +7385,15 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
       /* create sim message, add it to send message list, set mid */
       return_value = cl_commlib_send_sim_message(connection, mid);
       if (return_value != CL_RETVAL_OK) {
-         cl_raw_list_unlock(handle->connection_list);
          return return_value;
       }
    } else {
       /* This would be a programm error (unsupported message type in this function) */
       CL_LOG_INT(CL_LOG_ERROR, "unknown message type used: ", message_type);
-      cl_raw_list_unlock(handle->connection_list);
       return CL_RETVAL_UNKNOWN;
    }
 
    /* Here we can say that the message was added */
-   cl_raw_list_unlock(handle->connection_list);
    return return_value;
 }
 
@@ -7617,6 +7641,9 @@ int cl_commlib_get_last_message_time(cl_com_handle_t *handle,
 }
 
 /** @brief When the connection to a peer was established
+ *
+ * The connection list mutex and the connection list are held by scoped guards while the connection is searched.
+ *
  * @param handle the handle
  * @param un_resolved_hostname host of the peer, as written by the caller
  * @param component_name name of the peer component, e.g. `"qmaster"`
@@ -7665,8 +7692,8 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
       return CL_RETVAL_MALLOC;
    }
 
-   pthread_mutex_lock(handle->connection_list_mutex);
-   cl_raw_list_lock(handle->connection_list);
+   ocs::uti::ScopedMutex connection_list_mutex_lock("connection_list_mutex", handle->connection_list_mutex);
+   cl::RawListLock connection_list_lock(handle->connection_list);
    connection = nullptr;
    elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
    if (elem != nullptr) {
@@ -7677,8 +7704,8 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
          return_value = CL_RETVAL_OK;
       }
    }
-   cl_raw_list_unlock(handle->connection_list);
-   pthread_mutex_unlock(handle->connection_list_mutex);
+   connection_list_lock.unlock();
+   connection_list_mutex_lock.unlock();
 
    sge_free(&unique_hostname);
    sge_free(&(receiver.hash_id));
