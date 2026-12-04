@@ -114,6 +114,17 @@ static u_long32 count_pending_tasks(const lListElem *job) {
    return pending;
 }
 
+/**
+ * @brief Print a job in the format of qstat -j, or a request of qalter -verify
+ *
+ * Most fields are shown only if the job holds them, so the reduced request of qalter -verify can be passed.
+ *
+ * @param job the job (`JB`), complete or reduced
+ * @param flags which parts are shown; with FLG_QALTER the job is a qalter request, which shows neither the job
+ *              number nor the task rows
+ * @param show_binding true to show the binding of each running task
+ * @return none
+ */
 void cull_show_job(const lListElem *job, int flags, bool show_binding) {
    DENTER(TOP_LAYER);
 
@@ -669,7 +680,9 @@ void cull_show_job(const lListElem *job, int flags, bool show_binding) {
       printf("binding:                         " SFN "\n", binding_param.c_str());
    }
 
-   if (lGetPosViaElem(job, JB_ja_tasks, SGE_NO_ABORT) >= 0) {
+   // the tasks of a qalter request (FLG_QALTER) are hold changes that carry only JAT_task_number and JAT_hold, not
+   // tasks of the job: the task rows, which read state, times and resources, are not shown for them
+   if (lGetPosViaElem(job, JB_ja_tasks, SGE_NO_ABORT) >= 0 && !(flags & FLG_QALTER)) {
 
       lList *ja_tasks = lGetListRW(job, JB_ja_tasks);
       if (ja_tasks != nullptr) {

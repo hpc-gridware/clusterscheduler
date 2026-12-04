@@ -864,6 +864,9 @@ static lList *qalter_parse_job_parameter(u_long32 me_who, lList *cmdline, lList 
       lRemoveElem(cmdline, &ep);
       verify = 1;
       nm_set(job_field, JB_env_list);
+      // cull_show_job() reads JB_type when it shows JB_ja_structure (job_is_array()); the request is shown, not
+      // sent. JB_type is not filled and reads as 0, not an array job
+      nm_set(job_field, JB_type);
    } 
   
    if (job_field[1] == NoName) {
