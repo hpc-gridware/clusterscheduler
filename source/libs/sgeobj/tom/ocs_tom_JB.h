@@ -371,12 +371,6 @@ enum JB_Field {
     */
    JB_pe_range,
    /**
-    * @brief Kerberos Client TGB
-    *
-    * Kerberos client TGT
-    */
-   JB_tgt,
-   /**
     * @brief DCE/Kerberos/TLS Credentials
     *
     * DCE/Kerberos credentials. Also used for TLS encryption to transport the credentials
@@ -696,7 +690,6 @@ namespace ocs::tom {
          {JB_mail_list, "JB_mail_list", FieldType::List, Flag::Spool},
          {JB_pe, "JB_pe", FieldType::String, Flag::Spool},
          {JB_pe_range, "JB_pe_range", FieldType::List, Flag::Spool},
-         {JB_tgt, "JB_tgt", FieldType::String, Flag::None},
          {JB_cred, "JB_cred", FieldType::String, Flag::None},
          {JB_ja_structure, "JB_ja_structure", FieldType::List, Flag::Spool},
          {JB_ja_n_h_ids, "JB_ja_n_h_ids", FieldType::List, Flag::Spool},

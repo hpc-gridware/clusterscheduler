@@ -2758,7 +2758,6 @@ bool job_verify_submitted_job(const ocs::tom::Element<ocs::tom::JB> job, ocs::to
    /* TODO: JB_pe_range */
    /* TODO: JB_master_hard_queue */
 
-   /* JB_tgt can be any string value */
    /* JB_cred can be any string value */
 
    /* TODO: JB_ja_structure */

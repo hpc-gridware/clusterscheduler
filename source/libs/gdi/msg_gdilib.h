@@ -47,8 +47,6 @@
 // clang-format off
 
 #define MSG_QSH_GET_CREDSTDERR_S      _MESSAGE(43000, _("get_cred stderr: " SFN))
-#define MSG_QSH_QSUBFAILED            _MESSAGE(43001, _("qsub failed"))
-#define MSG_QSUB_CANTSTARTCOMMANDXTOGETTOKENQSUBFAILED_S    _MESSAGE(43002, _("can't start command " SFQ " to get token - qsub failed"))
 #define MSG_QSH_CANTGETCREDENTIALS    _MESSAGE(43004, _("warning: could not get credentials"))
 #define MSG_REQUEST_DENIED_FOR_USER_S _MESSAGE(43023, _("request denied for user " SFN))
 #define MSG_ADMIN_REQUEST_DENIED_FOR_USER_S _MESSAGE(43024, _("admin request denied for user " SFN))

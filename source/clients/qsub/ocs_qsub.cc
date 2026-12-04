@@ -62,8 +62,6 @@
 #include "japi/japi.h"
 #include "japi/japiP.h"
 
-#include "gdi/ocs_gdi_security.h"
-#include "gdi/ocs_gdi_ClientBase.h"
 
 #include "sig_handlers.h"
 #include <cinttypes>
@@ -134,12 +132,10 @@ int main(int argc, const char **argv) {
 
    uint32_t prog_number = 0;
    uint32_t myuid = 0;
-   const char *sge_root = nullptr;
    const char *cell_root = nullptr;
    const char *username = nullptr;
    const char *qualified_hostname = nullptr;
    const char *unqualified_hostname = nullptr;
-   const char *mastername = nullptr;
 
    /* Set up the program information name */
    sge_setup_sig_handlers(QSUB);
@@ -162,12 +158,10 @@ int main(int argc, const char **argv) {
 
    prog_number = component_get_component_id();
    myuid = component_get_uid();
-   sge_root = bootstrap_get_sge_root();
    cell_root = bootstrap_get_cell_root();
    username = component_get_username();
    qualified_hostname = component_get_qualified_hostname();
    unqualified_hostname = component_get_unqualified_hostname();
-   mastername = ocs::gdi::ClientBase::gdi_get_act_master_host(false);
 
    /*
     * read switches from the various defaults files
@@ -249,12 +243,6 @@ int main(int argc, const char **argv) {
    tmp_ret = answer_list_print_err_warn(&alp, nullptr, "qsub: ", MSG_WARNING);
    if (tmp_ret > 0) {
       sge_exit(tmp_ret);
-   }
-
-   // set_sec_cred() has no typed form yet
-   if (set_sec_cred(sge_root, mastername, *job, &alp) != 0) {
-      answer_list_output(&alp);
-      sge_exit(1);
    }
 
    /* Check if job is immediate */

@@ -79,7 +79,6 @@
 #include "uti/sge_profiling.h"
 #include "uti/sge_thread_ctrl.h"
 
-#include "gdi/ocs_gdi_security.h"
 #include "gdi/ocs_gdi_Packet.h"
 
 #include <cinttypes>

@@ -46,6 +46,7 @@
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
+#include "uti/sge_security.h"
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
 
@@ -71,7 +72,6 @@
 #include "sgeobj/tom/ocs_tom_REP.h"
 
 #include "gdi/ocs_gdi_ClientServerBase.h"
-#include "gdi/ocs_gdi_security.h"
 
 #include "comm/commlib.h"
 

@@ -77,7 +77,6 @@
 
 #include "gdi/sge_qexec.h"
 #include "gdi/ocs_gdi_Client.h"
-#include "gdi/ocs_gdi_security.h"
 
 #include "sig_handlers.h"
 #include <cinttypes>
@@ -1410,7 +1409,6 @@ int main(int argc, const char **argv) {
    const char* progname = nullptr;
    const char* unqualified_hostname = nullptr;
    const char* qualified_hostname = nullptr;
-   const char* sge_root = nullptr;
    const char* cell_root = nullptr;
    uint32_t myuid = 0;
    const char* username = nullptr;
@@ -1445,7 +1443,6 @@ int main(int argc, const char **argv) {
    progname = component_get_component_name();
    unqualified_hostname = component_get_unqualified_hostname();
    qualified_hostname = component_get_qualified_hostname();
-   sge_root = bootstrap_get_sge_root();
    cell_root = bootstrap_get_cell_root();
    myuid = component_get_uid();
    username = component_get_username();
@@ -1793,16 +1790,6 @@ int main(int argc, const char **argv) {
          ocs::QStatJobViewPlain::show_job_details(ss, ocs::tom::ConstList<ocs::tom::SME>(), *job, 0);
          printf("%s", ss.str().c_str());
          sge_exit(0);
-      }
-
-      /*
-       * security hook
-       * @todo it might be necessary to do this in the loop closing / reopening the sge_qmaster connection
-       */
-      // set_sec_cred() has no typed form yet
-      if (set_sec_cred(sge_root, mastername, *job, &alp) != 0) {
-         answer_list_output(&alp);
-         sge_exit(1);
       }
 
       just_verify = (job->get<JB_verify_suitable_queues>() == JUST_VERIFY ||

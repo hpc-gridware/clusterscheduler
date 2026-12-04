@@ -52,7 +52,6 @@
 #include "sgeobj/sge_manop.h"
 #include "sgeobj/sge_answer.h"
 
-#include "gdi/ocs_gdi_security.h"
 #include "gdi/ocs_gdi_ClientBase.h"
 
 #include "comm/cl_commlib.h"

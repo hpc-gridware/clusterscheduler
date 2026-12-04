@@ -31,7 +31,6 @@ set(LIBRARY_SOURCES
         ocs_gdi_Packet.cc
         ocs_gdi_Target.cc
         ocs_gdi_Task.cc
-        ocs_gdi_security.cc
       sge_gdi_data.cc
       sge_qexec.cc
 )

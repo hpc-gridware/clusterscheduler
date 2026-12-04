@@ -86,7 +86,6 @@
 #include "sgeobj/tom/ocs_tom_QU.h"
 #include "sgeobj/tom/ocs_tom_VA.h"
 
-#include "gdi/ocs_gdi_security.h"
 
 #include "spool/classic/read_write_job.h"
 

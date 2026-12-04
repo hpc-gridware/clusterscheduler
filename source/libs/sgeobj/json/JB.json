@@ -637,15 +637,6 @@
          ]
       },
       {
-         "name": "tgt",
-         "summary": "Kerberos Client TGB",
-         "description": [
-            "Kerberos client TGT"
-         ],
-         "type": "String",
-         "flags": []
-      },
-      {
          "name": "cred",
          "summary": "DCE/Kerberos/TLS Credentials",
          "description": [

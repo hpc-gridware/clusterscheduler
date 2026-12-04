@@ -53,7 +53,6 @@
 #include "uti/sge_time.h"
 
 #include "gdi/ocs_gdi_Packet.h"
-#include "gdi/ocs_gdi_security.h"
 
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/ocs_Job.h"

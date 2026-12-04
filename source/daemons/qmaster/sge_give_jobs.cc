@@ -103,7 +103,6 @@
 
 #include "sched/debit.h"
 
-#include "gdi/ocs_gdi_security.h"
 
 #include "spool/sge_spooling.h"
 

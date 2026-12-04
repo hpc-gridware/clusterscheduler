@@ -92,7 +92,6 @@
 #include "sgeobj/tom/ocs_tom_UA.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
 
-#include "gdi/ocs_gdi_security.h"
 
 #include "spool/classic/read_write_job.h"
 

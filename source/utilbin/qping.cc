@@ -61,7 +61,6 @@
 #include "tom/ocs_Raw.h"
 #include "sgeobj/ocs_Version.h"
 
-#include "gdi/ocs_gdi_security.h"
 #include "gdi/ocs_gdi_Packet.h"
 
 #include "comm/cl_commlib.h"
