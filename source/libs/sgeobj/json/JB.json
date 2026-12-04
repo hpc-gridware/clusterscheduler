@@ -882,12 +882,14 @@
             "SGEEE. The urgency values of the job (JUR), computed by the scheduler and set",
             "with the ticket orders. Needed only when scheduling code is run. A job without",
             "the object has the urgency values 0 (CS-913).",
-            "Not spooled."
+            "Never spooled (NO_SPOOL), also not by classic spooling (CS-3335)."
          ],
          "type": "Object",
          "subClassName": "JobUrgency",
          "subFieldPrefix": "JUR",
-         "flags": []
+         "flags": [
+            "NO_SPOOL"
+         ]
       },
       {
          "name": "nppri",

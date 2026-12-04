@@ -208,7 +208,7 @@ enum JAT_Field {
     *
     * The tickets and the priority of the task (JTIX), computed by the scheduler and set
     * with the ticket and start orders. A task without the object has the values 0 (CS-913).
-    * Not spooled.
+    * Never spooled (NO_SPOOL), also not by classic spooling (CS-3335).
     */
    JAT_tickets,
    /**
@@ -353,7 +353,7 @@ namespace ocs::tom {
          {JAT_scaled_usage_list, "JAT_scaled_usage_list", FieldType::List, Flag::SpoolSublist},
          {JAT_reported_usage_list, "JAT_reported_usage_list", FieldType::List, Flag::SpoolSublist},
          {JAT_fshare, "JAT_fshare", FieldType::Uint32, Flag::SpoolSublist},
-         {JAT_tickets, "JAT_tickets", FieldType::Object, Flag::None},
+         {JAT_tickets, "JAT_tickets", FieldType::Object, Flag::NoSpool},
          {JAT_suitable, "JAT_suitable", FieldType::Uint32, Flag::None},
          {JAT_task_list, "JAT_task_list", FieldType::List, Flag::SpoolSublist},
          {JAT_finished_task_list, "JAT_finished_task_list", FieldType::List, Flag::SpoolSublist},

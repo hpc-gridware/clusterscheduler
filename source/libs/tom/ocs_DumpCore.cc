@@ -986,6 +986,8 @@ namespace ocs::tom {
       BufferGuard guard{&pb};
       try {
          init_buffer(&pb, 8192, false, false);
+         // volatile fields keep their place in the file, empty, so that it is read by position as before (CS-3335)
+         pb.empty_value_flags = MT_NO_SPOOL;
          pack_elem(&pb, ep, nullptr, 0);
       } catch (const PackException &e) {
          switch (e.code()) {

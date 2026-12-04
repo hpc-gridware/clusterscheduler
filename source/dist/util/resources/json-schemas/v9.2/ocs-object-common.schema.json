@@ -15,6 +15,7 @@
          "enum": [
             "CONFIGURE",
             "HASH",
+            "NO_SPOOL",
             "NO_TRANSFER",
             "PRIMARY_KEY",
             "SPOOL",

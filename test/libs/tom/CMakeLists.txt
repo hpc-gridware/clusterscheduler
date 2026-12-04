@@ -87,6 +87,7 @@ foreach (name string_into_number job_field_on_queue raw_pointer_assigned setter_
                undump_into_wrong_handle unique_by_number_field free_key_of_other_type
                free_key_not_of_sub_type free_bits_on_64_bit_field free_handle_foreign_field
                set_atomic_on_hashed_field get_atomic_on_32_bit_field set_atomic_on_const hash_on_bool_field
+               no_spool_on_spooled_field
                pack_type_with_int_field merge_by_key_double_key
                raw_set_std_string raw_get_mutable_from_const raw_handle_mutable_from_const raw_owner_copied
                raw_set_typed_owner member_bits_on_64_bit_field member_or_bits_on_const

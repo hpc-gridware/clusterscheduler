@@ -681,8 +681,9 @@ namespace legacy_cores {
    /// flag bits MT_* without gaps (CS-3197): with the old bit values put back the text hashes to the recorded
    /// 0x77f15bc08feb7b97 again; renewed for the new job field JB_suspend_remote (CS-2194), which the dumped
    /// job object now shows; renewed for the job urgency sub-object JB_urgency, which replaces five double fields
-   /// of the dumped job object (CS-913)
-   constexpr std::uint64_t DumpTextHash = 0xa84c7243a546a851ULL;
+   /// of the dumped job object (CS-913); renewed for the flag MT_NO_SPOOL on JB_urgency (CS-3335): with the bit
+   /// cleared in the two descriptor entries of JB_urgency the text hashes to the recorded 0xa84c7243a546a851 again
+   constexpr std::uint64_t DumpTextHash = 0xd6ee3b7cb2d297f5ULL;
    /// the hash of the text the print functions write, recorded on the same code; renewed for the type names MT_*
    /// and the flag bits without gaps (CS-3197): with the old names and bit values put back the text hashes to the
    /// recorded 0x6ba2bcf5a05b2a91 again

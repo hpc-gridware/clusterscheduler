@@ -95,10 +95,12 @@ extern const char *multitypes[];
  * @addtogroup mt_field_attributes
  * @{
  *
- * The flags of a field, in the bits of its mt word above the type byte (#mt_get_type()), without gaps. The
- * field flags come first, in the order of ocs::tom::Flag, which takes its values from them; the two bits after
- * them are kept by the list core itself. 9.2 may renumber them: the mt word is packed and spooled, and lines of
- * different minor releases do not talk to each other.
+ * The flags of a field, in the bits of its mt word above the type byte (#mt_get_type()). The field flags come
+ * first, in the order of ocs::tom::Flag, which takes its values from them; the two bits after them are kept by
+ * the list core itself, and #MT_NO_SPOOL, a field flag added later, follows those. It was appended rather than
+ * inserted because the mt word is packed and spooled: a classic spool file may hold a descriptor field by field,
+ * whose #MT_IS_REDUCED bit is read back, so the bits of existing flags keep their numbers. 9.2 may still renumber
+ * them, lines of different minor releases do not talk to each other.
  */
 inline constexpr int MT_FLAG_SHIFT = 8;                                   ///< bit of the first flag, above the type byte
 inline constexpr int MT_DEFAULT = 0;                                      ///< no flag
@@ -110,11 +112,13 @@ inline constexpr int MT_CONFIGURE = 1 << (MT_FLAG_SHIFT + 4);             ///< t
 inline constexpr int MT_SPOOL = 1 << (MT_FLAG_SHIFT + 5);                 ///< the field is written when the object is spooled
 inline constexpr int MT_SPOOL_SUBLIST = 1 << (MT_FLAG_SHIFT + 6);         ///< spooled also where the type is the sub-type of another one
 inline constexpr int MT_SPOOL_PROJECT = 1 << (MT_FLAG_SHIFT + 7);         ///< the field is spooled with a project
-inline constexpr int MT_FIELD_FLAGS = (1 << (MT_FLAG_SHIFT + 8)) - (1 << MT_FLAG_SHIFT);   ///< the bits of the field flags
 inline constexpr int MT_DESCR_INTERNED = 1 << (MT_FLAG_SHIFT + 8);        ///< entry 0 of a reference counted descriptor (tom/ocs_Descr.h); process local, never packed
 inline constexpr int MT_IS_REDUCED = 1 << (MT_FLAG_SHIFT + 9);            ///< the descriptor holds only part of the type's fields
+inline constexpr int MT_NO_SPOOL = 1 << (MT_FLAG_SHIFT + 10);             ///< never spooled; classic writes it empty
+/// the bits of the field flags
+inline constexpr int MT_FIELD_FLAGS = ((1 << (MT_FLAG_SHIFT + 8)) - (1 << MT_FLAG_SHIFT)) | MT_NO_SPOOL;
 /** @} */
-static_assert(MT_IS_REDUCED < (1 << 30), "the flags fit into the mt word");
+static_assert(MT_NO_SPOOL < (1 << 30), "the flags fit into the mt word");
 
 #define BASIC_UNIT 50 ///< growth unit of a descriptor; don't touch
 #define MAX_DESCR_SIZE  (4*BASIC_UNIT) ///< largest number of fields an object type may have

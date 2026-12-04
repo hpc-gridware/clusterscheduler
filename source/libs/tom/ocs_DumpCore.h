@@ -148,7 +148,9 @@ namespace ocs::tom {
     * @brief Pack an element into a file, as lWriteElemToDisk() did
     *
     * The file is `prefix/name`, or the one of the two given. Every failure is
-    * logged with the message of before.
+    * logged with the message of before. A field marked #MT_NO_SPOOL, also one
+    * of a sub-object or sub-list, keeps its place in the file but is written
+    * empty, as in a new element; read back it is 0 or nullptr (CS-3335).
     *
     * @param ep the element
     * @param prefix the directory, or nullptr

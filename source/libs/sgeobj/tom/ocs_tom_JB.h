@@ -508,7 +508,7 @@ enum JB_Field {
     * SGEEE. The urgency values of the job (JUR), computed by the scheduler and set
     * with the ticket orders. Needed only when scheduling code is run. A job without
     * the object has the urgency values 0 (CS-913).
-    * Not spooled.
+    * Never spooled (NO_SPOOL), also not by classic spooling (CS-3335).
     */
    JB_urgency,
    /**
@@ -715,7 +715,7 @@ namespace ocs::tom {
          {JB_hard_wallclock_gmt, "JB_hard_wallclock_gmt", FieldType::Uint64, Flag::Spool},
          {JB_override_tickets, "JB_override_tickets", FieldType::Uint32, Flag::Spool},
          {JB_path_aliases, "JB_path_aliases", FieldType::List, Flag::Spool},
-         {JB_urgency, "JB_urgency", FieldType::Object, Flag::None},
+         {JB_urgency, "JB_urgency", FieldType::Object, Flag::NoSpool},
          {JB_nppri, "JB_nppri", FieldType::Double, Flag::None},
          {JB_ar, "JB_ar", FieldType::Uint32, Flag::Spool},
          {JB_pty, "JB_pty", FieldType::Uint32, Flag::Spool},

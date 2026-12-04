@@ -108,6 +108,9 @@ typedef struct {
    ocs_grp_elem_t *grp_array;         ///< supplementary groups of the sender
    /// descriptors written or read so far, nullptr until the first; freed by #clear_packbuffer
    ocs::tom::descr_table *dtab;
+   /// field flags (e.g. #MT_NO_SPOOL) whose fields are written with the value of a new element, keeping their place;
+   /// 0 after init_buffer() and init_buffer_from(), set by the writer of a spool file
+   int empty_value_flags;
 
 } sge_pack_buffer;
 

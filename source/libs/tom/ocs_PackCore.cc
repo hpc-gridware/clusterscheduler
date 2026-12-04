@@ -1113,6 +1113,9 @@ namespace ocs::tom {
        *
        * A field marked MT_NO_TRANSFER keeps its place, so the receiver sees
        * an object of unchanged shape; only its value is that of a new element.
+       * The same holds for a field carrying one of the buffer's
+       * sge_pack_buffer::empty_value_flags, e.g. MT_NO_SPOOL in a spool file
+       * (CS-3335): a sub-object or sub-list is written as null.
        *
        * @param pb the buffer
        * @param cp the values
@@ -1131,7 +1134,8 @@ namespace ocs::tom {
                const ocs::tom::FieldDescr &d = dp[f.pos];
                // with flags only the fields matching them, e.g. MT_SPOOL
                if (flags == 0 || (d.mt & flags) != 0) {
-                  const ocs::tom::FieldValue *value = mt_do_transfer(d.mt) ? &cp[f.slot] : &no_transfer_value;
+                  const bool with_value = mt_do_transfer(d.mt) && (d.mt & pb->empty_value_flags) == 0;
+                  const ocs::tom::FieldValue *value = with_value ? &cp[f.slot] : &no_transfer_value;
                   TOM_STATS_CODE(const std::size_t stats_start = pb->bytes_used;)
                   pack_value(pb, value, nullptr, mt_get_type(d.mt), flags);
                   TOM_STATS_CODE(count_value(pb, d.nm, mt_get_type(d.mt), stats_start);)
@@ -1141,10 +1145,10 @@ namespace ocs::tom {
             for (int i = 0; what[i].nm != NoName; i++) {
                if (flags == 0 || (what[i].mt & flags) != 0) {
                   // also when the client asked for the field by name, not through ALL
-                  const bool do_transfer = mt_do_transfer(what[i].mt);
+                  const bool with_value = mt_do_transfer(what[i].mt) && (what[i].mt & pb->empty_value_flags) == 0;
                   const ocs::tom::FieldValue *value =
-                        do_transfer ? &cp[ocs::tom::detail::slot_index(dp, what[i].pos)] : &no_transfer_value;
-                  const ocs::tom::WhatData *sub_what = do_transfer ? what[i].ep : nullptr;
+                        with_value ? &cp[ocs::tom::detail::slot_index(dp, what[i].pos)] : &no_transfer_value;
+                  const ocs::tom::WhatData *sub_what = with_value ? what[i].ep : nullptr;
                   TOM_STATS_CODE(const std::size_t stats_start = pb->bytes_used;)
                   pack_value(pb, value, sub_what, mt_get_type(what[i].mt), flags);
                   TOM_STATS_CODE(count_value(pb, what[i].nm, mt_get_type(what[i].mt), stats_start);)

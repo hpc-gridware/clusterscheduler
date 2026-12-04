@@ -326,12 +326,14 @@
          "description": [
             "The tickets and the priority of the task (JTIX), computed by the scheduler and set",
             "with the ticket and start orders. A task without the object has the values 0 (CS-913).",
-            "Not spooled."
+            "Never spooled (NO_SPOOL), also not by classic spooling (CS-3335)."
          ],
          "type": "Object",
          "subClassName": "TaskTickets",
          "subFieldPrefix": "JTIX",
-         "flags": []
+         "flags": [
+            "NO_SPOOL"
+         ]
       },
       {
          "name": "suitable",

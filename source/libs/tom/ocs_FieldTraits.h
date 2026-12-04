@@ -72,7 +72,8 @@ namespace ocs::tom {
       Configure = MT_CONFIGURE >> MT_FLAG_SHIFT,        ///< the field may be changed by configuration functions
       Spool = MT_SPOOL >> MT_FLAG_SHIFT,                ///< the field is written when the object is spooled
       SpoolSublist = MT_SPOOL_SUBLIST >> MT_FLAG_SHIFT, ///< spooled where the type is the sub-type of another one
-      SpoolProject = MT_SPOOL_PROJECT >> MT_FLAG_SHIFT  ///< the field is spooled with a project
+      SpoolProject = MT_SPOOL_PROJECT >> MT_FLAG_SHIFT, ///< the field is spooled with a project
+      NoSpool = MT_NO_SPOOL >> MT_FLAG_SHIFT            ///< never spooled; a classic spool file holds it empty
    };
 
    /**
@@ -230,10 +231,31 @@ namespace ocs::tom {
    }
 
    /**
+    * @brief Refuse a field table that declares a field both spooled and never spooled
+    *
+    * NoSpool contradicts Spool, SpoolSublist and SpoolProject. Called at compile time only: an invalid table
+    * makes the throw expression part of the constant evaluation, which the compiler reports as an error naming
+    * the message.
+    *
+    * @tparam N number of fields
+    * @param fields the field table
+    */
+   template <std::size_t N>
+   consteval void check_spool_flags(const FieldInfo (&fields)[N]) {
+      for (const FieldInfo &field : fields) {
+         if (has_flag(field.flags, Flag::NoSpool) &&
+             (has_flag(field.flags, Flag::Spool) || has_flag(field.flags, Flag::SpoolSublist) ||
+              has_flag(field.flags, Flag::SpoolProject))) {
+            throw "NoSpool declared on a field that is also Spool, SpoolSublist or SpoolProject";
+         }
+      }
+   }
+
+   /**
     * @brief Build the descriptor of the list library from a field table, at compile time
     *
-    * The table is checked first: Hash and Unique only on hashable field types (see #hashable_type), so a
-    * model declaring them elsewhere does not compile.
+    * The table is checked first: Hash and Unique only on hashable field types (see #hashable_type), and
+    * NoSpool never together with a spool flag, so a model declaring them otherwise does not compile.
     *
     * @tparam N number of fields
     * @param fields the field table
@@ -242,6 +264,7 @@ namespace ocs::tom {
    template <std::size_t N>
    consteval tom_descr_block<N + 1> make_descriptor(const FieldInfo (&fields)[N]) {
       check_hash_flags(fields);
+      check_spool_flags(fields);
       return make_descriptor_impl(fields, std::make_index_sequence<N>{});
    }
 
