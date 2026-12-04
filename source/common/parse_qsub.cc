@@ -119,7 +119,7 @@ static int ocs_parse_sync_switch(ocs::tom::ListPtr<ocs::tom::SPA> &opts, uint32_
  *         (`AN`) carrying one of
  *         - `STATUS_EUNKNOWN` - an internal error, a null pointer or out of memory
  *         - `STATUS_EEXIST` - an option was given more than once; a warning
- *         - `STATUS_ESEMANTIC` - an option that needs an argument had none
+ *         - `STATUS_ESEMANTIC` - an option that needs an argument had none, or an empty one (`-N`, `-wd`)
  *         - `STATUS_ESYNTAX` - an option argument could not be parsed
  *
  * @note MT-NOTE: ocs_parse_cmdline() is MT safe
@@ -2121,6 +2121,14 @@ DTRACE;
          if (!*sp) {
             answer_list_add_sprintf(&answer,STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR,
                   MSG_PARSE_XOPTIONMUSTHAVEARGUMENT_S, *(sp - 1));
+            DRETURN(answer);
+         }
+
+         // an empty directory arrives at qmaster as no directory at all: qsub would run the job in the home
+         // directory, qalter would clear the job's cwd (CS-3355)
+         if (**sp == '\0') {
+            answer_list_add_sprintf(&answer, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR,
+                                    MSG_PARSE_EMPTYSTRINGARGUMENTTOXOPTIONINVALID_S, *(sp - 1));
             DRETURN(answer);
          }
 

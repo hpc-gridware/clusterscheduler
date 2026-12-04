@@ -2368,8 +2368,9 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
    /* ---- JB_cwd, with the path aliases that translate it on the execution host */
    if (jep.has<JB_cwd>()) {
       DPRINTF("got new JB_cwd\n");
-      // the same check as job_verify() does at submission (CS-3355)
-      if (const char *cwd = jep.get<JB_cwd>(); cwd != nullptr && !path_verify(cwd, alpp, "cwd", false)) {
+      // the same check as job_verify() does at submission (CS-3355); a request carries JB_cwd only when it
+      // sets a working directory, so an empty one (which unpacks as nullptr) is rejected instead of clearing the cwd
+      if (!path_verify(jep.get<JB_cwd>(), alpp, "cwd", false)) {
          DRETURN(STATUS_ESYNTAX);
       }
       // qalter -wd and -cwd send the path aliases of the qalter host, as qsub does at submission (CS-3355)
