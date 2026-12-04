@@ -310,6 +310,7 @@
             "iow": {"type": "number"},
             "vmem": {"type": "number"},
             "maxvmem": {"type": "number"},
+            "rss": {"type": "number"},
             "maxrss": {"type": "number"},
             "pss": {"type": "number"},
             "maxpss": {"type": "number"},

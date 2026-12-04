@@ -1795,6 +1795,7 @@ void ocs::QStatJobViewJSON::report_task_usage(std::ostream &os, const ocs::tom::
    os << ",\n" << std::string(indent * 3, ' ') << "\"iow\": " << usage.iow;
    os << ",\n" << std::string(indent * 3, ' ') << "\"vmem\": " << usage.vmem;
    os << ",\n" << std::string(indent * 3, ' ') << "\"maxvmem\": " << usage.maxvmem;
+   os << ",\n" << std::string(indent * 3, ' ') << "\"rss\": " << usage.rss;
    os << ",\n" << std::string(indent * 3, ' ') << "\"maxrss\": " << usage.maxrss;
    if (usage.have_mem_details) {
       os << ",\n" << std::string(indent * 3, ' ') << "\"pss\": " << usage.pss;
