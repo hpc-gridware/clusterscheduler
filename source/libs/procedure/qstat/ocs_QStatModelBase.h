@@ -228,6 +228,20 @@ namespace ocs {
 
       static ocs::tom::What<ocs::tom::SME> get_sme_what();
 
+      static bool reads_sme_list(const QStatParameter &parameter);
+
+      static bool reads_job_list(const QStatParameter &parameter);
+
+      static bool reads_host_lists(const QStatParameter &parameter);
+
+      static bool reads_pe_list(const QStatParameter &parameter);
+
+      static bool reads_acl_list(const QStatParameter &parameter);
+
+      static bool reads_project_list(const QStatParameter &parameter);
+
+      static bool reads_hgrp_list(const QStatParameter &parameter);
+
 #pragma endregion
 
 #pragma region Data Retrieval

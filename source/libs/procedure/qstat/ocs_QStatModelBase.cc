@@ -545,6 +545,92 @@ ocs::tom::What<ocs::tom::SME> ocs::QStatModelBase::get_sme_what() {
    return ocs::tom::what_all<ocs::tom::SME>();
 }
 
+/** @brief Whether the call reads the messages of the scheduler (#ilp)
+ *
+ * Only the `qstat -j` views print them. prepare_data() reduces them for XML
+ * output of named jobs; for any other listing it walks an empty list then,
+ * which no view prints.
+ *
+ * @param parameter the parsed parameters
+ * @return true for `qstat -j`
+ */
+bool ocs::QStatModelBase::reads_sme_list(const QStatParameter &parameter) {
+   return parameter.output_mode_ == QStatParameter::OutputMode::JOB_INFO;
+}
+
+/** @brief Whether the call reads the job list of the listing (#job_list_)
+ *
+ * Only the default listing prints jobs from it. filter_jobs() tags its tasks
+ * for the cluster queue summary as well, which does not read them; `qstat -j`
+ * has its own job list, #jlp.
+ *
+ * @param parameter the parsed parameters
+ * @return true for the default listing
+ */
+bool ocs::QStatModelBase::reads_job_list(const QStatParameter &parameter) {
+   return parameter.need_job_list_ && parameter.output_mode_ == QStatParameter::OutputMode::QSTAT_DEFAULT;
+}
+
+/** @brief Whether the call reads the execution hosts, the complex entries and the scheduler configuration
+ *
+ * The listings read them for load values and capacities, filter_queues() for
+ * the queue state and the `-l` selection. A `qstat -j` call that selects no
+ * queues reads none of them.
+ *
+ * @param parameter the parsed parameters
+ * @return false only for `qstat -j` without a queue selection
+ */
+bool ocs::QStatModelBase::reads_host_lists(const QStatParameter &parameter) {
+   return parameter.need_queues_ || parameter.output_mode_ != QStatParameter::OutputMode::JOB_INFO;
+}
+
+/** @brief Whether the call reads the parallel environments (#pe_list_)
+ *
+ * The default listing reads them for the slots of a job, filter_queues() for
+ * the `-pe` selection.
+ *
+ * @param parameter the parsed parameters
+ * @return true for the default listing and for every call with `-pe`
+ */
+bool ocs::QStatModelBase::reads_pe_list(const QStatParameter &parameter) {
+   return parameter.output_mode_ == QStatParameter::OutputMode::QSTAT_DEFAULT || !parameter.get_pe_ref_list().empty();
+}
+
+/** @brief Whether the call reads the access lists (#acl_list_)
+ *
+ * filter_queues() reads them for `-U`, filter_jobs() whenever one of `-pe`,
+ * `-q`, `-l` or `-U` selects queues.
+ *
+ * @param parameter the parsed parameters
+ * @return true when one of these switches was given
+ */
+bool ocs::QStatModelBase::reads_acl_list(const QStatParameter &parameter) {
+   return !parameter.get_pe_ref_list().empty() || !parameter.get_queue_ref_list().empty() ||
+          !parameter.get_resource_list().empty() || !parameter.get_queue_user_list().empty();
+}
+
+/** @brief Whether the call reads the projects and the access lists of the global configuration
+ *
+ * Only the `-U` selection in filter_queues() reads them.
+ *
+ * @param parameter the parsed parameters
+ * @return true for a call with `-U`
+ */
+bool ocs::QStatModelBase::reads_project_list(const QStatParameter &parameter) {
+   return !parameter.get_queue_user_list().empty();
+}
+
+/** @brief Whether the call reads the host groups (#hgrp_list_)
+ *
+ * Only the `-q` selection in filter_queues() reads them, to resolve `@group`.
+ *
+ * @param parameter the parsed parameters
+ * @return true for a call with `-q`
+ */
+bool ocs::QStatModelBase::reads_hgrp_list(const QStatParameter &parameter) {
+   return !parameter.get_queue_ref_list().empty();
+}
+
 /** @brief The `qstat -j` fields the model needs
  *
  * JB_ja_ad_request_list is named twice, as the selection always did; the
