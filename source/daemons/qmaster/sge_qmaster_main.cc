@@ -37,6 +37,7 @@
  */
 
 #include <csignal>
+#include <string>
 #include <iostream>
 
 #include "ocs_Bootstrap.h"
@@ -79,6 +80,7 @@
 #include "sge_persistence_qmaster.h"
 #include "sge_thread_reader.h"
 #include "sge_thread_event_master.h"
+#include "sge_c_gdi_procedure.h"
 #include "procedure/qconf/ocs_QConfModelServer.h"
 #include "ocs_QConfMemberQmaster.h"
 #include "ocs_QConfPurgeQmaster.h"
@@ -117,6 +119,8 @@ static void init_sig_action_and_mask();
  *  status 1:  one or more threads has reached warning timeout
  *  status 2:  one or more threads has reached error timeout
  *  status 3:  thread alive timeout struct not initalized
+ *  With monitoring on, the phase timing of the stored procedures is appended
+ *  to the info message (CS-3331); it only reads atomic counters.
  *
  * @param info_message pointer to an char* inside commlib. info message must be malloced, commlib will free this memory.
  *
@@ -126,7 +130,10 @@ static void init_sig_action_and_mask();
  */
 unsigned long
 sge_qmaster_application_status(char **info_message) {
-   return sge_monitor_status(info_message, mconf_get_monitor_time());
+   const uint32_t monitor_time = mconf_get_monitor_time();
+   // CS-3331: with monitoring on, the phase timing of the stored procedures follows the thread lines
+   const std::string report = monitor_time != 0 ? ocs_procedure_timing_report() : std::string{};
+   return sge_monitor_status(info_message, monitor_time, report);
 }
 
 /**

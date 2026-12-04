@@ -104,6 +104,7 @@
 #include "sge_thread_scheduler.h"
 #include "sge_c_gdi.h"
 #include "sge_c_gdi_procedure.h"
+#include "ocs_ProcedureTiming.h"
 
 #include "sge_host_qmaster.h"
 #include "sge_job_qmaster.h"
@@ -685,9 +686,8 @@ sge_c_gdi_process_in_worker(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
          // whose entry declares the other one, but they are counted apart: a read
          // is served from a reader thread, a modification serialises the daemon
          // under the global write lock.
-         // @todo CS-1913 the remaining monitoring work for procedures is the
-         //       per-procedure breakdown and timing; the two request counters are
-         //       in place since CS-2822.
+         // The per-procedure breakdown and phase timing is ocs::ProcedureTiming
+         // (CS-3331), begun in the dispatch and committed after the packing below.
          case ocs::gdi::Command::GET_PROCEDURE:
             MONITOR_GDI_PROC_GET(monitor);
             sge_c_gdi_procedure(ao, packet, task, command, sub_command, monitor);
@@ -728,8 +728,13 @@ sge_c_gdi_process_in_worker(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
       ocs_gdi_task_net(packet, task, [&] { host_sync_exec_hostgroup(packet, task, monitor, true); });
    }
 
-   // send the response
-   packet->pack_task(task, answer_list, pb, has_next);
+   // send the response; for a procedure the packing is its last timed phase (CS-3331)
+   const size_t bytes_before = pb->bytes_used;
+   {
+      const ocs::ProcedureTiming::Scope timing(ocs::ProcedureTiming::Phase::PACK);
+      packet->pack_task(task, answer_list, pb, has_next);
+   }
+   ocs::ProcedureTiming::commit(pb->bytes_used - bytes_before);
 
    DRETURN_VOID;
 }

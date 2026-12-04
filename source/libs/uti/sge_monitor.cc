@@ -378,12 +378,14 @@ sge_monitor_init(monitoring_t *monitor, const char *thread_name, extension_t ext
  *
  * @param info_message info_message pointer, has to point to a nullptr string
  * @param monitor_time the configured monitoring interval
+ * @param appendix text the caller adds after the thread lines when monitoring is on,
+ *        e.g. the phase timing of the stored procedures of qmaster (CS-3331)
  *
  * @return 0 : everything is okay 1 : warning 2 : error 3 : init problems
  *
  * @note MT-NOTE: sge_monitor_status() is MT safe
  */
-uint32_t sge_monitor_status(char **info_message, uint32_t monitor_time) {
+uint32_t sge_monitor_status(char **info_message, uint32_t monitor_time, const std::string_view appendix) {
    DENTER(GDI_LAYER);
 
    uint32_t ret = 0;
@@ -473,6 +475,9 @@ uint32_t sge_monitor_status(char **info_message, uint32_t monitor_time) {
             sge_dstring_append(&Info_Line, "\n");
          }
          output_guard.unlock();
+      }
+      if (!appendix.empty()) {
+         sge_dstring_append(&Info_Line, std::string{appendix}.c_str());
       }
    } else {
       sge_dstring_append(&Info_Line, MSG_UTI_MONITOR_DISABLED);

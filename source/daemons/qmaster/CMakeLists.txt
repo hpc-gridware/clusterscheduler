@@ -41,6 +41,7 @@ set(QMASTER_SOURCES
         ocs_QConfUsageQmaster.cc
         ocs_QConfDeleteQmaster.cc
         ocs_QConfWriteQmaster.cc
+        ocs_ProcedureTiming.cc
         ocs_ReportingFileWriter.cc
         ocs_security_qmaster.cc
         ocs_thread_mirror.cc

@@ -25,6 +25,8 @@
 #include <sstream>
 #include <memory>
 #include <array>
+#include <map>
+#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -43,6 +45,8 @@
 #include "gdi/ocs_gdi_Target.h"
 
 #include "procedure/ocs_ProcedureParameter.h"
+
+#include "ocs_ProcedureTiming.h"
 
 #include "procedure/qconf/ocs_QConfController.h"
 #include "procedure/qconf/table/ocs_QConfTableController.h"
@@ -792,7 +796,11 @@ namespace {
          model.set_object(Traits::write_object);
       }
 
-      const bool snapshot_ok = model.make_snapshot(&task->answer_list, parameter);
+      bool snapshot_ok;
+      {
+         const ocs::ProcedureTiming::Scope timing(ocs::ProcedureTiming::Phase::SNAPSHOT);
+         snapshot_ok = model.make_snapshot(&task->answer_list, parameter);
+      }
 
       /* CS-3008: from here on the procedure works on the model's own copies only, so a reader thread may
        * give up its data store lock before the output is rendered, and the mirror thread can apply events
@@ -813,7 +821,8 @@ namespace {
          DRETURN_VOID;
       }
 
-      // Prepare view to show output
+      // Prepare view to show output; rendering is timed up to the end of this function (CS-3331)
+      const ocs::ProcedureTiming::Scope render_timing(ocs::ProcedureTiming::Phase::RENDER);
       std::unique_ptr<ViewBase> view;
       switch (parameter.get_output_format()) {
          case ocs::ProcedureParameter::OutputFormat::XML:
@@ -930,6 +939,16 @@ namespace {
       DRETURN_VOID;
    }
 
+   /** @brief Run a procedure and build its response
+    *
+    * The phases are timed for the monitoring (CS-3331) if the dispatch began a
+    * timing; the packing that follows in sge_c_gdi_process_in_worker() closes it.
+    *
+    * @tparam Traits the procedure's parameter, model, view and controller types
+    * @param packet the client request
+    * @param task the GDI task being answered
+    * @param monitor for monitoring qmaster threads
+    */
    template<typename Traits>
    void run_procedure(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monitor) {
       DENTER(TOP_LAYER);
@@ -937,7 +956,11 @@ namespace {
       std::ostringstream out_ss;
       ProcedureOutcome outcome;
       exec_procedure<Traits>(packet, task, monitor, out_ss, outcome);
-      prepare_response<Traits>(packet, task, out_ss, outcome);
+      ocs::ProcedureTiming::set_output_bytes(out_ss.view().size());
+      {
+         const ocs::ProcedureTiming::Scope timing(ocs::ProcedureTiming::Phase::COPY);
+         prepare_response<Traits>(packet, task, out_ss, outcome);
+      }
 
       DRETURN_VOID;
    }
@@ -1191,6 +1214,9 @@ namespace {
       {to_string_view(QSTAT), ocs::QStatParameter::CQ_FORMAT, READS, &run_procedure<QStatCQFormatTraits>},
       {to_string_view(QSTAT), ocs::QStatParameter::JOB_FORMAT, READS, &run_procedure<QStatJobTraits>},
    });
+
+   // the index into the table is the slot of the phase timing (CS-3331)
+   static_assert(procedure_dispatch_table.size() <= ocs::ProcedureTiming::MAX_SLOTS);
 } // namespace
 
 /** @brief Run a procedure call that arrived over GDI
@@ -1226,7 +1252,8 @@ void sge_c_gdi_procedure(gdi_object_t *ao, ocs::gdi::Packet *packet, ocs::gdi::T
     * addressed in a way it refuses - which is the guard itself, and the message
     * has to say so. */
    bool name_matched = false;
-   for (const auto &[procedure_name, sub_procedure_name, requirements, handler]: procedure_dispatch_table) {
+   for (size_t slot = 0; slot < procedure_dispatch_table.size(); ++slot) {
+      const auto &[procedure_name, sub_procedure_name, requirements, handler] = procedure_dispatch_table[slot];
       if (procedure_name != name || sub_procedure_name != sub_name) {
          continue;
       }
@@ -1246,6 +1273,8 @@ void sge_c_gdi_procedure(gdi_object_t *ao, ocs::gdi::Packet *packet, ocs::gdi::T
          continue;
       }
 
+      // timed from here, committed after the task was packed (CS-3331)
+      ocs::ProcedureTiming::begin(slot, monitor);
       handler(packet, task, monitor);
       DRETURN_VOID;
    }
@@ -1264,4 +1293,43 @@ void sge_c_gdi_procedure(gdi_object_t *ao, ocs::gdi::Packet *packet, ocs::gdi::T
    answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
 
    DRETURN_VOID;
+}
+
+/** @brief The phase timing of all procedures as text, for the qping status of qmaster (CS-3331)
+ *
+ * One line per procedure that was called while monitoring was on, in the
+ * format of ocs::ProcedureTiming::format(). The procedure is named
+ * "<procedure>" or "<procedure>/<sub-procedure>"; the entries that share a name
+ * and differ only in the object they write are added up. Preceded by a
+ * header line; each line ends with a line break. Reads only the counters and
+ * the constant dispatch table, so it may be called from any thread.
+ *
+ * @return the text, empty if no procedure was timed
+ */
+std::string ocs_procedure_timing_report() {
+   std::map<std::string, ocs::ProcedureTiming::Totals> by_label;
+   for (size_t slot = 0; slot < procedure_dispatch_table.size(); ++slot) {
+      const auto totals = ocs::ProcedureTiming::read(slot);
+      if (totals.requests == 0) {
+         continue;
+      }
+      const auto &entry = procedure_dispatch_table[slot];
+      std::string label{entry.procedure_name};
+      if (!entry.sub_procedure_name.empty()) {
+         label += "/";
+         label += entry.sub_procedure_name;
+      }
+      by_label[label] += totals;
+   }
+
+   std::string report;
+   if (by_label.empty()) {
+      return report;
+   }
+   report = "procedure timing (cumulative):\n";
+   for (const auto &[label, totals]: by_label) {
+      report += ocs::ProcedureTiming::format(label, totals);
+      report += "\n";
+   }
+   return report;
 }

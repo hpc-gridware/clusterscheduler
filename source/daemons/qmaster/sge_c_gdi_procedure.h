@@ -23,6 +23,8 @@
  * @brief Dispatching a procedure call that arrived over GDI
  */
 
+#include <string>
+
 #include "sge_c_gdi.h"
 
 #include "gdi/ocs_gdi_Packet.h"
@@ -31,3 +33,5 @@
 
 void sge_c_gdi_procedure(gdi_object_t *ao, ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::gdi::Command cmd,
                          ocs::gdi::SubCommand sub_command, monitoring_t *monitor);
+
+std::string ocs_procedure_timing_report();
