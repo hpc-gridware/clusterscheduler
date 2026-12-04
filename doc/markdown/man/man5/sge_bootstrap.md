@@ -135,7 +135,7 @@ TLS security can be enabled at installation time or later by editing the bootstr
 
 The modes differ in what they protect, and they can be combined. `munge` **authenticates the requesting user** (it cross-checks the uid, gid, user and group of every request against the Munge-authenticated identity). `tls` provides **transport encryption** and authenticates the **daemon (server) towards the connecting client** using automatically generated certificates; it does **not** authenticate the connecting client, host or the requesting user, because no client or per-user certificates are involved. A cluster that needs both encrypted communication and verified user identity should therefore enable `tls` **and** `munge` together (`security_mode tls,munge`).
 
-One further mode exists: `afs`. It makes the execution side renew the AFS token of a running job and requires the AFS commands to be configured in the cluster configuration, see *pag_cmd*, *set_token_cmd* and *token_extend_time* in xxqs_name_sxx_conf(5). It cannot be combined with the modes above.
+The modes `afs`, `csp`, `dce` and `kerberos` of older versions were removed. A bootstrap file that names one of them, or a mode that is not known, makes the xxQS_NAMExx components refuse to start.
 
 ## *security_params*
 

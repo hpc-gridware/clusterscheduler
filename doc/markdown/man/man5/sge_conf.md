@@ -487,63 +487,6 @@ the tag.
 Changing *mail_tag* takes immediate effect. The default for *mail_tag* is *none* (in any case, e.g. *NONE*), which
 means that no tag is prepended.
 
-## set_token_cmd
-
-Note: Deprecated, may be removed in future release. This parameter is only present if your xxQS_NAMExx system is 
-licensed to support AFS.
-
-*set_token_cmd* points to a command which sets and extends AFS tokens for xxQS_NAMExx jobs. In the standard 
-xxQS_NAMExx AFS distribution, it is supplied as a script which expects two command line parameters. It
-reads the token from STDIN, extends the token's expiration time and sets the token:
-
-    <set_token_cmd> <user> <token_extend_after_seconds>
-
-As a shell script this command will call the programs:
-
-* SetToken
-* forge
-
-which are provided by your distributor as source code. The script looks as follows:
-
-    --------------------------------
-    #!/bin/sh
-    # set_token_cmd
-    forge -u $1 -t $2 | SetToken
-    --------------------------------
-
-Since it is necessary for *forge* to read the secret AFS server key, a site might wish to replace the *set_token_cmd* 
-script by a command, which connects to a custom daemon at the AFS server. The token must be forged at the AFS server 
-and returned to the local machine, where *SetToken* is executed.
-
-Changing *set_token_cmd* will take immediate effect. The default for *set_token_cmd* is NONE. 
-
-The global configuration entry for this value may be overwritten by the execution host local configuration.
-
-## pag_cmd
-
-Note: Deprecated, may be removed in future release. This parameter is only present if your xxQS_NAMExx system 
-is licensed to support AFS.
-
-The path to your *pagsh* is specified via this parameter. The xxqs_name_sxx_shepherd(8) process and the job run 
-in a *pagsh*. Please ask your AFS administrator for details.
-
-Changing *pag_cmd* will take immediate effect. The default for *pag_cmd* is none.
-
-The global configuration entry for this value may be overwritten by the execution host local configuration.
-
-## token_extend_time
-
-Note: Deprecated, may be removed in future release. This parameter is only present if your xxQS_NAMExx system is 
-licensed to support AFS.
-
-The *token_extend_time* is the time period for which AFS tokens are periodically extended. xxQS_NAMExx will call 
-the token extension 30 minutes before the tokens expire until jobs have finished and the corresponding tokens are 
-no longer required.
-
-Changing *token_extend_time* will take immediate effect. The default for *token_extend_time* is 24:0:0, i.e. 24 hours.
-
-The global configuration entry for this value may be overwritten by the execution host local configuration.
-
 ## shepherd_cmd
   
 Alternative path to the *shepherd_cmd* binary. Typically used to call the shepherd binary by a wrapper script 

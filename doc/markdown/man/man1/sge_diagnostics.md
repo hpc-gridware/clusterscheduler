@@ -61,7 +61,7 @@ The following table lists the error codes and their meaning:
 |   `26` | `SSTATE_OPEN_OUTPUT`: Error, input, or output file couldn't be opened by `sge_shepherd`.                                                                                                                            |
 |   `27` | `SSTATE_NO_SHELL`: The requested shell could not be found by `sge_shepherd`.                                                                                                                                        |
 |   `28` | `SSTATE_NO_CWD`: `sge_shepherd` cannot change directory to the requested job directory.                                                                                                                             |
-|   `29` | `SSTATE_AFS_PROBLEM`: AFS setup failed.                                                                                                                                                                             |
+|   `29` | `SSTATE_AFS_PROBLEM`: AFS setup failed. Not used since the AFS support was removed in 9.2; the code can still be found in older accounting records. |
 |   `30` | `SSTATE_APPERROR`: The job exited with exit_status 100 (application error)                                                                                                                                          |
 |   `36` | `SSTATE_CHECK_DAEMON_CONFIG`: The daemon for an interactive job could not be found (if `rsh_daemon`, `rlogin_daemon`, `qlogin_daemon` is configured to a daemon path, instead of `builtin`)                         |
 |  `37` | `SSTATE_QMASTER_ENFORCED_LIMIT`: `sge_qmaster` deleted the job because it exceeded its `h_rt` limit while the execution host of the job was unknown, see `ENABLE_ENFORCE_MASTER_LIMIT` in xxqs_name_sxx_conf(5). `qdel -f` writes the same code into the accounting record of a job it removes. |
@@ -132,7 +132,6 @@ The following table lists the error codes and the frequency of sending. ALWAYS m
 | SSTATE_OPEN_OUTPUT            | ALWAYS    |
 | SSTATE_NO_SHELL               | ALWAYS    |
 | SSTATE_NO_CWD                 | ALWAYS    |
-| SSTATE_AFS_PROBLEM            | ALWAYS    |
 | SSTATE_APPERROR               | ALWAYS    |
 | SSTATE_CHECK_DAEMON_CONFIG    | ONCE      |
 | SSTATE_QMASTER_ENFORCED_LIMIT | NEVER     |

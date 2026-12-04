@@ -701,5 +701,20 @@ instance of the task holds tickets, and the receiver clears them; a queue instan
 tickets either. `sgeE_JATASK_MOD` no longer carries them, and a change of these tickets no longer sends a
 modify event of the task.
 
+## AFS Support Removed
+
+The AFS support of the original code base was incomplete: it needed the commands *get_token_cmd*, *forge* and
+*SetToken*, which were never part of the product. It is removed in 9.2:
+
+* The security mode `afs` in the bootstrap file is refused at startup, like the modes `csp`, `dce` and
+  `kerberos`, see xxqs_name_sxx_bootstrap(5).
+* The configuration attributes *set_token_cmd*, *pag_cmd* and *token_extend_time* are gone. *qconf -mconf* and
+  *qconf -Mconf* refuse a configuration that sets one of them, with any value including *NONE*. See
+  [Upgrade Notes](06_upgrade_notes.md) for configurations written by an older version.
+* *inst_sge -afs* ends with a message instead of installing a cluster, and the binary *sge_coshepherd* is no
+  longer part of the distribution.
+* The shepherd state 29 (`SSTATE_AFS_PROBLEM`) is no longer reported. Its text is kept, so that older
+  accounting records can still be explained.
+
 [//]: # (Each file has to end with two empty lines)
 

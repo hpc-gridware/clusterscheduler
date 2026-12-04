@@ -385,6 +385,17 @@ points before the upgrade (see xxqs_name_sxx_jsv(1)):
 - **Python JSV library.** It no longer writes a log file unless `JSV(logging_enabled=True)` is given; the log
   files of all libraries are created for the JSV's user only.
 
+## AFS Attributes Removed from the Cluster Configuration
+
+The AFS support was removed in 9.2. The upgrade removes the attributes *set_token_cmd*, *pag_cmd* and
+*token_extend_time* from the global and from every local configuration and names a command that was configured
+in a warning. A configuration spooled by an older version that still carries them is read: the qmaster drops
+the three attributes and warns about a configured command.
+
+*Check the security mode before upgrading.* A cluster with *security_mode afs* in its bootstrap file cannot be
+upgraded: *inst_sge -upd* stops before it changes anything and names the bootstrap file of the backup. Set the
+security mode to *none*, *tls* and/or *munge* there and repeat the upgrade.
+
 [//]: # (Each file has to end with two empty lines)
 
 
