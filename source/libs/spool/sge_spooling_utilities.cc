@@ -113,34 +113,6 @@ const spool_instr_t spool_config_instr = {
         &spool_config_subinstr
 };
 
-const spool_instr_t spool_complex_subinstr = {
-        MT_SPOOL,
-        false,
-        false,
-        nullptr
-};
-
-const spool_instr_t spool_complex_instr = {
-        MT_SPOOL,
-        false,
-        false,
-        &spool_complex_subinstr
-};
-
-const spool_instr_t spool_userprj_subinstr = {
-        MT_SPOOL_SUBLIST,
-        false,
-        false,
-        &spool_userprj_subinstr
-};
-
-const spool_instr_t spool_user_instr = {
-        MT_SPOOL,
-        true,
-        true,
-        &spool_userprj_subinstr
-};
-
 static spooling_field *
 _spool_get_fields_to_spool(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::FieldDescr *descr,
                            const spool_instr_t *instr);

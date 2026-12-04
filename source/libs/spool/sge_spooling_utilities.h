@@ -87,12 +87,6 @@ typedef struct spool_instr {
  */
 extern const spool_instr_t spool_config_instr;      ///< The default: #MT_SPOOL fields, names copied and un-prefixed
 extern const spool_instr_t spool_config_subinstr;   ///< Sublists of the above: #MT_SPOOL_SUBLIST fields, names left alone
-
-extern const spool_instr_t spool_complex_instr;     ///< Complex entries: #MT_SPOOL fields, names kept verbatim
-extern const spool_instr_t spool_complex_subinstr;  ///< Sublists of a complex entry
-
-extern const spool_instr_t spool_user_instr;        ///< Users and projects: the #MT_SPOOL fields
-extern const spool_instr_t spool_userprj_subinstr;  ///< Sublists of a user or project - it names *itself* as its own `sub_instr`, so nesting to any depth uses the same selection
 /** @} */
 
 /**

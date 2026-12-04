@@ -115,8 +115,6 @@ inline constexpr int MT_SPOOL_PROJECT = 1 << (MT_FLAG_SHIFT + 7);         ///< t
 inline constexpr int MT_DESCR_INTERNED = 1 << (MT_FLAG_SHIFT + 8);        ///< entry 0 of a reference counted descriptor (tom/ocs_Descr.h); process local, never packed
 inline constexpr int MT_IS_REDUCED = 1 << (MT_FLAG_SHIFT + 9);            ///< the descriptor holds only part of the type's fields
 inline constexpr int MT_NO_SPOOL = 1 << (MT_FLAG_SHIFT + 10);             ///< never spooled; classic writes it empty
-/// the bits of the field flags
-inline constexpr int MT_FIELD_FLAGS = ((1 << (MT_FLAG_SHIFT + 8)) - (1 << MT_FLAG_SHIFT)) | MT_NO_SPOOL;
 /** @} */
 static_assert(MT_NO_SPOOL < (1 << 30), "the flags fit into the mt word");
 
