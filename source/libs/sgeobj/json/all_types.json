@@ -768,7 +768,7 @@
          "size_in_basic_units": 2
       },
       {
-         "className": "StoredProcdureParameter",
+         "className": "StoredProcedureParameter",
          "fieldPrefix": "SPP",
          "nameSpec": "param",
          "size_in_basic_units": 2
