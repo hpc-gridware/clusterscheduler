@@ -81,6 +81,7 @@
 #include "msg_common.h"
 #include "msg_clients_common.h"
 #include "msg_qalter.h"
+#include "procedure/ocs_ProcedureController.h"
 #include "procedure/qstat/job/ocs_QStatJobViewPlain.h"
 
 
@@ -96,7 +97,7 @@ static ocs::tom::ListPtr<ocs::tom::AN> qalter_parse_job_parameter(uint32_t prog_
                                                                   ocs::tom::ListPtr<ocs::tom::JB> &requestlist,
                                                                   int *all_jobs, int *all_users);
 
-/** @brief `-w v` was given: report what would happen and change nothing
+/** @brief `-verify` was given: show the request instead of sending it
  *
  * A global because the parsing helpers have to see it without it being threaded
  * through every one of them.
@@ -197,22 +198,23 @@ int main(int argc, const char **argv) {
 
    DPRINTF("all_jobs = %d, all_user = %d\n", all_jobs, all_users);
 
-   // qalter -verify should enable following section
+   // qalter -verify shows the request instead of sending it
    //
    // @todo This does not work for all switches, e.g. -w p -verify prints job_name without a job name
    if (request_list && verify) {
-      /*
-         got a request list containing one element
-         for each job to be modified
-         save jobid all fields contain the same fields
-         so we may use show_job() with the first job
-         in our list
-         The jobid's in our request list get printed before
-         show_job()
-      */
+      // all requests of the list hold the same fields, so the first one shows what every job would get; it holds
+      // the fields the job view reads (see qalter_parse_job_parameter()). A view that still reads a field the
+      // reduced request does not hold throws: that is reported and ends qalter with 1, and nothing of the
+      // partial output is printed
       std::stringstream ss;
-      ocs::QStatJobViewPlain::show_job_details(ss, ocs::tom::ConstList<ocs::tom::SME>(), request_list->front(),
-                                            FLG_QALTER);
+      ocs::tom::ListPtr<ocs::tom::AN> verify_alp;
+      if (!ocs_procedure_client_net(&verify_alp, "qalter", [&] {
+         ocs::QStatJobViewPlain::show_job_details(ss, ocs::tom::ConstList<ocs::tom::SME>(), request_list->front(),
+                                                  FLG_QALTER);
+      })) {
+         answer_list_output(&verify_alp);
+         sge_exit(1);
+      }
       printf("%s", ss.str().c_str());
       sge_exit(0);
    }
@@ -949,6 +951,9 @@ static ocs::tom::ListPtr<ocs::tom::AN> qalter_parse_job_parameter(const uint32_t
       cmdline.erase(ep);
       verify = 1;
       select_field(JB_env_list);
+      // the job view reads JB_type when it shows JB_ja_structure (job_is_array()); the request is shown, not sent.
+      // JB_type is not filled and reads as 0, not an array job
+      select_field(JB_type);
    } 
   
    // job number and name are always selected, so this never holds; kept as the old test of the second slot

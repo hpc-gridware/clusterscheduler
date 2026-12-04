@@ -45,6 +45,8 @@
 #include "sgeobj/tom/ocs_tom_SME.h"
 #include "sgeobj/tom/ocs_tom_UA.h"
 
+#include "parse_qsub.h"
+
 #include "qstat/job/ocs_QStatJobViewBase.h"
 
 /** @brief Report the selected jobs, and why the pending ones are waiting
@@ -94,7 +96,9 @@ void ocs::QStatJobViewBase::show_jobs_and_reasons(std::ostream &os, QStatParamet
  * @param os stream to write to
  * @param ilp the scheduler job info list, holding the reasons a job is not running
  * @param job the job (`JB`)
- * @param flags which parts of the listing were requested
+ * @param flags which parts of the listing were requested; with FLG_QALTER the job is a qalter request, which
+ *              shows neither the job number nor the task rows
+ * @return none
  */
 void ocs::QStatJobViewBase::show_job(std::ostream &os, const ocs::tom::ConstList<ocs::tom::SME> ilp,
                                      const ocs::tom::ConstElement<ocs::tom::JB> job, int flags) {
@@ -169,8 +173,10 @@ void ocs::QStatJobViewBase::show_job(std::ostream &os, const ocs::tom::ConstList
    report_binding(os, job);
 
    // start task specific output
+   // the tasks of a qalter request (FLG_QALTER) are hold changes that carry only JAT_task_number and JAT_hold, not
+   // tasks of the job: the task rows, which read state, times and resources, are not shown for them
    report_task_list_started(os, job);
-   if (job.has<JB_ja_tasks>()) {
+   if (job.has<JB_ja_tasks>() && !(flags & FLG_QALTER)) {
       // the tasks in the order of their numbers; the job is the caller's and is not sorted itself
       std::vector<ocs::tom::ConstElement<ocs::tom::JAT>> ja_tasks;
       for (const ocs::tom::ConstElement<ocs::tom::JAT> ja_task : job.get<JB_ja_tasks>()) {
