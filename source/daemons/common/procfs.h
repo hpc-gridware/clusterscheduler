@@ -47,6 +47,10 @@ void procfs_kill_addgrpid(gid_t add_grp_id, int sig,
 
 #if defined(LINUX)
 int groups_in_proc ();
+
+bool pt_parse_proc_stat(const char *line, unsigned long &pid, unsigned long &utime,
+                        unsigned long &stime, unsigned long &vsize, long &rss,
+                        unsigned long long &iow);
 #endif
 
 #endif
