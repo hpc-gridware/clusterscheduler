@@ -6457,7 +6457,8 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
  *
  * The connection list mutex of the handle is held by a scoped guard for the whole function, so that no other
  * thread opens a connection to the same endpoint; the connection list is locked by a second guard only while it
- * is searched and while the new connection is added.
+ * is searched and while the new connection is added. A new connection that cannot be added to the list is closed
+ * again and its error returned (CS-3347).
  *
  * @param handle the handle
  * @param un_resolved_hostname host of the peer, as written by the caller
@@ -6679,6 +6680,16 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
       /* endpoint is unique, add it to connection list */
       ret_val = cl_connection_list_append_connection(handle->connection_list, new_con, 0);
       connection_list_lock.unlock();
+      if (ret_val != CL_RETVAL_OK) {
+         // not in the list, so nothing else frees the connection (CS-3347)
+         CL_LOG_STR(CL_LOG_ERROR, "can't add opened connection into connection list:", cl_get_error_text(ret_val));
+         cl_com_close_connection(&new_con);
+         sge_free(&unique_hostname);
+         sge_free(&(receiver.hash_id));
+         receiver.comp_host = nullptr;
+
+         return ret_val;
+      }
    } else {
       if (elem->connection->connection_state != CL_CLOSING) {
          CL_LOG(CL_LOG_INFO, "try to open connection to already connected endpoint");
