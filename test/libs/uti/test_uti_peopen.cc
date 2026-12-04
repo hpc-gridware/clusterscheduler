@@ -36,12 +36,16 @@
  * a shell path longer than the fixed argv[0] buffer, the exec failure message
  * that used to be cut to sizeof(pointer) bytes, and the error message of the
  * child that used to be replaced by a newline.
+ *
+ * CS-3343: a command started from a thread that blocks all signals gets no blocked or ignored signal.
  */
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <thread>
+#include <csignal>
 #include <pwd.h>
 #include <unistd.h>
 #include <sys/types.h>
@@ -352,11 +356,80 @@ test_child_error_message(int id) {
    CHECK(id + 1, label, spawned && err.starts_with(expected));
 }
 
+/** @brief Read the signal state of a command started by one peopen variant from a thread that
+ *         blocks all signals, in a process that ignores SIGUSR1
+ *
+ * @param use_r    true to use sge_peopen_r(), false for sge_peopen()
+ * @param state    out: the SigBlk and SigIgn lines of the command's /proc/self/status
+ * @return true if the command ran and its output was read
+ */
+static bool
+ocs_test_child_signal_state(const bool use_r, std::string &state) {
+   bool ok = false;
+   std::thread spawner([use_r, &state, &ok]() {
+      sigset_t all_signals;
+      sigfillset(&all_signals);
+      pthread_sigmask(SIG_SETMASK, &all_signals, nullptr);
+      const char *command = "grep -E '^Sig(Blk|Ign):' /proc/self/status";
+      FILE *fp_in = nullptr;
+      FILE *fp_out = nullptr;
+      FILE *fp_err = nullptr;
+      const pid_t pid = use_r ? sge_peopen_r("/bin/sh", 0, command, nullptr, nullptr, &fp_in, &fp_out, &fp_err, true)
+                              : sge_peopen("/bin/sh", 0, command, nullptr, nullptr, &fp_in, &fp_out, &fp_err, true);
+      if (pid <= 0) {
+         return;
+      }
+      char line[128];
+      while (fp_out != nullptr && fgets(line, sizeof(line), fp_out) != nullptr) {
+         state += line;
+      }
+      ok = sge_peclose(pid, fp_in, fp_out, fp_err, nullptr) == 0;
+   });
+   spawner.join();
+   return ok;
+}
+
+/** @brief CS-3343: a command started by sge_peopen() or sge_peopen_r() gets no blocked or ignored signal
+ *
+ * qmaster threads block all signals and qmaster ignores signals; a child inherits the mask of the
+ * forking thread and keeps ignored signals across exec(). SIGUSR1 is ignored here instead of SIGCHLD,
+ * which sge_peclose() needs to reap the child.
+ *
+ * @param id  the id of the first check
+ * @return nothing; CHECK records the results
+ */
+static void
+test_child_signal_state(const int id) {
+   if (access("/proc/self/status", R_OK) != 0) {
+      ocs::module_test::unsupported("no /proc/<pid>/status on this host");
+      return;
+   }
+   struct sigaction ignore_action {};
+   struct sigaction old_action {};
+   ignore_action.sa_handler = SIG_IGN;
+   sigemptyset(&ignore_action.sa_mask);
+   sigaction(SIGUSR1, &ignore_action, &old_action);
+
+   for (const bool use_r : {false, true}) {
+      const char *tag = use_r ? "PEOPEN_R" : "PEOPEN";
+      std::string state;
+      const bool ran = ocs_test_child_signal_state(use_r, state);
+      printf("   %s child signal state:\n%s", tag, state.c_str());
+      const int check_id = id + (use_r ? 2 : 0);
+      char label[128];
+      snprintf(label, sizeof(label), "%s: the command starts with no signal blocked", tag);
+      CHECK(check_id, label, ran && state.find("SigBlk:\t0000000000000000") != std::string::npos);
+      snprintf(label, sizeof(label), "%s: the command starts with no signal ignored", tag);
+      CHECK(check_id + 1, label, ran && state.find("SigIgn:\t0000000000000000") != std::string::npos);
+   }
+   sigaction(SIGUSR1, &old_action, nullptr);
+}
+
 /** @brief Module test entry point for CS-2333, CS-2356, CS-2360 and CS-3130 (sge_peopen*).
  *
  * PEOPEN-01/02 require root to exercise the user-switch path; the first test
  * argument optionally names the target user. Without root or a suitable user
- * these two scenarios are unsupported. PEOPEN-03/04/05 need no privileges.
+ * these two scenarios are unsupported. PEOPEN-03 to PEOPEN-06 need no privileges.
  *
  * @param argc  argument count, see ocs_module_test.h for the frame's options
  * @param argv  argument vector
@@ -400,6 +473,13 @@ int main(int argc, char *argv[]) {
        {"spawn through sge_peopen() for a user that does not exist", "read the child's stderr"},
        "stderr carries the message naming the user",
        {}, {15, 16}, [] { test_child_error_message(15); }},
+      {"PEOPEN-06", "the command gets no blocked or ignored signal (CS-3343)",
+       "a command started by sge_peopen() or sge_peopen_r() from a thread that blocks all signals, in a "
+       "process that ignores a signal, starts with no signal blocked and none ignored",
+       {"ignore SIGUSR1", "from a thread that blocks all signals, start a command that records its signal "
+        "state from /proc through both variants"},
+       "SigBlk and SigIgn of both commands are 0",
+       {}, {17, 18, 19, 20}, [] { test_child_signal_state(17); }},
    });
    DRETURN(ret);
 }

@@ -33,4 +33,9 @@
  ************************************************************************/
 /*___INFO__MARK_END__*/
 
+void sge_send_mail(const char *mailer, int mailer_has_subj_line, const char *user, const char *host, const char *subj,
+                   const char *buf);
+
+void ocs_mail_set_timeout(int seconds);
+
 void cull_mail(u_long32 progid, const lList *user_list, const char *subj, const char *buf, const char *mail_type);
