@@ -35,6 +35,10 @@
  * and the list's hash table is replaced
  * by one whose hash function replaces the list's mutex by an error-checking mutex nobody holds, so that the next
  * unlock fails with EPERM.
+ *
+ * cl_endpoint_list_cleanup() did not check whether it locked the list and freed the entries anyway (EPLIST-05:
+ * the list's mutex is replaced by an error-checking mutex the test thread holds, so that locking fails with
+ * EDEADLK). cl_com_create_endpoint() documents that the address may be nullptr, and dereferenced it (EPLIST-06).
  */
 
 #include <cstdio>
@@ -403,6 +407,64 @@ test_define_lock_fails() {
 }
 
 /**
+ * @brief Cleaning up an endpoint list that cannot be locked frees nothing
+ * @return nothing; CHECK records the results
+ */
+static void
+test_cleanup_lock_fails() {
+   printf("\n--- EPLIST: locking the endpoint list fails while it is cleaned up ---\n");
+
+   cl_raw_list_t *list = nullptr;
+   cl_com_endpoint_t *endpoint = ocs_test_create_endpoint("execd", 5);
+   const bool mutex_initialized = ocs_test_init_errorcheck_mutex(&fault_mutex);
+   const bool prepared = cl_endpoint_list_setup(&list, "test endpoint list", 0, 0, true) == CL_RETVAL_OK &&
+                         endpoint != nullptr && mutex_initialized &&
+                         cl_endpoint_list_define_endpoint(list, endpoint, 1, CL_CM_AC_DISABLED, false) == CL_RETVAL_OK;
+   CHECK(41, "EPLIST: an endpoint list holding an endpoint and an error-checking mutex are prepared", prepared);
+
+   if (prepared) {
+      pthread_mutex_lock(&fault_mutex);
+      fault_list = list;
+      fault_saved = nullptr;
+      ocs_test_replace_mutex();
+      cl_raw_list_t *cleaned = list;
+      const int ret = cl_endpoint_list_cleanup(&cleaned);
+      ocs_test_restore_mutex(false);
+      pthread_mutex_unlock(&fault_mutex);
+
+      printf("   cl_endpoint_list_cleanup() returned %s\n", cl_get_error_text(ret));
+      CHECK(42, "EPLIST: the cleanup returns the lock error", ret == CL_RETVAL_MUTEX_LOCK_ERROR);
+      CHECK(43, "EPLIST: the list is left as it was", cleaned == list && list->list_data != nullptr &&
+                                                      ocs_test_count_endpoint(list, endpoint) == 1 &&
+                                                      ocs_test_hashed_elem(list, endpoint) != nullptr);
+   }
+
+   if (mutex_initialized) {
+      pthread_mutex_destroy(&fault_mutex);
+   }
+   cl_com_free_endpoint(&endpoint);
+   if (list != nullptr) {
+      cl_endpoint_list_cleanup(&list);
+   }
+}
+
+/**
+ * @brief An endpoint can be created without an address
+ * @return nothing; CHECK records the results
+ */
+static void
+test_create_endpoint_without_address() {
+   printf("\n--- EPLIST: an endpoint without an address ---\n");
+
+   cl_com_endpoint_t *endpoint = cl_com_create_endpoint("localhost", "execd", 6, nullptr);
+   CHECK(51, "EPLIST: the endpoint is created", endpoint != nullptr);
+   CHECK(52, "EPLIST: its address is 0 and its other parts are taken over",
+         endpoint != nullptr && endpoint->addr.s_addr == 0 && strcmp(endpoint->comp_host, "localhost") == 0 &&
+         strcmp(endpoint->comp_name, "execd") == 0 && endpoint->comp_id == 6 && endpoint->hash_id != nullptr);
+   cl_com_free_endpoint(&endpoint);
+}
+
+/**
  * @brief The list lock is held from the lookup to the append, and an unlock error after the define is no error
  * @return nothing; CHECK records the results
  */
@@ -532,6 +594,17 @@ int main(int argc, char *argv[]) {
         "holds, and define an endpoint", "remove the endpoint"},
        "the removal returns CL_RETVAL_OK, logs the unlock error, and the endpoint is neither in list nor hash table",
        {}, {31, 32, 33, 34, 35}, test_undefine_unlock_fails},
+      {"EPLIST-05", "locking the endpoint list fails while it is cleaned up (CS-3347)",
+       "cl_endpoint_list_cleanup() returns the lock error and frees nothing when it cannot lock the list",
+       {"create an endpoint list and define an endpoint",
+        "replace the list's mutex by an error-checking mutex the test thread holds", "clean the list up"},
+       "the cleanup returns CL_RETVAL_MUTEX_LOCK_ERROR; the list, its endpoint and its hash table are kept",
+       {}, {41, 42, 43}, test_cleanup_lock_fails},
+      {"EPLIST-06", "an endpoint without an address (CS-3347)",
+       "cl_com_create_endpoint() accepts nullptr for the address, as documented, and gives the endpoint the address 0",
+       {"create an endpoint without an address"},
+       "the endpoint is created with the address 0 and the given host, name and id",
+       {}, {51, 52}, test_create_endpoint_without_address},
    });
 
    cl_com_cleanup_commlib();

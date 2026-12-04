@@ -42,6 +42,8 @@
 #include <cerrno>
 #include <cstring>
 #include <climits>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 #include <sys/types.h>
 #include <sys/socket.h>
@@ -2388,7 +2390,8 @@ static char *cl_com_hostname_from_address(const struct in_addr *addr, const char
  * The host list is locked by one scoped guard while the cache is searched and again while a newly resolved
  * entry is appended; the name service is called without the lock. Under the second lock the cache is searched
  * again, and an entry another thread added meanwhile is used instead of adding the name twice (CS-3347). When the
- * host list cannot be locked, the lock error is returned and the cache is unchanged.
+ * host list cannot be locked, the lock error is returned and the cache is unchanged. On an error nothing is
+ * returned in @p he_copy.
  *
  * @param unresolved_host the name to resolve
  * @param unique_hostname receives the canonical name; the caller frees it
@@ -2564,6 +2567,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
       host_list_lock.unlock();
 
       if (*unique_hostname == nullptr) {
+         sge_free_hostent(he_copy);
          return CL_RETVAL_MALLOC;
       }
    } else {
@@ -2660,6 +2664,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
 
       host_list_lock.unlock();
       if (*unique_hostname == nullptr) {
+         sge_free_hostent(he_copy);
          return CL_RETVAL_MALLOC;
       }
    }
@@ -2781,10 +2786,77 @@ int cl_com_read_alias_file(cl_raw_list_t *hostlist) {
 }
 
 /**
+ * @brief Put the re-resolved entries of a copy of the host cache back into the cache
+ *
+ * Each entry of the copy replaces the entry of the cache it was copied from: the entry with the same unresolved
+ * name, or for an address entry one with the same address. Entries the cache got while the copy was resolved are
+ * kept, and so is an original resolved later than its copy. An entry of the copy whose original left the cache in
+ * the meantime, or which is older than its original, is not put back; it stays in the copy and is freed with it
+ * (CS-3347). The caller holds the lock of the cache.
+ *
+ * @param list_p the cache
+ * @param ldata the private data of the cache
+ * @param copy the resolved copy; the entries moved into the cache are taken out of it
+ * @return nothing
+ */
+static void
+ocs_host_list_merge_refreshed(cl_raw_list_t *list_p, cl_host_list_data_t *ldata, cl_raw_list_t *copy) {
+   std::unordered_map<std::string_view, cl_host_list_elem_t *> by_name;
+   std::unordered_multimap<in_addr_t, cl_host_list_elem_t *> by_addr;
+   for (auto *elem = cl_host_list_get_first_elem(list_p); elem != nullptr; elem = cl_host_list_get_next_elem(elem)) {
+      const cl_com_host_spec_t *spec = elem->host_spec;
+      if (spec->unresolved_name != nullptr) {
+         by_name.emplace(spec->unresolved_name, elem);
+      } else if (spec->in_addr != nullptr) {
+         by_addr.emplace(spec->in_addr->s_addr, elem);
+      }
+   }
+
+   cl_host_list_elem_t *next = nullptr;
+   for (auto *elem = cl_host_list_get_first_elem(copy); elem != nullptr; elem = next) {
+      next = cl_host_list_get_next_elem(elem);
+      cl_com_host_spec_t *spec = elem->host_spec;
+
+      cl_host_list_elem_t *original = nullptr;
+      if (spec->unresolved_name != nullptr) {
+         if (const auto it = by_name.find(spec->unresolved_name); it != by_name.end()) {
+            original = it->second;
+            by_name.erase(it);
+         }
+      } else if (spec->in_addr != nullptr) {
+         if (const auto it = by_addr.find(spec->in_addr->s_addr); it != by_addr.end()) {
+            original = it->second;
+            by_addr.erase(it);
+         }
+      }
+      if (original == nullptr || original->host_spec->last_resolve_time > spec->last_resolve_time) {
+         continue;
+      }
+
+      cl_com_host_spec_t *original_spec = original->host_spec;
+      if (original_spec->unresolved_name != nullptr && ldata->ht != nullptr) {
+         sge_htable_delete(ldata->ht, original_spec->unresolved_name);
+      }
+      cl_raw_list_remove_elem(list_p, original->raw_elem);
+      cl_com_free_hostspec(&original_spec);
+      sge_free(&original);
+
+      cl_raw_list_dechain_elem(copy, elem->raw_elem);
+      cl_raw_list_append_dechained_elem(list_p, elem->raw_elem);
+      if (spec->unresolved_name != nullptr && ldata->ht != nullptr) {
+         sge_htable_store(ldata->ht, spec->unresolved_name, elem);
+      }
+   }
+}
+
+/**
  * @brief Re-resolve the cached hosts whose entries have expired
  *
  * The list is locked by one scoped guard while the expired entries are found, released while a copy of the list
- * is resolved, and locked again while the resolved entries are put back.
+ * is resolved, and locked again while the resolved entries are put back. Putting them back replaces only the
+ * entries that were copied; an entry another thread added while the copy was resolved stays in the cache
+ * (CS-3347). When the list cannot be locked, the lock error is returned; when it cannot be locked again, the
+ * resolved copy is dropped and the cache keeps its entries.
  *
  * @param list_p the cache
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
@@ -2806,6 +2878,9 @@ int cl_com_host_list_refresh(cl_raw_list_t *list_p) {
    gettimeofday(&now, nullptr);
 
    cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
+   }
    if (list_p->list_data == nullptr) {
       list_lock.unlock();
       CL_LOG(CL_LOG_ERROR, "hostlist not initalized");
@@ -2893,8 +2968,6 @@ int cl_com_host_list_refresh(cl_raw_list_t *list_p) {
       ret_val = cl_host_list_copy(&host_list_copy, list_p, false);
       if (ret_val == CL_RETVAL_OK) {
          cl_host_list_elem_t *act_elem = nullptr;
-         cl_host_list_data_t *dummy_list_data_source = nullptr;
-         cl_raw_list_t *dummy_list_copy = nullptr;
 
          elem = cl_host_list_get_first_elem(host_list_copy);
          while (elem != nullptr) {
@@ -2935,49 +3008,20 @@ int cl_com_host_list_refresh(cl_raw_list_t *list_p) {
          }
 
          /* now we have a up-to-date copy of the original host list */
-
-         list_lock.lock();
-
-         dummy_list_data_source = (cl_host_list_data_t *)list_p->list_data;
-         cl_host_list_setup(&dummy_list_copy,
-                            list_p->list_name,
-                            dummy_list_data_source->resolve_method,
-                            dummy_list_data_source->host_alias_file,
-                            dummy_list_data_source->local_domain_name,
-                            dummy_list_data_source->entry_life_time,
-                            dummy_list_data_source->entry_update_time,
-                            dummy_list_data_source->entry_reresolve_time,
-                            false);
-
-         /* first remove all entries from original list */
-         while ((elem = cl_host_list_get_first_elem(list_p))) {
-            elem_host = elem->host_spec;
-            cl_raw_list_dechain_elem(list_p, elem->raw_elem);
-            /* remove element from hash table */
-            if (elem_host->unresolved_name != nullptr) {
-               if (ldata->ht != nullptr) {
-                  sge_htable_delete(ldata->ht, elem_host->unresolved_name);
-               }
-            }
-            cl_raw_list_append_dechained_elem(dummy_list_copy, elem->raw_elem);
+         if (const int lock_result = list_lock.lock(); lock_result != CL_RETVAL_OK) {
+            cl_host_list_cleanup(&host_list_copy);
+            return lock_result;
          }
-
-         /* now dechain elements from copied list into original list */
-         while ((elem = cl_host_list_get_first_elem(host_list_copy))) {
-            elem_host = elem->host_spec;
-            cl_raw_list_dechain_elem(host_list_copy, elem->raw_elem);
-            if (elem_host->unresolved_name != nullptr) {
-               if (ldata->ht != nullptr) {
-                  sge_htable_store(ldata->ht, elem_host->unresolved_name, elem);
-               }
-            }
-            cl_raw_list_append_dechained_elem(list_p, elem->raw_elem);
+         if (list_p->list_data == nullptr) {
+            list_lock.unlock();
+            cl_host_list_cleanup(&host_list_copy);
+            CL_LOG(CL_LOG_ERROR, "hostlist not initalized");
+            return CL_RETVAL_PARAMS;
          }
-
+         ocs_host_list_merge_refreshed(list_p, (cl_host_list_data_t *) list_p->list_data, host_list_copy);
          list_lock.unlock();
 
          CL_LOG(CL_LOG_WARNING, "free list copy");
-         cl_host_list_cleanup(&dummy_list_copy);
          ret_val = cl_host_list_cleanup(&host_list_copy);
       }
    }
@@ -3086,7 +3130,8 @@ static int cl_com_get_ip_string(struct in_addr *addr, char **ipstr) {
  *
  * The host list is locked by one scoped guard while the cache is searched and again while a newly resolved entry
  * is appended; the name service is called without the lock. When the host list cannot be locked, the lock error
- * is returned and the cache is unchanged (CS-3347).
+ * is returned and the cache is unchanged (CS-3347). On an error nothing is returned in @p he_copy, also when the
+ * name the address resolved to does not resolve back to it.
  *
  * @param addr the address
  * @param unique_hostname receives the canonical name; the caller frees it
@@ -3129,6 +3174,7 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
          *he_copy = sge_copy_hostent(hostent->he);
       }
       if (*unique_hostname == nullptr) {
+         sge_free_hostent(he_copy);
          cl_com_free_hostent(&hostent);
          return CL_RETVAL_MALLOC;
       }
@@ -3181,6 +3227,7 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
       host_list_lock.unlock();
 
       if (*unique_hostname == nullptr) {
+         sge_free_hostent(he_copy);
          return CL_RETVAL_MALLOC;
       }
    } else {
@@ -3221,6 +3268,8 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
          retval = cl_com_cached_gethostbyname(hostent->he->h_name, &hostname, nullptr, he_copy, nullptr);
          if (retval != CL_RETVAL_OK) {
             CL_LOG_STR(CL_LOG_WARNING, "can't resolve host name", hostent->he->h_name);
+            sge_free(&hostname);
+            sge_free_hostent(he_copy);
             hostspec->resolve_error = CL_RETVAL_GETHOSTADDR_ERROR;
             /* add dummy host entry */
             retval = host_list_lock.lock();
@@ -3267,6 +3316,7 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
                sge_free(&help);
             }
             sge_free(&hostname);
+            sge_free_hostent(he_copy);
             cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_GETHOSTADDR_ERROR, error_tmp_string);
             hostspec->resolve_error = CL_RETVAL_GETHOSTADDR_ERROR;
 

@@ -158,7 +158,11 @@ cl_endpoint_list_data_t *cl_endpoint_list_get_data(cl_raw_list_t *list_p) {
 }
 
 /** @brief Free the endpoint list and everything in it
- * @param list_p the list, set to nullptr
+ *
+ * When the list cannot be locked, nothing is freed and the lock error is returned (CS-3347): freeing entries
+ * another thread may use would be worse than leaving the list behind.
+ *
+ * @param list_p the list, set to nullptr on success
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_endpoint_list_cleanup(cl_raw_list_t **list_p) {
@@ -177,6 +181,9 @@ int cl_endpoint_list_cleanup(cl_raw_list_t **list_p) {
 
    // delete all entries in the list
    cl::RawListLock list_lock(*list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
+   }
    while ((elem = cl_endpoint_list_get_first_elem(*list_p)) != nullptr) {
       cl_raw_list_remove_elem(*list_p, elem->raw_elem);
       cl_com_free_endpoint(&(elem->endpoint));
