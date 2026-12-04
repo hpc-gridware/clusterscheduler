@@ -159,11 +159,10 @@ int me_who
    sigdelset(&sigterm_vec.sa_mask, SIGABRT);
    sigdelset(&sigterm_vec.sa_mask, SIGILL);
 
-   /* restart interupted system call */
+   // no SA_RESTART: a termination signal interrupts a blocking system call with EINTR, so the
+   // caller gets back to its loop and sees shut_me_down. The SA_RESTART that used to follow here
+   // was written to sigcld_pipe_vec by mistake and never took effect for this handler.
    sigterm_vec.sa_flags = 0;
-#ifdef SA_RESTART
-   sigcld_pipe_vec.sa_flags = SA_RESTART;
-#endif
 
    sigaction(SIGTERM, &sigterm_vec, &sigterm_ovec);
    sigaction(SIGINT, &sigterm_vec, nullptr);
@@ -186,7 +185,7 @@ int me_who
       /* restart interupted system call */
       sigcld_pipe_vec.sa_flags = 0;
 #ifdef SA_RESTART
-   sigcld_pipe_vec.sa_flags = SA_RESTART;
+      sigcld_pipe_vec.sa_flags = SA_RESTART;
 #endif
       sigaction(SIGCHLD, &sigcld_pipe_vec, &sigcld_pipe_ovec);
       
