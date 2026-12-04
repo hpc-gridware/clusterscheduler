@@ -181,15 +181,15 @@ spool_classic_create_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
                case SGE_TYPE_CQUEUE:
                   /* without the host list: it lives in the queue host group
                    * @@<queue> and is spooled with that group (CS-2677) */
-                  field_info[i].fields = sge_build_CQ_field_list(false);
+                  field_info[i].fields = sge_build_CQ_field_list(false, true);
                   field_info[i].instr  = &qconf_sfi;
                   break;
                case SGE_TYPE_HGROUP:
-                  field_info[i].fields = HGRP_fields;
+                  field_info[i].fields = HGRP_spool_fields;
                   field_info[i].instr  = &qconf_sfi;
                   break;
                case SGE_TYPE_CALENDAR:
-                  field_info[i].fields = CAL_fields;
+                  field_info[i].fields = CAL_spool_fields;
                   field_info[i].instr  = &qconf_sfi;
                   break;
                case SGE_TYPE_QINSTANCE:
@@ -197,7 +197,7 @@ spool_classic_create_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
                   field_info[i].instr  = &qconf_sfi;
                   break;
                case SGE_TYPE_USERSET:
-                  field_info[i].fields = US_fields;
+                  field_info[i].fields = US_spool_fields;
                   field_info[i].instr  = &qconf_param_sfi;
                   break;
                /* standard case of spooling */
@@ -212,15 +212,15 @@ spool_classic_create_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
                   field_info[i].instr  = &qconf_sfi;
                   break;
                case SGE_TYPE_PE:
-                  field_info[i].fields = PE_fields;
+                  field_info[i].fields = PE_spool_fields;
                   field_info[i].instr  = &qconf_sfi;
                   break;
                case SGE_TYPE_RL:
-                  field_info[i].fields = RL_fields;
+                  field_info[i].fields = RL_spool_fields;
                   field_info[i].instr  = &qconf_sfi;
                   break;
                case SGE_TYPE_CKPT:
-                  field_info[i].fields = CK_fields;
+                  field_info[i].fields = CK_spool_fields;
                   field_info[i].instr  = &qconf_sfi;
                   break;
                case SGE_TYPE_CONFIG:
@@ -245,7 +245,7 @@ spool_classic_create_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
                   field_info[i].instr  = &qconf_sfi;
                   break;
                case SGE_TYPE_RQS:
-                  field_info[i].fields = RQS_fields;
+                  field_info[i].fields = RQS_spool_fields;
                   field_info[i].instr  = &qconf_rqs_sfi;
                   break;
                case SGE_TYPE_AR:

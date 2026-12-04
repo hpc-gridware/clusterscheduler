@@ -57,6 +57,9 @@
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/sge_centry.h"
+#include "sgeobj/sge_cqueue.h"
+#include "sgeobj/sge_userset.h"
+#include "sgeobj/sge_var.h"
 #include "sgeobj/tom/ocs_tom_ARA.h"
 #include "sgeobj/tom/ocs_tom_JG.h"
 #include "sgeobj/tom/ocs_tom_MR.h"
@@ -106,6 +109,8 @@
 #include "sgeobj/tom/ocs_tom_UPU.h"
 #include "sgeobj/tom/ocs_tom_US.h"
 #include "sgeobj/tom/ocs_tom_UU.h"
+#include "sgeobj/tom/ocs_tom_RL.h"
+#include "sgeobj/tom/ocs_tom_VA.h"
 #include "tom/ocs_Element.h"
 #include "spool/sge_spooling_utilities.h"
 #include "spool/flatfile/sge_flatfile.h"
@@ -187,6 +192,7 @@ static int SPOOL_dir_perm_test();
 static int SPOOL_restrict_existing_test();
 static int SPOOL_key_safe_test();
 static int SPOOL_classic_params_test();
+static int JOKER_tests(int id);
 
 /** @brief One test case: takes nothing, returns non-zero on failure */
 typedef int (*func)();
@@ -247,6 +253,7 @@ int main(int argc, char **argv) {
    CHECK(id, "SPOOL restrict: startup restricts an existing spool tree to the owner", SPOOL_restrict_existing_test() == 0); id++;
    CHECK(id, "SPOOL key: spool_flatfile_key_is_safe accepts relative multi-component keys, rejects traversal", SPOOL_key_safe_test() == 0); id++;
    CHECK(id, "SPOOL params: classic create_context rejects legacy 2-arg and non-absolute spooling_params", SPOOL_classic_params_test() == 0); id++;
+   id = JOKER_tests(id);
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    DRETURN(s_fail == 0 ? 0 : 1);
@@ -3486,4 +3493,242 @@ static int PE_large_list_test() {
    sge_unlink(nullptr, path_of(file2));
    answer_list_output(&alp);
    return ret;
+}
+
+/**
+ * @brief Print the messages of an answer list
+ *
+ * answer_list_output() logs them, and the log doesn't reach the terminal of a daemonized test.
+ *
+ * @param alp the answer list
+ */
+static void joker_print_answers(const ocs::tom::ConstList<ocs::tom::AN> alp) {
+   for (const auto aep : alp) {
+      printf("      %s\n", aep.get<AN_text>());
+   }
+}
+
+/**
+ * @brief Write an object with a joker as its spool file holds it, read it back, compare the joker
+ *
+ * The joker holds a name this release uses nowhere, as one a later release could have written.
+ * Then the object is written in the layout of its spool file without the joker, as a release
+ * before CS-3285 wrote it, and read in the layout with the joker: the reader must accept the
+ * missing line and leave the joker empty. The file of a failed check is kept.
+ *
+ * @tparam T the object type
+ * @tparam JOKER the joker field of the object type
+ * @param ep the object, with its key fields set; the joker is set here
+ * @param spool_fields the field list of the spool file
+ * @param qconf_fields the field list `qconf` shows and reads, which must not hold the joker
+ * @param instr the flatfile instruction of the spool file
+ * @return 0 if the joker survived the round trip and an old file was read, non-zero otherwise
+ */
+template <typename T, auto JOKER>
+static int joker_roundtrip(ocs::tom::ElementPtr<T> ep, spooling_field *spool_fields,
+                           spooling_field *qconf_fields, const spool_flatfile_instr *instr) {
+   static constexpr const char *KNOWN_VALUE = "1";
+   static constexpr const char *UNKNOWN_VALUE = "/a/path:with-other.characters";
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+   int ret = 0;
+
+   for (int i = 0; qconf_fields[i].nm != NoName; i++) {
+      if (qconf_fields[i].nm == JOKER) {
+         printf("      the field list of qconf holds the joker\n");
+         ret = 1;
+      }
+   }
+
+   // the layout of the spool file before CS-3285
+   spooling_field old_fields[MAX_NUM_FIELDS];
+   int count = 0;
+   for (int i = 0; spool_fields[i].nm != NoName; i++) {
+      if (spool_fields[i].nm != JOKER) {
+         old_fields[count++] = spool_fields[i];
+      }
+   }
+   old_fields[count] = spool_fields[count + 1];
+
+   ocs::tom::ListPtr<ocs::tom::VA> joker;
+   var_list_set_string(joker, "cs3285_known", KNOWN_VALUE);
+   var_list_set_string(joker, "cs3285_unknown_to_this_release", UNKNOWN_VALUE);
+   ep->template set<JOKER>(std::move(joker));
+
+   std::optional<std::string> file = spool_flatfile_write_object(&alp, *ep, false, spool_fields,
+                                                                 instr, SP_DEST_TMP, SP_FORM_ASCII,
+                                                                 nullptr, false);
+   auto read = ocs::tom::ElementPtr<T>(spool_flatfile_read_object(&alp, T::descriptor.e, nullptr,
+                                                                  spool_fields, nullptr, true,
+                                                                  instr, SP_FORM_ASCII, nullptr,
+                                                                  path_of(file)));
+   bool ok = true;
+   if (!read) {
+      printf("      the spool file could not be read\n");
+      ok = false;
+   } else {
+      const auto &read_joker = read->template get<JOKER>();
+      const auto known = read_joker.template find_first<VA_variable>("cs3285_known");
+      const auto unknown =
+            read_joker.template find_first<VA_variable>("cs3285_unknown_to_this_release");
+      if (read_joker.size() != 2 || !known || !unknown ||
+          strcmp(known.template get<VA_value>(), KNOWN_VALUE) != 0 ||
+          strcmp(unknown.template get<VA_value>(), UNKNOWN_VALUE) != 0) {
+         printf("      the joker read back differs from the one written:\n");
+         for (const auto va : read_joker) {
+            printf("      \"%s\" = \"%s\"\n", va.template get<VA_variable>(),
+                   va.template get<VA_value>());
+         }
+         ok = false;
+      }
+   }
+   if (ok) {
+      sge_unlink(nullptr, path_of(file));
+   } else {
+      printf("      kept %s\n", path_of(file));
+      ret = 1;
+   }
+
+   file = spool_flatfile_write_object(&alp, *ep, false, old_fields, instr, SP_DEST_TMP,
+                                      SP_FORM_ASCII, nullptr, false);
+   read = ocs::tom::ElementPtr<T>(spool_flatfile_read_object(&alp, T::descriptor.e, nullptr,
+                                                             spool_fields, nullptr, true, instr,
+                                                             SP_FORM_ASCII, nullptr,
+                                                             path_of(file)));
+   ok = true;
+   if (!read) {
+      printf("      a spool file without the joker could not be read\n");
+      ok = false;
+   } else if (!read->template get<JOKER>().empty()) {
+      printf("      a spool file without the joker was read with a joker\n");
+      ok = false;
+   }
+   if (ok) {
+      sge_unlink(nullptr, path_of(file));
+   } else {
+      printf("      kept %s\n", path_of(file));
+      ret = 1;
+   }
+
+   if (ret != 0) {
+      joker_print_answers(alp);
+   }
+   return ret;
+}
+
+/**
+ * @brief The joker of each object type classic spooling writes as text survives a write and a read
+ *
+ * CS-3285. The field lists are the ones spool_classic_create_context() takes.
+ *
+ * @param id the number of the first check
+ * @return the number of the next check
+ */
+static int JOKER_tests(int id) {
+   using namespace ocs::tom;
+   using Fields = ocs::uti::c_ptr<spooling_field[]>;
+   const auto check = [&id](const char *label, const int result) {
+      CHECK(id, label, result == 0);
+      id++;
+   };
+
+   {
+      auto ep = ElementPtr<CAL>::create();
+      ep->set<CAL_name>("joker_cal");
+      check("JOKER: CAL", joker_roundtrip<CAL, CAL_joker>(std::move(ep), CAL_spool_fields,
+                                                          CAL_fields, &qconf_sfi));
+   }
+   {
+      auto ep = ElementPtr<CK>::create();
+      ep->set<CK_name>("joker_ckpt");
+      check("JOKER: CK", joker_roundtrip<CK, CK_joker>(std::move(ep), CK_spool_fields, CK_fields,
+                                                       &qconf_sfi));
+   }
+   {
+      auto ep = ElementPtr<HGRP>::create();
+      ep->set<HGRP_name>(Host("@joker_hgrp"));
+      check("JOKER: HGRP", joker_roundtrip<HGRP, HGRP_joker>(std::move(ep), HGRP_spool_fields,
+                                                             HGRP_fields, &qconf_sfi));
+   }
+   {
+      auto ep = ElementPtr<US>::create();
+      ep->set<US_name>("joker_us");
+      ep->set<US_type>(US_ACL);
+      check("JOKER: US", joker_roundtrip<US, US_joker>(std::move(ep), US_spool_fields, US_fields,
+                                                       &qconf_param_sfi));
+   }
+   {
+      auto ep = ElementPtr<PE>::create();
+      ep->set<PE_name>("joker_pe");
+      check("JOKER: PE", joker_roundtrip<PE, PE_joker>(std::move(ep), PE_spool_fields, PE_fields,
+                                                       &qconf_sfi));
+   }
+   {
+      auto ep = ElementPtr<RL>::create();
+      ep->set<RL_name>("joker_rl");
+      check("JOKER: RL", joker_roundtrip<RL, RL_joker>(std::move(ep), RL_spool_fields, RL_fields,
+                                                       &qconf_sfi));
+   }
+   {
+      auto ep = ElementPtr<RQS>::create();
+      ep->set<RQS_name>("joker_rqs");
+      check("JOKER: RQS", joker_roundtrip<RQS, RQS_joker>(std::move(ep), RQS_spool_fields,
+                                                          RQS_fields, &qconf_rqs_sfi));
+   }
+   {
+      const Fields spool_fields{sge_build_CQ_field_list(false, true)};
+      const Fields qconf_fields{sge_build_CQ_field_list(false, false)};
+      auto ep = ElementPtr<CQ>::create();
+      ListPtr<AN> alp;
+      ep->set<CQ_name>("joker.q");
+      cqueue_set_template_attributes(*ep, &alp);
+      check("JOKER: CQ", joker_roundtrip<CQ, CQ_joker>(std::move(ep), spool_fields.get(),
+                                                       qconf_fields.get(), &qconf_sfi));
+   }
+   {
+      const Fields spool_fields{sge_build_QU_field_list(false, true)};
+      const Fields qconf_fields{sge_build_QU_field_list(true, false)};
+      auto ep = ElementPtr<QU>::create();
+      ep->set<QU_qname>("joker.q");
+      ep->set<QU_qhostname>(Host("joker_host"));
+      check("JOKER: QU", joker_roundtrip<QU, QU_joker>(std::move(ep), spool_fields.get(),
+                                                       qconf_fields.get(), &qconf_sfi));
+   }
+   {
+      const Fields spool_fields{sge_build_EH_field_list(true, false, false, false)};
+      const Fields qconf_fields{sge_build_EH_field_list(false, false, false, false)};
+      auto ep = ElementPtr<EH>::create();
+      ep->set<EH_name>(Host("joker_host"));
+      check("JOKER: EH", joker_roundtrip<EH, EH_joker>(std::move(ep), spool_fields.get(),
+                                                       qconf_fields.get(), &qconf_sfi));
+   }
+   {
+      const Fields spool_fields{sge_build_PR_field_list(true)};
+      const Fields qconf_fields{sge_build_PR_field_list(false)};
+      auto ep = ElementPtr<PR>::create();
+      ep->set<PR_name>("joker_prj");
+      check("JOKER: PR", joker_roundtrip<PR, PR_joker>(std::move(ep), spool_fields.get(),
+                                                       qconf_fields.get(), &qconf_sfi));
+   }
+   {
+      const Fields spool_fields{sge_build_UU_field_list(true)};
+      const Fields qconf_fields{sge_build_UU_field_list(false)};
+      auto ep = ElementPtr<UU>::create();
+      ep->set<UU_name>("joker_user");
+      check("JOKER: UU", joker_roundtrip<UU, UU_joker>(std::move(ep), spool_fields.get(),
+                                                       qconf_fields.get(), &qconf_sfi));
+   }
+   {
+      const Fields spool_fields{sge_build_STN_field_list(true, true)};
+      const Fields qconf_fields{sge_build_STN_field_list(false, true)};
+      auto ep = ElementPtr<STN>::create();
+      ep->set<STN_name>("Root");
+      ep->set<STN_id>(0);
+      ep->set<STN_type>(1);
+      ep->set<STN_shares>(1);
+      check("JOKER: STN", joker_roundtrip<STN, STN_joker>(std::move(ep), spool_fields.get(),
+                                                          qconf_fields.get(),
+                                                          &qconf_name_value_list_sfi));
+   }
+
+   return id;
 }

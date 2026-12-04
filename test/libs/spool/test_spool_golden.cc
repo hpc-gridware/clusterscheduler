@@ -160,7 +160,7 @@ enum class FieldKind {
    STN_JSON,   ///< sge_build_STN_json_field_list()
    EH,         ///< sge_build_EH_field_list(a, b, c, d)
    CONF,       ///< sge_build_CONF_field_list(a)
-   CQ,         ///< sge_build_CQ_field_list(a)
+   CQ,         ///< sge_build_CQ_field_list(a, b)
    QU,         ///< sge_build_QU_field_list(a, b)
    SC_SPOOL    ///< spool_get_fields_to_spool() of SC with spool_config_instr, what the classic backend uses
 };
@@ -423,7 +423,7 @@ spooling_field *build_fields(const FieldSource &source, bool *owned) {
       case FieldKind::CONF:
          return sge_build_CONF_field_list(source.a);
       case FieldKind::CQ:
-         return sge_build_CQ_field_list(source.a);
+         return sge_build_CQ_field_list(source.a, source.b);
       case FieldKind::QU:
          return sge_build_QU_field_list(source.a, source.b);
       case FieldKind::SC_SPOOL: {
@@ -1660,17 +1660,18 @@ tom::RawListPtr raw_list() {
 }
 
 /**
- * @brief The layouts of a type that qconf and the classic backend write with one static table
- * @param table the field table
+ * @brief The layouts of a type that qconf and the classic backend write with static tables
+ * @param table the field table of qconf
+ * @param spool_table the field table of the spool file, which adds the joker (CS-3285)
  * @param instr the instruction both use
  * @param parse_values the parse_values argument of the qconf reader
  * @return a layout for qconf (ASCII and JSON) and one for the spool file
  */
-std::vector<Layout> static_layouts(spooling_field *table, const spool_flatfile_instr *instr,
-                                   const bool parse_values) {
+std::vector<Layout> static_layouts(spooling_field *table, spooling_field *spool_table,
+                                   const spool_flatfile_instr *instr, const bool parse_values) {
    return {
       {"qconf", {FieldKind::STATIC, table}, instr, F_QCONF | F_JSON, false, parse_values, nullptr, true},
-      {"spool", {FieldKind::STATIC, table}, instr, F_SPOOL, false, true, nullptr, true},
+      {"spool", {FieldKind::STATIC, spool_table}, instr, F_SPOOL, false, true, nullptr, true},
    };
 }
 
@@ -1686,25 +1687,25 @@ std::vector<ObjectCase> object_cases() {
    using K = FieldKind;
    return {
       {"CAL", ocs::tom::CAL::descriptor.e, raw_object<build_CAL>, false, nullptr,
-       static_layouts(CAL_fields, &qconf_sfi, true)},
+       static_layouts(CAL_fields, CAL_spool_fields, &qconf_sfi, true)},
       {"CK", ocs::tom::CK::descriptor.e, raw_object<build_CK>, false, nullptr,
-       static_layouts(CK_fields, &qconf_sfi, true)},
+       static_layouts(CK_fields, CK_spool_fields, &qconf_sfi, true)},
       {"CE", ocs::tom::CE::descriptor.e, raw_object<build_CE>, false, nullptr, {
          {"qconf", {K::STATIC, CE_fields}, &qconf_ce_sfi, F_QCONF | F_JSON, false, true, nullptr, true},
          {"spool", {K::STATIC, CE_fields}, &qconf_sfi, F_SPOOL, false, true, nullptr, true},
       }},
       {"HGRP", ocs::tom::HGRP::descriptor.e, raw_object<build_HGRP>, true, nullptr,
-       static_layouts(HGRP_fields, &qconf_sfi, true)},
+       static_layouts(HGRP_fields, HGRP_spool_fields, &qconf_sfi, true)},
       {"HGRP-adminhosts", ocs::tom::HGRP::descriptor.e, raw_object<build_HGRP_admin>, false, nullptr,
-       static_layouts(HGRP_fields, &qconf_sfi, true)},
+       static_layouts(HGRP_fields, HGRP_spool_fields, &qconf_sfi, true)},
       {"US", ocs::tom::US::descriptor.e, raw_object<build_US>, true, nullptr,
-       static_layouts(US_fields, &qconf_param_sfi, true)},
+       static_layouts(US_fields, US_spool_fields, &qconf_param_sfi, true)},
       {"US-manager", ocs::tom::US::descriptor.e, raw_object<build_US_manager>, false, nullptr,
-       static_layouts(US_fields, &qconf_param_sfi, true)},
+       static_layouts(US_fields, US_spool_fields, &qconf_param_sfi, true)},
       {"PE", ocs::tom::PE::descriptor.e, raw_object<build_PE>, true, nullptr,
-       static_layouts(PE_fields, &qconf_sfi, true)},
+       static_layouts(PE_fields, PE_spool_fields, &qconf_sfi, true)},
       {"RL", ocs::tom::RL::descriptor.e, raw_object<build_RL>, true, nullptr,
-       static_layouts(RL_fields, &qconf_sfi, true)},
+       static_layouts(RL_fields, RL_spool_fields, &qconf_sfi, true)},
       {"CAT", ocs::tom::CT::descriptor.e, raw_object<build_CAT>, false, nullptr, {
          {"qconf", {K::STATIC, CAT_fields}, &qconf_cat_sfi, F_QCONF | F_JSON, false, false, "category", true},
       }},
@@ -1751,11 +1752,13 @@ std::vector<ObjectCase> object_cases() {
          {"spool", {K::QU, nullptr, false, true}, &qconf_sfi, F_SPOOL, false, true, nullptr, true},
       }},
       {"CQ", ocs::tom::CQ::descriptor.e, raw_object<build_CQ>, true, nullptr, {
-         {"qconf", {K::CQ, nullptr, true}, &qconf_sfi, F_QCONF | F_JSON, false, false, nullptr, true},
-         {"spool", {K::CQ, nullptr, false}, &qconf_sfi, F_SPOOL, false, true, nullptr, true},
+         {"qconf", {K::CQ, nullptr, true, false}, &qconf_sfi, F_QCONF | F_JSON, false, false,
+          nullptr, true},
+         {"spool", {K::CQ, nullptr, false, true}, &qconf_sfi, F_SPOOL, false, true, nullptr, true},
       }},
       {"RQS", ocs::tom::RQS::descriptor.e, raw_object<build_RQS>, false, nullptr, {
-         {"spool", {K::STATIC, RQS_fields}, &qconf_rqs_sfi, F_SPOOL, false, true, nullptr, true},
+         {"spool", {K::STATIC, RQS_spool_fields}, &qconf_rqs_sfi, F_SPOOL, false, true, nullptr,
+          true},
       }},
    };
 }

@@ -347,6 +347,31 @@ static constexpr std::tuple ocs_spool_ARA_sub{
    OcsSpoolField<ARA_group>{nullptr, 0},
 };
 
+/* The joker of an object (CS-538) is a list of name=value pairs, in which a later release
+ * stores information without changing the layout of the spool file. Only the spool file
+ * carries it, as it is not meant to be edited by hand, and a reader keeps every entry, also
+ * one whose name it doesn't know (CS-3285). A name or a value must not contain a blank, a
+ * comma or an equal sign, as these delimit the entries in the file. */
+static constexpr std::tuple ocs_spool_VA_sub{
+   OcsSpoolField<VA_variable>{nullptr, 0},
+   OcsSpoolField<VA_value>{nullptr, 0},
+};
+
+/**
+ * @brief The row of the joker of an object
+ *
+ * @tparam F the joker field of the object
+ * @param width the width of the name column of the object's table
+ * @param need the variant bits a builder must select for the row, 0 in a table which only the
+ *             spool file uses
+ * @return the row
+ */
+template <auto F>
+static consteval OcsSpoolField<F, ocs_spool_VA_sub> ocs_spool_joker(const int width,
+                                                                    const unsigned need = 0) {
+   return {"joker", width, &qconf_sub_name_value_comma_sfi, nullptr, nullptr, need};
+}
+
 /* Field tables for context-independent object spooling */
 static constexpr std::tuple ocs_spool_CE_table{
    OcsSpoolField<CE_name>{"name", 11},
@@ -554,6 +579,30 @@ static constexpr std::tuple ocs_spool_RQS_table{
    OcsSpoolField<RQS_rule, ocs_spool_RQR_sub>{"limit", 12, &qconf_sub_rqs_sfi},
 };
 
+/* The spool file layouts of the tables above: what qconf shows and reads, and the joker */
+static constexpr auto ocs_spool_CAL_spool_table =
+      std::tuple_cat(ocs_spool_CAL_table, std::tuple{ocs_spool_joker<CAL_joker>(16)});
+static constexpr auto ocs_spool_CK_spool_table =
+      std::tuple_cat(ocs_spool_CK_table, std::tuple{ocs_spool_joker<CK_joker>(18)});
+static constexpr auto ocs_spool_HGRP_spool_table =
+      std::tuple_cat(ocs_spool_HGRP_table, std::tuple{ocs_spool_joker<HGRP_joker>(0)});
+static constexpr auto ocs_spool_US_spool_table =
+      std::tuple_cat(ocs_spool_US_table, std::tuple{ocs_spool_joker<US_joker>(7)});
+static constexpr auto ocs_spool_CQ_spool_table =
+      std::tuple_cat(ocs_spool_CQ_table, std::tuple{ocs_spool_joker<CQ_joker>(21)});
+static constexpr auto ocs_spool_PE_spool_table =
+      std::tuple_cat(ocs_spool_PE_table, std::tuple{ocs_spool_joker<PE_joker>(20)});
+static constexpr auto ocs_spool_RL_spool_table =
+      std::tuple_cat(ocs_spool_RL_table, std::tuple{ocs_spool_joker<RL_joker>(20)});
+/* the rules of a resource quota set end it, so the joker comes before them */
+static constexpr std::tuple ocs_spool_RQS_spool_table{
+   OcsSpoolField<RQS_name>{"name", 12},
+   OcsSpoolField<RQS_description>{"description", 12},
+   OcsSpoolField<RQS_enabled>{"enabled", 12},
+   ocs_spool_joker<RQS_joker>(12),
+   OcsSpoolField<RQS_rule, ocs_spool_RQR_sub>{"limit", 12, &qconf_sub_rqs_sfi},
+};
+
 /* Field tables whose rows a builder selects per call */
 static constexpr std::tuple ocs_spool_PR_table{
    OcsSpoolField<PR_name>{"name", 0},
@@ -566,6 +615,7 @@ static constexpr std::tuple ocs_spool_PR_table{
    OcsSpoolField<PR_acl, ocs_spool_US_sub>{"acl", 0},
    OcsSpoolField<PR_xacl, ocs_spool_US_sub>{"xacl", 0},
    OcsSpoolField<PR_debited_job_usage, ocs_spool_UPU_sub>{"debited_job_usage", 0, &qconf_sub_spool_usage_sfi, nullptr, nullptr, OCS_SPOOL_V_SPOOL},
+   ocs_spool_joker<PR_joker>(0, OCS_SPOOL_V_SPOOL),
 };
 
 static constexpr std::tuple ocs_spool_UU_table{
@@ -579,6 +629,7 @@ static constexpr std::tuple ocs_spool_UU_table{
    OcsSpoolField<UU_project, ocs_spool_UPP_sub>{"project", 0, &qconf_sub_spool_usage_sfi, nullptr, nullptr, OCS_SPOOL_V_SPOOL},
    OcsSpoolField<UU_default_project>{"default_project", 0},
    OcsSpoolField<UU_debited_job_usage, ocs_spool_UPU_sub>{"debited_job_usage", 0, &qconf_sub_spool_usage_sfi, nullptr, nullptr, OCS_SPOOL_V_SPOOL},
+   ocs_spool_joker<UU_joker>(0, OCS_SPOOL_V_SPOOL),
 };
 
 static constexpr std::tuple ocs_spool_STN_table{
@@ -587,6 +638,8 @@ static constexpr std::tuple ocs_spool_STN_table{
    OcsSpoolField<STN_name>{"name", 0},
    OcsSpoolField<STN_type>{"type", 0},
    OcsSpoolField<STN_shares>{"shares", 0},
+   // before the child nodes: the reader reads the nodes they name right after them
+   ocs_spool_joker<STN_joker>(0, OCS_SPOOL_V_SPOOL),
    OcsSpoolField<STN_children, ocs_spool_STN_sub>{"childnodes", 0, nullptr, nullptr, nullptr, OCS_SPOOL_V_RECURSE},
 };
 
@@ -612,6 +665,7 @@ static constexpr std::tuple ocs_spool_EH_table{
    OcsSpoolField<EH_xprj, ocs_spool_PR_sub>{"xprojects", 21},
    OcsSpoolField<EH_usage_scaling_list, ocs_spool_HS_sub>{"usage_scaling", 21, COMMA_SFI},
    OcsSpoolField<EH_report_variables, ocs_spool_STU_sub>{"report_variables", 21, COMMA_SFI},
+   ocs_spool_joker<EH_joker>(21, OCS_SPOOL_V_SPOOL),
 };
 
 static constexpr std::tuple ocs_spool_CONF_table{
@@ -683,6 +737,7 @@ static constexpr std::tuple ocs_spool_QU_table{
    OcsSpoolField<QU_pending_signal>{"pending_signal", 21, nullptr, nullptr, nullptr, QF},
    OcsSpoolField<QU_pending_signal_delivery_time>{"pending_signal_del", 21, nullptr, nullptr, nullptr, QF},
    OcsSpoolField<QU_version>{"version", 21, nullptr, nullptr, nullptr, QF},
+   ocs_spool_joker<QU_joker>(21, QF),
    /* SG: not supported */
 #if 0
    OcsSpoolField<QU_error_messages>{"error_messages", 21, nullptr, nullptr, nullptr, QF},
@@ -704,6 +759,15 @@ spooling_field *const AR_fields = ocs_spool_view_rows<ocs_spool_AR_table>();
 spooling_field *const PE_fields = ocs_spool_view_rows<ocs_spool_PE_table>();
 spooling_field *const RL_fields = ocs_spool_view_rows<ocs_spool_RL_table>();
 spooling_field *const RQS_fields = ocs_spool_view_rows<ocs_spool_RQS_table>();
+
+/* The arrays of the spool file layouts of these tables */
+spooling_field *const CAL_spool_fields = ocs_spool_view_rows<ocs_spool_CAL_spool_table>();
+spooling_field *const CK_spool_fields = ocs_spool_view_rows<ocs_spool_CK_spool_table>();
+spooling_field *const HGRP_spool_fields = ocs_spool_view_rows<ocs_spool_HGRP_spool_table>();
+spooling_field *const US_spool_fields = ocs_spool_view_rows<ocs_spool_US_spool_table>();
+spooling_field *const PE_spool_fields = ocs_spool_view_rows<ocs_spool_PE_spool_table>();
+spooling_field *const RL_spool_fields = ocs_spool_view_rows<ocs_spool_RL_spool_table>();
+spooling_field *const RQS_spool_fields = ocs_spool_view_rows<ocs_spool_RQS_spool_table>();
 
 /**
  * @brief Copy the rows of a typed table a variant selects
@@ -1051,10 +1115,16 @@ spooling_field *sge_build_CONF_field_list(const bool spool_config) {
  * can disagree.
  *
  * @param with_hostlist keep the `hostlist` entry, the layout `qconf -sq` shows
+ * @param spool         add the joker, which only the spool file carries
  * @return the field list, to be freed with #spool_free_spooling_fields
  */
-spooling_field *sge_build_CQ_field_list(const bool with_hostlist) {
-   return ocs_spool_select<ocs_spool_CQ_table>(with_hostlist ? OCS_SPOOL_V_HOSTLIST : 0);
+spooling_field *sge_build_CQ_field_list(const bool with_hostlist, const bool spool) {
+   const unsigned variant = with_hostlist ? OCS_SPOOL_V_HOSTLIST : 0;
+
+   if (spool) {
+      return ocs_spool_select<ocs_spool_CQ_spool_table>(variant);
+   }
+   return ocs_spool_select<ocs_spool_CQ_table>(variant);
 }
 
 /** @brief Build the field list of a queue instance

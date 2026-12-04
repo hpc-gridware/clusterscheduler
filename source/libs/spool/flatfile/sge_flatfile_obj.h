@@ -67,6 +67,21 @@ extern spooling_field *const RL_fields;     ///< RBAC role
 extern spooling_field *const RQS_fields;    ///< Resource quota set
 /** @} */
 
+/** @name The spool file layouts of the object types above which have a joker
+ *
+ * The arrays above, as `qconf` shows and reads them, and the joker, which only
+ * the spool file carries (CS-3285).
+ * @{
+ */
+extern spooling_field *const CAL_spool_fields;    ///< Calendar
+extern spooling_field *const CK_spool_fields;     ///< Checkpointing environment
+extern spooling_field *const HGRP_spool_fields;   ///< Host group
+extern spooling_field *const US_spool_fields;     ///< User set
+extern spooling_field *const PE_spool_fields;     ///< Parallel environment
+extern spooling_field *const RL_spool_fields;     ///< RBAC role
+extern spooling_field *const RQS_spool_fields;    ///< Resource quota set
+/** @} */
+
 /** @name Object types whose field list depends on the caller
  *
  * These select the rows of a typed field table into a #spooling_field array
@@ -93,7 +108,7 @@ spooling_field *sge_build_EH_field_list(bool spool, bool to_stdout,
 
 spooling_field *sge_build_CONF_field_list(bool spool_config);
 
-spooling_field *sge_build_CQ_field_list(bool with_hostlist);
+spooling_field *sge_build_CQ_field_list(bool with_hostlist, bool spool);
 
 spooling_field *sge_build_QU_field_list(bool to_stdout, bool to_file);
 /** @} */
