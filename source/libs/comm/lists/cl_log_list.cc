@@ -458,6 +458,13 @@ int cl_log_list_setup(cl_raw_list_t **list_p, const char *creator_name, int crea
 }
 
 /** @brief Flush what is queued and free the log list
+ *
+ * cl_log_list_setup() made the creator settings the calling thread's own thread config. When that entry still
+ * points to the settings freed here, it is cleared, so that a later `CL_LOG*` or cl_log_list_setup() of the
+ * thread does not use freed memory. Only the entry of the calling thread can be cleared, so the list has to be
+ * cleaned up by the thread that set it up; cl_com_cleanup_commlib() deletes the thread config key beforehand
+ * anyway.
+ *
  * @param list_p the list, set to nullptr
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
@@ -487,6 +494,11 @@ int cl_log_list_cleanup(cl_raw_list_t **list_p) {          /* CR check */
 
    /* cleanup creator thread */
    ret_val = cl_thread_cleanup(creator_settings);
+
+   // the creator settings are freed below, the calling thread must not keep them as its thread config
+   if (creator_settings != nullptr && cl_thread_get_thread_config() == creator_settings) {
+      cl_thread_unset_thread_config();
+   }
 
    /* flush all list content to get list empty*/
    cl_log_list_flush_list(*list_p);

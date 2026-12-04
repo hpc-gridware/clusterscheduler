@@ -246,6 +246,8 @@ namespace {
 
       long cycles = 0;
       bool setup_ok = true;
+      bool config_set = true;
+      bool config_cleared = true;
       const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
       while (started && setup_ok && std::chrono::steady_clock::now() < end) {
          cl_raw_list_t *log_list = nullptr;
@@ -255,11 +257,14 @@ namespace {
             setup_ok = false;
             break;
          }
+         // the setup makes its creator settings this thread's thread config
+         const cl_thread_settings_t *creator = cl_thread_get_thread_config();
+         config_set = config_set && creator != nullptr && creator->thread_log_list == log_list;
          std::this_thread::sleep_for(std::chrono::microseconds(500));
          cl_log_list_cleanup(&log_list);
          log_list_live.store(false);
-         // the creator settings the setup made this thread's own are freed now
-         cl_thread_unset_thread_config();
+         // the cleanup freed the creator settings, the entry must not point to them any more
+         config_cleared = config_cleared && cl_thread_get_thread_config() == nullptr;
          cycles++;
          std::this_thread::sleep_for(std::chrono::microseconds(300));
       }
@@ -274,6 +279,8 @@ namespace {
       CHECK(11, "LOGLIST: the logging threads and at least 20 setup/cleanup cycles ran",
             started && setup_ok && cycles >= 20 && flushes.load() > 0);
       CHECK(12, "LOGLIST: no flush ran on a log list that was cleaned up", flushes_on_freed.load() == 0);
+      CHECK(13, "LOGLIST: the cleanup clears the thread config entry the setup made",
+            cycles > 0 && config_set && config_cleared);
    }
 
    // ---------------------------------------------------------------------------------------------
@@ -382,9 +389,11 @@ int main(int argc, char *argv[]) {
        {"start 8 threads (OCS_TEST_LOG_LIST_THREADS) that log below the log level and flush the global log "
         "list",
         "set up and clean up the log list in a loop for 3 seconds (OCS_TEST_LOG_LIST_SECONDS)",
-        "the flush function waits before it touches the list and counts calls on a freed list"},
-       "at least 20 cycles ran and no flush function call finds its list freed",
-       {}, {11, 12}, test_log_list_cleanup_race},
+        "the flush function waits before it touches the list and counts calls on a freed list",
+        "read the thread config of the setting up thread after every setup and every cleanup"},
+       "at least 20 cycles ran, no flush function call finds its list freed and after every cleanup the "
+       "creating thread has no thread config left",
+       {}, {11, 12, 13}, test_log_list_cleanup_race},
       {"CLOCK-03", "thread cancelled in a condition wait (CS-3341)",
        "a thread cancelled in cl_thread_wait_for_thread_condition() leaves the mutex of the condition free",
        {"let a thread with deferred cancellation wait on a condition, without and with a timeout",
