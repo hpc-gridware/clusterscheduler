@@ -66,10 +66,6 @@ int sge_filecmp(const char *file0, const char *file1);
 
 int sge_copy_append(const char *dst, const char *src, sge_mode_t mode);
 
-std::optional<std::string> sge_bin2string(FILE *fp, int size);
-
-int sge_string2bin(FILE *fp, const char *buf);
-
 std::optional<std::string> sge_file2string(const char *fname);
 
 std::string sge_stream2string(FILE *fp);

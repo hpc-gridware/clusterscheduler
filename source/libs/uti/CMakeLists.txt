@@ -35,7 +35,6 @@ set(LIBRARY_SOURCES
         ocs_Ternary.cc
         ocs_Topo.cc
         ocs_cond.cc
-        sge_afsutil.cc
         sge_arch.cc
         sge_bitfield.cc
         sge_bootstrap_env.cc

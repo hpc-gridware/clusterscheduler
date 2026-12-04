@@ -57,8 +57,6 @@
 
 #include "msg_common.h"
 
-/// size of the read buffer used while copying
-#define BUFFER     4096
 /// growth step when reading a file of unknown size
 #define FILE_CHUNK (100*1024)
 
@@ -268,105 +266,6 @@ int sge_copy_append(const char *src, const char *dst, sge_mode_t mode) {
    close(fddst);
 
    DRETURN((error ? -1 : 0));
-}
-
-/**
- * @brief Put binary stream into a string
- *
- * Read a binary steam from given file descriptor 'fp' and
- * write it into a string in "ASCII" format.
- *
- * "ASCII" format means:
- *       '\0' is written as '\\' '0'
- *       '\\' is written as '\\' '\\'
- *
- * @param fp file descriptor
- * @param size expected size of the result, only used to reserve memory; 0 or less when unknown
- *
- * @return the converted stream, std::nullopt when @p fp has no file descriptor or a read fails
- *
- * @note MT-NOTE: sge_bin2string() is MT safe
- *
- * @see #sge_string2bin
- */
-std::optional<std::string> sge_bin2string(FILE *fp, int size) {
-   const int fd = fileno(fp);
-   if (fd == -1) {
-      return std::nullopt;
-   }
-
-   constexpr int chunksize = 20480;
-   if (size <= 0) {       /* no idea about the size, reserve in chunks */
-      size = chunksize;
-   }
-
-   std::string dstbuf;
-   dstbuf.reserve(size);
-
-   char inbuf[BUFFER];
-   while (true) {
-      const ssize_t i = read(fd, inbuf, BUFFER);
-      if (i > 0) {
-         for (const char *inp = inbuf; inp < &inbuf[i]; inp++) {
-            if (*inp == '\\') {
-               dstbuf += "\\\\";
-            } else if (*inp == '\0') {
-               dstbuf += "\\0";
-            } else {
-               dstbuf += *inp;
-            }
-         }
-      } else if (i == 0) {
-         break;
-      } else if (errno != EINTR) {
-         return std::nullopt;
-      }
-   }
-   return dstbuf;
-}
-
-/**
- * @brief Write 'binary' string into file
- *
- * Write 'binary' string into file
- *
- * @param fp file descriptor
- * @param buf "ASCII" string (see sge_bin2string())
- *
- * @return error state 0 - OK -1 - Error
- *
- * @note MT-NOTE: sge_string2bin() is MT safe
- *
- * @see #sge_bin2string
- */
-int sge_string2bin(FILE *fp, const char *buf) {
-   char outbuf[BUFFER];
-   char *outp;
-   int fd;
-
-   if ((fd = fileno(fp)) == -1)
-      return -1;
-
-   if (!buf)
-      return -1;
-
-   while (*buf) {
-      outp = outbuf;
-      while (*buf && (outp - outbuf < BUFFER)) {
-         if (*buf == '\\') {
-            if (*(buf + 1) == '\\')
-               *outp++ = '\\';
-            else
-               *outp++ = '\0';
-            buf += 2;
-         } else
-            *outp++ = *buf++;
-      }
-
-      if (write(fd, outbuf, outp - outbuf) != outp - outbuf)
-         return -1;
-   }
-   return 0;
 }
 
 /**

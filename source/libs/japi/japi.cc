@@ -459,9 +459,7 @@ int japi_init_mt(dstring *diag) {
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    ocs::gdi::ErrorValue gdi_errno;
 
-   /* current major assumptions are
-      - code is not compiled with -DCRYPTO
-      - AFS security may not be used */
+   /* current major assumption: code is not compiled with -DCRYPTO */
 
    /* as long as signal handling is not restored japi_init_mt() is
       good place to install library signal handling */

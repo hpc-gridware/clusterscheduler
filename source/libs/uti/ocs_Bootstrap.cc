@@ -206,6 +206,14 @@ ocs::Bootstrap::set_qmaster_spool_dir(const char *new_qmaster_spool_dir) {
    set_string_entry(qmaster_spool_dir, new_qmaster_spool_dir);
 }
 
+/** @brief Set the security modes from the `security_mode` entry
+ *
+ * The entry is a comma separated list of `tls`, `munge` or `none`. The removed modes `afs` (CS-3326), `csp`,
+ * `dce` and `kerberos` (CS-2790) and any unknown mode end the process: a cluster that comes up without the
+ * security the administrator asked for is worse than one that does not come up.
+ *
+ * @param new_security_mode the value of the entry
+ */
 void
 ocs::Bootstrap::set_security_mode(const char *new_security_mode) {
    DENTER(TOP_LAYER);
@@ -217,9 +225,8 @@ ocs::Bootstrap::set_security_mode(const char *new_security_mode) {
          security_modes[BS_SEC_MODE_TLS] = true;
       } else if (strcmp(mode, "munge") == 0) {
          security_modes[BS_SEC_MODE_MUNGE] = true;
-      } else if (strcmp(mode, "afs") == 0) {
-         security_modes[BS_SEC_MODE_AFS] = true;
-      } else if (strcmp(mode, "csp") == 0 || strcmp(mode, "dce") == 0 || strcmp(mode, "kerberos") == 0) {
+      } else if (strcmp(mode, "afs") == 0 || strcmp(mode, "csp") == 0 || strcmp(mode, "dce") == 0 ||
+                 strcmp(mode, "kerberos") == 0) {
          // These modes were removed. Refusing to start is deliberate: the
          // administrator asked for a security mode, so coming up without one
          // would be worse than not coming up at all.

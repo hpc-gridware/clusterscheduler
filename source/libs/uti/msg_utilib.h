@@ -43,12 +43,6 @@
 
 // clang-format off
 
-#define MSG_TOKEN_NOSTART_S         _MESSAGE(49000, _("can't start set_token_command " SFQ))
-#define MSG_TOKEN_NOWRITEAFS_S      _MESSAGE(49001, _("can't write AFS token to set_token_command " SFQ))
-#define MSG_TOKEN_NOSETAFS_SI       _MESSAGE(49002, _("failed to set AFS token - set_token_command " SFQ " returned with exit status %d"))
-#define MSG_COMMAND_NOPATHFORTOKEN  _MESSAGE(49003, _("can't get path for command to get AFS token"))
-#define MSG_COMMAND_NOFILESTATUS_S  _MESSAGE(49004, _("can't determine file status of command " PFQMAX))
-#define MSG_COMMAND_NOTEXECUTABLE_S _MESSAGE(49005, _("command " SFQ " is not executable"))
 #define MSG_SGEROOTNOTSET           _MESSAGE(49006, _("Please set the environment variable SGE_ROOT."))
 
 #define MSG_INFO_NUMBOFPROCESSORS_I          _MESSAGE(49013, _("Number of Processors '%d'"))
