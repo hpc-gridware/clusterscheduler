@@ -6694,7 +6694,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
          CL_LOG(CL_LOG_ERROR, "client not unique error, can't add opened connection into connection list");
          connection_list_lock.unlock();
          cl_com_close_connection(&new_con);
-         sge_free(unique_hostname);
+         sge_free(&unique_hostname);
          sge_free(&(receiver.hash_id));
          receiver.comp_host = nullptr;
 
