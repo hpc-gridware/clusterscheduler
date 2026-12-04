@@ -42,6 +42,7 @@
 #include <sys/time.h>
 #include <arpa/inet.h>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_stdlib.h"
 
 #include "comm/cl_connection_list.h"
@@ -514,61 +515,62 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
       cl_com_message_t *message = nullptr;
       cl_message_list_elem_t *message_list_elem = nullptr;
 
-      pthread_mutex_lock(handle->messages_ready_mutex);
-      cl::RawListLock received_queue_lock(handle->received_message_queue);
-      while ((elem = cl_connection_list_get_first_elem(delete_connections)) != nullptr) {
-         /* get connection from elem */
-         connection = elem->connection;
+      {
+         ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
+         cl::RawListLock received_queue_lock(handle->received_message_queue);
+         while ((elem = cl_connection_list_get_first_elem(delete_connections)) != nullptr) {
+            /* get connection from elem */
+            connection = elem->connection;
 
-         cl::RawListLock received_list_lock(connection->received_message_list);
-         while ((message_list_elem = cl_message_list_get_first_elem(connection->received_message_list)) != nullptr) {
-            message = message_list_elem->message;
-            if (message->message_state == CL_MS_READY) {
-               /* decrease counter for ready messages */
-               handle->messages_ready_for_read = handle->messages_ready_for_read - 1;
-               cl_app_message_queue_remove(handle->received_message_queue, connection, 0, false);
-            }
-            CL_LOG(CL_LOG_ERROR, "deleting unread message for connection");
+            cl::RawListLock received_list_lock(connection->received_message_list);
+            while ((message_list_elem = cl_message_list_get_first_elem(connection->received_message_list)) != nullptr) {
+               message = message_list_elem->message;
+               if (message->message_state == CL_MS_READY) {
+                  /* decrease counter for ready messages */
+                  handle->messages_ready_for_read = handle->messages_ready_for_read - 1;
+                  cl_app_message_queue_remove(handle->received_message_queue, connection, 0, false);
+               }
+               CL_LOG(CL_LOG_ERROR, "deleting unread message for connection");
 #if 0
-            /* only debugging ... */
-            if (message->message_length != 0) {
-               CL_LOG_INT(CL_LOG_ERROR,"connection sub_state:",connection->connection_sub_state);
-               CL_LOG(CL_LOG_ERROR,"deleting unread message for connection");
-               CL_LOG_INT(CL_LOG_ERROR,"message state is:", (int)message->message_state);
-               CL_LOG_INT(CL_LOG_ERROR,"message length:", (int)message->message_length);
-               CL_LOG_INT(CL_LOG_ERROR,"message df:", (int)message->message_df);
-               CL_LOG_INT(CL_LOG_ERROR,"message mat:", (int)message->message_mat);
-            }
+               /* only debugging ... */
+               if (message->message_length != 0) {
+                  CL_LOG_INT(CL_LOG_ERROR,"connection sub_state:",connection->connection_sub_state);
+                  CL_LOG(CL_LOG_ERROR,"deleting unread message for connection");
+                  CL_LOG_INT(CL_LOG_ERROR,"message state is:", (int)message->message_state);
+                  CL_LOG_INT(CL_LOG_ERROR,"message length:", (int)message->message_length);
+                  CL_LOG_INT(CL_LOG_ERROR,"message df:", (int)message->message_df);
+                  CL_LOG_INT(CL_LOG_ERROR,"message mat:", (int)message->message_mat);
+               }
 #endif
 
-            cl_raw_list_remove_elem(connection->received_message_list, message_list_elem->raw_elem);
-            sge_free(&message_list_elem);
-            cl_com_free_message(&message);
-         }
-         received_list_lock.unlock();
+               cl_raw_list_remove_elem(connection->received_message_list, message_list_elem->raw_elem);
+               sge_free(&message_list_elem);
+               cl_com_free_message(&message);
+            }
+            received_list_lock.unlock();
 
-         /* remove all messages from send_message_list */
-         cl::RawListLock send_list_lock(connection->send_message_list);
-         while ((message_list_elem = cl_message_list_get_first_elem(connection->send_message_list)) != nullptr) {
-            message = message_list_elem->message;
-            CL_LOG(CL_LOG_ERROR, "deleting unsend message for connection");
-            cl_raw_list_remove_elem(connection->send_message_list, message_list_elem->raw_elem);
-            sge_free(&message_list_elem);
-            cl_com_free_message(&message);
-         }
-         send_list_lock.unlock();
+            /* remove all messages from send_message_list */
+            cl::RawListLock send_list_lock(connection->send_message_list);
+            while ((message_list_elem = cl_message_list_get_first_elem(connection->send_message_list)) != nullptr) {
+               message = message_list_elem->message;
+               CL_LOG(CL_LOG_ERROR, "deleting unsend message for connection");
+               cl_raw_list_remove_elem(connection->send_message_list, message_list_elem->raw_elem);
+               sge_free(&message_list_elem);
+               cl_com_free_message(&message);
+            }
+            send_list_lock.unlock();
 
-         /* remove elem from delete_connections list */
-         cl_raw_list_remove_elem(delete_connections, elem->raw_elem);
-         sge_free(&elem);
+            /* remove elem from delete_connections list */
+            cl_raw_list_remove_elem(delete_connections, elem->raw_elem);
+            sge_free(&elem);
 
-         /* close connection and free stuff */
-         if ((ret_val = cl_com_close_connection(&connection)) != CL_RETVAL_OK) {
-            CL_LOG(CL_LOG_ERROR, "error closing connection");
+            /* close connection and free stuff */
+            if ((ret_val = cl_com_close_connection(&connection)) != CL_RETVAL_OK) {
+               CL_LOG(CL_LOG_ERROR, "error closing connection");
+            }
          }
+         received_queue_lock.unlock();
       }
-      received_queue_lock.unlock();
-      pthread_mutex_unlock(handle->messages_ready_mutex);
 
       cl_connection_list_cleanup(&delete_connections);
    }

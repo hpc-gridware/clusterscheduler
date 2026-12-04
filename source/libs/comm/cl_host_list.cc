@@ -365,9 +365,9 @@ int cl_host_list_copy(cl_raw_list_t **destination, cl_raw_list_t *source, bool c
       return CL_RETVAL_PARAMS;
    }
 
-   ret_val = cl_raw_list_lock(source);
-   if (ret_val != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock source_lock(source);
+   if (!source_lock.ok()) {
+      return source_lock.error();
    }
 
    /* create a new host list */
@@ -388,7 +388,7 @@ int cl_host_list_copy(cl_raw_list_t **destination, cl_raw_list_t *source, bool c
    }
 
    if (ret_val != CL_RETVAL_OK) {
-      cl_raw_list_unlock(source);
+      source_lock.unlock();
       cl_host_list_cleanup(destination);
       return ret_val;
    }
@@ -399,23 +399,24 @@ int cl_host_list_copy(cl_raw_list_t **destination, cl_raw_list_t *source, bool c
    ldata_dest->alias_file_changed = ldata_source->alias_file_changed;
    ldata_dest->last_refresh_time = ldata_source->last_refresh_time;
 
-   /* now copy alias list */
-   cl_raw_list_lock(ldata_source->host_alias_list);
+   /* now copy alias list, its lock nested inside the one of the source list */
+   {
+      cl::RawListLock alias_lock(ldata_source->host_alias_list);
 
-   alias_elem = cl_host_alias_list_get_first_elem(ldata_source->host_alias_list);
-   while (alias_elem) {
-      ret_val = cl_host_alias_list_append_host(ldata_dest->host_alias_list,
-                                               alias_elem->local_resolved_hostname,
-                                               alias_elem->alias_name, 0);
-      if (ret_val != CL_RETVAL_OK) {
-         cl_raw_list_unlock(ldata_source->host_alias_list);
-         cl_raw_list_unlock(source);
-         cl_host_list_cleanup(destination);
-         return ret_val;
+      alias_elem = cl_host_alias_list_get_first_elem(ldata_source->host_alias_list);
+      while (alias_elem) {
+         ret_val = cl_host_alias_list_append_host(ldata_dest->host_alias_list,
+                                                  alias_elem->local_resolved_hostname,
+                                                  alias_elem->alias_name, 0);
+         if (ret_val != CL_RETVAL_OK) {
+            alias_lock.unlock();
+            source_lock.unlock();
+            cl_host_list_cleanup(destination);
+            return ret_val;
+         }
+         alias_elem = cl_host_alias_list_get_next_elem(alias_elem);
       }
-      alias_elem = cl_host_alias_list_get_next_elem(alias_elem);
    }
-   cl_raw_list_unlock(ldata_source->host_alias_list);
 
    /* ok, now copy the entries */
    host_elem = cl_host_list_get_first_elem(source);
@@ -424,7 +425,7 @@ int cl_host_list_copy(cl_raw_list_t **destination, cl_raw_list_t *source, bool c
 
       new_host_spec = (cl_com_host_spec_t *) sge_malloc(sizeof(cl_com_host_spec_t));
       if (new_host_spec == nullptr) {
-         cl_raw_list_unlock(source);
+         source_lock.unlock();
          cl_host_list_cleanup(destination);
          return CL_RETVAL_MALLOC;
       }
@@ -438,7 +439,7 @@ int cl_host_list_copy(cl_raw_list_t **destination, cl_raw_list_t *source, bool c
          new_host_spec->resolved_name = strdup(host_elem->host_spec->resolved_name);
          if (new_host_spec->resolved_name == nullptr) {
             cl_com_free_hostspec(&new_host_spec);
-            cl_raw_list_unlock(source);
+            source_lock.unlock();
             cl_host_list_cleanup(destination);
             return CL_RETVAL_MALLOC;
          }
@@ -450,7 +451,7 @@ int cl_host_list_copy(cl_raw_list_t **destination, cl_raw_list_t *source, bool c
          new_host_spec->unresolved_name = strdup(host_elem->host_spec->unresolved_name);
          if (new_host_spec->unresolved_name == nullptr) {
             cl_com_free_hostspec(&new_host_spec);
-            cl_raw_list_unlock(source);
+            source_lock.unlock();
             cl_host_list_cleanup(destination);
             return CL_RETVAL_MALLOC;
          }
@@ -462,7 +463,7 @@ int cl_host_list_copy(cl_raw_list_t **destination, cl_raw_list_t *source, bool c
          new_host_spec->in_addr = cl_com_copy_in_addr(host_elem->host_spec->in_addr);
          if (new_host_spec->in_addr == nullptr) {
             cl_com_free_hostspec(&new_host_spec);
-            cl_raw_list_unlock(source);
+            source_lock.unlock();
             cl_host_list_cleanup(destination);
             return CL_RETVAL_MALLOC;
          }
@@ -474,7 +475,7 @@ int cl_host_list_copy(cl_raw_list_t **destination, cl_raw_list_t *source, bool c
          new_host_spec->hostent = cl_com_copy_hostent(host_elem->host_spec->hostent);
          if (new_host_spec->hostent == nullptr) {
             cl_com_free_hostspec(&new_host_spec);
-            cl_raw_list_unlock(source);
+            source_lock.unlock();
             cl_host_list_cleanup(destination);
             return CL_RETVAL_MALLOC;
          }
@@ -486,8 +487,7 @@ int cl_host_list_copy(cl_raw_list_t **destination, cl_raw_list_t *source, bool c
       host_elem = cl_host_list_get_next_elem(host_elem);
    }
 
-   ret_val = cl_raw_list_unlock(source);
-   return ret_val;
+   return source_lock.unlock();
 }
 
 /** @brief The cache's own state
