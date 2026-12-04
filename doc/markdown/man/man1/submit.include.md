@@ -2210,9 +2210,6 @@ STDOUT of par. env. of job
 ## $REQUEST.peJID[.TASKID]	
 STDERR of par. env. of job
 
-## $cwd/.xxqs_name_sxx_aliases	
-cwd path aliases
-    
 ## $cwd/.xxqs_name_sxx_request	
 cwd default request
     
