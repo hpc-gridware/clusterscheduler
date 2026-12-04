@@ -529,11 +529,17 @@ void ocs::QStatJobViewJSON::report_cwd(std::ostream &os, const ocs::tom::ConstEl
 
 /**
  * @brief Report the path aliases in effect, as JSON
+ *
+ * A reduced job (e.g. the request shown by qalter -verify) need not hold the path aliases; nothing is reported then.
+ *
  * @param os stream to write to
  * @param job the job
  */
 void ocs::QStatJobViewJSON::report_path_aliases(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   if (!job.has<JB_path_aliases>()) {
+      DRETURN_VOID;
+   }
    if (ocs::tom::ConstList<ocs::tom::PA> path_aliases = job.get<JB_path_aliases>()) {
       if (first_attribute) {
          os << "\n";

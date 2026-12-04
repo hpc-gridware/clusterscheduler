@@ -601,15 +601,16 @@ void ocs::QStatJobViewPlain::report_cwd(std::ostream &os, const ocs::tom::ConstE
 
 /**
  * @brief Report the path aliases in effect, as plain text
+ *
+ * Shown only for a job that holds a working directory, as before; the working directory itself is reported by
+ * report_cwd().
+ *
  * @param os stream to write to
  * @param job the job
  */
 void ocs::QStatJobViewPlain::report_path_aliases(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    if (job.has<JB_cwd>()) {
-      if (const char *cwd = job.get<JB_cwd>()) {
-         os << std::format("{:<{}} {}", ocs::ascii_width("cwd:"), left_width, cwd) << "\n";
-      }
       if (job.has<JB_path_aliases>()) {
          if (ocs::tom::ConstList<ocs::tom::PA> path_aliases = job.get<JB_path_aliases>()) {
             std::ostringstream ss_path_aliases;
