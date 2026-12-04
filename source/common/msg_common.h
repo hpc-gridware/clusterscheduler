@@ -202,6 +202,7 @@
 #define MSG_PARSE_WRONGMAILLISTFORMATXSPECTOMOPTION_S       _MESSAGE(23083, _("ERROR! Wrong mail list format " SFQ " specified to -M option"))
 #define MSG_PARSE_ARGUMENTTONOPTIONMUSTNOTCONTAINBSL        _MESSAGE(23084, _("ERROR! argument to -N option must not contain / "))
 #define MSG_PARSE_EMPTYSTRINGARGUMENTTONOPTIONINVALID       _MESSAGE(23085, _("ERROR! empty string argument to -N option invalid"))
+#define MSG_PARSE_EMPTYSTRINGARGUMENTTOXOPTIONINVALID_S     _MESSAGE(23520, _("ERROR! empty string argument to " SFN " option invalid"))
 #define MSG_PARSE_WRONGJIDHOLDLISTFORMATXSPECTOHOLDJIDADOPTION_S _MESSAGE(23086, _("ERROR! Wrong jid_hold_ad list format " SFQ " specified to -hold_jid_ad option"))
 #define MSG_PARSE_WRONGSTDOUTPATHLISTFORMATXSPECTOOOPTION_S _MESSAGE(23087, _("ERROR! Wrong stdout path list format " SFQ " specified to -o option"))
 #define MSG_PARSE_PEOPTIONMUSTHAVEPENAMEARGUMENT            _MESSAGE(23088, _("ERROR! -pe option must have pe_name argument"))

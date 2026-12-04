@@ -81,39 +81,32 @@ static int set_yn_option (lList **opts, u_long32 opt, const char *arg, const cha
 static int ocs_parse_sync_switch(lList **opts, u_long32 opt, const char *arg, const char *value, lList **alpp);
 
 
-/*
-** NAME
-**   cull_parse_cmdline
-** PARAMETER
-**   prog_number         - program number (QSUB, QSH etc.)
-**   arg_list            - argument string list, e.g. argv,
-**                         knows qsub, qalter and qsh options
-**   envp                - pointer to environment
-**   pcmdline            - nullptr or pointer to list, SPA_Type
-**                         set to contain the parsed options
-**   flags               - FLG_USE_PSEUDOS: apply the following syntax:
-**                         the first non-switch token is the job script, what
-**                         follows are job arguments, mark the tokens as "script"
-**                         or "jobarg" in the SPA_switch_val field
-**                         0: dont do that, if a non-switch occurs, add it to
-**                         the list with SPA_switch_val "" (an argument to a non-existing
-**                         switch)
-**                         FLG_QALTER: change treatment of non-options to qalter-specific
-**                         pseudo options (only if FLG_USE_PSEUDOS is given) and changes
-**                         parsing of -h
-**
-** RETURN
-**   answer list, AN_Type or nullptr if everything ok, the following stati can occur:
-**   STATUS_EUNKNOWN   - bad internal error like nullptr pointer received or no memory
-**   STATUS_EEXIST     - option has been specified more than once, should be treated
-**                       as a warning
-**   STATUS_ESEMANTIC  - option that should have an argument had none
-**   STATUS_ESYNTAX    - error parsing option argument
-** DESCRIPTION
-**
-** NOTES
-**    MT-NOTE: cull_parse_cmdline() is MT safe
-*/
+/**
+ * @brief Turn an argument vector into a list of options
+ *
+ * The first half of submitting: this recognises the switches and their
+ * arguments without interpreting them, and cull_parse_job_parameter() then
+ * builds the job from the result.
+ *
+ * @param prog_number the client being parsed for (QSUB, QSH etc.), which decides the option set
+ * @param arg_list the arguments, e.g. argv; knows qsub, qalter and qsh options
+ * @param envp the environment, for the options that read one
+ * @param pcmdline the option list (SPA_Type) the parsed options are appended to; created if it is nullptr
+ * @param flags any of
+ *              - `FLG_USE_PSEUDOS`: the first non-switch token is the job script, what follows are job
+ *                arguments; the tokens are marked as "script" or "jobarg" in `SPA_switch_val`. Without it a
+ *                non-switch is added with `SPA_switch_val` "" (an argument to a non-existing switch)
+ *              - `FLG_QALTER`: the non-options become the qalter-specific pseudo options (only together
+ *                with `FLG_USE_PSEUDOS`), and `-h` is parsed for qalter
+ *
+ * @return nullptr when everything was fine, otherwise an answer list (AN_Type) carrying one of
+ *         - `STATUS_EUNKNOWN` - an internal error, a nullptr pointer or out of memory
+ *         - `STATUS_EEXIST` - an option was given more than once; a warning
+ *         - `STATUS_ESEMANTIC` - an option that needs an argument had none, or an empty one (`-N`, `-wd`)
+ *         - `STATUS_ESYNTAX` - an option argument could not be parsed
+ *
+ * @note MT-NOTE: cull_parse_cmdline() is MT safe
+ */
 lList *cull_parse_cmdline(
         u_long32 prog_number,
         const char **arg_list,
@@ -2085,6 +2078,14 @@ DTRACE;
          if (!*sp) {
             answer_list_add_sprintf(&answer,STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR,
                   MSG_PARSE_XOPTIONMUSTHAVEARGUMENT_S, *(sp - 1));
+            DRETURN(answer);
+         }
+
+         // an empty directory arrives at qmaster as no directory at all: qsub would run the job in the home
+         // directory, qalter would clear the job's cwd (CS-3355)
+         if (**sp == '\0') {
+            answer_list_add_sprintf(&answer, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR,
+                                    MSG_PARSE_EMPTYSTRINGARGUMENTTOXOPTIONINVALID_S, *(sp - 1));
             DRETURN(answer);
          }
 

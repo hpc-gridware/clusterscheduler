@@ -1689,7 +1689,8 @@ too volatile. To cause -w e verification to be passed at submission time, it is 
 Available for `qsub`, `qsh`, `qrsh` and `qalter` only.
 
 Execute the job from the directory specified in working_dir. This switch will activate xxQS_NAMExx's path aliasing 
-facility, if the corresponding configuration files are present (see xxqs_name_sxx_aliases(5)).
+facility, if the corresponding configuration files are present (see xxqs_name_sxx_aliases(5)). An empty 
+working_dir is rejected.
 
 `qalter -wd` and `qalter -cwd` read the global path alias file and the one of the user running `qalter`, as `qsub` 
 does. If one of these files exists but cannot be read or contains an invalid entry, `qalter` reports the error and 
@@ -2083,9 +2084,6 @@ STDOUT of par. env. of job
 ## $REQUEST.peJID[.TASKID]	
 STDERR of par. env. of job
 
-## $cwd/.xxqs_name_sxx_aliases	
-cwd path aliases
-    
 ## $cwd/.xxqs_name_sxx_request	
 cwd default request
     
