@@ -48,10 +48,16 @@ if (PROJECT_FEATURES MATCHES "gcs-extensions")
             COMMENT "Validating JSON files in json/ directory against schema files with ajv"
         )
     else()
-        message(STATUS "ajv not found: validate_json target will not be available.")
+        # The validation stays optional: without ajv the target only says that it validated nothing, the build
+        # goes on. The message is repeated whenever the target runs (also as part of generate_headers), so that a
+        # skipped validation is never mistaken for a passed one.
+        string(CONCAT VALIDATE_JSON_SKIPPED "validate_json: SKIPPED, ajv not found - json/*.json and json/all_types.json "
+               "were NOT validated against the schemas (install it with: npm install -g ajv-cli)")
+        message(STATUS "${VALIDATE_JSON_SKIPPED}")
         add_custom_target(validate_json
-            COMMAND ${CMAKE_COMMAND} -E echo "ajv not found: JSON validation is not available. Please install ajv-cli via: npm install -g ajv-cli."
-            COMMENT "Skipping JSON validation."
+            COMMAND ${CMAKE_COMMAND} -E echo "${VALIDATE_JSON_SKIPPED}"
+            COMMENT "Skipping JSON validation: ajv not found"
+            VERBATIM
         )
     endif()
 endif()
