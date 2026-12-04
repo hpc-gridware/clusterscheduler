@@ -81,6 +81,7 @@
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_utility.h"
 #include "sgeobj/tom/ocs_tom_model.h"
+#include "tom/msg_tom.h"
 
 
 static void gdi_default_exit_func(int i) {
@@ -752,17 +753,22 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
  *
  * @param component_id which program this is
  * @param thread_id which thread of it
- * @param[out] answer_list receives the reason on failure
+ * @param[out] answer_list receives the reason on failure, among them a rejected object model
  * @param is_qmaster_intern_client true for a thread inside qmaster, which
  *        takes the internal path instead of the commlib
- * @return #AE_OK, or #AE_ALREADY_SETUP when this thread was already set up
+ * @return #AE_OK, or #AE_ERROR when the object model is rejected or the environment is incomplete
  */
 ocs::gdi::ErrorValue
 ocs::gdi::ClientBase::setup(ProgName component_id, ThreadName thread_id, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                             bool is_qmaster_intern_client) {
    DENTER(TOP_LAYER);
 
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   // no client and no thread of a daemon can work without the object model; the caller outputs the reason
+   if (std::string reason; !ocs::tom::install_model(ocs::tom::gcs_model(), &reason)) {
+      answer_list_add_sprintf(answer_list, STATUS_ESEMANTIC, ANSWER_QUALITY_CRITICAL, MSG_TOM_MODELREJECTED_S,
+                              reason.c_str());
+      DRETURN(AE_ERROR);
+   }
    component_set_component_id(component_id);
    component_set_qmaster_internal(is_qmaster_intern_client);
    component_set_thread_name(to_cstr(thread_id) ? to_cstr(thread_id) : to_cstr(component_id));

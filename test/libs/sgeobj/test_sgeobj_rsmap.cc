@@ -37,6 +37,7 @@
 #include "tom/ocs_ElementCore.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 
 /**
  * @brief Return the text of the first answer-list element.
@@ -458,7 +459,7 @@ test_debit_check_mode() {
  * @return 0 if all checks pass, 1 otherwise, 2 on a usage error
  */
 int main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    return ocs::module_test::run(argc, argv, {
       {"RSMAP-01", "implicit ids of a resource map with a bare amount (CS-2669)",

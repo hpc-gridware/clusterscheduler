@@ -505,12 +505,15 @@ static void test_merge_and_write() {
  * @brief Run the scenarios
  * @param argc argument count
  * @param argv arguments
- * @return the exit code of the module test framework
+ * @return the exit code of the module test framework, or 1 if the object model of the test is rejected
  */
 int main(int argc, char *argv[]) {
    // the lists here are short; with the threshold at 0 their first lookup builds the table
    ocs::tom::detail::hash_set_min_elems(0);
-   ocs::tom::install_model({st_types, {}});
+   if (std::string reason; !ocs::tom::install_model({st_types, {}}, &reason)) {
+      std::fprintf(stderr, "the object model of the test is rejected: %s\n", reason.c_str());
+      return 1;
+   }
 
    return ocs::module_test::run(argc, argv, {
       {"STATS-01", "hash tables are counted from their build to their release",

@@ -32,6 +32,8 @@
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_RN.h"
 
+#include "ocs_test_model.h"
+
 // ---------------------------------------------------------------------------
 // Test infrastructure
 // ---------------------------------------------------------------------------
@@ -778,9 +780,15 @@ static void test_range_list_move_first_n_ids() {
 
 // ---------------------------------------------------------------------------
 
+/**
+ * @brief Run the checks of the range module
+ * @param argc unused
+ * @param argv unused
+ * @return 0 if every check holds, 1 otherwise
+ */
 int main(int /*argc*/, char * /*argv*/[]) {
    component_set_daemonized(true);   // suppress sge_log stderr output during tests
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    test_range_get_all_ids();
    test_range_set_all_ids();

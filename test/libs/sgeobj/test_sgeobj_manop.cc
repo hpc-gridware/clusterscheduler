@@ -40,6 +40,8 @@
 
 #include "gdi/ocs_gdi_Packet.h"
 
+#include "ocs_test_model.h"
+
 /*
  * CS-2394: managers and operators are the members of the reserved "manager" and
  * "operator" usersets. manop_is_manager()/manop_is_operator() resolve that
@@ -329,8 +331,14 @@ test_reserved_names() {
 
 // ---------------------------------------------------------------------------
 
+/**
+ * @brief Run the checks of the manager and operator module
+ * @param argc unused
+ * @param argv unused
+ * @return 0 if every check holds, 1 otherwise
+ */
 int main(int /*argc*/, char * /*argv*/[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    test_manop_is_manager();
    test_manop_sup_groups();

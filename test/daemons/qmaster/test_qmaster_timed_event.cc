@@ -36,6 +36,8 @@
 
 #include "sge_qmaster_timed_event.h"
 
+#include "ocs_test_model.h"
+
 static int s_fail = 0;
 
 /** @def CHECK
@@ -80,11 +82,17 @@ void job_resend_event_handler(te_event_t /*anEvent*/, monitoring_t * /*monitor*/
    DRETURN_VOID;
 }
 
+/**
+ * @brief Run the checks of the timed event module
+ * @param argc unused
+ * @param argv unused
+ * @return 0 if every check holds, 1 otherwise
+ */
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_sge_qmaster_timed_event");
    component_set_daemonized(true);
    sge_prof_set_enabled(false);
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    te_init();
 
    te_register_event_handler(calendar_event_handler, TYPE_CALENDAR_EVENT);

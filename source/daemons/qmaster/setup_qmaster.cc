@@ -268,13 +268,16 @@ sge_setup_qmaster(char *anArgv[]) {
  *
  * Subsume functions which need to be called immediately after thread
  * startup. This function does make sure that the thread local data
- * structures do contain reasonable values.
+ * structures do contain reasonable values. Exits qmaster with 1 if the
+ * object model is rejected (main() has installed it before daemonizing, so
+ * that happens only if a thread is started without it) or the thread cannot
+ * be set up.
  *
+ * @param prog_id the program, QMASTER
+ * @param thread_id the thread to initialize
  * @param switch_to_admin_user become admin user if set to true
- * @param prog_id see the brief above
- * @param thread_id see the brief above
  *
- * @return success
+ * @return 0
  *
  * @note MT-NOTE: sge_qmaster_thread_init() is MT safe
  *       MT-NOTE:
@@ -296,8 +299,11 @@ sge_qmaster_thread_init(ProgName prog_id, ThreadName thread_id, bool switch_to_a
       ocs::TerminationManager::install_terminate_handler();
    }
 
-   // install the object model the list library takes field names and static descriptors from
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   // install the object model the list library takes field names and static descriptors from; qmaster cannot run
+   // without it, install_model() has logged why it was rejected
+   if (!ocs::tom::install_model(ocs::tom::gcs_model())) {
+      sge_exit(1);
+   }
 
    if (ocs::gdi::ClientBase::setup(prog_id, thread_id, &alp, true) != ocs::gdi::ErrorValue::AE_OK) {
       answer_list_output(&alp);

@@ -69,7 +69,8 @@ namespace ocs::tom {
       std::span<const SubTypeEntry> sub_types;   ///< the sub-type of every list and object field that has one
    };
 
-   bool install_model(const Model &model, std::string *reason = nullptr);
+   // a program that runs on without its model misnames every field and finds no static descriptor (CS-3337)
+   [[nodiscard]] bool install_model(const Model &model, std::string *reason = nullptr);
 
    void uninstall_model() noexcept;
 

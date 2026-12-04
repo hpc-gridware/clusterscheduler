@@ -42,6 +42,8 @@
 #include "msg_qmaster.h"
 #include "sge_utility_qmaster.h"
 
+#include "ocs_test_model.h"
+
 /**
  * @brief Report the result of one check
  * @param number the check's number
@@ -311,7 +313,7 @@ test_replace_sublist() {
  */
 int
 main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    const int failed = test_replace_sublist();
 

@@ -33,6 +33,8 @@
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_utility.h"
 
+#include "ocs_test_model.h"
+
 // ---------------------------------------------------------------------------
 // Test infrastructure
 // ---------------------------------------------------------------------------
@@ -353,8 +355,14 @@ static void test_verify_obj_name() {
 
 // ---------------------------------------------------------------------------
 
+/**
+ * @brief Run the checks of the sgeobj utility functions
+ * @param argc unused
+ * @param argv unused
+ * @return 0 if every check holds, 1 otherwise
+ */
 int main(int /*argc*/, char * /*argv*/[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    test_verify_str_key();
    test_verify_host_name();

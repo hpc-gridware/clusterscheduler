@@ -46,6 +46,8 @@
 #include "uti/sge_unistd.h"
 #include "sgeobj/sge_answer.h"
 
+#include "ocs_test_model.h"
+
 namespace {
 
 /* Small test harness — a compact TEST_ASSERT that logs the failing test's
@@ -683,9 +685,15 @@ test_characteristics_rejected_in_ocs() {
 
 }  /* anonymous namespace */
 
+/**
+ * @brief Run the checks of the flatfile spooling of resource maps
+ * @param argc unused
+ * @param argv unused
+ * @return EXIT_SUCCESS if every check holds; a failed check exits with 1
+ */
 int main(int, char **) {
    DENTER_MAIN(TOP_LAYER, "test_ff_rsmap");
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    /* base grammar - available in both OCS and GCS */
    test_bare_ids();

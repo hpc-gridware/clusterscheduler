@@ -966,7 +966,8 @@ static void usage(int ret) {
  *
  * @param argc number of command line arguments
  * @param argv the command line arguments: options, host, port, component name and component id
- * @return 1 when the status of the endpoint could not be fetched, 0 otherwise; some errors exit with 1
+ * @return 1 when the status of the endpoint could not be fetched, 0 otherwise; some errors, among them a rejected
+ *         object model, exit with 1
  */
 int main(int argc, char *argv[]) {
    char* comp_host          = nullptr;
@@ -1011,7 +1012,10 @@ int main(int argc, char *argv[]) {
 
    component_set_component_id(QPING);
 
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   // install_model() has printed why the model was rejected
+   if (!ocs::tom::install_model(ocs::tom::gcs_model())) {
+      exit(1);
+   }
 
    for (i=1;i<argc;i++) {
       if (argv[i][0] == '-') {

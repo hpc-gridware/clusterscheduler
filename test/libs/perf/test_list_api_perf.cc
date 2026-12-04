@@ -59,6 +59,8 @@
 #include <string>
 #include <vector>
 
+#include "ocs_test_model.h"
+
 #if OCS_PERF_TOM
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
@@ -3666,7 +3668,7 @@ int main(int argc, char *argv[]) {
    }
 
 #if OCS_PERF_TOM
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    std::vector<Form> forms;
    if (typed) {
       forms.push_back(Form::Typed);

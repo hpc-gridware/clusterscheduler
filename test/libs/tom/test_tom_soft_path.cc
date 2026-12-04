@@ -61,6 +61,7 @@
 #include "uti/sge_dstring.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 
 namespace {
 
@@ -84,7 +85,7 @@ namespace {
     */
    int no_sink_child(const char *missing) {
       setenv("OCS_SOFT_PATH_DIR", missing, 1);
-      ocs::tom::install_model(ocs::tom::gcs_model());
+      ocs::module_test::install_gcs_model();
       const int result = ocs::tom::set<TEST_bool>(nullptr, true);
       return result == -1 && access(missing, F_OK) != 0 ? 0 : 1;
    }
@@ -1019,7 +1020,7 @@ int main(int argc, char *argv[]) {
       return no_sink_child(argv[2]);
    }
    self = argv[0];
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    char dir[] = "/tmp/test_tom_soft_path.XXXXXX";
    if (mkdtemp(dir) == nullptr) {
       perror("mkdtemp");

@@ -33,6 +33,7 @@
 #include "spool/ocs_spool_duplicates.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 
 /**
  * @brief Read a list of objects through a filter as a spooling backend does
@@ -162,7 +163,7 @@ test_number_key_and_clear() {
  * @return 0 if every check passed, 1 otherwise
  */
 int main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    return ocs::module_test::run(argc, argv, {
       {"SPD-01", "string key",
        "a spool holding two user sets of the same name",

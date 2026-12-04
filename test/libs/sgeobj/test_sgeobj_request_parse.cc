@@ -44,6 +44,8 @@
 #include "sgeobj/tom/ocs_tom_RESL.h"
 #include "tom/ocs_Element.h"
 
+#include "ocs_test_model.h"
+
 /*
  * A request which carries a parameter list is refused outright on a build without the
  * extensions - centry_rsmap_check_request_params() gates the whole syntax there. So what
@@ -1264,11 +1266,17 @@ test_characteristic_matching() {
    def.reset();
 }
 
+/**
+ * @brief Run the checks of the parsing of resource requests
+ * @param argc unused
+ * @param argv unused
+ * @return 0 if every check holds, 1 otherwise
+ */
 int
 main(int argc, char *argv[]) {
    DENTER_MAIN(TOP_LAYER, "test_sgeobj_request_parse");
 
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    test_splitting();
    test_amount_split();

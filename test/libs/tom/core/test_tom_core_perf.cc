@@ -36,6 +36,8 @@
 #include "tom/ocs_Model.h"
 #include "tom/ocs_Raw.h"
 
+#include "ocs_test_model.h"
+
 /// how often the accessor is called; keeps the test in the range of seconds
 static constexpr uint64_t num_lookups = 1000000000;
 
@@ -185,7 +187,7 @@ measure_template_path() {
  * @return 0, always - this test measures, it does not assert
  */
 int main() {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    auto job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
    job->set<JB_job_number>(job_value);

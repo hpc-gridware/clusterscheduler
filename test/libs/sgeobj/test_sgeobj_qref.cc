@@ -49,6 +49,8 @@
 #include "sgeobj/sge_href.h"
 #include "sgeobj/sge_qref.h"
 
+#include "ocs_test_model.h"
+
 // ---------------------------------------------------------------------------
 // Test infrastructure
 // ---------------------------------------------------------------------------
@@ -351,8 +353,14 @@ static void test_qref_cache_agrees_with_walk() {
 
 // ---------------------------------------------------------------------------
 
+/**
+ * @brief Run the checks of the queue reference module
+ * @param argc unused
+ * @param argv unused
+ * @return 0 if every check holds, 1 otherwise or if the set-up fails
+ */
 int main(int /*argc*/, char * /*argv*/[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    if (!setup_bootstrap()) {
       printf("FAIL - cannot create the throwaway bootstrap environment\n");

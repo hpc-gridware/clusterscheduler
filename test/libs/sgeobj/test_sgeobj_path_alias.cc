@@ -44,6 +44,8 @@
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
 
+#include "ocs_test_model.h"
+
 // ---------------------------------------------------------------------------
 // Test infrastructure
 // ---------------------------------------------------------------------------
@@ -282,8 +284,14 @@ test_long_lines() {
    }
 }
 
+/**
+ * @brief Run the checks of the path alias module
+ * @param argc unused
+ * @param argv unused
+ * @return 0 if every check holds, 1 otherwise or if the set-up fails
+ */
 int main(int /*argc*/, char * /*argv*/[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    const char *tmp = getenv("TMPDIR");
    std::string templ = std::string(tmp != nullptr && *tmp != '\0' ? tmp : "/tmp") + "/test_path_alias.XXXXXX";

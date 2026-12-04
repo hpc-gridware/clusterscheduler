@@ -79,6 +79,8 @@
 #include "spool/berkeleydb/sge_bdb_types.h"
 #include "spool/berkeleydb/sge_spooling_berkeleydb.h"
 
+#include "ocs_test_model.h"
+
 namespace tom = ocs::tom;
 
 namespace {
@@ -785,7 +787,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
    // read the bootstrap while errors still reach stderr
    ocs::Bootstrap::get_ignore_fqdn();
    component_set_daemonized(true);
-   tom::install_model(tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    const std::string db_dir = std::string(scratch) + "/bdb";
    std::error_code error;

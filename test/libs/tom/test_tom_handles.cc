@@ -45,6 +45,7 @@
 #include "tom/ocs_Select.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 
 using namespace ocs::tom;
 
@@ -784,7 +785,7 @@ test_exchange_members() {
  * @return the exit code of the module test framework
  */
 int main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    return ocs::module_test::run(argc, argv, {
       {"HANDLE-01", "pointer-like",
        "a handle is a pointer: it converts, compares and resolves overloads like one",

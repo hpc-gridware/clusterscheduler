@@ -58,6 +58,7 @@
 #include "sgeobj/ocs_PriorityTake.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 
 namespace {
    constexpr uint32_t JOB_ID = 4711;   ///< the job the orders are for
@@ -1104,7 +1105,7 @@ test_running_task_keeps_urgency() {
  */
 int
 main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    return ocs::module_test::run(argc, argv, {
       {"TIXORD-01", "ORT_tickets carries the task tickets (CS-913)",

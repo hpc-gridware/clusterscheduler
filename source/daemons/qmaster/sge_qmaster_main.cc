@@ -37,6 +37,7 @@
  */
 
 #include <csignal>
+#include <cstdio>
 #include <string>
 #include <iostream>
 
@@ -59,6 +60,9 @@
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_conf.h"
+#include "sgeobj/tom/ocs_tom_model.h"
+#include "tom/msg_tom.h"
+#include "tom/ocs_Model.h"
 
 #include "comm/cl_commlib.h"
 
@@ -143,9 +147,10 @@ sge_qmaster_application_status(char **info_message) {
  * NOTE: The main thread must block all signals before any additional thread
  * is created. Failure to do so will ruin signal handling!
  *
- * @param argc number of commandline arguments char* argv[] - commandline arguments
+ * @param argc number of commandline arguments
+ * @param argv commandline arguments
  *
- * @return success
+ * @return success; exits with 1 if the object model is rejected, after printing the reason to stderr
  *
  * @note We check whether 'SGE_ROOT' is set before we daemonize. Once qmaster is
  *       a daemon, we are no longer connected to a terminal and hence can not
@@ -163,6 +168,14 @@ int main(int argc, char *argv[]) {
    uint64_t start_time = sge_get_gmt64();
    monitoring_t monitor;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
+
+   // installed before daemonizing: afterwards stderr is /dev/null, and the message file is not set up yet, so a
+   // rejected model would end qmaster without a trace; the threads install the same model again, which is cheap
+   if (std::string reason; !ocs::tom::install_model(ocs::tom::gcs_model(), &reason)) {
+      fprintf(stderr, MSG_TOM_MODELREJECTED_S, reason.c_str());
+      fprintf(stderr, "\n");
+      sge_exit(1);
+   }
 
 #ifdef WITH_PYTHON_IN_QMASTER
    // @todo: initialize_interpreter() is called within scoped_interpreter(). This function allows to disable signal handling. We need to find out what this means for the qmaster.

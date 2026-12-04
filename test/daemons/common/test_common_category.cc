@@ -51,6 +51,8 @@
 #include "sgeobj/tom/ocs_tom_US.h"
 #include "tom/ocs_Element.h"
 
+#include "ocs_test_model.h"
+
 /** @brief One row of the category test table
  *
  * A category is the set of a job's scheduling-relevant properties, so two jobs
@@ -472,10 +474,16 @@ static int s_fail = 0;
       } \
    } while (0)
 
+/**
+ * @brief Run the checks of the job category module test
+ * @param argc unused
+ * @param argv unused
+ * @return 0 if every check holds, 1 otherwise
+ */
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_common_category");
    component_set_daemonized(true);
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    char label[64];
    int id = 1;

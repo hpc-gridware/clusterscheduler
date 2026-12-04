@@ -42,6 +42,8 @@
 
 #include "sge_complex_schedd.h"
 
+#include "ocs_test_model.h"
+
 static int failures = 0;
 
 static void
@@ -220,11 +222,17 @@ test_string_types_still_use_the_string() {
    off.reset();
 }
 
+/**
+ * @brief Run the checks of the request amount of the scheduler
+ * @param argc unused
+ * @param argv unused
+ * @return 0 if every check holds, 1 otherwise
+ */
 int
 main(int argc, char *argv[]) {
    DENTER_MAIN(TOP_LAYER, "test_sched_request_amount");
 
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    test_numeric_amount_comes_from_doubleval();
    test_string_types_still_use_the_string();

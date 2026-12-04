@@ -43,6 +43,8 @@
 #include "tom/ocs_Element.h"
 #include "sgeobj/sge_answer.h"
 
+#include "ocs_test_model.h"
+
 /** @brief The six filter parts of a resource quota rule, as written in the configuration
  *
  * Each is the text that would appear after `users`, `projects` and so on in a
@@ -129,7 +131,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_sge_resource_quota");
 
    component_set_daemonized(true);
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    // test fixtures: @hgrp1→{host1}, @hgrp2→{host2}; userset1→{user1}, userset2→{@staff}
    auto hgroup_list = ocs::tom::ListPtr<ocs::tom::HGRP>::create("");

@@ -120,6 +120,8 @@
 
 #include <sge_log.h>
 
+#include "ocs_test_model.h"
+
 /** @brief Let the test rewrite an object's delete time
  *
  * Not something the product allows; the test needs it to reach the code that
@@ -197,6 +199,12 @@ static int JOKER_tests(int id);
 /** @brief One test case: takes nothing, returns non-zero on failure */
 typedef int (*func)();
 
+/**
+ * @brief Run the checks of the flatfile spooling, or dump the tokens of the standard input
+ * @param argc the number of arguments
+ * @param argv the arguments; with any argument the test only prints the tokens the scanner reads
+ * @return 0 if every check holds or after the token dump, 1 otherwise
+ */
 int main(int argc, char **argv) {
    DENTER_MAIN(TOP_LAYER, "test_ff_cl");
 
@@ -218,7 +226,7 @@ int main(int argc, char **argv) {
    ocs::Bootstrap::get_ignore_fqdn();
 
    component_set_daemonized(true);
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    int id = 1;
    CHECK(id, "PE: write-read-write round-trip produces identical output",   PE_test()   == 0); id++;

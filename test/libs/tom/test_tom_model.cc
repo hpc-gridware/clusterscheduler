@@ -39,6 +39,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 #include "sgeobj/sge_object.h"
 #include "sgeobj/tom/ocs_tom_all.h"
@@ -47,6 +48,7 @@
 #include "tom/ocs_Model.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 #include "tom/ocs_Types.h"
 
 /**
@@ -384,6 +386,31 @@ namespace {
    /** @brief Two sub-type entries for TA_list */
    const ocs::tom::SubTypeEntry twice_subs[] = {{2, tb_descr}, {2, tb_descr}};
 
+   /** @brief A type XX whose only field number lies in the range of the job type, as a catalog with overlapping
+    *         name ranges would generate it */
+   const ocs::tom::FieldInfo into_job_fields[] = {
+      {JB_owner, "XX_one", ocs::tom::FieldType::String, ocs::tom::Flag::None},
+   };
+   /** @brief The descriptor of type XX */
+   const ocs::tom::FieldDescr into_job_descr[] = {{JB_owner, MT_STRING, 0}, {NoName, MT_END, 0}};
+
+   /**
+    * @brief The model of the Cluster Scheduler with the type XX added, which reaches into the range of JB
+    *
+    * The tables live for the rest of the program, as install_model() requires of every model it is given.
+    *
+    * @return the model
+    */
+   ocs::tom::Model overlapping_gcs_model() {
+      static const auto *types = [] {
+         auto *tables = new std::vector<ocs::tom::TypeTable>(ocs::tom::gcs_model().types.begin(),
+                                                             ocs::tom::gcs_model().types.end());
+         tables->push_back({"XX", into_job_descr, into_job_fields, 1});
+         return tables;
+      }();
+      return {*types, ocs::tom::gcs_model().sub_types};
+   }
+
 } // namespace
 
 /**
@@ -501,13 +528,43 @@ test_static_descriptors() {
 }
 
 /**
+ * @brief A model with overlapping ranges is rejected while no model is installed, and leaves none installed
+ *
+ * This is what a program meets at start when the catalog of the object types
+ * has overlapping name ranges: nothing is installed before, so a half
+ * installed model would show as has_model() or as a lookup that answers. The
+ * rejected index must not be kept either: a second attempt is checked again.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_rejected_at_start() {
+   ocs::tom::uninstall_model();
+   std::string first;
+   std::string second;
+   const bool rejected = !ocs::tom::install_model(overlapping_gcs_model(), &first) &&
+                         !ocs::tom::install_model(overlapping_gcs_model(), &second);
+   CHECK(43, "the model with a type in the range of JB is rejected twice, for the overlap with JB",
+         rejected && first == second && first.find("of type JB") != std::string::npos &&
+         first.find("overlap those of type XX") != std::string::npos);
+   CHECK(44, "after the rejection no model is installed and no lookup answers",
+         !ocs::tom::has_model() && ocs::tom::find_field("JB_job_number") == NoName &&
+         ocs::tom::find_field("XX_one") == NoName && ocs::tom::field_info(JB_owner) == nullptr &&
+         ocs::tom::type_table(JB_job_number) == nullptr);
+   const bool again = ocs::tom::install_model(ocs::tom::gcs_model());
+   CHECK(45, "the model of the Cluster Scheduler installs afterwards",
+         again && ocs::tom::has_model() && ocs::tom::find_field("JB_owner") == JB_owner &&
+         std::strcmp(ocs::tom::field_name(JB_owner), "JB_owner") == 0);
+}
+
+/**
  * @brief Run the scenarios
  * @param argc argument count
  * @param argv arguments
  * @return the exit code of the module test framework
  */
 int main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    return ocs::module_test::run(argc, argv, {
       {"TOM-MODEL-01", "install",
        "the model of the Cluster Scheduler installs, idempotently, and views the generated tables",
@@ -573,5 +630,12 @@ int main(int argc, char *argv[]) {
        "the job type's table and JB with the field's position; nothing for an unknown field or without "
        "the model; the old answers after installing it again",
        {}, {39, 40, 41, 42}, test_static_descriptors},
+      {"TOM-MODEL-12", "rejected at start",
+       "a model with overlapping name ranges is rejected while none is installed and leaves none installed",
+       {"uninstall the model", "install the model of the Cluster Scheduler with a type XX added in the range of JB, "
+        "twice", "ask the lookups", "install the model of the Cluster Scheduler"},
+       "both installs fail for the overlap of JB and XX; no model is installed and nothing is found; the model "
+       "installs afterwards",
+       {}, {43, 44, 45}, test_rejected_at_start},
    });
 }

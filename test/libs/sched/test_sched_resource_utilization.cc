@@ -55,6 +55,8 @@
 #include "sge_qeti.h"
 #include "sge_select_queue.h"
 
+#include "ocs_test_model.h"
+
 // the empty handles a typed caller passes where the old interface took nullptr: a nullptr literal next to a handle
 // would fit both the typed form and its transitional overload (N-X-2)
 static const ocs::tom::ConstElement<ocs::tom::EH> no_host;
@@ -333,7 +335,7 @@ static int test_binding_release();
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_resource_utilization");
    component_set_daemonized(true);
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    int id = 1;
 

@@ -168,6 +168,8 @@ unsigned long sge_execd_application_status(char **info_message) {
  *
  * Sets the daemon up, registers it at qmaster, reads the spooled jobs into the
  * job list of the data store and runs the dispatcher until the daemon shall exit.
+ * A rejected object model ends it at once with exit state 1; the reason goes to
+ * stderr, which is still the terminal then.
  *
  * @param argc the number of command line arguments, unused
  * @param argv the command line arguments
@@ -185,7 +187,10 @@ int main(int argc, char **argv) {
    int execd_exit_state = 0;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
 
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   // execd cannot run without the object model; install_model() has logged why it was rejected
+   if (!ocs::tom::install_model(ocs::tom::gcs_model())) {
+      sge_exit(1);
+   }
 
 #if defined(LINUX)
    gen_procList ();

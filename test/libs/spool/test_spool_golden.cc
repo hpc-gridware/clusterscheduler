@@ -98,6 +98,8 @@
 #include "spool/flatfile/sge_flatfile.h"
 #include "spool/flatfile/sge_flatfile_obj.h"
 
+#include "ocs_test_model.h"
+
 namespace tom = ocs::tom;
 
 namespace {
@@ -2186,7 +2188,7 @@ int main(int argc, char *argv[]) {
    // read the bootstrap while errors still reach stderr
    ocs::Bootstrap::get_ignore_fqdn();
    component_set_daemonized(true);
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    for (const ObjectCase &c : object_cases()) {
       run_object_case(c);

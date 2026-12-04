@@ -36,6 +36,7 @@
 #include "tom/ocs_Element.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 
 /**
  * @brief Return the text of the first answer-list element.
@@ -351,7 +352,7 @@ test_parse_task_concurrency() {
  * @return 0 if all checks pass, 1 otherwise, 2 on a usage error
  */
 int main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    return ocs::module_test::run(argc, argv, {
       {"ULONG-01", "date/time parsing at the buffer boundary (CS-2349)",

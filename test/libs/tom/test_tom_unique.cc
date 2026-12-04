@@ -42,6 +42,7 @@
 #include "tom/detail/ocs_ListP.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 #include "tom/ocs_Types.h"
 
 using namespace ocs::tom;
@@ -309,7 +310,7 @@ test_lookup() {
       for (std::size_t t = 0; t < threw.size(); t++) {
          threads.emplace_back([&, t] {
             // the field names of the message come from the object model, which is process-wide
-            ocs::tom::install_model(ocs::tom::gcs_model());
+            ocs::module_test::install_gcs_model();
             for (int i = 0; i < 2; i++) {
                threw[t] += throws_duplicate([&] { static_cast<void>(typed.find_first<JAT_task_number>(2u)); },
                                             "JAT_task_number", "2", "tasks") ? 1 : 0;
@@ -420,8 +421,14 @@ test_valid_after_throw() {
 #endif
 }
 
+/**
+ * @brief Run the scenarios
+ * @param argc argument count
+ * @param argv arguments
+ * @return the exit code of the module test framework
+ */
 int main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    return ocs::module_test::run(argc, argv, {
       {"UNIQUE-01", "debug checks",
        "a debug build catches a duplicate key in a unique field where it is created",

@@ -61,6 +61,8 @@
 #include "sgeobj/tom/ocs_tom_JTIX.h"
 #include "sgeobj/tom/ocs_tom_JUR.h"
 
+#include "ocs_test_model.h"
+
 // ---------------------------------------------------------------------------
 // Test infrastructure
 // ---------------------------------------------------------------------------
@@ -418,7 +420,7 @@ test_failed_rename_is_reported() {
  * @return 0 when every check passed, 1 otherwise
  */
 int main(int /*argc*/, char * /*argv*/[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    // one task per file, so the tasks are spooled in task files of their own
    setenv("SGE_MAX_TASKS_PER_FILE", "1", 1);

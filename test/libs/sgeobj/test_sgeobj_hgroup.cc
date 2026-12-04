@@ -55,6 +55,8 @@
 #include "sgeobj/tom/ocs_tom_EH.h"
 #include "tom/ocs_ElementCore.h"
 
+#include "ocs_test_model.h"
+
 /*
  * CS-2438: admin and submit hosts become the members of the reserved host groups
  * "@admin_hosts" and "@submit_hosts"; "@exec_hosts" mirrors the execution host
@@ -1568,8 +1570,14 @@ test_find_all_referencees() {
 
 // ---------------------------------------------------------------------------
 
+/**
+ * @brief Run the checks of the host group module
+ * @param argc unused
+ * @param argv unused
+ * @return 0 if every check holds, 1 otherwise or if the set-up fails
+ */
 int main(int /*argc*/, char * /*argv*/[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    test_is_reserved();
    test_is_system_maintained();

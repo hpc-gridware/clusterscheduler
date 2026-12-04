@@ -58,6 +58,8 @@
 #include "tom/ocs_Model.h"
 #include "tom/ocs_Raw.h"
 
+#include "ocs_test_model.h"
+
 static int s_fail = 0;
 
 /** @def CHECK
@@ -91,7 +93,7 @@ static int s_fail = 0;
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_spool_utilities");
    component_set_daemonized(true);
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    int id = 1;
    ocs::tom::ListPtr<ocs::tom::AN> alp;

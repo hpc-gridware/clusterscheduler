@@ -62,6 +62,8 @@
 
 #include "sge_select_queue.h"
 
+#include "ocs_test_model.h"
+
 static int failures = 0;
 
 /**
@@ -433,7 +435,7 @@ test_validate_requestable_consumable_default() {
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_sched_default_request");
 
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    test_default_request_leaves_centry_untouched();
    test_implicit_slots_request_in_assignment();

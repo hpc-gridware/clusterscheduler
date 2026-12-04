@@ -38,6 +38,8 @@
 #include "sgeobj/ocs_DataStore.h"
 #include "tom/ocs_Element.h"
 
+#include "ocs_test_model.h"
+
 /** @name The size of the fine-grained-locking benchmark
  *
  * The point is contention, so the numbers are large on purpose: 32 threads
@@ -183,7 +185,7 @@ void simulate_project_update(const char *host) {
 void *thread1(void * /* data */) {
    DENTER(TOP_LAYER);
 
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    while (true) {
       pthread_mutex_lock(&request_mtx);
@@ -298,7 +300,7 @@ int main(int argc, char *argv[]) {
    bool ret = true;
  
    // init required modules 
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    // create some pseudo requests
    srand(time(nullptr));

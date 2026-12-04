@@ -47,6 +47,8 @@
 #include "spool/flatfile/sge_flatfile.h"
 #include "spool/flatfile/sge_flatfile_obj.h"
 
+#include "ocs_test_model.h"
+
 static int s_fail = 0;
 
 #define CHECK(id, label, expr) \
@@ -140,7 +142,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    ocs::Bootstrap::get_ignore_fqdn();
 
    component_set_daemonized(true);
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    int id = 1;
    char broken[64];

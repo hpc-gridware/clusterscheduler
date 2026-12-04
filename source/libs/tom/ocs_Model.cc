@@ -263,12 +263,18 @@ namespace ocs::tom {
     * hold them. An index built once is reused when the same model is
     * installed again.
     *
+    * Every caller must check the result: a program without its model misnames
+    * every field and finds no static descriptor. A daemon stops at start-up, a
+    * client or a library reports the reason the way it reports other errors.
+    * A rejected model leaves nothing behind: the installed model stays as it
+    * was (none, if there was none), and the rejected index is not kept, so a
+    * second attempt is checked again.
+    *
     * @param model the model, whose tables must live for the rest of the program
-    * @param[out] reason if not nullptr, receives the violated rule when the model is rejected; left as it is
-    *             when the model is installed. For the module test, which checks that each inconsistent model
-    *             is rejected for the rule it breaks.
+    * @param[out] reason if not nullptr, receives the violated rule when the model is rejected, and the caller
+    *             reports it; left as it is when the model is installed
     * @return true if the model is installed; false if it is not consistent (see build_index()), in which case the
-    *         violated rule is logged as critical and the installed model is left as it was
+    *         installed model is left as it was and the violated rule is logged as critical if @p reason is nullptr
     * @throw std::bad_alloc if memory for the indexes is exhausted
     */
    bool install_model(const Model &model, std::string *reason) {
@@ -291,9 +297,10 @@ namespace ocs::tom {
          std::string rule;
          index = build_index(model, rule);
          if (index == nullptr) {
-            CRITICAL(MSG_TOM_MODELREJECTED_S, rule.c_str());
             if (reason != nullptr) {
                *reason = rule;
+            } else {
+               CRITICAL(MSG_TOM_MODELREJECTED_S, rule.c_str());
             }
             return false;
          }

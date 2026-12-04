@@ -29,7 +29,8 @@
  * model (tom/ocs_Model.h), so such a test installs a model of its types at
  * start: install_test_model() builds the field tables from the descriptors and
  * the name tables and installs them. The model replaces the field name space
- * that these tests bound with lInit() before.
+ * that these tests bound with lInit() before. A test of the generated types
+ * installs the model of the Cluster Scheduler with install_gcs_model().
  */
 
 #include <cstddef>
@@ -43,6 +44,7 @@
 #include "tom/ocs_Types.h"
 #include "tom/ocs_FieldTraits.h"
 #include "tom/ocs_Model.h"
+#include "sgeobj/tom/ocs_tom_model.h"
 #include "ocs_test_listdef.h"
 
 namespace ocs::module_test {
@@ -111,6 +113,21 @@ namespace ocs::module_test {
          std::abort();
       }
       return installed;
+   }
+
+   /**
+    * @brief Install the object model of the Cluster Scheduler for a module test
+    *
+    * A rejected model is reported on stderr and ends the test with abort():
+    * a test that went on without its model would misname every field.
+    *
+    * @return nothing; a rejected model does not return
+    */
+   inline void install_gcs_model() {
+      if (std::string reason; !ocs::tom::install_model(ocs::tom::gcs_model(), &reason)) {
+         std::fprintf(stderr, "the object model of the Cluster Scheduler is rejected: %s\n", reason.c_str());
+         std::abort();
+      }
    }
 
 } // namespace ocs::module_test

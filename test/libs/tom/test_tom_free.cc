@@ -57,6 +57,7 @@
 #include "tom/ocs_Raw.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 
 namespace {
 
@@ -1219,7 +1220,7 @@ test_member_list_forms() {
  * @return the exit code of the module test framework
  */
 int main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    return ocs::module_test::run(argc, argv, {
       {"FREE-01", "find all", "find_first<F> with an iterator and find_next<F> walk every element with a key",
        {"walk every element with a repeated key, for every key type, below and above the hash threshold"},

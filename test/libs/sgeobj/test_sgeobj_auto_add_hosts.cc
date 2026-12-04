@@ -46,6 +46,8 @@
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/ocs_AutoAddHosts.h"
 
+#include "ocs_test_model.h"
+
 static int s_fail = 0;
 static char s_sge_root[128];
 
@@ -270,9 +272,15 @@ test_default_domain() {
          !matches("server-00", fqdn, ip));
 }
 
+/**
+ * @brief Run the host matching checks for one host name resolution mode
+ * @param argc the number of arguments
+ * @param argv the arguments; argv[1] is the mode: plain, ignore_fqdn or default_domain
+ * @return 0 if every check holds, 1 otherwise or on a usage error
+ */
 int
 main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    const char *mode = argc > 1 ? argv[1] : "";
    bool ignore_fqdn = false;

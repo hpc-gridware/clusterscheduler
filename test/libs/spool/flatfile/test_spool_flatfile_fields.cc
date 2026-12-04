@@ -64,6 +64,8 @@
 #include "spool/flatfile/sge_flatfile_obj.h"
 #include "spool/flatfile/ocs_spool_json.h"
 
+#include "ocs_test_model.h"
+
 static int failures = 0;
 
 /**
@@ -579,7 +581,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_spool_flatfile_fields");
 
    component_set_daemonized(true);
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    test_sconf_load_formula_validated_as_stored();
    test_write_unrenderable_field();

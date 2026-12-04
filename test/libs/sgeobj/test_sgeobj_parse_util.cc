@@ -67,6 +67,7 @@
 #include "uti/sge_time.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 
 /**
  * @brief Are two strings set and equal?
@@ -790,7 +791,7 @@ static void test_bitfield_parse_threads() {
  * @return 0 if all checks pass, 1 otherwise, 2 on a usage error
  */
 int main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    return ocs::module_test::run(argc, argv, {
       {"PARSE-01", "parsing words into a list by an interpretation rule",

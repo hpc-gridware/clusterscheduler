@@ -37,6 +37,8 @@
 
 #include "sort_hosts.h"
 
+#include "ocs_test_model.h"
+
 // ---------------------------------------------------------------------------
 // Test infrastructure
 // ---------------------------------------------------------------------------
@@ -225,7 +227,7 @@ static void test_scaled_mixed_load(const ocs::tom::ConstElement<ocs::tom::EH> ho
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_sched_load_formula");
 
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    // build a single-entry complex with num_proc = 4
    auto centry_list = ocs::tom::ListPtr<ocs::tom::CE>::create("");

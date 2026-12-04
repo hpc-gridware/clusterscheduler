@@ -29,6 +29,7 @@
 #include "tom/ocs_Element.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 
 // ---------------------------------------------------------------------------
 
@@ -127,7 +128,7 @@ test_deep_copy() {
  */
 int
 main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    return ocs::module_test::run(argc, argv, {
       {"PRIODATA-01", "a missing sub-object reads 0 (CS-913)",

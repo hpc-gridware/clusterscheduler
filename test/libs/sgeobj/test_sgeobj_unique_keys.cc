@@ -55,6 +55,7 @@
 #include "tom/ocs_ElementCore.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 #include "sgeobj/sge_answer.h"
 
 /**
@@ -635,7 +636,7 @@ test_inventory() {
  * @return 0 if every check passed, 1 otherwise
  */
 int main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    // the parsers run with the debug check of N-H-18 armed: they must not hold a repeated key even for a moment; the
    // cases that build such lists on purpose suspend the check themselves
    return ocs::module_test::run(argc, argv, {

@@ -42,6 +42,7 @@
 #include "tom/ocs_Model.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 #include "tom/ocs_Types.h"
 
 using ocs::tom::FieldTraits;
@@ -167,8 +168,14 @@ test_host() {
    CHECK(9, "a host name is handed on as the same C string", name == lower.c_str());
 }
 
+/**
+ * @brief Run the scenarios
+ * @param argc argument count
+ * @param argv arguments
+ * @return the exit code of the module test framework
+ */
 int main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    return ocs::module_test::run(argc, argv, {
       {"TRAITS-01", "every type",
        "the object types of the model hold disjoint ranges of field numbers in ascending order",

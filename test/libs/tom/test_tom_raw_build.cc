@@ -49,6 +49,7 @@
 #include "tom/ocs_Descr.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 
 namespace {
 
@@ -741,7 +742,7 @@ namespace typed_select {
  * @return the exit code of the module test framework
  */
 int main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    return ocs::module_test::run(argc, argv, {
       {"RAW-BUILD-01", "where_compare",
        "where_compare() builds the single comparison lWhere() built for every value type and operator",

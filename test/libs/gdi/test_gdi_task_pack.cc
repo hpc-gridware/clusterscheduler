@@ -52,6 +52,8 @@
 #include "gdi/ocs_gdi_Packet.h"
 #include "gdi/ocs_gdi_Task.h"
 
+#include "ocs_test_model.h"
+
 static int s_fail = 0;
 
 /** @def CHECK
@@ -297,7 +299,7 @@ main(int /*argc*/, char * /*argv*/[]) {
    // suppress sge_log stderr output emitted by functions under test
    component_set_daemonized(true);
 
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    test_pack_task_bytes();
    test_select_pack_bytes();

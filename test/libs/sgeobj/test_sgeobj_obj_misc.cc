@@ -45,6 +45,8 @@
 #include "tom/ocs_Raw.h"
 #include "uti/sge.h"
 
+#include "ocs_test_model.h"
+
 // ---------------------------------------------------------------------------
 // Test infrastructure
 // ---------------------------------------------------------------------------
@@ -216,7 +218,7 @@ test_resolve_hostname() {
  * @return 0 if every check passed, 1 otherwise
  */
 int main(int /*argc*/, char * /*argv*/[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    test_host_list_locate();
    test_free_master_lists();

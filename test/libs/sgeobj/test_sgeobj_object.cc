@@ -65,6 +65,8 @@
 #include "tom/ocs_Select.h"
 #include "tom/ocs_SelectCore.h"
 
+#include "ocs_test_model.h"
+
 // ---------------------------------------------------------------------------
 // Test infrastructure
 // ---------------------------------------------------------------------------
@@ -1192,7 +1194,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    // suppress sge_log stderr output emitted by functions under test
    component_set_daemonized(true);
 
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    auto queue = ocs::tom::ElementPtr<ocs::tom::QU>::create();
    auto st_list = ocs::tom::ListPtr<ocs::tom::ST>::create("st_list");

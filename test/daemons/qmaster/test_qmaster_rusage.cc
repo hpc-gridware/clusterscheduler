@@ -42,6 +42,8 @@
 
 #include "basis_types.h"
 
+#include "ocs_test_model.h"
+
 // usage of the master task and of each of the two pe tasks. The values are kept
 // apart so a wrong sum is recognisable in the failure output.
 #define WALLCLOCK_MASTER 100.0
@@ -148,11 +150,17 @@ check_value(const char *test, const char *attribute, double is, double should) {
    return 0;
 }
 
+/**
+ * @brief Run the checks of the usage aggregation of the accounting records
+ * @param argc unused
+ * @param argv unused
+ * @return the number of failed checks
+ */
 int
 main(int argc, char *argv[]) {
    int failed = 0;
 
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    // The usage of the pe tasks of a job with accounting_summary has to be
    // aggregated into the master task's record - but wallclock is elapsed time

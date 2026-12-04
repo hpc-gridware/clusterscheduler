@@ -42,6 +42,8 @@
 
 #include "sge_complex_schedd.h"
 
+#include "ocs_test_model.h"
+
 static int failures = 0;
 
 /**
@@ -144,7 +146,7 @@ test_queue_attribute_without_value() {
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_sched_complex_schedd");
 
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    test_queue_attribute_without_value();
 

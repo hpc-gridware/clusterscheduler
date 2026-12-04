@@ -53,6 +53,8 @@
 #include "sgeobj/tom/ocs_tom_CE.h"
 #include "sgeobj/tom/ocs_tom_UA.h"
 
+#include "ocs_test_model.h"
+
 static int s_fail = 0;
 
 /** @def CHECK
@@ -351,10 +353,16 @@ static void check_long_usage_weight_list(int *id) {
    (*id)++;
 }
 
+/**
+ * @brief Run the checks of the scheduler configuration module
+ * @param argc unused
+ * @param argv unused
+ * @return 0 if every check holds, 1 otherwise
+ */
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_sgeobj_schedd_conf");
    component_set_daemonized(true);
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    int id = 1;
 

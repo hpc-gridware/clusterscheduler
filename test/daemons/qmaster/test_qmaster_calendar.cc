@@ -42,6 +42,8 @@
 #include "msg_common.h"
 #include "sgeobj/sge_answer.h"
 
+#include "ocs_test_model.h"
+
 /** @brief One calendar definition to parse and check */
 typedef struct {
    const char *year_cal;    ///< year calendar definition
@@ -524,10 +526,16 @@ static int s_fail = 0;
       } \
    } while (0)
 
+/**
+ * @brief Run the checks of the calendar module test
+ * @param argc unused
+ * @param argv unused
+ * @return 0 if every check holds, 1 otherwise
+ */
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_qmaster_calendar");
    component_set_daemonized(true);
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    char label[256];
    int id = 1;

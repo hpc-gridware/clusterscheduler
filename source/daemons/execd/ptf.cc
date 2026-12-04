@@ -1506,11 +1506,14 @@ ptf_get_usage(ocs::tom::ListPtr<ocs::tom::JB> &job_usage_list) {
 
 
 /** @brief Initialize the Priority Translation Facility: the PTF's job list and the data collector
- * @return 0 on success, -1 if the data collector could not be started
+ * @return 0 on success, -1 if the object model was rejected (install_model() has logged why) or the data
+ *         collector could not be started
  */
 int ptf_init() {
    DENTER(TOP_LAYER);
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   if (!ocs::tom::install_model(ocs::tom::gcs_model())) {
+      DRETURN(-1);
+   }
 
    ptf_jobs = ocs::tom::ListPtr<ocs::tom::JL>::create("ptf_job_list").release();
 

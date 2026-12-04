@@ -32,6 +32,7 @@
 #include "tom/ocs_Element.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 
 static const std::string error_text = "the error";
 static const std::string warning_text = "the warning";
@@ -113,7 +114,7 @@ test_copies() {
  * @return 0 if every check passed, 1 otherwise
  */
 int main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    return ocs::module_test::run(argc, argv, {
       {"ANSEXC-01", "message",
        "the exception takes the list and its message is the text of the last error entry",

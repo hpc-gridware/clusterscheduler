@@ -88,7 +88,7 @@ static int init_framework(const char *method, const char *shlib,
 
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
 
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   // main() has installed the object model
    /* create spooling context; the spooling loader creates it as SPC, the default context takes it over */
    const auto spooling_context = ocs::tom::Element<ocs::tom::SPC>::from_typed(
       spool_create_dynamic_context(&answer_list, method, shlib, libargs));
@@ -111,6 +111,14 @@ static int init_framework(const char *method, const char *shlib,
    DRETURN(ret);
 }
 
+/**
+ * @brief spoolinit - print the spooling method, or initialize and maintain the spooled data of a method
+ *
+ * @param argc the number of command line arguments
+ * @param argv the command line arguments: "method", or method, shared library, library arguments, command
+ *        (init, history, backup, purge, vacuum, info) and the argument of the command
+ * @return EXIT_SUCCESS, or EXIT_FAILURE on a usage error, a rejected object model or a failed spooling operation
+ */
 int main(int argc, char *argv[]) {
    DENTER_MAIN(TOP_LAYER, "spoolinit");
    int ret = EXIT_SUCCESS;
@@ -120,7 +128,10 @@ int main(int argc, char *argv[]) {
    ocs::TerminationManager::install_terminate_handler();
 
    log_state_set_log_level(LOG_WARNING);
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   // install_model() has printed why the model was rejected
+   if (!ocs::tom::install_model(ocs::tom::gcs_model())) {
+      DRETURN(EXIT_FAILURE);
+   }
 
    if (argc < 2) {
       usage(argv[0]);

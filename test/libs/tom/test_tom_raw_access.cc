@@ -54,6 +54,7 @@
 #include "tom/ocs_Raw.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 
 // the non-owning raw handles are made implicitly from the matching pointer and typed handle, never with a loss
 // of const; the owners stay explicit (RAW-ACC-07)
@@ -681,7 +682,7 @@ test_handle_arguments() {
  * @return the exit code of the module test framework
  */
 int main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    return ocs::module_test::run(argc, argv, {
       {"RAW-ACC-01", "plain fields",
        "every plain field type reads and writes through the free accessor, the raw handle and the typed run-time "

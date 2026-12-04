@@ -45,6 +45,7 @@
 #include "tom/ocs_List.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 
 using ocs::tom::ConstElement;
 using ocs::tom::Element;
@@ -190,7 +191,7 @@ namespace {
  * @return the exit code of the module test framework
  */
 int main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    return ocs::module_test::run(argc, argv, {
       {"OPS-ATOM-01", "round trip", "get_atomic<F>() and set_atomic<F>() share the slot with get<F>() and set<F>()",
        {"write atomically and read with both getters, read what the ordinary setter wrote, look the element up"},

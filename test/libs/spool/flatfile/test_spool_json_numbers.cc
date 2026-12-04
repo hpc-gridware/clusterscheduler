@@ -46,6 +46,8 @@
 #include "spool/sge_spooling_utilities.h"
 #include "spool/flatfile/ocs_spool_json.h"
 
+#include "ocs_test_model.h"
+
 static int s_fail = 0;
 
 #define CHECK(id, label, expr) \
@@ -108,7 +110,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
 
    ocs::Bootstrap::get_ignore_fqdn();
    component_set_daemonized(true);
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    spooling_field *fields = spool_get_fields_to_spool(&alp, ocs::tom::TEST::descriptor.e, &spool_config_instr);

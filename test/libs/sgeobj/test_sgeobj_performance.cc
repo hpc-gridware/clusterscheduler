@@ -42,6 +42,8 @@
 
 #include <sge_log.h>
 
+#include "ocs_test_model.h"
+
 /*
  * @todo: make it a C++ program
  *    - make the random array a class, e.g. derived from std::list
@@ -259,12 +261,18 @@ delete_jobs() {
    return ret;
 }
 
+/**
+ * @brief Measure creating, updating and deleting jobs
+ * @param argc the number of arguments
+ * @param argv the arguments; argv[1], if given, is the number of jobs
+ * @return EXIT_SUCCESS, or EXIT_FAILURE if a step fails
+ */
 int main(int argc, const char *argv[]) {
    if (argc > 1) {
       num_jobs = atoi(argv[1]);
    }
 
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    printf("Testing with %d jobs\n", num_jobs);
 

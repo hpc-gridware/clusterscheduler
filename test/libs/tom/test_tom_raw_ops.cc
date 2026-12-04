@@ -74,6 +74,7 @@
 #include "tom/ocs_Descr.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 
 namespace {
 
@@ -2627,7 +2628,7 @@ test_walk() {
  * @return the exit code of the module test framework
  */
 int main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    return ocs::module_test::run(argc, argv, {
       {"RAW-OPS-01", "owners",
        "RawElementPtr and RawListPtr create, read through, copy, release, reset and move; no descriptor is refused",

@@ -43,6 +43,7 @@
 #include "evm/ocs_EventPayload.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 
 namespace {
    /**
@@ -200,7 +201,7 @@ test_jatask_mod_queue_tickets() {
  */
 int
 main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    return ocs::module_test::run(argc, argv, {
       {"EVPAY-01", "the job modify payload leaves out tasks and urgency (CS-913)",

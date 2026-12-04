@@ -51,6 +51,7 @@
 #include "mir/sge_job_mirror.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 
 // event clients outside the source tree (the python bridge, gcs-qmon) take the event numbers from the enum: the
 // priority data events follow the other job events, the events after them moved up by two
@@ -691,7 +692,7 @@ test_queue_tickets_other_order() {
  */
 int
 main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    ocs::DataStore::select_active_ds(ocs::DataStore::Id::GLOBAL);
 
    const int ret = ocs::module_test::run(argc, argv, {

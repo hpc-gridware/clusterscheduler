@@ -45,6 +45,8 @@
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
 
+#include "ocs_test_model.h"
+
 // ---------------------------------------------------------------------------
 // Test infrastructure
 // ---------------------------------------------------------------------------
@@ -181,7 +183,7 @@ test_slots_limit() {
  * @return 0 when every check passed, 1 otherwise
  */
 int main(int /*argc*/, char * /*argv*/[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    test_purge_default_entry();
    test_slots_limit();

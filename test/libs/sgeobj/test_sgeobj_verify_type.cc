@@ -37,6 +37,8 @@
 #include "tom/ocs_ElementCore.h"
 #include "tom/ocs_Raw.h"
 
+#include "ocs_test_model.h"
+
 // ---------------------------------------------------------------------------
 // Test infrastructure
 // ---------------------------------------------------------------------------
@@ -247,7 +249,7 @@ test_client_shapes() {
  * @return 0 when every check passed, 1 otherwise
  */
 int main(int /*argc*/, char * /*argv*/[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    test_verify_type();
    test_client_shapes();

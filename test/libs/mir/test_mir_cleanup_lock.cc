@@ -43,6 +43,8 @@
 
 #include "mir/ocs_MirrorDataStore.h"
 
+#include "ocs_test_model.h"
+
 namespace {
    /** @brief A mirror whose data store is secured by a mutex of its own, like the client side store */
    class TestMirror : public ocs::MirrorDataStore {
@@ -123,7 +125,7 @@ namespace {
  */
 int main() {
    DENTER_MAIN(TOP_LAYER, "test_mir_cleanup_lock");
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    ocs::DataStore::select_active_ds(ocs::DataStore::GLOBAL);
 
    int ret = EXIT_SUCCESS;

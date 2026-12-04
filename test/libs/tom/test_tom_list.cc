@@ -43,6 +43,7 @@
 #include "tom/ocs_Raw.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_model.h"
 #include "tom/ocs_Types.h"
 
 using namespace ocs::tom;
@@ -764,8 +765,14 @@ test_find_by_condition() {
          seen == std::vector<std::uint32_t>({1, 3, 3, 1, 1, 0}));
 }
 
+/**
+ * @brief Run the scenarios
+ * @param argc argument count
+ * @param argv arguments
+ * @return the exit code of the module test framework
+ */
 int main(int argc, char *argv[]) {
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
    return ocs::module_test::run(argc, argv, {
       {"LIST-01", "ranges and lookups",
        "a typed list iterates and looks up like the old interface",

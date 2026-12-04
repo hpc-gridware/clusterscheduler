@@ -45,6 +45,8 @@
 #include "sgeobj/tom/ocs_tom_PR.h"
 #include "sgeobj/tom/ocs_tom_UU.h"
 
+#include "ocs_test_model.h"
+
 /* CS-1239 step 10: pure-function unit tests for the usage primitives the
  * worker-thread booking helper (sge_book_finished_job_usage) and the TET
  * decay handler stand on. We test ocs::Usage::sum_usage and
@@ -328,12 +330,18 @@ test_decay_over_interval(int *id) {
 
 /* main ------------------------------------------------------------------- */
 
+/**
+ * @brief Run the checks of the usage module
+ * @param argc unused
+ * @param argv unused
+ * @return the number of failed checks
+ */
 int
 main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_sgeobj_usage");
    component_set_daemonized(true);
    sge_prof_set_enabled(false);
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    int id = 1;
    test_sum_usage_user_only(&id);
