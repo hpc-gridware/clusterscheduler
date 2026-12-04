@@ -214,6 +214,36 @@ ocs_mail_write_all(const int fd, const char *data, size_t size) {
 }
 
 /**
+ * @brief Kill the mailer and everything it started, then reap the mailer
+ *
+ * Called in the intermediate mail child when the mailer's time is up or waiting for it failed. The
+ * mailer runs in a process group of its own (CS-3346), so a mailer script that started e.g. sendmail
+ * is stopped together with it: killing only the mailer would leave its children running. The group is
+ * killed before the mailer is reaped, so that its pid, which is also the group id, cannot have been
+ * reused. Should the group not exist because setpgid() failed in both processes, the mailer alone is
+ * killed. A mailer that has finished just when its time was up is only reaped: what it left running in the
+ * background, e.g. a sendmail delivering the message, is not killed. Only async-signal-safe calls: kill(),
+ * alarm() and waitpid().
+ *
+ * @param pid the pid of the mailer, also the id of its process group
+ * @return nothing
+ */
+static void
+ocs_mail_kill_mailer(const pid_t pid) {
+   // the alarm handler re-arms the alarm; a late one only makes waitpid() return EINTR, which is repeated
+   alarm(0);
+   if (waitpid(pid, nullptr, WNOHANG) == pid) {
+      return;
+   }
+   if (kill(-pid, SIGKILL) != 0) {
+      kill(pid, SIGKILL);
+   }
+   while (waitpid(pid, nullptr, 0) == -1 && errno == EINTR) {
+      // interrupted by another signal, wait again
+   }
+}
+
+/**
  * @brief Log a failed mailer start that a mail child reported
  *
  * @param mailer the configured mailer
@@ -258,7 +288,8 @@ ocs_mail_log_child_status(const char *mailer, const ocs_mail_child_status &statu
  * across exec(). The mailer is forked with all dispositions at `SIG_DFL` and nothing blocked. Then the
  * intermediate child ignores `SIGPIPE`, so that a mailer that exits early makes the write fail, and
  * arms an alarm of ocs_mail_set_timeout() seconds (60 by default) that covers writing the message and
- * waiting for the mailer; when it fires, the mailer is killed.
+ * waiting for the mailer; when it fires, the mailer is killed together with the processes it started:
+ * the mailer runs in a process group of its own (CS-3346).
  *
  * Declared in mail.h for the module test test_common_mail; the daemons call mail_to_users().
  *
@@ -343,6 +374,9 @@ sge_send_mail(const char *mailer, const int mailer_has_subj_line, const char *us
    if (!pid) {
       // mailer child: the signal state is the reset one of the intermediate child, the status pipe is
       // closed by a successful exec()
+      // a process group of its own, so that the timeout also kills what the mailer starts (CS-3346); set
+      // here and in the intermediate child, whichever runs first, and a failure leaves only the mailer to kill
+      setpgid(0, 0);
       if (dup2(pipefds[0], 0) < 0) {
          ocs_mail_child_fail(status_fds[1], OCS_MAIL_CHILD_NODUP, errno);
       }
@@ -356,6 +390,9 @@ sge_send_mail(const char *mailer, const int mailer_has_subj_line, const char *us
       }
       ocs_mail_child_fail(status_fds[1], OCS_MAIL_CHILD_NOEXEC, errno);
    }
+
+   // see the mailer child: the group must exist before the intermediate child may have to kill it
+   setpgid(pid, pid);
 
    // the mailer's time starts now: the alarm interrupts writing the message and waiting for the mailer
    struct sigaction alarm_action {};
@@ -376,7 +413,7 @@ sge_send_mail(const char *mailer, const int mailer_has_subj_line, const char *us
                         ocs_mail_write_all(pipefds[1], "\n", 1);
    const bool closed = close(pipefds[1]) == 0;
    if (ocs_mail_time_is_up) {
-      kill(pid, SIGKILL);
+      ocs_mail_kill_mailer(pid);
       _exit(OCS_MAIL_CHILD_TIMEOUT);
    }
    if (!closed || !written) {
@@ -390,7 +427,7 @@ sge_send_mail(const char *mailer, const int mailer_has_subj_line, const char *us
    }
    alarm(0);
    if (waited != pid) {
-      kill(pid, SIGKILL);
+      ocs_mail_kill_mailer(pid);
       _exit(ocs_mail_time_is_up ? OCS_MAIL_CHILD_TIMEOUT : OCS_MAIL_CHILD_WAIT0);
    }
 

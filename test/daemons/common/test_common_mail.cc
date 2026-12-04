@@ -19,7 +19,7 @@
 /*___INFO__MARK_END_NEW__*/
 
 /*
- * Module test of the mail children (CS-3343).
+ * Module test of the mail children (CS-3343, CS-3346).
  *
  * sge_send_mail() forks an intermediate child, which forks the mailer, writes the message to the
  * mailer's stdin and waits for the mailer for a limited time. In qmaster the mail is sent by a worker
@@ -30,6 +30,8 @@
  *   - a mailer that reads the message and then hangs must be killed after the timeout;
  *   - a mailer that hangs without reading a message larger than a pipe holds must be killed after
  *     the timeout as well, and the intermediate child must not hang in writing the message.
+ *   - a process the mailer started must be killed with the mailer after the timeout (CS-3346), but not
+ *     one a mailer that finished in time left in the background.
  *
  * The mailers are shell scripts in a temporary directory. The first one records the signal state a
  * command it starts gets (the shell passes on its inherited mask and ignored signals); the others
@@ -311,6 +313,112 @@ test_mailer_hangs_without_reading() {
 }
 
 /**
+ * @brief The timeout also kills a process the mailer started, e.g. sendmail (CS-3346)
+ * @return nothing; CHECK records the results
+ */
+static void
+test_mailer_child_hangs() {
+   printf("\n--- MAIL: a process started by the mailer hangs ---\n");
+   const std::string mailer = test_dir + "/mailer_hang_child";
+   const std::string pids = test_dir + "/pids_hang_child";
+   const bool written = ocs_test_write_file(mailer,
+         "#!/bin/sh\n"
+         "cat > /dev/null\n"
+         "sleep 600 &\n"
+         "echo $$ $PPID $! > " + pids + ".tmp\n"
+         "mv " + pids + ".tmp " + pids + "\n"
+         "wait\n", 0755);
+   CHECK(31, "MAIL: the test mailer is written", written);
+
+   const auto start = std::chrono::steady_clock::now();
+   ocs_test_send_from_thread(mailer, "message of the mailer child test");
+
+   pid_t mailer_pid = 0;
+   pid_t child_pid = 0;
+   const bool have_pids = ocs_test_read_pids(pids, mailer_pid, child_pid);
+   std::istringstream in(ocs_test_read_file(pids));
+   long ignored = 0;
+   long started = 0;
+   in >> ignored >> ignored >> started;
+   const auto started_pid = static_cast<pid_t>(started);
+   CHECK(32, "MAIL: the mailer ran and started a process", have_pids && started_pid > 1);
+   if (!have_pids || started_pid <= 1) {
+      ocs_test_kill_leftovers(mailer_pid, child_pid);
+      return;
+   }
+   const bool mailer_gone = ocs_test_wait_gone(mailer_pid, GONE_WAIT);
+   const bool started_gone = ocs_test_wait_gone(started_pid, GONE_WAIT);
+   const bool child_gone = ocs_test_wait_gone(child_pid, GONE_WAIT);
+   const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start);
+   printf("   mailer %d, its child %d, intermediate child %d, gone after %lld s: %s %s %s\n",
+          static_cast<int>(mailer_pid), static_cast<int>(started_pid), static_cast<int>(child_pid),
+          static_cast<long long>(seconds.count()), mailer_gone ? "yes" : "no", started_gone ? "yes" : "no",
+          child_gone ? "yes" : "no");
+   CHECK(33, "MAIL: the hanging mailer is killed after the timeout", mailer_gone);
+   CHECK(34, "MAIL: the process the mailer started is killed after the timeout", started_gone);
+   CHECK(35, "MAIL: the intermediate child terminates after the timeout", child_gone);
+   if (!started_gone) {
+      kill(started_pid, SIGKILL);
+   }
+   if (!mailer_gone || !child_gone) {
+      ocs_test_kill_leftovers(mailer_pid, child_pid);
+   }
+}
+
+/**
+ * @brief A process that a successful mailer left in the background is not killed (CS-3346)
+ *
+ * The counterpart of MAIL-04: a mail script that hands the message to a sendmail in the background and
+ * exits must not lose the delivery when the timeout passes.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_mailer_background_survives() {
+   printf("\n--- MAIL: a successful mailer leaves a process in the background ---\n");
+   const std::string mailer = test_dir + "/mailer_background";
+   const std::string pids = test_dir + "/pids_background";
+   const bool written = ocs_test_write_file(mailer,
+         "#!/bin/sh\n"
+         "cat > /dev/null\n"
+         "sleep 600 &\n"
+         "echo $$ $PPID $! > " + pids + ".tmp\n"
+         "mv " + pids + ".tmp " + pids + "\n"
+         "exit 0\n", 0755);
+   CHECK(41, "MAIL: the test mailer is written", written);
+
+   ocs_test_send_from_thread(mailer, "message of the background test");
+
+   pid_t mailer_pid = 0;
+   pid_t child_pid = 0;
+   const bool have_pids = ocs_test_read_pids(pids, mailer_pid, child_pid);
+   std::istringstream in(ocs_test_read_file(pids));
+   long ignored = 0;
+   long started = 0;
+   in >> ignored >> ignored >> started;
+   const auto started_pid = static_cast<pid_t>(started);
+   CHECK(42, "MAIL: the mailer ran and started a process", have_pids && started_pid > 1);
+   if (!have_pids || started_pid <= 1) {
+      return;
+   }
+   const bool child_gone = ocs_test_wait_gone(child_pid, GONE_WAIT);
+   // well past the timeout: had the intermediate child killed the group, it would have done so by now
+   std::this_thread::sleep_for(std::chrono::seconds(MAIL_TIMEOUT + 2));
+   const bool started_runs = !ocs_test_process_gone(started_pid);
+   printf("   mailer %d, its child %d, intermediate child %d: intermediate child gone %s, child runs %s\n",
+          static_cast<int>(mailer_pid), static_cast<int>(started_pid), static_cast<int>(child_pid),
+          child_gone ? "yes" : "no", started_runs ? "yes" : "no");
+   CHECK(43, "MAIL: the intermediate child terminates after the mailer", child_gone);
+   CHECK(44, "MAIL: the process the successful mailer left in the background still runs", started_runs);
+   if (started_runs) {
+      kill(started_pid, SIGKILL);
+   }
+   if (!child_gone) {
+      ocs_test_kill_leftovers(0, child_pid);
+   }
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -358,6 +466,20 @@ int main(int argc, char *argv[]) {
         "wait for the mailer and its parent to be gone"},
        "both processes are gone shortly after the timeout",
        {}, {21, 22, 23, 24}, test_mailer_hangs_without_reading},
+      {"MAIL-04", "a process started by the mailer hangs (CS-3346)",
+       "the timeout kills the mailer's whole process group: a process the mailer started, as a mail script "
+       "starts sendmail, does not keep running",
+       {"send a mail through a mailer script that starts a sleeping process and waits for it",
+        "wait for the mailer, the process it started and the intermediate child to be gone"},
+       "all three processes are gone shortly after the timeout",
+       {}, {31, 32, 33, 34, 35}, test_mailer_child_hangs},
+      {"MAIL-05", "a successful mailer leaves a process in the background (CS-3346)",
+       "the timeout kills nothing a mailer that finished in time left running, as a mail script that starts "
+       "sendmail in the background",
+       {"send a mail through a mailer script that starts a sleeping process in the background and exits 0",
+        "wait until the intermediate child is gone and the timeout has passed"},
+       "the background process still runs",
+       {}, {41, 42, 43, 44}, test_mailer_background_survives},
    });
 
    std::error_code error;
