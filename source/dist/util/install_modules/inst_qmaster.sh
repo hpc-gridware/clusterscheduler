@@ -881,15 +881,6 @@ PrintConf()
    $ECHO "loglevel               log_warning"
    $ECHO "administrator_mail     $CFG_MAIL_ADDR"
    $ECHO "mail_tag               NONE"
-   if [ "$AFS" = true ]; then
-      $ECHO "set_token_cmd          /path_to_token_cmd/set_token_cmd"
-      $ECHO "pag_cmd                /usr/afsws/bin/pagsh"
-      $ECHO "token_extend_time      24:0:0"
-   else
-      $ECHO "set_token_cmd          NONE"
-      $ECHO "pag_cmd                NONE"
-      $ECHO "token_extend_time      NONE"
-   fi
    $ECHO "shepherd_cmd           NONE"
    $ECHO "qmaster_params         NONE"
    $ECHO "execd_params           NONE"

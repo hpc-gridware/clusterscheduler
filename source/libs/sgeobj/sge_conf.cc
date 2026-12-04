@@ -192,9 +192,6 @@ struct confel {
    ocs::tom::ListData       *xuser_lists{};         ///< forbidden users lists
    ocs::tom::ListData       *projects{};            ///< allowed project list
    ocs::tom::ListData       *xprojects{};           ///< forbiddent project list
-   std::optional<std::string> set_token_cmd; ///< command that acquires an AFS token, from `set_token_cmd`
-   std::optional<std::string> pag_cmd; ///< command that puts the job into its own PAG, from `pag_cmd`
-   uint32_t    token_extend_time{};    ///< how long an AFS token is extended for, in seconds
    std::optional<std::string> shepherd_cmd; ///< replacement for the built in shepherd, from `shepherd_cmd`
    std::optional<std::string> qmaster_params; ///< free form `KEY=VALUE` list of qmaster tuning parameters
    std::optional<std::string> execd_params; ///< free form `KEY=VALUE` list of execd tuning parameters
@@ -710,9 +707,6 @@ static tConfEntry conf_entries[] = {
  { "loglevel",                   0, LOGLEVEL,                  1, nullptr},
  { "administrator_mail",         0, NONE_STR,                  1, nullptr},
  { "mail_tag",                   0, NONE_STR,                  1, nullptr},
- { "set_token_cmd",              1, NONE_STR,                  1, nullptr},
- { "pag_cmd",                    1, NONE_STR,                  1, nullptr},
- { "token_extend_time",          1, "24:0:0",                  1, nullptr},
  { "shepherd_cmd",               1, NONE_STR,                  1, nullptr},
  { "qmaster_params",             0, NONE_STR,                  1, nullptr},
  { "execd_params",               1, NONE_STR,                  1, nullptr},
@@ -854,7 +848,7 @@ config_param_value_type(const char *name) {
       "auto_user_oticket", "auto_user_fshare", nullptr
    };
    static const char *const time_params[] = {
-      "load_report_time", "max_unheard", "token_extend_time", "reschedule_unknown",
+      "load_report_time", "max_unheard", "reschedule_unknown",
       "finished_jobs_keep_time", "auto_user_delete_time", nullptr
    };
    for (const char *const *p = int_params; *p != nullptr; p++) {
@@ -1059,9 +1053,6 @@ setConfFromList(const ocs::tom::ConstList<ocs::tom::CF> lpCfg) {
    chg_conf_val(lpCfg, "max_unheard", nullptr, &Master_Config.max_unheard, ocs::CEntry::Type::TIME);
    chg_conf_val(lpCfg, "administrator_mail", &Master_Config.administrator_mail, nullptr, ocs::CEntry::Type::NONE);
    chg_conf_val(lpCfg, "mail_tag", &Master_Config.mail_tag, nullptr, ocs::CEntry::Type::NONE);
-   chg_conf_val(lpCfg, "set_token_cmd", &Master_Config.set_token_cmd, nullptr, ocs::CEntry::Type::NONE);
-   chg_conf_val(lpCfg, "pag_cmd", &Master_Config.pag_cmd, nullptr, ocs::CEntry::Type::NONE);
-   chg_conf_val(lpCfg, "token_extend_time", nullptr, &Master_Config.token_extend_time, ocs::CEntry::Type::TIME);
    chg_conf_val(lpCfg, "shepherd_cmd", &Master_Config.shepherd_cmd, nullptr, ocs::CEntry::Type::NONE);
    chg_conf_val(lpCfg, "qmaster_params", &Master_Config.qmaster_params, nullptr, ocs::CEntry::Type::NONE);
    chg_conf_val(lpCfg, "execd_params",  &Master_Config.execd_params, nullptr, ocs::CEntry::Type::NONE);
@@ -1968,9 +1959,6 @@ void sge_show_conf() {
    INFO(MSG_CONF_USING_US, Master_Config.max_unheard, "max_unheard");
    INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.administrator_mail), "administrator_mail");
    INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.mail_tag), "mail_tag");
-   INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.set_token_cmd), "set_token_cmd");
-   INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.pag_cmd), "pag_cmd");
-   INFO(MSG_CONF_USING_US, Master_Config.token_extend_time, "token_extend_time");
    INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.shepherd_cmd), "shepherd_cmd");
    INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.reporting_params), "reporting_params");
    INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.binding_params), "binding_params");
@@ -2498,63 +2486,6 @@ ocs::tom::ListPtr<ocs::tom::PR> mconf_get_xprojects() {
 
    conf_lock.unlock();
    DRETURN(xprojects);
-}
-
-/**
- * @brief The `set_token_cmd` setting of the master configuration
- *
- * Takes the master configuration read lock, so the value is a consistent
- * snapshot even while a new configuration is being applied.
- *
- * @return a copy of the configured value, no value when it is not set
- */
-std::optional<std::string> mconf_get_set_token_cmd() {
-   DENTER(BASIS_LAYER);
-   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
-
-   std::optional<std::string> ret = Master_Config.set_token_cmd;
-
-   conf_lock.unlock();
-   DRETURN(ret);
-}
-
-/**
- * @brief The `pag_cmd` setting of the master configuration
- *
- * Takes the master configuration read lock, so the value is a consistent
- * snapshot even while a new configuration is being applied.
- *
- * @return a copy of the configured value, no value when it is not set
- */
-std::optional<std::string> mconf_get_pag_cmd() {
-   DENTER(BASIS_LAYER);
-   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
-
-   std::optional<std::string> ret = Master_Config.pag_cmd;
-
-   conf_lock.unlock();
-   DRETURN(ret);
-}
-
-/**
- * @brief The `token_extend_time` setting of the master configuration
- *
- * Takes the master configuration read lock, so the value is a consistent
- * snapshot even while a new configuration is being applied.
- *
- * @return the configured value
- */
-uint32_t mconf_get_token_extend_time() {
-   DENTER(BASIS_LAYER);
-
-   uint32_t token_extend_time;
-
-   ocs::uti::ScopedLock conf_lock(LOCK_MASTER_CONF, LOCK_READ);
-
-   token_extend_time = Master_Config.token_extend_time;
-
-   conf_lock.unlock();
-   DRETURN(token_extend_time);
 }
 
 /**

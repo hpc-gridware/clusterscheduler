@@ -410,6 +410,35 @@ MoveJsvSettingsToJsvParams() {
    return 0
 }
 
+## @brief Remove the attributes of the AFS support from a configuration (CS-3326)
+#
+# set_token_cmd, pag_cmd and token_extend_time were removed together with the AFS support in 9.2;
+# the 9.2 qmaster refuses a configuration that sets them. They are dropped from a global or local
+# configuration, and a command that was configured is named in a warning, because the jobs no
+# longer get an AFS token.
+#
+# @param $1 a global or local configuration file
+# @return 0
+RemoveAfsAttributes() {
+   raa_file="${1:?Missing configuration file}"
+
+   for raa_attr in set_token_cmd pag_cmd token_extend_time; do
+      if grep "^${raa_attr}[[:space:]]" "$raa_file" >/dev/null 2>&1; then
+         raa_value=$(ConfValueBeforeTab "$raa_file" "$raa_attr" quiet)
+         case "$raa_attr:$raa_value" in
+            token_extend_time:*|*:[Nn][Oo][Nn][Ee]|*:)
+               LogIt "I" "Removed $raa_attr from $(basename "$raa_file"), the AFS support was removed in 9.2"
+               ;;
+            *)
+               LogIt "W" "Removed $raa_attr $raa_value from $(basename "$raa_file"), the AFS support was removed in 9.2"
+               ;;
+         esac
+         RemoveLineWithMatch "$raa_file" "^${raa_attr}[[:space:]]" ""
+      fi
+   done
+   return 0
+}
+
 ###################################################################################################
 # Version comparison functions
 ###################################################################################################
@@ -877,6 +906,9 @@ UpOrDowngradeTo902000() {
 
          # CS-3252: in global and local configurations, words after a tab take effect now
          ReportTabsInConfiguration "$file"
+
+         # CS-3326: the attributes of the AFS support are gone in global and local configurations
+         RemoveAfsAttributes "$file"
 
          # In global configuration
          if [ "$obj_name" = "global" ]; then

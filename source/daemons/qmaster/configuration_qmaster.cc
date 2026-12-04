@@ -35,6 +35,7 @@
 /** @file
  * @brief The global and per-host configurations, and how a host learns they changed
  */
+#include <algorithm>
 #include <cstdio>
 #include <cerrno>
 #include <cstring>
@@ -151,6 +152,56 @@ invalidate_load_report_intervals(const char *conf_name);
 static void
 notify_execds_about_conf_change(const char *conf_name);
 
+/**
+ * @brief Whether a configuration attribute belongs to the removed AFS support (CS-3326)
+ *
+ * @param name the attribute name, compared without regard to case
+ * @return true for `set_token_cmd`, `pag_cmd` and `token_extend_time`
+ */
+static bool
+ocs_conf_is_afs_attribute(const char *name) {
+   static constexpr const char *afs_attributes[] = {"set_token_cmd", "pag_cmd", "token_extend_time"};
+   return name != nullptr && std::any_of(std::begin(afs_attributes), std::end(afs_attributes),
+                                         [name](const char *afs) { return strcasecmp(name, afs) == 0; });
+}
+
+/**
+ * @brief Drop the attributes of the removed AFS support from a spooled configuration (CS-3326)
+ *
+ * Global and local configurations written before 9.2 carry `set_token_cmd`, `pag_cmd` and
+ * `token_extend_time`. They have no effect any more and the qmaster refuses them in a modified
+ * configuration, so they are removed when the configuration is read; the spool file loses them
+ * with the next modification of the configuration. A command that was actually configured is
+ * named in a warning, because the jobs of that cluster no longer get an AFS token.
+ *
+ * @param conf the configuration (CONF) as read from the spool
+ */
+static void
+ocs_conf_drop_afs_attributes(const ocs::tom::Element<ocs::tom::CONF> conf) {
+   DENTER(TOP_LAYER);
+
+   const auto entries = conf.get<CONF_entries>();
+   if (entries) {
+      std::vector<ocs::tom::Element<ocs::tom::CF>> dropped;
+      for (const auto entry : entries) {
+         const char *name = entry.get<CF_name>();
+         if (ocs_conf_is_afs_attribute(name)) {
+            const char *value = entry.get<CF_value>();
+            if (strcasecmp(name, "token_extend_time") != 0 && value != nullptr && value[0] != '\0' &&
+                strcasecmp(value, NONE_STR) != 0) {
+               WARNING(MSG_CONF_AFS_ATTR_IGNORED_SSS, conf.get<CONF_name>(), name, value);
+            }
+            dropped.push_back(entry);
+         }
+      }
+      for (const auto entry : dropped) {
+         entries.erase(entry);
+      }
+   }
+
+   DRETURN_VOID;
+}
+
 /** @brief Read the cluster configuration from the spool at startup
  *
  * Read the cluster configuration from secondary storage using 'aSpoolContext'.
@@ -158,6 +209,8 @@ notify_execds_about_conf_change(const char *conf_name);
  * the list with the cluster configuration. Attributes added since the global
  * configuration was spooled get their defaults, and a warning names the
  * attributes jsv_url and jsv_allowed_mod, which have no effect since 9.2 (CS-2568).
+ * The attributes of the removed AFS support are dropped from every configuration,
+ * see ocs_conf_drop_afs_attributes() (CS-3326).
  *
  * @param aSpoolContext the spooling context to read through
  * @param config_list receives the configurations; the process-lifetime master list, so it stays raw
@@ -175,6 +228,11 @@ sge_read_configuration(const ocs::tom::ElementData *aSpoolContext, ocs::tom::Lis
    spool_read_list(answer_list, aSpoolContext, config_list, SGE_TYPE_CONFIG);
    // the spooling layer reads CONF elements for SGE_TYPE_CONFIG
    const auto configs = ocs::tom::List<ocs::tom::CONF>::from_typed(*config_list);
+
+   // CS-3326: a configuration spooled before 9.2 can still carry the attributes of the AFS support
+   for (const auto conf : configs) {
+      ocs_conf_drop_afs_attributes(conf);
+   }
 
    // add potentially missing attributes, in this order
    const auto spooled_global = configs.find_first<CONF_name>(ocs::tom::Host("global"));
@@ -975,8 +1033,6 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
           * check paths, see also CR 6506580.
           * The following must be none or a valid absolute path:
           * - load_sensor
-          * - set_token_cmd
-          * - pag_cmd
           * - shepherd_cmd
           *
           * The following must be a valid absolute path:
@@ -984,9 +1040,12 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
           * - xterm
           * - *_daemon, may also be "builtin"
           */
-      else if (strcmp(name, "set_token_cmd") == 0 ||
-               strcmp(name, "pag_cmd") == 0 ||
-               strcmp(name, "shepherd_cmd") == 0) {
+      else if (ocs_conf_is_afs_attribute(name)) {
+         // CS-3326: removed together with the AFS support, any value is refused
+         ERROR(MSG_CONF_AFS_ATTR_REMOVED_S, name);
+         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         DRETURN(STATUS_EEXIST);
+      } else if (strcmp(name, "shepherd_cmd") == 0) {
          if (strcasecmp(value, "none") != 0) {
             if (!path_verify(value, alpp, name, true)) {
                answer_list_log(alpp, false, false);

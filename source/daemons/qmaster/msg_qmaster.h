@@ -800,4 +800,8 @@
 #define MSG_CONF_JSV_PARAMS_ENTRY_S _MESSAGE(34026, _("invalid entry " SFQ " in \"jsv_params\" - known are url=, allowed_mod=, timeout= and threshold=, each with a value"))
 #define MSG_CONF_JSV_PARAMS_URL_S   _MESSAGE(34027, _("invalid entry " SFQ " in \"jsv_params\" after the url - the url must not contain a blank or a comma"))
 
+// CS-3326: set_token_cmd, pag_cmd and token_extend_time were removed together with the AFS support
+#define MSG_CONF_AFS_ATTR_REMOVED_S   _MESSAGE(34032, _("attribute " SFQ " was removed together with the AFS support"))
+#define MSG_CONF_AFS_ATTR_IGNORED_SSS _MESSAGE(34033, _("configuration " SFQ ": attribute " SFQ " with value " SFQ " is ignored, the AFS support was removed"))
+
 // clang-format on

@@ -83,12 +83,6 @@
          "description": "Mail addresses notified of administrative problems."
       },
       "mail_tag": {"type": "string", "description": "Tag prepended to the subject of job mails, or NONE."},
-      "set_token_cmd": {"type": "string", "description": "Command used to set AFS tokens, or NONE."},
-      "pag_cmd": {"type": "string", "description": "Command used to set up a PAG, or NONE."},
-      "token_extend_time": {
-         "$ref": "../v9.2/ocs-qconf-common.schema.json#/$defs/scalarValue",
-         "description": "AFS token extension interval (time value)."
-      },
       "shepherd_cmd": {"type": "string", "description": "Alternative shepherd command, or NONE."},
       "qmaster_params": {
          "$ref": "../v9.2/ocs-qconf-common.schema.json#/$defs/namedValueList",
