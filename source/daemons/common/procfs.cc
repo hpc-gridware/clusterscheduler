@@ -422,6 +422,50 @@ static void pt_close_fd(int &fd) {
    }
 }
 
+#if defined(LINUX)
+/**
+ * @brief Parse the line of /proc/<pid>/stat
+ *
+ * The command name (field 2) is enclosed in parentheses and can contain any character, also
+ * whitespace and ')'. The fields after it are therefore parsed from the last ')' of the line,
+ * see https://www.man7.org/linux/man-pages/man5/proc_pid_stat.5.html
+ *
+ * @param line the null-terminated content of /proc/<pid>/stat
+ * @param pid returns the process id (field 1)
+ * @param utime returns the user mode time in clock ticks (field 14)
+ * @param stime returns the kernel mode time in clock ticks (field 15)
+ * @param vsize returns the virtual memory size in bytes (field 23)
+ * @param rss returns the resident set size in pages (field 24)
+ * @param iow returns the aggregated block I/O delays in clock ticks (field 42)
+ * @return true if all values could be parsed, false otherwise
+ */
+bool pt_parse_proc_stat(const char *line, unsigned long &pid, unsigned long &utime,
+                        unsigned long &stime, unsigned long &vsize, long &rss,
+                        unsigned long long &iow) {
+   DENTER(TOP_LAYER);
+
+   bool ret = false;
+   const char *comm_end = strrchr(line, ')');
+   if (comm_end != nullptr && sscanf(line, "%lu", &pid) == 1) {
+      // field 3 (state) is the first field after the command name
+      int parsed = sscanf(comm_end + 1, " %*c %*d %*d %*d %*d %*d %*u %*u "
+                                        "%*u %*u %*u %lu %lu %*d %*d %*d %*d %*d "
+                                        "%*d %*u %lu %ld %*u %*u %*u %*u %*u %*u "
+                                        "%*u %*u %*u %*u %*u %*u %*u %*d %*d "
+                                        "%*u %*u %llu",
+                          &utime, // 14 (clock ticks)
+                          &stime, // 15 (clock ticks)
+                          &vsize, // 23 (bytes)
+                          &rss,   // 24 (pages)
+                          &iow    // 42 (clock ticks)
+                          );
+      ret = parsed == 5;
+   }
+
+   DRETURN(ret);
+}
+#endif
+
 /**
  * @brief Walk `/proc` once and attribute every process to the job it belongs to
  *
@@ -566,26 +610,10 @@ int pt_dispatch_proc_to_job(lnk_link_t *job_list, int time_stamp, time_t last_ti
             pt_close_fd(fd);
             continue;
          }
-         buffer[BIGLINE-1] = '\0';
+         // the buffer is reused for all processes, end the line where this read ended
+         buffer[ret] = '\0';
 
-         /* 
-          * get prstatus
-          * see https://www.man7.org/linux/man-pages/man5/proc_pid_stat.5.html
-          */
-         ret = sscanf(buffer, "%lu %*s %*c %*d %*d %*d %*d %*d %*u %*u "
-                                "%*u %*u %*u %lu %lu %*d %*d %*d %*d %*d "
-                                "%*d %*u %lu %ld %*u %*u %*u %*u %*u %*u "
-                                "%*u %*u %*u %*u %*u %*u %*u %*d %*d "
-                                "%*u %*u %llu",
-                      &pid,   //  1
-                      &utime, // 14 (clock ticks)
-                      &stime, // 15 (clock ticks)
-                      &vsize, // 23 (bytes)
-                      &rss,   // 24 (pages)
-                      &iow    // 42 (clock ticks)
-                      );
-
-         if (ret != 6) {
+         if (!pt_parse_proc_stat(buffer, pid, utime, stime, vsize, rss, iow)) {
             pt_close_fd(fd);
             continue;
          }
