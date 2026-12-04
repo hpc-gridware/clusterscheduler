@@ -86,6 +86,7 @@
 #include "sgeobj/sge_qref.h"
 #include "sgeobj/sge_utility.h"
 #include "sgeobj/sge_pe_task.h"
+#include "sgeobj/sge_path_alias.h"
 #include "sgeobj/sge_report.h"
 #include "sgeobj/sge_qinstance_state.h"
 #include "sgeobj/sge_jsv.h"
@@ -2031,6 +2032,16 @@ int deny_soft_consumables(lList **alpp, const lList *srl, const lList *master_ce
    DRETURN(0);
 }
 
+/**
+ * @brief Apply the attributes of a qalter request to a copy of the job
+ *
+ * @param packet the client request
+ * @param new_job the copy of the job that receives the changes
+ * @param jep the request, a reduced job holding the attributes to change
+ * @param alpp receives messages for the caller
+ * @param[out] trigger receives the events and actions the change calls for
+ * @return STATUS_OK if every change was applied, another status if one was rejected
+ */
 static int
 mod_job_attributes(const ocs::gdi::Packet *packet, lListElem *new_job, lListElem *jep, lList **alpp, int *trigger) {
    DENTER(TOP_LAYER);
@@ -2297,9 +2308,16 @@ mod_job_attributes(const ocs::gdi::Packet *packet, lListElem *new_job, lListElem
       answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
    }
 
-   /* ---- JB_cwd */
+   /* ---- JB_cwd, with the path aliases that translate it on the execution host */
    if ((pos = lGetPosViaElem(jep, JB_cwd, SGE_NO_ABORT)) >= 0) {
       DPRINTF("got new JB_cwd\n");
+      // qalter -wd and -cwd send the path aliases of the qalter host, as qsub does at submission (CS-3355)
+      if (lGetPosViaElem(jep, JB_path_aliases, SGE_NO_ABORT) >= 0) {
+         if (!path_alias_verify(lGetList(jep, JB_path_aliases), alpp)) {
+            DRETURN(STATUS_ESYNTAX);
+         }
+         lSetList(new_job, JB_path_aliases, lCopyList("", lGetList(jep, JB_path_aliases)));
+      }
       lSetString(new_job, JB_cwd, lGetString(jep, JB_cwd));
       *trigger |= MOD_EVENT;
       snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_WD, jobid);

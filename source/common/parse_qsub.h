@@ -73,4 +73,4 @@
 
 lList *cull_parse_cmdline(u_long32 prog_number, const char **arg_list, char **envp, lList **pcmdline, u_long32 flags);
 
-char *reroot_path(lListElem* pjob, const char *path, lList **alpp);
+bool ocs_job_set_wd(lListElem *job, const char *path, const char *home, const lList *path_aliases, lList **answer);

@@ -2558,20 +2558,32 @@ ocs_parse_sync_switch(lList **opts, u_long32 opt, const char *arg, const char *v
    DRETURN(STATUS_OK);
 }
 
-/* This method is not thread safe.  Fortunately, it is only used by the
- * -cwd switch which can be forbidden in DRMAA. */
-char *reroot_path(lListElem* pjob, const char *path, lList **alpp) {
-   const char *home = nullptr;
+/**
+ * @brief Express a path relative to the job owner's home directory
+ *
+ * Used for `-cwd`: the current directory on the submit host has to be named in
+ * a way the execution host can resolve, and the home directory is the one
+ * anchor both are assumed to share.
+ *
+ * @param home the home directory of the job owner on the submit host; nullptr leaves the path as it is
+ * @param path the path to rewrite
+ * @param alpp used to return error messages
+ * @return the rewritten path, to be freed by the caller; nullptr on an error
+ *
+ * @note Not thread safe, because it changes the working directory of the
+ *       process. Acceptable because it is only reached through `-cwd`, which
+ *       DRMAA can forbid.
+ */
+static char *reroot_path(const char *home, const char *path, lList **alpp) {
    char tmp_str[SGE_PATH_MAX + 1];
    char tmp_str2[SGE_PATH_MAX + 1];
    char tmp_str3[SGE_PATH_MAX + 1];
 
    DENTER(TOP_LAYER);
 
-   home = job_get_env_string(pjob, VAR_PREFIX "O_HOME");
-   strcpy(tmp_str, path);
+   sge_strlcpy(tmp_str, path, sizeof(tmp_str));
 
-   if (chdir(home) == 0) {
+   if (home != nullptr && chdir(home) == 0) {
       /* If chdir() succeeds... */
       if (getcwd(tmp_str2, sizeof(tmp_str2)) == nullptr) {
          /* If getcwd() fails... */
@@ -2585,12 +2597,58 @@ char *reroot_path(lListElem* pjob, const char *path, lList **alpp) {
             /* If they are equal, build a new CWD using the value of the HOME
              * as the root instead of whatever that directory is called by
              * the -(c)wd path. */
-            snprintf(tmp_str3, sizeof(tmp_str3), "%s%s", home, (char *) tmp_str + strlen(tmp_str2));
-            strcpy(tmp_str, tmp_str3);
+            snprintf(tmp_str3, sizeof(tmp_str3), "%s%s", home, tmp_str + strlen(tmp_str2));
+            sge_strlcpy(tmp_str, tmp_str3, sizeof(tmp_str));
          }
       }
    }
 
    DRETURN(strdup(tmp_str));
+}
+
+/**
+ * @brief Set the working directory of a job from a `-wd` switch, as qsub does
+ *
+ * The parser turns `-cwd` into `-wd` without a path. For it the current working
+ * directory is taken and expressed relative to the home directory (see
+ * reroot_path()). The path aliases of the submit host go with the working
+ * directory, so that the execution host can translate it. qsub, qsh, qrsh,
+ * qlogin and qalter share this, so that a working directory set by qalter is
+ * the one qsub would have set in the same place (CS-3355).
+ *
+ * @param job the job, receives JB_cwd and JB_path_aliases
+ * @param path the argument of `-wd`, or nullptr for `-cwd`
+ * @param home the home directory of the job owner on this host, used for `-cwd`; nullptr keeps the
+ *             current working directory as it is
+ * @param path_aliases the path aliases of this host, copied into the job
+ * @param answer receives the error
+ * @return true on success, false if the current working directory could not be determined
+ */
+bool ocs_job_set_wd(lListElem *job, const char *path, const char *home, const lList *path_aliases, lList **answer) {
+   DENTER(TOP_LAYER);
+
+   // the rerooted current working directory, when -wd has no argument
+   char *rerooted_cwd = nullptr;
+
+   if (path == nullptr) {
+      char tmp_str[SGE_PATH_MAX + 1];
+
+      if (getcwd(tmp_str, sizeof(tmp_str)) == nullptr) {
+         answer_list_add(answer, MSG_ANSWER_GETCWDFAILED, STATUS_EDISK, ANSWER_QUALITY_ERROR);
+         DRETURN(false);
+      }
+
+      rerooted_cwd = reroot_path(home, tmp_str, answer);
+      if (rerooted_cwd == nullptr) {
+         DRETURN(false);
+      }
+      path = rerooted_cwd;
+   }
+
+   lSetString(job, JB_cwd, path);
+   lSetList(job, JB_path_aliases, lCopyList("PathAliases", path_aliases));
+   sge_free(&rerooted_cwd);
+
+   DRETURN(true);
 }
 

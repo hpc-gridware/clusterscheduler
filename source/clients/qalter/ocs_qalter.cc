@@ -36,6 +36,8 @@
 #include <cerrno>
 
 #include "uti/ocs_TerminationManager.h"
+#include "uti/sge_bootstrap_files.h"
+#include "uti/sge_component.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -49,6 +51,7 @@
 #include "sgeobj/sge_var.h"
 #include "sgeobj/sge_job.h"
 #include "sgeobj/sge_answer.h"
+#include "sgeobj/sge_path_alias.h"
 
 #include "gdi/ocs_gdi_Client.h"
 
@@ -220,26 +223,22 @@ int main(int argc, const char **argv) {
    DRETURN(0);
 }
 
-/*
-** NAME
-**   qalter_parse_job_parameter
-** PARAMETER
-**   cmdline            - nullptr or SPA_Type, if nullptr, *pjob is initialised with defaults
-**   prequestlist       - pointer a list of job modify request for ocs::gdi::Client::sge_gdi
-**
-** RETURN
-**   answer list, AN_Type or nullptr if everything ok, the following stati can occur:
-**   STATUS_EUNKNOWN   - bad internal error like nullptr pointer received or no memory
-**   STATUS_EDISK      - getcwd() failed
-**   STATUS_ENOIMP     - unknown switch or -help occurred
-** DESCRIPTION
-**   step 1:
-**      parse all options into a dummy job 
-**   step 2: 
-**      iterate over the jobids in the cmd line an build 
-**      gdi requests for each using the options from 
-**      dummy job and put them into the prequestlist
-*/
+/**
+ * @brief Turn the parsed command line of qalter, qhold, qrls or qresub into job modify requests
+ *
+ * First all options are parsed into a dummy job, then a request is built for
+ * each job id of the command line from the options of the dummy job and added
+ * to the request list.
+ *
+ * @param me_who the program, QALTER, QHOLD, QRLS or QRESUB
+ * @param cmdline the parsed command line (SPA_Type); the options used are removed
+ * @param prequestlist receives the job modify requests for ocs::gdi::Client::sge_gdi
+ * @param all_jobs set to 1 if the requests address all jobs, 0 if they name jobs
+ * @param all_users not used
+ * @return nullptr on success, else an answer list (AN_Type) with STATUS_EUNKNOWN for
+ *         an internal error, STATUS_EDISK if getcwd() failed or STATUS_ENOIMP for an
+ *         unknown switch or -help, or the error of path_alias_list_initialize() for -wd and -cwd
+ */
 static lList *qalter_parse_job_parameter(u_long32 me_who, lList *cmdline, lList **prequestlist,
                                          int *all_jobs, int *all_users)
 {
@@ -465,46 +464,6 @@ static lList *qalter_parse_job_parameter(u_long32 me_who, lList *cmdline, lList 
          // Get rid of the binding element from the command line
          lRemoveElem(cmdline, &ep);
          nm_set(job_field, JB_binding);
-      }
-
-      while ((ep = lGetElemStrRW(cmdline, SPA_switch_val, "-cwd"))) {
-         char tmp_str[SGE_PATH_MAX + 1];
-         char tmp_str2[SGE_PATH_MAX + 1];
-         char tmp_str3[SGE_PATH_MAX + 1];
-         const char *sge_o_home = job_get_env_string(job, VAR_PREFIX "O_HOME");
-
-         if (!getcwd(tmp_str, sizeof(tmp_str))) {
-            answer_list_add(&answer, MSG_ANSWER_GETCWDFAILED,
-                            STATUS_EDISK, ANSWER_QUALITY_ERROR);
-            lFreeElem(&job);
-            DRETURN(answer);
-         }
-
-         if (sge_o_home && chdir(sge_o_home) == 0) {
-            if (getcwd(tmp_str2, sizeof(tmp_str2)) == nullptr) {
-               answer_list_add(&answer, MSG_ANSWER_GETCWDFAILED,
-                               STATUS_EDISK, ANSWER_QUALITY_ERROR);
-               lFreeElem(&job);
-               DRETURN(answer);
-            }
-
-            if (chdir(tmp_str) != 0) {
-               dstring ds = DSTRING_INIT;
-               answer_list_add_sprintf(&answer, STATUS_EDISK, ANSWER_QUALITY_ERROR,
-                                       MSG_FILE_CHDIR_SS, tmp_str, sge_strerror(errno, &ds));
-               sge_dstring_free(&ds);
-               lFreeElem(&job);
-               DRETURN(answer);
-            }
-
-            if (!strncmp(tmp_str2, tmp_str, strlen(tmp_str2))) {
-               snprintf(tmp_str3, sizeof(tmp_str3), "%s%s", sge_o_home, (char *) tmp_str + strlen(tmp_str2));
-               strcpy(tmp_str, tmp_str3);
-            }
-         }
-         lSetString(job, JB_cwd, tmp_str);
-         lRemoveElem(cmdline, &ep);
-         nm_set(job_field, JB_cwd);
       }
 
       while ((ep = lGetElemStrRW(cmdline, SPA_switch_val, "-c"))) {
@@ -765,10 +724,26 @@ static lList *qalter_parse_job_parameter(u_long32 me_who, lList *cmdline, lList 
          nm_set(job_field, JB_shell_list);
 
       
+      // -wd <dir>, and -cwd, which the parser turns into -wd without a path: the working directory and the path
+      // aliases of this host are set as qsub sets them (CS-3355)
       while ((ep = lGetElemStrRW(cmdline, SPA_switch_val, "-wd"))) {
-         lSetString(job, JB_cwd, lGetString(ep, SPA_argval_lStringT));
+         lList *path_aliases = nullptr;
+         if (path_alias_list_initialize(&path_aliases, &answer, bootstrap_get_cell_root(), component_get_username(),
+                                        component_get_qualified_hostname()) == -1) {
+            lFreeList(&path_aliases);
+            lFreeElem(&job);
+            DRETURN(answer);
+         }
+         const bool wd_ok = ocs_job_set_wd(job, lGetString(ep, SPA_argval_lStringT), sge_getenv("HOME"), path_aliases,
+                                           &answer);
+         lFreeList(&path_aliases);
+         if (!wd_ok) {
+            lFreeElem(&job);
+            DRETURN(answer);
+         }
          lRemoveElem(cmdline, &ep);
          nm_set(job_field, JB_cwd);
+         nm_set(job_field, JB_path_aliases);
       }
 
 #ifdef WITH_EXTENSIONS
@@ -1059,6 +1034,7 @@ static lList *qalter_parse_job_parameter(u_long32 me_who, lList *cmdline, lList 
             JB_pe_range,
             JB_shell_list,
             JB_env_list,
+            JB_path_aliases,
             JB_job_args,
             JB_qs_args,
             JB_context,

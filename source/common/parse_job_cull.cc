@@ -86,22 +86,21 @@ const char *default_prefix = "#$";
 /*    return (*s == '\0' || *s == '\n'); */
 /* } */
 
-/*
-** NAME
-**   cull_parse_job_parameter
-** PARAMETER
-**   cmdline            - nullptr or SPA_Type, if nullptr, *pjob is initialised with defaults
-**   pjob               - pointer to job element, is filled according to cmdline
-**
-** RETURN
-**   answer list, AN_Type or nullptr if everything ok, the following stati can occur:
-**   STATUS_EUNKNOWN   - bad internal error like nullptr pointer received or no memory
-**   STATUS_EDISK      - getcwd() failed
-**   STATUS_ENOIMP     - unknown switch or -help occurred
-** EXTERNAL
-**   me
-** DESCRIPTION
-*/
+/**
+ * @brief Fill in a job object from a parsed command line
+ *
+ * @param uid the submitting user's uid
+ * @param username the submitting user's name
+ * @param cell_root the cell directory, for resolving the default files
+ * @param unqualified_hostname the submit host, unqualified
+ * @param qualified_hostname the submit host, fully qualified
+ * @param cmdline nullptr or the parsed options (SPA_Type); if nullptr, *pjob is initialised with defaults
+ * @param pjob the job element, filled in according to cmdline
+ * @param sync_options receives the -sync bits
+ * @return nullptr on success, else an answer list (AN_Type) with STATUS_EUNKNOWN for
+ *         an internal error, STATUS_EDISK if getcwd() failed or STATUS_ENOIMP for an
+ *         unknown switch or -help
+ */
 lList *cull_parse_job_parameter(u_long32 uid, const char *username, const char *cell_root, 
                                 const char *unqualified_hostname, const char *qualified_hostname, 
                                 lList *cmdline, lListElem **pjob, u_long32 *sync_options)
@@ -721,35 +720,12 @@ lList *cull_parse_job_parameter(u_long32 uid, const char *username, const char *
    }
 
    while ((ep = lGetElemStrRW(cmdline, SPA_switch_val, "-wd"))) {
-      const char *path = lGetString(ep, SPA_argval_lStringT);
-      bool is_cwd = false;
-
-      if (path == nullptr) {
-         char tmp_str[SGE_PATH_MAX + 1];
-
-         is_cwd = true;
-         if (!getcwd(tmp_str, sizeof(tmp_str))) {
-            /* If getcwd() fails... */
-            answer_list_add(&answer, MSG_ANSWER_GETCWDFAILED, 
-                            STATUS_EDISK, ANSWER_QUALITY_ERROR);
-            DRETURN(answer);
-         }
-         
-         path = reroot_path(*pjob, tmp_str, &answer);
-         
-         if (path == nullptr) {
-            DRETURN(answer);
-         }
+      if (!ocs_job_set_wd(*pjob, lGetString(ep, SPA_argval_lStringT), job_get_env_string(*pjob, VAR_PREFIX "O_HOME"),
+                          path_alias, &answer)) {
+         lFreeList(&path_alias);
+         DRETURN(answer);
       }
-
-      lSetString(*pjob, JB_cwd, path);
       lRemoveElem(cmdline, &ep);
-      
-      lSetList(*pjob, JB_path_aliases, lCopyList("PathAliases", path_alias));
-
-      if (is_cwd) {
-         sge_free(&path);
-      }
    }
 
    lFreeList(&path_alias);
