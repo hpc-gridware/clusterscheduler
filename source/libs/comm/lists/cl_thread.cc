@@ -67,6 +67,17 @@ static int global_thread_config_key_done = 0;
 
 static int cl_thread_set_default_cancel_method();
 
+/** @brief Cancellation cleanup handler that releases the mutex of a condition wait
+ *
+ * A thread cancelled inside pthread_cond_wait() or pthread_cond_timedwait() holds the mutex again when its
+ * cleanup handlers run (POSIX), so the handler releases it.
+ *
+ * @param mutex the mutex of the condition, a `pthread_mutex_t *`
+ */
+static void ocs_cl_thread_unlock_condition_mutex(void *mutex) {
+   pthread_mutex_unlock(static_cast<pthread_mutex_t *>(mutex));
+}
+
 /** @brief Allocate a condition variable with its mutex and counter
  * @param condition receives the new condition; must point at a nullptr
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
@@ -207,6 +218,11 @@ int cl_thread_delete_thread_condition(cl_thread_condition_t **condition) {
  * Returns at once when triggers are already pending, so a wake-up that
  * arrives before the wait is not lost.
  *
+ * The wait is a cancellation point for a thread that has cancellation enabled, an application thread for
+ * example; commlib threads have it disabled outside of cl_thread_func_testcancel(). A cleanup handler releases
+ * the mutex of the condition when the thread is cancelled in the wait, so that the mutex is not left locked by a
+ * thread that no longer exists.
+ *
  * @param condition the condition to sleep on
  * @param sec seconds to wait at most
  * @param micro_sec microseconds to add to that
@@ -222,10 +238,13 @@ int cl_thread_wait_for_thread_condition(cl_thread_condition_t *condition, long s
    }
 
 
-   /* lock condition mutex: raw, the cond wait below needs it and a lock failure is a return code */
-   if (pthread_mutex_lock(condition->thread_mutex_lock) != 0) { // OCS_RAW_LOCK: the cond wait needs the raw mutex
+   /* lock condition mutex: raw, the cond wait below needs it, a lock failure is a return code, and on a
+    * cancellation in the wait the cleanup handler releases it, which a guard would do a second time */
+   if (pthread_mutex_lock(condition->thread_mutex_lock) != 0) { // OCS_RAW_LOCK: cond wait with cancel cleanup
       return CL_RETVAL_MUTEX_LOCK_ERROR;
    }
+   // push and pop open and close one block: no return in between, and the guard below ends at the pop
+   pthread_cleanup_push(ocs_cl_thread_unlock_condition_mutex, condition->thread_mutex_lock);
 
    // released before the wait and taken again after it, only to update the trigger count
    ocs::uti::ScopedMutex trigger_count_lock("trigger_count_mutex", condition->trigger_count_mutex);
@@ -284,6 +303,8 @@ int cl_thread_wait_for_thread_condition(cl_thread_condition_t *condition, long s
       trigger_count_lock.unlock();
    }
 
+   constexpr int execute_cleanup = 0;
+   pthread_cleanup_pop(execute_cleanup);
 
    /* unlock condition mutex */
    if (pthread_mutex_unlock(condition->thread_mutex_lock) != 0) {
