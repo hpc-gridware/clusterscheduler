@@ -45,6 +45,7 @@
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
+#include "sgeobj/tom/ocs_tom_PA.h"
 #include "sgeobj/tom/ocs_tom_SPA.h"
 #include "sgeobj/sge_answer.h"
 
@@ -86,5 +87,5 @@
 ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_cmdline(uint32_t prog_number, const char **arg_list, char **envp,
                                                    ocs::tom::ListPtr<ocs::tom::SPA> &pcmdline, uint32_t flags);
 
-std::optional<std::string> reroot_path(ocs::tom::ConstElement<ocs::tom::JB> pjob, const char *path,
-                                       ocs::tom::ListPtr<ocs::tom::AN> *alpp);
+bool ocs_job_set_wd(ocs::tom::Element<ocs::tom::JB> job, const char *path, const char *home,
+                    ocs::tom::ConstList<ocs::tom::PA> path_aliases, ocs::tom::ListPtr<ocs::tom::AN> *answer);

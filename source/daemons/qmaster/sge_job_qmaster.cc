@@ -90,6 +90,7 @@
 #include "sgeobj/sge_qref.h"
 #include "sgeobj/sge_utility.h"
 #include "sgeobj/sge_pe_task.h"
+#include "sgeobj/sge_path_alias.h"
 #include "sgeobj/sge_report.h"
 #include "sgeobj/sge_qinstance_state.h"
 #include "sgeobj/sge_jsv.h"
@@ -2364,9 +2365,16 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
    }
 
-   /* ---- JB_cwd */
+   /* ---- JB_cwd, with the path aliases that translate it on the execution host */
    if (jep.has<JB_cwd>()) {
       DPRINTF("got new JB_cwd\n");
+      // qalter -wd and -cwd send the path aliases of the qalter host, as qsub does at submission (CS-3355)
+      if (jep.has<JB_path_aliases>()) {
+         if (!path_alias_verify(jep.get<JB_path_aliases>(), alpp)) {
+            DRETURN(STATUS_ESYNTAX);
+         }
+         new_job.set<JB_path_aliases>(jep.get<JB_path_aliases>().clone(""));
+      }
       new_job.set<JB_cwd>(jep.get<JB_cwd>());
       *trigger |= MOD_EVENT;
       snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_WD, jobid);

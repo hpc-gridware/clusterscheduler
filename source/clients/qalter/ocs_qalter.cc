@@ -44,6 +44,8 @@
 #include <vector>
 
 #include "uti/ocs_TerminationManager.h"
+#include "uti/sge_bootstrap_files.h"
+#include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
@@ -56,6 +58,7 @@
 #include "sgeobj/sge_var.h"
 #include "sgeobj/sge_job.h"
 #include "sgeobj/sge_answer.h"
+#include "sgeobj/sge_path_alias.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
 #include "tom/ocs_Raw.h"
@@ -324,7 +327,7 @@ ocs_qalter_copy_present(const ocs::tom::ConstElement<ocs::tom::JB> job, const oc
  * @param all_users not used
  * @return nullptr on success, else an answer list (AN) with STATUS_EUNKNOWN for
  *         an internal error, STATUS_EDISK if getcwd() failed or STATUS_ENOIMP for an
- *         unknown switch or -help
+ *         unknown switch or -help, or the error of path_alias_list_initialize() for -wd and -cwd
  */
 static ocs::tom::ListPtr<ocs::tom::AN> qalter_parse_job_parameter(const uint32_t me_who,
                                                                   const ocs::tom::List<ocs::tom::SPA> cmdline,
@@ -546,43 +549,6 @@ static ocs::tom::ListPtr<ocs::tom::AN> qalter_parse_job_parameter(const uint32_t
          // Get rid of the binding element from the command line
          cmdline.erase(ep);
          select_field(JB_binding);
-      }
-
-      while ((ep = cmdline.find_first<SPA_switch_val>("-cwd"))) {
-         char tmp_str[SGE_PATH_MAX + 1];
-         char tmp_str2[SGE_PATH_MAX + 1];
-         char tmp_str3[SGE_PATH_MAX + 1];
-         const char *sge_o_home = job_get_env_string(job, VAR_PREFIX "O_HOME");
-
-         if (!getcwd(tmp_str, sizeof(tmp_str))) {
-            answer_list_add(&answer, MSG_ANSWER_GETCWDFAILED,
-                            STATUS_EDISK, ANSWER_QUALITY_ERROR);
-            DRETURN(answer);
-         }
-
-         if (sge_o_home && chdir(sge_o_home) == 0) {
-            if (getcwd(tmp_str2, sizeof(tmp_str2)) == nullptr) {
-               answer_list_add(&answer, MSG_ANSWER_GETCWDFAILED,
-                               STATUS_EDISK, ANSWER_QUALITY_ERROR);
-               DRETURN(answer);
-            }
-
-            if (chdir(tmp_str) != 0) {
-               dstring ds = DSTRING_INIT;
-               answer_list_add_sprintf(&answer, STATUS_EDISK, ANSWER_QUALITY_ERROR,
-                                       MSG_FILE_CHDIR_SS, tmp_str, sge_strerror(errno, &ds));
-               sge_dstring_free(&ds);
-               DRETURN(answer);
-            }
-
-            if (!strncmp(tmp_str2, tmp_str, strlen(tmp_str2))) {
-               snprintf(tmp_str3, sizeof(tmp_str3), "%s%s", sge_o_home, (char *) tmp_str + strlen(tmp_str2));
-               strcpy(tmp_str, tmp_str3);
-            }
-         }
-         job.set<JB_cwd>(tmp_str);
-         cmdline.erase(ep);
-         select_field(JB_cwd);
       }
 
       while ((ep = cmdline.find_first<SPA_switch_val>("-c"))) {
@@ -860,10 +826,20 @@ static ocs::tom::ListPtr<ocs::tom::AN> qalter_parse_job_parameter(const uint32_t
          select_field(JB_shell_list);
 
       
+      // -wd <dir>, and -cwd, which the parser turns into -wd without a path: the working directory and the path
+      // aliases of this host are set as qsub sets them (CS-3355)
       while ((ep = cmdline.find_first<SPA_switch_val>("-wd"))) {
-         job.set<JB_cwd>(ep.get<SPA_argval_lStringT>());
+         ocs::tom::ListPtr<ocs::tom::PA> path_aliases;
+         if (path_alias_list_initialize(path_aliases, &answer, bootstrap_get_cell_root(), component_get_username(),
+                                        component_get_qualified_hostname()) == -1) {
+            DRETURN(answer);
+         }
+         if (!ocs_job_set_wd(job, ep.get<SPA_argval_lStringT>(), sge_getenv("HOME"), *path_aliases, &answer)) {
+            DRETURN(answer);
+         }
          cmdline.erase(ep);
          select_field(JB_cwd);
+         select_field(JB_path_aliases);
       }
 
 #ifdef WITH_EXTENSIONS
@@ -1099,7 +1075,7 @@ static ocs::tom::ListPtr<ocs::tom::AN> qalter_parse_job_parameter(const uint32_t
                               JB_reserve, JB_merge_stderr, JB_notify,
                               JB_stderr_path_list, JB_jid_request_list, JB_ja_ad_request_list, JB_request_set_list,
                               JB_mail_list, JB_stdout_path_list, JB_stdin_path_list, JB_pe_range, JB_shell_list,
-                              JB_env_list, JB_job_args, JB_context, JB_context_change, JB_ja_tasks,
+                              JB_env_list, JB_path_aliases, JB_job_args, JB_context, JB_context_change, JB_ja_tasks,
                               JB_ja_structure, JB_user_list,
                               JB_binding>(job, rep);
    }

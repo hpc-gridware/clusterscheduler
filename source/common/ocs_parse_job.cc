@@ -753,32 +753,11 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_job_parameter([[maybe_unused]] const u
    }
 
    while ((ep = cmdline.find_first<SPA_switch_val>("-wd"))) {
-      const char *path = ep.get<SPA_argval_lStringT>();
-      // the rerooted current working directory, when -wd has no argument
-      std::optional<std::string> rerooted_cwd;
-
-      if (path == nullptr) {
-         char tmp_str[SGE_PATH_MAX + 1];
-
-         if (!getcwd(tmp_str, sizeof(tmp_str))) {
-            /* If getcwd() fails... */
-            answer_list_add(&answer, MSG_ANSWER_GETCWDFAILED, 
-                            STATUS_EDISK, ANSWER_QUALITY_ERROR);
-            DRETURN(answer);
-         }
-         
-         rerooted_cwd = reroot_path(*pjob, tmp_str, &answer);
-         
-         if (!rerooted_cwd) {
-            DRETURN(answer);
-         }
-         path = rerooted_cwd->c_str();
+      if (!ocs_job_set_wd(*pjob, ep.get<SPA_argval_lStringT>(), job_get_env_string(*pjob, VAR_PREFIX "O_HOME"),
+                          *path_alias, &answer)) {
+         DRETURN(answer);
       }
-
-      pjob->set<JB_cwd>(path);
       cmdline.erase(ep);
-      
-      pjob->set<JB_path_aliases>(path_alias->clone("PathAliases"));
    }
 
    /*

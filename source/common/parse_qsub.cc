@@ -2570,7 +2570,7 @@ ocs_parse_sync_switch(ocs::tom::ListPtr<ocs::tom::SPA> &opts, const uint32_t opt
  * a way the execution host can resolve, and the home directory is the one
  * anchor both are assumed to share.
  *
- * @param pjob the job, for the owner whose home directory is used
+ * @param home the home directory of the job owner on the submit host; nullptr leaves the path as it is
  * @param path the path to rewrite
  * @param alpp used to return error messages
  * @return the rewritten path; std::nullopt on an error
@@ -2579,19 +2579,17 @@ ocs_parse_sync_switch(ocs::tom::ListPtr<ocs::tom::SPA> &opts, const uint32_t opt
  *       process. Acceptable because it is only reached through `-cwd`, which
  *       DRMAA can forbid.
  */
-std::optional<std::string> reroot_path(const ocs::tom::ConstElement<ocs::tom::JB> pjob, const char *path,
-                                       ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
+static std::optional<std::string> reroot_path(const char *home, const char *path,
+                                              ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
    DENTER(TOP_LAYER);
 
-   const char *home = nullptr;
    char tmp_str[SGE_PATH_MAX + 1];
    char tmp_str2[SGE_PATH_MAX + 1];
    char tmp_str3[SGE_PATH_MAX + 1];
 
-   home = job_get_env_string(pjob, VAR_PREFIX "O_HOME");
-   strcpy(tmp_str, path);
+   sge_strlcpy(tmp_str, path, sizeof(tmp_str));
 
-   if (chdir(home) == 0) {
+   if (home != nullptr && chdir(home) == 0) {
       /* If chdir() succeeds... */
       if (getcwd(tmp_str2, sizeof(tmp_str2)) == nullptr) {
          /* If getcwd() fails... */
@@ -2605,11 +2603,57 @@ std::optional<std::string> reroot_path(const ocs::tom::ConstElement<ocs::tom::JB
             /* If they are equal, build a new CWD using the value of the HOME
              * as the root instead of whatever that directory is called by
              * the -(c)wd path. */
-            snprintf(tmp_str3, sizeof(tmp_str3), "%s%s", home, (char *) tmp_str + strlen(tmp_str2));
-            strcpy(tmp_str, tmp_str3);
+            snprintf(tmp_str3, sizeof(tmp_str3), "%s%s", home, tmp_str + strlen(tmp_str2));
+            sge_strlcpy(tmp_str, tmp_str3, sizeof(tmp_str));
          }
       }
    }
 
    DRETURN(std::string(tmp_str));
+}
+
+/**
+ * @brief Set the working directory of a job from a `-wd` switch, as qsub does
+ *
+ * The parser turns `-cwd` into `-wd` without a path. For it the current working
+ * directory is taken and expressed relative to the home directory (see
+ * reroot_path()). The path aliases of the submit host go with the working
+ * directory, so that the execution host can translate it. qsub, qsh, qrsh,
+ * qlogin and qalter share this, so that a working directory set by qalter is
+ * the one qsub would have set in the same place (CS-3355).
+ *
+ * @param job the job, receives JB_cwd and JB_path_aliases
+ * @param path the argument of `-wd`, or nullptr for `-cwd`
+ * @param home the home directory of the job owner on this host, used for `-cwd`; nullptr keeps the
+ *             current working directory as it is
+ * @param path_aliases the path aliases of this host, copied into the job
+ * @param answer receives the error
+ * @return true on success, false if the current working directory could not be determined
+ */
+bool ocs_job_set_wd(const ocs::tom::Element<ocs::tom::JB> job, const char *path, const char *home,
+                    const ocs::tom::ConstList<ocs::tom::PA> path_aliases, ocs::tom::ListPtr<ocs::tom::AN> *answer) {
+   DENTER(TOP_LAYER);
+
+   // the rerooted current working directory, when -wd has no argument
+   std::optional<std::string> rerooted_cwd;
+
+   if (path == nullptr) {
+      char tmp_str[SGE_PATH_MAX + 1];
+
+      if (getcwd(tmp_str, sizeof(tmp_str)) == nullptr) {
+         answer_list_add(answer, MSG_ANSWER_GETCWDFAILED, STATUS_EDISK, ANSWER_QUALITY_ERROR);
+         DRETURN(false);
+      }
+
+      rerooted_cwd = reroot_path(home, tmp_str, answer);
+      if (!rerooted_cwd) {
+         DRETURN(false);
+      }
+      path = rerooted_cwd->c_str();
+   }
+
+   job.set<JB_cwd>(path);
+   job.set<JB_path_aliases>(path_aliases.clone("PathAliases"));
+
+   DRETURN(true);
 }
