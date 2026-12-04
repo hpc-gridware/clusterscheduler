@@ -1806,6 +1806,13 @@ cl_com_endpoint_t *cl_com_dup_endpoint(cl_com_endpoint_t *endpoint) {
    return cl_com_create_endpoint(endpoint->comp_host, endpoint->comp_name, endpoint->comp_id, &endpoint->addr);
 }
 
+/** @brief Build an endpoint from its three parts
+ * @param host host the component runs on
+ * @param name component name
+ * @param id component id
+ * @param in_addr resolved address of the host, may be nullptr: the endpoint then has the address 0
+ * @return the new endpoint, which the caller frees, or nullptr
+ */
 cl_com_endpoint_t *cl_com_create_endpoint(const char *host, const char *name,
                                           unsigned long id, const struct in_addr *in_addr) {
    cl_com_endpoint_t *endpoint = nullptr;
@@ -1827,7 +1834,7 @@ cl_com_endpoint_t *cl_com_create_endpoint(const char *host, const char *name,
    endpoint->comp_host = strdup(host);
    endpoint->comp_name = strdup(name);
    endpoint->comp_id = id;
-   endpoint->addr.s_addr = in_addr->s_addr;
+   endpoint->addr.s_addr = in_addr != nullptr ? in_addr->s_addr : 0;
    endpoint->hash_id = cl_create_endpoint_string(endpoint);
 
    if (endpoint->comp_host == nullptr || endpoint->comp_name == nullptr || endpoint->hash_id == nullptr) {

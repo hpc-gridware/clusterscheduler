@@ -34,16 +34,30 @@
  * which arms a hook in gettimeofday() (ocs_test_time_hook.h) when the first resolution logs that the name is not
  * in the cache; the first resolution reads the clock after it resolved the name, and the hook resolves the name
  * in a second thread there.
+ *
+ * CS-3347: cl_com_host_list_refresh() unlocks the cache while it resolves a copy of the expired entries, and
+ * replaced all entries of the cache by those of the copy when it locked it again: an entry another thread added in
+ * the meantime was lost. HCACHE-05 adds an entry in that gap, from the log flush function, when the refresh logs
+ * that it resolves an entry of its copy; adding an entry does not log, so it can run there.
+ *
+ * CS-3347: cl_com_cached_gethostbyaddr() resolves the name an address resolves to back and refuses the address
+ * when the two names differ. It returned the error with the copy of the resolver result still set, which the
+ * caller does not free on an error. HCACHE-06 puts an entry for the name the host's address resolves to into the
+ * cache, which resolves it to another name.
  */
 
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <strings.h>
+#include <unistd.h>
 #include <sys/socket.h>
 #include <arpa/inet.h>
 #include <pthread.h>
 
+#include "uti/sge_hostname.h"
 #include "uti/sge_stdlib.h"
 
 #include "comm/cl_commlib.h"
@@ -59,10 +73,12 @@
  * @param unresolved_name the name the entry was looked up by, nullptr for an address entry
  * @param resolved_name   the name the lookup returned
  * @param address         the address in dotted notation
+ * @param he              the resolver result the entry holds a copy of, nullptr for none
  * @return true if the entry was added
  */
 static bool
-add_entry(const char *unresolved_name, const char *resolved_name, const char *address) {
+add_entry(const char *unresolved_name, const char *resolved_name, const char *address,
+          struct hostent *he = nullptr) {
    auto *spec = reinterpret_cast<cl_com_host_spec_t *>(sge_malloc(sizeof(cl_com_host_spec_t)));
    if (spec == nullptr) {
       return false;
@@ -74,6 +90,18 @@ add_entry(const char *unresolved_name, const char *resolved_name, const char *ad
    if (spec->in_addr == nullptr || inet_pton(AF_INET, address, spec->in_addr) != 1) {
       cl_com_free_hostspec(&spec);
       return false;
+   }
+   if (he != nullptr) {
+      spec->hostent = reinterpret_cast<cl_com_hostent_t *>(sge_malloc(sizeof(cl_com_hostent_t)));
+      if (spec->hostent == nullptr) {
+         cl_com_free_hostspec(&spec);
+         return false;
+      }
+      spec->hostent->he = sge_copy_hostent(he);
+      if (spec->hostent->he == nullptr) {
+         cl_com_free_hostspec(&spec);
+         return false;
+      }
    }
    spec->resolve_error = CL_RETVAL_OK;
    spec->creation_time = time(nullptr);
@@ -219,6 +247,18 @@ static const char *const NOT_IN_CACHE_MESSAGE = "NOT found in cache, unresolved 
 /** @brief Whether HCACHE-04 runs and its second resolution was not started yet; read by the log of both threads */
 static std::atomic<bool> race_armable{false};
 
+/** @brief Log message of cl_com_host_list_refresh() when it resolves an entry of its copy, with the cache unlocked */
+static const char *const REFRESH_RESOLVE_MESSAGE = "resolving host:";
+
+/** @brief The name HCACHE-05 adds while the refresh resolves its copy */
+static const char *const REFRESH_ADDED_HOST = "added-during-refresh";
+
+/** @brief Whether HCACHE-05 runs and has not added its entry yet */
+static std::atomic<bool> refresh_armable{false};
+
+/** @brief Whether HCACHE-05 added its entry during the refresh */
+static bool refresh_added = false;
+
 /** @brief Result of the second resolution of HCACHE-04 */
 static int race_result = CL_RETVAL_UNKNOWN;
 
@@ -285,9 +325,10 @@ start_race() {
    pthread_mutex_unlock(&race_mutex);
 }
 
-/** @brief Flush function of the commlib log: prints errors, drops the messages and arms the hook of HCACHE-04
+/** @brief Flush function of the commlib log: prints errors, drops the messages, arms the hook of HCACHE-04 and
+ * adds the entry of HCACHE-05
  *
- * Called while the commlib holds its log mutex, so nothing in here may log.
+ * Called while the commlib holds its log mutex, so nothing in here may log; adding an entry to the cache does not.
  *
  * @param list_p the log list to empty
  * @return CL_RETVAL_OK
@@ -301,6 +342,11 @@ log_flush(cl_raw_list_t *list_p) {
           strcmp(elem->log_message, NOT_IN_CACHE_MESSAGE) == 0 && strcmp(elem->log_parameter, RACE_HOST) == 0 &&
           race_armable.exchange(false)) {
          ocs::test::arm_time_hook(start_race);
+      }
+      if (elem->log_message != nullptr && elem->log_parameter != nullptr &&
+          strcmp(elem->log_message, REFRESH_RESOLVE_MESSAGE) == 0 && strcmp(elem->log_parameter, RACE_HOST) == 0 &&
+          refresh_armable.exchange(false)) {
+         refresh_added = add_entry(REFRESH_ADDED_HOST, "added-during-refresh.example.com", "192.0.2.5");
       }
       if (elem->log_type == CL_LOG_ERROR && elem->log_message != nullptr) {
          printf("   commlib error: %s %s\n", elem->log_message,
@@ -369,6 +415,111 @@ test_resolve_race() {
    CHECK(34, "HCACHE: the hash table finds the entry of the cache", hashed != nullptr && hashed == first);
 
    sge_free(&name);
+   clear_entries();
+}
+
+/** @brief Make an entry of the cache due for a new resolution, and the cache due for a refresh
+ * @param unresolved_name the name the entry was looked up by
+ * @return true if the entry was found
+ */
+static bool
+make_due(const char *unresolved_name) {
+   cl_raw_list_t *list = cl_com_get_host_list();
+   cl_host_list_data_t *ldata = cl_host_list_get_data(list);
+   cl_raw_list_lock(list);
+   cl_host_list_elem_t *elem = cl_host_list_get_elem_host(list, unresolved_name);
+   if (elem != nullptr) {
+      elem->host_spec->last_resolve_time = time(nullptr) - static_cast<long>(ldata->entry_update_time) - 10;
+      ldata->last_refresh_time = 0;
+   }
+   cl_raw_list_unlock(list);
+   return elem != nullptr;
+}
+
+/** @brief Tell when the entry of a name was resolved last
+ * @param unresolved_name the name the entry was looked up by
+ * @return the time, or 0 when the cache has no entry for the name
+ */
+static long
+resolve_time(const char *unresolved_name) {
+   cl_raw_list_t *list = cl_com_get_host_list();
+   cl_raw_list_lock(list);
+   const cl_host_list_elem_t *elem = cl_host_list_get_elem_host(list, unresolved_name);
+   const long when = elem != nullptr ? elem->host_spec->last_resolve_time : 0;
+   cl_raw_list_unlock(list);
+   return when;
+}
+
+/**
+ * @brief An entry added while the refresh resolves its copy stays in the cache
+ * @return nothing; CHECK records the results
+ */
+static void
+test_refresh_keeps_added() {
+   printf("\n--- HCACHE: an entry added during a refresh ---\n");
+   clear_entries();
+
+   const long before = time(nullptr);
+   const bool prepared = add_entry(RACE_HOST, RACE_HOST, "127.0.0.1") && make_due(RACE_HOST);
+   CHECK(41, "HCACHE: the cache holds an entry due for a new resolution", prepared && count_entries() == 1);
+
+   refresh_added = false;
+   refresh_armable = true;
+   const int ret = cl_com_host_list_refresh(cl_com_get_host_list());
+   refresh_armable = false;
+
+   printf("   refresh: %s, entries: %d\n", cl_get_error_text(ret), count_entries());
+   CHECK(42, "HCACHE: an entry was added while the refresh resolved its copy", refresh_added);
+   CHECK(43, "HCACHE: the refresh succeeds and resolved the due entry again",
+         ret == CL_RETVAL_OK && resolve_time(RACE_HOST) >= before);
+   CHECK(44, "HCACHE: the entry added during the refresh is in the cache and its hash table",
+         has_name_entry(REFRESH_ADDED_HOST) && count_unresolved(REFRESH_ADDED_HOST) == 1 &&
+         count_unresolved(RACE_HOST) == 1 && count_entries() == 2);
+
+   clear_entries();
+}
+
+/**
+ * @brief An address whose name resolves to another name returns an error and no resolver result
+ * @return nothing; CHECK records the results
+ */
+static void
+test_addr_mismatch_returns_nothing() {
+   printf("\n--- HCACHE: an address whose name does not resolve back ---\n");
+   clear_entries();
+
+   char local_name[CL_MAXHOSTNAMELEN + 1]{};
+   struct in_addr addr{};
+   struct hostent *reverse = nullptr;
+   if (gethostname(local_name, sizeof(local_name) - 1) == 0) {
+      struct hostent *forward = sge_gethostbyname(local_name, nullptr);
+      if (forward != nullptr && forward->h_addr_list != nullptr && forward->h_addr_list[0] != nullptr) {
+         memcpy(&addr, forward->h_addr_list[0], sizeof(addr));
+         reverse = sge_gethostbyaddr(&addr, nullptr);
+      }
+      sge_free_hostent(&forward);
+   }
+   if (reverse == nullptr || reverse->h_name == nullptr || strcasecmp(reverse->h_name, "localhost") == 0) {
+      sge_free_hostent(&reverse);
+      ocs::module_test::unsupported("the address of this host does not resolve back to a name other than localhost");
+      return;
+   }
+
+   /* the name the address resolves to is cached as resolving to another host */
+   const bool added = add_entry(reverse->h_name, "mismatch-host.invalid", "192.0.2.9", reverse);
+   printf("   address of %s resolves to %s\n", local_name, reverse->h_name);
+   CHECK(51, "HCACHE: the cache resolves the name of the address to another host", added);
+
+   char *name = nullptr;
+   struct hostent *he = nullptr;
+   const int ret = cl_com_cached_gethostbyaddr(&addr, &name, &he, nullptr);
+   printf("   cl_com_cached_gethostbyaddr() returned %s\n", cl_get_error_text(ret));
+   CHECK(52, "HCACHE: resolving the address fails", ret == CL_RETVAL_GETHOSTADDR_ERROR);
+   CHECK(53, "HCACHE: no name and no resolver result is returned with the error", name == nullptr && he == nullptr);
+
+   sge_free(&name);
+   sge_free_hostent(&he);
+   sge_free_hostent(&reverse);
    clear_entries();
 }
 
@@ -457,6 +608,21 @@ int main(int argc, char *argv[]) {
         "again, resolve localhost in a second thread and wait up to 5 seconds for it"},
        "both resolutions return the same result, the cache holds localhost once and its hash table finds that entry",
        {}, {31, 32, 33, 34}, test_resolve_race},
+      {"HCACHE-05", "an entry is added while the cache is refreshed (CS-3347)",
+       "cl_com_host_list_refresh() puts the resolved copy back by replacing the copied entries, and keeps an entry "
+       "another thread added while the copy was resolved",
+       {"put an entry for localhost into the cache that is due for a new resolution",
+        "refresh the cache; when it logs that it resolves localhost in its copy, add another entry"},
+       "the refresh succeeds and resolved localhost again; the added entry is in the cache and its hash table",
+       {}, {41, 42, 43, 44}, test_refresh_keeps_added},
+      {"HCACHE-06", "an address whose name resolves to another host (CS-3347)",
+       "cl_com_cached_gethostbyaddr() returns no copy of the resolver result with the error it returns when the "
+       "name of an address does not resolve back to it",
+       {"resolve the name of this host and the name its address resolves to",
+        "cache that name as resolving to another host", "resolve the address through the cache"},
+       "the resolution fails with CL_RETVAL_GETHOSTADDR_ERROR and returns neither a name nor a resolver result; "
+       "skipped when the address of the host resolves to no name or to localhost",
+       {}, {51, 52, 53}, test_addr_mismatch_returns_nothing},
    });
 
    cl_com_cleanup_commlib();
