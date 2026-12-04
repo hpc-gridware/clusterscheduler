@@ -61,9 +61,6 @@
 /* MT-NOTE: language_mutex guards all language module function calls */
 static pthread_mutex_t language_mutex = PTHREAD_MUTEX_INITIALIZER;
 
-#   define LANGUAGE_LOCK()            sge_mutex_lock("language_mutex", __func__, __LINE__, &language_mutex)
-#   define LANGUAGE_UNLOCK()          sge_mutex_unlock("language_mutex", __func__, __LINE__, &language_mutex)
-
 /*
  *  environment variable "SGE_ENABLE_MSG_ID"
  *  supported values: 0 - off
@@ -147,7 +144,7 @@ int sge_init_languagefunc(char *package, char *localeDir) {
    int back;
    int stop = 0;
 
-   LANGUAGE_LOCK();
+   ocs::uti::ScopedMutex guard("language_mutex", &language_mutex);
 
    DPRINTF_("****** starting localization procedure ... **********\n");
 
@@ -322,8 +319,6 @@ int sge_init_languagefunc(char *package, char *localeDir) {
       DPRINTF_("****** starting localization procedure ... failed  **\n");
    }
 
-   LANGUAGE_UNLOCK();
-
    DRETURN_(success);
 }
 
@@ -350,7 +345,7 @@ void sge_init_language_func(gettext_func_type new_gettext,
                             textdomain_func_type new_textdomain) {
    DENTER_(TOP_LAYER);
 
-   LANGUAGE_LOCK();
+   ocs::uti::ScopedMutex guard("language_mutex", &language_mutex);
 
    /* initialize the functions pointer to nullptr */
    sge_language_functions.gettext_func = nullptr;
@@ -377,8 +372,6 @@ void sge_init_language_func(gettext_func_type new_gettext,
    if (new_textdomain != nullptr) {
       sge_language_functions.textdomain_func = new_textdomain;
    }
-
-   LANGUAGE_UNLOCK();
 
    DRETURN_VOID_;
 }
@@ -427,11 +420,9 @@ void sge_set_message_id_output(int flag) {
 int sge_get_message_id_output() {
    DENTER_(TOP_LAYER);
 
-   int ret;
-
-   LANGUAGE_LOCK();
-   ret = sge_get_message_id_output_implementation();
-   LANGUAGE_UNLOCK();
+   ocs::uti::ScopedMutex guard("language_mutex", &language_mutex);
+   const int ret = sge_get_message_id_output_implementation();
+   guard.unlock();
 
    DRETURN_(ret);
 }
