@@ -132,10 +132,19 @@ char *cl_create_endpoint_string(cl_com_endpoint_t *endpoint) {
 }
 
 /** @brief Add a connection to a handle
+ *
+ * The function either adds the connection completely or leaves no trace (CS-3347):
+ * - #CL_RETVAL_OK: the connection is in the list and, if its remote endpoint has a hash id and the list a hash
+ *   table, in the hash table. The list references it from now on, the caller must not free it. This holds
+ *   also when unlocking the list fails after the connection was added: that failure is logged, not returned,
+ *   because the caller would otherwise free a connection the list still references.
+ * - any other code: neither the list nor its hash table references the connection, and what the function
+ *   allocated is freed again. The connection stays the caller's, who has to close it.
+ *
  * @param list_p the list
  * @param connection the connection
  * @param do_lock take the list lock; pass 0 when the caller already holds it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK if the connection was added, else a `CL_RETVAL_*` code
  */
 int cl_connection_list_append_connection(cl_raw_list_t *list_p, cl_com_connection_t *connection, int do_lock) {
    cl_connection_list_elem_t *new_elem = nullptr;
@@ -158,6 +167,7 @@ int cl_connection_list_append_connection(cl_raw_list_t *list_p, cl_com_connectio
    /* lock the list */
    cl::RawListLock list_lock(list_p, do_lock != 0);
    if (!list_lock.ok()) {
+      sge_free(&new_elem);
       return list_lock.error();
    }
 
@@ -183,7 +193,11 @@ int cl_connection_list_append_connection(cl_raw_list_t *list_p, cl_com_connectio
       }
    }
 
-   return list_lock.unlock();
+   // the connection is in the list now: an unlock failure must not make the caller free it
+   if (list_lock.unlock() != CL_RETVAL_OK) {
+      CL_LOG(CL_LOG_ERROR, "added connection, but could not unlock the connection list");
+   }
+   return CL_RETVAL_OK;
 }
 
 /** @brief Take a connection out of a handle
