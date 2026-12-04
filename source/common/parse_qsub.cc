@@ -37,6 +37,7 @@
 /** @file
  * @brief The qsub-style command line parser shared by every submit client
  */
+#include <climits>
 #include <cstring>
 #include <cstdlib>
 #include <unistd.h>
@@ -2568,48 +2569,36 @@ ocs_parse_sync_switch(ocs::tom::ListPtr<ocs::tom::SPA> &opts, const uint32_t opt
  *
  * Used for `-cwd`: the current directory on the submit host has to be named in
  * a way the execution host can resolve, and the home directory is the one
- * anchor both are assumed to share.
+ * anchor both are assumed to share. If @p path lies below the physical location
+ * of @p home, the leading physical part is replaced by @p home as it is spelled
+ * in the environment; otherwise @p path is returned unchanged.
+ *
+ * The physical location of the home directory is determined with realpath(),
+ * so the working directory of the process is never changed.
  *
  * @param home the home directory of the job owner on the submit host; nullptr leaves the path as it is
- * @param path the path to rewrite
- * @param alpp used to return error messages
- * @return the rewritten path; std::nullopt on an error
- *
- * @note Not thread safe, because it changes the working directory of the
- *       process. Acceptable because it is only reached through `-cwd`, which
- *       DRMAA can forbid.
+ * @param path the physical path to rewrite, as getcwd() returns it
+ * @return the rewritten path, or @p path itself if the home directory cannot be resolved or does not
+ *         contain @p path
  */
-static std::optional<std::string> reroot_path(const char *home, const char *path,
-                                              ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
+static std::string reroot_path(const char *home, const char *path) {
    DENTER(TOP_LAYER);
 
-   char tmp_str[SGE_PATH_MAX + 1];
-   char tmp_str2[SGE_PATH_MAX + 1];
-   char tmp_str3[SGE_PATH_MAX + 1];
+   std::string result{path};
+   char physical_home[PATH_MAX];
 
-   sge_strlcpy(tmp_str, path, sizeof(tmp_str));
+   if (home != nullptr && realpath(home, physical_home) != nullptr) {
+      const size_t len = strlen(physical_home);
 
-   if (home != nullptr && chdir(home) == 0) {
-      /* If chdir() succeeds... */
-      if (getcwd(tmp_str2, sizeof(tmp_str2)) == nullptr) {
-         /* If getcwd() fails... */
-         answer_list_add(alpp, MSG_ANSWER_GETCWDFAILED,
-                         STATUS_EDISK, ANSWER_QUALITY_ERROR);
-         DRETURN(std::nullopt);
-      }
-
-      if (chdir(tmp_str) == 0) {
-         if (strncmp(tmp_str2, tmp_str, strlen(tmp_str2)) == 0) {
-            /* If they are equal, build a new CWD using the value of the HOME
-             * as the root instead of whatever that directory is called by
-             * the -(c)wd path. */
-            snprintf(tmp_str3, sizeof(tmp_str3), "%s%s", home, tmp_str + strlen(tmp_str2));
-            sge_strlcpy(tmp_str, tmp_str3, sizeof(tmp_str));
-         }
+      // the home directory has to be a whole leading component sequence of the path,
+      // /home/foo must not match /home/foobar
+      if (strncmp(physical_home, path, len) == 0 &&
+          (path[len] == '\0' || path[len] == '/' || (len > 0 && physical_home[len - 1] == '/'))) {
+         result = std::string(home) + (path + len);
       }
    }
 
-   DRETURN(std::string(tmp_str));
+   DRETURN(result);
 }
 
 /**
@@ -2635,7 +2624,7 @@ bool ocs_job_set_wd(const ocs::tom::Element<ocs::tom::JB> job, const char *path,
    DENTER(TOP_LAYER);
 
    // the rerooted current working directory, when -wd has no argument
-   std::optional<std::string> rerooted_cwd;
+   std::string rerooted_cwd;
 
    if (path == nullptr) {
       char tmp_str[SGE_PATH_MAX + 1];
@@ -2645,11 +2634,8 @@ bool ocs_job_set_wd(const ocs::tom::Element<ocs::tom::JB> job, const char *path,
          DRETURN(false);
       }
 
-      rerooted_cwd = reroot_path(home, tmp_str, answer);
-      if (!rerooted_cwd) {
-         DRETURN(false);
-      }
-      path = rerooted_cwd->c_str();
+      rerooted_cwd = reroot_path(home, tmp_str);
+      path = rerooted_cwd.c_str();
    }
 
    job.set<JB_cwd>(path);
