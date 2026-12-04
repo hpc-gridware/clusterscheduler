@@ -66,6 +66,7 @@
 #include <utility>
 
 #include "uti/ocs_FaultPoint.h"
+#include "uti/ocs_ProgName.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_cond.h"
 #include "uti/sge_hostname.h"
@@ -1250,7 +1251,8 @@ sge_select_event_clients(const char *list_name, const ocs::tom::WhereData *where
  * @brief Shutdown an event client
  *
  * Shutdown an event client. Send the event client denoted by 'event_client_id'
- * a shutdown event.
+ * a shutdown event. A client already shutting down (EV_closing) gets no second
+ * shutdown event, the answer says that it is already shutting down.
  * Shutting down an event client is only permitted if 'anUser' does have
  * manager privileges OR is the owner of event client 'event_client_id'.
  *
@@ -1289,6 +1291,15 @@ sge_shutdown_event_client(const ocs::gdi::Packet *packet, uint32_t event_client_
          DRETURN(EPERM);
       }
 
+      if (client.get<EV_state>() == EV_closing) {
+         // the shutdown event was queued before, a second one would be dropped by add_list_event_direct()
+         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_EVE_ALREADYSHUTTINGDOWN_SUS, client.get<EV_name>(),
+                  client.get<EV_id>(), client.get<EV_host>().c_str());
+         ev_lock.unlock();
+         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         DRETURN(0);
+      }
+
       add_list_event_for_client(event_client_id, 0, sgeE_SHUTDOWN, 0, 0, nullptr, nullptr, nullptr, nullptr,
                                 packet->gdi_session);
       /* Print out a message about the event. */
@@ -1314,7 +1325,8 @@ sge_shutdown_event_client(const ocs::gdi::Packet *packet, uint32_t event_client_
  * @brief Shutdown all dynamic event clients
  *
  * Shutdown all dynamic event clients. Each dynamic event client known will
- * be send a shutdown event.
+ * be send a shutdown event, except for clients already shutting down (EV_closing),
+ * which are reported as such.
  * An event client is a dynamic event client if it's client id is greater
  * than or equal to 'EV_ID_FIRST_DYNAMIC'.
  * Shutting down all dynamic event clients is only permitted if 'anUser' does
@@ -1350,10 +1362,16 @@ int sge_shutdown_dynamic_event_clients(const ocs::gdi::Packet *packet, ocs::tom:
          continue;
       }
 
-      sge_add_event_for_client(id, 0, sgeE_SHUTDOWN, 0, 0, nullptr, nullptr, nullptr, nullptr, packet->gdi_session);
+      if (client.get<EV_state>() == EV_closing) {
+         // the shutdown event was queued before, a second one would be dropped by add_list_event_direct()
+         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_EVE_ALREADYSHUTTINGDOWN_SUS, client.get<EV_name>(),
+                  id, client.get<EV_host>().c_str());
+      } else {
+         sge_add_event_for_client(id, 0, sgeE_SHUTDOWN, 0, 0, nullptr, nullptr, nullptr, nullptr, packet->gdi_session);
 
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_COM_SHUTDOWNNOTIFICATION_SUS, client.get<EV_name>(),
-               id, client.get<EV_host>().c_str());
+         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_COM_SHUTDOWNNOTIFICATION_SUS, client.get<EV_name>(),
+                  id, client.get<EV_host>().c_str());
+      }
       answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
    } /* for_each */
 
@@ -2132,10 +2150,51 @@ remove_event_client(const ocs::tom::Element<ocs::tom::EV> client, const bool loc
 }
 
 /**
+ * @brief Is an external event client shutting down without a connection to sge_qmaster?
+ *
+ * An event client in state EV_closing got the shutdown event. When it has no connection anymore, its process is
+ * gone or cannot be reached: it will neither send its exit message nor acknowledge the events. The connection is
+ * looked up in the connection list of the local commlib handle only, nothing goes over the network.
+ * Internal event clients (with an update function) have no connection and are never reported.
+ *
+ * @param event_client the event client (EV), an element of the event client list
+ * @return true if the event client is external, in state EV_closing and has no connection, false otherwise
+ *
+ * @note MT-NOTE: the caller holds the event master mutex; the commlib connection list mutex is taken inside,
+ *       in the same order as report_list_send() takes it when delivering events
+ */
+static bool
+ocs_event_client_closing_without_connection(const ocs::tom::ConstElement<ocs::tom::EV> event_client) {
+   DENTER(TOP_LAYER);
+
+   if (event_client.get<EV_state>() != EV_closing || event_client.get<EV_update_function>() != nullptr) {
+      DRETURN(false);
+   }
+
+   const auto commid = event_client.get<EV_commid>();
+   const char *commproc = event_client.get<EV_commproc>();
+   const char *host = event_client.get<EV_host>().c_str();
+   if (commid == 0 || commproc == nullptr || host == nullptr) {
+      // no commlib address to look up
+      DRETURN(false);
+   }
+
+   // only a successful lookup which found no working connection counts, a failed lookup (no handle, host
+   // resolution) says nothing about the event client
+   unsigned long connect_time = 0;
+   const int ret = cl_commlib_get_connect_time(cl_com_get_handle(to_cstr(QMASTER), 0), host, commproc, commid,
+                                               &connect_time);
+
+   DRETURN(ret == CL_RETVAL_OK && connect_time == 0);
+}
+
+/**
  * @brief Send events to event clients
  *
  * Loop over all event clients and send events due. If an event client did
  * time out, it will be removed from the list of registered event clients.
+ * An external event client which is shutting down and has no connection to
+ * sge_qmaster anymore is removed at once, without waiting for the timeout.
  * Events will be delivered only, if the so called 'busy handling' of a
  * client does allow it. Events will be delivered as a report (REP)
  * with a report list of type ET.
@@ -2181,6 +2240,17 @@ void sge_event_master_send_events(const ocs::tom::Element<ocs::tom::REP> report,
       if (event_client.get<EV_state>() == EV_terminated) {
          remove_event_client(event_client, false);
          /* we removed a client, continue with the next one */
+         event_client = next_event_client;
+         continue;
+      }
+
+      // an external event client which was asked to shut down and lost its connection will never send its exit
+      // message or an acknowledge (e.g. its process was killed), so do not wait for the acknowledge timeout
+      if (ocs_event_client_closing_without_connection(event_client)) {
+         ERROR(MSG_EVE_SHUTDOWNNOCONNECTION_SUSIS, event_client.get<EV_name>(), ec_id,
+               event_client.get<EV_commproc>(), static_cast<int>(event_client.get<EV_commid>()),
+               event_client.get<EV_host>().c_str());
+         remove_event_client(event_client, false);
          event_client = next_event_client;
          continue;
       }
@@ -2869,6 +2939,7 @@ static void add_list_event_direct(const ocs::tom::Element<ocs::tom::EV> event_cl
       event_client.set<EV_busy>(0); /* can't be too busy for shutdown */
       flush_events(event_client, 0);
    } else if (type == sgeE_SHUTDOWN) {
+      event_client.set<EV_busy>(0); /* can't be too busy for shutdown */
       flush_events(event_client, 0);
       /* the event client should be shutdown, so we do not add any events to it, after
          the shutdown event */
