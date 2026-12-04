@@ -192,8 +192,9 @@ dbwriter.conf"
 #
 # security_mode is a comma separated list of none, munge and tls, as sge_qmaster reads it; a missing entry
 # means none. Every mode of the list is kept, combined modes like munge,tls included (CS-3353). Any other
-# mode - a removed one like afs, csp, dce or kerberos, or a typo - ends the upgrade: sge_qmaster would refuse
-# to start with it, and falling back to none would run the cluster without the security it was set up with.
+# mode ends the upgrade: sge_qmaster would refuse to start with it, and falling back to none would run the
+# cluster without the security it was set up with. afs gets its own message, its support was removed in 9.2
+# (CS-3326); every other one - a removed mode like csp, dce or kerberos, or a typo - gets a generic one.
 # A copy upgrade adds the modes requested with -munge and -tls. An upgrade in place reuses the cell, ignores
 # them and leaves them false. SetProductMode checks that sge_qmaster is compiled with every mode.
 #
@@ -219,6 +220,11 @@ SetUpgradeProductMode()
             MUNGE=true
             ;;
          [nN][oO][nN][eE])
+            ;;
+         afs)
+            set +f
+            $INFOTEXT "\nThe backup uses the security mode afs, but the AFS support was removed in 9.2.\nSet security_mode to none, tls and/or munge in %s/cell/bootstrap and repeat the upgrade.\n" "$3"
+            exit 1
             ;;
          *)
             set +f
