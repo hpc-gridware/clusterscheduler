@@ -62,3 +62,12 @@ add_test(NAME test_procedure_qconf_missing_argument COMMAND test_procedure_qconf
 if (INSTALL_SGE_TEST)
    install(TARGETS test_procedure_qconf_missing_argument DESTINATION testbin/${SGE_ARCH})
 endif ()
+
+# CS-3340: the exception net of the client context of a procedure; no cluster needed
+add_executable(test_procedure_client_net test_procedure_client_net.cc)
+target_include_directories(test_procedure_client_net PRIVATE "./")
+target_link_libraries(test_procedure_client_net PRIVATE procedure sched gdi sgeobj tom comm commlists uti ${SGE_LIBS})
+add_test(NAME test_procedure_client_net COMMAND test_procedure_client_net)
+if (INSTALL_SGE_TEST)
+   install(TARGETS test_procedure_client_net DESTINATION testbin/${SGE_ARCH})
+endif ()

@@ -23,6 +23,7 @@
  * @brief The MVC framework the CLI commands are built on
  */
 
+#include <functional>
 #include <sstream>
 
 #include "ocs_ProcedureParameter.h"
@@ -99,3 +100,25 @@ namespace ocs {
       virtual void process_request(ProcedureParameter &parameter, ProcedureModel &model, ProcedureView &view);
    };
 }
+
+/**
+ * @brief Run a command's procedure under the exception net qmaster puts around a procedure call
+ *
+ * In server context qmaster renders the output inside the exception net of the GDI task
+ * (ocs_gdi_task_net() in sge_c_gdi.cc): a view that reads a field its reduced element does not
+ * hold throws an ocs::tom::FieldException, the task is answered with the message and the client
+ * exits with 1. In client context the same model, view and controller run inside the client, and
+ * without this net the exception reached std::terminate() and the client aborted with a core.
+ *
+ * Caught are the exceptions the server net catches: ocs::AnswerException (its answers are passed
+ * on), ocs::RuntimeException, ocs::LogicException (ocs::tom::FieldException included) and, as last
+ * resort, std::exception. Nothing else is caught.
+ *
+ * @param answer_list receives the error if @p handle throws
+ * @param command the name of the command, as the message names it (e.g. "qstat")
+ * @param handle the snapshot, view and controller of the command
+ * @return true if @p handle ended normally, false if it threw and the error is in @p answer_list
+ */
+bool
+ocs_procedure_client_net(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const std::string &command,
+                         const std::function<void()> &handle);

@@ -73,6 +73,12 @@
  */
 extern char **environ;
                                       
+/**
+ * @brief Entry point of qquota: parse the command line, run the procedure in the chosen context, print the output
+ * @param argc number of command line arguments
+ * @param argv the command line arguments
+ * @return 0 on success; on an error the command exits with 1
+ */
 int main(int argc, char **argv) {
    DENTER_MAIN(TOP_LAYER, "qquota");
    ocs::tom::ListPtr<ocs::tom::AN> alp;
@@ -96,42 +102,49 @@ int main(int argc, char **argv) {
    }
 
    std::ostringstream out_ss;
-   if (parameter.get_exec_context() == ocs::ProcedureParameter::ExecContext::SERVER) {
-      // prepare data for output
-      ocs::ProcedureModel model;
-      if (!model.make_snapshot(&alp, parameter)) {
-         answer_list_output(&alp);
-         sge_exit(1);
-      }
+   // CS-3340: in client context the view runs here; an exception it throws (e.g. a field its reduced element
+   // does not hold) is reported and ends the command with 1, as qmaster answers it in server context
+   if (!ocs_procedure_client_net(&alp, procedure_name, [&] {
+      if (parameter.get_exec_context() == ocs::ProcedureParameter::ExecContext::SERVER) {
+         // prepare data for output
+         ocs::ProcedureModel model;
+         if (!model.make_snapshot(&alp, parameter)) {
+            answer_list_output(&alp);
+            sge_exit(1);
+         }
 
-      ocs::ProcedureView view(parameter);
-      ocs::ProcedureController controller(out_ss);
-      controller.process_request(parameter, model, view);
-   } else {
-      // fetch and prepare data for output
-      ocs::QQuotaModelClient model;
-      if (!model.make_snapshot(&alp, parameter)) {
-         answer_list_output(&alp);
-         sge_exit(1);
-      }
+         ocs::ProcedureView view(parameter);
+         ocs::ProcedureController controller(out_ss);
+         controller.process_request(parameter, model, view);
+      } else {
+         // fetch and prepare data for output
+         ocs::QQuotaModelClient model;
+         if (!model.make_snapshot(&alp, parameter)) {
+            answer_list_output(&alp);
+            sge_exit(1);
+         }
 
-      // create view that will display the output in correct format
-      std::unique_ptr<ocs::QQuotaViewBase> view;
-      switch (parameter.get_output_format()) {
-         case ocs::QQuotaParameterClient::OutputFormat::JSON:
-            view = std::make_unique<ocs::QQuotaViewJSON>(parameter);
-            break;
-         case ocs::QQuotaParameterClient::OutputFormat::XML:
-            view = std::make_unique<ocs::QQuotaViewXML>(parameter);
-            break;
-         case ocs::QQuotaParameterClient::OutputFormat::PLAIN:
-            view = std::make_unique<ocs::QQuotaViewPlain>(parameter);
-            break;
-      }
+         // create view that will display the output in correct format
+         std::unique_ptr<ocs::QQuotaViewBase> view;
+         switch (parameter.get_output_format()) {
+            case ocs::QQuotaParameterClient::OutputFormat::JSON:
+               view = std::make_unique<ocs::QQuotaViewJSON>(parameter);
+               break;
+            case ocs::QQuotaParameterClient::OutputFormat::XML:
+               view = std::make_unique<ocs::QQuotaViewXML>(parameter);
+               break;
+            case ocs::QQuotaParameterClient::OutputFormat::PLAIN:
+               view = std::make_unique<ocs::QQuotaViewPlain>(parameter);
+               break;
+         }
 
-      // start processing and show output
-      ocs::QQuotaController controller(out_ss);
-      controller.process_request(parameter, model, *view);
+         // start processing and show output
+         ocs::QQuotaController controller(out_ss);
+         controller.process_request(parameter, model, *view);
+      }
+   })) {
+      answer_list_output(&alp);
+      sge_exit(1);
    }
 
    std::cout << out_ss.str();

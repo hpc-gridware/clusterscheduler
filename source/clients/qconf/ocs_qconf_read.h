@@ -53,6 +53,8 @@ enum class QConfShowStatus {
  * ExecContext::SERVER the generic model ships the operation to qmaster and
  * renders the response it sends back; with CLIENT the typed model fetches over
  * GDI and the format specific view renders here. Both write into @p os.
+ * An exception thrown on the way, e.g. by a view reading a field its reduced
+ * element does not hold, fails the call with the message in @p alpp (CS-3340).
  *
  * @param os    the stream the output is written to
  * @param param the invocation, with its operation already set

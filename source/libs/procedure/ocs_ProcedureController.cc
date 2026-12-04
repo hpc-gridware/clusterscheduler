@@ -22,7 +22,15 @@
  * @brief The MVC framework the CLI commands are built on
  */
 
+#include <exception>
+
+#include "uti/ocs_Exception.h"
 #include "uti/sge_rmon_macros.h"
+
+#include "sgeobj/ocs_AnswerException.h"
+#include "sgeobj/sge_answer.h"
+
+#include "msg_procedure.h"
 
 #include "ocs_ProcedureController.h"
 
@@ -38,4 +46,32 @@ void ocs::ProcedureController::process_request(ProcedureParameter &parameter, Pr
    DENTER(TOP_LAYER);
    view.show(out_, model.get_output_text());
    DRETURN_VOID;
+}
+
+bool
+ocs_procedure_client_net(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const std::string &command,
+                         const std::function<void()> &handle) {
+   DENTER(TOP_LAYER);
+   // the message is added while the exception still exists, what() points into it
+   const auto add_error = [&](const char *message) {
+      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_PROCEDURE_CLIENTEXCEPTION_SS,
+                              command.c_str(), message != nullptr ? message : "");
+   };
+   try {
+      handle();
+      DRETURN(true);
+   } catch (ocs::AnswerException &e) {
+      if (auto carried = e.take_answer_list(); carried) {
+         answer_list_append_list(answer_list, &carried);
+      } else {
+         add_error(e.what());
+      }
+   } catch (const ocs::RuntimeException &e) {
+      add_error(e.what());
+   } catch (const ocs::LogicException &e) {
+      add_error(e.what());
+   } catch (const std::exception &e) {
+      add_error(e.what());
+   }
+   DRETURN(false);
 }

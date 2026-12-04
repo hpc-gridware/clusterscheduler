@@ -27,6 +27,7 @@
 #include <memory>
 #include <optional>
 #include <ostream>
+#include <sstream>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -467,114 +468,124 @@ qconf_dispatch_procedure(std::ostream &os, ocs::QConfParameterClient &param, ocs
       *reduction = ocs::ProcedureParameter::REDUCTION_NONE;
    }
 
-   bool ok;
-   if (param.get_exec_context() == ocs::ProcedureParameter::ExecContext::SERVER) {
-      ocs::ProcedureModel model;
-      ok = model.make_snapshot(alpp, param);
+   // CS-3340: in client context the view runs here; an exception it throws (e.g. a field its reduced element
+   // does not hold) is reported as an error, as qmaster answers it in server context. The output is rendered
+   // into a buffer first, so that a view failing half way leaves no partial output behind.
+   bool ok = false;
+   std::ostringstream rendered;
+   if (!ocs_procedure_client_net(alpp, param.get_procedure_name(), [&] {
+      if (param.get_exec_context() == ocs::ProcedureParameter::ExecContext::SERVER) {
+         ocs::ProcedureModel model;
+         ok = model.make_snapshot(alpp, param);
 
-      /* CS-2821 opened this channel, CS-2822 is its first consumer: the write
-       * path refuses to offer an object for editing that the caller can only
-       * see in part. Read on every call, not only where it is wanted, so a
-       * traced run shows that the entry survived the GDI round trip. */
-      const uint32_t mask = model.get_reduction();
-      DPRINTF("procedure reduction mask: " sge_u32 "\n", mask);
-      if (reduction != nullptr) {
-         *reduction = mask;
-      }
-
-      /* Rendered unconditionally since CS-2820: whatever qmaster produced is
-       * printed even when it also reported a problem, because a procedure may
-       * mean both - see the note in ProcedureModel::make_snapshot(). A read that
-       * failed produced no text, so this prints nothing for it, and the caller
-       * still sees "ok" as false and reports the error as before. */
-      ocs::ProcedureView view(param);
-      ocs::ProcedureController controller(os);
-      controller.process_request(param, model, view);
-   } else {
-      ocs::QConfModelClient model;
-      ok = model.make_snapshot(alpp, param);
-      if (ok) {
-         /* CS-2816: the client side mirror of the traits table. A sub-procedure
-          * brings its own view and controller, so picking them by output format
-          * alone is not enough any more. */
-         const std::string &sub = param.get_sub_procedure_name();
-
-         if (sub == ocs::QConfParameter::HGROUP_TREE) {
-            ocs::QConfHGroupStructureView view(param);
-            ocs::QConfHGroupTreeController controller(os);
-            controller.process_request(param, model, view);
-         } else if (sub == ocs::QConfParameter::HGROUP_RESOLVED) {
-            ocs::QConfHGroupStructureView view(param);
-            ocs::QConfHGroupResolvedController controller(os);
-            controller.process_request(param, model, view);
-         } else if (sub == ocs::QConfParameter::HGROUP_WHY) {
-            ocs::QConfHGroupWhyView view(param);
-            ocs::QConfHGroupWhyController controller(os);
-            controller.process_request(param, model, view);
-         } else if (sub == ocs::QConfParameter::CENTRY_LIST ||
-                    sub == ocs::QConfParameter::CATEGORY_LIST) {
-            ocs::QConfTableView view(param);
-            ocs::QConfTableController controller(os);
-            controller.process_request(param, model, view);
-         } else if (sub == ocs::QConfParameter::QUEUE_SICK) {
-            ocs::QConfSickView view(param);
-            ocs::QConfSickController controller(os);
-            controller.process_request(param, model, view);
-         } else if (sub == ocs::QConfParameter::EVENT_CLIENT_LIST) {
-            ocs::QConfEventClientView view(param);
-            ocs::QConfEventClientController controller(os);
-            controller.process_request(param, model, view);
-         } else if (sub == ocs::QConfParameter::PROCESSOR_LIST) {
-            ocs::QConfProcessorView view(param);
-            ocs::QConfProcessorController controller(os);
-            controller.process_request(param, model, view);
-         } else if (sub == ocs::QConfParameter::THREAD_POOL_LIST) {
-            ocs::QConfThreadPoolView view(param);
-            ocs::QConfThreadPoolController controller(os);
-            controller.process_request(param, model, view);
-         } else if (sub == ocs::QConfParameter::SHARETREE_TREE) {
-            ocs::QConfShareTreeView view(param);
-            ocs::QConfShareTreeTreeController controller(os);
-            controller.process_request(param, model, view);
-         } else if (sub == ocs::QConfParameter::SHARETREE_NODES) {
-            ocs::QConfShareTreeView view(param);
-            ocs::QConfShareTreeNodesController controller(os);
-            controller.process_request(param, model, view);
-         } else if (sub == ocs::QConfParameter::OBJECT_FILTER) {
-            ocs::QConfObjectFilterView view(param);
-            ocs::QConfObjectFilterController controller(os);
-            controller.process_request(param, model, view);
-         } else if (sub == ocs::QConfParameter::CQUEUE_SHOW) {
-            ocs::QConfCQueueShowView view(param);
-            ocs::QConfCQueueShowController controller(os);
-            controller.process_request(param, model, view);
-         } else {
-            std::unique_ptr<ocs::QConfViewBase> view;
-            if (param.get_output_format() == ocs::ProcedureParameter::OutputFormat::JSON) {
-               if (sub == ocs::QConfParameter::HGROUP_SHOW) {
-                  view = std::make_unique<ocs::QConfHGroupShowViewJSON>(param);
-               } else {
-                  view = std::make_unique<ocs::QConfViewJSON>(param);
-               }
-            } else {
-               view = std::make_unique<ocs::QConfViewPlain>(param);
-            }
-
-            if (sub == ocs::QConfParameter::HGROUP_SHOW) {
-               ocs::QConfHGroupShowController controller(os);
-               controller.process_request(param, model, *view);
-            } else {
-               ocs::QConfController controller(os);
-               controller.process_request(param, model, *view);
-            }
+         /* CS-2821 opened this channel, CS-2822 is its first consumer: the write
+          * path refuses to offer an object for editing that the caller can only
+          * see in part. Read on every call, not only where it is wanted, so a
+          * traced run shows that the entry survived the GDI round trip. */
+         const uint32_t mask = model.get_reduction();
+         DPRINTF("procedure reduction mask: " sge_u32 "\n", mask);
+         if (reduction != nullptr) {
+            *reduction = mask;
          }
-         /* CS-2957: a snapshot may succeed and still report a problem - a list
-          * read shows the names it found and reports the ones it did not. The
-          * server context decides on the answer list for that reason, see
-          * ProcedureModel::make_snapshot(), and this context has to decide the
-          * same way or the two would disagree on the exit status. */
-         ok = !answer_list_has_error(alpp);
+
+         /* Rendered unconditionally since CS-2820: whatever qmaster produced is
+          * printed even when it also reported a problem, because a procedure may
+          * mean both - see the note in ProcedureModel::make_snapshot(). A read that
+          * failed produced no text, so this prints nothing for it, and the caller
+          * still sees "ok" as false and reports the error as before. */
+         ocs::ProcedureView view(param);
+         ocs::ProcedureController controller(rendered);
+         controller.process_request(param, model, view);
+      } else {
+         ocs::QConfModelClient model;
+         ok = model.make_snapshot(alpp, param);
+         if (ok) {
+            /* CS-2816: the client side mirror of the traits table. A sub-procedure
+             * brings its own view and controller, so picking them by output format
+             * alone is not enough any more. */
+            const std::string &sub = param.get_sub_procedure_name();
+
+            if (sub == ocs::QConfParameter::HGROUP_TREE) {
+               ocs::QConfHGroupStructureView view(param);
+               ocs::QConfHGroupTreeController controller(rendered);
+               controller.process_request(param, model, view);
+            } else if (sub == ocs::QConfParameter::HGROUP_RESOLVED) {
+               ocs::QConfHGroupStructureView view(param);
+               ocs::QConfHGroupResolvedController controller(rendered);
+               controller.process_request(param, model, view);
+            } else if (sub == ocs::QConfParameter::HGROUP_WHY) {
+               ocs::QConfHGroupWhyView view(param);
+               ocs::QConfHGroupWhyController controller(rendered);
+               controller.process_request(param, model, view);
+            } else if (sub == ocs::QConfParameter::CENTRY_LIST ||
+                       sub == ocs::QConfParameter::CATEGORY_LIST) {
+               ocs::QConfTableView view(param);
+               ocs::QConfTableController controller(rendered);
+               controller.process_request(param, model, view);
+            } else if (sub == ocs::QConfParameter::QUEUE_SICK) {
+               ocs::QConfSickView view(param);
+               ocs::QConfSickController controller(rendered);
+               controller.process_request(param, model, view);
+            } else if (sub == ocs::QConfParameter::EVENT_CLIENT_LIST) {
+               ocs::QConfEventClientView view(param);
+               ocs::QConfEventClientController controller(rendered);
+               controller.process_request(param, model, view);
+            } else if (sub == ocs::QConfParameter::PROCESSOR_LIST) {
+               ocs::QConfProcessorView view(param);
+               ocs::QConfProcessorController controller(rendered);
+               controller.process_request(param, model, view);
+            } else if (sub == ocs::QConfParameter::THREAD_POOL_LIST) {
+               ocs::QConfThreadPoolView view(param);
+               ocs::QConfThreadPoolController controller(rendered);
+               controller.process_request(param, model, view);
+            } else if (sub == ocs::QConfParameter::SHARETREE_TREE) {
+               ocs::QConfShareTreeView view(param);
+               ocs::QConfShareTreeTreeController controller(rendered);
+               controller.process_request(param, model, view);
+            } else if (sub == ocs::QConfParameter::SHARETREE_NODES) {
+               ocs::QConfShareTreeView view(param);
+               ocs::QConfShareTreeNodesController controller(rendered);
+               controller.process_request(param, model, view);
+            } else if (sub == ocs::QConfParameter::OBJECT_FILTER) {
+               ocs::QConfObjectFilterView view(param);
+               ocs::QConfObjectFilterController controller(rendered);
+               controller.process_request(param, model, view);
+            } else if (sub == ocs::QConfParameter::CQUEUE_SHOW) {
+               ocs::QConfCQueueShowView view(param);
+               ocs::QConfCQueueShowController controller(rendered);
+               controller.process_request(param, model, view);
+            } else {
+               std::unique_ptr<ocs::QConfViewBase> view;
+               if (param.get_output_format() == ocs::ProcedureParameter::OutputFormat::JSON) {
+                  if (sub == ocs::QConfParameter::HGROUP_SHOW) {
+                     view = std::make_unique<ocs::QConfHGroupShowViewJSON>(param);
+                  } else {
+                     view = std::make_unique<ocs::QConfViewJSON>(param);
+                  }
+               } else {
+                  view = std::make_unique<ocs::QConfViewPlain>(param);
+               }
+
+               if (sub == ocs::QConfParameter::HGROUP_SHOW) {
+                  ocs::QConfHGroupShowController controller(rendered);
+                  controller.process_request(param, model, *view);
+               } else {
+                  ocs::QConfController controller(rendered);
+                  controller.process_request(param, model, *view);
+               }
+            }
+            /* CS-2957: a snapshot may succeed and still report a problem - a list
+             * read shows the names it found and reports the ones it did not. The
+             * server context decides on the answer list for that reason, see
+             * ProcedureModel::make_snapshot(), and this context has to decide the
+             * same way or the two would disagree on the exit status. */
+            ok = !answer_list_has_error(alpp);
+         }
       }
+   })) {
+      ok = false;
+   } else {
+      os << rendered.str();
    }
 
    DRETURN(ok);

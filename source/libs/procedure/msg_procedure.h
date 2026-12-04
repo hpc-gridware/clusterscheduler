@@ -29,5 +29,6 @@
 
 #define MSG_COMMON_format_OPT_USAGE                   _MESSAGE(13000, _("specifies the display output format"))
 #define MSG_COMMON_exec_ctx_OPT_USAGE                 _MESSAGE(13001, _("specifies the execution context for the command"))
+#define MSG_PROCEDURE_CLIENTEXCEPTION_SS              _MESSAGE(13002, _(SFN " failed with an internal error: " SFNMAX))
 
 // clang-format on

@@ -90,6 +90,12 @@
  */
 extern char **environ;
 
+/**
+ * @brief Entry point of qstat: parse the command line, run the procedure in the chosen context, print the output
+ * @param argc number of command line arguments
+ * @param argv the command line arguments
+ * @return 0 on success; on an error the command exits with 1
+ */
 int main(int argc, char *argv[]) {
    DENTER_MAIN(TOP_LAYER, "qstat");
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
@@ -127,152 +133,162 @@ int main(int argc, char *argv[]) {
 
    // start processing
    std::ostringstream out_ss;
-   switch (parameter.output_mode_) {
-      case ocs::QStatParameter::OutputMode::JOB_INFO: {
-         parameter.set_sub_procedure_name(ocs::QStatParameter::JOB_FORMAT);
+   // CS-3340: in client context the view runs here; an exception it throws (e.g. a field its reduced element
+   // does not hold) is reported and ends the command with 1, as qmaster answers it in server context
+   // qselect is qstat under another name, the message names the command the user typed
+   const std::string command = parameter.output_mode_ == ocs::QStatParameter::OutputMode::QSELECT
+                               ? std::string{to_cstr(QSELECT)} : procedure_name;
+   if (!ocs_procedure_client_net(&answer_list, command, [&] {
+      switch (parameter.output_mode_) {
+         case ocs::QStatParameter::OutputMode::JOB_INFO: {
+            parameter.set_sub_procedure_name(ocs::QStatParameter::JOB_FORMAT);
 
-         if (parameter.get_exec_context() == ocs::ProcedureParameter::ExecContext::SERVER) {
-            // prepare data for output
-            ocs::ProcedureModel model;
-            if (!model.make_snapshot(&answer_list, parameter)) {
-               answer_list_output(&answer_list);
-               sge_exit(1);
-            }
+            if (parameter.get_exec_context() == ocs::ProcedureParameter::ExecContext::SERVER) {
+               // prepare data for output
+               ocs::ProcedureModel model;
+               if (!model.make_snapshot(&answer_list, parameter)) {
+                  answer_list_output(&answer_list);
+                  sge_exit(1);
+               }
 
-            ocs::ProcedureView view(parameter);
-            ocs::ProcedureController controller(out_ss);
-            controller.process_request(parameter, model, view);
-         } else {
-            std::unique_ptr<ocs::QStatModelBase> model;
-            model = std::make_unique<ocs::QStatModelClient>();
-            if (!model->make_snapshot(&answer_list, parameter)) {
-               answer_list_output(&answer_list);
-               sge_exit(1);
-            }
-
-            std::unique_ptr<ocs::QStatJobViewBase> view;
-            if (parameter.get_output_format() == ocs::QStatParameter::OutputFormat::XML) {
-               view = std::make_unique<ocs::QStatJobViewXML>(parameter);
-            } else if (parameter.get_output_format() == ocs::QStatParameter::OutputFormat::JSON) {
-               view = std::make_unique<ocs::QStatJobViewJSON>(parameter);
+               ocs::ProcedureView view(parameter);
+               ocs::ProcedureController controller(out_ss);
+               controller.process_request(parameter, model, view);
             } else {
-               view = std::make_unique<ocs::QStatJobViewPlain>(parameter);
-            }
+               std::unique_ptr<ocs::QStatModelBase> model;
+               model = std::make_unique<ocs::QStatModelClient>();
+               if (!model->make_snapshot(&answer_list, parameter)) {
+                  answer_list_output(&answer_list);
+                  sge_exit(1);
+               }
 
-            ocs::QStatJobController controller(out_ss);
-            controller.process_request(parameter, dynamic_cast<ocs::QStatModelBase &>(*model), *view);
+               std::unique_ptr<ocs::QStatJobViewBase> view;
+               if (parameter.get_output_format() == ocs::QStatParameter::OutputFormat::XML) {
+                  view = std::make_unique<ocs::QStatJobViewXML>(parameter);
+               } else if (parameter.get_output_format() == ocs::QStatParameter::OutputFormat::JSON) {
+                  view = std::make_unique<ocs::QStatJobViewJSON>(parameter);
+               } else {
+                  view = std::make_unique<ocs::QStatJobViewPlain>(parameter);
+               }
+
+               ocs::QStatJobController controller(out_ss);
+               controller.process_request(parameter, dynamic_cast<ocs::QStatModelBase &>(*model), *view);
+            }
+            break;
          }
-         break;
-      }
-      case ocs::QStatParameter::OutputMode::QSELECT: {
-         parameter.set_sub_procedure_name(to_cstr(QSELECT));
+         case ocs::QStatParameter::OutputMode::QSELECT: {
+            parameter.set_sub_procedure_name(to_cstr(QSELECT));
 
-         if (parameter.get_exec_context() == ocs::ProcedureParameter::ExecContext::SERVER) {
-            // prepare data for output
-            ocs::ProcedureModel model;
-            if (!model.make_snapshot(&answer_list, parameter)) {
-               answer_list_output(&answer_list);
-               sge_exit(1);
-            }
+            if (parameter.get_exec_context() == ocs::ProcedureParameter::ExecContext::SERVER) {
+               // prepare data for output
+               ocs::ProcedureModel model;
+               if (!model.make_snapshot(&answer_list, parameter)) {
+                  answer_list_output(&answer_list);
+                  sge_exit(1);
+               }
 
-            ocs::ProcedureView view(parameter);
-            ocs::ProcedureController controller(out_ss);
-            controller.process_request(parameter, model, view);
-         } else {
-            std::unique_ptr<ocs::QStatModelBase> model;
-            model = std::make_unique<ocs::QStatModelClient>();
-            if (!model->make_snapshot(&answer_list, parameter)) {
-               answer_list_output(&answer_list);
-               sge_exit(1);
-            }
-
-            std::unique_ptr<ocs::QStatSelectViewBase> view;
-            if (parameter.get_output_format() == ocs::QStatParameter::OutputFormat::XML) {
-               view = std::make_unique<ocs::QStatSelectViewXML>(parameter);
-            } else if (parameter.get_output_format() == ocs::QStatParameter::OutputFormat::JSON) {
-               view = std::make_unique<ocs::QStatSelectViewJSON>(parameter);
+               ocs::ProcedureView view(parameter);
+               ocs::ProcedureController controller(out_ss);
+               controller.process_request(parameter, model, view);
             } else {
-               view = std::make_unique<ocs::QStatSelectViewPlain>(parameter);
-            }
+               std::unique_ptr<ocs::QStatModelBase> model;
+               model = std::make_unique<ocs::QStatModelClient>();
+               if (!model->make_snapshot(&answer_list, parameter)) {
+                  answer_list_output(&answer_list);
+                  sge_exit(1);
+               }
 
-            ocs::QStatSelectController controller(out_ss);
-            controller.process_request(parameter, dynamic_cast<ocs::QStatModelClient &>(*model), *view);
+               std::unique_ptr<ocs::QStatSelectViewBase> view;
+               if (parameter.get_output_format() == ocs::QStatParameter::OutputFormat::XML) {
+                  view = std::make_unique<ocs::QStatSelectViewXML>(parameter);
+               } else if (parameter.get_output_format() == ocs::QStatParameter::OutputFormat::JSON) {
+                  view = std::make_unique<ocs::QStatSelectViewJSON>(parameter);
+               } else {
+                  view = std::make_unique<ocs::QStatSelectViewPlain>(parameter);
+               }
+
+               ocs::QStatSelectController controller(out_ss);
+               controller.process_request(parameter, dynamic_cast<ocs::QStatModelClient &>(*model), *view);
+            }
+            break;
          }
-         break;
-      }
-      case ocs::QStatParameter::OutputMode::QSTAT_GROUP: {
-         parameter.set_sub_procedure_name(ocs::QStatParameter::CQ_FORMAT);
+         case ocs::QStatParameter::OutputMode::QSTAT_GROUP: {
+            parameter.set_sub_procedure_name(ocs::QStatParameter::CQ_FORMAT);
 
-         if (parameter.get_exec_context() == ocs::ProcedureParameter::ExecContext::SERVER) {
-            // prepare data for output
-            ocs::ProcedureModel model;
-            if (!model.make_snapshot(&answer_list, parameter)) {
-               answer_list_output(&answer_list);
-               sge_exit(1);
-            }
+            if (parameter.get_exec_context() == ocs::ProcedureParameter::ExecContext::SERVER) {
+               // prepare data for output
+               ocs::ProcedureModel model;
+               if (!model.make_snapshot(&answer_list, parameter)) {
+                  answer_list_output(&answer_list);
+                  sge_exit(1);
+               }
 
-            ocs::ProcedureView view(parameter);
-            ocs::ProcedureController controller(out_ss);
-            controller.process_request(parameter, model, view);
-         } else {
-            std::unique_ptr<ocs::QStatModelBase> model;
-            model = std::make_unique<ocs::QStatModelClient>();
-            if (!model->make_snapshot(&answer_list, parameter)) {
-               answer_list_output(&answer_list);
-               sge_exit(1);
-            }
-
-            std::unique_ptr<ocs::QStatGroupViewBase> view;
-            if (parameter.get_output_format() == ocs::QStatParameter::OutputFormat::XML) {
-               view = std::make_unique<ocs::QStatGroupViewXML>(parameter);
-            } else if (parameter.get_output_format() == ocs::QStatParameter::OutputFormat::JSON) {
-               view = std::make_unique<ocs::QStatGroupViewJSON>(parameter);
+               ocs::ProcedureView view(parameter);
+               ocs::ProcedureController controller(out_ss);
+               controller.process_request(parameter, model, view);
             } else {
-               view = std::make_unique<ocs::QStatGroupViewPlain>(parameter);
-            }
+               std::unique_ptr<ocs::QStatModelBase> model;
+               model = std::make_unique<ocs::QStatModelClient>();
+               if (!model->make_snapshot(&answer_list, parameter)) {
+                  answer_list_output(&answer_list);
+                  sge_exit(1);
+               }
 
-            ocs::QStatGroupController controller(out_ss);
-            controller.process_request(parameter, dynamic_cast<ocs::QStatModelClient &>(*model), *view);
+               std::unique_ptr<ocs::QStatGroupViewBase> view;
+               if (parameter.get_output_format() == ocs::QStatParameter::OutputFormat::XML) {
+                  view = std::make_unique<ocs::QStatGroupViewXML>(parameter);
+               } else if (parameter.get_output_format() == ocs::QStatParameter::OutputFormat::JSON) {
+                  view = std::make_unique<ocs::QStatGroupViewJSON>(parameter);
+               } else {
+                  view = std::make_unique<ocs::QStatGroupViewPlain>(parameter);
+               }
+
+               ocs::QStatGroupController controller(out_ss);
+               controller.process_request(parameter, dynamic_cast<ocs::QStatModelClient &>(*model), *view);
+            }
+            break;
          }
-         break;
-      }
-      case ocs::QStatParameter::OutputMode::QSTAT_DEFAULT: {
-         parameter.set_sub_procedure_name(ocs::QStatParameter::DEFAULT_FORMAT);
+         case ocs::QStatParameter::OutputMode::QSTAT_DEFAULT: {
+            parameter.set_sub_procedure_name(ocs::QStatParameter::DEFAULT_FORMAT);
 
-         if (parameter.get_exec_context() == ocs::ProcedureParameter::ExecContext::SERVER) {
-            // prepare data for output
-            ocs::ProcedureModel model;
-            if (!model.make_snapshot(&answer_list, parameter)) {
-               answer_list_output(&answer_list);
-               sge_exit(1);
-            }
+            if (parameter.get_exec_context() == ocs::ProcedureParameter::ExecContext::SERVER) {
+               // prepare data for output
+               ocs::ProcedureModel model;
+               if (!model.make_snapshot(&answer_list, parameter)) {
+                  answer_list_output(&answer_list);
+                  sge_exit(1);
+               }
 
-            ocs::ProcedureView view(parameter);
-            ocs::ProcedureController controller(out_ss);
-            controller.process_request(parameter, model, view);
-         } else {
-            std::unique_ptr<ocs::QStatModelBase> model;
-            model = std::make_unique<ocs::QStatModelClient>();
-            if (!model->make_snapshot(&answer_list, parameter)) {
-               answer_list_output(&answer_list);
-               sge_exit(1);
-            }
-
-            std::unique_ptr<ocs::QStatDefaultViewBase> view;
-            if (parameter.get_output_format() == ocs::QStatParameter::OutputFormat::XML) {
-               view = std::make_unique<ocs::QStatDefaultViewXML>(parameter);
-            } else if (parameter.get_output_format() == ocs::QStatParameter::OutputFormat::JSON) {
-               view = std::make_unique<ocs::QStatDefaultViewJSON>(parameter);
+               ocs::ProcedureView view(parameter);
+               ocs::ProcedureController controller(out_ss);
+               controller.process_request(parameter, model, view);
             } else {
-               view = std::make_unique<ocs::QStatDefaultViewPlain>(parameter);
-            }
+               std::unique_ptr<ocs::QStatModelBase> model;
+               model = std::make_unique<ocs::QStatModelClient>();
+               if (!model->make_snapshot(&answer_list, parameter)) {
+                  answer_list_output(&answer_list);
+                  sge_exit(1);
+               }
 
-            ocs::QStatDefaultController controller(out_ss);
-            controller.process_request(parameter, dynamic_cast<ocs::QStatModelClient &>(*model), *view);
+               std::unique_ptr<ocs::QStatDefaultViewBase> view;
+               if (parameter.get_output_format() == ocs::QStatParameter::OutputFormat::XML) {
+                  view = std::make_unique<ocs::QStatDefaultViewXML>(parameter);
+               } else if (parameter.get_output_format() == ocs::QStatParameter::OutputFormat::JSON) {
+                  view = std::make_unique<ocs::QStatDefaultViewJSON>(parameter);
+               } else {
+                  view = std::make_unique<ocs::QStatDefaultViewPlain>(parameter);
+               }
+
+               ocs::QStatDefaultController controller(out_ss);
+               controller.process_request(parameter, dynamic_cast<ocs::QStatModelClient &>(*model), *view);
+            }
+            break;
          }
-         break;
-      }
          // no default, to get compiler warning if a new output mode is added but not handled here
+      }
+   })) {
+      answer_list_output(&answer_list);
+      sge_exit(1);
    }
 
    // Output to the console

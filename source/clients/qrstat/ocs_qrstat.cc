@@ -70,8 +70,14 @@
  */
 extern char **environ;
 
+/**
+ * @brief Entry point of qrstat: parse the command line, run the procedure in the chosen context, print the output
+ * @param argc number of command line arguments
+ * @param argv the command line arguments
+ * @return 0 on success; on an error the command exits with 1
+ */
 int main(int argc, const char **argv) {
-   DENTER_MAIN(TOP_LAYER, "qrsub");
+   DENTER_MAIN(TOP_LAYER, "qrstat");
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
 
    /* Set up the program information name */
@@ -94,42 +100,49 @@ int main(int argc, const char **argv) {
    }
 
    std::ostringstream out_ss;
-   if (parameter.get_exec_context() == ocs::ProcedureParameter::ExecContext::SERVER) {
-      // prepare data for output
-      ocs::ProcedureModel model;
-      if (!model.make_snapshot(&answer_list, parameter)) {
-         answer_list_output(&answer_list);
-         sge_exit(1);
-      }
+   // CS-3340: in client context the view runs here; an exception it throws (e.g. a field its reduced element
+   // does not hold) is reported and ends the command with 1, as qmaster answers it in server context
+   if (!ocs_procedure_client_net(&answer_list, procedure_name, [&] {
+      if (parameter.get_exec_context() == ocs::ProcedureParameter::ExecContext::SERVER) {
+         // prepare data for output
+         ocs::ProcedureModel model;
+         if (!model.make_snapshot(&answer_list, parameter)) {
+            answer_list_output(&answer_list);
+            sge_exit(1);
+         }
 
-      ocs::ProcedureView view(parameter);
-      ocs::ProcedureController controller(out_ss);
-      controller.process_request(parameter, model, view);
-   } else {
-      // fetch and prepare data for output
-      ocs::QRStatModelClient model;
-      if (!model.make_snapshot(&answer_list, parameter)) {
-         answer_list_output(&answer_list);
-         sge_exit(1);
-      }
+         ocs::ProcedureView view(parameter);
+         ocs::ProcedureController controller(out_ss);
+         controller.process_request(parameter, model, view);
+      } else {
+         // fetch and prepare data for output
+         ocs::QRStatModelClient model;
+         if (!model.make_snapshot(&answer_list, parameter)) {
+            answer_list_output(&answer_list);
+            sge_exit(1);
+         }
 
-      // create view that will display the output in correct format
-      std::unique_ptr<ocs::QRStatViewBase> view;
-      switch (parameter.get_output_format()) {
-         case ocs::QRStatParameterClient::OutputFormat::XML:
-            view = std::make_unique<ocs::QRStatViewXML>(parameter);
-            break;
-         case ocs::QRStatParameterClient::OutputFormat::PLAIN:
-            view = std::make_unique<ocs::QRStatViewPlain>(parameter);
-            break;
-         case ocs::QRStatParameterClient::OutputFormat::JSON:
-            view = std::make_unique<ocs::QRStatViewJSON>(parameter);
-            break;
-      }
+         // create view that will display the output in correct format
+         std::unique_ptr<ocs::QRStatViewBase> view;
+         switch (parameter.get_output_format()) {
+            case ocs::QRStatParameterClient::OutputFormat::XML:
+               view = std::make_unique<ocs::QRStatViewXML>(parameter);
+               break;
+            case ocs::QRStatParameterClient::OutputFormat::PLAIN:
+               view = std::make_unique<ocs::QRStatViewPlain>(parameter);
+               break;
+            case ocs::QRStatParameterClient::OutputFormat::JSON:
+               view = std::make_unique<ocs::QRStatViewJSON>(parameter);
+               break;
+         }
 
-      // start processing and show output
-      ocs::QRStatController controller(out_ss);
-      controller.process_request(parameter, model, *view);
+         // start processing and show output
+         ocs::QRStatController controller(out_ss);
+         controller.process_request(parameter, model, *view);
+      }
+   })) {
+      answer_list_output(&answer_list);
+      sge_exit(1);
    }
 
    // Output to the console
