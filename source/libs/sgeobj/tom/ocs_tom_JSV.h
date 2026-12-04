@@ -173,8 +173,7 @@ enum JSV_Field {
    /**
     * @brief Pending Output
     *
-    * The start of an answer line the script has not finished writing yet. The pipe is non-blocking, so a read
-    * can end in the middle of a line; the rest follows with the next read (CS-3308).
+    * The start of an answer line the script has not finished writing yet. The pipe is non-blocking, so a read can end in the middle of a line; the rest follows with the next read (CS-3308).
     */
    JSV_out_pending,
    /**

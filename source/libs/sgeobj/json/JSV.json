@@ -140,7 +140,7 @@
          "name": "old_job",
          "summary": "Job Before",
          "description": [
-            "`lListElem *` to the job as submitted, so the changes the script asks for can be applied to a copy."
+            "`ocs::tom::ElementData *` to the job as submitted, so the changes the script asks for can be applied to a copy."
          ],
          "type": "Ref",
          "subClassName": "ANY",
@@ -153,7 +153,7 @@
          "name": "new_job",
          "summary": "Job After",
          "description": [
-            "`lListElem *` to the job the script may modify. This is what is submitted if the verifier accepts."
+            "`ocs::tom::ElementData *` to the job the script may modify. This is what is submitted if the verifier accepts."
          ],
          "type": "Ref",
          "subClassName": "ANY",
@@ -224,6 +224,28 @@
          ],
          "type": "String",
          "flags": []
+      },
+      {
+         "name": "out_pending",
+         "summary": "Pending Output",
+         "description": [
+            "The start of an answer line the script has not finished writing yet. The pipe is non-blocking, so a read can end in the middle of a line; the rest follows with the next read (CS-3308)."
+         ],
+         "type": "String",
+         "flags": [
+            "NO_TRANSFER"
+         ]
+      },
+      {
+         "name": "err_pending",
+         "summary": "Pending Error Output",
+         "description": [
+            "Like JSV_out_pending, for the standard error stream of the script."
+         ],
+         "type": "String",
+         "flags": [
+            "NO_TRANSFER"
+         ]
       }
    ]
 }
