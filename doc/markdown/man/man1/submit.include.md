@@ -691,7 +691,11 @@ Execute the job from the current working directory. This switch will activate xx
 if the corresponding configuration files are present (see xxqs_name_sxx_aliases(5)).
 
 In the case of `qalter`, the previous definition of the current working directory will be overwritten if `qalter` 
-is executed from a different directory than the preceding `qsub` or `qalter`.
+is executed from a different directory than the preceding `qsub` or `qalter`. Like `qsub`, `qalter -cwd` takes the 
+current working directory of the user who runs `qalter`, which is not necessarily the job owner, e.g. when a 
+manager modifies the job. The directory is expressed relative to that user's `$HOME`, and the path aliases of the 
+job are replaced by the ones of that user, read from the `.xxqs_name_sxx_aliases` file in the home directory of the 
+user's password entry (see `-wd` below).
 
 `qalter` allows changing this option even while the job executes. The modified parameter will only be in effect after 
 a restart or migration of the job, however.
@@ -1686,6 +1690,11 @@ Available for `qsub`, `qsh`, `qrsh` and `qalter` only.
 
 Execute the job from the directory specified in working_dir. This switch will activate xxQS_NAMExx's path aliasing 
 facility, if the corresponding configuration files are present (see xxqs_name_sxx_aliases(5)).
+
+`qalter -wd` and `qalter -cwd` read the global path alias file and the one of the user running `qalter`, as `qsub` 
+does. If one of these files exists but cannot be read or contains an invalid entry, `qalter` reports the error and 
+does not modify the job. The working directory is verified as at submission: a value that `qsub` rejects is 
+rejected by `qalter` with the same message.
 
 `qalter` allows changing this option even while the job executes. The modified parameter will only be in effect 
 after a restart or migration of the job, however. 

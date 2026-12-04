@@ -33,6 +33,7 @@
  *
  ************************************************************************/
 /*___INFO__MARK_END__*/
+#include <climits>
 #include <cstring>
 #include <cstdlib>
 #include <unistd.h>
@@ -2563,47 +2564,39 @@ ocs_parse_sync_switch(lList **opts, u_long32 opt, const char *arg, const char *v
  *
  * Used for `-cwd`: the current directory on the submit host has to be named in
  * a way the execution host can resolve, and the home directory is the one
- * anchor both are assumed to share.
+ * anchor both are assumed to share. If @p path lies below the physical location
+ * of @p home, the leading physical part is replaced by @p home as it is spelled
+ * in the environment; otherwise @p path is returned unchanged.
+ *
+ * The physical location of the home directory is determined with realpath(),
+ * so the working directory of the process is never changed.
  *
  * @param home the home directory of the job owner on the submit host; nullptr leaves the path as it is
- * @param path the path to rewrite
- * @param alpp used to return error messages
- * @return the rewritten path, to be freed by the caller; nullptr on an error
- *
- * @note Not thread safe, because it changes the working directory of the
- *       process. Acceptable because it is only reached through `-cwd`, which
- *       DRMAA can forbid.
+ * @param path the physical path to rewrite, as getcwd() returns it
+ * @return the rewritten path, or a copy of @p path if the home directory cannot be resolved or does not
+ *         contain @p path; to be freed by the caller
  */
-static char *reroot_path(const char *home, const char *path, lList **alpp) {
-   char tmp_str[SGE_PATH_MAX + 1];
-   char tmp_str2[SGE_PATH_MAX + 1];
-   char tmp_str3[SGE_PATH_MAX + 1];
-
+static char *reroot_path(const char *home, const char *path) {
    DENTER(TOP_LAYER);
 
-   sge_strlcpy(tmp_str, path, sizeof(tmp_str));
+   char physical_home[PATH_MAX];
 
-   if (home != nullptr && chdir(home) == 0) {
-      /* If chdir() succeeds... */
-      if (getcwd(tmp_str2, sizeof(tmp_str2)) == nullptr) {
-         /* If getcwd() fails... */
-         answer_list_add(alpp, MSG_ANSWER_GETCWDFAILED,
-                         STATUS_EDISK, ANSWER_QUALITY_ERROR);
-         DRETURN(nullptr);
-      }
+   if (home != nullptr && realpath(home, physical_home) != nullptr) {
+      const size_t len = strlen(physical_home);
 
-      if (chdir(tmp_str) == 0) {
-         if (strncmp(tmp_str2, tmp_str, strlen(tmp_str2)) == 0) {
-            /* If they are equal, build a new CWD using the value of the HOME
-             * as the root instead of whatever that directory is called by
-             * the -(c)wd path. */
-            snprintf(tmp_str3, sizeof(tmp_str3), "%s%s", home, tmp_str + strlen(tmp_str2));
-            sge_strlcpy(tmp_str, tmp_str3, sizeof(tmp_str));
-         }
+      // the home directory has to be a whole leading component sequence of the path,
+      // /home/foo must not match /home/foobar
+      if (strncmp(physical_home, path, len) == 0 &&
+          (path[len] == '\0' || path[len] == '/' || (len > 0 && physical_home[len - 1] == '/'))) {
+         dstring rerooted = DSTRING_INIT;
+         sge_dstring_sprintf(&rerooted, "%s%s", home, path + len);
+         char *result = strdup(sge_dstring_get_string(&rerooted));
+         sge_dstring_free(&rerooted);
+         DRETURN(result);
       }
    }
 
-   DRETURN(strdup(tmp_str));
+   DRETURN(strdup(path));
 }
 
 /**
@@ -2638,10 +2631,7 @@ bool ocs_job_set_wd(lListElem *job, const char *path, const char *home, const lL
          DRETURN(false);
       }
 
-      rerooted_cwd = reroot_path(home, tmp_str, answer);
-      if (rerooted_cwd == nullptr) {
-         DRETURN(false);
-      }
+      rerooted_cwd = reroot_path(home, tmp_str);
       path = rerooted_cwd;
    }
 
