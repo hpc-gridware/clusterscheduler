@@ -79,6 +79,8 @@
 
 #include "gdi/ocs_gdi_ClientBase.h"
 
+#include "comm/cl_commlib.h"
+
 #include "ocs_qevent.h"
 #include "sig_handlers.h"
 #include "msg_clients_common.h"
@@ -99,6 +101,7 @@ static void qevent_testsuite_mode(sge_evc_class_t *&evc);
 static void qevent_subscribe_mode(sge_evc_class_t *&evc);
 static void qevent_monitor_all_mode(sge_evc_class_t *&evc);
 static const char* qevent_get_event_name(int event);
+static void ocs_qevent_mirror_shutdown(sge_evc_class_t *&evc);
 static void qevent_trigger_scripts(int qevent_event, qevent_options *option_struct,
                                    ocs::tom::ConstElement<ocs::tom::ET> event);
 static void qevent_start_trigger_script(int qevent_event, const char* script_file,
@@ -669,7 +672,7 @@ int main(int argc, char *argv[]) {
          }
       }
 
-      sge_mirror_shutdown(&evc);
+      ocs_qevent_mirror_shutdown(evc);
 
       sge_dstring_free(enabled_options.error_message);
       sge_exit(0);
@@ -692,6 +695,24 @@ static const char* qevent_get_event_name(int event) {
          return "JB_TASK_END";
    }
    return "unexpected event id";
+}
+
+/**
+ * @brief Deregister from qmaster and shut the mirror down, also after SIGINT or SIGTERM
+ *
+ * The signal handler makes the commlib ignore all timeouts, so that the event loop ends at once. With timeouts
+ * ignored, the commlib shutdown closes the connection to qmaster without the connection close handshake, at best
+ * right after writing the exit message of the event client. qmaster deletes the messages of a closed connection
+ * that its listener did not fetch yet, so the exit message was sometimes lost, and the event client stayed
+ * registered until its acknowledge timeout (CS-3352). The event loop is over here, so the timeouts are honoured
+ * again: qmaster answers the handshake only after it fetched the exit message. With a qmaster that does not
+ * answer, the shutdown now waits for the commlib shutdown timeout; a second CTRL-C ends the wait.
+ *
+ * @param evc the event client; destroyed and nullptr on return
+ */
+static void ocs_qevent_mirror_shutdown(sge_evc_class_t *&evc) {
+   cl_com_ignore_timeouts(false);
+   sge_mirror_shutdown(&evc);
 }
 
 /**
@@ -761,7 +782,7 @@ static void qevent_testsuite_mode(sge_evc_class_t *&evc) {
 #endif
    }
 
-   sge_mirror_shutdown(&evc);
+   ocs_qevent_mirror_shutdown(evc);
    DRETURN_VOID;
 }
 
@@ -809,7 +830,7 @@ static void qevent_subscribe_mode(sge_evc_class_t *&evc) {
       }
    }
 
-   sge_mirror_shutdown(&evc);
+   ocs_qevent_mirror_shutdown(evc);
    DRETURN_VOID;
 }
 
@@ -847,6 +868,6 @@ static void qevent_monitor_all_mode(sge_evc_class_t *&evc) {
       }
    }
 
-   sge_mirror_shutdown(&evc);
+   ocs_qevent_mirror_shutdown(evc);
    DRETURN_VOID;
 }
