@@ -688,17 +688,13 @@ SelectHostNameResolving()
 }
 
 
-#-------------------------------------------------------------------------
-# SetProductMode
+## @brief Set PRODUCT_MODE, the security_mode of the bootstrap file, from the switches -munge and -tls
 #
+# Exits when a requested mode is not compiled into sge_qmaster. munge and tls can be combined.
+#
+# @return 0; sets PRODUCT_MODE to none, munge, tls or munge,tls
 SetProductMode()
 {
-   if [ "$AFS" = "true" ]; then
-      AFS_PREFIX="afs"
-   else
-      AFS_PREFIX=""
-   fi
-
    if [ "$MUNGE" = "true" ]; then
       SEC_COUNT=`strings "$SGE_BIN/sge_qmaster" | grep "munge_encode" | wc -l`
       if [ "$SEC_COUNT" -lt 1 ]; then
@@ -725,25 +721,15 @@ SetProductMode()
       TLS_PREFIX=""
    fi
 
-   # Allow multiple security options, at least munge and tls.
-   if [ "$AFS" = "true" ]; then
-      if [ "$MUNGE" = "true" -o "$TLS" = "true" ]; then
-         $INFOTEXT "\nAFS security can't be combined with other security options!\n"
-         $INFOTEXT -wait -auto "$AUTO" -n "Hit <RETURN> to cancel the installation >> "
-         exit 1
-      else
-         PRODUCT_MODE="${AFS_PREFIX}"
-      fi
+   # munge and tls can be combined
+   if [ "$TLS" = "true" -a "$MUNGE" = "true" ]; then
+      PRODUCT_MODE="${MUNGE_PREFIX},${TLS_PREFIX}"
+   elif [ "$TLS" = "true" ]; then
+      PRODUCT_MODE="${TLS_PREFIX}"
+   elif [ "$MUNGE" = "true" ]; then
+      PRODUCT_MODE="${MUNGE_PREFIX}"
    else
-      if [ "$TLS" = "true" -a "$MUNGE" = "true" ]; then
-         PRODUCT_MODE="${MUNGE_PREFIX},${TLS_PREFIX}"
-      elif [ "$TLS" = "true" ]; then
-         PRODUCT_MODE="${TLS_PREFIX}"
-      elif [ "$MUNGE" = "true" ]; then
-         PRODUCT_MODE="${MUNGE_PREFIX}"
-      else
-         PRODUCT_MODE="none"
-      fi
+      PRODUCT_MODE="none"
    fi
 }
 
@@ -849,9 +835,11 @@ AddConfiguration()
    fi
 }
 
-#-------------------------------------------------------------------------
-# PrintConf: print SGE default configuration
+## @brief Print the default global configuration of a new cluster
 #
+# The attributes are written in the order of the configuration table of the product (sge_conf.cc).
+#
+# @return 0; the configuration goes to stdout
 PrintConf()
 {
    $ECHO "# Version: $SGE_VERSION"

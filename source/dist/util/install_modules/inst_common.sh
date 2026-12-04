@@ -396,9 +396,12 @@ CheckPath()
       export SGE_ROOT
 }
 
-#--------------------------------------------------------------------------
-# CheckBinaries
+## @brief Check that the binaries the installation needs are there, exit when one is missing
 #
+# Checks the client binaries, the binaries of the execution service when an execution host is
+# installed, and the qmaster binaries.
+#
+# @return 0 when all binaries are there; exits with 2 otherwise
 CheckBinaries()
 {
    # check if all binaries are available that are needed for installation
@@ -476,9 +479,9 @@ CheckBinaries()
 }
 
 
-#-------------------------------------------------------------------------
-# ErrUsage: print usage string, exit
+## @brief Print the usage of inst_sge and exit
 #
+# @return does not return, exits with 2
 ErrUsage()
 {
    myname=`basename $0`
@@ -486,7 +489,7 @@ ErrUsage()
              "Usage: %s -m|-um|-x|-ux [all]|-sm|-usm|-s|-bup|-rst| \n" \
              "       -v|-upd|-post-upd|-upd-execd|-upd-rc|-start-all|-rccreate|-help \n" \
              "       [-host <hostname>] [-auto <filename>] [-resport] [-rsh] [-nr] \n" \
-             "       [-munge] [-tls] [-oldijs] [-afs] [-noremote] [-nosmf]\n" \
+             "       [-munge] [-tls] [-oldijs] [-noremote] [-nosmf]\n" \
              "   -m         install qmaster host\n" \
              "   -um        uninstall qmaster host\n" \
              "   -x         install execution host\n" \
@@ -514,7 +517,6 @@ ErrUsage()
              "   -munge     install system with Munge authentication enabled\n" \
              "   -tls       install system with TLS encryption of the communication enabled\n" \
              "   -oldijs    configure old interactive job support\n" \
-             "   -afs       install system with AFS functionality\n" \
              "   -noremote  work on the local host only, no remote connections (autoinstall,\n" \
              "              -ux all, -upd-execd, -upd-rc, -post-upd)\n" \
              "   -nosmf     disable SMF for Solaris 10+ machines (RC scripts are used)\n" \

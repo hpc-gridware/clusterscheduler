@@ -73,7 +73,6 @@ RESTORE=false
 AUTO=false
 RESCHEDULE=true
 RESPORT=false
-AFS=false
 TLS=false
 MUNGE=false
 NOREMOTE=false
@@ -261,7 +260,9 @@ while [ $ARGC != 0 ]; do
       USE_OLD_IJS="true"
      ;;
    -afs)
-     AFS=true
+     # CS-3326: the option is kept only to say that the AFS support is gone
+     $INFOTEXT "\nThe AFS support was removed in 9.2 (option -afs and security mode afs).\nInstall without -afs; use -tls and/or -munge to secure the cluster.\n"
+     exit 1
      ;;
    -v)
      $ECHO "Software version: $SGE_VERSION"
@@ -376,6 +377,15 @@ if [ "$UPDATE" = true ]; then
       unset _bup_admin_user
    fi
 
+   # CS-3326: a cell secured with AFS cannot be upgraded, sge_qmaster would refuse the security mode;
+   # checked before anything is changed
+   case ",`BootstrapGetValue "${UPGRADE_BACKUP_DIR}/cell" "security_mode"`," in
+      *,afs,*)
+         $INFOTEXT "\nThe backup uses the security mode afs, but the AFS support was removed in 9.2.\nSet security_mode to none, tls and/or munge in %s/cell/bootstrap and repeat the upgrade.\n" "$original_backup_directory"
+         exit 1
+         ;;
+   esac
+
    # Read sge_root, sge_cell, qmaster, execd port from the backup
    SGE_ROOT=`pwd | sed 's/\/tmp_mnt//'`
    bck_sge_root=`cat "${UPGRADE_BACKUP_DIR}/sge_root" | awk -F= '{print $2}' | awk -F\; '{print $1}' 2>/dev/null`
@@ -477,9 +487,6 @@ if [ "$UPDATE" = true ]; then
    PRODUCT_MODE=`BootstrapGetValue "${UPGRADE_BACKUP_DIR}/cell" "security_mode"`
    if [ "$UPGRADE_MODE" = "copy" ]; then
       case $PRODUCT_MODE in
-         afs)
-            AFS=true
-            ;;
          tls)
             TLS=true
             ;;
@@ -490,7 +497,6 @@ if [ "$UPDATE" = true ]; then
       SetProductMode
    else
       # We don't care about switches, setup is going to be reused
-      AFS=false
       TLS=false
       MUNGE=false
    fi
