@@ -200,6 +200,10 @@
                         ""
                      ]
                   },
+                  "task_state": {
+                     "$ref": "#/$defs/jobState",
+                     "description": "State of the parallel task as reported by qstat -t, the state column of the task."
+                  },
                   "stat": {
                      "type": "integer",
                      "description": "Exit status of the parallel task as reported by qstat -t."

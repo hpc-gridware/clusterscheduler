@@ -823,10 +823,18 @@ void ocs::QStatDefaultViewJSON::report_sub_tasks_finished(std::ostream &os) {
    DRETURN_VOID;
 }
 
+/** @brief Add the columns of a sub task to the job row being written
+ * @param os stream to write to
+ * @param summary the values of the task's columns
+ * @return none
+ */
 void ocs::QStatDefaultViewJSON::report_sub_task(std::ostream &os, task_summary_t *summary) {
    DENTER(TOP_LAYER);
    if (summary->task_id) {
       os << ",\n" << std::string(indent * 3, ' ') << "\"task_id\": " << raw2quotedJSON(summary->task_id);
+   }
+   if (summary->state) {
+      os << ",\n" << std::string(indent * 3, ' ') << "\"task_state\": " << raw2quotedJSON(summary->state);
    }
    if (summary->has_cpu_usage) {
       os << ",\n" << std::string(indent * 3, ' ') << "\"cpu_usage\": " << summary->cpu_usage;

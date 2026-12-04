@@ -607,6 +607,9 @@ void ocs::QStatDefaultViewXML::report_sub_task(std::ostream &os, task_summary_t 
    if (summary->task_id) {
       xml_append_Attr_S(attribute_list, "task-id", summary->task_id);
    }
+   if (summary->state) {
+      xml_append_Attr_S(attribute_list, "task-state", summary->state);
+   }
    if (summary->has_cpu_usage) {
       xml_append_Attr_D(attribute_list, "cpu-usage", summary->cpu_usage);
    }
