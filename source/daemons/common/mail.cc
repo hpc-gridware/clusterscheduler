@@ -36,6 +36,8 @@
  * @brief Sending a message to a list of recipients through the configured mailer
  */
 #include <unistd.h>
+#include <cerrno>
+#include <csignal>
 #include <cstring>
 #include <sys/types.h>
 #include <sys/resource.h>
@@ -72,10 +74,8 @@
 pid_t wait3(int *, int, struct rusage *);
 #endif
 
-static void sge_send_mail(uint32_t progid,
-                          const char *mailer, int mailer_has_subj_line, 
-                          const char *user, const char *host, const char *subj,
-                          const char *buf);
+static void sge_send_mail(uint32_t progid, const char *mailer, int mailer_has_subj_line, const char *user,
+                          const char *host, const char *subj, const char *buf);
 
 /** @brief Send one message to every recipient in a list
  *
@@ -117,17 +117,126 @@ void mail_to_users(const uint32_t progid, const ocs::tom::ConstList<ocs::tom::MR
    DRETURN_VOID;
 }
 
-/************************************************************/
+/**
+ * @brief Codes of the mail children (CS-3286)
+ *
+ * The intermediate child and the mailer child are forked copies of a multi-threaded daemon. They
+ * must not log, because sge_log() takes a mutex that another thread of the parent may have held at
+ * fork() time. A failure while starting the mailer is sent as a ocs_mail_child_status to the parent,
+ * which logs it; every failure leaves the child through _exit() with its own code.
+ */
+enum ocs_mail_child_code : int {
+   OCS_MAIL_CHILD_NOPIPE = 2,  ///< pipe() for the mailer's stdin failed
+   OCS_MAIL_CHILD_NOFORK = 3,  ///< fork() of the mailer failed
+   OCS_MAIL_CHILD_NODUP = 4,   ///< dup2() of the mailer's stdin failed
+   OCS_MAIL_CHILD_NOEXEC = 5,  ///< exec() of the mailer failed
+   OCS_MAIL_CHILD_NOWRITE = 6, ///< the message could not be written to the mailer
+   OCS_MAIL_CHILD_WAIT0 = 7,   ///< wait3() returned 0, the mailer was killed
+   OCS_MAIL_CHILD_TIMEOUT = 8, ///< the mailer did not finish in time and was killed
+   OCS_MAIL_CHILD_STOPPED = 9  ///< the mailer was stopped and was killed
+};
 
-static void sge_send_mail(
-uint32_t progid,
-const char *mailer,
-int mailer_has_subj_line,
-const char *user,
-const char *host,
-const char *subj,
-const char *buf 
-) {
+/** @brief Record a mail child sends to the parent when starting the mailer failed */
+struct ocs_mail_child_status {
+   int code;      ///< one of ocs_mail_child_code
+   int err;       ///< errno of the failed call
+};
+
+/**
+ * @brief Report a failure of a mail child to the parent and terminate the child
+ *
+ * Called in a forked child: only write() and _exit(), both async-signal-safe.
+ *
+ * @param status_fd write end of the status pipe
+ * @param code what failed, also the exit code of the child
+ * @param err errno of the failed call
+ */
+[[noreturn]] static void
+ocs_mail_child_fail(const int status_fd, const ocs_mail_child_code code, const int err) {
+   const ocs_mail_child_status status{code, err};
+   if (write(status_fd, &status, sizeof(status)) != static_cast<ssize_t>(sizeof(status))) {
+      // nothing we can do here - the child is about to exit anyway
+   }
+   _exit(code);
+}
+
+/**
+ * @brief Write a whole buffer to a file descriptor
+ *
+ * Called in a forked child: only write(), which is async-signal-safe. An interrupted write is
+ * repeated.
+ *
+ * @param fd file descriptor to write to
+ * @param data the bytes to write
+ * @param size number of bytes
+ * @return true if every byte was written, false on error
+ */
+static bool
+ocs_mail_write_all(const int fd, const char *data, size_t size) {
+   while (size > 0) {
+      const ssize_t n = write(fd, data, size);
+      if (n < 0) {
+         if (errno == EINTR) {
+            continue;
+         }
+         return false;
+      }
+      data += n;
+      size -= static_cast<size_t>(n);
+   }
+   return true;
+}
+
+/**
+ * @brief Log a failed mailer start that a mail child reported
+ *
+ * @param mailer the configured mailer
+ * @param status the record the child sent
+ */
+static void
+ocs_mail_log_child_status(const char *mailer, const ocs_mail_child_status &status) {
+   DENTER(TOP_LAYER);
+   switch (status.code) {
+      case OCS_MAIL_CHILD_NOPIPE:
+         ERROR(MSG_MAIL_NOPIPE_S, strerror(status.err));
+         break;
+      case OCS_MAIL_CHILD_NOFORK:
+         ERROR(MSG_MAIL_NOFORK_S, strerror(status.err));
+         break;
+      case OCS_MAIL_CHILD_NODUP:
+         CRITICAL(MSG_MAIL_NODUP_S, strerror(status.err));
+         break;
+      default:
+         CRITICAL(MSG_MAIL_NOEXEC_SS, mailer != nullptr ? mailer : "", strerror(status.err));
+         break;
+   }
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Send one message to one recipient through the mailer, in the background
+ *
+ * Forks an intermediate child, which forks the mailer with the message on its stdin, writes the
+ * message and waits up to 60 s for the mailer. The parent does not wait for the intermediate child;
+ * it waits only until the mailer has been exec'ed, reading a close-on-exec status pipe: end of file
+ * means the mailer runs, a ocs_mail_child_status means its start failed, and the parent logs it.
+ *
+ * The children are copies of a multi-threaded daemon. They leave only through exec() or _exit(),
+ * never through exit(), which would run the daemon's atexit handlers and static destructors (e.g.
+ * shut down commlib connections of the parent), and they do not log (CS-3286). A failure after the
+ * mailer started is visible only as the exit code of the intermediate child.
+ *
+ * @param progid which daemon is sending
+ * @param mailer path of the mailer
+ * @param mailer_has_subj_line pass the subject with -s
+ * @param user recipient user, nothing is sent if nullptr
+ * @param host recipient host, or nullptr
+ * @param subj subject line
+ * @param buf message contents
+ */
+static void
+sge_send_mail(const uint32_t progid, const char *mailer, const int mailer_has_subj_line, const char *user,
+              const char *host, const char *subj, const char *buf) {
    DENTER(TOP_LAYER);
 
    int pid;
@@ -135,7 +244,7 @@ const char *buf
    int i;
    int exit_status;
    int pipefds[2];
-   FILE *fp;
+   int status_fds[2];
    stringT user_str;
    bool done;
    struct rusage rusage;
@@ -146,6 +255,17 @@ const char *buf
    }
 
    alarm(0);
+
+   // everything the children need is prepared here, before fork()
+   if (host) {
+      snprintf(user_str, sizeof(user_str), "%s@%s", user, host);
+   } else {
+      snprintf(user_str, sizeof(user_str), "%s", user);
+   }
+   if (!ocs_pipe_cloexec(status_fds)) {
+      ERROR(MSG_MAIL_NOPIPE_S, strerror(errno));
+      DRETURN_VOID;
+   }
 
 #if defined(SOLARIS)
    char err_str[256];
@@ -160,64 +280,61 @@ const char *buf
 #else
    i = fork();
 #endif
-   if (i>0) {
-      DPRINTF("PARENT RETURNS\n");
+   if (i > 0) {
+      close(status_fds[1]);
+      ocs_mail_child_status child_status{};
+      const ssize_t got = ocs_read_full(status_fds[0], &child_status, sizeof(child_status));
+      close(status_fds[0]);
+      if (got == static_cast<ssize_t>(sizeof(child_status))) {
+         ocs_mail_log_child_status(mailer, child_status);
+      }
+      DRETURN_VOID;
+   } else if (i < 0) { /* still in parent */
+      close(status_fds[0]);
+      close(status_fds[1]);
+      if (i == -1) {
+         ERROR(MSG_MAIL_NOFORK_S, strerror(errno));
+      }
       DRETURN_VOID;
    }
-   /* log fork() failure */
-   else if (i == -1) { /* still in parent */
-      ERROR(MSG_MAIL_NOFORK_S, strerror(errno));
-      DRETURN_VOID;
-   } /* else in child */
 
-   DPRINTF("CHILD CONTINUES\n");
+   // intermediate child: no logging and no exit() from here on, see the function's description
    SETPGRP;
 
-   sge_close_all_fds(nullptr, 0);
+   int keep_open[1] = {status_fds[1]};
+   sge_close_all_fds(keep_open, 1);
 
-   /*
-      may never call sge_exit() or exit() here: this is a forked copy of a multithreaded
-      daemon, exit() would run the daemon's atexit handlers and static destructors
-      (e.g. shut down commlib connections of the parent), use _exit()
-   */
    if (pipe(pipefds) < 0) {
-      ERROR(MSG_MAIL_NOPIPE_S, strerror(errno));
-      _exit(1);
+      ocs_mail_child_fail(status_fds[1], OCS_MAIL_CHILD_NOPIPE, errno);
    }
    /* Don't need to start in new contract on Solaris - already in new one */
    if ((pid = fork()) < 0) {
-      ERROR(MSG_MAIL_NOFORK_S, strerror(errno));
-      _exit(1);
+      ocs_mail_child_fail(status_fds[1], OCS_MAIL_CHILD_NOFORK, errno);
    }
    if (!pid) {
-      if (host)
-         snprintf(user_str, sizeof(user_str), "%s@%s", user, host);
-      else
-         snprintf(user_str, sizeof(user_str), "%s", user);
-
+      // mailer child: the status pipe is closed by a successful exec()
       if (dup2(pipefds[0], 0) < 0) {
-         CRITICAL(MSG_MAIL_NODUP_S, strerror(errno));
-         _exit(1);
+         ocs_mail_child_fail(status_fds[1], OCS_MAIL_CHILD_NODUP, errno);
       }
 
       close(pipefds[1]);
 
       if (mailer_has_subj_line) {
-         DPRINTF("%s mail -s %s %s", mailer, subj, user_str);
          execl(mailer, "mail", "-s", subj, user_str, nullptr);
-      }
-      else {
-         DPRINTF("%s mail %s", mailer, user_str);
+      } else {
          execl(mailer, "mail", user_str, nullptr);
       }
-      CRITICAL(MSG_MAIL_NOEXEC_SS, mailer, strerror(errno));
-      _exit(1);
+      ocs_mail_child_fail(status_fds[1], OCS_MAIL_CHILD_NOEXEC, errno);
    }
 
+   // the mailer has its own copy of the write end, the parent reads end of file once it exec'ed
+   close(status_fds[1]);
    close(pipefds[0]);
-   fp = fdopen(pipefds[1], "w");
-   fprintf(fp, "%s\n", buf);
-   FCLOSE(fp);
+   const bool written = ocs_mail_write_all(pipefds[1], buf, strlen(buf)) &&
+                        ocs_mail_write_all(pipefds[1], "\n", 1);
+   if (close(pipefds[1]) != 0 || !written) {
+      _exit(OCS_MAIL_CHILD_NOWRITE);
+   }
 
    sge_setup_sig_handlers(progid);
 
@@ -232,27 +349,21 @@ const char *buf
       alarm(0);
       if (pid2 == 0) {          /* how could this happen? */
          kill(pid, SIGKILL);
-         ERROR(SFNMAX, MSG_MAIL_NOMAIL1);
-         _exit(1);
+         _exit(OCS_MAIL_CHILD_WAIT0);
       }
 
       if (pid2 == -1) {         /* alarm must have went off */
          kill(pid, SIGKILL);
-         ERROR(SFNMAX, MSG_MAIL_NOMAIL2);
-         _exit(1);
+         _exit(OCS_MAIL_CHILD_TIMEOUT);
       }
 
       if (WIFSTOPPED(status)) { /* how could this happen? */
          kill(pid, SIGKILL);
-         ERROR(MSG_MAIL_NOMAIL3_I, WSTOPSIG(status));
-         _exit(1);
+         _exit(OCS_MAIL_CHILD_STOPPED);
       }
 
       exit_status = status;
-      DPRINTF("mailer exited with exit status %d\n", exit_status);
       _exit(exit_status);
    }
-FCLOSE_ERROR:
-   CRITICAL(MSG_FILE_ERRORCLOSEINGXY_SS, "<pipefds>", strerror(errno));
-   _exit(1);
+   _exit(0);
 }

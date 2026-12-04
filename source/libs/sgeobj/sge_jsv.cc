@@ -312,13 +312,13 @@ bool jsv_start(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr<ocs
          pid = sge_peopen_r("/bin/sh", 0, scriptfile, 
                             (user != nullptr ? user : get_admin_user_name()), nullptr,
                             &fp_in, &fp_out, &fp_err, false);
-         if (pid == -1) {
-            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                    MSG_JSV_START_S, scriptfile);
-            ret = false;
-         } else if (pid == -2) {
+         if (pid == -2) {
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                                     MSG_JSV_STARTPERMISSION);
+            ret = false;
+         } else if (pid <= 0) {
+            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                    MSG_JSV_START_S, scriptfile);
             ret = false;
          } else {
             jsv_set_pid(jsv, pid);

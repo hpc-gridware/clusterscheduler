@@ -102,7 +102,7 @@ int sge_get_pids(std::vector<pid_t> &pids, const char *name, const char *pscomma
    command_pid = sge_peopen("/bin/sh", 0, pscommand, nullptr, nullptr,
                             &fp_in, &fp_out, &fp_err, false);
 
-   if (command_pid == -1) {
+   if (command_pid <= 0) {
       DRETURN(-1);
    }
 
@@ -188,7 +188,7 @@ int sge_checkprog(pid_t pid, const char *name, const char *pscommand) {
    command_pid = sge_peopen("/bin/sh", 0, pscommand, nullptr, nullptr,
                             &fp_in, &fp_out, &fp_err, false);
 
-   if (command_pid == -1) {
+   if (command_pid <= 0) {
       DRETURN(-1);
    }
 

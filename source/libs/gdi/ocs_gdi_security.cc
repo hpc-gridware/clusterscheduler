@@ -112,7 +112,7 @@ int set_sec_cred(const char *sge_root, const char *mastername, const ocs::tom::E
       
       command_pid = sge_peopen("/bin/sh", 0, binary, nullptr, nullptr, &fp_in, &fp_out, &fp_err, false);
 
-      if (command_pid == -1) {
+      if (command_pid <= 0) {
          answer_list_add_sprintf(alpp, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, 
                                  MSG_QSUB_CANTSTARTCOMMANDXTOGETTOKENQSUBFAILED_S, binary);
          DRETURN(-1);
