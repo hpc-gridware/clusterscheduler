@@ -7765,6 +7765,16 @@ static void *cl_com_trigger_thread(void *t_conf) {
    return (nullptr);
 }
 
+/**
+ * @brief Main function of the service thread of a handle
+ *
+ * Updates the statistics, serves the debug clients and cleans up the application message queue, then waits for
+ * the next event. In debug builds (CL_DO_COMMLIB_DEBUG) the thread list is locked by a scoped guard while it is
+ * checked for threads that did not reach a cancellation point for 15 seconds.
+ *
+ * @param t_conf the cl_thread_settings_t of the thread
+ * @return nullptr
+ */
 static void *cl_com_handle_service_thread(void *t_conf) {
    int ret_val = CL_RETVAL_OK;
    int do_exit = 0;
@@ -7801,7 +7811,7 @@ static void *cl_com_handle_service_thread(void *t_conf) {
 
          gettimeofday(&now,nullptr);
 
-         cl_raw_list_lock(cl_com_thread_list);
+         cl::RawListLock thread_list_lock(cl_com_thread_list);
          elem = cl_thread_list_get_first_elem(cl_com_thread_list);
          while(elem) {
             if (elem->thread_config->thread_last_cancel_test_time.tv_sec + 15 < now.tv_sec ) {
@@ -7809,7 +7819,6 @@ static void *cl_com_handle_service_thread(void *t_conf) {
             }
             elem = cl_thread_list_get_next_elem(elem);
          }
-         cl_raw_list_unlock(cl_com_thread_list);
       }
 #endif /* CL_DO_COMMLIB_DEBUG */
 
@@ -7866,6 +7875,15 @@ static void cl_thread_read_write_thread_cleanup_function(cl_thread_settings_t *t
    }
 }
 
+/**
+ * @brief Main function of the read thread of a handle
+ *
+ * Flushes the send message queue, polls the connections for reading and reads them. The send message queue and
+ * the connection list are locked by scoped guards, each only during its part of a loop round.
+ *
+ * @param t_conf the cl_thread_settings_t of the thread
+ * @return nullptr
+ */
 static void *cl_com_handle_read_thread(void *t_conf) {
    int ret_val = CL_RETVAL_OK;
    int return_value;
@@ -7916,7 +7934,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
 
       cl_connection_list_destroy_connections_to_close(handle);
 
-      cl_raw_list_lock(handle->send_message_queue);
+      cl::RawListLock send_queue_lock(handle->send_message_queue);
       while ((mq_elem = cl_app_message_queue_get_first_elem(handle->send_message_queue)) != nullptr) {
          mq_return_value = cl_commlib_append_message_to_connection(handle, mq_elem->snd_destination,
                                                                    mq_elem->snd_ack_type, mq_elem->snd_data,
@@ -7931,7 +7949,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
          cl_com_free_endpoint(&(mq_elem->snd_destination));
          sge_free(&mq_elem);
       }
-      cl_raw_list_unlock(handle->send_message_queue);
+      send_queue_lock.unlock();
 
       ret_val = cl_com_open_connection_request_handler(poll_handle, handle, handle->select_sec_timeout,
                                                        handle->select_usec_timeout, CL_R_SELECT);
@@ -7958,7 +7976,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
       }
 
 
-      cl_raw_list_lock(handle->connection_list);
+      cl::RawListLock connection_list_lock(handle->connection_list);
       /* read messages */
       elem = cl_connection_list_get_first_elem(handle->connection_list);
       gettimeofday(&now, nullptr);
@@ -8156,7 +8174,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
 
          elem = cl_connection_list_get_next_elem(elem);
       }
-      cl_raw_list_unlock(handle->connection_list);
+      connection_list_lock.unlock();
 
       /* look for read_ready external file descriptors and call their callback functions */
       if (cl_com_trigger_external_fds(handle, CL_R_SELECT)) {
@@ -8251,6 +8269,15 @@ static int cl_com_handle_ccm_process(cl_com_connection_t *connection) {
    return CL_RETVAL_UNKNOWN;
 }
 
+/**
+ * @brief Main function of the write thread of a handle
+ *
+ * Flushes the send message queue, polls the connections for writing and writes them. The send message queue and
+ * the connection list are locked by scoped guards, each only during its part of a loop round.
+ *
+ * @param t_conf the cl_thread_settings_t of the thread
+ * @return nullptr
+ */
 static void *cl_com_handle_write_thread(void *t_conf) {
    int return_value = CL_RETVAL_OK;
    int ret_val = CL_RETVAL_OK;
@@ -8292,7 +8319,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
       trigger_read_thread = 0;
       cl_thread_func_testcancel(thread_config);
 
-      cl_raw_list_lock(handle->send_message_queue);
+      cl::RawListLock send_queue_lock(handle->send_message_queue);
       while ((mq_elem = cl_app_message_queue_get_first_elem(handle->send_message_queue)) != nullptr) {
          mq_return_value = cl_commlib_append_message_to_connection(handle, mq_elem->snd_destination,
                                                                    mq_elem->snd_ack_type, mq_elem->snd_data,
@@ -8307,12 +8334,14 @@ static void *cl_com_handle_write_thread(void *t_conf) {
          cl_com_free_endpoint(&(mq_elem->snd_destination));
          sge_free(&mq_elem);
       }
-      cl_raw_list_unlock(handle->send_message_queue);
+      send_queue_lock.unlock();
 
 
       /* do write select */
       ret_val = cl_com_open_connection_request_handler(poll_handle, handle, handle->select_sec_timeout,
                                                        handle->select_usec_timeout, CL_W_SELECT);
+      // locked only in the case CL_RETVAL_OK, declared here because a guard cannot be declared in an unbraced case
+      cl::RawListLock connection_list_lock(handle->connection_list, false);
       switch (ret_val) {
          case CL_RETVAL_SELECT_TIMEOUT:
             CL_LOG(CL_LOG_INFO, "write select timeout");
@@ -8328,7 +8357,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
             break;
          case CL_RETVAL_OK:
             wait_for_events = 1;
-            cl_raw_list_lock(handle->connection_list);
+            connection_list_lock.lock();
             /* read messages */
             elem = cl_connection_list_get_first_elem(handle->connection_list);
             gettimeofday(&now, nullptr);
@@ -8524,7 +8553,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                cl_raw_list_append_dechained_elem(handle->connection_list, elem->raw_elem);
             }
 
-            cl_raw_list_unlock(handle->connection_list);
+            connection_list_lock.unlock();
             if (trigger_read_thread != 0) {
                cl_thread_trigger_event(handle->read_thread);
             }
@@ -8592,6 +8621,15 @@ int getuniquehostname(const char *hostin, char *hostout, int refresh_aliases) {
    return ret_val;
 }
 
+/**
+ * @brief Remove received messages the application did not fetch within the message timeout
+ *
+ * Runs at most once a minute. The messages ready mutex, the received message queue and the received message
+ * list of each connection are held by scoped guards (lock order: mutex, queue, list) while the messages are
+ * removed.
+ *
+ * @param handle the handle
+ */
 static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
    struct timeval now;
 
@@ -8614,7 +8652,7 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
 
       CL_LOG(CL_LOG_INFO, "checking application message queue for out-timed messages ...");
 
-      pthread_mutex_lock(handle->messages_ready_mutex);
+      ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
       if (handle->messages_ready_for_read != 0) {
          cl_app_message_queue_elem_t *app_mq_elem = nullptr;
          struct timeval now;
@@ -8624,7 +8662,7 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
          /* compute timeout */
          gettimeofday(&now, nullptr);
 
-         cl_raw_list_lock(handle->received_message_queue);
+         cl::RawListLock received_queue_lock(handle->received_message_queue);
          app_mq_elem = cl_app_message_queue_get_first_elem(handle->received_message_queue);
          while (app_mq_elem) {
             cl_message_list_elem_t *message_elem = nullptr;
@@ -8633,7 +8671,7 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
             connection = app_mq_elem->rcv_connection;
             app_mq_elem = cl_app_message_queue_get_next_elem(app_mq_elem);
 
-            cl_raw_list_lock(connection->received_message_list);
+            cl::RawListLock received_list_lock(connection->received_message_list);
             next_message_elem = cl_message_list_get_first_elem(connection->received_message_list);
             while (next_message_elem) {
                cl_com_message_t *message = nullptr;
@@ -8652,11 +8690,8 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
                   }
                }
             }
-            cl_raw_list_unlock(connection->received_message_list);
          }
-         cl_raw_list_unlock(handle->received_message_queue);
       }
-      pthread_mutex_unlock(handle->messages_ready_mutex);
    }
 }
 
@@ -8667,6 +8702,9 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
  * library, i.e. the messages that were placed into the send queue
  * using the cl_commlib_send_message() function but were not
  * immediately sent.
+ *
+ * The connection list and the send message list of the first connection are locked by scoped guards while the
+ * messages are counted.
  *
  * @param handle Handle of the commlib instance.
  *
@@ -8682,15 +8720,13 @@ unsigned long cl_com_messages_in_send_queue(cl_com_handle_t *handle) {
 
    if (handle != nullptr) {
       if (handle->connection_list != nullptr) {
-         cl_raw_list_lock(handle->connection_list);
+         cl::RawListLock connection_list_lock(handle->connection_list);
          con_elem = cl_connection_list_get_first_elem(handle->connection_list);
 
          if (con_elem != nullptr) {
-            cl_raw_list_lock(con_elem->connection->send_message_list);
+            cl::RawListLock send_list_lock(con_elem->connection->send_message_list);
             elems = cl_raw_list_get_elem_count(con_elem->connection->send_message_list);
-            cl_raw_list_unlock(con_elem->connection->send_message_list);
          }
-         cl_raw_list_unlock(handle->connection_list);
       }
    }
    return elems;
