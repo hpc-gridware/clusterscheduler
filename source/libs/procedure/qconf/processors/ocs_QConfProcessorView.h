@@ -23,8 +23,11 @@
  * @brief The rendering of `qconf -sep` (CS-2820)
  */
 
+#include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <format>
+#include <string>
 
 #include "../ocs_QConfModelBase.h"
 #include "../ocs_QConfViewBase.h"
@@ -44,7 +47,8 @@ namespace ocs {
     * SUM row that is an aggregate over the rows rather than one of them. The
     * format strings are carried over character for character, because the
     * widths are the one thing a consumer parses and a characterisation test
-    * cannot forgive a change in them.
+    * cannot forgive a change in them. Only the width of the host name column can
+    * be changed, with SGE_LONG_HOSTNAMES (CS-3211); it is 24 characters without it.
     *
     * `-fmt json` is deliberately not honoured. The hand written switch never
     * looked at the format, and `object/host/exec_host_processors` pins that; a
@@ -54,8 +58,26 @@ namespace ocs {
     * @ingroup libprocedure
     */
    class QConfProcessorView : public QConfViewBase {
+      /** @brief The client's SGE_LONG_HOSTNAMES, empty if it is not set */
+      std::string long_hostnames_;
+
    public:
-      explicit QConfProcessorView(const QConfParameter &parameter) : QConfViewBase(parameter) {}
+      /** @brief The environment variable that sets the width of the host name column (CS-3211)
+       *
+       * The table is rendered in qmaster, so the client ships the variable with the request,
+       * the way qstat ships SGE_LONG_QNAMES.
+       */
+      static constexpr auto LONG_HOSTNAMES_VARIABLE = "SGE_LONG_HOSTNAMES";
+
+      /** @brief Build the view for one `qconf -sep` call
+       * @param parameter what the call asked for, with the client's SGE_LONG_HOSTNAMES
+       */
+      explicit QConfProcessorView(const QConfParameter &parameter) : QConfViewBase(parameter) {
+         const char *long_hostnames = parameter.get_variable(LONG_HOSTNAMES_VARIABLE);
+         if (long_hostnames != nullptr) {
+            long_hostnames_ = long_hostnames;
+         }
+      }
       ~QConfProcessorView() override = default;
 
       /** @brief Not reached: the table is written by show_processors() */
@@ -82,20 +104,24 @@ namespace ocs {
          uint32_t socket_sum = 0;
          uint32_t core_sum = 0;
 
+         // a host name longer than the column is cut, unless SGE_LONG_HOSTNAMES widens it
+         const int width = host_width(list);
+
          if (binding) {
-            os << std::format("{:<25.24}{:>10.9}{:>6.5}{:>6.5}{:>12.11}\n", MSG_TABLE_HOST,
-                              MSG_TABLE_PROCESSORS, MSG_TABLE_SOCKETS, MSG_TABLE_CORES, MSG_TABLE_ARCH);
+            os << std::format("{:<{}.{}}{:>10.9}{:>6.5}{:>6.5}{:>12.11}\n", MSG_TABLE_HOST,
+                              width + 1, width, MSG_TABLE_PROCESSORS, MSG_TABLE_SOCKETS,
+                              MSG_TABLE_CORES, MSG_TABLE_ARCH);
          } else {
-            os << std::format("{:<25.24}{:>10.9}{:>12.11}\n", MSG_TABLE_HOST, MSG_TABLE_PROCESSORS,
-                              MSG_TABLE_ARCH);
+            os << std::format("{:<{}.{}}{:>10.9}{:>12.11}\n", MSG_TABLE_HOST, width + 1, width,
+                              MSG_TABLE_PROCESSORS, MSG_TABLE_ARCH);
          }
-         write_rule(os, binding);
+         write_rule(os, width, binding);
 
          for (const auto host : list) {
             const auto arch_elem = host.find_first_in<EH_load_list, HL_name>("arch");
             const char *hostname = host.get<EH_name>();
 
-            os << std::format("{:<25.24}", (hostname != nullptr) ? hostname : "");
+            os << std::format("{:<{}.{}}", (hostname != nullptr) ? hostname : "", width + 1, width);
             os << std::format("{:>10}", static_cast<int32_t>(host.get<EH_processors>()));
 
             if (binding) {
@@ -110,8 +136,9 @@ namespace ocs {
             sum += host.get<EH_processors>();
          }
 
-         write_rule(os, binding);
-         os << std::format("{:<25.24}{:>10}", MSG_TABLE_SUM_F, static_cast<int32_t>(sum));
+         write_rule(os, width, binding);
+         os << std::format("{:<{}.{}}{:>10}", MSG_TABLE_SUM_F, width + 1, width,
+                           static_cast<int32_t>(sum));
          if (binding) {
             write_sum_or_dash(os, socket_sum);
             write_sum_or_dash(os, core_sum);
@@ -120,21 +147,63 @@ namespace ocs {
       }
 
    private:
+      /** @brief The default width of the host name column */
+      static constexpr int HOST_WIDTH_DEFAULT = 24;
+      /** @brief The smallest width of the host name column SGE_LONG_HOSTNAMES may set */
+      static constexpr int HOST_WIDTH_MIN = 10;
+
+      /** @brief The width of the host name column
+       *
+       * Taken from the client's SGE_LONG_HOSTNAMES (CS-3211), as qstat takes the width of its
+       * queue name column from SGE_LONG_QNAMES:
+       * - a positive number is the width, but at least #HOST_WIDTH_MIN
+       * - -1 is the length of the longest host name in @p list, but at least #HOST_WIDTH_MIN
+       * - anything else, or the variable not set, is #HOST_WIDTH_DEFAULT
+       *
+       * @param list the execution hosts that are shown
+       * @return the width
+       */
+      int host_width(const ocs::tom::ConstList<ocs::tom::EH> list) const {
+         if (long_hostnames_.empty()) {
+            return HOST_WIDTH_DEFAULT;
+         }
+
+         char *end = nullptr;
+         const long value = strtol(long_hostnames_.c_str(), &end, 10);
+         if (*end != '\0' || value == 0 || value < -1) {
+            return HOST_WIDTH_DEFAULT;
+         }
+
+         int width = HOST_WIDTH_MIN;
+         if (value == -1) {
+            for (const auto host : list) {
+               const char *hostname = host.get<EH_name>();
+               if (hostname != nullptr) {
+                  width = std::max(width, static_cast<int>(strlen(hostname)));
+               }
+            }
+         } else {
+            width = static_cast<int>(std::max(value, static_cast<long>(width)));
+         }
+         return width;
+      }
+
       /** @brief Write the rule line that frames the rows
        *
-       * 47 equal signs, and twelve more under `-cb` - the hand written switch
-       * built it from two string literals rather than from the column widths,
-       * so the line does not change when a width does.
+       * As long as the header: the host name column with its blank, the processor
+       * and the arch column, and under `-cb` the socket and core columns. With the
+       * default width that is 47 equal signs, and twelve more under `-cb`.
        *
        * @param os      the stream to write to
+       * @param width   the width of the host name column
        * @param binding true for the wider table of `-cb`
        */
-      static void write_rule(std::ostream &os, bool binding) {
-         os << "===============================================";
+      static void write_rule(std::ostream &os, const int width, const bool binding) {
+         int length = width + 1 + 10 + 12;
          if (binding) {
-            os << "============";
+            length += 6 + 6;
          }
-         os << "\n";
+         os << std::string(length, '=') << "\n";
       }
 
       /** @brief Write one load value right aligned, or `-` when the host has none

@@ -239,6 +239,13 @@ int sge_parse_qconf(char *argv[]) {
       param.add_variable(ocs::ProcedureParameter::FORCE_REDUCTION_VARIABLE, forced);
    }
 
+   // CS-3211: qmaster renders the table of -sep, the width of its host name column comes from
+   // the client's environment
+   if (const char *long_hostnames = getenv(ocs::QConfProcessorView::LONG_HOSTNAMES_VARIABLE);
+       long_hostnames != nullptr) {
+      param.add_variable(ocs::QConfProcessorView::LONG_HOSTNAMES_VARIABLE, long_hostnames);
+   }
+
    /* CS-2799: the parameter object is the single source of truth. The file
     * statics below are a client-side mirror, written once, for the code that
     * has not moved into libs/procedure yet - the write path and the bespoke
