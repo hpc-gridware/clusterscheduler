@@ -723,9 +723,9 @@ For a complete list of common environment variables used by all xxQS_NAMExx comm
 If set, indicates that long lines should not be broken up using backslashes. This setting is useful for scripts 
 which expect one entry per line.
 
-## SGE_LONG_HOSTNAMES  
-`qconf -sep` shows host names up to 24 characters and cuts longer ones. A positive number sets the width of the host 
-name column, the minimum is 10 characters. If set to -1, `qconf -sep` makes the column as wide as the longest host 
+## SGE_LONG_HOSTNAMES
+`qconf -sep` shows host names up to 24 characters and cuts longer ones. A positive number sets the width of the host
+name column, the minimum is 10 characters. If set to -1, `qconf -sep` makes the column as wide as the longest host
 name. Any other value is ignored.
 
 # FILES
