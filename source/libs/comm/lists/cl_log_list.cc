@@ -44,6 +44,7 @@
 #include <unistd.h>
 #include <libgen.h>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_stdlib.h"
 
 #include "comm/lists/cl_lists.h"
@@ -387,9 +388,10 @@ int cl_log_list_setup(cl_raw_list_t **list_p, const char *creator_name, int crea
          break;
    }
 
-   pthread_mutex_lock(&global_cl_log_list_mutex);
-   global_cl_log_list = *list_p;
-   pthread_mutex_unlock(&global_cl_log_list_mutex);
+   {
+      ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
+      global_cl_log_list = *list_p;
+   }
 
    return CL_RETVAL_OK;
 }
@@ -411,9 +413,10 @@ int cl_log_list_cleanup(cl_raw_list_t **list_p) {          /* CR check */
       return CL_RETVAL_PARAMS;
    }
 
-   pthread_mutex_lock(&global_cl_log_list_mutex);
-   global_cl_log_list = nullptr;
-   pthread_mutex_unlock(&global_cl_log_list_mutex);
+   {
+      ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
+      global_cl_log_list = nullptr;
+   }
 
    /* set ldata and creator_settings */
    ldata = (cl_log_list_data_t *) (*list_p)->list_data;
@@ -552,22 +555,20 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
        *  commlib setup function. A thread config should be provided for these
        *  threads, or the application should use commlib threads ( lists/thread module ) 
        */
-      pthread_mutex_lock(&global_cl_log_list_mutex);
+      // held until the message is queued and, with CL_LOG_IMMEDIATE, flushed
+      ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
       /* This must be an application thread */
       if (global_cl_log_list != nullptr) {
          ldata = (cl_log_list_data_t *)global_cl_log_list->list_data;
          if (ldata != nullptr) {
             if (ldata->current_log_level < log_type || ldata->current_log_level == CL_LOG_OFF) {
-               pthread_mutex_unlock(&global_cl_log_list_mutex);
                return CL_RETVAL_OK;  /* message log doesn't match current log level or is switched off */
             }
          } else {
-            pthread_mutex_unlock(&global_cl_log_list_mutex);
             return CL_RETVAL_OK;  /* never try logging without list data ( this happens on setting up the log list ) */
          }
          cl::RawListLock log_list_lock(global_cl_log_list);
          if (!log_list_lock.ok()) {
-            pthread_mutex_unlock(&global_cl_log_list_mutex);
             return log_list_lock.error();
          }
 
@@ -584,7 +585,6 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
                                         log_param);
 
          if (const int unlock_result = log_list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-            pthread_mutex_unlock(&global_cl_log_list_mutex);
             return unlock_result;
          }
          if (ldata != nullptr) {
@@ -592,10 +592,8 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
                cl_log_list_flush();
             }
          }
-         pthread_mutex_unlock(&global_cl_log_list_mutex);
          return ret_val2;
       }
-      pthread_mutex_unlock(&global_cl_log_list_mutex);
       return CL_RETVAL_LOG_NO_LOGLIST;
    }
 }
@@ -638,11 +636,10 @@ int cl_log_list_log_ssi(cl_log_t log_type, int line, const char *function_name, 
        *  commlib setup function. A thread config should be provided for these
        *  threads, or the application should use commlib threads ( lists/thread module ) 
        */
-      pthread_mutex_lock(&global_cl_log_list_mutex);
+      ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
       if (global_cl_log_list != nullptr) {
          ldata = (cl_log_list_data_t *)global_cl_log_list->list_data;
       }
-      pthread_mutex_unlock(&global_cl_log_list_mutex);
    }
 
    if (ldata != nullptr) {
@@ -700,11 +697,10 @@ int cl_log_list_log_int(cl_log_t log_type, int line, const char *function_name, 
        *  commlib setup function. A thread config should be provided for these
        *  threads, or the application should use commlib threads ( lists/thread module ) 
        */
-      pthread_mutex_lock(&global_cl_log_list_mutex);
+      ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
       if (global_cl_log_list != nullptr) {
          ldata = (cl_log_list_data_t *)global_cl_log_list->list_data;
       }
-      pthread_mutex_unlock(&global_cl_log_list_mutex);
    }
 
    if (ldata != nullptr) {

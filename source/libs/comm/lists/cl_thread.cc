@@ -44,6 +44,7 @@
 #include <pthread.h>
 
 #include "uti/ocs_cond.h"
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_component.h"
 #include "uti/sge_stdlib.h"
 
@@ -221,13 +222,13 @@ int cl_thread_wait_for_thread_condition(cl_thread_condition_t *condition, long s
    }
 
 
-   /* lock condition mutex */
-   if (pthread_mutex_lock(condition->thread_mutex_lock) != 0) {
+   /* lock condition mutex: raw, the cond wait below needs it and a lock failure is a return code */
+   if (pthread_mutex_lock(condition->thread_mutex_lock) != 0) { // OCS_RAW_LOCK: the cond wait needs the raw mutex
       return CL_RETVAL_MUTEX_LOCK_ERROR;
    }
 
-
-   pthread_mutex_lock(condition->trigger_count_mutex);
+   // released before the wait and taken again after it, only to update the trigger count
+   ocs::uti::ScopedMutex trigger_count_lock("trigger_count_mutex", condition->trigger_count_mutex);
 #if CL_DO_THREAD_DEBUG
    CL_LOG_INT(CL_LOG_DEBUG,"Trigger count:", (int)condition->trigger_count );
 #endif
@@ -235,22 +236,22 @@ int cl_thread_wait_for_thread_condition(cl_thread_condition_t *condition, long s
    if (condition->trigger_count == 0) {
       /* trigger count is zero, wait for trigger */
 
-      pthread_mutex_unlock(condition->trigger_count_mutex);
+      trigger_count_lock.unlock();
 
       if (sec <= 0 && micro_sec <= 0) {
          /* do a not timed wait */
          if (pthread_cond_wait(condition->thread_cond_var, condition->thread_mutex_lock) != 0) {
             ret_val = CL_RETVAL_CONDITION_ERROR;
-            pthread_mutex_lock(condition->trigger_count_mutex);
+            trigger_count_lock.lock();
             condition->trigger_count = 0;
-            pthread_mutex_unlock(condition->trigger_count_mutex);
+            trigger_count_lock.unlock();
          } else {
             /* triggered, do not count the awake trigger */
-            pthread_mutex_lock(condition->trigger_count_mutex);
+            trigger_count_lock.lock();
             if (condition->trigger_count > 0) {
                condition->trigger_count = condition->trigger_count - 1;
             }
-            pthread_mutex_unlock(condition->trigger_count_mutex);
+            trigger_count_lock.unlock();
          }
       } else {
          int retcode = ocs::uti::condition_timedwait(condition->thread_cond_var, condition->thread_mutex_lock, sec, micro_sec);
@@ -259,18 +260,18 @@ int cl_thread_wait_for_thread_condition(cl_thread_condition_t *condition, long s
             ret_val = CL_RETVAL_CONDITION_WAIT_TIMEOUT;   /* timeout */
          } else if (retcode != 0) {
             ret_val = CL_RETVAL_CONDITION_ERROR;
-            pthread_mutex_lock(condition->trigger_count_mutex);
+            trigger_count_lock.lock();
             condition->trigger_count = 0;
-            pthread_mutex_unlock(condition->trigger_count_mutex);
+            trigger_count_lock.unlock();
          }
 
          if (ret_val != CL_RETVAL_CONDITION_WAIT_TIMEOUT && ret_val != CL_RETVAL_CONDITION_ERROR) {
             /* triggered, do not count the awake trigger */
-            pthread_mutex_lock(condition->trigger_count_mutex);
+            trigger_count_lock.lock();
             if (condition->trigger_count > 0) {
                condition->trigger_count = condition->trigger_count - 1;
             }
-            pthread_mutex_unlock(condition->trigger_count_mutex);
+            trigger_count_lock.unlock();
          }
       }
    } else {
@@ -280,7 +281,7 @@ int cl_thread_wait_for_thread_condition(cl_thread_condition_t *condition, long s
       CL_LOG_INT(CL_LOG_DEBUG,"Trigger count:", (int)condition->trigger_count );
 #endif
       condition->trigger_count = condition->trigger_count - 1;
-      pthread_mutex_unlock(condition->trigger_count_mutex);
+      trigger_count_lock.unlock();
    }
 
 
@@ -302,8 +303,8 @@ int cl_thread_clear_triggered_conditions(cl_thread_condition_t *condition) {
    if (condition == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-   /* increase trigger count */
-   if (pthread_mutex_lock(condition->trigger_count_mutex) == 0) {
+   /* clear trigger count; raw, lock and unlock failures are return codes */
+   if (pthread_mutex_lock(condition->trigger_count_mutex) == 0) { // OCS_RAW_LOCK: failures are return codes
       condition->trigger_count = 0;
 #if CL_DO_THREAD_DEBUG
       CL_LOG(CL_LOG_DEBUG,"cleared trigger count");
@@ -331,13 +332,13 @@ int cl_thread_trigger_thread_condition(cl_thread_condition_t *condition, int do_
       return CL_RETVAL_PARAMS;
    }
 
-   /* first lock condition mutex */
-   if (pthread_mutex_lock(condition->thread_mutex_lock) != 0) {
+   /* first lock condition mutex: raw, lock and unlock failures are return codes */
+   if (pthread_mutex_lock(condition->thread_mutex_lock) != 0) { // OCS_RAW_LOCK: failures are return codes
       return CL_RETVAL_MUTEX_LOCK_ERROR;
    }
 
-   /* increase trigger count */
-   if (pthread_mutex_lock(condition->trigger_count_mutex) == 0) {
+   /* increase trigger count; raw, a lock or unlock failure is logged and the trigger goes on */
+   if (pthread_mutex_lock(condition->trigger_count_mutex) == 0) { // OCS_RAW_LOCK: a failure is logged, not fatal
       condition->trigger_count = condition->trigger_count + 1;
       if (pthread_mutex_unlock(condition->trigger_count_mutex) != 0) {
          CL_LOG(CL_LOG_ERROR, "could not unlock trigger_count_mutex");
@@ -372,12 +373,11 @@ int cl_thread_trigger_thread_condition(cl_thread_condition_t *condition, int do_
  * Called once at process shutdown, after every thread is gone.
  */
 void cl_thread_cleanup_global_thread_config_key() {
-   pthread_mutex_lock(&global_thread_config_key_mutex);
+   ocs::uti::ScopedMutex config_key_lock("global_thread_config_key_mutex", &global_thread_config_key_mutex);
    if (global_thread_config_key_done == 1) {
       pthread_key_delete(global_thread_config_key);
       global_thread_config_key_done = 0;
    }
-   pthread_mutex_unlock(&global_thread_config_key_mutex);
 }
 
 
@@ -456,12 +456,13 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
       return ret_val;
    }
 
-   pthread_mutex_lock(&global_thread_config_key_mutex);
-   if (global_thread_config_key_done == 0) {
-      pthread_key_create(&global_thread_config_key, nullptr);
-      global_thread_config_key_done = 1;
+   {
+      ocs::uti::ScopedMutex config_key_lock("global_thread_config_key_mutex", &global_thread_config_key_mutex);
+      if (global_thread_config_key_done == 0) {
+         pthread_key_create(&global_thread_config_key, nullptr);
+         global_thread_config_key_done = 1;
+      }
    }
-   pthread_mutex_unlock(&global_thread_config_key_mutex);
 
    if (start_routine != nullptr) {
       /* startup thread */
@@ -523,11 +524,10 @@ int cl_thread_join(cl_thread_settings_t *thread_config) {
 cl_thread_settings_t *cl_thread_get_thread_config() {
    /* cl_thread_setup  will set the thread specific data */
    cl_thread_settings_t *settings = nullptr;
-   pthread_mutex_lock(&global_thread_config_key_mutex);
+   ocs::uti::ScopedMutex config_key_lock("global_thread_config_key_mutex", &global_thread_config_key_mutex);
    if (global_thread_config_key_done != 0) {
       settings = (cl_thread_settings_t *) pthread_getspecific(global_thread_config_key);
    }
-   pthread_mutex_unlock(&global_thread_config_key_mutex);
    return settings;
 }
 
@@ -807,16 +807,13 @@ int cl_thread_set_thread_config(cl_thread_settings_t *thread_config) {
 
    cl_thread_set_default_cancel_method();
 
-   pthread_mutex_lock(&global_thread_config_key_mutex);
+   ocs::uti::ScopedMutex config_key_lock("global_thread_config_key_mutex", &global_thread_config_key_mutex);
    if (global_thread_config_key_done != 0) {
       if (pthread_setspecific(global_thread_config_key, thread_config) != 0) {
-         pthread_mutex_unlock(&global_thread_config_key_mutex);
          return CL_RETVAL_THREAD_SETSPECIFIC_ERROR;
       }
-      pthread_mutex_unlock(&global_thread_config_key_mutex);
       return CL_RETVAL_OK;
    }
-   pthread_mutex_unlock(&global_thread_config_key_mutex);
    return CL_RETVAL_NOT_THREAD_SPECIFIC_INIT;
 }
 
@@ -825,16 +822,13 @@ int cl_thread_set_thread_config(cl_thread_settings_t *thread_config) {
  */
 int cl_thread_unset_thread_config() {
 
-   pthread_mutex_lock(&global_thread_config_key_mutex);
+   ocs::uti::ScopedMutex config_key_lock("global_thread_config_key_mutex", &global_thread_config_key_mutex);
    if (global_thread_config_key_done != 0) {
       if (pthread_setspecific(global_thread_config_key, nullptr) != 0) {
-         pthread_mutex_unlock(&global_thread_config_key_mutex);
          return CL_RETVAL_THREAD_SETSPECIFIC_ERROR;
       }
-      pthread_mutex_unlock(&global_thread_config_key_mutex);
       return CL_RETVAL_OK;
    }
-   pthread_mutex_unlock(&global_thread_config_key_mutex);
    return CL_RETVAL_NOT_THREAD_SPECIFIC_INIT;
 }
 
