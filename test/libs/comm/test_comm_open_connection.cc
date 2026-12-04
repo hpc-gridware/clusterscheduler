@@ -19,7 +19,7 @@
 /*___INFO__MARK_END_NEW__*/
 
 /*
- * Module test of cl_commlib_open_connection() (CS-3342):
+ * Module test of cl_commlib_open_connection() (CS-3342, CS-3347):
  *
  * When the connection list holds a connection to the endpoint in state CL_CLOSING at the moment the
  * newly opened connection is to be added, the function returns CL_RETVAL_ENDPOINT_NOT_UNIQUE. That
@@ -32,16 +32,28 @@
  * goes to a flush function of the test, and when the function logs "open new connection" - after the
  * first search, before the connection is opened - the flush function adds a connection in state
  * CL_CLOSING to the same endpoint.
+ *
+ * CS-3347: when the opened connection cannot be added to the connection list (memory shortage), the
+ * function must close it again and must not log it as created; it leaked the connection with its socket
+ * and logged "new connection created". The test makes adding fail without a seam in the library: at
+ * "open new connection" the flush function takes the connection list from the handle, so the second
+ * search finds nothing and cl_connection_list_append_connection() returns CL_RETVAL_PARAMS. The flush
+ * function gives the list back as soon as "new connection created" is logged (only without the fix),
+ * otherwise the test gives it back after the call.
  */
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
 #include "comm/cl_connection_list.h"
 #include "comm/lists/cl_log_list.h"
+#include "uti/sge_stdlib.h"
 
 #include "ocs_module_test.h"
 
@@ -57,10 +69,40 @@ static bool injected = false;
 /** @brief Log message of cl_commlib_open_connection() between the two searches of the connection list */
 static const char *const INJECT_AFTER_MESSAGE = "open new connection";
 
-/** @brief Flush function of the commlib log: prints errors, drops the messages and adds the closing connection
+/** @brief The handle whose connection list the flush function takes away, set while OPENCON-02 runs */
+static cl_com_handle_t *hide_handle = nullptr;
+
+/** @brief The connection list the flush function took from hide_handle, nullptr when it took none */
+static cl_raw_list_t *hidden_list = nullptr;
+
+/** @brief Whether "new connection created" was logged while OPENCON-02 runs */
+static bool created_logged = false;
+
+/** @brief Whether the error of a connection that could not be added was logged while OPENCON-02 runs */
+static bool append_error_logged = false;
+
+/** @brief Log message of cl_commlib_open_connection() when the new connection is in the connection list */
+static const char *const CREATED_MESSAGE = "new connection created";
+
+/** @brief Log message of cl_commlib_open_connection() when the new connection cannot be added (CS-3347) */
+static const char *const APPEND_ERROR_MESSAGE = "can't add opened connection into connection list:";
+
+/** @brief Give the connection list the flush function took back to its handle
+ * @return nothing
+ */
+static void
+ocs_test_restore_list() {
+   if (hide_handle != nullptr && hidden_list != nullptr) {
+      hide_handle->connection_list = hidden_list;
+      hidden_list = nullptr;
+   }
+}
+
+/** @brief Flush function of the commlib log: prints errors, drops the messages and injects the scenarios' faults
  *
  * Called with the log list mutex held, so nothing in here may log, not even a message below the log
- * level: adding a connection to the connection list does not log.
+ * level: adding a connection to the connection list does not log. For OPENCON-01 it adds the closing
+ * connection, for OPENCON-02 it takes the connection list from the handle and gives it back.
  *
  * @param list_p the log list to empty
  * @return CL_RETVAL_OK
@@ -73,6 +115,19 @@ ocs_test_log_flush(cl_raw_list_t *list_p) {
    while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
       if (elem->log_message != nullptr && strcmp(elem->log_message, INJECT_AFTER_MESSAGE) == 0) {
          inject = true;
+         if (hide_handle != nullptr && hidden_list == nullptr && hide_handle->connection_list != nullptr) {
+            hidden_list = hide_handle->connection_list;
+            hide_handle->connection_list = nullptr;
+         }
+      }
+      if (hide_handle != nullptr && elem->log_message != nullptr) {
+         if (strcmp(elem->log_message, CREATED_MESSAGE) == 0) {
+            // without the fix the function goes on to trigger the handle, which needs its list
+            created_logged = true;
+            ocs_test_restore_list();
+         } else if (strcmp(elem->log_message, APPEND_ERROR_MESSAGE) == 0) {
+            append_error_logged = true;
+         }
       }
       if (elem->log_type == CL_LOG_ERROR && elem->log_message != nullptr) {
          printf("   commlib error: %s %s\n", elem->log_message,
@@ -159,6 +214,84 @@ test_open_while_closing() {
    CHECK(7, "OPENCON: the server handle shuts down", cl_commlib_shutdown_handle(server, false) == CL_RETVAL_OK);
 }
 
+/** @brief Count the open file descriptors of the process
+ * @return the number of open descriptors below 1024
+ */
+static int
+ocs_test_count_fds() {
+   int count = 0;
+   for (int fd = 0; fd < 1024; fd++) {
+      if (fcntl(fd, F_GETFD) != -1) {
+         count++;
+      }
+   }
+   return count;
+}
+
+/**
+ * @brief A connection that cannot be added to the connection list is closed and not logged as created (CS-3347)
+ * @return nothing; CHECK records the results
+ */
+static void
+test_open_append_fails() {
+   printf("\n--- OPENCON: the opened connection cannot be added to the connection list ---\n");
+
+   int error = CL_RETVAL_OK;
+   cl_com_handle_t *server = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, true, 0, CL_TCP_DEFAULT,
+                                                  "server", 1, 1, 0);
+   int port = 0;
+   const bool have_server = server != nullptr && cl_com_get_service_port(server, &port) == CL_RETVAL_OK && port > 0;
+   CHECK(11, "OPENCON: a server handle listens on a free port", have_server);
+   if (!have_server) {
+      if (server != nullptr) {
+         cl_commlib_shutdown_handle(server, false);
+      }
+      return;
+   }
+
+   cl_com_handle_t *client = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, port, CL_TCP_DEFAULT,
+                                                  "client", 1, 1, 0);
+   CHECK(12, "OPENCON: a client handle is created", client != nullptr);
+   if (client == nullptr) {
+      cl_commlib_shutdown_handle(server, false);
+      return;
+   }
+
+   // resolve the host once, so that the descriptor count below sees only the connection's socket
+   char *resolved = nullptr;
+   if (cl_com_cached_gethostbyname(server->local->comp_host, &resolved, nullptr, nullptr, nullptr) == CL_RETVAL_OK) {
+      sge_free(&resolved);
+   }
+
+   const unsigned long created_before = client->statistic->new_connections;
+   const int fds_before = ocs_test_count_fds();
+   hide_handle = client;
+   hidden_list = nullptr;
+   created_logged = false;
+   append_error_logged = false;
+
+   const int ret = cl_commlib_open_connection(client, server->local->comp_host, "server", 1);
+
+   const bool list_taken = hidden_list != nullptr || created_logged;
+   ocs_test_restore_list();
+   hide_handle = nullptr;
+   const int fds_after = ocs_test_count_fds();
+   const unsigned long created_after = client->statistic->new_connections;
+   printf("   cl_commlib_open_connection() returned %s, descriptors %d before and %d after, "
+          "\"%s\" %slogged\n", cl_get_error_text(ret), fds_before, fds_after, CREATED_MESSAGE,
+          created_logged ? "" : "not ");
+
+   CHECK(13, "OPENCON: the connection list was taken from the handle after the first search", list_taken);
+   CHECK(14, "OPENCON: the open returns the error of adding the connection", ret == CL_RETVAL_PARAMS);
+   CHECK(15, "OPENCON: the error is logged", append_error_logged);
+   CHECK(16, "OPENCON: the connection is not logged as created", !created_logged);
+   CHECK(17, "OPENCON: the connection is not counted as created", created_after == created_before);
+   CHECK(18, "OPENCON: the socket of the connection is closed", fds_after == fds_before);
+
+   CHECK(19, "OPENCON: the client handle shuts down", cl_commlib_shutdown_handle(client, false) == CL_RETVAL_OK);
+   CHECK(20, "OPENCON: the server handle shuts down", cl_commlib_shutdown_handle(server, false) == CL_RETVAL_OK);
+}
+
 /**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
@@ -181,6 +314,15 @@ int main(int argc, char *argv[]) {
         "CL_CLOSING to the same endpoint"},
        "the open returns CL_RETVAL_ENDPOINT_NOT_UNIQUE, the process neither aborts nor corrupts its heap",
        {}, {1, 2, 3, 4, 5, 6, 7}, test_open_while_closing},
+      {"OPENCON-02", "the opened connection cannot be added to the connection list (CS-3347)",
+       "cl_commlib_open_connection() closes a new connection it cannot add to the connection list, returns "
+       "the error and does not log or count the connection as created",
+       {"start a server and a client handle on the local host",
+        "open a connection from the client to the server; while it is opened, take the connection list "
+        "from the client handle, so that adding the connection fails"},
+       "the open returns CL_RETVAL_PARAMS and logs the error, the connection is neither logged nor counted as "
+       "created, and its socket is closed",
+       {}, {11, 12, 13, 14, 15, 16, 17, 18, 19, 20}, test_open_append_fails},
    });
 
    cl_com_cleanup_commlib();
