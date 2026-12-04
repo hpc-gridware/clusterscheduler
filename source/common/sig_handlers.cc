@@ -67,6 +67,13 @@ volatile int sge_sig_handler_sigpipe_received = 0;
 static volatile sig_atomic_t sge_sig_handler_reap_wakeup_fd = -1;
 
 /********************************************************/
+/** @brief Install the signal handlers and the signal mask for this program
+ *
+ * Which handlers are installed depends on the program: a daemon wants `SIGCHLD`
+ * for reaping shepherds, a client does not.
+ *
+ * @param me_who the `prog_number` of the calling program
+ */
 void sge_setup_sig_handlers(
 int me_who 
 ) {
@@ -148,11 +155,10 @@ int me_who
    sigdelset(&sigterm_vec.sa_mask, SIGABRT);
    sigdelset(&sigterm_vec.sa_mask, SIGILL);
 
-   /* restart interupted system call */
+   // no SA_RESTART: a termination signal interrupts a blocking system call with EINTR, so the
+   // caller gets back to its loop and sees shut_me_down. The SA_RESTART that used to follow here
+   // was written to sigcld_pipe_vec by mistake and never took effect for this handler.
    sigterm_vec.sa_flags = 0;
-#ifdef SA_RESTART
-   sigcld_pipe_vec.sa_flags = SA_RESTART;
-#endif
 
    sigaction(SIGTERM, &sigterm_vec, &sigterm_ovec);
    sigaction(SIGINT, &sigterm_vec, nullptr);
@@ -175,7 +181,7 @@ int me_who
       /* restart interupted system call */
       sigcld_pipe_vec.sa_flags = 0;
 #ifdef SA_RESTART
-   sigcld_pipe_vec.sa_flags = SA_RESTART;
+      sigcld_pipe_vec.sa_flags = SA_RESTART;
 #endif
       sigaction(SIGCHLD, &sigcld_pipe_vec, &sigcld_pipe_ovec);
       
