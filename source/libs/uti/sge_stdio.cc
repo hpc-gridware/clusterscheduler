@@ -419,11 +419,13 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
  *
  * The child leaves only through exec() or _exit(), never through exit(), which would run the
  * atexit handlers and static destructors of the multi-threaded parent in the copy. Between fork()
- * and exec() it may call async-signal-safe functions only: the user, its groups and argv[0] are
- * prepared before fork(), and the child only redirects its streams, switches the credentials with
- * plain system calls and execs. A failed exec() is reported to the parent through a close-on-exec
- * status pipe; the parent then reaps the child, closes the pipes, logs the error and returns -1.
- * A failure before the exec() makes the child _exit(1), which the caller sees as exit code 1 in
+ * and exec() it should call async-signal-safe functions only: the user, its groups and argv[0] are
+ * prepared before fork(), and the child redirects its streams, switches the credentials with plain
+ * system calls and execs. Known exception: sge_close_all_fds() reads the descriptor list from
+ * /proc, which allocates memory and runs the DENTER/DPRINTF debug macros. A failed exec() is
+ * reported to the parent through a close-on-exec status pipe; the parent then reaps the child,
+ * closes the pipes, logs the error and returns -1. A failure before the exec() makes the child
+ * _exit(1), which the caller sees as exit code 1 in
  * sge_peclose().
  *
  * @note MT-NOTE: sge_peopen_r() is MT safe when @p env is nullptr. With @p env the child calls

@@ -69,7 +69,7 @@
 #define MSG_LOG_ZEROLENGTH                   _MESSAGE(49036, _("zero length"))
 #define MSG_POINTER_NULL                     _MESSAGE(49037, _("nullptr"))
 
-#define MSG_SYSTEM_EXECBINSHFAILED              _MESSAGE(49038, _("can't exec /bin/sh"))
+// 49038 (MSG_SYSTEM_EXECBINSHFAILED) was written by the sge_peopen() child, replaced by 49130 (CS-3286)
 #define MSG_SYSTEM_NOROOTRIGHTSTOSWITCHUSER     _MESSAGE(49039, _("you have to be root to become another user" ))
 #define MSG_SYSTEM_NOUSERFOUND_SS               _MESSAGE(49040, _("can't get user " SFN ": " SFN))
 #define MSG_SYSTEM_INITGROUPSFORUSERFAILED_ISS  _MESSAGE(49041, _("res = %d, can't initialize groups for user " SFN ": " SFN ""))

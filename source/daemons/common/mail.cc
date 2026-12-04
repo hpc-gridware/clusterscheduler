@@ -133,7 +133,8 @@ enum ocs_mail_child_code : int {
    OCS_MAIL_CHILD_NOWRITE = 6, ///< the message could not be written to the mailer
    OCS_MAIL_CHILD_WAIT0 = 7,   ///< wait3() returned 0, the mailer was killed
    OCS_MAIL_CHILD_TIMEOUT = 8, ///< the mailer did not finish in time and was killed
-   OCS_MAIL_CHILD_STOPPED = 9  ///< the mailer was stopped and was killed
+   OCS_MAIL_CHILD_STOPPED = 9, ///< the mailer was stopped and was killed
+   OCS_MAIL_CHILD_SIGNALED = 10 ///< the mailer was terminated by a signal
 };
 
 /** @brief Record a mail child sends to the parent when starting the mailer failed */
@@ -224,7 +225,8 @@ ocs_mail_log_child_status(const char *mailer, const ocs_mail_child_status &statu
  * The children are copies of a multi-threaded daemon. They leave only through exec() or _exit(),
  * never through exit(), which would run the daemon's atexit handlers and static destructors (e.g.
  * shut down commlib connections of the parent), and they do not log (CS-3286). A failure after the
- * mailer started is visible only as the exit code of the intermediate child.
+ * mailer started is visible only as the exit code of the intermediate child: the mailer's exit code,
+ * or one of ocs_mail_child_code.
  *
  * @param progid which daemon is sending
  * @param mailer path of the mailer
@@ -242,7 +244,6 @@ sge_send_mail(const uint32_t progid, const char *mailer, const int mailer_has_su
    int pid;
    int pid2;
    int i;
-   int exit_status;
    int pipefds[2];
    int status_fds[2];
    stringT user_str;
@@ -362,8 +363,8 @@ sge_send_mail(const uint32_t progid, const char *mailer, const int mailer_has_su
          _exit(OCS_MAIL_CHILD_STOPPED);
       }
 
-      exit_status = status;
-      _exit(exit_status);
+      // the mailer's own exit code, or a code of our own if a signal ended it
+      _exit(WIFEXITED(status) ? WEXITSTATUS(status) : OCS_MAIL_CHILD_SIGNALED);
    }
    _exit(0);
 }

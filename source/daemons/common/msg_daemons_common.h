@@ -99,9 +99,8 @@
 #define MSG_MAIL_NOFORK_S                    _MESSAGE(27046, _("fork() for mail failed: " SFQ))
 #define MSG_MAIL_NODUP_S                     _MESSAGE(27047, _("dup() failed: " SFQ))
 #define MSG_MAIL_NOEXEC_SS                   _MESSAGE(27048, _("exec of mailer " SFQ " failed: " SFQ))
-#define MSG_MAIL_NOMAIL1                     _MESSAGE(27049, _("wait for mailer returned 0 - killing"))
-#define MSG_MAIL_NOMAIL2                     _MESSAGE(27050, _("mailer had timeout - killing"))
-#define MSG_MAIL_NOMAIL3_I                   _MESSAGE(27051, _("mailer was stopped due to signal %d - killing"))
+// 27049 (MSG_MAIL_NOMAIL1), 27050 (MSG_MAIL_NOMAIL2) and 27051 (MSG_MAIL_NOMAIL3_I) were logged by the mail child,
+// which must not log (CS-3286); it reports these cases by its exit code
 #define MSG_MAIL_NOSUBJ                      _MESSAGE(27052, _("<no subject>"))
 #define MSG_MAIL_PARSE_S                     _MESSAGE(27053, _("Error parsing mail list " SFQ))
 #define MSG_GFSTATE_PEJOB_U                  _MESSAGE(27054, _("PE Job " sge_u32 " will be deleted"))

@@ -392,6 +392,18 @@ test_exec_failure_r(const int id) {
    check_spawn_fails(id, true, "/nonexistent/cs3286/sh", nullptr, "shell that does not exist");
 }
 
+/** @brief CS-3286: sge_peopen_r() returns -1 for a user that does not exist, without a child.
+ *
+ * The user is looked up before fork(), so no child is started.
+ *
+ * @param id  the id of the first check
+ * @return nothing; CHECK records the results
+ */
+static void
+test_unknown_user_r(const int id) {
+   check_spawn_fails(id, true, "/bin/sh", "cs3286_no_such_user", "user that does not exist");
+}
+
 /** @brief CS-3286: a command started by sge_peopen_r() runs, and sge_peclose() gives its exit code.
  *
  * @param id  the id of the first check
@@ -489,7 +501,7 @@ test_peclose_timeout_kill(int id) {
  *
  * PEOPEN-01/02 require root to exercise the user-switch path; the first test
  * argument optionally names the target user. Without root or a suitable user
- * these two scenarios are unsupported. PEOPEN-03 to PEOPEN-09 need no privileges.
+ * these two scenarios are unsupported. PEOPEN-03 to PEOPEN-10 need no privileges.
  *
  * @param argc  argument count, see ocs_module_test.h for the frame's options
  * @param argv  argument vector
@@ -556,6 +568,12 @@ int main(int argc, char *argv[]) {
        {"spawn '/bin/sh -c \"exit 3\"' through sge_peopen_r()", "close it with sge_peclose()"},
        "the call returns a pid, sge_peclose() returns 3",
        {}, {25, 26}, [] { test_exit_code_r(25); }},
+      {"PEOPEN-10", "sge_peopen_r() returns -1 for a user that does not exist (CS-3286)",
+       "the user is looked up before fork(), so an unknown user is an error of the call and no child "
+       "is started",
+       {"spawn through sge_peopen_r() for a user that does not exist"},
+       "the call returns -1, in the calling process only",
+       {}, {27, 28}, [] { test_unknown_user_r(27); }},
    });
    DRETURN(ret);
 }
