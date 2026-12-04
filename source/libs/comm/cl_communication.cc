@@ -2386,7 +2386,9 @@ static char *cl_com_hostname_from_address(const struct in_addr *addr, const char
  * failures are cached - see #cl_com_host_spec_t.
  *
  * The host list is locked by one scoped guard while the cache is searched and again while a newly resolved
- * entry is appended; the name service is called without the lock.
+ * entry is appended; the name service is called without the lock. Under the second lock the cache is searched
+ * again, and an entry another thread added meanwhile is used instead of adding the name twice (CS-3347). When the
+ * host list cannot be locked, the lock error is returned and the cache is unchanged.
  *
  * @param unresolved_host the name to resolve
  * @param unique_hostname receives the canonical name; the caller frees it
@@ -2529,6 +2531,10 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
 
    /* Try to find unresolved hostname in hostlist */
    cl::RawListLock host_list_lock(hostlist);
+   if (!host_list_lock.ok()) {
+      sge_free(&alias_name);
+      return host_list_lock.error();
+   }
 
    elem = cl_host_list_get_elem_host(hostlist, unresolved_host);
    if (elem == nullptr && alias_name != nullptr) {
@@ -2616,23 +2622,39 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
          hostspec->resolved_name = nullptr;
       }
 
-      host_list_lock.lock();
-      function_return = cl_host_list_append_host(hostlist, hostspec, 0);
-      if (function_return != CL_RETVAL_OK) {
-         host_list_lock.unlock();
+      if (const int lock_result = host_list_lock.lock(); lock_result != CL_RETVAL_OK) {
          cl_com_free_hostspec(&hostspec);
-         return function_return;
+         return lock_result;
+      }
+
+      /*
+       * The name was resolved without the lock, so another thread may have added it in the meantime. Then its
+       * entry is used, and the own result is dropped: adding the name a second time would leave two entries,
+       * and the hash table would find only the second one (CS-3347).
+       */
+      if (const cl_host_list_elem_t *other = cl_host_list_get_elem_host(hostlist, hostspec->unresolved_name);
+          other != nullptr) {
+         CL_LOG_STR(CL_LOG_INFO, "another thread added the host to the cache meanwhile:", hostspec->unresolved_name);
+         cl_com_free_hostspec(&hostspec);
+         hostspec = other->host_spec;
+      } else {
+         function_return = cl_host_list_append_host(hostlist, hostspec, 0);
+         if (function_return != CL_RETVAL_OK) {
+            host_list_lock.unlock();
+            cl_com_free_hostspec(&hostspec);
+            return function_return;
+         }
       }
 
       if (hostspec->resolved_name == nullptr) {
          return CL_RETVAL_GETHOSTNAME_ERROR;
       }
 
-      if (copy_addr != nullptr) {
+      if (copy_addr != nullptr && hostspec->hostent != nullptr) {
          memcpy((char *) copy_addr, hostspec->hostent->he->h_addr, sizeof(struct in_addr));
       }
       *unique_hostname = strdup(hostspec->resolved_name);
-      if (he_copy != nullptr && hostspec->hostent->he != nullptr) {
+      if (he_copy != nullptr && hostspec->hostent != nullptr) {
          *he_copy = sge_copy_hostent(hostspec->hostent->he);
       }
 
@@ -2966,7 +2988,8 @@ int cl_com_host_list_refresh(cl_raw_list_t *list_p) {
 /**
  * @brief Drop endpoint entries whose cached resolution has expired
  *
- * The list is locked by a scoped guard while the expired entries are removed.
+ * The list is locked by a scoped guard while the expired entries are removed. When the list cannot be locked,
+ * nothing is removed and the lock error is returned (CS-3347).
  *
  * @param list_p the list
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
@@ -2993,6 +3016,9 @@ int cl_com_endpoint_list_refresh(cl_raw_list_t *list_p) {
    CL_LOG_INT(CL_LOG_INFO, "number of endpoint entries:", (int) cl_raw_list_get_elem_count(list_p));
 
    cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
+   }
 
    elem = cl_endpoint_list_get_first_elem(list_p);
    while (elem != nullptr) {
@@ -3059,7 +3085,8 @@ static int cl_com_get_ip_string(struct in_addr *addr, char **ipstr) {
  * @brief Resolve an address back to a name, through the cache
  *
  * The host list is locked by one scoped guard while the cache is searched and again while a newly resolved entry
- * is appended; the name service is called without the lock.
+ * is appended; the name service is called without the lock. When the host list cannot be locked, the lock error
+ * is returned and the cache is unchanged (CS-3347).
  *
  * @param addr the address
  * @param unique_hostname receives the canonical name; the caller frees it
@@ -3121,6 +3148,9 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
    }
 
    cl::RawListLock host_list_lock(hostlist);
+   if (!host_list_lock.ok()) {
+      return host_list_lock.error();
+   }
    elem = cl_host_list_get_first_elem(hostlist);
    while (elem != nullptr) {
       elem_host = elem->host_spec;
@@ -3193,8 +3223,10 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
             CL_LOG_STR(CL_LOG_WARNING, "can't resolve host name", hostent->he->h_name);
             hostspec->resolve_error = CL_RETVAL_GETHOSTADDR_ERROR;
             /* add dummy host entry */
-            host_list_lock.lock();
-            retval = cl_host_list_append_host(hostlist, hostspec, 0);
+            retval = host_list_lock.lock();
+            if (retval == CL_RETVAL_OK) {
+               retval = cl_host_list_append_host(hostlist, hostspec, 0);
+            }
             if (retval != CL_RETVAL_OK) {
                host_list_lock.unlock();
                cl_com_free_hostspec(&hostspec);
@@ -3234,12 +3266,15 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
             if (help != nullptr) {
                sge_free(&help);
             }
+            sge_free(&hostname);
             cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_GETHOSTADDR_ERROR, error_tmp_string);
             hostspec->resolve_error = CL_RETVAL_GETHOSTADDR_ERROR;
 
             /* add dummy host entry */
-            host_list_lock.lock();
-            retval = cl_host_list_append_host(hostlist, hostspec, 0);
+            retval = host_list_lock.lock();
+            if (retval == CL_RETVAL_OK) {
+               retval = cl_host_list_append_host(hostlist, hostspec, 0);
+            }
             if (retval != CL_RETVAL_OK) {
                host_list_lock.unlock();
                cl_com_free_hostspec(&hostspec);
@@ -3251,8 +3286,10 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
          *unique_hostname = hostname;
       } else {
          /* add dummy host entry */
-         host_list_lock.lock();
-         retval = cl_host_list_append_host(hostlist, hostspec, 0);
+         retval = host_list_lock.lock();
+         if (retval == CL_RETVAL_OK) {
+            retval = cl_host_list_append_host(hostlist, hostspec, 0);
+         }
          if (retval != CL_RETVAL_OK) {
             host_list_lock.unlock();
             cl_com_free_hostspec(&hostspec);

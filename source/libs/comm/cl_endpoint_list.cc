@@ -199,38 +199,38 @@ int cl_endpoint_list_cleanup(cl_raw_list_t **list_p) {
 
 /** @brief Record what is known about a component
  *
- * Updates the entry when it is already there, which is also what refreshes
- * its last-used time.
+ * Updates the entry when it is already there, which is also what refreshes its last-used time, and appends a new
+ * entry otherwise. The lookup and the append run under one list lock, so that two threads defining the same
+ * endpoint at once do not both append it (CS-3347). The function either defines the endpoint or changes nothing:
+ * - #CL_RETVAL_OK: the list holds the endpoint with the given data, in its hash table as well if it has one. This
+ *   holds also when unlocking the list fails afterwards: that failure is logged, not returned, because the
+ *   endpoint is defined.
+ * - any other code: the list is unchanged, and what the function allocated is freed again.
+ *
+ * The list keeps its own copy of the endpoint; the caller's endpoint stays the caller's.
  *
  * @param list_p the list
  * @param endpoint who it is
  * @param service_port the port it listens on
  * @param autoclose whether its connections may be closed to make room
  * @param is_static true for an entry that must never expire
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK if the endpoint is defined, else a `CL_RETVAL_*` code
  */
 int cl_endpoint_list_define_endpoint(cl_raw_list_t *list_p, cl_com_endpoint_t *endpoint, int service_port,
                                      cl_xml_connection_autoclose_t autoclose, bool is_static) {
-
-   struct timeval now;
-   cl_com_endpoint_t *dup_endpoint = nullptr;
-   cl_endpoint_list_elem_t *new_elem = nullptr;
-   cl_endpoint_list_elem_t *elem = nullptr;
-
    if (endpoint == nullptr || list_p == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   /* lock the list and check for duplicate entry */
+   struct timeval now;
+   gettimeofday(&now, nullptr);
+
    cl::RawListLock list_lock(list_p);
    if (!list_lock.ok()) {
       return list_lock.error();
    }
 
-   elem = cl_endpoint_list_get_elem_endpoint(list_p, endpoint);
-   if (elem) {
-      /* found matching endpoint */
-      gettimeofday(&now, nullptr);
+   if (cl_endpoint_list_elem_t *elem = cl_endpoint_list_get_elem_endpoint(list_p, endpoint); elem != nullptr) {
       elem->last_used = now.tv_sec;
       elem->service_port = service_port;
       elem->autoclose = autoclose;
@@ -239,55 +239,39 @@ int cl_endpoint_list_define_endpoint(cl_raw_list_t *list_p, cl_com_endpoint_t *e
       } else {
          elem->is_static = is_static;
       }
-
-      /* unlock the list */
-      return list_lock.unlock();
-   }
-
-   /* unlock the list */
-   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-      return unlock_result;
-   }
-
-   /* create a copy of endpoint */
-   dup_endpoint = cl_com_dup_endpoint(endpoint);
-   if (dup_endpoint == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
-
-   /* add new element list */
-   new_elem = (cl_endpoint_list_elem_t *) sge_malloc(sizeof(cl_endpoint_list_elem_t));
-   if (new_elem == nullptr) {
-      cl_com_free_endpoint(&dup_endpoint);
-      return CL_RETVAL_MALLOC;
-   }
-
-   gettimeofday(&now, nullptr);
-   new_elem->endpoint = dup_endpoint;
-   new_elem->service_port = service_port;
-   new_elem->autoclose = autoclose;
-   new_elem->is_static = is_static;
-   new_elem->last_used = now.tv_sec;
-
-   /* lock the list */
-   if (const int lock_result = list_lock.lock(); lock_result != CL_RETVAL_OK) {
-      return lock_result;
-   }
-   new_elem->raw_elem = cl_raw_list_append_elem(list_p, (void *) new_elem);
-   if (new_elem->raw_elem == nullptr) {
-      list_lock.unlock();
-      cl_com_free_endpoint(&dup_endpoint);
-      sge_free(&new_elem);
-      return CL_RETVAL_MALLOC;
    } else {
-      cl_endpoint_list_data_t *ldata = (cl_endpoint_list_data_t *)list_p->list_data;
-      if (ldata->ht != nullptr) {
+      // not in the list: append it before the list is unlocked, so that no other thread can append it, too
+      cl_com_endpoint_t *dup_endpoint = cl_com_dup_endpoint(endpoint);
+      if (dup_endpoint == nullptr) {
+         return CL_RETVAL_MALLOC;
+      }
+      auto *new_elem = reinterpret_cast<cl_endpoint_list_elem_t *>(sge_malloc(sizeof(cl_endpoint_list_elem_t)));
+      if (new_elem == nullptr) {
+         cl_com_free_endpoint(&dup_endpoint);
+         return CL_RETVAL_MALLOC;
+      }
+      new_elem->endpoint = dup_endpoint;
+      new_elem->service_port = service_port;
+      new_elem->autoclose = autoclose;
+      new_elem->is_static = is_static;
+      new_elem->last_used = now.tv_sec;
+      new_elem->raw_elem = cl_raw_list_append_elem(list_p, new_elem);
+      if (new_elem->raw_elem == nullptr) {
+         cl_com_free_endpoint(&dup_endpoint);
+         sge_free(&new_elem);
+         return CL_RETVAL_MALLOC;
+      }
+      // the lookup above missed the key under the same lock, so the store adds an entry and replaces none
+      if (const auto *ldata = static_cast<cl_endpoint_list_data_t *>(list_p->list_data); ldata->ht != nullptr) {
          sge_htable_store(ldata->ht, dup_endpoint->hash_id, new_elem);
       }
    }
 
-   /* unlock the list */
-   return list_lock.unlock();
+   // the endpoint is defined now: an unlock failure must not make the caller believe it is not
+   if (list_lock.unlock() != CL_RETVAL_OK) {
+      CL_LOG(CL_LOG_ERROR, "defined endpoint, but could not unlock the endpoint list");
+   }
+   return CL_RETVAL_OK;
 }
 
 /** @brief The recorded autoclose mode of a component
@@ -412,44 +396,47 @@ cl_endpoint_list_get_last_touch_time(cl_raw_list_t *list_p, cl_com_endpoint_t *e
 }
 
 /** @brief Forget a component
+ *
+ * A static entry is not removed. The function either removes the endpoint or changes nothing (CS-3347):
+ * - #CL_RETVAL_OK: neither the list nor its hash table holds the endpoint any longer, and its entry is freed. This
+ *   holds also when unlocking the list fails afterwards: that failure is logged, not returned, because the
+ *   endpoint is removed.
+ * - any other code: the list is unchanged.
+ *
  * @param list_p the list
  * @param endpoint who it is
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK if the endpoint was removed, #CL_RETVAL_UNKNOWN_ENDPOINT if the list holds no entry for it
+ *         or a static one, else a `CL_RETVAL_*` code
  */
 int cl_endpoint_list_undefine_endpoint(cl_raw_list_t *list_p, cl_com_endpoint_t *endpoint) {
-   int back = CL_RETVAL_UNKNOWN_ENDPOINT;
-   cl_endpoint_list_elem_t *elem = nullptr;
-
    if (list_p == nullptr || endpoint == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   /* lock list */
    cl::RawListLock list_lock(list_p);
    if (!list_lock.ok()) {
       return list_lock.error();
    }
 
-   elem = cl_endpoint_list_get_elem_endpoint(list_p, endpoint);
-   if (elem && !elem->is_static) {
-      cl_endpoint_list_data_t *ldata = nullptr;
-
-      cl_raw_list_remove_elem(list_p, elem->raw_elem);
-      cl_com_free_endpoint(&(elem->endpoint));
-      sge_free(&elem);
-
-      ldata = (cl_endpoint_list_data_t *)list_p->list_data;
-      if (ldata->ht != nullptr) {
-         sge_htable_delete(ldata->ht, endpoint->hash_id);
-      }
-      back = CL_RETVAL_OK;
+   cl_endpoint_list_elem_t *elem = cl_endpoint_list_get_elem_endpoint(list_p, endpoint);
+   if (elem == nullptr || elem->is_static) {
+      // nothing changed, so an unlock failure is the result
+      const int unlock_result = list_lock.unlock();
+      return unlock_result != CL_RETVAL_OK ? unlock_result : CL_RETVAL_UNKNOWN_ENDPOINT;
    }
 
-   /* unlock list */
-   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-      return unlock_result;
+   if (const auto *ldata = static_cast<cl_endpoint_list_data_t *>(list_p->list_data); ldata->ht != nullptr) {
+      sge_htable_delete(ldata->ht, elem->endpoint->hash_id);
    }
-   return back;
+   cl_raw_list_remove_elem(list_p, elem->raw_elem);
+
+   // the endpoint is out of the list now: an unlock failure must not make the caller believe it is still in it
+   if (list_lock.unlock() != CL_RETVAL_OK) {
+      CL_LOG(CL_LOG_ERROR, "undefined endpoint, but could not unlock the endpoint list");
+   }
+   cl_com_free_endpoint(&(elem->endpoint));
+   sge_free(&elem);
+   return CL_RETVAL_OK;
 }
 
 /** @brief The first endpoint
@@ -511,6 +498,9 @@ cl_endpoint_list_elem_t *cl_endpoint_list_get_last_elem(cl_endpoint_list_elem_t 
 }
 
 /** @brief Find the entry for a component
+ *
+ * Uses the hash table of the list, or searches the list when it has none or the endpoint has no hash key.
+ *
  * @param list_p the list
  * @param endpoint who it is
  * @return the element, or nullptr
@@ -521,7 +511,7 @@ cl_endpoint_list_elem_t *cl_endpoint_list_get_elem_endpoint(cl_raw_list_t *list_
    if (endpoint != nullptr && list_p != nullptr) {
       cl_endpoint_list_data_t *ldata = nullptr;
       ldata = (cl_endpoint_list_data_t *)list_p->list_data;
-      if (ldata->ht != nullptr) {
+      if (ldata->ht != nullptr && endpoint->hash_id != nullptr) {
          if (sge_htable_lookup(ldata->ht, endpoint->hash_id, (const void **) &elem) == True) {
             return elem;
          }

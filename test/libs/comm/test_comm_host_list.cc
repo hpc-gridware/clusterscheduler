@@ -26,21 +26,33 @@
  *     ones otherwise, and an environment variable of the daemon takes precedence.
  *
  * The entries are put into the cache directly, so that no name service is involved.
+ *
+ * CS-3347: cl_com_cached_gethostbyname() looks a name up in the cache, unlocks the cache to resolve the name and
+ * locks it again to add the result. Two threads resolving the same name could both miss it and both add it: the
+ * cache held the name twice, and sge_htable_store() replaced the hash entry of the first entry silently. HCACHE-04
+ * puts a second resolution of "localhost" into that gap: the commlib log goes to a flush function of the test,
+ * which arms a hook in gettimeofday() (ocs_test_time_hook.h) when the first resolution logs that the name is not
+ * in the cache; the first resolution reads the clock after it resolved the name, and the hook resolves the name
+ * in a second thread there.
  */
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <sys/socket.h>
 #include <arpa/inet.h>
+#include <pthread.h>
 
 #include "uti/sge_stdlib.h"
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
 #include "comm/cl_host_list.h"
+#include "comm/lists/cl_log_list.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_time_hook.h"
 
 /** @brief Put an entry into the host name cache of the commlib
  *
@@ -198,6 +210,168 @@ test_forget_host_long() {
    cl_com_set_resolve_method(CL_SHORT, nullptr);
 }
 
+/** @brief The name HCACHE-04 resolves twice at once */
+static const char *const RACE_HOST = "localhost";
+
+/** @brief Log message of cl_com_cached_gethostbyname() when a name is not in the cache, before it is resolved */
+static const char *const NOT_IN_CACHE_MESSAGE = "NOT found in cache, unresolved name:";
+
+/** @brief Whether HCACHE-04 runs and its second resolution was not started yet; read by the log of both threads */
+static std::atomic<bool> race_armable{false};
+
+/** @brief Result of the second resolution of HCACHE-04 */
+static int race_result = CL_RETVAL_UNKNOWN;
+
+/** @brief Guards race_done */
+static pthread_mutex_t race_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+/** @brief Signals race_done */
+static pthread_cond_t race_cond = PTHREAD_COND_INITIALIZER;
+
+/** @brief Whether the second resolution of HCACHE-04 returned */
+static bool race_done = false;
+
+/** @brief Whether the second resolution of HCACHE-04 returned while the first one waited for it */
+static bool race_done_in_time = false;
+
+/** @brief The thread of the second resolution of HCACHE-04 */
+static pthread_t race_thread{};
+
+/** @brief Whether race_thread was started */
+static bool race_thread_started = false;
+
+/** @brief Thread of HCACHE-04: resolves RACE_HOST through the cache and tells the waiting thread
+ * @param arg unused
+ * @return nullptr
+ */
+static void *
+race_resolve([[maybe_unused]] void *arg) {
+   char *name = nullptr;
+   const int ret = cl_com_cached_gethostbyname(RACE_HOST, &name, nullptr, nullptr, nullptr);
+   sge_free(&name);
+   pthread_mutex_lock(&race_mutex);
+   race_result = ret;
+   race_done = true;
+   pthread_cond_signal(&race_cond);
+   pthread_mutex_unlock(&race_mutex);
+   return nullptr;
+}
+
+/** @brief Time hook action of HCACHE-04: starts the second resolution and waits up to 5 seconds for it
+ *
+ * The first resolution runs it after it resolved the name, while the cache is unlocked. A resolution that held
+ * the cache lock here would make the second one wait for the lock; the timeout then lets the first one go on.
+ *
+ * @return nothing
+ */
+static void
+start_race() {
+   race_done = false;
+   race_done_in_time = false;
+   race_thread_started = pthread_create(&race_thread, nullptr, race_resolve, nullptr) == 0;
+   if (!race_thread_started) {
+      return;
+   }
+   struct timespec deadline{};
+   clock_gettime(CLOCK_REALTIME, &deadline);
+   deadline.tv_sec += 5;
+   pthread_mutex_lock(&race_mutex);
+   while (!race_done) {
+      if (pthread_cond_timedwait(&race_cond, &race_mutex, &deadline) != 0) {
+         break;
+      }
+   }
+   race_done_in_time = race_done;
+   pthread_mutex_unlock(&race_mutex);
+}
+
+/** @brief Flush function of the commlib log: prints errors, drops the messages and arms the hook of HCACHE-04
+ *
+ * Called while the commlib holds its log mutex, so nothing in here may log.
+ *
+ * @param list_p the log list to empty
+ * @return CL_RETVAL_OK
+ */
+static int
+log_flush(cl_raw_list_t *list_p) {
+   cl_raw_list_lock(list_p);
+   cl_log_list_elem_t *elem;
+   while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
+      if (elem->log_message != nullptr && elem->log_parameter != nullptr &&
+          strcmp(elem->log_message, NOT_IN_CACHE_MESSAGE) == 0 && strcmp(elem->log_parameter, RACE_HOST) == 0 &&
+          race_armable.exchange(false)) {
+         ocs::test::arm_time_hook(start_race);
+      }
+      if (elem->log_type == CL_LOG_ERROR && elem->log_message != nullptr) {
+         printf("   commlib error: %s %s\n", elem->log_message,
+                elem->log_parameter != nullptr ? elem->log_parameter : "");
+      }
+      cl_log_list_del_log(list_p);
+   }
+   cl_raw_list_unlock(list_p);
+   return CL_RETVAL_OK;
+}
+
+/** @brief Count the entries of the host name cache which were looked up by a name
+ * @param unresolved_name the name
+ * @return the number of entries holding this unresolved name
+ */
+static int
+count_unresolved(const char *unresolved_name) {
+   cl_raw_list_t *list = cl_com_get_host_list();
+   cl_raw_list_lock(list);
+   int count = 0;
+   for (cl_host_list_elem_t *elem = cl_host_list_get_first_elem(list); elem != nullptr;
+        elem = cl_host_list_get_next_elem(elem)) {
+      if (elem->host_spec->unresolved_name != nullptr &&
+          strcmp(elem->host_spec->unresolved_name, unresolved_name) == 0) {
+         count++;
+      }
+   }
+   cl_raw_list_unlock(list);
+   return count;
+}
+
+/**
+ * @brief Two threads resolve the same name at once: the cache holds it once
+ * @return nothing; CHECK records the results
+ */
+static void
+test_resolve_race() {
+   printf("\n--- HCACHE: two threads resolve the same name ---\n");
+   clear_entries();
+
+   race_result = CL_RETVAL_UNKNOWN;
+   race_armable = true;
+   char *name = nullptr;
+   const int ret = cl_com_cached_gethostbyname(RACE_HOST, &name, nullptr, nullptr, nullptr);
+   race_armable = false;
+   ocs::test::disarm_time_hook();
+   if (race_thread_started) {
+      pthread_join(race_thread, nullptr);
+      race_thread_started = false;
+   }
+
+   const int count = count_unresolved(RACE_HOST);
+   cl_raw_list_t *list = cl_com_get_host_list();
+   cl_raw_list_lock(list);
+   const cl_host_list_elem_t *hashed = cl_host_list_get_elem_host(list, RACE_HOST);
+   const cl_host_list_elem_t *first = cl_host_list_get_first_elem(list);
+   cl_raw_list_unlock(list);
+   printf("   first resolution: %s (%s), second resolution: %s (%s), entries for %s: %d\n",
+          cl_get_error_text(ret), name != nullptr ? name : "no name", cl_get_error_text(race_result),
+          race_done_in_time ? "while the first one waited" : "after the first one", RACE_HOST, count);
+
+   CHECK(31, "HCACHE: the second resolution ran while the first one was resolving the name",
+         ocs::test::time_hook_fired.load());
+   CHECK(32, "HCACHE: both resolutions return the same result", ret == race_result);
+   CHECK(33, "HCACHE: the cache holds the name once", count == 1);
+   CHECK(34, "HCACHE: the hash table finds the entry of the cache", hashed != nullptr && hashed == first);
+
+   sge_free(&name);
+   clear_entries();
+}
+
 /** @brief Tell whether the cache uses the given times
  * @param life_time      expected life time
  * @param update_time    expected update time
@@ -253,7 +427,7 @@ int main(int argc, char *argv[]) {
    unsetenv("SGE_COMMLIB_HOST_LIST_LIFE_TIME");
    unsetenv("SGE_COMMLIB_HOST_LIST_UPDATE_TIME");
    unsetenv("SGE_COMMLIB_HOST_LIST_RERESOLVE_TIME");
-   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr);
+   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_INFO, log_flush);
 
    int ret = ocs::module_test::run(argc, argv, {
       {"HCACHE-01", "forget a host in the host name cache (CS-3272)",
@@ -276,6 +450,13 @@ int main(int argc, char *argv[]) {
         "environment"},
        "valid times are used, invalid ones change nothing, the environment wins",
        {}, {21, 22, 23, 24, 25, 26, 27}, test_set_times},
+      {"HCACHE-04", "two threads resolve the same name at once (CS-3347)",
+       "cl_com_cached_gethostbyname() looks the cache up again when it locks the cache to add a name it resolved, "
+       "and takes the entry another thread added in the meantime instead of adding the name a second time",
+       {"resolve localhost through the empty cache; after the name was resolved and before the cache is locked "
+        "again, resolve localhost in a second thread and wait up to 5 seconds for it"},
+       "both resolutions return the same result, the cache holds localhost once and its hash table finds that entry",
+       {}, {31, 32, 33, 34}, test_resolve_race},
    });
 
    cl_com_cleanup_commlib();
