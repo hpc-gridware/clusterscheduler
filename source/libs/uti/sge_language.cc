@@ -35,6 +35,7 @@
 /** @file
  * @brief Localisation: gettext initialisation and message translation
  */
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -43,6 +44,7 @@
 #include <unistd.h>
 #include <pthread.h>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_arch.h"
 #include "uti/sge_htable.h"
 #include "uti/sge_language.h"
@@ -102,8 +104,9 @@ static pthread_key_t message_id_key;
 static void message_id_destroy(void *theState);
 
 static language_functions_struct sge_language_functions;
-static int sge_enable_msg_id = 0;    /* used to enable/disable message ids */
-static int sge_enable_msg_id_to_every_message = 0;
+// written by sge_init_languagefunc() under language_mutex, read by sge_gettext_() on every message without it
+static std::atomic<int> sge_enable_msg_id{0};    ///< message ids enabled (for error messages)
+static std::atomic<int> sge_enable_msg_id_to_every_message{0}; ///< message ids for every message
 static htable sge_message_hash_table = nullptr;
 
 /* this is to find out if the sge_init_language_func() was called */
@@ -445,10 +448,8 @@ int sge_get_message_id_output() {
  * @return 1 if every message gets its id, 0 if message ids are disabled or the
  *         calling thread has no flag, otherwise the flag of the calling thread
  *
- * @note MT-NOTE: The caller of sge_get_message_id_output_implementation() must
- *       MT-NOTE: have obtained the language_mutex mutex due to access to
- *       MT-NOTE: 'sge_enable_msg_id' and 'sge_enable_msg_id_to_every_message'.
- *       MT-NOTE: sge_gettext_() calls it without the mutex.
+ * @note MT-NOTE: sge_get_message_id_output_implementation() is MT safe: 'sge_enable_msg_id' and
+ *       MT-NOTE: 'sge_enable_msg_id_to_every_message' are atomic, the flag is thread specific.
  *
  * @see #sge_init_language, #sge_init_language_func, #sge_gettext, #sge_gettext_, #sge_gettext__,
  *      #sge_get_message_id_output, #sge_set_message_id_output
@@ -493,10 +494,17 @@ const char *sge_gettext(const char *x) {
  * contains at least one space. Results are cached in a hash table keyed by the
  * message id.
  *
+ * The hash table is created, searched and changed while language_mutex is held. The mutex is taken
+ * only when message ids are enabled; the message id flags are atomic and read without it. An entry
+ * is never released and its strings are not changed after it was stored, so the returned string
+ * stays valid after the mutex is released.
+ *
  * @param[in] msg_id  message id (positive message-catalog id; the "[id] " prefix
  *                    is added for ids <= 99999)
  * @param[in] msg_str message to translate
  * @return the translated (L10N) message, with the id prefix where applicable
+ *
+ * @note MT-NOTE: sge_gettext_() is MT safe
  *
  * @see sge_init_language(), sge_init_language_func(), sge_gettext(),
  *      sge_gettext__(), sge_get_message_id_output(), sge_set_message_id_output()
@@ -524,6 +532,7 @@ const char *sge_gettext_(int msg_id, const char *msg_str) {
    /* check if message is not just one word (strstr) */
    if ((sge_get_message_id_output_implementation() != 0) &&
        (strstr(msg_str, " ") != nullptr)) {
+      ocs::uti::ScopedMutex guard("language_mutex", &language_mutex);
 
       if (sge_message_hash_table == nullptr) {
          sge_message_hash_table = sge_htable_create(8,   /* 2^8 = 256 table start size */
@@ -557,6 +566,7 @@ const char *sge_gettext_(int msg_id, const char *msg_str) {
             DPRINTF_("duplicate message id error: returning gettext() message");
             DPRINTF_("msg in : \"%s\"\n", msg_str);
             DPRINTF_("msg out: \"%s\"\n", message_p.l->message.c_str());
+            guard.unlock();
             DRETURN_(sge_gettext__((char *) msg_str));
          } else {
             message_p.l->counter = (message_p.l->counter) + 1;
