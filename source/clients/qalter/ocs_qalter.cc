@@ -198,6 +198,12 @@ int main(int argc, const char **argv) {
 
    DPRINTF("all_jobs = %d, all_user = %d\n", all_jobs, all_users);
 
+   // errors of the command line end qalter before anything is shown or sent, with -verify as without it
+   tmp_ret = answer_list_print_err_warn(&alp, nullptr, nullptr, MSG_WARNING);
+   if (tmp_ret > 0) {
+      sge_exit(tmp_ret);
+   }
+
    // qalter -verify shows the request instead of sending it
    //
    // @todo This does not work for all switches, e.g. -w p -verify prints job_name without a job name
@@ -217,11 +223,6 @@ int main(int argc, const char **argv) {
       }
       printf("%s", ss.str().c_str());
       sge_exit(0);
-   }
-
-   tmp_ret = answer_list_print_err_warn(&alp, nullptr, nullptr, MSG_WARNING);
-   if (tmp_ret > 0) {
-      sge_exit(tmp_ret);
    }
 
    if ((me_who == QALTER) ||
@@ -931,6 +932,16 @@ static ocs::tom::ListPtr<ocs::tom::AN> qalter_parse_job_parameter(const uint32_t
       }
    }
 
+   // -verify is taken out before the remaining options are reported as unknown, or it would be one of them
+   if ((ep = cmdline.find_first<SPA_switch_val>("-verify"))) {
+      cmdline.erase(ep);
+      verify = 1;
+      select_field(JB_env_list);
+      // the job view reads JB_type when it shows JB_ja_structure (job_is_array()); the request is shown, not sent.
+      // JB_type is not filled and reads as 0, not an array job
+      select_field(JB_type);
+   }
+
    /* complain about unused options */
    for (const auto unknown : cmdline) {
       const char *cp;
@@ -947,15 +958,6 @@ static ocs::tom::ListPtr<ocs::tom::AN> qalter_parse_job_parameter(const uint32_t
       answer_list_add(&answer, str, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
    }
 
-   if ((ep = cmdline.find_first<SPA_switch_val>("-verify"))) {
-      cmdline.erase(ep);
-      verify = 1;
-      select_field(JB_env_list);
-      // the job view reads JB_type when it shows JB_ja_structure (job_is_array()); the request is shown, not sent.
-      // JB_type is not filled and reads as 0, not an array job
-      select_field(JB_type);
-   } 
-  
    // job number and name are always selected, so this never holds; kept as the old test of the second slot
    if (job_fields.size() < 2) {
       answer_list_add(&answer, MSG_JOB_NOJOBATTRIBUTESELECTED, 
