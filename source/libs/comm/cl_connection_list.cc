@@ -201,10 +201,20 @@ int cl_connection_list_append_connection(cl_raw_list_t *list_p, cl_com_connectio
 }
 
 /** @brief Take a connection out of a handle
+ *
+ * The counterpart of cl_connection_list_append_connection() (CS-3347): the function either removes the
+ * connection completely or changes nothing.
+ * - #CL_RETVAL_OK: neither the list nor its hash table references the connection any longer, and the list
+ *   element is freed. The connection itself is not touched, it belongs to the caller again. This holds also
+ *   when unlocking the list fails after the connection was removed: that failure is logged, not returned,
+ *   because the caller would otherwise take the connection for still referenced by the list.
+ * - any other code: the list is unchanged, a connection that was in it stays there.
+ *
  * @param list_p the list
  * @param connection the connection
  * @param do_lock take the list lock; pass 0 when the caller already holds it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK if the connection was removed, #CL_RETVAL_CONNECTION_NOT_FOUND if it was not in the list,
+ *         else a `CL_RETVAL_*` code
  */
 int cl_connection_list_remove_connection(cl_raw_list_t *list_p, cl_com_connection_t *connection, int do_lock) {
    int function_return = CL_RETVAL_CONNECTION_NOT_FOUND;
@@ -246,18 +256,17 @@ int cl_connection_list_remove_connection(cl_raw_list_t *list_p, cl_com_connectio
       }
    }
 
-   /* unlock the thread list */
-   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-      if (is_do_free == 1) {
-         sge_free(&elem);
-      }
-      return unlock_result;
+   const int unlock_result = list_lock.unlock();
+   if (is_do_free == 0) {
+      // nothing changed, so an unlock failure is the result
+      return unlock_result != CL_RETVAL_OK ? unlock_result : function_return;
    }
 
-   if (is_do_free == 1) {
-      sge_free(&elem);
+   // the connection is out of the list now: an unlock failure must not make the caller believe it is still in it
+   if (unlock_result != CL_RETVAL_OK) {
+      CL_LOG(CL_LOG_ERROR, "removed connection, but could not unlock the connection list");
    }
-
+   sge_free(&elem);
    return function_return;
 }
 
@@ -266,8 +275,13 @@ int cl_connection_list_remove_connection(cl_raw_list_t *list_p, cl_com_connectio
  * A connection is not freed the moment it closes - it may still be referenced
  * from a message queue - so the service thread sweeps them here instead.
  *
+ * A connection is taken out of the list and the hash table while the list is locked and is closed after the
+ * list is unlocked. When unlocking fails, the failure is logged and the taken connections are closed anyway,
+ * because nothing references them any longer (CS-3347).
+ *
  * @param handle the handle
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code; when connections were taken out, the result of
+ *         closing them, not the unlock error. The callers ignore it.
  */
 int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
    int ret_val = CL_RETVAL_OK;

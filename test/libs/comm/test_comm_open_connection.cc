@@ -51,6 +51,12 @@
  * replaces the list's hash table by one whose key copy function replaces the list's mutex, after the list
  * was locked, by an error-checking mutex nobody holds, so that unlocking it fails with EPERM. The leaked list
  * element of OPENCON-03 shows only under valgrind or LeakSanitizer.
+ *
+ * CS-3347, cl_connection_list_remove_connection() with do_lock=1: when unlocking the list failed after the
+ * connection was taken out of the list and the hash table and its list element was freed, the function
+ * returned the error, so a caller could not tell that the list no longer references the connection.
+ * OPENCON-05 makes the unlock fail the way OPENCON-04 does, through the key release function of the hash
+ * table, which sge_htable_delete() calls while the list is locked.
  */
 
 #include <cstdio>
@@ -136,6 +142,12 @@ static pthread_mutex_t unlock_fault_mutex;
 /** @brief Whether the unlock error of cl_connection_list_append_connection() was logged in OPENCON-04 */
 static bool unlock_error_logged = false;
 
+/** @brief Log message of cl_connection_list_remove_connection() when unlocking fails after the remove (CS-3347) */
+static const char *const REMOVE_UNLOCK_ERROR_MESSAGE = "removed connection, but could not unlock the connection list";
+
+/** @brief Whether the unlock error of cl_connection_list_remove_connection() was logged in OPENCON-05 */
+static bool remove_unlock_error_logged = false;
+
 /** @brief Initialise an error-checking mutex
  * @param mutex the mutex
  * @return true on success
@@ -178,6 +190,23 @@ ocs_test_dup_and_replace_mutex(const void *key) {
       unlock_fault_list->list_mutex = &unlock_fault_mutex;
    }
    return dup_func_string(key);
+}
+
+/** @brief Key release function of the hash table of OPENCON-05: replaces the list's mutex and releases the key
+ *
+ * sge_htable_delete() calls it while cl_connection_list_remove_connection() holds the list lock, so the
+ * following unlock goes to a mutex nobody holds and fails.
+ *
+ * @param key the table's copy of the key, a string
+ * @return nothing
+ */
+static void
+ocs_test_replace_mutex_and_release(const void *key) {
+   if (unlock_fault_list != nullptr && unlock_fault_saved == nullptr) {
+      unlock_fault_saved = unlock_fault_list->list_mutex;
+      unlock_fault_list->list_mutex = &unlock_fault_mutex;
+   }
+   ocs_htable_release_string(key);
 }
 
 /** @brief Give the connection list the flush function took back to its handle
@@ -226,6 +255,10 @@ ocs_test_log_flush(cl_raw_list_t *list_p) {
       if (unlock_fault_list != nullptr && elem->log_message != nullptr &&
           strcmp(elem->log_message, UNLOCK_ERROR_MESSAGE) == 0) {
          unlock_error_logged = true;
+      }
+      if (unlock_fault_list != nullptr && elem->log_message != nullptr &&
+          strcmp(elem->log_message, REMOVE_UNLOCK_ERROR_MESSAGE) == 0) {
+         remove_unlock_error_logged = true;
       }
       if (hide_handle != nullptr && elem->log_message != nullptr) {
          if (strcmp(elem->log_message, CREATED_MESSAGE) == 0) {
@@ -561,6 +594,82 @@ test_append_unlock_fails() {
 }
 
 /**
+ * @brief A connection that was removed although unlocking the connection list failed is reported as removed
+ *        (CS-3347)
+ * @return nothing; CHECK records the results
+ */
+static void
+test_remove_unlock_fails() {
+   printf("\n--- OPENCON: unlocking the connection list fails after a connection was removed ---\n");
+
+   cl_raw_list_t *list = nullptr;
+   bool prepared = cl_connection_list_setup(&list, "test connection list", 1, true) == CL_RETVAL_OK;
+   if (prepared) {
+      // a hash table whose key release function replaces the list's mutex while the list is locked
+      auto *ldata = static_cast<cl_connection_list_data_t *>(list->list_data);
+      sge_htable_destroy(ldata->r_ht);
+      ldata->r_ht = sge_htable_create(4, dup_func_string, ocs_test_replace_mutex_and_release, hash_func_string,
+                                      hash_compare_string);
+      prepared = ldata->r_ht != nullptr;
+   }
+   const bool mutex_initialized = ocs_test_init_errorcheck_mutex(&unlock_fault_mutex);
+   prepared = prepared && mutex_initialized;
+
+   // the list functions read only the remote endpoint of the connection
+   auto *connection = static_cast<cl_com_connection_t *>(calloc(1, sizeof(cl_com_connection_t)));
+   struct in_addr in_addr{};
+   in_addr.s_addr = htonl(INADDR_LOOPBACK);
+   if (connection != nullptr) {
+      connection->remote = cl_com_create_endpoint("localhost", "server", 1, &in_addr);
+   }
+   prepared = prepared && connection != nullptr && connection->remote != nullptr &&
+              cl_connection_list_append_connection(list, connection, 1) == CL_RETVAL_OK;
+   CHECK(41, "OPENCON: a connection is in a connection list with a mutex replacing hash table", prepared);
+
+   if (prepared) {
+      unlock_fault_list = list;
+      unlock_fault_saved = nullptr;
+      remove_unlock_error_logged = false;
+
+      const int ret = cl_connection_list_remove_connection(list, connection, 1);
+
+      pthread_mutex_t *saved = unlock_fault_saved;
+      unlock_fault_list = nullptr;
+      unlock_fault_saved = nullptr;
+      if (saved != nullptr) {
+         // the failed unlock left the list's own mutex locked
+         list->list_mutex = saved;
+         pthread_mutex_unlock(saved);
+      }
+
+      const unsigned long in_list = cl_raw_list_get_elem_count(list);
+      const void *found = nullptr;
+      const auto *ldata = static_cast<cl_connection_list_data_t *>(list->list_data);
+      const bool in_hash = sge_htable_lookup(ldata->r_ht, connection->remote->hash_id, &found) == True;
+      printf("   cl_connection_list_remove_connection() returned %s, %lu connections in the list, in hash: %s\n",
+             cl_get_error_text(ret), in_list, in_hash ? "yes" : "no");
+
+      CHECK(42, "OPENCON: the mutex of the list was replaced while the list was locked", saved != nullptr);
+      CHECK(43, "OPENCON: the connection is no longer in the list", in_list == 0);
+      CHECK(44, "OPENCON: the connection is no longer in the hash table", !in_hash);
+      CHECK(45, "OPENCON: the remove returns CL_RETVAL_OK, so that the caller knows the list released the connection",
+            ret == CL_RETVAL_OK);
+      CHECK(46, "OPENCON: the failed unlock is logged", remove_unlock_error_logged);
+   }
+
+   if (mutex_initialized) {
+      pthread_mutex_destroy(&unlock_fault_mutex);
+   }
+   if (connection != nullptr) {
+      cl_com_free_endpoint(&connection->remote);
+      free(connection);
+   }
+   if (list != nullptr) {
+      cl_connection_list_cleanup(&list);
+   }
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -609,6 +718,16 @@ int main(int argc, char *argv[]) {
         "add a connection with a remote endpoint with do_lock=1"},
        "the add returns CL_RETVAL_OK, logs the unlock error, and the connection is in the list and the hash table",
        {}, {31, 32, 33, 34, 35, 36}, test_append_unlock_fails},
+      {"OPENCON-05", "unlocking the connection list fails after a connection was removed (CS-3347)",
+       "cl_connection_list_remove_connection() returns CL_RETVAL_OK and logs the error when unlocking the list "
+       "fails after the connection was taken out of the list and the hash table, so that the caller knows the "
+       "list no longer references it",
+       {"create a connection list whose hash table key release function replaces the list's mutex by an "
+        "error-checking mutex nobody holds, and add a connection with a remote endpoint",
+        "remove the connection with do_lock=1"},
+       "the remove returns CL_RETVAL_OK, logs the unlock error, and the connection is neither in the list nor in "
+       "the hash table",
+       {}, {41, 42, 43, 44, 45, 46}, test_remove_unlock_fails},
    });
 
    cl_com_cleanup_commlib();
