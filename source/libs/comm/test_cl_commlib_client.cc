@@ -50,6 +50,7 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_connection_list.h"
+#include "comm/lists/cl_raw_list_lock.h"
 
 #include "uti/sge_profiling.h"
 
@@ -382,18 +383,19 @@ extern int main(int argc, char **argv) {
                 (((total_bytes_received + total_bytes_sent) * 8.0) / 1024.0) / (double) (end_time - start_time));
          printf("connections/s: %.2f ", (double) total_connections / (double) (end_time - start_time));
          printf("avg. connections/s: %.2f", (double) total_connection_sum / (double) (end_time - appl_start_time));
-         cl_raw_list_lock(handle->connection_list);
-         elem = cl_connection_list_get_first_elem(handle->connection_list);
-         if (elem != nullptr) {
-            con = elem->connection;
-            if (elem->connection->local) {
-               printf("[for comp host, comp name, comp id: \"%s\", \"%s\", \"%ld\"]    \n", con->local->comp_host,
-                      con->local->comp_name, con->local->comp_id);
+         {
+            cl::RawListLock lock(handle->connection_list);
+            elem = cl_connection_list_get_first_elem(handle->connection_list);
+            if (elem != nullptr) {
+               con = elem->connection;
+               if (elem->connection->local) {
+                  printf("[for comp host, comp name, comp id: \"%s\", \"%s\", \"%ld\"]    \n", con->local->comp_host,
+                         con->local->comp_name, con->local->comp_id);
+               }
+            } else {
+               printf("     \n");
             }
-         } else {
-            printf("     \n");
          }
-         cl_raw_list_unlock(handle->connection_list);
 
 
          start_time = now.tv_sec;

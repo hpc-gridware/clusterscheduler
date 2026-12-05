@@ -54,6 +54,7 @@
 #include "comm/cl_tcp_framework.h"
 #include "comm/cl_communication.h"
 #include "comm/cl_connection_list.h"
+#include "comm/lists/cl_raw_list_lock.h"
 
 
 /** @brief Note the signal so the test can leave
@@ -227,16 +228,17 @@ void server_cleanup_conlist(cl_raw_list_t **connection_list) {
    CL_LOG(CL_LOG_INFO, "start");
    if (connection_list && *connection_list) {
       cl_connection_list_elem_t *con_elem = nullptr;
-      cl_raw_list_lock(*connection_list);
-      con_elem = cl_connection_list_get_first_elem(*connection_list);
-      while (con_elem) {
-         cl_com_connection_t *connection = con_elem->connection;
-         connection->connection_state = CL_CLOSING;
-         connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
-         CL_LOG(CL_LOG_INFO, "marking connection to close");
-         con_elem = cl_connection_list_get_next_elem(con_elem);
+      {
+         cl::RawListLock lock(*connection_list);
+         con_elem = cl_connection_list_get_first_elem(*connection_list);
+         while (con_elem) {
+            cl_com_connection_t *connection = con_elem->connection;
+            connection->connection_state = CL_CLOSING;
+            connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+            CL_LOG(CL_LOG_INFO, "marking connection to close");
+            con_elem = cl_connection_list_get_next_elem(con_elem);
+         }
       }
-      cl_raw_list_unlock(*connection_list);
       handle.connection_list = *connection_list;
       cl_connection_list_destroy_connections_to_close(&handle);
       cl_connection_list_cleanup(connection_list);
@@ -351,7 +353,7 @@ void *server_thread(void *t_conf) {
       CL_LOG_STR(CL_LOG_INFO, "cl_com_open_connection_request_handler() returned ", cl_get_error_text(retval));
 
       if (retval == CL_RETVAL_OK) {
-         cl_raw_list_lock(connection_list);
+         cl::RawListLock lock(connection_list);
          con_elem = cl_connection_list_get_first_elem(connection_list);
          while (con_elem) {
             connection = con_elem->connection;
@@ -380,7 +382,6 @@ void *server_thread(void *t_conf) {
             }
             con_elem = cl_connection_list_get_next_elem(con_elem);
          }
-         cl_raw_list_unlock(connection_list);
       }
 
       CL_LOG_INT(CL_LOG_INFO, "--> nr of connections: ", (int) cl_raw_list_get_elem_count(connection_list));

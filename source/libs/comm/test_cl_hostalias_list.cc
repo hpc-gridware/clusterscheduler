@@ -46,6 +46,7 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_host_alias_list.h"
+#include "comm/lists/cl_raw_list_lock.h"
 
 /** @brief Run the test
  * @param argc argument count
@@ -84,20 +85,21 @@ main(int argc, char **argv) {
 
    printf("first entry ...\n");
 
-   cl_raw_list_lock(alias_list);
-   elem = cl_host_alias_list_get_first_elem(alias_list);
-   while (elem) {
-      printf("resolved host: \"%s\" has alias name \"%s\"\n", elem->local_resolved_hostname, elem->alias_name);
-      elem = cl_host_alias_list_get_next_elem(elem);
-   }
+   {
+      cl::RawListLock lock(alias_list);
+      elem = cl_host_alias_list_get_first_elem(alias_list);
+      while (elem) {
+         printf("resolved host: \"%s\" has alias name \"%s\"\n", elem->local_resolved_hostname, elem->alias_name);
+         elem = cl_host_alias_list_get_next_elem(elem);
+      }
 
-   printf("and the other way ...\n");
-   elem = cl_host_alias_list_get_least_elem(alias_list);
-   while (elem) {
-      printf("resolved host: \"%s\" has alias name \"%s\"\n", elem->local_resolved_hostname, elem->alias_name);
-      elem = cl_host_alias_list_get_last_elem(elem);
+      printf("and the other way ...\n");
+      elem = cl_host_alias_list_get_least_elem(alias_list);
+      while (elem) {
+         printf("resolved host: \"%s\" has alias name \"%s\"\n", elem->local_resolved_hostname, elem->alias_name);
+         elem = cl_host_alias_list_get_last_elem(elem);
+      }
    }
-   cl_raw_list_unlock(alias_list);
 
    printf("removing alias 2 ... ");
    elem = cl_host_alias_list_get_first_elem(alias_list);
@@ -107,13 +109,14 @@ main(int argc, char **argv) {
 
    printf("first entry ...\n");
 
-   cl_raw_list_lock(alias_list);
-   elem = cl_host_alias_list_get_first_elem(alias_list);
-   while (elem) {
-      printf("resolved host: \"%s\" has alias name \"%s\"\n", elem->local_resolved_hostname, elem->alias_name);
-      elem = cl_host_alias_list_get_next_elem(elem);
+   {
+      cl::RawListLock lock(alias_list);
+      elem = cl_host_alias_list_get_first_elem(alias_list);
+      while (elem) {
+         printf("resolved host: \"%s\" has alias name \"%s\"\n", elem->local_resolved_hostname, elem->alias_name);
+         elem = cl_host_alias_list_get_next_elem(elem);
+      }
    }
-   cl_raw_list_unlock(alias_list);
 
    printf("get undefined entry ... ");
    ret_val = cl_host_alias_list_get_alias_name(alias_list, "blub", &help);

@@ -49,6 +49,8 @@
 #include "comm/cl_commlib.h"
 #include "comm/lists/cl_log_list.h"
 #include "comm/cl_endpoint_list.h"
+#include "comm/lists/cl_raw_list_lock.h"
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_profiling.h"
 
 /** @brief Note the signal so the service loop can leave
@@ -173,21 +175,21 @@ extern int main(int argc, char **argv) {
       if (message_counter > 10) {
          int test_client_connected = 0;
          cl_connection_list_elem_t *elem = nullptr;
-         pthread_mutex_lock(handle->connection_list_mutex);
-         cl_raw_list_lock(handle->connection_list);
-         elem = cl_connection_list_get_first_elem(handle->connection_list);
-         while (elem) {
-            if (elem->connection->remote != nullptr &&
-                elem->connection->remote->comp_name != nullptr) {
-               if (strcmp(elem->connection->remote->comp_name, "client") == 0) {
-                  test_client_connected = 1;
-                  break;
+         {
+            ocs::uti::ScopedMutex mutex_guard("connection_list_mutex", handle->connection_list_mutex);
+            cl::RawListLock lock(handle->connection_list);
+            elem = cl_connection_list_get_first_elem(handle->connection_list);
+            while (elem) {
+               if (elem->connection->remote != nullptr &&
+                   elem->connection->remote->comp_name != nullptr) {
+                  if (strcmp(elem->connection->remote->comp_name, "client") == 0) {
+                     test_client_connected = 1;
+                     break;
+                  }
                }
+               elem = cl_connection_list_get_next_elem(elem);
             }
-            elem = cl_connection_list_get_next_elem(elem);
          }
-         cl_raw_list_unlock(handle->connection_list);
-         pthread_mutex_unlock(handle->connection_list_mutex);
          if (test_client_connected == 0) {
             do_shutdown = 1;
          }

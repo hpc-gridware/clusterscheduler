@@ -49,6 +49,7 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_endpoint_list.h"
+#include "comm/lists/cl_raw_list_lock.h"
 
 /** @brief Run the test
  * @param argc argument count
@@ -130,29 +131,8 @@ main(int argc, char **argv) {
       exit(1);
    }
 
-   cl_raw_list_lock(endpoint_list);
-   elem = cl_endpoint_list_get_first_elem(endpoint_list);
-   while (elem) {
-      printf("actual endpoint: %s/%s/%ld (service:%d) (is_static:%d) (last_used:%ld)\n",
-             elem->endpoint->comp_host,
-             elem->endpoint->comp_name,
-             elem->endpoint->comp_id,
-             elem->service_port,
-             elem->is_static,
-             elem->last_used);
-      elem = cl_endpoint_list_get_next_elem(elem);
-   }
-   cl_raw_list_unlock(endpoint_list);
-
-
-   arg = cl_raw_list_get_elem_count(endpoint_list);
-   arg = arg / 2;
-   while (cl_raw_list_get_elem_count(endpoint_list) != arg) {
-      printf("waiting for list count getting %ld\n", arg);
-      printf("elements in list: %ld\n", cl_raw_list_get_elem_count(endpoint_list));
-      sleep(1);
-
-      cl_raw_list_lock(endpoint_list);
+   {
+      cl::RawListLock lock(endpoint_list);
       elem = cl_endpoint_list_get_first_elem(endpoint_list);
       while (elem) {
          printf("actual endpoint: %s/%s/%ld (service:%d) (is_static:%d) (last_used:%ld)\n",
@@ -164,7 +144,30 @@ main(int argc, char **argv) {
                 elem->last_used);
          elem = cl_endpoint_list_get_next_elem(elem);
       }
-      cl_raw_list_unlock(endpoint_list);
+   }
+
+
+   arg = cl_raw_list_get_elem_count(endpoint_list);
+   arg = arg / 2;
+   while (cl_raw_list_get_elem_count(endpoint_list) != arg) {
+      printf("waiting for list count getting %ld\n", arg);
+      printf("elements in list: %ld\n", cl_raw_list_get_elem_count(endpoint_list));
+      sleep(1);
+
+      {
+         cl::RawListLock lock(endpoint_list);
+         elem = cl_endpoint_list_get_first_elem(endpoint_list);
+         while (elem) {
+            printf("actual endpoint: %s/%s/%ld (service:%d) (is_static:%d) (last_used:%ld)\n",
+                   elem->endpoint->comp_host,
+                   elem->endpoint->comp_name,
+                   elem->endpoint->comp_id,
+                   elem->service_port,
+                   elem->is_static,
+                   elem->last_used);
+            elem = cl_endpoint_list_get_next_elem(elem);
+         }
+      }
 
 
       if (cl_raw_list_get_elem_count(endpoint_list) == arg + 1 && touches > 0) {
