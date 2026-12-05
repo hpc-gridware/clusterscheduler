@@ -35,12 +35,14 @@
 /*___INFO__MARK_END__*/
 
 #include <pthread.h>
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cerrno>
 
 #include "uti/ocs_cond.h"
+#include "uti/sge_component.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -143,6 +145,8 @@ typedef struct {
 *     #define EVENT_DELIVERY_INTERVAL_N 0
 *     #define EVENT_ACK_MIN_TIMEOUT 600
 *     #define EVENT_ACK_MAX_TIMEOUT 1200
+*     #define EVENT_SHUTDOWN_GRACE_MIN 10
+*     #define EVENT_SHUTDOWN_GRACE_MAX 60
 *
 *  FUNCTION
 *     EVENT_DELIVERY_INTERVAL_S is the event delivery interval. It is set in seconds.
@@ -152,10 +156,16 @@ typedef struct {
 *     client sending the acknowledge for the delivery of events.
 *     The real timeout value depends on the event delivery interval for the
 *     event client (10 * event delivery interval).
+*
+*     EVENT_SHUTDOWN_GRACE_MIN/MAX is the minimum/maximum grace period for the
+*     exit message of an event client which is shutting down and has no
+*     connection anymore (2 * event delivery interval).
 *******************************************************************************/
 #define EVENT_DELIVERY_INTERVAL_S 1
 #define EVENT_ACK_MIN_TIMEOUT 600
 #define EVENT_ACK_MAX_TIMEOUT 1200
+#define EVENT_SHUTDOWN_GRACE_MIN 10
+#define EVENT_SHUTDOWN_GRACE_MAX 60
 
 /*
  *******************************************************************
@@ -1141,37 +1151,25 @@ sge_select_event_clients(const char *list_name, const lCondition *where, const l
    DRETURN(lst);
 } /* sge_select_event_clients() */
 
-/****** evm/sge_event_master/sge_shutdown_event_client() ***********************
-*  NAME
-*     sge_shutdown_event_client() -- shutdown an event client
-*
-*  SYNOPSIS
-*     int sge_shutdown_event_client(u_long32 event_client_id, const char* anUser,
-*     uid_t anUID)
-*
-*  FUNCTION
-*     Shutdown an event client. Send the event client denoted by 'event_client_id'
-*     a shutdown event.
-*
-*     Shutting down an event client is only permitted if 'anUser' does have
-*     manager privileges OR is the owner of event client 'event_client_id'.
-*
-*  INPUTS
-*     u_long32 event_client_id - event client ID
-*     const char* anUser - user which did request this operation
-*     uid_t anUID        - user id of request user
-*     lList **alpp       - answer list for info and errors
-*
-*  RESULT
-*     EPERM - operation not permitted
-*     ESRCH - client with given client id is unknown
-*     0     - otherwise
-*
-*  NOTES
-*     MT-NOTE: sge_shutdown_event_client() is MT safe, it uses the global lock
-*              and internal ones.
-*
-*******************************************************************************/
+/**
+ * @brief Shutdown an event client
+ *
+ * Shutdown an event client. Send the event client denoted by 'event_client_id'
+ * a shutdown event. A client already shutting down (EV_closing) gets no second
+ * shutdown event, the answer says that it is already shutting down.
+ * Shutting down an event client is only permitted if the requestor has
+ * manager privileges OR is the owner of event client 'event_client_id'.
+ *
+ * @param packet the request, which carries the requesting user
+ * @param event_client_id event client ID
+ * @param alpp answer list for info and errors
+ *
+ * @return 0 on success, EPERM if the requestor may not shut the client down, EINVAL if the
+ *         client id is invalid or no such client is registered
+ *
+ * @note MT-NOTE: sge_shutdown_event_client() is MT safe, it uses the global lock
+ *       and internal ones.
+ */
 int
 sge_shutdown_event_client(const ocs::gdi::Packet *packet, u_long32 event_client_id, lList **alpp) {
    lListElem *client = nullptr;
@@ -1197,6 +1195,15 @@ sge_shutdown_event_client(const ocs::gdi::Packet *packet, u_long32 event_client_
          DRETURN(EPERM);
       }
 
+      if (lGetUlong(client, EV_state) == EV_closing) {
+         // the shutdown event was queued before, a second one would be dropped by add_list_event_direct()
+         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_EVE_ALREADYSHUTTINGDOWN_SUS, lGetString(client, EV_name),
+                  lGetUlong(client, EV_id), lGetHost(client, EV_host));
+         sge_mutex_unlock("event_master_mutex", __func__, __LINE__, &Event_Master_Control.mutex);
+         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         DRETURN(0);
+      }
+
       add_list_event_for_client(event_client_id, 0, sgeE_SHUTDOWN, 0, 0, nullptr, nullptr, nullptr, nullptr, packet->gdi_session);
       /* Print out a message about the event. */
       if (event_client_id == EV_ID_SCHEDD) {
@@ -1217,36 +1224,26 @@ sge_shutdown_event_client(const ocs::gdi::Packet *packet, u_long32 event_client_
    DRETURN(ret);
 } /* sge_shutdown_event_client */
 
-/****** evm/sge_event_master/sge_shutdown_dynamic_event_clients() **************
-*  NAME
-*     sge_shutdown_dynamic_event_clients() -- shutdown all dynamic event clients
-*
-*  SYNOPSIS
-*     int sge_shutdown_dynamic_event_clients(const char *anUser)
-*
-*  FUNCTION
-*     Shutdown all dynamic event clients. Each dynamic event client known will
-*     be send a shutdown event.
-*
-*     An event client is a dynamic event client if it's client id is greater
-*     than or equal to 'EV_ID_FIRST_DYNAMIC'.
-*
-*     Shutting down all dynamic event clients is only permitted if 'anUser' does
-*     have manager privileges.
-*
-*  INPUTS
-*     const char *anUser - user which did request this operation
-*     lList **alpp       - answer list for info and errors
-*
-*  RESULT
-*     EPERM - operation not permitted
-*     0     - otherwise
-*
-*  NOTES
-*     MT-NOTES: sge_shutdown_dynamic_event_clients() is MT safe, it uses the
-*               global_lock and internal ones.
-*
-*******************************************************************************/
+/**
+ * @brief Shutdown all dynamic event clients
+ *
+ * Shutdown all dynamic event clients. Each dynamic event client known will
+ * be send a shutdown event, except for clients already shutting down (EV_closing),
+ * which are reported as such.
+ * An event client is a dynamic event client if it's client id is greater
+ * than or equal to 'EV_ID_FIRST_DYNAMIC'.
+ * Shutting down all dynamic event clients is only permitted if the requestor
+ * has manager privileges.
+ *
+ * @param packet the request, which carries the requesting user
+ * @param alpp answer list for info and errors
+ * @param monitor monitoring handle, not used
+ *
+ * @return 0 on success, EPERM if the requestor is no manager
+ *
+ * @note MT-NOTES: sge_shutdown_dynamic_event_clients() is MT safe, it uses the
+ *       global_lock and internal ones.
+ */
 int sge_shutdown_dynamic_event_clients(const ocs::gdi::Packet *packet, lList **alpp, monitoring_t *monitor)
 {
    const lListElem *client;
@@ -1269,10 +1266,16 @@ int sge_shutdown_dynamic_event_clients(const ocs::gdi::Packet *packet, lList **a
          continue;
       }
 
-      sge_add_event_for_client(id, 0, sgeE_SHUTDOWN, 0, 0, nullptr, nullptr, nullptr, nullptr, packet->gdi_session);
+      if (lGetUlong(client, EV_state) == EV_closing) {
+         // the shutdown event was queued before, a second one would be dropped by add_list_event_direct()
+         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_EVE_ALREADYSHUTTINGDOWN_SUS, lGetString(client, EV_name),
+                  id, lGetHost(client, EV_host));
+      } else {
+         sge_add_event_for_client(id, 0, sgeE_SHUTDOWN, 0, 0, nullptr, nullptr, nullptr, nullptr, packet->gdi_session);
 
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_COM_SHUTDOWNNOTIFICATION_SUS, lGetString(client, EV_name),
-               id, lGetHost(client, EV_host));
+         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_COM_SHUTDOWNNOTIFICATION_SUS, lGetString(client, EV_name),
+                  id, lGetHost(client, EV_host));
+      }
       answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
    } /* for_each */
 
@@ -2148,36 +2151,103 @@ remove_event_client(lListElem **client, bool lock_event_master) {
    DRETURN_VOID;
 }
 
-/****** evm/sge_event_master/sge_event_master_send_events() ******************
-*  NAME
-*     sge_event_master_send_events() -- send events to event clients
-*
-*  SYNOPSIS
-*     static void send_events()
-*
-*  FUNCTION
-*     Loop over all event clients and send events due. If an event client did
-*     time out, it will be removed from the list of registered event clients.
-*
-*     Events will be delivered only, if the so called 'busy handling' of a
-*     client does allow it. Events will be delivered as a report (REP_Type)
-*     with a report list of type ET_Type.
-*
-*  INPUTS
-*     lListElem *report  - a report, has to be part of the report list. All
-*                          fields have to be init, except for REP_list element.
-*     lList *report_list - a pre-init report list
-*
-*  RESULT
-*     void - none
-*
-*  NOTES
-*     MT-NOTE: send_events() is MT safe
-*     MT-NOTE:
-*     MT-NOTE: After all events for all clients have been sent. This function
-*     MT-NOTE: will wait on the condition variable 'Event_Master_Control.cond_var'
-*
-*******************************************************************************/
+/**
+ * @brief Is an external event client shutting down without a connection to sge_qmaster?
+ *
+ * An event client in state EV_closing got the shutdown event. When it has no connection anymore, its process is
+ * gone or cannot be reached: it will neither send its exit message nor acknowledge the events. The connection is
+ * looked up in the connection list of the local commlib handle only, nothing goes over the network.
+ * Internal event clients (with an update function) have no connection and are never reported.
+ *
+ * @param event_client the event client (EV_Type), an element of the event client list
+ * @return true if the event client is external, in state EV_closing and has no connection, false otherwise
+ *
+ * @note MT-NOTE: the caller holds the event master mutex; the commlib connection list mutex is taken inside,
+ *       in the same order as report_list_send() takes it when delivering events
+ */
+static bool
+ocs_event_client_closing_without_connection(const lListElem *event_client) {
+   DENTER(TOP_LAYER);
+
+   if (lGetUlong(event_client, EV_state) != EV_closing || lGetRef(event_client, EV_update_function) != nullptr) {
+      DRETURN(false);
+   }
+
+   const u_long32 commid = lGetUlong(event_client, EV_commid);
+   const char *commproc = lGetString(event_client, EV_commproc);
+   const char *host = lGetHost(event_client, EV_host);
+   if (commid == 0 || commproc == nullptr || host == nullptr) {
+      // no commlib address to look up
+      DRETURN(false);
+   }
+
+   // only a successful lookup which found no working connection counts, a failed lookup (no handle, host
+   // resolution) says nothing about the event client
+   unsigned long connect_time = 0;
+   const int ret = cl_commlib_get_connect_time(cl_com_get_handle(prognames[QMASTER], 0), host, commproc, commid,
+                                               &connect_time);
+
+   DRETURN(ret == CL_RETVAL_OK && connect_time == 0);
+}
+
+/**
+ * @brief Has the shutdown grace period of an event client without connection expired?
+ *
+ * An event client which handles the shutdown event normally sends its exit message as a request on its
+ * connection and then closes the connection. The commlib of sge_qmaster sees the close at once, while the
+ * exit message may not have been handled by the listener thread yet. Within the grace period the exit message
+ * is given the chance to be handled: the event client keeps its id, so it is neither reported as removed
+ * without connection nor reported as unknown when the exit message is handled, and its id cannot be handed
+ * to a new event client which the late exit message would remove.
+ *
+ * The grace period is measured from the last delivery to the event client, which is the delivery of the
+ * shutdown event for a client that was connected when it was asked to shut down. It is twice the delivery
+ * interval of the event client, so that a client which lost its connection can contact sge_qmaster again
+ * within one interval, and lies within [EVENT_SHUTDOWN_GRACE_MIN, EVENT_SHUTDOWN_GRACE_MAX], so that a
+ * client with a short interval is not removed under load and one with a long interval is still removed far
+ * ahead of the acknowledge timeout of at least EVENT_ACK_MIN_TIMEOUT seconds.
+ *
+ * @param event_client the event client (EV_Type), an element of the event client list
+ * @param now the current time, in microseconds since the epoch
+ * @return true if the grace period is over, false if the exit message of the event client may still arrive
+ *
+ * @note MT-NOTE: the caller holds the event master mutex
+ */
+static bool
+ocs_event_client_shutdown_grace_expired(const lListElem *event_client, const u_long64 now) {
+   DENTER(TOP_LAYER);
+
+   // computed in 64 bit, twice a 32 bit interval cannot overflow; the result fits into 32 bit again
+   const auto grace = static_cast<u_long32>(std::clamp<u_long64>(2ULL * lGetUlong(event_client, EV_d_time),
+                                                                 EVENT_SHUTDOWN_GRACE_MIN, EVENT_SHUTDOWN_GRACE_MAX));
+   const u_long64 last_send_time = lGetUlong64(event_client, EV_last_send_time);
+
+   // sge_event_master_send_events() corrects a last_send_time in the future (clock turned back), at the latest
+   // in the next round; until then the grace period is only longer
+   DRETURN(now >= last_send_time + sge_gmt32_to_gmt64(grace));
+}
+
+/**
+ * @brief Send events to event clients
+ *
+ * Loop over all event clients and send events due. If an event client did
+ * time out, it will be removed from the list of registered event clients.
+ * An external event client which is shutting down and has no connection to
+ * sge_qmaster anymore is removed after a short grace period, without waiting
+ * for the timeout.
+ *
+ * Events will be delivered only, if the so called 'busy handling' of a
+ * client does allow it. Events will be delivered as a report (REP_Type)
+ * with a report list of type ET_Type.
+ *
+ * @param report a report, has to be part of the report list. All fields have to be init, except for REP_list element.
+ * @param report_list a pre-init report list
+ * @param monitor monitoring handle
+ *
+ * @note MT-NOTE: send_events() is MT safe
+ *       MT-NOTE: After all events for all clients have been sent. This function
+ *       MT-NOTE: will wait on the condition variable 'Event_Master_Control.cond_var'
+ */
 void
 sge_event_master_send_events(lListElem *report, lList *report_list, monitoring_t *monitor)
 {
@@ -2238,6 +2308,22 @@ sge_event_master_send_events(lListElem *report, lList *report_list, monitoring_t
          lSetUlong64(event_client, EV_next_send_time, now + sge_gmt32_to_gmt64(deliver_interval));
       } else if (lGetUlong64(event_client, EV_last_send_time) > now) {
          lSetUlong64(event_client, EV_last_send_time, now);
+      }
+
+      // an external event client which was asked to shut down and lost its connection will never acknowledge
+      // the events (e.g. its process was killed), so do not wait for the acknowledge timeout; its exit message
+      // may not have been handled yet, so it is given a short grace period only
+      if (ocs_event_client_closing_without_connection(event_client)) {
+         if (!ocs_event_client_shutdown_grace_expired(event_client, now)) {
+            // nothing can be delivered without a connection
+            event_client = next_event_client;
+            continue;
+         }
+         ERROR(MSG_EVE_SHUTDOWNNOCONNECTION_SUSIS, lGetString(event_client, EV_name), ec_id, commproc,
+               static_cast<int>(commid), host);
+         remove_event_client(&event_client, false);
+         event_client = next_event_client;
+         continue;
       }
 
       /* if set, use qmaster_params SCHEDULER_TIMEOUT */
@@ -2797,6 +2883,16 @@ static int purge_event_list(lList *event_list, u_long32 event_number)
    DRETURN(purged);
 } /* remove_events_from_client() */
 
+/**
+ * @brief Add an event to the event list of an event client
+ *
+ * Reduces the event to what the client subscribed and numbers it. A shutdown event sets the client to
+ * EV_closing and clears its busy state, so the event is delivered without waiting for the next acknowledge.
+ *
+ * @param event_client the event client (EV_Type)
+ * @param event the event (ET_Type)
+ * @param copy_event true to add a copy and leave @p event to the caller; false to take @p event over
+ */
 static void add_list_event_direct(lListElem *event_client, lListElem *event,
                                   bool copy_event)
 {
@@ -2949,6 +3045,7 @@ static void add_list_event_direct(lListElem *event_client, lListElem *event,
       lSetUlong(event_client, EV_busy, 0); /* can't be too busy for shutdown */
       flush_events(event_client, 0);
    } else if (type == sgeE_SHUTDOWN) {
+      lSetUlong(event_client, EV_busy, 0); /* can't be too busy for shutdown */
       flush_events(event_client, 0);
       /* the event client should be shutdown, so we do not add any events to it, after
          the shutdown event */
