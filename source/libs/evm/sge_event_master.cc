@@ -79,6 +79,7 @@
 #include "uti/sge_spool.h"
 #include "uti/sge_time.h"
 #include "uti/sge_stdlib.h"
+#include "uti/sge_string.h"
 
 #include "tom/ocs_Types.h"
 
@@ -991,19 +992,28 @@ sge_event_master_process_mod_event_client(const ocs::tom::Element<ocs::tom::EVR>
 /**
  * @brief Set an event client to terminated, it is removed later by the event master thread
  *
+ * With @p check_owner the request comes from the exit message of an event client: the event client is only
+ * terminated if the message was sent by the user (CS-3135) and from the commlib endpoint (host, component name and
+ * component id) that registered it (CS-3359). A late exit message of an event client that is gone does not
+ * terminate a new event client that got the same id, and no other process can terminate it by guessing the id.
+ *
  * @param event_client_id id of the event client
- * @param check_owner if true, only an event client registered by uid is removed
- * @param uid user id of the requestor, used if check_owner is true
+ * @param check_owner if true, only an event client registered by @p uid from the endpoint of the sender is removed
+ * @param uid user id of the requestor, used if @p check_owner is true
+ * @param snd_host host of the sender, used if @p check_owner is true
+ * @param snd_name component name of the sender, used if @p check_owner is true
+ * @param snd_id component id of the sender, used if @p check_owner is true
  * @return true if the event client was set to terminated, false otherwise
  */
 static bool
-terminate_event_client(uint32_t event_client_id, bool check_owner, uid_t uid) {
+terminate_event_client(const uint32_t event_client_id, const bool check_owner, const uid_t uid, const char *snd_host,
+                       const char *snd_name, const uint32_t snd_id) {
    DENTER(TOP_LAYER);
    bool ret = false;
 
    ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
 
-   DPRINTF("terminate_event_client id = %d\n", (int) event_client_id);
+   DPRINTF("terminate_event_client id = " sge_u32 "\n", event_client_id);
 
    const auto client = get_event_client(event_client_id);
    if (!client) {
@@ -1012,6 +1022,15 @@ terminate_event_client(uint32_t event_client_id, bool check_owner, uid_t uid) {
    } else if (check_owner && client.get<EV_uid>() != static_cast<uint32_t>(uid)) {
       ev_lock.unlock();
       ERROR(MSG_EVE_NOTOWNER_SUU, "exit", event_client_id, uid);
+   } else if (check_owner && (client.get<EV_commid>() != snd_id || client.get<EV_host>() != snd_host ||
+                              sge_strnullcmp(client.get<EV_commproc>(), snd_name) != 0)) {
+      // copied while the mutex is held, the event master thread may remove the client right after
+      const std::string reg_host = client.get<EV_host>() != nullptr ? client.get<EV_host>().c_str() : "";
+      const std::string reg_name = client.get<EV_commproc>() != nullptr ? client.get<EV_commproc>() : "";
+      const uint32_t reg_id = client.get<EV_commid>();
+      ev_lock.unlock();
+      ERROR(MSG_EVE_WRONGEXITSENDER_USSUSSU, event_client_id, snd_host != nullptr ? snd_host : "",
+            snd_name != nullptr ? snd_name : "", snd_id, reg_host.c_str(), reg_name.c_str(), reg_id);
    } else {
       client.set<EV_state>(EV_terminated);
       ev_lock.unlock();
@@ -1035,26 +1054,31 @@ terminate_event_client(uint32_t event_client_id, bool check_owner, uid_t uid) {
 void
 sge_remove_event_client(uint32_t event_client_id) {
    DENTER(TOP_LAYER);
-   terminate_event_client(event_client_id, false, 0);
+   terminate_event_client(event_client_id, false, 0, nullptr, nullptr, 0);
    DRETURN_VOID;
 } /* sge_remove_event_client() */
 
 /**
- * @brief Remove an event client on request of a user
+ * @brief Remove an event client on request of its own exit message
  *
  * Like sge_remove_event_client(), but for the exit message an event client sends to sge_qmaster:
- * the event client is only removed if it was registered by the sender of the message (CS-3135).
- * Managers remove the event clients of other users with sge_shutdown_event_client().
+ * the event client is only removed if it was registered by the sender of the message (CS-3135)
+ * from the same commlib endpoint (CS-3359). Managers remove the event clients of other users with
+ * sge_shutdown_event_client().
  *
  * @param event_client_id id of the event client
  * @param uid user id of the sender of the exit message
- * @return true if the event client was set to terminated, false if it does not exist or
- *         belongs to another user
+ * @param snd_host host of the sender of the exit message
+ * @param snd_name component name of the sender of the exit message
+ * @param snd_id component id of the sender of the exit message
+ * @return true if the event client was set to terminated, false if it does not exist, belongs to another user
+ *         or was registered from another endpoint
  */
 bool
-sge_remove_event_client_of_user(uint32_t event_client_id, uid_t uid) {
+sge_remove_event_client_of_user(const uint32_t event_client_id, const uid_t uid, const char *snd_host,
+                                const char *snd_name, const uint32_t snd_id) {
    DENTER(TOP_LAYER);
-   bool ret = terminate_event_client(event_client_id, true, uid);
+   const bool ret = terminate_event_client(event_client_id, true, uid, snd_host, snd_name, snd_id);
    DRETURN(ret);
 }
 

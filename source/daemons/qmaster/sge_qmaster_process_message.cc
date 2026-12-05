@@ -806,7 +806,7 @@ do_report_request(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, monitoring_t *
  * @brief Handle the exit message of an event client
  *
  * Extracts the event client id from the message and removes the event client, if it was
- * registered by the sender of the message.
+ * registered by the user and from the commlib endpoint that sent the message.
  *
  * MT-NOTE: do_event_client_exit() is NOT MT safe.
  *
@@ -837,8 +837,9 @@ do_event_client_exit(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, monitoring_
 
    DPRINTF("%s: remove client " sge_u32 " - host %s - sender %s\n", __func__, client_id, aMsg->snd_host, aMsg->snd_name);
 
-   // only the user who registered the event client may remove it (CS-3135)
-   sge_remove_event_client_of_user(client_id, aMsg->buf.uid);
+   // only the user who registered the event client may remove it (CS-3135), and only from the endpoint that
+   // registered it (CS-3359)
+   sge_remove_event_client_of_user(client_id, aMsg->buf.uid, aMsg->snd_host, aMsg->snd_name, aMsg->snd_id);
 
    DRETURN_VOID;
 }

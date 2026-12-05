@@ -75,5 +75,6 @@
 #define MSG_EVE_NOTOWNER_SUU                _MESSAGE(66022, _("rejected %s of event client " sge_u32 " by user " uid_t_fmt ": the event client belongs to another user"))
 #define MSG_EVE_ALREADYSHUTTINGDOWN_SUS     _MESSAGE(66023, _("event client " SFN " with id " sge_u32 " on host " SFN " is already shutting down"))
 #define MSG_EVE_SHUTDOWNNOCONNECTION_SUSIS  _MESSAGE(66024, _("removing event client " SFN " with id " sge_u32 " (" SFN ":%d) on host " SFQ " from event client list: it is shutting down and has no connection anymore"))
+#define MSG_EVE_WRONGEXITSENDER_USSUSSU     _MESSAGE(66025, _("rejected exit of event client " sge_u32 " from " SFN "/" SFN "/" sge_u32 ": the event client was registered from " SFN "/" SFN "/" sge_u32))
 
 // clang-format on

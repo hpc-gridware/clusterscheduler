@@ -128,7 +128,8 @@ int sge_add_event_client(const ocs::gdi::Packet *packet, ocs::tom::ElementData *
 int sge_mod_event_client(ocs::tom::ElementData *clio, ocs::tom::ListPtr<ocs::tom::AN> *alpp, char *ruser, char *rhost);
 bool sge_has_event_client(uint32_t aClientID);
 void sge_remove_event_client(uint32_t aClientID);
-bool sge_remove_event_client_of_user(uint32_t aClientID, uid_t uid);
+bool sge_remove_event_client_of_user(uint32_t event_client_id, uid_t uid, const char *snd_host, const char *snd_name,
+                                     uint32_t snd_id);
 ocs::tom::ListData* sge_select_event_clients(const char *list_name, const ocs::tom::WhereData *where,
                                              const ocs::tom::WhatData *what);
 int sge_shutdown_event_client(const ocs::gdi::Packet *packet, uint32_t aClientID,
