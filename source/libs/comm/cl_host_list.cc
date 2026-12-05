@@ -345,7 +345,7 @@ int cl_host_list_set_times(cl_raw_list_t *list_p, unsigned long entry_life_time,
    CL_LOG_INT(CL_LOG_INFO, "entry_update_time is", (int) ldata->entry_update_time);
    CL_LOG_INT(CL_LOG_INFO, "entry_reresolve_time is", (int) ldata->entry_reresolve_time);
 
-   return list_lock.unlock();
+   return list_lock.unlock_with_result(CL_RETVAL_OK);
 }
 
 /** @brief Copy a host cache, locking the source
@@ -402,6 +402,11 @@ int cl_host_list_copy(cl_raw_list_t **destination, cl_raw_list_t *source, bool c
    /* now copy alias list, its lock nested inside the one of the source list */
    {
       cl::RawListLock alias_lock(ldata_source->host_alias_list);
+      if (!alias_lock.ok()) {
+         source_lock.unlock();
+         cl_host_list_cleanup(destination);
+         return alias_lock.error();
+      }
 
       alias_elem = cl_host_alias_list_get_first_elem(ldata_source->host_alias_list);
       while (alias_elem) {
@@ -483,11 +488,18 @@ int cl_host_list_copy(cl_raw_list_t **destination, cl_raw_list_t *source, bool c
          new_host_spec->hostent = nullptr;
       }
 
-      cl_host_list_append_host((*destination), new_host_spec, 0);
+      if (const int append_result = cl_host_list_append_host((*destination), new_host_spec, 0);
+          append_result != CL_RETVAL_OK) {
+         cl_com_free_hostspec(&new_host_spec);
+         source_lock.unlock();
+         cl_host_list_cleanup(destination);
+         return append_result;
+      }
       host_elem = cl_host_list_get_next_elem(host_elem);
    }
 
-   return source_lock.unlock();
+   // the copy is complete and the caller's now, also when unlocking the source fails
+   return source_lock.unlock_with_result(CL_RETVAL_OK);
 }
 
 /** @brief The cache's own state
@@ -540,7 +552,7 @@ int cl_host_list_set_alias_file_dirty(cl_raw_list_t *list_p) {
    }
 
    /* unlock host list */
-   return list_lock.unlock();
+   return list_lock.unlock_with_result(CL_RETVAL_OK);
 }
 
 /** @brief Point the cache at an alias file
@@ -581,12 +593,14 @@ int cl_host_list_set_alias_file(cl_raw_list_t *list_p, const char *host_alias_fi
    }
 
    /* unlock host list */
-   return list_lock.unlock();
+   return list_lock.unlock_with_result(CL_RETVAL_OK);
 }
 
 /** @brief Free the host cache and everything in it
  *
- * When the list cannot be locked, nothing is freed and the lock error is returned (CS-3347): freeing entries
+ * The alias list is freed first; when that fails, its error is returned and the host list is left complete
+ * (CS-3357).
+ * When the list cannot be locked, nothing more is freed and the lock error is returned (CS-3347): freeing entries
  * another thread may use would be worse than leaving the list behind.
  *
  * @param list_p the list, set to nullptr on success
@@ -603,6 +617,16 @@ int cl_host_list_cleanup(cl_raw_list_t **list_p) {
    if (*list_p == nullptr) {
       /* we expect an initalized pointer */
       return CL_RETVAL_PARAMS;
+   }
+
+   // the alias list goes first: when it cannot be freed, the host list is left complete, the entries and the
+   // hash table pointing at them included (CS-3357)
+   ldata = (cl_host_list_data_t *)(*list_p)->list_data;
+   if (ldata != nullptr && ldata->host_alias_list != nullptr) {
+      if (const int alias_result = cl_host_alias_list_cleanup(&(ldata->host_alias_list));
+          alias_result != CL_RETVAL_OK) {
+         return alias_result;
+      }
    }
 
    /* delete all entries in list */
@@ -623,7 +647,6 @@ int cl_host_list_cleanup(cl_raw_list_t **list_p) {
       if (ldata->ht != nullptr) {
          sge_htable_destroy(ldata->ht);
       }
-      cl_host_alias_list_cleanup(&(ldata->host_alias_list));
       if (ldata->local_domain_name != nullptr) {
          sge_free(&(ldata->local_domain_name));
       }
@@ -680,7 +703,7 @@ int cl_host_list_append_host(cl_raw_list_t *list_p, cl_com_host_spec_t *host, in
       }
    }
 
-   return list_lock.unlock();
+   return list_lock.unlock_with_result(CL_RETVAL_OK);
 }
 
 /** @brief Take a host out of the cache
@@ -719,10 +742,7 @@ int cl_host_list_remove_host(cl_raw_list_t *list_p, cl_com_host_spec_t *host, in
       sge_free(&elem);
    }
 
-   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-      return unlock_result;
-   }
-   return function_return;
+   return list_lock.unlock_with_result(function_return);
 }
 
 /** @brief Find a cache entry by name

@@ -109,6 +109,8 @@ int cl_app_message_queue_append(cl_raw_list_t *list_p,
    /* lock the list */
    cl::RawListLock list_lock(list_p, do_lock != 0);
    if (!list_lock.ok()) {
+      // nothing was added: the element is ours, the payload stays the caller's
+      sge_free(&new_elem);
       return list_lock.error();
    }
 
@@ -119,7 +121,7 @@ int cl_app_message_queue_append(cl_raw_list_t *list_p,
       return CL_RETVAL_MALLOC;
    }
 
-   return list_lock.unlock();
+   return list_lock.unlock_with_result(CL_RETVAL_OK);
 }
 
 /** @brief Take entries belonging to a connection off the queue
@@ -163,12 +165,7 @@ int cl_app_message_queue_remove(cl_raw_list_t *list_p, cl_com_connection_t *conn
    }
 
 
-   /* unlock the thread list */
-   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-      return unlock_result;
-   }
-
-   return function_return;
+   return list_lock.unlock_with_result(function_return);
 }
 
 /** @brief The first entry

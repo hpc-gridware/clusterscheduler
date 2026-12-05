@@ -187,8 +187,8 @@ int cl_thread_list_create_thread(cl_raw_list_t *list_p,
       return ret_val;
    }
 
-   /* unlock the thread list */
-   return list_lock.unlock();
+   // the thread runs and is in the list, the caller must not free it on an unlock failure (CS-3357)
+   return list_lock.unlock_with_result(CL_RETVAL_OK);
 }
 
 /** @brief Shut a thread down by id and remove it
@@ -218,14 +218,8 @@ int cl_thread_list_delete_thread_by_id(cl_raw_list_t *list_p, int id) {   /* CR 
       return ret_val;
    }
 
-   /* unlock thread list */
-   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-      cl_thread_shutdown(thread);
-      cl_thread_join(thread);
-      cl_thread_cleanup(thread);
-      free(thread);
-      return unlock_result;
-   }
+   // the thread is out of the list: an unlock failure is logged, the thread is shut down as usual (CS-3357)
+   list_lock.unlock();
 
    /* trigger thread shutdwon */
    if ((ret_val = cl_thread_shutdown(thread)) != CL_RETVAL_OK) {
@@ -274,14 +268,8 @@ int cl_thread_list_delete_thread(cl_raw_list_t *list_p, cl_thread_settings_t *th
       return ret_val;
    }
 
-   /* unlock thread list */
-   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-      cl_thread_shutdown(thread);
-      cl_thread_join(thread);
-      cl_thread_cleanup(thread);
-      free(thread);
-      return unlock_result;
-   }
+   // the thread is out of the list: an unlock failure is logged, the thread is shut down as usual (CS-3357)
+   list_lock.unlock();
 
    /* trigger thread shutdwon */
    if ((ret_val = cl_thread_shutdown(thread)) != CL_RETVAL_OK) {
@@ -334,14 +322,8 @@ int cl_thread_list_delete_thread_without_join(cl_raw_list_t *list_p, cl_thread_s
       return ret_val;
    }
 
-   /* unlock thread list */
-   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-      cl_thread_shutdown(thread);
-      cl_thread_join(thread);
-      cl_thread_cleanup(thread);
-      free(thread);
-      return unlock_result;
-   }
+   // the thread is out of the list: an unlock failure is logged, the thread is cleaned up as usual (CS-3357)
+   list_lock.unlock();
 
    /* cleanup stuff */
    ret_val = cl_thread_cleanup(thread);

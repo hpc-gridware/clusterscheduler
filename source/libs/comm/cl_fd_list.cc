@@ -52,24 +52,38 @@ int cl_fd_list_setup(cl_raw_list_t **list_p, const char *list_name) {
 }
 
 /** @brief Free the descriptor list and everything in it
- * @param list_p the list, set to nullptr
+ *
+ * The descriptors still registered are taken out under one lock of the list. When the list cannot be locked,
+ * nothing is freed and the lock error is returned (CS-3357): before, the list was walked without its lock and
+ * the result of every removal was dropped.
+ *
+ * @param list_p the list, set to nullptr on success
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_fd_list_cleanup(cl_raw_list_t **list_p) {
-   cl_fd_list_elem_t *elem = nullptr;
+   if (list_p == nullptr || *list_p == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
 
-   elem = cl_fd_list_get_first_elem(*list_p);
+   cl::RawListLock list_lock(*list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
+   }
+
+   auto *elem = cl_fd_list_get_first_elem(*list_p);
    if (elem != nullptr) {
       CL_LOG(CL_LOG_WARNING,
              "The list was NOT empty. Unregister all external file descriptors before cleanup next time, please");
    }
 
-   while (elem) {
-      // unregistering frees elem, so the next element has to be fetched before
-      cl_fd_list_elem_t *next_elem = cl_fd_list_get_next_elem(elem);
-      cl_fd_list_unregister_fd(*list_p, elem, 1);
+   while (elem != nullptr) {
+      // unregistering frees elem, so the next element has to be fetched before; under the lock taken above it
+      // can fail only on a nullptr argument
+      auto *next_elem = cl_fd_list_get_next_elem(elem);
+      cl_fd_list_unregister_fd(*list_p, elem, 0);
       elem = next_elem;
    }
+   list_lock.unlock();
 
    return cl_raw_list_cleanup(list_p);
 }
@@ -109,7 +123,7 @@ int cl_fd_list_register_fd(cl_raw_list_t *list_p, cl_com_fd_data_t *fd, int lock
       return CL_RETVAL_MALLOC;
    }
 
-   return list_lock.unlock();
+   return list_lock.unlock_with_result(CL_RETVAL_OK);
 }
 
 /** @brief Take an application descriptor out
@@ -132,7 +146,7 @@ int cl_fd_list_unregister_fd(cl_raw_list_t *list_p, cl_fd_list_elem_t *elem, int
    sge_free(&(elem->data));
    sge_free(&elem);
 
-   return list_lock.unlock();
+   return list_lock.unlock_with_result(CL_RETVAL_OK);
 }
 
 /** @brief The first descriptor

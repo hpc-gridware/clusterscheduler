@@ -142,6 +142,25 @@ namespace cl {
          owns_ = false;
          return cl_raw_list_unlock(list_);
       }
+
+      /**
+       * @brief Unlocks the list and returns the result of the region under the commlib list contract (CS-3357)
+       *
+       * #CL_RETVAL_OK says the region changed the list (or produced what the caller now owns). That change
+       * stands whatever unlocking returns, so an unlock failure is not returned then: the caller would take the
+       * change for not done and free or reuse what the list now holds. cl_raw_list_unlock() has logged the
+       * failure. Any other result says nothing was changed; an unlock failure is returned instead of it.
+       *
+       * @param result the result of the locked region
+       * @return @p result if it is #CL_RETVAL_OK, otherwise the unlock error, or @p result if unlocking succeeded
+       */
+      int unlock_with_result(const int result) {
+         const int unlock_result = unlock();
+         if (result == CL_RETVAL_OK || unlock_result == CL_RETVAL_OK) {
+            return result;
+         }
+         return unlock_result;
+      }
    };
 
 } // namespace cl

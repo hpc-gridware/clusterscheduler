@@ -59,7 +59,11 @@ int cl_host_alias_list_setup(cl_raw_list_t **list_p, const char *list_name) {
 }
 
 /** @brief Free the alias table and everything in it
- * @param list_p the list, set to nullptr
+ *
+ * When the list cannot be locked, nothing is freed and the lock error is returned (CS-3357): freeing entries
+ * another thread may use would be worse than leaving the list behind.
+ *
+ * @param list_p the list, set to nullptr on success
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_host_alias_list_cleanup(cl_raw_list_t **list_p) {
@@ -76,6 +80,9 @@ int cl_host_alias_list_cleanup(cl_raw_list_t **list_p) {
 
    /* delete all entries in list */
    cl::RawListLock list_lock(*list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
+   }
    while ((elem = cl_host_alias_list_get_first_elem(*list_p)) != nullptr) {
       cl_raw_list_remove_elem(*list_p, elem->raw_elem);
       sge_free(&(elem->local_resolved_hostname));
@@ -163,8 +170,7 @@ int cl_host_alias_list_append_host(cl_raw_list_t *list_p, const char *local_reso
       return CL_RETVAL_MALLOC;
    }
 
-
-   return list_lock.unlock();
+   return list_lock.unlock_with_result(CL_RETVAL_OK);
 }
 
 /** @brief Remove one alias
@@ -201,10 +207,7 @@ int cl_host_alias_list_remove_host(cl_raw_list_t *list_p, cl_host_alias_list_ele
       elem = cl_host_alias_list_get_next_elem(elem);
    }
 
-   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-      return unlock_result;
-   }
-   return function_return;
+   return list_lock.unlock_with_result(function_return);
 }
 
 /** @brief The resolved name behind an alias

@@ -465,7 +465,10 @@ int cl_log_list_setup(cl_raw_list_t **list_p, const char *creator_name, int crea
  * cleaned up by the thread that set it up; cl_com_cleanup_commlib() deletes the thread config key beforehand
  * anyway.
  *
- * @param list_p the list, set to nullptr
+ * When the list cannot be locked, nothing is detached or freed and the lock error is returned (CS-3357); the
+ * flush below locks it again.
+ *
+ * @param list_p the list, set to nullptr on success
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_log_list_cleanup(cl_raw_list_t **list_p) {          /* CR check */
@@ -479,6 +482,15 @@ int cl_log_list_cleanup(cl_raw_list_t **list_p) {          /* CR check */
    }
    if (*list_p == nullptr) {
       return CL_RETVAL_PARAMS;
+   }
+
+   {
+      // a list that cannot be locked cannot be flushed: it is left alone before anything is detached or freed
+      // (CS-3357)
+      const cl::RawListLock probe_lock(*list_p);
+      if (!probe_lock.ok()) {
+         return probe_lock.error();
+      }
    }
 
    {
@@ -613,15 +625,14 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
                                      log_text,
                                      log_param);
 
-      if (const int unlock_result = log_list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-         return unlock_result;
-      }
+      // a queued message stays queued and is flushed also when unlocking fails (CS-3357)
+      const int add_result = log_list_lock.unlock_with_result(ret_val2);
       if (ldata != nullptr) {
          if (ldata->flush_type == CL_LOG_IMMEDIATE) {
             cl_log_list_flush();
          }
       }
-      return ret_val2;
+      return add_result;
    } else {
       /* TODO 2 of 2 :
        *  This happens to threads of application which have not started 
@@ -657,14 +668,13 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
                                         log_text,
                                         log_param);
 
-         if (const int unlock_result = log_list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-            return unlock_result;
-         }
+         // a queued message stays queued and is flushed also when unlocking fails (CS-3357)
+         const int add_result = log_list_lock.unlock_with_result(ret_val2);
          if (ldata->flush_type == CL_LOG_IMMEDIATE) {
             // global_cl_log_list_mutex is still held, cl_log_list_flush() would take it again
             ocs_cl_log_list_flush_with_function(global_cl_log_list);
          }
-         return ret_val2;
+         return add_result;
       }
       return CL_RETVAL_LOG_NO_LOGLIST;
    }
@@ -786,7 +796,7 @@ int cl_log_list_flush_list(cl_raw_list_t *list_p) {        /* CR check */
       fflush(stdout);
    }
 
-   return list_lock.unlock();
+   return list_lock.unlock_with_result(CL_RETVAL_OK);
 }
 
 

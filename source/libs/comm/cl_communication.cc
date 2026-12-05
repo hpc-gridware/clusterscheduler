@@ -2032,7 +2032,7 @@ int cl_com_host_list_forget_host(const char *hostname, int *removed) {
    if (removed != nullptr) {
       *removed = count;
    }
-   return host_list_lock.unlock();
+   return host_list_lock.unlock_with_result(CL_RETVAL_OK);
 }
 
 /**
@@ -2904,6 +2904,10 @@ int cl_com_host_list_refresh(cl_raw_list_t *list_p) {
    }
    ldata->last_refresh_time = now.tv_sec;
 
+   // the resolve loop below runs without the lock of the list, so it must not read the list's data: another
+   // thread may change the times or replace the data meanwhile (CS-3357)
+   const unsigned long entry_update_time = ldata->entry_update_time;
+
    CL_LOG(CL_LOG_INFO, "checking host entries");
    CL_LOG_INT(CL_LOG_INFO, "number of cached host entries:", (int) cl_raw_list_get_elem_count(list_p));
 
@@ -2974,7 +2978,7 @@ int cl_com_host_list_refresh(cl_raw_list_t *list_p) {
             act_elem = elem;
             elem = cl_host_list_get_next_elem(elem);
             elem_host = act_elem->host_spec;
-            if ((time_t)(elem_host->last_resolve_time + ldata->entry_update_time) < now.tv_sec ||
+            if ((time_t)(elem_host->last_resolve_time + entry_update_time) < now.tv_sec ||
                 elem_host->resolve_error != CL_RETVAL_OK) {
                int resolve_error = CL_RETVAL_OK;
                cl_com_hostent_t *hostent = nullptr;
@@ -3051,6 +3055,13 @@ int cl_com_endpoint_list_refresh(cl_raw_list_t *list_p) {
    ldata = (cl_endpoint_list_data_t *) list_p->list_data;
 
    gettimeofday(&now, nullptr);
+
+   // the refresh time is read and set under the lock of the list, as every other access to the list data
+   // (CS-3357)
+   cl::RawListLock list_lock(list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
+   }
    if (now.tv_sec < ldata->refresh_interval + ldata->last_refresh_time) {
       return CL_RETVAL_OK;
    }
@@ -3058,11 +3069,6 @@ int cl_com_endpoint_list_refresh(cl_raw_list_t *list_p) {
    ldata->last_refresh_time = now.tv_sec;
 
    CL_LOG_INT(CL_LOG_INFO, "number of endpoint entries:", (int) cl_raw_list_get_elem_count(list_p));
-
-   cl::RawListLock list_lock(list_p);
-   if (!list_lock.ok()) {
-      return list_lock.error();
-   }
 
    elem = cl_endpoint_list_get_first_elem(list_p);
    while (elem != nullptr) {

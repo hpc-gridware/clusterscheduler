@@ -56,7 +56,11 @@ int cl_parameter_list_setup(cl_raw_list_t **list_p, const char *list_name) {
 }
 
 /** @brief Free a parameter list and everything in it
- * @param list_p the list, set to nullptr
+ *
+ * When the list cannot be locked, nothing is freed and the lock error is returned (CS-3357): freeing entries
+ * another thread may use would be worse than leaving the list behind.
+ *
+ * @param list_p the list, set to nullptr on success
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_parameter_list_cleanup(cl_raw_list_t **list_p) {
@@ -73,6 +77,9 @@ int cl_parameter_list_cleanup(cl_raw_list_t **list_p) {
 
    /* delete all entries in list */
    cl::RawListLock list_lock(*list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
+   }
    while ((elem = cl_parameter_list_get_first_elem(*list_p)) != nullptr) {
       cl_raw_list_remove_elem(*list_p, elem->raw_elem);
       free(elem->parameter);
@@ -139,7 +146,7 @@ int cl_parameter_list_append_parameter(cl_raw_list_t *list_p, const char *parame
    CL_LOG_STR(CL_LOG_INFO, "adding new parameter:", new_elem->parameter);
    CL_LOG_STR(CL_LOG_INFO, "value is            :", new_elem->value);
 
-   return list_lock.unlock();
+   return list_lock.unlock_with_result(CL_RETVAL_OK);
 }
 
 /** @brief Remove the pair with this name
@@ -177,10 +184,7 @@ int cl_parameter_list_remove_parameter(cl_raw_list_t *list_p, const char *parame
       elem = cl_parameter_list_get_next_elem(elem);
    }
 
-   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-      return unlock_result;
-   }
-   return function_return;
+   return list_lock.unlock_with_result(function_return);
 }
 
 /** @brief The first element
@@ -273,13 +277,8 @@ int cl_parameter_list_get_param_string(cl_raw_list_t *list_p, char **param_strin
    /* If we have no elems, return empty malloced string */
    if (cl_raw_list_get_elem_count(list_p) == 0) {
       *param_string = strdup("");
-      if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-         return unlock_result;
-      }
-      if (*param_string == nullptr) {
-         return CL_RETVAL_MALLOC;
-      }
-      return CL_RETVAL_OK;
+      // a string handed out is the caller's, also when unlocking fails
+      return list_lock.unlock_with_result(*param_string == nullptr ? CL_RETVAL_MALLOC : CL_RETVAL_OK);
    }
 
    /* store first and last elem of list */
@@ -326,5 +325,6 @@ int cl_parameter_list_get_param_string(cl_raw_list_t *list_p, char **param_strin
       elem = next_elem;
    }
 
-   return list_lock.unlock();
+   // the string is the caller's, also when unlocking fails
+   return list_lock.unlock_with_result(CL_RETVAL_OK);
 }

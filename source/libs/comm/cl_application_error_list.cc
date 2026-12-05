@@ -85,7 +85,11 @@ int cl_application_error_list_setup(cl_raw_list_t **list_p, const char *list_nam
 }
 
 /** @brief Free the error queue and everything in it
- * @param list_p the list, set to nullptr
+ *
+ * When the list cannot be locked, nothing is freed and the lock error is returned (CS-3357): freeing entries
+ * another thread may use would be worse than leaving the list behind.
+ *
+ * @param list_p the list, set to nullptr on success
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_application_error_list_cleanup(cl_raw_list_t **list_p) {
@@ -102,13 +106,20 @@ int cl_application_error_list_cleanup(cl_raw_list_t **list_p) {
 
    /* delete all entries in list */
    cl::RawListLock list_lock(*list_p);
+   if (!list_lock.ok()) {
+      return list_lock.error();
+   }
 
    /* first delete list_data list */
    if ((*list_p)->list_data != nullptr) {
       cl_raw_list_t *logged_error_list = nullptr;
       logged_error_list = (cl_raw_list_t *) (*list_p)->list_data;
       CL_LOG(CL_LOG_INFO, "cleanup of already logged data list");
-      cl_application_error_list_cleanup(&logged_error_list);
+      if (const int logged_result = cl_application_error_list_cleanup(&logged_error_list);
+          logged_result != CL_RETVAL_OK) {
+         // the inner list is still there and stays attached, nothing else was freed (CS-3357)
+         return logged_result;
+      }
       (*list_p)->list_data = nullptr;
    }
 
@@ -164,6 +175,10 @@ int cl_application_error_list_push_error(cl_raw_list_t *list_p, cl_log_t cl_err_
 
       /* held until the end of this block */
       const cl::RawListLock logged_error_list_lock(logged_error_list, lock_list == 1);
+      if (!logged_error_list_lock.ok()) {
+         // nothing was changed yet (CS-3357)
+         return logged_error_list_lock.error();
+      }
       gettimeofday(&now, nullptr);
 
       al_list_elem = cl_application_error_list_get_first_elem(logged_error_list);
@@ -240,7 +255,7 @@ int cl_application_error_list_push_error(cl_raw_list_t *list_p, cl_log_t cl_err_
       return CL_RETVAL_MALLOC;
    }
 
-   return list_lock.unlock();
+   return list_lock.unlock_with_result(CL_RETVAL_OK);
 }
 
 /** @brief The first error

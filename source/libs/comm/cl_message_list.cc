@@ -99,7 +99,7 @@ int cl_message_list_append_message(cl_raw_list_t *list_p, cl_com_message_t *mess
 
    gettimeofday(&(message->message_insert_time), nullptr);
 
-   return list_lock.unlock();
+   return list_lock.unlock_with_result(CL_RETVAL_OK);
 }
 
 
@@ -136,10 +136,7 @@ int cl_message_list_remove_message(cl_raw_list_t *list_p, cl_com_message_t *mess
       elem = cl_message_list_get_next_elem(elem);
    }
 
-   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-      return unlock_result;
-   }
-   return function_return;
+   return list_lock.unlock_with_result(function_return);
 }
 
 

@@ -94,7 +94,7 @@ int cl_handle_list_append_handle(cl_raw_list_t *list_p, cl_com_handle_t *handle,
       return CL_RETVAL_MALLOC;
    }
 
-   return list_lock.unlock();
+   return list_lock.unlock_with_result(CL_RETVAL_OK);
 }
 
 
@@ -133,12 +133,7 @@ int cl_handle_list_remove_handle(cl_raw_list_t *list_p, cl_com_handle_t *handle,
       elem = cl_handle_list_get_next_elem(elem);
    }
 
-   /* unlock list */
-   if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-      return unlock_result;
-   }
-
-   return ret_val2;
+   return list_lock.unlock_with_result(ret_val2);
 }
 
 
