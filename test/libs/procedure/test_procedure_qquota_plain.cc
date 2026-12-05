@@ -31,9 +31,10 @@
  */
 
 #include <cstdio>
-#include <sstream>
+#include <string>
 #include <string>
 
+#include "uti/ocs_OutputBuffer.h"
 #include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
 
@@ -75,9 +76,9 @@ static bool contains(const std::string &haystack, const std::string &needle) {
 /** @brief Render one resource value through the plain view and return the output. */
 static std::string render(ocs::QQuotaViewPlain &view, const char *resource,
                           CEntry::Type type, uint64_t max, uint64_t used) {
-   std::ostringstream os;
+   ocs::OutputBuffer os;
    view.report_resource_value(os, resource, type, max, used);
-   return os.str();
+   return std::string(os.view());
 }
 
 int main(int /*argc*/, char * /*argv*/[]) {

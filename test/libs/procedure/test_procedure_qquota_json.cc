@@ -39,9 +39,10 @@
 #include <cstdio>
 #include <climits>
 #include <cstdint>
-#include <sstream>
+#include <string>
 #include <string>
 
+#include "uti/ocs_OutputBuffer.h"
 #include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
 
@@ -94,12 +95,12 @@ int main(int /*argc*/, char * /*argv*/[]) {
    printf("\n--- QQUOTA-JSON: same-filter scope value escaping ---\n");
    {
       ocs::QQuotaViewJSON view(parameter);
-      std::ostringstream os;
+      ocs::OutputBuffer os;
       // two scopes under the SAME filter name: the 2nd drives the append branch
       // (the formerly-raw line) which is the actual CS-2338 path
       view.report_limit_string_value(os, "users", "bob", false);
       view.report_limit_string_value(os, "users", crafted, false);
-      const std::string out = os.str();
+      const std::string out = std::string(os.view());
 
       // the crafted value must appear in its fully escaped form ...
       CHECK(id, "QQUOTA-JSON: same-filter crafted value -> escaped",
@@ -112,9 +113,9 @@ int main(int /*argc*/, char * /*argv*/[]) {
    printf("\n--- QQUOTA-JSON: new-filter scope value escaping ---\n");
    {
       ocs::QQuotaViewJSON view(parameter);
-      std::ostringstream os;
+      ocs::OutputBuffer os;
       view.report_limit_string_value(os, "users", crafted, false);
-      const std::string out = os.str();
+      const std::string out = std::string(os.view());
       CHECK(id, "QQUOTA-JSON: new-filter crafted value -> escaped",
             contains(out, escaped)); id++;
       CHECK(id, "QQUOTA-JSON: new-filter crafted value -> no raw breakout",
@@ -125,19 +126,19 @@ int main(int /*argc*/, char * /*argv*/[]) {
    {
       // new-filter branch with NULL must not crash and renders an empty string
       ocs::QQuotaViewJSON view(parameter);
-      std::ostringstream os;
+      ocs::OutputBuffer os;
       view.report_limit_string_value(os, "queues", nullptr, false);
-      const std::string out = os.str();
+      const std::string out = std::string(os.view());
       CHECK(id, "QQUOTA-JSON: new-filter NULL value -> empty string",
             contains(out, "\"name\": \"\"")); id++;
    }
    {
       // same-filter (append) branch with NULL must not crash either
       ocs::QQuotaViewJSON view(parameter);
-      std::ostringstream os;
+      ocs::OutputBuffer os;
       view.report_limit_string_value(os, "queues", "q1", false);
       view.report_limit_string_value(os, "queues", nullptr, false);
-      const std::string out = os.str();
+      const std::string out = std::string(os.view());
       CHECK(id, "QQUOTA-JSON: same-filter NULL value -> empty string",
             contains(out, "\"name\": \"\"")); id++;
    }
@@ -146,9 +147,9 @@ int main(int /*argc*/, char * /*argv*/[]) {
    {
       // NULL rqs_name/rule_name must not crash and render empty strings
       ocs::QQuotaViewJSON view(parameter);
-      std::ostringstream os;
+      ocs::OutputBuffer os;
       view.report_limit_rule_begin(os, nullptr, nullptr);
-      const std::string out = os.str();
+      const std::string out = std::string(os.view());
       CHECK(id, "QQUOTA-JSON: NULL rqs_name -> empty string",
             contains(out, "\"rqs_name\": \"\"")); id++;
       CHECK(id, "QQUOTA-JSON: NULL rule_name -> empty string",
@@ -157,9 +158,9 @@ int main(int /*argc*/, char * /*argv*/[]) {
    {
       // NULL resource name must not crash and renders an empty string
       ocs::QQuotaViewJSON view(parameter);
-      std::ostringstream os;
+      ocs::OutputBuffer os;
       view.report_resource_value(os, nullptr, ocs::CEntry::Type::INT, 5, 0);
-      const std::string out = os.str();
+      const std::string out = std::string(os.view());
       CHECK(id, "QQUOTA-JSON: NULL resource -> empty string",
             contains(out, "\"resource\": \"\"")); id++;
    }

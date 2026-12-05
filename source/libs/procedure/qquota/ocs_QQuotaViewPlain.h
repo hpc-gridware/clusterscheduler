@@ -23,7 +23,7 @@
  * @brief Plain text rendering of `qquota`
  */
 
-#include <sstream>
+#include <string>
 
 #include "ocs_QQuotaParameterClient.h"
 #include "ocs_QQuotaViewBase.h"
@@ -42,7 +42,7 @@ namespace ocs {
     */
    class QQuotaViewPlain : public QQuotaViewBase {
       bool print_header = true;                 ///< Whether the table still needs its header line
-      std::ostringstream filter_stream{};       ///< The filters of the current rule, until the line is written
+      std::string filter_text{};                ///< The filters of the current rule, until the line is written
       bool last_exclude = false;                ///< Whether the previous filter value was an exclusion
       std::string last_name = std::string();    ///< The previous filter's name, to group values of one filter
       bool first_filter_type = true;            ///< Whether no filter has been written for this rule yet
@@ -51,11 +51,12 @@ namespace ocs {
       explicit QQuotaViewPlain(const QQuotaParameter &parameter);
       ~QQuotaViewPlain() override;
 
-      void report_started(std::ostream &os) override;
-      void report_finished(std::ostream &os) override;
-      void report_limit_rule_begin(std::ostream &os, const char* rqs_name, const char *rule_name) override;
-      void report_limit_string_value(std::ostream &os, const char *name, const char *value, bool exclude) override;
-      void report_limit_rule_finished(std::ostream &os) override;
-      void report_resource_value(std::ostream &os, const char *resource, CEntry::Type type, uint64_t max, uint64_t used) override;
+      void report_started(OutputBuffer &out) override;
+      void report_finished(OutputBuffer &out) override;
+      void report_limit_rule_begin(OutputBuffer &out, const char* rqs_name, const char *rule_name) override;
+      void report_limit_string_value(OutputBuffer &out, const char *name, const char *value, bool exclude) override;
+      void report_limit_rule_finished(OutputBuffer &out) override;
+      void report_resource_value(OutputBuffer &out, const char *resource, CEntry::Type type, uint64_t max,
+                                 uint64_t used) override;
    };
 }

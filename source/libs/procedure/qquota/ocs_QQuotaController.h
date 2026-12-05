@@ -23,8 +23,6 @@
  * @brief Controller of `qquota`: runs the request and drives the view
  */
 
-#include <ostream>
-
 #include "tom/ocs_Types.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
@@ -57,22 +55,22 @@ namespace ocs {
          const char* host;      ///< The host, from `-h`
       };
    private:
-      std::ostream &out_;   ///< Where the view writes
+      OutputBuffer &out_;   ///< Where the view writes
    private:
       char *qquota_get_next_filter(stringT filter, const char *cp);
-      void qquota_print_out_rule(std::ostream &os, ocs::tom::ConstElement<ocs::tom::RQS> rqs,
+      void qquota_print_out_rule(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::RQS> rqs,
                                  ocs::tom::ConstElement<ocs::tom::RQR> rule, const char *limit_name,
                                  ocs::CEntry::Type type, uint64_t usage_value, uint64_t limit_value,
                                  qquota_filter_t qfilter, ocs::tom::List<ocs::tom::ST> printed_rules,
                                  QQuotaViewBase &view);
-      void qquota_print_out_filter(std::ostream &os, ocs::tom::ConstElement<ocs::tom::RQRF> filter, const char *name,
+      void qquota_print_out_filter(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::RQRF> filter, const char *name,
                                    const char *value, QQuotaViewBase &view);
    public:
 
-      /** @brief Bind a controller to an output stream
-       * @param out the stream the view will write to
+      /** @brief Bind a controller to an output buffer
+       * @param out the buffer the view will write to
        */
-      explicit QQuotaController(std::ostream &out) : out_(out) {};
+      explicit QQuotaController(OutputBuffer &out) : out_(out) {};
 
       virtual ~QQuotaController();
 

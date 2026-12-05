@@ -22,7 +22,8 @@
  * @brief XML rendering of `qquota`
  */
 
-#include <sstream>
+#include <format>
+#include <string>
 
 #include "uti/sge_rmon_macros.h"
 
@@ -46,61 +47,62 @@ ocs::QQuotaViewXML::~QQuotaViewXML() {
 }
 
 void
-ocs::QQuotaViewXML::report_started(std::ostream &os) {
+ocs::QQuotaViewXML::report_started(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "<?xml version='1.0'?>\n";
-   os << "<qquota_result xmlns=\"https://github.com/hpc-gridware/clusterscheduler/raw/master/source/dist/util/resources/schemas/qquota/qquota.xsd\">\n";
+   out.append("<?xml version='1.0'?>\n");
+   out.append("<qquota_result xmlns=\"https://github.com/hpc-gridware/clusterscheduler/raw/master/source/dist/util/resources/schemas/qquota/qquota.xsd\">\n");
    DRETURN_VOID;
 }
 
 void
-ocs::QQuotaViewXML::report_finished(std::ostream &os) {
+ocs::QQuotaViewXML::report_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "</qquota_result>\n";
+   out.append("</qquota_result>\n");
    DRETURN_VOID;
 }
 
 void
-ocs::QQuotaViewXML::report_limit_rule_begin(std::ostream &os, const char* rqs_name, const char *rule_name) {
+ocs::QQuotaViewXML::report_limit_rule_begin(OutputBuffer &out, const char* rqs_name, const char *rule_name) {
    DENTER(TOP_LAYER);
-   std::ostringstream oss;
-   oss << rqs_name << "/" << rule_name;
-   os << " <qquota_rule name='" << EscapedString(oss.str().c_str()) << "'>\n";
+   const std::string rule = std::format("{}/{}", rqs_name ? rqs_name : "", rule_name ? rule_name : "");
+   out.append(" <qquota_rule name='").append(xml_escaped(rule.c_str())).append("'>\n");
    DRETURN_VOID;
 }
 
 void
-ocs::QQuotaViewXML::report_limit_string_value(std::ostream &os, const char *name, const char *value, const bool exclude) {
+ocs::QQuotaViewXML::report_limit_string_value(OutputBuffer &out, const char *name, const char *value,
+                                              const bool exclude) {
    DENTER(TOP_LAYER);
    if (exclude) {
-      os << "   <x" << EscapedString(name) << ">";
+      out.append("   <x").append(xml_escaped(name)).append(">");
    } else {
-      os << "   <" << EscapedString(name) << ">";
+      out.append("   <").append(xml_escaped(name)).append(">");
    }
-   os << EscapedString(value);
+   out.append(xml_escaped(value));
    if (exclude) {
-      os << "</x" << EscapedString(name) << ">\n";
+      out.append("</x").append(xml_escaped(name)).append(">\n");
    } else {
-      os << "</" << EscapedString(name) << ">\n";
+      out.append("</").append(xml_escaped(name)).append(">\n");
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QQuotaViewXML::report_limit_rule_finished(std::ostream &os) {
+ocs::QQuotaViewXML::report_limit_rule_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << " </qquota_rule>\n";
+   out.append(" </qquota_rule>\n");
    DRETURN_VOID;
 }
 
 void
-ocs::QQuotaViewXML::report_resource_value(std::ostream &os, const char *resource, CEntry::Type /*type*/, uint64_t max, uint64_t used) {
+ocs::QQuotaViewXML::report_resource_value(OutputBuffer &out, const char *resource, CEntry::Type /*type*/, uint64_t max,
+                                          uint64_t used) {
    DENTER(TOP_LAYER);
-   os << "   <limit resource='" << EscapedString(resource) << "' ";
-   os << "limit='" << max << "'";
+   out.append("   <limit resource='").append(xml_escaped(resource)).append("' ");
+   out.append("limit='").format("{}", max).append("'");
 
-   os << " value='" << used << "'";
-   os << "/>\n";
+   out.append(" value='").format("{}", used).append("'");
+   out.append("/>\n");
    DRETURN_VOID;
 }
 

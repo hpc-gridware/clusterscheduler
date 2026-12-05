@@ -22,7 +22,6 @@
  * @brief Controller of `qquota`: runs the request and drives the view
  */
 
-#include <sstream>
 #include "fnmatch.h"
 
 #include "uti/sge_rmon_macros.h"
@@ -93,7 +92,7 @@ ocs::QQuotaController::qquota_get_next_filter(stringT filter, const char *cp) {
  * An expanded filter whose value is known is reported with that value,
  * every other one with its scope and its excluded scope.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param filter the filter, nothing is reported for an empty handle
  * @param name the name of the filter, e.g. `users`
  * @param value the value the rule matched with, or nullptr
@@ -101,7 +100,7 @@ ocs::QQuotaController::qquota_get_next_filter(stringT filter, const char *cp) {
  * @return none
  */
 void
-ocs::QQuotaController::qquota_print_out_filter(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::RQRF> filter,
+ocs::QQuotaController::qquota_print_out_filter(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::RQRF> filter,
                                                const char *name, const char *value, QQuotaViewBase &view) {
    DENTER(TOP_LAYER);
 
@@ -110,13 +109,13 @@ ocs::QQuotaController::qquota_print_out_filter(std::ostream &os, const ocs::tom:
    }
    if (!filter.get<RQRF_expand>() || value == nullptr) {
       for (const auto scope : filter.get<RQRF_scope>()) {
-         view.report_limit_string_value(os, name, scope.get<ST_name>(), false);
+         view.report_limit_string_value(out, name, scope.get<ST_name>(), false);
       }
       for (const auto scope : filter.get<RQRF_xscope>()) {
-         view.report_limit_string_value(os, name, scope.get<ST_name>(), true);
+         view.report_limit_string_value(out, name, scope.get<ST_name>(), true);
       }
    } else {
-      view.report_limit_string_value(os, name, value, false);
+      view.report_limit_string_value(out, name, value, false);
    }
    DRETURN_VOID;
 }
@@ -126,7 +125,7 @@ ocs::QQuotaController::qquota_print_out_filter(std::ostream &os, const ocs::tom:
  * With several values for one filter (`-u user1,user2`) the same row can
  * match more than once; the key of each reported row is remembered.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param rqs the resource quota set of the rule
  * @param rule the rule
  * @param limit_name the limited resource
@@ -139,7 +138,7 @@ ocs::QQuotaController::qquota_print_out_filter(std::ostream &os, const ocs::tom:
  * @return none
  */
 void
-ocs::QQuotaController::qquota_print_out_rule(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::RQS> rqs,
+ocs::QQuotaController::qquota_print_out_rule(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::RQS> rqs,
                                              const ocs::tom::ConstElement<ocs::tom::RQR> rule, const char *limit_name,
                                              const ocs::CEntry::Type type, const uint64_t usage, const uint64_t limit,
                                              const qquota_filter_t qfilter,
@@ -148,29 +147,29 @@ ocs::QQuotaController::qquota_print_out_rule(std::ostream &os, const ocs::tom::C
    DENTER(TOP_LAYER);
 
    // create a unique key
-   std::ostringstream oss_key;
-   oss_key << rqs.get<RQS_name>() << "/" << rule.get<RQR_name>() << "," << limit_name << ","
-           << (qfilter.user? qfilter.user: "") << "," << (qfilter.project? qfilter.project: "") << ","
-           << (qfilter.pe? qfilter.pe: "") << "," << (qfilter.queue? qfilter.queue: "") << ","
-           << (qfilter.host? qfilter.host: "");
+   // the rule set and its rules are named (an unnamed rule got its number), the limit is named
+   const std::string key = std::format("{}/{},{},{},{},{},{},{}", rqs.get<RQS_name>(), rule.get<RQR_name>(), limit_name,
+                                       qfilter.user ? qfilter.user : "", qfilter.project ? qfilter.project : "",
+                                       qfilter.pe ? qfilter.pe : "", qfilter.queue ? qfilter.queue : "",
+                                       qfilter.host ? qfilter.host : "");
 
    // check if output for the key was already done
-   if (printed_rules.find_first<ST_name>(oss_key.str().c_str()) != nullptr) {
+   if (printed_rules.find_first<ST_name>(key.c_str()) != nullptr) {
       DRETURN_VOID;
    }
 
    // remember the key to avoid duplicate output
-   printed_rules.emplace_back<ST_name>(oss_key.str().c_str());
+   printed_rules.emplace_back<ST_name>(key.c_str());
 
    // make the output
-   view.report_limit_rule_begin(os, rqs.get<RQS_name>(), rule.get<RQR_name>());
-   view.report_resource_value(os, limit_name, type, limit, usage);
-   qquota_print_out_filter(os, rule.get<RQR_filter_users>(), "users", qfilter.user, view);
-   qquota_print_out_filter(os, rule.get<RQR_filter_projects>(), "projects", qfilter.project, view);
-   qquota_print_out_filter(os, rule.get<RQR_filter_pes>(), "pes", qfilter.pe, view);
-   qquota_print_out_filter(os, rule.get<RQR_filter_queues>(), "queues", qfilter.queue, view);
-   qquota_print_out_filter(os, rule.get<RQR_filter_hosts>(), "hosts", qfilter.host, view);
-   view.report_limit_rule_finished(os);
+   view.report_limit_rule_begin(out, rqs.get<RQS_name>(), rule.get<RQR_name>());
+   view.report_resource_value(out, limit_name, type, limit, usage);
+   qquota_print_out_filter(out, rule.get<RQR_filter_users>(), "users", qfilter.user, view);
+   qquota_print_out_filter(out, rule.get<RQR_filter_projects>(), "projects", qfilter.project, view);
+   qquota_print_out_filter(out, rule.get<RQR_filter_pes>(), "pes", qfilter.pe, view);
+   qquota_print_out_filter(out, rule.get<RQR_filter_queues>(), "queues", qfilter.queue, view);
+   qquota_print_out_filter(out, rule.get<RQR_filter_hosts>(), "hosts", qfilter.host, view);
+   view.report_limit_rule_finished(out);
 
    DRETURN_VOID;
 }
@@ -184,8 +183,6 @@ ocs::QQuotaController::qquota_print_out_rule(std::ostream &os, const ocs::tom::C
 void ocs::QQuotaController::process_request(QQuotaParameter &parameter, QQuotaModelBase &model, QQuotaViewBase &view) {
    DENTER(TOP_LAYER);
 
-   std::ostringstream oss;
-
    qquota_filter_t qquota_filter = { "*", "*", "*", "*", "*" };
 
    /* If no user is requested on command line we set the current user as default */
@@ -197,7 +194,7 @@ void ocs::QQuotaController::process_request(QQuotaParameter &parameter, QQuotaMo
    const auto global_host =
       ocs::tom::ConstElement<ocs::tom::EH>::from_typed(host_list_locate(model.get_exec_host_list(), SGE_GLOBAL_NAME));
 
-   view.report_started(oss);
+   view.report_started(out_);
 
    for (const auto rqs : model.get_rqs_list()) {
       int rule_count = 1;
@@ -389,7 +386,7 @@ void ocs::QQuotaController::process_request(QQuotaParameter &parameter, QQuotaMo
                                     qf.pe = pe;
                                     qf.queue = queue;
                                     qf.host = host;
-                                    qquota_print_out_rule(oss, rqs, rule, limit_name, centry_type, value_value,
+                                    qquota_print_out_rule(out_, rqs, rule, limit_name, centry_type, value_value,
                                                           limit_value, qf, *printed_rules, view);
 
                                     sge_dstring_free(&limit_str);
@@ -414,7 +411,7 @@ void ocs::QQuotaController::process_request(QQuotaParameter &parameter, QQuotaMo
                                      parse_ulong_val(&dval, nullptr, centry_type, value_str, nullptr, 0)) {
                                     limit_value = static_cast<uint64_t>(dval);
                                  }
-                                 qquota_print_out_rule(oss, rqs, rule, limit_name,
+                                 qquota_print_out_rule(out_, rqs, rule, limit_name,
                                                        centry_type, 0, limit_value, qf, *printed_rules, view);
 
                               }
@@ -429,10 +426,7 @@ void ocs::QQuotaController::process_request(QQuotaParameter &parameter, QQuotaMo
       }
    }
 
-   view.report_finished(oss);
-
-   // show the full output
-   view.show(out_, oss.str().c_str());
+   view.report_finished(out_);
 
    DRETURN_VOID;
 }

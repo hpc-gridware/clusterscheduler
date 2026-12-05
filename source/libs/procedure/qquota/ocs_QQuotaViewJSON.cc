@@ -32,6 +32,7 @@
 
 /** @brief Build the JSON view
  * @param parameter the call's parameters
+ * @return none
  */
 ocs::QQuotaViewJSON::QQuotaViewJSON(const QQuotaParameter &parameter) : QQuotaViewBase(parameter) {
 }
@@ -39,34 +40,35 @@ ocs::QQuotaViewJSON::QQuotaViewJSON(const QQuotaParameter &parameter) : QQuotaVi
 ocs::QQuotaViewJSON::~QQuotaViewJSON() = default;
 
 void
-ocs::QQuotaViewJSON::report_started(std::ostream &os) {
+ocs::QQuotaViewJSON::report_started(OutputBuffer &out) {
    // start
-   os << std::string(indent * 3, ' ') << "{\n";
+   out.indent(indent).append("{\n");
    indent++;
 
    // header
-   os << std::string(indent * 3, ' ') << "\"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n";
-   os << std::string(indent * 3, ' ') << "\"$id\": \"https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-qquota-root.schema.json\",\n";
+   out.indent(indent).append("\"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n");
+   out.indent(indent)
+      .append("\"$id\": \"https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-qquota-root.schema.json\",\n");
 
    // start of quota usage array
-   os << std::string(indent * 3, ' ') << "\"quota_usage\": [\n";
+   out.indent(indent).append("\"quota_usage\": [\n");
    indent++;
 }
 
 void
-ocs::QQuotaViewJSON::report_finished(std::ostream &os) {
+ocs::QQuotaViewJSON::report_finished(OutputBuffer &out) {
    // terminate last rule if there was one
    if (!first_rule) {
-      os << "\n";
+      out.append("\n");
    }
 
    // end of quota array
    indent--;
-   os << std::string(indent * 3, ' ') << "]\n";
+   out.indent(indent).append("]\n");
 
    // end of json output
    indent--;
-   os << std::string(indent * 3, ' ') << "}\n";
+   out.indent(indent).append("}\n");
 }
 
 /** @brief Begin a JSON rule object, emitting the RQS and rule names.
@@ -75,37 +77,38 @@ ocs::QQuotaViewJSON::report_finished(std::ostream &os) {
  * (escapes and quotes the value, CWE-116). NULL is rendered as an empty string
  * to avoid constructing std::string(nullptr) (CS-2338).
  *
- * @param os         output stream to write the JSON fragment to
+ * @param out        buffer to write to
  * @param rqs_name   resource-quota-set name (RQS_name); server-supplied, may be NULL
  * @param rule_name  rule name (RQR_name); server-supplied, may be NULL
+ * @return none
  */
 void
-ocs::QQuotaViewJSON::report_limit_rule_begin(std::ostream &os, const char *rqs_name, const char *rule_name) {
+ocs::QQuotaViewJSON::report_limit_rule_begin(OutputBuffer &out, const char *rqs_name, const char *rule_name) {
    // terminate last rule  if there was one
    if (!first_rule) {
-      os << ",\n";
+      out.append(",\n");
    } else {
       first_rule = false;
    }
 
    // start of rule
-   os << std::string(indent * 3, ' ') << "{\n";
+   out.indent(indent).append("{\n");
    indent++;
 
    // rule attributes
-   os << std::string(indent * 3, ' ') << "\"rqs_name\": " << raw2quotedJSON(rqs_name) << ",\n";
-   os << std::string(indent * 3, ' ') << "\"rule_name\": " << raw2quotedJSON(rule_name);
+   out.indent(indent).append("\"rqs_name\": ").append(raw2quotedJSON(rqs_name)).append(",\n");
+   out.indent(indent).append("\"rule_name\": ").append(raw2quotedJSON(rule_name));
 }
 
 void
-ocs::QQuotaViewJSON::report_limit_rule_finished(std::ostream &os) {
+ocs::QQuotaViewJSON::report_limit_rule_finished(OutputBuffer &out) {
    // terminate still open filter
    if (!last_filter_name.empty()) {
-      os << "\n";
+      out.append("\n");
       indent--;
-      os << std::string(indent * 3, ' ') << "]\n";
+      out.indent(indent).append("]\n");
       indent--;
-      os << std::string(indent * 3, ' ') << "}";
+      out.indent(indent).append("}");
    }
    last_filter_name.clear();
 }
@@ -118,40 +121,42 @@ ocs::QQuotaViewJSON::report_limit_rule_finished(std::ostream &os) {
  * of the JSON string (CWE-116, CS-2338). A NULL value renders as an empty
  * string. Both the same-filter (append) and new-filter branches escape identically.
  *
- * @param os           output stream to write the JSON fragment to
+ * @param out        buffer to write to
  * @param filter_name  filter keyword (e.g. "users"); fixed literal, not user data
  * @param value        scope name to emit; server-supplied, may be NULL
  * @param exclude      true for an xscope (excluded) entry, false otherwise
+ * @return none
  */
 void
-ocs::QQuotaViewJSON::report_limit_string_value(std::ostream &os, const char *filter_name, const char *value, const bool exclude) {
+ocs::QQuotaViewJSON::report_limit_string_value(OutputBuffer &out, const char *filter_name, const char *value,
+                                               const bool exclude) {
 
    if (last_filter_name == filter_name) {
       // if we have the same filer as previously, then just append the name to the array
-      os << ",\n";
-      os << std::string(indent * 3, ' ') << "{\n";
+      out.append(",\n");
+      out.indent(indent).append("{\n");
       indent++;
-      os << std::string(indent * 3, ' ') << "\"exclude\": " << (exclude ? "true" : "false") << ",\n";
-      os << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(value) << "\n";
+      out.indent(indent).append("\"exclude\": ").append(exclude ? "true" : "false").append(",\n");
+      out.indent(indent).append("\"name\": ").append(raw2quotedJSON(value)).append("\n");
       indent--;
-      os << std::string(indent * 3, ' ') << "}";
+      out.indent(indent).append("}");
    } else {
       // new filter then close the last one if we had one
       if (!last_filter_name.empty()) {
-         os << "\n";
+         out.append("\n");
          indent--;
-         os << std::string(indent * 3, ' ') << "]";
+         out.indent(indent).append("]");
 
       }
-      os << ",\n";
-      os << std::string(indent * 3, ' ') << "\"" << filter_name << "\": [\n";
+      out.append(",\n");
+      out.indent(indent).append("\"").append(filter_name).append("\": [\n");
       indent++;
-      os << std::string(indent * 3, ' ') << "{\n";
+      out.indent(indent).append("{\n");
       indent++;
-      os << std::string(indent * 3, ' ') << "\"exclude\": " << (exclude ? "true" : "false") << ",\n";
-      os << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(value) << "\n";
+      out.indent(indent).append("\"exclude\": ").append(exclude ? "true" : "false").append(",\n");
+      out.indent(indent).append("\"name\": ").append(raw2quotedJSON(value)).append("\n");
       indent--;
-      os << std::string(indent * 3, ' ') << "}";
+      out.indent(indent).append("}");
    }
    last_filter_name = filter_name;
 }
@@ -162,21 +167,23 @@ ocs::QQuotaViewJSON::report_limit_string_value(std::ostream &os, const char *fil
  * (escapes and quotes the value, CWE-116). NULL is rendered as an empty string
  * to avoid constructing std::string(nullptr) (CS-2338).
  *
- * @param os        output stream to write the JSON fragment to
+ * @param out        buffer to write to
  * @param resource  resource name; server-supplied, may be NULL
  * @param type      the resource's type; not used by this format
  * @param max       configured limit value
  * @param used      current usage; 0 means omit (e.g. static non-consumable limits)
+ * @return none
  */
 void
-ocs::QQuotaViewJSON::report_resource_value(std::ostream &os, const char* resource, CEntry::Type /*type*/, const uint64_t max, const uint64_t used) {
+ocs::QQuotaViewJSON::report_resource_value(OutputBuffer &out, const char* resource, CEntry::Type /*type*/,
+                                           const uint64_t max, const uint64_t used) {
    // show the resource and the max limit.
    // `used` is optional. not available for static limits (non-consumables)
-   os << ",\n";
-   os << std::string(indent * 3, ' ') << "\"resource\": " << raw2quotedJSON(resource) << ",\n";
+   out.append(",\n");
+   out.indent(indent).append("\"resource\": ").append(raw2quotedJSON(resource)).append(",\n");
    if (used != 0) {
-      os << std::string(indent * 3, ' ') << "\"used\": " << used << ",\n";
+      out.indent(indent).append("\"used\": ").format("{}", used).append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"max\": " << max;
+   out.indent(indent).append("\"max\": ").format("{}", max);
 }
 

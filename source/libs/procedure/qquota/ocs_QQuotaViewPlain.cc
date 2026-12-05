@@ -23,7 +23,6 @@
  */
 
 #include <format>
-#include <sstream>
 
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_dstring.h"
@@ -47,36 +46,35 @@ ocs::QQuotaViewPlain::QQuotaViewPlain(const QQuotaParameter &parameter) : QQuota
 ocs::QQuotaViewPlain::~QQuotaViewPlain() = default;
 
 void
-ocs::QQuotaViewPlain::report_started(std::ostream &os) {
+ocs::QQuotaViewPlain::report_started(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 void
-ocs::QQuotaViewPlain::report_finished(std::ostream &os) {
+ocs::QQuotaViewPlain::report_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 void
-ocs::QQuotaViewPlain::report_limit_rule_begin(std::ostream &os, const char *rqs_name, const char *rule_name) {
+ocs::QQuotaViewPlain::report_limit_rule_begin(OutputBuffer &out, const char *rqs_name, const char *rule_name) {
    DENTER(TOP_LAYER);
    if (print_header) {
       print_header = false;
-      os << std::format("{:<20.20} ", ocs::ascii_width(MSG_HEADER_RULE))
-         << std::format("{:<20.20} ", ocs::ascii_width(MSG_HEADER_LIMIT))
-         << MSG_HEADER_FILTER << "\n";
-      os << std::string(80, '-') << "\n";
+      out.format("{:<20.20} ", ocs::ascii_width(MSG_HEADER_RULE))
+         .format("{:<20.20} ", ocs::ascii_width(MSG_HEADER_LIMIT)).append(MSG_HEADER_FILTER).append("\n");
+      out.append(80, '-').append("\n");
    }
 
-   std::ostringstream oss;
-   oss << rqs_name << "/" << rule_name;
-   os << std::format("{:<20.20} ", ocs::ascii_width(oss.str()));
+   const std::string rule = std::format("{}/{}", rqs_name ? rqs_name : "", rule_name ? rule_name : "");
+   out.format("{:<20.20} ", ocs::ascii_width(rule));
    DRETURN_VOID;
 }
 
 void
-ocs::QQuotaViewPlain::report_limit_string_value(std::ostream &os, const char *name, const char *value, const bool exclude) {
+ocs::QQuotaViewPlain::report_limit_string_value(OutputBuffer &out, const char *name, const char *value,
+                                                const bool exclude) {
    DENTER(TOP_LAYER);
    if (last_name != name) {
       filter_type_changed = true;
@@ -85,13 +83,17 @@ ocs::QQuotaViewPlain::report_limit_string_value(std::ostream &os, const char *na
       if (first_filter_type) {
          first_filter_type = false;
       } else {
-         filter_stream << " ";
+         filter_text += ' ';
       }
-      filter_stream << name << " ";
-      filter_stream << (exclude ? "!" : "") << value;
+      filter_text += name;
+      filter_text += ' ';
+      filter_text += exclude ? "!" : "";
+      filter_text += value != nullptr ? value : "";
       filter_type_changed = false;
    } else {
-      filter_stream << "," << (exclude ? "!" : "") << value;
+      filter_text += ',';
+      filter_text += exclude ? "!" : "";
+      filter_text += value != nullptr ? value : "";
    }
    last_exclude = exclude;
    last_name = name;
@@ -99,46 +101,47 @@ ocs::QQuotaViewPlain::report_limit_string_value(std::ostream &os, const char *na
 }
 
 void
-ocs::QQuotaViewPlain::report_limit_rule_finished(std::ostream &os) {
+ocs::QQuotaViewPlain::report_limit_rule_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   if (filter_stream.str().empty()) {
-      os << "-";
+   if (filter_text.empty()) {
+      out.append("-");
    } else {
-      os << filter_stream.str();
-      filter_stream.str("");
+      out.append(filter_text);
+      filter_text.clear();
       last_name = "";
       first_filter_type = true;
    }
-   os << "\n";
+   out.append("\n");
    DRETURN_VOID;
 }
 
 void
-ocs::QQuotaViewPlain::report_resource_value(std::ostream &os, const char *resource, CEntry::Type type, uint64_t max, uint64_t used) {
+ocs::QQuotaViewPlain::report_resource_value(OutputBuffer &out, const char *resource, CEntry::Type type, uint64_t max,
+                                            uint64_t used) {
    DENTER(TOP_LAYER);
    // Format memory and time values human-readably by attribute type (e.g. memory ->
    // "4.000G", time -> "01:00:00"); everything else is a whole uint64, printed as a plain
    // integer - NOT via double_print_to_dstring()'s "%f", which would render slots=10 as
    // "10.000000". Do not truncate the field (the previous "{:<20.20}" cut a large value
    // like 4294967296 to "42949672", making a 4 GiB limit look like ~43 million) (CS-2348).
-   auto value_to_dstring = [type](uint64_t v, dstring *out) {
+   auto value_to_dstring = [type](uint64_t v, dstring *target) {
       if (type == CEntry::Type::MEM || type == CEntry::Type::TIME) {
-         double_print_to_dstring(static_cast<double>(v), out, type);
+         double_print_to_dstring(static_cast<double>(v), target, type);
       } else {
-         sge_dstring_sprintf(out, sge_u64, v);
+         sge_dstring_sprintf(target, sge_u64, v);
       }
    };
    DSTRING_STATIC(max_str, 64);
    value_to_dstring(max, &max_str);
-   std::ostringstream oss;
+   std::string text;
    if (used == 0) {
-      oss << resource << "=" << sge_dstring_get_string(&max_str);
+      text = std::format("{}={}", resource, sge_dstring_get_string(&max_str));
    } else {
       DSTRING_STATIC(used_str, 64);
       value_to_dstring(used, &used_str);
-      oss << resource << "=" << sge_dstring_get_string(&used_str) << "/" << sge_dstring_get_string(&max_str);
+      text = std::format("{}={}/{}", resource, sge_dstring_get_string(&used_str), sge_dstring_get_string(&max_str));
    }
-   os << std::format("{:<20} ", ocs::ascii_width(oss.str()));
+   out.format("{:<20} ", ocs::ascii_width(text));
    DRETURN_VOID;
 }
 
