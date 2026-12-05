@@ -178,13 +178,19 @@ static void sge_htable_resize(htable ht, int grow) {
  *                               hash_func_uint32_t, hash_compare_uint32_t);
  * @endcode
  *
+ * All four callbacks are required. There is no default for any of them: every
+ * dup function allocates, so a release function that did nothing would leak
+ * every key, and the table calls the others unconditionally. A missing one is
+ * a programming error and is reported here, at the call that made it, rather
+ * than as a call through `nullptr` at the first delete or lookup.
+ *
  * @param size log2 of the initial number of slots, so the table starts with
  *             `2^size` of them and grows by itself as entries are added;
  *             from 0 to 30, a larger value cannot be shifted in an `int`
- * @param dup_func copies a key, see @ref uti_htable_dup
- * @param release_func deletes a key copied by @p dup_func, see @ref uti_htable_release
- * @param hash_func hashes a key, see @ref uti_htable_hash
- * @param compare_func compares two keys, see @ref uti_htable_compare
+ * @param dup_func copies a key, see @ref uti_htable_dup; not nullptr
+ * @param release_func deletes a key copied by @p dup_func, see @ref uti_htable_release; not nullptr
+ * @param hash_func hashes a key, see @ref uti_htable_hash; not nullptr
+ * @param compare_func compares two keys, see @ref uti_htable_compare; not nullptr
  * @return the new hash table, to be released with #sge_htable_destroy
  */
 htable sge_htable_create(const int size,
@@ -193,6 +199,10 @@ htable sge_htable_create(const int size,
                          int (*hash_func)(const void *),
                          int (*compare_func)(const void *, const void *)) {
    SGE_ASSERT(size >= 0 && size < std::numeric_limits<int>::digits);
+   SGE_ASSERT(dup_func != nullptr);
+   SGE_ASSERT(release_func != nullptr);
+   SGE_ASSERT(hash_func != nullptr);
+   SGE_ASSERT(compare_func != nullptr);
 
    auto ht = ocs::uti::create<htable_rec>();
 
