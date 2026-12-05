@@ -58,6 +58,7 @@
 #  include <sys/ioctl.h>
 #endif
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_io.h"
 #include "uti/sge_pty.h"
 #include "uti/sge_rmon_macros.h"
@@ -662,9 +663,10 @@ void *tty_to_commlib(void *t_conf) {
       int local_x11_fds[X11_MAX_CONNS];
       int fd_max = std::max(STDIN_FILENO, g_wakeup_pipe[0]);
       if (g_forward_x11) {
-         pthread_mutex_lock(&g_x11_mutex);
-         memcpy(local_x11_fds, g_x11_fds, sizeof(local_x11_fds));
-         pthread_mutex_unlock(&g_x11_mutex);
+         {
+            ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
+            memcpy(local_x11_fds, g_x11_fds, sizeof(local_x11_fds));
+         }
          for (int xi = 0; xi < X11_MAX_CONNS; xi++) {
             if (local_x11_fds[xi] >= 0) {
                FD_SET(local_x11_fds[xi], &read_fds);
@@ -855,10 +857,9 @@ void *tty_to_commlib(void *t_conf) {
                      x11_buf[1] = static_cast<char>(xi & 0xFF);
                      comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
                                         (unsigned char *)x11_buf, 2, X11_CLOSE_MSG, &err_msg);
-                     pthread_mutex_lock(&g_x11_mutex);
+                     ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
                      close(g_x11_fds[xi]);
                      g_x11_fds[xi] = -1;
-                     pthread_mutex_unlock(&g_x11_mutex);
                   } else {
                      // relay X11 data to shepherd
                      x11_buf[0] = static_cast<char>((xi >> 8) & 0xFF);
@@ -1090,12 +1091,13 @@ void *commlib_to_tty(void *t_conf) {
                                      (unsigned char *)close_buf, 2, X11_CLOSE_MSG, &err_msg);
                   break;
                }
-               pthread_mutex_lock(&g_x11_mutex);
-               if (g_x11_fds[conn_id] >= 0) {
-                  close(g_x11_fds[conn_id]);
+               {
+                  ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
+                  if (g_x11_fds[conn_id] >= 0) {
+                     close(g_x11_fds[conn_id]);
+                  }
+                  g_x11_fds[conn_id] = x11_fd;
                }
-               g_x11_fds[conn_id] = x11_fd;
-               pthread_mutex_unlock(&g_x11_mutex);
                // Wake up tty_to_commlib so it picks up the new fd in its select loop.
                wakeup_tty_to_commlib_thread("commlib_to_tty X11_OPEN");
                break;
@@ -1112,9 +1114,11 @@ void *commlib_to_tty(void *t_conf) {
                   DPRINTF("commlib_to_tty: X11_DATA_MSG conn_id %d out of range\n", conn_id);
                   break;
                }
-               pthread_mutex_lock(&g_x11_mutex);
-               int fd = g_x11_fds[conn_id];
-               pthread_mutex_unlock(&g_x11_mutex);
+               int fd;
+               {
+                  ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
+                  fd = g_x11_fds[conn_id];
+               }
                if (fd >= 0) {
                   int data_len = static_cast<int>(recv_mess.cl_message->message_length) - 3;
                   DPRINTF("commlib_to_tty: X11_DATA_MSG conn_id %d, %d bytes\n", conn_id, data_len);
@@ -1135,12 +1139,13 @@ void *commlib_to_tty(void *t_conf) {
                   break;
                }
                DPRINTF("commlib_to_tty: X11_CLOSE_MSG conn_id %d\n", conn_id);
-               pthread_mutex_lock(&g_x11_mutex);
-               if (g_x11_fds[conn_id] >= 0) {
-                  close(g_x11_fds[conn_id]);
-                  g_x11_fds[conn_id] = -1;
+               {
+                  ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
+                  if (g_x11_fds[conn_id] >= 0) {
+                     close(g_x11_fds[conn_id]);
+                     g_x11_fds[conn_id] = -1;
+                  }
                }
-               pthread_mutex_unlock(&g_x11_mutex);
                break;
             }
             case KEEPALIVE_ACK_MSG:
@@ -1450,14 +1455,13 @@ cleanup:
 
    // Close any still-open X11 server connections.
    if (g_forward_x11) {
-      pthread_mutex_lock(&g_x11_mutex);
+      ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
       for (int i = 0; i < X11_MAX_CONNS; i++) {
          if (g_x11_fds[i] >= 0) {
             close(g_x11_fds[i]);
             g_x11_fds[i] = -1;
          }
       }
-      pthread_mutex_unlock(&g_x11_mutex);
    }
 
    thread_cleanup_lib(&thread_lib_handle);

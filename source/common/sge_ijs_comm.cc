@@ -50,6 +50,7 @@
 #endif
 
 #include "uti/config_file.h"
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_arch.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
@@ -64,6 +65,7 @@
 #include "comm/cl_data_types.h"
 #include "comm/cl_commlib.h"
 #include "comm/cl_endpoint_list.h"
+#include "comm/lists/cl_raw_list_lock.h"
 #include "comm/lists/msg_commlistslib.h"
 
 #include "sge_ijs_comm.h"
@@ -162,8 +164,7 @@ static void ijs_general_communication_error(
       DRETURN_VOID;
    }
 
-   sge_mutex_lock("ijs_general_communication_error_mutex",
-                  __func__, __LINE__, &ijs_general_communication_error_mutex);
+   ocs::uti::ScopedMutex guard("ijs_general_communication_error_mutex", &ijs_general_communication_error_mutex);
 
    /* save the communication error to react later */
    ijs_communication_error.com_error = commlib_error->cl_error;
@@ -264,8 +265,7 @@ static void ijs_general_communication_error(
             break;
       }
    }
-   sge_mutex_unlock("ijs_general_communication_error_mutex",
-                    __func__, __LINE__, &ijs_general_communication_error_mutex);
+   guard.unlock();
    DRETURN_VOID;
 }
 
@@ -282,11 +282,8 @@ static void ijs_general_communication_error(
  * @param[in] suppress true to suppress bind errors, false to restore normal logging
  */
 void comm_set_suppress_bind_errors(bool suppress) {
-   sge_mutex_lock("ijs_general_communication_error_mutex",
-                  __func__, __LINE__, &ijs_general_communication_error_mutex);
+   ocs::uti::ScopedMutex guard("ijs_general_communication_error_mutex", &ijs_general_communication_error_mutex);
    ijs_suppress_bind_errors = suppress;
-   sge_mutex_unlock("ijs_general_communication_error_mutex",
-                    __func__, __LINE__, &ijs_general_communication_error_mutex);
 }
 
 /**
@@ -299,13 +296,10 @@ void comm_set_suppress_bind_errors(bool suppress) {
  * markers are left untouched (they are sticky by design).
  */
 void comm_reset_application_error() {
-   sge_mutex_lock("ijs_general_communication_error_mutex",
-                  __func__, __LINE__, &ijs_general_communication_error_mutex);
+   ocs::uti::ScopedMutex guard("ijs_general_communication_error_mutex", &ijs_general_communication_error_mutex);
    ijs_communication_error.com_error = CL_RETVAL_OK;
    ijs_communication_error.com_was_error = false;
    ijs_communication_error.com_last_error = CL_RETVAL_OK;
-   sge_mutex_unlock("ijs_general_communication_error_mutex",
-                    __func__, __LINE__, &ijs_general_communication_error_mutex);
 }
 
 /** @brief Report a communication error the commlib callback recorded earlier
@@ -324,8 +318,7 @@ int comm_get_application_error(dstring *err_msg) {
 
    int ret = COMM_RETVAL_OK;
 
-   sge_mutex_lock("ijs_general_communication_error_mutex",
-                    __func__, __LINE__, &ijs_general_communication_error_mutex);
+   ocs::uti::ScopedMutex guard("ijs_general_communication_error_mutex", &ijs_general_communication_error_mutex);
 
    if (ijs_communication_error.com_endpoint_not_unique) {
       sge_dstring_sprintf(err_msg, "%s", MSG_CL_RETVAL_ENDPOINT_NOT_UNIQUE);
@@ -337,8 +330,7 @@ int comm_get_application_error(dstring *err_msg) {
       DPRINTF("%s", sge_dstring_get_string(err_msg));
       ret = COMM_ACCESS_DENIED;
    }
-   sge_mutex_unlock("ijs_general_communication_error_mutex",
-                    __func__, __LINE__, &ijs_general_communication_error_mutex);
+   guard.unlock();
    DRETURN(ret);
 }
 
@@ -355,14 +347,14 @@ int my_log_list_flush_list(cl_raw_list_t* list_p) {
    cl_log_list_elem_t *elem = nullptr;
    FILE               *fp = nullptr;
    struct timeval     now;
-   int                ret_val;
 
    if (list_p == nullptr) {
       return CL_RETVAL_LOG_NO_LOGLIST;
    }
 
-   if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
+   cl::RawListLock lock(list_p);
+   if (!lock.ok()) {
+      return lock.error();
    }
 
    if ((fp = fopen("cl_log.txt", "a")) == nullptr) {
@@ -396,7 +388,7 @@ int my_log_list_flush_list(cl_raw_list_t* list_p) {
    }
 
    fclose(fp);
-   return cl_raw_list_unlock(list_p);
+   return lock.unlock();
 }
 
 /**
@@ -912,9 +904,11 @@ int comm_get_connection_count(const COMM_HANDLE *handle, dstring *err_msg) {
    int                        ret_val = 1;
    cl_connection_list_elem_t* elem    = nullptr;
 
-   ret = cl_raw_list_lock(handle->connection_list);
-   if (ret != CL_RETVAL_OK) {
-      sge_dstring_sprintf(err_msg, "comm_get_connection_count(): can't lock connection_list: %s", cl_get_error_text(ret));
+   cl::RawListLock lock(handle->connection_list);
+   if (!lock.ok()) {
+      ret = lock.error();
+      sge_dstring_sprintf(err_msg, "comm_get_connection_count(): can't lock connection_list: %s",
+                          cl_get_error_text(ret));
       DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
       ret_val = -COMM_CANT_LOCK_CONNECTION_LIST;
    } else {
@@ -922,9 +916,10 @@ int comm_get_connection_count(const COMM_HANDLE *handle, dstring *err_msg) {
       if (elem == nullptr) {
          ret_val = 0;
       }
-      ret = cl_raw_list_unlock(handle->connection_list);
+      ret = lock.unlock();
       if (ret != CL_RETVAL_OK) {
-         sge_dstring_sprintf(err_msg, "comm_get_connection_count(): can't unlock connection_list: %s", cl_get_error_text(ret));
+         sge_dstring_sprintf(err_msg, "comm_get_connection_count(): can't unlock connection_list: %s",
+                             cl_get_error_text(ret));
          DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
          ret_val = -COMM_CANT_UNLOCK_CONNECTION_LIST;
       }
