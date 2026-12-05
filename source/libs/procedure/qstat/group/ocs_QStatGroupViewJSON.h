@@ -40,8 +40,9 @@ namespace ocs {
       explicit QStatGroupViewJSON(const ProcedureParameter &parameter) : QStatGroupViewBase(parameter) {};
       ~QStatGroupViewJSON() override = default;
 
-      void report_started(std::ostream &os, QStatParameter &parameter) override;
-      void report_finished(std::ostream &os, QStatParameter &parameter) override;
-      void report_cqueue(std::ostream &os, const char* qname, Summary *cqueue_summary, QStatParameter &parameter) override;
+      void report_started(OutputBuffer &out, QStatParameter &parameter) override;
+      void report_finished(OutputBuffer &out, QStatParameter &parameter) override;
+      void report_cqueue(OutputBuffer &out, const char* qname, Summary *cqueue_summary,
+                         QStatParameter &parameter) override;
    };
 }

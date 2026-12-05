@@ -23,8 +23,6 @@
  * @brief XML rendering of `qstat -g c`
  */
 
-#include <ostream>
-
 #include "tom/ocs_List.h"
 #include "sgeobj/tom/ocs_tom_XMLE.h"
 
@@ -47,8 +45,9 @@ namespace ocs {
       explicit QStatGroupViewXML(const ProcedureParameter &parameter) : QStatGroupViewBase(parameter) {};
       ~QStatGroupViewXML() override = default;
 
-      void report_started(std::ostream &os, QStatParameter &parameter) override;
-      void report_finished(std::ostream &os, QStatParameter &parameter) override;
-      void report_cqueue(std::ostream &os, const char* qname, Summary *cqueue_summary, QStatParameter &parameter) override;
+      void report_started(OutputBuffer &out, QStatParameter &parameter) override;
+      void report_finished(OutputBuffer &out, QStatParameter &parameter) override;
+      void report_cqueue(OutputBuffer &out, const char* qname, Summary *cqueue_summary,
+                         QStatParameter &parameter) override;
    };
 }

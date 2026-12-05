@@ -24,7 +24,7 @@
 
 #include "uti/sge_rmon_macros.h"
 
-#include <sgeobj/ocs_EscapedString.h>
+#include "sgeobj/ocs_EscapedString.h"
 
 #include "qstat/select/ocs_QStatSelectViewXML.h"
 
@@ -37,23 +37,23 @@ ocs::QStatSelectViewXML::QStatSelectViewXML(const QStatParameter &parameter) : Q
 }
 
 void
-ocs::QStatSelectViewXML::report_started(std::ostream &os) {
+ocs::QStatSelectViewXML::report_started(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "<qselect>\n";
+   out.append("<qselect>\n");
    DRETURN_VOID;
 }
 
 void
-ocs::QStatSelectViewXML::report_finished(std::ostream &os) {
+ocs::QStatSelectViewXML::report_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "</qselect>\n";
+   out.append("</qselect>\n");
    DRETURN_VOID;
 }
 
 void
-ocs::QStatSelectViewXML::report_queue(std::ostream &os, const char* qname) {
+ocs::QStatSelectViewXML::report_queue(OutputBuffer &out, const char* qname) {
    DENTER(TOP_LAYER);
-   os << "   " << "<queue>" << EscapedString(qname) << "</queue>\n";
+   out.append("   <queue>").append(xml_escaped(qname)).append("</queue>\n");
    DRETURN_VOID;
 }
 

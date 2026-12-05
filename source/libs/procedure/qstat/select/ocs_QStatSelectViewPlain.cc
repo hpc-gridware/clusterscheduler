@@ -22,8 +22,6 @@
  * @brief Plain text rendering of `qselect`
  */
 
-#include <sstream>
-
 #include "uti/sge_rmon_macros.h"
 
 #include "qstat/select/ocs_QStatSelectViewPlain.h"
@@ -37,20 +35,20 @@ ocs::QStatSelectViewPlain::QStatSelectViewPlain(const QStatParameter &parameter)
 }
 
 void
-ocs::QStatSelectViewPlain::report_started(std::ostream &os) {
+ocs::QStatSelectViewPlain::report_started(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 void
-ocs::QStatSelectViewPlain::report_finished(std::ostream &os) {
+ocs::QStatSelectViewPlain::report_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 void
-ocs::QStatSelectViewPlain::report_queue(std::ostream &os, const char* qname) {
+ocs::QStatSelectViewPlain::report_queue(OutputBuffer &out, const char* qname) {
    DENTER(TOP_LAYER);
-   os << qname << std::endl;
+   out.append(qname).append('\n');
    DRETURN_VOID;
 }

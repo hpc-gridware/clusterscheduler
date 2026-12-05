@@ -37,8 +37,8 @@ namespace ocs {
 
       ~QStatSelectViewXML() override = default;
 
-      void report_started(std::ostream &os) override;
-      void report_finished(std::ostream &os) override;
-      void report_queue(std::ostream &os, const char* qname) override;
+      void report_started(OutputBuffer &out) override;
+      void report_finished(OutputBuffer &out) override;
+      void report_queue(OutputBuffer &out, const char* qname) override;
    };
 }

@@ -23,7 +23,6 @@
  */
 
 #include <format>
-#include <iomanip>
 
 #include "uti/sge_rmon_macros.h"
 
@@ -31,70 +30,73 @@
 
 #include "qstat/ocs_QStatParameter.h"
 
-void ocs::QStatGroupViewJSON::report_started(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatGroupViewJSON::report_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   os << std::string(indent * 3, ' ') << "{\n";
+   out.indent(indent).append("{\n");
 
    indent++;
-   os << std::string(indent * 3, ' ') << "\"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n";
-   os << std::string(indent * 3, ' ') << "\"$id\": \"https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-qstat-cqueue.schema.json\",\n";
+   out.indent(indent).append("\"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n");
+   out.indent(indent)
+      .append("\"$id\": \"https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-qstat-cqueue.schema.json\",\n");
 
-   os << std::string(indent * 3, ' ') << "\"queues\": [\n";
+   out.indent(indent).append("\"queues\": [\n");
    indent++;
    DRETURN_VOID;
 }
 
-void ocs::QStatGroupViewJSON::report_finished(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatGroupViewJSON::report_finished(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    if (!first_queue) {
-      os << "\n";
+      out.append("\n");
    }
    // final close object
    indent--;
-   os << std::string(indent * 3, ' ') << "]\n";
+   out.indent(indent).append("]\n");
    indent--;
-   os << std::string(indent * 3, ' ') << "}\n";
+   out.indent(indent).append("}\n");
    DRETURN_VOID;
 }
 
-void ocs::QStatGroupViewJSON::report_cqueue(std::ostream &os, const char* cq_name, Summary *summary, QStatParameter &parameter) {
+void ocs::QStatGroupViewJSON::report_cqueue(OutputBuffer &out, const char* cq_name, Summary *summary,
+                                            QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    if (!first_queue) {
-      os << ",\n";
+      out.append(",\n");
    } else {
       first_queue = false;
    }
-   os << std::string(indent * 3, ' ') << "{\n";
+   out.indent(indent).append("{\n");
    indent++;
-   os << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(cq_name) << ",\n";
+   out.indent(indent).append("\"name\": ").append(raw2quotedJSON(cq_name)).append(",\n");
    if (summary->is_load_available) {
-      os << std::string(indent * 3, ' ') << "\"load\": " << summary->load << ",\n";
+      out.indent(indent).append("\"load\": ").format("{:g}", summary->load).append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"used\": " << summary->used << ",\n";
-   os << std::string(indent * 3, ' ') << "\"resv\": " << summary->resv << ",\n";
-   os << std::string(indent * 3, ' ') << "\"available\": " << summary->available << ",\n";
-   os << std::string(indent * 3, ' ') << "\"total\": " << summary->total << ",\n";
-   os << std::string(indent * 3, ' ') << "\"temp_disabled\": " << summary->temp_disabled << ",\n";
-   os << std::string(indent * 3, ' ') << "\"manual_intervention\": " << summary->manual_intervention;
+   out.indent(indent).append("\"used\": ").format("{}", summary->used).append(",\n");
+   out.indent(indent).append("\"resv\": ").format("{}", summary->resv).append(",\n");
+   out.indent(indent).append("\"available\": ").format("{}", summary->available).append(",\n");
+   out.indent(indent).append("\"total\": ").format("{}", summary->total).append(",\n");
+   out.indent(indent).append("\"temp_disabled\": ").format("{}", summary->temp_disabled).append(",\n");
+   out.indent(indent).append("\"manual_intervention\": ").format("{}", summary->manual_intervention);
 
    if (parameter.show_ & QSTAT_DISPLAY_EXTENDED) {
-      os << ",\n";
-      os << std::string(indent * 3, ' ') << "\"suspend_manual\": " << summary->suspend_manual << ",\n";
-      os << std::string(indent * 3, ' ') << "\"suspend_threshold\": " << summary->suspend_threshold << ",\n";
-      os << std::string(indent * 3, ' ') << "\"suspend_on_subordinate\": " << summary->suspend_on_subordinate << ",\n";
-      os << std::string(indent * 3, ' ') << "\"suspend_calendar\": " << summary->suspend_calendar << ",\n";
-      os << std::string(indent * 3, ' ') << "\"unknown\": " << summary->unknown << ",\n";
-      os << std::string(indent * 3, ' ') << "\"load_alarm\": " << summary->load_alarm << ",\n";
-      os << std::string(indent * 3, ' ') << "\"disabled_manual\": " << summary->disabled_manual << ",\n";
-      os << std::string(indent * 3, ' ') << "\"disabled_calendar\": " << summary->disabled_calendar << ",\n";
-      os << std::string(indent * 3, ' ') << "\"ambiguous\": " << summary->ambiguous << ",\n";
-      os << std::string(indent * 3, ' ') << "\"orphaned\": " << summary->orphaned << ",\n";
-      os << std::string(indent * 3, ' ') << "\"error\": " << summary->error << "\n";
+      out.append(",\n");
+      out.indent(indent).append("\"suspend_manual\": ").format("{}", summary->suspend_manual).append(",\n");
+      out.indent(indent).append("\"suspend_threshold\": ").format("{}", summary->suspend_threshold).append(",\n");
+      out.indent(indent).append("\"suspend_on_subordinate\": ").format("{}", summary->suspend_on_subordinate)
+         .append(",\n");
+      out.indent(indent).append("\"suspend_calendar\": ").format("{}", summary->suspend_calendar).append(",\n");
+      out.indent(indent).append("\"unknown\": ").format("{}", summary->unknown).append(",\n");
+      out.indent(indent).append("\"load_alarm\": ").format("{}", summary->load_alarm).append(",\n");
+      out.indent(indent).append("\"disabled_manual\": ").format("{}", summary->disabled_manual).append(",\n");
+      out.indent(indent).append("\"disabled_calendar\": ").format("{}", summary->disabled_calendar).append(",\n");
+      out.indent(indent).append("\"ambiguous\": ").format("{}", summary->ambiguous).append(",\n");
+      out.indent(indent).append("\"orphaned\": ").format("{}", summary->orphaned).append(",\n");
+      out.indent(indent).append("\"error\": ").format("{}", summary->error).append("\n");
    } else {
-      os << "\n";
+      out.append("\n");
    }
 
    indent--;
-   os << std::string(indent * 3, ' ') << "}";
+   out.indent(indent).append("}");
    DRETURN_VOID;
 }

@@ -23,8 +23,6 @@
  * @brief Base view of `qselect`, and the interface the three output formats implement
  */
 
-#include <ostream>
-
 #include "ocs_ProcedureView.h"
 
 namespace ocs {
@@ -45,19 +43,22 @@ namespace ocs {
       ~QStatSelectViewBase() override = default;
 
       /** @brief Begin the list
-       * @param os stream to write to
+       * @param out buffer to write to
+       * @return none
        */
-      virtual void report_started(std::ostream &os) = 0;
+      virtual void report_started(OutputBuffer &out) = 0;
 
       /** @brief End the list
-       * @param os stream to write to
+       * @param out buffer to write to
+       * @return none
        */
-      virtual void report_finished(std::ostream &os) = 0;
+      virtual void report_finished(OutputBuffer &out) = 0;
 
       /** @brief Report one matching queue instance
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param qname the queue instance
+       * @return none
        */
-      virtual void report_queue(std::ostream &os, const char* qname) = 0;
+      virtual void report_queue(OutputBuffer &out, const char* qname) = 0;
    };
 }

@@ -22,9 +22,6 @@
  * @brief Controller of `qselect`: runs the request and drives the view
  */
 
-#include <sstream>
-#include <iostream>
-
 #include "uti/sge_rmon_macros.h"
 
 #include "sgeobj/sge_cqueue.h"

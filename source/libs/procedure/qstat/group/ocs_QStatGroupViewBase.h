@@ -74,23 +74,27 @@ namespace ocs {
       ~QStatGroupViewBase() override = default;
 
       /** @brief Begin the report
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param parameter the call's parameters
+       * @return none
        */
-      virtual void report_started(std::ostream &os, QStatParameter &parameter) = 0;
+      virtual void report_started(OutputBuffer &out, QStatParameter &parameter) = 0;
 
       /** @brief End the report
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param parameter the call's parameters
+       * @return none
        */
-      virtual void report_finished(std::ostream &os, QStatParameter &parameter) = 0;
+      virtual void report_finished(OutputBuffer &out, QStatParameter &parameter) = 0;
 
       /** @brief Report one cluster queue
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param qname the cluster queue
        * @param cqueue_summary its slots, added up over its instances
        * @param parameter the call's parameters
+       * @return none
        */
-      virtual void report_cqueue(std::ostream &os, const char* qname, Summary *cqueue_summary, QStatParameter &parameter) = 0;
+      virtual void report_cqueue(OutputBuffer &out, const char* qname, Summary *cqueue_summary,
+                                 QStatParameter &parameter) = 0;
    };
 }

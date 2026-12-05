@@ -22,8 +22,6 @@
  * @brief JSON rendering of `qselect`
  */
 
-#include <sstream>
-
 #include "uti/sge_rmon_macros.h"
 
 #include "qstat/select/ocs_QStatSelectViewJSON.h"
@@ -35,41 +33,42 @@ ocs::QStatSelectViewJSON::QStatSelectViewJSON(const QStatParameter &parameter) :
 }
 
 void
-ocs::QStatSelectViewJSON::report_started(std::ostream &os) {
+ocs::QStatSelectViewJSON::report_started(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << std::string(indent * 3, ' ') << "{\n";
+   out.indent(indent).append("{\n");
 
    indent++;
-   os << std::string(indent * 3, ' ') << "\"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n";
-   os << std::string(indent * 3, ' ') << "\"$id\": \"https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-qselect-root.schema.json\",\n";
+   out.indent(indent).append("\"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n");
+   out.indent(indent)
+      .append("\"$id\": \"https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-qselect-root.schema.json\",\n");
 
-   os << std::string(indent * 3, ' ') << "\"queues\": [\n";
+   out.indent(indent).append("\"queues\": [\n");
    indent++;
    DRETURN_VOID;
 }
 
 void
-ocs::QStatSelectViewJSON::report_finished(std::ostream &os) {
+ocs::QStatSelectViewJSON::report_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!first_queue) {
-      os << "\n";
+      out.append("\n");
    }
    // final close object
    indent--;
-   os << std::string(indent * 3, ' ') << "]\n";
+   out.indent(indent).append("]\n");
    indent--;
-   os << std::string(indent * 3, ' ') << "}\n";
+   out.indent(indent).append("}\n");
    DRETURN_VOID;
 }
 
 void
-ocs::QStatSelectViewJSON::report_queue(std::ostream &os, const char* qname) {
+ocs::QStatSelectViewJSON::report_queue(OutputBuffer &out, const char* qname) {
    DENTER(TOP_LAYER);
    if (!first_queue) {
-      os << ",\n";
+      out.append(",\n");
    } else {
       first_queue = false;
    }
-   os << std::string(indent * 3, ' ') << raw2quotedJSON(qname);
+   out.indent(indent).append(raw2quotedJSON(qname));
    DRETURN_VOID;
 }

@@ -34,7 +34,7 @@ namespace ocs {
     * @ingroup libprocedure
     */
    class QStatGroupController {
-      std::ostream &out_;   ///< Where the view writes
+      OutputBuffer &out_;   ///< Where the view writes
 
       bool cqueue_calculate_summary(ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
                                     ocs::tom::ConstList<ocs::tom::EH> exechost_list,
@@ -49,10 +49,10 @@ namespace ocs {
                                     uint32_t *manual_intervention);
 
    public:
-      /** @brief Bind a controller to an output stream
-       * @param out the stream the view will write to
+      /** @brief Bind a controller to an output buffer
+       * @param out the buffer the view will write to
        */
-      explicit QStatGroupController(std::ostream &out) : out_(out) {
+      explicit QStatGroupController(OutputBuffer &out) : out_(out) {
       }
 
       virtual ~QStatGroupController() = default;

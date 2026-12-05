@@ -209,7 +209,7 @@ int main(int argc, char *argv[]) {
                   view = std::make_unique<ocs::QStatSelectViewPlain>(parameter);
                }
 
-               ocs::QStatSelectController controller(out.stream());
+               ocs::QStatSelectController controller(out);
                controller.process_request(parameter, dynamic_cast<ocs::QStatModelClient &>(*model), *view);
             }
             break;
@@ -245,7 +245,7 @@ int main(int argc, char *argv[]) {
                   view = std::make_unique<ocs::QStatGroupViewPlain>(parameter);
                }
 
-               ocs::QStatGroupController controller(out.stream());
+               ocs::QStatGroupController controller(out);
                controller.process_request(parameter, dynamic_cast<ocs::QStatModelClient &>(*model), *view);
             }
             break;

@@ -31,32 +31,32 @@
 
 #include "qstat/group/ocs_QStatGroupViewXML.h"
 
-void ocs::QStatGroupViewXML::report_started(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatGroupViewXML::report_started(OutputBuffer &out, QStatParameter &parameter) {
 }
 
 /** @brief Write the cluster queues collected, if there are any
- * @param os stream to write to
+ * @param out buffer to write to
  * @param parameter the call's parameters
  * @return none
  */
-void ocs::QStatGroupViewXML::report_finished(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatGroupViewXML::report_finished(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    if (xml_elems != nullptr) {
       // the head takes the list over
       const auto xml_head = xml_getHead("job_info", std::move(xml_elems), nullptr);
-      lWriteElemXMLTo(*xml_head, os);
+      lWriteElemXMLTo(*xml_head, out);
    }
    DRETURN_VOID;
 }
 
 /** @brief Collect one cluster queue as an element of the document
- * @param os stream to write to
+ * @param out buffer to write to
  * @param cq_name the cluster queue
  * @param summary the counts of the cluster queue
  * @param parameter the call's parameters
  * @return none
  */
-void ocs::QStatGroupViewXML::report_cqueue(std::ostream &os, const char *cq_name, Summary *summary,
+void ocs::QStatGroupViewXML::report_cqueue(OutputBuffer &out, const char *cq_name, Summary *summary,
                                            QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    auto elem = ocs::tom::ElementPtr<ocs::tom::XMLE>::create();

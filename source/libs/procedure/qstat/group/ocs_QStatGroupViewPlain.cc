@@ -23,19 +23,18 @@
  */
 
 #include <format>
-#include <iomanip>
 
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_FormatText.h"
 
 #include "qstat/group/ocs_QStatGroupViewPlain.h"
 
-void ocs::QStatGroupViewPlain::report_started(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatGroupViewPlain::report_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    int queue_length = parameter.get_longest_queue_length();
 
    // Show header
-   os << std::format(
+   out.format(
          "{:<{}.{}s} {:>7} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} ",
          ocs::ascii_width("CLUSTER QUEUE"),
          queue_length,
@@ -49,65 +48,66 @@ void ocs::QStatGroupViewPlain::report_started(std::ostream &os, QStatParameter &
          ocs::ascii_width("cdsuE"));
    const bool show_states = (parameter.show_ & QSTAT_DISPLAY_EXTENDED) ? true : false;
    if (show_states) {
-      os << std::format(
+      out.format(
               "{:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5}",
               ocs::ascii_width("s"), ocs::ascii_width("A"), ocs::ascii_width("S"), ocs::ascii_width("C"), ocs::ascii_width("u"), ocs::ascii_width("a"), ocs::ascii_width("d"), ocs::ascii_width("D"), ocs::ascii_width("c"), ocs::ascii_width("o"), ocs::ascii_width("E"));
    }
-   os << '\n';
+   out.append('\n');
 
    // show dashes
    auto print_dashes = [&](const int n) {
-      os << std::setfill('-') << std::setw(n) << "";
+      out.append(static_cast<size_t>(n), '-');
    };
    print_dashes(queue_length + 7 + 6 + 6 + 6 + 6 + 6 + 6 + 7*1);
    if (show_states) {
       print_dashes(11 * 6);
    }
-   os << '\n';
+   out.append('\n');
 
    DRETURN_VOID;
 }
 
-void ocs::QStatGroupViewPlain::report_finished(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatGroupViewPlain::report_finished(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
-void ocs::QStatGroupViewPlain::report_cqueue(std::ostream &os, const char* cq_name, Summary *cqueue_summary, QStatParameter &parameter) {
+void ocs::QStatGroupViewPlain::report_cqueue(OutputBuffer &out, const char* cq_name, Summary *cqueue_summary,
+                                             QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    const bool show_states = (parameter.show_ & QSTAT_DISPLAY_EXTENDED) ? true : false;
 
    int queue_length = parameter.get_longest_queue_length();
-   os << std::format("{:<{}.{}s} ", ocs::ascii_width(cq_name), queue_length, queue_length);
+   out.format("{:<{}.{}s} ", ocs::ascii_width(cq_name), queue_length, queue_length);
 
    if (cqueue_summary->is_load_available) {
-      os << std::format("{:>7.2f} ", cqueue_summary->load);
+      out.format("{:>7.2f} ", cqueue_summary->load);
    } else {
-      os << std::format("{:>7} ", ocs::ascii_width("-NA-"));
+      out.format("{:>7} ", ocs::ascii_width("-NA-"));
    }
 
-   os << std::format("{:>6} ", cqueue_summary->used);
-   os << std::format("{:>6} ", cqueue_summary->resv);
-   os << std::format("{:>6} ", cqueue_summary->available);
-   os << std::format("{:>6} ", cqueue_summary->total);
-   os << std::format("{:>6} ", cqueue_summary->temp_disabled);
-   os << std::format("{:>6} ", cqueue_summary->manual_intervention);
+   out.format("{:>6} ", cqueue_summary->used);
+   out.format("{:>6} ", cqueue_summary->resv);
+   out.format("{:>6} ", cqueue_summary->available);
+   out.format("{:>6} ", cqueue_summary->total);
+   out.format("{:>6} ", cqueue_summary->temp_disabled);
+   out.format("{:>6} ", cqueue_summary->manual_intervention);
 
    if (show_states) {
-      os << std::format("{:>5} ", cqueue_summary->suspend_manual);
-      os << std::format("{:>5} ", cqueue_summary->suspend_threshold);
-      os << std::format("{:>5} ", cqueue_summary->suspend_on_subordinate);
-      os << std::format("{:>5} ", cqueue_summary->suspend_calendar);
-      os << std::format("{:>5} ", cqueue_summary->unknown);
-      os << std::format("{:>5} ", cqueue_summary->load_alarm);
-      os << std::format("{:>5} ", cqueue_summary->disabled_manual);
-      os << std::format("{:>5} ", cqueue_summary->disabled_calendar);
-      os << std::format("{:>5} ", cqueue_summary->ambiguous);
-      os << std::format("{:>5} ", cqueue_summary->orphaned);
-      os << std::format("{:>5} ", cqueue_summary->error);
+      out.format("{:>5} ", cqueue_summary->suspend_manual);
+      out.format("{:>5} ", cqueue_summary->suspend_threshold);
+      out.format("{:>5} ", cqueue_summary->suspend_on_subordinate);
+      out.format("{:>5} ", cqueue_summary->suspend_calendar);
+      out.format("{:>5} ", cqueue_summary->unknown);
+      out.format("{:>5} ", cqueue_summary->load_alarm);
+      out.format("{:>5} ", cqueue_summary->disabled_manual);
+      out.format("{:>5} ", cqueue_summary->disabled_calendar);
+      out.format("{:>5} ", cqueue_summary->ambiguous);
+      out.format("{:>5} ", cqueue_summary->orphaned);
+      out.format("{:>5} ", cqueue_summary->error);
    }
 
-   os << '\n';
+   out.append('\n');
 
    DRETURN_VOID;
 }
