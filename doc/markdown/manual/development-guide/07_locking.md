@@ -62,9 +62,10 @@ are listed in `test/code_checks/raw_lock_allowlist.txt`, each with its reason. A
 manual, for example a lock handed over to the caller, carries the marker `OCS_RAW_LOCK: <reason>` on its line.
 Use the marker only when no guard fits, and say why.
 
-The check runs in report mode while the code is converted (CS-3261): it prints the count per directory and fails
-only on the `MONITOR_WAIT_TIME()` misuse. Once the conversion is done, it runs in enforce mode, and every manual
-lock outside the allowlist and without a marker fails it.
+The check has run in enforce mode since the conversion was completed (CS-3261): every manual lock outside the
+allowlist and without a marker fails it, and so does an allowlist entry whose file no longer takes a lock by hand.
+Run it with `ctest -R check_raw_locks`. Without `-DENFORCE=ON` the script prints the count per directory
+instead of failing on it.
 
 ### Debug builds
 

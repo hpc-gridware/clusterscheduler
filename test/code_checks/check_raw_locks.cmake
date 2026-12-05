@@ -28,8 +28,8 @@
 # LANGUAGE_LOCK() macros. Files and directories of the allowlist (the lock primitives themselves) and lines
 # carrying the marker "OCS_RAW_LOCK: <reason>" are not counted.
 #
-# Report mode (default): prints the count per directory and never fails on it; the count is the progress
-# meter of the conversion. Enforce mode (-DENFORCE=ON): every counted site fails the check.
+# Report mode (default): prints the count per directory and never fails on it. Enforce mode (-DENFORCE=ON, as
+# the ctest runs it since the conversion of CS-3261 was completed): every counted site fails the check.
 #
 # Known limits: code in "#if 0" blocks is counted, a call whose name and "(" are on different lines is not, raw
 # string literals R"(...)" are not recognised, and a file whose only lock call sits in a macro definition counts

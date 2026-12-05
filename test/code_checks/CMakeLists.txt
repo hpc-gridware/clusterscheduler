@@ -26,10 +26,10 @@ add_test(NAME check_c_alloc_sites
                  "-DALLOWLIST=${CMAKE_CURRENT_SOURCE_DIR}/c_alloc_allowlist.txt"
                  -P "${CMAKE_CURRENT_SOURCE_DIR}/check_c_alloc_sites.cmake")
 
-# manual lock calls outside the guards of uti/ocs_ScopedLock.h, report mode: prints the count per directory
-# and fails only on a guard declared inside a MONITOR_WAIT_TIME() argument or an unused allowlist entry
-# (CS-3261)
+# manual lock calls outside the guards of uti/ocs_ScopedLock.h, enforce mode: fails on every lock site outside
+# the allowlist and without an OCS_RAW_LOCK marker, on a guard declared inside a MONITOR_WAIT_TIME() argument
+# and on an unused allowlist entry (CS-3261)
 add_test(NAME check_raw_locks
-         COMMAND ${CMAKE_COMMAND} "-DSCAN_ROOT=${PROJECT_SOURCE_DIR}" -DSCAN_DIRS=source
+         COMMAND ${CMAKE_COMMAND} "-DSCAN_ROOT=${PROJECT_SOURCE_DIR}" -DSCAN_DIRS=source -DENFORCE=ON
                  "-DALLOWLIST=${CMAKE_CURRENT_SOURCE_DIR}/raw_lock_allowlist.txt"
                  -P "${CMAKE_CURRENT_SOURCE_DIR}/check_raw_locks.cmake")
