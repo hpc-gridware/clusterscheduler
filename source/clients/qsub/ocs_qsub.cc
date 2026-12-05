@@ -41,7 +41,9 @@
 #include <sstream>
 #include <string>
 #include <tuple>
+#include <utility>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/ocs_cond.h"
 #include "uti/sge_bootstrap_env.h"
@@ -497,16 +499,14 @@ Error:
           * DRMAA_ERRNO_NO_ACTIVE_SESSION error. */
          DPRINTF("Sleeping for 15 seconds to wait for the exit to finish.\n");
 
-         sge_mutex_lock("qsub_exit_mutex", __func__, __LINE__, &exit_mutex);
+         ocs::uti::ScopedMutex guard("qsub_exit_mutex", &exit_mutex);
 
          while (!exited) {
-            if (ocs::uti::condition_timedwait(&exit_cv, &exit_mutex, 15) == ETIMEDOUT) {
+            if (ocs::uti::cond_timedwait(&exit_cv, guard, 15) == ETIMEDOUT) {
                DPRINTF("Exit has not finished after 15 seconds.  Exiting.\n");
                break;
             }
          }
-
-         sge_mutex_unlock("qsub_exit_mutex", __func__, __LINE__, &exit_mutex);
       }
    }
 
@@ -581,10 +581,9 @@ static void qsub_terminate() {
 
    sge_dstring_free(&diag);
 
-   sge_mutex_lock("qsub_exit_mutex", "qsub_terminate", __LINE__, &exit_mutex);
+   ocs::uti::ScopedMutex guard("qsub_exit_mutex", &exit_mutex);
    exited = true;
    pthread_cond_signal(&exit_cv);
-   sge_mutex_unlock("qsub_exit_mutex", "qsub_terminate", __LINE__, &exit_mutex);
 }
 
 /**
@@ -600,7 +599,7 @@ static void qsub_terminate() {
  *
  * @note MT-NOTES: sig_thread() is MT safe
  */
-static void *sig_thread(void *dummy) {
+static void *sig_thread([[maybe_unused]] void *dummy) {
    int sig = 0;
    sigset_t signal_set;
    dstring diag = DSTRING_INIT;
@@ -620,14 +619,15 @@ static void *sig_thread(void *dummy) {
    sigwait(&signal_set, &sig);
 
    if (sig != OCS_QSUB_SIG_THREAD_STOP) {
-      sge_mutex_lock("qsub_exit_mutex", __func__, __LINE__, &exit_mutex);
-      terminating = true;
-      sge_mutex_unlock("qsub_exit_mutex", __func__, __LINE__, &exit_mutex);
+      {
+         ocs::uti::ScopedMutex guard("qsub_exit_mutex", &exit_mutex);
+         terminating = true;
+      }
 
       qsub_terminate();
    }
 
-   return (void *)nullptr;
+   return nullptr;
 }
 
 /**
@@ -648,10 +648,10 @@ static void ocs_qsub_stop_sig_thread(pthread_t thread, bool started) {
       return;
    }
 
-   sge_mutex_lock("qsub_exit_mutex", __func__, __LINE__, &exit_mutex);
-   const bool still_terminating = terminating && !exited;
-   const bool wake_up = !terminating;
-   sge_mutex_unlock("qsub_exit_mutex", __func__, __LINE__, &exit_mutex);
+   const auto [still_terminating, wake_up] = [] {
+      ocs::uti::ScopedMutex guard("qsub_exit_mutex", &exit_mutex);
+      return std::pair{terminating && !exited, !terminating};
+   }();
 
    if (still_terminating) {
       return;
