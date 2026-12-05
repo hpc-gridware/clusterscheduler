@@ -660,79 +660,82 @@ int japi_init(const char *contact, const char *session_key_in,
  *
  *       MT-NOTE: japi_enable_job_wait() is MT safe
  */
-int japi_enable_job_wait(const char *username, const char *unqualified_hostname, const char *session_key_in, dstring *session_key_out,
-                         error_handler_t handler, dstring *diag) {
+int japi_enable_job_wait(const char *username, const char *unqualified_hostname, const char *session_key_in,
+                         dstring *session_key_out, error_handler_t handler, dstring *diag) {
    DENTER(TOP_LAYER);
 
    int i = 0;
    int ret = DRMAA_ERRNO_SUCCESS;
    pthread_attr_t attr;
 
-   JAPI_LOCK_SESSION();
-   /* JAPI_SESSION_INITIALIZING if we're called from japi_init() or
-    * JAPI_SESSION_ACTIVE if we're called from the client code directly. */
-   if (japi_session != JAPI_SESSION_INITIALIZING && japi_session != JAPI_SESSION_ACTIVE) {
-      JAPI_UNLOCK_SESSION();
-      japi_standard_error(DRMAA_ERRNO_NO_ACTIVE_SESSION, diag);
-      DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
-   }
-   /* Bugfix: Issuezilla 1076
-    * japi_init() sets init_thread to the calling thread's thread id.
-    * That means that if the id doesn't match, japi_init() isn't the thread
-    * that called this function. */
-   /* When init_thread is set in japi_init(), it's guarded by the session
-    * mutex, so we know there's no race condition here. */
-   if (japi_session == JAPI_SESSION_INITIALIZING && init_thread != pthread_self()) {
-      JAPI_UNLOCK_SESSION();
-      japi_standard_error(DRMAA_ERRNO_ALREADY_ACTIVE_SESSION, diag);
-      DRETURN(DRMAA_ERRNO_ALREADY_ACTIVE_SESSION);
-   }
+   {
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
+      /* JAPI_SESSION_INITIALIZING if we're called from japi_init() or
+       * JAPI_SESSION_ACTIVE if we're called from the client code directly. */
+      if (japi_session != JAPI_SESSION_INITIALIZING && japi_session != JAPI_SESSION_ACTIVE) {
+         session_lock.unlock();
+         japi_standard_error(DRMAA_ERRNO_NO_ACTIVE_SESSION, diag);
+         DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
+      }
+      /* Bugfix: Issuezilla 1076
+       * japi_init() sets init_thread to the calling thread's thread id.
+       * That means that if the id doesn't match, japi_init() isn't the thread
+       * that called this function. */
+      /* When init_thread is set in japi_init(), it's guarded by the session
+       * mutex, so we know there's no race condition here. */
+      if (japi_session == JAPI_SESSION_INITIALIZING && init_thread != pthread_self()) {
+         session_lock.unlock();
+         japi_standard_error(DRMAA_ERRNO_ALREADY_ACTIVE_SESSION, diag);
+         DRETURN(DRMAA_ERRNO_ALREADY_ACTIVE_SESSION);
+      }
 
-   JAPI_LOCK_EC_STATE();
-   if (japi_ec_state != JAPI_EC_DOWN) {
-      JAPI_UNLOCK_EC_STATE();
-      JAPI_UNLOCK_SESSION();
-      sge_dstring_copy_string(diag, MSG_JAPI_EVENT_CLIENT_ALREADY_STARTED);
-      /* If the state is not JAPI_EC_DOWN, return
-       * DRMAA_ERRNO_ALREADY_ACTIVE_SESSION because we don't have a better
-       * error code to return.  We really need to give JAPI it's own error
-       * codes instead of leaning on DRMAA. */
-      /* This also applies to finishing because the event client must already
-       * be running to be stopping.  Ideally we would return a more specific
-       * error code, but for the moment, this is the best I can do. */
-      DRETURN(DRMAA_ERRNO_ALREADY_ACTIVE_SESSION);
-   }
+      ocs::uti::ScopedMutex ec_state_lock("japi_ec_state_mutex", &japi_ec_state_mutex);
+      if (japi_ec_state != JAPI_EC_DOWN) {
+         ec_state_lock.unlock();
+         session_lock.unlock();
+         sge_dstring_copy_string(diag, MSG_JAPI_EVENT_CLIENT_ALREADY_STARTED);
+         /* If the state is not JAPI_EC_DOWN, return
+          * DRMAA_ERRNO_ALREADY_ACTIVE_SESSION because we don't have a better
+          * error code to return.  We really need to give JAPI it's own error
+          * codes instead of leaning on DRMAA. */
+         /* This also applies to finishing because the event client must already
+          * be running to be stopping.  Ideally we would return a more specific
+          * error code, but for the moment, this is the best I can do. */
+         DRETURN(DRMAA_ERRNO_ALREADY_ACTIVE_SESSION);
+      }
 
-   /* Note that we're in the process of starting up so that other calls to this
-    * function fail. */
-   if (!session_key_in) {
-      japi_ec_state = JAPI_EC_STARTING;
-   } else {
-      japi_ec_state = JAPI_EC_RESTARTING;
-   }
+      /* Note that we're in the process of starting up so that other calls to this
+       * function fail. */
+      if (!session_key_in) {
+         japi_ec_state = JAPI_EC_STARTING;
+      } else {
+         japi_ec_state = JAPI_EC_RESTARTING;
+      }
 
-   /* It's safe to unlock both locks here because we have the ec
-    * state set so that no other functions can disturb us. */
-   JAPI_UNLOCK_EC_STATE();
-   JAPI_UNLOCK_SESSION();
+      /* It's safe to unlock both locks here because we have the ec
+       * state set so that no other functions can disturb us. The guards release the ec state
+       * first and the session second, in reverse order of declaration. */
+   }
 
    /* (re)open JAPI session associated with JAPI session key */
    ret = japi_open_session(username, unqualified_hostname, session_key_in, session_key_out, diag);
 
    if (ret != DRMAA_ERRNO_SUCCESS) {
-      JAPI_LOCK_EC_STATE();
-      japi_ec_state = JAPI_EC_DOWN;
-      JAPI_UNLOCK_EC_STATE();
+      {
+         ocs::uti::ScopedMutex ec_state_lock("japi_ec_state_mutex", &japi_ec_state_mutex);
+         japi_ec_state = JAPI_EC_DOWN;
+      }
 
       /* diag was set by japi_open_session() */
       DRETURN(ret);
    }
 
-   JAPI_LOCK_SESSION();
-   /* japi_init() was called with enable_wait set to false (the key is JAPI_SINGLE_SESSION_KEY)
-    * or set to true: either way the session key becomes an owned copy */
-   ocs_japi_set_session_key(sge_dstring_get_string(session_key_out));
-   JAPI_UNLOCK_SESSION();
+   {
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
+      /* japi_init() was called with enable_wait set to false (the key is JAPI_SINGLE_SESSION_KEY)
+       * or set to true: either way the session key becomes an owned copy */
+      ocs_japi_set_session_key(sge_dstring_get_string(session_key_out));
+   }
 
    sge_dstring_free(session_key_out);
 
@@ -744,7 +747,7 @@ int japi_enable_job_wait(const char *username, const char *unqualified_hostname,
 
    /* I'm locking the EC_STATE here so that there is no race condition with the
     * event client thread. */
-   JAPI_LOCK_EC_STATE();
+   ocs::uti::ScopedMutex ec_state_lock("japi_ec_state_mutex", &japi_ec_state_mutex);
    DPRINTF("Waiting for event client to start up\n");
 
    i = pthread_create(&japi_event_client_thread, &attr,
@@ -752,7 +755,7 @@ int japi_enable_job_wait(const char *username, const char *unqualified_hostname,
 
    if (i != 0) {
       japi_ec_state = JAPI_EC_DOWN;
-      JAPI_UNLOCK_EC_STATE();
+      ec_state_lock.unlock();
 
       if (diag != nullptr) {
          sge_dstring_sprintf(diag, MSG_JAPI_EC_THREAD_NOT_STARTED_S,
@@ -767,11 +770,11 @@ int japi_enable_job_wait(const char *username, const char *unqualified_hostname,
    /* We wait for !JAPI_EC_STARTING here instead of JAPI_EC_UP because the
     * event client thread may not succeed in starting up. */
    while (japi_ec_state == JAPI_EC_STARTING || japi_ec_state == JAPI_EC_RESTARTING ) {
-      pthread_cond_wait(&japi_ec_state_starting_cv, &japi_ec_state_mutex);
+      ocs::uti::cond_wait(&japi_ec_state_starting_cv, ec_state_lock);
    }
 
    if (japi_ec_state == JAPI_EC_UP) {
-      JAPI_UNLOCK_EC_STATE();
+      ec_state_lock.unlock();
 
       DPRINTF("Event client has been started\n");
       ret = DRMAA_ERRNO_SUCCESS;
@@ -780,7 +783,7 @@ int japi_enable_job_wait(const char *username, const char *unqualified_hostname,
       ocs::tom::ConstElement<ocs::tom::AN> aep;
 
       japi_ec_state = JAPI_EC_DOWN;
-      JAPI_UNLOCK_EC_STATE();
+      ec_state_lock.unlock();
 
       ret = DRMAA_ERRNO_DRM_COMMUNICATION_FAILURE;
       if (pthread_join(japi_event_client_thread, nullptr)) {
@@ -791,7 +794,7 @@ int japi_enable_job_wait(const char *username, const char *unqualified_hostname,
       ocs_japi_set_session_key(nullptr);
 
       /* return error context from event client thread if there is such */
-      JAPI_LOCK_EC_ALP(japi_ec_alp_struct);
+      ocs::uti::ScopedMutex ec_alp_lock("EC_ALP", &japi_ec_alp_struct.mutex);
       aep = (*japi_ec_alp())->front();
       if (aep != nullptr) {
          answer_to_dstring(aep, diag);
@@ -799,10 +802,9 @@ int japi_enable_job_wait(const char *username, const char *unqualified_hostname,
       else {
          japi_standard_error(DRMAA_ERRNO_DRM_COMMUNICATION_FAILURE, diag);
       }
-      JAPI_UNLOCK_EC_ALP(japi_ec_alp_struct);
    }
    else {
-      JAPI_UNLOCK_EC_STATE();
+      ec_state_lock.unlock();
       /* else japi_ec_state == JAPI_EC_DOWN which means the thread was shut
        * down by japi_exit() before it could register as an event client.  In
        * this case, we just quietly exit as though everything worked, which
@@ -898,32 +900,33 @@ int japi_exit(int flag, dstring *diag) {
 
    DPRINTF("entering japi_exit() at " sge_u64"\n", sge_get_gmt64());
 
-   JAPI_LOCK_SESSION();
-   if (japi_session != JAPI_SESSION_ACTIVE) {
-      JAPI_UNLOCK_SESSION();
-      DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
-   }
+   {
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
+      if (japi_session != JAPI_SESSION_ACTIVE) {
+         session_lock.unlock();
+         DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
+      }
 
-   japi_session = JAPI_SESSION_SHUTTING_DOWN;
-   JAPI_UNLOCK_SESSION();
+      japi_session = JAPI_SESSION_SHUTTING_DOWN;
+   }
 
    /* be sure that the context exists, therefore after test for active session */
    default_cell = bootstrap_get_sge_cell();
 
    /* do not destroy session state until last japi call
       depending on it is finished */
-   JAPI_LOCK_REFCOUNTER();
+   {
+      ocs::uti::ScopedMutex refcounter_lock("japi_threads_in_session_mutex", &japi_threads_in_session_mutex);
 
-   if (japi_threads_in_session > 0) {
-      /* signal all application threads waiting for a job to finish */
-      pthread_cond_broadcast(&Master_japi_job_list_finished_cv);
+      if (japi_threads_in_session > 0) {
+         /* signal all application threads waiting for a job to finish */
+         pthread_cond_broadcast(&Master_japi_job_list_finished_cv);
 
-      while (japi_threads_in_session > 0) {
-         pthread_cond_wait(&japi_threads_in_session_cv, &japi_threads_in_session_mutex);
+         while (japi_threads_in_session > 0) {
+            ocs::uti::cond_wait(&japi_threads_in_session_cv, refcounter_lock);
+         }
       }
    }
-
-   JAPI_UNLOCK_REFCOUNTER();
 
    /* per thread initialization */
    if (japi_init_mt(diag) != DRMAA_ERRNO_SUCCESS) {
@@ -948,28 +951,30 @@ int japi_exit(int flag, dstring *diag) {
     * Currently this is done by using the sge_gsi_kill_eventclient() call.  As
     * a backup, we also set japi_ec_state accordingly.
     */
-   JAPI_LOCK_EC_STATE();
-   DPRINTF("Notify event client about shutdown\n");
-   if ((japi_ec_state == JAPI_EC_UP) || (japi_ec_state == JAPI_EC_STARTING) || (japi_ec_state == JAPI_EC_RESTARTING)) {
-      int my_state = japi_ec_state;
-      /* If the event client thread is running, it will check the state at the
-       * beginning of every cycle.  If the state is set to JAPI_EC_FINISHING
-       * it will exit. */
-      /* If the event client thread is still starting up, we can shotcut its
-       * start-up by setting the state to JAPI_EC_FINISHING without having to
-       * first let it come up and then bring it down. */
-      japi_ec_state = JAPI_EC_FINISHING;
-      JAPI_UNLOCK_EC_STATE();
+   {
+      ocs::uti::ScopedMutex ec_state_lock("japi_ec_state_mutex", &japi_ec_state_mutex);
+      DPRINTF("Notify event client about shutdown\n");
+      if ((japi_ec_state == JAPI_EC_UP) || (japi_ec_state == JAPI_EC_STARTING) ||
+          (japi_ec_state == JAPI_EC_RESTARTING)) {
+         int my_state = japi_ec_state;
+         /* If the event client thread is running, it will check the state at the
+          * beginning of every cycle.  If the state is set to JAPI_EC_FINISHING
+          * it will exit. */
+         /* If the event client thread is still starting up, we can shotcut its
+          * start-up by setting the state to JAPI_EC_FINISHING without having to
+          * first let it come up and then bring it down. */
+         japi_ec_state = JAPI_EC_FINISHING;
+         ec_state_lock.unlock();
 
-      if (my_state == JAPI_EC_UP) {
-         japi_stop_event_client(default_cell);
+         if (my_state == JAPI_EC_UP) {
+            japi_stop_event_client(default_cell);
+         }
+
+         DPRINTF("Waiting for event client to terminate.\n");
+         pthread_join (japi_event_client_thread, nullptr);
+         // written without japi_ec_state_mutex, as before: the guard was released above
+         japi_ec_state = JAPI_EC_DOWN;
       }
-
-      DPRINTF (("Waiting for event client to terminate.\n"));
-      pthread_join (japi_event_client_thread, nullptr);
-      japi_ec_state = JAPI_EC_DOWN;
-   } else {
-      JAPI_UNLOCK_EC_STATE();
    }
 
    /* If it's down, we're fine.  It can't be finishing because only one
