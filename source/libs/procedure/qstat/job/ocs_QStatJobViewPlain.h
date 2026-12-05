@@ -45,7 +45,7 @@ namespace ocs {
       const int left_width = left_width_short + mid_width + 2;  ///< Width of the name column on a job row
       const char *delis[3] = {nullptr, ",", "\n"};              ///< Separators for the three nesting levels of a list value
 
-      static void show_ce_type_list(std::ostream &os, ocs::tom::ConstList<ocs::tom::CE> cel, const char *indent,
+      static void show_ce_type_list(OutputBuffer &out, ocs::tom::ConstList<ocs::tom::CE> cel, const char *indent,
                                     const char *separator);
    public:
       /** @brief Build the plain text view
@@ -56,104 +56,106 @@ namespace ocs {
 
       ~QStatJobViewPlain() override = default;
 
+      static void show_job_details(OutputBuffer &out, ocs::tom::ConstList<ocs::tom::SME> ilp,
+                                   ocs::tom::ConstElement<ocs::tom::JB> job, int flags);
       static void show_job_details(std::ostream &os, ocs::tom::ConstList<ocs::tom::SME> ilp,
-                                ocs::tom::ConstElement<ocs::tom::JB> job, int flags);
-      void show_reasons(std::ostream &os, QStatParameter &parameter, QStatModelBase &model) override;
+                                   ocs::tom::ConstElement<ocs::tom::JB> job, int flags);
+      void show_reasons(OutputBuffer &out, QStatParameter &parameter, QStatModelBase &model) override;
 
-      void report_started(std::ostream &os, QStatParameter &parameter) override;
-      void report_finished(std::ostream &os, QStatParameter &parameter) override;
+      void report_started(OutputBuffer &out, QStatParameter &parameter) override;
+      void report_finished(OutputBuffer &out, QStatParameter &parameter) override;
 
-      void report_jobs_started(std::ostream &os, QStatParameter &parameter) override;
-      void report_jobs_finished(std::ostream &os, QStatParameter &parameter) override;
-      void report_job_separator(std::ostream &os, QStatParameter &parameter) override;
-      void report_job_started(std::ostream &os, QStatParameter &parameter) override;
-      void report_job_finished(std::ostream &os, QStatParameter &parameter) override;
+      void report_jobs_started(OutputBuffer &out, QStatParameter &parameter) override;
+      void report_jobs_finished(OutputBuffer &out, QStatParameter &parameter) override;
+      void report_job_separator(OutputBuffer &out, QStatParameter &parameter) override;
+      void report_job_started(OutputBuffer &out, QStatParameter &parameter) override;
+      void report_job_finished(OutputBuffer &out, QStatParameter &parameter) override;
 
-      void report_job_id(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job, int flags) override;
-      void report_category_id(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_exec_file(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_submission_time(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_deadline_time(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_submit_cmd_line(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_effective_submit_cmd_line(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_ownership(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_env_core(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_execution_time(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_account(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_checkpoint(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_cwd(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_path_aliases(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_directive_prefix(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_stdin_path_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_stdout_path_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_stderr_path_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_reserve(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_merge_stderr(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_request_set_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_mail_options(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_mail_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_notify(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_name(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_priority(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_job_share(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_restart(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_shell_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_env_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_verify(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_job_args(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_job_identifier_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_script_size(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_script_file(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_script_ptr(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_pe(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_jid_request_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_jid_predecessor_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_jid_successor_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_ja_ad_request_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_ja_ad_predecessor_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_ja_ad_successor_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_verify_suitable_queues(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_soft_wallclock_gmt(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_hard_wallclock_gmt(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_version(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_override_tickets(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_ar(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_project(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_department(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_sync_options(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_ja_structure(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_pending_tasks(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_ja_task_concurrency(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_ctx_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_binding(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_schedd_job_info(std::ostream &os, ocs::tom::ConstList<ocs::tom::SME> ilp,
+      void report_job_id(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job, int flags) override;
+      void report_category_id(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_exec_file(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_submission_time(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_deadline_time(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_submit_cmd_line(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_effective_submit_cmd_line(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_ownership(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_env_core(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_execution_time(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_account(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_checkpoint(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_cwd(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_path_aliases(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_directive_prefix(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_stdin_path_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_stdout_path_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_stderr_path_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_reserve(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_merge_stderr(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_request_set_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_mail_options(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_mail_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_notify(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_name(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_priority(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_job_share(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_restart(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_shell_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_env_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_verify(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_job_args(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_job_identifier_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_script_size(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_script_file(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_script_ptr(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_pe(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_jid_request_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_jid_predecessor_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_jid_successor_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_ja_ad_request_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_ja_ad_predecessor_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_ja_ad_successor_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_verify_suitable_queues(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_soft_wallclock_gmt(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_hard_wallclock_gmt(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_version(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_override_tickets(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_ar(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_project(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_department(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_sync_options(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_ja_structure(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_pending_tasks(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_ja_task_concurrency(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_ctx_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_binding(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_schedd_job_info(OutputBuffer &out, ocs::tom::ConstList<ocs::tom::SME> ilp,
                                   ocs::tom::ConstElement<ocs::tom::JB> job) override;
 
-      void report_task_list_started(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_task_list_finished(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job) override;
-      void report_task_started(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job,
+      void report_task_list_started(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_task_list_finished(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_task_started(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                                ocs::tom::ConstElement<ocs::tom::JAT> task) override;
-      void report_task_finished(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job,
+      void report_task_finished(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                                 ocs::tom::ConstElement<ocs::tom::JAT> task) override;
-      void report_task_id(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job,
+      void report_task_id(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                           ocs::tom::ConstElement<ocs::tom::JAT> task) override;
-      void report_task_state(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job,
+      void report_task_state(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                              ocs::tom::ConstElement<ocs::tom::JAT> task) override;
-      void report_task_usage(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job,
+      void report_task_usage(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                              ocs::tom::ConstElement<ocs::tom::JAT> task) override;
-      void report_task_exec_binding_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job,
+      void report_task_exec_binding_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                                          ocs::tom::ConstElement<ocs::tom::JAT> task) override;
-      void report_task_exec_queue_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job,
+      void report_task_exec_queue_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                                        ocs::tom::ConstElement<ocs::tom::JAT> task) override;
-      void report_task_exec_host_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job,
+      void report_task_exec_host_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                                       ocs::tom::ConstElement<ocs::tom::JAT> task) override;
-      void report_task_start_time(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job,
+      void report_task_start_time(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                                   ocs::tom::ConstElement<ocs::tom::JAT> task) override;
-      void report_task_end_time(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job,
+      void report_task_end_time(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                                 ocs::tom::ConstElement<ocs::tom::JAT> task) override;
-      void report_task_resource_map(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job,
+      void report_task_resource_map(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                                     ocs::tom::ConstElement<ocs::tom::JAT> task) override;
-      void report_task_error_reason(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job,
+      void report_task_error_reason(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                                     ocs::tom::ConstElement<ocs::tom::JAT> task) override;
    };
 }

@@ -44,12 +44,12 @@
 
 /**
  * @brief Report one job: nothing, the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param ilp the scheduler job info list (`SME`), holding the reasons a job is not running
  * @param job the job
  * @param flags which parts of the listing were requested
  */
-void ocs::QStatJobViewXML::show_job(std::ostream &os, const ocs::tom::ConstList<ocs::tom::SME> ilp,
+void ocs::QStatJobViewXML::show_job(OutputBuffer &out, const ocs::tom::ConstList<ocs::tom::SME> ilp,
                                     const ocs::tom::ConstElement<ocs::tom::JB> job, int flags) {
 }
 
@@ -59,14 +59,15 @@ void ocs::QStatJobViewXML::show_job(std::ostream &os, const ocs::tom::ConstList<
  * The job list and the message list are handed to the XML document and freed
  * with it, so the model holds neither afterwards.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param parameter the call's parameters
  * @param model the fetched lists; its job and message lists are consumed
  * @return none
  */
 void
-ocs::QStatJobViewXML::show_jobs_and_reasons(std::ostream &os, QStatParameter &parameter, QStatModelBase &model) {
+ocs::QStatJobViewXML::show_jobs_and_reasons(OutputBuffer &out, QStatParameter &parameter, QStatModelBase &model) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    auto XML_out = ocs::tom::ListPtr<ocs::tom::XMLE>::create("detailed_job_info");
 
    /* add job infos */
@@ -101,13 +102,14 @@ ocs::QStatJobViewXML::show_jobs_and_reasons(std::ostream &os, QStatParameter &pa
  * to be sorted, but the sort order lacks its '%' and sorts by nothing. The list of messages is handed to the XML
  * document and freed with it.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param parameter the call's parameters
  * @param model the fetched lists; its message list is consumed
  * @return none
  */
-void ocs::QStatJobViewXML::show_reasons(std::ostream &os, QStatParameter &parameter, QStatModelBase &model) {
+void ocs::QStatJobViewXML::show_reasons(OutputBuffer &out, QStatParameter &parameter, QStatModelBase &model) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
 
    // each message gets the text that summarizes its jobs, as the plain view prints it above their ids
    if (const auto sme = model.ilp->front(); sme != nullptr) {
@@ -126,109 +128,144 @@ void ocs::QStatJobViewXML::show_reasons(std::ostream &os, QStatParameter &parame
    DRETURN_VOID;
 }
 
-void ocs::QStatJobViewXML::report_started(std::ostream &os, QStatParameter &parameter) {
+/**
+ * @brief Unused: the XML view writes the whole document in show_jobs_and_reasons()
+ * @param out buffer to write to
+ * @param parameter the call's parameters
+ */
+void ocs::QStatJobViewXML::report_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
-void ocs::QStatJobViewXML::report_finished(std::ostream &os, QStatParameter &parameter) {
+/**
+ * @brief Unused: the XML view writes the whole document in show_jobs_and_reasons()
+ * @param out buffer to write to
+ * @param parameter the call's parameters
+ */
+void ocs::QStatJobViewXML::report_finished(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 
-void ocs::QStatJobViewXML::report_jobs_started(std::ostream &os, QStatParameter &parameter) {
-   DENTER(TOP_LAYER);
-   DRETURN_VOID;
-}
-
-void ocs::QStatJobViewXML::report_jobs_finished(std::ostream &os, QStatParameter &parameter) {
-   DENTER(TOP_LAYER);
-   DRETURN_VOID;
-}
-
-void ocs::QStatJobViewXML::report_job_separator(std::ostream &os, QStatParameter &parameter) {
-   DENTER(TOP_LAYER);
-   DRETURN_VOID;
-}
-
-void ocs::QStatJobViewXML::report_job_started(std::ostream &os, QStatParameter &parameter) {
-   DENTER(TOP_LAYER);
-   DRETURN_VOID;
-}
-
-void ocs::QStatJobViewXML::report_job_finished(std::ostream &os, QStatParameter &parameter) {
+/**
+ * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
+ * @param out buffer to write to
+ * @param parameter the call's parameters
+ */
+void ocs::QStatJobViewXML::report_jobs_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
+ * @param parameter the call's parameters
+ */
+void ocs::QStatJobViewXML::report_jobs_finished(OutputBuffer &out, QStatParameter &parameter) {
+   DENTER(TOP_LAYER);
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
+ * @param out buffer to write to
+ * @param parameter the call's parameters
+ */
+void ocs::QStatJobViewXML::report_job_separator(OutputBuffer &out, QStatParameter &parameter) {
+   DENTER(TOP_LAYER);
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
+ * @param out buffer to write to
+ * @param parameter the call's parameters
+ */
+void ocs::QStatJobViewXML::report_job_started(OutputBuffer &out, QStatParameter &parameter) {
+   DENTER(TOP_LAYER);
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
+ * @param out buffer to write to
+ * @param parameter the call's parameters
+ */
+void ocs::QStatJobViewXML::report_job_finished(OutputBuffer &out, QStatParameter &parameter) {
+   DENTER(TOP_LAYER);
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
+ * @param out buffer to write to
  * @param job the job
  * @param flags which parts of the listing were requested
  */
-void ocs::QStatJobViewXML::report_job_id(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job, int flags) {
+void ocs::QStatJobViewXML::report_job_id(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job, int flags) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_category_id(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_category_id(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_exec_file(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_exec_file(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_submission_time(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_submission_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_deadline_time(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_deadline_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_submit_cmd_line(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_submit_cmd_line(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_effective_submit_cmd_line(std::ostream &os,
+void ocs::QStatJobViewXML::report_effective_submit_cmd_line(OutputBuffer &out,
                                                             const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -236,219 +273,219 @@ void ocs::QStatJobViewXML::report_effective_submit_cmd_line(std::ostream &os,
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_ownership(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_ownership(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_env_core(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
-   DENTER(TOP_LAYER);
-   DRETURN_VOID;
-}
-
-/**
- * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
- * @param job the job
- */
-void ocs::QStatJobViewXML::report_execution_time(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_env_core(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_account(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_execution_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_checkpoint(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_account(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_cwd(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_checkpoint(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_path_aliases(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_cwd(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_directive_prefix(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_path_aliases(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_stdin_path_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_directive_prefix(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_stdout_path_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_stdin_path_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_stderr_path_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_stdout_path_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_reserve(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_stderr_path_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_merge_stderr(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_reserve(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_request_set_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_merge_stderr(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_mail_options(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_request_set_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_mail_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_mail_options(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_notify(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_mail_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_name(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_notify(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_priority(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_name(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_job_share(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_priority(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_restart(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_job_share(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_shell_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_restart(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+   DENTER(TOP_LAYER);
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
+ * @param out buffer to write to
+ * @param job the job
+ */
+void ocs::QStatJobViewXML::report_shell_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
@@ -463,40 +500,40 @@ void ocs::QStatJobViewXML::report_shell_list(std::ostream &os, const ocs::tom::C
  * here, do NOT emit JB_env_list verbatim — apply the redaction policy decided in
  * CS-2355 (the plain and JSON views disclose it unredacted today).
  *
- * @param[in,out] os  output stream (unused)
+ * @param[in,out] out output buffer (unused)
  * @param[in]     job job element (unused)
  */
-void ocs::QStatJobViewXML::report_env_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_env_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_verify(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_verify(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_job_args(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_job_args(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_job_identifier_list(std::ostream &os,
+void ocs::QStatJobViewXML::report_job_identifier_list(OutputBuffer &out,
                                                       const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -504,60 +541,60 @@ void ocs::QStatJobViewXML::report_job_identifier_list(std::ostream &os,
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_script_size(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_script_size(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_script_file(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_script_file(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_script_ptr(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_script_ptr(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_pe(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_pe(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_jid_request_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_jid_request_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_jid_predecessor_list(std::ostream &os,
+void ocs::QStatJobViewXML::report_jid_predecessor_list(OutputBuffer &out,
                                                        const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -565,30 +602,32 @@ void ocs::QStatJobViewXML::report_jid_predecessor_list(std::ostream &os,
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_jid_successor_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_jid_successor_list(OutputBuffer &out,
+                                                     const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_ja_ad_request_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_ja_ad_request_list(OutputBuffer &out,
+                                                     const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_ja_ad_predecessor_list(std::ostream &os,
+void ocs::QStatJobViewXML::report_ja_ad_predecessor_list(OutputBuffer &out,
                                                          const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -596,10 +635,10 @@ void ocs::QStatJobViewXML::report_ja_ad_predecessor_list(std::ostream &os,
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_ja_ad_successor_list(std::ostream &os,
+void ocs::QStatJobViewXML::report_ja_ad_successor_list(OutputBuffer &out,
                                                        const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -607,10 +646,10 @@ void ocs::QStatJobViewXML::report_ja_ad_successor_list(std::ostream &os,
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_verify_suitable_queues(std::ostream &os,
+void ocs::QStatJobViewXML::report_verify_suitable_queues(OutputBuffer &out,
                                                          const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -618,100 +657,102 @@ void ocs::QStatJobViewXML::report_verify_suitable_queues(std::ostream &os,
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_soft_wallclock_gmt(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_soft_wallclock_gmt(OutputBuffer &out,
+                                                     const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_hard_wallclock_gmt(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_hard_wallclock_gmt(OutputBuffer &out,
+                                                     const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_version(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_version(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_override_tickets(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_override_tickets(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_ar(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_ar(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_project(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_project(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_department(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_department(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_sync_options(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_sync_options(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_ja_structure(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_ja_structure(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_ja_task_concurrency(std::ostream &os,
+void ocs::QStatJobViewXML::report_ja_task_concurrency(OutputBuffer &out,
                                                       const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -719,61 +760,62 @@ void ocs::QStatJobViewXML::report_ja_task_concurrency(std::ostream &os,
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_pending_tasks(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_pending_tasks(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_ctx_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_ctx_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_binding(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_binding(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_task_list_started(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_task_list_started(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_task_list_finished(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewXML::report_task_list_finished(OutputBuffer &out,
+                                                     const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewXML::report_task_started(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewXML::report_task_started(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -781,11 +823,11 @@ void ocs::QStatJobViewXML::report_task_started(std::ostream &os, const ocs::tom:
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewXML::report_task_finished(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewXML::report_task_finished(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                 const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -793,11 +835,11 @@ void ocs::QStatJobViewXML::report_task_finished(std::ostream &os, const ocs::tom
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewXML::report_task_state(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewXML::report_task_state(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                              const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -805,11 +847,11 @@ void ocs::QStatJobViewXML::report_task_state(std::ostream &os, const ocs::tom::C
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewXML::report_task_id(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewXML::report_task_id(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                           const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -817,11 +859,11 @@ void ocs::QStatJobViewXML::report_task_id(std::ostream &os, const ocs::tom::Cons
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewXML::report_task_usage(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewXML::report_task_usage(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                              const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -829,11 +871,11 @@ void ocs::QStatJobViewXML::report_task_usage(std::ostream &os, const ocs::tom::C
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewXML::report_task_exec_binding_list(std::ostream &os,
+void ocs::QStatJobViewXML::report_task_exec_binding_list(OutputBuffer &out,
                                                          const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                          const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
@@ -842,11 +884,12 @@ void ocs::QStatJobViewXML::report_task_exec_binding_list(std::ostream &os,
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewXML::report_task_exec_queue_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewXML::report_task_exec_queue_list(OutputBuffer &out,
+                                                       const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                        const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -854,11 +897,11 @@ void ocs::QStatJobViewXML::report_task_exec_queue_list(std::ostream &os, const o
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewXML::report_task_exec_host_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewXML::report_task_exec_host_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                       const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -866,11 +909,11 @@ void ocs::QStatJobViewXML::report_task_exec_host_list(std::ostream &os, const oc
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewXML::report_task_start_time(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewXML::report_task_start_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                   const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -878,11 +921,11 @@ void ocs::QStatJobViewXML::report_task_start_time(std::ostream &os, const ocs::t
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewXML::report_task_end_time(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewXML::report_task_end_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                 const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -890,11 +933,11 @@ void ocs::QStatJobViewXML::report_task_end_time(std::ostream &os, const ocs::tom
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewXML::report_task_resource_map(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewXML::report_task_resource_map(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                     const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -902,11 +945,11 @@ void ocs::QStatJobViewXML::report_task_resource_map(std::ostream &os, const ocs:
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewXML::report_task_error_reason(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewXML::report_task_error_reason(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                     const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
@@ -914,11 +957,11 @@ void ocs::QStatJobViewXML::report_task_error_reason(std::ostream &os, const ocs:
 
 /**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
- * @param os stream to write to
+ * @param out buffer to write to
  * @param ilp the scheduler job info list (`SME`), holding the reasons a job is not running
  * @param job the job
  */
-void ocs::QStatJobViewXML::report_schedd_job_info(std::ostream &os, const ocs::tom::ConstList<ocs::tom::SME> ilp,
+void ocs::QStatJobViewXML::report_schedd_job_info(OutputBuffer &out, const ocs::tom::ConstList<ocs::tom::SME> ilp,
                                                   const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;

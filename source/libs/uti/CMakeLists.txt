@@ -29,6 +29,7 @@ set(LIBRARY_SOURCES
         ocs_FaultPoint.cc
         ocs_Munge.cc
         ocs_OpenSSL.cc
+        ocs_OutputBuffer.cc
         ocs_ScopedLock.cc
         ocs_Systemd.cc
         ocs_TerminationManager.cc

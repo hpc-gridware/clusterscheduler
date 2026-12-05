@@ -34,6 +34,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_component.h"
 #include "uti/sge_lock.h"
+#include "uti/ocs_OutputBuffer.h"
 
 #include "sgeobj/sge_answer.h"
 #include "tom/ocs_Element.h"
@@ -753,12 +754,12 @@ namespace {
     * @param packet the client request
     * @param task the GDI task being answered; its data list holds the SPP parameter bundle
     * @param monitor for monitoring qmaster threads
-    * @param os receives the rendered output
+    * @param out receives the rendered output
     * @param outcome receives what the caller has to act on besides the output
     */
    template<typename Traits>
    void exec_procedure(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monitor,
-                       std::ostringstream &os, ProcedureOutcome &outcome) {
+                       ocs::OutputBuffer &out, ProcedureOutcome &outcome) {
       DENTER(TOP_LAYER);
 
       using Parameter = typename Traits::Parameter;
@@ -840,8 +841,15 @@ namespace {
             DRETURN_VOID;
       }
 
-      // Process request and show output
-      Controller controller(os);
+      // Process request and show output; a controller that is not converted to the buffer yet gets its stream
+      // (CS-3332)
+      auto controller = [&out]() {
+         if constexpr (std::is_constructible_v<Controller, ocs::OutputBuffer &>) {
+            return Controller(out);
+         } else {
+            return Controller(out.stream());
+         }
+      }();
       controller.process_request(parameter, model, *view);
 
       /* CS-2826: an export renders one text per object and keeps them, because
@@ -882,11 +890,11 @@ namespace {
     * @tparam Traits the procedure's types; its program number names the response
     * @param packet the client request
     * @param task the GDI task being answered; its data list receives the SPP bundle
-    * @param os the rendered output
+    * @param out the rendered output; its text is taken, the buffer is empty afterwards
     * @param outcome what the procedure did besides rendering; its export list moves into the bundle
     */
    template<typename Traits>
-   void prepare_response(ocs::gdi::Packet *packet, ocs::gdi::Task *task, std::ostringstream &os,
+   void prepare_response(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::OutputBuffer &out,
                          ProcedureOutcome &outcome) {
       DENTER(TOP_LAYER);
 
@@ -899,7 +907,7 @@ namespace {
 
       // Add the procedures output to the bundle, named and hashed as the free emplace_back() created it before
       auto output_list = ocs::tom::ListPtr<ocs::tom::ST>::create("");
-      output_list->emplace_back<ST_name>(os.str().c_str());
+      output_list->emplace_back<ST_name>(out.take().c_str());
       ocs::ProcedureParameter::add_parameter_bundle(*bundle, ocs::ProcedureParameter::RESPONSE,
                                                     std::move(output_list));
 
@@ -953,13 +961,13 @@ namespace {
    void run_procedure(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monitor) {
       DENTER(TOP_LAYER);
 
-      std::ostringstream out_ss;
+      ocs::OutputBuffer out;
       ProcedureOutcome outcome;
-      exec_procedure<Traits>(packet, task, monitor, out_ss, outcome);
-      ocs::ProcedureTiming::set_output_bytes(out_ss.view().size());
+      exec_procedure<Traits>(packet, task, monitor, out, outcome);
+      ocs::ProcedureTiming::set_output_bytes(out.size());
       {
          const ocs::ProcedureTiming::Scope timing(ocs::ProcedureTiming::Phase::COPY);
-         prepare_response<Traits>(packet, task, out_ss, outcome);
+         prepare_response<Traits>(packet, task, out, outcome);
       }
 
       DRETURN_VOID;

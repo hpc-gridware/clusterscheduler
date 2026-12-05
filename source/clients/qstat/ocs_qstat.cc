@@ -44,6 +44,7 @@
 
 #include "ocs_ProcedureController.h"
 #include "ocs_ProcedureModel.h"
+#include "uti/ocs_OutputBuffer.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
@@ -132,7 +133,8 @@ int main(int argc, char *argv[]) {
 
 
    // start processing
-   std::ostringstream out_ss;
+   // CS-3332: the views render into one buffer; a controller that is not converted yet writes to its stream
+   ocs::OutputBuffer out;
    // CS-3340: in client context the view runs here; an exception it throws (e.g. a field its reduced element
    // does not hold) is reported and ends the command with 1, as qmaster answers it in server context
    // qselect is qstat under another name, the message names the command the user typed
@@ -152,7 +154,7 @@ int main(int argc, char *argv[]) {
                }
 
                ocs::ProcedureView view(parameter);
-               ocs::ProcedureController controller(out_ss);
+               ocs::ProcedureController controller(out.stream());
                controller.process_request(parameter, model, view);
             } else {
                std::unique_ptr<ocs::QStatModelBase> model;
@@ -171,7 +173,7 @@ int main(int argc, char *argv[]) {
                   view = std::make_unique<ocs::QStatJobViewPlain>(parameter);
                }
 
-               ocs::QStatJobController controller(out_ss);
+               ocs::QStatJobController controller(out);
                controller.process_request(parameter, dynamic_cast<ocs::QStatModelBase &>(*model), *view);
             }
             break;
@@ -188,7 +190,7 @@ int main(int argc, char *argv[]) {
                }
 
                ocs::ProcedureView view(parameter);
-               ocs::ProcedureController controller(out_ss);
+               ocs::ProcedureController controller(out.stream());
                controller.process_request(parameter, model, view);
             } else {
                std::unique_ptr<ocs::QStatModelBase> model;
@@ -207,7 +209,7 @@ int main(int argc, char *argv[]) {
                   view = std::make_unique<ocs::QStatSelectViewPlain>(parameter);
                }
 
-               ocs::QStatSelectController controller(out_ss);
+               ocs::QStatSelectController controller(out.stream());
                controller.process_request(parameter, dynamic_cast<ocs::QStatModelClient &>(*model), *view);
             }
             break;
@@ -224,7 +226,7 @@ int main(int argc, char *argv[]) {
                }
 
                ocs::ProcedureView view(parameter);
-               ocs::ProcedureController controller(out_ss);
+               ocs::ProcedureController controller(out.stream());
                controller.process_request(parameter, model, view);
             } else {
                std::unique_ptr<ocs::QStatModelBase> model;
@@ -243,7 +245,7 @@ int main(int argc, char *argv[]) {
                   view = std::make_unique<ocs::QStatGroupViewPlain>(parameter);
                }
 
-               ocs::QStatGroupController controller(out_ss);
+               ocs::QStatGroupController controller(out.stream());
                controller.process_request(parameter, dynamic_cast<ocs::QStatModelClient &>(*model), *view);
             }
             break;
@@ -260,7 +262,7 @@ int main(int argc, char *argv[]) {
                }
 
                ocs::ProcedureView view(parameter);
-               ocs::ProcedureController controller(out_ss);
+               ocs::ProcedureController controller(out.stream());
                controller.process_request(parameter, model, view);
             } else {
                std::unique_ptr<ocs::QStatModelBase> model;
@@ -279,7 +281,7 @@ int main(int argc, char *argv[]) {
                   view = std::make_unique<ocs::QStatDefaultViewPlain>(parameter);
                }
 
-               ocs::QStatDefaultController controller(out_ss);
+               ocs::QStatDefaultController controller(out.stream());
                controller.process_request(parameter, dynamic_cast<ocs::QStatModelClient &>(*model), *view);
             }
             break;
@@ -292,7 +294,7 @@ int main(int argc, char *argv[]) {
    }
 
    // Output to the console
-   std::cout << out_ss.str();
+   std::cout << out.view();
 
    // call exit handler
    sge_exit(0);

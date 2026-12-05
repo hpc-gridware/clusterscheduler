@@ -23,6 +23,8 @@
  * @brief Controller of `qstat -j`: runs the request and drives the view
  */
 
+#include "uti/ocs_OutputBuffer.h"
+
 #include "tom/ocs_Types.h"
 
 #include "qstat/ocs_QStatModelBase.h"
@@ -36,13 +38,13 @@ namespace ocs {
     * @ingroup libprocedure
     */
    class QStatJobController {
-      std::ostream &out_;   ///< Where the view writes
+      OutputBuffer &out_;   ///< Where the view writes
 
    public:
-      /** @brief Bind a controller to an output stream
-       * @param out the stream the view will write to
+      /** @brief Bind a controller to an output buffer
+       * @param out the buffer the view will write to
        */
-      explicit QStatJobController(std::ostream &out) : out_(out) {
+      explicit QStatJobController(OutputBuffer &out) : out_(out) {
       }
 
       virtual ~QStatJobController() = default;

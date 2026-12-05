@@ -40,6 +40,7 @@
 #include <string>
 
 #include "uti/ocs_Exception.h"
+#include "uti/ocs_OutputBuffer.h"
 #include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
 
@@ -164,7 +165,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
       const auto task = ocs::tom::ElementPtr<ocs::tom::JAT>::create(ocs::tom::what<JAT_status, JAT_task_number>());
       task->set<JAT_status>(JRUNNING);
       task->set<JAT_task_number>(1);
-      std::ostringstream out;
+      ocs::OutputBuffer out;
 
       ocs::tom::ListPtr<ocs::tom::AN> answer_list;
       const bool ok = ocs_procedure_client_net(&answer_list, "qstat", [&] {

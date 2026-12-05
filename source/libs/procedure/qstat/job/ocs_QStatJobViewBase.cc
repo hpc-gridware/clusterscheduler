@@ -50,12 +50,12 @@
 #include "qstat/job/ocs_QStatJobViewBase.h"
 
 /** @brief Report the selected jobs, and why the pending ones are waiting
- * @param os stream to write to
+ * @param out buffer to write to
  * @param parameter the call's parameters
  * @param model the fetched lists
  * @return none
  */
-void ocs::QStatJobViewBase::show_jobs_and_reasons(std::ostream &os, QStatParameter &parameter, QStatModelBase &model) {
+void ocs::QStatJobViewBase::show_jobs_and_reasons(OutputBuffer &out, QStatParameter &parameter, QStatModelBase &model) {
    DENTER(TOP_LAYER);
    bool first_job = true;
 #if 0
@@ -73,18 +73,18 @@ void ocs::QStatJobViewBase::show_jobs_and_reasons(std::ostream &os, QStatParamet
 #endif
 
       if (first_job) {
-         report_jobs_started(os, parameter);
+         report_jobs_started(out, parameter);
          first_job = false;
       }
 
-      report_job_separator(os, parameter);
+      report_job_separator(out, parameter);
 
-      report_job_started(os, parameter);
-      show_job(os, ilp, job, 0);
-      report_job_finished(os, parameter);
+      report_job_started(out, parameter);
+      show_job(out, ilp, job, 0);
+      report_job_finished(out, parameter);
    }
    if (!first_job) {
-      report_jobs_finished(os, parameter);
+      report_jobs_finished(out, parameter);
       first_job = false;
    }
 
@@ -93,14 +93,14 @@ void ocs::QStatJobViewBase::show_jobs_and_reasons(std::ostream &os, QStatParamet
 
 
 /** @brief Report one job, one hook call per row
- * @param os stream to write to
+ * @param out buffer to write to
  * @param ilp the scheduler job info list, holding the reasons a job is not running
  * @param job the job (`JB`)
  * @param flags which parts of the listing were requested; with FLG_QALTER the job is a qalter request, which
  *              shows neither the job number nor the task rows
  * @return none
  */
-void ocs::QStatJobViewBase::show_job(std::ostream &os, const ocs::tom::ConstList<ocs::tom::SME> ilp,
+void ocs::QStatJobViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstList<ocs::tom::SME> ilp,
                                      const ocs::tom::ConstElement<ocs::tom::JB> job, int flags) {
    DENTER(TOP_LAYER);
 
@@ -108,74 +108,74 @@ void ocs::QStatJobViewBase::show_job(std::ostream &os, const ocs::tom::ConstList
       DRETURN_VOID;
    }
 
-   report_job_id(os, job, flags);
-   report_category_id(os, job);
-   report_exec_file(os, job);
-   report_submission_time(os, job);
-   report_deadline_time(os, job);
-   report_submit_cmd_line(os, job);
-   report_effective_submit_cmd_line(os, job);
-   report_ownership(os, job);
-   report_env_core(os, job);
-   report_execution_time(os, job);
-   report_account(os, job);
-   report_checkpoint(os, job);
-   report_cwd(os, job);
-   report_path_aliases(os, job);
-   report_directive_prefix(os, job);
-   report_stdin_path_list(os, job);
-   report_stdout_path_list(os, job);
-   report_stderr_path_list(os, job);
-   report_reserve(os, job);
-   report_merge_stderr(os, job);
-   report_request_set_list(os, job);
-   report_mail_options(os, job);
-   report_mail_list(os, job);
-   report_notify(os, job);
-   report_name(os, job);
-   report_priority(os, job);
-   report_job_share(os, job);
-   report_restart(os, job);
-   report_shell_list(os, job);
-   report_env_list(os, job);
-   report_verify(os, job);
-   report_job_args(os, job);
+   report_job_id(out, job, flags);
+   report_category_id(out, job);
+   report_exec_file(out, job);
+   report_submission_time(out, job);
+   report_deadline_time(out, job);
+   report_submit_cmd_line(out, job);
+   report_effective_submit_cmd_line(out, job);
+   report_ownership(out, job);
+   report_env_core(out, job);
+   report_execution_time(out, job);
+   report_account(out, job);
+   report_checkpoint(out, job);
+   report_cwd(out, job);
+   report_path_aliases(out, job);
+   report_directive_prefix(out, job);
+   report_stdin_path_list(out, job);
+   report_stdout_path_list(out, job);
+   report_stderr_path_list(out, job);
+   report_reserve(out, job);
+   report_merge_stderr(out, job);
+   report_request_set_list(out, job);
+   report_mail_options(out, job);
+   report_mail_list(out, job);
+   report_notify(out, job);
+   report_name(out, job);
+   report_priority(out, job);
+   report_job_share(out, job);
+   report_restart(out, job);
+   report_shell_list(out, job);
+   report_env_list(out, job);
+   report_verify(out, job);
+   report_job_args(out, job);
 #if 0
-   report_job_identifier_list(os, job); // What is this?
+   report_job_identifier_list(out, job); // What is this?
 #endif
-   report_script_size(os, job);
-   report_script_file(os, job);
+   report_script_size(out, job);
+   report_script_file(out, job);
 #if 0 // data is not subscribed and also not available in worker
-   report_script_ptr(os, job);
+   report_script_ptr(out, job);
 #endif
-   report_pe(os, job);
-   report_jid_request_list(os, job);
-   report_jid_predecessor_list(os, job);
-   report_jid_successor_list(os, job);
-   report_ja_ad_request_list(os, job);
-   report_ja_ad_predecessor_list(os, job);
-   report_ja_ad_successor_list(os, job);
-   report_verify_suitable_queues(os, job);
+   report_pe(out, job);
+   report_jid_request_list(out, job);
+   report_jid_predecessor_list(out, job);
+   report_jid_successor_list(out, job);
+   report_ja_ad_request_list(out, job);
+   report_ja_ad_predecessor_list(out, job);
+   report_ja_ad_successor_list(out, job);
+   report_verify_suitable_queues(out, job);
 #if 0 // this is data only available in execd. why should this be shown here. data also subscribed unnecessarily
-   report_soft_wallclock_gmt(os, job);
-   report_hard_wallclock_gmt(os, job);
+   report_soft_wallclock_gmt(out, job);
+   report_hard_wallclock_gmt(out, job);
 #endif
-   report_version(os, job);
-   report_override_tickets(os, job);
-   report_ar(os, job);
-   report_project(os, job);
-   report_department(os, job);
-   report_sync_options(os, job);
-   report_ja_structure(os, job);
-   report_pending_tasks(os, job);
-   report_ja_task_concurrency(os, job);
-   report_ctx_list(os, job);
-   report_binding(os, job);
+   report_version(out, job);
+   report_override_tickets(out, job);
+   report_ar(out, job);
+   report_project(out, job);
+   report_department(out, job);
+   report_sync_options(out, job);
+   report_ja_structure(out, job);
+   report_pending_tasks(out, job);
+   report_ja_task_concurrency(out, job);
+   report_ctx_list(out, job);
+   report_binding(out, job);
 
    // start task specific output
    // the tasks of a qalter request (FLG_QALTER) are hold changes that carry only JAT_task_number and JAT_hold, not
    // tasks of the job: the task rows, which read state, times and resources, are not shown for them
-   report_task_list_started(os, job);
+   report_task_list_started(out, job);
    if (job.has<JB_ja_tasks>() && !(flags & FLG_QALTER)) {
       // the tasks in the order of their numbers; the job is the caller's and is not sorted itself
       std::vector<ocs::tom::ConstElement<ocs::tom::JAT>> ja_tasks;
@@ -187,26 +187,26 @@ void ocs::QStatJobViewBase::show_job(std::ostream &os, const ocs::tom::ConstList
       });
 
       for (const ocs::tom::ConstElement<ocs::tom::JAT> ja_task : ja_tasks) {
-         report_task_started(os, job, ja_task);
+         report_task_started(out, job, ja_task);
 
-         report_task_id(os, job, ja_task);
-         report_task_state(os, job, ja_task);
-         report_task_usage(os, job, ja_task);
-         report_task_exec_binding_list(os, job, ja_task);
-         report_task_exec_queue_list(os, job, ja_task);
-         report_task_exec_host_list(os, job, ja_task);
-         report_task_start_time(os, job, ja_task);
-         report_task_end_time(os, job, ja_task);
-         report_task_resource_map(os, job, ja_task);
-         report_task_error_reason(os, job, ja_task);
+         report_task_id(out, job, ja_task);
+         report_task_state(out, job, ja_task);
+         report_task_usage(out, job, ja_task);
+         report_task_exec_binding_list(out, job, ja_task);
+         report_task_exec_queue_list(out, job, ja_task);
+         report_task_exec_host_list(out, job, ja_task);
+         report_task_start_time(out, job, ja_task);
+         report_task_end_time(out, job, ja_task);
+         report_task_resource_map(out, job, ja_task);
+         report_task_error_reason(out, job, ja_task);
 
-         report_task_finished(os, job, ja_task);
+         report_task_finished(out, job, ja_task);
       }
    }
-   report_task_list_finished(os, job);
+   report_task_list_finished(out, job);
 
    // switch back to job specific output
-   report_schedd_job_info(os, ilp, job);
+   report_schedd_job_info(out, ilp, job);
 
    DRETURN_VOID;
 }

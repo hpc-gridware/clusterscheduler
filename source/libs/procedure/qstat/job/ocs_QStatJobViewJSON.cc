@@ -67,15 +67,27 @@
 #include "qstat/ocs_QStatParameter.h"
 #include "qstat/job/ocs_QStatJobViewJSON.h"
 
+/**
+ * @brief Report why the pending jobs are not running: nothing, `-j` without job ids has no JSON output
+ * @param out buffer to write to
+ * @param parameter the call's parameters
+ * @param model the fetched lists
+ */
 void
-ocs::QStatJobViewJSON::show_reasons(std::ostream &os, QStatParameter &parameter, QStatModelBase &model) {
+ocs::QStatJobViewJSON::show_reasons(OutputBuffer &out, QStatParameter &parameter, QStatModelBase &model) {
    DENTER(TOP_LAYER);
    // -j without jid's is deprecated and not implemented for JSON output
    DRETURN_VOID;
 }
 
-void ocs::QStatJobViewJSON::report_started(std::ostream &os, QStatParameter &parameter) {
+/**
+ * @brief Open the top level object with the schema and its id
+ * @param out buffer to write to
+ * @param parameter the call's parameters
+ */
+void ocs::QStatJobViewJSON::report_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    os << std::string(indent * 3, ' ') << "{\n";
    indent++;
    os << std::string(indent * 3, ' ') << "\"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n"
@@ -84,8 +96,14 @@ void ocs::QStatJobViewJSON::report_started(std::ostream &os, QStatParameter &par
    DRETURN_VOID;
 }
 
-void ocs::QStatJobViewJSON::report_finished(std::ostream &os, QStatParameter &parameter) {
+/**
+ * @brief Close the top level object
+ * @param out buffer to write to
+ * @param parameter the call's parameters
+ */
+void ocs::QStatJobViewJSON::report_finished(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    indent--;
    os << "\n}\n";
    DRETURN_VOID;
@@ -93,37 +111,50 @@ void ocs::QStatJobViewJSON::report_finished(std::ostream &os, QStatParameter &pa
 
 /**
  * @brief Open the jobs array
- * @param os stream to write to
+ * @param out buffer to write to
  * @param parameter the call's parameters
  */
-void ocs::QStatJobViewJSON::report_jobs_started(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatJobViewJSON::report_jobs_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    os << ",\n" << std::string(indent * 3, ' ') << "\"jobs\": [";
    indent++;
    first_job = true;
    DRETURN_VOID;
 }
 
-void ocs::QStatJobViewJSON::report_jobs_finished(std::ostream &os, QStatParameter &parameter) {
+/**
+ * @brief Close the jobs array
+ * @param out buffer to write to
+ * @param parameter the call's parameters
+ */
+void ocs::QStatJobViewJSON::report_jobs_finished(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    os << "\n";
    indent--;
    os << std::string(indent * 3, ' ') << "]";
    DRETURN_VOID;
 }
 
-void ocs::QStatJobViewJSON::report_job_separator(std::ostream &os, QStatParameter &parameter) {
+/**
+ * @brief Separate one job from the next: nothing, report_job_started() writes the comma
+ * @param out buffer to write to
+ * @param parameter the call's parameters
+ */
+void ocs::QStatJobViewJSON::report_job_separator(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /**
  * @brief Open the object of one job in the jobs array, separated by a comma from the previous job
- * @param os stream to write to
+ * @param out buffer to write to
  * @param parameter the call's parameters
  */
-void ocs::QStatJobViewJSON::report_job_started(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatJobViewJSON::report_job_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    os << (first_job ? "\n" : ",\n");
    first_job = false;
    os << std::string(indent * 3, ' ') << "{";
@@ -131,8 +162,14 @@ void ocs::QStatJobViewJSON::report_job_started(std::ostream &os, QStatParameter 
    DRETURN_VOID;
 }
 
-void ocs::QStatJobViewJSON::report_job_finished(std::ostream &os, QStatParameter &parameter) {
+/**
+ * @brief Close the object of the current job
+ * @param out buffer to write to
+ * @param parameter the call's parameters
+ */
+void ocs::QStatJobViewJSON::report_job_finished(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    os << "\n";
    indent--;
    os << std::string(indent * 3, ' ') << "}";
@@ -169,23 +206,26 @@ void ocs::QStatJobViewJSON::report_X_uint32(std::ostream &os, const ocs::tom::Co
 
 /**
  * @brief Report the job number, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param flags which parts of the listing were requested
  */
-void ocs::QStatJobViewJSON::report_job_id(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job, int flags) {
+void ocs::QStatJobViewJSON::report_job_id(OutputBuffer &out,
+                                          const ocs::tom::ConstElement<ocs::tom::JB> job, int flags) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_uint32<JB_job_number>(os, job, "job_number");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the scheduling category the job was sorted into, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_category_id(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_category_id(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_uint32<JB_category_id>(os, job, "category_id");
    DRETURN_VOID;
 }
@@ -220,11 +260,12 @@ void ocs::QStatJobViewJSON::report_X_string(std::ostream &os,
 
 /**
  * @brief Report the job script as it was spooled, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_exec_file(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_exec_file(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_string<JB_exec_file>(os, job, "exec_file");
    DRETURN_VOID;
 }
@@ -295,45 +336,49 @@ void ocs::QStatJobViewJSON::report_X_task_ISO_8601_timestamp(std::ostream &os,
 
 /**
  * @brief Report when the job was submitted, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_submission_time(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_submission_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_ISO_8601_timestamp<JB_submission_time>(os, job, "submission_time");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the deadline of a deadline job, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_deadline_time(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_deadline_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_ISO_8601_timestamp<JB_deadline>(os, job, "deadline_time");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the command line the job was submitted with, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_submit_cmd_line(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_submit_cmd_line(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_string<JB_submission_command_line>(os, job, "submit_cmd_line");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the command line after defaults and `sge_request` files were applied, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_effective_submit_cmd_line(std::ostream &os,
+void ocs::QStatJobViewJSON::report_effective_submit_cmd_line(OutputBuffer &out,
                                                              const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    const char *str = job.get<JB_submission_command_line>();
    if (str == nullptr) {
       DRETURN_VOID;
@@ -359,11 +404,12 @@ void ocs::QStatJobViewJSON::report_effective_submit_cmd_line(std::ostream &os,
 
 /**
  * @brief Report the submitting user and group, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_ownership(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_ownership(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    if (first_attribute) {
       os << "\n";
       first_attribute = false;
@@ -410,11 +456,12 @@ void ocs::QStatJobViewJSON::report_ownership(std::ostream &os, const ocs::tom::C
 
 /**
  * @brief Report the parts of the environment the system itself sets, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_env_core(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_env_core(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    const char *name[] = {"O_HOME", "O_LOGNAME", "O_PATH", "O_SHELL", "O_TZ", "O_WORKDIR", "O_HOST", nullptr};
    const char *fmt_string[] = {
       "sge_o_home:", "sge_o_log_name:", "sge_o_path:", "sge_o_shell:", "sge_o_tz:", "sge_o_workdir:", "sge_o_host:",
@@ -459,33 +506,36 @@ void ocs::QStatJobViewJSON::report_env_core(std::ostream &os, const ocs::tom::Co
 
 /**
  * @brief Report the earliest time the job may start, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_execution_time(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_execution_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_ISO_8601_timestamp<JB_execution_time>(os, job, "execution_time");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the accounting string, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_account(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_account(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_string<JB_account>(os, job, "account");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the checkpointing environment, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_checkpoint(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_checkpoint(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    const char *ckpt_name = job.get<JB_checkpoint_name>();
    const uint32_t ckpt_attr = job.get<JB_checkpoint_attr>();
    const uint32_t ckpt_int = job.get<JB_checkpoint_interval>();
@@ -518,11 +568,12 @@ void ocs::QStatJobViewJSON::report_checkpoint(std::ostream &os, const ocs::tom::
 
 /**
  * @brief Report the working directory, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_cwd(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_cwd(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_string<JB_cwd>(os, job, "cwd");
    DRETURN_VOID;
 }
@@ -532,11 +583,12 @@ void ocs::QStatJobViewJSON::report_cwd(std::ostream &os, const ocs::tom::ConstEl
  *
  * A reduced job (e.g. the request shown by qalter -verify) need not hold the path aliases; nothing is reported then.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_path_aliases(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_path_aliases(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    if (!job.has<JB_path_aliases>()) {
       DRETURN_VOID;
    }
@@ -581,11 +633,12 @@ void ocs::QStatJobViewJSON::report_path_aliases(std::ostream &os, const ocs::tom
 
 /**
  * @brief Report the prefix that marks directives in the job script, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_directive_prefix(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_directive_prefix(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_string<JB_directive_prefix>(os, job, "directive_prefix");
    DRETURN_VOID;
 }
@@ -649,33 +702,36 @@ void ocs::QStatJobViewJSON::report_X_path_list(std::ostream &os, const ocs::tom:
 
 /**
  * @brief Report where standard input comes from, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_stdin_path_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_stdin_path_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_path_list<JB_stdin_path_list>(os, job, "stdin_path_list");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report where standard output goes, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_stdout_path_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_stdout_path_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_path_list<JB_stdout_path_list>(os, job, "stdout_path_list");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report where standard error goes, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_stderr_path_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_stderr_path_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_path_list<JB_stderr_path_list>(os, job, "stderr_path_list");
    DRETURN_VOID;
 }
@@ -705,22 +761,24 @@ void ocs::QStatJobViewJSON::report_X_boolean(std::ostream &os, const ocs::tom::C
 
 /**
  * @brief Report whether the job reserves resources while it waits, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_reserve(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_reserve(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_boolean<JB_reserve>(os, job, "reserve");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report whether standard error is merged into standard output, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_merge_stderr(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_merge_stderr(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_boolean<JB_merge_stderr>(os, job, "merge_stderr");
    DRETURN_VOID;
 }
@@ -810,11 +868,12 @@ void ocs::QStatJobViewJSON::report_X_queue_list(std::ostream &os, const ocs::tom
 
 /**
  * @brief Report the hard and soft resource requests, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_request_set_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_request_set_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    for (ocs::tom::ConstElement<ocs::tom::JRS> jrs : job.get<JB_request_set_list>()) {
       const uint32_t scope = jrs.get<JRS_scope>();
 
@@ -848,11 +907,12 @@ void ocs::QStatJobViewJSON::report_request_set_list(std::ostream &os, const ocs:
 
 /**
  * @brief Report which job events trigger a mail, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_mail_options(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_mail_options(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    if (const uint32_t mail_options = job.get<JB_mail_options>()) {
       dstring mailopt = DSTRING_INIT;
       sge_dstring_append_mailopt(&mailopt, mail_options);
@@ -871,11 +931,12 @@ void ocs::QStatJobViewJSON::report_mail_options(std::ostream &os, const ocs::tom
 
 /**
  * @brief Report who is mailed about the job, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_mail_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_mail_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    ocs::tom::ConstList<ocs::tom::MR> mail_list = job.get<JB_mail_list>();
    if (mail_list == nullptr) {
       DRETURN_VOID;
@@ -917,33 +978,36 @@ void ocs::QStatJobViewJSON::report_mail_list(std::ostream &os, const ocs::tom::C
 
 /**
  * @brief Report whether the job is warned before it is signalled, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_notify(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_notify(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_boolean<JB_notify>(os, job, "notify");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the job name, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_name(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_name(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_string<JB_job_name>(os, job, "job_name");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the priority the job was submitted with, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_priority(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_priority(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    if (first_attribute) {
       os << "\n";
       first_attribute = false;
@@ -957,22 +1021,24 @@ void ocs::QStatJobViewJSON::report_priority(std::ostream &os, const ocs::tom::Co
 
 /**
  * @brief Report the share the job was submitted with, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_job_share(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_job_share(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_uint32<JB_jobshare>(os, job, "job_share");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report whether the job may be restarted after a failure, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_restart(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_restart(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    if (first_attribute) {
       os << "\n";
       first_attribute = false;
@@ -985,11 +1051,12 @@ void ocs::QStatJobViewJSON::report_restart(std::ostream &os, const ocs::tom::Con
 
 /**
  * @brief Report the shell the job runs under, per host, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_shell_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_shell_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
 
    ocs::tom::ConstList<ocs::tom::PN> shell_list = job.get<JB_shell_list>();
    if (shell_list == nullptr) {
@@ -1032,22 +1099,24 @@ void ocs::QStatJobViewJSON::report_shell_list(std::ostream &os, const ocs::tom::
 
 /**
  * @brief Report the verification mode the job was submitted with, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_verify(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_verify(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_uint32<JB_verify>(os, job, "verify");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the arguments passed to the job script, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_job_args(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_job_args(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
 
    ocs::tom::ConstList<ocs::tom::ST> list = job.get<JB_job_args>();
    if (list == nullptr) {
@@ -1185,56 +1254,61 @@ void ocs::QStatJobViewJSON::report_X_uint32_list(std::ostream &os, const ocs::to
 
 /**
  * @brief Report the tasks of an array job that were selected, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_job_identifier_list(std::ostream &os,
+void ocs::QStatJobViewJSON::report_job_identifier_list(OutputBuffer &out,
                                                        const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_string_list<JB_job_identifier_list, ID_str>(os, job, "job_identifier_list");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the size of the spooled job script, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_script_size(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_script_size(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_uint32<JB_script_size>(os, job, "script_size");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the name of the job script, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_script_file(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_script_file(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_string<JB_script_file>(os, job, "script_file");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the job script itself, for a script read from standard input, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_script_ptr(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_script_ptr(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_string<JB_script_ptr>(os, job, "script_ptr");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the parallel environment and the slot range requested, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_pe(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_pe(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    if (!job.has<JB_pe>()) {
       DRETURN_VOID;
    }
@@ -1266,173 +1340,188 @@ void ocs::QStatJobViewJSON::report_pe(std::ostream &os, const ocs::tom::ConstEle
 
 /**
  * @brief Report the jobs this one was asked to wait for, as they were named, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_jid_request_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_jid_request_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_string_list<JB_jid_request_list, JRE_job_name>(os, job, "jid_request_list");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the jobs this one is still waiting for, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_jid_predecessor_list(std::ostream &os,
+void ocs::QStatJobViewJSON::report_jid_predecessor_list(OutputBuffer &out,
                                                         const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_uint32_list<JB_jid_predecessor_list, JRE_job_number>(os, job, "jid_predecessor_list");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the jobs waiting for this one, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_jid_successor_list(std::ostream &os,
+void ocs::QStatJobViewJSON::report_jid_successor_list(OutputBuffer &out,
                                                       const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_uint32_list<JB_jid_successor_list, JRE_job_number>(os, job, "jid_successor_list");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the array dependencies as they were named, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_ja_ad_request_list(std::ostream &os,
+void ocs::QStatJobViewJSON::report_ja_ad_request_list(OutputBuffer &out,
                                                       const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_string_list<JB_ja_ad_request_list, JRE_job_name>(os, job, "ja_ad_request_list");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the array jobs whose tasks this one is waiting for, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_ja_ad_predecessor_list(std::ostream &os,
+void ocs::QStatJobViewJSON::report_ja_ad_predecessor_list(OutputBuffer &out,
                                                           const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_uint32_list<JB_ja_ad_predecessor_list, JRE_job_number>(os, job, "ja_ad_predecessor_list");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the array jobs whose tasks wait for this one, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_ja_ad_successor_list(std::ostream &os,
+void ocs::QStatJobViewJSON::report_ja_ad_successor_list(OutputBuffer &out,
                                                         const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_uint32_list<JB_ja_ad_successor_list, JRE_job_number>(os, job, "ja_ad_successor_list");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report which queues the job could run in, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_verify_suitable_queues(std::ostream &os,
+void ocs::QStatJobViewJSON::report_verify_suitable_queues(OutputBuffer &out,
                                                           const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_uint32<JB_verify_suitable_queues>(os, job, "verify_suitable_queues");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the soft wallclock limit, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_soft_wallclock_gmt(std::ostream &os,
+void ocs::QStatJobViewJSON::report_soft_wallclock_gmt(OutputBuffer &out,
                                                       const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_ISO_8601_timestamp<JB_soft_wallclock_gmt>(os, job, "soft_wallclock_gmt");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the hard wallclock limit, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_hard_wallclock_gmt(std::ostream &os,
+void ocs::QStatJobViewJSON::report_hard_wallclock_gmt(OutputBuffer &out,
                                                       const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_ISO_8601_timestamp<JB_hard_wallclock_gmt>(os, job, "hard_wallclock_gmt");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the job version, which counts how often the job was modified, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_version(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_version(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_uint32<JB_version>(os, job, "version");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the tickets a manager granted the job, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_override_tickets(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_override_tickets(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_uint32<JB_override_tickets>(os, job, "override_tickets");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the advance reservation the job runs in, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_ar(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_ar(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_uint32<JB_ar>(os, job, "ar_id");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the project the job is accounted to, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_project(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_project(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_string<JB_project>(os, job, "project");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the department the submitting user belongs to, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_department(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_department(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_string<JB_department>(os, job, "department");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report whether the client waits for the job, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_sync_options(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_sync_options(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    if (!job.has<JB_sync_options>()) {
       DRETURN_VOID;
    }
@@ -1449,11 +1538,12 @@ void ocs::QStatJobViewJSON::report_sync_options(std::ostream &os, const ocs::tom
 
 /**
  * @brief Report the task range of an array job, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_ja_structure(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_ja_structure(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    if (!job.has<JB_ja_structure>()) {
       DRETURN_VOID;
    }
@@ -1479,23 +1569,25 @@ void ocs::QStatJobViewJSON::report_ja_structure(std::ostream &os, const ocs::tom
 
 /**
  * @brief Report how many tasks of an array job may run at once, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_ja_task_concurrency(std::ostream &os,
+void ocs::QStatJobViewJSON::report_ja_task_concurrency(OutputBuffer &out,
                                                        const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_uint32<JB_ja_task_concurrency>(os, job, "task_concurrency");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report how many tasks of an array job have not started yet, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_pending_tasks(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_pending_tasks(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    if (!job.has<JB_ja_n_h_ids>()) {
       DRETURN_VOID;
    }
@@ -1586,33 +1678,36 @@ void ocs::QStatJobViewJSON::report_X_env_list(std::ostream &os, const ocs::tom::
  * emission happens in report_X_env_list(); the pending redaction decision is
  * tracked in CS-2355.
  *
- * @param[in,out] os  output stream
+ * @param[in,out] out output buffer
  * @param[in]     job job element to report
  */
-void ocs::QStatJobViewJSON::report_env_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_env_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_env_list<JB_env_list>(os, job, "env_list");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the job context, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_ctx_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_ctx_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_env_list<JB_context>(os, job, "context");
    DRETURN_VOID;
 }
 
 /**
  * @brief Report the requested core binding, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_binding(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_binding(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    if (!job.has<JB_binding>()) {
       DRETURN_VOID;
    }
@@ -1658,11 +1753,13 @@ void ocs::QStatJobViewJSON::report_binding(std::ostream &os, const ocs::tom::Con
 
 /**
  * @brief Begin the tasks of the current job, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_task_list_started(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+void ocs::QStatJobViewJSON::report_task_list_started(OutputBuffer &out,
+                                                     const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    os << ",\n" << std::string(indent * 3, ' ') << "\"array_tasks\": [";
    indent++;
    first_task = true;
@@ -1672,12 +1769,13 @@ void ocs::QStatJobViewJSON::report_task_list_started(std::ostream &os, const ocs
 
 /**
  * @brief End the task list, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_task_list_finished(std::ostream &os,
+void ocs::QStatJobViewJSON::report_task_list_finished(OutputBuffer &out,
                                                       const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    os << "\n";
    indent--;
    os << std::string(indent * 3, ' ') << "]";
@@ -1686,13 +1784,14 @@ void ocs::QStatJobViewJSON::report_task_list_finished(std::ostream &os,
 
 /**
  * @brief Begin one task, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewJSON::report_task_started(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewJSON::report_task_started(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                 const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    if (first_task) {
       os << "\n";
       first_task = false;
@@ -1707,13 +1806,14 @@ void ocs::QStatJobViewJSON::report_task_started(std::ostream &os, const ocs::tom
 
 /**
  * @brief End the current task, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewJSON::report_task_finished(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewJSON::report_task_finished(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                  const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    os << "\n";
    indent--;
    os << std::string(indent * 3, ' ') << "}";
@@ -1723,13 +1823,14 @@ void ocs::QStatJobViewJSON::report_task_finished(std::ostream &os, const ocs::to
 
 /**
  * @brief Report the task number, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewJSON::report_task_id(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewJSON::report_task_id(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                            const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    if (first_task_attribute) {
       os << "\n";
       first_task_attribute = false;
@@ -1743,13 +1844,14 @@ void ocs::QStatJobViewJSON::report_task_id(std::ostream &os, const ocs::tom::Con
 
 /**
  * @brief Report the state of the task, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewJSON::report_task_state(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewJSON::report_task_state(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                               const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
 
    char state_string[8];
    const uint32_t state = jatask_combine_state_and_status_for_output(job, task);
@@ -1767,13 +1869,14 @@ void ocs::QStatJobViewJSON::report_task_state(std::ostream &os, const ocs::tom::
 
 /**
  * @brief Report the resources the task has consumed, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewJSON::report_task_usage(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewJSON::report_task_usage(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                               const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    /* jobs whose job start orders were not processed to the end due to a qmaster/schedd collision appear
     * in the JB_ja_tasks list but are not running - thus we may not print usage for those */
    if (task.get<JAT_status>() != JRUNNING && task.get<JAT_status>() != JTRANSFERING) {
@@ -1819,14 +1922,15 @@ void ocs::QStatJobViewJSON::report_task_usage(std::ostream &os, const ocs::tom::
 
 /**
  * @brief Report the cores the task was bound to, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewJSON::report_task_exec_binding_list(std::ostream &os,
+void ocs::QStatJobViewJSON::report_task_exec_binding_list(OutputBuffer &out,
                                                           const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                           const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
 
    ocs::tom::ConstList<ocs::tom::GRU> list = task.get<JAT_granted_resources_list>();
    if (list == nullptr) {
@@ -1936,14 +2040,15 @@ void ocs::QStatJobViewJSON::report_X_task_str_uint32_list(std::ostream &os,
 
 /**
  * @brief Report the queue instances the task runs in, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewJSON::report_task_exec_queue_list(std::ostream &os,
+void ocs::QStatJobViewJSON::report_task_exec_queue_list(OutputBuffer &out,
                                                         const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                         const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_task_str_uint32_list<JAT_granted_destin_identifier_list, JG_qname, JG_slots>(
       os, task, "granted_queue_list", "queue_name", "slots");
    DRETURN_VOID;
@@ -1951,13 +2056,15 @@ void ocs::QStatJobViewJSON::report_task_exec_queue_list(std::ostream &os,
 
 /**
  * @brief Report the hosts the task runs on, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewJSON::report_task_exec_host_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewJSON::report_task_exec_host_list(OutputBuffer &out,
+                                                       const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                        const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
 
    if (!task.has<JAT_granted_destin_identifier_list>()) {
       DRETURN_VOID;
@@ -2003,13 +2110,14 @@ void ocs::QStatJobViewJSON::report_task_exec_host_list(std::ostream &os, const o
 
 /**
  * @brief Report when the task started, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewJSON::report_task_start_time(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewJSON::report_task_start_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                    const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    report_X_task_ISO_8601_timestamp<JAT_start_time>(os, task, "start_time");
    DRETURN_VOID;
 }
@@ -2019,13 +2127,14 @@ void ocs::QStatJobViewJSON::report_task_start_time(std::ostream &os, const ocs::
  *
  * CS-1908 retention: emit end_time only for retained finished ja_tasks.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewJSON::report_task_end_time(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewJSON::report_task_end_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                  const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    if (task.get<JAT_status>() != JFINISHED) {
       DRETURN_VOID;
    }
@@ -2035,13 +2144,14 @@ void ocs::QStatJobViewJSON::report_task_end_time(std::ostream &os, const ocs::to
 
 /**
  * @brief Report the resource map ids the task was granted, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewJSON::report_task_resource_map(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewJSON::report_task_resource_map(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                      const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    if (first_task_attribute) {
       os << "\n";
       first_task_attribute = false;
@@ -2107,13 +2217,14 @@ void ocs::QStatJobViewJSON::report_task_resource_map(std::ostream &os, const ocs
 
 /**
  * @brief Report why the task failed, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
  */
-void ocs::QStatJobViewJSON::report_task_error_reason(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewJSON::report_task_error_reason(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                      const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    if (first_task_attribute) {
       os << "\n";
       first_task_attribute = false;
@@ -2144,13 +2255,14 @@ void ocs::QStatJobViewJSON::report_task_error_reason(std::ostream &os, const ocs
 
 /**
  * @brief Report why the job has not been scheduled yet, as JSON
- * @param os stream to write to
+ * @param out buffer to write to
  * @param ilp the scheduler job info list (`SME`), holding the reasons a job is not running
  * @param job the job
  */
-void ocs::QStatJobViewJSON::report_schedd_job_info(std::ostream &os, const ocs::tom::ConstList<ocs::tom::SME> ilp,
+void ocs::QStatJobViewJSON::report_schedd_job_info(OutputBuffer &out, const ocs::tom::ConstList<ocs::tom::SME> ilp,
                                                    const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
+   std::ostream &os = out.stream();
    if (const ocs::tom::ConstElement<ocs::tom::SME> sme = ilp.front(); sme != nullptr) {
       // Local lambda to print a message with correct prefix/indent
       bool first_run = true;
