@@ -57,6 +57,7 @@
  */
 
 #include <pthread.h>
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -203,6 +204,8 @@ struct subscription_t {
 #define EVENT_DELIVERY_INTERVAL_S 1  ///< seconds between two delivery rounds
 #define EVENT_ACK_MIN_TIMEOUT 600    ///< lower bound on the acknowledgement deadline, in seconds
 #define EVENT_ACK_MAX_TIMEOUT 1200   ///< upper bound on the acknowledgement deadline, in seconds
+#define EVENT_SHUTDOWN_GRACE_MIN 10  ///< lower bound on the shutdown grace period, in seconds
+#define EVENT_SHUTDOWN_GRACE_MAX 60  ///< upper bound on the shutdown grace period, in seconds
 /** @} */
 
 /*
@@ -2189,12 +2192,50 @@ ocs_event_client_closing_without_connection(const ocs::tom::ConstElement<ocs::to
 }
 
 /**
+ * @brief Has the shutdown grace period of an event client without connection expired?
+ *
+ * An event client which handles the shutdown event normally sends its exit message as a request on its
+ * connection and then closes the connection. The commlib of sge_qmaster sees the close at once, while the
+ * exit message may not have been handled by the listener thread yet. Within the grace period the exit message
+ * is given the chance to be handled: the event client keeps its id, so it is neither reported as removed
+ * without connection nor reported as unknown when the exit message is handled, and its id cannot be handed
+ * to a new event client which the late exit message would remove.
+ *
+ * The grace period is measured from the last delivery to the event client, which is the delivery of the
+ * shutdown event for a client that was connected when it was asked to shut down. It is twice the delivery
+ * interval of the event client, so that a client which lost its connection can contact sge_qmaster again
+ * within one interval, and lies within [#EVENT_SHUTDOWN_GRACE_MIN, #EVENT_SHUTDOWN_GRACE_MAX], so that a
+ * client with a short interval is not removed under load and one with a long interval is still removed far
+ * ahead of the acknowledge timeout of at least #EVENT_ACK_MIN_TIMEOUT seconds.
+ *
+ * @param event_client the event client (EV), an element of the event client list
+ * @param now the current time, in microseconds since the epoch
+ * @return true if the grace period is over, false if the exit message of the event client may still arrive
+ *
+ * @note MT-NOTE: the caller holds the event master mutex
+ */
+static bool
+ocs_event_client_shutdown_grace_expired(const ocs::tom::ConstElement<ocs::tom::EV> event_client, const uint64_t now) {
+   DENTER(TOP_LAYER);
+
+   // computed in 64 bit, twice a 32 bit interval cannot overflow; the result fits into 32 bit again
+   const auto grace = static_cast<uint32_t>(std::clamp<uint64_t>(2ULL * event_client.get<EV_d_time>(),
+                                                                 EVENT_SHUTDOWN_GRACE_MIN, EVENT_SHUTDOWN_GRACE_MAX));
+   const uint64_t last_send_time = event_client.get<EV_last_send_time>();
+
+   // sge_event_master_send_events() corrects a last_send_time in the future (clock turned back), at the latest
+   // in the next round; until then the grace period is only longer
+   DRETURN(now >= last_send_time + sge_gmt32_to_gmt64(grace));
+}
+
+/**
  * @brief Send events to event clients
  *
  * Loop over all event clients and send events due. If an event client did
  * time out, it will be removed from the list of registered event clients.
  * An external event client which is shutting down and has no connection to
- * sge_qmaster anymore is removed at once, without waiting for the timeout.
+ * sge_qmaster anymore is removed after a short grace period, without waiting
+ * for the timeout.
  * Events will be delivered only, if the so called 'busy handling' of a
  * client does allow it. Events will be delivered as a report (REP)
  * with a report list of type ET.
@@ -2244,17 +2285,6 @@ void sge_event_master_send_events(const ocs::tom::Element<ocs::tom::REP> report,
          continue;
       }
 
-      // an external event client which was asked to shut down and lost its connection will never send its exit
-      // message or an acknowledge (e.g. its process was killed), so do not wait for the acknowledge timeout
-      if (ocs_event_client_closing_without_connection(event_client)) {
-         ERROR(MSG_EVE_SHUTDOWNNOCONNECTION_SUSIS, event_client.get<EV_name>(), ec_id,
-               event_client.get<EV_commproc>(), static_cast<int>(event_client.get<EV_commid>()),
-               event_client.get<EV_host>().c_str());
-         remove_event_client(event_client, false);
-         event_client = next_event_client;
-         continue;
-      }
-
       /* extract address of event client      */
       /* Important:                           */
       /*   host and commproc have to be freed */
@@ -2279,6 +2309,22 @@ void sge_event_master_send_events(const ocs::tom::Element<ocs::tom::REP> report,
          event_client.set<EV_next_send_time>(now + sge_gmt32_to_gmt64(deliver_interval));
       } else if (event_client.get<EV_last_send_time>() > now) {
          event_client.set<EV_last_send_time>(now);
+      }
+
+      // an external event client which was asked to shut down and lost its connection will never acknowledge
+      // the events (e.g. its process was killed), so do not wait for the acknowledge timeout; its exit message
+      // may not have been handled yet, so it is given a short grace period only
+      if (ocs_event_client_closing_without_connection(event_client)) {
+         if (!ocs_event_client_shutdown_grace_expired(event_client, now)) {
+            // nothing can be delivered without a connection
+            event_client = next_event_client;
+            continue;
+         }
+         ERROR(MSG_EVE_SHUTDOWNNOCONNECTION_SUSIS, event_client.get<EV_name>(), ec_id, commproc,
+               static_cast<int>(commid), host);
+         remove_event_client(event_client, false);
+         event_client = next_event_client;
+         continue;
       }
 
       /* if set, use qmaster_params SCHEDULER_TIMEOUT */
