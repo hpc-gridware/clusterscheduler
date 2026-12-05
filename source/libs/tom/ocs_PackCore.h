@@ -341,9 +341,15 @@ namespace ocs::tom {
 
    /**
     * @brief Read a field selection, as tom_unpack_enum() did
+    *
+    * The positions and types of the fields are taken from the local type where
+    * the field name is known; whether the selection fits the type it is applied
+    * to is left to the receiver (what_fits_deep()).
+    *
     * @param pb the buffer
     * @return the selection, owned by the caller, or nullptr for a selection that was null
-    * @throw PackException with PACK_FORMAT for bytes that are cut off, PACK_ENOMEM
+    * @throw PackException with PACK_FORMAT for bytes that are cut off, an unknown encoding, the end mark or a
+    *        negative position among the fields or a nesting deeper than 32 levels (CS-477), PACK_ENOMEM
     */
    ocs::tom::WhatData *unpack_what(sge_pack_buffer *pb);
 

@@ -543,6 +543,18 @@ namespace ocs::tom {
       };
 
       /**
+       * @brief The deepest nesting of field selections a buffer may hold (CS-477)
+       *
+       * A selection nests one level per list or object field of the type it
+       * selects from. The selections built in the code nest a few levels; only
+       * the share tree (STN_children) is recursive, and no selection follows it
+       * down. The limit keeps a forged buffer from recursing until the stack of
+       * the receiving thread is exhausted, before any check of the selection
+       * runs.
+       */
+      constexpr int MaxWhatDepth = 32;
+
+      /**
        * @brief Time a pack or unpack operation for the profiling of SGE_PROF_PACKING, also when it throws
        */
       class PackingProfile {
@@ -1602,72 +1614,105 @@ namespace ocs::tom {
       }
    }
 
+   namespace {
+      /**
+       * @brief Read a field selection that is nested @p depth levels deep
+       *
+       * unpack_what() for the outermost selection, itself for the selection of
+       * a list or object field.
+       *
+       * @param pb the buffer
+       * @param depth the nesting level of this selection, 0 for the outermost one
+       * @return the selection, owned by the caller, or nullptr for a selection that was null
+       * @throw PackException with PACK_FORMAT for bytes that are cut off, an unknown encoding, the end mark or a
+       *        negative position among the fields or a nesting deeper than MaxWhatDepth, PACK_ENOMEM
+       */
+      ocs::tom::WhatData *unpack_what_nested(sge_pack_buffer *pb, const int depth) {
+         if (depth >= MaxWhatDepth) {
+            format_error("unpacking a selection nested too deeply");
+         }
+
+         // a selection that was null
+         if (get_uint32(pb) == 0) {
+            return nullptr;
+         }
+
+         const std::uint32_t flag = get_uint32(pb);
+         if (flag != PackWhatArray) {
+            OwnedWhat what(ocs::uti::create_array<ocs::tom::WhatData>(2));
+            switch (flag) {
+               case PackWhatAll:
+                  what.get()[0].pos = WHAT_ALL;
+                  break;
+               case PackWhatNone:
+                  what.get()[0].pos = WHAT_NONE;
+                  break;
+               default:
+                  // no sender writes another encoding; guessing one would hand the receiver a selection that
+                  // nobody built
+                  format_error("unpacking a selection of an unknown encoding");
+            }
+            what.get()[0].nm = -99;
+            what.get()[0].mt = -99;
+            what.get()[0].ep = nullptr;
+            what.get()[1].nm = NoName;
+            what.get()[1].mt = MT_END;
+            what.get()[1].ep = nullptr;
+            return what.release();
+         }
+
+         // the number of fields, without the end mark
+         const std::uint32_t n = get_uint32(pb);
+         if (n >= MAX_DESCR_SIZE) {
+            no_memory("unpacking a selection of too many fields");
+         }
+         OwnedWhat what(ocs::uti::create_array<ocs::tom::WhatData>(n + 1));
+         // the end mark first, so that freeing a selection cut off after some fields finds its end
+         ocs::tom::WhatData *ep = what.get();
+         for (std::uint32_t i = 0; i <= n; i++) {
+            ep[i].nm = NoName;
+            ep[i].mt = MT_END;
+         }
+         for (std::uint32_t i = 0; i < n; i++) {
+            const auto pos = static_cast<int>(get_uint32(pb));
+            const auto mt = static_cast<int>(get_uint32(pb));
+            const auto nm = static_cast<int>(get_uint32(pb));
+            // what pack_what() never writes for a field of an explicit list: the end mark, which the readers of
+            // a selection look for in the name and the deleter in the type, so one inside the fields would hide
+            // the fields behind it (and their sub-selections) from either; and a negative position, which marks
+            // a selection of ALL or NONE and would make a reader skip the fields
+            if (nm == NoName || mt_get_type(mt) == MT_END) {
+               format_error("unpacking a selection with the end mark among its fields");
+            }
+            if (pos < 0) {
+               format_error("unpacking a selection with a negative field position");
+            }
+            ep[i].pos = pos;
+            ep[i].mt = mt;
+            ep[i].nm = nm;
+            // the position, the type and the flags of a field are taken from the local type, not from the sender
+            // (N-W-5, N-W-11)
+            int local_pos = 0;
+            if (const ocs::tom::FieldDescr *type = ocs::tom::descr_static_containing(ep[i].nm, &local_pos);
+                type != nullptr) {
+               ep[i].pos = local_pos;
+               ep[i].mt = type[local_pos].mt;
+            }
+            if (get_uint32(pb) == 1) {
+               ep[i].ep = unpack_what_nested(pb, depth + 1);
+            }
+         }
+         ep[n].nm = NoName;
+         ep[n].mt = MT_END;
+         ep[n].ep = nullptr;
+         return what.release();
+      }
+   } // namespace
+
    ocs::tom::WhatData *unpack_what(sge_pack_buffer *pb) {
       need_buffer(pb, "unpacking a selection");
       PackingProfile profile;
-
-      // a selection that was null
-      if (get_uint32(pb) == 0) {
-         return nullptr;
-      }
-
-      const std::uint32_t flag = get_uint32(pb);
-      if (flag != PackWhatArray) {
-         OwnedWhat what(ocs::uti::create_array<ocs::tom::WhatData>(2));
-         switch (flag) {
-            case PackWhatAll:
-               what.get()[0].pos = WHAT_ALL;
-               break;
-            case PackWhatNone:
-               what.get()[0].pos = WHAT_NONE;
-               break;
-            default:
-               break;
-         }
-         what.get()[0].nm = -99;
-         what.get()[0].mt = -99;
-         what.get()[0].ep = nullptr;
-         what.get()[1].nm = NoName;
-         what.get()[1].mt = MT_END;
-         what.get()[1].ep = nullptr;
-         return what.release();
-      }
-
-      // the number of fields, without the end mark
-      const std::uint32_t n = get_uint32(pb);
-      if (n >= MAX_DESCR_SIZE) {
-         no_memory("unpacking a selection of too many fields");
-      }
-      OwnedWhat what(ocs::uti::create_array<ocs::tom::WhatData>(n + 1));
-      // the end mark first, so that freeing a selection cut off after some fields finds its end
-      ocs::tom::WhatData *ep = what.get();
-      for (std::uint32_t i = 0; i <= n; i++) {
-         ep[i].nm = NoName;
-         ep[i].mt = MT_END;
-      }
-      for (std::uint32_t i = 0; i < n; i++) {
-         const auto pos = static_cast<int>(get_uint32(pb));
-         const auto mt = static_cast<int>(get_uint32(pb));
-         const auto nm = static_cast<int>(get_uint32(pb));
-         ep[i].pos = pos;
-         ep[i].mt = mt;
-         ep[i].nm = nm;
-         // the position, the type and the flags of a field are taken from the local type, not from the sender
-         // (N-W-5, N-W-11)
-         int local_pos = 0;
-         if (const ocs::tom::FieldDescr *type = ocs::tom::descr_static_containing(ep[i].nm,
-                                                                                  &local_pos); type != nullptr) {
-            ep[i].pos = local_pos;
-            ep[i].mt = type[local_pos].mt;
-         }
-         if (get_uint32(pb) == 1) {
-            ep[i].ep = unpack_what(pb);
-         }
-      }
-      ep[n].nm = NoName;
-      ep[n].mt = MT_END;
-      ep[n].ep = nullptr;
-      return what.release();
+      return unpack_what_nested(pb, 0);
    }
 
    void pack_where(sge_pack_buffer *pb, const ocs::tom::WhereData *cp) {

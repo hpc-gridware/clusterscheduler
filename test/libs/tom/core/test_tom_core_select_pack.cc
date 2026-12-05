@@ -864,6 +864,154 @@ static void test_forged_what_count() {
    CHECK(39, "a selection declaring MAX_DESCR_SIZE fields is rejected", forged_what_count_rejected(MAX_DESCR_SIZE));
 }
 
+/**
+ * @brief Unpack a selection written field by field into a buffer
+ * @tparam F a callable taking the `sge_pack_buffer &` to write into
+ * @param fill writes the wire form of the selection
+ * @param[out] out receives the selection, empty if unpack_what() rejected it
+ * @return the code of the PackException unpack_what() threw, PACK_SUCCESS if it read the selection, -1 if
+ *         writing the bytes failed
+ */
+template <typename F>
+static int unpack_forged_what(F &&fill, ocs::tom::RawWhatPtr &out) {
+   out.reset();
+   try {
+      ocs::tom::PackBuffer pb(false, 1024);
+      fill(pb.raw());
+      ocs::tom::PackBuffer in = ocs::tom::PackBuffer::reading(pb.data(), pb.size(), false);
+      try {
+         out = ocs::tom::RawWhatPtr(ocs::tom::unpack_what(&in.raw()));
+      } catch (const ocs::tom::PackException &e) {
+         return e.code();
+      }
+   } catch (const ocs::tom::PackException &) {
+      return -1;
+   }
+   return PACK_SUCCESS;
+}
+
+/**
+ * @brief Write the head of a selection of an explicit list of fields
+ * @param pb the buffer
+ * @param n the number of fields that follow
+ */
+static void put_what_head(sge_pack_buffer &pb, const std::uint32_t n) {
+   ocs::tom::put_uint32(&pb, 1); // a selection, not null
+   ocs::tom::put_uint32(&pb, 2); // an explicit list of fields follows
+   ocs::tom::put_uint32(&pb, n);
+}
+
+/**
+ * @brief Write one field of a selection
+ * @param pb the buffer
+ * @param pos the position the sender claims
+ * @param mt the type the sender claims
+ * @param nm the field name
+ * @param with_sub true if a sub-selection follows, which the caller writes next
+ */
+static void put_what_field(sge_pack_buffer &pb, const int pos, const int mt, const int nm, const bool with_sub) {
+   ocs::tom::put_uint32(&pb, static_cast<std::uint32_t>(pos));
+   ocs::tom::put_uint32(&pb, static_cast<std::uint32_t>(mt));
+   ocs::tom::put_uint32(&pb, static_cast<std::uint32_t>(nm));
+   ocs::tom::put_uint32(&pb, with_sub ? 1 : 0);
+}
+
+/**
+ * @brief Write a selection of ALL
+ * @param pb the buffer
+ */
+static void put_what_all(sge_pack_buffer &pb) {
+   ocs::tom::put_uint32(&pb, 1);
+   ocs::tom::put_uint32(&pb, 0);
+}
+
+/**
+ * @brief Write a chain of selections, each selecting SP_sub with the next one, the innermost selecting ALL
+ * @param pb the buffer
+ * @param levels the number of selections in the chain, the innermost included
+ */
+static void put_nested_what(sge_pack_buffer &pb, const int levels) {
+   for (int i = 1; i < levels; i++) {
+      put_what_head(pb, 1);
+      put_what_field(pb, 7, MT_LIST, SP_sub, true);
+   }
+   put_what_all(pb);
+}
+
+/// a field name that no type of the test model holds (SP_Type and SPS_Type end far below it)
+static constexpr int UNKNOWN_FIELD = 4711;
+
+/**
+ * @brief A malformed selection from a client is refused before qmaster applies it (CS-477)
+ *
+ * unpack_what() rejects bytes no sender writes; a selection of fields the type
+ * does not hold is read and refused by what_fits_deep(), which qmaster calls
+ * before it applies a selection.
+ */
+static void test_forged_what_structure() {
+   ocs::tom::RawWhatPtr what;
+   CHECK(40, "a selection of an unknown encoding is rejected", unpack_forged_what([](sge_pack_buffer &pb) {
+            ocs::tom::put_uint32(&pb, 1);
+            ocs::tom::put_uint32(&pb, 3);
+         }, what) == PACK_FORMAT);
+
+   const int end_name = unpack_forged_what([](sge_pack_buffer &pb) {
+      put_what_head(pb, 2);
+      put_what_field(pb, 0, MT_STRING, NoName, false);
+      put_what_field(pb, 1, MT_UINT32, SP_group, false);
+   }, what);
+   // the deleter stops at a field of type MT_END: the sub-selection of the field and the field behind it leaked
+   const int end_type = unpack_forged_what([](sge_pack_buffer &pb) {
+      put_what_head(pb, 2);
+      put_what_field(pb, 3, MT_END, UNKNOWN_FIELD, true);
+      put_what_all(pb);
+      put_what_field(pb, 1, MT_UINT32, SP_group, false);
+   }, what);
+   CHECK(41, "a selection with the end mark as the name or the type of one of its fields is rejected",
+         end_name == PACK_FORMAT && end_type == PACK_FORMAT);
+
+   // the selection code reads a negative first position as ALL or NONE and skips the fields
+   const int negative = unpack_forged_what([](sge_pack_buffer &pb) {
+      put_what_head(pb, 1);
+      put_what_field(pb, -1, MT_STRING, UNKNOWN_FIELD, false);
+   }, what);
+   CHECK(45, "a selection with a negative field position is rejected", negative == PACK_FORMAT);
+
+   // 32 selections are still read, deeper chains are not; without the limit the long chain exhausted the stack
+   const bool deep_ok = unpack_forged_what([](sge_pack_buffer &pb) { put_nested_what(pb, 32); }, what) ==
+                        PACK_SUCCESS && what;
+   const bool deeper_rejected =
+      unpack_forged_what([](sge_pack_buffer &pb) { put_nested_what(pb, 33); }, what) == PACK_FORMAT;
+   const bool very_deep_rejected =
+      unpack_forged_what([](sge_pack_buffer &pb) { put_nested_what(pb, 200000); }, what) == PACK_FORMAT;
+   CHECK(42, "a selection nested 32 levels deep is read, 33 levels and 200000 levels are rejected",
+         deep_ok && deeper_rejected && very_deep_rejected);
+
+   // the guard behind unpack_what(): a selection of one field more than the type holds is read and refused
+   const int unknown = unpack_forged_what([](sge_pack_buffer &pb) {
+      put_what_head(pb, 2);
+      put_what_field(pb, 0, MT_STRING, SP_name, false);
+      put_what_field(pb, 40, MT_STRING, UNKNOWN_FIELD, false);
+   }, what);
+   CHECK(43, "a selection of a field no type holds is read and does not fit the type",
+         unknown == PACK_SUCCESS && what && !ocs::tom::what_fits_deep(what.get(), SP_Type));
+
+   // a field of the sub-type, selected on the outer type
+   ocs::tom::RawWhatPtr foreign;
+   try {
+      ocs::tom::PackBuffer pb(false, 1024);
+      ocs::tom::RawWhatPtr sent = what_of(SPS_Type, {SPS_count});
+      ocs::tom::pack_what(&pb.raw(), sent.get());
+      ocs::tom::PackBuffer in = ocs::tom::PackBuffer::reading(pb.data(), pb.size(), false);
+      foreign = ocs::tom::RawWhatPtr(ocs::tom::unpack_what(&in.raw()));
+   } catch (const ocs::tom::PackException &) {
+      foreign.reset();
+   }
+   CHECK(44, "a selection of a field of another type does not fit the type",
+         foreign && !ocs::tom::what_fits_deep(foreign.get(), SP_Type) &&
+         ocs::tom::what_fits_deep(foreign.get(), SPS_Type));
+}
+
 // ---------------------------------------------------------------------------
 
 /**
@@ -948,5 +1096,17 @@ int main(int argc, char *argv[]) {
        {"unpack a selection that declares 0xFFFFFFFF fields", "unpack one that declares MAX_DESCR_SIZE fields"},
        "both are rejected with a PackException",
        {{"CLN-03", "partly"}}, {38, 39}, test_forged_what_count},
+      {"SELPACK-11", "a malformed selection from a client (CS-477)",
+       "unpack_what() rejects a selection of an unknown encoding, with the end mark or a negative position among "
+       "its fields or nested deeper than 32 levels, and a selection of fields the type does not hold is refused "
+       "by what_fits_deep()",
+       {"unpack a selection of encoding 3", "unpack ones with the end mark as the name or the type of a field",
+        "unpack one with a negative field position", "unpack chains of 32, 33 and 200000 nested selections",
+        "unpack a selection with a field no type holds and check it against the type",
+        "unpack a selection of a field of the sub-type and check it against the outer and the sub-type"},
+       "encoding 3, the end marks, the negative position and the two deeper chains are rejected with PACK_FORMAT, "
+       "the 32 levels are read; the unknown field and the foreign field do not fit the outer type, the foreign "
+       "field fits its own",
+       {{"CLN-03", "partly"}}, {40, 41, 45, 42, 43, 44}, test_forged_what_structure},
    });
 }
