@@ -63,6 +63,7 @@
 #  include <sys/ioctl.h>
 #endif
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_pty.h"
@@ -70,6 +71,8 @@
 #include "uti/sge_unistd.h"
 #include "uti/sge_signal.h"
 #include "uti/config_file.h"
+
+#include "comm/lists/cl_raw_list_lock.h"
 
 #include "sge_ijs_comm.h"
 #include "sge_ijs_threads.h"
@@ -126,6 +129,49 @@ static pthread_mutex_t  g_x11_mutex                      = PTHREAD_MUTEX_INITIAL
 /*
  * static functions
  */
+#ifdef EXTENSIVE_TRACING
+/**
+ * @brief Write the commlib log to the shepherd trace file, only with EXTENSIVE_TRACING
+ *
+ * The flush function of the shepherd's commlib log list: drains the list into the trace file via
+ * shepherd_trace().
+ *
+ * @param list_p the commlib log list to drain
+ * @return CL_RETVAL_OK, CL_RETVAL_LOG_NO_LOGLIST without a list, or the error of locking or unlocking the list
+ */
+static int
+shepherd_log_list_flush_list(cl_raw_list_t* list_p) {
+
+   if (list_p == nullptr) {
+      return CL_RETVAL_LOG_NO_LOGLIST;
+   }
+
+   cl::RawListLock lock(list_p);
+   if (!lock.ok()) {
+      return lock.error();
+   }
+
+   // Log all entries of the log list via shepherd_trace().
+   cl_log_list_elem_t *elem = nullptr;
+   while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
+      if (elem->log_parameter == nullptr) {
+         shepherd_trace("COMMLIB|%s|%s|%s",
+                        cl_thread_convert_state_id(elem->log_thread_state),
+                        cl_log_list_convert_type_id(elem->log_type),
+                        elem->log_message);
+      } else {
+         shepherd_trace("COMMLIB|%s|%s|%s %s",
+                        cl_thread_convert_state_id(elem->log_thread_state),
+                        cl_log_list_convert_type_id(elem->log_type),
+                        elem->log_message, elem->log_parameter);
+      }
+
+      cl_log_list_del_log(list_p);
+   }
+
+   return lock.unlock();
+}
+
 /****** trace_buf() **********************************************************
 *  NAME
 *     trace_buf() -- writes contents of a buffer partially to the trace file
@@ -162,42 +208,6 @@ static pthread_mutex_t  g_x11_mutex                      = PTHREAD_MUTEX_INITIAL
 *
 *  SEE ALSO
 *******************************************************************************/
-#ifdef EXTENSIVE_TRACING
-// This function will output commlib logging to the shepherd trace file
-// when EXTENSIVE_TRACING is enabled.
-static int
-shepherd_log_list_flush_list(cl_raw_list_t* list_p) {
-
-   if (list_p == nullptr) {
-      return CL_RETVAL_LOG_NO_LOGLIST;
-   }
-
-   int ret_val;
-   if ((ret_val = cl_raw_list_lock(list_p)) != CL_RETVAL_OK) {
-      return ret_val;
-   }
-
-   // Log all entries of the log list via shepherd_trace().
-   cl_log_list_elem_t *elem = nullptr;
-   while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
-      if (elem->log_parameter == nullptr) {
-         shepherd_trace("COMMLIB|%s|%s|%s",
-                        cl_thread_convert_state_id(elem->log_thread_state),
-                        cl_log_list_convert_type_id(elem->log_type),
-                        elem->log_message);
-      } else {
-         shepherd_trace("COMMLIB|%s|%s|%s %s",
-                        cl_thread_convert_state_id(elem->log_thread_state),
-                        cl_log_list_convert_type_id(elem->log_type),
-                        elem->log_message, elem->log_parameter);
-      }
-
-      cl_log_list_del_log(list_p);
-   }
-
-   return cl_raw_list_unlock(list_p);
-}
-
 static int trace_buf(const char *buffer, int length, const char *format, ...) {
    int         ret;
    va_list     ap;
@@ -820,28 +830,15 @@ static void cleanup_x11_xauth_entry() {
    }
 }
 
-/****** pty_to_commlib() *******************************************************
-*  NAME
-*     pty_to_commlib() -- pty_to_commlib thread entry point and main loop
-*
-*  SYNOPSIS
-*     void* pty_to_commlib(void *t_conf)
-*
-*  FUNCTION
-*     Entry point and main loop of the pty_to_commlib thread.
-*     Reads data from the pty and writes it to the commlib.
-*
-*  INPUTS
-*     void *t_conf - pointer to cl_thread_settings_t struct of the thread
-*
-*  RESULT
-*     void* - always nullptr
-*
-*  NOTES
-*     MT-NOTE:
-*
-*  SEE ALSO
-*******************************************************************************/
+/**
+ * @brief Entry point and main loop of the pty_to_commlib thread
+ *
+ * Reads data from the pty and the job's pipes and writes it to the commlib; accepts X11 connections of the job
+ * and relays their data to the client.
+ *
+ * @param t_conf pointer to the cl_thread_settings_t struct of the thread
+ * @return always nullptr
+ */
 static void *pty_to_commlib(void *t_conf) {
    int                  do_exit = 0;
    int                  fd_max = 0;
@@ -880,10 +877,12 @@ static void *pty_to_commlib(void *t_conf) {
 
       // Add X11 listen socket and any active X11 client connection fds
       int local_x11_client_fds[X11_MAX_CONNS];
-      pthread_mutex_lock(&g_x11_mutex);
-      int x11_listen = g_x11_listen_fd;
-      memcpy(local_x11_client_fds, g_x11_client_fds, sizeof(local_x11_client_fds));
-      pthread_mutex_unlock(&g_x11_mutex);
+      int x11_listen;
+      {
+         ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
+         x11_listen = g_x11_listen_fd;
+         memcpy(local_x11_client_fds, g_x11_client_fds, sizeof(local_x11_client_fds));
+      }
       if (x11_listen >= 0) {
          FD_SET(x11_listen, &read_fds);
          if (x11_listen > fd_max) {
@@ -1033,17 +1032,18 @@ static void *pty_to_commlib(void *t_conf) {
             if (new_fd >= 0) {
                // Find an unused conn_id (round-robin search)
                int conn_id = -1;
-               pthread_mutex_lock(&g_x11_mutex);
-               for (int attempt = 0; attempt < X11_MAX_CONNS; attempt++) {
-                  int cid = (g_x11_next_conn_id + attempt) % X11_MAX_CONNS;
-                  if (g_x11_client_fds[cid] < 0) {
-                     g_x11_client_fds[cid] = new_fd;
-                     g_x11_next_conn_id = (cid + 1) % X11_MAX_CONNS;
-                     conn_id = cid;
-                     break;
+               {
+                  ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
+                  for (int attempt = 0; attempt < X11_MAX_CONNS; attempt++) {
+                     int cid = (g_x11_next_conn_id + attempt) % X11_MAX_CONNS;
+                     if (g_x11_client_fds[cid] < 0) {
+                        g_x11_client_fds[cid] = new_fd;
+                        g_x11_next_conn_id = (cid + 1) % X11_MAX_CONNS;
+                        conn_id = cid;
+                        break;
+                     }
                   }
                }
-               pthread_mutex_unlock(&g_x11_mutex);
                if (conn_id >= 0) {
                   // Tell client about the new connection so it can connect to the real X server
                   char open_msg[2];
@@ -1072,10 +1072,9 @@ static void *pty_to_commlib(void *t_conf) {
                   DSTRING_STATIC(x11_err, MAX_STRING_SIZE);
                   comm_write_message(g_comm_handle, g_hostname, COMM_SERVER, 1,
                                      (unsigned char *)x11_buf, 2, X11_CLOSE_MSG, &x11_err);
-                  pthread_mutex_lock(&g_x11_mutex);
+                  ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
                   close(g_x11_client_fds[xi]);
                   g_x11_client_fds[xi] = -1;
-                  pthread_mutex_unlock(&g_x11_mutex);
                } else {
                   x11_buf[0] = static_cast<char>((xi >> 8) & 0xFF);
                   x11_buf[1] = static_cast<char>(xi & 0xFF);
@@ -1156,24 +1155,25 @@ static void *pty_to_commlib(void *t_conf) {
 #endif
 
    // Close X11 listen socket and all X11 client connections
-   pthread_mutex_lock(&g_x11_mutex);
-   if (g_x11_listen_fd >= 0) {
-      close(g_x11_listen_fd);
-      g_x11_listen_fd = -1;
-      if (g_x11_socket_path[0] != '\0') {
-         unlink(g_x11_socket_path);
+   {
+      ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
+      if (g_x11_listen_fd >= 0) {
+         close(g_x11_listen_fd);
+         g_x11_listen_fd = -1;
+         if (g_x11_socket_path[0] != '\0') {
+            unlink(g_x11_socket_path);
+         }
+         // CS-2188: also drop our entry from ~/.Xauthority so it doesn't
+         // accumulate across sessions.
+         cleanup_x11_xauth_entry();
       }
-      // CS-2188: also drop our entry from ~/.Xauthority so it doesn't
-      // accumulate across sessions.
-      cleanup_x11_xauth_entry();
-   }
-   for (int xi = 0; xi < X11_MAX_CONNS; xi++) {
-      if (g_x11_client_fds[xi] >= 0) {
-         close(g_x11_client_fds[xi]);
-         g_x11_client_fds[xi] = -1;
+      for (int xi = 0; xi < X11_MAX_CONNS; xi++) {
+         if (g_x11_client_fds[xi] >= 0) {
+            close(g_x11_client_fds[xi]);
+            g_x11_client_fds[xi] = -1;
+         }
       }
    }
-   pthread_mutex_unlock(&g_x11_mutex);
 
    thread_func_cleanup(t_conf);
 
@@ -1683,9 +1683,11 @@ static void *commlib_to_pty(void *t_conf) {
                   shepherd_trace("commlib_to_pty: X11_DATA_MSG conn_id %d out of range", conn_id);
                   break;
                }
-               pthread_mutex_lock(&g_x11_mutex);
-               int x11_cfd = g_x11_client_fds[conn_id];
-               pthread_mutex_unlock(&g_x11_mutex);
+               int x11_cfd;
+               {
+                  ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
+                  x11_cfd = g_x11_client_fds[conn_id];
+               }
                if (x11_cfd >= 0) {
                   int data_len = static_cast<int>(recv_mess.cl_message->message_length) - 3;
                   sge_writenbytes(x11_cfd, recv_mess.data + 2, data_len);
@@ -1706,12 +1708,13 @@ static void *commlib_to_pty(void *t_conf) {
                   break;
                }
                shepherd_trace("commlib_to_pty: X11_CLOSE_MSG conn_id %d", conn_id);
-               pthread_mutex_lock(&g_x11_mutex);
-               if (g_x11_client_fds[conn_id] >= 0) {
-                  close(g_x11_client_fds[conn_id]);
-                  g_x11_client_fds[conn_id] = -1;
+               {
+                  ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
+                  if (g_x11_client_fds[conn_id] >= 0) {
+                     close(g_x11_client_fds[conn_id]);
+                     g_x11_client_fds[conn_id] = -1;
+                  }
                }
-               pthread_mutex_unlock(&g_x11_mutex);
                b_was_connected = 1;
                break;
             }
@@ -1979,10 +1982,12 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
     * One of the worker threads sent an event, so shut down both threads now.
     * Shutdown the threads thread_pty_to_commlib and thread_commlib_to_pty
     */
-   cl_raw_list_lock(thread_lib_handle);
-   cl_thread_list_delete_thread_from_list(thread_lib_handle, thread_pty_to_commlib);
-   cl_thread_list_delete_thread_from_list(thread_lib_handle, thread_commlib_to_pty);
-   cl_raw_list_unlock(thread_lib_handle);
+   {
+      // as before, the threads are taken off the list even if the lock fails
+      cl::RawListLock lock(thread_lib_handle);
+      cl_thread_list_delete_thread_from_list(thread_lib_handle, thread_pty_to_commlib);
+      cl_thread_list_delete_thread_from_list(thread_lib_handle, thread_commlib_to_pty);
+   }
 
    shepherd_trace("parent: shutting down pty_to_commlib thread");
    cl_thread_shutdown(thread_pty_to_commlib);

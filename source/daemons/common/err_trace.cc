@@ -65,6 +65,7 @@
 #  include <sys/statvfs.h>
 #endif
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_unistd.h"
@@ -98,7 +99,7 @@ static char  g_shepherd_file_path[3][SGE_PATH_MAX];
 static char g_job_owner[SGE_PATH_MAX] = "";
 static bool g_keep_files_open = true; /* default: Open files at start and keep
                                                   them open for writing */
-static pthread_mutex_t g_trace_mutex;
+static pthread_mutex_t g_trace_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 extern int   shepherd_state;  ///< holds exit status for shepherd_error()
 extern bool  g_new_interactive_job_support;   ///< Whether the built-in interactive job support is in use
@@ -260,7 +261,7 @@ int shepherd_trace(const char *format, ...) {
 
    /* Protect the trace file pointer with a mutex */
    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &old_cancelstate);
-   pthread_mutex_lock(&g_trace_mutex);
+   ocs::uti::ScopedMutex guard("trace_mutex", &g_trace_mutex);
 
    /* File was closed (e.g. by an exec()) but fp was not set to nullptr */
    if (shepherd_trace_fp 
@@ -302,7 +303,7 @@ int shepherd_trace(const char *format, ...) {
       ret=0;	
    }
 
-   pthread_mutex_unlock(&g_trace_mutex);
+   guard.unlock();
    pthread_setcancelstate(old_cancelstate, nullptr);
    return ret;
 }
