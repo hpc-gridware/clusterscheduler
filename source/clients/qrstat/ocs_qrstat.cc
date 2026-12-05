@@ -37,7 +37,8 @@
  */
 
 #include <memory>
-#include <iostream>
+#include <cstdio>
+#include <unistd.h>
 
 #include "ocs_ProcedureController.h"
 #include "ocs_ProcedureView.h"
@@ -145,8 +146,10 @@ int main(int argc, const char **argv) {
       sge_exit(1);
    }
 
-   // Output to the console
-   std::cout << out.view();
+   // the whole output as one block with write(), after what went to stdout through stdio before. A failing
+   // write (closed stdout, EPIPE) is ignored, the exit status stays 0
+   fflush(stdout);
+   [[maybe_unused]] const bool written = out.write_to(STDOUT_FILENO);
 
    ocs::gdi::ClientBase::shutdown();
    DRETURN(0);
