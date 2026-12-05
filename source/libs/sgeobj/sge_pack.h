@@ -50,8 +50,8 @@ enum {
 
 ocs::tom::ElementPtr<ocs::tom::PACK> ocs_where_to_elem(const ocs::tom::WhereData *where);
 
-ocs::tom::WhereData *ocs_where_from_elem(ocs::tom::ConstElement<ocs::tom::PACK> where);
+bool ocs_where_from_elem(ocs::tom::ConstElement<ocs::tom::PACK> where, ocs::tom::WhereData **cond);
 
 ocs::tom::ElementPtr<ocs::tom::PACK> ocs_what_to_elem(const ocs::tom::WhatData *what);
 
-ocs::tom::WhatData *ocs_what_from_elem(ocs::tom::ConstElement<ocs::tom::PACK> what);
+bool ocs_what_from_elem(ocs::tom::ConstElement<ocs::tom::PACK> what, ocs::tom::WhatData **sel);

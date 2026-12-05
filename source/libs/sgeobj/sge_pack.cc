@@ -97,40 +97,49 @@ ocs::tom::ElementPtr<ocs::tom::PACK> ocs_where_to_elem(const ocs::tom::WhereData
 /**
  * @brief Rebuild a selection condition from the element ocs_where_to_elem() produced
  *
+ * A broken element is an error, not a missing condition (CS-3361): the caller has to reject the request
+ * instead of going on without a filter.
+ *
  * @param where the element to unpack; an empty handle or an element of another kind is an error
- * @return the condition, to be released with `lFreeWhere()`, or nullptr on error
+ * @param[out] cond receives the condition, to be released with `lFreeWhere()`; nullptr on error, and also when
+ *             the element holds a null condition
+ * @return true if the element was unpacked, false if it is no packed condition or its bytes are broken; the
+ *         error is logged
  */
-ocs::tom::WhereData *ocs_where_from_elem(const ocs::tom::ConstElement<ocs::tom::PACK> where) {
+bool ocs_where_from_elem(const ocs::tom::ConstElement<ocs::tom::PACK> where, ocs::tom::WhereData **cond) {
    DENTER(TOM_LAYER);
 
-   ocs::tom::WhereData *cond = nullptr;
+   bool ret = false;
+   *cond = nullptr;
 
    if (where.get<PACK_id>() == SGE_WHERE) {
       sge_pack_buffer pb;
       char *buffer = nullptr;
-      int ret = 0;
+      int pack_ret = 0;
       const char *hex = where.get<PACK_string>();
       const int size = hex != nullptr ? ocs::tom::hex_to_bytes(hex, &buffer) : 0;
       if (size <= 0) {
          // the bytes of a bad digit belong to the caller as well
          sge_free(&buffer);
          ERROR(SFNMAX, MSG_PACK_INVALIDPACKDATA);
-      } else if ((ret = ocs::tom::try_init_buffer_from(&pb, buffer, size, false)) == PACK_SUCCESS) {
+      } else if ((pack_ret = ocs::tom::try_init_buffer_from(&pb, buffer, size, false)) == PACK_SUCCESS) {
          try {
-            cond = ocs::tom::unpack_where(&pb);
-         } catch (const ocs::tom::PackException &) {
-            // bytes cut off, an unknown operator or no memory: no condition, as tom_unpack_cond() gave
+            *cond = ocs::tom::unpack_where(&pb);
+            ret = true;
+         } catch (const ocs::tom::PackException &e) {
+            // bytes cut off, an unknown operator, a nesting too deep or no memory
+            ERROR(MSG_PACK_ERRORUNPACKING_S, ocs::tom::pack_error_text(e.code()));
          }
          ocs::tom::clear_buffer(&pb);
       } else {
          sge_free(&buffer);
-         ERROR(MSG_PACK_ERRORUNPACKING_S, ocs::tom::pack_error_text(ret));
+         ERROR(MSG_PACK_ERRORUNPACKING_S, ocs::tom::pack_error_text(pack_ret));
       }
    } else {
       ERROR(MSG_PACK_WRONGPACKTYPE_UI, where.get<PACK_id>(), SGE_WHERE);
    }
 
-   DRETURN(cond);
+   DRETURN(ret);
 }
 
 /**
@@ -161,37 +170,46 @@ ocs::tom::ElementPtr<ocs::tom::PACK> ocs_what_to_elem(const ocs::tom::WhatData *
 /**
  * @brief Rebuild a field selection from the element ocs_what_to_elem() produced
  *
+ * A broken element is an error, not a missing selection (CS-3361): the caller has to reject the request
+ * instead of going on with all fields or none.
+ *
  * @param what the element to unpack; an empty handle or an element of another kind is an error
- * @return the selection, to be released with `lFreeWhat()`, or nullptr on error
+ * @param[out] sel receives the selection, to be released with `lFreeWhat()`; nullptr on error, and also when the
+ *             element holds a null selection
+ * @return true if the element was unpacked, false if it is no packed selection or its bytes are broken; the
+ *         error is logged
  */
-ocs::tom::WhatData *ocs_what_from_elem(const ocs::tom::ConstElement<ocs::tom::PACK> what) {
+bool ocs_what_from_elem(const ocs::tom::ConstElement<ocs::tom::PACK> what, ocs::tom::WhatData **sel) {
    DENTER(TOM_LAYER);
 
-   ocs::tom::WhatData *cond = nullptr;
+   bool ret = false;
+   *sel = nullptr;
 
    if (what.get<PACK_id>() == SGE_WHAT) {
       sge_pack_buffer pb;
       char *buffer = nullptr;
-      int ret = 0;
+      int pack_ret = 0;
       const char *hex = what.get<PACK_string>();
       const int size = hex != nullptr ? ocs::tom::hex_to_bytes(hex, &buffer) : 0;
       if (size <= 0) {
          // the bytes of a bad digit belong to the caller as well
          sge_free(&buffer);
          ERROR(SFNMAX, MSG_PACK_INVALIDPACKDATA);
-      } else if ((ret = ocs::tom::try_init_buffer_from(&pb, buffer, size, false)) == PACK_SUCCESS) {
+      } else if ((pack_ret = ocs::tom::try_init_buffer_from(&pb, buffer, size, false)) == PACK_SUCCESS) {
          try {
-            cond = ocs::tom::unpack_what(&pb);
-         } catch (const ocs::tom::PackException &) {
-            // bytes cut off or no memory: no selection, as tom_unpack_enum() gave
+            *sel = ocs::tom::unpack_what(&pb);
+            ret = true;
+         } catch (const ocs::tom::PackException &e) {
+            // bytes cut off, a malformed or too deeply nested selection, or no memory
+            ERROR(MSG_PACK_ERRORUNPACKING_S, ocs::tom::pack_error_text(e.code()));
          }
          ocs::tom::clear_buffer(&pb);
       } else {
          sge_free(&buffer);
-         ERROR(MSG_PACK_ERRORUNPACKING_S, ocs::tom::pack_error_text(ret));
+         ERROR(MSG_PACK_ERRORUNPACKING_S, ocs::tom::pack_error_text(pack_ret));
       }
    } else {
       ERROR(MSG_PACK_WRONGPACKTYPE_UI, what.get<PACK_id>(), SGE_WHAT);
    }
-   DRETURN(cond);
+   DRETURN(ret);
 }

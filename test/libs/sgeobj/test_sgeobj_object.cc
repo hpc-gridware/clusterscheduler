@@ -833,18 +833,21 @@ static void test_pack_type_roundtrip() {
          what_ret == PACK_SUCCESS && what_back != nullptr && what_back->descr() == ocs::tom::PACK::descriptor.e);
 
    // T65: the what read from it selects the same fields
-   ocs::tom::RawWhatPtr what_read(what_back != nullptr ? ocs_what_from_elem(*what_back) : nullptr);
+   ocs::tom::WhatData *what_raw = nullptr;
+   const bool what_ok = what_back != nullptr && ocs_what_from_elem(*what_back, &what_raw);
+   ocs::tom::RawWhatPtr what_read(what_raw);
    CHECK(65, "what from the element → same fields",
-         what_read != nullptr && ocs::tom::count_what(what_read.get(), ocs::tom::QU::descriptor.e) == 2 &&
+         what_ok && what_read != nullptr && ocs::tom::count_what(what_read.get(), ocs::tom::QU::descriptor.e) == 2 &&
          ocs::tom::count_what(what.get(), ocs::tom::QU::descriptor.e) == 2);
 
    const auto where = ocs::tom::field<QU_qname>() == "all.q";
    auto where_elem = ocs_where_to_elem(where.get());
    ocs::tom::ElementPtr<ocs::tom::PACK> where_back;
    const int where_ret = pack_roundtrip(*where_elem, &where_back);
-   ocs::tom::RawWherePtr where_read(where_ret == PACK_SUCCESS && where_back != nullptr
-                                       ? ocs_where_from_elem(*where_back)
-                                       : nullptr);
+   ocs::tom::WhereData *where_raw = nullptr;
+   const bool where_ok = where_ret == PACK_SUCCESS && where_back != nullptr &&
+                         ocs_where_from_elem(*where_back, &where_raw);
+   ocs::tom::RawWherePtr where_read(where_raw);
 
    // T66: the where read from it matches as the original does
    auto match = ocs::tom::ElementPtr<ocs::tom::QU>::create();
@@ -852,7 +855,7 @@ static void test_pack_type_roundtrip() {
    auto other = ocs::tom::ElementPtr<ocs::tom::QU>::create();
    other->set<QU_qname>("other.q");
    CHECK(66, "where from the element → same matches",
-         where_read != nullptr && ocs::tom::matches(*match, where_read.get()) &&
+         where_ok && where_read != nullptr && ocs::tom::matches(*match, where_read.get()) &&
             !ocs::tom::matches(*other, where_read.get()));
 
    other.reset();
@@ -863,6 +866,52 @@ static void test_pack_type_roundtrip() {
    what_read.reset();
    what_back.reset();
    what_elem.reset();
+}
+
+/**
+ * @brief A broken packed what or where is an error, not a missing filter (CS-3361) [T128–T132]
+ *
+ * ocs_what_from_elem() and ocs_where_from_elem() report false and hand out nullptr for an element of the other
+ * kind, a bad hex digit and cut-off bytes; a packed null condition is no error.
+ */
+static void test_pack_elem_errors() {
+   printf("\n--- broken PACK elements ---\n");
+
+   const auto where = ocs::tom::field<QU_qname>() == "all.q";
+   auto where_elem = ocs_where_to_elem(where.get());
+   const std::string good = where_elem->get<PACK_string>();
+
+   ocs::tom::WhereData *cond = nullptr;
+   ocs::tom::WhatData *sel = nullptr;
+
+   // T128: a packed where is no what
+   const bool what_from_where = ocs_what_from_elem(*where_elem, &sel);
+   CHECK(128, "what from a where element → false, nullptr", !what_from_where && sel == nullptr);
+
+   // T129: a bad hex digit
+   auto bad_digit = ocs::tom::ElementPtr<ocs::tom::PACK>::create();
+   bad_digit->set<PACK_id>(SGE_WHERE);
+   bad_digit->set<PACK_string>(("zz" + good.substr(2)).c_str());
+   const bool from_bad_digit = ocs_where_from_elem(*bad_digit, &cond);
+   CHECK(129, "where with a bad hex digit → false, nullptr", !from_bad_digit && cond == nullptr);
+
+   // T130: bytes cut off in the middle of the condition
+   auto cut = ocs::tom::ElementPtr<ocs::tom::PACK>::create();
+   cut->set<PACK_id>(SGE_WHERE);
+   cut->set<PACK_string>(good.substr(0, good.size() / 2 & ~static_cast<std::string::size_type>(1)).c_str());
+   const bool from_cut = ocs_where_from_elem(*cut, &cond);
+   CHECK(130, "where with cut-off bytes → false, nullptr", !from_cut && cond == nullptr);
+
+   // T131: the good element still unpacks
+   const bool from_good = ocs_where_from_elem(*where_elem, &cond);
+   const ocs::tom::RawWherePtr good_cond(cond);
+   CHECK(131, "the intact where → true, a condition", from_good && good_cond != nullptr);
+
+   // T132: a packed null condition is no error
+   auto null_elem = ocs_where_to_elem(nullptr);
+   cond = nullptr;
+   const bool from_null = null_elem != nullptr && ocs_where_from_elem(*null_elem, &cond);
+   CHECK(132, "a packed null where → true, nullptr", from_null && cond == nullptr);
 }
 
 // ---------------------------------------------------------------------------
@@ -1219,6 +1268,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_object_verify_name();
    test_spooled_job_of_shorter_type();
    test_pack_type_roundtrip();
+   test_pack_elem_errors();
    test_object_parse_centry_relop();
    test_object_parse_centry_unknown_word();
    test_attr_value_round_trip();

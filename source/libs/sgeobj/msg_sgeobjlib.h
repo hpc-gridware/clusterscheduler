@@ -450,5 +450,6 @@
 
 // CS-3319: a job context variable is shown and spooled line by line, a line break would break the line format
 #define MSG_JOB_CONTEXT_LINEBREAK_S            _MESSAGE(64609, _("the job context variable " SFQ " contains a line break, which is not allowed in a job context"))
+#define MSG_EVENT_INVALIDFILTER_U              _MESSAGE(64610, _("invalid filter or field selection in the event client subscription of event " sge_u32))
 
 // clang-format on

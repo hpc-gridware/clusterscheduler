@@ -50,6 +50,7 @@
 #include "sgeobj/sge_event.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_object.h"
+#include "sgeobj/sge_pack.h"
 #include "sgeobj/sge_utility.h"
 #include "sgeobj/msg_sgeobjlib.h"
 #include "tom/ocs_Element.h"
@@ -458,10 +459,13 @@ const char *event_text(const ocs::tom::ConstElement<ocs::tom::ET> event, dstring
 /**
  * @brief Verify the subscription list of an event client
  *
+ * Every subscribed event id has to be valid, and the packed filter (EVS_where) and field selection (EVS_what) of
+ * an entry have to unpack (CS-3361); the event master would otherwise deliver the event without the filter.
+ *
  * @param event_client the event client registration
  * @param[out] answer_list receives the reason it was rejected
  * @param d_time the event delivery interval, unused
- * @return true when every subscribed event id is valid
+ * @return true when every subscribed event id is valid and every filter and selection unpacks
  */
 static bool event_client_verify_subscription(const ocs::tom::ConstElement<ocs::tom::EV> event_client,
                                              ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
@@ -477,9 +481,19 @@ static bool event_client_verify_subscription(const ocs::tom::ConstElement<ocs::t
          ret = false;
          break;
       }
+      ocs::tom::WhereData *where = nullptr;
+      ocs::tom::WhatData *what = nullptr;
+      const bool where_ok = !ep.get<EVS_where>() || ocs_where_from_elem(ep.get<EVS_where>(), &where);
+      const bool what_ok = !ep.get<EVS_what>() || ocs_what_from_elem(ep.get<EVS_what>(), &what);
+      // only unpacked to check them, the event master unpacks them again when it builds the subscription
+      const ocs::tom::RawWherePtr where_owner(where);
+      const ocs::tom::RawWhatPtr what_owner(what);
+      if (!where_ok || !what_ok) {
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_EVENT_INVALIDFILTER_U, id);
+         ret = false;
+         break;
+      }
    }
-
-   /* TODO: verify the where and what elements */
 
    DRETURN(ret);
 }

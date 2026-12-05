@@ -2603,7 +2603,8 @@ total_update(const ocs::tom::Element<ocs::tom::EV> event_client, const uint64_t 
  * Entries whose id is outside (sgeE_ALL_EVENTS, sgeE_EVENTSIZE) are ignored so
  * the sink cannot perform an out-of-bounds write into sub_array (CWE-787,
  * CS-2340) — independent of any caller-side verification. Valid ids are
- * processed unchanged.
+ * processed unchanged. An event whose filter or field selection cannot be
+ * unpacked stays unsubscribed (CS-3361).
  *
  * @param event_el the event-client element (EV) whose subscription is (re)built
  */
@@ -2642,15 +2643,23 @@ static void build_subscription(const ocs::tom::Element<ocs::tom::EV> event_el) {
       sub_array[event].flush = sub_el.get<EVS_flush>() ? true : false;
       sub_array[event].flush_time = sub_el.get<EVS_interval>();
 
-      // the where and what of the subscription arrive packed in a PACK element; a broken one gives no filter,
-      // with the error the unpacking logs, as before. An id given twice keeps the filters of its last entry;
-      // the owners free those of the earlier one.
-      if (const auto where_el = sub_el.get<EVS_where>()) {
-         sub_array[event].where = ocs::tom::RawWherePtr(ocs_where_from_elem(where_el));
-      }
-
-      if (const auto what_el = sub_el.get<EVS_what>()) {
-         sub_array[event].what = ocs::tom::RawWhatPtr(ocs_what_from_elem(what_el));
+      // the where and what of the subscription arrive packed in a PACK element. An id given twice keeps the
+      // filters of its last entry; the owners free those of the earlier one.
+      // event_client_verify_subscription() rejects a registration whose filters cannot be unpacked. Should one
+      // fail here all the same, the event is not delivered at all rather than unfiltered (CS-3361).
+      ocs::tom::WhereData *where = nullptr;
+      ocs::tom::WhatData *what = nullptr;
+      const auto where_el = sub_el.get<EVS_where>();
+      const auto what_el = sub_el.get<EVS_what>();
+      const bool where_ok = !where_el || ocs_where_from_elem(where_el, &where);
+      sub_array[event].where = ocs::tom::RawWherePtr(where);
+      const bool what_ok = !what_el || ocs_what_from_elem(what_el, &what);
+      sub_array[event].what = ocs::tom::RawWhatPtr(what);
+      if (!where_ok || !what_ok) {
+         ERROR(MSG_EVENT_INVALIDFILTER_U, event);
+         sub_array[event].subscription = EV_NOT_SUBSCRIBED;
+         sub_array[event].where.reset();
+         sub_array[event].what.reset();
       }
    }
 
