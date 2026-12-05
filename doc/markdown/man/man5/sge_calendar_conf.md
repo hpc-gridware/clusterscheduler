@@ -45,7 +45,9 @@ The syntax of the *year* field is defined as follows:
 
 Where
 
--   NONE means, no definition is made on the year basis
+-   NONE means, no definition is made on the year basis; a calendar given to qconf(1) as a file or in the
+    editor, in plain or JSON format, may leave out the *year* attribute, which then means NONE. This also holds
+    for a modification (*-Mcal*, *-mcal*): a left out *year* resets the year definition to NONE
 
 -   if a definition is made on the year basis, at least one of *year_day_range_list*, *daytime_range_list* and *state* 
     always have to be present,
@@ -82,7 +84,9 @@ state. The syntax of the *week* field is defined as follows:
 
 Where
 
--   NONE means, no definition is made on the week basis
+-   NONE means, no definition is made on the week basis; a calendar given to qconf(1) as a file or in the
+    editor, in plain or JSON format, may leave out the *week* attribute, which then means NONE. This also holds
+    for a modification (*-Mcal*, *-mcal*): a left out *week* resets the week definition to NONE
 
 -   if a definition is made on the week basis, at least one of *week_day_range_list*, *daytime_range_list* and 
     *state* always have to be present,

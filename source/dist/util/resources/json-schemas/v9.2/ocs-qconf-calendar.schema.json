@@ -17,11 +17,11 @@
       },
       "year": {
          "type": "string",
-         "description": "Year calendar definition, or the empty string if unset (equivalent to NONE)."
+         "description": "Year calendar definition, or the empty string if unset (equivalent to NONE). Always present in the output; input given to qconf may leave it out, which means NONE."
       },
       "week": {
          "type": "string",
-         "description": "Week calendar definition, or the empty string if unset (equivalent to NONE)."
+         "description": "Week calendar definition, or the empty string if unset (equivalent to NONE). Always present in the output; input given to qconf may leave it out, which means NONE."
       }
    }
 }

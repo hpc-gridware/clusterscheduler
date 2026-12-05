@@ -40,6 +40,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "tom/ocs_Types.h"
 
@@ -712,11 +713,64 @@ ocs_qconf_parse_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, spooling_fiel
    DRETURN(lp);
 }
 
+/**
+ * @brief Whether an object file may leave out an attribute of an object type (CS-905)
+ *
+ * Every attribute of an object file is required, except those listed here:
+ * a missing one keeps the value the parser starts the object with, nullptr
+ * for a string. For a calendar that is "NONE", so a calendar that uses only
+ * its year or only its week part need not name the other one.
+ *
+ * @tparam T the object type
+ * @param nm the field
+ * @return true if the attribute may be missing
+ */
+template <ocs::tom::ObjectType T>
+constexpr bool
+ocs_qconf_field_is_optional(const int nm) noexcept {
+   if constexpr (std::is_same_v<T, ocs::tom::CAL>) {
+      return nm == CAL_year_calendar || nm == CAL_week_calendar;
+   } else {
+      return false;
+   }
+}
+
+/**
+ * @brief The first required attribute an object file did not contain, as spool_get_unprocessed_field() reports it
+ *
+ * spool_get_unprocessed_field() for the fields that ocs_qconf_field_is_optional() does not exempt.
+ *
+ * @tparam T the object type
+ * @param fields the fields that were expected, terminated by `NoName`
+ * @param fields_out the fields actually read, terminated by `NoName`
+ * @param answer_list receives a message naming the first missing attribute
+ * @return the field number of the first missing required attribute, or `NoName` if none is missing
+ */
+template <ocs::tom::ObjectType T>
+int
+ocs_qconf_missing_required_field(spooling_field *fields, int *fields_out,
+                                 ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+   std::size_t n = 0;
+   while (fields[n].nm != NoName) {
+      n++;
+   }
+   // the required fields and the terminating entry
+   std::vector<spooling_field> required;
+   required.reserve(n + 1);
+   for (std::size_t i = 0; i <= n; i++) {
+      if (fields[i].nm == NoName || !ocs_qconf_field_is_optional<T>(fields[i].nm)) {
+         required.push_back(fields[i]);
+      }
+   }
+   return spool_get_unprocessed_field(required.data(), fields_out, answer_list);
+}
+
 /** @brief Parse one object from a flat file or from text, collecting the messages
  *
  * The chain qconf has always run before it sends an object: read it, make sure
- * no field was left unprocessed, let the object type's `prepare` transform it
- * (resolving a host name, for instance), then let its `validate` judge it.
+ * no required field was left unprocessed (ocs_qconf_missing_required_field()),
+ * let the object type's `prepare` transform it (resolving a host name, for
+ * instance), then let its `validate` judge it.
  *
  * It used to be a private function of the client. It lives here because a
  * stored procedure runs inside qmaster and needs the very same chain - and
@@ -770,7 +824,7 @@ ocs_qconf_parse_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, spooling_fi
    bool failed = answer_list_has_error(&local);
 
    if (!failed && ep != nullptr &&
-       spool_get_unprocessed_field(fields, fields_out, &local) != NoName) {
+       ocs_qconf_missing_required_field<T>(fields, fields_out, &local) != NoName) {
       failed = true;
    }
    /* CS-2304: the transform runs before the name is used, so a prepare that
