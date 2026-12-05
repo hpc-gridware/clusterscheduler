@@ -253,7 +253,7 @@ void ocs::ProcedureView::show_ISO_8601_timestamp(OutputBuffer &out, const uint64
    // µs → time_point with µs-resolution
    const auto tp = time_point<system_clock, microseconds>(microseconds{time});
 
-   // Sekunden + Millisekunden
+   // seconds and milliseconds
    auto secs = floor<seconds>(tp);
    auto ms = duration_cast<milliseconds>(tp - secs).count();
 

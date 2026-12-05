@@ -22,8 +22,6 @@
  * @brief Controller of `qhost`: runs the request and drives the view
  */
 
-#include <sstream>
-
 #include "uti/sge_rmon_macros.h"
 
 #include "sgeobj/sge_host.h"
@@ -43,10 +41,8 @@ void
 ocs::QHostController::process_request(QHostParameter &parameter, QHostModelBase &model, QHostViewBase &view) {
    DENTER(TOP_LAYER);
 
-   std::ostringstream oss;
-
    // start report
-   view.start(oss);
+   view.start(out_);
    for (const auto ep : model.get_exec_host_list()) {
 
       // @todo when we have the code running as stored procedure we should find an early exit so that reader
@@ -57,25 +53,22 @@ ocs::QHostController::process_request(QHostParameter &parameter, QHostModelBase 
       //}
 
       // start host entry
-      view.host_start(oss, ep.get<EH_name>());
+      view.host_start(out_, ep.get<EH_name>());
 
       // print host section
-      view.show_host(oss, ep, parameter, model, view);
+      view.show_host(out_, ep, parameter, model, view);
 
       // print resource section
-      view.show_host_resources(oss, ep, parameter, model, view);
+      view.show_host_resources(out_, ep, parameter, model, view);
 
       // print queues and jobs of the host
-      view.show_host_queues(oss, ep, parameter, model, view);
+      view.show_host_queues(out_, ep, parameter, model, view);
 
       // end host entry
-      view.host_end(oss);
+      view.host_end(out_);
    }
 
    // end report
-   view.end(oss);
-
-   // show the full output
-   view.show(out_, oss.str().c_str());
+   view.end(out_);
    DRETURN_VOID;
 }

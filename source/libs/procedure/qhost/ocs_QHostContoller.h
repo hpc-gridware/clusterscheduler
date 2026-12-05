@@ -33,12 +33,12 @@ namespace ocs {
     * @ingroup libprocedure
     */
    class QHostController {
-      std::ostream &out_;   ///< Where the view writes
+      OutputBuffer &out_;   ///< Where the view writes
    public:
-      /** @brief Bind a controller to an output stream
-       * @param out the stream the view will write to
+      /** @brief Bind a controller to an output buffer
+       * @param out the buffer the view will write to
        */
-      explicit QHostController(std::ostream &out) : out_(out) {};
+      explicit QHostController(OutputBuffer &out) : out_(out) {};
 
       virtual ~QHostController() = default;
 

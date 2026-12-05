@@ -26,7 +26,6 @@
 #include <climits>
 #include <cmath>
 #include <cfloat>
-#include <sstream>
 #include <format>
 
 #include "uti/sge.h"               // INFINITY_STR
@@ -88,7 +87,7 @@ ocs::QHostViewBase::QHostViewBase(const QHostParameter &parameter) : ProcedureVi
 }
 
 /** @brief Render one execution host and everything under it
- * @param os stream to write to
+ * @param out buffer to write to
  * @param hep the execution host
  * @param parameter the call's parameters
  * @param model the fetched lists
@@ -96,7 +95,7 @@ ocs::QHostViewBase::QHostViewBase(const QHostParameter &parameter) : ProcedureVi
  * @return none
  */
 void
-ocs::QHostViewBase::show_host(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::EH> hep,
+ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::EH> hep,
                               const QHostParameter &parameter, const QHostModelBase &model,
                               QHostViewBase &report_handler) {
    DENTER(TOP_LAYER);
@@ -233,32 +232,32 @@ ocs::QHostViewBase::show_host(std::ostream &os, const ocs::tom::ConstElement<ocs
 
    // hostname
    if (typeid(report_handler) == typeid(QHostViewPlain)) {
-      report_handler.host_value(os, "{:<23} ", nullptr, host ? host_print : "-");
+      report_handler.host_value(out, "{:<23} ", nullptr, host ? host_print : "-");
    }
 
    // values
-   report_handler.host_value(os, "{:<13.13} ", "arch_string", arch_string);
+   report_handler.host_value(out, "{:<13.13} ", "arch_string", arch_string);
    if (typeid(report_handler) == typeid(QHostViewJSON)) {
-      report_handler.host_value(os, "{:>4.4} ", "num_proc", num_proc_value);
-      report_handler.host_value(os, "{:>5.5} ", "m_socket", sockets_value);
-      report_handler.host_value(os, "{:>5.5} ", "m_core", cores_value);
-      report_handler.host_value(os, "{:>5.5} ", "m_thread", threads_value);
-      report_handler.host_value(os, "{:>6.6} ", "load_avg", load_avg_value);
-      report_handler.host_value(os, "{:>7.7} ", "mem_total", mem_total_value);
-      report_handler.host_value(os, "{:>7.7} ", "mem_used", mem_used_value);
-      report_handler.host_value(os, "{:>7.7} ", "swap_total", swap_total_value);
-      report_handler.host_value(os, "{:>7.7} ", "swap_used", swap_used_value);
+      report_handler.host_value(out, "{:>4.4} ", "num_proc", num_proc_value);
+      report_handler.host_value(out, "{:>5.5} ", "m_socket", sockets_value);
+      report_handler.host_value(out, "{:>5.5} ", "m_core", cores_value);
+      report_handler.host_value(out, "{:>5.5} ", "m_thread", threads_value);
+      report_handler.host_value(out, "{:>6.6} ", "load_avg", load_avg_value);
+      report_handler.host_value(out, "{:>7.7} ", "mem_total", mem_total_value);
+      report_handler.host_value(out, "{:>7.7} ", "mem_used", mem_used_value);
+      report_handler.host_value(out, "{:>7.7} ", "swap_total", swap_total_value);
+      report_handler.host_value(out, "{:>7.7} ", "swap_used", swap_used_value);
    } else {
       // Plain and XML
-      report_handler.host_value(os, "{:>4.4} ", "num_proc", num_proc);
-      report_handler.host_value(os, "{:>5.5} ", "m_socket", socket);
-      report_handler.host_value(os, "{:>5.5} ", "m_core", core);
-      report_handler.host_value(os, "{:>5.5} ", "m_thread", thread);
-      report_handler.host_value(os, "{:>6.6} ", "load_avg", load_avg);
-      report_handler.host_value(os, "{:>7.7} ", "mem_total", mem_total);
-      report_handler.host_value(os, "{:>7.7} ", "mem_used", mem_used);
-      report_handler.host_value(os, "{:>7.7} ", "swap_total", swap_total);
-      report_handler.host_value(os, "{:>7.7} ", "swap_used", swap_used);
+      report_handler.host_value(out, "{:>4.4} ", "num_proc", num_proc);
+      report_handler.host_value(out, "{:>5.5} ", "m_socket", socket);
+      report_handler.host_value(out, "{:>5.5} ", "m_core", core);
+      report_handler.host_value(out, "{:>5.5} ", "m_thread", thread);
+      report_handler.host_value(out, "{:>6.6} ", "load_avg", load_avg);
+      report_handler.host_value(out, "{:>7.7} ", "mem_total", mem_total);
+      report_handler.host_value(out, "{:>7.7} ", "mem_used", mem_used);
+      report_handler.host_value(out, "{:>7.7} ", "swap_total", swap_total);
+      report_handler.host_value(out, "{:>7.7} ", "swap_used", swap_used);
    }
 
    sge_dstring_free(&rs);
@@ -270,7 +269,7 @@ ocs::QHostViewBase::show_host(std::ostream &os, const ocs::tom::ConstElement<ocs
  *
  * Sets the load and suspend alarm of each queue instance it reports.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param host the execution host
  * @param parameter the call's parameters
  * @param model the fetched lists
@@ -278,7 +277,7 @@ ocs::QHostViewBase::show_host(std::ostream &os, const ocs::tom::ConstElement<ocs
  * @return none
  */
 void
-ocs::QHostViewBase::show_host_queues(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::EH> host,
+ocs::QHostViewBase::show_host_queues(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::EH> host,
                                      QHostParameter &parameter, QHostModelBase &model,
                                      QHostViewBase &report_handler) {
    DENTER(TOP_LAYER);
@@ -300,7 +299,7 @@ ocs::QHostViewBase::show_host_queues(std::ostream &os, const ocs::tom::ConstElem
          const char *qname = qep.get<QU_qname>();
 
          if (show & QHOST_DISPLAY_QUEUES) {
-            report_handler.queue_start(os, "   {:<20} ", qname);
+            report_handler.queue_start(out, "   {:<20} ", qname);
 
             /*
             ** qtype
@@ -310,15 +309,15 @@ ocs::QHostViewBase::show_host_queues(std::ostream &os, const ocs::tom::ConstElem
 
                // @todo ostringstream
                qinstance_print_qtype_to_dstring(qep, &type_string, true);
-               report_handler.queue_value(os, qname, "{:<5.5} ", "qtype_string",
+               report_handler.queue_value(out, qname, "{:<5.5} ", "qtype_string",
                                           sge_dstring_get_string(&type_string));
                sge_dstring_free(&type_string);
             }
 
             // show reserved/used/tota slots
-            report_handler.queue_value(os, qname, "{}/", "slots_resv", qinstance_slots_reserved(qep));
-            report_handler.queue_value(os, qname, "{}/", "slots_used", qinstance_slots_used(qep));
-            report_handler.queue_value(os, qname, "{} ", "slots", qep.get<QU_job_slots>());
+            report_handler.queue_value(out, qname, "{}/", "slots_resv", qinstance_slots_reserved(qep));
+            report_handler.queue_value(out, qname, "{}/", "slots_used", qinstance_slots_used(qep));
+            report_handler.queue_value(out, qname, "{} ", "slots", qep.get<QU_job_slots>());
 
             /*
             ** state of queue
@@ -341,12 +340,12 @@ ocs::QHostViewBase::show_host_queues(std::ostream &os, const ocs::tom::ConstElem
 
                // @todo ostringstream
                qinstance_state_append_to_dstring(qep, &state_string);
-               report_handler.queue_value(os, qname, "{}", "state_string", sge_dstring_get_string(&state_string));
+               report_handler.queue_value(out, qname, "{}", "state_string", sge_dstring_get_string(&state_string));
                sge_dstring_free(&state_string);
             }
 
             // Closing tag of CR/LF
-            report_handler.queue_end(os);
+            report_handler.queue_end(out);
          }
 
          /*
@@ -357,7 +356,7 @@ ocs::QHostViewBase::show_host_queues(std::ostream &os, const ocs::tom::ConstElem
             uint32_t full_listing = (show & QHOST_DISPLAY_QUEUES) ?
                                     QSTAT_DISPLAY_FULL : 0;
             full_listing = full_listing | QSTAT_DISPLAY_ALL;
-            report_handler.show_jobs_per_queue(os, qep, 1, full_listing, "   ", GROUP_NO_PETASK_GROUPS, 10, parameter,
+            report_handler.show_jobs_per_queue(out, qep, 1, full_listing, "   ", GROUP_NO_PETASK_GROUPS, 10, parameter,
                                                model, report_handler);
          }
       }
@@ -368,7 +367,7 @@ ocs::QHostViewBase::show_host_queues(std::ostream &os, const ocs::tom::ConstElem
 
 
 /** @brief Render the resources of one host
- * @param os stream to write to
+ * @param out buffer to write to
  * @param host the execution host
  * @param parameter the call's parameters
  * @param model the fetched lists
@@ -376,7 +375,7 @@ ocs::QHostViewBase::show_host_queues(std::ostream &os, const ocs::tom::ConstElem
  * @return none
  */
 void
-ocs::QHostViewBase::show_host_resources(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::EH> host,
+ocs::QHostViewBase::show_host_resources(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::EH> host,
                                         const QHostParameter &parameter, const QHostModelBase &model,
                                         QHostViewBase &report_handler) {
    DENTER(TOP_LAYER);
@@ -405,8 +404,8 @@ ocs::QHostViewBase::show_host_resources(std::ostream &os, const ocs::tom::ConstE
                   first = 0;
                   // @todo when is this shown
                   if (typeid(report_handler) == typeid(ocs::QHostViewPlain)) {
-                     os << std::endl;
-                     os << std::format("    Host Resource(s):   ");
+                     out.append('\n');
+                     out.append("    Host Resource(s):   ");
                   }
                }
                break;
@@ -439,14 +438,14 @@ ocs::QHostViewBase::show_host_resources(std::ostream &os, const ocs::tom::ConstE
       const bool as_bool = type == CEntry::Type::BOOL;
       const char *details_str = details.empty() ? nullptr : details.c_str();
       if (as_string) {
-         report_handler.resource_value(os, dom, rep.get<CE_name>(), s, details_str, as_string);
+         report_handler.resource_value(out, dom, rep.get<CE_name>(), s, details_str, as_string);
       } else if (as_double) {
-         report_handler.resource_value(os, dom, rep.get<CE_name>(), double_value, details_str, as_string);
+         report_handler.resource_value(out, dom, rep.get<CE_name>(), double_value, details_str, as_string);
       } else if (as_bool) {
-         report_handler.resource_value(os, dom, rep.get<CE_name>(), uint64_value ? "true" : "false",
+         report_handler.resource_value(out, dom, rep.get<CE_name>(), uint64_value ? "true" : "false",
                                        details_str, false);
       } else {
-         report_handler.resource_value(os, dom, rep.get<CE_name>(), uint64_value, details_str, as_string);
+         report_handler.resource_value(out, dom, rep.get<CE_name>(), uint64_value, details_str, as_string);
       }
    }
    sge_dstring_free(&resource_string);
@@ -498,7 +497,7 @@ void ocs::QHostViewBase::reformat_double_string(char *new_string, const size_t r
  * queue, how wide the name column is, whether the id still has to be
  * printed - and the hook only formats.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param jatep the array task
  * @param qep the queue instance the task runs in, an empty handle if there is none
@@ -518,7 +517,7 @@ void ocs::QHostViewBase::reformat_double_string(char *new_string, const size_t r
  * @return none
  */
 void
-ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+ocs::QHostViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                              const ocs::tom::ConstElement<ocs::tom::JAT> jatep,
                              const ocs::tom::ConstElement<ocs::tom::QU> qep, const int print_jobid,
                              const char *master, dstring *dyn_task_str, const uint32_t full_listing, const int slots,
@@ -555,125 +554,128 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
 
    // print header
 
-   std::ostringstream oss;
+   // the header line and the line of dashes below it, both preceded by the indentation
+   std::string header;
 
    if (show_job_header_) {
       if (!(full_listing & QSTAT_DISPLAY_FULL)) {
          show_job_header_ = 0;
 
-         oss << indent;
-         oss << std::format("{:<10} ", ocs::ascii_width("job-ID"));
-         oss << std::format("{:<7} ", ocs::ascii_width("prior"));
+         header += indent;
+         header += std::format("{:<10} ", ocs::ascii_width("job-ID"));
+         header += std::format("{:<7} ", ocs::ascii_width("prior"));
          if (sge_pri || sge_urg) {
-            oss << std::format("{:<8} ", ocs::ascii_width("nurg"));
+            header += std::format("{:<8} ", ocs::ascii_width("nurg"));
          }
          if (sge_pri) {
-            oss << std::format("{:<8} ", ocs::ascii_width("npprior"));
+            header += std::format("{:<8} ", ocs::ascii_width("npprior"));
          }
          if (sge_pri || sge_ext) {
-            oss << std::format("{:<8} ", ocs::ascii_width("ntckts"));
+            header += std::format("{:<8} ", ocs::ascii_width("ntckts"));
          }
          if (sge_urg) {
-            oss << std::format("{:<9} ", ocs::ascii_width("urg"));
-            oss << std::format("{:<9} ", ocs::ascii_width("rrcontr"));
-            oss << std::format("{:<9} ", ocs::ascii_width("wtcontr"));
-            oss << std::format("{:<9} ", ocs::ascii_width("dlcontr"));
+            header += std::format("{:<9} ", ocs::ascii_width("urg"));
+            header += std::format("{:<9} ", ocs::ascii_width("rrcontr"));
+            header += std::format("{:<9} ", ocs::ascii_width("wtcontr"));
+            header += std::format("{:<9} ", ocs::ascii_width("dlcontr"));
          }
          if (sge_pri) {
-            oss << std::format("{:<6} ", ocs::ascii_width("ppri"));
+            header += std::format("{:<6} ", ocs::ascii_width("ppri"));
          }
-         oss << std::format("{:<10} ", ocs::ascii_width("name"));
-         oss << std::format("{:<12} ", ocs::ascii_width("user"));
+         header += std::format("{:<10} ", ocs::ascii_width("name"));
+         header += std::format("{:<12} ", ocs::ascii_width("user"));
          if (sge_ext) {
-            oss << std::format("{:<16} ", ocs::ascii_width("project"));
-            oss << std::format("{:<10} ", ocs::ascii_width("department"));
+            header += std::format("{:<16} ", ocs::ascii_width("project"));
+            header += std::format("{:<10} ", ocs::ascii_width("department"));
          }
-         oss << std::format("{:<5} ", ocs::ascii_width("state"));
+         header += std::format("{:<5} ", ocs::ascii_width("state"));
          if (sge_time) {
-            oss << std::format("{:<19} ", ocs::ascii_width("submit/start at"));
+            header += std::format("{:<19} ", ocs::ascii_width("submit/start at"));
          }
          if (sge_urg) {
-            oss << std::format("{:<19} ", ocs::ascii_width("deadline"));
+            header += std::format("{:<19} ", ocs::ascii_width("deadline"));
          }
          if (sge_ext) {
-            oss << std::format("{:<10} ", ocs::ascii_width(USAGE_ATTR_CPU));
-            oss << std::format("{:<10} ", ocs::ascii_width(USAGE_ATTR_MEM));
-            oss << std::format("{:<10} ", ocs::ascii_width(USAGE_ATTR_IO));
-            oss << std::format("{:<6} ", ocs::ascii_width("tckts"));
-            oss << std::format("{:<6} ", ocs::ascii_width("ovrts"));
-            oss << std::format("{:<6} ", ocs::ascii_width("otckt"));
-            oss << std::format("{:<6} ", ocs::ascii_width("ftckt"));
-            oss << std::format("{:<6} ", ocs::ascii_width("stckt"));
-            oss << std::format("{:<6} ", ocs::ascii_width("share"));
+            header += std::format("{:<10} ", ocs::ascii_width(USAGE_ATTR_CPU));
+            header += std::format("{:<10} ", ocs::ascii_width(USAGE_ATTR_MEM));
+            header += std::format("{:<10} ", ocs::ascii_width(USAGE_ATTR_IO));
+            header += std::format("{:<6} ", ocs::ascii_width("tckts"));
+            header += std::format("{:<6} ", ocs::ascii_width("ovrts"));
+            header += std::format("{:<6} ", ocs::ascii_width("otckt"));
+            header += std::format("{:<6} ", ocs::ascii_width("ftckt"));
+            header += std::format("{:<6} ", ocs::ascii_width("stckt"));
+            header += std::format("{:<6} ", ocs::ascii_width("share"));
          }
 
          // dynamic queue length
          std::string fmt = std::format("{{:<{}.{}}} ", queue_name_length, queue_name_length);
          const auto queue_header = ocs::ascii_width("queue");
-         oss << std::vformat(fmt, std::make_format_args(queue_header));
+         header += std::vformat(fmt, std::make_format_args(queue_header));
 
-         oss << std::format("{:<6} ", ocs::ascii_width((group_opt & GROUP_NO_PETASK_GROUPS) ? "master" : "slots"));
-         oss << std::format("{:<10} ", ocs::ascii_width("ja-task-ID"));
+         header += std::format("{:<6} ", ocs::ascii_width((group_opt & GROUP_NO_PETASK_GROUPS) ? "master" : "slots"));
+         header += std::format("{:<10} ", ocs::ascii_width("ja-task-ID"));
 
          if (tsk_ext) {
-            oss << std::format("{:<10} ", ocs::ascii_width("task-ID"));
-            oss << std::format("{:<6} ", ocs::ascii_width("state"));
-            oss << std::format("{:<10} ", ocs::ascii_width(USAGE_ATTR_CPU));
-            oss << std::format("{:<10} ", ocs::ascii_width(USAGE_ATTR_MEM));
-            oss << std::format("{:<10} ", ocs::ascii_width(USAGE_ATTR_IO));
-            oss << std::format("{:<6} ", ocs::ascii_width("stat"));
-            oss << std::format("{:<7} ", ocs::ascii_width("failed"));
+            header += std::format("{:<10} ", ocs::ascii_width("task-ID"));
+            header += std::format("{:<6} ", ocs::ascii_width("state"));
+            header += std::format("{:<10} ", ocs::ascii_width(USAGE_ATTR_CPU));
+            header += std::format("{:<10} ", ocs::ascii_width(USAGE_ATTR_MEM));
+            header += std::format("{:<10} ", ocs::ascii_width(USAGE_ATTR_IO));
+            header += std::format("{:<6} ", ocs::ascii_width("stat"));
+            header += std::format("{:<7} ", ocs::ascii_width("failed"));
          }
-         oss << std::endl;
+         header += '\n';
 
          // print seperator line
-         size_t length_header = oss.str().length() - strlen(indent) - 1;
-         oss << indent << std::string(length_header, '-') << std::endl;
+         const size_t length_header = header.length() - strlen(indent) - 1;
+         header += indent;
+         header.append(length_header, '-');
+         header += '\n';
 
       }
    }
-   report_handler.job_start(os, oss.str().c_str(), jid);
+   report_handler.job_start(out, header.c_str(), jid);
 
    // Only Plain: indent
-   report_handler.job_value(os, jid, indent, nullptr, nullptr);
+   report_handler.job_value(out, jid, indent, nullptr, nullptr);
 
    // Only Plain: job number
    // @todo avoid the cast - use template method
-   report_handler.job_value(os, jid, "{:>10} ", nullptr, jid, false);
+   report_handler.job_value(out, jid, "{:>10} ", nullptr, jid, false);
 
    /* per job priority information */
    {
       if (typeid(report_handler) == typeid(ocs::QHostViewXML) || print_jobid) {
-         report_handler.job_value(os, jid, "{:<7.5f} ", "priority",
+         report_handler.job_value(out, jid, "{:<7.5f} ", "priority",
                                   ocs_priority_key_normalized(ocs_ja_task_get_tickets<JTIX_prio>(jatep)));
       } else {
-         report_handler.job_value(os, jid, std::string(7 + 1, ' ').c_str(), nullptr, nullptr);
+         report_handler.job_value(out, jid, std::string(7 + 1, ' ').c_str(), nullptr, nullptr);
       }
 
       if (sge_pri || sge_urg) {
          if (print_jobid) {
-            report_handler.job_value(os, jid, "{:<7.5f} ", "nurg",
+            report_handler.job_value(out, jid, "{:<7.5f} ", "nurg",
                                      ocs_priority_key_normalized(ocs_job_get_urgency<JUR_nurg>(job)));
          } else {
-            report_handler.job_value(os, jid, std::string(7 + 1, ' ').c_str(), nullptr, nullptr);
+            report_handler.job_value(out, jid, std::string(7 + 1, ' ').c_str(), nullptr, nullptr);
          }
       }
 
       if (sge_pri) {
          if (print_jobid) {
-            report_handler.job_value(os, jid, "{:<7.5f} ", "nppri", ocs_priority_key_normalized(job.get<JB_nppri>()));
+            report_handler.job_value(out, jid, "{:<7.5f} ", "nppri", ocs_priority_key_normalized(job.get<JB_nppri>()));
          } else {
-            report_handler.job_value(os, jid, std::string(7 + 1, ' ').c_str(), nullptr, nullptr);
+            report_handler.job_value(out, jid, std::string(7 + 1, ' ').c_str(), nullptr, nullptr);
          }
       }
 
       if (sge_pri || sge_ext) {
          if (print_jobid) {
             // the normalized tickets of the task (qhost never sets these columns, see full_listing)
-            report_handler.job_value(os, jid, "{:<7.5f} ", "ntix",
+            report_handler.job_value(out, jid, "{:<7.5f} ", "ntix",
                                      ocs_priority_key_normalized(ocs_ja_task_get_tickets<JTIX_ntix>(jatep)));
          } else {
-            report_handler.job_value(os, jid, std::string(7 + 1, ' ').c_str(), nullptr, nullptr);
+            report_handler.job_value(out, jid, std::string(7 + 1, ' ').c_str(), nullptr, nullptr);
          }
       }
 
@@ -686,7 +688,8 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
              */
             auto urgency_value = [&](const char *name, const double raw) {
                const double value = ocs_priority_key_urgency(raw);
-               report_handler.job_value(os, jid, value > OCS_PRIORITY_KEY_URGENCY_FIXED_MAX ? "{:<8.3g} " : "{:<8.0f} ",
+               report_handler.job_value(out, jid,
+                                        value > OCS_PRIORITY_KEY_URGENCY_FIXED_MAX ? "{:<8.3g} " : "{:<8.0f} ",
                                         name, value);
             };
             urgency_value("urg", ocs_job_get_urgency<JUR_urg>(job));
@@ -694,46 +697,46 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
             urgency_value("wtcontr", ocs_job_get_urgency<JUR_wtcontr>(job));
             urgency_value("dlcontr", ocs_job_get_urgency<JUR_dlcontr>(job));
          } else {
-            report_handler.job_value(os, jid, std::string(4 * (8 + 1), ' ').c_str(), nullptr, nullptr);
+            report_handler.job_value(out, jid, std::string(4 * (8 + 1), ' ').c_str(), nullptr, nullptr);
          }
       }
 
       if (sge_pri) {
          if (print_jobid) {
             // @todo avoid the cast - use template method
-            report_handler.job_value(os, jid, "{:<5d} ", "priority",
+            report_handler.job_value(out, jid, "{:<5d} ", "priority",
                                      (uint64_t)job.get<JB_priority>() - BASE_PRIORITY);
          } else {
             // @todo we had a gap for 2*6 character before - why?
-            report_handler.job_value(os, jid, std::string(5 + 1, ' ').c_str(), nullptr, nullptr);
+            report_handler.job_value(out, jid, std::string(5 + 1, ' ').c_str(), nullptr, nullptr);
          }
       }
    }
 
    // XML: show qinstance name in any case
    if (typeid(report_handler) == typeid(ocs::QHostViewXML)) {
-      report_handler.job_value(os, jid, nullptr, "qinstance_name", queue_name);
+      report_handler.job_value(out, jid, nullptr, "qinstance_name", queue_name);
    }
 
    // XML and Plain with jobid: show job name, owner
    // or in Plain without jobid: just fill the gap
    if (typeid(report_handler) == typeid(ocs::QHostViewXML) || print_jobid) {
-      report_handler.job_value(os, jid, "{:<10.10} ", "job_name", job.get<JB_job_name>());
-      report_handler.job_value(os, jid, "{:<12.12} ", "job_owner", job.get<JB_owner>());
+      report_handler.job_value(out, jid, "{:<10.10} ", "job_name", job.get<JB_job_name>());
+      report_handler.job_value(out, jid, "{:<12.12} ", "job_owner", job.get<JB_owner>());
    } else {
-      report_handler.job_value(os, jid, std::string(10 + 1, ' ').c_str(), nullptr, nullptr);
-      report_handler.job_value(os, jid, std::string(12 + 1, ' ').c_str(), nullptr, nullptr);
+      report_handler.job_value(out, jid, std::string(10 + 1, ' ').c_str(), nullptr, nullptr);
+      report_handler.job_value(out, jid, std::string(12 + 1, ' ').c_str(), nullptr, nullptr);
    }
 
    if (sge_ext) {
       if (print_jobid) {
          const char *value = job.get<JB_project>();
-         report_handler.job_value(os, jid, "{:<16.16} ", "project", value != nullptr ? value : "NA");
+         report_handler.job_value(out, jid, "{:<16.16} ", "project", value != nullptr ? value : "NA");
          value = job.get<JB_department>();
-         report_handler.job_value(os, jid, "{:<10.10} ", "department", value != nullptr? value : "NA");
+         report_handler.job_value(out, jid, "{:<10.10} ", "department", value != nullptr? value : "NA");
       } else {
-         report_handler.job_value(os, jid, std::string(16 + 1, ' ').c_str(), nullptr, nullptr);
-         report_handler.job_value(os, jid, std::string(10 + 1, ' ').c_str(), nullptr, nullptr);
+         report_handler.job_value(out, jid, std::string(16 + 1, ' ').c_str(), nullptr, nullptr);
+         report_handler.job_value(out, jid, std::string(10 + 1, ' ').c_str(), nullptr, nullptr);
       }
    }
 
@@ -757,9 +760,9 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
    // or in Plain without jobid: just fill the gap
    if (typeid(report_handler) == typeid(ocs::QHostViewXML) || print_jobid) {
       job_get_state_string(state_string, jstate);
-      report_handler.job_value(os, jid, "{:<5.5} ", "job_state", state_string);
+      report_handler.job_value(out, jid, "{:<5.5} ", "job_state", state_string);
    } else {
-      report_handler.job_value(os, jid, std::string(6, ' ').c_str(), nullptr, nullptr);
+      report_handler.job_value(out, jid, std::string(6, ' ').c_str(), nullptr, nullptr);
    }
 
    if (sge_time) {
@@ -775,12 +778,12 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
          }
          if (typeid(report_handler) == typeid(QHostViewPlain)) {
             const char *time_string = sge_ctime64_short(value, &ds);
-            report_handler.job_value(os, jid, "{} ", name, time_string);
+            report_handler.job_value(out, jid, "{} ", name, time_string);
          } else {
-            report_handler.job_value(os, jid, "{} ", name, value, true);
+            report_handler.job_value(out, jid, "{} ", name, value, true);
          }
       } else {
-         report_handler.job_value(os, jid, std::string(20, ' ').c_str(), nullptr, nullptr);
+         report_handler.job_value(out, jid, std::string(20, ' ').c_str(), nullptr, nullptr);
       }
    }
 
@@ -791,9 +794,9 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
    if (sge_urg) {
       uint64_t deadline = job.get<JB_deadline>();
       if (print_jobid && deadline != 0) {
-         report_handler.job_value(os, jid, "{} ", "deadline", sge_ctime64_short(deadline, &ds));
+         report_handler.job_value(out, jid, "{} ", "deadline", sge_ctime64_short(deadline, &ds));
       } else {
-         report_handler.job_value(os, jid, std::string(20, ' ').c_str(), nullptr, nullptr);
+         report_handler.job_value(out, jid, std::string(20, ' ').c_str(), nullptr, nullptr);
       }
    }
 
@@ -841,26 +844,25 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
          int minutes = secs / 60;
          secs -= minutes * 60;
 
-         std::ostringstream oss;
-         oss << std::format("{}:{:02}:{:02}:{:02} ", days, hours, minutes, secs);
-         report_handler.job_value(os, jid, oss.str().c_str(), nullptr, nullptr);
+         const std::string cpu = std::format("{}:{:02}:{:02}:{:02} ", days, hours, minutes, secs);
+         report_handler.job_value(out, jid, cpu.c_str(), nullptr, nullptr);
       } else {
-         report_handler.job_value(os, jid, "{:<10.10}", nullptr, running ? "NA" : "");
+         report_handler.job_value(out, jid, "{:<10.10}", nullptr, running ? "NA" : "");
       }
       /* scaled mem usage */
       const auto up_ua = job_usage_list->find_first<UA_name>(USAGE_ATTR_MEM);
       if (up_ua != nullptr) {
-         report_handler.job_value(os, jid, "{:<5.5f}", nullptr, up_ua.get<UA_value>());
+         report_handler.job_value(out, jid, "{:<5.5f}", nullptr, up_ua.get<UA_value>());
       } else {
-         report_handler.job_value(os, jid, "{:<7.7}", nullptr, running ? "NA" : "");
+         report_handler.job_value(out, jid, "{:<7.7}", nullptr, running ? "NA" : "");
       }
 
       /* scaled io usage */
       const auto up_ua_2 = job_usage_list->find_first<UA_name>(USAGE_ATTR_IO);
       if (up_ua_2 != nullptr) {
-         report_handler.job_value(os, jid, "{:<5.5f}", nullptr, up_ua_2.get<UA_value>());
+         report_handler.job_value(out, jid, "{:<5.5f}", nullptr, up_ua_2.get<UA_value>());
       } else {
-         report_handler.job_value(os, jid, "{:<7.7}", nullptr, running ? "NA" : "");
+         report_handler.job_value(out, jid, "{:<7.7}", nullptr, running ? "NA" : "");
       }
 
       job_usage_list.reset();
@@ -901,37 +903,37 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
       /* only scheduled have these attribute */
       /* Pending jobs can also have tickets */
       if (sge_ext || jatep.get<JAT_granted_destin_identifier_list>()) {
-         report_handler.job_value(os, jid, "{:<5.5d} ", nullptr, tickets);
-         report_handler.job_value(os, jid, "{:<5.5d} ", nullptr,
+         report_handler.job_value(out, jid, "{:<5.5d} ", nullptr, tickets);
+         report_handler.job_value(out, jid, "{:<5.5d} ", nullptr,
                                   (uint64_t)job.get<JB_override_tickets>());
-         report_handler.job_value(os, jid, "{:<5.5d} ", nullptr, otickets);
-         report_handler.job_value(os, jid, "{:<5.5d} ", nullptr, ftickets);
-         report_handler.job_value(os, jid, "{:<5.5d} ", nullptr, stickets);
-         report_handler.job_value(os, jid, "{:<5.2f} ", nullptr,
+         report_handler.job_value(out, jid, "{:<5.5d} ", nullptr, otickets);
+         report_handler.job_value(out, jid, "{:<5.5d} ", nullptr, ftickets);
+         report_handler.job_value(out, jid, "{:<5.5d} ", nullptr, stickets);
+         report_handler.job_value(out, jid, "{:<5.2f} ", nullptr,
                                   ocs_priority_key_share(ocs_ja_task_get_tickets<JTIX_share>(jatep)));
       } else {
-         report_handler.job_value(os, jid, "{:5s} ", nullptr, "NA");
-         report_handler.job_value(os, jid, "{:5s} ", nullptr, "NA");
-         report_handler.job_value(os, jid, "{:5s} ", nullptr, "NA");
-         report_handler.job_value(os, jid, "{:5s} ", nullptr, "NA");
-         report_handler.job_value(os, jid, "{:5s} ", nullptr, "NA");
-         report_handler.job_value(os, jid, "{:5s} ", nullptr, "NA");
+         report_handler.job_value(out, jid, "{:5s} ", nullptr, "NA");
+         report_handler.job_value(out, jid, "{:5s} ", nullptr, "NA");
+         report_handler.job_value(out, jid, "{:5s} ", nullptr, "NA");
+         report_handler.job_value(out, jid, "{:5s} ", nullptr, "NA");
+         report_handler.job_value(out, jid, "{:5s} ", nullptr, "NA");
+         report_handler.job_value(out, jid, "{:5s} ", nullptr, "NA");
       }
    }
 
    /* if not full listing we need the queue's name in each line */
    if (!(full_listing & QSTAT_DISPLAY_FULL)) {
       std::string fmt = std::format("{{:<{}.{}}} ", queue_name_length, queue_name_length);
-      report_handler.job_value(os, jid, fmt.c_str(), "queue_name", queue_name);
+      report_handler.job_value(out, jid, fmt.c_str(), "queue_name", queue_name);
    }
 
    if ((group_opt & GROUP_NO_PETASK_GROUPS)) {
       /* MASTER/SLAVE information needed only to show parallel job distribution */
       if (typeid(report_handler) == typeid(ocs::QHostViewXML) ||
           typeid(report_handler) == typeid(ocs::QHostViewJSON) || master) {
-         report_handler.job_value(os, jid, "{:<6.6s} ","pe_master", master);
+         report_handler.job_value(out, jid, "{:<6.6s} ","pe_master", master);
       } else {
-         report_handler.job_value(os, jid, "{:<6.6s} ", "pe_master", std::string(7, ' ').c_str());
+         report_handler.job_value(out, jid, "{:<6.6s} ", "pe_master", std::string(7, ' ').c_str());
       }
    } else {
       /* job slots requested/granted */
@@ -939,19 +941,19 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
          slots_per_line = sge_job_slot_request(job, pe_list);
       }
       // @todo avoid the cast - use template method
-      report_handler.job_value(os, jid, "{:<6.6d} ","slots_per_line", (uint64_t)slots_per_line);
+      report_handler.job_value(out, jid, "{:<6.6d} ","slots_per_line", (uint64_t)slots_per_line);
    }
 
    // ja-task-ID
    // If we have an ID for the ja-task, we print it.
    // If not, we print an empty string in the plain output, but nothing in the XML output
    if (const char *taskid = sge_dstring_get_string(dyn_task_str); taskid != nullptr && job_is_array(job)) {
-      report_handler.job_value(os, jid, "{:<10.10s} ", "taskid", taskid);
+      report_handler.job_value(out, jid, "{:<10.10s} ", "taskid", taskid);
    } else if (typeid(report_handler) == typeid(ocs::QHostViewPlain)) {
-      report_handler.job_value(os, jid, "{:<10.10s} ", "taskid", std::string(10 + 1, ' ').c_str());
+      report_handler.job_value(out, jid, "{:<10.10s} ", "taskid", std::string(10 + 1, ' ').c_str());
    }
 
-   report_handler.job_end(os);
+   report_handler.job_end(out);
    sge_dstring_free(&queue_name_buffer);
 
    DRETURN_VOID;
@@ -961,7 +963,7 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
  *
  * Tags the array tasks it finds in the queue instance.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param qep the queue instance
  * @param print_jobs_of_queue whether the jobs are listed at all
  * @param full_listing which optional columns the user asked for
@@ -974,7 +976,7 @@ ocs::QHostViewBase::show_job(std::ostream &os, const ocs::tom::ConstElement<ocs:
  * @return none
  */
 void
-ocs::QHostViewBase::show_jobs_per_queue(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::QU> qep,
+ocs::QHostViewBase::show_jobs_per_queue(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::QU> qep,
                                         const int print_jobs_of_queue, const uint32_t full_listing,
                                         const char *indent, const uint32_t group_opt, const int queue_name_length,
                                         QHostParameter &parameter, QHostModelBase &model,
@@ -1080,7 +1082,7 @@ ocs::QHostViewBase::show_jobs_per_queue(std::ostream &os, const ocs::tom::ConstE
 
                      if (!already_printed && (full_listing & QSTAT_DISPLAY_RUNNING) &&
                          (jatep.get<JAT_state>() & JRUNNING)) {
-                        report_handler.show_job(os, jlep, jatep, qep, print_jobid,
+                        report_handler.show_job(out, jlep, jatep, qep, print_jobid,
                                       (master && different && (i == 0)) ? "MASTER" : "SLAVE", &dyn_task_str,
                                       full_listing, slots_in_queue + slot_adjust, i, indent,
                                       group_opt, slots_per_line, queue_name_length, parameter, model, report_handler);
@@ -1091,7 +1093,7 @@ ocs::QHostViewBase::show_jobs_per_queue(std::ostream &os, const ocs::tom::ConstE
                           (jatep.get<JAT_state>() & JSUSPENDED_ON_THRESHOLD) ||
                           (jatep.get<JAT_state>() & JSUSPENDED_ON_SUBORDINATE) ||
                           (jatep.get<JAT_state>() & JSUSPENDED_ON_SLOTWISE_SUBORDINATE))) {
-                        report_handler.show_job(os, jlep, jatep, qep, print_jobid,
+                        report_handler.show_job(out, jlep, jatep, qep, print_jobid,
                                       (master && different && (i == 0)) ? "MASTER" : "SLAVE", &dyn_task_str,
                                       full_listing, slots_in_queue + slot_adjust, i, indent,
                                       group_opt, slots_per_line, queue_name_length, parameter, model, report_handler);
@@ -1100,7 +1102,7 @@ ocs::QHostViewBase::show_jobs_per_queue(std::ostream &os, const ocs::tom::ConstE
 
                      if (!already_printed && (full_listing & QSTAT_DISPLAY_USERHOLD) &&
                          (jatep.get<JAT_hold>() & MINUS_H_TGT_USER)) {
-                        report_handler.show_job(os, jlep, jatep, qep, print_jobid,
+                        report_handler.show_job(out, jlep, jatep, qep, print_jobid,
                                       (master && different && (i == 0)) ? "MASTER" : "SLAVE", &dyn_task_str,
                                       full_listing, slots_in_queue + slot_adjust, i, indent,
                                       group_opt, slots_per_line, queue_name_length, parameter, model, report_handler);
@@ -1109,7 +1111,7 @@ ocs::QHostViewBase::show_jobs_per_queue(std::ostream &os, const ocs::tom::ConstE
 
                      if (!already_printed && (full_listing & QSTAT_DISPLAY_OPERATORHOLD) &&
                          (jatep.get<JAT_hold>() & MINUS_H_TGT_OPERATOR)) {
-                        report_handler.show_job(os, jlep, jatep, qep, print_jobid,
+                        report_handler.show_job(out, jlep, jatep, qep, print_jobid,
                                       (master && different && (i == 0)) ? "MASTER" : "SLAVE", &dyn_task_str,
                                       full_listing, slots_in_queue + slot_adjust, i, indent,
                                       group_opt, slots_per_line, queue_name_length, parameter, model, report_handler);
@@ -1118,7 +1120,7 @@ ocs::QHostViewBase::show_jobs_per_queue(std::ostream &os, const ocs::tom::ConstE
 
                      if (!already_printed && (full_listing & QSTAT_DISPLAY_SYSTEMHOLD) &&
                          (jatep.get<JAT_hold>() & MINUS_H_TGT_SYSTEM)) {
-                        report_handler.show_job(os, jlep, jatep, qep, print_jobid,
+                        report_handler.show_job(out, jlep, jatep, qep, print_jobid,
                                       (master && different && (i == 0)) ? "MASTER" : "SLAVE", &dyn_task_str,
                                       full_listing, slots_in_queue + slot_adjust, i, indent,
                                       group_opt, slots_per_line, queue_name_length, parameter, model, report_handler);
@@ -1127,7 +1129,7 @@ ocs::QHostViewBase::show_jobs_per_queue(std::ostream &os, const ocs::tom::ConstE
 
                      if (!already_printed && (full_listing & QSTAT_DISPLAY_JOBARRAYHOLD) &&
                          (jatep.get<JAT_hold>() & MINUS_H_TGT_JA_AD)) {
-                        report_handler.show_job(os, jlep, jatep, qep, print_jobid,
+                        report_handler.show_job(out, jlep, jatep, qep, print_jobid,
                                       (master && different && (i == 0)) ? "MASTER" : "SLAVE", &dyn_task_str,
                                       full_listing, slots_in_queue + slot_adjust, i, indent, group_opt,
                                       slots_per_line, queue_name_length, parameter, model, report_handler);

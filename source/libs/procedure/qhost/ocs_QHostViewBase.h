@@ -67,23 +67,23 @@ namespace ocs {
    public:
       static void reformat_double_string(char *new_string, size_t result_size, const char *format, const char *old_string);
 
-      virtual void show_host(std::ostream &os, ocs::tom::ConstElement<ocs::tom::EH> hep,
+      virtual void show_host(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::EH> hep,
                              const QHostParameter &parameter, const QHostModelBase &model,
                              QHostViewBase &report_handler);
-      virtual void show_host_resources(std::ostream &os, ocs::tom::ConstElement<ocs::tom::EH> host,
+      virtual void show_host_resources(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::EH> host,
                                        const QHostParameter &parameter, const QHostModelBase &model,
                                        QHostViewBase &report_handler);
-      virtual void show_job(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job,
+      virtual void show_job(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                             ocs::tom::ConstElement<ocs::tom::JAT> jatep, ocs::tom::ConstElement<ocs::tom::QU> qep,
                             int print_jobid, const char *master, dstring *dyn_task_str, uint32_t full_listing,
                             int slots, int slot, const char *indent, uint32_t group_opt, int slots_per_line,
                             int queue_name_length, QHostParameter &parameter, QHostModelBase &model,
                             QHostViewBase &report_handler);
-      virtual void show_jobs_per_queue(std::ostream &os, ocs::tom::ConstElement<ocs::tom::QU> qep,
+      virtual void show_jobs_per_queue(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::QU> qep,
                                        int print_jobs_of_queue, uint32_t full_listing, const char *indent,
                                        uint32_t group_opt, int queue_name_length, QHostParameter &parameter,
                                        QHostModelBase &model, QHostViewBase &report_handler);
-      virtual void show_host_queues(std::ostream &os, ocs::tom::ConstElement<ocs::tom::EH> host,
+      virtual void show_host_queues(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::EH> host,
                                     QHostParameter &parameter, QHostModelBase &model, QHostViewBase &report_handler);
 
    public:
@@ -105,149 +105,176 @@ namespace ocs {
        */
 
       /** @brief Begin the document
-       * @param os stream to write to
+       * @param out buffer to write to
+       * @return none
        */
-      virtual void start(std::ostream &os) = 0;
+      virtual void start(OutputBuffer &out) = 0;
 
       /** @brief End the document
-       * @param os stream to write to
+       * @param out buffer to write to
+       * @return none
        */
-      virtual void end(std::ostream &os) = 0;
+      virtual void end(OutputBuffer &out) = 0;
 
       /** @brief Begin one host
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param host_name the host
+       * @return none
        */
-      virtual void host_start(std::ostream &os, const char *host_name) = 0;
+      virtual void host_start(OutputBuffer &out, const char *host_name) = 0;
 
       /** @brief End the current host
-       * @param os stream to write to
+       * @param out buffer to write to
+       * @return none
        */
-      virtual void host_end(std::ostream &os) = 0;
+      virtual void host_end(OutputBuffer &out) = 0;
 
       /** @brief Report a string valued attribute of the current host
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param format_str printf format for the plain text layout
        * @param name the attribute
        * @param value its value
+       * @return none
        */
-      virtual void host_value(std::ostream &os, const char *format_str, const char *name, const char *value) = 0;
+      virtual void host_value(OutputBuffer &out, const char *format_str, const char *name, const char *value) = 0;
 
       /** @brief Report an integer valued attribute of the current host
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param format_str printf format for the plain text layout
        * @param name the attribute
        * @param value its value
+       * @return none
        */
-      virtual void host_value(std::ostream &os, const char *format_str, const char* name, uint64_t value) = 0;
+      virtual void host_value(OutputBuffer &out, const char *format_str, const char* name, uint64_t value) = 0;
 
       /** @brief Report a floating point attribute of the current host
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param format_str printf format for the plain text layout
        * @param name the attribute
        * @param value its value
+       * @return none
        */
-      virtual void host_value(std::ostream &os, const char *format_str, const char* name, double value) = 0;
+      virtual void host_value(OutputBuffer &out, const char *format_str, const char* name, double value) = 0;
 
       /** @brief Begin one queue instance of the current host
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param format_str printf format for the plain text layout
        * @param qname the queue instance
+       * @return none
        */
-      virtual void queue_start(std::ostream &os, const char *format_str, const char* qname) = 0;
+      virtual void queue_start(OutputBuffer &out, const char *format_str, const char* qname) = 0;
 
       /** @brief End the current queue instance
-       * @param os stream to write to
+       * @param out buffer to write to
+       * @return none
        */
-      virtual void queue_end(std::ostream &os) = 0;
+      virtual void queue_end(OutputBuffer &out) = 0;
 
       /** @brief Report a string valued attribute of a queue instance
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param qname the queue instance
        * @param format_str printf format for the plain text layout
        * @param name the attribute
        * @param value its value
+       * @return none
        */
-      virtual void queue_value(std::ostream &os, const char *qname, const char *format_str, const char* name, const char *value) = 0;
+      virtual void queue_value(OutputBuffer &out, const char *qname, const char *format_str, const char* name,
+                               const char *value) = 0;
 
       /** @brief Report an integer valued attribute of a queue instance
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param qname the queue instance
        * @param format_str printf format for the plain text layout
        * @param name the attribute
        * @param value its value
+       * @return none
        */
-      virtual void queue_value(std::ostream &os, const char* qname, const char *format_str, const char* name, uint32_t value) = 0;
+      virtual void queue_value(OutputBuffer &out, const char* qname, const char *format_str, const char* name,
+                               uint32_t value) = 0;
 
       /** @brief Begin one job
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param format_str printf format for the plain text layout
        * @param jid the job id
+       * @return none
        */
-      virtual void job_start(std::ostream &os, const char *format_str, uint32_t jid) = 0;
+      virtual void job_start(OutputBuffer &out, const char *format_str, uint32_t jid) = 0;
 
       /** @brief End the current job
-       * @param os stream to write to
+       * @param out buffer to write to
+       * @return none
        */
-      virtual void job_end(std::ostream &os) = 0;
+      virtual void job_end(OutputBuffer &out) = 0;
 
       /** @brief Report a string valued attribute of a job
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param jid the job id
        * @param format_str printf format for the plain text layout
        * @param name the attribute
        * @param value its value
+       * @return none
        */
-      virtual void job_value(std::ostream &os, uint32_t jid, const char *format_str, const char* name, const char *value) = 0;
+      virtual void job_value(OutputBuffer &out, uint32_t jid, const char *format_str, const char* name,
+                             const char *value) = 0;
 
       /** @brief Report an integer valued attribute of a job
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param jid the job id
        * @param format_str printf format for the plain text layout
        * @param name the attribute
        * @param value its value
        * @param as_timestamp whether the value is a time and has to be rendered as one
+       * @return none
        */
-      virtual void job_value(std::ostream &os, uint32_t jid, const char *format_str, const char* name, uint64_t value, bool as_timestamp) = 0;
+      virtual void job_value(OutputBuffer &out, uint32_t jid, const char *format_str, const char* name, uint64_t value,
+                             bool as_timestamp) = 0;
 
       /** @brief Report a floating point attribute of a job
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param jid the job id
        * @param format_str printf format for the plain text layout
        * @param name the attribute
        * @param value its value
+       * @return none
        */
-      virtual void job_value(std::ostream &os, uint32_t jid, const char *format_str, const char* name, double value) = 0;
+      virtual void job_value(OutputBuffer &out, uint32_t jid, const char *format_str, const char* name,
+                             double value) = 0;
 
       /** @brief Report a string valued resource of the current host
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param dominance where the value comes from, e.g. `hl` for a host load value
        * @param name the resource
        * @param value its value
        * @param details the value's origin, printed when the user asked for it
        * @param as_string whether the value is to be reported verbatim rather than reformatted
+       * @return none
        */
-      virtual void resource_value(std::ostream &os, const char* dominance, const char* name, const char* value, const char *details, bool as_string) = 0;
+      virtual void resource_value(OutputBuffer &out, const char* dominance, const char* name, const char* value,
+                                  const char *details, bool as_string) = 0;
 
       /** @brief Report an integer valued resource of the current host
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param dominance where the value comes from
        * @param name the resource
        * @param value its value
        * @param details the value's origin, printed when the user asked for it
        * @param as_string whether the value is to be reported verbatim rather than reformatted
+       * @return none
        */
-      virtual void resource_value(std::ostream &os, const char* dominance, const char* name, uint64_t value, const char *details, bool as_string) = 0;
+      virtual void resource_value(OutputBuffer &out, const char* dominance, const char* name, uint64_t value,
+                                  const char *details, bool as_string) = 0;
 
       /** @brief Report a floating point resource of the current host
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param dominance where the value comes from
        * @param name the resource
        * @param value its value
        * @param details the value's origin, printed when the user asked for it
        * @param as_string whether the value is to be reported verbatim rather than reformatted
+       * @return none
        */
-      virtual void resource_value(std::ostream &os, const char* dominance, const char* name, double value, const char *details, bool as_string) = 0;
+      virtual void resource_value(OutputBuffer &out, const char* dominance, const char* name, double value,
+                                  const char *details, bool as_string) = 0;
       /** @} */
    };
 }

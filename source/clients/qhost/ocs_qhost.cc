@@ -24,9 +24,9 @@
 
 #include <iostream>
 #include <memory>
-#include <sstream>
 
 #include "ocs_ProcedureController.h"
+#include "uti/ocs_OutputBuffer.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_unistd.h"
@@ -89,7 +89,7 @@ int main(int argc, char **argv) {
       sge_exit(1);
    }
 
-   std::ostringstream out_ss;
+   ocs::OutputBuffer out;
    // CS-3340: in client context the view runs here; an exception it throws (e.g. a field its reduced element
    // does not hold) is reported and ends the command with 1, as qmaster answers it in server context
    if (!ocs_procedure_client_net(&answer_list, procedure_name, [&] {
@@ -102,7 +102,7 @@ int main(int argc, char **argv) {
          }
 
          ocs::ProcedureView view(parameter);
-         ocs::ProcedureController controller(out_ss);
+         ocs::ProcedureController controller(out.stream());
          controller.process_request(parameter, model, view);
       } else {
          // prepare data for output
@@ -133,7 +133,7 @@ int main(int argc, char **argv) {
          }
 
          // process request and show output
-         ocs::QHostController controller(out_ss);
+         ocs::QHostController controller(out);
          controller.process_request(parameter, model, *view);
       }
    })) {
@@ -142,7 +142,7 @@ int main(int argc, char **argv) {
    }
 
    // Output to the console
-   std::cout << out_ss.str();
+   std::cout << out.view();
 
    sge_exit(0);
    DRETURN(0);
