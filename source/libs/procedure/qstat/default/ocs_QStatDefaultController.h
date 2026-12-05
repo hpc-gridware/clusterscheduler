@@ -45,45 +45,45 @@ namespace ocs {
     * @ingroup libprocedure
     */
    class QStatDefaultController {
-      std::ostream &out_;   ///< Where the view writes
+      OutputBuffer &out_;   ///< Where the view writes
 
       void remove_tagged_jobs(ocs::tom::List<ocs::tom::JB> job_list);
 
-      void process_queues_with_its_jobs(std::ostream &os, QStatParameter &parameter, QStatModelBase &model,
+      void process_queues_with_its_jobs(OutputBuffer &out, QStatParameter &parameter, QStatModelBase &model,
                                         QStatDefaultViewBase &view);
-      void process_queue(std::ostream &os, ocs::tom::Element<ocs::tom::QU> queue, QStatParameter &parameter,
+      void process_queue(OutputBuffer &out, ocs::tom::Element<ocs::tom::QU> queue, QStatParameter &parameter,
                          QStatModelBase &model, QStatDefaultViewBase &view);
-      void process_jobs_in_queue(std::ostream &os, ocs::tom::Element<ocs::tom::QU> queue, bool print_jobs_of_queue,
+      void process_jobs_in_queue(OutputBuffer &out, ocs::tom::Element<ocs::tom::QU> queue, bool print_jobs_of_queue,
                                  QStatParameter &parameter, QStatModelBase &model, QStatDefaultViewBase &view);
 
-      void process_jobs_pending_state(std::ostream &os, QStatParameter &parameter, QStatModelBase &model,
+      void process_jobs_pending_state(OutputBuffer &out, QStatParameter &parameter, QStatModelBase &model,
                                       QStatDefaultViewBase &view);
-      void process_jobs_finished_state(std::ostream &os, QStatParameter &parameter, QStatModelBase &model,
+      void process_jobs_finished_state(OutputBuffer &out, QStatParameter &parameter, QStatModelBase &model,
                                        QStatDefaultViewBase &view);
-      void process_jobs_error_state(std::ostream &os, QStatParameter &parameter, QStatModelBase &model,
+      void process_jobs_error_state(OutputBuffer &out, QStatParameter &parameter, QStatModelBase &model,
                                     QStatDefaultViewBase &view);
-      void process_jobs_not_enrolled(std::ostream &os, ocs::tom::Element<ocs::tom::JB> job, bool print_jobid,
+      void process_jobs_not_enrolled(OutputBuffer &out, ocs::tom::Element<ocs::tom::JB> job, bool print_jobid,
                                      char *master, int slots, int slot, int *count, QStatParameter &parameter,
                                      QStatModelBase &model, QStatDefaultViewBase &view);
 
-      void process_job(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job,
+      void process_job(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                        ocs::tom::ConstElement<ocs::tom::JAT> jatep, ocs::tom::ConstElement<ocs::tom::QU> qep,
                        ocs::tom::ConstElement<ocs::tom::JG> gdil_ep, bool print_jobid, const char *master,
                        dstring *dyn_task_str, int slots, int slot, int slots_per_line, QStatParameter &parameter,
                        QStatModelBase &model, QStatDefaultViewBase &view);
-      void process_subtask(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job,
+      void process_subtask(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                            ocs::tom::ConstElement<ocs::tom::JAT> ja_task, ocs::tom::ConstElement<ocs::tom::PET> pe_task,
                            QStatDefaultViewBase &view);
-      void process_resources(std::ostream &os, ocs::tom::ConstList<ocs::tom::CE> cel,
+      void process_resources(OutputBuffer &out, ocs::tom::ConstList<ocs::tom::CE> cel,
                              ocs::tom::ConstList<ocs::tom::CE> centry_list, int slots, int scope, bool is_hard_resource,
                              QStatDefaultViewBase &view);
 
 
    public:
-      /** @brief Bind a controller to an output stream
-       * @param out the stream the view will write to
+      /** @brief Bind a controller to an output buffer
+       * @param out the buffer the view will write to
        */
-      explicit QStatDefaultController(std::ostream &out) : out_(out) {
+      explicit QStatDefaultController(OutputBuffer &out) : out_(out) {
       }
 
       ~QStatDefaultController() = default;

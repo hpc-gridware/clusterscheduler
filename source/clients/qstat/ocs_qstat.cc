@@ -281,7 +281,7 @@ int main(int argc, char *argv[]) {
                   view = std::make_unique<ocs::QStatDefaultViewPlain>(parameter);
                }
 
-               ocs::QStatDefaultController controller(out.stream());
+               ocs::QStatDefaultController controller(out);
                controller.process_request(parameter, dynamic_cast<ocs::QStatModelClient &>(*model), *view);
             }
             break;

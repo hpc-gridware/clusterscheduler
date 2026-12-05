@@ -222,14 +222,31 @@ uint32_t ocs::ProcedureView::add_saturating_u32(uint32_t a, uint32_t b) {
 
 /** @brief Write @p time (microseconds since epoch) as an ISO 8601 timestamp to @p os.
  *
+ * Writes what the OutputBuffer overload appends.
+ *
+ * @param os stream to write to
+ * @param time microseconds since the epoch
+ * @return none
+ */
+void ocs::ProcedureView::show_ISO_8601_timestamp(std::ostream &os, const uint64_t time) {
+   DENTER(TOP_LAYER);
+   OutputBuffer out;
+   show_ISO_8601_timestamp(out, time);
+   os << out.view();
+   DRETURN_VOID;
+}
+
+/** @brief Append @p time (microseconds since epoch) as an ISO 8601 timestamp to @p out.
+ *
  * Format: `YYYY-MM-DDTHH:MM:SS.mmmZ` (millisecond precision, always UTC).
  * Millisecond precision is intentional — JSON schema validators typically
  * reject sub-millisecond fractions.
  *
- * @param os stream to write to
+ * @param out buffer to append to
  * @param time microseconds since the epoch
+ * @return none
  */
-void ocs::ProcedureView::show_ISO_8601_timestamp(std::ostream &os, uint64_t time) {
+void ocs::ProcedureView::show_ISO_8601_timestamp(OutputBuffer &out, const uint64_t time) {
    DENTER(TOP_LAYER);
    using namespace std::chrono;
 
@@ -241,20 +258,37 @@ void ocs::ProcedureView::show_ISO_8601_timestamp(std::ostream &os, uint64_t time
    auto ms = duration_cast<milliseconds>(tp - secs).count();
 
    // show always 3 digits after the dot and not 6 - otherwise JSON schema verification will fail
-   os << std::format("{:%FT%T}.{:03}Z", secs, ms);
+   out.format("{:%FT%T}.{:03}Z", secs, ms);
    DRETURN_VOID;
 }
 
 /** @brief Write a resource element as its natural JSON type to @p os.
  *
- * String-typed resources (STR, CSTR, HOST, RESTR) are emitted as JSON strings,
- * DOUBLE as a JSON number, BOOL as `true`/`false`, and all others as an integer.
+ * Writes what the OutputBuffer overload appends.
  *
  * @param os stream to write to
  * @param resource the resource element
  * @return none
  */
 void ocs::ProcedureView::show_resource_as_JSON_type(std::ostream &os,
+                                                   const ocs::tom::ConstElement<ocs::tom::CE> resource) {
+   DENTER(TOP_LAYER);
+   OutputBuffer out;
+   show_resource_as_JSON_type(out, resource);
+   os << out.view();
+   DRETURN_VOID;
+}
+
+/** @brief Append a resource element as its natural JSON type to @p out.
+ *
+ * String-typed resources (STR, CSTR, HOST, RESTR) are emitted as JSON strings,
+ * DOUBLE as a JSON number, BOOL as `true`/`false`, and all others as an integer.
+ *
+ * @param out buffer to append to
+ * @param resource the resource element
+ * @return none
+ */
+void ocs::ProcedureView::show_resource_as_JSON_type(OutputBuffer &out,
                                                    const ocs::tom::ConstElement<ocs::tom::CE> resource) {
    DENTER(TOP_LAYER);
    // get the dominant value of the resource for this host
@@ -265,9 +299,9 @@ void ocs::ProcedureView::show_resource_as_JSON_type(std::ostream &os,
    const bool as_bool = type == CEntry::Type::BOOL;
    if (as_string) {
       const char *strval = resource.get<CE_stringval>();
-      os << "\"" << raw2JSON(strval != nullptr ? strval : "") << "\"";
+      out.append('"').append(raw2JSON(strval != nullptr ? strval : "")).append('"');
    } else if (as_bool) {
-      os << (resource.get<CE_doubleval>() > 0.0 ? "true" : "false");
+      out.append(resource.get<CE_doubleval>() > 0.0 ? "true" : "false");
    } else {
       // Numeric resource (DOUBLE, or INT/TIME/MEM/RSMAP). An unlimited value is stored
       // as DBL_MAX; emit it as the string INFINITY_STR (the same token qconf -fmt json
@@ -275,11 +309,12 @@ void ocs::ProcedureView::show_resource_as_JSON_type(std::ostream &os,
       // uint64_t cast (undefined behaviour) or print 1.79769e+308 (CS-2318).
       const double dval = resource.get<CE_doubleval>();
       if (dval == DBL_MAX) {
-         os << '"' << INFINITY_STR << '"';
+         out.append('"').append(INFINITY_STR).append('"');
       } else if (as_double) {
-         os << dval;
+         // what operator<< printed: six significant digits, %g style
+         out.format("{:g}", dval);
       } else {
-         os << static_cast<uint64_t>(dval);
+         out.format("{}", static_cast<uint64_t>(dval));
       }
    }
    DRETURN_VOID;

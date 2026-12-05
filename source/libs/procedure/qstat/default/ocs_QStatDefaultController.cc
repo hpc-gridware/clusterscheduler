@@ -23,8 +23,6 @@
  */
 
 #include <limits>
-#include <sstream>
-#include <iostream>
 
 #include "uti/sge_bitfield.h"
 #include "uti/sge_log.h"
@@ -100,20 +98,20 @@ void ocs::QStatDefaultController::remove_tagged_jobs(const ocs::tom::List<ocs::t
  *
  * Without queues in the listing only the running jobs are reported.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param parameter the parsed parameters
  * @param model the fetched lists
  * @param view the view for the requested output format
  * @return none
  */
 void
-ocs::QStatDefaultController::process_queues_with_its_jobs(std::ostream &os, QStatParameter &parameter,
+ocs::QStatDefaultController::process_queues_with_its_jobs(OutputBuffer &out, QStatParameter &parameter,
                                                           QStatModelBase &model, QStatDefaultViewBase &view) {
    DENTER(TOP_LAYER);
 
    /* no need to iterate through queues if queues are not printed */
    if (!parameter.need_queues_) {
-      process_jobs_in_queue(os, nullptr, true, parameter, model, view);
+      process_jobs_in_queue(out, nullptr, true, parameter, model, view);
       DRETURN_VOID;
    }
 
@@ -128,12 +126,12 @@ ocs::QStatDefaultController::process_queues_with_its_jobs(std::ostream &os, QSta
             continue;
          }
 
-         view.report_queue_started(os, queue_name, parameter);
+         view.report_queue_started(out, queue_name, parameter);
 
-         process_queue(os, qep, parameter, model, view);
-         process_jobs_in_queue(os, qep, true, parameter, model, view);
+         process_queue(out, qep, parameter, model, view);
+         process_jobs_in_queue(out, qep, true, parameter, model, view);
 
-         view.report_queue_finished(os, queue_name, parameter);
+         view.report_queue_finished(out, queue_name, parameter);
       }
    }
 
@@ -141,7 +139,7 @@ ocs::QStatDefaultController::process_queues_with_its_jobs(std::ostream &os, QSta
 }
 
 /** @brief Report the resource requests of one scope of a job
- * @param os stream to write to
+ * @param out buffer to write to
  * @param cel the requests, nothing is reported for an empty one
  * @param centry_list the complex entries, for the urgency contribution
  * @param slots the slots the job requests
@@ -151,7 +149,7 @@ ocs::QStatDefaultController::process_queues_with_its_jobs(std::ostream &os, QSta
  * @return none
  */
 void
-ocs::QStatDefaultController::process_resources(std::ostream &os, const ocs::tom::ConstList<ocs::tom::CE> cel,
+ocs::QStatDefaultController::process_resources(OutputBuffer &out, const ocs::tom::ConstList<ocs::tom::CE> cel,
                                                const ocs::tom::ConstList<ocs::tom::CE> centry_list, const int slots,
                                                const int scope, const bool is_hard_resource,
                                                QStatDefaultViewBase &view) {
@@ -162,9 +160,9 @@ ocs::QStatDefaultController::process_resources(std::ostream &os, const ocs::tom:
    }
 
    if (is_hard_resource) {
-      view.report_hard_resources_started(os, scope);
+      view.report_hard_resources_started(out, scope);
    } else {
-      view.report_soft_resources_started(os, scope);
+      view.report_soft_resources_started(out, scope);
    }
 
    /* walk through complex entries */
@@ -179,15 +177,15 @@ ocs::QStatDefaultController::process_resources(std::ostream &os, const ocs::tom:
 
       const char *s = ce.get<CE_stringval>();
       if (is_hard_resource) {
-         view.report_hard_resource(os, scope, ce, name, s, uc);
+         view.report_hard_resource(out, scope, ce, name, s, uc);
       } else {
-         view.report_soft_resource(os, scope, ce, name, s, uc);
+         view.report_soft_resource(out, scope, ce, name, s, uc);
       }
    }
    if (is_hard_resource) {
-      view.report_hard_resources_finished(os);
+      view.report_hard_resources_finished(out);
    } else {
-      view.report_soft_resources_finished(os);
+      view.report_soft_resources_finished(out);
    }
    DRETURN_VOID;
 }
@@ -198,7 +196,7 @@ ocs::QStatDefaultController::process_resources(std::ostream &os, const ocs::tom:
  * as pending. Line counts derived from the granted slots are computed without
  * signed overflow (CS-2367).
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param queue the queue instance, or an empty handle for the running jobs of all queues
  * @param print_jobs_of_queue whether the jobs are printed or only tagged
  * @param parameter the parsed parameters
@@ -207,7 +205,7 @@ ocs::QStatDefaultController::process_resources(std::ostream &os, const ocs::tom:
  * @return none
  */
 void
-ocs::QStatDefaultController::process_jobs_in_queue(std::ostream &os, const ocs::tom::Element<ocs::tom::QU> queue,
+ocs::QStatDefaultController::process_jobs_in_queue(OutputBuffer &out, const ocs::tom::Element<ocs::tom::QU> queue,
                                                    const bool print_jobs_of_queue, QStatParameter &parameter,
                                                    QStatModelBase &model, QStatDefaultViewBase &view) {
    DENTER(TOP_LAYER);
@@ -333,12 +331,12 @@ ocs::QStatDefaultController::process_jobs_in_queue(std::ostream &os, const ocs::
                         }
                         if (print_it) {
                            if (!started) {
-                              view.report_queue_jobs_started(os, qnm, parameter);
+                              view.report_queue_jobs_started(out, qnm, parameter);
                               started = true;
                            }
 
                            sge_dstring_sprintf(&dyn_task_str, sge_u32, jataskid);
-                           process_job(os, jlep, jatep, queue, gdilep, print_jobid,
+                           process_job(out, jlep, jatep, queue, gdilep, print_jobid,
                                        (master && different && (i==0))?"MASTER":"SLAVE", &dyn_task_str,
                                        ProcedureView::add_saturating_int(slots_in_queue, slot_adjust), i,
                                        slots_per_line, parameter, model, view);
@@ -352,12 +350,12 @@ ocs::QStatDefaultController::process_jobs_in_queue(std::ostream &os, const ocs::
    }
 
    if (parameter.get_output_format() != ProcedureParameter::OutputFormat::JSON && !started) {
-      view.report_queue_jobs_started(os, qnm, parameter);
+      view.report_queue_jobs_started(out, qnm, parameter);
       started = true;
    }
 
    if (started) {
-      view.report_queue_jobs_finished(os, qnm, parameter);
+      view.report_queue_jobs_finished(out, qnm, parameter);
    }
 
    sge_dstring_free(&dyn_task_str);
@@ -369,7 +367,7 @@ ocs::QStatDefaultController::process_jobs_in_queue(std::ostream &os, const ocs::
  * The summary columns come first, then, as requested, the sub-tasks and the
  * additional information of `-r`.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param jatep the task, or the first task of the group
  * @param qep the queue instance the line belongs to, an empty handle for a waiting job
@@ -385,7 +383,7 @@ ocs::QStatDefaultController::process_jobs_in_queue(std::ostream &os, const ocs::
  * @param view the view for the requested output format
  * @return none
  */
-void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatDefaultController::process_job(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                               const ocs::tom::ConstElement<ocs::tom::JAT> jatep,
                                               const ocs::tom::ConstElement<ocs::tom::QU> qep,
                                               const ocs::tom::ConstElement<ocs::tom::JG> gdil_ep,
@@ -589,7 +587,7 @@ void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::
       summary.task_id = nullptr;
    }
 
-   view.report_job(os, job.get<JB_job_number>(), &summary, parameter, model);
+   view.report_job(out, job.get<JB_job_number>(), &summary, parameter, model);
 
    if (tsk_ext) {
       ocs::tom::ConstList<ocs::tom::PET> task_list = jatep.get<JAT_task_list>();
@@ -605,11 +603,11 @@ void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::
           !strcmp(qname, summary.queue)) {
 
          if (!close_tasks) {
-            view.report_sub_tasks_started(os);
+            view.report_sub_tasks_started(out);
             close_tasks = true;
          }
 
-         process_subtask(os, job, jatep, nullptr, view);
+         process_subtask(out, job, jatep, nullptr, view);
       }
 
       /* print sub-tasks belonging to this queue */
@@ -619,24 +617,24 @@ void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::
               ((qname=ep.get<JG_qname>())) &&
               !strcmp(qname, summary.queue) && ((subtask_ndx++%slots)==slot))) {
             if (!close_tasks) {
-               view.report_sub_tasks_started(os);
+               view.report_sub_tasks_started(out);
                close_tasks = true;
             }
-            process_subtask(os, job, jatep, task, view);
+            process_subtask(out, job, jatep, task, view);
          }
       }
 
       if (close_tasks) {
-         view.report_sub_tasks_finished(os);
+         view.report_sub_tasks_finished(out);
       }
    }
 
    /* print additional job info if requested */
    if ((parameter.show_ & QSTAT_DISPLAY_RESOURCES)) {
 
-      view.report_additional_info(os, QStatDefaultViewBase::FULL_JOB_NAME, job.get<JB_job_name>());
+      view.report_additional_info(out, QStatDefaultViewBase::FULL_JOB_NAME, job.get<JB_job_name>());
       if (summary.queue) {
-         view.report_additional_info(os, QStatDefaultViewBase::MASTER_QUEUE, summary.queue);
+         view.report_additional_info(out, QStatDefaultViewBase::MASTER_QUEUE, summary.queue);
       }
 
       if (job.get<JB_pe>()) {
@@ -645,7 +643,7 @@ void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::
          range_list_print_to_string(job.get<JB_pe_range>(),
                                     &range_string, true, false, false);
 
-         view.report_requested_pe(os, job.get<JB_pe>(), sge_dstring_get_string(&range_string));
+         view.report_requested_pe(out, job.get<JB_pe>(), sge_dstring_get_string(&range_string));
 
          sge_dstring_free(&range_string);
       }
@@ -656,17 +654,17 @@ void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::
             pe_slots += l_gdil_ep.get<JG_slots>();
          }
 
-         view.report_granted_pe(os, jatep.get<JAT_granted_pe>(), pe_slots);
+         view.report_granted_pe(out, jatep.get<JAT_granted_pe>(), pe_slots);
       }
       if (job.get<JB_checkpoint_name>()) {
-         view.report_additional_info(os, QStatDefaultViewBase::CHECKPOINT_ENV, job.get<JB_checkpoint_name>());
+         view.report_additional_info(out, QStatDefaultViewBase::CHECKPOINT_ENV, job.get<JB_checkpoint_name>());
       }
 
       /* Handle the Hard Resources (global, master, slave) */
       for (const uint32_t scope : {JRS_SCOPE_GLOBAL, JRS_SCOPE_MASTER, JRS_SCOPE_SLAVE}) {
          const auto hard_resources =
             ocs::tom::ConstList<ocs::tom::CE>::from_typed(job_get_hard_resource_list(job, scope));
-         process_resources(os, hard_resources, model.get_centry_list(), sge_job_slot_request(job, model.get_pe_list()),
+         process_resources(out, hard_resources, model.get_centry_list(), sge_job_slot_request(job, model.get_pe_list()),
                            static_cast<int>(scope), true, view);
       }
 
@@ -701,115 +699,115 @@ void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::
                        host_list_locate(model.get_exechost_list(), SGE_GLOBAL_NAME))) &&
                   hep.get<EH_consumable_config_list>().find_first<CE_name>(name))) {
                if (first_default_request) {
-                  view.report_default_request_started(os);
+                  view.report_default_request_started(out);
                   first_default_request = false;
                }
-               view.report_default_request(os, name, ce.get<CE_defaultval>());
+               view.report_default_request(out, name, ce.get<CE_defaultval>());
             }
          }
          if (!first_default_request) {
-            view.report_default_request_finished(os);
+            view.report_default_request_finished(out);
          }
       }
 
       /* Handle the Soft Resources */
-      process_resources(os, ocs::tom::ConstList<ocs::tom::CE>::from_typed(job_get_soft_resource_list(job)),
+      process_resources(out, ocs::tom::ConstList<ocs::tom::CE>::from_typed(job_get_soft_resource_list(job)),
                         model.get_centry_list(), sge_job_slot_request(job, model.get_pe_list()), JRS_SCOPE_GLOBAL,
                         false, view);
 
       {
          ql = ocs::tom::ConstList<ocs::tom::QR>::from_typed(job_get_hard_queue_list(job, JRS_SCOPE_GLOBAL));
          if (!ql.empty()) {
-            view.report_hard_requested_queues_started(os, JRS_SCOPE_GLOBAL);
+            view.report_hard_requested_queues_started(out, JRS_SCOPE_GLOBAL);
             for (const auto qrep : ql) {
-               view.report_hard_requested_queue(os, JRS_SCOPE_GLOBAL, qrep.get<QR_name>());
+               view.report_hard_requested_queue(out, JRS_SCOPE_GLOBAL, qrep.get<QR_name>());
             }
-            view.report_hard_requested_queues_finished(os);
+            view.report_hard_requested_queues_finished(out);
          }
          ql = ocs::tom::ConstList<ocs::tom::QR>::from_typed(job_get_hard_queue_list(job, JRS_SCOPE_MASTER));
          if (!ql.empty()) {
-            view.report_hard_requested_queues_started(os, JRS_SCOPE_MASTER);
+            view.report_hard_requested_queues_started(out, JRS_SCOPE_MASTER);
             for (const auto qrep : ql) {
-               view.report_hard_requested_queue(os, JRS_SCOPE_MASTER, qrep.get<QR_name>());
+               view.report_hard_requested_queue(out, JRS_SCOPE_MASTER, qrep.get<QR_name>());
             }
-            view.report_hard_requested_queues_finished(os);
+            view.report_hard_requested_queues_finished(out);
          }
          ql = ocs::tom::ConstList<ocs::tom::QR>::from_typed(job_get_hard_queue_list(job, JRS_SCOPE_SLAVE));
          if (!ql.empty()) {
-            view.report_hard_requested_queues_started(os, JRS_SCOPE_SLAVE);
+            view.report_hard_requested_queues_started(out, JRS_SCOPE_SLAVE);
             for (const auto qrep : ql) {
-               view.report_hard_requested_queue(os, JRS_SCOPE_SLAVE, qrep.get<QR_name>());
+               view.report_hard_requested_queue(out, JRS_SCOPE_SLAVE, qrep.get<QR_name>());
             }
-            view.report_hard_requested_queues_finished(os);
+            view.report_hard_requested_queues_finished(out);
          }
       }
 
       {
          ql = ocs::tom::ConstList<ocs::tom::QR>::from_typed(job_get_soft_queue_list(job, JRS_SCOPE_GLOBAL));
          if (!ql.empty()) {
-            view.report_soft_requested_queues_started(os,JRS_SCOPE_GLOBAL);
+            view.report_soft_requested_queues_started(out,JRS_SCOPE_GLOBAL);
             for (const auto qrep : ql) {
-               view.report_soft_requested_queue(os, JRS_SCOPE_GLOBAL, qrep.get<QR_name>());
+               view.report_soft_requested_queue(out, JRS_SCOPE_GLOBAL, qrep.get<QR_name>());
             }
-            view.report_soft_requested_queues_finished(os);
+            view.report_soft_requested_queues_finished(out);
          }
          ql = ocs::tom::ConstList<ocs::tom::QR>::from_typed(job_get_soft_queue_list(job, JRS_SCOPE_MASTER));
          if (!ql.empty()) {
-            view.report_soft_requested_queues_started(os, JRS_SCOPE_MASTER);
+            view.report_soft_requested_queues_started(out, JRS_SCOPE_MASTER);
             for (const auto qrep : ql) {
-               view.report_soft_requested_queue(os, JRS_SCOPE_MASTER, qrep.get<QR_name>());
+               view.report_soft_requested_queue(out, JRS_SCOPE_MASTER, qrep.get<QR_name>());
             }
-            view.report_soft_requested_queues_finished(os);
+            view.report_soft_requested_queues_finished(out);
          }
          ql = ocs::tom::ConstList<ocs::tom::QR>::from_typed(job_get_soft_queue_list(job, JRS_SCOPE_SLAVE));
          if (!ql.empty()) {
-            view.report_soft_requested_queues_started(os, JRS_SCOPE_SLAVE);
+            view.report_soft_requested_queues_started(out, JRS_SCOPE_SLAVE);
             for (const auto qrep : ql) {
-               view.report_soft_requested_queue(os, JRS_SCOPE_SLAVE, qrep.get<QR_name>());
+               view.report_soft_requested_queue(out, JRS_SCOPE_SLAVE, qrep.get<QR_name>());
             }
-            view.report_soft_requested_queues_finished(os);
+            view.report_soft_requested_queues_finished(out);
          }
       }
 
       {
          ocs::tom::ConstList<ocs::tom::JRE> ql = job.get<JB_jid_request_list>();
          if (ql) {
-            view.report_predecessors_requested_started(os);
+            view.report_predecessors_requested_started(out);
             for (ocs::tom::ConstElement<ocs::tom::JRE> qrep : ql) {
-               view.report_predecessor_requested(os, qrep.get<JRE_job_name>());
+               view.report_predecessor_requested(out, qrep.get<JRE_job_name>());
             }
-            view.report_predecessors_requested_finished(os);
+            view.report_predecessors_requested_finished(out);
          }
       }
       {
          ocs::tom::ConstList<ocs::tom::JRE> ql = job.get<JB_jid_predecessor_list>();
          if (ql) {
-            view.report_predecessors_started(os);
+            view.report_predecessors_started(out);
             for (ocs::tom::ConstElement<ocs::tom::JRE> qrep : ql) {
-               view.report_predecessor(os, qrep.get<JRE_job_number>());
+               view.report_predecessor(out, qrep.get<JRE_job_number>());
             }
-            view.report_predecessors_finished(os);
+            view.report_predecessors_finished(out);
          }
       }
 
       {
          ocs::tom::ConstList<ocs::tom::JRE> ql = job.get<JB_ja_ad_request_list>();
          if (ql) {
-            view.report_ad_predecessors_requested_started(os);
+            view.report_ad_predecessors_requested_started(out);
             for (ocs::tom::ConstElement<ocs::tom::JRE> qrep : ql) {
-               view.report_ad_predecessor_requested(os, qrep.get<JRE_job_name>());
+               view.report_ad_predecessor_requested(out, qrep.get<JRE_job_name>());
             }
-            view.report_ad_predecessors_requested_finished(os);
+            view.report_ad_predecessors_requested_finished(out);
          }
       }
       {
          ocs::tom::ConstList<ocs::tom::JRE> ql = job.get<JB_ja_ad_predecessor_list>();
          if (ql) {
-            view.report_ad_predecessors_started(os);
+            view.report_ad_predecessors_started(out);
             for (ocs::tom::ConstElement<ocs::tom::JRE> qrep : ql) {
-               view.report_ad_predecessor(os, qrep.get<JRE_job_number>());
+               view.report_ad_predecessor(out, qrep.get<JRE_job_number>());
             }
-            view.report_ad_predecessors_finished(os);
+            view.report_ad_predecessors_finished(out);
          }
       }
 
@@ -821,35 +819,35 @@ void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::
          BindingIo::binding_print_to_string(binding_elem, binding_str);
          sge_dstring_sprintf(&binding_param, "%s", binding_str.c_str());
 
-         view.report_binding_started(os);
-         view.report_binding(os, sge_dstring_get_string(&binding_param));
-         view.report_binding_attribute(os, "bamount", binding_elem.get<BN_amount>());
-         view.report_binding_attribute(os, "binstance", BindingInstance::to_string(
+         view.report_binding_started(out);
+         view.report_binding(out, sge_dstring_get_string(&binding_param));
+         view.report_binding_attribute(out, "bamount", binding_elem.get<BN_amount>());
+         view.report_binding_attribute(out, "binstance", BindingInstance::to_string(
             static_cast<BindingInstance::Instance>(binding_elem.get<BN_instance>())).c_str());
-         view.report_binding_attribute(os, "bstrategy", BindingStrategy::to_string(
+         view.report_binding_attribute(out, "bstrategy", BindingStrategy::to_string(
             static_cast<BindingStrategy::Strategy>(binding_elem.get<BN_strategy>())).c_str());
-         view.report_binding_attribute(os, "btype", BindingType::to_string(
+         view.report_binding_attribute(out, "btype", BindingType::to_string(
             static_cast<BindingType::Type>(binding_elem.get<BN_new_type>())).c_str());
-         view.report_binding_attribute(os, "bunit", BindingUnit::to_string(
+         view.report_binding_attribute(out, "bunit", BindingUnit::to_string(
             static_cast<BindingUnit::Unit>(binding_elem.get<BN_unit>())).c_str());
-         view.report_binding_attribute(os, "bfilter", binding_elem.get<BN_filter>());
-         view.report_binding_attribute(os, "bsort", binding_elem.get<BN_sort>());
-         view.report_binding_attribute(os, "bstart", BindingStart::to_string(
+         view.report_binding_attribute(out, "bfilter", binding_elem.get<BN_filter>());
+         view.report_binding_attribute(out, "bsort", binding_elem.get<BN_sort>());
+         view.report_binding_attribute(out, "bstart", BindingStart::to_string(
             static_cast<BindingStart::Start>(binding_elem.get<BN_start>())).c_str());
-         view.report_binding_attribute(os, "bstop", BindingStop::to_string(
+         view.report_binding_attribute(out, "bstop", BindingStop::to_string(
             static_cast<BindingStop::Stop>(binding_elem.get<BN_stop>())).c_str());
-         view.report_binding_finished(os);
+         view.report_binding_finished(out);
          sge_dstring_free(&binding_param);
       }
    }
 
-   view.report_job_finished(os, job.get<JB_job_number>());
+   view.report_job_finished(out, job.get<JB_job_number>());
 
    DRETURN_VOID;
 }
 
 /** @brief Report one sub-task of a parallel job: the master task or one PE task
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @param ja_task the array task
  * @param pe_task the PE task, or an empty handle for the master task
@@ -857,7 +855,7 @@ void ocs::QStatDefaultController::process_job(std::ostream &os, const ocs::tom::
  * @return none
  */
 void
-ocs::QStatDefaultController::process_subtask(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+ocs::QStatDefaultController::process_subtask(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                              const ocs::tom::ConstElement<ocs::tom::JAT> ja_task,
                                              const ocs::tom::ConstElement<ocs::tom::PET> pe_task,
                                              QStatDefaultViewBase &view) {
@@ -956,7 +954,7 @@ ocs::QStatDefaultController::process_subtask(std::ostream &os, const ocs::tom::C
       summary.has_exit_status = false;
    }
 
-   view.report_sub_task(os, &summary);
+   view.report_sub_task(out, &summary);
 
    DRETURN_VOID;
 }
@@ -967,13 +965,13 @@ ocs::QStatDefaultController::process_subtask(std::ostream &os, const ocs::tom::C
  * unless `-g d` asks for one line per task. The tasks not yet enrolled
  * follow per job.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param parameter the parsed parameters
  * @param model the fetched lists
  * @param view the view for the requested output format
  * @return none
  */
-void ocs::QStatDefaultController::process_jobs_pending_state(std::ostream &os, QStatParameter &parameter,
+void ocs::QStatDefaultController::process_jobs_pending_state(OutputBuffer &out, QStatParameter &parameter,
                                                              QStatModelBase &model, QStatDefaultViewBase &view) {
    DENTER(TOP_LAYER);
 
@@ -1031,9 +1029,9 @@ void ocs::QStatDefaultController::process_jobs_pending_state(std::ostream &os, Q
                   sge_dstring_sprintf(&dyn_task_str, sge_u32, jatep.get<JAT_task_number>());
 
                   if (count == 0) {
-                     view.report_pending_jobs_started(os, parameter);
+                     view.report_pending_jobs_started(out, parameter);
                   }
-                  process_job(os, jep, jatep, nullptr, nullptr, true, nullptr, &dyn_task_str, 0, 0, 0, parameter,
+                  process_job(out, jep, jatep, nullptr, nullptr, true, nullptr, &dyn_task_str, 0, 0, 0, parameter,
                               model, view);
 
                   count++;
@@ -1057,21 +1055,21 @@ void ocs::QStatDefaultController::process_jobs_pending_state(std::ostream &os, Q
             ja_task_list_print_to_string(*task_group, &dyn_task_str);
 
             if (count == 0) {
-               view.report_pending_jobs_started(os, parameter);
+               view.report_pending_jobs_started(out, parameter);
             }
-            process_job(os, jep, task_group->front(), nullptr, nullptr, true, nullptr, &dyn_task_str, 0, 0, 0,
+            process_job(out, jep, task_group->front(), nullptr, nullptr, true, nullptr, &dyn_task_str, 0, 0, 0,
                         parameter, model, view);
 
             count++;
          }
       }
       if (jep != nxt && (parameter.show_ & QSTAT_DISPLAY_PENDING)) {
-         process_jobs_not_enrolled(os, jep, true, nullptr, 0, 0, &count, parameter, model, view);
+         process_jobs_not_enrolled(out, jep, true, nullptr, 0, 0, &count, parameter, model, view);
       }
    }
 
    if (count > 0) {
-      view.report_pending_jobs_finished(os);
+      view.report_pending_jobs_finished(out);
    }
 
    sge_dstring_free(&dyn_task_str);
@@ -1083,13 +1081,13 @@ void ocs::QStatDefaultController::process_jobs_pending_state(std::ostream &os, Q
  * Only with `-s f` or an all-states filter. Tasks are grouped as in
  * process_jobs_pending_state().
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param parameter the parsed parameters
  * @param model the fetched lists
  * @param view the view for the requested output format
  * @return none
  */
-void ocs::QStatDefaultController::process_jobs_finished_state(std::ostream &os, QStatParameter &parameter,
+void ocs::QStatDefaultController::process_jobs_finished_state(OutputBuffer &out, QStatParameter &parameter,
                                                               QStatModelBase &model, QStatDefaultViewBase &view) {
    DENTER(TOP_LAYER);
    int count = 0;
@@ -1127,9 +1125,9 @@ void ocs::QStatDefaultController::process_jobs_finished_state(std::ostream &os, 
             sge_dstring_sprintf(&dyn_task_str, sge_u32, jatep.get<JAT_task_number>());
 
             if (count == 0) {
-               view.report_finished_jobs_started(os, parameter);
+               view.report_finished_jobs_started(out, parameter);
             }
-            process_job(os, jep, jatep, nullptr, nullptr, true, nullptr, &dyn_task_str, 0, 0, 0, parameter, model,
+            process_job(out, jep, jatep, nullptr, nullptr, true, nullptr, &dyn_task_str, 0, 0, 0, parameter, model,
                         view);
 
             count++;
@@ -1149,9 +1147,9 @@ void ocs::QStatDefaultController::process_jobs_finished_state(std::ostream &os, 
             ja_task_list_print_to_string(*task_group, &dyn_task_str);
 
             if (count == 0) {
-               view.report_finished_jobs_started(os, parameter);
+               view.report_finished_jobs_started(out, parameter);
             }
-            process_job(os, jep, task_group->front(), nullptr, nullptr, true, nullptr, &dyn_task_str, 0, 0, 0,
+            process_job(out, jep, task_group->front(), nullptr, nullptr, true, nullptr, &dyn_task_str, 0, 0, 0,
                         parameter, model, view);
 
             count++;
@@ -1160,7 +1158,7 @@ void ocs::QStatDefaultController::process_jobs_finished_state(std::ostream &os, 
    }
 
    if (count > 0) {
-      view.report_finished_jobs_finished(os);
+      view.report_finished_jobs_finished(out);
    }
 
    sge_dstring_free(&dyn_task_str);
@@ -1168,13 +1166,13 @@ void ocs::QStatDefaultController::process_jobs_finished_state(std::ostream &os, 
 }
 
 /** @brief Report the tasks in error state that were not reported yet
- * @param os stream to write to
+ * @param out buffer to write to
  * @param parameter the parsed parameters
  * @param model the fetched lists
  * @param view the view for the requested output format
  * @return none
  */
-void ocs::QStatDefaultController::process_jobs_error_state(std::ostream &os, QStatParameter &parameter,
+void ocs::QStatDefaultController::process_jobs_error_state(OutputBuffer &out, QStatParameter &parameter,
                                                            QStatModelBase &model, QStatDefaultViewBase &view) {
    DENTER(TOP_LAYER);
    int count = 0;
@@ -1190,9 +1188,9 @@ void ocs::QStatDefaultController::process_jobs_error_state(std::ostream &os, QSt
                sge_dstring_sprintf(&dyn_task_str, sge_u32, jatep.get<JAT_task_number>());
 
                if (count == 0) {
-                   view.report_error_jobs_started(os, parameter);
+                   view.report_error_jobs_started(out, parameter);
                }
-               process_job(os, jep, jatep, nullptr, nullptr, true, nullptr, &dyn_task_str, 0, 0, 0, parameter, model,
+               process_job(out, jep, jatep, nullptr, nullptr, true, nullptr, &dyn_task_str, 0, 0, 0, parameter, model,
                            view);
 
                count++;
@@ -1201,7 +1199,7 @@ void ocs::QStatDefaultController::process_jobs_error_state(std::ostream &os, QSt
       }
    }
    if (count > 0 ) {
-       view.report_error_jobs_finished(os);
+       view.report_error_jobs_finished(out);
    }
 
    sge_dstring_free(&dyn_task_str);
@@ -1213,7 +1211,7 @@ void ocs::QStatDefaultController::process_jobs_error_state(std::ostream &os, QSt
  * Tasks with the same hold state are one line with a task id range, unless
  * `-g d` asks for one line per task.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job; its id lists of held tasks are taken out while a line is reported and put back after
  * @param print_jobid whether the lines start with the job id
  * @param master `MASTER` or `SLAVE` for the job distribution view, nullptr otherwise
@@ -1225,7 +1223,8 @@ void ocs::QStatDefaultController::process_jobs_error_state(std::ostream &os, QSt
  * @param view the view for the requested output format
  * @return none
  */
-void ocs::QStatDefaultController::process_jobs_not_enrolled(std::ostream &os, const ocs::tom::Element<ocs::tom::JB> job,
+void ocs::QStatDefaultController::process_jobs_not_enrolled(OutputBuffer &out,
+                                                            const ocs::tom::Element<ocs::tom::JB> job,
                                                             const bool print_jobid, char *master, const int slots,
                                                             const int slot, int *count, QStatParameter &parameter,
                                                             QStatModelBase &model, QStatDefaultViewBase &view) {
@@ -1264,9 +1263,9 @@ void ocs::QStatDefaultController::process_jobs_not_enrolled(std::ostream &os, co
                auto a_h_ids = job.exchange<JB_ja_a_h_ids>({});
 
                if (*count == 0) {
-                  view.report_pending_jobs_started(os, parameter);
+                  view.report_pending_jobs_started(out, parameter);
                }
-               process_job(os, job, ja_task, nullptr, nullptr, print_jobid, master, &ja_task_id_string, slots, slot,
+               process_job(out, job, ja_task, nullptr, nullptr, print_jobid, master, &ja_task_id_string, slots, slot,
                            0, parameter, model, view);
                job.exchange<JB_ja_n_h_ids>(std::move(n_h_ids));
                job.exchange<JB_ja_u_h_ids>(std::move(u_h_ids));
@@ -1285,9 +1284,9 @@ void ocs::QStatDefaultController::process_jobs_not_enrolled(std::ostream &os, co
                   sge_dstring_sprintf(&ja_task_id_string, sge_u32, start);
 
                   if (*count == 0) {
-                     view.report_pending_jobs_started(os, parameter);
+                     view.report_pending_jobs_started(out, parameter);
                   }
-                  process_job(os, job, ja_task, nullptr, nullptr, print_jobid, nullptr, &ja_task_id_string, slots,
+                  process_job(out, job, ja_task, nullptr, nullptr, print_jobid, nullptr, &ja_task_id_string, slots,
                               slot, 0, parameter, model, view);
                   (*count)++;
                }
@@ -1306,7 +1305,7 @@ void ocs::QStatDefaultController::process_jobs_not_enrolled(std::ostream &os, co
  * Nothing is reported without `-f`. The load and suspend alarm states of the
  * instance are set on the way.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param queue the queue instance
  * @param parameter the parsed parameters
  * @param model the fetched lists
@@ -1314,7 +1313,7 @@ void ocs::QStatDefaultController::process_jobs_not_enrolled(std::ostream &os, co
  * @return none
  */
 void
-ocs::QStatDefaultController::process_queue(std::ostream &os, const ocs::tom::Element<ocs::tom::QU> queue,
+ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::Element<ocs::tom::QU> queue,
                                            QStatParameter &parameter, QStatModelBase &model,
                                            QStatDefaultViewBase &view) {
    DENTER(TOP_LAYER);
@@ -1389,25 +1388,25 @@ ocs::QStatDefaultController::process_queue(std::ostream &os, const ocs::tom::Ele
 
    // does the executing qstat user have access to this queue?
    const char *queue_name = queue.get<QU_full_name>();
-   view.report_queue_summary(os, queue_name, &summary, parameter);
+   view.report_queue_summary(out, queue_name, &summary, parameter);
 
    if ((parameter.show_ & QSTAT_DISPLAY_ALARMREASON)) {
       if (*load_alarm_reason) {
-         view.report_queue_load_alarm(os, queue_name, load_alarm_reason);
+         view.report_queue_load_alarm(out, queue_name, load_alarm_reason);
       }
       if (*suspend_alarm_reason) {
-         view.report_queue_suspend_alarm(os,queue_name, suspend_alarm_reason);
+         view.report_queue_suspend_alarm(out,queue_name, suspend_alarm_reason);
       }
    }
 
    if ((parameter.explain_bits_ & QI_ALARM) > 0) {
       if (*load_alarm_reason) {
-         view.report_queue_load_alarm(os,queue_name, load_alarm_reason);
+         view.report_queue_load_alarm(out,queue_name, load_alarm_reason);
       }
    }
    if ((parameter.explain_bits_ & QI_SUSPEND_ALARM) > 0) {
       if (*suspend_alarm_reason) {
-         view.report_queue_suspend_alarm(os, queue_name, suspend_alarm_reason);
+         view.report_queue_suspend_alarm(out, queue_name, suspend_alarm_reason);
       }
    }
    if (parameter.explain_bits_ != QI_DEFAULT) {
@@ -1417,7 +1416,7 @@ ocs::QStatDefaultController::process_queue(std::ostream &os, const ocs::tom::Ele
          if ((parameter.explain_bits_ & QI_AMBIGUOUS) == type || (parameter.explain_bits_ & QI_ERROR) == type) {
             const char *message = qim.get<QIM_message>();
 
-            view.report_queue_message(os, queue_name, message);
+            view.report_queue_message(out, queue_name, message);
          }
       }
    }
@@ -1458,14 +1457,14 @@ ocs::QStatDefaultController::process_queue(std::ostream &os, const ocs::tom::Ele
          }
 
          if (!in_resource_list) {
-            view.report_queue_resource_started(os, "");
+            view.report_queue_resource_started(out, "");
             in_resource_list = true;
          }
-         view.report_queue_resource(os, rep, dom, rep.get<CE_name>(), s, details.c_str());
+         view.report_queue_resource(out, rep, dom, rep.get<CE_name>(), s, details.c_str());
       }
 
       if (in_resource_list) {
-         view.report_queue_resource_finished(os, "");
+         view.report_queue_resource_finished(out, "");
       }
 
       sge_dstring_free(&resource_string);

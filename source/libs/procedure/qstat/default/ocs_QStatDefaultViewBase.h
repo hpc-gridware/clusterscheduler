@@ -29,6 +29,7 @@
 #include <string>
 
 #include "tom/ocs_Element.h"
+#include "uti/ocs_OutputBuffer.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
 
 #include "ocs_ProcedureView.h"
@@ -158,327 +159,327 @@ namespace ocs {
 
       // region General report handling
       /** @brief Report the header line of one queue instance
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param qname the queue instance
        * @param summary the queue instance, already reduced to what is printed
        * @param parameter the call's parameters
        */
-      virtual void report_queue_summary(std::ostream &os, const char* qname,  queue_summary_t *summary, QStatParameter &parameter) = 0;
+      virtual void report_queue_summary(OutputBuffer &out, const char* qname,  queue_summary_t *summary, QStatParameter &parameter) = 0;
       /** @brief Begin the report
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param parameter the call's parameters
        */
-      virtual void report_started(std::ostream &os, QStatParameter &parameter) = 0;
+      virtual void report_started(OutputBuffer &out, QStatParameter &parameter) = 0;
       /** @brief End the report
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param parameter the call's parameters
        */
-      virtual void report_finished(std::ostream &os, QStatParameter &parameter) = 0;
+      virtual void report_finished(OutputBuffer &out, QStatParameter &parameter) = 0;
       /** @brief Begin the queue section
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param parameter the call's parameters
        */
-      virtual void report_queue_section_started(std::ostream &os, QStatParameter &parameter) = 0;
+      virtual void report_queue_section_started(OutputBuffer &out, QStatParameter &parameter) = 0;
       /** @brief End the queue section
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param parameter the call's parameters
        */
-      virtual void report_queue_section_finished(std::ostream &os, QStatParameter &parameter) = 0;
+      virtual void report_queue_section_finished(OutputBuffer &out, QStatParameter &parameter) = 0;
       /** @brief Begin one queue instance
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param qname the queue instance
        * @param parameter the call's parameters
        */
-      virtual void report_queue_started(std::ostream &os, const char* qname, QStatParameter &parameter) = 0;
+      virtual void report_queue_started(OutputBuffer &out, const char* qname, QStatParameter &parameter) = 0;
       /** @brief Report that the queue instance is in load alarm
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param qname the queue instance
        * @param reason why the alarm fired
        */
-      virtual void report_queue_load_alarm(std::ostream &os, const char* qname, const char* reason) = 0;
+      virtual void report_queue_load_alarm(OutputBuffer &out, const char* qname, const char* reason) = 0;
       /** @brief Report that the queue instance is in suspend alarm
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param qname the queue instance
        * @param reason why the alarm fired
        */
-      virtual void report_queue_suspend_alarm(std::ostream &os, const char* qname, const char* reason) = 0;
+      virtual void report_queue_suspend_alarm(OutputBuffer &out, const char* qname, const char* reason) = 0;
       /** @brief Report a message attached to the queue instance
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param qname the queue instance
        * @param message the message
        */
-      virtual void report_queue_message(std::ostream &os, const char* qname, const char *message) = 0;
+      virtual void report_queue_message(OutputBuffer &out, const char* qname, const char *message) = 0;
       /** @brief Begin the resources of one queue instance
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param name the queue instance
        */
-      virtual void report_queue_resource_started(std::ostream &os, const char* name) = 0;
+      virtual void report_queue_resource_started(OutputBuffer &out, const char* name) = 0;
       /** @brief End the resource list
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param name the queue instance
        */
-      virtual void report_queue_resource_finished(std::ostream &os, const char* name) = 0;
+      virtual void report_queue_resource_finished(OutputBuffer &out, const char* name) = 0;
       /** @brief Report one resource of the queue instance
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param resource the complex entry the value belongs to
        * @param dom where the value comes from, e.g. `hl` for a host load value
        * @param name the resource
        * @param value its value
        * @param details the value's origin, printed when the user asked for it
        */
-      virtual void report_queue_resource(std::ostream &os, ocs::tom::ConstElement<ocs::tom::CE> resource,
+      virtual void report_queue_resource(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::CE> resource,
                                          const char *dom, const char *name, const char *value, const char *details) = 0;
       /** @brief End the current queue instance
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param qname the queue instance
        * @param parameter the call's parameters
        */
-      virtual void report_queue_finished(std::ostream &os, const char* qname, QStatParameter &parameter) = 0;
+      virtual void report_queue_finished(OutputBuffer &out, const char* qname, QStatParameter &parameter) = 0;
       /** @brief Begin the jobs running in the queue instance
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param qname the queue instance
        * @param parameter the call's parameters
        */
-      virtual void report_queue_jobs_started(std::ostream &os, const char* qname, QStatParameter &parameter) = 0;
+      virtual void report_queue_jobs_started(OutputBuffer &out, const char* qname, QStatParameter &parameter) = 0;
       /** @brief End the jobs of the queue instance
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param qname the queue instance
        * @param parameter the call's parameters
        */
-      virtual void report_queue_jobs_finished(std::ostream &os, const char* qname, QStatParameter &parameter) = 0;
+      virtual void report_queue_jobs_finished(OutputBuffer &out, const char* qname, QStatParameter &parameter) = 0;
       /** @brief Begin the section of jobs that are still waiting
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param parameter the call's parameters
        */
-      virtual void report_pending_jobs_started(std::ostream &os, QStatParameter &parameter) = 0;
+      virtual void report_pending_jobs_started(OutputBuffer &out, QStatParameter &parameter) = 0;
       /** @brief End the pending job section
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_pending_jobs_finished(std::ostream &os) = 0;
+      virtual void report_pending_jobs_finished(OutputBuffer &out) = 0;
       /** @brief Begin the section of jobs that have finished
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param parameter the call's parameters
        */
-      virtual void report_finished_jobs_started(std::ostream &os, QStatParameter &parameter) = 0;
+      virtual void report_finished_jobs_started(OutputBuffer &out, QStatParameter &parameter) = 0;
       /** @brief End the finished job section
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_finished_jobs_finished(std::ostream &os) = 0;
+      virtual void report_finished_jobs_finished(OutputBuffer &out) = 0;
       /** @brief Begin the section of jobs in error state
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param parameter the call's parameters
        */
-      virtual void report_error_jobs_started(std::ostream &os, QStatParameter &parameter) = 0;
+      virtual void report_error_jobs_started(OutputBuffer &out, QStatParameter &parameter) = 0;
       /** @brief End the error job section
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_error_jobs_finished(std::ostream &os) = 0;
+      virtual void report_error_jobs_finished(OutputBuffer &out) = 0;
       // endregion
 
       // region Job handling
       /** @brief Report one job
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param jid the job number
        * @param summary the job, already reduced to what is printed
        * @param parameter the call's parameters
        * @param model the fetched lists
        */
-      virtual void report_job(std::ostream &os, uint32_t jid, job_summary_t *summary, QStatParameter &parameter, QStatModelBase &model) = 0;
+      virtual void report_job(OutputBuffer &out, uint32_t jid, job_summary_t *summary, QStatParameter &parameter, QStatModelBase &model) = 0;
       /** @brief Begin the tasks of the current job
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_sub_tasks_started(std::ostream &os) = 0;
+      virtual void report_sub_tasks_started(OutputBuffer &out) = 0;
       /** @brief Report one task of the current job
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param summary the task, already reduced to what is printed
        */
-      virtual void report_sub_task(std::ostream &os, task_summary_t *summary) = 0;
+      virtual void report_sub_task(OutputBuffer &out, task_summary_t *summary) = 0;
       /** @brief End the task list
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_sub_tasks_finished(std::ostream &os) = 0;
+      virtual void report_sub_tasks_finished(OutputBuffer &out) = 0;
       /** @brief Report one of the extra columns the user asked for
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param name which extra column this is
        * @param value its value
        */
-      virtual void report_additional_info(std::ostream &os, job_additional_info_t name, const char* value) = 0;
+      virtual void report_additional_info(OutputBuffer &out, job_additional_info_t name, const char* value) = 0;
       /** @brief Report the parallel environment the job asked for
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param pe_name the parallel environment
        * @param pe_range the slot range that was requested
        */
-      virtual void report_requested_pe(std::ostream &os, const char* pe_name, const char* pe_range) = 0;
+      virtual void report_requested_pe(OutputBuffer &out, const char* pe_name, const char* pe_range) = 0;
       /** @brief Report the parallel environment the job was given
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param pe_name the parallel environment
        * @param pe_slots the slots that were granted
        */
-      virtual void report_granted_pe(std::ostream &os, const char* pe_name, int pe_slots) = 0;
+      virtual void report_granted_pe(OutputBuffer &out, const char* pe_name, int pe_slots) = 0;
       /** @brief Begin the requests that came from the cluster defaults rather than the command line
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_default_request_started(std::ostream &os) = 0;
+      virtual void report_default_request_started(OutputBuffer &out) = 0;
       /** @brief End the default requests
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_default_request_finished(std::ostream &os) = 0;
+      virtual void report_default_request_finished(OutputBuffer &out) = 0;
       /** @brief Report one default request
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param name the resource
        * @param value its value
        */
-      virtual void report_default_request(std::ostream &os, const char* name, const char* value) = 0;
+      virtual void report_default_request(OutputBuffer &out, const char* name, const char* value) = 0;
       /** @brief Begin the hard resource requests of one scope
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param scope which request scope the request belongs to: global, master or slave
        */
-      virtual void report_hard_resources_started(std::ostream &os, int scope) = 0;
+      virtual void report_hard_resources_started(OutputBuffer &out, int scope) = 0;
       /** @brief Report one hard resource request
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param scope which request scope the request belongs to: global, master or slave
        * @param resource the complex entry the value belongs to
        * @param name the resource
        * @param value the requested value
        * @param uc the urgency contribution of the request
        */
-      virtual void report_hard_resource(std::ostream &os, int scope, ocs::tom::ConstElement<ocs::tom::CE> resource,
+      virtual void report_hard_resource(OutputBuffer &out, int scope, ocs::tom::ConstElement<ocs::tom::CE> resource,
                                         const char *name, const char *value, double uc) = 0;
       /** @brief Begin the soft resource requests of one scope
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param scope which request scope the request belongs to: global, master or slave
        */
-      virtual void report_soft_resources_started(std::ostream &os, int scope) = 0;
+      virtual void report_soft_resources_started(OutputBuffer &out, int scope) = 0;
       /** @brief End the hard resource requests
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_hard_resources_finished(std::ostream &os) = 0;
+      virtual void report_hard_resources_finished(OutputBuffer &out) = 0;
       /** @brief Report one soft resource request
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param scope which request scope the request belongs to: global, master or slave
        * @param resource the complex entry the value belongs to
        * @param name the resource
        * @param value the requested value
        * @param uc the urgency contribution of the request
        */
-      virtual void report_soft_resource(std::ostream &os, int scope, ocs::tom::ConstElement<ocs::tom::CE> resource,
+      virtual void report_soft_resource(OutputBuffer &out, int scope, ocs::tom::ConstElement<ocs::tom::CE> resource,
                                         const char *name, const char *value, double uc) = 0;
       /** @brief End the soft resource requests
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_soft_resources_finished(std::ostream &os) = 0;
+      virtual void report_soft_resources_finished(OutputBuffer &out) = 0;
       /** @brief Begin the queues the job insisted on
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param scope which request scope the request belongs to: global, master or slave
        */
-      virtual void report_hard_requested_queues_started(std::ostream &os, int scope) = 0;
+      virtual void report_hard_requested_queues_started(OutputBuffer &out, int scope) = 0;
       /** @brief Report one queue the job insisted on
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param scope which request scope the request belongs to: global, master or slave
        * @param name the queue
        */
-      virtual void report_hard_requested_queue(std::ostream &os, int scope, const char* name) = 0;
+      virtual void report_hard_requested_queue(OutputBuffer &out, int scope, const char* name) = 0;
       /** @brief End the hard queue requests
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_hard_requested_queues_finished(std::ostream &os) = 0;
+      virtual void report_hard_requested_queues_finished(OutputBuffer &out) = 0;
       /** @brief Begin the queues the job preferred
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param scope which request scope the request belongs to: global, master or slave
        */
-      virtual void report_soft_requested_queues_started(std::ostream &os, int scope) = 0;
+      virtual void report_soft_requested_queues_started(OutputBuffer &out, int scope) = 0;
       /** @brief Report one queue the job preferred
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param scope which request scope the request belongs to: global, master or slave
        * @param name the queue
        */
-      virtual void report_soft_requested_queue(std::ostream &os, int scope, const char* name) = 0;
+      virtual void report_soft_requested_queue(OutputBuffer &out, int scope, const char* name) = 0;
       /** @brief End the soft queue requests
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_soft_requested_queues_finished(std::ostream &os) = 0;
+      virtual void report_soft_requested_queues_finished(OutputBuffer &out) = 0;
       /** @brief Begin the job dependencies as they were named at submission
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_predecessors_requested_started(std::ostream &os) = 0;
+      virtual void report_predecessors_requested_started(OutputBuffer &out) = 0;
       /** @brief Report one requested predecessor
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param name the job, by name or number as it was given
        */
-      virtual void report_predecessor_requested(std::ostream &os, const char* name) = 0;
+      virtual void report_predecessor_requested(OutputBuffer &out, const char* name) = 0;
       /** @brief End the requested predecessors
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_predecessors_requested_finished(std::ostream &os) = 0;
+      virtual void report_predecessors_requested_finished(OutputBuffer &out) = 0;
       /** @brief Begin the jobs this one is still waiting for
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_predecessors_started(std::ostream &os) = 0;
+      virtual void report_predecessors_started(OutputBuffer &out) = 0;
       /** @brief Report one job this one is still waiting for
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param jid the job number
        */
-      virtual void report_predecessor(std::ostream &os, uint32_t jid) = 0;
+      virtual void report_predecessor(OutputBuffer &out, uint32_t jid) = 0;
       /** @brief End the predecessors
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_predecessors_finished(std::ostream &os) = 0;
+      virtual void report_predecessors_finished(OutputBuffer &out) = 0;
       /** @brief Begin the array dependencies as they were named at submission
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_ad_predecessors_requested_started(std::ostream &os) = 0;
+      virtual void report_ad_predecessors_requested_started(OutputBuffer &out) = 0;
       /** @brief Report one requested array predecessor
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param name the job, by name or number as it was given
        */
-      virtual void report_ad_predecessor_requested(std::ostream &os, const char* name) = 0;
+      virtual void report_ad_predecessor_requested(OutputBuffer &out, const char* name) = 0;
       /** @brief End the requested array predecessors
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_ad_predecessors_requested_finished(std::ostream &os) = 0;
+      virtual void report_ad_predecessors_requested_finished(OutputBuffer &out) = 0;
       /** @brief Begin the array jobs whose tasks this one is waiting for
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_ad_predecessors_started(std::ostream &os) = 0;
+      virtual void report_ad_predecessors_started(OutputBuffer &out) = 0;
       /** @brief Report one array predecessor
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param jid the job number
        */
-      virtual void report_ad_predecessor(std::ostream &os, uint32_t jid) = 0;
+      virtual void report_ad_predecessor(OutputBuffer &out, uint32_t jid) = 0;
       /** @brief End the array predecessors
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_ad_predecessors_finished(std::ostream &os) = 0;
+      virtual void report_ad_predecessors_finished(OutputBuffer &out) = 0;
       /** @brief Begin the core binding of the job
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_binding_started(std::ostream &os) = 0;
+      virtual void report_binding_started(OutputBuffer &out) = 0;
       /** @brief Report the binding as it was requested
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param binding the binding as one string
        */
-      virtual void report_binding(std::ostream &os, const char *binding) = 0;
+      virtual void report_binding(OutputBuffer &out, const char *binding) = 0;
       /** @brief Report a string valued part of the binding request
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param name the attribute
        * @param value its value
        */
-      virtual void report_binding_attribute(std::ostream &os, const char *name, const char *value) = 0;
+      virtual void report_binding_attribute(OutputBuffer &out, const char *name, const char *value) = 0;
       /** @brief Report a numeric part of the binding request
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param name the attribute
        * @param value its value
        */
-      virtual void report_binding_attribute(std::ostream &os, const char *name, uint32_t value) = 0;
+      virtual void report_binding_attribute(OutputBuffer &out, const char *name, uint32_t value) = 0;
       /** @brief End the core binding
-       * @param os stream to write to
+       * @param out buffer to write to
        */
-      virtual void report_binding_finished(std::ostream &os) = 0;
+      virtual void report_binding_finished(OutputBuffer &out) = 0;
       /** @brief End the current job
-       * @param os stream to write to
+       * @param out buffer to write to
        * @param jid the job number
        */
-      virtual void report_job_finished(std::ostream &os, uint32_t jid) = 0;
+      virtual void report_job_finished(OutputBuffer &out, uint32_t jid) = 0;
       // endregion
 
    };

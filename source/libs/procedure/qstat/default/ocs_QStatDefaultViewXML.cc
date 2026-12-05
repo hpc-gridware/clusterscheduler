@@ -93,11 +93,11 @@ void ocs::QStatDefaultViewXML::qstat_xml_finish_job_list(const char *state,
 }
 
 /** @brief Start the document: the element of the queue instances and the element of the job sections
- * @param os stream to write to
+ * @param out buffer to write to
  * @param parameter the call's parameters
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_started(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatDefaultViewXML::report_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
 
    queue_list_elem = ocs::tom::ElementPtr<ocs::tom::XMLE>::create();
@@ -117,11 +117,11 @@ void ocs::QStatDefaultViewXML::report_started(std::ostream &os, QStatParameter &
 }
 
 /** @brief Write the document that was built from the hook calls
- * @param os stream to write to
+ * @param out buffer to write to
  * @param parameter the call's parameters
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_finished(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatDefaultViewXML::report_finished(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
 
    auto XML_out = ocs::tom::ListPtr<ocs::tom::XMLE>::create("job_info");
@@ -135,28 +135,28 @@ void ocs::QStatDefaultViewXML::report_finished(std::ostream &os, QStatParameter 
 
    // the head takes the list over
    const auto xml_head = xml_getHead("job_info", std::move(XML_out), nullptr);
-   lWriteElemXMLTo(*xml_head, os);
+   lWriteElemXMLTo(*xml_head, out);
 
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewXML::report_queue_section_started(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatDefaultViewXML::report_queue_section_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewXML::report_queue_section_finished(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatDefaultViewXML::report_queue_section_finished(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /** @brief File the queue instance just filled under the queue instances, or drop it without `-f`
- * @param os stream to write to
+ * @param out buffer to write to
  * @param qname the queue instance
  * @param parameter the call's parameters
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_queue_finished(std::ostream &os, const char* qname, QStatParameter &parameter) {
+void ocs::QStatDefaultViewXML::report_queue_finished(OutputBuffer &out, const char* qname, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
 
    if (parameter.show_ & QSTAT_DISPLAY_FULL) {
@@ -182,12 +182,12 @@ void ocs::QStatDefaultViewXML::report_queue_finished(std::ostream &os, const cha
 }
 
 /** @brief Start a new queue instance element, with `-f` only
- * @param os stream to write to
+ * @param out buffer to write to
  * @param qname the queue instance
  * @param parameter the call's parameters
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_queue_started(std::ostream &os, const char* qname, QStatParameter &parameter) {
+void ocs::QStatDefaultViewXML::report_queue_started(OutputBuffer &out, const char* qname, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
 
 
@@ -212,13 +212,13 @@ void ocs::QStatDefaultViewXML::report_queue_started(std::ostream &os, const char
 }
 
 /** @brief Add the summary columns of the queue instance being filled
- * @param os stream to write to
+ * @param out buffer to write to
  * @param qname the queue instance
  * @param summary the values of the columns
  * @param parameter the call's parameters
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_queue_summary(std::ostream &os, const char *qname, queue_summary_t *summary,
+void ocs::QStatDefaultViewXML::report_queue_summary(OutputBuffer &out, const char *qname, queue_summary_t *summary,
                                                     QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    if (queue_elem == nullptr) {
@@ -253,12 +253,12 @@ void ocs::QStatDefaultViewXML::report_queue_summary(std::ostream &os, const char
 }
 
 /** @brief Add the reason of a load alarm to the queue instance being filled
- * @param os stream to write to
+ * @param out buffer to write to
  * @param qname the queue instance
  * @param reason the reason
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_queue_load_alarm(std::ostream &os, const char* qname, const char* reason) {
+void ocs::QStatDefaultViewXML::report_queue_load_alarm(OutputBuffer &out, const char* qname, const char* reason) {
    DENTER(TOP_LAYER);
 
    // the queue instance's element nests an element whose list holds its attributes
@@ -270,12 +270,12 @@ void ocs::QStatDefaultViewXML::report_queue_load_alarm(std::ostream &os, const c
 }
 
 /** @brief Add the reason of a suspend alarm to the queue instance being filled
- * @param os stream to write to
+ * @param out buffer to write to
  * @param qname the queue instance
  * @param reason the reason
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_queue_suspend_alarm(std::ostream &os, const char* qname, const char* reason) {
+void ocs::QStatDefaultViewXML::report_queue_suspend_alarm(OutputBuffer &out, const char* qname, const char* reason) {
    DENTER(TOP_LAYER);
 
    // the queue instance's element nests an element whose list holds its attributes
@@ -287,12 +287,12 @@ void ocs::QStatDefaultViewXML::report_queue_suspend_alarm(std::ostream &os, cons
 }
 
 /** @brief Add a message to the queue instance being filled
- * @param os stream to write to
+ * @param out buffer to write to
  * @param qname the queue instance
  * @param message the message
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_queue_message(std::ostream &os, const char* qname, const char *message) {
+void ocs::QStatDefaultViewXML::report_queue_message(OutputBuffer &out, const char* qname, const char *message) {
    DENTER(TOP_LAYER);
 
    // the queue instance's element nests an element whose list holds its attributes
@@ -304,18 +304,18 @@ void ocs::QStatDefaultViewXML::report_queue_message(std::ostream &os, const char
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewXML::report_queue_resource_started(std::ostream &os, const char* name) {
+void ocs::QStatDefaultViewXML::report_queue_resource_started(OutputBuffer &out, const char* name) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewXML::report_queue_resource_finished(std::ostream &os, const char* name) {
+void ocs::QStatDefaultViewXML::report_queue_resource_finished(OutputBuffer &out, const char* name) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /** @brief Report one resource of the queue instance
- * @param os stream to write to
+ * @param out buffer to write to
  * @param resource the complex entry the value belongs to
  * @param dom where the value comes from, e.g. `hl` for a host load value
  * @param name the resource
@@ -323,7 +323,7 @@ void ocs::QStatDefaultViewXML::report_queue_resource_finished(std::ostream &os, 
  * @param details the value's origin, printed when the user asked for it
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_queue_resource(std::ostream &os,
+void ocs::QStatDefaultViewXML::report_queue_resource(OutputBuffer &out,
                                                      const ocs::tom::ConstElement<ocs::tom::CE> resource,
                                                      const char *dom, const char *name, const char *value,
                                                      const char *details) {
@@ -341,7 +341,7 @@ void ocs::QStatDefaultViewXML::report_queue_resource(std::ostream &os,
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewXML::report_queue_jobs_started(std::ostream &os, const char* qname, QStatParameter &parameter) {
+void ocs::QStatDefaultViewXML::report_queue_jobs_started(OutputBuffer &out, const char* qname, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    qstat_xml_create_job_list();
    DRETURN_VOID;
@@ -351,12 +351,12 @@ void ocs::QStatDefaultViewXML::report_queue_jobs_started(std::ostream &os, const
  *
  * An empty section is dropped.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param qname the queue instance
  * @param parameter the call's parameters
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_queue_jobs_finished(std::ostream &os, const char *qname,
+void ocs::QStatDefaultViewXML::report_queue_jobs_finished(OutputBuffer &out, const char *qname,
                                                           QStatParameter &parameter) {
    DENTER(TOP_LAYER);
 
@@ -378,17 +378,17 @@ void ocs::QStatDefaultViewXML::report_queue_jobs_finished(std::ostream &os, cons
 }
 
 
-void ocs::QStatDefaultViewXML::report_pending_jobs_started(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatDefaultViewXML::report_pending_jobs_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    qstat_xml_create_job_list();
    DRETURN_VOID;
 }
 
 /** @brief File the jobs of the section under the job sections, as `pending`
- * @param os stream to write to
+ * @param out buffer to write to
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_pending_jobs_finished(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_pending_jobs_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    const auto target_list = job_list_elem->get_as<XMLE_List, ocs::tom::XMLE>();
    qstat_xml_finish_job_list("pending", target_list);
@@ -396,7 +396,7 @@ void ocs::QStatDefaultViewXML::report_pending_jobs_finished(std::ostream &os) {
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewXML::report_finished_jobs_started(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatDefaultViewXML::report_finished_jobs_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
 
    qstat_xml_create_job_list();
@@ -405,10 +405,10 @@ void ocs::QStatDefaultViewXML::report_finished_jobs_started(std::ostream &os, QS
 }
 
 /** @brief File the jobs of the section under the job sections, as `finished_retained`
- * @param os stream to write to
+ * @param out buffer to write to
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_finished_jobs_finished(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_finished_jobs_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    const auto target_list = job_list_elem->get_as<XMLE_List, ocs::tom::XMLE>();
    /* CS-1908 U7: renamed from "finished" — under retention this tag holds the
@@ -419,7 +419,7 @@ void ocs::QStatDefaultViewXML::report_finished_jobs_finished(std::ostream &os) {
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewXML::report_error_jobs_started(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatDefaultViewXML::report_error_jobs_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
 
    qstat_xml_create_job_list();
@@ -428,10 +428,10 @@ void ocs::QStatDefaultViewXML::report_error_jobs_started(std::ostream &os, QStat
 }
 
 /** @brief File the jobs of the section under the job sections, as `error`
- * @param os stream to write to
+ * @param out buffer to write to
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_error_jobs_finished(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_error_jobs_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    const auto target_list = job_list_elem->get_as<XMLE_List, ocs::tom::XMLE>();
    qstat_xml_finish_job_list("error", target_list);
@@ -442,25 +442,25 @@ void ocs::QStatDefaultViewXML::report_error_jobs_finished(std::ostream &os) {
 /*
 ** start and finished functions needed for clients/common/sge_qstat.c do work
 */
-void ocs::QStatDefaultViewXML::report_sub_tasks_started(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_sub_tasks_started(OutputBuffer &out) {
 }
 
-void ocs::QStatDefaultViewXML::report_hard_resources_started(std::ostream &os, int some_value) {
+void ocs::QStatDefaultViewXML::report_hard_resources_started(OutputBuffer &out, int some_value) {
 }
 
-void ocs::QStatDefaultViewXML::report_sub_tasks_finished(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_sub_tasks_finished(OutputBuffer &out) {
 }
 
 
 /** @brief Start a new job element and fill in the summary columns
- * @param os stream to write to
+ * @param out buffer to write to
  * @param jid the job id
  * @param summary the values of the columns
  * @param parameter the call's parameters
  * @param model the fetched lists
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_job(std::ostream &os, const uint32_t jid, job_summary_t *summary,
+void ocs::QStatDefaultViewXML::report_job(OutputBuffer &out, const uint32_t jid, job_summary_t *summary,
                                           QStatParameter &parameter, QStatModelBase &model) {
    DENTER(TOP_LAYER);
    int sge_ext, tsk_ext, sge_urg, sge_pri, sge_time;
@@ -577,11 +577,11 @@ void ocs::QStatDefaultViewXML::report_job(std::ostream &os, const uint32_t jid, 
 }
 
 /** @brief File the job just filled under the current section
- * @param os stream to write to
+ * @param out buffer to write to
  * @param jid the job id
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_job_finished(std::ostream &os, uint32_t jid) {
+void ocs::QStatDefaultViewXML::report_job_finished(OutputBuffer &out, uint32_t jid) {
    DENTER(TOP_LAYER);
 
    // without a section the job is dropped, as appending to no list did
@@ -595,11 +595,11 @@ void ocs::QStatDefaultViewXML::report_job_finished(std::ostream &os, uint32_t ji
 }
 
 /** @brief Add the columns of a sub task to the job being filled
- * @param os stream to write to
+ * @param out buffer to write to
  * @param summary the values of the task's columns
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_sub_task(std::ostream &os, task_summary_t *summary) {
+void ocs::QStatDefaultViewXML::report_sub_task(OutputBuffer &out, task_summary_t *summary) {
    DENTER(TOP_LAYER);
 
    const ocs::tom::List<ocs::tom::XMLE> attribute_list = job_elem->get_as<XMLE_List, ocs::tom::XMLE>();
@@ -627,12 +627,12 @@ void ocs::QStatDefaultViewXML::report_sub_task(std::ostream &os, task_summary_t 
 }
 
 /** @brief Add an additional job information to the job being filled; those shown elsewhere are skipped
- * @param os stream to write to
+ * @param out buffer to write to
  * @param name which information it is
  * @param value its value
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_additional_info(std::ostream &os, const job_additional_info_t name,
+void ocs::QStatDefaultViewXML::report_additional_info(OutputBuffer &out, const job_additional_info_t name,
                                                       const char *value) {
    DENTER(TOP_LAYER);
 
@@ -656,12 +656,12 @@ void ocs::QStatDefaultViewXML::report_additional_info(std::ostream &os, const jo
 }
 
 /** @brief Add the requested parallel environment to the job being filled
- * @param os stream to write to
+ * @param out buffer to write to
  * @param pe_name the parallel environment
  * @param pe_range the requested slot range
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_requested_pe(std::ostream &os, const char* pe_name, const char* pe_range) {
+void ocs::QStatDefaultViewXML::report_requested_pe(OutputBuffer &out, const char* pe_name, const char* pe_range) {
    DENTER(TOP_LAYER);
 
    const ocs::tom::List<ocs::tom::XMLE> attribute_list = job_elem->get_as<XMLE_List, ocs::tom::XMLE>();
@@ -673,12 +673,12 @@ void ocs::QStatDefaultViewXML::report_requested_pe(std::ostream &os, const char*
 }
 
 /** @brief Add the granted parallel environment to the job being filled
- * @param os stream to write to
+ * @param out buffer to write to
  * @param pe_name the parallel environment
  * @param pe_slots the granted slots
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_granted_pe(std::ostream &os, const char* pe_name, int pe_slots) {
+void ocs::QStatDefaultViewXML::report_granted_pe(OutputBuffer &out, const char* pe_name, int pe_slots) {
    DENTER(TOP_LAYER);
 
    const ocs::tom::List<ocs::tom::XMLE> attribute_list = job_elem->get_as<XMLE_List, ocs::tom::XMLE>();
@@ -689,23 +689,23 @@ void ocs::QStatDefaultViewXML::report_granted_pe(std::ostream &os, const char* p
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewXML::report_default_request_started(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_default_request_started(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewXML::report_default_request_finished(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_default_request_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /** @brief Add a default resource request to the job being filled
- * @param os stream to write to
+ * @param out buffer to write to
  * @param name the resource
  * @param value the requested value
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_default_request(std::ostream &os, const char* name, const char* value) {
+void ocs::QStatDefaultViewXML::report_default_request(OutputBuffer &out, const char* name, const char* value) {
    DENTER(TOP_LAYER);
 
    const ocs::tom::List<ocs::tom::XMLE> attribute_list = job_elem->get_as<XMLE_List, ocs::tom::XMLE>();
@@ -717,7 +717,7 @@ void ocs::QStatDefaultViewXML::report_default_request(std::ostream &os, const ch
 }
 
 /** @brief Report one hard resource request
- * @param os stream to write to
+ * @param out buffer to write to
  * @param scope which request scope the request belongs to: global, master or slave
  * @param resource the complex entry the value belongs to
  * @param name the resource
@@ -725,7 +725,7 @@ void ocs::QStatDefaultViewXML::report_default_request(std::ostream &os, const ch
  * @param uc the urgency contribution of the request
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_hard_resource(std::ostream &os, const int scope,
+void ocs::QStatDefaultViewXML::report_hard_resource(OutputBuffer &out, const int scope,
                                                     const ocs::tom::ConstElement<ocs::tom::CE> resource,
                                                     const char *name, const char *value, const double uc) {
    DENTER(TOP_LAYER);
@@ -754,7 +754,7 @@ void ocs::QStatDefaultViewXML::report_hard_resource(std::ostream &os, const int 
 }
 
 /** @brief Report one soft resource request
- * @param os stream to write to
+ * @param out buffer to write to
  * @param scope which request scope the request belongs to: global, master or slave
  * @param resource the complex entry the value belongs to
  * @param name the resource
@@ -762,7 +762,7 @@ void ocs::QStatDefaultViewXML::report_hard_resource(std::ostream &os, const int 
  * @param uc the urgency contribution of the request
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_soft_resource(std::ostream &os, const int scope,
+void ocs::QStatDefaultViewXML::report_soft_resource(OutputBuffer &out, const int scope,
                                                     const ocs::tom::ConstElement<ocs::tom::CE> resource,
                                                     const char *name, const char *value, const double uc) {
    DENTER(TOP_LAYER);
@@ -790,12 +790,12 @@ void ocs::QStatDefaultViewXML::report_soft_resource(std::ostream &os, const int 
 }
 
 /** @brief Add a hard queue request to the job being filled
- * @param os stream to write to
+ * @param out buffer to write to
  * @param scope the scope of the request, a JRS_SCOPE_* value
  * @param name the requested queue
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_hard_requested_queue(std::ostream &os, int scope, const char* name) {
+void ocs::QStatDefaultViewXML::report_hard_requested_queue(OutputBuffer &out, int scope, const char* name) {
    DENTER(TOP_LAYER);
 
    const ocs::tom::List<ocs::tom::XMLE> attribute_list = job_elem->get_as<XMLE_List, ocs::tom::XMLE>();
@@ -819,12 +819,12 @@ void ocs::QStatDefaultViewXML::report_hard_requested_queue(std::ostream &os, int
 }
 
 /** @brief Add a soft queue request to the job being filled
- * @param os stream to write to
+ * @param out buffer to write to
  * @param scope the scope of the request, a JRS_SCOPE_* value
  * @param name the requested queue
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_soft_requested_queue(std::ostream &os, int scope, const char* name) {
+void ocs::QStatDefaultViewXML::report_soft_requested_queue(OutputBuffer &out, int scope, const char* name) {
    DENTER(TOP_LAYER);
 
    const ocs::tom::List<ocs::tom::XMLE> attribute_list = job_elem->get_as<XMLE_List, ocs::tom::XMLE>();
@@ -848,11 +848,11 @@ void ocs::QStatDefaultViewXML::report_soft_requested_queue(std::ostream &os, int
 }
 
 /** @brief Add a requested predecessor job to the job being filled
- * @param os stream to write to
+ * @param out buffer to write to
  * @param name the job as requested
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_predecessor_requested(std::ostream &os, const char* name) {
+void ocs::QStatDefaultViewXML::report_predecessor_requested(OutputBuffer &out, const char* name) {
    DENTER(TOP_LAYER);
 
    const ocs::tom::List<ocs::tom::XMLE> attribute_list = job_elem->get_as<XMLE_List, ocs::tom::XMLE>();
@@ -863,11 +863,11 @@ void ocs::QStatDefaultViewXML::report_predecessor_requested(std::ostream &os, co
 }
 
 /** @brief Add a predecessor job to the job being filled
- * @param os stream to write to
+ * @param out buffer to write to
  * @param jid the predecessor's job id
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_predecessor(std::ostream &os, uint32_t jid) {
+void ocs::QStatDefaultViewXML::report_predecessor(OutputBuffer &out, uint32_t jid) {
    DENTER(TOP_LAYER);
 
    const ocs::tom::List<ocs::tom::XMLE> attribute_list = job_elem->get_as<XMLE_List, ocs::tom::XMLE>();
@@ -878,11 +878,11 @@ void ocs::QStatDefaultViewXML::report_predecessor(std::ostream &os, uint32_t jid
 }
 
 /** @brief Add a requested array predecessor job to the job being filled
- * @param os stream to write to
+ * @param out buffer to write to
  * @param name the job as requested
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_ad_predecessor_requested(std::ostream &os, const char* name) {
+void ocs::QStatDefaultViewXML::report_ad_predecessor_requested(OutputBuffer &out, const char* name) {
    DENTER(TOP_LAYER);
 
    const ocs::tom::List<ocs::tom::XMLE> attribute_list = job_elem->get_as<XMLE_List, ocs::tom::XMLE>();
@@ -893,11 +893,11 @@ void ocs::QStatDefaultViewXML::report_ad_predecessor_requested(std::ostream &os,
 }
 
 /** @brief Add an array predecessor job to the job being filled
- * @param os stream to write to
+ * @param out buffer to write to
  * @param jid the predecessor's job id
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_ad_predecessor(std::ostream &os, uint32_t jid) {
+void ocs::QStatDefaultViewXML::report_ad_predecessor(OutputBuffer &out, uint32_t jid) {
    DENTER(TOP_LAYER);
 
    const ocs::tom::List<ocs::tom::XMLE> attribute_list = job_elem->get_as<XMLE_List, ocs::tom::XMLE>();
@@ -908,63 +908,63 @@ void ocs::QStatDefaultViewXML::report_ad_predecessor(std::ostream &os, uint32_t 
 }
 
 
-void ocs::QStatDefaultViewXML::report_hard_resources_finished(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_hard_resources_finished(OutputBuffer &out) {
 }
 
-void ocs::QStatDefaultViewXML::report_soft_resources_started(std::ostream &os, int scope) {
+void ocs::QStatDefaultViewXML::report_soft_resources_started(OutputBuffer &out, int scope) {
 }
 
-void ocs::QStatDefaultViewXML::report_soft_resources_finished(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_soft_resources_finished(OutputBuffer &out) {
 }
 
-void ocs::QStatDefaultViewXML::report_soft_requested_queues_started(std::ostream &os, int scope) {
+void ocs::QStatDefaultViewXML::report_soft_requested_queues_started(OutputBuffer &out, int scope) {
 }
 
-void ocs::QStatDefaultViewXML::report_soft_requested_queues_finished(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_soft_requested_queues_finished(OutputBuffer &out) {
 }
 
-void ocs::QStatDefaultViewXML::report_hard_requested_queues_started(std::ostream &os, int scope) {
+void ocs::QStatDefaultViewXML::report_hard_requested_queues_started(OutputBuffer &out, int scope) {
 }
 
-void ocs::QStatDefaultViewXML::report_hard_requested_queues_finished(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_hard_requested_queues_finished(OutputBuffer &out) {
 }
 
-void ocs::QStatDefaultViewXML::report_predecessors_requested_started(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_predecessors_requested_started(OutputBuffer &out) {
 }
 
-void ocs::QStatDefaultViewXML::report_predecessors_requested_finished(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_predecessors_requested_finished(OutputBuffer &out) {
 }
 
-void ocs::QStatDefaultViewXML::report_predecessors_started(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_predecessors_started(OutputBuffer &out) {
 }
 
-void ocs::QStatDefaultViewXML::report_predecessors_finished(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_predecessors_finished(OutputBuffer &out) {
 }
 
-void ocs::QStatDefaultViewXML::report_ad_predecessors_requested_started(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_ad_predecessors_requested_started(OutputBuffer &out) {
 }
 
-void ocs::QStatDefaultViewXML::report_ad_predecessors_requested_finished(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_ad_predecessors_requested_finished(OutputBuffer &out) {
 }
 
-void ocs::QStatDefaultViewXML::report_ad_predecessors_started(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_ad_predecessors_started(OutputBuffer &out) {
 }
 
-void ocs::QStatDefaultViewXML::report_ad_predecessors_finished(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_ad_predecessors_finished(OutputBuffer &out) {
 }
 
-void ocs::QStatDefaultViewXML::report_binding_started(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_binding_started(OutputBuffer &out) {
 }
 
-void ocs::QStatDefaultViewXML::report_binding_finished(std::ostream &os) {
+void ocs::QStatDefaultViewXML::report_binding_finished(OutputBuffer &out) {
 }
 
 /** @brief Add the binding to the job being filled
- * @param os stream to write to
+ * @param out buffer to write to
  * @param binding the binding
  * @return none
  */
-void ocs::QStatDefaultViewXML::report_binding(std::ostream &os, const char *binding) {
+void ocs::QStatDefaultViewXML::report_binding(OutputBuffer &out, const char *binding) {
    DENTER(TOP_LAYER);
    const ocs::tom::List<ocs::tom::XMLE> attribute_list = job_elem->get_as<XMLE_List, ocs::tom::XMLE>();
 
@@ -972,8 +972,8 @@ void ocs::QStatDefaultViewXML::report_binding(std::ostream &os, const char *bind
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewXML::report_binding_attribute(std::ostream &os, const char *name, const char *value) {
+void ocs::QStatDefaultViewXML::report_binding_attribute(OutputBuffer &out, const char *name, const char *value) {
 }
 
-void ocs::QStatDefaultViewXML::report_binding_attribute(std::ostream &os, const char *name, uint32_t value) {
+void ocs::QStatDefaultViewXML::report_binding_attribute(OutputBuffer &out, const char *name, uint32_t value) {
 }

@@ -23,7 +23,6 @@
  */
 
 #include <cerrno>
-#include <sstream>
 #include <format>
 
 #include "uti/sge_rmon_macros.h"
@@ -38,139 +37,139 @@
 
 #include "qstat/default/ocs_QStatDefaultViewJSON.h"
 
-void ocs::QStatDefaultViewJSON::report_started(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatDefaultViewJSON::report_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   os << std::string(indent * 3, ' ') << "{\n";
+   out.indent(indent).append("{\n");
 
    indent++;
-   os << std::string(indent * 3, ' ') << "\"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n";
-   os << std::string(indent * 3, ' ') <<
-         R"("$id": "https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-qstat-)";
+   out.indent(indent).append("\"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n");
+   out.indent(indent)
+      .append(R"("$id": "https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-qstat-)");
    if (parameter.show_ & QSTAT_DISPLAY_FULL) {
-      os << "full";
+      out.append("full");
    } else {
-      os << "reduced";
+      out.append("reduced");
    }
-   os << ".schema.json\"";
+   out.append(".schema.json\"");
 
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_finished(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatDefaultViewJSON::report_finished(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
 
    if (within_running_section) {
-      os << "\n";
+      out.append("\n");
       indent--;
-      os << std::string(indent * 3, ' ') << "]";
+      out.indent(indent).append("]");
       first_job = true;
       within_running_section = false;
    }
 
-   os << "\n";
+   out.append("\n");
    indent--;
-   os << std::string(indent * 3, ' ') << "}\n";
+   out.indent(indent).append("}\n");
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_queue_section_started(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatDefaultViewJSON::report_queue_section_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    if (parameter.show_ & QSTAT_DISPLAY_FULL) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"queues\": [\n";
+      out.append(",\n").indent(indent).append("\"queues\": [\n");
       indent++;
    }
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_queue_section_finished(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatDefaultViewJSON::report_queue_section_finished(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    if (parameter.show_ & QSTAT_DISPLAY_FULL) {
       indent--;
-      os << "\n" << std::string(indent * 3, ' ') << "]";
+      out.append("\n").indent(indent).append("]");
    }
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_queue_summary(std::ostream &os, const char *qname, queue_summary_t *summary,
+void ocs::QStatDefaultViewJSON::report_queue_summary(OutputBuffer &out, const char *qname, queue_summary_t *summary,
                                                      QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   os << "\n" << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(qname);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"qtype\": " << raw2quotedJSON(summary->queue_type);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"slots_used\": " << summary->used_slots;
-   os << ",\n" << std::string(indent * 3, ' ') << "\"slots_resv\": " << summary->resv_slots;
-   os << ",\n" << std::string(indent * 3, ' ') << "\"slots_total\": " << summary->total_slots;
+   out.append("\n").indent(indent).append("\"name\": ").append(raw2quotedJSON(qname));
+   out.append(",\n").indent(indent).append("\"qtype\": ").append(raw2quotedJSON(summary->queue_type));
+   out.append(",\n").indent(indent).append("\"slots_used\": ").format("{}", summary->used_slots);
+   out.append(",\n").indent(indent).append("\"slots_resv\": ").format("{}", summary->resv_slots);
+   out.append(",\n").indent(indent).append("\"slots_total\": ").format("{}", summary->total_slots);
    if (summary->has_load_value && summary->has_load_value_from_object) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"load_avg\": " << summary->load_avg;
+      out.append(",\n").indent(indent).append("\"load_avg\": ").format("{:g}", summary->load_avg);
    } else {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"load_avg\": " << 0;
+      out.append(",\n").indent(indent).append("\"load_avg\": ").append('0');
    }
-   os << ",\n" << std::string(indent * 3, ' ') << "\"arch\": " << raw2quotedJSON(summary->arch);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"state\": " << raw2quotedJSON(summary->state);
+   out.append(",\n").indent(indent).append("\"arch\": ").append(raw2quotedJSON(summary->arch));
+   out.append(",\n").indent(indent).append("\"state\": ").append(raw2quotedJSON(summary->state));
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_queue_started(std::ostream &os, const char *qname, QStatParameter &parameter) {
+void ocs::QStatDefaultViewJSON::report_queue_started(OutputBuffer &out, const char *qname, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    if (parameter.show_ & QSTAT_DISPLAY_FULL) {
       within_queue_section = true;
       if (!first_queue) {
-         os << ",\n";
+         out.append(",\n");
       } else {
          first_queue = false;
       }
-      os << std::string(indent * 3, ' ') << "{";
+      out.indent(indent).append("{");
       indent++;
    }
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_queue_finished(std::ostream &os, const char *qname, QStatParameter &parameter) {
+void ocs::QStatDefaultViewJSON::report_queue_finished(OutputBuffer &out, const char *qname, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    if (parameter.show_ & QSTAT_DISPLAY_FULL) {
-      os << "\n";
+      out.append("\n");
       indent--;
-      os << std::string(indent * 3, ' ') << "}";
+      out.indent(indent).append("}");
       within_queue_section = false;
    }
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_queue_load_alarm(std::ostream &os, const char *qname, const char *reason) {
+void ocs::QStatDefaultViewJSON::report_queue_load_alarm(OutputBuffer &out, const char *qname, const char *reason) {
    DENTER(TOP_LAYER);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"load_alarm_reason\": " << raw2quotedJSON(reason);
+   out.append(",\n").indent(indent).append("\"load_alarm_reason\": ").append(raw2quotedJSON(reason));
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_queue_suspend_alarm(std::ostream &os, const char *qname, const char *reason) {
+void ocs::QStatDefaultViewJSON::report_queue_suspend_alarm(OutputBuffer &out, const char *qname, const char *reason) {
    DENTER(TOP_LAYER);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"suspend_alarm_reason\": " << raw2quotedJSON(reason);
+   out.append(",\n").indent(indent).append("\"suspend_alarm_reason\": ").append(raw2quotedJSON(reason));
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_queue_message(std::ostream &os, const char *qname, const char *message) {
+void ocs::QStatDefaultViewJSON::report_queue_message(OutputBuffer &out, const char *qname, const char *message) {
    DENTER(TOP_LAYER);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"message\": " << raw2quotedJSON(message);
+   out.append(",\n").indent(indent).append("\"message\": ").append(raw2quotedJSON(message));
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_queue_resource_started(std::ostream &os, const char *name) {
+void ocs::QStatDefaultViewJSON::report_queue_resource_started(OutputBuffer &out, const char *name) {
    DENTER(TOP_LAYER);
-   os << ",\n";
-   os << std::string(indent * 3, ' ') << "\"queue_resources\": {";
+   out.append(",\n");
+   out.indent(indent).append("\"queue_resources\": {");
    indent++;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_queue_resource_finished(std::ostream &os, const char *name) {
+void ocs::QStatDefaultViewJSON::report_queue_resource_finished(OutputBuffer &out, const char *name) {
    DENTER(TOP_LAYER);
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "}";
+   out.append("\n").indent(indent).append("}");
    first_sub_object = true;
    DRETURN_VOID;
 }
 
 /** @brief Report one resource of the queue instance
- * @param os stream to write to
+ * @param out buffer to write to
  * @param resource the complex entry the value belongs to
  * @param dom where the value comes from, e.g. `hl` for a host load value
  * @param name the resource
@@ -178,23 +177,23 @@ void ocs::QStatDefaultViewJSON::report_queue_resource_finished(std::ostream &os,
  * @param details the value's origin, printed when the user asked for it
  * @return none
  */
-void ocs::QStatDefaultViewJSON::report_queue_resource(std::ostream &os,
+void ocs::QStatDefaultViewJSON::report_queue_resource(OutputBuffer &out,
                                                       const ocs::tom::ConstElement<ocs::tom::CE> resource,
                                                       const char *dom, const char *name, const char *value,
                                                       const char *details) {
    DENTER(TOP_LAYER);
    if (first_sub_object) {
-      os << "\n";
+      out.append("\n");
       first_sub_object = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << raw2quotedJSON(name) << ": ";
-   show_resource_as_JSON_type(os, resource);
+   out.indent(indent).append(raw2quotedJSON(name)).append(": ");
+   show_resource_as_JSON_type(out, resource);
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_queue_jobs_started(std::ostream &os, const char *qname,
+void ocs::QStatDefaultViewJSON::report_queue_jobs_started(OutputBuffer &out, const char *qname,
                                                           QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    if (within_running_section) {
@@ -202,15 +201,15 @@ void ocs::QStatDefaultViewJSON::report_queue_jobs_started(std::ostream &os, cons
    }
    if (parameter.show_ & QSTAT_DISPLAY_FULL) {
       if (first_queue) {
-         os << "\n";
+         out.append("\n");
          first_queue = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"jobs_running\": [";
+   out.indent(indent).append("\"jobs_running\": [");
    indent++;
    if ((parameter.show_ & QSTAT_DISPLAY_FULL) == 0) {
       within_running_section = true;
@@ -219,106 +218,106 @@ void ocs::QStatDefaultViewJSON::report_queue_jobs_started(std::ostream &os, cons
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_queue_jobs_finished(std::ostream &os, const char *qname,
+void ocs::QStatDefaultViewJSON::report_queue_jobs_finished(OutputBuffer &out, const char *qname,
                                                            QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    if (within_running_section) {
       DRETURN_VOID;
    }
 
-   os << "\n";
+   out.append("\n");
    indent--;
-   os << std::string(indent * 3, ' ') << "]";
+   out.indent(indent).append("]");
    first_job = true;
    DRETURN_VOID;
 }
 
 
-void ocs::QStatDefaultViewJSON::report_pending_jobs_started(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatDefaultViewJSON::report_pending_jobs_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    if (within_running_section) {
-      os << "\n";
+      out.append("\n");
       indent--;
-      os << std::string(indent * 3, ' ') << "]";
+      out.indent(indent).append("]");
       first_job = true;
       within_running_section = false;
    }
 
    if (parameter.show_ & QSTAT_DISPLAY_FULL) {
       if (first_queue) {
-         os << "\n";
+         out.append("\n");
          first_queue = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"jobs_pending\": [";
+   out.indent(indent).append("\"jobs_pending\": [");
    indent++;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_pending_jobs_finished(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_pending_jobs_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "\n";
+   out.append("\n");
    indent--;
-   os << std::string(indent * 3, ' ') << "]";
+   out.indent(indent).append("]");
    first_job = true;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_finished_jobs_started(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatDefaultViewJSON::report_finished_jobs_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    if (parameter.show_ & QSTAT_DISPLAY_FULL) {
       if (first_queue) {
-         os << "\n";
+         out.append("\n");
          first_queue = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
    /* CS-1908 U7: renamed from "jobs_finished" — under retention this array
     * contains the ja_tasks currently retained in the finished-history window
     * (not the transient JOBS-WAITING-FOR-ACCOUNTING queue it modeled before). */
-   os << std::string(indent * 3, ' ') << "\"jobs_finished_retained\": [";
+   out.indent(indent).append("\"jobs_finished_retained\": [");
    indent++;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_finished_jobs_finished(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_finished_jobs_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "\n";
+   out.append("\n");
    indent--;
-   os << std::string(indent * 3, ' ') << "]";
+   out.indent(indent).append("]");
    first_job = true;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_error_jobs_started(std::ostream &os, QStatParameter &parameter) {
+void ocs::QStatDefaultViewJSON::report_error_jobs_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
    if (parameter.show_ & QSTAT_DISPLAY_FULL) {
       if (first_queue) {
-         os << "\n";
+         out.append("\n");
          first_queue = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"jobs_error\": [";
+   out.indent(indent).append("\"jobs_error\": [");
    indent++;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_error_jobs_finished(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_error_jobs_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "\n";
+   out.append("\n");
    indent--;
-   os << std::string(indent * 3, ' ') << "]";
+   out.indent(indent).append("]");
    first_job = true;
    DRETURN_VOID;
 }
@@ -358,13 +357,13 @@ static std::string json_share(const double value) {
  *
  * The priority, urgency and ticket values have the precision of the plain output (CS-913).
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param jid the job id
  * @param summary the job's values as the controller collected them
  * @param parameter the call's parameters (which columns are shown)
  * @param model the fetched lists, unused
  */
-void ocs::QStatDefaultViewJSON::report_job(std::ostream &os, const uint32_t jid, job_summary_t *summary,
+void ocs::QStatDefaultViewJSON::report_job(OutputBuffer &out, const uint32_t jid, job_summary_t *summary,
                                            QStatParameter &parameter, QStatModelBase &model) {
    DENTER(TOP_LAYER);
 
@@ -375,188 +374,189 @@ void ocs::QStatDefaultViewJSON::report_job(std::ostream &os, const uint32_t jid,
    const bool show_time = !show_ext | show_tsk_ext | show_urg | show_pri;
 
    if (first_job) {
-      os << "\n";
+      out.append("\n");
       first_job = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
 
-   os << std::string(indent * 3, ' ') << "{\n";
+   out.indent(indent).append("{\n");
    indent++;
 
-   os << std::string(indent * 3, ' ') << "\"job_number\": " << jid;
-   os << ",\n" << std::string(indent * 3, ' ') << "\"prio\": " << json_normalized(summary->nprior);
+   out.indent(indent).append("\"job_number\": ").format("{}", jid);
+   out.append(",\n").indent(indent).append("\"prio\": ").append(json_normalized(summary->nprior));
    if (show_ext) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"ntckts\": " << json_normalized(summary->ntckts);
+      out.append(",\n").indent(indent).append("\"ntckts\": ").append(json_normalized(summary->ntckts));
    }
    if (show_urg) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"nurg\": " << json_normalized(summary->nurg);
-      os << ",\n" << std::string(indent * 3, ' ') << "\"urg\": " << json_urgency(summary->urg);
-      os << ",\n" << std::string(indent * 3, ' ') << "\"rrcontr\": " << json_urgency(summary->rrcontr);
-      os << ",\n" << std::string(indent * 3, ' ') << "\"wtcontr\": " << json_urgency(summary->wtcontr);
-      os << ",\n" << std::string(indent * 3, ' ') << "\"dlcontr\": " << json_urgency(summary->dlcontr);
+      out.append(",\n").indent(indent).append("\"nurg\": ").append(json_normalized(summary->nurg));
+      out.append(",\n").indent(indent).append("\"urg\": ").append(json_urgency(summary->urg));
+      out.append(",\n").indent(indent).append("\"rrcontr\": ").append(json_urgency(summary->rrcontr));
+      out.append(",\n").indent(indent).append("\"wtcontr\": ").append(json_urgency(summary->wtcontr));
+      out.append(",\n").indent(indent).append("\"dlcontr\": ").append(json_urgency(summary->dlcontr));
    }
    if (show_pri) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"nppri\": " << json_normalized(summary->nppri);
-      os << ",\n" << std::string(indent * 3, ' ') << "\"priority\": " << summary->priority;
+      out.append(",\n").indent(indent).append("\"nppri\": ").append(json_normalized(summary->nppri));
+      out.append(",\n").indent(indent).append("\"priority\": ").format("{}", summary->priority);
    }
-   os << ",\n" << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(summary->name);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"owner\": " << raw2quotedJSON(summary->user);
+   out.append(",\n").indent(indent).append("\"name\": ").append(raw2quotedJSON(summary->name));
+   out.append(",\n").indent(indent).append("\"owner\": ").append(raw2quotedJSON(summary->user));
    if (show_ext) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"project\": "
-            << raw2quotedJSON(summary->project ? summary->project : "");
-      os << ",\n" << std::string(indent * 3, ' ') << "\"department\": "
-            << raw2quotedJSON(summary->department ? summary->department : "");
+      out.append(",\n").indent(indent).append("\"project\": ")
+         .append(raw2quotedJSON(summary->project ? summary->project : ""));
+      out.append(",\n").indent(indent).append("\"department\": ")
+         .append(raw2quotedJSON(summary->department ? summary->department : ""));
    }
-   os << ",\n" << std::string(indent * 3, ' ') << "\"state\": " << raw2quotedJSON(summary->state);
+   out.append(",\n").indent(indent).append("\"state\": ").append(raw2quotedJSON(summary->state));
    if (show_time) {
       const char *attrib = summary->is_running ? "start_time" : "submission_time";
       const uint64_t timestamp = summary->is_running ? summary->start_time : summary->submit_time;
 
-      os << ",\n" << std::string(indent * 3, ' ') << raw2quotedJSON(attrib) << ": \"";
-      show_ISO_8601_timestamp(os, timestamp);
-      os << "\"";
+      out.append(",\n").indent(indent).append(raw2quotedJSON(attrib)).append(": \"");
+      show_ISO_8601_timestamp(out, timestamp);
+      out.append("\"");
    }
    if (show_urg && summary->deadline > 0) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"" << "deadline" << "\": \"";
-      show_ISO_8601_timestamp(os, summary->deadline);
-      os << "\"";
+      out.append(",\n").indent(indent).append("\"").append("deadline").append("\": \"");
+      show_ISO_8601_timestamp(out, summary->deadline);
+      out.append("\"");
    }
    if (summary->is_running) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"queue_name\": " << raw2quotedJSON(summary->queue ? summary->queue : "");
+      out.append(",\n").indent(indent).append("\"queue_name\": ")
+         .append(raw2quotedJSON(summary->queue ? summary->queue : ""));
    }
    if (show_ext) {
       if (summary->has_cpu_usage) {
-         os << ",\n" << std::string(indent * 3, ' ') << "\"cpu_usage\": " << summary->cpu_usage;
+         out.append(",\n").indent(indent).append("\"cpu_usage\": ").format("{}", summary->cpu_usage);
       }
       if (summary->has_mem_usage) {
-         os << ",\n" << std::string(indent * 3, ' ') << "\"mem_usage\": " << summary->mem_usage;
+         out.append(",\n").indent(indent).append("\"mem_usage\": ").format("{:g}", summary->mem_usage);
       }
       if (summary->has_io_usage) {
-         os << ",\n" << std::string(indent * 3, ' ') << "\"io_usage\": " << summary->io_usage;
+         out.append(",\n").indent(indent).append("\"io_usage\": ").format("{:g}", summary->io_usage);
       }
       if (summary->is_queue_assigned) {
-         os << ",\n" << std::string(indent * 3, ' ') << "\"tickets\": " << summary->tickets;
-         os << ",\n" << std::string(indent * 3, ' ') << "\"override_tickets\": " << summary->override_tickets;
-         os << ",\n" << std::string(indent * 3, ' ') << "\"jobshare\": " << json_share(summary->share);
-         os << ",\n" << std::string(indent * 3, ' ') << "\"otickets\": " << summary->otickets;
-         os << ",\n" << std::string(indent * 3, ' ') << "\"ftickets\": " << summary->ftickets;
-         os << ",\n" << std::string(indent * 3, ' ') << "\"stickets\": " << summary->stickets;
+         out.append(",\n").indent(indent).append("\"tickets\": ").format("{}", summary->tickets);
+         out.append(",\n").indent(indent).append("\"override_tickets\": ").format("{}", summary->override_tickets);
+         out.append(",\n").indent(indent).append("\"jobshare\": ").append(json_share(summary->share));
+         out.append(",\n").indent(indent).append("\"otickets\": ").format("{}", summary->otickets);
+         out.append(",\n").indent(indent).append("\"ftickets\": ").format("{}", summary->ftickets);
+         out.append(",\n").indent(indent).append("\"stickets\": ").format("{}", summary->stickets);
       }
    }
    if ((parameter.group_opt_ & GROUP_NO_PETASK_GROUPS)) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"master\": "
-            << raw2quotedJSON(summary->master ? summary->master : "");
+      out.append(",\n").indent(indent).append("\"master\": ")
+         .append(raw2quotedJSON(summary->master ? summary->master : ""));
    }
-   os << ",\n" << std::string(indent * 3, ' ') << "\"slots\": " << summary->slots;
+   out.append(",\n").indent(indent).append("\"slots\": ").format("{}", summary->slots);
    if (summary->task_id && summary->is_array) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"tasks\": " << raw2quotedJSON(summary->task_id);
+      out.append(",\n").indent(indent).append("\"tasks\": ").append(raw2quotedJSON(summary->task_id));
    }
 
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_job_finished(std::ostream &os, u_int jid) {
+void ocs::QStatDefaultViewJSON::report_job_finished(OutputBuffer &out, u_int jid) {
    DENTER(TOP_LAYER);
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "}";
+   out.append("\n").indent(indent).append("}");
    DRETURN_VOID;
 }
 
 
-void ocs::QStatDefaultViewJSON::report_requested_pe(std::ostream &os, const char *pe_name, const char *pe_range) {
+void ocs::QStatDefaultViewJSON::report_requested_pe(OutputBuffer &out, const char *pe_name, const char *pe_range) {
    DENTER(TOP_LAYER);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"requested_pe\": {";
+   out.append(",\n").indent(indent).append("\"requested_pe\": {");
    indent++;
-   os << "\n" << std::string(indent * 3, ' ') << "\"pe_name\": " << raw2quotedJSON(pe_name ? pe_name : "");
-   os << ",\n" << std::string(indent * 3, ' ') << "\"pe_range\": " << raw2quotedJSON(pe_range ? pe_range : "");
+   out.append("\n").indent(indent).append("\"pe_name\": ").append(raw2quotedJSON(pe_name ? pe_name : ""));
+   out.append(",\n").indent(indent).append("\"pe_range\": ").append(raw2quotedJSON(pe_range ? pe_range : ""));
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "}";
+   out.append("\n").indent(indent).append("}");
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_granted_pe(std::ostream &os, const char *pe_name, const int pe_slots) {
+void ocs::QStatDefaultViewJSON::report_granted_pe(OutputBuffer &out, const char *pe_name, const int pe_slots) {
    DENTER(TOP_LAYER);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"granted_pe\": {";
+   out.append(",\n").indent(indent).append("\"granted_pe\": {");
    indent++;
-   os << "\n" << std::string(indent * 3, ' ') << "\"pe_name\": " << raw2quotedJSON(pe_name ? pe_name : "");
-   os << ",\n" << std::string(indent * 3, ' ') << "\"slots\": " << pe_slots;
+   out.append("\n").indent(indent).append("\"pe_name\": ").append(raw2quotedJSON(pe_name ? pe_name : ""));
+   out.append(",\n").indent(indent).append("\"slots\": ").format("{}", pe_slots);
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "}";
+   out.append("\n").indent(indent).append("}");
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_hard_requested_queues_started(std::ostream &os, const int scope) {
+void ocs::QStatDefaultViewJSON::report_hard_requested_queues_started(OutputBuffer &out, const int scope) {
    DENTER(TOP_LAYER);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"" << scope_to_string(scope) << "_hard_queue\": {";
+   out.append(",\n").indent(indent).append("\"").append(scope_to_string(scope)).append("_hard_queue\": {");
    indent++;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_hard_requested_queues_finished(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_hard_requested_queues_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "}";
+   out.append("\n").indent(indent).append("}");
    first_sub_object = true;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_hard_requested_queue(std::ostream &os, int scope, const char *name) {
+void ocs::QStatDefaultViewJSON::report_hard_requested_queue(OutputBuffer &out, int scope, const char *name) {
    DENTER(TOP_LAYER);
    if (first_sub_object) {
-      os << "\n";
+      out.append("\n");
       first_sub_object = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << raw2quotedJSON(name);
+   out.indent(indent).append(raw2quotedJSON(name));
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_soft_requested_queues_started(std::ostream &os, int scope) {
+void ocs::QStatDefaultViewJSON::report_soft_requested_queues_started(OutputBuffer &out, int scope) {
    DENTER(TOP_LAYER);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"" << scope_to_string(scope) << "_soft_queue\": {";
+   out.append(",\n").indent(indent).append("\"").append(scope_to_string(scope)).append("_soft_queue\": {");
    indent++;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_soft_requested_queues_finished(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_soft_requested_queues_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "}";
+   out.append("\n").indent(indent).append("}");
    first_sub_object = true;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_soft_requested_queue(std::ostream &os, int scope, const char *name) {
+void ocs::QStatDefaultViewJSON::report_soft_requested_queue(OutputBuffer &out, int scope, const char *name) {
    DENTER(TOP_LAYER);
    if (first_sub_object) {
-      os << "\n";
+      out.append("\n");
       first_sub_object = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << raw2quotedJSON(name);
+   out.indent(indent).append(raw2quotedJSON(name));
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_hard_resources_started(std::ostream &os, const int scope) {
+void ocs::QStatDefaultViewJSON::report_hard_resources_started(OutputBuffer &out, const int scope) {
    DENTER(TOP_LAYER);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"" << scope_to_string(scope) << "_hard_request\": [";
+   out.append(",\n").indent(indent).append("\"").append(scope_to_string(scope)).append("_hard_request\": [");
    indent++;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_hard_resources_finished(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_hard_resources_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    first_sub_object = true;
    DRETURN_VOID;
 }
 
 /** @brief Report one hard resource request
- * @param os stream to write to
+ * @param out buffer to write to
  * @param scope which request scope the request belongs to: global, master or slave
  * @param resource the complex entry the value belongs to
  * @param name the resource
@@ -564,90 +564,90 @@ void ocs::QStatDefaultViewJSON::report_hard_resources_finished(std::ostream &os)
  * @param uc the urgency contribution of the request
  * @return none
  */
-void ocs::QStatDefaultViewJSON::report_hard_resource(std::ostream &os, const int scope,
+void ocs::QStatDefaultViewJSON::report_hard_resource(OutputBuffer &out, const int scope,
                                                      const ocs::tom::ConstElement<ocs::tom::CE> resource,
                                                      const char *name, const char *value, const double uc) {
    DENTER(TOP_LAYER);
    if (first_sub_object) {
-      os << "\n";
+      out.append("\n");
       first_sub_object = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "{\n";
+   out.indent(indent).append("{\n");
    indent++;
-   os << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(name) << ",\n";
-   os << std::string(indent * 3, ' ') << "\"value\": ";
-   show_resource_as_JSON_type(os, resource);
-   os << ",\n";
-   os << std::string(indent * 3, ' ') << "\"utilization_contribution\": " << uc << "\n";
+   out.indent(indent).append("\"name\": ").append(raw2quotedJSON(name)).append(",\n");
+   out.indent(indent).append("\"value\": ");
+   show_resource_as_JSON_type(out, resource);
+   out.append(",\n");
+   out.indent(indent).append("\"utilization_contribution\": ").format("{:g}", uc).append("\n");
    indent--;
-   os << std::string(indent * 3, ' ') << "}";
+   out.indent(indent).append("}");
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_default_request_started(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_default_request_started(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"" << "default_hard_request\": [";
+   out.append(",\n").indent(indent).append("\"").append("default_hard_request\": [");
    indent++;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_default_request_finished(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_default_request_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    first_sub_object = true;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_default_request(std::ostream &os, const char *name, const char *value) {
+void ocs::QStatDefaultViewJSON::report_default_request(OutputBuffer &out, const char *name, const char *value) {
    DENTER(TOP_LAYER);
    if (first_sub_object) {
-      os << "\n";
+      out.append("\n");
       first_sub_object = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "{\n";
+   out.indent(indent).append("{\n");
    indent++;
-   os << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(name) << ",\n";
+   out.indent(indent).append("\"name\": ").append(raw2quotedJSON(name)).append(",\n");
    {
       // Emit the value unquoted only if it is a valid JSON number; otherwise
       // quote/escape it. A runtime strtod() sniff would accept inf/nan/hex etc.
       // and corrupt the JSON (CS-2365, CWE-74).
-      os << std::string(indent * 3, ' ') << "\"value\": ";
+      out.indent(indent).append("\"value\": ");
       if (is_JSON_number(value)) {
-         os << value;
+         out.append(value);
       } else {
-         os << raw2quotedJSON(value != nullptr ? value : "");
+         out.append(raw2quotedJSON(value != nullptr ? value : ""));
       }
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"is_default_request\": " << "true" << "\n";
+   out.indent(indent).append("\"is_default_request\": ").append("true").append("\n");
    indent--;
-   os << std::string(indent * 3, ' ') << "}";
+   out.indent(indent).append("}");
    DRETURN_VOID;
 }
 
 
-void ocs::QStatDefaultViewJSON::report_soft_resources_started(std::ostream &os, int scope) {
+void ocs::QStatDefaultViewJSON::report_soft_resources_started(OutputBuffer &out, int scope) {
    DENTER(TOP_LAYER);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"" << scope_to_string(scope) << "_soft_request\": [";
+   out.append(",\n").indent(indent).append("\"").append(scope_to_string(scope)).append("_soft_request\": [");
    indent++;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_soft_resources_finished(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_soft_resources_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    first_sub_object = true;
    DRETURN_VOID;
 }
 
 /** @brief Report one soft resource request
- * @param os stream to write to
+ * @param out buffer to write to
  * @param scope which request scope the request belongs to: global, master or slave
  * @param resource the complex entry the value belongs to
  * @param name the resource
@@ -655,204 +655,204 @@ void ocs::QStatDefaultViewJSON::report_soft_resources_finished(std::ostream &os)
  * @param uc the urgency contribution of the request
  * @return none
  */
-void ocs::QStatDefaultViewJSON::report_soft_resource(std::ostream &os, const int scope,
+void ocs::QStatDefaultViewJSON::report_soft_resource(OutputBuffer &out, const int scope,
                                                      const ocs::tom::ConstElement<ocs::tom::CE> resource,
                                                      const char *name, const char *value, const double uc) {
    DENTER(TOP_LAYER);
    if (first_sub_object) {
-      os << "\n";
+      out.append("\n");
       first_sub_object = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "{\n";
+   out.indent(indent).append("{\n");
    indent++;
-   os << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(name) << ",\n";
-   os << std::string(indent * 3, ' ') << "\"value\": ";
-   show_resource_as_JSON_type(os, resource);
-   os << ",\n";
-   os << std::string(indent * 3, ' ') << "\"utilization_contribution\": " << uc << "\n";
+   out.indent(indent).append("\"name\": ").append(raw2quotedJSON(name)).append(",\n");
+   out.indent(indent).append("\"value\": ");
+   show_resource_as_JSON_type(out, resource);
+   out.append(",\n");
+   out.indent(indent).append("\"utilization_contribution\": ").format("{:g}", uc).append("\n");
    indent--;
-   os << std::string(indent * 3, ' ') << "}";
+   out.indent(indent).append("}");
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_predecessors_requested_started(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_predecessors_requested_started(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"predecessors_requested\": [";
+   out.append(",\n").indent(indent).append("\"predecessors_requested\": [");
    indent++;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_predecessors_requested_finished(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_predecessors_requested_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    first_sub_object = true;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_predecessor_requested(std::ostream &os, const char *name) {
+void ocs::QStatDefaultViewJSON::report_predecessor_requested(OutputBuffer &out, const char *name) {
    DENTER(TOP_LAYER);
    if (first_sub_object) {
-      os << "\n";
+      out.append("\n");
       first_sub_object = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << raw2quotedJSON(name);
+   out.indent(indent).append(raw2quotedJSON(name));
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_binding_started(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_binding_started(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"requested_binding\": {";
+   out.append(",\n").indent(indent).append("\"requested_binding\": {");
    indent++;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_binding_finished(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_binding_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "}";
+   out.append("\n").indent(indent).append("}");
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_binding(std::ostream &os, const char *binding) {
+void ocs::QStatDefaultViewJSON::report_binding(OutputBuffer &out, const char *binding) {
    DENTER(TOP_LAYER);
    // not implemented because parameters are shown individually
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_binding_attribute(std::ostream &os, const char *name, const char *value) {
-   os << ",\n" << std::string(indent * 3, ' ') << "\"" << name << "\": " << raw2quotedJSON(value);
+void ocs::QStatDefaultViewJSON::report_binding_attribute(OutputBuffer &out, const char *name, const char *value) {
+   out.append(",\n").indent(indent).append("\"").append(name).append("\": ").append(raw2quotedJSON(value));
 }
 
-void ocs::QStatDefaultViewJSON::report_binding_attribute(std::ostream &os, const char *name, const uint32_t value) {
-   os << ",\n" << std::string(indent * 3, ' ') << "\"" << name << "\": " << value;
+void ocs::QStatDefaultViewJSON::report_binding_attribute(OutputBuffer &out, const char *name, const uint32_t value) {
+   out.append(",\n").indent(indent).append("\"").append(name).append("\": ").format("{}", value);
 }
 
 
-void ocs::QStatDefaultViewJSON::report_predecessors_started(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_predecessors_started(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"predecessors\": {";
+   out.append(",\n").indent(indent).append("\"predecessors\": {");
    indent++;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_predecessors_finished(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_predecessors_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "}";
+   out.append("\n").indent(indent).append("}");
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_predecessor(std::ostream &os, const uint32_t jid) {
+void ocs::QStatDefaultViewJSON::report_predecessor(OutputBuffer &out, const uint32_t jid) {
    DENTER(TOP_LAYER);
    if (first_sub_object) {
-      os << "\n";
+      out.append("\n");
       first_sub_object = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << jid;
+   out.indent(indent).format("{}", jid);
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_ad_predecessors_requested_started(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_ad_predecessors_requested_started(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"ad_predecessors_requested\": [";
+   out.append(",\n").indent(indent).append("\"ad_predecessors_requested\": [");
    indent++;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_ad_predecessors_requested_finished(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_ad_predecessors_requested_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    first_sub_object = true;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_ad_predecessor_requested(std::ostream &os, const char *name) {
+void ocs::QStatDefaultViewJSON::report_ad_predecessor_requested(OutputBuffer &out, const char *name) {
    DENTER(TOP_LAYER);
    if (first_sub_object) {
-      os << "\n";
+      out.append("\n");
       first_sub_object = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << raw2quotedJSON(name);
+   out.indent(indent).append(raw2quotedJSON(name));
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_ad_predecessors_started(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_ad_predecessors_started(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << ",\n" << std::string(indent * 3, ' ') << "\"ad_predecessors_requested\": [";
+   out.append(",\n").indent(indent).append("\"ad_predecessors_requested\": [");
    indent++;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_ad_predecessors_finished(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_ad_predecessors_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    first_sub_object = true;
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_ad_predecessor(std::ostream &os, uint32_t jid) {
+void ocs::QStatDefaultViewJSON::report_ad_predecessor(OutputBuffer &out, uint32_t jid) {
    DENTER(TOP_LAYER);
    if (first_sub_object) {
-      os << "\n";
+      out.append("\n");
       first_sub_object = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << jid;
+   out.indent(indent).format("{}", jid);
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_sub_tasks_started(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_sub_tasks_started(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
-void ocs::QStatDefaultViewJSON::report_sub_tasks_finished(std::ostream &os) {
+void ocs::QStatDefaultViewJSON::report_sub_tasks_finished(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 /** @brief Add the columns of a sub task to the job row being written
- * @param os stream to write to
+ * @param out buffer to write to
  * @param summary the values of the task's columns
  * @return none
  */
-void ocs::QStatDefaultViewJSON::report_sub_task(std::ostream &os, task_summary_t *summary) {
+void ocs::QStatDefaultViewJSON::report_sub_task(OutputBuffer &out, task_summary_t *summary) {
    DENTER(TOP_LAYER);
    if (summary->task_id) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"task_id\": " << raw2quotedJSON(summary->task_id);
+      out.append(",\n").indent(indent).append("\"task_id\": ").append(raw2quotedJSON(summary->task_id));
    }
    if (summary->state) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"task_state\": " << raw2quotedJSON(summary->state);
+      out.append(",\n").indent(indent).append("\"task_state\": ").append(raw2quotedJSON(summary->state));
    }
    if (summary->has_cpu_usage) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"cpu_usage\": " << summary->cpu_usage;
+      out.append(",\n").indent(indent).append("\"cpu_usage\": ").format("{:g}", summary->cpu_usage);
    }
    if (summary->has_mem_usage) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"mem_usage\": " << summary->mem_usage;
+      out.append(",\n").indent(indent).append("\"mem_usage\": ").format("{:g}", summary->mem_usage);
    }
    if (summary->has_io_usage) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"io_usage\": " << summary->io_usage;
+      out.append(",\n").indent(indent).append("\"io_usage\": ").format("{:g}", summary->io_usage);
    }
    if (summary->has_exit_status) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"stat\": " << summary->exit_status;
+      out.append(",\n").indent(indent).append("\"stat\": ").format("{}", summary->exit_status);
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QStatDefaultViewJSON::report_additional_info(std::ostream &os, job_additional_info_t name, const char *value) {
+ocs::QStatDefaultViewJSON::report_additional_info(OutputBuffer &out, job_additional_info_t name, const char *value) {
    DENTER(TOP_LAYER);
    // no need to show this again.
    DRETURN_VOID;
