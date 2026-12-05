@@ -355,8 +355,8 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
    const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
    const auto master_project_list = ocs::DataStore::master_list<SGE_TYPE_PROJECT>();
    const auto master_rqs_list = ocs::DataStore::master_list<SGE_TYPE_RQS>();
-   lret = ocs::CategoryQmaster::attach_job(job, master_userset_list, master_project_list, master_rqs_list,
-                                           true, packet->gdi_session);
+   const bool attached = ocs::CategoryQmaster::attach_job(job, master_userset_list, master_project_list,
+                                                          master_rqs_list, true, packet->gdi_session);
 
    // link the job to its predecessors once; this also drops predecessors that have already ended
    // from its predecessor list, before the job is spooled and sent to the event clients
@@ -369,6 +369,10 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
                         job, nullptr, nullptr, true, true, packet->gdi_session)) {
       job_suc_pre_remove(job, true, packet->gdi_session);
       job_suc_pre_ad_remove(job, true, packet->gdi_session);
+      // CS-3216: the job does not enter the job list, so it must not keep its category alive
+      if (attached) {
+         ocs::CategoryQmaster::detach_job(job, true, packet->gdi_session);
+      }
       spool_transaction(&spool_answer_list, spool_get_default_context(), STC_rollback);
       answer_list_output(&spool_answer_list);
       ERROR(MSG_JOB_NOWRITE_U, job.get<JB_job_number>());
@@ -1426,35 +1430,21 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
             DRETURN(STATUS_EDISK);
          }
 
-         // if the job changed then check if also the category changed and trigger required events
+         // if the job changed then check if also the category changed. The category string is built before the
+         // job is written, because building it sorts the queue and resource request lists of the job
+         bool category_changed = false;
          if ((trigger & (PRIO_EVENT | MOD_EVENT)) > 0) {
-            // build the category string
-            const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
-            const auto master_project_list = ocs::DataStore::master_list<SGE_TYPE_PROJECT>();
-            const auto master_rqs_list = ocs::DataStore::master_list<SGE_TYPE_RQS>();
             dstring category_str = DSTRING_INIT;
-            ocs::Category::build_string(&category_str, new_job, master_userset_list, master_project_list,
-                                        master_rqs_list);
+            ocs::Category::build_string(&category_str, new_job, ocs::DataStore::master_list<SGE_TYPE_USERSET>(),
+                                        ocs::DataStore::master_list<SGE_TYPE_PROJECT>(),
+                                        ocs::DataStore::master_list<SGE_TYPE_RQS>());
             const char *cat_str = sge_dstring_get_string(&category_str);
 
-            // check if the category string changed
-            uint32_t old_category_id = new_job.get<JB_category_id>();
+            // CS-3149: a job whose category does not exist is not detached but only attached anew, instead of
+            // reading the string of an empty handle
             const auto old_category =
-               ocs::DataStore::master_list_rw<SGE_TYPE_CATEGORY>().find_first<CT_id>(old_category_id);
-
-            // check if the category string changed and trigger corresponding events. CS-3149: a job whose
-            // category does not exist is not detached but only attached anew, instead of reading the string
-            // of an empty handle
-            if (!old_category || sge_strnullcmp(old_category.get<CT_str>(), cat_str) != 0) {
-               // remove the job from the category
-               ocs::CategoryQmaster::detach_job_if_categorized(new_job, true, packet->gdi_session);
-
-               // add the job to the new category
-               ocs::CategoryQmaster::attach_job(new_job, master_userset_list, master_project_list, master_rqs_list,
-                                                true, packet->gdi_session);
-               trigger |= MOD_EVENT;
-            }
-
+               ocs::DataStore::master_list<SGE_TYPE_CATEGORY>().find_first<CT_id>(new_job.get<JB_category_id>());
+            category_changed = !old_category || sge_strnullcmp(old_category.get<CT_str>(), cat_str) != 0;
             sge_dstring_free(&category_str);
          }
 
@@ -1475,6 +1465,16 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
             DRETURN(STATUS_EDISK);
          }
          sge_dstring_free(&buffer);
+
+         // CS-3216: the category list is shared, so the job moves to its new category only once the modification
+         // is written; a failed write must leave the list untouched (the category id is not spooled)
+         if (category_changed) {
+            ocs::CategoryQmaster::detach_job_if_categorized(new_job, true, packet->gdi_session);
+            ocs::CategoryQmaster::attach_job(new_job, ocs::DataStore::master_list<SGE_TYPE_USERSET>(),
+                                             ocs::DataStore::master_list<SGE_TYPE_PROJECT>(),
+                                             ocs::DataStore::master_list<SGE_TYPE_RQS>(), true, packet->gdi_session);
+            trigger |= MOD_EVENT;
+         }
 
          /* all elems in tmp_alp need to be appended to alpp */
          if (!*alpp) {

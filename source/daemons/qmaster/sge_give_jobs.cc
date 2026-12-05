@@ -815,6 +815,8 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
          ERROR(MSG_JOB_UNKNOWNGDIL4TJ_UU, jobid, jataskid);
          job_suc_pre_remove(jep, true, ocs::SessionManager::GDI_SESSION_NONE);
          job_suc_pre_ad_remove(jep, true, ocs::SessionManager::GDI_SESSION_NONE);
+         // CS-3216: a job leaving the job list must not keep its category alive
+         ocs::CategoryQmaster::detach_job_if_categorized(jep, true, ocs::SessionManager::GDI_SESSION_NONE);
          master_job_list.erase<JB_job_number>(jobid);
          // the master job list is freed when its last job goes, as the free erase() did
          if (master_job_list.empty()) {
