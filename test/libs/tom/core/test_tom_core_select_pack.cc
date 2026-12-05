@@ -33,11 +33,18 @@
  * are the safety net for changing the pack format.
  */
 
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <pthread.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 /** @brief Make this translation unit the one that defines the descriptors
  *
@@ -51,6 +58,7 @@
 #include "tom/detail/ocs_Hash.h"
 #include "tom/detail/ocs_ListP.h"
 #include "tom/detail/ocs_WhatP.h"
+#include "tom/detail/ocs_WhereP.h"
 #include "tom/ocs_Descr.h"
 #include "tom/ocs_ElementCore.h"
 #include "tom/ocs_ListCore.h"
@@ -124,6 +132,27 @@ NAMEEND
 
 #define SP_Size sizeof(SP_Name) / sizeof(char *)   ///< number of fields of SP_Type
 #define SPS_Size sizeof(SPS_Name) / sizeof(char *) ///< number of fields of SPS_Type
+
+/** @brief A recursive type: its sublist and its sub-object are of the type itself, as the share tree is (CS-3360) */
+enum {
+   NEST_name = 101, ///< a string
+   NEST_sub,        ///< a sublist of NEST_Type
+   NEST_obj         ///< a sub-object of NEST_Type
+};
+
+LISTDEF(NEST_Type)
+   SGE_STRING(NEST_name, MT_DEFAULT)
+   SGE_LIST(NEST_sub, NEST_Type, MT_DEFAULT)
+   SGE_OBJECT(NEST_obj, NEST_Type, MT_DEFAULT)
+LISTEND(NEST_Type)
+
+NAMEDEF(NEST_Name)
+   NAME("NEST_name")
+   NAME("NEST_sub")
+   NAME("NEST_obj")
+NAMEEND
+
+#define NEST_Size sizeof(NEST_Name) / sizeof(char *) ///< number of fields of NEST_Type
 
 /// number of elements of the source list
 static constexpr int SOURCE_SIZE = 6;
@@ -1012,6 +1041,269 @@ static void test_forged_what_structure() {
          ocs::tom::what_fits_deep(foreign.get(), SPS_Type));
 }
 
+/**
+ * @brief Run a callable on a thread with a stack of a given size and measure how much of the stack it used
+ *
+ * The stack is painted with a pattern before the thread starts; when the callable returns, the thread looks for
+ * the lowest byte that changed, before glibc gives the unused part of the stack back at the thread's exit. A page
+ * below the stack is made inaccessible, so a callable that needs more than @p stack_size crashes the test instead
+ * of writing over other memory.
+ *
+ * @param work the callable; an exception it throws is caught and counts as a failure
+ * @param stack_size the size of the stack, a multiple of the page size
+ * @return the number of bytes of the stack the thread used, the thread's own data at the top included, or 0 if
+ *         the thread could not be run or @p work threw
+ */
+static std::size_t stack_used_by(const std::function<void()> &work, const std::size_t stack_size) {
+   constexpr unsigned char paint = 0xA5;
+   const auto page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+   void *mapping = mmap(nullptr, stack_size + page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+   if (mapping == MAP_FAILED) {
+      return 0;
+   }
+   auto *guard = static_cast<unsigned char *>(mapping);
+   unsigned char *stack = guard + page;
+   std::memset(stack, paint, stack_size);
+   if (mprotect(guard, page, PROT_NONE) != 0) {
+      munmap(mapping, stack_size + page);
+      return 0;
+   }
+
+   struct Job {
+      const std::function<void()> *work;
+      const unsigned char *stack;
+      std::size_t size;
+      std::size_t used;
+   } job{&work, stack, stack_size, 0};
+
+   pthread_attr_t attr;
+   pthread_attr_init(&attr);
+   pthread_attr_setstack(&attr, stack, stack_size);
+   pthread_t thread;
+   const int created = pthread_create(&thread, &attr, [](void *arg) -> void * {
+      auto *j = static_cast<Job *>(arg);
+      try {
+         (*j->work)();
+      } catch (...) {
+         return nullptr;
+      }
+      std::size_t untouched = 0;
+      while (untouched < j->size && j->stack[untouched] == paint) {
+         untouched++;
+      }
+      j->used = j->size - untouched;
+      return nullptr;
+   }, &job);
+   pthread_attr_destroy(&attr);
+   if (created == 0) {
+      pthread_join(thread, nullptr);
+   }
+   munmap(mapping, stack_size + page);
+   return job.used;
+}
+
+/**
+ * @brief The packed bytes of the condition SP_group == 1, without the header of the buffer
+ * @return the bytes
+ */
+static std::string leaf_where_bytes() {
+   ocs::tom::PackBuffer pb(false, 64);
+   const std::size_t header = pb.size();
+   const ocs::tom::RawWherePtr leaf = group_is(ocs::tom::CompareOp::Equal, 1);
+   ocs::tom::pack_where(&pb.raw(), leaf.get());
+   return {pb.data() + header, pb.size() - header};
+}
+
+/**
+ * @brief Write the condition `where |= SP_group == 1` collects over @p terms terms, without recursing
+ *
+ * `|=` chains to the left: the first operand of every OR is the condition collected so far, so the bytes are
+ * the heads of the ORs, then the first term and the second operand of every OR.
+ *
+ * @param pb the buffer
+ * @param terms the number of terms, at least 1; the chain nests @p terms - 1 ORs
+ * @param leaf the packed bytes of one term
+ */
+static void put_or_chain(sge_pack_buffer &pb, const int terms, const std::string &leaf) {
+   for (int i = 1; i < terms; i++) {
+      ocs::tom::put_uint32(&pb, 1);
+      ocs::tom::put_uint32(&pb, OR);
+   }
+   for (int i = 0; i < terms; i++) {
+      ocs::tom::put_buf(&pb, leaf.data(), static_cast<std::uint32_t>(leaf.size()));
+   }
+}
+
+/**
+ * @brief Unpack a condition written by a callable
+ * @tparam F a callable taking the `sge_pack_buffer &` to write into
+ * @param fill writes the wire form of the condition
+ * @param[out] out receives the condition, empty if unpack_where() rejected it
+ * @return the code of the PackException unpack_where() threw, PACK_SUCCESS if it read the condition, -1 if
+ *         writing the bytes failed
+ */
+template <typename F>
+static int unpack_forged_where(F &&fill, ocs::tom::RawWherePtr &out) {
+   out.reset();
+   try {
+      ocs::tom::PackBuffer pb(false, 1024);
+      fill(pb.raw());
+      ocs::tom::PackBuffer in = ocs::tom::PackBuffer::reading(pb.data(), pb.size(), false);
+      try {
+         out = ocs::tom::RawWherePtr(ocs::tom::unpack_where(&in.raw()));
+      } catch (const ocs::tom::PackException &e) {
+         return e.code();
+      }
+   } catch (const ocs::tom::PackException &) {
+      return -1;
+   }
+   return PACK_SUCCESS;
+}
+
+/**
+ * @brief A list nesting @p levels lists, each holding one element whose sublist is the next one
+ * @param levels the number of lists, at least 1
+ * @return the owner of the outermost list
+ */
+static ocs::tom::RawListPtr make_nested_lists(const int levels) {
+   ocs::tom::RawListPtr inner;
+   for (int i = 0; i < levels; i++) {
+      auto lp = ocs::tom::RawListPtr::create(NEST_Type, ocs::tom::Hashing::Off, "nested");
+      ocs::tom::ListData *raw = lp.get();
+      const ocs::tom::RawElement ep = ocs::tom::add_elem_str(raw, NEST_name, "n", NEST_Type);
+      if (inner) {
+         ep.set(NEST_sub, std::move(inner));
+      }
+      inner = std::move(lp);
+   }
+   return inner;
+}
+
+/**
+ * @brief A list of one element that nests @p objects sub-objects, each the sub-object of the one before
+ * @param objects the number of sub-objects
+ * @return the owner of the list
+ */
+static ocs::tom::RawListPtr make_nested_objects(const int objects) {
+   ocs::tom::RawElementPtr inner;
+   for (int i = 0; i < objects; i++) {
+      auto obj = ocs::tom::RawElementPtr::create(NEST_Type);
+      obj->set(NEST_name, static_cast<const char *>("o"));
+      if (inner) {
+         obj->set(NEST_obj, std::move(inner));
+      }
+      inner = std::move(obj);
+   }
+   auto lp = ocs::tom::RawListPtr::create(NEST_Type, ocs::tom::Hashing::Off, "objects");
+   ocs::tom::ListData *raw = lp.get();
+   const ocs::tom::RawElement ep = ocs::tom::add_elem_str(raw, NEST_name, "n", NEST_Type);
+   if (inner) {
+      ep.set(NEST_obj, std::move(inner));
+   }
+   return lp;
+}
+
+/**
+ * @brief Conditions, lists and sub-objects nested too deeply are rejected, the limits fit a small stack (CS-3360)
+ *
+ * unpack_where(), unpack_list() and unpack_object() recurse once per level. The limits are 10000 levels of
+ * conditions - a `|=` chain over 10000 job ids - and 1000 levels of lists and sub-objects. A forged buffer nested
+ * deeper exhausted the stack of the receiving qmaster thread. The scenario also measures what one level of each
+ * costs on the stack, and checks that the deepest accepted buffer is read, evaluated and freed on a thread stack of
+ * 2 MiB, a quarter of the usual default. Measured in December 2026: 80 bytes per condition level and 380 bytes per
+ * list level in the debug build, 145 and 880 bytes under ASAN.
+ */
+static void test_nesting_limits() {
+   const std::string leaf = leaf_where_bytes();
+   ocs::tom::RawWherePtr where;
+
+   // 10000 terms nest 9999 ORs, the deepest term lies 9999 levels below the outermost OR
+   const bool chain_ok = unpack_forged_where([&leaf](sge_pack_buffer &pb) { put_or_chain(pb, 10000, leaf); },
+                                             where) == PACK_SUCCESS && where;
+   auto element = ocs::tom::RawElementPtr::create(SP_Type);
+   element->set(SP_group, static_cast<std::uint32_t>(1));
+   const bool chain_matches = chain_ok && ocs::tom::compare(element.get(), where.get());
+   const bool longer_rejected =
+      unpack_forged_where([&leaf](sge_pack_buffer &pb) { put_or_chain(pb, 10001, leaf); }, where) == PACK_FORMAT;
+   const bool very_long_rejected =
+      unpack_forged_where([&leaf](sge_pack_buffer &pb) { put_or_chain(pb, 200000, leaf); }, where) == PACK_FORMAT;
+   CHECK(46, "a condition of 10000 or'ed terms is read and evaluated, 10001 and 200000 terms are rejected",
+         chain_ok && chain_matches && longer_rejected && very_long_rejected);
+
+   // the same limit holds for other operators, here a chain of negations
+   const bool negated_rejected = unpack_forged_where([&leaf](sge_pack_buffer &pb) {
+      for (int i = 0; i < 10000; i++) {
+         ocs::tom::put_uint32(&pb, 1);
+         ocs::tom::put_uint32(&pb, NEG);
+      }
+      ocs::tom::put_buf(&pb, leaf.data(), static_cast<std::uint32_t>(leaf.size()));
+   }, where) == PACK_FORMAT;
+   CHECK(47, "a condition of 10000 nested negations is rejected", negated_rejected);
+
+   ocs::tom::RawListPtr list;
+   const auto lists_1000 = make_nested_lists(1000);
+   const auto lists_1001 = make_nested_lists(1001);
+   const bool lists_ok = pack_unpack_list(lists_1000.get(), list) == PACK_SUCCESS && list;
+   const bool lists_rejected = pack_unpack_list(lists_1001.get(), list) == PACK_FORMAT;
+   CHECK(48, "lists nested 1000 levels deep are read, 1001 levels are rejected", lists_ok && lists_rejected);
+
+   // the list counts as one level
+   const auto objects_999 = make_nested_objects(999);
+   const auto objects_1000 = make_nested_objects(1000);
+   const bool objects_ok = pack_unpack_list(objects_999.get(), list) == PACK_SUCCESS && list;
+   const bool objects_rejected = pack_unpack_list(objects_1000.get(), list) == PACK_FORMAT;
+   CHECK(49, "a list with 999 nested sub-objects is read, one with 1000 is rejected", objects_ok && objects_rejected);
+   list.reset();
+
+   // stack cost per level: read, evaluate and free the condition, read and free the lists, on a 2 MiB stack
+   constexpr std::size_t stack_size = 2 * 1024 * 1024;
+   const auto where_work = [&leaf, &element](const int terms) {
+      return [&leaf, &element, terms]() {
+         ocs::tom::PackBuffer pb(false, 1024);
+         put_or_chain(pb.raw(), terms, leaf);
+         ocs::tom::PackBuffer in = ocs::tom::PackBuffer::reading(pb.data(), pb.size(), false);
+         const ocs::tom::RawWherePtr cp(ocs::tom::unpack_where(&in.raw()));
+         if (!ocs::tom::compare(element.get(), cp.get())) {
+            throw std::runtime_error("the condition does not match");
+         }
+      };
+   };
+   const std::size_t where_small = stack_used_by(where_work(2), stack_size);
+   const std::size_t where_deep = stack_used_by(where_work(10000), stack_size);
+
+   std::string packed_lists;
+   {
+      ocs::tom::PackBuffer pb(false, 1024);
+      ocs::tom::pack_list(&pb.raw(), lists_1000.get(), nullptr, 0);
+      packed_lists.assign(pb.data(), pb.size());
+   }
+   std::string packed_one;
+   {
+      const auto one = make_nested_lists(1);
+      ocs::tom::PackBuffer pb(false, 1024);
+      ocs::tom::pack_list(&pb.raw(), one.get(), nullptr, 0);
+      packed_one.assign(pb.data(), pb.size());
+   }
+   const auto list_work = [](const std::string &bytes) {
+      return [&bytes]() {
+         ocs::tom::PackBuffer in = ocs::tom::PackBuffer::reading(bytes.data(), bytes.size(), false);
+         const ocs::tom::RawListPtr lp(ocs::tom::unpack_list(&in.raw(), 0));
+         if (!lp) {
+            throw std::runtime_error("no list");
+         }
+      };
+   };
+   const std::size_t list_small = stack_used_by(list_work(packed_one), stack_size);
+   const std::size_t list_deep = stack_used_by(list_work(packed_lists), stack_size);
+
+   printf("stack used: condition of 2 terms %zu bytes, of 10000 terms %zu bytes (%zu bytes per level); "
+          "1 list %zu bytes, 1000 nested lists %zu bytes (%zu bytes per level)\n",
+          where_small, where_deep, where_deep > where_small ? (where_deep - where_small) / 9998 : 0, list_small,
+          list_deep, list_deep > list_small ? (list_deep - list_small) / 999 : 0);
+   CHECK(50, "the deepest accepted condition and lists are read, evaluated and freed on a stack of 2 MiB",
+         where_small > 0 && where_deep > where_small && list_small > 0 && list_deep > list_small);
+}
+
 // ---------------------------------------------------------------------------
 
 /**
@@ -1022,7 +1314,9 @@ static void test_forged_what_structure() {
  */
 int main(int argc, char *argv[]) {
    // the lists here are short; the tables built on them by a lookup are what is tested
-   ocs::module_test::install_test_model({{"SP", SP_Type, SP_Name, SP_Size}, {"SPS", SPS_Type, SPS_Name, SPS_Size}});
+   ocs::module_test::install_test_model({{"SP", SP_Type, SP_Name, SP_Size},
+                                         {"SPS", SPS_Type, SPS_Name, SPS_Size},
+                                         {"NEST", NEST_Type, NEST_Name, NEST_Size}});
    ocs::tom::detail::hash_set_min_elems(0);
 
    return ocs::module_test::run(argc, argv, {
@@ -1108,5 +1402,18 @@ int main(int argc, char *argv[]) {
        "the 32 levels are read; the unknown field and the foreign field do not fit the outer type, the foreign "
        "field fits its own",
        {{"CLN-03", "partly"}}, {40, 41, 45, 42, 43, 44}, test_forged_what_structure},
+      {"SELPACK-12", "conditions, lists and sub-objects nested too deeply (CS-3360)",
+       "unpack_where() rejects a condition nested deeper than 10000 levels, unpack_list() and unpack_object() "
+       "reject lists and sub-objects nested deeper than 1000 levels, and the deepest accepted buffers fit a "
+       "thread stack of 2 MiB",
+       {"unpack or-chains of 10000, 10001 and 200000 terms and evaluate the first",
+        "unpack a chain of 10000 negations", "pack and unpack lists nested 1000 and 1001 levels deep",
+        "pack and unpack a list with 999 and 1000 nested sub-objects",
+        "read, evaluate and free the deepest accepted condition and lists on a 2 MiB stack and print the stack "
+        "used per level"},
+       "10000 terms are read and the element matches, the longer chains and the negations are rejected with "
+       "PACK_FORMAT; 1000 lists and 999 sub-objects are read, one level more is rejected; the threads on the "
+       "small stack finish",
+       {{"CLN-03", "partly"}}, {46, 47, 48, 49, 50}, test_nesting_limits},
    });
 }

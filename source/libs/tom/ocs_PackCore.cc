@@ -555,6 +555,38 @@ namespace ocs::tom {
       constexpr int MaxWhatDepth = 32;
 
       /**
+       * @brief The deepest nesting of conditions a buffer may hold (CS-3360)
+       *
+       * A condition nests one level per operator. The conditions built in the
+       * code are chains: collecting with `|=` or `&=` adds one level per term,
+       * so a request naming n jobs or hosts nests about n levels (qstat -j adds
+       * one more for the owner), and one naming 10000 or more is rejected with a
+       * format error. The limit keeps a
+       * forged buffer from recursing until the stack of the receiving thread is
+       * exhausted. Reading, evaluating and freeing a condition costs about 80
+       * bytes of stack per level in a debug build and 145 bytes under ASAN, so
+       * 10000 levels take at most 1.5 MiB of the usual 8 MiB thread stack
+       * (measured by SELPACK-12 of test_tom_core_select_pack).
+       */
+      constexpr int MaxWhereDepth = 10000;
+
+      /**
+       * @brief The deepest nesting of lists and sub-objects a buffer may hold (CS-3360)
+       *
+       * A list or sub-object nests one level per list or object field of the
+       * type it belongs to. The object types nest a few levels; only the share
+       * tree (STN_children) is recursive, one level per node of a path from the
+       * root. The limit keeps a forged buffer from recursing until the stack of
+       * the receiving thread is exhausted. Reading a list level costs about 380
+       * bytes of stack in a debug build and 880 bytes under ASAN, so 1000 levels
+       * take less than 1 MiB (measured by SELPACK-12 of test_tom_core_select_pack).
+       */
+      constexpr int MaxListDepth = 1000;
+
+      /// the nesting of lists and sub-objects the calling thread is unpacking, see ListNesting
+      thread_local int list_depth = 0;
+
+      /**
        * @brief Time a pack or unpack operation for the profiling of SGE_PROF_PACKING, also when it throws
        */
       class PackingProfile {
@@ -580,6 +612,36 @@ namespace ocs::tom {
       [[noreturn, gnu::cold]] void format_error(const char *what) {
          fail(PACK_FORMAT, what);
       }
+
+      /**
+       * @brief Count one level of nested lists and sub-objects while it is unpacked (CS-3360)
+       *
+       * unpack_list() and unpack_object() reach each other through the values
+       * of an element; the guard bounds that recursion without passing a depth
+       * through every function on the way. The counter is per thread, so
+       * buffers unpacked in other threads do not count.
+       */
+      class ListNesting {
+      public:
+         /**
+          * @brief Enter one more level
+          * @throw PackException with PACK_FORMAT if the nesting would exceed MaxListDepth
+          */
+         ListNesting() {
+            if (list_depth >= MaxListDepth) {
+               format_error("unpacking lists or objects nested too deeply");
+            }
+            ++list_depth;
+         }
+
+         /** @brief Leave the level again, also when unpacking it threw */
+         ~ListNesting() {
+            --list_depth;
+         }
+
+         ListNesting(const ListNesting &) = delete;
+         ListNesting &operator=(const ListNesting &) = delete;
+      };
 
       /**
        * @brief Fail for lack of memory
@@ -1274,18 +1336,20 @@ namespace ocs::tom {
        * @param pb the buffer
        * @param flags read only the fields whose flags match, 0 for all
        * @return the sub-object, owned by the caller, or nullptr for one that was null
-       * @throw PackException with PACK_FORMAT, PACK_ENOMEM
+       * @throw PackException with PACK_FORMAT, also for lists and sub-objects nested deeper than MaxListDepth,
+       *        PACK_ENOMEM
        */
       ocs::tom::ElementData *unpack_object(sge_pack_buffer *pb, const int flags) {
          if (get_uint32(pb) == 0) {
             return nullptr;
          }
+         const ListNesting nesting;
          std::uint32_t wire_n = 0;
          OwnedDescr descr(unpack_descr(pb, flags, &wire_n, nullptr));
          ocs::tom::ElementData *ep = unpack_elem_n(pb, descr.get(), wire_n, flags);
          // the sub-object takes over the reference on the descriptor it borrowed while being unpacked
          if (ep->descr == descr.get()) {
-            static_cast<void>(descr.release());
+            [[maybe_unused]] const ocs::tom::FieldDescr *kept = descr.release();
          }
          elem_set_object(ep);
          return ep;
@@ -1445,6 +1509,7 @@ namespace ocs::tom {
       if (get_uint32(pb) == 0) {
          return nullptr;
       }
+      const ListNesting nesting;
       TOM_STATS_CODE(const std::uint64_t stats_start = ocs::tom::stats::now_ns();)
 
       OwnedList lp(ocs::uti::create<ocs::tom::ListData>());
@@ -1467,7 +1532,7 @@ namespace ocs::tom {
       while (get_uint32(pb) != 0) {
          PartialElem ep(unpack_elem_n(pb, lp->descr, wire_n, flags));
          append_elem(lp.get(), ep.get());
-         static_cast<void>(ep.release());
+         [[maybe_unused]] const ocs::tom::ElementData *appended = ep.release();
       }
 
       TOM_STATS_CODE(const std::uint64_t stats_end = ocs::tom::stats::now_ns();
@@ -1759,49 +1824,70 @@ namespace ocs::tom {
       }
    }
 
+   namespace {
+      /**
+       * @brief Read a condition that is nested @p depth levels deep
+       *
+       * unpack_where() for the outermost condition, itself for the operands of
+       * a logical operator and the condition on a sublist.
+       *
+       * @param pb the buffer
+       * @param depth the nesting level of this condition, 0 for the outermost one
+       * @return the condition, owned by the caller, or nullptr for a condition that was null
+       * @throw PackException with PACK_FORMAT for bytes that are cut off, an unknown operator or a nesting deeper
+       *        than MaxWhereDepth, PACK_ENOMEM
+       */
+      ocs::tom::WhereData *unpack_where_nested(sge_pack_buffer *pb, const int depth) {
+         if (depth >= MaxWhereDepth) {
+            format_error("unpacking a condition nested too deeply");
+         }
+
+         // a condition that was null
+         if (get_uint32(pb) == 0) {
+            return nullptr;
+         }
+         OwnedWhere cp(ocs::uti::create<ocs::tom::WhereData>());
+         cp->op = static_cast<int>(get_uint32(pb));
+         switch (cp->op) {
+            case EQUAL:
+            case NOT_EQUAL:
+            case LOWER_EQUAL:
+            case LOWER:
+            case GREATER_EQUAL:
+            case GREATER:
+            case BITMASK:
+            case STRCASECMP:
+            case PATTERNCMP:
+            case SUBSCOPE:
+            case HOSTNAMECMP:
+               cp->operand.cmp.pos = static_cast<int>(get_uint32(pb));
+               cp->operand.cmp.mt = static_cast<int>(get_uint32(pb));
+               cp->operand.cmp.nm = static_cast<int>(get_uint32(pb));
+               if (mt_get_type(cp->operand.cmp.mt) != MT_LIST) {
+                  unpack_value(pb, &(cp->operand.cmp.val), mt_get_type(cp->operand.cmp.mt), 0);
+               } else {
+                  cp->operand.cmp.val.cp = unpack_where_nested(pb, depth + 1);
+               }
+               break;
+            case NEG:
+               cp->operand.log.first = unpack_where_nested(pb, depth + 1);
+               break;
+            case AND:
+            case OR:
+               cp->operand.log.first = unpack_where_nested(pb, depth + 1);
+               cp->operand.log.second = unpack_where_nested(pb, depth + 1);
+               break;
+            default:
+               fail(PACK_FORMAT, "unpacking a condition with an unknown operator");
+         }
+         return cp.release();
+      }
+   } // namespace
+
    ocs::tom::WhereData *unpack_where(sge_pack_buffer *pb) {
       need_buffer(pb, "unpacking a condition");
       PackingProfile profile;
-
-      // a condition that was null
-      if (get_uint32(pb) == 0) {
-         return nullptr;
-      }
-      OwnedWhere cp(ocs::uti::create<ocs::tom::WhereData>());
-      cp->op = static_cast<int>(get_uint32(pb));
-      switch (cp->op) {
-         case EQUAL:
-         case NOT_EQUAL:
-         case LOWER_EQUAL:
-         case LOWER:
-         case GREATER_EQUAL:
-         case GREATER:
-         case BITMASK:
-         case STRCASECMP:
-         case PATTERNCMP:
-         case SUBSCOPE:
-         case HOSTNAMECMP:
-            cp->operand.cmp.pos = static_cast<int>(get_uint32(pb));
-            cp->operand.cmp.mt = static_cast<int>(get_uint32(pb));
-            cp->operand.cmp.nm = static_cast<int>(get_uint32(pb));
-            if (mt_get_type(cp->operand.cmp.mt) != MT_LIST) {
-               unpack_value(pb, &(cp->operand.cmp.val), mt_get_type(cp->operand.cmp.mt), 0);
-            } else {
-               cp->operand.cmp.val.cp = unpack_where(pb);
-            }
-            break;
-         case NEG:
-            cp->operand.log.first = unpack_where(pb);
-            break;
-         case AND:
-         case OR:
-            cp->operand.log.first = unpack_where(pb);
-            cp->operand.log.second = unpack_where(pb);
-            break;
-         default:
-            fail(PACK_FORMAT, "unpacking a condition with an unknown operator");
-      }
-      return cp.release();
+      return unpack_where_nested(pb, 0);
    }
 
    std::string bytes_to_hex(const char *bytes, const int size) {

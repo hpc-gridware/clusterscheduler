@@ -299,7 +299,8 @@ namespace ocs::tom {
     * @param pb the buffer
     * @param flags read only the fields whose flags match, 0 for all
     * @return the list, owned by the caller, or nullptr for a list that was null
-    * @throw PackException with PACK_FORMAT for bytes that are cut off or no list, PACK_ENOMEM
+    * @throw PackException with PACK_FORMAT for bytes that are cut off, no list or lists and sub-objects nested
+    *        deeper than 1000 levels (CS-3360), PACK_ENOMEM
     */
    ocs::tom::ListData *unpack_list(sge_pack_buffer *pb, int flags);
 
@@ -365,7 +366,8 @@ namespace ocs::tom {
     * @brief Read a condition, as tom_unpack_cond() did
     * @param pb the buffer
     * @return the condition, owned by the caller, or nullptr for a condition that was null
-    * @throw PackException with PACK_FORMAT for bytes that are cut off or an unknown operator, PACK_ENOMEM
+    * @throw PackException with PACK_FORMAT for bytes that are cut off, an unknown operator or a condition nested
+    *        deeper than 10000 levels (CS-3360), PACK_ENOMEM
     */
    ocs::tom::WhereData *unpack_where(sge_pack_buffer *pb);
 
