@@ -39,7 +39,6 @@
 #include <cstring>
 #include <cstdlib>
 #include <cerrno>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -215,16 +214,16 @@ int main(int argc, const char **argv) {
       // the fields the job view reads (see qalter_parse_job_parameter()). A view that still reads a field the
       // reduced request does not hold throws: that is reported and ends qalter with 1, and nothing of the
       // partial output is printed
-      std::stringstream ss;
+      ocs::OutputBuffer details;
       ocs::tom::ListPtr<ocs::tom::AN> verify_alp;
       if (!ocs_procedure_client_net(&verify_alp, "qalter", [&] {
-         ocs::QStatJobViewPlain::show_job_details(ss, ocs::tom::ConstList<ocs::tom::SME>(), request_list->front(),
+         ocs::QStatJobViewPlain::show_job_details(details, ocs::tom::ConstList<ocs::tom::SME>(), request_list->front(),
                                                   FLG_QALTER);
       })) {
          answer_list_output(&verify_alp);
          sge_exit(1);
       }
-      printf("%s", ss.str().c_str());
+      printf("%s", details.view().data());
       sge_exit(0);
    }
 

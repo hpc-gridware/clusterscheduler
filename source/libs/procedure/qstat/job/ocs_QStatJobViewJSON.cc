@@ -22,7 +22,6 @@
  * @brief JSON rendering of `qstat -j`
  */
 
-#include <sstream>
 #include <string>
 
 #include "uti/sge_rmon_macros.h"
@@ -87,12 +86,10 @@ ocs::QStatJobViewJSON::show_reasons(OutputBuffer &out, QStatParameter &parameter
  */
 void ocs::QStatJobViewJSON::report_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   os << std::string(indent * 3, ' ') << "{\n";
+   out.indent(indent).append("{\n");
    indent++;
-   os << std::string(indent * 3, ' ') << "\"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n"
-         << std::string(indent * 3, ' ') <<
-         R"("$id": "https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-qstat-job.schema.json")";
+   out.indent(indent).append("\"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n").indent(indent)
+      .append(R"("$id": "https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-qstat-job.schema.json")");
    DRETURN_VOID;
 }
 
@@ -103,9 +100,8 @@ void ocs::QStatJobViewJSON::report_started(OutputBuffer &out, QStatParameter &pa
  */
 void ocs::QStatJobViewJSON::report_finished(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    indent--;
-   os << "\n}\n";
+   out.append("\n}\n");
    DRETURN_VOID;
 }
 
@@ -116,8 +112,7 @@ void ocs::QStatJobViewJSON::report_finished(OutputBuffer &out, QStatParameter &p
  */
 void ocs::QStatJobViewJSON::report_jobs_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   os << ",\n" << std::string(indent * 3, ' ') << "\"jobs\": [";
+   out.append(",\n").indent(indent).append("\"jobs\": [");
    indent++;
    first_job = true;
    DRETURN_VOID;
@@ -130,10 +125,9 @@ void ocs::QStatJobViewJSON::report_jobs_started(OutputBuffer &out, QStatParamete
  */
 void ocs::QStatJobViewJSON::report_jobs_finished(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   os << "\n";
+   out.append("\n");
    indent--;
-   os << std::string(indent * 3, ' ') << "]";
+   out.indent(indent).append("]");
    DRETURN_VOID;
 }
 
@@ -154,10 +148,9 @@ void ocs::QStatJobViewJSON::report_job_separator(OutputBuffer &out, QStatParamet
  */
 void ocs::QStatJobViewJSON::report_job_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   os << (first_job ? "\n" : ",\n");
+   out.append(first_job ? "\n" : ",\n");
    first_job = false;
-   os << std::string(indent * 3, ' ') << "{";
+   out.indent(indent).append("{");
    indent++;
    DRETURN_VOID;
 }
@@ -169,10 +162,9 @@ void ocs::QStatJobViewJSON::report_job_started(OutputBuffer &out, QStatParameter
  */
 void ocs::QStatJobViewJSON::report_job_finished(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   os << "\n";
+   out.append("\n");
    indent--;
-   os << std::string(indent * 3, ' ') << "}";
+   out.indent(indent).append("}");
    first_attribute = true;
    DRETURN_VOID;
 }
@@ -182,25 +174,25 @@ void ocs::QStatJobViewJSON::report_job_finished(OutputBuffer &out, QStatParamete
  *
  * Nothing is written if the (reduced) job does not hold the field.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @tparam F the field, a `uint32_t` field of `JB`
  * @param name the name of the member
  */
 template <auto F>
-void ocs::QStatJobViewJSON::report_X_uint32(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewJSON::report_X_uint32(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                             const char *name) {
    DENTER(TOP_LAYER);
    if (!job.has<F>()) {
       DRETURN_VOID;
    }
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"" << name << "\": " << job.get<F>();
+   out.indent(indent).append("\"").append(name).append("\": ").format("{}", job.get<F>());
    DRETURN_VOID;
 }
 
@@ -213,8 +205,7 @@ void ocs::QStatJobViewJSON::report_X_uint32(std::ostream &os, const ocs::tom::Co
 void ocs::QStatJobViewJSON::report_job_id(OutputBuffer &out,
                                           const ocs::tom::ConstElement<ocs::tom::JB> job, int flags) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_uint32<JB_job_number>(os, job, "job_number");
+   report_X_uint32<JB_job_number>(out, job, "job_number");
    DRETURN_VOID;
 }
 
@@ -225,8 +216,7 @@ void ocs::QStatJobViewJSON::report_job_id(OutputBuffer &out,
  */
 void ocs::QStatJobViewJSON::report_category_id(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_uint32<JB_category_id>(os, job, "category_id");
+   report_X_uint32<JB_category_id>(out, job, "category_id");
    DRETURN_VOID;
 }
 
@@ -236,24 +226,24 @@ void ocs::QStatJobViewJSON::report_category_id(OutputBuffer &out, const ocs::tom
  * Nothing is written for a null string.
  *
  * @tparam F the string field; its type is the element's
- * @param os stream to write to
+ * @param out buffer to write to
  * @param elem the job or one of its request sets
  * @param name the name of the member
  * @return none
  */
 template <auto F>
-void ocs::QStatJobViewJSON::report_X_string(std::ostream &os,
+void ocs::QStatJobViewJSON::report_X_string(OutputBuffer &out,
                                             const ocs::tom::ConstElement<typename ocs::tom::FieldTraits<F>::Type> elem,
                                             const char *name) {
    DENTER(TOP_LAYER);
    if (const char *value = elem.template get<F>(); value != nullptr) {
       if (first_attribute) {
-         os << "\n";
+         out.append("\n");
          first_attribute = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
-      os << std::string(indent * 3, ' ') << "\"" << name << "\": " << raw2quotedJSON(value);
+      out.indent(indent).append("\"").append(name).append("\": ").append(raw2quotedJSON(value));
    }
    DRETURN_VOID;
 }
@@ -265,8 +255,7 @@ void ocs::QStatJobViewJSON::report_X_string(std::ostream &os,
  */
 void ocs::QStatJobViewJSON::report_exec_file(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_string<JB_exec_file>(os, job, "exec_file");
+   report_X_string<JB_exec_file>(out, job, "exec_file");
    DRETURN_VOID;
 }
 
@@ -275,13 +264,13 @@ void ocs::QStatJobViewJSON::report_exec_file(OutputBuffer &out, const ocs::tom::
  *
  * Nothing is written for a time of 0.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @tparam F the field, a `uint64_t` time field of `JB`
  * @param name the name of the member
  */
 template <auto F>
-void ocs::QStatJobViewJSON::report_X_ISO_8601_timestamp(std::ostream &os,
+void ocs::QStatJobViewJSON::report_X_ISO_8601_timestamp(OutputBuffer &out,
                                                         const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                         const char *name) {
    DENTER(TOP_LAYER);
@@ -291,14 +280,14 @@ void ocs::QStatJobViewJSON::report_X_ISO_8601_timestamp(std::ostream &os,
    }
 
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"" << name << "\": \"";
-   show_ISO_8601_timestamp(os, sec);
-   os << "\"";
+   out.indent(indent).append("\"").append(name).append("\": \"");
+   show_ISO_8601_timestamp(out, sec);
+   out.append("\"");
    DRETURN_VOID;
 }
 
@@ -307,13 +296,13 @@ void ocs::QStatJobViewJSON::report_X_ISO_8601_timestamp(std::ostream &os,
  *
  * Nothing is written for a time of 0.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param task the array task the row is about
  * @tparam F the field, a `uint64_t` time field of `JAT`
  * @param name the name of the member
  */
 template <auto F>
-void ocs::QStatJobViewJSON::report_X_task_ISO_8601_timestamp(std::ostream &os,
+void ocs::QStatJobViewJSON::report_X_task_ISO_8601_timestamp(OutputBuffer &out,
                                                              const ocs::tom::ConstElement<ocs::tom::JAT> task,
                                                              const char *name) {
    DENTER(TOP_LAYER);
@@ -323,14 +312,14 @@ void ocs::QStatJobViewJSON::report_X_task_ISO_8601_timestamp(std::ostream &os,
    }
 
    if (first_task_attribute) {
-      os << "\n";
+      out.append("\n");
       first_task_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"" << name << "\": \"";
-   show_ISO_8601_timestamp(os, sec);
-   os << "\"";
+   out.indent(indent).append("\"").append(name).append("\": \"");
+   show_ISO_8601_timestamp(out, sec);
+   out.append("\"");
    DRETURN_VOID;
 }
 
@@ -341,8 +330,7 @@ void ocs::QStatJobViewJSON::report_X_task_ISO_8601_timestamp(std::ostream &os,
  */
 void ocs::QStatJobViewJSON::report_submission_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_ISO_8601_timestamp<JB_submission_time>(os, job, "submission_time");
+   report_X_ISO_8601_timestamp<JB_submission_time>(out, job, "submission_time");
    DRETURN_VOID;
 }
 
@@ -353,8 +341,7 @@ void ocs::QStatJobViewJSON::report_submission_time(OutputBuffer &out, const ocs:
  */
 void ocs::QStatJobViewJSON::report_deadline_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_ISO_8601_timestamp<JB_deadline>(os, job, "deadline_time");
+   report_X_ISO_8601_timestamp<JB_deadline>(out, job, "deadline_time");
    DRETURN_VOID;
 }
 
@@ -365,8 +352,7 @@ void ocs::QStatJobViewJSON::report_deadline_time(OutputBuffer &out, const ocs::t
  */
 void ocs::QStatJobViewJSON::report_submit_cmd_line(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_string<JB_submission_command_line>(os, job, "submit_cmd_line");
+   report_X_string<JB_submission_command_line>(out, job, "submit_cmd_line");
    DRETURN_VOID;
 }
 
@@ -378,7 +364,6 @@ void ocs::QStatJobViewJSON::report_submit_cmd_line(OutputBuffer &out, const ocs:
 void ocs::QStatJobViewJSON::report_effective_submit_cmd_line(OutputBuffer &out,
                                                              const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    const char *str = job.get<JB_submission_command_line>();
    if (str == nullptr) {
       DRETURN_VOID;
@@ -389,14 +374,14 @@ void ocs::QStatJobViewJSON::report_effective_submit_cmd_line(OutputBuffer &out,
    char *saveptr = nullptr;
    if (const char *command = strtok_r(copied_str.data(), " ", &saveptr); command != nullptr) {
       if (first_attribute) {
-         os << "\n";
+         out.append("\n");
          first_attribute = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
       dstring dstr_cmd = DSTRING_INIT;
-      os << std::string(indent * 3, ' ') << "\"effective_submit_cmd_line\": " << raw2quotedJSON(
-         job_get_effective_command_line(job, &dstr_cmd, command));
+      out.indent(indent).append("\"effective_submit_cmd_line\": ")
+         .append(raw2quotedJSON(job_get_effective_command_line(job, &dstr_cmd, command)));
       sge_dstring_free(&dstr_cmd);
    }
    DRETURN_VOID;
@@ -409,26 +394,25 @@ void ocs::QStatJobViewJSON::report_effective_submit_cmd_line(OutputBuffer &out,
  */
 void ocs::QStatJobViewJSON::report_ownership(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"ownership\": {\n";
+   out.indent(indent).append("\"ownership\": {\n");
    indent++;
-   os << std::string(indent * 3, ' ') << "\"primary\": {\n";
+   out.indent(indent).append("\"primary\": {\n");
    indent++;
-   os << std::string(indent * 3, ' ') << "\"owner\": " << raw2quotedJSON(
-      job.get<JB_owner>() ? job.get<JB_owner>() : "") << ",\n";
-   os << std::string(indent * 3, ' ') << "\"uid\": " << job.get<JB_uid>() << ",\n";
-   os << std::string(indent * 3, ' ') << "\"group\": " << raw2quotedJSON(
-      job.get<JB_group>() ? job.get<JB_group>() : "") << ",\n";
-   os << std::string(indent * 3, ' ') << "\"gid\": " << job.get<JB_gid>() << "\n";
+   out.indent(indent).append("\"owner\": ").append(raw2quotedJSON(job.get<JB_owner>() ? job.get<JB_owner>() : ""))
+      .append(",\n");
+   out.indent(indent).append("\"uid\": ").format("{}", job.get<JB_uid>()).append(",\n");
+   out.indent(indent).append("\"group\": ").append(raw2quotedJSON(job.get<JB_group>() ? job.get<JB_group>() : ""))
+      .append(",\n");
+   out.indent(indent).append("\"gid\": ").format("{}", job.get<JB_gid>()).append("\n");
    indent--;
-   os << std::string(indent * 3, ' ') << "},\n";
-   os << std::string(indent * 3, ' ') << "\"supplementary\": [\n";
+   out.indent(indent).append("},\n");
+   out.indent(indent).append("\"supplementary\": [\n");
    indent++;
 #if defined(WITH_EXTENSIONS)
    ocs::tom::ConstList<ocs::tom::ST> grp_list = job.get<JB_grp_list>();
@@ -437,21 +421,21 @@ void ocs::QStatJobViewJSON::report_ownership(OutputBuffer &out, const ocs::tom::
       if (first) {
          first = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
-      os << std::string(indent * 3, ' ') << "{\n";
+      out.indent(indent).append("{\n");
       indent++;
-      os << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(
-         grp_elem.get<ST_name>() ? grp_elem.get<ST_name>() : "") << ",\n";
-      os << std::string(indent * 3, ' ') << "\"id\": " << grp_elem.get<ST_id>() << "\n";
+      out.indent(indent).append("\"name\": ")
+         .append(raw2quotedJSON(grp_elem.get<ST_name>() ? grp_elem.get<ST_name>() : "")).append(",\n");
+      out.indent(indent).append("\"id\": ").format("{}", grp_elem.get<ST_id>()).append("\n");
       indent--;
-      os << std::string(indent * 3, ' ') << "}";
+      out.indent(indent).append("}");
    }
 #endif
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "}";
+   out.append("\n").indent(indent).append("}");
 }
 
 /**
@@ -461,7 +445,6 @@ void ocs::QStatJobViewJSON::report_ownership(OutputBuffer &out, const ocs::tom::
  */
 void ocs::QStatJobViewJSON::report_env_core(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    const char *name[] = {"O_HOME", "O_LOGNAME", "O_PATH", "O_SHELL", "O_TZ", "O_WORKDIR", "O_HOST", nullptr};
    const char *fmt_string[] = {
       "sge_o_home:", "sge_o_log_name:", "sge_o_path:", "sge_o_shell:", "sge_o_tz:", "sge_o_workdir:", "sge_o_host:",
@@ -470,12 +453,12 @@ void ocs::QStatJobViewJSON::report_env_core(OutputBuffer &out, const ocs::tom::C
    int i = -1;
 
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"environment_core\": [\n";
+   out.indent(indent).append("\"environment_core\": [\n");
    indent++;
 
    bool is_first = true;
@@ -484,22 +467,22 @@ void ocs::QStatJobViewJSON::report_env_core(OutputBuffer &out, const ocs::tom::C
       snprintf(fullname, sizeof(fullname), "%s%s", VAR_PREFIX, name[i]);
       if (const char *value = job_get_env_string(job, fullname)) {
          if (is_first) {
-            os << "\n";
+            out.append("\n");
             is_first = false;
          } else {
-            os << ",\n";
+            out.append(",\n");
          }
-         os << std::string(indent * 3, ' ') << "{\n";
+         out.indent(indent).append("{\n");
          indent++;
-         os << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(fmt_string[i]) << ",\n";
-         os << std::string(indent * 3, ' ') << "\"value\": " << raw2quotedJSON(value) << "\n";
+         out.indent(indent).append("\"name\": ").append(raw2quotedJSON(fmt_string[i])).append(",\n");
+         out.indent(indent).append("\"value\": ").append(raw2quotedJSON(value)).append("\n");
          indent--;
-         os << std::string(indent * 3, ' ') << "}";
+         out.indent(indent).append("}");
       }
    }
 
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
 
    DRETURN_VOID;
 }
@@ -511,8 +494,7 @@ void ocs::QStatJobViewJSON::report_env_core(OutputBuffer &out, const ocs::tom::C
  */
 void ocs::QStatJobViewJSON::report_execution_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_ISO_8601_timestamp<JB_execution_time>(os, job, "execution_time");
+   report_X_ISO_8601_timestamp<JB_execution_time>(out, job, "execution_time");
    DRETURN_VOID;
 }
 
@@ -523,8 +505,7 @@ void ocs::QStatJobViewJSON::report_execution_time(OutputBuffer &out, const ocs::
  */
 void ocs::QStatJobViewJSON::report_account(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_string<JB_account>(os, job, "account");
+   report_X_string<JB_account>(out, job, "account");
    DRETURN_VOID;
 }
 
@@ -535,7 +516,6 @@ void ocs::QStatJobViewJSON::report_account(OutputBuffer &out, const ocs::tom::Co
  */
 void ocs::QStatJobViewJSON::report_checkpoint(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    const char *ckpt_name = job.get<JB_checkpoint_name>();
    const uint32_t ckpt_attr = job.get<JB_checkpoint_attr>();
    const uint32_t ckpt_int = job.get<JB_checkpoint_interval>();
@@ -545,23 +525,21 @@ void ocs::QStatJobViewJSON::report_checkpoint(OutputBuffer &out, const ocs::tom:
    }
 
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"checkpoint\": {\n";
+   out.indent(indent).append("\"checkpoint\": {\n");
    indent++;
 
-   os << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(ckpt_name ? ckpt_name : "") << ",\n";
+   out.indent(indent).append("\"name\": ").append(raw2quotedJSON(ckpt_name ? ckpt_name : "")).append(",\n");
 
-   std::stringstream ss_ckpt_attr;
-   job_get_ckpt_attr(ss_ckpt_attr, ckpt_attr);
-   os << std::string(indent * 3, ' ') << "\"attr\": " << raw2quotedJSON(ss_ckpt_attr.str()) << ",\n";
+   out.indent(indent).append("\"attr\": ").append(raw2quotedJSON(job_get_ckpt_attr(ckpt_attr))).append(",\n");
 
-   os << std::string(indent * 3, ' ') << "\"interval\": " << ckpt_int << "\n";
+   out.indent(indent).append("\"interval\": ").format("{}", ckpt_int).append("\n");
    indent--;
-   os << std::string(indent * 3, ' ') << "}";
+   out.indent(indent).append("}");
 
    DRETURN_VOID;
 }
@@ -573,8 +551,7 @@ void ocs::QStatJobViewJSON::report_checkpoint(OutputBuffer &out, const ocs::tom:
  */
 void ocs::QStatJobViewJSON::report_cwd(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_string<JB_cwd>(os, job, "cwd");
+   report_X_string<JB_cwd>(out, job, "cwd");
    DRETURN_VOID;
 }
 
@@ -588,45 +565,44 @@ void ocs::QStatJobViewJSON::report_cwd(OutputBuffer &out, const ocs::tom::ConstE
  */
 void ocs::QStatJobViewJSON::report_path_aliases(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    if (!job.has<JB_path_aliases>()) {
       DRETURN_VOID;
    }
    if (ocs::tom::ConstList<ocs::tom::PA> path_aliases = job.get<JB_path_aliases>()) {
       if (first_attribute) {
-         os << "\n";
+         out.append("\n");
          first_attribute = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
-      os << std::string(indent * 3, ' ') << "\"path_aliases\": [";
+      out.indent(indent).append("\"path_aliases\": [");
       indent++;
 
       bool is_first = true;
       for (ocs::tom::ConstElement<ocs::tom::PA> pa : path_aliases) {
          if (is_first) {
-            os << "\n";
+            out.append("\n");
             is_first = false;
          } else {
-            os << ",\n";
+            out.append(",\n");
          }
-         os << std::string(indent * 3, ' ') << "{\n";
+         out.indent(indent).append("{\n");
          indent++;
          const char *src_path = pa.get<PA_origin>();
-         os << std::string(indent * 3, ' ') << "\"src_path\": " << raw2quotedJSON(src_path ? src_path : "") << ",\n";
+         out.indent(indent).append("\"src_path\": ").append(raw2quotedJSON(src_path ? src_path : "")).append(",\n");
          const char *submit_host = pa.get<PA_submit_host>();
-         os << std::string(indent * 3, ' ') << "\"submit_host\": " << raw2quotedJSON(submit_host ? submit_host : "") <<
-               ",\n";
+         out.indent(indent).append("\"submit_host\": ").append(raw2quotedJSON(submit_host ? submit_host : ""))
+            .append(",\n");
          const char *exec_host = pa.get<PA_exec_host>();
-         os << std::string(indent * 3, ' ') << "\"exec_host\": " << raw2quotedJSON(exec_host ? exec_host : "") << ",\n";
+         out.indent(indent).append("\"exec_host\": ").append(raw2quotedJSON(exec_host ? exec_host : "")).append(",\n");
          const char *dst_path = pa.get<PA_translation>();
-         os << std::string(indent * 3, ' ') << "\"dst_path\": " << raw2quotedJSON(dst_path ? dst_path : "") << "\n";
+         out.indent(indent).append("\"dst_path\": ").append(raw2quotedJSON(dst_path ? dst_path : "")).append("\n");
          indent--;
-         os << std::string(indent * 3, ' ') << "}";
+         out.indent(indent).append("}");
       }
 
       indent--;
-      os << "\n" << std::string(indent * 3, ' ') << "]";
+      out.append("\n").indent(indent).append("]");
    }
    DRETURN_VOID;
 }
@@ -638,8 +614,7 @@ void ocs::QStatJobViewJSON::report_path_aliases(OutputBuffer &out, const ocs::to
  */
 void ocs::QStatJobViewJSON::report_directive_prefix(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_string<JB_directive_prefix>(os, job, "directive_prefix");
+   report_X_string<JB_directive_prefix>(out, job, "directive_prefix");
    DRETURN_VOID;
 }
 
@@ -648,54 +623,54 @@ void ocs::QStatJobViewJSON::report_directive_prefix(OutputBuffer &out, const ocs
  *
  * Nothing is written if the job has no such list.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @tparam F the field, a path list field (`PN`) of `JB`
  * @param name the name of the member
  */
 template <auto F>
-void ocs::QStatJobViewJSON::report_X_path_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewJSON::report_X_path_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                const char *name) {
    DENTER(TOP_LAYER);
    if (const ocs::tom::ConstList<ocs::tom::PN> list = job.get<F>(); list != nullptr) {
       if (first_attribute) {
-         os << "\n";
+         out.append("\n");
          first_attribute = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
-      os << std::string(indent * 3, ' ') << "\"" << name << "\": [";
+      out.indent(indent).append("\"").append(name).append("\": [");
       indent++;
 
       bool is_first = true;
       for (const ocs::tom::ConstElement<ocs::tom::PN> elem : list) {
          if (is_first) {
-            os << "\n";
+            out.append("\n");
             is_first = false;
          } else {
-            os << ",\n";
+            out.append(",\n");
          }
-         os << std::string(indent * 3, ' ') << "{\n";
+         out.indent(indent).append("{\n");
          indent++;
 
          const char *host = elem.get<PN_host>();
-         os << std::string(indent * 3, ' ') << "\"host\": " << raw2quotedJSON(host ? host : "") << ",\n";
+         out.indent(indent).append("\"host\": ").append(raw2quotedJSON(host ? host : "")).append(",\n");
 
          const char *file_host = elem.get<PN_file_host>();
-         os << std::string(indent * 3, ' ') << "\"file_host\": " << raw2quotedJSON(file_host ? file_host : "") << ",\n";
+         out.indent(indent).append("\"file_host\": ").append(raw2quotedJSON(file_host ? file_host : "")).append(",\n");
 
          const char *path = elem.get<PN_path>();
-         os << std::string(indent * 3, ' ') << "\"path\": " << raw2quotedJSON(path ? path : "") << ",\n";
+         out.indent(indent).append("\"path\": ").append(raw2quotedJSON(path ? path : "")).append(",\n");
 
          const bool file_staging = elem.get<PN_file_staging>();
-         os << std::string(indent * 3, ' ') << "\"file_staging\": " << (file_staging ? "true" : "false") << "\n";
+         out.indent(indent).append("\"file_staging\": ").append(file_staging ? "true" : "false").append("\n");
 
          indent--;
-         os << std::string(indent * 3, ' ') << "}";
+         out.indent(indent).append("}");
       }
 
       indent--;
-      os << "\n" << std::string(indent * 3, ' ') << "]";
+      out.append("\n").indent(indent).append("]");
    }
    DRETURN_VOID;
 }
@@ -707,8 +682,7 @@ void ocs::QStatJobViewJSON::report_X_path_list(std::ostream &os, const ocs::tom:
  */
 void ocs::QStatJobViewJSON::report_stdin_path_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_path_list<JB_stdin_path_list>(os, job, "stdin_path_list");
+   report_X_path_list<JB_stdin_path_list>(out, job, "stdin_path_list");
    DRETURN_VOID;
 }
 
@@ -719,8 +693,7 @@ void ocs::QStatJobViewJSON::report_stdin_path_list(OutputBuffer &out, const ocs:
  */
 void ocs::QStatJobViewJSON::report_stdout_path_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_path_list<JB_stdout_path_list>(os, job, "stdout_path_list");
+   report_X_path_list<JB_stdout_path_list>(out, job, "stdout_path_list");
    DRETURN_VOID;
 }
 
@@ -731,30 +704,29 @@ void ocs::QStatJobViewJSON::report_stdout_path_list(OutputBuffer &out, const ocs
  */
 void ocs::QStatJobViewJSON::report_stderr_path_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_path_list<JB_stderr_path_list>(os, job, "stderr_path_list");
+   report_X_path_list<JB_stderr_path_list>(out, job, "stderr_path_list");
    DRETURN_VOID;
 }
 
 /**
  * @brief Write a boolean field of the job as a member of the job object
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @tparam F the field, a `bool` field of `JB`
  * @param name the name of the member
  */
 template <auto F>
-void ocs::QStatJobViewJSON::report_X_boolean(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewJSON::report_X_boolean(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                              const char *name) {
    DENTER(TOP_LAYER);
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
    const bool value = job.get<F>();
-   os << std::string(indent * 3, ' ') << "\"" << name << "\": " << (value ? "true" : "false");
+   out.indent(indent).append("\"").append(name).append("\": ").append(value ? "true" : "false");
    DRETURN_VOID;
 }
 
@@ -766,8 +738,7 @@ void ocs::QStatJobViewJSON::report_X_boolean(std::ostream &os, const ocs::tom::C
  */
 void ocs::QStatJobViewJSON::report_reserve(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_boolean<JB_reserve>(os, job, "reserve");
+   report_X_boolean<JB_reserve>(out, job, "reserve");
    DRETURN_VOID;
 }
 
@@ -778,91 +749,90 @@ void ocs::QStatJobViewJSON::report_reserve(OutputBuffer &out, const ocs::tom::Co
  */
 void ocs::QStatJobViewJSON::report_merge_stderr(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_boolean<JB_merge_stderr>(os, job, "merge_stderr");
+   report_X_boolean<JB_merge_stderr>(out, job, "merge_stderr");
    DRETURN_VOID;
 }
 
 /**
  * @brief Write a resource request list of a request set as an array member of the job object
- * @param os stream to write to
+ * @param out buffer to write to
  * @param jrs the request set of the job
  * @tparam F the field, a resource list field (`CE`) of `JRS`
  * @param name the name of the member
  */
 template <auto F>
-void ocs::QStatJobViewJSON::report_X_resource_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JRS> jrs,
+void ocs::QStatJobViewJSON::report_X_resource_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JRS> jrs,
                                                    const char *name) {
    DENTER(TOP_LAYER);
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"" << name << "\": [";
+   out.indent(indent).append("\"").append(name).append("\": [");
    indent++;
 
    bool is_first = true;
    for (const ocs::tom::ConstElement<ocs::tom::CE> elem : ocs::tom::ConstList<ocs::tom::CE>(jrs.get<F>())) {
       if (is_first) {
-         os << "\n";
+         out.append("\n");
          is_first = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
-      os << std::string(indent * 3, ' ') << "{\n";
+      out.indent(indent).append("{\n");
       indent++;
 
       const char *resource_name = elem.get<CE_name>();
-      os << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(resource_name ? resource_name : "") << ",\n";
-      os << std::string(indent * 3, ' ') << "\"value\": ",
-            show_resource_as_JSON_type(os, elem);
-      os << "\n";
+      out.indent(indent).append("\"name\": ").append(raw2quotedJSON(resource_name ? resource_name : "")).append(",\n");
+      out.indent(indent).append("\"value\": ");
+      show_resource_as_JSON_type(out, elem);
+      out.append("\n");
 
       indent--;
-      os << std::string(indent * 3, ' ') << "}";
+      out.indent(indent).append("}");
    }
 
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    DRETURN_VOID;
 }
 
 /**
  * @brief Write a queue request list of a request set as an array member of the job object
- * @param os stream to write to
+ * @param out buffer to write to
  * @param jrs the request set of the job
  * @tparam F the field, a queue reference list field (`QR`) of `JRS`
  * @param name the name of the member
  */
 template <auto F>
-void ocs::QStatJobViewJSON::report_X_queue_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JRS> jrs,
+void ocs::QStatJobViewJSON::report_X_queue_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JRS> jrs,
                                                 const char *name) {
    DENTER(TOP_LAYER);
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"" << name << "\": [";
+   out.indent(indent).append("\"").append(name).append("\": [");
    indent++;
 
    bool is_first = true;
    for (const ocs::tom::ConstElement<ocs::tom::QR> elem : ocs::tom::ConstList<ocs::tom::QR>(jrs.get<F>())) {
       if (is_first) {
-         os << "\n";
+         out.append("\n");
          is_first = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
       const char *qname = elem.get<QR_name>();
-      os << std::string(indent * 3, ' ') << raw2quotedJSON(qname ? qname : "");
+      out.indent(indent).append(raw2quotedJSON(qname ? qname : ""));
    }
 
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    DRETURN_VOID;
 }
 
@@ -873,33 +843,32 @@ void ocs::QStatJobViewJSON::report_X_queue_list(std::ostream &os, const ocs::tom
  */
 void ocs::QStatJobViewJSON::report_request_set_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    for (ocs::tom::ConstElement<ocs::tom::JRS> jrs : job.get<JB_request_set_list>()) {
       const uint32_t scope = jrs.get<JRS_scope>();
 
       if (jrs.get<JRS_hard_resource_list>()) {
          std::string list_name = get_scope_list_name(scope, JRS_hard_resource_list);
-         report_X_resource_list<JRS_hard_resource_list>(os, jrs, list_name.c_str());
+         report_X_resource_list<JRS_hard_resource_list>(out, jrs, list_name.c_str());
       }
 
       if (jrs.get<JRS_soft_resource_list>()) {
          std::string list_name = get_scope_list_name(scope, JRS_soft_resource_list);
-         report_X_resource_list<JRS_soft_resource_list>(os, jrs, list_name.c_str());
+         report_X_resource_list<JRS_soft_resource_list>(out, jrs, list_name.c_str());
       }
 
       if (jrs.get<JRS_hard_queue_list>()) {
          std::string list_name = get_scope_list_name(scope, JRS_hard_queue_list);
-         report_X_queue_list<JRS_hard_queue_list>(os, jrs, list_name.c_str());
+         report_X_queue_list<JRS_hard_queue_list>(out, jrs, list_name.c_str());
       }
 
       if (jrs.get<JRS_soft_queue_list>()) {
          std::string list_name = get_scope_list_name(scope, JRS_soft_queue_list);
-         report_X_queue_list<JRS_soft_queue_list>(os, jrs, list_name.c_str());
+         report_X_queue_list<JRS_soft_queue_list>(out, jrs, list_name.c_str());
       }
 
       if (jrs.get<JRS_allocation_rule>() != nullptr) {
          std::string name = get_scope_list_name(scope, JRS_allocation_rule);
-         report_X_string<JRS_allocation_rule>(os, jrs, name.c_str());
+         report_X_string<JRS_allocation_rule>(out, jrs, name.c_str());
       }
    }
    DRETURN_VOID;
@@ -912,18 +881,17 @@ void ocs::QStatJobViewJSON::report_request_set_list(OutputBuffer &out, const ocs
  */
 void ocs::QStatJobViewJSON::report_mail_options(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    if (const uint32_t mail_options = job.get<JB_mail_options>()) {
       dstring mailopt = DSTRING_INIT;
       sge_dstring_append_mailopt(&mailopt, mail_options);
 
       if (first_attribute) {
-         os << "\n";
+         out.append("\n");
          first_attribute = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
-      os << std::string(indent * 3, ' ') << "\"mail_options\": " << raw2quotedJSON(sge_dstring_get_string(&mailopt));
+      out.indent(indent).append("\"mail_options\": ").append(raw2quotedJSON(sge_dstring_get_string(&mailopt)));
       sge_dstring_free(&mailopt);
    }
    DRETURN_VOID;
@@ -936,43 +904,42 @@ void ocs::QStatJobViewJSON::report_mail_options(OutputBuffer &out, const ocs::to
  */
 void ocs::QStatJobViewJSON::report_mail_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    ocs::tom::ConstList<ocs::tom::MR> mail_list = job.get<JB_mail_list>();
    if (mail_list == nullptr) {
       DRETURN_VOID;
    }
 
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"mail_list\": [";
+   out.indent(indent).append("\"mail_list\": [");
    indent++;
 
    bool is_first = true;
    for (ocs::tom::ConstElement<ocs::tom::MR> elem : mail_list) {
       if (is_first) {
-         os << "\n";
+         out.append("\n");
          is_first = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
-      os << std::string(indent * 3, ' ') << "{\n";
+      out.indent(indent).append("{\n");
       indent++;
 
       const char *user = elem.get<MR_user>();
-      os << std::string(indent * 3, ' ') << "\"user\": " << raw2quotedJSON(user ? user : "") << ",\n";
+      out.indent(indent).append("\"user\": ").append(raw2quotedJSON(user ? user : "")).append(",\n");
       const char *host = elem.get<MR_host>();
-      os << std::string(indent * 3, ' ') << "\"host\": " << raw2quotedJSON(host ? host : "") << "\n";
+      out.indent(indent).append("\"host\": ").append(raw2quotedJSON(host ? host : "")).append("\n");
 
       indent--;
-      os << std::string(indent * 3, ' ') << "}";
+      out.indent(indent).append("}");
    }
 
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    DRETURN_VOID;
 }
 
@@ -983,8 +950,7 @@ void ocs::QStatJobViewJSON::report_mail_list(OutputBuffer &out, const ocs::tom::
  */
 void ocs::QStatJobViewJSON::report_notify(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_boolean<JB_notify>(os, job, "notify");
+   report_X_boolean<JB_notify>(out, job, "notify");
    DRETURN_VOID;
 }
 
@@ -995,8 +961,7 @@ void ocs::QStatJobViewJSON::report_notify(OutputBuffer &out, const ocs::tom::Con
  */
 void ocs::QStatJobViewJSON::report_name(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_string<JB_job_name>(os, job, "job_name");
+   report_X_string<JB_job_name>(out, job, "job_name");
    DRETURN_VOID;
 }
 
@@ -1007,15 +972,13 @@ void ocs::QStatJobViewJSON::report_name(OutputBuffer &out, const ocs::tom::Const
  */
 void ocs::QStatJobViewJSON::report_priority(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"priority\": " << (
-      static_cast<int>(job.get<JB_priority>()) - BASE_PRIORITY);
+   out.indent(indent).append("\"priority\": ").format("{}", static_cast<int>(job.get<JB_priority>()) - BASE_PRIORITY);
    DRETURN_VOID;
 }
 
@@ -1026,8 +989,7 @@ void ocs::QStatJobViewJSON::report_priority(OutputBuffer &out, const ocs::tom::C
  */
 void ocs::QStatJobViewJSON::report_job_share(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_uint32<JB_jobshare>(os, job, "job_share");
+   report_X_uint32<JB_jobshare>(out, job, "job_share");
    DRETURN_VOID;
 }
 
@@ -1038,14 +1000,13 @@ void ocs::QStatJobViewJSON::report_job_share(OutputBuffer &out, const ocs::tom::
  */
 void ocs::QStatJobViewJSON::report_restart(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"restart\": " << (job.get<JB_restart>() == 2 ? "false" : "true");
+   out.indent(indent).append("\"restart\": ").append(job.get<JB_restart>() == 2 ? "false" : "true");
    DRETURN_VOID;
 }
 
@@ -1056,7 +1017,6 @@ void ocs::QStatJobViewJSON::report_restart(OutputBuffer &out, const ocs::tom::Co
  */
 void ocs::QStatJobViewJSON::report_shell_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
 
    ocs::tom::ConstList<ocs::tom::PN> shell_list = job.get<JB_shell_list>();
    if (shell_list == nullptr) {
@@ -1064,36 +1024,36 @@ void ocs::QStatJobViewJSON::report_shell_list(OutputBuffer &out, const ocs::tom:
    }
 
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"shell_list\": [";
+   out.indent(indent).append("\"shell_list\": [");
    indent++;
 
    bool is_first = true;
    for (ocs::tom::ConstElement<ocs::tom::PN> elem : shell_list) {
       if (is_first) {
-         os << "\n";
+         out.append("\n");
          is_first = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
-      os << std::string(indent * 3, ' ') << "{\n";
+      out.indent(indent).append("{\n");
       indent++;
 
       const char *user = elem.get<PN_path>();
-      os << std::string(indent * 3, ' ') << "\"path\": " << raw2quotedJSON(user ? user : "") << ",\n";
+      out.indent(indent).append("\"path\": ").append(raw2quotedJSON(user ? user : "")).append(",\n");
       const char *host = elem.get<PN_host>();
-      os << std::string(indent * 3, ' ') << "\"host\": " << raw2quotedJSON(host ? host : "") << "\n";
+      out.indent(indent).append("\"host\": ").append(raw2quotedJSON(host ? host : "")).append("\n");
 
       indent--;
-      os << std::string(indent * 3, ' ') << "}";
+      out.indent(indent).append("}");
    }
 
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    DRETURN_VOID;
 }
 
@@ -1104,8 +1064,7 @@ void ocs::QStatJobViewJSON::report_shell_list(OutputBuffer &out, const ocs::tom:
  */
 void ocs::QStatJobViewJSON::report_verify(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_uint32<JB_verify>(os, job, "verify");
+   report_X_uint32<JB_verify>(out, job, "verify");
    DRETURN_VOID;
 }
 
@@ -1116,7 +1075,6 @@ void ocs::QStatJobViewJSON::report_verify(OutputBuffer &out, const ocs::tom::Con
  */
 void ocs::QStatJobViewJSON::report_job_args(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
 
    ocs::tom::ConstList<ocs::tom::ST> list = job.get<JB_job_args>();
    if (list == nullptr) {
@@ -1124,28 +1082,28 @@ void ocs::QStatJobViewJSON::report_job_args(OutputBuffer &out, const ocs::tom::C
    }
 
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"job_args\": [";
+   out.indent(indent).append("\"job_args\": [");
    indent++;
 
    bool is_first = true;
    for (ocs::tom::ConstElement<ocs::tom::ST> elem : list) {
       if (is_first) {
-         os << "\n";
+         out.append("\n");
          is_first = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
       const char *arg = elem.get<ST_name>();
-      os << std::string(indent * 3, ' ') << raw2quotedJSON(arg ? arg : "");
+      out.indent(indent).append(raw2quotedJSON(arg ? arg : ""));
    }
 
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    DRETURN_VOID;
 }
 
@@ -1155,14 +1113,14 @@ void ocs::QStatJobViewJSON::report_job_args(OutputBuffer &out, const ocs::tom::C
  * Nothing is written if the (reduced) job does not hold the list or has no
  * such list.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @tparam LF the list field of `JB`
  * @tparam VF the string field of the list's elements; its type is the type of the elements
  * @param name the name of the member
  */
 template <auto LF, auto VF>
-void ocs::QStatJobViewJSON::report_X_string_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewJSON::report_X_string_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                  const char *name) {
    DENTER(TOP_LAYER);
    using Elem = typename ocs::tom::FieldTraits<VF>::Type;
@@ -1176,28 +1134,28 @@ void ocs::QStatJobViewJSON::report_X_string_list(std::ostream &os, const ocs::to
    }
 
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"" << name << "\": [";
+   out.indent(indent).append("\"").append(name).append("\": [");
    indent++;
 
    bool is_first = true;
    for (const ocs::tom::ConstElement<Elem> elem : list) {
       if (is_first) {
-         os << "\n";
+         out.append("\n");
          is_first = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
       const char *value = elem.template get<VF>();
-      os << std::string(indent * 3, ' ') << raw2quotedJSON(value ? value : "");
+      out.indent(indent).append(raw2quotedJSON(value ? value : ""));
    }
 
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    DRETURN_VOID;
 }
 
@@ -1207,14 +1165,14 @@ void ocs::QStatJobViewJSON::report_X_string_list(std::ostream &os, const ocs::to
  * Nothing is written if the (reduced) job does not hold the list or has no
  * such list.
  *
- * @param os stream to write to
+ * @param out buffer to write to
  * @param job the job
  * @tparam LF the list field of `JB`, a job reference list (`JRE`)
  * @tparam VF the `uint32_t` field of `JRE`
  * @param name the name of the member
  */
 template <auto LF, auto VF>
-void ocs::QStatJobViewJSON::report_X_uint32_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewJSON::report_X_uint32_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                  const char *name) {
    DENTER(TOP_LAYER);
    if (!job.has<LF>()) {
@@ -1226,28 +1184,28 @@ void ocs::QStatJobViewJSON::report_X_uint32_list(std::ostream &os, const ocs::to
    }
 
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"" << name << "\": [";
+   out.indent(indent).append("\"").append(name).append("\": [");
    indent++;
 
    bool is_first = true;
    for (const ocs::tom::ConstElement<ocs::tom::JRE> elem : list) {
       if (is_first) {
-         os << "\n";
+         out.append("\n");
          is_first = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
       const uint32_t value = elem.get<VF>();
-      os << std::string(indent * 3, ' ') << value;
+      out.indent(indent).format("{}", value);
    }
 
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    DRETURN_VOID;
 }
 
@@ -1260,8 +1218,7 @@ void ocs::QStatJobViewJSON::report_X_uint32_list(std::ostream &os, const ocs::to
 void ocs::QStatJobViewJSON::report_job_identifier_list(OutputBuffer &out,
                                                        const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_string_list<JB_job_identifier_list, ID_str>(os, job, "job_identifier_list");
+   report_X_string_list<JB_job_identifier_list, ID_str>(out, job, "job_identifier_list");
    DRETURN_VOID;
 }
 
@@ -1272,8 +1229,7 @@ void ocs::QStatJobViewJSON::report_job_identifier_list(OutputBuffer &out,
  */
 void ocs::QStatJobViewJSON::report_script_size(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_uint32<JB_script_size>(os, job, "script_size");
+   report_X_uint32<JB_script_size>(out, job, "script_size");
    DRETURN_VOID;
 }
 
@@ -1284,8 +1240,7 @@ void ocs::QStatJobViewJSON::report_script_size(OutputBuffer &out, const ocs::tom
  */
 void ocs::QStatJobViewJSON::report_script_file(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_string<JB_script_file>(os, job, "script_file");
+   report_X_string<JB_script_file>(out, job, "script_file");
    DRETURN_VOID;
 }
 
@@ -1296,8 +1251,7 @@ void ocs::QStatJobViewJSON::report_script_file(OutputBuffer &out, const ocs::tom
  */
 void ocs::QStatJobViewJSON::report_script_ptr(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_string<JB_script_ptr>(os, job, "script_ptr");
+   report_X_string<JB_script_ptr>(out, job, "script_ptr");
    DRETURN_VOID;
 }
 
@@ -1308,7 +1262,6 @@ void ocs::QStatJobViewJSON::report_script_ptr(OutputBuffer &out, const ocs::tom:
  */
 void ocs::QStatJobViewJSON::report_pe(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    if (!job.has<JB_pe>()) {
       DRETURN_VOID;
    }
@@ -1320,19 +1273,19 @@ void ocs::QStatJobViewJSON::report_pe(OutputBuffer &out, const ocs::tom::ConstEl
    range_list_print_to_string(job.get<JB_pe_range>(), &range_string, true, false, false);
 
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"pe\": {\n";
+   out.indent(indent).append("\"pe\": {\n");
    indent++;
 
-   os << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(pe_name) << ",\n";
-   os << std::string(indent * 3, ' ') << "\"range\": " << raw2quotedJSON(sge_dstring_get_string(&range_string)) << "\n";
+   out.indent(indent).append("\"name\": ").append(raw2quotedJSON(pe_name)).append(",\n");
+   out.indent(indent).append("\"range\": ").append(raw2quotedJSON(sge_dstring_get_string(&range_string))).append("\n");
 
    indent--;
-   os << std::string(indent * 3, ' ') << "}";
+   out.indent(indent).append("}");
 
    sge_dstring_free(&range_string);
    DRETURN_VOID;
@@ -1345,8 +1298,7 @@ void ocs::QStatJobViewJSON::report_pe(OutputBuffer &out, const ocs::tom::ConstEl
  */
 void ocs::QStatJobViewJSON::report_jid_request_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_string_list<JB_jid_request_list, JRE_job_name>(os, job, "jid_request_list");
+   report_X_string_list<JB_jid_request_list, JRE_job_name>(out, job, "jid_request_list");
    DRETURN_VOID;
 }
 
@@ -1358,8 +1310,7 @@ void ocs::QStatJobViewJSON::report_jid_request_list(OutputBuffer &out, const ocs
 void ocs::QStatJobViewJSON::report_jid_predecessor_list(OutputBuffer &out,
                                                         const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_uint32_list<JB_jid_predecessor_list, JRE_job_number>(os, job, "jid_predecessor_list");
+   report_X_uint32_list<JB_jid_predecessor_list, JRE_job_number>(out, job, "jid_predecessor_list");
    DRETURN_VOID;
 }
 
@@ -1371,8 +1322,7 @@ void ocs::QStatJobViewJSON::report_jid_predecessor_list(OutputBuffer &out,
 void ocs::QStatJobViewJSON::report_jid_successor_list(OutputBuffer &out,
                                                       const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_uint32_list<JB_jid_successor_list, JRE_job_number>(os, job, "jid_successor_list");
+   report_X_uint32_list<JB_jid_successor_list, JRE_job_number>(out, job, "jid_successor_list");
    DRETURN_VOID;
 }
 
@@ -1384,8 +1334,7 @@ void ocs::QStatJobViewJSON::report_jid_successor_list(OutputBuffer &out,
 void ocs::QStatJobViewJSON::report_ja_ad_request_list(OutputBuffer &out,
                                                       const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_string_list<JB_ja_ad_request_list, JRE_job_name>(os, job, "ja_ad_request_list");
+   report_X_string_list<JB_ja_ad_request_list, JRE_job_name>(out, job, "ja_ad_request_list");
    DRETURN_VOID;
 }
 
@@ -1397,8 +1346,7 @@ void ocs::QStatJobViewJSON::report_ja_ad_request_list(OutputBuffer &out,
 void ocs::QStatJobViewJSON::report_ja_ad_predecessor_list(OutputBuffer &out,
                                                           const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_uint32_list<JB_ja_ad_predecessor_list, JRE_job_number>(os, job, "ja_ad_predecessor_list");
+   report_X_uint32_list<JB_ja_ad_predecessor_list, JRE_job_number>(out, job, "ja_ad_predecessor_list");
    DRETURN_VOID;
 }
 
@@ -1410,8 +1358,7 @@ void ocs::QStatJobViewJSON::report_ja_ad_predecessor_list(OutputBuffer &out,
 void ocs::QStatJobViewJSON::report_ja_ad_successor_list(OutputBuffer &out,
                                                         const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_uint32_list<JB_ja_ad_successor_list, JRE_job_number>(os, job, "ja_ad_successor_list");
+   report_X_uint32_list<JB_ja_ad_successor_list, JRE_job_number>(out, job, "ja_ad_successor_list");
    DRETURN_VOID;
 }
 
@@ -1423,8 +1370,7 @@ void ocs::QStatJobViewJSON::report_ja_ad_successor_list(OutputBuffer &out,
 void ocs::QStatJobViewJSON::report_verify_suitable_queues(OutputBuffer &out,
                                                           const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_uint32<JB_verify_suitable_queues>(os, job, "verify_suitable_queues");
+   report_X_uint32<JB_verify_suitable_queues>(out, job, "verify_suitable_queues");
    DRETURN_VOID;
 }
 
@@ -1436,8 +1382,7 @@ void ocs::QStatJobViewJSON::report_verify_suitable_queues(OutputBuffer &out,
 void ocs::QStatJobViewJSON::report_soft_wallclock_gmt(OutputBuffer &out,
                                                       const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_ISO_8601_timestamp<JB_soft_wallclock_gmt>(os, job, "soft_wallclock_gmt");
+   report_X_ISO_8601_timestamp<JB_soft_wallclock_gmt>(out, job, "soft_wallclock_gmt");
    DRETURN_VOID;
 }
 
@@ -1449,8 +1394,7 @@ void ocs::QStatJobViewJSON::report_soft_wallclock_gmt(OutputBuffer &out,
 void ocs::QStatJobViewJSON::report_hard_wallclock_gmt(OutputBuffer &out,
                                                       const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_ISO_8601_timestamp<JB_hard_wallclock_gmt>(os, job, "hard_wallclock_gmt");
+   report_X_ISO_8601_timestamp<JB_hard_wallclock_gmt>(out, job, "hard_wallclock_gmt");
    DRETURN_VOID;
 }
 
@@ -1461,8 +1405,7 @@ void ocs::QStatJobViewJSON::report_hard_wallclock_gmt(OutputBuffer &out,
  */
 void ocs::QStatJobViewJSON::report_version(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_uint32<JB_version>(os, job, "version");
+   report_X_uint32<JB_version>(out, job, "version");
    DRETURN_VOID;
 }
 
@@ -1473,8 +1416,7 @@ void ocs::QStatJobViewJSON::report_version(OutputBuffer &out, const ocs::tom::Co
  */
 void ocs::QStatJobViewJSON::report_override_tickets(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_uint32<JB_override_tickets>(os, job, "override_tickets");
+   report_X_uint32<JB_override_tickets>(out, job, "override_tickets");
    DRETURN_VOID;
 }
 
@@ -1485,8 +1427,7 @@ void ocs::QStatJobViewJSON::report_override_tickets(OutputBuffer &out, const ocs
  */
 void ocs::QStatJobViewJSON::report_ar(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_uint32<JB_ar>(os, job, "ar_id");
+   report_X_uint32<JB_ar>(out, job, "ar_id");
    DRETURN_VOID;
 }
 
@@ -1497,8 +1438,7 @@ void ocs::QStatJobViewJSON::report_ar(OutputBuffer &out, const ocs::tom::ConstEl
  */
 void ocs::QStatJobViewJSON::report_project(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_string<JB_project>(os, job, "project");
+   report_X_string<JB_project>(out, job, "project");
    DRETURN_VOID;
 }
 
@@ -1509,8 +1449,7 @@ void ocs::QStatJobViewJSON::report_project(OutputBuffer &out, const ocs::tom::Co
  */
 void ocs::QStatJobViewJSON::report_department(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_string<JB_department>(os, job, "department");
+   report_X_string<JB_department>(out, job, "department");
    DRETURN_VOID;
 }
 
@@ -1521,18 +1460,17 @@ void ocs::QStatJobViewJSON::report_department(OutputBuffer &out, const ocs::tom:
  */
 void ocs::QStatJobViewJSON::report_sync_options(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    if (!job.has<JB_sync_options>()) {
       DRETURN_VOID;
    }
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
    const std::string sync_flags = job_get_sync_options_string(job);
-   os << std::string(indent * 3, ' ') << "\"sync_options\": " << raw2quotedJSON(sync_flags);
+   out.indent(indent).append("\"sync_options\": ").append(raw2quotedJSON(sync_flags));
    DRETURN_VOID;
 }
 
@@ -1543,27 +1481,26 @@ void ocs::QStatJobViewJSON::report_sync_options(OutputBuffer &out, const ocs::to
  */
 void ocs::QStatJobViewJSON::report_ja_structure(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    if (!job.has<JB_ja_structure>()) {
       DRETURN_VOID;
    }
    const auto [start, end, step] = job_get_submit_task_ids(job);
 
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"job_array_tasks\": {\n";
+   out.indent(indent).append("\"job_array_tasks\": {\n");
    indent++;
 
-   os << std::string(indent * 3, ' ') << "\"start\": " << start << ",\n";
-   os << std::string(indent * 3, ' ') << "\"end\": " << end << ",\n";
-   os << std::string(indent * 3, ' ') << "\"step\": " << step << "\n";
+   out.indent(indent).append("\"start\": ").format("{}", start).append(",\n");
+   out.indent(indent).append("\"end\": ").format("{}", end).append(",\n");
+   out.indent(indent).append("\"step\": ").format("{}", step).append("\n");
 
    indent--;
-   os << std::string(indent * 3, ' ') << "}";
+   out.indent(indent).append("}");
    DRETURN_VOID;
 }
 
@@ -1575,8 +1512,7 @@ void ocs::QStatJobViewJSON::report_ja_structure(OutputBuffer &out, const ocs::to
 void ocs::QStatJobViewJSON::report_ja_task_concurrency(OutputBuffer &out,
                                                        const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_uint32<JB_ja_task_concurrency>(os, job, "task_concurrency");
+   report_X_uint32<JB_ja_task_concurrency>(out, job, "task_concurrency");
    DRETURN_VOID;
 }
 
@@ -1587,17 +1523,16 @@ void ocs::QStatJobViewJSON::report_ja_task_concurrency(OutputBuffer &out,
  */
 void ocs::QStatJobViewJSON::report_pending_tasks(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    if (!job.has<JB_ja_n_h_ids>()) {
       DRETURN_VOID;
    }
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"pending_tasks\": " << count_pending_tasks(job);
+   out.indent(indent).append("\"pending_tasks\": ").format("{}", count_pending_tasks(job));
    DRETURN_VOID;
 }
 
@@ -1613,13 +1548,13 @@ void ocs::QStatJobViewJSON::report_pending_tasks(OutputBuffer &out, const ocs::t
  * policy decided in CS-2355 for the job environment must be applied here for the
  * JSON view; none is applied yet.
  *
- * @param[in,out] os   output stream
+ * @param[in,out] out buffer to write to
  * @param[in]     job  job element to report
  * @tparam        F    field to emit (JB_env_list or JB_context)
  * @param[in]     name JSON key name for the emitted array
  */
 template <auto F>
-void ocs::QStatJobViewJSON::report_X_env_list(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::JB> job,
+void ocs::QStatJobViewJSON::report_X_env_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                               const char *name) {
    DENTER(TOP_LAYER);
 
@@ -1634,39 +1569,39 @@ void ocs::QStatJobViewJSON::report_X_env_list(std::ostream &os, const ocs::tom::
    var_list_split_prefix_vars(*env_list, do_not_print, VAR_PREFIX);
 
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"" << name << "\": [";
+   out.indent(indent).append("\"").append(name).append("\": [");
    indent++;
 
    bool is_first = true;
    for (const ocs::tom::ConstElement<ocs::tom::VA> elem : *env_list) {
       if (is_first) {
-         os << "\n";
+         out.append("\n");
          is_first = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
-      os << std::string(indent * 3, ' ') << "{\n";
+      out.indent(indent).append("{\n");
       indent++;
 
       const char *user = elem.get<VA_variable>();
-      os << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(user ? user : "");
+      out.indent(indent).append("\"name\": ").append(raw2quotedJSON(user ? user : ""));
       if (const char *host = elem.get<VA_value>(); host != nullptr) {
-         os << ",\n" << std::string(indent * 3, ' ') << "\"value\": " << raw2quotedJSON(host ? host : "") << "\n";
+         out.append(",\n").indent(indent).append("\"value\": ").append(raw2quotedJSON(host ? host : "")).append("\n");
       } else {
-         os << "\n";
+         out.append("\n");
       }
 
       indent--;
-      os << std::string(indent * 3, ' ') << "}";
+      out.indent(indent).append("}");
    }
 
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    DRETURN_VOID;
 }
 
@@ -1683,8 +1618,7 @@ void ocs::QStatJobViewJSON::report_X_env_list(std::ostream &os, const ocs::tom::
  */
 void ocs::QStatJobViewJSON::report_env_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_env_list<JB_env_list>(os, job, "env_list");
+   report_X_env_list<JB_env_list>(out, job, "env_list");
    DRETURN_VOID;
 }
 
@@ -1695,8 +1629,7 @@ void ocs::QStatJobViewJSON::report_env_list(OutputBuffer &out, const ocs::tom::C
  */
 void ocs::QStatJobViewJSON::report_ctx_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_env_list<JB_context>(os, job, "context");
+   report_X_env_list<JB_context>(out, job, "context");
    DRETURN_VOID;
 }
 
@@ -1707,7 +1640,6 @@ void ocs::QStatJobViewJSON::report_ctx_list(OutputBuffer &out, const ocs::tom::C
  */
 void ocs::QStatJobViewJSON::report_binding(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    if (!job.has<JB_binding>()) {
       DRETURN_VOID;
    }
@@ -1726,28 +1658,28 @@ void ocs::QStatJobViewJSON::report_binding(OutputBuffer &out, const ocs::tom::Co
    const auto filter = binding_elem.get<BN_filter>();
 
    if (first_attribute) {
-      os << "\n";
+      out.append("\n");
       first_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"binding\": {\n";
+   out.indent(indent).append("\"binding\": {\n");
    indent++;
 
-   os << std::string(indent * 3, ' ') << "\"bstrategy\": " << raw2quotedJSON(BindingStrategy::to_string(strategy)) <<
-         ",\n";
-   os << std::string(indent * 3, ' ') << "\"amount\": " << amount << ",\n";
-   os << std::string(indent * 3, ' ') << "\"bunit\": " << raw2quotedJSON(BindingUnit::to_string(unit)) << ",\n";
-   os << std::string(indent * 3, ' ') << "\"btype\": " << raw2quotedJSON(BindingType::to_string(type)) << ",\n";
-   os << std::string(indent * 3, ' ') << "\"bfilter\": " << raw2quotedJSON(filter ? filter : "") << ",\n";
-   os << std::string(indent * 3, ' ') << "\"bsort\": " << raw2quotedJSON(sort ? sort : "") << ",\n";
-   os << std::string(indent * 3, ' ') << "\"bstart\": " << raw2quotedJSON(BindingStart::to_string(start)) << ",\n";
-   os << std::string(indent * 3, ' ') << "\"bstop\": " << raw2quotedJSON(BindingStop::to_string(stop)) << ",\n";
-   os << std::string(indent * 3, ' ') << "\"binstance\": " << raw2quotedJSON(BindingInstance::to_string(instance)) <<
-         "\n";
+   out.indent(indent).append("\"bstrategy\": ").append(raw2quotedJSON(BindingStrategy::to_string(strategy)))
+      .append(",\n");
+   out.indent(indent).append("\"amount\": ").format("{}", amount).append(",\n");
+   out.indent(indent).append("\"bunit\": ").append(raw2quotedJSON(BindingUnit::to_string(unit))).append(",\n");
+   out.indent(indent).append("\"btype\": ").append(raw2quotedJSON(BindingType::to_string(type))).append(",\n");
+   out.indent(indent).append("\"bfilter\": ").append(raw2quotedJSON(filter ? filter : "")).append(",\n");
+   out.indent(indent).append("\"bsort\": ").append(raw2quotedJSON(sort ? sort : "")).append(",\n");
+   out.indent(indent).append("\"bstart\": ").append(raw2quotedJSON(BindingStart::to_string(start))).append(",\n");
+   out.indent(indent).append("\"bstop\": ").append(raw2quotedJSON(BindingStop::to_string(stop))).append(",\n");
+   out.indent(indent).append("\"binstance\": ").append(raw2quotedJSON(BindingInstance::to_string(instance)))
+      .append("\n");
 
    indent--;
-   os << std::string(indent * 3, ' ') << "}";
+   out.indent(indent).append("}");
    DRETURN_VOID;
 }
 
@@ -1759,8 +1691,7 @@ void ocs::QStatJobViewJSON::report_binding(OutputBuffer &out, const ocs::tom::Co
 void ocs::QStatJobViewJSON::report_task_list_started(OutputBuffer &out,
                                                      const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   os << ",\n" << std::string(indent * 3, ' ') << "\"array_tasks\": [";
+   out.append(",\n").indent(indent).append("\"array_tasks\": [");
    indent++;
    first_task = true;
    first_task_attribute = true;
@@ -1775,10 +1706,9 @@ void ocs::QStatJobViewJSON::report_task_list_started(OutputBuffer &out,
 void ocs::QStatJobViewJSON::report_task_list_finished(OutputBuffer &out,
                                                       const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   os << "\n";
+   out.append("\n");
    indent--;
-   os << std::string(indent * 3, ' ') << "]";
+   out.indent(indent).append("]");
    DRETURN_VOID;
 }
 
@@ -1791,14 +1721,13 @@ void ocs::QStatJobViewJSON::report_task_list_finished(OutputBuffer &out,
 void ocs::QStatJobViewJSON::report_task_started(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                 const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    if (first_task) {
-      os << "\n";
+      out.append("\n");
       first_task = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "{\n";
+   out.indent(indent).append("{\n");
    indent++;
    first_task_attribute = true;
    DRETURN_VOID;
@@ -1813,10 +1742,9 @@ void ocs::QStatJobViewJSON::report_task_started(OutputBuffer &out, const ocs::to
 void ocs::QStatJobViewJSON::report_task_finished(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                  const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   os << "\n";
+   out.append("\n");
    indent--;
-   os << std::string(indent * 3, ' ') << "}";
+   out.indent(indent).append("}");
    first_task_attribute = true;
    DRETURN_VOID;
 }
@@ -1830,15 +1758,14 @@ void ocs::QStatJobViewJSON::report_task_finished(OutputBuffer &out, const ocs::t
 void ocs::QStatJobViewJSON::report_task_id(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                            const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    if (first_task_attribute) {
-      os << "\n";
+      out.append("\n");
       first_task_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
    const uint32_t task_id = task.get<JAT_task_number>();
-   os << std::string(indent * 3, ' ') << "\"task_id\": " << task_id;
+   out.indent(indent).append("\"task_id\": ").format("{}", task_id);
    DRETURN_VOID;
 }
 
@@ -1851,19 +1778,18 @@ void ocs::QStatJobViewJSON::report_task_id(OutputBuffer &out, const ocs::tom::Co
 void ocs::QStatJobViewJSON::report_task_state(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                               const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
 
    char state_string[8];
    const uint32_t state = jatask_combine_state_and_status_for_output(job, task);
    job_get_state_string(state_string, state);
 
    if (first_task_attribute) {
-      os << "\n";
+      out.append("\n");
       first_task_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"job_state\": " << raw2quotedJSON(state_string);
+   out.indent(indent).append("\"job_state\": ").append(raw2quotedJSON(state_string));
    DRETURN_VOID;
 }
 
@@ -1876,7 +1802,6 @@ void ocs::QStatJobViewJSON::report_task_state(OutputBuffer &out, const ocs::tom:
 void ocs::QStatJobViewJSON::report_task_usage(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                               const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    /* jobs whose job start orders were not processed to the end due to a qmaster/schedd collision appear
     * in the JB_ja_tasks list but are not running - thus we may not print usage for those */
    if (task.get<JAT_status>() != JRUNNING && task.get<JAT_status>() != JTRANSFERING) {
@@ -1888,34 +1813,34 @@ void ocs::QStatJobViewJSON::report_task_usage(OutputBuffer &out, const ocs::tom:
    accumulate_usage(task, usage);
 
    if (first_task_attribute) {
-      os << "\n";
+      out.append("\n");
       first_task_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"usage\": {\n";
+   out.indent(indent).append("\"usage\": {\n");
    indent++;
 
-   os << std::string(indent * 3, ' ') << "\"wallclock\": " << usage.wallclock;
-   os << ",\n" << std::string(indent * 3, ' ') << "\"cpu\": " << usage.cpu;
-   os << ",\n" << std::string(indent * 3, ' ') << "\"mem\": " << usage.mem;
-   os << ",\n" << std::string(indent * 3, ' ') << "\"io\": " << usage.io;
-   os << ",\n" << std::string(indent * 3, ' ') << "\"ioops\": " << usage.ioops;
-   os << ",\n" << std::string(indent * 3, ' ') << "\"iow\": " << usage.iow;
-   os << ",\n" << std::string(indent * 3, ' ') << "\"vmem\": " << usage.vmem;
-   os << ",\n" << std::string(indent * 3, ' ') << "\"maxvmem\": " << usage.maxvmem;
-   os << ",\n" << std::string(indent * 3, ' ') << "\"rss\": " << usage.rss;
-   os << ",\n" << std::string(indent * 3, ' ') << "\"maxrss\": " << usage.maxrss;
+   out.indent(indent).append("\"wallclock\": ").format("{:g}", usage.wallclock);
+   out.append(",\n").indent(indent).append("\"cpu\": ").format("{:g}", usage.cpu);
+   out.append(",\n").indent(indent).append("\"mem\": ").format("{:g}", usage.mem);
+   out.append(",\n").indent(indent).append("\"io\": ").format("{:g}", usage.io);
+   out.append(",\n").indent(indent).append("\"ioops\": ").format("{:g}", usage.ioops);
+   out.append(",\n").indent(indent).append("\"iow\": ").format("{:g}", usage.iow);
+   out.append(",\n").indent(indent).append("\"vmem\": ").format("{:g}", usage.vmem);
+   out.append(",\n").indent(indent).append("\"maxvmem\": ").format("{:g}", usage.maxvmem);
+   out.append(",\n").indent(indent).append("\"rss\": ").format("{:g}", usage.rss);
+   out.append(",\n").indent(indent).append("\"maxrss\": ").format("{:g}", usage.maxrss);
    if (usage.have_mem_details) {
-      os << ",\n" << std::string(indent * 3, ' ') << "\"pss\": " << usage.pss;
-      os << ",\n" << std::string(indent * 3, ' ') << "\"maxpss\": " << usage.maxpss;
-      os << ",\n" << std::string(indent * 3, ' ') << "\"pmem\": " << usage.pmem;
-      os << ",\n" << std::string(indent * 3, ' ') << "\"smem\": " << usage.smem;
+      out.append(",\n").indent(indent).append("\"pss\": ").format("{:g}", usage.pss);
+      out.append(",\n").indent(indent).append("\"maxpss\": ").format("{:g}", usage.maxpss);
+      out.append(",\n").indent(indent).append("\"pmem\": ").format("{:g}", usage.pmem);
+      out.append(",\n").indent(indent).append("\"smem\": ").format("{:g}", usage.smem);
    }
-   os << "\n";
+   out.append("\n");
 
    indent--;
-   os << std::string(indent * 3, ' ') << "}";
+   out.indent(indent).append("}");
 
    DRETURN_VOID;
 }
@@ -1930,7 +1855,6 @@ void ocs::QStatJobViewJSON::report_task_exec_binding_list(OutputBuffer &out,
                                                           const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                           const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
 
    ocs::tom::ConstList<ocs::tom::GRU> list = task.get<JAT_granted_resources_list>();
    if (list == nullptr) {
@@ -1938,12 +1862,12 @@ void ocs::QStatJobViewJSON::report_task_exec_binding_list(OutputBuffer &out,
    }
 
    if (first_task_attribute) {
-      os << "\n";
+      out.append("\n");
       first_task_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"exec_binding_list\": [";
+   out.indent(indent).append("\"exec_binding_list\": [");
    indent++;
 
    bool is_first = true;
@@ -1953,17 +1877,17 @@ void ocs::QStatJobViewJSON::report_task_exec_binding_list(OutputBuffer &out,
       }
 
       if (is_first) {
-         os << "\n";
+         out.append("\n");
          is_first = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
-      os << std::string(indent * 3, ' ') << "{\n";
+      out.indent(indent).append("{\n");
       indent++;
 
       const char *hostname = elem.get<GRU_host>();
-      os << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(hostname ? hostname : "") << ",\n";
-      os << std::string(indent * 3, ' ') << "\"binding\": [\n";
+      out.indent(indent).append("\"name\": ").append(raw2quotedJSON(hostname ? hostname : "")).append(",\n");
+      out.indent(indent).append("\"binding\": [\n");
       indent++;
       ocs::tom::ConstList<ocs::tom::ST> binding_in_use_list = elem.get<GRU_binding_inuse>();
       bool first_binding = true;
@@ -1971,25 +1895,25 @@ void ocs::QStatJobViewJSON::report_task_exec_binding_list(OutputBuffer &out,
          if (first_binding) {
             first_binding = false;
          } else {
-            os << ",\n";
+            out.append(",\n");
          }
          TopologyString topo_in_use(binding_in_use.get<ST_name>());
-         os << std::string(indent * 3, ' ') << "\"" << topo_in_use.to_product_topology_string() << "\"";
+         out.indent(indent).append("\"").append(topo_in_use.to_product_topology_string()).append("\"");
       }
       indent--;
-      os << "\n" << std::string(indent * 3, ' ') << "]";
+      out.append("\n").indent(indent).append("]");
       indent--;
-      os << "\n" << std::string(indent * 3, ' ') << "}";
+      out.append("\n").indent(indent).append("}");
    }
 
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    DRETURN_VOID;
 }
 
 /**
  * @brief Write a granted destination list of an array task as an array of objects with a string and a number
- * @param os stream to write to
+ * @param out buffer to write to
  * @param task the array task the row is about
  * @tparam F the field, a granted destination list field (`JG`) of `JAT`
  * @tparam SF the string field of `JG`
@@ -1999,42 +1923,43 @@ void ocs::QStatJobViewJSON::report_task_exec_binding_list(OutputBuffer &out,
  * @param uint32_name the name of the number member of each object
  */
 template <auto F, auto SF, auto UF>
-void ocs::QStatJobViewJSON::report_X_task_str_uint32_list(std::ostream &os,
+void ocs::QStatJobViewJSON::report_X_task_str_uint32_list(OutputBuffer &out,
                                                           const ocs::tom::ConstElement<ocs::tom::JAT> task,
                                                           const char *name, const char *str_name,
                                                           const char *uint32_name) {
    DENTER(TOP_LAYER);
    if (first_task_attribute) {
-      os << "\n";
+      out.append("\n");
       first_task_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"" << name << "\": [";
+   out.indent(indent).append("\"").append(name).append("\": [");
    indent++;
 
    bool is_first = true;
    for (const ocs::tom::ConstElement<ocs::tom::JG> elem : ocs::tom::ConstList<ocs::tom::JG>(task.get<F>())) {
       if (is_first) {
-         os << "\n";
+         out.append("\n");
          is_first = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
-      os << std::string(indent * 3, ' ') << "{\n";
+      out.indent(indent).append("{\n");
       indent++;
 
       const char *string = elem.get<SF>();
-      os << std::string(indent * 3, ' ') << "\"" << str_name << "\": " << raw2quotedJSON(string ? string : "") << ",\n";
+      out.indent(indent).append("\"").append(str_name).append("\": ").append(raw2quotedJSON(string ? string : ""))
+         .append(",\n");
       const uint32_t value = elem.get<UF>();
-      os << std::string(indent * 3, ' ') << "\"" << uint32_name << "\": " << value << "\n";
+      out.indent(indent).append("\"").append(uint32_name).append("\": ").format("{}", value).append("\n");
 
       indent--;
-      os << std::string(indent * 3, ' ') << "}";
+      out.indent(indent).append("}");
    }
 
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    DRETURN_VOID;
 }
 
@@ -2048,9 +1973,8 @@ void ocs::QStatJobViewJSON::report_task_exec_queue_list(OutputBuffer &out,
                                                         const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                         const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    report_X_task_str_uint32_list<JAT_granted_destin_identifier_list, JG_qname, JG_slots>(
-      os, task, "granted_queue_list", "queue_name", "slots");
+      out, task, "granted_queue_list", "queue_name", "slots");
    DRETURN_VOID;
 }
 
@@ -2064,7 +1988,6 @@ void ocs::QStatJobViewJSON::report_task_exec_host_list(OutputBuffer &out,
                                                        const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                        const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
 
    if (!task.has<JAT_granted_destin_identifier_list>()) {
       DRETURN_VOID;
@@ -2074,36 +1997,36 @@ void ocs::QStatJobViewJSON::report_task_exec_host_list(OutputBuffer &out,
    const auto gdil_unique = gdil_make_host_unique(gdil_org);
 
    if (first_task_attribute) {
-      os << "\n";
+      out.append("\n");
       first_task_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"exec_host_list\": [";
+   out.indent(indent).append("\"exec_host_list\": [");
    indent++;
 
    bool is_first = true;
    for (const ocs::tom::ConstElement<ocs::tom::JG> elem : *gdil_unique) {
       if (is_first) {
-         os << "\n";
+         out.append("\n");
          is_first = false;
       } else {
-         os << ",\n";
+         out.append(",\n");
       }
-      os << std::string(indent * 3, ' ') << "{\n";
+      out.indent(indent).append("{\n");
       indent++;
 
       const char *string = elem.get<JG_qhostname>();
-      os << std::string(indent * 3, ' ') << "\"hostname\": " << raw2quotedJSON(string ? string : "") << ",\n";
+      out.indent(indent).append("\"hostname\": ").append(raw2quotedJSON(string ? string : "")).append(",\n");
       const uint32_t value = elem.get<JG_slots>();
-      os << std::string(indent * 3, ' ') << "\"slots\": " << value << "\n";
+      out.indent(indent).append("\"slots\": ").format("{}", value).append("\n");
 
       indent--;
-      os << std::string(indent * 3, ' ') << "}";
+      out.indent(indent).append("}");
    }
 
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
 
    DRETURN_VOID;
 }
@@ -2117,8 +2040,7 @@ void ocs::QStatJobViewJSON::report_task_exec_host_list(OutputBuffer &out,
 void ocs::QStatJobViewJSON::report_task_start_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                    const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
-   report_X_task_ISO_8601_timestamp<JAT_start_time>(os, task, "start_time");
+   report_X_task_ISO_8601_timestamp<JAT_start_time>(out, task, "start_time");
    DRETURN_VOID;
 }
 
@@ -2134,11 +2056,10 @@ void ocs::QStatJobViewJSON::report_task_start_time(OutputBuffer &out, const ocs:
 void ocs::QStatJobViewJSON::report_task_end_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                  const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    if (task.get<JAT_status>() != JFINISHED) {
       DRETURN_VOID;
    }
-   report_X_task_ISO_8601_timestamp<JAT_end_time>(os, task, "end_time");
+   report_X_task_ISO_8601_timestamp<JAT_end_time>(out, task, "end_time");
    DRETURN_VOID;
 }
 
@@ -2151,14 +2072,13 @@ void ocs::QStatJobViewJSON::report_task_end_time(OutputBuffer &out, const ocs::t
 void ocs::QStatJobViewJSON::report_task_resource_map(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                      const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    if (first_task_attribute) {
-      os << "\n";
+      out.append("\n");
       first_task_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"resource_map\": [";
+   out.indent(indent).append("\"resource_map\": [");
    indent++;
 
    /* go through all RSMAP resources for the particular task and create a string */
@@ -2173,16 +2093,16 @@ void ocs::QStatJobViewJSON::report_task_resource_map(OutputBuffer &out, const oc
          if (name != nullptr && ids != nullptr && host != nullptr) {
             if (is_first_remap) {
                is_first_remap = false;
-               os << "\n";
+               out.append("\n");
             } else {
-               os << ",\n";
+               out.append(",\n");
             }
-            os << std::string(indent * 3, ' ') << "{\n";
+            out.indent(indent).append("{\n");
             indent++;
 
-            os << std::string(indent * 3, ' ') << "\"name\": " << raw2quotedJSON(name) << ",\n";
-            os << std::string(indent * 3, ' ') << "\"hostname\": " << raw2quotedJSON(host) << ",\n";
-            os << std::string(indent * 3, ' ') << "\"rsmap_ids\": [";
+            out.indent(indent).append("\"name\": ").append(raw2quotedJSON(name)).append(",\n");
+            out.indent(indent).append("\"hostname\": ").append(raw2quotedJSON(host)).append(",\n");
+            out.indent(indent).append("\"rsmap_ids\": [");
             indent++;
             u_int32_t total_amount = 0;
             bool first_id = true;
@@ -2193,25 +2113,25 @@ void ocs::QStatJobViewJSON::report_task_resource_map(OutputBuffer &out, const oc
                total_amount += amount;
                for (uint32_t i = 0; i < amount; i++) {
                   if (first_id) {
-                     os << "\n";
+                     out.append("\n");
                      first_id = false;
                   } else {
-                     os << ",\n";
+                     out.append(",\n");
                   }
-                  os << std::string(indent * 3, ' ') << raw2quotedJSON(id_string ? id_string : "");
+                  out.indent(indent).append(raw2quotedJSON(id_string ? id_string : ""));
                }
             }
             indent--;
-            os << "\n" << std::string(indent * 3, ' ') << "],";
-            os << "\n" << std::string(indent * 3, ' ') << "\"total_amount\": " << total_amount;
+            out.append("\n").indent(indent).append("],");
+            out.append("\n").indent(indent).append("\"total_amount\": ").format("{}", total_amount);
             indent--;
-            os << "\n" << std::string(indent * 3, ' ') << "}";
+            out.append("\n").indent(indent).append("}");
          }
       }
    }
 
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
    DRETURN_VOID;
 }
 
@@ -2224,31 +2144,30 @@ void ocs::QStatJobViewJSON::report_task_resource_map(OutputBuffer &out, const oc
 void ocs::QStatJobViewJSON::report_task_error_reason(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                      const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    if (first_task_attribute) {
-      os << "\n";
+      out.append("\n");
       first_task_attribute = false;
    } else {
-      os << ",\n";
+      out.append(",\n");
    }
-   os << std::string(indent * 3, ' ') << "\"error_reason\": [";
+   out.indent(indent).append("\"error_reason\": [");
    indent++;
 
    bool is_first = true;
    for (ocs::tom::ConstElement<ocs::tom::QIM> elem : task.get<JAT_message_list>()) {
       if (const char *message = elem.get<QIM_message>()) {
          if (is_first) {
-            os << "\n";
+            out.append("\n");
             is_first = false;
          } else {
-            os << ",\n";
+            out.append(",\n");
          }
-         os << std::string(indent * 3, ' ') << raw2quotedJSON(message);
+         out.indent(indent).append(raw2quotedJSON(message));
       }
    }
 
    indent--;
-   os << "\n" << std::string(indent * 3, ' ') << "]";
+   out.append("\n").indent(indent).append("]");
 
    DRETURN_VOID;
 }
@@ -2262,18 +2181,17 @@ void ocs::QStatJobViewJSON::report_task_error_reason(OutputBuffer &out, const oc
 void ocs::QStatJobViewJSON::report_schedd_job_info(OutputBuffer &out, const ocs::tom::ConstList<ocs::tom::SME> ilp,
                                                    const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    if (const ocs::tom::ConstElement<ocs::tom::SME> sme = ilp.front(); sme != nullptr) {
       // Local lambda to print a message with correct prefix/indent
       bool first_run = true;
       auto print_sched_message = [&](const char *msg) {
-         os << ",\n";
+         out.append(",\n");
          if (first_run) {
-            os << std::string(indent * 3, ' ') << "\"scheduling_info\": [\n";
+            out.indent(indent).append("\"scheduling_info\": [\n");
             indent++;
             first_run = false;
          }
-         os << std::string(indent * 3, ' ') << raw2quotedJSON(msg ? msg : "");
+         out.indent(indent).append(raw2quotedJSON(msg ? msg : ""));
       };
 
       /* global scheduling info */
@@ -2292,7 +2210,7 @@ void ocs::QStatJobViewJSON::report_schedd_job_info(OutputBuffer &out, const ocs:
       }
       if (!first_run) {
          indent--;
-         os << "\n" << std::string(indent * 3, ' ') << "]";
+         out.append("\n").indent(indent).append("]");
       }
    }
    DRETURN_VOID;

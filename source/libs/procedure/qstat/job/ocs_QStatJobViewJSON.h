@@ -23,8 +23,6 @@
  * @brief JSON rendering of `qstat -j`
  */
 
-#include <ostream>
-
 #include "sgeobj/tom/ocs_tom_JRS.h"
 
 #include "ocs_QStatJobViewBase.h"
@@ -51,31 +49,32 @@ namespace ocs {
       bool first_task_attribute{true};  ///< Whether no attribute of the current task has been written yet
 
       template <auto F>
-      void report_X_path_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job, const char *name);
+      void report_X_path_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job, const char *name);
       template <auto F>
-      void report_X_boolean(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job, const char *name);
+      void report_X_boolean(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job, const char *name);
       template <auto F>
-      void report_X_uint32(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job, const char *name);
+      void report_X_uint32(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job, const char *name);
       template <auto F>
-      void report_X_string(std::ostream &os, ocs::tom::ConstElement<typename ocs::tom::FieldTraits<F>::Type> elem,
+      void report_X_string(OutputBuffer &out, ocs::tom::ConstElement<typename ocs::tom::FieldTraits<F>::Type> elem,
                            const char *name);
       template <auto F>
-      void report_X_ISO_8601_timestamp(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job, const char *name);
+      void report_X_ISO_8601_timestamp(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job, const char *name);
       template <auto F>
-      void report_X_task_ISO_8601_timestamp(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JAT> task,
+      void report_X_task_ISO_8601_timestamp(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JAT> task,
                                             const char *name);
       template <auto F>
-      void report_X_resource_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JRS> jrs, const char *name);
+      void report_X_resource_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JRS> jrs, const char *name);
       template <auto F>
-      void report_X_queue_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JRS> jrs, const char *name);
+      void report_X_queue_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JRS> jrs, const char *name);
       template <auto LF, auto VF>
-      void report_X_string_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job, const char *name);
+      void report_X_string_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job, const char *name);
       template <auto LF, auto VF>
-      void report_X_uint32_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job, const char *name);
+      void report_X_uint32_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job, const char *name);
       template <auto F>
-      void report_X_env_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JB> job, const char *name);
+      void report_X_env_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job, const char *name);
       template <auto F, auto SF, auto UF>
-      void report_X_task_str_uint32_list(std::ostream &os, ocs::tom::ConstElement<ocs::tom::JAT> task, const char *name,
+      void report_X_task_str_uint32_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JAT> task,
+                                         const char *name,
                                          const char *str_name, const char *uint32_name);
    public:
       /** @brief Build the JSON view

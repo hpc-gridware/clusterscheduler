@@ -58,8 +58,6 @@ namespace ocs {
 
       static void show_job_details(OutputBuffer &out, ocs::tom::ConstList<ocs::tom::SME> ilp,
                                    ocs::tom::ConstElement<ocs::tom::JB> job, int flags);
-      static void show_job_details(std::ostream &os, ocs::tom::ConstList<ocs::tom::SME> ilp,
-                                   ocs::tom::ConstElement<ocs::tom::JB> job, int flags);
       void show_reasons(OutputBuffer &out, QStatParameter &parameter, QStatModelBase &model) override;
 
       void report_started(OutputBuffer &out, QStatParameter &parameter) override;

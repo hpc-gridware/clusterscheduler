@@ -41,6 +41,7 @@
 
 #include <array>
 #include <tuple>
+#include <string>
 #include <utility>
 
 #include "uti/sge_htable.h"
@@ -516,8 +517,8 @@ bool job_set_no_shell(ocs::tom::Element<ocs::tom::JB> job, bool is_no_shell);
 bool job_set_owner_and_group(ocs::tom::Element<ocs::tom::JB> job, uint32_t uid, uint32_t gid, const char *user,
                              const char *group, int amount, ocs_grp_elem_t *grp_array);
 
-void
-job_get_ckpt_attr(std::ostream &os, uint32_t op);
+std::string
+job_get_ckpt_attr(uint32_t op);
 
 bool
 job_get_ckpt_attr(uint32_t op, dstring *string);

@@ -47,7 +47,6 @@
 #include <cstring>
 #include <cstdlib>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <sge_io.h>
 #include <sys/types.h>
@@ -1786,9 +1785,9 @@ int main(int argc, const char **argv) {
       DPRINTF("Everything ok\n");
 
       if (job->get<JB_verify>()) {
-         std::stringstream ss;
-         ocs::QStatJobViewPlain::show_job_details(ss, ocs::tom::ConstList<ocs::tom::SME>(), *job, 0);
-         printf("%s", ss.str().c_str());
+         ocs::OutputBuffer details;
+         ocs::QStatJobViewPlain::show_job_details(details, ocs::tom::ConstList<ocs::tom::SME>(), *job, 0);
+         printf("%s", details.view().data());
          sge_exit(0);
       }
 

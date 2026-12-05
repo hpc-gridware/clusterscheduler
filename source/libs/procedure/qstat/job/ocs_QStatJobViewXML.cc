@@ -67,7 +67,6 @@ void ocs::QStatJobViewXML::show_job(OutputBuffer &out, const ocs::tom::ConstList
 void
 ocs::QStatJobViewXML::show_jobs_and_reasons(OutputBuffer &out, QStatParameter &parameter, QStatModelBase &model) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
    auto XML_out = ocs::tom::ListPtr<ocs::tom::XMLE>::create("detailed_job_info");
 
    /* add job infos */
@@ -90,7 +89,7 @@ ocs::QStatJobViewXML::show_jobs_and_reasons(OutputBuffer &out, QStatParameter &p
 
    // the head takes the list over
    const auto xml_head = xml_getHead("detailed_job_info", std::move(XML_out), nullptr);
-   lWriteElemXMLTo(*xml_head, os);
+   lWriteElemXMLTo(*xml_head, out);
 
    DRETURN_VOID;
 }
@@ -109,7 +108,6 @@ ocs::QStatJobViewXML::show_jobs_and_reasons(OutputBuffer &out, QStatParameter &p
  */
 void ocs::QStatJobViewXML::show_reasons(OutputBuffer &out, QStatParameter &parameter, QStatModelBase &model) {
    DENTER(TOP_LAYER);
-   std::ostream &os = out.stream();
 
    // each message gets the text that summarizes its jobs, as the plain view prints it above their ids
    if (const auto sme = model.ilp->front(); sme != nullptr) {
@@ -123,7 +121,7 @@ void ocs::QStatJobViewXML::show_reasons(OutputBuffer &out, QStatParameter &param
 
    /* print out xml info from list; the head takes the list over */
    const auto xml_head = xml_getHead("message", std::move(model.ilp), nullptr);
-   lWriteElemXMLTo(*xml_head, os);
+   lWriteElemXMLTo(*xml_head, out);
 
    DRETURN_VOID;
 }

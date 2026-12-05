@@ -130,24 +130,6 @@ void ocs::QStatJobViewPlain::show_job_details(OutputBuffer &out, const ocs::tom:
    DRETURN_VOID;
 }
 
-/** @brief Report one job in plain text to a stream, for the callers that still write to one
- *
- * Renders into an OutputBuffer and writes its text to @p os in one piece.
- *
- * @param os stream to write to
- * @param ilp the scheduler job info list, holding the reasons a job is not running
- * @param job the job (`JB`)
- * @param flags which parts of the listing were requested
- */
-void ocs::QStatJobViewPlain::show_job_details(std::ostream &os, const ocs::tom::ConstList<ocs::tom::SME> ilp,
-                                              const ocs::tom::ConstElement<ocs::tom::JB> job, const int flags) {
-   DENTER(TOP_LAYER);
-   OutputBuffer out;
-   show_job_details(out, ilp, job, flags);
-   os << out.view();
-   DRETURN_VOID;
-}
-
 
 /**
  * @brief Report why the pending jobs are not running, as plain text
@@ -624,7 +606,7 @@ void ocs::QStatJobViewPlain::report_checkpoint(OutputBuffer &out, const ocs::tom
    if (job.has<JB_checkpoint_attr>()) {
       if (uint32_t ckpt_attr = job.get<JB_checkpoint_attr>()) {
          out.format("{:<{}} ", ocs::ascii_width("checkpoint_attr:"), left_width);
-         job_get_ckpt_attr(out.stream(), ckpt_attr);
+         out.append(job_get_ckpt_attr(ckpt_attr));
          out.append('\n');
       }
    }

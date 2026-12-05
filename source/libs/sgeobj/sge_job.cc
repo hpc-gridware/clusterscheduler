@@ -56,7 +56,6 @@
 
 #include <cstring>
 #include <unistd.h>
-#include <sstream>
 #include <limits>
 #include <tuple>
 #include <array>
@@ -3140,27 +3139,28 @@ ocs::tom::ListPtr<ocs::tom::VA> ocs_context_get_effective(const ocs::tom::ConstE
 
 
 /**
- * @brief Write the checkpointing occasions as the letters a user wrote
+ * @brief Return the checkpointing occasions as the letters a user wrote
  *
- * @param os the stream to append to
  * @param op the `JB_checkpoint_attr` bit field
+ * @return the letters, at most four, so the string needs no allocation
  */
-void
-job_get_ckpt_attr(std::ostream &os, uint32_t op) {
+std::string
+job_get_ckpt_attr(const uint32_t op) {
    DENTER(TOP_LAYER);
+   std::string letters;
    if (VALID(CHECKPOINT_AT_MINIMUM_INTERVAL, op)) {
-      os << CHECKPOINT_AT_MINIMUM_INTERVAL_SYM;
+      letters += CHECKPOINT_AT_MINIMUM_INTERVAL_SYM;
    }
    if (VALID(CHECKPOINT_AT_SHUTDOWN, op)) {
-      os << CHECKPOINT_AT_SHUTDOWN_SYM;
+      letters += CHECKPOINT_AT_SHUTDOWN_SYM;
    }
    if (VALID(CHECKPOINT_SUSPEND, op)) {
-      os << CHECKPOINT_SUSPEND_SYM;
+      letters += CHECKPOINT_SUSPEND_SYM;
    }
    if (VALID(NO_CHECKPOINT, op)) {
-      os << NO_CHECKPOINT_SYM;
+      letters += NO_CHECKPOINT_SYM;
    }
-   DRETURN_VOID;
+   DRETURN(letters);
 }
 
 /**
@@ -3172,9 +3172,7 @@ job_get_ckpt_attr(std::ostream &os, uint32_t op) {
  */
 bool job_get_ckpt_attr(uint32_t op, dstring *string) {
    DENTER(TOP_LAYER);
-   std::stringstream ss;
-   job_get_ckpt_attr(ss, op);
-   sge_dstring_append(string, ss.str().c_str());
+   sge_dstring_append(string, job_get_ckpt_attr(op).c_str());
    DRETURN(true);
 }
 
