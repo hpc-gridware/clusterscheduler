@@ -53,6 +53,7 @@
 #include "sgeobj/tom/ocs_tom_model.h"
 
 #include "ocs_ProcedureController.h"
+#include "ocs_test_model.h"
 #include "qrstat/ocs_QRStatController.h"
 #include "qrstat/ocs_QRStatModelClient.h"
 #include "qrstat/ocs_QRStatParameterClient.h"
@@ -120,7 +121,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    // suppress ERROR-level sge_log output
    component_set_daemonized(true);
    // the field names in the messages come from the object model, which a client installs when it enrolls
-   ocs::tom::install_model(ocs::tom::gcs_model());
+   ocs::module_test::install_gcs_model();
 
    printf("\n--- a handler that ends normally ---\n");
    {
