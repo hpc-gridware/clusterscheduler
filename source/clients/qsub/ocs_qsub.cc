@@ -483,6 +483,8 @@ int main(int argc, const char **argv) {
    }
 
 Error:
+   // japi_enable_job_wait() leaves the session key to the caller (CS-3364)
+   sge_dstring_free(&session_key_out);
    alp.reset();
    opts_all.reset();
    job.reset();

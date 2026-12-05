@@ -68,6 +68,7 @@
  * of the same name and maps the result onto a DRMAA error code, so the
  * behaviour is described here and the specification conformance there.
  */
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -77,6 +78,7 @@
 #include <pthread.h>
 #include <pwd.h>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -215,8 +217,15 @@ enum {
 /** State of the event client thread, see #JAPI_EC_DOWN */
 static int japi_ec_state = JAPI_EC_DOWN;
 
-/** Guards #japi_ec_state */
+/** Guards #japi_ec_state and #japi_ec_thread_created */
 static pthread_mutex_t japi_ec_state_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+/**
+ * True from the successful pthread_create() of the event client thread until it was joined (CS-3364).
+ * japi_enable_job_wait() sets #japi_ec_state to JAPI_EC_STARTING before it creates the thread; japi_exit()
+ * must not join `japi_event_client_thread` in that window.
+ */
+static bool japi_ec_thread_created = false;
 
 /**
  * Signalled on every transition of #japi_ec_state; japi_init() waits on it for
@@ -430,6 +439,35 @@ static void japi_dec_threads(const char *func) {
    DRETURN_VOID;
 }
 
+/**
+ * @brief Counts the calling thread into #japi_threads_in_session as long as it lives (CS-3364)
+ *
+ * The JAPI calls keep it in a `std::optional`: emplace() counts the thread in, reset() counts it out where the
+ * call did it by hand before. When an exception leaves the call, the destructor counts the thread out, so that
+ * japi_exit() does not wait for it forever.
+ */
+class JapiSessionThread {
+public:
+   /**
+    * @brief Count the calling thread in
+    * @param func name of the calling JAPI function, for the debug output; a string literal
+    */
+   explicit JapiSessionThread(const char *func) : func_(func) {
+      japi_inc_threads(func_);
+   }
+
+   /** @brief Count the calling thread out again */
+   ~JapiSessionThread() {
+      japi_dec_threads(func_);
+   }
+
+   JapiSessionThread(const JapiSessionThread &) = delete;
+   JapiSessionThread &operator=(const JapiSessionThread &) = delete;
+
+private:
+   const char *func_; ///< name of the calling JAPI function
+};
+
 
 /**
  * @brief Per thread library initialization
@@ -488,7 +526,7 @@ int japi_init_mt(dstring *diag) {
  * @param my_prog_num the index into prognames to use when registering with the qmaster.  See ocs::gdi::ClientBase::setup_and_enroll().
  * @param enable_wait Whether to start up in mutli-threaded mode to allow japi_wait() and japi_synchronize() to function. When true, a new session is created (if needed), and the event client thread is started.  When false, no session string is set, and the event client is not started. When false, japi_synchronize() and japi_wait() will return DRMAA_ERRNO_NO_ACTIVE_SESSION. If enable_wait is set to false, job waiting can be explicitly enabled later by calling the japi_enable_job_wait() function.
  * @param handler A callback to be used for error messages from the event client thread.  When enable_wait is false, handler should be set to nullptr.  The callback should not free the error message after processing it.
- * @param session_key_out Returns session key of new session - on success.
+ * @param session_key_out Returns session key of new session - on success; the caller frees it.
  * @param diag Returns diagnosis information - on failure
  *
  * @return DRMAA error codes
@@ -533,6 +571,7 @@ int japi_init(const char *contact, const char *session_key_in,
 
    /* per thread initialization */
    if (japi_init_mt(diag) != DRMAA_ERRNO_SUCCESS) {
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
       japi_session = JAPI_SESSION_INACTIVE;
       DRETURN(DRMAA_ERRNO_INTERNAL_ERROR);
    }
@@ -627,7 +666,8 @@ int japi_init(const char *contact, const char *session_key_in,
  *                                  thread generates no error messages. The
  *                                  callback must not free the message
  * @param[out] session_key_out      Returns the session key of the new session
- *                                  - on success
+ *                                  - on success; the caller frees it, the
+ *                                  session keeps its own copy
  * @param[out] diag                 Returns diagnosis information - on failure
  *
  * @return DRMAA error codes
@@ -700,6 +740,8 @@ int japi_enable_job_wait(const char *username, const char *unqualified_hostname,
       {
          ocs::uti::ScopedMutex ec_state_lock("japi_ec_state_mutex", &japi_ec_state_mutex);
          japi_ec_state = JAPI_EC_DOWN;
+         // a japi_exit() may wait for the thread to be created or the start to be given up
+         pthread_cond_broadcast(&japi_ec_state_starting_cv);
       }
 
       /* diag was set by japi_open_session() */
@@ -712,8 +754,6 @@ int japi_enable_job_wait(const char *username, const char *unqualified_hostname,
        * or set to true: either way the session key becomes an owned copy */
       ocs_japi_set_session_key(sge_dstring_get_string(session_key_out));
    }
-
-   sge_dstring_free(session_key_out);
 
    /* Set handler for dealing with error messages from event client thread. */
    error_handler = handler;
@@ -728,18 +768,23 @@ int japi_enable_job_wait(const char *username, const char *unqualified_hostname,
 
    i = pthread_create(&japi_event_client_thread, &attr,
                       japi_implementation_thread, nullptr);
+   pthread_attr_destroy(&attr);
 
    if (i != 0) {
       japi_ec_state = JAPI_EC_DOWN;
+      // a japi_exit() may wait for the thread to be created or the start to be given up
+      pthread_cond_broadcast(&japi_ec_state_starting_cv);
       ec_state_lock.unlock();
 
       if (diag != nullptr) {
-         sge_dstring_sprintf(diag, MSG_JAPI_EC_THREAD_NOT_STARTED_S,
-                             strerror(errno));
+         // pthread_create() returns the error instead of setting errno
+         sge_dstring_sprintf(diag, MSG_JAPI_EC_THREAD_NOT_STARTED_S, strerror(i));
       }
 
       DRETURN(DRMAA_ERRNO_INTERNAL_ERROR);
    }
+   japi_ec_thread_created = true;
+   pthread_cond_broadcast(&japi_ec_state_starting_cv);
 
    /* wait until event client thread is operable or gives up */
 
@@ -759,6 +804,8 @@ int japi_enable_job_wait(const char *username, const char *unqualified_hostname,
       ocs::tom::ConstElement<ocs::tom::AN> aep;
 
       japi_ec_state = JAPI_EC_DOWN;
+      // joined right below; a japi_exit() that sees JAPI_EC_DOWN does not join it
+      japi_ec_thread_created = false;
       ec_state_lock.unlock();
 
       ret = DRMAA_ERRNO_DRM_COMMUNICATION_FAILURE;
@@ -767,7 +814,11 @@ int japi_enable_job_wait(const char *username, const char *unqualified_hostname,
       }
 
       /* We know that japi_session_key is a copy of a string at this point. */
-      ocs_japi_set_session_key(nullptr);
+      {
+         // japi_exit() releases the key under the session mutex as well (CS-3364)
+         ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
+         ocs_japi_set_session_key(nullptr);
+      }
 
       /* return error context from event client thread if there is such */
       ocs::uti::ScopedMutex ec_alp_lock("EC_ALP", &japi_ec_alp_struct.mutex);
@@ -789,8 +840,6 @@ int japi_enable_job_wait(const char *username, const char *unqualified_hostname,
        * down. */
       ret = DRMAA_ERRNO_SUCCESS;
    }
-
-   pthread_attr_destroy(&attr);
 
    DRETURN(ret);
 }
@@ -906,6 +955,7 @@ int japi_exit(int flag, dstring *diag) {
 
    /* per thread initialization */
    if (japi_init_mt(diag) != DRMAA_ERRNO_SUCCESS) {
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
       japi_session = JAPI_SESSION_INACTIVE;
       DRETURN(DRMAA_ERRNO_INTERNAL_ERROR);
    }
@@ -930,8 +980,14 @@ int japi_exit(int flag, dstring *diag) {
    {
       ocs::uti::ScopedMutex ec_state_lock("japi_ec_state_mutex", &japi_ec_state_mutex);
       DPRINTF("Notify event client about shutdown\n");
-      if ((japi_ec_state == JAPI_EC_UP) || (japi_ec_state == JAPI_EC_STARTING) ||
-          (japi_ec_state == JAPI_EC_RESTARTING)) {
+      // a japi_enable_job_wait() in another thread sets JAPI_EC_STARTING before it creates the thread; there is
+      // nothing to join before the thread exists (CS-3364)
+      while ((japi_ec_state == JAPI_EC_STARTING || japi_ec_state == JAPI_EC_RESTARTING) &&
+             !japi_ec_thread_created) {
+         ocs::uti::cond_wait(&japi_ec_state_starting_cv, ec_state_lock);
+      }
+      if (japi_ec_thread_created && ((japi_ec_state == JAPI_EC_UP) || (japi_ec_state == JAPI_EC_STARTING) ||
+          (japi_ec_state == JAPI_EC_RESTARTING))) {
          int my_state = japi_ec_state;
          /* If the event client thread is running, it will check the state at the
           * beginning of every cycle.  If the state is set to JAPI_EC_FINISHING
@@ -948,8 +1004,9 @@ int japi_exit(int flag, dstring *diag) {
 
          DPRINTF("Waiting for event client to terminate.\n");
          pthread_join (japi_event_client_thread, nullptr);
-         // written without japi_ec_state_mutex, as before: the guard was released above
+         ec_state_lock.lock();
          japi_ec_state = JAPI_EC_DOWN;
+         japi_ec_thread_created = false;
       }
    }
 
@@ -1319,6 +1376,9 @@ static int japi_add_job(uint32_t jobid, uint32_t start, uint32_t end, uint32_t i
 int japi_run_job(dstring *job_id, ocs::tom::ElementPtr<ocs::tom::JB> &sge_job_template, dstring *diag) {
    DENTER(TOP_LAYER);
 
+   // counted into japi_threads_in_session while it holds a value
+   std::optional<JapiSessionThread> in_session;
+
    uint32_t jobid = 0;
    int drmaa_errno;
    const char *s;
@@ -1333,12 +1393,12 @@ int japi_run_job(dstring *job_id, ocs::tom::ElementPtr<ocs::tom::JB> &sge_job_te
       }
 
       /* ensure job list still is consistent when we add the job id of the submitted job later on */
-      japi_inc_threads(__func__);
+      in_session.emplace(__func__);
    }
 
    /* per thread initialization */
    if (japi_init_mt(diag) != DRMAA_ERRNO_SUCCESS) {
-      japi_dec_threads(__func__);
+      in_session.reset();
       /* diag written by japi_init_mt() */
       DRETURN(DRMAA_ERRNO_INTERNAL_ERROR);
    }
@@ -1353,7 +1413,7 @@ int japi_run_job(dstring *job_id, ocs::tom::ElementPtr<ocs::tom::JB> &sge_job_te
       drmaa_errno = japi_send_job(sge_job_template, &jobid, diag);
       if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
          job_list_lock.unlock();
-         japi_dec_threads(__func__);
+         in_session.reset();
          /* diag written by japi_send_job() */
          DRETURN(drmaa_errno);
       }
@@ -1371,7 +1431,7 @@ int japi_run_job(dstring *job_id, ocs::tom::ElementPtr<ocs::tom::JB> &sge_job_te
       DPRINTF("slept %d seconds\n", seconds);
    }
 
-   japi_dec_threads(__func__);
+   in_session.reset();
    if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
       /* diag written by japi_add_job() */
       DRETURN(drmaa_errno);
@@ -1407,6 +1467,9 @@ int japi_run_bulk_jobs(drmaa_attr_values_t **jobidsp, ocs::tom::ElementPtr<ocs::
                        const int start, const int end, const int incr, dstring *diag) {
    DENTER(TOP_LAYER);
 
+   // counted into japi_threads_in_session while it holds a value
+   std::optional<JapiSessionThread> in_session;
+
    drmaa_attr_values_t *jobids;
    uint32_t jobid = 0;
    int drmaa_errno;
@@ -1426,12 +1489,12 @@ int japi_run_bulk_jobs(drmaa_attr_values_t **jobidsp, ocs::tom::ElementPtr<ocs::
          DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
       }
 
-      japi_inc_threads(__func__);
+      in_session.emplace(__func__);
    }
 
    /* per thread initialization */
    if (japi_init_mt(diag)!=DRMAA_ERRNO_SUCCESS) {
-      japi_dec_threads(__func__);
+      in_session.reset();
       /* diag written by japi_drmaa_job2sge_job() */
       DRETURN(DRMAA_ERRNO_INTERNAL_ERROR);
    }
@@ -1448,7 +1511,7 @@ int japi_run_bulk_jobs(drmaa_attr_values_t **jobidsp, ocs::tom::ElementPtr<ocs::
       drmaa_errno = japi_send_job(sge_job_template, &jobid, diag);
       if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
          job_list_lock.unlock();
-         japi_dec_threads(__func__);
+         in_session.reset();
          /* diag written by japi_send_job() */
          DRETURN(drmaa_errno);
       }
@@ -1457,7 +1520,7 @@ int japi_run_bulk_jobs(drmaa_attr_values_t **jobidsp, ocs::tom::ElementPtr<ocs::
       drmaa_errno = japi_add_job(jobid, start, end, incr, true, diag);
    }
 
-   japi_dec_threads(__func__);
+   in_session.reset();
    if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
       /* diag written by japi_add_job() */
       DRETURN(drmaa_errno);
@@ -1584,6 +1647,9 @@ static int japi_user_hold_add_jobid(const uint32_t gdi_action, ocs::tom::ListPtr
 int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
    DENTER(TOP_LAYER);
 
+   // counted into japi_threads_in_session while it holds a value
+   std::optional<JapiSessionThread> in_session;
+
    int drmaa_errno;
    uint32_t jobid, taskid;
    bool array;
@@ -1598,12 +1664,12 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
          DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
       }
 
-      japi_inc_threads(__func__);
+      in_session.emplace(__func__);
    }
 
    /* per thread initialization */
    if (japi_init_mt(diag)!=DRMAA_ERRNO_SUCCESS) {
-      japi_dec_threads(__func__);
+      in_session.reset();
       /* diag written by japi_drmaa_job2sge_job() */
       DRETURN(DRMAA_ERRNO_INTERNAL_ERROR);
    }
@@ -1650,7 +1716,7 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
          } else {
             /* just ensure jobid can be parsed */
             if (japi_parse_jobid(jobid_str, &jobid, &taskid, &array, diag)) {
-               japi_dec_threads(__func__);
+               in_session.reset();
                /* diag written by japi_parse_jobid() */
                DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
             }
@@ -1674,7 +1740,7 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
                if (aep.get<AN_status>() != STATUS_OK) {
                   int ret = DRMAA_ERRNO_SUCCESS;
 
-                  japi_dec_threads(__func__);
+                  in_session.reset();
                   ret = japi_gdi_control_error2japi_error(aep, diag, drmaa_action);
                   alp.reset();
 
@@ -1714,7 +1780,7 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
                   if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
                      /* diag written by japi_user_hold_add_jobid() */
                      job_list_lock.unlock();
-                     japi_dec_threads(__func__);
+                     in_session.reset();
                      DRETURN(drmaa_errno);
                   }
                } else {
@@ -1734,7 +1800,7 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
                         if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
                            /* diag written by japi_user_hold_add_jobid() */
                            job_list_lock.unlock();
-                           japi_dec_threads(__func__);
+                           in_session.reset();
                            DRETURN(drmaa_errno);
                         }
                      }
@@ -1743,7 +1809,7 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
             }
          } else {
             if (japi_parse_jobid(jobid_str, &jobid, &taskid, &array, diag)) {
-               japi_dec_threads(__func__);
+               in_session.reset();
                /* diag written by japi_parse_jobid() */
                DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
             }
@@ -1752,7 +1818,7 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
                                                    jobid, taskid, array, diag);
 
             if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
-               japi_dec_threads(__func__);
+               in_session.reset();
                /* diag written by japi_user_hold_add_jobid() */
                DRETURN(drmaa_errno);
             }
@@ -1767,7 +1833,7 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
                if (aep.get<AN_status>() != STATUS_OK) {
                   int ret = DRMAA_ERRNO_SUCCESS;
 
-                  japi_dec_threads(__func__);
+                  in_session.reset();
                   ret = japi_gdi_control_error2japi_error(aep, diag, drmaa_action);
                   alp.reset();
 
@@ -1850,7 +1916,7 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
 
                   if (ret != DRMAA_ERRNO_SUCCESS) {
                      job_list_lock.unlock();
-                     japi_dec_threads(__func__);
+                     in_session.reset();
                      DRETURN(ret);
                   }
                } /* if */
@@ -1862,7 +1928,7 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
             sge_dstring_init(&job_task_specifier, buffer, sizeof(buffer));
 
             if (japi_parse_jobid(jobid_str, &jobid, &taskid, &array, diag)) {
-               japi_dec_threads(__func__);
+               in_session.reset();
                /* diag written by japi_parse_jobid() */
                DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
             }
@@ -1889,7 +1955,7 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
             ret = do_gdi_delete(std::move(id_list), drmaa_action, false, diag);
 
             if (ret != DRMAA_ERRNO_SUCCESS) {
-               japi_dec_threads(__func__);
+               in_session.reset();
                DRETURN(ret);
             }
          } /* if */
@@ -1897,12 +1963,12 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
       break;
 
    default:
-      japi_dec_threads(__func__);
+      in_session.reset();
       japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diag);
       DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
    }
 
-   japi_dec_threads(__func__);
+   in_session.reset();
 
    DRETURN(DRMAA_ERRNO_SUCCESS);
 }
@@ -1986,6 +2052,26 @@ static int japi_gdi_control_error2japi_error(ocs::tom::ConstElement<ocs::tom::AN
 }
 
 /**
+ * @brief Wait for a job event on #Master_japi_job_list_finished_cv until a deadline (CS-3364)
+ *
+ * japi_wait() and japi_synchronize() compute the deadline once, so that wakeups without the awaited event do not
+ * restart the timeout.
+ *
+ * @param job_list_lock the guard holding `Master_japi_job_list_mutex`
+ * @param deadline the end of the wait, a time of sge_get_gmt64()
+ * @return true if the thread was woken before the deadline, false if the deadline has passed
+ */
+static bool ocs_japi_wait_until(ocs::uti::ScopedMutex &job_list_lock, const uint64_t deadline) {
+   const uint64_t now = sge_get_gmt64();
+   if (now >= deadline) {
+      return false;
+   }
+   const uint64_t left = deadline - now;
+   return ocs::uti::cond_timedwait(&Master_japi_job_list_finished_cv, job_list_lock, static_cast<long>(left / 1000000),
+                                   static_cast<long>(left % 1000000)) != ETIMEDOUT;
+}
+
+/**
  * @brief Synchronize with jobs to finish w/ and w/o reaping
  *
  * Wait until all jobs specified by 'job_ids' have finished
@@ -2020,6 +2106,9 @@ static int japi_gdi_control_error2japi_error(ocs::tom::ConstElement<ocs::tom::AN
 int japi_synchronize(const char *job_ids[], signed long timeout, bool dispose, dstring *diag) {
    DENTER(TOP_LAYER);
 
+   // counted into japi_threads_in_session while it holds a value
+   std::optional<JapiSessionThread> in_session;
+
    bool sync_all = false;
    int drmaa_errno, i;
    int wait_result;
@@ -2033,6 +2122,8 @@ int japi_synchronize(const char *job_ids[], signed long timeout, bool dispose, d
 
       DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
    }
+   // the timeout runs from the call, not from the last wakeup (CS-3364); unused for DRMAA_TIMEOUT_WAIT_FOREVER
+   const uint64_t deadline = sge_get_gmt64() + static_cast<uint64_t>(std::max(timeout, 0L)) * 1000000;
 
    /* ensure japi_init() was called */
    {
@@ -2053,12 +2144,12 @@ int japi_synchronize(const char *job_ids[], signed long timeout, bool dispose, d
       ec_state_lock.unlock();
 
       /* ensure job list still is consistent when we wait jobs later on */
-      japi_inc_threads(__func__);
+      in_session.emplace(__func__);
    }
 
    /* per thread initialization */
    if (japi_init_mt(diag)!=DRMAA_ERRNO_SUCCESS) {
-      japi_dec_threads(__func__);
+      in_session.reset();
       /* diag written by japi_drmaa_job2sge_job() */
       DRETURN(DRMAA_ERRNO_INTERNAL_ERROR);
    }
@@ -2074,7 +2165,7 @@ int japi_synchronize(const char *job_ids[], signed long timeout, bool dispose, d
       else {
          if ((drmaa_errno=japi_parse_jobid(job_ids[i], nullptr, nullptr, nullptr,
                      diag))!=DRMAA_ERRNO_SUCCESS) {
-            japi_dec_threads(__func__);
+            in_session.reset();
             /* diag written by japi_parse_jobid() */
             DRETURN(drmaa_errno);
          }
@@ -2140,7 +2231,7 @@ int japi_synchronize(const char *job_ids[], signed long timeout, bool dispose, d
       sync_job_ids = job_ids;
    }
 
-   while ((wait_result = japi_synchronize_jobids_retry(sync_job_ids, dispose) == JAPI_WAIT_UNFINISHED)) {
+   while ((wait_result = japi_synchronize_jobids_retry(sync_job_ids, dispose)) == JAPI_WAIT_UNFINISHED) {
 
       /* must return DRMAA_ERRNO_DRM_COMMUNICATION_FAILURE when event client
          thread was shutdown during japi_wait() use japi_session */
@@ -2150,7 +2241,7 @@ int japi_synchronize(const char *job_ids[], signed long timeout, bool dispose, d
          if (japi_session != JAPI_SESSION_ACTIVE) {
             session_lock.unlock();
             job_list_lock.unlock();
-            japi_dec_threads(__func__);
+            in_session.reset();
             japi_standard_error(DRMAA_ERRNO_EXIT_TIMEOUT, diag);
 
             /* If we created a new job list, we have to free it. sync_job_id_array points into it and is
@@ -2164,7 +2255,7 @@ int japi_synchronize(const char *job_ids[], signed long timeout, bool dispose, d
       }
 
       if (timeout != DRMAA_TIMEOUT_WAIT_FOREVER) {
-         if (ocs::uti::cond_timedwait(&Master_japi_job_list_finished_cv, job_list_lock, timeout) == ETIMEDOUT) {
+         if (!ocs_japi_wait_until(job_list_lock, deadline)) {
             DPRINTF("got a timeout while waiting for job(s) to finish\n");
             wait_result = JAPI_WAIT_TIMEOUT;
             break;
@@ -2181,7 +2272,7 @@ int japi_synchronize(const char *job_ids[], signed long timeout, bool dispose, d
    else
       drmaa_errno = DRMAA_ERRNO_SUCCESS;
 
-   japi_dec_threads(__func__);
+   in_session.reset();
 
    /* If we created a new job list, we have to free it. sync_job_id_array points into it and is released on
     * return. */
@@ -2316,6 +2407,9 @@ int japi_wait(const char *job_id, dstring *waited_job, int *stat,
               drmaa_attr_values_t **rusage, dstring *diag) {
    DENTER(TOP_LAYER);
 
+   // counted into japi_threads_in_session while it holds a value
+   std::optional<JapiSessionThread> in_session;
+
    uint32_t jobid = 0;
    uint32_t taskid = 0;
    int wait4any = 0;
@@ -2331,6 +2425,8 @@ int japi_wait(const char *job_id, dstring *waited_job, int *stat,
 
       DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
    }
+   // the timeout runs from the call, not from the last wakeup (CS-3364); unused for DRMAA_TIMEOUT_WAIT_FOREVER
+   const uint64_t deadline = sge_get_gmt64() + static_cast<uint64_t>(std::max(timeout, 0L)) * 1000000;
 
    /* ensure japi_init() was called */
    {
@@ -2351,12 +2447,12 @@ int japi_wait(const char *job_id, dstring *waited_job, int *stat,
       ec_state_lock.unlock();
 
       /* ensure job list still is consistent when we wait jobs later on */
-      japi_inc_threads(__func__);
+      in_session.emplace(__func__);
    }
 
    /* per thread initialization */
    if (japi_init_mt(diag)!=DRMAA_ERRNO_SUCCESS) {
-      japi_dec_threads(__func__);
+      in_session.reset();
       /* diag written by japi_init_mt() */
       DRETURN(DRMAA_ERRNO_INTERNAL_ERROR);
    }
@@ -2369,7 +2465,7 @@ int japi_wait(const char *job_id, dstring *waited_job, int *stat,
       wait4any = 0;
       if ((drmaa_errno = japi_parse_jobid(job_id, &jobid, &taskid, &is_array_task, diag))
                            != DRMAA_ERRNO_SUCCESS) {
-         japi_dec_threads(__func__);
+         in_session.reset();
          /* diag written by japi_parse_jobid() */
          DRETURN(drmaa_errno);
       }
@@ -2392,7 +2488,7 @@ int japi_wait(const char *job_id, dstring *waited_job, int *stat,
             if (japi_session != JAPI_SESSION_ACTIVE) {
                session_lock.unlock();
                job_list_lock.unlock();
-               japi_dec_threads(__func__);
+               in_session.reset();
                japi_standard_error(DRMAA_ERRNO_EXIT_TIMEOUT, diag);
                DRETURN(DRMAA_ERRNO_EXIT_TIMEOUT); /* could also return something else here */
             }
@@ -2412,7 +2508,7 @@ int japi_wait(const char *job_id, dstring *waited_job, int *stat,
          }
 
          if (timeout != DRMAA_TIMEOUT_WAIT_FOREVER) {
-            if (ocs::uti::cond_timedwait(&Master_japi_job_list_finished_cv, job_list_lock, timeout) == ETIMEDOUT) {
+            if (!ocs_japi_wait_until(job_list_lock, deadline)) {
                DPRINTF("got a timeout while waiting for job(s) to finish\n");
                wait_result = JAPI_WAIT_TIMEOUT;
                break;
@@ -2446,7 +2542,7 @@ int japi_wait(const char *job_id, dstring *waited_job, int *stat,
          }
       }
 
-      japi_dec_threads(__func__);
+      in_session.reset();
 
       rusagep.reset();
    }
@@ -3192,6 +3288,9 @@ static int japi_parse_jobid(const char *job_id_str, uint32_t *jp, uint32_t *tp,
 int japi_job_ps(const char *job_id_str, int *remote_ps, dstring *diag) {
    DENTER(TOP_LAYER);
 
+   // counted into japi_threads_in_session while it holds a value
+   std::optional<JapiSessionThread> in_session;
+
    uint32_t jobid, taskid;
    int drmaa_errno;
    bool is_array_task;
@@ -3213,12 +3312,12 @@ int japi_job_ps(const char *job_id_str, int *remote_ps, dstring *diag) {
 
       /* ensure job list still is consistent when we must access it later on
          to retrieve state information */
-      japi_inc_threads(__func__);
+      in_session.emplace(__func__);
    }
 
    /* per thread initialization */
    if (japi_init_mt(diag)!=DRMAA_ERRNO_SUCCESS) {
-      japi_dec_threads(__func__);
+      in_session.reset();
       /* diag written by japi_drmaa_job2sge_job() */
       DRETURN(DRMAA_ERRNO_INTERNAL_ERROR);
    }
@@ -3226,7 +3325,7 @@ int japi_job_ps(const char *job_id_str, int *remote_ps, dstring *diag) {
    DPRINTF("japi_job_ps1(" SFQ ")\n", job_id_str);
    if ((drmaa_errno=japi_parse_jobid(job_id_str, &jobid, &taskid,
          &is_array_task, diag)) !=DRMAA_ERRNO_SUCCESS) {
-      japi_dec_threads(__func__);
+      in_session.reset();
       /* diag written by japi_parse_jobid() */
       DRETURN(drmaa_errno);
    }
@@ -3235,14 +3334,14 @@ int japi_job_ps(const char *job_id_str, int *remote_ps, dstring *diag) {
 
    // a task the session already knows as finished is not looked up at qmaster
    if (japi_finished_task_state(jobid, taskid, is_array_task, remote_ps)) {
-      japi_dec_threads(__func__);
+      in_session.reset();
       DRETURN(DRMAA_ERRNO_SUCCESS);
    }
 
    auto [get_errno, retrieved_job_list] = japi_get_job(jobid, diag);
    drmaa_errno = get_errno;
    if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
-      japi_dec_threads(__func__);
+      in_session.reset();
       /* diag written by japi_get_job() */
       DRETURN(drmaa_errno);
    }
@@ -3253,7 +3352,7 @@ int japi_job_ps(const char *job_id_str, int *remote_ps, dstring *diag) {
                                                is_array_task, jobid, taskid,
                                                remote_ps, diag);
 
-   japi_dec_threads(__func__);
+   in_session.reset();
 
    DRETURN(drmaa_errno);
 }
@@ -3745,7 +3844,9 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
       sge_evc_class_destroy(&evc);
       {
          ocs::uti::ScopedMutex ec_state_lock("japi_ec_state_mutex", &japi_ec_state_mutex);
-         japi_ec_state = JAPI_EC_FAILED;
+         // a japi_exit() that set JAPI_EC_FINISHING joins this thread itself; JAPI_EC_FAILED would make
+         // japi_enable_job_wait() join it a second time (CS-3364)
+         japi_ec_state = japi_ec_state == JAPI_EC_FINISHING ? JAPI_EC_DOWN : JAPI_EC_FAILED;
          pthread_cond_signal(&japi_ec_state_starting_cv);
       }
       DRETURN(nullptr);
@@ -3815,7 +3916,8 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
             intkey = event.get<ET_intkey>();
             intkey2 = event.get<ET_intkey2>();
 
-            DPRINTF("\tEvent: %s intkey %d intkey2 %d\n", event_text(event, &buffer_wrapper), intkey, intkey2);
+            DPRINTF("\tEvent: %s intkey " sge_u32 " intkey2 " sge_u32 "\n", event_text(event, &buffer_wrapper), intkey,
+                    intkey2);
 
             /* maintain library session data */
             if (type == sgeE_JOB_LIST) {
@@ -3849,7 +3951,7 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
                      } /* while */
                   } /* if (sge_job == nullptr) */
                   else {
-                     finished_tasks = japi_sync_job_tasks (japi_job, sge_job);
+                     finished_tasks += japi_sync_job_tasks(japi_job, sge_job);
                      /* So that we know which jobs have been seen, we remove this
                       * job from the list. */
                      sge_job_list.erase(sge_job);
@@ -3863,7 +3965,7 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
                   japi_job.set<JJ_type>(sge_job.get<JB_type>());
                   japi_job.set<JJ_not_yet_finished_ids>(
                                                          sge_job.exchange<JB_ja_structure>(nullptr));
-                  finished_tasks = japi_sync_job_tasks (japi_job, sge_job);
+                  finished_tasks += japi_sync_job_tasks(japi_job, sge_job);
                }
 
                /* signal all application threads waiting for a job to finish */
@@ -3878,19 +3980,27 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
                const char *err_str;
                // the job finish event carries the job report (JR)
                const auto jr = event.get_as<ET_new_version, ocs::tom::JR>().front();
+               if (!jr) {
+                  // the event carries no job report; reading one from an empty handle would throw (CS-3364)
+                  DPRINTF("ignoring job finish event without job report for job " sge_u32 "\n", intkey);
+                  continue;
+               }
 
                DPRINTF (("Handling job finish event\n"));
 
                wait_status = jr.get<JR_wait_status>();
                err_str = jr.get<JR_err_str>();
                if (SGE_GET_NEVERRAN(wait_status)) {
-                  DPRINTF("JOB_FINISH: %d.%d job never ran: %s\n", intkey, intkey2, err_str);
+                  DPRINTF("JOB_FINISH: " sge_u32 "." sge_u32 " job never ran: %s\n", intkey, intkey2, err_str);
                } else {
                   if (SGE_GET_WEXITED(wait_status)) {
-                     DPRINTF("JOB_FINISH: %d.%d exited with exit status %d\n", intkey, intkey2, SGE_GET_WEXITSTATUS(wait_status));
+                     DPRINTF("JOB_FINISH: " sge_u32 "." sge_u32 " exited with exit status %d\n", intkey, intkey2,
+                             SGE_GET_WEXITSTATUS(wait_status));
                   }
                   if (SGE_GET_WSIGNALED(wait_status)) {
-                     DPRINTF("JOB_FINISH: %d.%d died through signal %s%s\n", intkey, intkey2, sge_sig2str(SGE_GET_WSIGNAL(wait_status)), SGE_GET_WCOREDUMP(wait_status)?"(core dumped)":"");
+                     DPRINTF("JOB_FINISH: " sge_u32 "." sge_u32 " died through signal %s%s\n", intkey, intkey2,
+                             sge_sig2str(SGE_GET_WSIGNAL(wait_status)),
+                             SGE_GET_WCOREDUMP(wait_status) ? "(core dumped)" : "");
                   }
                }
 
@@ -3905,7 +4015,7 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
                      object_delete_range_id<JJ_not_yet_finished_ids>(japi_job, nullptr, intkey2);
 
                      /* add an entry to the finished tasks */
-                     DPRINTF("adding finished task %ld for job %ld\n", intkey2, intkey);
+                     DPRINTF("adding finished task " sge_u32 " for job " sge_u32 "\n", intkey2, intkey);
                      japi_task = japi_job.emplace_back_in<JJ_finished_tasks, JJAT_task_id>(intkey2);
                      japi_task.set<JJAT_stat>(wait_status);
                      japi_task.set<JJAT_failed_text>(err_str);
@@ -3929,6 +4039,11 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
                ocs::tom::Element<ocs::tom::JJ> japi_job;
                // the task modify event carries the array task (JAT)
                const auto ep = event.get_as<ET_new_version, ocs::tom::JAT>().front();
+               if (!ep) {
+                  // the event carries no array task; reading one from an empty handle would throw (CS-3364)
+                  DPRINTF("ignoring task modify event without array task for job " sge_u32 "\n", intkey);
+                  continue;
+               }
                u_long job_status = ep.get<JAT_status>();
                bool task_running = (job_status==JRUNNING || job_status==JTRANSFERING);
 
@@ -3947,7 +4062,7 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
                         }
 
                         /* add an entry to the started tasks */
-                        DPRINTF("adding started task %ld for job %ld\n", intkey2, intkey);
+                        DPRINTF("adding started task " sge_u32 " for job " sge_u32 "\n", intkey2, intkey);
                         range_list_insert_id(range, &alp, intkey2);
                         {
                            ocs::uti::ScopedMutex ec_alp_lock("EC_ALP", &japi_ec_alp_struct.mutex);
@@ -4160,7 +4275,8 @@ static int japi_sync_job_tasks(const ocs::tom::Element<ocs::tom::JJ> japi_job,
          /* remove task from not yet finished job id list */
          object_delete_range_id<JJ_not_yet_finished_ids>(japi_job, nullptr, taskid);
          /* add entry to the finished tasks */
-         DPRINTF("adding finished task %ld for job %ld which still exists\n", taskid, japi_job.get<JJ_jobid>());
+         DPRINTF("adding finished task " sge_u32 " for job " sge_u32 " which still exists\n", taskid,
+                 japi_job.get<JJ_jobid>());
          japi_job.emplace_back_in<JJ_finished_tasks, JJAT_task_id>(taskid);
          finished_tasks++;
       } /* for */
@@ -4217,7 +4333,7 @@ static int japi_clean_up_jobs(int flag, dstring *diag) {
          while (japi_job != nullptr) {
             jobid = japi_job.get<JJ_jobid>();
 
-            DPRINTF("Stopping job %ld\n", jobid);
+            DPRINTF("Stopping job " sge_u32 "\n", jobid);
 
             sge_dstring_sprintf(&job_task_specifier, sge_u32, jobid);
             if (!id_list) {

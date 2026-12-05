@@ -496,6 +496,8 @@ int drmaa_init(const char *contact, char *error_diagnosis,
 
    ret = japi_init(contact, session_key_in ? session_key_in->c_str() : nullptr, &session_key_out, DRMAA, true,
                    nullptr, diagp);
+   // japi_init() returns the session key here and leaves it to the caller (CS-3364); the session keeps its own copy
+   sge_dstring_free(&session_key_out);
 
    if (ret != DRMAA_ERRNO_SUCCESS) {
       /* diag was set in japi_init() */
