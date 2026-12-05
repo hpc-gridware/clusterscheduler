@@ -1400,18 +1400,6 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
          DRETURN(lret);
       }
 
-      if (trigger & REDEBIT_JOB) {
-         INFO("re-debiting job " sge_u32 " after modifying resource requests with -when now",
-              jobep.get<JB_job_number>());
-         if (!job_redebit(jobep, new_job, &tmp_alp, packet->gdi_session)) {
-            if (*alpp == nullptr) {
-               *alpp = ocs::tom::ListPtr<ocs::tom::AN>::create("answer");
-            }
-            (*alpp)->splice(std::move(tmp_alp));
-            DRETURN(STATUS_EUNKNOWN);
-         }
-      }
-
       if (!(trigger & VERIFY_EVENT)) {
          // @todo CS-1156: Why not also for PRIO_EVENT, RECHAIN_JID_HOLD and RECHAIN_JA_AD_HOLD
          if (trigger & MOD_EVENT) {
@@ -1465,6 +1453,23 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
             DRETURN(STATUS_EDISK);
          }
          sge_dstring_free(&buffer);
+
+         // CS-3363: the resources move to the changed request only once it is written, so that a rejected
+         // modification leaves the debits of the running tasks untouched; a verification (-w v) changes nothing
+         if (trigger & REDEBIT_JOB) {
+            INFO("re-debiting job " sge_u32 " after modifying resource requests with -when now", jobid);
+            if (!job_redebit(jobep, new_job, &tmp_alp, packet->gdi_session)) {
+               // job_redebit() reports no failure so far; should it, the modification is rolled back where the
+               // spooling method supports transactions, under classic spooling the written request stays
+               spool_transaction(&answer_list, spool_get_default_context(), STC_rollback);
+               answer_list_output(&answer_list);
+               if (*alpp == nullptr) {
+                  *alpp = ocs::tom::ListPtr<ocs::tom::AN>::create("answer");
+               }
+               (*alpp)->splice(std::move(tmp_alp));
+               DRETURN(STATUS_EUNKNOWN);
+            }
+         }
 
          // CS-3216: the category list is shared, so the job moves to its new category only once the modification
          // is written; a failed write must leave the list untouched (the category id is not spooled)
