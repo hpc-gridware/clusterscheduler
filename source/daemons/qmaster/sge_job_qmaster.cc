@@ -146,6 +146,7 @@
 #include "spool/sge_spooling.h"
 
 #include "ocs_CategoryQmaster.h"
+#include "ocs_JobAddTiming.h"
 #include "ocs_ReportingFileWriter.h"
 #include "sge_task_depend.h"
 #include "sge_persistence_qmaster.h"
@@ -290,11 +291,18 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
    std::string jsv_thread_name = "jsv_" + std::string(component_get_thread_name())
                                + "_" + std::to_string(component_get_thread_id());
 
+   // CS-3368: phase timing of the job add, only while monitoring is on and in a packet the worker marked
+   ocs::JobAddTiming::Job add_timing;
+
    // JSV verification if enabled
    if (jsv_is_enabled(jsv_thread_name.c_str())) {
+      add_timing.set_kind(ocs::JobAddTiming::Kind::JSV);
 
       // job verification so that data that is passed to JSV is correct
-      ret = sge_job_verify_adjust(jep.get(), alpp, lpp, packet, task, monitor);
+      {
+         const ocs::JobAddTiming::Scope timing(ocs::JobAddTiming::Phase::VERIFY_PRE);
+         ret = sge_job_verify_adjust(jep.get(), alpp, lpp, packet, task, monitor);
+      }
       if (ret != STATUS_OK) {
          DRETURN(ret);
       }
@@ -303,7 +311,13 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
       struct timeval start_time{};
       struct timeval end_time{};
       gettimeofday(&start_time, nullptr);
-      lret = jsv_do_verify(jsv_thread_name.c_str(), jep, alpp, true);
+      {
+         const ocs::JobAddTiming::Scope timing(ocs::JobAddTiming::Phase::JSV);
+         lret = jsv_do_verify(jsv_thread_name.c_str(), jep, alpp, true);
+      }
+      // taking the global lock back is part of jsv_do_verify(), it is booked apart
+      ocs::JobAddTiming::move_wall(ocs::JobAddTiming::Phase::JSV, ocs::JobAddTiming::Phase::RELOCK,
+                                   jsv_last_relock_ns());
       gettimeofday(&end_time, nullptr);
       int jsv_threshold = mconf_get_jsv_threshold();
       const auto jsv_millis =
@@ -320,7 +334,10 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
    const auto job = jep.get();
 
    // final job verification
-   ret = sge_job_verify_adjust(job, alpp, lpp, packet, task, monitor);
+   {
+      const ocs::JobAddTiming::Scope timing(ocs::JobAddTiming::Phase::VERIFY);
+      ret = sge_job_verify_adjust(job, alpp, lpp, packet, task, monitor);
+   }
    if (ret != STATUS_OK) {
       DRETURN(ret);
    }
@@ -329,6 +346,10 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
    // saying that the job could not be written. They are about the spooling database, not about
    // the job, and may contain its connection parameters.
    ocs::tom::ListPtr<ocs::tom::AN> spool_answer_list;
+
+   // the spooling transaction is opened and the script is written in one phase
+   std::optional<ocs::JobAddTiming::Scope> script_timing;
+   script_timing.emplace(ocs::JobAddTiming::Phase::SCRIPT_SPOOL);
 
    // open a spooling transaction
    if (!spool_transaction(&spool_answer_list, spool_get_default_context(), STC_begin)) {
@@ -350,6 +371,10 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
    }
    job.set<JB_script_ptr>(nullptr);
    job.set<JB_script_size>(0);
+   script_timing.reset();
+
+   std::optional<ocs::JobAddTiming::Scope> category_timing;
+   category_timing.emplace(ocs::JobAddTiming::Phase::CATEGORY);
 
    // create or assign a category
    const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
@@ -362,11 +387,17 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
    // from its predecessor list, before the job is spooled and sent to the event clients
    job_suc_pre(job, true, packet->gdi_session);
    job_suc_pre_ad(job, true, packet->gdi_session);
+   category_timing.reset();
 
    // Handle job spooling and event
-   if (!sge_event_spool(alpp, 0, sgeE_JOB_ADD,
-                        job.get<JB_job_number>(), 0, nullptr, nullptr, nullptr,
-                        job, nullptr, nullptr, true, true, packet->gdi_session)) {
+   bool spooled;
+   {
+      const ocs::JobAddTiming::Scope timing(ocs::JobAddTiming::Phase::OBJECT_SPOOL);
+      spooled = sge_event_spool(alpp, 0, sgeE_JOB_ADD,
+                                job.get<JB_job_number>(), 0, nullptr, nullptr, nullptr,
+                                job, nullptr, nullptr, true, true, packet->gdi_session);
+   }
+   if (!spooled) {
       job_suc_pre_remove(job, true, packet->gdi_session);
       job_suc_pre_ad_remove(job, true, packet->gdi_session);
       // CS-3216: the job does not enter the job list, so it must not keep its category alive
@@ -386,7 +417,11 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
    }
 
    // close the spooling transaction
-   bool committed = spool_transaction(&spool_answer_list, spool_get_default_context(), STC_commit);
+   bool committed;
+   {
+      const ocs::JobAddTiming::Scope timing(ocs::JobAddTiming::Phase::COMMIT);
+      committed = spool_transaction(&spool_answer_list, spool_get_default_context(), STC_commit);
+   }
    answer_list_output(&spool_answer_list);
    if (!committed) {
       ERROR(SFNMAX, MSG_PERSISTENCE_CLOSINGTRANSACTION_FAILED);
@@ -400,14 +435,19 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
               end, step);
    }
 
-   /* add into job list */
-   // the master job list is created with its first job, as job_list_add_job() did; the list takes the copy over
-   ocs::DataStore::master_list_create<SGE_TYPE_JOB>("master job list").push_back(job.clone());
+   {
+      const ocs::JobAddTiming::Scope timing(ocs::JobAddTiming::Phase::LINK);
 
-   /** increase user counter */
-   // the submit user list is created with its first user, as the free emplace_back() did
-   suser_increase_job_counter(suser_list_add(ocs::DataStore::master_list_create<SGE_TYPE_SUSER>(""), nullptr,
-                                             packet->user));
+      /* add into job list */
+      // the master job list is created with its first job, as job_list_add_job() did; the list takes the copy over
+      ocs::DataStore::master_list_create<SGE_TYPE_JOB>("master job list").push_back(job.clone());
+
+      /** increase user counter */
+      // the submit user list is created with its first user, as the free emplace_back() did
+      suser_increase_job_counter(suser_list_add(ocs::DataStore::master_list_create<SGE_TYPE_SUSER>(""), nullptr,
+                                                packet->user));
+   }
+   add_timing.set_added();
 
    /* JG: TODO: error handling:
     * if job can't be spooled, no event is sent (in sge_event_spool)

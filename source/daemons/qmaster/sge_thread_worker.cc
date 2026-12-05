@@ -69,6 +69,7 @@
 #include "sge_reporting_qmaster.h"
 #include "sge_userprj_qmaster.h"
 #include "sge_job_qmaster.h"
+#include "ocs_JobAddTiming.h"
 #include "sge_advance_reservation_qmaster.h"
 #include "sge_c_report.h"
 #include "sge_thread_main.h"
@@ -245,6 +246,7 @@ sge_worker_main(void *arg) {
       // handle the packet if there is one, also during shutdown
       if (got_packet) {
          bool is_only_read_request = true;
+         bool adds_jobs = false;  // CS-3368: the packet holds a job submission
 
          DPRINTF("Request should be handled by thread type %d\n", packet->ds_type);
 
@@ -288,7 +290,9 @@ sge_worker_main(void *arg) {
                if (command != ocs::gdi::Command::GET &&
                    command != ocs::gdi::Command::GET_PROCEDURE) {
                   is_only_read_request = false;
-                  break;
+               }
+               if (command == ocs::gdi::Command::ADD && task->target == ocs::gdi::Target::JB_LIST) {
+                  adds_jobs = true;
                }
             }
          } else {
@@ -296,8 +300,16 @@ sge_worker_main(void *arg) {
             is_only_read_request = false;
          }
 
+         // CS-3368: a packet that adds jobs times its wait for the lock and its job adds
+         if (adds_jobs) {
+            ocs::JobAddTiming::packet_begin(p_monitor);
+         }
+
          // acquire the correct lock, read for read-only requests, write otherwise
          ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, is_only_read_request ? LOCK_READ : LOCK_WRITE, p_monitor);
+         if (adds_jobs) {
+            ocs::JobAddTiming::packet_locked();
+         }
 
          // handle the request (GDI/Report/Ack ...
          if (packet->request_type == PACKET_GDI_REQUEST) {
@@ -329,6 +341,9 @@ sge_worker_main(void *arg) {
          }
 
          global_lock.unlock();
+         if (adds_jobs) {
+            ocs::JobAddTiming::packet_end();
+         }
 
          if (packet->request_type == PACKET_GDI_REQUEST) {
             /*

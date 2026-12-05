@@ -40,6 +40,8 @@
  */
 
 
+#include <cstdint>
+
 #include "uti/sge_dstring.h"
 
 #include "tom/ocs_Element.h"
@@ -62,6 +64,9 @@ jsv_send_command(ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr<ocs::to
 bool
 jsv_do_verify(const char *context, ocs::tom::ElementPtr<ocs::tom::JB> &job,
               ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bool holding_lock);
+
+uint64_t
+jsv_last_relock_ns();
 
 bool
 jsv_stop(ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bool try_soft_quit);

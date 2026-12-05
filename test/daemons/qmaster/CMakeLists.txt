@@ -99,6 +99,14 @@ target_include_directories(test_qmaster_utility PRIVATE "./" "../../../source/da
 target_link_libraries(test_qmaster_utility PRIVATE sgeobj gdi tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_qmaster_utility COMMAND test_qmaster_utility)
 
+# CS-3368: the phase timing of job submissions, without a qmaster
+add_executable(test_qmaster_job_add_timing
+      test_qmaster_job_add_timing.cc
+      ../../../source/daemons/qmaster/ocs_JobAddTiming.cc)
+target_include_directories(test_qmaster_job_add_timing PRIVATE "./" "../../../source/daemons/qmaster")
+target_link_libraries(test_qmaster_job_add_timing PRIVATE uti ${SGE_LIBS})
+add_test(NAME test_qmaster_job_add_timing COMMAND test_qmaster_job_add_timing)
+
 add_executable(test_qmaster_calendar
       test_qmaster_calendar.cc
         ../../../source/daemons/qmaster/ocs_CategoryQmaster.cc
@@ -137,6 +145,7 @@ add_executable(test_qmaster_calendar
       ../../../source/daemons/qmaster/sge_sharetree_qmaster.cc
       ../../../source/daemons/qmaster/sge_c_gdi.cc
       ../../../source/daemons/qmaster/sge_c_gdi_procedure.cc
+      ../../../source/daemons/qmaster/ocs_JobAddTiming.cc
       ../../../source/daemons/qmaster/ocs_ProcedureTiming.cc
       ../../../source/daemons/qmaster/sge_pe_qmaster.cc
       ../../../source/daemons/qmaster/sge_role_qmaster.cc
@@ -192,5 +201,6 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_qmaster_rusage DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_utility DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_calendar DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_qmaster_job_add_timing DESTINATION testbin/${SGE_ARCH})
 endif ()
 

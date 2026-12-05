@@ -46,7 +46,9 @@
 #include <unistd.h>
 #include <sys/poll.h>
 #include <optional>
+#include <cstdint>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <vector>
 
@@ -89,6 +91,42 @@ static pthread_mutex_t jsv_mutex = PTHREAD_MUTEX_INITIALIZER;
  * is important because the JSV's are executed in that order.
  */
 static ocs::tom::ListData *jsv_list = nullptr;   /* JSV; process lifetime, read through checked handles */
+
+/*
+ * Time the calling thread spent taking the global lock back after the last
+ * communication with a server JSV (CS-3368), read by jsv_last_relock_ns().
+ */
+static thread_local uint64_t jsv_relock_ns = 0;
+
+/**
+ * @brief Read the monotonic clock
+ *
+ * @return its value in ns, 0 if it cannot be read
+ */
+static uint64_t
+jsv_monotonic_ns() {
+   timespec ts{};
+   if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+      return 0;
+   }
+   return static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL + static_cast<uint64_t>(ts.tv_nsec);
+}
+
+/**
+ * @brief The time the calling thread spent taking the global lock back in its last jsv_do_verify()
+ *
+ * jsv_do_verify() gives the global write lock up while it talks to a server
+ * JSV and takes it back afterwards. The wait for it is part of the time of
+ * jsv_do_verify(); the caller uses this value to book it apart (CS-3368).
+ *
+ * @return the time in ns, 0 if jsv_do_verify() did not give the lock up
+ *
+ * @note MT-NOTE: jsv_last_relock_ns() is MT safe, the value is thread-local
+ */
+uint64_t
+jsv_last_relock_ns() {
+   return jsv_relock_ns;
+}
 
 /**
  * @brief Creates a new JSV object and initializes its attributes
@@ -892,6 +930,7 @@ bool jsv_do_verify(const char *context, ocs::tom::ElementPtr<ocs::tom::JB> &job,
    DENTER(TOP_LAYER);
 
    bool ret = true;
+   jsv_relock_ns = 0;
 
    if (context != nullptr) {
       // the configured jsv_url in the server context, no value in the client context
@@ -982,6 +1021,8 @@ bool jsv_do_verify(const char *context, ocs::tom::ElementPtr<ocs::tom::JB> &job,
             if (holding_lock) {
                DPRINTF("JSV releases global lock for verification process\n");
                jsv_lock.unlock();
+               // CS-3368: the time to take the global lock back is told to the caller's timing
+               uint64_t relock_start_ns = 0;
                {
                   // the caller's GLOBAL write lock is given up for the communication and taken back
                   // when the block ends, also when the communication throws
@@ -989,7 +1030,9 @@ bool jsv_do_verify(const char *context, ocs::tom::ElementPtr<ocs::tom::JB> &job,
                   DPRINTF("Client/master will start communication with JSV\n");
                   ret &= jsv_do_communication(jsv, answer_list);
                   DPRINTF("JSV acquires global lock which was hold before communication with JSV\n");
+                  relock_start_ns = jsv_monotonic_ns();
                }
+               jsv_relock_ns += jsv_monotonic_ns() - relock_start_ns;
             } else {
                DPRINTF("Client/master will start communication with JSV\n");
                ret &= jsv_do_communication(jsv, answer_list);
