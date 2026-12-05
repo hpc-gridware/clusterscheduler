@@ -56,8 +56,8 @@
  * ## Threading
  *
  * All of the session state below is global and shared between the application
- * threads and the event client thread, so each variable has a mutex and the
- * `JAPI_LOCK_*` macros are how it is taken. `japi_threads_in_session` counts
+ * threads and the event client thread, so each variable has a mutex, taken through an
+ * `ocs::uti::ScopedMutex` guard. `japi_threads_in_session` counts
  * the application threads currently inside a call that depends on
  * `Master_japi_job_list`, which is how japi_exit() knows when it may free it.
  *
@@ -166,7 +166,7 @@ static struct japi_ec_alp_data_t japi_ec_alp_struct = {PTHREAD_MUTEX_INITIALIZER
  * @brief The answer list produced by the event client thread
  *
  * Created on first use and never freed, so no destructor runs at exit while the thread may still use it
- * (a process-lifetime static). Access only under #JAPI_LOCK_EC_ALP.
+ * (a process-lifetime static). Access only under `japi_ec_alp_struct.mutex`.
  *
  * @return the list
  */
@@ -174,17 +174,13 @@ static ocs::tom::ListPtr<ocs::tom::AN> *japi_ec_alp() {
    static auto *const alp = new ocs::tom::ListPtr<ocs::tom::AN>();
    return alp;
 }
-/** Takes the mutex guarding the event client thread's answer list */
-#define JAPI_LOCK_EC_ALP(japi_ec_alp_data_t)      sge_mutex_lock("EC_ALP", __func__, __LINE__, &(japi_ec_alp_data_t.mutex))
-/** Releases the mutex taken by #JAPI_LOCK_EC_ALP */
-#define JAPI_UNLOCK_EC_ALP(japi_ec_alp_data_t)    sge_mutex_unlock("EC_ALP", __func__, __LINE__, &(japi_ec_alp_data_t.mutex))
 
 /* ---- japi_session --------------------------------- */
 
 /**
  * @brief State of the JAPI session
  *
- * Read and written only under #JAPI_LOCK_SESSION.
+ * Read and written only under `japi_session_mutex`.
  */
 enum {
    JAPI_SESSION_ACTIVE,          ///< japi_init() succeeded, JAPI calls are allowed
@@ -196,11 +192,6 @@ enum {
 static int japi_session = JAPI_SESSION_INACTIVE;
 /** Guards #japi_session and #japi_session_key */
 static pthread_mutex_t japi_session_mutex = PTHREAD_MUTEX_INITIALIZER;
-
-/** Takes the mutex guarding the session state */
-#define JAPI_LOCK_SESSION()      sge_mutex_lock("SESSION", __func__, __LINE__, &japi_session_mutex)
-/** Releases the mutex taken by #JAPI_LOCK_SESSION */
-#define JAPI_UNLOCK_SESSION()    sge_mutex_unlock("SESSION", __func__, __LINE__, &japi_session_mutex)
 
 /* ---- japi_ec_state ------------------------------------- */
 
@@ -226,11 +217,6 @@ static int japi_ec_state = JAPI_EC_DOWN;
 
 /** Guards #japi_ec_state */
 static pthread_mutex_t japi_ec_state_mutex = PTHREAD_MUTEX_INITIALIZER;
-
-/** Takes the mutex guarding the event client thread state */
-#define JAPI_LOCK_EC_STATE()      sge_mutex_lock("japi_ec_state_mutex", __func__, __LINE__, &japi_ec_state_mutex)
-/** Releases the mutex taken by #JAPI_LOCK_EC_STATE */
-#define JAPI_UNLOCK_EC_STATE()    sge_mutex_unlock("japi_ec_state_mutex", __func__, __LINE__, &japi_ec_state_mutex)
 
 /**
  * Signalled on every transition of #japi_ec_state; japi_init() waits on it for
@@ -258,11 +244,6 @@ static ocs::tom::ListData *Master_japi_job_list = nullptr;
 
 /** Guards `Master_japi_job_list` */
 static pthread_mutex_t Master_japi_job_list_mutex = PTHREAD_MUTEX_INITIALIZER;
-
-/** Takes the mutex guarding `Master_japi_job_list` */
-#define JAPI_LOCK_JOB_LIST()     sge_mutex_lock("Master_japi_job_list_mutex", __func__, __LINE__, &Master_japi_job_list_mutex)
-/** Releases the mutex taken by #JAPI_LOCK_JOB_LIST */
-#define JAPI_UNLOCK_JOB_LIST()   sge_mutex_unlock("Master_japi_job_list_mutex", __func__, __LINE__, &Master_japi_job_list_mutex)
 
 /** Signalled by the event client thread each time a job or task has finished */
 static pthread_cond_t Master_japi_job_list_finished_cv = PTHREAD_COND_INITIALIZER;
@@ -313,11 +294,6 @@ int japi_threads_in_session = 0;
 
 /** Guards #japi_threads_in_session */
 static pthread_mutex_t japi_threads_in_session_mutex = PTHREAD_MUTEX_INITIALIZER;
-
-/** Takes the mutex guarding #japi_threads_in_session */
-#define JAPI_LOCK_REFCOUNTER()   sge_mutex_lock("japi_threads_in_session_mutex", __func__, __LINE__, &japi_threads_in_session_mutex)
-/** Releases the mutex taken by #JAPI_LOCK_REFCOUNTER */
-#define JAPI_UNLOCK_REFCOUNTER() sge_mutex_unlock("japi_threads_in_session_mutex", __func__, __LINE__, &japi_threads_in_session_mutex)
 
 /** Signalled when #japi_threads_in_session drops to zero, awaited by japi_exit() */
 static pthread_cond_t japi_threads_in_session_cv = PTHREAD_COND_INITIALIZER;
@@ -3613,68 +3589,68 @@ static void japi_subscribe_job_list(const char *japi_session_key, sge_evc_class_
 }
 
 /**
- * @brief Control flow implementation thread
+ * @brief Stores an answer of the event client thread where japi_enable_job_wait() and japi_wait() find it
  *
- * The event client thread of the session: it registers at qmaster, receives
- * the job events of the session and maintains the library session data
- * (Master_japi_job_list) from them.
- *
- * @param a_user_data_pointer the session key (`const char *`)
- * @return nullptr
- *
- * @note MT-NOTE: japi_implementation_thread() is MT safe
+ * @param aep the answer to copy into the answer list of japi_ec_alp()
  */
-static void *japi_implementation_thread(void *a_user_data_pointer) {
+static void ocs_japi_store_ec_answer(const ocs::tom::ConstElement<ocs::tom::AN> aep) {
+   ocs::uti::ScopedMutex ec_alp_lock("EC_ALP", &japi_ec_alp_struct.mutex);
+   answer_list_add(japi_ec_alp(), aep.get<AN_text>(), aep.get<AN_status>(),
+                   static_cast<answer_quality_t>(aep.get<AN_quality>()));
+}
+
+/**
+ * @brief Registers the event client thread at qmaster
+ *
+ * The setup part of japi_implementation_thread(): checks that the thread is still wanted, enrolls in the GDI,
+ * creates the event client with the subscriptions of the session and registers it. An error is stored with
+ * ocs_japi_store_ec_answer(), where japi_enable_job_wait() picks it up.
+ *
+ * @param[in,out] evc                 the event client of the thread; it can be set also when the setup fails,
+ *                                    the caller destroys it then
+ * @param[in,out] alp                 answer list of the thread; reset on failure
+ * @param[out]    ed_time             event delivery interval in seconds the client was registered with
+ * @param[out]    job_list_subscribed set to true if the job list was subscribed, i.e. on a session restart
+ * @return true if the event client is registered, false if the setup failed and the thread has to give up
+ *
+ * @note japi_ec_state_mutex -> japi_ec_alp_struct.mutex
+ */
+static bool ocs_japi_ec_setup(sge_evc_class_t *&evc, ocs::tom::ListPtr<ocs::tom::AN> &alp, int *ed_time,
+                              bool *job_list_subscribed) {
    DENTER(TOP_LAYER);
 
-   ocs::tom::ListPtr<ocs::tom::AN> alp;
-   char buffer[1024];
-   dstring buffer_wrapper;
-   bool stop_ec = false;
-   int parameter, ed_time = 30;
-   const char *s;
    bool restarting;
-   bool job_list_subscribed = false;
-   bool up_and_running = false;
-   bool qmaster_bound = false; /* Whether we ever successfully connected to the
-                                  qmaster. */
-   bool disconnected = false; /* Whether we are currently connected to the
-                                 qmaster. */
-   static sge_evc_class_t *evc = nullptr;
    ocs::gdi::ErrorValue gdi_errno = ocs::gdi::ErrorValue::AE_OK;
 
    /* Check EC state before we bother starting.  This also prevents the event
     * client thread from having a race condition with japi_enable_job_wait(). */
-   JAPI_LOCK_EC_STATE();
-   if (japi_ec_state != JAPI_EC_STARTING && japi_ec_state != JAPI_EC_RESTARTING ) {
-      JAPI_UNLOCK_EC_STATE();
-      alp.reset();
-      goto SetupFailed;
+   {
+      ocs::uti::ScopedMutex ec_state_lock("japi_ec_state_mutex", &japi_ec_state_mutex);
+      if (japi_ec_state != JAPI_EC_STARTING && japi_ec_state != JAPI_EC_RESTARTING ) {
+         ec_state_lock.unlock();
+         alp.reset();
+         DRETURN(false);
+      }
+      restarting = japi_ec_state == JAPI_EC_RESTARTING;
    }
-   restarting = (japi_ec_state == JAPI_EC_RESTARTING)?true:false;
-   JAPI_UNLOCK_EC_STATE();
-
-   sge_dstring_init(&buffer_wrapper, buffer, sizeof(buffer));
 
    gdi_errno = ocs::gdi::ClientBase::setup_and_enroll(prog_number, MAIN_THREAD, &alp);
    if ((gdi_errno != ocs::gdi::ErrorValue::AE_OK) && (gdi_errno != ocs::gdi::ErrorValue::AE_ALREADY_SETUP)) {
       const auto aep = alp->front();
-      DPRINTF("error: ocs::gdi::ClientBase::setup_and_enroll() failed with gdi_error %d for event client thread\n", gdi_errno);
+      DPRINTF("error: ocs::gdi::ClientBase::setup_and_enroll() failed with gdi_error %d for event client thread\n",
+              gdi_errno);
       if (aep) {
-         JAPI_LOCK_EC_ALP(japi_ec_alp_struct);
-         answer_list_add(japi_ec_alp(), aep.get<AN_text>(),
-               aep.get<AN_status>(), (answer_quality_t)aep.get<AN_quality>());
-         JAPI_UNLOCK_EC_ALP(japi_ec_alp_struct);
+         ocs_japi_store_ec_answer(aep);
       }
       alp.reset();
-      goto SetupFailed;
+      DRETURN(false);
    }
 
    /* JAPI parameters passed through environment */
-   if ((s=getenv("SGE_JAPI_EDTIME"))) {
-      parameter = atoi(s);
+   if (const char *s = getenv("SGE_JAPI_EDTIME"); s != nullptr) {
+      const int parameter = atoi(s);
       if (parameter > 0) {
-         ed_time = parameter;
+         *ed_time = parameter;
       }
    }
    /* register at qmaster as event client */
@@ -3683,16 +3659,13 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
    if (evc == nullptr) {
       const auto aep = alp->front();
       if (aep) {
-         JAPI_LOCK_EC_ALP(japi_ec_alp_struct);
-         answer_list_add(japi_ec_alp(), aep.get<AN_text>(),
-               aep.get<AN_status>(), (answer_quality_t)aep.get<AN_quality>());
-         JAPI_UNLOCK_EC_ALP(japi_ec_alp_struct);
+         ocs_japi_store_ec_answer(aep);
       }
       alp.reset();
-      goto SetupFailed;
+      DRETURN(false);
    }
 
-   evc->ec_set_edtime(evc, ed_time);
+   evc->ec_set_edtime(evc, *ed_time);
    evc->ec_set_busy_handling(evc, EV_BUSY_UNTIL_ACK);
    evc->ec_set_session(evc, japi_session_key);
 
@@ -3701,7 +3674,7 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
    if (restarting) {
       japi_subscribe_job_list(japi_session_key, evc);
       evc->ec_mark4registration(evc);
-      job_list_subscribed = true;
+      *job_list_subscribed = true;
    }
 
    evc->ec_subscribe(evc, sgeE_JOB_FINISH);
@@ -3716,28 +3689,69 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
 /*    sgeE_QMASTER_GOES_DOWN  ??? */
 
    /* Check again before we commit to this. */
-   JAPI_LOCK_EC_STATE();
-   if (japi_ec_state != JAPI_EC_STARTING && japi_ec_state != JAPI_EC_RESTARTING ) {
-      JAPI_UNLOCK_EC_STATE();
-      alp.reset();
-      goto SetupFailed;
+   {
+      ocs::uti::ScopedMutex ec_state_lock("japi_ec_state_mutex", &japi_ec_state_mutex);
+      if (japi_ec_state != JAPI_EC_STARTING && japi_ec_state != JAPI_EC_RESTARTING ) {
+         ec_state_lock.unlock();
+         alp.reset();
+         DRETURN(false);
+      }
+
+      if (!evc->ec_register(evc, false, &alp)) {
+         const auto aep = alp->front();
+         DPRINTF("error: ec_register() failed\n");
+         if (aep) {
+            ocs_japi_store_ec_answer(aep);
+         }
+         ec_state_lock.unlock();
+         alp.reset();
+         DRETURN(false);
+      }
+      japi_ec_id = evc->ec_get_id(evc);
    }
 
-   if (!evc->ec_register(evc, false, &alp)) {
-      const auto aep = alp->front();
-      DPRINTF("error: ec_register() failed\n");
-      if (aep) {
-         JAPI_LOCK_EC_ALP(japi_ec_alp_struct);
-         answer_list_add(japi_ec_alp(), aep.get<AN_text>(),
-               aep.get<AN_status>(), (answer_quality_t)aep.get<AN_quality>());
-         JAPI_UNLOCK_EC_ALP(japi_ec_alp_struct);
+   DRETURN(true);
+}
+
+/**
+ * @brief Control flow implementation thread
+ *
+ * The event client thread of the session: it registers at qmaster, receives
+ * the job events of the session and maintains the library session data
+ * (Master_japi_job_list) from them.
+ *
+ * @param a_user_data_pointer unused, the thread takes the session key from #japi_session_key
+ * @return nullptr
+ *
+ * @note MT-NOTE: japi_implementation_thread() is MT safe
+ */
+static void *japi_implementation_thread(void *a_user_data_pointer) {
+   DENTER(TOP_LAYER);
+
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+   char buffer[1024];
+   dstring buffer_wrapper;
+   bool stop_ec = false;
+   int ed_time = 30;
+   bool job_list_subscribed = false;
+   bool up_and_running = false;
+   bool qmaster_bound = false; /* Whether we ever successfully connected to the
+                                  qmaster. */
+   bool disconnected = false; /* Whether we are currently connected to the
+                                 qmaster. */
+   static sge_evc_class_t *evc = nullptr;
+
+   if (!ocs_japi_ec_setup(evc, alp, &ed_time, &job_list_subscribed)) {
+      sge_evc_class_destroy(&evc);
+      {
+         ocs::uti::ScopedMutex ec_state_lock("japi_ec_state_mutex", &japi_ec_state_mutex);
+         japi_ec_state = JAPI_EC_FAILED;
+         pthread_cond_signal(&japi_ec_state_starting_cv);
       }
-      JAPI_UNLOCK_EC_STATE();
-      alp.reset();
-      goto SetupFailed;
+      DRETURN(nullptr);
    }
-   japi_ec_id = evc->ec_get_id(evc);
-   JAPI_UNLOCK_EC_STATE();
+
+   sge_dstring_init(&buffer_wrapper, buffer, sizeof(buffer));
 
    cl_com_set_synchron_receive_timeout(cl_com_get_handle(component_get_component_name(), 0),ed_time*2);
 
@@ -3755,14 +3769,15 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
          sleep(10);
       } else {
          /* We need to check that we japi_exit() didn't wake us up to die. */
-         JAPI_LOCK_EC_STATE();
-         if (japi_ec_state == JAPI_EC_FINISHING) {
-            JAPI_UNLOCK_EC_STATE();
-            DPRINTF (("Received stop request while waiting for events.\n"));
-            event_list.reset();
-            break;
+         {
+            ocs::uti::ScopedMutex ec_state_lock("japi_ec_state_mutex", &japi_ec_state_mutex);
+            if (japi_ec_state == JAPI_EC_FINISHING) {
+               ec_state_lock.unlock();
+               DPRINTF (("Received stop request while waiting for events.\n"));
+               event_list.reset();
+               break;
+            }
          }
-         JAPI_UNLOCK_EC_STATE();
 
          DTRACE;
 
@@ -3810,7 +3825,7 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
                int finished_tasks = 0;
 
                DPRINTF (("Handling job list event\n"));
-               JAPI_LOCK_JOB_LIST();
+               ocs::uti::ScopedMutex job_list_lock("Master_japi_job_list_mutex", &Master_japi_job_list_mutex);
 
                /* - check every session job
                   - no longer existing jobs must be moved to JJ_finished_jobs
@@ -3854,9 +3869,6 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
                /* signal all application threads waiting for a job to finish */
                if (finished_tasks)
                   pthread_cond_broadcast(&Master_japi_job_list_finished_cv);
-
-               JAPI_UNLOCK_JOB_LIST();
-
             } /* if type == sgeE_JOB_LIST */
             else if (type == sgeE_JOB_FINISH) {
                /* - move job/task to JJ_finished_jobs */
@@ -3882,7 +3894,7 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
                   }
                }
 
-               JAPI_LOCK_JOB_LIST();
+               ocs::uti::ScopedMutex job_list_lock("Master_japi_job_list_mutex", &Master_japi_job_list_mutex);
 
                japi_job = ocs_japi_master_job_list().find_first<JJ_jobid>(intkey);
                if (japi_job != nullptr) {
@@ -3911,8 +3923,6 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
                else {
                   DPRINTF("ignoring event on unknown job " sge_u32 "\n", intkey);
                }
-
-               JAPI_UNLOCK_JOB_LIST();
             } /* else if type == sgeE_JOB_FINISH */
             else if (type == sgeE_JATASK_MOD) {
                /* - add task to JJ_started_task_ids */
@@ -3925,7 +3935,7 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
                if (task_running) {
                   DPRINTF("Handling task modify event\n");
 
-                  JAPI_LOCK_JOB_LIST();
+                  ocs::uti::ScopedMutex job_list_lock("Master_japi_job_list_mutex", &Master_japi_job_list_mutex);
 
                   japi_job = ocs_japi_master_job_list().find_first<JJ_jobid>(intkey);
                   if (japi_job != nullptr) {
@@ -3939,9 +3949,10 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
                         /* add an entry to the started tasks */
                         DPRINTF("adding started task %ld for job %ld\n", intkey2, intkey);
                         range_list_insert_id(range, &alp, intkey2);
-                        JAPI_LOCK_EC_ALP(japi_ec_alp_struct);
-                        range_list_sort_uniq_compress(*range, japi_ec_alp(), true);
-                        JAPI_UNLOCK_EC_ALP(japi_ec_alp_struct);
+                        {
+                           ocs::uti::ScopedMutex ec_alp_lock("EC_ALP", &japi_ec_alp_struct.mutex);
+                           range_list_sort_uniq_compress(*range, japi_ec_alp(), true);
+                        }
                         static_cast<void>(japi_job.exchange<JJ_started_task_ids>(std::move(range)));
 
                         /* signal all application threads waiting for a job event */
@@ -3951,8 +3962,6 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
                   else {
                      DPRINTF("ignoring event on unknown job " sge_u32 "\n", intkey);
                   }
-
-                  JAPI_UNLOCK_JOB_LIST();
                } /* if task_running */
             } /* else if type == sgeE_JATASK_MOD */
             /* Bug Fix: Issuezilla #826
@@ -3962,16 +3971,16 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
              * On QMASTER_GOES_DOWN, * we may eventually want to issue a warning message.
              */
             else if (type == sgeE_SHUTDOWN) {
-               JAPI_LOCK_JOB_LIST();
+               ocs::uti::ScopedMutex job_list_lock("Master_japi_job_list_mutex", &Master_japi_job_list_mutex);
                DPRINTF (("Received shutdown message\n"));
                stop_ec = true;
                qmaster_bound = false;
-               JAPI_LOCK_EC_ALP(japi_ec_alp_struct);
-               answer_list_add(japi_ec_alp(), MSG_JAPI_KILLED_EVENT_CLIENT,
-                  STATUS_ERROR1, ANSWER_QUALITY_CRITICAL);
-               JAPI_UNLOCK_EC_ALP(japi_ec_alp_struct);
+               {
+                  ocs::uti::ScopedMutex ec_alp_lock("EC_ALP", &japi_ec_alp_struct.mutex);
+                  answer_list_add(japi_ec_alp(), MSG_JAPI_KILLED_EVENT_CLIENT,
+                     STATUS_ERROR1, ANSWER_QUALITY_CRITICAL);
+               }
                pthread_cond_broadcast (&Master_japi_job_list_finished_cv);
-               JAPI_UNLOCK_JOB_LIST();
             } else if (type == sgeE_ACK_TIMEOUT) {
                /*
                 * Print a message that we are timed out at qmaster
@@ -4001,22 +4010,22 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
             /* set japi_ec_state to JAPI_EC_UP and notify initialization thread */
             DPRINTF("signalling event client thread is up and running\n");
 
-            JAPI_LOCK_EC_STATE();
-            japi_ec_state = JAPI_EC_UP;
-            DPRINTF("EC STATE is now %d\n", japi_ec_state);
+            {
+               ocs::uti::ScopedMutex ec_state_lock("japi_ec_state_mutex", &japi_ec_state_mutex);
+               japi_ec_state = JAPI_EC_UP;
+               DPRINTF("EC STATE is now %d\n", japi_ec_state);
                pthread_cond_signal(&japi_ec_state_starting_cv);
-            JAPI_UNLOCK_EC_STATE();
+            }
             up_and_running = true;
          }
       } /* else */
 
       if (!stop_ec) {
          /* has japi_exit() been called meanwhile ? */
-         JAPI_LOCK_EC_STATE();
+         ocs::uti::ScopedMutex ec_state_lock("japi_ec_state_mutex", &japi_ec_state_mutex);
          if (japi_ec_state == JAPI_EC_FINISHING) {
             stop_ec = true;
          }
-         JAPI_UNLOCK_EC_STATE();
       }
 
       /* Bug Fix: Issuezilla #826
@@ -4055,37 +4064,30 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
    // a later drmaa_init() in the same process (recoverable session) creates a new event client
    sge_evc_class_destroy(&evc);
 
-   JAPI_LOCK_EC_STATE();
-   /* We have to check here whether the event client ever got the first job list
-    * event.  If not, being here counts as a failure. */
-   /* The only non-error states here are JAPI_EC_UP="success" and
-    * JAPI_EC_FINISHING="aborted by main thread." */
-   if ((japi_ec_state == JAPI_EC_UP) || (japi_ec_state == JAPI_EC_FINISHING)) {
-      japi_ec_state = JAPI_EC_DOWN;
-   } else {
-      japi_ec_state = JAPI_EC_FAILED;
-   }
+   {
+      ocs::uti::ScopedMutex ec_state_lock("japi_ec_state_mutex", &japi_ec_state_mutex);
+      /* We have to check here whether the event client ever got the first job list
+       * event.  If not, being here counts as a failure. */
+      /* The only non-error states here are JAPI_EC_UP="success" and
+       * JAPI_EC_FINISHING="aborted by main thread." */
+      if ((japi_ec_state == JAPI_EC_UP) || (japi_ec_state == JAPI_EC_FINISHING)) {
+         japi_ec_state = JAPI_EC_DOWN;
+      } else {
+         japi_ec_state = JAPI_EC_FAILED;
+      }
 
-   japi_ec_id = 0;
-   /* We signal here because it's possible that we started up ok but failed on
-    * the first ec_get to get the job list event.  In that case, the main thread
-    * will still be waiting for the event client to signal start up. */
-   pthread_cond_signal(&japi_ec_state_starting_cv);
-   JAPI_UNLOCK_EC_STATE();
+      japi_ec_id = 0;
+      /* We signal here because it's possible that we started up ok but failed on
+       * the first ec_get to get the job list event.  In that case, the main thread
+       * will still be waiting for the event client to signal start up. */
+      pthread_cond_signal(&japi_ec_state_starting_cv);
+   }
 
    /* signal all application threads waiting for a job event */
    pthread_cond_broadcast (&Master_japi_job_list_finished_cv);
 
    pthread_exit(nullptr);
 
-   DRETURN(nullptr);
-
-SetupFailed:
-   sge_evc_class_destroy(&evc);
-   JAPI_LOCK_EC_STATE();
-   japi_ec_state = JAPI_EC_FAILED;
-   pthread_cond_signal(&japi_ec_state_starting_cv);
-   JAPI_UNLOCK_EC_STATE();
    DRETURN(nullptr);
 }
 
