@@ -64,13 +64,13 @@ qconf_view_fields(const qconf_object_desc &desc, const bool round_trip) {
  * `-su` prints one block per object with a blank line between, the way every
  * other multi-object output of this client looks.
  *
- * @param os   the stream to write to
+ * @param out buffer to write to
  * @param list the objects, in the order they are to appear
  * @param desc the descriptor of their type
  * @return none
  */
 void
-ocs::QConfViewBase::show_object_list(std::ostream &os, const ocs::tom::ConstRawList list,
+ocs::QConfViewBase::show_object_list(OutputBuffer &out, const ocs::tom::ConstRawList list,
                                      const qconf_object_desc &desc) {
    DENTER(TOP_LAYER);
 
@@ -85,17 +85,17 @@ ocs::QConfViewBase::show_object_list(std::ostream &os, const ocs::tom::ConstRawL
 
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    if (desc.read.write_as_list) {
-      spool_flatfile_write_list(&alp, list, fields, desc.sfi, SP_DEST_STREAM, format, nullptr, false, &os,
+      spool_flatfile_write_list(&alp, list, fields, desc.sfi, SP_DEST_STREAM, format, nullptr, false, &out,
                                 line_breaks_);
    } else {
       bool is_first = true;
       for (const auto ep : list) {
          if (!is_first) {
-            os << "\n";
+            out.append("\n");
          }
          is_first = false;
          spool_flatfile_write_object(&alp, ep, desc.is_root, fields, desc.sfi, SP_DEST_STREAM, format, nullptr,
-                                     false, desc.json_type_name, &os, line_breaks_);
+                                     false, desc.json_type_name, &out, line_breaks_);
       }
    }
    alp.reset();
@@ -115,13 +115,13 @@ ocs::QConfViewBase::show_object_list(std::ostream &os, const ocs::tom::ConstRawL
  * The object arrives ready to render: the JSON prepare hook, and the complex
  * entries it needs, are the model's business.
  *
- * @param os   the stream to write to
+ * @param out buffer to write to
  * @param ep   the object
  * @param desc the row of its type
  * @return none
  */
 void
-ocs::QConfViewBase::show_object(std::ostream &os, const ocs::tom::ConstRawElement ep,
+ocs::QConfViewBase::show_object(OutputBuffer &out, const ocs::tom::ConstRawElement ep,
                                 const qconf_object_desc &desc) {
    DENTER(TOP_LAYER);
 
@@ -142,7 +142,7 @@ ocs::QConfViewBase::show_object(std::ostream &os, const ocs::tom::ConstRawElemen
    if (desc.read.name_header && format != SP_FORM_JSON && !for_export_) {
       // only the configuration asks for the header, and its name field is a host field
       const char *name = (desc.name_nm != NoName) ? ep.get<ocs::tom::Host>(desc.name_nm).c_str() : nullptr;
-      os << "#" << ((name != nullptr) ? name : "") << ":\n";
+      out.append("#").append((name != nullptr) ? name : "").append(":\n");
    }
 
    const qconf_build_fields_fn provider = qconf_view_fields(desc, for_edit_ || for_export_);
@@ -153,7 +153,7 @@ ocs::QConfViewBase::show_object(std::ostream &os, const ocs::tom::ConstRawElemen
 
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    spool_flatfile_write_object(&alp, ep, desc.is_root, fields, desc.sfi, SP_DEST_STREAM, format, nullptr, false,
-                               desc.json_type_name, &os, line_breaks_);
+                               desc.json_type_name, &out, line_breaks_);
    alp.reset();
 
    DRETURN_VOID;

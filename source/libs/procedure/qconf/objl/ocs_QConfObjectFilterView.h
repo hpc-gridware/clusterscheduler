@@ -48,7 +48,7 @@ namespace ocs {
       ~QConfObjectFilterView() override = default;
 
       /** @brief Not reached: the names are written by show_names() */
-      void show_name_list([[maybe_unused]] std::ostream &os, [[maybe_unused]] ocs::tom::ConstRawList list,
+      void show_name_list([[maybe_unused]] OutputBuffer &out, [[maybe_unused]] ocs::tom::ConstRawList list,
                           [[maybe_unused]] int key_nm,
                           [[maybe_unused]] const qconf_object_desc &desc) override {
       }
@@ -63,14 +63,14 @@ namespace ocs {
        * rejected for the opposite reason - it would claim that a filtered result
        * is the same document as the full list of `-sql`.
        *
-       * @param os    the stream to write to
+       * @param out buffer to write to
        * @param names the names the model matched, empty when nothing matched
        * @return none
        */
-      void show_names(std::ostream &os, const std::vector<std::string> &names) {
+      void show_names(OutputBuffer &out, const std::vector<std::string> &names) {
          if (output_format_ != ProcedureParameter::OutputFormat::JSON) {
             for (const auto &name : names) {
-               os << name << "\n";
+               out.append(name).append("\n");
             }
             return;
          }
@@ -84,11 +84,11 @@ namespace ocs {
          }
 
          ocs::tom::ListPtr<ocs::tom::AN> alp;
-         dstring out = DSTRING_INIT;
-         spool_json_write_name_list_ex(&alp, *name_list, ST_name, OBJECT_FILTER_TYPE_NAME, &out);
-         const char *text = sge_dstring_get_string(&out);
-         os << ((text != nullptr) ? text : "");
-         sge_dstring_free(&out);
+         dstring json = DSTRING_INIT;
+         spool_json_write_name_list_ex(&alp, *name_list, ST_name, OBJECT_FILTER_TYPE_NAME, &json);
+         const char *text = sge_dstring_get_string(&json);
+         out.append((text != nullptr) ? text : "");
+         sge_dstring_free(&json);
          alp.reset();
       }
 

@@ -148,13 +148,13 @@ insert_custom_complex_values_writer(spooling_field *fields) {
  * cannot be told from the object's content - it is mis-detected as an execution
  * host.
  *
- * @param os          the stream to write to
+ * @param out buffer to write to
  * @param answer_list used to return error messages
  * @param qi_list     the instances to write
  * @return true on success; false with @p answer_list filled otherwise
  */
 bool
-ocs::QConfCQueueShowView::write_qinstance_list(std::ostream &os, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+ocs::QConfCQueueShowView::write_qinstance_list(OutputBuffer &out, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                                               const ocs::tom::ConstList<ocs::tom::QU> qi_list) {
    DENTER(TOP_LAYER);
 
@@ -169,19 +169,19 @@ ocs::QConfCQueueShowView::write_qinstance_list(std::ostream &os, ocs::tom::ListP
       (output_format_ == ProcedureParameter::OutputFormat::JSON) ? SP_FORM_JSON : SP_FORM_ASCII;
 
    if (format == SP_FORM_JSON) {
-      dstring out = DSTRING_INIT;
-      spool_json_write_typed_list(answer_list, qi_list, fields, "qinstance", &out);
-      os << cqueue_text(sge_dstring_get_string(&out));
-      sge_dstring_free(&out);
+      dstring json = DSTRING_INIT;
+      spool_json_write_typed_list(answer_list, qi_list, fields, "qinstance", &json);
+      out.append(cqueue_text(sge_dstring_get_string(&json)));
+      sge_dstring_free(&json);
    } else {
       bool is_first = true;
       for (const auto qi : qi_list) {
          if (!is_first) {
-            os << "\n";
+            out.append("\n");
          }
          is_first = false;
          spool_flatfile_write_object(answer_list, qi, false, fields, &qconf_sfi, SP_DEST_STREAM, format, nullptr,
-                                     false, "qinstance", &os, line_breaks_);
+                                     false, "qinstance", &out, line_breaks_);
       }
    }
 
@@ -191,20 +191,20 @@ ocs::QConfCQueueShowView::write_qinstance_list(std::ostream &os, ocs::tom::ListP
 /**
  * @brief Write one cluster queue configuration
  *
- * @param os          the stream to write to
+ * @param out buffer to write to
  * @param answer_list used to return error messages
  * @param cqueue      the queue
  * @return true on success; false with @p answer_list filled otherwise
  */
 bool
-ocs::QConfCQueueShowView::write_cqueue(std::ostream &os, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+ocs::QConfCQueueShowView::write_cqueue(OutputBuffer &out, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                                        const ocs::tom::ConstElement<ocs::tom::CQ> cqueue) {
    DENTER(TOP_LAYER);
 
    const spool_flatfile_format format =
       (output_format_ == ProcedureParameter::OutputFormat::JSON) ? SP_FORM_JSON : SP_FORM_ASCII;
    spool_flatfile_write_object(answer_list, cqueue, false, CQ_fields, &qconf_sfi, SP_DEST_STREAM, format, nullptr,
-                               false, nullptr, &os, line_breaks_);
+                               false, nullptr, &out, line_breaks_);
 
    DRETURN(!answer_list_has_error(answer_list));
 }
@@ -217,20 +217,20 @@ ocs::QConfCQueueShowView::write_cqueue(std::ostream &os, ocs::tom::ListPtr<ocs::
  * which JSON turns into a single array, or the cluster queue configurations,
  * blank-line separated.
  *
- * @param os          the stream to write to
+ * @param out buffer to write to
  * @param answer_list used to return error messages
  * @param model       the snapshot, holding the resolved groups
  * @return true on success; false with @p answer_list filled otherwise
  */
 bool
-ocs::QConfCQueueShowView::show_queues(std::ostream &os, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+ocs::QConfCQueueShowView::show_queues(OutputBuffer &out, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                                       const QConfModelBase &model) {
    DENTER(TOP_LAYER);
 
    bool is_first = true;
    for (const QConfModelBase::CQueueOutput &group : model.get_cqueue_output()) {
       if (group.qinstances != nullptr) {
-         if (!write_qinstance_list(os, answer_list, *group.qinstances)) {
+         if (!write_qinstance_list(out, answer_list, *group.qinstances)) {
             DRETURN(false);
          }
          continue;
@@ -241,9 +241,9 @@ ocs::QConfCQueueShowView::show_queues(std::ostream &os, ocs::tom::ListPtr<ocs::t
          if (is_first) {
             is_first = false;
          } else {
-            os << "\n";
+            out.append("\n");
          }
-         if (!write_cqueue(os, answer_list, cqueue)) {
+         if (!write_cqueue(out, answer_list, cqueue)) {
             DRETURN(false);
          }
       }

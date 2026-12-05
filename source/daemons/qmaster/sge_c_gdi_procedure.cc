@@ -22,7 +22,6 @@
  * @brief Dispatching a procedure call that arrived over GDI
  */
 
-#include <sstream>
 #include <memory>
 #include <array>
 #include <map>
@@ -841,15 +840,8 @@ namespace {
             DRETURN_VOID;
       }
 
-      // Process request and show output; a controller that is not converted to the buffer yet gets its stream
-      // (CS-3332)
-      auto controller = [&out]() {
-         if constexpr (std::is_constructible_v<Controller, ocs::OutputBuffer &>) {
-            return Controller(out);
-         } else {
-            return Controller(out.stream());
-         }
-      }();
+      // Process request and show output
+      Controller controller(out);
       controller.process_request(parameter, model, *view);
 
       /* CS-2826: an export renders one text per object and keeps them, because

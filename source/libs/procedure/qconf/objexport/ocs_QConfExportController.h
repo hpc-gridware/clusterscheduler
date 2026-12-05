@@ -23,7 +23,7 @@
  * @brief Rendering one file per object for `qconf -S<obj>` (CS-2826)
  */
 
-#include <ostream>
+#include "uti/ocs_OutputBuffer.h"
 
 #include "../ocs_QConfController.h"
 #include "../ocs_QConfModelBase.h"
@@ -41,8 +41,8 @@ namespace ocs {
     * side that renders, because after the rendering the boundaries are gone.
     *
     * The pairs are therefore collected here rather than written to the output
-    * stream, and the response carries them as a structured entry, see
-    * ProcedureParameter::EXPORT_OBJECTS. The stream stays empty on purpose: an
+    * buffer, and the response carries them as a structured entry, see
+    * ProcedureParameter::EXPORT_OBJECTS. The buffer stays empty on purpose: an
     * export has nothing to say on the terminal that the client does not say
     * itself, one line per file it wrote.
     *
@@ -53,10 +53,10 @@ namespace ocs {
       ocs::tom::ListPtr<ocs::tom::VA> objects_;   ///< pairs: object name -> file text
 
    public:
-      /** @brief Bind a controller to an output stream
-       * @param out the stream, unused by this controller - see the class comment
+      /** @brief Bind a controller to an output buffer
+       * @param out the buffer, unused by this controller - see the class comment
        */
-      explicit QConfExportController(std::ostream &out) : QConfController(out) {}
+      explicit QConfExportController(OutputBuffer &out) : QConfController(out) {}
 
       /** @brief Free what was not taken
        *

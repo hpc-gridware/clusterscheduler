@@ -50,18 +50,18 @@ namespace ocs {
       ~QConfShareTreeView() override = default;
 
       /** @brief Not reached: the tree is written by show_tree() or show_paths() */
-      void show_name_list([[maybe_unused]] std::ostream &os, [[maybe_unused]] ocs::tom::ConstRawList list,
+      void show_name_list([[maybe_unused]] OutputBuffer &out, [[maybe_unused]] ocs::tom::ConstRawList list,
                           [[maybe_unused]] int key_nm,
                           [[maybe_unused]] const qconf_object_desc &desc) override {
       }
 
       /** @brief Write the indented tree view of `-sst` and `-bonsai`
-       * @param os   the stream to write to
+       * @param out buffer to write to
        * @param root the root node
        * @return none
        */
-      void show_tree(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::STN> root) {
-         show_sharetree(os, root, nullptr);
+      void show_tree(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::STN> root) {
+         show_sharetree(out, root, nullptr);
       }
 
       /** @brief Write one full path per node, for `-sstnode` and `-rsstnode`
@@ -71,17 +71,17 @@ namespace ocs {
        * this runs in qmaster - the renderer's own stderr line would never reach
        * the user (CS-2820).
        *
-       * @param os        the stream to write to
+       * @param out buffer to write to
        * @param root      the root node
        * @param paths     the paths that were asked for, in the order given
        * @param recursive also write every node below each path - `-rsstnode`; `-sstnode`
        *                  writes the named nodes only (CS-572)
        * @return none
        */
-      void show_paths(std::ostream &os, const ocs::tom::Element<ocs::tom::STN> root,
+      void show_paths(OutputBuffer &out, const ocs::tom::Element<ocs::tom::STN> root,
                       const std::vector<std::string> &paths, const bool recursive) {
          for (const auto &path : paths) {
-            show_sharetree_path(os, root, path.c_str(), recursive);
+            show_sharetree_path(out, root, path.c_str(), recursive);
          }
       }
    };

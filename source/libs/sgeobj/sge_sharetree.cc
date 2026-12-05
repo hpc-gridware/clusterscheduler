@@ -46,7 +46,6 @@
 #include <string>
 #include <format>
 #include <optional>
-#include <ostream>
 
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -132,7 +131,7 @@ stn_cstr(const char *s) {
  *
  * Writes `name=shares` per node, one level of indentation per depth.
  *
- * @param os     the stream to write to
+ * @param out    the buffer to write to
  * @param ep     the node to start at (STN), may be an empty handle
  * @param indent the string one level of depth is indented by
  * @param level  the depth `ep` sits at, 0 for the root; the recursion passes
@@ -141,7 +140,7 @@ stn_cstr(const char *s) {
  *               this runs inside qmaster)
  * @return 0 on success, -1 when `ep` is nullptr
  */
-int show_sharetree(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::STN> ep, const char *indent,
+int show_sharetree(ocs::OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::STN> ep, const char *indent,
                    const int level) {
    DENTER(TOP_LAYER);
 
@@ -150,11 +149,11 @@ int show_sharetree(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::STN>
    }
 
    for (int i = 0; i < level; i++) {
-      os << (indent != nullptr ? indent : "");
+      out.append(indent != nullptr ? indent : "");
    }
-   os << std::format("{}={}\n", stn_cstr(ep.get<STN_name>()), ep.get<STN_shares>());
+   out.format("{}={}\n", stn_cstr(ep.get<STN_name>()), ep.get<STN_shares>());
    for (const auto cep : ep.get<STN_children>()) {
-      show_sharetree(os, cep, "   ", level + 1);
+      show_sharetree(out, cep, "   ", level + 1);
    }
 
    DRETURN(0);
@@ -167,7 +166,7 @@ int show_sharetree(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::STN>
  * `qconf -sstnode` prints only the node itself, `qconf -rsstnode` also every
  * node of the subtree below it, each with its own full path (CS-572).
  *
- * @param os        the stream to write to
+ * @param out       the buffer to write to
  * @param root      the root of the share tree (STN), may be an empty handle
  * @param path      the path of the node; "/" and "Root" (any case) name the root
  * @param recursive also print every node of the subtree below the node
@@ -180,7 +179,7 @@ int show_sharetree(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::STN>
  *       hit. The return value is the whole signal now, and the caller turns it
  *       into a message where it has an answer list to put one in.
  */
-int show_sharetree_path(std::ostream &os, const ocs::tom::Element<ocs::tom::STN> root, const char *path,
+int show_sharetree_path(ocs::OutputBuffer &out, const ocs::tom::Element<ocs::tom::STN> root, const char *path,
                         const bool recursive) {
    DENTER(TOP_LAYER);
 
@@ -197,13 +196,13 @@ int show_sharetree_path(std::ostream &os, const ocs::tom::Element<ocs::tom::STN>
    }
 
    for (int i = 0; i < ancestors.depth; i++) {
-      os << "/" << stn_cstr(ancestors.nodes[i].get<STN_name>());
+      out.append("/").append(stn_cstr(ancestors.nodes[i].get<STN_name>()));
    }
    free_ancestors(&ancestors);
    if (is_root) {
-      os << std::format("/={}\n", node.get<STN_shares>());
+      out.format("/={}\n", node.get<STN_shares>());
    } else {
-      os << std::format("={}\n", node.get<STN_shares>());
+      out.format("={}\n", node.get<STN_shares>());
    }
 
    if (recursive) {
@@ -211,7 +210,7 @@ int show_sharetree_path(std::ostream &os, const ocs::tom::Element<ocs::tom::STN>
          const char *child_name = stn_cstr(cep.get<STN_name>());
          const std::string child_path = is_root ? std::format("/{}", child_name)
                                                 : std::format("{}/{}", path, child_name);
-         show_sharetree_path(os, root, child_path.c_str(), true);
+         show_sharetree_path(out, root, child_path.c_str(), true);
       }
    }
 

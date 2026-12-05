@@ -32,7 +32,7 @@
 
 namespace ocs {
 
-   /** @brief Base view that renders stored procedure output to an ostream.
+   /** @brief Base view that renders stored procedure output into an ocs::OutputBuffer.
     *
     * The base implementation writes the model's pre-rendered text unchanged.
     * Subclasses override `show()` to wrap the content in XML or JSON structure,
@@ -56,11 +56,7 @@ namespace ocs {
 
       static uint32_t add_saturating_u32(uint32_t a, uint32_t b);
 
-      static void show_ISO_8601_timestamp(std::ostream &os, uint64_t time);
-
       static void show_ISO_8601_timestamp(OutputBuffer &out, uint64_t time);
-
-      static void show_resource_as_JSON_type(std::ostream &os, ocs::tom::ConstElement<ocs::tom::CE> resource);
 
       static void show_resource_as_JSON_type(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::CE> resource);
 
@@ -72,6 +68,6 @@ namespace ocs {
       explicit ProcedureView(const ProcedureParameter &parameter) {};
       virtual ~ProcedureView() = default;
 
-      virtual void show(std::ostream &os, const char *output);
+      virtual void show(OutputBuffer &out, const char *output);
    };
 }

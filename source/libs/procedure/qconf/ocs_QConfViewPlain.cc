@@ -78,14 +78,14 @@ qconf_name_of(const ocs::tom::ConstRawElement ep, const int key_nm) {
  * to a single line. A configuration without a matcher renders identically,
  * character for character, because the second pass then prints nothing.
  *
- * @param os     the stream to write to
+ * @param out buffer to write to
  * @param list   the objects, already sorted
  * @param key_nm the field holding the name
  * @param desc   the descriptor of the type the names belong to
  * @return none
  */
 void
-ocs::QConfViewPlain::show_name_list(std::ostream &os, const ocs::tom::ConstRawList list, const int key_nm,
+ocs::QConfViewPlain::show_name_list(OutputBuffer &out, const ocs::tom::ConstRawList list, const int key_nm,
                                     const qconf_object_desc &desc) {
    DENTER(TOP_LAYER);
 
@@ -101,7 +101,7 @@ ocs::QConfViewPlain::show_name_list(std::ostream &os, const ocs::tom::ConstRawLi
          if (passes == 2 && ocs::is_matcher(line) != matchers) {
             continue;
          }
-         os << line << "\n";
+         out.append(line).append("\n");
       }
    }
 

@@ -32,10 +32,10 @@ namespace ocs {
     */
    class QConfThreadPoolController {
    protected:
-      std::ostream &out_;   ///< where the view writes
+      OutputBuffer &out_;   ///< where the view writes
 
    public:
-      explicit QConfThreadPoolController(std::ostream &out) : out_(out) {}
+      explicit QConfThreadPoolController(OutputBuffer &out) : out_(out) {}
 
       /** @brief Write the thread pools
        * @param parameter the invocation; unused, the switch takes no argument

@@ -34,8 +34,6 @@
 
 #include "ocs_ProcedureController.h"
 
-#include <iostream>
-
 /** @brief Render the model data via the view.
  *
  * @param parameter  The parsed procedure parameters (used by subclass overrides).

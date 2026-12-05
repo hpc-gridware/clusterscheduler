@@ -32,10 +32,10 @@ namespace ocs {
     */
    class QConfShareTreeTreeController {
    protected:
-      std::ostream &out_;   ///< where the view writes
+      OutputBuffer &out_;   ///< where the view writes
 
    public:
-      explicit QConfShareTreeTreeController(std::ostream &out) : out_(out) {}
+      explicit QConfShareTreeTreeController(OutputBuffer &out) : out_(out) {}
 
       /** @brief Write the indented tree
        * @param parameter the invocation; unused, neither switch takes an argument

@@ -54,7 +54,7 @@ namespace ocs {
       ~QConfEventClientView() override = default;
 
       /** @brief Not reached: the clients are written by show_clients() */
-      void show_name_list([[maybe_unused]] std::ostream &os, [[maybe_unused]] ocs::tom::ConstRawList list,
+      void show_name_list([[maybe_unused]] OutputBuffer &out, [[maybe_unused]] ocs::tom::ConstRawList list,
                           [[maybe_unused]] int key_nm,
                           [[maybe_unused]] const qconf_object_desc &desc) override {
       }
@@ -63,14 +63,13 @@ namespace ocs {
        *
        * The host of a client that has not reported one is shown as `-`, and a
        * missing name as `(null)` - both are what the hand written switch did,
-       * and the second one is also what keeps `operator<<` away from a null
-       * pointer.
+       * and the second one also keeps a null pointer out of the output.
        *
-       * @param os   the stream to write to
+       * @param out buffer to write to
        * @param list the clients (`EV`, reduced to id, name and host), already sorted by id
        * @return none
        */
-      void show_clients(std::ostream &os, const ocs::tom::ConstList<ocs::tom::EV> list) {
+      void show_clients(OutputBuffer &out, const ocs::tom::ConstList<ocs::tom::EV> list) {
          if (output_format_ == ProcedureParameter::OutputFormat::JSON) {
             /* CS-2313a: an array of { id, name, host } objects; an empty list
              * still yields the enveloped empty array */
@@ -81,25 +80,25 @@ namespace ocs {
                { NoName,  0, nullptr, false, nullptr, false, nullptr, nullptr, nullptr, nullptr }
             };
             ocs::tom::ListPtr<ocs::tom::AN> alp;
-            dstring out = DSTRING_INIT;
-            spool_json_write_typed_list(&alp, list, ev_fields, "event_clients", &out);
-            const char *text = sge_dstring_get_string(&out);
-            os << ((text != nullptr) ? text : "");
-            sge_dstring_free(&out);
+            dstring json = DSTRING_INIT;
+            spool_json_write_typed_list(&alp, list, ev_fields, "event_clients", &json);
+            const char *text = sge_dstring_get_string(&json);
+            out.append((text != nullptr) ? text : "");
+            sge_dstring_free(&json);
             alp.reset();
             return;
          }
 
-         os << std::format("{:>8} {:<15} {:<25}\n", MSG_TABLE_EV_ID, MSG_TABLE_EV_NAME, MSG_TABLE_HOST);
-         os << "--------------------------------------------------\n";
+         out.format("{:>8} {:<15} {:<25}\n", MSG_TABLE_EV_ID, MSG_TABLE_EV_NAME, MSG_TABLE_HOST);
+         out.append("--------------------------------------------------\n");
 
          for (const auto ep : list) {
             const char *name = ep.get<EV_name>();
             const char *host = ep.get<EV_host>();
 
-            os << std::format("{:>8} ", static_cast<int>(ep.get<EV_id>()));
-            os << std::format("{:<15} ", (name != nullptr) ? name : "(null)");
-            os << std::format("{:<25}\n", (host != nullptr) ? host : "-");
+            out.format("{:>8} ", static_cast<int>(ep.get<EV_id>()));
+            out.format("{:<15} ", (name != nullptr) ? name : "(null)");
+            out.format("{:<25}\n", (host != nullptr) ? host : "-");
          }
       }
    };

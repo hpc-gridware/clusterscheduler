@@ -32,10 +32,10 @@ namespace ocs {
     */
    class QConfSickController {
    protected:
-      std::ostream &out_;   ///< where the view writes
+      OutputBuffer &out_;   ///< where the view writes
 
    public:
-      explicit QConfSickController(std::ostream &out) : out_(out) {}
+      explicit QConfSickController(OutputBuffer &out) : out_(out) {}
 
       /** @brief Write the report the model built
        * @param parameter the invocation; unused, everything is in the model

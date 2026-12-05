@@ -32,10 +32,10 @@ namespace ocs {
     */
    class QConfEventClientController {
    protected:
-      std::ostream &out_;   ///< where the view writes
+      OutputBuffer &out_;   ///< where the view writes
 
    public:
-      explicit QConfEventClientController(std::ostream &out) : out_(out) {}
+      explicit QConfEventClientController(OutputBuffer &out) : out_(out) {}
 
       /** @brief Write the event clients the model fetched
        * @param parameter the invocation; unused, the switch takes no argument

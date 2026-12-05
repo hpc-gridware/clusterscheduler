@@ -57,20 +57,20 @@ hgroup_text(const char *s) noexcept {
 
 /** @brief One line of the host group tree, then its children
  *
- * @param os          the stream to write to
+ * @param out buffer to write to
  * @param hgroup_list every host group, for looking references up
  * @param name        the entry to write
  * @param indent      how deep it sits
  * @return none
  */
 static void
-hgroup_tree_elem(std::ostream &os, const ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list, const char *name,
-                 const int indent) {
+hgroup_tree_elem(ocs::OutputBuffer &out, const ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list, const char *name,
+                      const int indent) {
    DENTER(TOP_LAYER);
 
    const char *const indent_string = "   ";
    for (int i = 0; i < indent; i++) {
-      os << indent_string;
+      out.append(indent_string);
    }
 
    /*
@@ -80,17 +80,17 @@ hgroup_tree_elem(std::ostream &os, const ocs::tom::ConstList<ocs::tom::HGRP> hgr
     * read off and a rule among the names should not read like one more name.
     */
    if (ocs::is_matcher(name)) {
-      os << hgroup_text(name) << " (matcher)\n";
+      out.append(hgroup_text(name)).append(" (matcher)\n");
       DRETURN_VOID;
    }
-   os << hgroup_text(name) << "\n";
+   out.append(hgroup_text(name)).append("\n");
 
    const auto hgroup = hgroup_list.find_first<HGRP_name>(ocs::tom::Host(name));
    if (hgroup != nullptr) {
       const auto sub_list = hgroup.get<HGRP_host_list>();
 
       for (const auto href : sub_list) {
-         hgroup_tree_elem(os, hgroup_list, href.get<HR_name>(), indent + 1);
+         hgroup_tree_elem(out, hgroup_list, href.get<HR_name>(), indent + 1);
       }
    }
 
@@ -99,16 +99,16 @@ hgroup_tree_elem(std::ostream &os, const ocs::tom::ConstList<ocs::tom::HGRP> hgr
 
 /** @brief `qconf -shgrp_tree`: the group and everything it contains, indented
  *
- * @param os          the stream to write to
+ * @param out buffer to write to
  * @param hgroup_list every host group
  * @param name        the group to start from
  * @return none
  */
 void
-ocs::QConfHGroupStructureView::show_tree(std::ostream &os, const ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list,
+ocs::QConfHGroupStructureView::show_tree(OutputBuffer &out, const ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list,
                                          const char *name) {
    DENTER(TOP_LAYER);
-   hgroup_tree_elem(os, hgroup_list, name, 0);
+   hgroup_tree_elem(out, hgroup_list, name, 0);
    DRETURN_VOID;
 }
 
@@ -122,13 +122,13 @@ ocs::QConfHGroupStructureView::show_tree(std::ostream &os, const ocs::tom::Const
  * with it, and the list above is never left standing on its own as "the
  * membership". Without matchers nothing is added and the output is unchanged.
  *
- * @param os          the stream to write to
+ * @param out buffer to write to
  * @param hgroup      the group
  * @param hgroup_list every host group, for following references
  * @return none
  */
 void
-ocs::QConfHGroupStructureView::show_resolved(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::HGRP> hgroup,
+ocs::QConfHGroupStructureView::show_resolved(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::HGRP> hgroup,
                                              const ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list) {
    DENTER(TOP_LAYER);
 
@@ -143,7 +143,7 @@ ocs::QConfHGroupStructureView::show_resolved(std::ostream &os, const ocs::tom::C
    href_list_make_uniq(*sub_host_list, &answer_list);
    href_list_append_to_dstring(*sub_host_list, &string);
    if (sge_dstring_get_string(&string) != nullptr) {
-      os << sge_dstring_get_string(&string) << "\n";
+      out.append(sge_dstring_get_string(&string)).append("\n");
    }
 
    if (sub_matcher_list != nullptr) {
@@ -151,7 +151,7 @@ ocs::QConfHGroupStructureView::show_resolved(std::ostream &os, const ocs::tom::C
 
       href_list_make_uniq(*sub_matcher_list, &answer_list);
       href_list_append_to_dstring(*sub_matcher_list, &matchers);
-      os << "matchers: " << hgroup_text(sge_dstring_get_string(&matchers)) << "\n";
+      out.append("matchers: ").append(hgroup_text(sge_dstring_get_string(&matchers))).append("\n");
       sge_dstring_free(&matchers);
    }
 

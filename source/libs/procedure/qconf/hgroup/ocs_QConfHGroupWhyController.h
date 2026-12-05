@@ -36,10 +36,10 @@ namespace ocs {
     */
    class QConfHGroupWhyController {
    protected:
-      std::ostream &out_;   ///< where the view writes
+      OutputBuffer &out_;   ///< where the view writes
 
    public:
-      explicit QConfHGroupWhyController(std::ostream &out) : out_(out) {}
+      explicit QConfHGroupWhyController(OutputBuffer &out) : out_(out) {}
 
       void process_request(QConfParameter &parameter, QConfModelBase &model,
                            QConfHGroupWhyView &view);

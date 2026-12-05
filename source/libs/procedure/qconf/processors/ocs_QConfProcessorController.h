@@ -32,10 +32,10 @@ namespace ocs {
     */
    class QConfProcessorController {
    protected:
-      std::ostream &out_;   ///< where the view writes
+      OutputBuffer &out_;   ///< where the view writes
 
    public:
-      explicit QConfProcessorController(std::ostream &out) : out_(out) {}
+      explicit QConfProcessorController(OutputBuffer &out) : out_(out) {}
 
       /** @brief Write the processor table
        *

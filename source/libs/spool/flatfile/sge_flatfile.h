@@ -64,11 +64,11 @@
  * @{
  */
 
-#include <iosfwd>
 #include <optional>
 #include <string>
 
 #include "tom/ocs_Types.h"
+#include "uti/ocs_OutputBuffer.h"
 
 #include "spool/sge_spooling_utilities.h"
 #include "sgeobj/sge_answer.h"
@@ -82,7 +82,8 @@ typedef enum {
    SP_DEST_STDERR,   ///< Standard error
    SP_DEST_TMP,      ///< A temporary file, whose name is returned; used by the spool module tests only
    SP_DEST_SPOOL,    ///< The named file, for the classic spooling backend
-   SP_DEST_STREAM    ///< A `std::ostream` handed in by the caller, for `qconf` output that has to reach a response buffer instead of a terminal (CS-1841)
+   SP_DEST_STREAM    ///< An ocs::OutputBuffer handed in by the caller, for `qconf` output that has to reach a
+                     ///< response buffer instead of a terminal (CS-1841)
 } spool_flatfile_destination;
 
 /** @brief The text format to read or write */
@@ -204,14 +205,14 @@ spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
                             bool is_root, const spooling_field *fields, const spool_flatfile_instr *instr,
                             const spool_flatfile_destination destination, const spool_flatfile_format format,
                             const char *filepath, bool print_header, const char *json_type_name = nullptr,
-                            std::ostream *stream = nullptr,
+                            ocs::OutputBuffer *out_buffer = nullptr,
                             spool_flatfile_line_breaks line_breaks = SP_LINE_BREAKS_ENV);
 
 std::optional<std::string>
 spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ListData *list,
                           const spooling_field *fields, const spool_flatfile_instr *instr,
                           const spool_flatfile_destination destination, const spool_flatfile_format format,
-                          const char *filepath, bool print_header, std::ostream *stream = nullptr,
+                          const char *filepath, bool print_header, ocs::OutputBuffer *out_buffer = nullptr,
                           spool_flatfile_line_breaks line_breaks = SP_LINE_BREAKS_ENV);
 
 /*

@@ -81,7 +81,7 @@ namespace ocs {
       ~QConfProcessorView() override = default;
 
       /** @brief Not reached: the table is written by show_processors() */
-      void show_name_list([[maybe_unused]] std::ostream &os, [[maybe_unused]] ocs::tom::ConstRawList list,
+      void show_name_list([[maybe_unused]] OutputBuffer &out, [[maybe_unused]] ocs::tom::ConstRawList list,
                           [[maybe_unused]] int key_nm,
                           [[maybe_unused]] const qconf_object_desc &desc) override {
       }
@@ -93,13 +93,13 @@ namespace ocs {
        * information - the check relies on that to tell a dropped column from a
        * missing value.
        *
-       * @param os      the stream to write to
+       * @param out buffer to write to
        * @param list    the execution hosts (`EH`, reduced to name, processors and load values), already
        *                sorted by name
        * @param binding true for `-cb`: also show the socket and core columns
        * @return none
        */
-      void show_processors(std::ostream &os, const ocs::tom::ConstList<ocs::tom::EH> list, const bool binding) {
+      void show_processors(OutputBuffer &out, const ocs::tom::ConstList<ocs::tom::EH> list, const bool binding) {
          uint32_t sum = 0;
          uint32_t socket_sum = 0;
          uint32_t core_sum = 0;
@@ -108,42 +108,40 @@ namespace ocs {
          const int width = host_width(list);
 
          if (binding) {
-            os << std::format("{:<{}.{}}{:>10.9}{:>6.5}{:>6.5}{:>12.11}\n", MSG_TABLE_HOST,
-                              width + 1, width, MSG_TABLE_PROCESSORS, MSG_TABLE_SOCKETS,
-                              MSG_TABLE_CORES, MSG_TABLE_ARCH);
+            out.format("{:<{}.{}}{:>10.9}{:>6.5}{:>6.5}{:>12.11}\n", MSG_TABLE_HOST, width + 1, width,
+                       MSG_TABLE_PROCESSORS, MSG_TABLE_SOCKETS, MSG_TABLE_CORES, MSG_TABLE_ARCH);
          } else {
-            os << std::format("{:<{}.{}}{:>10.9}{:>12.11}\n", MSG_TABLE_HOST, width + 1, width,
-                              MSG_TABLE_PROCESSORS, MSG_TABLE_ARCH);
+            out.format("{:<{}.{}}{:>10.9}{:>12.11}\n", MSG_TABLE_HOST, width + 1, width,
+                       MSG_TABLE_PROCESSORS, MSG_TABLE_ARCH);
          }
-         write_rule(os, width, binding);
+         write_rule(out, width, binding);
 
          for (const auto host : list) {
             const auto arch_elem = host.find_first_in<EH_load_list, HL_name>("arch");
             const char *hostname = host.get<EH_name>();
 
-            os << std::format("{:<{}.{}}", (hostname != nullptr) ? hostname : "", width + 1, width);
-            os << std::format("{:>10}", static_cast<int32_t>(host.get<EH_processors>()));
+            out.format("{:<{}.{}}", (hostname != nullptr) ? hostname : "", width + 1, width);
+            out.format("{:>10}", static_cast<int32_t>(host.get<EH_processors>()));
 
             if (binding) {
-               socket_sum += write_load_value(os, host, "m_socket");
-               core_sum += write_load_value(os, host, "m_core");
+               socket_sum += write_load_value(out, host, "m_socket");
+               core_sum += write_load_value(out, host, "m_core");
             }
             if (arch_elem != nullptr) {
                const char *arch = arch_elem.get<HL_value>();
-               os << std::format("{:>12.11}", (arch != nullptr) ? arch : "");
+               out.format("{:>12.11}", (arch != nullptr) ? arch : "");
             }
-            os << "\n";
+            out.append("\n");
             sum += host.get<EH_processors>();
          }
 
-         write_rule(os, width, binding);
-         os << std::format("{:<{}.{}}{:>10}", MSG_TABLE_SUM_F, width + 1, width,
-                           static_cast<int32_t>(sum));
+         write_rule(out, width, binding);
+         out.format("{:<{}.{}}{:>10}", MSG_TABLE_SUM_F, width + 1, width, static_cast<int32_t>(sum));
          if (binding) {
-            write_sum_or_dash(os, socket_sum);
-            write_sum_or_dash(os, core_sum);
+            write_sum_or_dash(out, socket_sum);
+            write_sum_or_dash(out, core_sum);
          }
-         os << "\n";
+         out.append("\n");
       }
 
    private:
@@ -194,45 +192,45 @@ namespace ocs {
        * and the arch column, and under `-cb` the socket and core columns. With the
        * default width that is 47 equal signs, and twelve more under `-cb`.
        *
-       * @param os      the stream to write to
+       * @param out buffer to write to
        * @param width   the width of the host name column
        * @param binding true for the wider table of `-cb`
        */
-      static void write_rule(std::ostream &os, const int width, const bool binding) {
+      static void write_rule(OutputBuffer &out, const int width, const bool binding) {
          int length = width + 1 + 10 + 12;
          if (binding) {
             length += 6 + 6;
          }
-         os << std::string(length, '=') << "\n";
+         out.append(length, '=').append("\n");
       }
 
       /** @brief Write one load value right aligned, or `-` when the host has none
-       * @param os   the stream to write to
+       * @param out buffer to write to
        * @param host the execution host
        * @param name the load value to look up
        * @return the value as a number, or 0 when it is missing
        */
-      static uint32_t write_load_value(std::ostream &os, const ocs::tom::ConstElement<ocs::tom::EH> host,
+      static uint32_t write_load_value(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::EH> host,
                                        const char *name) {
          const auto elem = host.find_first_in<EH_load_list, HL_name>(name);
          if (elem == nullptr) {
-            os << std::format("{:>6.5}", "-");
+            out.format("{:>6.5}", "-");
             return 0;
          }
          const char *value = elem.get<HL_value>();
-         os << std::format("{:>6.5}", (value != nullptr) ? value : "");
+         out.format("{:>6.5}", (value != nullptr) ? value : "");
          return (value != nullptr) ? static_cast<uint32_t>(atol(value)) : 0;
       }
 
       /** @brief Write a total, or `-` when nothing contributed to it
-       * @param os    the stream to write to
+       * @param out buffer to write to
        * @param value the total
        */
-      static void write_sum_or_dash(std::ostream &os, uint32_t value) {
+      static void write_sum_or_dash(OutputBuffer &out, uint32_t value) {
          if (value > 0) {
-            os << std::format("{:>6}", static_cast<int32_t>(value));
+            out.format("{:>6}", static_cast<int32_t>(value));
          } else {
-            os << std::format("{:>6.5}", "-");
+            out.format("{:>6.5}", "-");
          }
       }
    };

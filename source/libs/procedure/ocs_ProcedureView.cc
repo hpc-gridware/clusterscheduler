@@ -22,7 +22,6 @@
  * @brief Base of the views: rendering a model as plain text, XML or JSON
  */
 
-#include <ostream>
 #include <chrono>
 #include <cfloat>                  // DBL_MAX (unlimited resource value, CS-2318)
 #include <limits>
@@ -220,22 +219,6 @@ uint32_t ocs::ProcedureView::add_saturating_u32(uint32_t a, uint32_t b) {
    return a + b;
 }
 
-/** @brief Write @p time (microseconds since epoch) as an ISO 8601 timestamp to @p os.
- *
- * Writes what the OutputBuffer overload appends.
- *
- * @param os stream to write to
- * @param time microseconds since the epoch
- * @return none
- */
-void ocs::ProcedureView::show_ISO_8601_timestamp(std::ostream &os, const uint64_t time) {
-   DENTER(TOP_LAYER);
-   OutputBuffer out;
-   show_ISO_8601_timestamp(out, time);
-   os << out.view();
-   DRETURN_VOID;
-}
-
 /** @brief Append @p time (microseconds since epoch) as an ISO 8601 timestamp to @p out.
  *
  * Format: `YYYY-MM-DDTHH:MM:SS.mmmZ` (millisecond precision, always UTC).
@@ -259,23 +242,6 @@ void ocs::ProcedureView::show_ISO_8601_timestamp(OutputBuffer &out, const uint64
 
    // show always 3 digits after the dot and not 6 - otherwise JSON schema verification will fail
    out.format("{:%FT%T}.{:03}Z", secs, ms);
-   DRETURN_VOID;
-}
-
-/** @brief Write a resource element as its natural JSON type to @p os.
- *
- * Writes what the OutputBuffer overload appends.
- *
- * @param os stream to write to
- * @param resource the resource element
- * @return none
- */
-void ocs::ProcedureView::show_resource_as_JSON_type(std::ostream &os,
-                                                   const ocs::tom::ConstElement<ocs::tom::CE> resource) {
-   DENTER(TOP_LAYER);
-   OutputBuffer out;
-   show_resource_as_JSON_type(out, resource);
-   os << out.view();
    DRETURN_VOID;
 }
 
@@ -320,20 +286,21 @@ void ocs::ProcedureView::show_resource_as_JSON_type(OutputBuffer &out,
    DRETURN_VOID;
 }
 
-/** @brief Write @p output to @p os.
+/** @brief Append @p output to @p out.
  *
- * The base implementation writes the string as-is.  Subclasses override
+ * The base implementation appends the string as-is.  Subclasses override
  * this method to add format-specific wrapping (XML root element, JSON object, …).
  *
- * @param os      Destination stream (typically stdout).
+ * @param out     Destination buffer, written to stdout by a client.
  * @param output  Pre-rendered text from the model; may be empty. A null is
- *                written as nothing rather than handed to the stream, which
- *                it would fail for the rest of the process (CS-2956).
+ *                appended as nothing (CS-2956: a stream it was handed to
+ *                failed for the rest of the process).
+ * @return none
  */
-void ocs::ProcedureView::show(std::ostream &os, const char *output) {
+void ocs::ProcedureView::show(OutputBuffer &out, const char *output) {
    DENTER(TOP_LAYER);
    if (output != nullptr) {
-      os << output;
+      out.append(output);
    }
    DRETURN_VOID;
 }

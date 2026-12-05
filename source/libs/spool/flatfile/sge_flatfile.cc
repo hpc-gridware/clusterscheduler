@@ -56,7 +56,6 @@
 
 /* system */
 #include <cstdio>
-#include <ostream>
 #include <string>
 #include <optional>
 #include <vector>
@@ -653,7 +652,7 @@ spool_flatfile_close_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, int fd, 
 
 static std::optional<std::string>
 spool_flatfile_write_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const void *data, int data_len,
-                          spool_flatfile_destination destination, const char *filepath, std::ostream *stream);
+                          spool_flatfile_destination destination, const char *filepath, ocs::OutputBuffer *out_buffer);
 
 static ocs::tom::RawElementPtr
 _spool_flatfile_read_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::FieldDescr *descr,
@@ -866,11 +865,11 @@ bool spool_flatfile_align_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, con
  * @param filepath if destination == SP_DEST_SPOOL, path to the spool file
  * @param print_header prepend the product version as a comment line; ASCII
  *                     output only
- * @param stream the stream to write to when `destination` is #SP_DEST_STREAM
+ * @param out_buffer the buffer to append to when `destination` is #SP_DEST_STREAM
  * @param line_breaks whether long lines are broken, see
  *                    #spool_flatfile_line_breaks
  *
- * @return on success the name of the spool file / stream, else std::nullopt;
+ * @return on success the name of the spool file / buffer, else std::nullopt;
  *         when the fields cannot be written, nothing is written and an
  *         existing file is kept (CS-3217)
  *
@@ -880,7 +879,7 @@ std::optional<std::string>
 spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ListData *list,
                           const spooling_field *fields_in, const spool_flatfile_instr *instr,
                           const spool_flatfile_destination destination, const spool_flatfile_format format,
-                          const char *filepath, bool print_header, std::ostream *stream,
+                          const char *filepath, bool print_header, ocs::OutputBuffer *out_buffer,
                           spool_flatfile_line_breaks line_breaks) {
    DENTER(FLATFILE_LAYER);
 
@@ -1010,7 +1009,7 @@ spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const oc
    }
 
    std::optional<std::string> result = spool_flatfile_write_data(answer_list, data, data_len, destination,
-                                                                 filepath, stream);
+                                                                 filepath, out_buffer);
 
    /* cleanup */
    sge_dstring_free(&char_buffer);
@@ -1045,10 +1044,10 @@ spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const oc
  *                       output only
  * @param json_type_name overrides the `$id` type that JSON output would
  *                       otherwise derive from the content
- * @param stream         the stream to write to when `destination` is
+ * @param out_buffer     the buffer to append to when `destination` is
  *                       #SP_DEST_STREAM
  *
- * @return on success the name of the file or stream written, else std::nullopt;
+ * @return on success the name of the file or buffer written, else std::nullopt;
  *         when the fields cannot be written, nothing is written and an
  *         existing file is kept (CS-3217)
  *
@@ -1058,7 +1057,8 @@ std::optional<std::string>
 spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ElementData *object,
                             bool is_root, const spooling_field *fields_in, const spool_flatfile_instr *instr,
                             const spool_flatfile_destination destination, const spool_flatfile_format format,
-                            const char *filepath, bool print_header, const char *json_type_name, std::ostream *stream,
+                            const char *filepath, bool print_header, const char *json_type_name,
+                            ocs::OutputBuffer *out_buffer,
                             spool_flatfile_line_breaks line_breaks) {
    DENTER(FLATFILE_LAYER);
 
@@ -1161,7 +1161,7 @@ spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
    } 
 
    std::optional<std::string> result = spool_flatfile_write_data(answer_list, data, data_len, destination,
-                                                                 filepath, stream);
+                                                                 filepath, out_buffer);
 
    /* cleanup */
    sge_dstring_free(&char_buffer);
@@ -1393,38 +1393,35 @@ spool_flatfile_close_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, int fd, 
  * @brief Write the rendered bytes to the destination
  *
  * The single sink of both write functions: everything they produce ends up
- * here as one buffer. #SP_DEST_STREAM writes it to the caller's stream and is
- * handled before any file handle is opened, because a stream needs neither a
- * path nor the locking the standard streams get (CS-1841).
+ * here as one buffer. #SP_DEST_STREAM appends it to the caller's buffer and is
+ * handled before any file handle is opened, because a buffer needs neither a
+ * path nor the locking the standard streams get (CS-1841). Appending to memory
+ * cannot fail, so this destination reports no write error.
  *
  * @param answer_list for error reporting
  * @param data        the rendered bytes
  * @param data_len    their length
  * @param destination where to put them
  * @param filepath    the file to write when `destination` is #SP_DEST_SPOOL
- * @param stream      the stream to write to when `destination` is
+ * @param out_buffer  the buffer to append to when `destination` is
  *                    #SP_DEST_STREAM
  *
- * @return on success the name of the file or stream written, else std::nullopt
+ * @return on success the name of the file written, `<stream>` for the buffer, else std::nullopt
  */
 static std::optional<std::string>
 spool_flatfile_write_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const void *data, const int data_len,
-                          const spool_flatfile_destination destination, const char *filepath, std::ostream *stream) {
+                          const spool_flatfile_destination destination, const char *filepath,
+                          ocs::OutputBuffer *out_buffer) {
    DENTER(FLATFILE_LAYER);
 
-   if (data == nullptr || (destination == SP_DEST_STREAM && stream == nullptr)) {
+   if (data == nullptr || (destination == SP_DEST_STREAM && out_buffer == nullptr)) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_NULLELEMENTPASSEDTO_S,
                               __func__);
       DRETURN(std::nullopt);
    }
 
    if (destination == SP_DEST_STREAM) {
-      stream->write(static_cast<const char *>(data), data_len);
-      if (!stream->good()) {
-         answer_list_add_sprintf(answer_list, STATUS_EDISK, ANSWER_QUALITY_ERROR,
-                                 MSG_ERRORWRITINGFILE_SS, "<stream>", strerror(errno));
-         DRETURN(std::nullopt);
-      }
+      out_buffer->append(std::string_view(static_cast<const char *>(data), static_cast<std::size_t>(data_len)));
       DRETURN(std::string("<stream>"));
    }
 
@@ -1813,7 +1810,7 @@ namespace {
     * The mirror of spool_scanner_initialize(), and it exists for the mirror of
     * the reason the writer has SP_DEST_STREAM: a stored procedure runs inside
     * qmaster and has the object's text in memory, not in a file. The writer got
-    * its stream destination so the procedure views could render without one;
+    * its buffer destination so the procedure views could render without one;
     * this is the same need in the reading direction, for a procedure that
     * modifies (CS-2822).
     *

@@ -478,15 +478,15 @@ std::vector<spooling_field> copy_fields(const spooling_field *fields) {
 std::string render_object(const tom::ConstRawElement ep, const Layout &layout, const spooling_field *fields,
                           const Form form, const std::string &what) {
    const bool json = select_format(form);
-   std::ostringstream os;
+   ocs::OutputBuffer out;
    tom::ListPtr<tom::AN> alp;
    spool_flatfile_write_object(&alp, ep, layout.is_root, fields, layout.instr, SP_DEST_STREAM,
                                json ? SP_FORM_JSON : SP_FORM_ASCII, nullptr, form == Form::SPOOL, layout.json_type_name,
-                               &os, line_breaks_of(form));
+                               &out, line_breaks_of(form));
    if (!answers_ok(alp, what)) {
       return "";
    }
-   return os.str();
+   return out.take();
 }
 
 /**
@@ -534,10 +534,10 @@ std::string render_list(const tom::ConstRawList lp, const ListCase &c, const spo
 
    std::string text;
    if (!json || c.json == ListJson::PLAIN) {
-      std::ostringstream os;
+      ocs::OutputBuffer buffer;
       spool_flatfile_write_list(&alp, lp, fields, c.instr, SP_DEST_STREAM, json ? SP_FORM_JSON : SP_FORM_ASCII,
-                                nullptr, false, &os, line_breaks_of(form));
-      text = os.str();
+                                nullptr, false, &buffer, line_breaks_of(form));
+      text = buffer.take();
    } else {
       dstring out = DSTRING_INIT;
       switch (c.json) {

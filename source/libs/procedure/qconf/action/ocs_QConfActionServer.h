@@ -31,7 +31,7 @@
  * up by the name of the action it was asked to run.
  */
 
-#include <ostream>
+#include "uti/ocs_OutputBuffer.h"
 
 #include "gdi/ocs_gdi_Packet.h"
 #include "gdi/ocs_gdi_Task.h"
@@ -119,12 +119,12 @@ namespace ocs {
       virtual ~QConfActionView() = default;
 
       /** @brief Write the output, of which there is none
-       * @param os where output would go
+       * @param out buffer to write to
        * @param output the model's text, always empty for an action
        */
-      virtual void show(std::ostream &os, const char *output) {
+      virtual void show(OutputBuffer &out, const char *output) {
          if (output != nullptr && *output != '\0') {
-            os << output << "\n";
+            out.append(output).append("\n");
          }
       }
    };
@@ -134,13 +134,13 @@ namespace ocs {
     */
    class QConfActionController {
    private:
-      std::ostream &out_;   ///< where the view writes
+      OutputBuffer &out_;   ///< where the view writes
 
    public:
-      /** @brief Bind the controller to an output stream
-       * @param out the stream the view writes to
+      /** @brief Bind the controller to an output buffer
+       * @param out the buffer the view writes to
        */
-      explicit QConfActionController(std::ostream &out) : out_(out) {}
+      explicit QConfActionController(OutputBuffer &out) : out_(out) {}
       virtual ~QConfActionController() = default;
 
       /** @brief Render the outcome

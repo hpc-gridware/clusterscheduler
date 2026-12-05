@@ -44,11 +44,11 @@ namespace ocs {
       ~QConfHGroupWhyView() override = default;
 
       /** @brief Not reached, see QConfHGroupStructureView::show_name_list() */
-      void show_name_list([[maybe_unused]] std::ostream &os, [[maybe_unused]] ocs::tom::ConstRawList list,
+      void show_name_list([[maybe_unused]] OutputBuffer &out, [[maybe_unused]] ocs::tom::ConstRawList list,
                           [[maybe_unused]] int key_nm,
                           [[maybe_unused]] const qconf_object_desc &desc) override {
       }
 
-      void show_why(std::ostream &os, const QConfModelBase::HGroupWhy &why);
+      void show_why(OutputBuffer &out, const QConfModelBase::HGroupWhy &why);
    };
 }

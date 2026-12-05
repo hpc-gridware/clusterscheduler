@@ -44,14 +44,14 @@
  * and that is what -sh and -ss printed where -sm and -so printed the full
  * envelope.
  *
- * @param os     the stream to write to
+ * @param out buffer to write to
  * @param list   the objects, already sorted
  * @param key_nm the field holding the name
  * @param desc   the descriptor of the type the names belong to
  * @return none
  */
 void
-ocs::QConfViewJSON::show_name_list(std::ostream &os, const ocs::tom::ConstRawList list, const int key_nm,
+ocs::QConfViewJSON::show_name_list(OutputBuffer &out, const ocs::tom::ConstRawList list, const int key_nm,
                                    const qconf_object_desc &desc) {
    DENTER(TOP_LAYER);
 
@@ -61,13 +61,13 @@ ocs::QConfViewJSON::show_name_list(std::ostream &os, const ocs::tom::ConstRawLis
    }
 
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   dstring out = DSTRING_INIT;
-   spool_json_write_name_list_ex(&alp, list, key_nm, type_name, &out);
-   const char *text = sge_dstring_get_string(&out);
+   dstring json = DSTRING_INIT;
+   spool_json_write_name_list_ex(&alp, list, key_nm, type_name, &json);
+   const char *text = sge_dstring_get_string(&json);
    if (text != nullptr) {
-      os << text;
+      out.append(text);
    }
-   sge_dstring_free(&out);
+   sge_dstring_free(&json);
    alp.reset();
 
    DRETURN_VOID;

@@ -42,15 +42,15 @@ namespace ocs {
       ~QConfSickView() override = default;
 
       /** @brief Not reached: the report is written by show_report() */
-      void show_name_list([[maybe_unused]] std::ostream &os, [[maybe_unused]] ocs::tom::ConstRawList list,
+      void show_name_list([[maybe_unused]] OutputBuffer &out, [[maybe_unused]] ocs::tom::ConstRawList list,
                           [[maybe_unused]] int key_nm,
                           [[maybe_unused]] const qconf_object_desc &desc) override {
       }
 
       /** @brief Write the report the model built
-       * @param os     the stream to write to
+       * @param out buffer to write to
        * @param report the report, empty when every queue is sound
        */
-      void show_report(std::ostream &os, const std::string &report) { os << report; }
+      void show_report(OutputBuffer &out, const std::string &report) { out.append(report); }
    };
 }

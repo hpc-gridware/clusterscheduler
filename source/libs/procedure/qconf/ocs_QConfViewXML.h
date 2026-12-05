@@ -41,11 +41,12 @@ namespace ocs {
       ~QConfViewXML() override = default;
 
       /** @brief Writes nothing; see the class description
-       * @param os     unused
+       * @param out    unused
        * @param list   unused
        * @param key_nm unused
+       * @param desc   unused
        */
-      void show_name_list([[maybe_unused]] std::ostream &os, [[maybe_unused]] ocs::tom::ConstRawList list,
+      void show_name_list([[maybe_unused]] OutputBuffer &out, [[maybe_unused]] ocs::tom::ConstRawList list,
                           [[maybe_unused]] int key_nm,
                           [[maybe_unused]] const qconf_object_desc &desc) override {
       }

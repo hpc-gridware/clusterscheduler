@@ -36,10 +36,10 @@ namespace ocs {
     */
    class QConfHGroupResolvedController {
    protected:
-      std::ostream &out_;   ///< where the view writes
+      OutputBuffer &out_;   ///< where the view writes
 
    public:
-      explicit QConfHGroupResolvedController(std::ostream &out) : out_(out) {}
+      explicit QConfHGroupResolvedController(OutputBuffer &out) : out_(out) {}
 
       void process_request(QConfParameter &parameter, QConfModelBase &model,
                            QConfHGroupStructureView &view);

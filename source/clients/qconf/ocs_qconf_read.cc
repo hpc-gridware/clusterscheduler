@@ -472,7 +472,7 @@ qconf_dispatch_procedure(std::ostream &os, ocs::QConfParameterClient &param, ocs
    // does not hold) is reported as an error, as qmaster answers it in server context. The output is rendered
    // into a buffer first, so that a view failing half way leaves no partial output behind.
    bool ok = false;
-   std::ostringstream rendered;
+   ocs::OutputBuffer rendered;
    if (!ocs_procedure_client_net(alpp, param.get_procedure_name(), [&] {
       if (param.get_exec_context() == ocs::ProcedureParameter::ExecContext::SERVER) {
          ocs::ProcedureModel model;
@@ -585,7 +585,7 @@ qconf_dispatch_procedure(std::ostream &os, ocs::QConfParameterClient &param, ocs
    })) {
       ok = false;
    } else {
-      os << rendered.str();
+      os << rendered.view();
    }
 
    DRETURN(ok);

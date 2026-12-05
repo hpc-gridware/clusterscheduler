@@ -32,7 +32,7 @@
  * ocs::QConfWriteParameter.
  */
 
-#include <ostream>
+#include "uti/ocs_OutputBuffer.h"
 #include <string>
 
 #include "tom/ocs_Types.h"
@@ -211,12 +211,12 @@ namespace ocs {
       virtual ~QConfWriteView() = default;
 
       /** @brief Write the output, of which there is none
-       * @param os where output would go
+       * @param out buffer to write to
        * @param output the model's text, always empty for a write
        */
-      virtual void show(std::ostream &os, const char *output) {
+      virtual void show(OutputBuffer &out, const char *output) {
          if (output != nullptr && *output != '\0') {
-            os << output << "\n";
+            out.append(output).append("\n");
          }
       }
    };
@@ -226,13 +226,13 @@ namespace ocs {
     */
    class QConfWriteController {
    private:
-      std::ostream &out_;   ///< where the view writes
+      OutputBuffer &out_;   ///< where the view writes
 
    public:
-      /** @brief Bind the controller to an output stream
-       * @param out the stream the view writes to
+      /** @brief Bind the controller to an output buffer
+       * @param out the buffer the view writes to
        */
-      explicit QConfWriteController(std::ostream &out) : out_(out) {}
+      explicit QConfWriteController(OutputBuffer &out) : out_(out) {}
       virtual ~QConfWriteController() = default;
 
       /** @brief Render the outcome

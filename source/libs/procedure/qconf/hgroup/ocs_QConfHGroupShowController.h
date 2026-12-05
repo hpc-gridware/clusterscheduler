@@ -42,7 +42,7 @@ namespace ocs {
     */
    class QConfHGroupShowController : public QConfController {
    public:
-      explicit QConfHGroupShowController(std::ostream &out) : QConfController(out) {}
+      explicit QConfHGroupShowController(OutputBuffer &out) : QConfController(out) {}
       ~QConfHGroupShowController() override = default;
 
       void process_request(QConfParameter &parameter, QConfModelBase &model,

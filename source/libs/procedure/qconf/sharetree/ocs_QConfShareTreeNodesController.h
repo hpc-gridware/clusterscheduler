@@ -38,10 +38,10 @@ namespace ocs {
     */
    class QConfShareTreeNodesController {
    protected:
-      std::ostream &out_;   ///< where the view writes
+      OutputBuffer &out_;   ///< where the view writes
 
    public:
-      explicit QConfShareTreeNodesController(std::ostream &out) : out_(out) {}
+      explicit QConfShareTreeNodesController(OutputBuffer &out) : out_(out) {}
 
       /** @brief Write one path per node for every path that was asked for
        * @param parameter the invocation; its switch decides whether the child nodes are

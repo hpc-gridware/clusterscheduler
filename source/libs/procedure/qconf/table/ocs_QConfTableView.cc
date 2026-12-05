@@ -38,13 +38,13 @@
  * and dropped, exactly as QConfViewBase::show_object() does it. Anything that can
  * fail meaningfully is checked in the model.
  *
- * @param os   the stream to write to
+ * @param out buffer to write to
  * @param list the complex entries
  * @param desc the CE row, for the field list and the instruction
  * @return none
  */
 void
-ocs::QConfTableView::show_table(std::ostream &os, const ocs::tom::ListData *list,
+ocs::QConfTableView::show_table(OutputBuffer &out, const ocs::tom::ListData *list,
                                      const qconf_object_desc &desc) {
    DENTER(TOP_LAYER);
 
@@ -76,14 +76,14 @@ ocs::QConfTableView::show_table(std::ostream &os, const ocs::tom::ListData *list
        * as a "category-list" holding "category" objects, so the enveloped array
        * does not collide with the single record of -scat. An empty list still
        * yields the enveloped empty array, which keeps the output valid JSON. */
-      dstring out = DSTRING_INIT;
+      dstring json = DSTRING_INIT;
       spool_json_write_typed_list_ex(&alp, list, fields, desc.read.json_list_id,
-                                     desc.json_type_name, &out);
-      const char *text = sge_dstring_get_string(&out);
-      os << ((text != nullptr) ? text : "");
-      sge_dstring_free(&out);
+                                     desc.json_type_name, &json);
+      const char *text = sge_dstring_get_string(&json);
+      out.append((text != nullptr) ? text : "");
+      sge_dstring_free(&json);
    } else {
-      spool_flatfile_write_list(&alp, list, fields, desc.read.list_sfi, SP_DEST_STREAM, format, nullptr, false, &os,
+      spool_flatfile_write_list(&alp, list, fields, desc.read.list_sfi, SP_DEST_STREAM, format, nullptr, false, &out,
                                 line_breaks_);
    }
    alp.reset();

@@ -32,10 +32,10 @@ namespace ocs {
     */
    class QConfObjectFilterController {
    protected:
-      std::ostream &out_;   ///< where the view writes
+      OutputBuffer &out_;   ///< where the view writes
 
    public:
-      explicit QConfObjectFilterController(std::ostream &out) : out_(out) {}
+      explicit QConfObjectFilterController(OutputBuffer &out) : out_(out) {}
 
       /** @brief Write the names the model matched
        * @param parameter the invocation; unused, the patterns were consumed by the model

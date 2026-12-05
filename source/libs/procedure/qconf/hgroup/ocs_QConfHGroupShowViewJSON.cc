@@ -52,13 +52,13 @@
  * element type is only known at run time; it is taken into a host group handle
  * once. The derived lists are `HR`.
  *
- * @param os   the stream to write to
+ * @param out buffer to write to
  * @param ep   the host group
  * @param desc its row in the descriptor table, for the field list
  * @return none
  */
 void
-ocs::QConfHGroupShowViewJSON::show_object(std::ostream &os, const ocs::tom::ConstRawElement ep,
+ocs::QConfHGroupShowViewJSON::show_object(OutputBuffer &out, const ocs::tom::ConstRawElement ep,
                                           const qconf_object_desc &desc) {
    DENTER(TOP_LAYER);
 
@@ -68,7 +68,7 @@ ocs::QConfHGroupShowViewJSON::show_object(std::ostream &os, const ocs::tom::Cons
 
    if (!has_matcher) {
       /* no matchers: the generic rendering is the whole answer */
-      QConfViewBase::show_object(os, hgroup, desc);
+      QConfViewBase::show_object(out, hgroup, desc);
       DRETURN_VOID;
    }
 
@@ -91,7 +91,7 @@ ocs::QConfHGroupShowViewJSON::show_object(std::ostream &os, const ocs::tom::Cons
    if (spool_json_write_object_ex(&alp, hgroup, fields, derived, &document)) {
       const char *text = sge_dstring_get_string(&document);
       if (text != nullptr) {
-         os << text;
+         out.append(text);
       }
    }
    sge_dstring_free(&document);

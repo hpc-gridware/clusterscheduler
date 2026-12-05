@@ -24,7 +24,6 @@
  */
 
 #include <functional>
-#include <sstream>
 
 #include "ocs_ProcedureParameter.h"
 #include "ocs_ProcedureModel.h"
@@ -49,7 +48,7 @@
  *   the generic ProcedureModel delegates the entire execution to qmaster via GDI
  *   and stores the pre-rendered text response.
  *
- * - **ProcedureView** — renders the model data to an `std::ostream` in the
+ * - **ProcedureView** — renders the model data into an ocs::OutputBuffer in the
  *   requested format. The base implementation writes the pre-rendered text as-is;
  *   subclasses wrap it in XML or JSON structure.
  *
@@ -70,7 +69,8 @@
  *   MyParameter param("qstat", packet);
  *   MyModel     model;
  *   MyView      view(param);
- *   MyController ctrl(std::cout);
+ *   ocs::OutputBuffer out;
+ *   MyController ctrl(out);
  *
  *   ocs::tom::ListData *answer_list = nullptr;
  *   if (model.make_snapshot(&answer_list, param))
@@ -89,12 +89,12 @@ namespace ocs {
     */
    class ProcedureController {
    protected:
-      std::ostream& out_;   ///< Where the view writes; `std::cout` for a client, a response buffer inside qmaster
+      OutputBuffer &out_;   ///< Where the view writes; written to stdout by a client, the response inside qmaster
    public:
-      /** @brief Bind a controller to an output stream
-       * @param out the stream the view will write to
+      /** @brief Bind a controller to an output buffer
+       * @param out the buffer the view will write to
        */
-      explicit ProcedureController(std::ostream &out) : out_(out) {};
+      explicit ProcedureController(OutputBuffer &out) : out_(out) {};
       virtual ~ProcedureController() = default;
 
       virtual void process_request(ProcedureParameter &parameter, ProcedureModel &model, ProcedureView &view);

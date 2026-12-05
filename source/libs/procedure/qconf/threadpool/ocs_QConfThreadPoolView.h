@@ -57,17 +57,17 @@ namespace ocs {
       ~QConfThreadPoolView() override = default;
 
       /** @brief Not reached: the pools are written by show_pools() */
-      void show_name_list([[maybe_unused]] std::ostream &os, [[maybe_unused]] ocs::tom::ConstRawList list,
+      void show_name_list([[maybe_unused]] OutputBuffer &out, [[maybe_unused]] ocs::tom::ConstRawList list,
                           [[maybe_unused]] int key_nm,
                           [[maybe_unused]] const qconf_object_desc &desc) override {
       }
 
       /** @brief Write the thread pools, as a table or as a JSON array
-       * @param os   the stream to write to
+       * @param out buffer to write to
        * @param list the pools (`ST`), sorted by name by the provider
        * @return none
        */
-      void show_pools(std::ostream &os, const ocs::tom::ConstList<ocs::tom::ST> list) {
+      void show_pools(OutputBuffer &out, const ocs::tom::ConstList<ocs::tom::ST> list) {
          if (output_format_ == ProcedureParameter::OutputFormat::JSON) {
             /* CS-2313a: an array of { pool, size } objects */
             static spooling_field st_fields[] = {
@@ -76,11 +76,11 @@ namespace ocs {
                { NoName,  0, nullptr, false, nullptr, false, nullptr, nullptr, nullptr, nullptr }
             };
             ocs::tom::ListPtr<ocs::tom::AN> alp;
-            dstring out = DSTRING_INIT;
-            spool_json_write_typed_list(&alp, list, st_fields, "thread_pools", &out);
-            const char *text = sge_dstring_get_string(&out);
-            os << ((text != nullptr) ? text : "");
-            sge_dstring_free(&out);
+            dstring json = DSTRING_INIT;
+            spool_json_write_typed_list(&alp, list, st_fields, "thread_pools", &json);
+            const char *text = sge_dstring_get_string(&json);
+            out.append((text != nullptr) ? text : "");
+            sge_dstring_free(&json);
             alp.reset();
             return;
          }
@@ -88,11 +88,11 @@ namespace ocs {
          if (list.empty()) {
             return;
          }
-         os << std::format("{:<15} {}\n", MSG_TABLE_EV_POOL, MSG_TABLE_SIZE);
-         os << "--------------------\n";
+         out.format("{:<15} {}\n", MSG_TABLE_EV_POOL, MSG_TABLE_SIZE);
+         out.append("--------------------\n");
          for (const auto pool : list) {
             const char *name = pool.get<ST_name>();
-            os << std::format("{:<15} {}\n", (name != nullptr) ? name : "", pool.get<ST_id>());
+            out.format("{:<15} {}\n", (name != nullptr) ? name : "", pool.get<ST_id>());
          }
       }
    };

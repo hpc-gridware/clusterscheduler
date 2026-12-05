@@ -23,7 +23,7 @@
  * @brief Driving one `qconf` read operation from model to view
  */
 
-#include <ostream>
+#include "uti/ocs_OutputBuffer.h"
 
 #include "ocs_QConfModelBase.h"
 #include "ocs_QConfViewBase.h"
@@ -34,13 +34,13 @@ namespace ocs {
     */
    class QConfController {
    protected:
-      std::ostream &out_;   ///< where the view writes; protected for the sub-procedure controllers (CS-2816)
+      OutputBuffer &out_;   ///< where the view writes; protected for the sub-procedure controllers (CS-2816)
 
    public:
-      /** @brief Bind a controller to an output stream
-       * @param out the stream, `std::cout` in a client and a response buffer in qmaster
+      /** @brief Bind a controller to an output buffer
+       * @param out the buffer, written to stdout by a client and sent as the response by qmaster
        */
-      explicit QConfController(std::ostream &out) : out_(out) {}
+      explicit QConfController(OutputBuffer &out) : out_(out) {}
       virtual ~QConfController() = default;
 
       virtual void process_request(QConfParameter &parameter, QConfModelBase &model,

@@ -33,7 +33,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <unistd.h>
@@ -184,13 +183,13 @@ test_write_unrenderable_field() {
    auto gdil = ocs::tom::ElementPtr<ocs::tom::JG>::create();
    gdil->set<JG_qname>("all.q@host1");
 
-   std::ostringstream os;
+   ocs::OutputBuffer out;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    const std::optional<std::string> name = spool_flatfile_write_object(&alp, gdil.get(), true, fields, &qconf_sfi,
                                                                        SP_DEST_STREAM, SP_FORM_ASCII, nullptr, false,
-                                                                       nullptr, &os, SP_LINE_BREAKS_OFF);
+                                                                       nullptr, &out, SP_LINE_BREAKS_OFF);
    print_answers(alp);
-   const std::string text = os.str();
+   const std::string text = out.take();
    check("T12", "an object field is left out, the writer does not crash", name.has_value());
    check("T13", "the other fields are written", text.find("all.q@host1") != std::string::npos);
    check("T14", "nothing is written for the object field", text.find("JG_queue") == std::string::npos);

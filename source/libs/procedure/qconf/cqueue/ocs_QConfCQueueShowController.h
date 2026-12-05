@@ -37,10 +37,10 @@ namespace ocs {
     */
    class QConfCQueueShowController {
    protected:
-      std::ostream &out_;   ///< where the view writes
+      OutputBuffer &out_;   ///< where the view writes
 
    public:
-      explicit QConfCQueueShowController(std::ostream &out) : out_(out) {}
+      explicit QConfCQueueShowController(OutputBuffer &out) : out_(out) {}
 
       void process_request(QConfParameter &parameter, QConfModelBase &model,
                            QConfCQueueShowView &view);

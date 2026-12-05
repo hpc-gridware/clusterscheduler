@@ -37,10 +37,10 @@ namespace ocs {
     */
    class QConfTableController {
    protected:
-      std::ostream &out_;   ///< where the view writes
+      OutputBuffer &out_;   ///< where the view writes
 
    public:
-      explicit QConfTableController(std::ostream &out) : out_(out) {}
+      explicit QConfTableController(OutputBuffer &out) : out_(out) {}
 
       void process_request(QConfParameter &parameter, QConfModelBase &model,
                            QConfTableView &view);

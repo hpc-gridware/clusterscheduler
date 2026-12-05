@@ -57,17 +57,17 @@ namespace ocs {
       ~QConfCQueueShowView() override = default;
 
       /** @brief Not reached: the queues are written by show_queues() */
-      void show_name_list([[maybe_unused]] std::ostream &os, [[maybe_unused]] ocs::tom::ConstRawList list,
+      void show_name_list([[maybe_unused]] OutputBuffer &out, [[maybe_unused]] ocs::tom::ConstRawList list,
                           [[maybe_unused]] int key_nm,
                           [[maybe_unused]] const qconf_object_desc &desc) override {
       }
 
-      bool show_queues(std::ostream &os, ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const QConfModelBase &model);
+      bool show_queues(OutputBuffer &out, ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const QConfModelBase &model);
 
    protected:
-      bool write_qinstance_list(std::ostream &os, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+      bool write_qinstance_list(OutputBuffer &out, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                                 ocs::tom::ConstList<ocs::tom::QU> qi_list);
-      bool write_cqueue(std::ostream &os, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+      bool write_cqueue(OutputBuffer &out, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                         ocs::tom::ConstElement<ocs::tom::CQ> cqueue);
    };
 }

@@ -18,7 +18,7 @@
  ***************************************************************************/
 /*___INFO__MARK_END_NEW__*/
 
-#include <sstream>
+#include <string>
 
 #include "tom/ocs_Types.h"
 #include "sgeobj/sge_var.h"
@@ -50,7 +50,7 @@ ocs_qconf_export_one(const ocs::tom::List<ocs::tom::VA> objects, ocs::QConfViewB
                      const qconf_object_desc &desc, const ocs::tom::ElementData *ep, const ocs::tom::ListData *one,
                      const char *name) {
    DENTER(TOP_LAYER);
-   std::ostringstream text;
+   ocs::OutputBuffer text;
 
    if (one != nullptr) {
       view.show_object_list(text, one, desc);
@@ -59,7 +59,8 @@ ocs_qconf_export_one(const ocs::tom::List<ocs::tom::VA> objects, ocs::QConfViewB
    }
 
    const auto pair = objects.emplace_back<VA_variable>((name != nullptr) ? name : "");
-   pair.set<VA_value>(text.str().c_str());
+   const std::string value = text.take();
+   pair.set<VA_value>(value.c_str());
    DRETURN_VOID;
 }
 

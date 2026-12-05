@@ -114,7 +114,7 @@ int main(int argc, char **argv) {
          }
 
          ocs::ProcedureView view(parameter);
-         ocs::ProcedureController controller(out.stream());
+         ocs::ProcedureController controller(out);
          controller.process_request(parameter, model, view);
       } else {
          // fetch and prepare data for output
