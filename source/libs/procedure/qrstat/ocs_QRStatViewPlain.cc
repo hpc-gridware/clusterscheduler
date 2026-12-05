@@ -22,9 +22,6 @@
  * @brief Plain text rendering of `qrstat`
  */
 
-#include <ostream>
-#include <sstream>
-
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
 #include "uti/ocs_FormatText.h"
@@ -44,43 +41,36 @@ ocs::QRStatViewPlain::QRStatViewPlain(const QRStatParameter &parameter) : QRStat
 };
 
 void
-ocs::QRStatViewPlain::report_start(std::ostream &os) {
+ocs::QRStatViewPlain::report_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_finish(std::ostream &os) {
+ocs::QRStatViewPlain::report_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_ar_start(std::ostream &os) {
+ocs::QRStatViewPlain::report_ar_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
 
    if (!show_summary) {
-      os << "----------"
-         << "----------"
-         << "----------"
-         << "----------"
-         << "----------"
-         << "----------"
-         << "----------"
-         << "----------" << "\n";
+      out.append(80, '-').append('\n');
    } else if (!header_printed) {
-      std::ostringstream oss;
-      oss << std::format("{:<9.9} ", ocs::ascii_width("ar-id"))
-          << std::format("{:<10.10} ", ocs::ascii_width("name"))
-          << std::format("{:<12.12} ", ocs::ascii_width("owner"))
-          << std::format("{:<5.5} ", ocs::ascii_width("state"))
-          << std::format("{:<19.19} ", ocs::ascii_width("start-at"))
-          << std::format("{:<19.19} ", ocs::ascii_width("end-at"))
-          << std::format("{:<12.12}", ocs::ascii_width("duration"));
+      // the header is written in place; its length gives the length of the line of dashes below it
+      const size_t header_start = out.size();
+      out.format("{:<9.9} ", ocs::ascii_width("ar-id"))
+         .format("{:<10.10} ", ocs::ascii_width("name"))
+         .format("{:<12.12} ", ocs::ascii_width("owner"))
+         .format("{:<5.5} ", ocs::ascii_width("state"))
+         .format("{:<19.19} ", ocs::ascii_width("start-at"))
+         .format("{:<19.19} ", ocs::ascii_width("end-at"))
+         .format("{:<12.12}", ocs::ascii_width("duration"));
 
-      const size_t length = oss.str().length();
-      os << oss.str() << "\n"
-         << std::string(length, '-') << "\n";
+      const size_t length = out.size() - header_start;
+      out.append("\n").append(length, '-').append("\n");
 
       header_printed = true;
    }
@@ -89,27 +79,27 @@ ocs::QRStatViewPlain::report_ar_start(std::ostream &os) {
 }
 
 void
-ocs::QRStatViewPlain::report_ar_finish(std::ostream &os) {
+ocs::QRStatViewPlain::report_ar_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (show_summary) {
-      os << "\n";
+      out.append("\n");
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_ar_node_ulong(std::ostream &os, const char *name, uint32_t value) {
+ocs::QRStatViewPlain::report_ar_node_ulong(OutputBuffer &out, const char *name, uint32_t value) {
    DENTER(TOP_LAYER);
    if (show_summary) {
-      os << std::format("{:9} ", value);
+      out.format("{:9} ", value);
    } else {
-      os << std::format("{:<30.30} ", ocs::ascii_width(name)) << value << "\n";
+      out.format("{:<30.30} ", ocs::ascii_width(name)).format("{}", value).append("\n");
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_ar_node_duration(std::ostream &os, const char *name, uint64_t value) {
+ocs::QRStatViewPlain::report_ar_node_duration(OutputBuffer &out, const char *name, uint64_t value) {
    DENTER(TOP_LAYER);
    const uint32_t value32 = sge_gmt64_to_gmt32(value);
 
@@ -119,23 +109,22 @@ ocs::QRStatViewPlain::report_ar_node_duration(std::ostream &os, const char *name
    const int seconds = value32 % 60;
 
    if (!show_summary) {
-      os << std::format("{:<30} ", ocs::ascii_width(name ? name : ""));
+      out.format("{:<30} ", ocs::ascii_width(name ? name : ""));
    }
    if (days > 0) {
-      os << std::format("{}:{:02}:{:02}:{:02}", days, hours, minutes, seconds);
+      out.format("{}:{:02}:{:02}:{:02}", days, hours, minutes, seconds);
    } else {
-      os << std::format("{:02}:{:02}:{:02}", hours, minutes, seconds);
+      out.format("{:02}:{:02}:{:02}", hours, minutes, seconds);
    }
    if (!show_summary) {
-      os << "\n";
+      out.append("\n");
    }
-
 
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_ar_node_string(std::ostream &os, const char *name, const char *value) {
+ocs::QRStatViewPlain::report_ar_node_string(OutputBuffer &out, const char *name, const char *value) {
    DENTER(TOP_LAYER);
 
    if (value == nullptr) {
@@ -143,72 +132,72 @@ ocs::QRStatViewPlain::report_ar_node_string(std::ostream &os, const char *name, 
    }
    if (show_summary) {
       if (strcmp("owner", name) == 0) {
-         os << std::format("{:<12.12} ", ocs::ascii_width(value));
+         out.format("{:<12.12} ", ocs::ascii_width(value));
       } else if (strcmp("name", name) == 0) {
-         os << std::format("{:<10.10} ", ocs::ascii_width(value));
+         out.format("{:<10.10} ", ocs::ascii_width(value));
       } else if (strcmp("message", name) == 0) {
-         os << "\n       " << value;
+         out.append("\n       ").append(value);
       }
    } else {
-      os << std::format("{:<30.30} ", ocs::ascii_width(name)) << value << "\n";
+      out.format("{:<30.30} ", ocs::ascii_width(name)).append(value).append("\n");
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_ar_node_time(std::ostream &os, const char *name, uint64_t value) {
+ocs::QRStatViewPlain::report_ar_node_time(OutputBuffer &out, const char *name, uint64_t value) {
    DENTER(TOP_LAYER);
    DSTRING_STATIC(time_string, 64);
    if (show_summary) {
       if (strcmp("start_time", name) == 0 || strcmp("end_time", name) == 0) {
          sge_ctime64_short(value, &time_string);
-         os << std::format("{:<19.19} ", ocs::ascii_width(sge_dstring_get_string(&time_string)));
+         out.format("{:<19.19} ", ocs::ascii_width(sge_dstring_get_string(&time_string)));
       }
    } else {
       sge_ctime64(value, &time_string);
-      os << std::format("{:<30.30} ", ocs::ascii_width(name)) << sge_dstring_get_string(&time_string) << "\n";
+      out.format("{:<30.30} ", ocs::ascii_width(name)).append(sge_dstring_get_string(&time_string)).append("\n");
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_ar_node_state(std::ostream &os, const char *name, uint32_t state) {
+ocs::QRStatViewPlain::report_ar_node_state(OutputBuffer &out, const char *name, uint32_t state) {
    DENTER(TOP_LAYER);
    dstring state_string = DSTRING_INIT;
    ar_state2dstring(static_cast<ar_state_t>(state), &state_string);
    if (show_summary) {
-      os << std::format("{:<5.5} ", ocs::ascii_width(sge_dstring_get_string(&state_string)));
+      out.format("{:<5.5} ", ocs::ascii_width(sge_dstring_get_string(&state_string)));
    } else {
-      os << std::format("{:<30.30} ", ocs::ascii_width(name)) << sge_dstring_get_string(&state_string) << "\n";
+      out.format("{:<30.30} ", ocs::ascii_width(name)).append(sge_dstring_get_string(&state_string)).append("\n");
    }
    sge_dstring_free(&state_string);
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_resource_list_start(std::ostream &os) {
+ocs::QRStatViewPlain::report_resource_list_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << std::format("{:<30.30} ", ocs::ascii_width("resource_list"));
+      out.format("{:<30.30} ", ocs::ascii_width("resource_list"));
       first_resource = true;
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_resource_list_finish(std::ostream &os) {
+ocs::QRStatViewPlain::report_resource_list_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << "\n";
+      out.append("\n");
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_resource_list_node_str(std::ostream &os, const char *name, const char *value) {
+ocs::QRStatViewPlain::report_resource_list_node_str(OutputBuffer &out, const char *name, const char *value) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << (first_resource ? "" : ",") <<  name << "=" << value;
+      out.append(first_resource ? "" : ",").append(name).append("=").append(value);
       if (first_resource) {
          first_resource = false;
       }
@@ -217,10 +206,10 @@ ocs::QRStatViewPlain::report_resource_list_node_str(std::ostream &os, const char
 }
 
 void
-ocs::QRStatViewPlain::report_resource_list_node_double(std::ostream &os, const char *name, const double value) {
+ocs::QRStatViewPlain::report_resource_list_node_double(OutputBuffer &out, const char *name, const double value) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << (first_resource ? "" : ",") <<  name << "=" << value;
+      out.append(first_resource ? "" : ",").append(name).append("=").format("{:g}", value);
       if (first_resource) {
          first_resource = false;
       }
@@ -229,10 +218,10 @@ ocs::QRStatViewPlain::report_resource_list_node_double(std::ostream &os, const c
 }
 
 void
-ocs::QRStatViewPlain::report_resource_list_node_uint64(std::ostream &os, const char *name, const uint64_t value) {
+ocs::QRStatViewPlain::report_resource_list_node_uint64(OutputBuffer &out, const char *name, const uint64_t value) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << (first_resource ? "" : ",") <<  name << "=" << value;
+      out.append(first_resource ? "" : ",").append(name).append("=").format("{}", value);
       if (first_resource) {
          first_resource = false;
       }
@@ -241,10 +230,10 @@ ocs::QRStatViewPlain::report_resource_list_node_uint64(std::ostream &os, const c
 }
 
 void
-ocs::QRStatViewPlain::report_resource_list_node_bool(std::ostream &os, const char *name, const bool value) {
+ocs::QRStatViewPlain::report_resource_list_node_bool(OutputBuffer &out, const char *name, const bool value) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << (first_resource ? "" : ",") <<  name << "=" << value;
+      out.append(first_resource ? "" : ",").append(name).append("=").format("{}", static_cast<int>(value));
       if (first_resource) {
          first_resource = false;
       }
@@ -253,42 +242,42 @@ ocs::QRStatViewPlain::report_resource_list_node_bool(std::ostream &os, const cha
 }
 
 void
-ocs::QRStatViewPlain::report_ar_node_boolean(std::ostream &os, const char *name, const bool value) {
+ocs::QRStatViewPlain::report_ar_node_boolean(OutputBuffer &out, const char *name, const bool value) {
    DENTER(TOP_LAYER);
    const char* chvalue = value ? "true" : "false";
 
    if (show_summary) {
-      os << "       " << chvalue;
+      out.append("       ").append(chvalue);
    } else {
-      os << std::format("{:<30.30} ", ocs::ascii_width(name)) << chvalue << "\n";
+      out.format("{:<30.30} ", ocs::ascii_width(name)).append(chvalue).append("\n");
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_exec_queue_list_start(std::ostream &os) {
+ocs::QRStatViewPlain::report_exec_queue_list_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << std::format("{:<30.30} ", ocs::ascii_width("exec_queue_list"));
+      out.format("{:<30.30} ", ocs::ascii_width("exec_queue_list"));
       first_exec_queue = true;
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_exec_queue_list_finish(std::ostream &os) {
+ocs::QRStatViewPlain::report_exec_queue_list_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << "\n";
+      out.append("\n");
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_exec_queue_list_node(std::ostream &os, const char *name, uint32_t value) {
+ocs::QRStatViewPlain::report_exec_queue_list_node(OutputBuffer &out, const char *name, uint32_t value) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << (first_exec_queue ? "" : ",") << name << "=" << value;
+      out.append(first_exec_queue ? "" : ",").append(name).append("=").format("{}", value);
       if (first_exec_queue) {
          first_exec_queue = false;
       }
@@ -297,29 +286,29 @@ ocs::QRStatViewPlain::report_exec_queue_list_node(std::ostream &os, const char *
 }
 
 void
-ocs::QRStatViewPlain::report_exec_binding_list_start(std::ostream &os) {
+ocs::QRStatViewPlain::report_exec_binding_list_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << std::format("{:<30.30} ", ocs::ascii_width("exec_binding_list"));
+      out.format("{:<30.30} ", ocs::ascii_width("exec_binding_list"));
       first_exec_queue = true;
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_exec_binding_list_finish(std::ostream &os) {
+ocs::QRStatViewPlain::report_exec_binding_list_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << "\n";
+      out.append("\n");
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_exec_binding_list_node(std::ostream &os, const char *name, const char *value) {
+ocs::QRStatViewPlain::report_exec_binding_list_node(OutputBuffer &out, const char *name, const char *value) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << (first_exec_queue ? "" : ", ") << name << "=" << value;
+      out.append(first_exec_queue ? "" : ", ").append(name).append("=").append(value);
       if (first_exec_queue) {
          first_exec_queue = false;
       }
@@ -328,7 +317,7 @@ ocs::QRStatViewPlain::report_exec_binding_list_node(std::ostream &os, const char
 }
 
 void
-ocs::QRStatViewPlain::report_granted_resource_list_start(std::ostream &os) {
+ocs::QRStatViewPlain::report_granted_resource_list_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
       first_granted_resource = true;
@@ -337,81 +326,82 @@ ocs::QRStatViewPlain::report_granted_resource_list_start(std::ostream &os) {
 }
 
 void
-ocs::QRStatViewPlain::report_granted_resource_list_finish(std::ostream &os) {
+ocs::QRStatViewPlain::report_granted_resource_list_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!show_summary && !first_granted_resource) {
-      os << "\n";
+      out.append("\n");
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_granted_resource_list_node(std::ostream &os, const char *name, const char *value) {
+ocs::QRStatViewPlain::report_granted_resource_list_node(OutputBuffer &out, const char *name, const char *value) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
       // the label on the first line only, the rest indented to the same column
       if (first_granted_resource) {
-         os << std::format("{:<30.30} ", ocs::ascii_width("granted_resources_list"));
+         out.format("{:<30.30} ", ocs::ascii_width("granted_resources_list"));
          first_granted_resource = false;
       } else {
-         os << "\n" << std::format("{:<30.30} ", ocs::ascii_width(""));
+         out.append("\n").format("{:<30.30} ", ocs::ascii_width(""));
       }
-      os << name << ": " << value;
+      out.append(name).append(": ").append(value);
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_granted_parallel_environment_start(std::ostream &os) {
+ocs::QRStatViewPlain::report_granted_parallel_environment_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << std::format("{:<30.30} ", ocs::ascii_width("granted_parallel_environment"));
+      out.format("{:<30.30} ", ocs::ascii_width("granted_parallel_environment"));
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_granted_parallel_environment_finish(std::ostream &os) {
+ocs::QRStatViewPlain::report_granted_parallel_environment_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << "\n";
+      out.append("\n");
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_granted_parallel_environment_node(std::ostream &os, const char *name, const char *slots_range) {
+ocs::QRStatViewPlain::report_granted_parallel_environment_node(OutputBuffer &out, const char *name,
+                                                               const char *slots_range) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << name << " slots " << slots_range;
+      out.append(name).append(" slots ").append(slots_range);
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_mail_list_start(std::ostream &os) {
+ocs::QRStatViewPlain::report_mail_list_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << std::format("{:<30.30} ", ocs::ascii_width("mail_list"));
+      out.format("{:<30.30} ", ocs::ascii_width("mail_list"));
       first_mail = true;
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_mail_list_finish(std::ostream &os) {
+ocs::QRStatViewPlain::report_mail_list_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << "\n";
+      out.append("\n");
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_mail_list_node(std::ostream &os, const char *name, const char *host) {
+ocs::QRStatViewPlain::report_mail_list_node(OutputBuffer &out, const char *name, const char *host) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << (first_mail ? "" : ",") << (name ? name : "") << "@" << (host ? host : "");
+      out.append(first_mail ? "" : ",").append(name ? name : "").append("@").append(host ? host : "");
       if (first_mail) {
          first_mail = false;
       }
@@ -420,29 +410,29 @@ ocs::QRStatViewPlain::report_mail_list_node(std::ostream &os, const char *name, 
 }
 
 void
-ocs::QRStatViewPlain::report_acl_list_start(std::ostream &os) {
+ocs::QRStatViewPlain::report_acl_list_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << std::format("{:<30.30} ", ocs::ascii_width("acl_list"));
+      out.format("{:<30.30} ", ocs::ascii_width("acl_list"));
       first_acl = true;
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_acl_list_finish(std::ostream &os) {
+ocs::QRStatViewPlain::report_acl_list_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << "\n";
+      out.append("\n");
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_acl_list_node(std::ostream &os, const char *name) {
+ocs::QRStatViewPlain::report_acl_list_node(OutputBuffer &out, const char *name) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << (first_acl ? "" : ",") << name;
+      out.append(first_acl ? "" : ",").append(name);
       if (first_acl) {
          first_acl = false;
       }
@@ -451,29 +441,29 @@ ocs::QRStatViewPlain::report_acl_list_node(std::ostream &os, const char *name) {
 }
 
 void
-ocs::QRStatViewPlain::report_xacl_list_start(std::ostream &os) {
+ocs::QRStatViewPlain::report_xacl_list_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << std::format("{:<30.30} ", ocs::ascii_width("xacl_list"));
+      out.format("{:<30.30} ", ocs::ascii_width("xacl_list"));
       first_xacl = true;
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_xacl_list_finish(std::ostream &os) {
+ocs::QRStatViewPlain::report_xacl_list_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << "\n";
+      out.append("\n");
    }
    DRETURN_VOID;
 }
 
 void
-ocs::QRStatViewPlain::report_xacl_list_node(std::ostream &os, const char *name) {
+ocs::QRStatViewPlain::report_xacl_list_node(OutputBuffer &out, const char *name) {
    DENTER(TOP_LAYER);
    if (!show_summary) {
-      os << (first_xacl ? "" : ",") << name;
+      out.append(first_xacl ? "" : ",").append(name);
       if (first_xacl) {
          first_xacl = false;
       }

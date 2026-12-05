@@ -22,8 +22,6 @@
  * @brief Controller of `qrstat`: runs the request and drives the view
  */
 
-#include <sstream>
-
 #include "uti/sge_rmon_macros.h"
 
 #include "sgeobj/ocs_BindingIo.h"
@@ -56,8 +54,6 @@
 #include "sgeobj/tom/ocs_tom_ST.h"
 
 #include "qrstat/ocs_QRStatController.h"
-
-#include <iostream>
 
 #include "uti/sge_string.h"
 

@@ -33,12 +33,12 @@ namespace ocs {
     * @ingroup libprocedure
     */
    class QRStatController {
-      std::ostream &out_;   ///< Where the view writes
+      OutputBuffer &out_;   ///< Where the view writes
    public:
-      /** @brief Bind a controller to an output stream
-       * @param out the stream the view will write to
+      /** @brief Bind a controller to an output buffer
+       * @param out the buffer the view will write to
        */
-      explicit QRStatController(std::ostream &out) : out_(out) {};
+      explicit QRStatController(OutputBuffer &out) : out_(out) {};
 
       virtual ~QRStatController() = default;
 

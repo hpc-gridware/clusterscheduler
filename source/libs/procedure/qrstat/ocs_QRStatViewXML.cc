@@ -40,38 +40,38 @@ ocs::QRStatViewXML::QRStatViewXML(const QRStatParameter &parameter) : QRStatView
 }
 
 void
-ocs::QRStatViewXML::report_start(std::ostream &os) {
+ocs::QRStatViewXML::report_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "<?xml version='1.0'?>\n";
-   os << "<qrstat xmlns:xsd=\"https://github.com/hpc-gridware/clusterscheduler/raw/master/source/dist/util/resources/schemas/qrstat/qrstat.xsd\">\n";
+   out.append("<?xml version='1.0'?>\n");
+   out.append("<qrstat xmlns:xsd=\"https://github.com/hpc-gridware/clusterscheduler/raw/master/source/dist/util/resources/schemas/qrstat/qrstat.xsd\">\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_finish(std::ostream &os) {
+void ocs::QRStatViewXML::report_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "</qrstat>\n";
+   out.append("</qrstat>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_ar_start(std::ostream &os) {
+void ocs::QRStatViewXML::report_ar_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "   <ar_summary>\n";
+   out.append("   <ar_summary>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_ar_finish(std::ostream &os) {
+void ocs::QRStatViewXML::report_ar_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "   </ar_summary>\n";
+   out.append("   </ar_summary>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_ar_node_ulong(std::ostream &os, const char *name, uint32_t value) {
+void ocs::QRStatViewXML::report_ar_node_ulong(OutputBuffer &out, const char *name, uint32_t value) {
    DENTER(TOP_LAYER);
-   os << "      <" << name << ">" << value << "</" << name << ">\n";
+   out.append("      <").append(name).append(">").format("{}", value).append("</").append(name).append(">\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_ar_node_duration(std::ostream &os, const char *name, u_long value) {
+void ocs::QRStatViewXML::report_ar_node_duration(OutputBuffer &out, const char *name, u_long value) {
    DENTER(TOP_LAYER);
    const uint32_t value32 = sge_gmt64_to_gmt32(value);
    const uint32_t days    = value32 / 86400;
@@ -79,210 +79,223 @@ void ocs::QRStatViewXML::report_ar_node_duration(std::ostream &os, const char *n
    const uint32_t minutes = (value32 / 60) % 60;
    const uint32_t seconds = value32 % 60;
 
-   os << "      <" << name << ">";
+   out.append("      <").append(name).append(">");
    if (days > 0) {
-      os << std::format("{}:{:02}:{:02}:{:02}", days, hours, minutes, seconds);
+      out.format("{}:{:02}:{:02}:{:02}", days, hours, minutes, seconds);
    } else {
-      os << std::format("{:02}:{:02}:{:02}", hours, minutes, seconds);
+      out.format("{:02}:{:02}:{:02}", hours, minutes, seconds);
    }
-   os << "</" << name << ">\n";
+   out.append("</").append(name).append(">\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_ar_node_string(std::ostream &os, const char *name, const char *value) {
+void ocs::QRStatViewXML::report_ar_node_string(OutputBuffer &out, const char *name, const char *value) {
    DENTER(TOP_LAYER);
    if (value != nullptr) {
-      os << "      <" << name << ">" << EscapedString(value) << "</" << name << ">\n";
+      out.append("      <").append(name).append(">").append(xml_escaped(value)).append("</").append(name)
+         .append(">\n");
    } else {
-      os << "      <" << name << "/>\n";
+      out.append("      <").append(name).append("/>\n");
    }
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_ar_node_time(std::ostream &os, const char *name, uint64_t value) {
+void ocs::QRStatViewXML::report_ar_node_time(OutputBuffer &out, const char *name, uint64_t value) {
    DENTER(TOP_LAYER);
    DSTRING_STATIC(time_string, 64);
    append_time(value, &time_string, true);
-   os << "      <" << name << ">" << sge_dstring_get_string(&time_string) << "</" << name << ">\n";
+   out.append("      <").append(name).append(">").append(sge_dstring_get_string(&time_string)).append("</")
+      .append(name).append(">\n");
    sge_dstring_free(&time_string);
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_ar_node_state(std::ostream &os, const char *name, uint32_t state) {
+void ocs::QRStatViewXML::report_ar_node_state(OutputBuffer &out, const char *name, uint32_t state) {
    DENTER(TOP_LAYER);
    dstring state_string = DSTRING_INIT;
    ar_state2dstring((ar_state_t)state, &state_string);
-   os << "      <" << name << ">" << sge_dstring_get_string(&state_string) << "</" << name << ">\n";
+   out.append("      <").append(name).append(">").append(sge_dstring_get_string(&state_string)).append("</")
+      .append(name).append(">\n");
    sge_dstring_free(&state_string);
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_resource_list_start(std::ostream &os) {
+void ocs::QRStatViewXML::report_resource_list_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "      <resource_list>\n";
+   out.append("      <resource_list>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_resource_list_finish(std::ostream &os) {
+void ocs::QRStatViewXML::report_resource_list_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "      </resource_list>\n";
+   out.append("      </resource_list>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_resource_list_node_str(std::ostream &os, const char *name, const char *value) {
+void ocs::QRStatViewXML::report_resource_list_node_str(OutputBuffer &out, const char *name, const char *value) {
    DENTER(TOP_LAYER);
-   os << "         <resource name=\"" << EscapedString(name) << "\" type=\"" << EscapedString(value) << "\"/>\n";
+   out.append("         <resource name=\"").append(xml_escaped(name)).append("\" type=\"")
+      .append(xml_escaped(value)).append("\"/>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_resource_list_node_double(std::ostream &os, const char *name, const double value) {
+void ocs::QRStatViewXML::report_resource_list_node_double(OutputBuffer &out, const char *name, const double value) {
    DENTER(TOP_LAYER);
-   os << "         <resource name=\"" << EscapedString(name) << "\" type=\"" << value << "\"/>\n";
+   out.append("         <resource name=\"").append(xml_escaped(name)).append("\" type=\"").format("{:g}", value)
+      .append("\"/>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_resource_list_node_uint64(std::ostream &os, const char *name, const uint64_t value) {
+void ocs::QRStatViewXML::report_resource_list_node_uint64(OutputBuffer &out, const char *name, const uint64_t value) {
    DENTER(TOP_LAYER);
-   os << "         <resource name=\"" << EscapedString(name) << "\" type=\"" << value << "\"/>\n";
+   out.append("         <resource name=\"").append(xml_escaped(name)).append("\" type=\"").format("{}", value)
+      .append("\"/>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_resource_list_node_bool(std::ostream &os, const char *name, bool value) {
+void ocs::QRStatViewXML::report_resource_list_node_bool(OutputBuffer &out, const char *name, bool value) {
    DENTER(TOP_LAYER);
-   os << "         <resource name=\"" << EscapedString(name) << "\" type=\"" << value << "\"/>\n";
+   out.append("         <resource name=\"").append(xml_escaped(name)).append("\" type=\"")
+      .format("{}", static_cast<int>(value))
+      .append("\"/>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_ar_node_boolean(std::ostream &os, const char *name, bool value) {
+void ocs::QRStatViewXML::report_ar_node_boolean(OutputBuffer &out, const char *name, bool value) {
    DENTER(TOP_LAYER);
-   os << "      <" << name << ">" << (value ? "true" : "false") << "</" << name << ">\n";
+   out.append("      <").append(name).append(">").append(value ? "true" : "false").append("</").append(name)
+      .append(">\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_exec_queue_list_start(std::ostream &os) {
+void ocs::QRStatViewXML::report_exec_queue_list_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "      <exec_queue_list>\n";
+   out.append("      <exec_queue_list>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_exec_queue_list_finish(std::ostream &os) {
+void ocs::QRStatViewXML::report_exec_queue_list_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "      </exec_queue_list>\n";
+   out.append("      </exec_queue_list>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_exec_queue_list_node(std::ostream &os, const char *name, u_int value) {
+void ocs::QRStatViewXML::report_exec_queue_list_node(OutputBuffer &out, const char *name, u_int value) {
    DENTER(TOP_LAYER);
-   os << "         <exec_queue><queue_instance>" << EscapedString(name) << "</queue_instance><slots>" << value << "</slots></exec_queue>\n";
+   out.append("         <exec_queue><queue_instance>").append(xml_escaped(name)).append("</queue_instance><slots>")
+      .format("{}", value).append("</slots></exec_queue>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_exec_binding_list_start(std::ostream &os) {
+void ocs::QRStatViewXML::report_exec_binding_list_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "      <exec_binding_list>\n";
+   out.append("      <exec_binding_list>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_exec_binding_list_finish(std::ostream &os) {
+void ocs::QRStatViewXML::report_exec_binding_list_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "      </exec_binding_list>\n";
+   out.append("      </exec_binding_list>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_exec_binding_list_node(std::ostream &os, const char *name, const char *value) {
+void ocs::QRStatViewXML::report_exec_binding_list_node(OutputBuffer &out, const char *name, const char *value) {
    DENTER(TOP_LAYER);
-   os << "         <exec_binding><exec_host>" << EscapedString(name) << "</exec_host><binding>" << EscapedString(value) << "</binding></exec_binding>\n";
+   out.append("         <exec_binding><exec_host>").append(xml_escaped(name)).append("</exec_host><binding>")
+      .append(xml_escaped(value)).append("</binding></exec_binding>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_granted_resource_list_start(std::ostream &os) {
+void ocs::QRStatViewXML::report_granted_resource_list_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "      <granted_resource_list>\n";
+   out.append("      <granted_resource_list>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_granted_resource_list_finish(std::ostream &os) {
+void ocs::QRStatViewXML::report_granted_resource_list_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "      </granted_resource_list>\n";
+   out.append("      </granted_resource_list>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_granted_resource_list_node(std::ostream &os, const char *name, const char *value) {
+void ocs::QRStatViewXML::report_granted_resource_list_node(OutputBuffer &out, const char *name, const char *value) {
    DENTER(TOP_LAYER);
-   os << "         <granted_resource><exec_host>" << EscapedString(name)
-      << "</exec_host><resource_map>" << EscapedString(value) << "</resource_map></granted_resource>\n";
+   out.append("         <granted_resource><exec_host>").append(xml_escaped(name))
+      .append("</exec_host><resource_map>").append(xml_escaped(value)).append("</resource_map></granted_resource>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_granted_parallel_environment_start(std::ostream &os) {
+void ocs::QRStatViewXML::report_granted_parallel_environment_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "      <granted_parallel_environment>\n";
+   out.append("      <granted_parallel_environment>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_granted_parallel_environment_finish(std::ostream &os) {
+void ocs::QRStatViewXML::report_granted_parallel_environment_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "      </granted_parallel_environment>\n";
+   out.append("      </granted_parallel_environment>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_granted_parallel_environment_node(std::ostream &os, const char *name, const char *slots_range) {
+void ocs::QRStatViewXML::report_granted_parallel_environment_node(OutputBuffer &out, const char *name,
+                                                                  const char *slots_range) {
    DENTER(TOP_LAYER);
-   os << "         <parallel_environment>" << EscapedString(name) << "</parallel_environment>\n";
-   os << "         <slots>" << EscapedString(slots_range) << "</slots>\n";
+   out.append("         <parallel_environment>").append(xml_escaped(name)).append("</parallel_environment>\n");
+   out.append("         <slots>").append(xml_escaped(slots_range)).append("</slots>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_mail_list_start(std::ostream &os) {
+void ocs::QRStatViewXML::report_mail_list_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "      <mail_list>\n";
+   out.append("      <mail_list>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_mail_list_finish(std::ostream &os) {
+void ocs::QRStatViewXML::report_mail_list_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "      </mail_list>\n";
+   out.append("      </mail_list>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_mail_list_node(std::ostream &os, const char *name, const char *host) {
+void ocs::QRStatViewXML::report_mail_list_node(OutputBuffer &out, const char *name, const char *host) {
    DENTER(TOP_LAYER);
-   os << "         <mail  user=\"" << EscapedString(name) << "\" host=\"" << EscapedString(host) << "\"/>\n";
+   out.append("         <mail  user=\"").append(xml_escaped(name)).append("\" host=\"").append(xml_escaped(host))
+      .append("\"/>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_acl_list_start(std::ostream &os) {
+void ocs::QRStatViewXML::report_acl_list_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "      <acl_list>\n";
+   out.append("      <acl_list>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_acl_list_finish(std::ostream &os) {
+void ocs::QRStatViewXML::report_acl_list_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "      </acl_list>\n";
+   out.append("      </acl_list>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_acl_list_node(std::ostream &os, const char *name) {
+void ocs::QRStatViewXML::report_acl_list_node(OutputBuffer &out, const char *name) {
    DENTER(TOP_LAYER);
-   os << "         <acl  user=\"" << EscapedString(name) << "\"/>\n";
+   out.append("         <acl  user=\"").append(xml_escaped(name)).append("\"/>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_xacl_list_start(std::ostream &os) {
+void ocs::QRStatViewXML::report_xacl_list_start(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "      <xacl_list>\n";
+   out.append("      <xacl_list>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_xacl_list_finish(std::ostream &os) {
+void ocs::QRStatViewXML::report_xacl_list_finish(OutputBuffer &out) {
    DENTER(TOP_LAYER);
-   os << "      </xacl_list>\n";
+   out.append("      </xacl_list>\n");
    DRETURN_VOID;
 }
 
-void ocs::QRStatViewXML::report_xacl_list_node(std::ostream &os, const char *name) {
+void ocs::QRStatViewXML::report_xacl_list_node(OutputBuffer &out, const char *name) {
    DENTER(TOP_LAYER);
-   os << "         <acl  user=\"" << EscapedString(name) << "\"/>\n";
+   out.append("         <acl  user=\"").append(xml_escaped(name)).append("\"/>\n");
    DRETURN_VOID;
 }

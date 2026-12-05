@@ -35,7 +35,6 @@
  */
 
 #include <cstdio>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -140,7 +139,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
       model.ar_list_ = ocs::tom::ListPtr<ocs::tom::AR>::create("ar", ocs::tom::what<AR_id>());
       model.ar_list_->push_back(ocs::tom::ElementPtr<ocs::tom::AR>::create(ocs::tom::what<AR_id>()));
       ocs::QRStatViewPlain view(parameter);
-      std::ostringstream out;
+      ocs::OutputBuffer out;
       ocs::QRStatController controller(out);
 
       ocs::tom::ListPtr<ocs::tom::AN> answer_list;

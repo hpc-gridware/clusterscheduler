@@ -32,9 +32,9 @@
  */
 
 #include <cstdio>
-#include <sstream>
 #include <string>
 
+#include "uti/ocs_OutputBuffer.h"
 #include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
 
@@ -91,17 +91,17 @@ int main(int /*argc*/, char * /*argv*/[]) {
    {
       // CE_stringval may be NULL for an unset string-typed centry
       ocs::QRStatViewJSON view(parameter);
-      std::ostringstream os;
+      ocs::OutputBuffer os;
       view.report_resource_list_node_str(os, "myres", nullptr);
-      const std::string out = os.str();
+      const std::string out = std::string(os.view());
       CHECK(id, "QRSTAT-JSON: NULL resource value -> empty string",
             contains(out, "\"value\": \"\"")); id++;
    }
    {
       ocs::QRStatViewJSON view(parameter);
-      std::ostringstream os;
+      ocs::OutputBuffer os;
       view.report_resource_list_node_str(os, nullptr, nullptr);
-      const std::string out = os.str();
+      const std::string out = std::string(os.view());
       CHECK(id, "QRSTAT-JSON: NULL resource name -> empty string",
             contains(out, "\"name\": \"\"")); id++;
    }
@@ -110,9 +110,9 @@ int main(int /*argc*/, char * /*argv*/[]) {
    {
       // MR_user is unguarded (the host was already guarded upstream)
       ocs::QRStatViewJSON view(parameter);
-      std::ostringstream os;
+      ocs::OutputBuffer os;
       view.report_mail_list_node(os, nullptr, nullptr);
-      const std::string out = os.str();
+      const std::string out = std::string(os.view());
       CHECK(id, "QRSTAT-JSON: NULL mail user -> empty string",
             contains(out, "\"user\": \"\"")); id++;
       CHECK(id, "QRSTAT-JSON: NULL mail host -> empty string",
@@ -122,9 +122,9 @@ int main(int /*argc*/, char * /*argv*/[]) {
    printf("\n--- QRSTAT-JSON: acl_list NULL name ---\n");
    {
       ocs::QRStatViewJSON view(parameter);
-      std::ostringstream os;
+      ocs::OutputBuffer os;
       view.report_acl_list_node(os, nullptr);
-      const std::string out = os.str();
+      const std::string out = std::string(os.view());
       CHECK(id, "QRSTAT-JSON: NULL acl name -> empty string",
             contains(out, "\"\"")); id++;
    }
@@ -132,9 +132,9 @@ int main(int /*argc*/, char * /*argv*/[]) {
    printf("\n--- QRSTAT-JSON: valid input still renders ---\n");
    {
       ocs::QRStatViewJSON view(parameter);
-      std::ostringstream os;
+      ocs::OutputBuffer os;
       view.report_resource_list_node_str(os, "slots", "5");
-      const std::string out = os.str();
+      const std::string out = std::string(os.view());
       CHECK(id, "QRSTAT-JSON: non-NULL value -> rendered verbatim",
             contains(out, "\"value\": \"5\"")); id++;
    }
