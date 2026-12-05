@@ -67,6 +67,7 @@
 #include <pthread.h>
 #include <pwd.h>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_time.h"
 
@@ -415,18 +416,18 @@ static std::vector<std::string> sge_get_qtask_args(const char *taskname,
    /* We lock this part because multi-threaded DRMAA apps can have problems
     * here.  Once we're past this part, qtask_config's read-only, so we don't
     * have any more problems. */
-   sge_mutex_lock("qtask_mutex", __func__, __LINE__, &qtask_mutex);
+   {
+      ocs::uti::ScopedMutex qtask_lock("qtask_mutex", &qtask_mutex);
 
-   if (task_config == nullptr) {
-      /* Just using printf here since we don't really have an exciting function
-       * like xprintf to pass in.  This was really meant for use with qtsch. */
-      if (init_qtask_config(answer_list, (print_func_t)printf) != 0) {
-         sge_mutex_unlock("qtask_mutex", __func__, __LINE__, &qtask_mutex);
-         DRETURN(std::vector<std::string>());
+      if (task_config == nullptr) {
+         /* Just using printf here since we don't really have an exciting function
+          * like xprintf to pass in.  This was really meant for use with qtsch. */
+         if (init_qtask_config(answer_list, (print_func_t)printf) != 0) {
+            qtask_lock.unlock();
+            DRETURN(std::vector<std::string>());
+         }
       }
    }
-
-   sge_mutex_unlock("qtask_mutex", __func__, __LINE__, &qtask_mutex);
 
    // task_config is a process-lifetime global held raw, read through a checked handle
    const auto task = ocs::tom::ConstList<ocs::tom::CF>(task_config).find_first<CF_name>(taskname);

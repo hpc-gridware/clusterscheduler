@@ -81,6 +81,7 @@
 #include <tuple>
 #include <vector>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_cond.h"
 #include "uti/sge_bootstrap_env.h"
 #include "uti/sge_hostname.h"
@@ -421,22 +422,35 @@ static void japi_once_init() {
 }
 
 
+/**
+ * @brief Counts the calling thread into #japi_threads_in_session
+ *
+ * @param func name of the calling JAPI function, for the debug output
+ */
 static void japi_inc_threads(const char *func) {
    DENTER(TOP_LAYER);
-   JAPI_LOCK_REFCOUNTER();
-   japi_threads_in_session++;
-   DPRINTF("%s(): japi_threads_in_session++ %d\n", func, japi_threads_in_session);
-   JAPI_UNLOCK_REFCOUNTER();
+   {
+      ocs::uti::ScopedMutex refcounter_lock("japi_threads_in_session_mutex", &japi_threads_in_session_mutex);
+      japi_threads_in_session++;
+      DPRINTF("%s(): japi_threads_in_session++ %d\n", func, japi_threads_in_session);
+   }
    DRETURN_VOID;
 }
 
+/**
+ * @brief Counts the calling thread out of #japi_threads_in_session and wakes japi_exit() at zero
+ *
+ * @param func name of the calling JAPI function, for the debug output
+ */
 static void japi_dec_threads(const char *func) {
    DENTER(TOP_LAYER);
-   JAPI_LOCK_REFCOUNTER();
-   if (--japi_threads_in_session == 0)
-      pthread_cond_signal(&japi_threads_in_session_cv);
-   DPRINTF("%s(): japi_threads_in_session-- %d\n", func, japi_threads_in_session);
-   JAPI_UNLOCK_REFCOUNTER();
+   {
+      ocs::uti::ScopedMutex refcounter_lock("japi_threads_in_session_mutex", &japi_threads_in_session_mutex);
+      if (--japi_threads_in_session == 0) {
+         pthread_cond_signal(&japi_threads_in_session_cv);
+      }
+      DPRINTF("%s(): japi_threads_in_session-- %d\n", func, japi_threads_in_session);
+   }
    DRETURN_VOID;
 }
 
@@ -519,20 +533,21 @@ int japi_init(const char *contact, const char *session_key_in,
    ocs::uti::condition_initialize(&Master_japi_job_list_finished_cv);
    ocs::uti::condition_initialize(&japi_threads_in_session_cv);
 
-   JAPI_LOCK_SESSION();
-   if (japi_session != JAPI_SESSION_INACTIVE) {
-      JAPI_UNLOCK_SESSION();
-      japi_standard_error(DRMAA_ERRNO_ALREADY_ACTIVE_SESSION, diag);
-      DRETURN(DRMAA_ERRNO_ALREADY_ACTIVE_SESSION);
+   {
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
+      if (japi_session != JAPI_SESSION_INACTIVE) {
+         session_lock.unlock();
+         japi_standard_error(DRMAA_ERRNO_ALREADY_ACTIVE_SESSION, diag);
+         DRETURN(DRMAA_ERRNO_ALREADY_ACTIVE_SESSION);
+      }
+
+      japi_session = JAPI_SESSION_INITIALIZING;
+
+      /* Bugfix: Issuezilla 1076
+       * We set this here so that the enable_job_wait() can be certain about
+       * whether init called it or not. */
+      init_thread = pthread_self();
    }
-
-   japi_session = JAPI_SESSION_INITIALIZING;
-
-   /* Bugfix: Issuezilla 1076
-    * We set this here so that the enable_job_wait() can be certain about
-    * whether init called it or not. */
-   init_thread = pthread_self();
-   JAPI_UNLOCK_SESSION();
 
    pthread_once(&japi_once_control, japi_once_init);
 
@@ -599,13 +614,14 @@ int japi_init(const char *contact, const char *session_key_in,
       ret = DRMAA_ERRNO_SUCCESS;
    }
 
-   JAPI_LOCK_SESSION();
-   if (ret == DRMAA_ERRNO_SUCCESS) {
-      japi_session = JAPI_SESSION_ACTIVE;
-   } else {
-      japi_session = JAPI_SESSION_INACTIVE;
+   {
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
+      if (ret == DRMAA_ERRNO_SUCCESS) {
+         japi_session = JAPI_SESSION_ACTIVE;
+      } else {
+         japi_session = JAPI_SESSION_INACTIVE;
+      }
    }
-   JAPI_UNLOCK_SESSION();
 
    DRETURN(ret);
 }
@@ -995,9 +1011,10 @@ int japi_exit(int flag, dstring *diag) {
 
    /* We have to wait to free the job list until any waiting or syncing threads
     * have exited.  Otherwise, they may think their jobs exited badly. */
-   JAPI_LOCK_JOB_LIST();
-   ocs::tom::free_raw_list(Master_japi_job_list);
-   JAPI_UNLOCK_JOB_LIST();
+   {
+      ocs::uti::ScopedMutex job_list_lock("Master_japi_job_list_mutex", &Master_japi_job_list_mutex);
+      ocs::tom::free_raw_list(Master_japi_job_list);
+   }
 
    /* Session is not inactive until the session has been closed (or not).  If
     * I set the session to inactive earlier, another japi_init() could try to
@@ -1005,12 +1022,13 @@ int japi_exit(int flag, dstring *diag) {
     * the session would be successfully opened by japi_init() and then quietly
     * closed by japi_exit() causing all kinds of headaches.
     * The same goes for the communications socket. */
-   JAPI_LOCK_SESSION();
-   // releases the copy of a session with job wait; JAPI_SINGLE_SESSION_KEY is not owned and has no copy
-   ocs_japi_set_session_key(nullptr);
+   {
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
+      // releases the copy of a session with job wait; JAPI_SINGLE_SESSION_KEY is not owned and has no copy
+      ocs_japi_set_session_key(nullptr);
 
-   japi_session = JAPI_SESSION_INACTIVE;
-   JAPI_UNLOCK_SESSION();
+      japi_session = JAPI_SESSION_INACTIVE;
+   }
 
    DRETURN(DRMAA_ERRNO_SUCCESS);
 }
@@ -1325,17 +1343,17 @@ int japi_run_job(dstring *job_id, ocs::tom::ElementPtr<ocs::tom::JB> &sge_job_te
    const char *s;
 
    /* ensure japi_init() was called */
-   JAPI_LOCK_SESSION();
-   if (japi_session != JAPI_SESSION_ACTIVE) {
-      JAPI_UNLOCK_SESSION();
-      japi_standard_error(DRMAA_ERRNO_NO_ACTIVE_SESSION, diag);
-      DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
+   {
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
+      if (japi_session != JAPI_SESSION_ACTIVE) {
+         session_lock.unlock();
+         japi_standard_error(DRMAA_ERRNO_NO_ACTIVE_SESSION, diag);
+         DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
+      }
+
+      /* ensure job list still is consistent when we add the job id of the submitted job later on */
+      japi_inc_threads(__func__);
    }
-
-   /* ensure job list still is consistent when we add the job id of the submitted job later on */
-   japi_inc_threads(__func__);
-
-   JAPI_UNLOCK_SESSION();
 
    /* per thread initialization */
    if (japi_init_mt(diag) != DRMAA_ERRNO_SUCCESS) {
@@ -1347,21 +1365,21 @@ int japi_run_job(dstring *job_id, ocs::tom::ElementPtr<ocs::tom::JB> &sge_job_te
    /* tag job with JAPI session key */
    sge_job_template->set<JB_session>(japi_session_key);
 
-   JAPI_LOCK_JOB_LIST();
+   {
+      ocs::uti::ScopedMutex job_list_lock("Master_japi_job_list_mutex", &Master_japi_job_list_mutex);
 
-   /* send job to qmaster using GDI */
-   drmaa_errno = japi_send_job(sge_job_template, &jobid, diag);
-   if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
-      JAPI_UNLOCK_JOB_LIST();
-      japi_dec_threads(__func__);
-      /* diag written by japi_send_job() */
-      DRETURN(drmaa_errno);
+      /* send job to qmaster using GDI */
+      drmaa_errno = japi_send_job(sge_job_template, &jobid, diag);
+      if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
+         job_list_lock.unlock();
+         japi_dec_threads(__func__);
+         /* diag written by japi_send_job() */
+         DRETURN(drmaa_errno);
+      }
+
+      /* add job array to library session data */
+      drmaa_errno = japi_add_job(jobid, 1, 1, 1, false, diag);
    }
-
-   /* add job array to library session data */
-   drmaa_errno = japi_add_job(jobid, 1, 1, 1, false, diag);
-
-   JAPI_UNLOCK_JOB_LIST();
 
    /* this is just a dirty hook for testing purposes
       need this to enforce certain error conditions */
@@ -1419,16 +1437,16 @@ int japi_run_bulk_jobs(drmaa_attr_values_t **jobidsp, ocs::tom::ElementPtr<ocs::
    }
 
    /* ensure japi_init() was called */
-   JAPI_LOCK_SESSION();
-   if (japi_session != JAPI_SESSION_ACTIVE) {
-      JAPI_UNLOCK_SESSION();
-      japi_standard_error(DRMAA_ERRNO_NO_ACTIVE_SESSION, diag);
-      DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
+   {
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
+      if (japi_session != JAPI_SESSION_ACTIVE) {
+         session_lock.unlock();
+         japi_standard_error(DRMAA_ERRNO_NO_ACTIVE_SESSION, diag);
+         DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
+      }
+
+      japi_inc_threads(__func__);
    }
-
-   japi_inc_threads(__func__);
-
-   JAPI_UNLOCK_SESSION();
 
    /* per thread initialization */
    if (japi_init_mt(diag)!=DRMAA_ERRNO_SUCCESS) {
@@ -1442,21 +1460,21 @@ int japi_run_bulk_jobs(drmaa_attr_values_t **jobidsp, ocs::tom::ElementPtr<ocs::
       sge_job_template->set<JB_session>(japi_session_key);
    }
 
-   JAPI_LOCK_JOB_LIST();
+   {
+      ocs::uti::ScopedMutex job_list_lock("Master_japi_job_list_mutex", &Master_japi_job_list_mutex);
 
-   /* send job to qmaster using GDI */
-   drmaa_errno = japi_send_job(sge_job_template, &jobid, diag);
-   if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
-      JAPI_UNLOCK_JOB_LIST();
-      japi_dec_threads(__func__);
-      /* diag written by japi_send_job() */
-      DRETURN(drmaa_errno);
+      /* send job to qmaster using GDI */
+      drmaa_errno = japi_send_job(sge_job_template, &jobid, diag);
+      if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
+         job_list_lock.unlock();
+         japi_dec_threads(__func__);
+         /* diag written by japi_send_job() */
+         DRETURN(drmaa_errno);
+      }
+
+      /* add job array to library session data */
+      drmaa_errno = japi_add_job(jobid, start, end, incr, true, diag);
    }
-
-   /* add job array to library session data */
-   drmaa_errno = japi_add_job(jobid, start, end, incr, true, diag);
-
-   JAPI_UNLOCK_JOB_LIST();
 
    japi_dec_threads(__func__);
    if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
@@ -1591,16 +1609,16 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
    ocs::tom::ListPtr<ocs::tom::AN> alp;
 
    /* ensure japi_init() was called */
-   JAPI_LOCK_SESSION();
-   if (japi_session != JAPI_SESSION_ACTIVE) {
-      JAPI_UNLOCK_SESSION();
-      japi_standard_error(DRMAA_ERRNO_NO_ACTIVE_SESSION, diag);
-      DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
+   {
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
+      if (japi_session != JAPI_SESSION_ACTIVE) {
+         session_lock.unlock();
+         japi_standard_error(DRMAA_ERRNO_NO_ACTIVE_SESSION, diag);
+         DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
+      }
+
+      japi_inc_threads(__func__);
    }
-
-   japi_inc_threads(__func__);
-
-   JAPI_UNLOCK_SESSION();
 
    /* per thread initialization */
    if (japi_init_mt(diag)!=DRMAA_ERRNO_SUCCESS) {
@@ -1618,7 +1636,7 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
          ocs::tom::ListPtr<ocs::tom::ST> ref_list;
 
          if (!strcmp(jobid_str, DRMAA_JOB_IDS_SESSION_ALL)) {
-            JAPI_LOCK_JOB_LIST();
+            ocs::uti::ScopedMutex job_list_lock("Master_japi_job_list_mutex", &Master_japi_job_list_mutex);
             for (const auto japi_job : ocs::tom::ConstList<ocs::tom::JJ>(Master_japi_job_list)) {
                jobid = japi_job.get<JJ_jobid>();
                if (!JOB_TYPE_IS_ARRAY(japi_job.get<JJ_type>())) {
@@ -1648,7 +1666,6 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
                   }
                }
             }
-            JAPI_UNLOCK_JOB_LIST();
          } else {
             /* just ensure jobid can be parsed */
             if (japi_parse_jobid(jobid_str, &jobid, &taskid, &array, diag)) {
@@ -1704,7 +1721,7 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
          }
 
          if (strcmp(jobid_str, DRMAA_JOB_IDS_SESSION_ALL) == 0) {
-            JAPI_LOCK_JOB_LIST();
+            ocs::uti::ScopedMutex job_list_lock("Master_japi_job_list_mutex", &Master_japi_job_list_mutex);
             for (const auto japi_job : ocs::tom::ConstList<ocs::tom::JJ>(Master_japi_job_list)) {
                jobid = japi_job.get<JJ_jobid>();
 
@@ -1715,7 +1732,7 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
 
                   if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
                      /* diag written by japi_user_hold_add_jobid() */
-                     JAPI_UNLOCK_JOB_LIST();
+                     job_list_lock.unlock();
                      japi_dec_threads(__func__);
                      DRETURN(drmaa_errno);
                   }
@@ -1735,7 +1752,7 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
 
                         if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
                            /* diag written by japi_user_hold_add_jobid() */
-                           JAPI_UNLOCK_JOB_LIST();
+                           job_list_lock.unlock();
                            japi_dec_threads(__func__);
                            DRETURN(drmaa_errno);
                         }
@@ -1743,7 +1760,6 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
                   }
                }
             }
-            JAPI_UNLOCK_JOB_LIST();
          } else {
             if (japi_parse_jobid(jobid_str, &jobid, &taskid, &array, diag)) {
                japi_dec_threads(__func__);
@@ -1797,7 +1813,7 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
 
             sge_dstring_init(&job_task_specifier, buffer, sizeof(buffer));
 
-            JAPI_LOCK_JOB_LIST();
+            ocs::uti::ScopedMutex job_list_lock("Master_japi_job_list_mutex", &Master_japi_job_list_mutex);
             japi_job = ocs::tom::ConstList<ocs::tom::JJ>(Master_japi_job_list).front();
 
             while (!done) {
@@ -1852,13 +1868,12 @@ int japi_control(const char *jobid_str, int drmaa_action, dstring *diag) {
                   ret = do_gdi_delete(std::move(id_list), drmaa_action, true, diag);
 
                   if (ret != DRMAA_ERRNO_SUCCESS) {
-                     JAPI_UNLOCK_JOB_LIST();
+                     job_list_lock.unlock();
                      japi_dec_threads(__func__);
                      DRETURN(ret);
                   }
                } /* if */
             } /* while */
-            JAPI_UNLOCK_JOB_LIST();
          } /* if */
          else {
             char buffer[1024];
@@ -2833,7 +2848,7 @@ japi_sge_state_to_drmaa_state(const ocs::tom::ConstElement<ocs::tom::JB> job, bo
 
       DPRINTF("Job " sge_u32 "." sge_u32 " is finished.\n", jobid, taskid);
 
-      JAPI_LOCK_JOB_LIST();
+      ocs::uti::ScopedMutex job_list_lock("Master_japi_job_list_mutex", &Master_japi_job_list_mutex);
 
       ocs::tom::Element<ocs::tom::JJ> japi_job = ocs_japi_master_job_list().find_first<JJ_jobid>(jobid);
 
@@ -2850,7 +2865,7 @@ japi_sge_state_to_drmaa_state(const ocs::tom::ConstElement<ocs::tom::JB> job, bo
           * but what if it was pending and then deleted using qdel?
           */
          if (range_list_is_id_within(japi_job.get<JJ_not_yet_finished_ids>(), taskid)) {
-            JAPI_UNLOCK_JOB_LIST();
+            job_list_lock.unlock();
             DPRINTF("Job " sge_u32 "." sge_u32 " is actually in unknown state.\n", jobid, taskid);
             *remote_ps = DRMAA_PS_UNDETERMINED;
             DRETURN(DRMAA_ERRNO_SUCCESS);
@@ -2868,13 +2883,13 @@ japi_sge_state_to_drmaa_state(const ocs::tom::ConstElement<ocs::tom::JB> job, bo
                *remote_ps = DRMAA_PS_DONE;
             }
 
-            JAPI_UNLOCK_JOB_LIST();
+            job_list_lock.unlock();
             DRETURN(DRMAA_ERRNO_SUCCESS);
          }
       }
 
       if ((japi_job == nullptr) || (japi_task == nullptr)) {
-         JAPI_UNLOCK_JOB_LIST();
+         job_list_lock.unlock();
          japi_standard_error(DRMAA_ERRNO_INVALID_JOB, diag);
          DRETURN(DRMAA_ERRNO_INVALID_JOB);
       }
@@ -2885,7 +2900,7 @@ japi_sge_state_to_drmaa_state(const ocs::tom::ConstElement<ocs::tom::JB> job, bo
        * when it is found in the finished tasks list
        */
 
-      JAPI_UNLOCK_JOB_LIST();
+      job_list_lock.unlock();
       *remote_ps = DRMAA_PS_DONE;
       DRETURN(DRMAA_ERRNO_SUCCESS);
    }
@@ -2990,7 +3005,7 @@ japi_sge_state_to_drmaa_state(const ocs::tom::ConstElement<ocs::tom::JB> job, bo
 }
 
 
-/*!
+/**
  * @brief Get the DRMAA state of a task which the session already knows as finished.
  *
  * The event client thread records the end of a session task when it receives the
@@ -3012,20 +3027,21 @@ japi_finished_task_state(uint32_t jobid, uint32_t taskid, bool is_array_task, in
    DENTER(TOP_LAYER);
 
    bool found = false;
-   JAPI_LOCK_JOB_LIST();
-   ocs::tom::ConstElement<ocs::tom::JJ> japi_job = ocs_japi_master_job_list().find_first<JJ_jobid>(jobid);
-   // JOB_TYPE_IS_ARRAY() returns the bit, not a bool
-   bool is_array_job = japi_job != nullptr && JOB_TYPE_IS_ARRAY(japi_job.get<JJ_type>()) != 0;
-   if (japi_job != nullptr && is_array_task == is_array_job) {
-      ocs::tom::ConstElement<ocs::tom::JJAT> japi_task =
-         japi_job.find_first_in<JJ_finished_tasks, JJAT_task_id>(taskid);
-      if (japi_task != nullptr) {
-         bool never_ran = SGE_GET_NEVERRAN(japi_task.get<JJAT_stat>());
-         *remote_ps = never_ran ? DRMAA_PS_FAILED : DRMAA_PS_DONE;
-         found = true;
+   {
+      ocs::uti::ScopedMutex job_list_lock("Master_japi_job_list_mutex", &Master_japi_job_list_mutex);
+      ocs::tom::ConstElement<ocs::tom::JJ> japi_job = ocs_japi_master_job_list().find_first<JJ_jobid>(jobid);
+      // JOB_TYPE_IS_ARRAY() returns the bit, not a bool
+      bool is_array_job = japi_job != nullptr && JOB_TYPE_IS_ARRAY(japi_job.get<JJ_type>()) != 0;
+      if (japi_job != nullptr && is_array_task == is_array_job) {
+         ocs::tom::ConstElement<ocs::tom::JJAT> japi_task =
+            japi_job.find_first_in<JJ_finished_tasks, JJAT_task_id>(taskid);
+         if (japi_task != nullptr) {
+            bool never_ran = SGE_GET_NEVERRAN(japi_task.get<JJAT_stat>());
+            *remote_ps = never_ran ? DRMAA_PS_FAILED : DRMAA_PS_DONE;
+            found = true;
+         }
       }
    }
-   JAPI_UNLOCK_JOB_LIST();
 
    DRETURN(found);
 }
@@ -3205,18 +3221,18 @@ int japi_job_ps(const char *job_id_str, int *remote_ps, dstring *diag) {
    }
 
    /* ensure japi_init() was called */
-   JAPI_LOCK_SESSION();
-   if (japi_session != JAPI_SESSION_ACTIVE) {
-      JAPI_UNLOCK_SESSION();
-      japi_standard_error(DRMAA_ERRNO_NO_ACTIVE_SESSION, diag);
-      DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
+   {
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
+      if (japi_session != JAPI_SESSION_ACTIVE) {
+         session_lock.unlock();
+         japi_standard_error(DRMAA_ERRNO_NO_ACTIVE_SESSION, diag);
+         DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
+      }
+
+      /* ensure job list still is consistent when we must access it later on
+         to retrieve state information */
+      japi_inc_threads(__func__);
    }
-
-   /* ensure job list still is consistent when we must access it later on
-      to retrieve state information */
-   japi_inc_threads(__func__);
-
-   JAPI_UNLOCK_SESSION();
 
    /* per thread initialization */
    if (japi_init_mt(diag)!=DRMAA_ERRNO_SUCCESS) {
@@ -3493,12 +3509,11 @@ int japi_get_contact(dstring *contact, dstring *diag) {
    int japi_errno = DRMAA_ERRNO_SUCCESS;
 
    if ((contact != nullptr) && (diag != nullptr)) {
-      JAPI_LOCK_SESSION();
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
       if ((japi_session_key != nullptr) &&
           (japi_session_key != JAPI_SINGLE_SESSION_KEY)) {
          sge_dstring_sprintf(contact, "session=%s", japi_session_key);
       }
-      JAPI_UNLOCK_SESSION();
    }
 /* This will change the previous behavior for this method, so we have to make it
  * specific to the new library version. */
@@ -4185,7 +4200,7 @@ static int japi_clean_up_jobs(int flag, dstring *diag) {
          DPRINTF (("Stopping all jobs in this session.\n"));
       }
 
-      JAPI_LOCK_JOB_LIST();
+      ocs::uti::ScopedMutex job_list_lock("Master_japi_job_list_mutex", &Master_japi_job_list_mutex);
       japi_job = ocs::tom::ConstList<ocs::tom::JJ>(Master_japi_job_list).front();
 
       while (!done) {
@@ -4251,7 +4266,6 @@ static int japi_clean_up_jobs(int flag, dstring *diag) {
             }
          } /* if */
       } /* while */
-      JAPI_UNLOCK_JOB_LIST();
    } /* if */
 
    // the answers of range_list_calculate_difference_set() were never looked at, and leaked before
@@ -4262,7 +4276,7 @@ static int japi_clean_up_jobs(int flag, dstring *diag) {
 
 
 /**
- * @brief Return current contact information
+ * @brief Check whether japi_init() was already called
  *
  * Check if japi_init was already called.
  *
@@ -4283,13 +4297,11 @@ int japi_was_init_called(dstring *diag) {
 
    if (ret == DRMAA_ERRNO_SUCCESS) {
       /* ensure japi_init() was called */
-      JAPI_LOCK_SESSION();
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
 
       if (japi_session != JAPI_SESSION_ACTIVE) {
          ret = DRMAA_ERRNO_NO_ACTIVE_SESSION;
       }
-
-      JAPI_UNLOCK_SESSION();
    }
 
    if (ret != DRMAA_ERRNO_SUCCESS) {
@@ -4315,19 +4327,20 @@ bool japi_is_delegated_file_staging_enabled(dstring *diag) {
 
    bool ret = false;
 
-   JAPI_LOCK_SESSION();
-   if (japi_delegated_file_staging_is_enabled == -1) {
-      /* This function call does a GDI call, meaning it could take a while,
-       * leaving the session mutex locked.  However, this only happens once.
-       * The less noticable way to make this call is to call it from
-       * japi_init().  The problem there, however, is documented as Issuezilla
-       * bug #1025.  This is the next best solution and doesn't appear to cause
-       * any noticable problems. */
-      japi_read_dynamic_attributes (diag);
-   }
+   {
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
+      if (japi_delegated_file_staging_is_enabled == -1) {
+         /* This function call does a GDI call, meaning it could take a while,
+          * leaving the session mutex locked.  However, this only happens once.
+          * The less noticable way to make this call is to call it from
+          * japi_init().  The problem there, however, is documented as Issuezilla
+          * bug #1025.  This is the next best solution and doesn't appear to cause
+          * any noticable problems. */
+         japi_read_dynamic_attributes (diag);
+      }
 
-   ret = (japi_delegated_file_staging_is_enabled == 1) ? true : false;
-   JAPI_UNLOCK_SESSION();
+      ret = (japi_delegated_file_staging_is_enabled == 1) ? true : false;
+   }
 
    DRETURN(ret);
 }
