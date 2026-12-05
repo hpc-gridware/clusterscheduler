@@ -7524,6 +7524,8 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
                                                  help_data, size, response_mid, tag, 1);
       if (return_value != CL_RETVAL_OK) {
          CL_LOG(CL_LOG_ERROR, cl_get_error_text(return_value));
+         // nothing was queued: the endpoint and the payload are still ours (CS-3365)
+         cl_com_free_endpoint(&destination_endpoint);
          sge_free(&help_data);
          return return_value;
       }

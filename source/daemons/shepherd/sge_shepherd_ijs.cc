@@ -125,6 +125,9 @@ static uint8_t          g_x11_cookie[16]                 = {};   ///< this sessi
 static bool             g_x11_cookie_written             = false; ///< true once the record is in ~/.Xauthority
 static uid_t            g_x11_xauth_uid                  = (uid_t)-1; ///< euid that wrote the record -- the cleanup needs the same one
 static pthread_mutex_t  g_x11_mutex                      = PTHREAD_MUTEX_INITIALIZER;
+/// Guards the xauth globals between setup_x11_forwarding() and cleanup_x11_xauth_entry(), so that the file I/O
+/// and the euid switch of the cleanup are not done under #g_x11_mutex (CS-3365)
+static pthread_mutex_t  g_x11_xauth_mutex                = PTHREAD_MUTEX_INITIALIZER;
 
 /*
  * static functions
@@ -410,10 +413,9 @@ static int parse_reconnect_info(const char *path,
  * @param cookie_hex 32-character hex MIT-MAGIC-COOKIE-1 forwarded from the
  *                   qrsh client via X11_AUTH_MSG.
  * @return true on success; false if no free display number was found.
- * @note MT-NOTE: not MT-safe (modifies g_x11_listen_fd, g_x11_display_num,
- *       g_x11_socket_path).  Uses geteuid() — not getuid() — to resolve the
- *       job owner's home directory; getuid() returns 0 in the shepherd parent
- *       which runs setuid root.
+ * @note MT-NOTE: writes g_x11_listen_fd, g_x11_display_num and g_x11_socket_path under g_x11_mutex and the
+ *       xauth globals under g_x11_xauth_mutex.  Uses geteuid() — not getuid() — to resolve the job owner's
+ *       home directory; getuid() returns 0 in the shepherd parent which runs setuid root.
  */
 static bool setup_x11_forwarding(const char *cookie_hex) {
    shepherd_trace("setup_x11_forwarding: starting with cookie_hex length %zu", strlen(cookie_hex));
@@ -484,9 +486,13 @@ static bool setup_x11_forwarding(const char *cookie_hex) {
 
       if (bound && listen(fd, 16) == 0) {
          chmod(sock_path, 0600);
-         g_x11_listen_fd  = fd;
-         g_x11_display_num = n;
-         snprintf(g_x11_socket_path, sizeof(g_x11_socket_path), "%s", sock_path);
+         {
+            // pty_to_commlib reads and closes the listen fd under the X11 mutex (CS-3365)
+            ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
+            g_x11_listen_fd  = fd;
+            g_x11_display_num = n;
+            snprintf(g_x11_socket_path, sizeof(g_x11_socket_path), "%s", sock_path);
+         }
          found = true;
          shepherd_trace("setup_x11_forwarding: bound display :%d on %s (fd=%d)", n, sock_path, fd);
       } else {
@@ -507,9 +513,8 @@ static bool setup_x11_forwarding(const char *cookie_hex) {
    const char *home = (pw != nullptr) ? pw->pw_dir : "/tmp";
    char xauth_path[SGE_PATH_MAX];
    snprintf(xauth_path, sizeof(xauth_path), "%s/.Xauthority", home);
-   // Remember the path so cleanup_x11_xauth_entry() can find this entry
-   // again at session end (CS-2188).
-   snprintf(g_x11_xauth_path, sizeof(g_x11_xauth_path), "%s", xauth_path);
+   // Whether the record went into the file; published below for cleanup_x11_xauth_entry()
+   bool cookie_written = false;
 
    // Convert 32-char hex cookie to 16 binary bytes and write an Xau entry directly.
    // Avoids calling system()/xauth in a multithreaded context where waitpid races can deadlock.
@@ -566,11 +571,7 @@ static bool setup_x11_forwarding(const char *cookie_hex) {
          w16(16);            // auth data length = 16 bytes
          fwrite(cookie_bin, 1, 16, xaf);
          fclose(xaf);
-         // Remember what we wrote: at session end this is what tells our record
-         // apart from the records of other sessions.
-         memcpy(g_x11_cookie, cookie_bin, sizeof(g_x11_cookie));
-         g_x11_cookie_written = true;
-         g_x11_xauth_uid = geteuid();
+         cookie_written = true;
          shepherd_trace("setup_x11_forwarding: wrote Xau entry to %s for display :%d",
                         xauth_path, g_x11_display_num);
       } else {
@@ -583,6 +584,17 @@ static bool setup_x11_forwarding(const char *cookie_hex) {
       }
    } else {
       shepherd_trace("setup_x11_forwarding: cookie_hex parse failed");
+   }
+   if (cookie_written) {
+      // Remember the path and what we wrote, so that cleanup_x11_xauth_entry() can find our record again at
+      // session end and tell it apart from the records of other sessions (CS-2188). Published under the mutex
+      // of the cleanup, which may run in pty_to_commlib as soon as the listen fd is set (CS-3365); taken only
+      // after the per-user file lock was released, because the cleanup takes the two in the other order.
+      ocs::uti::ScopedMutex xauth_guard("x11_xauth_mutex", &g_x11_xauth_mutex);
+      snprintf(g_x11_xauth_path, sizeof(g_x11_xauth_path), "%s", xauth_path);
+      memcpy(g_x11_cookie, cookie_bin, sizeof(g_x11_cookie));
+      g_x11_xauth_uid = geteuid();
+      g_x11_cookie_written = true;
    }
 
    // Append DISPLAY and XAUTHORITY to ./environment so the job picks them up.
@@ -636,8 +648,12 @@ static void restore_euid_after_xauth(uid_t prev_euid) {
  *
  * No-op if no entry was ever written (g_x11_xauth_path is empty) or if
  * the file is gone.
+ *
+ * Called without g_x11_mutex: the cleanup does file I/O, possibly on NFS, and switches the euid. It holds
+ * g_x11_xauth_mutex, which guards the xauth globals against setup_x11_forwarding() (CS-3365).
  */
 static void cleanup_x11_xauth_entry() {
+   ocs::uti::ScopedMutex xauth_guard("x11_xauth_mutex", &g_x11_xauth_mutex);
    // Nothing of ours in the file means nothing to remove -- and without a cookie
    // there is no way to tell our record from anybody else's, so rewriting the file
    // could only do harm.
@@ -1155,6 +1171,7 @@ static void *pty_to_commlib(void *t_conf) {
 #endif
 
    // Close X11 listen socket and all X11 client connections
+   bool x11_was_listening = false;
    {
       ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
       if (g_x11_listen_fd >= 0) {
@@ -1163,9 +1180,7 @@ static void *pty_to_commlib(void *t_conf) {
          if (g_x11_socket_path[0] != '\0') {
             unlink(g_x11_socket_path);
          }
-         // CS-2188: also drop our entry from ~/.Xauthority so it doesn't
-         // accumulate across sessions.
-         cleanup_x11_xauth_entry();
+         x11_was_listening = true;
       }
       for (int xi = 0; xi < X11_MAX_CONNS; xi++) {
          if (g_x11_client_fds[xi] >= 0) {
@@ -1173,6 +1188,11 @@ static void *pty_to_commlib(void *t_conf) {
             g_x11_client_fds[xi] = -1;
          }
       }
+   }
+   if (x11_was_listening) {
+      // CS-2188: also drop our entry from ~/.Xauthority so it doesn't accumulate across sessions; done outside
+      // the X11 mutex because of its file I/O (CS-3365)
+      cleanup_x11_xauth_entry();
    }
 
    thread_func_cleanup(t_conf);

@@ -144,7 +144,7 @@ int cl_application_error_list_cleanup(cl_raw_list_t **list_p) {
  * @param list_p the queue
  * @param cl_err_type the level
  * @param cl_error the `CL_RETVAL_*` code
- * @param cl_info additional text, may be nullptr
+ * @param cl_info additional text; nullptr is rejected with #CL_RETVAL_PARAMS
  * @param lock_list take the list lock; pass 0 when the caller already holds it
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
@@ -218,6 +218,12 @@ int cl_application_error_list_push_error(cl_raw_list_t *list_p, cl_log_t cl_err_
    }
 
    new_elem->cl_info = strdup(cl_info);
+   if (new_elem->cl_info == nullptr) {
+      // checked before the already-logged list below is changed (CS-3365)
+      sge_free(&new_elem);
+      list_lock.unlock();
+      return CL_RETVAL_MALLOC;
+   }
    new_elem->cl_error = cl_error;
    gettimeofday(&(new_elem->cl_log_time), nullptr);
    new_elem->cl_already_logged = false;
@@ -238,13 +244,6 @@ int cl_application_error_list_push_error(cl_raw_list_t *list_p, cl_log_t cl_err_
          logged_error_list = (cl_raw_list_t *) list_p->list_data;
          cl_application_error_list_push_error(logged_error_list, cl_err_type, cl_error, cl_info, lock_list);
       }
-   }
-
-
-   if (new_elem->cl_info == nullptr) {
-      sge_free(&new_elem);
-      list_lock.unlock();
-      return CL_RETVAL_MALLOC;
    }
 
    new_elem->raw_elem = cl_raw_list_append_elem(list_p, (void *) new_elem);
