@@ -59,8 +59,7 @@ ocs_qconf_export_one(const ocs::tom::List<ocs::tom::VA> objects, ocs::QConfViewB
    }
 
    const auto pair = objects.emplace_back<VA_variable>((name != nullptr) ? name : "");
-   const std::string value = text.take();
-   pair.set<VA_value>(value.c_str());
+   pair.adopt<VA_value>(text.release());
    DRETURN_VOID;
 }
 

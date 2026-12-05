@@ -56,6 +56,7 @@
 #include "tom/ocs_SelectCore.h"
 #include "tom/ocs_SoftPath.h"
 #include "uti/ocs_Exception.h"
+#include "uti/sge_stdlib.h"
 
 namespace ocs::tom {
 
@@ -1407,6 +1408,32 @@ namespace ocs::tom {
                                      F, this->ep_->descr);
             }
          }
+      }
+
+      /**
+       * @brief Set a string or host field to a text the caller allocated, taking it over instead of copying it
+       *
+       * For a long text that exists already, e.g. a stored procedure's output from ocs::OutputBuffer::release():
+       * set() would copy it once more. The hash table of the owning list is maintained as by set(), unlike by
+       * exchange(), which also takes a string over.
+       *
+       * Ownership: @p owned belongs to the field from the call on, in every outcome; the caller never frees it.
+       * It is stored; or freed when it equals the value the field holds (that one is kept, as set() keeps it);
+       * or freed before an exception leaves adopt().
+       *
+       * @tparam F the field number, of this object type, a String or Host field
+       * @param owned the new value from malloc() (to be freed with sge_free()), or nullptr to unset the field
+       * @throw FieldException with reason EmptyHandle if the handle is empty, AbsentField if the reduced element
+       *        does not hold the field; in a debug build also with reason DuplicateKey when another element of
+       *        the list holds the value of a unique field. @p owned is freed in each case.
+       */
+      template <auto F>
+         requires FieldOf<F, T> &&
+                  (FieldTraits<F>::type == FieldType::String || FieldTraits<F>::type == FieldType::Host)
+      void adopt(char *owned) const {
+         ocs::uti::c_ptr<char> value{owned};   // frees it if present_slot() throws
+         static_cast<void>(this->template present_slot<F>());
+         store_string_adopted(this->ep_, FieldTraits<F>::pos, value.release());
       }
 
       /**

@@ -313,7 +313,10 @@ void lWriteElemXMLTo(const ocs::tom::ConstRawElement ep, FILE *fp) {
    DENTER(TOM_LAYER);
    ocs::OutputBuffer out;
    lWriteElemXML_(ep, 0, out);
-   fprintf(fp, "%s", out.view().data());
+   const std::string_view text = out.view();
+   if (!text.empty()) {
+      fwrite(text.data(), 1, text.size(), fp);
+   }
    DRETURN_VOID;
 }
 

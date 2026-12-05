@@ -486,7 +486,7 @@ std::string render_object(const tom::ConstRawElement ep, const Layout &layout, c
    if (!answers_ok(alp, what)) {
       return "";
    }
-   return out.take();
+   return std::string(out.view());
 }
 
 /**
@@ -537,7 +537,7 @@ std::string render_list(const tom::ConstRawList lp, const ListCase &c, const spo
       ocs::OutputBuffer buffer;
       spool_flatfile_write_list(&alp, lp, fields, c.instr, SP_DEST_STREAM, json ? SP_FORM_JSON : SP_FORM_ASCII,
                                 nullptr, false, &buffer, line_breaks_of(form));
-      text = buffer.take();
+      text = buffer.view();
    } else {
       dstring out = DSTRING_INIT;
       switch (c.json) {

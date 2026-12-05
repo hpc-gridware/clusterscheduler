@@ -882,8 +882,10 @@ namespace {
     * @tparam Traits the procedure's types; its program number names the response
     * @param packet the client request
     * @param task the GDI task being answered; its data list receives the SPP bundle
-    * @param out the rendered output; its text is taken, the buffer is empty afterwards
+    * @param out the rendered output; the response element takes its text over without a copy (release()), the
+    *        buffer is empty afterwards
     * @param outcome what the procedure did besides rendering; its export list moves into the bundle
+    * @return none
     */
    template<typename Traits>
    void prepare_response(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::OutputBuffer &out,
@@ -897,9 +899,11 @@ namespace {
       ocs::ProcedureParameter response(to_string(Traits::prog_number), packet);
       auto bundle = response.get_bundle();
 
-      // Add the procedures output to the bundle, named and hashed as the free emplace_back() created it before
+      // Add the procedure's output to the bundle as the name of one ST element, hashed by adopt() as set() would;
+      // the element takes the rendered text over instead of copying it (CS-3332)
       auto output_list = ocs::tom::ListPtr<ocs::tom::ST>::create("");
-      output_list->emplace_back<ST_name>(out.take().c_str());
+      const auto output = output_list->push_back(ocs::tom::ElementPtr<ocs::tom::ST>::create());
+      output.adopt<ST_name>(out.release());
       ocs::ProcedureParameter::add_parameter_bundle(*bundle, ocs::ProcedureParameter::RESPONSE,
                                                     std::move(output_list));
 

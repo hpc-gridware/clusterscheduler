@@ -583,6 +583,35 @@ namespace ocs::tom {
       return true;
    }
 
+   void store_string_adopted(ocs::tom::ElementData *ep, const int pos, char *value) {
+      const bool is_host = mt_get_type(ep->descr[pos].mt) == MT_HOST;
+      char *&slot = is_host ? ocs::tom::detail::value(ep, pos).host : ocs::tom::detail::value(ep, pos).str;
+
+      // the field holds this very block already: nothing to take over
+      if (value == slot) {
+         return;
+      }
+      // same text: keep the old value, as store_string() does, and free the new one
+      if (value != nullptr && slot != nullptr && strcmp(value, slot) == 0) {
+         sge_free(&value);
+         return;
+      }
+
+      try {
+         check_unique_on_set(ep, pos, value);
+      } catch (...) {
+         sge_free(&value);
+         throw;
+      }
+
+      if (elem_hash_table(ep, pos) != nullptr) {
+         ocs::tom::detail::hash_remove(ep, pos);
+      }
+      sge_free(&slot);
+      slot = value;
+      ocs::tom::detail::hash_insert_changed(ep, pos);
+   }
+
    void store_hashed_number(ocs::tom::ElementData *ep, const int pos, const std::uint64_t value) {
       ocs::tom::FieldValue &slot = ocs::tom::detail::value(ep, pos);
       const bool is_32 = mt_get_type(ep->descr[pos].mt) == MT_UINT32;

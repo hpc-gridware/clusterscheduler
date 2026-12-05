@@ -189,7 +189,7 @@ test_write_unrenderable_field() {
                                                                        SP_DEST_STREAM, SP_FORM_ASCII, nullptr, false,
                                                                        nullptr, &out, SP_LINE_BREAKS_OFF);
    print_answers(alp);
-   const std::string text = out.take();
+   const std::string text(out.view());
    check("T12", "an object field is left out, the writer does not crash", name.has_value());
    check("T13", "the other fields are written", text.find("all.q@host1") != std::string::npos);
    check("T14", "nothing is written for the object field", text.find("JG_queue") == std::string::npos);

@@ -255,7 +255,10 @@ int main(int argc, const char **argv) {
    if (job->get<JB_verify>()) {
       ocs::OutputBuffer details;
       ocs::QStatJobViewPlain::show_job_details(details, ocs::tom::ConstList<ocs::tom::SME>(), *job, 0);
-      printf("%s", details.view().data());
+      const std::string_view text = details.view();
+      if (!text.empty()) {
+         fwrite(text.data(), 1, text.size(), stdout);
+      }
       sge_exit(0);
    }
 

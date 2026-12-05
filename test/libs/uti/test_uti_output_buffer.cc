@@ -26,8 +26,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <format>
-#include <iomanip>
 #include <ostream>
 #include <sstream>
 #include <string>
@@ -37,6 +37,7 @@
 
 #include "uti/ocs_OutputBuffer.h"
 #include "uti/ocs_FormatText.h"
+#include "uti/sge_stdlib.h"
 
 #include "ocs_module_test.h"
 
@@ -67,6 +68,16 @@ test_append() {
 
    ocs::OutputBuffer empty;
    CHECK(3, "a new buffer is empty", empty.empty() && empty.size() == 0 && empty.view().empty());
+
+   // a part of the buffer's own text appended to it, also when that moves the block
+   ocs::OutputBuffer self;
+   self.append("abc");
+   for (int i = 0; i < 10; ++i) {
+      self.append(self.view());
+   }
+   self.append(self.view().substr(1, 2));
+   CHECK(20, "appending the buffer's own text, while the block grows and moves, appends a copy of it",
+         self.size() == 3 * 1024 + 2 && self.view().substr(0, 6) == "abcabc" && self.view().substr(3 * 1024) == "bc");
 }
 
 /**
@@ -137,54 +148,72 @@ test_format() {
 }
 
 /**
- * @brief stream() appends to the same text, in order, and keeps its formatting state
+ * @brief release() gives the text away as a NUL-terminated C string, without a copy
  *
  * @return nothing; CHECK records the results
  */
 static void
-test_stream() {
-   ocs::OutputBuffer out;
-   out.append("a");
-   out.stream() << "b" << 12;
-   out.append('c');
-   out.stream() << std::fixed << std::setprecision(2) << 1.0;
-   out.format("{}", 'd');
-   out.stream() << 2.5;
-   CHECK(8, "stream and buffer appends interleave in order", out.view() == "ab12c1.00d2.50");
-   CHECK(9, "stream() is the same stream on every call", &out.stream() == &out.stream());
+test_release() {
+   ocs::OutputBuffer empty;
+   const ocs::uti::c_ptr<char> nothing{empty.release()};
+   CHECK(8, "release() of an empty buffer gives an allocated \"\", never nullptr",
+         nothing != nullptr && nothing.get()[0] == '\0' && empty.empty());
 
-   ocs::OutputBuffer taken;
-   taken.stream() << "first";
-   const std::string first = taken.take();
-   taken.stream() << "second";
-   CHECK(10, "after take() the stream appends to the emptied buffer", first == "first" && taken.view() == "second");
+   ocs::OutputBuffer cleared;
+   cleared.append("dropped");
+   cleared.clear();
+   const ocs::uti::c_ptr<char> cleared_text{cleared.release()};
+   CHECK(9, "release() after clear() gives \"\"", cleared_text != nullptr && cleared_text.get()[0] == '\0');
+
+   ocs::OutputBuffer out;
+   out.append(1000, 'x');
+   const char *data = out.view().data();
+   const ocs::uti::c_ptr<char> owned_text{out.release()};
+   const char *const text = owned_text.get();
+   CHECK(10, "release() hands over the block itself, NUL terminated, and empties the buffer",
+         text == data && std::strlen(text) == 1000 && text[999] == 'x' && out.empty() && out.view().empty());
+   out.append("again");
+   CHECK(11, "a buffer can be used again after release(), with a block of its own",
+         out.view() == "again" && out.view().data() != text && std::strlen(text) == 1000);
+
+   ocs::OutputBuffer large;
+   std::size_t expected = 0;
+   for (int i = 0; i < 200000; ++i) {
+      large.format("line {:>8} of the output\n", i);
+      expected += 28;
+   }
+   const std::size_t large_size = large.size();
+   const ocs::uti::c_ptr<char> owned_large{large.release()};
+   const char *const large_text = owned_large.get();
+   CHECK(19, "a text of several MB grown piece by piece is released complete and NUL terminated",
+         large_size == expected && std::strlen(large_text) == expected
+            && std::strncmp(large_text + expected - 28, "line   199999 of the output\n", 28) == 0);
 }
 
 /**
- * @brief take() hands the text over without a copy and empties the buffer; reserve() and clear()
+ * @brief reserve() and clear() keep the block, so that appending does not reallocate
  *
  * @return nothing; CHECK records the results
  */
 static void
-test_take() {
-   ocs::OutputBuffer out(4096);
-   out.append(1000, 'x');
-   const char *data = out.view().data();
-   std::string text = out.take();
-   CHECK(11, "take() moves the text out: same storage, buffer empty afterwards",
-         text.data() == data && text.size() == 1000 && out.empty());
-   out.append("again");
-   CHECK(12, "a buffer can be used again after take()", out.view() == "again" && text.size() == 1000);
-
+test_reserve() {
    ocs::OutputBuffer reserved;
    reserved.reserve(1 << 20);
+   reserved.append('a');
    const char *before = reserved.view().data();
    reserved.append((1 << 20) - 1, 'y');
-   CHECK(13, "appending within the reserved size does not reallocate", reserved.view().data() == before);
+   CHECK(12, "appending up to the reserved size does not reallocate", reserved.view().data() == before);
    reserved.clear();
    const bool cleared = reserved.empty();
    reserved.append('z');
-   CHECK(14, "clear() empties the buffer and keeps the capacity", cleared && reserved.view().data() == before);
+   CHECK(13, "clear() empties the buffer and keeps the block", cleared && reserved.view().data() == before);
+
+   ocs::OutputBuffer constructed(4096);
+   constructed.append('b');
+   const char *block = constructed.view().data();
+   constructed.append(4095, 'c');
+   CHECK(14, "the capacity constructor reserves as reserve() does", constructed.view().data() == block
+         && constructed.size() == 4096);
 }
 
 /**
@@ -224,9 +253,10 @@ int main(int argc, char *argv[]) {
    return ocs::module_test::run(argc, argv, {
       {"OUTBUF-01", "append",
        "the append() overloads and indent() add exactly their text in the order they are called",
-       {"append a string_view, a C string, a std::string, nullptr, a char, a repeated char, indents"},
+       {"append a string_view, a C string, a std::string, nullptr, a char, a repeated char, indents",
+        "append the buffer's own text, growing the block"},
        "the text is the concatenation, nullptr adds nothing",
-       {}, {1, 2, 3}, test_append},
+       {}, {1, 2, 3, 20}, test_append},
       {"OUTBUF-02", "format",
        "format() appends std::format's output; integers, chars and strings equal a default std::ostream",
        {"format padded fields as the plain views do", "format integers, a char and a string, stream the same",
@@ -235,16 +265,17 @@ int main(int argc, char *argv[]) {
         "append an int, a bool, a double, an enumerator"},
        "outputs are identical; a throwing format leaves the text unchanged; append(int) does not compile",
        {}, {4, 5, 6, 7, 17, 18}, test_format},
-      {"OUTBUF-03", "stream adapter",
-       "the stream of stream() appends to the same text, in order, and keeps its formatting state",
-       {"interleave buffer and stream writes", "set fixed/precision on the stream, write again", "take() then stream"},
-       "the text is in call order, the state persists, the stream survives take()",
-       {}, {8, 9, 10}, test_stream},
-      {"OUTBUF-04", "take, reserve, clear",
-       "take() moves the text out without a copy, reserve() prevents reallocation, clear() keeps the capacity",
-       {"take() a 1000 byte text and compare the storage", "append within a reserved size", "clear and append"},
-       "same storage, buffer empty and reusable, no reallocation",
-       {}, {11, 12, 13, 14}, test_take},
+      {"OUTBUF-03", "release",
+       "release() hands the text over as a NUL-terminated C block without a copy",
+       {"release an empty and a cleared buffer", "release a 1000 byte text and compare the storage",
+        "append after release", "release a text of several MB"},
+       "\"\" for nothing, the block itself otherwise, NUL terminated; the buffer is empty and reusable",
+       {}, {8, 9, 10, 11, 19}, test_release},
+      {"OUTBUF-04", "reserve, clear",
+       "reserve() and the capacity constructor prevent reallocation, clear() keeps the block",
+       {"append within a reserved size", "clear and append", "append within the constructor's capacity"},
+       "no reallocation, the block is kept",
+       {}, {12, 13, 14}, test_reserve},
       {"OUTBUF-05", "write_to",
        "write_to() writes the whole text to a descriptor and reports a failing write",
        {"write 1000 lines into a pipe and read them back", "write to descriptor -1"},

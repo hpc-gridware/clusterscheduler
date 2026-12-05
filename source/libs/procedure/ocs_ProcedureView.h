@@ -23,6 +23,8 @@
  * @brief Base of the views: rendering a model as plain text, XML or JSON
  */
 
+#include <string>
+
 #include "tom/ocs_Types.h"
 #include "tom/ocs_Element.h"
 #include "uti/ocs_OutputBuffer.h"

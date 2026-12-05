@@ -247,6 +247,26 @@ namespace ocs::tom {
    bool store_string(ocs::tom::ElementData *ep, int pos, const char *value);
 
    /**
+    * @brief Store a string or host value the caller allocated, taking it over instead of copying it
+    *
+    * The counterpart of #store_string for a text that exists already in memory from malloc(), e.g. what
+    * ocs::OutputBuffer::release() gives away: compares with the old value, removes the element from the field's
+    * hash table, frees the old value, stores @p value itself and inserts the element again.
+    *
+    * Ownership: @p value belongs to the field from the call on, in every outcome. It is stored; or freed when it
+    * equals the old value (the old one is kept, as #store_string keeps it); or freed before an exception leaves.
+    * The caller never frees it.
+    *
+    * @param ep the element, which holds the field
+    * @param pos the field's position, of type String or Host
+    * @param value the new value from malloc(), or nullptr; taken over
+    * @throw FieldException with reason DuplicateKey in a debug build, when the field is unique and another
+    *        element of the list holds the value; the old value is kept and @p value is freed
+    * @return none
+    */
+   void store_string_adopted(ocs::tom::ElementData *ep, int pos, char *value);
+
+   /**
     * @brief Store a number into a hashed field, maintaining the hash table
     *
     * Unhashed number fields are stored inline by the typed setters; a hashed

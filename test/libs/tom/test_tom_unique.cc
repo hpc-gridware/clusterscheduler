@@ -30,6 +30,7 @@
 #include <cstring>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -44,6 +45,7 @@
 #include "ocs_module_test.h"
 #include "ocs_test_model.h"
 #include "tom/ocs_Types.h"
+#include "uti/sge_stdlib.h"
 
 using namespace ocs::tom;
 
@@ -422,6 +424,94 @@ test_valid_after_throw() {
 }
 
 /**
+ * @brief A copy of a text in C memory, as adopt() takes it over
+ *
+ * @param text the text
+ * @return the NUL-terminated copy from ocs::uti::c_alloc(), owned by the caller
+ */
+static char *
+c_string(const std::string_view text) {
+   char *const copy = ocs::uti::c_alloc<char>(text.size() + 1);
+   std::memcpy(copy, text.data(), text.size());
+   return copy;
+}
+
+/**
+ * @brief adopt() takes a string over without a copy and keeps the hash table as set() does (CS-3332)
+ *
+ * Every string handed to adopt() belongs to the field from then on, also when it is not stored: a leak or a
+ * double free shows under the address sanitizer.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_adopt() {
+   // a unique hashed string field in a list whose table is built
+   auto entries = make_entries(LONG_LIST);
+   static_cast<void>(entries->find_first<UE_name>("u1"));
+   const Element<UE> renamed = entries->back();
+   char *const text = c_string("adopted");
+   renamed.adopt<UE_name>(text);
+   CHECK(21, "adopt() stores the string itself and keeps the table: found under the new name, not the old",
+         renamed.get<UE_name>() == text && has_table(entries.get(), UE_name) &&
+         entries->find_first<UE_name>("adopted").raw() == renamed.raw() &&
+         !entries->find_first<UE_name>(("u" + std::to_string(LONG_LIST)).c_str()) && entries->size() == LONG_LIST);
+
+   // the same text again: the field keeps its string, the new one is freed; the field's own block is a no-op
+   renamed.adopt<UE_name>(c_string("adopted"));
+   const bool kept = renamed.get<UE_name>() == text;
+   renamed.adopt<UE_name>(text);
+   CHECK(22, "adopt() of an equal text keeps the stored string, of the stored block itself changes nothing",
+         kept && renamed.get<UE_name>() == text && entries->find_first<UE_name>("adopted").raw() == renamed.raw());
+
+   // nullptr unsets the field, as set(nullptr) does; a long text is taken over complete
+   const ElementPtr<VA> var = ElementPtr<VA>::create();
+   var->adopt<VA_value>(nullptr);
+   const bool unset = var->get<VA_value>() == nullptr;
+   std::string long_text(4 << 20, 'l');
+   char *const long_block = c_string(long_text);
+   var->adopt<VA_value>(long_block);
+   CHECK(23, "adopt(nullptr) leaves the field unset, a text of several MB is stored as the very block",
+         unset && var->get<VA_value>() == long_block && std::strlen(var->get<VA_value>()) == long_text.size());
+
+   // a host field: the table normalises the name, as for set()
+   auto hosts = make_hosts(LONG_LIST);
+   static_cast<void>(hosts->find_first<EH_name>(Host{"host-1"}));
+   const Element<EH> host = hosts->back();
+   host.adopt<EH_name>(c_string("adopted-host"));
+   CHECK(24, "adopt() into a host field keeps the table; the name is found in upper case",
+         has_table(hosts.get(), EH_name) && hosts->find_first<EH_name>(Host{"ADOPTED-HOST"}).raw() == host.raw());
+
+   // refused: the string is freed by adopt(), the caller never frees it
+   const Element<UE> no_entry;
+   const ElementPtr<VA> reduced = ElementPtr<VA>::create(layout<VA_variable>());
+   bool empty_handle = false;
+   bool absent = false;
+   try {
+      no_entry.adopt<UE_name>(c_string("lost"));
+   } catch (const FieldException &e) {
+      empty_handle = e.reason() == FieldException::Reason::EmptyHandle;
+   }
+   try {
+      reduced->adopt<VA_value>(c_string("lost"));
+   } catch (const FieldException &e) {
+      absent = e.reason() == FieldException::Reason::AbsentField;
+   }
+   CHECK(25, "an empty handle throws EmptyHandle, a reduced element AbsentField; the string is freed by adopt()",
+         empty_handle && absent);
+
+#ifdef ENABLE_DEBUG_CHECKS
+   const bool duplicate =
+      throws_duplicate([&] { entries->front().adopt<UE_name>(c_string("u2")); }, "UE_name", "u2", "entries");
+   CHECK(26, "a debug build refuses a duplicate in a unique field; the field keeps its value, the string is freed",
+         duplicate && std::strcmp(entries->front().get<UE_name>(), "u1") == 0 &&
+         entries->find_first<UE_name>("u1").raw() == entries->front().raw());
+#else
+   CHECK(26, "the duplicate check exists in debug builds only; this is a release build", true);
+#endif
+}
+
+/**
  * @brief Run the scenarios
  * @param argc argument count
  * @param argv arguments
@@ -462,5 +552,14 @@ int main(int argc, char *argv[]) {
        "the typed and the free lookups throw naming field, key and list, and no table is published; above "
        "the threshold every lookup throws, below it only the repeated key; the non unique field is unaffected",
        {{"HDL-07", "covers steps 1 to 3"}}, {14, 15, 16, 17, 18, 19, 20}, test_lookup},
+      {"UNIQUE-05", "adopt",
+       "adopt() takes a string over without a copy and maintains the hash table as set() does",
+       {"adopt a name into an entry of a list above the threshold whose table exists, look up new and old name",
+        "adopt an equal text and the stored block itself", "adopt nullptr and a text of several MB",
+        "adopt a host name and look it up in upper case",
+        "adopt into an empty handle, into a reduced element without the field, and a duplicate (debug build)"},
+       "the block itself is stored and found through the table; an equal text keeps the old one; refusals throw "
+       "and free the string, nothing leaks under the address sanitizer",
+       {}, {21, 22, 23, 24, 25, 26}, test_adopt},
    });
 }

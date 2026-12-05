@@ -23,6 +23,8 @@
  * @brief Rendering one file per object for `qconf -S<obj>` (CS-2826)
  */
 
+#include <utility>
+
 #include "uti/ocs_OutputBuffer.h"
 
 #include "../ocs_QConfController.h"

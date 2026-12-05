@@ -223,7 +223,10 @@ int main(int argc, const char **argv) {
          answer_list_output(&verify_alp);
          sge_exit(1);
       }
-      printf("%s", details.view().data());
+      const std::string_view text = details.view();
+      if (!text.empty()) {
+         fwrite(text.data(), 1, text.size(), stdout);
+      }
       sge_exit(0);
    }
 

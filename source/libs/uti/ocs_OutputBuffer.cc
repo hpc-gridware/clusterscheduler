@@ -23,75 +23,70 @@
  */
 
 #include <cerrno>
-#include <ostream>
-#include <streambuf>
+#include <cstring>
+#include <new>
+#include <utility>
 
 #include <unistd.h>
 
 #include "uti/ocs_OutputBuffer.h"
 
-/** @brief The `std::ostream` of OutputBuffer::stream(), for the views that are not converted yet
- *
- * Its stream buffer has no put area: every character the stream writes is appended to the text at once, so
- * what goes through the stream and what goes through the buffer directly stays in order. The stream keeps its
- * formatting state from one call of stream() to the next, as the stream a view got passed did.
- */
-class ocs::OutputBuffer::Stream final : public std::streambuf {
-   std::string &text_; ///< The text of the buffer the stream belongs to
-   std::ostream os_;   ///< The stream writing through this stream buffer
-
-public:
-   /** @brief Bind the stream to the text of a buffer
-    * @param text the text; must outlive the stream
-    */
-   explicit Stream(std::string &text) : text_(text), os_(this) {
-   }
-
-   /** @brief The stream
-    * @return the stream, valid as long as this object
-    */
-   std::ostream &
-   get() noexcept {
-      return os_;
-   }
-
-protected:
-   /** @brief Append one character; called for every character, since there is no put area
-    * @param ch the character, or EOF for none
-    * @return a value other than EOF: appending does not fail other than by throwing
-    */
-   int_type
-   overflow(const int_type ch) override {
-      if (!traits_type::eq_int_type(ch, traits_type::eof())) {
-         text_.push_back(traits_type::to_char_type(ch));
-      }
-      return traits_type::not_eof(ch);
-   }
-
-   /** @brief Append a sequence of characters
-    * @param s the characters
-    * @param count how many
-    * @return @p count
-    */
-   std::streamsize
-   xsputn(const char_type *s, const std::streamsize count) override {
-      text_.append(s, static_cast<std::size_t>(count));
-      return count;
-   }
-};
-
-/** @brief An empty buffer */
-ocs::OutputBuffer::OutputBuffer() = default;
-
 /** @brief An empty buffer with room for a text of a known size
  * @param capacity the size in bytes the text is expected to reach
+ * @throw std::bad_alloc if the capacity would overflow; out of memory aborts the process, as in c_alloc()
  */
 ocs::OutputBuffer::OutputBuffer(const std::size_t capacity) {
-   text_.reserve(capacity);
+   ensure(capacity);
 }
 
-/** @brief Free the text and the stream of stream() */
-ocs::OutputBuffer::~OutputBuffer() = default;
+/** @brief Grow the block so that a text of a size and its NUL fit
+ *
+ * At least doubles the block, so that appending piece by piece costs amortised constant time per byte. The
+ * text moves into a new block from ocs::uti::c_alloc(); the old block is freed.
+ *
+ * @param size the length the text is to reach
+ * @throw std::bad_alloc if the size would overflow; the block and the text are unchanged then. Out of memory
+ *        aborts the process, as in c_alloc().
+ */
+void
+ocs::OutputBuffer::grow(const std::size_t size) {
+   constexpr std::size_t MIN_CAPACITY = 256;
+   if (size >= static_cast<std::size_t>(-1) / 2) {
+      throw std::bad_alloc();
+   }
+   std::size_t capacity = capacity_ < MIN_CAPACITY ? MIN_CAPACITY : capacity_ * 2;
+   if (capacity <= size) {
+      capacity = size + 1;
+   }
+   ocs::uti::c_ptr<char> block{ocs::uti::c_alloc<char>(capacity)};
+   if (size_ > 0) {
+      std::memcpy(block.get(), data_.get(), size_);
+   }
+   data_ = std::move(block);
+   capacity_ = capacity;
+}
+
+/** @brief Give the text away as a NUL-terminated C string, without a copy
+ *
+ * Made for ocs::tom::Element::adopt(), which hands the string to a field that frees it with sge_free(). The
+ * buffer is empty afterwards and can be used again; it allocates a new block then.
+ *
+ * @return the text, NUL terminated, owned by the caller and to be freed with sge_free() or held in an
+ *         ocs::uti::c_ptr; a freshly allocated "" if the buffer is empty (it keeps its block then), never nullptr.
+ *         Out of memory aborts the process, as in c_alloc().
+ */
+char *
+ocs::OutputBuffer::release() {
+   if (size_ == 0) {
+      // nothing to hand over: one byte for "", rather than a block of MIN_CAPACITY or more; the buffer keeps its
+      // block for further appends
+      return ocs::uti::c_alloc<char>(1);   // zeroed: ""
+   }
+   data_.get()[size_] = '\0';   // grow() always keeps room for it
+   size_ = 0;
+   capacity_ = 0;
+   return data_.release();
+}
 
 /** @brief Write the text to a file descriptor
  *
@@ -103,8 +98,8 @@ ocs::OutputBuffer::~OutputBuffer() = default;
  */
 bool
 ocs::OutputBuffer::write_to(const int fd) const {
-   const char *data = text_.data();
-   std::size_t remaining = text_.size();
+   const char *data = data_.get();
+   std::size_t remaining = size_;
    while (remaining > 0) {
       const ssize_t written = write(fd, data, remaining);
       if (written < 0) {
@@ -117,20 +112,4 @@ ocs::OutputBuffer::write_to(const int fd) const {
       remaining -= static_cast<std::size_t>(written);
    }
    return true;
-}
-
-/** @brief A stream that appends to this buffer, for a view that still writes to a `std::ostream`
- *
- * Created on the first call and the same stream on every further call, with the formatting state it was left
- * in. What is written to it is in the text at once, in order with what is appended directly. Transitional: it
- * goes away when every view is converted.
- *
- * @return the stream, valid as long as the buffer
- */
-std::ostream &
-ocs::OutputBuffer::stream() {
-   if (stream_ == nullptr) {
-      stream_ = std::make_unique<Stream>(text_);
-   }
-   return stream_->get();
 }
