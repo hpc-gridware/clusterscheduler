@@ -45,6 +45,7 @@
 
 #include "tom/ocs_Types.h"
 
+#include "uti/ocs_OutputBuffer.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "tom/ocs_Element.h"
@@ -85,6 +86,8 @@ int ocs_parse_string_list(char **pstrlist, const char *listname, const ocs::tom:
                           int *interpretation_rule,
                            ocs::tom::ListData **pplist);
 
+int uni_print_list(ocs::OutputBuffer &out, ocs::tom::ConstRawList lp, const int *which_elements_rule,
+                   const char *pdelis[], unsigned long flags);
 int uni_print_list(std::ostream &os, ocs::tom::ConstRawList lp, const int *which_elements_rule, const char *pdelis[],
                    unsigned long flags);
 int uni_print_list(FILE *fp, char *buff, uint32_t buff_size, ocs::tom::ConstRawList lp, const int *which_elements_rule,

@@ -651,7 +651,7 @@ void ocs::QStatJobViewPlain::report_path_aliases(OutputBuffer &out, const ocs::t
             delis[0] = " ";
             int fields[] = {PA_origin, PA_submit_host, PA_exec_host, PA_translation, 0};
             out.format("{:<{}} ", ocs::ascii_width("path_aliases:"), left_width);
-            uni_print_list(out.stream(), path_aliases, fields, delis, FLG_NO_DELIS_STRINGS);
+            uni_print_list(out, path_aliases, fields, delis, FLG_NO_DELIS_STRINGS);
          }
       }
    }
@@ -686,7 +686,7 @@ void ocs::QStatJobViewPlain::report_stdin_path_list(OutputBuffer &out, const ocs
          delis[0] = ":";
          int fields[] = {PN_host, PN_file_host, PN_path, PN_file_staging, 0};
          out.format("{:<{}} ", ocs::ascii_width("stdin_path_list:"), left_width);
-         uni_print_list(out.stream(), list, fields, delis, FLG_NO_DELIS_STRINGS);
+         uni_print_list(out, list, fields, delis, FLG_NO_DELIS_STRINGS);
          out.append('\n');
       }
    }
@@ -706,7 +706,7 @@ void ocs::QStatJobViewPlain::report_stdout_path_list(OutputBuffer &out,
          delis[0] = ":";
          int fields[] = {PN_host, PN_file_host, PN_path, PN_file_staging, 0};
          out.format("{:<{}} ", ocs::ascii_width("stdout_path_list:"), left_width);
-         uni_print_list(out.stream(), list, fields, delis, FLG_NO_DELIS_STRINGS);
+         uni_print_list(out, list, fields, delis, FLG_NO_DELIS_STRINGS);
          out.append('\n');
       }
    }
@@ -726,7 +726,7 @@ void ocs::QStatJobViewPlain::report_stderr_path_list(OutputBuffer &out,
          delis[0] = ":";
          int fields[] = {PN_host, PN_file_host, PN_path, PN_file_staging, 0};
          out.format("{:<{}} ", ocs::ascii_width("stderr_path_list:"), left_width);
-         uni_print_list(out.stream(), path_list, fields, delis, FLG_NO_DELIS_STRINGS);
+         uni_print_list(out, path_list, fields, delis, FLG_NO_DELIS_STRINGS);
          out.append('\n');
       }
    }
@@ -798,7 +798,7 @@ void ocs::QStatJobViewPlain::report_request_set_list(OutputBuffer &out,
 
             int fields[] = {QR_name, 0};
             out.format("{:<{}} ", ocs::ascii_width(str_attrib), left_width);
-            uni_print_list(out.stream(), lp, fields, delis, FLG_NO_DELIS_STRINGS);
+            uni_print_list(out, lp, fields, delis, FLG_NO_DELIS_STRINGS);
          }
 
          if (ocs::tom::ConstList<ocs::tom::QR> lp = jrs.get<JRS_soft_queue_list>()) {
@@ -807,7 +807,7 @@ void ocs::QStatJobViewPlain::report_request_set_list(OutputBuffer &out,
 
             int fields[] = {QR_name, 0};
             out.format("{:<{}} ", ocs::ascii_width(str_attrib), left_width);
-            uni_print_list(out.stream(), lp, fields, delis, FLG_NO_DELIS_STRINGS);
+            uni_print_list(out, lp, fields, delis, FLG_NO_DELIS_STRINGS);
          }
 
          const char *allocation_rule = jrs.get<JRS_allocation_rule>();
@@ -852,7 +852,7 @@ void ocs::QStatJobViewPlain::report_mail_list(OutputBuffer &out, const ocs::tom:
          int fields[] = {MR_user, MR_host, 0};
          delis[0] = "@";
          out.format("{:<{}} ", ocs::ascii_width("mail_list:"), left_width);
-         uni_print_list(out.stream(), mail_list, fields, delis, FLG_NO_DELIS_STRINGS);
+         uni_print_list(out, mail_list, fields, delis, FLG_NO_DELIS_STRINGS);
       }
    }
    DRETURN_VOID;
@@ -940,7 +940,7 @@ void ocs::QStatJobViewPlain::report_shell_list(OutputBuffer &out, const ocs::tom
          delis[0] = ":";
          constexpr int fields[] = {PN_host, PN_path, 0};
          out.format("{:<{}} ", ocs::ascii_width("shell_list:"), left_width);
-         uni_print_list(out.stream(), list, fields, delis, FLG_NO_DELIS_STRINGS);
+         uni_print_list(out, list, fields, delis, FLG_NO_DELIS_STRINGS);
       }
    }
    DRETURN_VOID;
@@ -976,7 +976,7 @@ void ocs::QStatJobViewPlain::report_env_list(OutputBuffer &out, const ocs::tom::
             delis[0] = "=";
             constexpr int fields[] = {VA_variable, VA_value, 0};
             out.format("{:<{}} ", ocs::ascii_width("env_list:"), left_width);
-            uni_print_list(out.stream(), *list, fields, delis, FLG_NO_DELIS_STRINGS | FLG_NO_VALUE_AS_EMPTY);
+            uni_print_list(out, *list, fields, delis, FLG_NO_DELIS_STRINGS | FLG_NO_VALUE_AS_EMPTY);
             out.append('\n');
          }
       }
@@ -1011,7 +1011,7 @@ void ocs::QStatJobViewPlain::report_job_args(OutputBuffer &out, const ocs::tom::
          delis[0] = "";
          int fields[] = {ST_name, 0};
          out.format("{:<{}} ", ocs::ascii_width("job_args:"), left_width);
-         uni_print_list(out.stream(), list, fields, delis, 0);
+         uni_print_list(out, list, fields, delis, 0);
       }
    }
    DRETURN_VOID;
@@ -1031,7 +1031,7 @@ void ocs::QStatJobViewPlain::report_job_identifier_list(OutputBuffer &out,
          int fields[] = {ID_str, 0};
          delis[0] = "";
          out.format("{:<{}} ", ocs::ascii_width("job_identifier_list:"), left_width);
-         uni_print_list(out.stream(), list, fields, delis, 0);
+         uni_print_list(out, list, fields, delis, 0);
       }
    }
    DRETURN_VOID;
@@ -1117,7 +1117,7 @@ void ocs::QStatJobViewPlain::report_jid_request_list(OutputBuffer &out,
          int fields[] = {JRE_job_name, 0};
          delis[0] = "";
          out.format("{:<{}} ", ocs::ascii_width("jid_request_list (req):"), left_width);
-         uni_print_list(out.stream(), list, fields, delis, 0);
+         uni_print_list(out, list, fields, delis, 0);
       }
    }
    DRETURN_VOID;
@@ -1136,7 +1136,7 @@ void ocs::QStatJobViewPlain::report_jid_predecessor_list(OutputBuffer &out,
          int fields[] = {JRE_job_number, 0};
          delis[0] = "";
          out.format("{:<{}} ", ocs::ascii_width("jid_predecessor_list:"), left_width);
-         uni_print_list(out.stream(), list, fields, delis, 0);
+         uni_print_list(out, list, fields, delis, 0);
       }
    }
    DRETURN_VOID;
@@ -1155,7 +1155,7 @@ void ocs::QStatJobViewPlain::report_jid_successor_list(OutputBuffer &out,
          int fields[] = {JRE_job_number, 0};
          delis[0] = "";
          out.format("{:<{}} ", ocs::ascii_width("jid_successor_list:"), left_width);
-         uni_print_list(out.stream(), list, fields, delis, 0);
+         uni_print_list(out, list, fields, delis, 0);
       }
    }
    DRETURN_VOID;
@@ -1174,7 +1174,7 @@ void ocs::QStatJobViewPlain::report_ja_ad_request_list(OutputBuffer &out,
          int fields[] = {JRE_job_name, 0};
          delis[0] = "";
          out.format("{:<{}} ", ocs::ascii_width("ja_ad_request_list (req):"), left_width);
-         uni_print_list(out.stream(), list, fields, delis, 0);
+         uni_print_list(out, list, fields, delis, 0);
       }
    }
    DRETURN_VOID;
@@ -1193,7 +1193,7 @@ void ocs::QStatJobViewPlain::report_ja_ad_predecessor_list(OutputBuffer &out,
          int fields[] = {JRE_job_number, 0};
          delis[0] = "";
          out.format("{:<{}} ", ocs::ascii_width("ja_ad_predecessor_list:"), left_width);
-         uni_print_list(out.stream(), list, fields, delis, 0);
+         uni_print_list(out, list, fields, delis, 0);
       }
    }
    DRETURN_VOID;
@@ -1212,7 +1212,7 @@ void ocs::QStatJobViewPlain::report_ja_ad_successor_list(OutputBuffer &out,
          int fields[] = {JRE_job_number, 0};
          delis[0] = "";
          out.format("{:<{}} ", ocs::ascii_width("ja_ad_successor_list:"), left_width);
-         uni_print_list(out.stream(), list, fields, delis, 0);
+         uni_print_list(out, list, fields, delis, 0);
       }
    }
    DRETURN_VOID;
@@ -1419,7 +1419,7 @@ void ocs::QStatJobViewPlain::report_ctx_list(OutputBuffer &out, const ocs::tom::
          constexpr int fields[] = {VA_variable, VA_value, 0};
          delis[0] = "=";
          out.format("{:<{}} ", ocs::ascii_width("context:"), left_width);
-         uni_print_list(out.stream(), list, fields, delis, FLG_NO_DELIS_STRINGS);
+         uni_print_list(out, list, fields, delis, FLG_NO_DELIS_STRINGS);
          out.append('\n');
       }
    }
@@ -1626,7 +1626,7 @@ void ocs::QStatJobViewPlain::report_task_exec_queue_list(OutputBuffer &out,
       int queue_fields[] = {JG_qname, JG_slots, 0};
       uint32_t task_number = task.get<JAT_task_number>();
       out.format("{:<{}} {:>{}}: ", ocs::ascii_width("exec_queue_list"), left_width_short, task_number, mid_width);
-      uni_print_list(out.stream(), gdil_org, queue_fields, delis, 0);
+      uni_print_list(out, gdil_org, queue_fields, delis, 0);
    }
    DRETURN_VOID;
 }
@@ -1656,7 +1656,7 @@ void ocs::QStatJobViewPlain::report_task_exec_host_list(OutputBuffer &out,
          const int host_fields[] = {JG_qhostname, JG_slots, 0};
          out.format("{:<{}} {:>{}}: ", ocs::ascii_width("exec_host_list"), left_width_short, task_number,
                     mid_width);
-         uni_print_list(out.stream(), gdil_unique.get(), host_fields, delis, 0);
+         uni_print_list(out, gdil_unique.get(), host_fields, delis, 0);
       }
    }
    DRETURN_VOID;

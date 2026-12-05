@@ -45,7 +45,6 @@
 
 #include <cstdio>
 #include <cstring>
-#include <sstream>
 #include <ostream>
 #include <format>
 #include <optional>
@@ -401,10 +400,10 @@ int ocs_compress_definition_list(const ocs::tom::RawList lp, const int nm_var, c
 
 
 /**
- * @brief Print selected fields of a list into a text stream.
+ * @brief Print selected fields of a list into an output buffer.
  *
  * This function serializes the elements of an @c ocs::tom::ListData into a textual
- * representation and writes the result to the provided @c std::ostream.
+ * representation and appends the result to @p out.
  * The fields to be printed and their order are defined by
  * @p which_elements_rule.
  *
@@ -412,8 +411,8 @@ int ocs_compress_definition_list(const ocs::tom::RawList lp, const int nm_var, c
  * their string representation and concatenated using delimiters from
  * @p pdelis.
  *
- * @param os Output stream where the formatted list is written.
- * @param lp The list to be printed, of any type. If an empty handle, the string "NONE" is written.
+ * @param out Output buffer the formatted list is appended to.
+ * @param lp The list to be printed, of any type. If an empty handle, the string "NONE" is appended.
  * @param which_elements_rule Array of field identifiers (terminated by 0)
  *           that defines which elements of each list entry are printed
  *           and in which order.
@@ -432,15 +431,13 @@ int ocs_compress_definition_list(const ocs::tom::RawList lp, const int nm_var, c
  *         - -1: invalid input parameters
  *         - -2: empty or invalid rule set
  *         - -3: list descriptor missing
- *         - -4/-5/-6: stream write error
  *         - -19: unknown field type encountered
  *
  * @note List-type fields (@c MT_LIST) are currently skipped.
  *
- * @note Output is written directly to the stream without size limitations.
- *       Stream state should be checked by the caller if needed.
+ * @note On an error, what was appended before it stays in @p out, as it stayed in the stream before.
  */
-int uni_print_list(std::ostream &os, const ocs::tom::ConstRawList lp, const int *which_elements_rule,
+int uni_print_list(ocs::OutputBuffer &out, const ocs::tom::ConstRawList lp, const int *which_elements_rule,
                    const char *pdelis[], const unsigned long flags) {
    DENTER(BASIS_LAYER);
 
@@ -457,18 +454,10 @@ int uni_print_list(std::ostream &os, const ocs::tom::ConstRawList lp, const int 
    }
 
    if (!lp) {
-      os << "NONE";
-      if (!os) {
-         DPRINTF("uni_print_list: error writing NONE\n");
-         DRETURN(-6);
-      }
+      out.append("NONE");
 
       if (pdelis[2] && *pdelis[2]) {
-         os << pdelis[2];
-         if (!os) {
-            DPRINTF("uni_print_list: error writing delimiter 2\n");
-            DRETURN(-4);
-         }
+         out.append(pdelis[2]);
       }
       DRETURN(0);
    }
@@ -487,11 +476,7 @@ int uni_print_list(std::ostream &os, const ocs::tom::ConstRawList lp, const int 
    // the elements of lp share its descriptor, and the case is the field's type there: no read below throws
    for (const auto ep : lp) {
       if (!begin && pdelis[1] && *pdelis[1]) {
-         os << pdelis[1];
-         if (!os) {
-            DPRINTF("uni_print_list: error writing delimiter 1\n");
-            DRETURN(-4);
-         }
+         out.append(pdelis[1]);
       }
 
       prev_len = 0;
@@ -551,19 +536,11 @@ int uni_print_list(std::ostream &os, const ocs::tom::ConstRawList lp, const int 
              (rule != which_elements_rule) &&
              (!(flags & FLG_NO_DELIS_STRINGS) || ((*cp && prev_len > 0) || (flags & FLG_NO_VALUE_AS_EMPTY))) &&
              (!(flags & FLG_NO_DELIS_NUMBERS) || !ocs_parse_is_num_type(type) || std::strcmp(cp, "0"))) {
-            os << pdelis[0];
-            if (!os) {
-               DPRINTF("uni_print_list: error writing delimiter\n");
-               DRETURN(-5);
-            }
+            out.append(pdelis[0]);
          }
 
          if (*cp) {
-            os << cp;
-            if (!os) {
-               DPRINTF("uni_print_list: error writing to stream\n");
-               DRETURN(-6);
-            }
+            out.append(cp);
          }
 
          prev_len = std::strlen(cp);
@@ -572,34 +549,57 @@ int uni_print_list(std::ostream &os, const ocs::tom::ConstRawList lp, const int 
    }
 
    if (!begin && pdelis[2] && *pdelis[2]) {
-      os << pdelis[2];
-      if (!os) {
-         DPRINTF("uni_print_list: error writing delimiter 2\n");
-         DRETURN(-4);
-      }
+      out.append(pdelis[2]);
    }
 
    DRETURN(0);
 }
 
 /**
- * @brief Legacy wrapper for uni_print_list(std::ostream&, ...).
+ * @brief Print selected fields of a list into a text stream.
+ *
+ * Renders with uni_print_list(ocs::OutputBuffer &, ...) and writes the text to @p os, also the part rendered
+ * before an error, as the stream received it before.
+ *
+ * @param os Output stream where the formatted list is written.
+ * @param lp The list to be printed, of any type. If an empty handle, the string "NONE" is written.
+ * @param which_elements_rule Field selection rule (see the buffer overload).
+ * @param pdelis Delimiters (see the buffer overload).
+ * @param flags Formatting flags (see the buffer overload).
+ * @return what the buffer overload returns; -6 if that is 0 and the stream failed
+ */
+int uni_print_list(std::ostream &os, const ocs::tom::ConstRawList lp, const int *which_elements_rule,
+                   const char *pdelis[], const unsigned long flags) {
+   DENTER(BASIS_LAYER);
+   ocs::OutputBuffer out;
+   const int ret = uni_print_list(out, lp, which_elements_rule, pdelis, flags);
+   os << out.view();
+   if (ret == 0 && !os) {
+      DPRINTF("uni_print_list: error writing to stream\n");
+      DRETURN(-6);
+   }
+   DRETURN(ret);
+}
+
+/**
+ * @brief Legacy wrapper for uni_print_list(ocs::OutputBuffer&, ...).
  *
  * This function provides backward-compatible output to either a C-style
  * @c FILE pointer or a character buffer. Internally, it delegates formatting
- * to the @c std::ostream-based implementation and copies the result to the
+ * to the buffer-based implementation and copies the result to the
  * requested output target.
  *
  * @param fp Output file pointer. If non-null, the result is written via @c fprintf.
  * @param buff Output buffer. Used if @p fp is null.
  * @param buff_size Size of @p buff in bytes.
  * @param lp The list to be printed, of any type.
- * @param which_elements_rule Field selection rule (see ostream overload).
- * @param pdelis Delimiters (see ostream overload).
- * @param flags Formatting flags (see ostream overload).
- * @return Same as uni_print_list(std::ostream&, ...).
+ * @param which_elements_rule Field selection rule (see the buffer overload).
+ * @param pdelis Delimiters (see the buffer overload).
+ * @param flags Formatting flags (see the buffer overload).
+ * @return Same as uni_print_list(ocs::OutputBuffer&, ...); -7 if fprintf() fails, -1 if @p buff is
+ *         nullptr, @p buff_size is 0 or @p buff is too small.
  *
- * @see uni_print_list(std::ostream&, ocs::tom::ConstRawList, const int*, const char*[], unsigned long)
+ * @see uni_print_list(ocs::OutputBuffer&, ocs::tom::ConstRawList, const int*, const char*[], unsigned long)
  *
  * @note If @p buff is used, the output must fit into @p buff_size, otherwise an error is returned.
  */
@@ -607,27 +607,28 @@ int uni_print_list(FILE *fp, char *buff, const uint32_t buff_size, const ocs::to
                    const int *which_elements_rule, const char *pdelis[], const unsigned long flags) {
    DENTER(BASIS_LAYER);
 
-   std::ostringstream ss;
-   const int ret = uni_print_list(ss, lp, which_elements_rule, pdelis, flags);
+   ocs::OutputBuffer out;
+   const int ret = uni_print_list(out, lp, which_elements_rule, pdelis, flags);
    if (ret != 0) {
       DRETURN(ret);
    }
 
-   const std::string out = ss.str();
+   const std::string_view text = out.view();
 
    if (fp) {
-      if (fprintf(fp, "%s", out.c_str()) < 0) {
+      if (fprintf(fp, "%.*s", static_cast<int>(text.size()), text.data()) < 0) {
          DRETURN(-7);
       }
    } else {
       if (!buff || buff_size == 0) {
          DRETURN(-1);
       }
-      if (out.size() + 1 > buff_size) {
+      if (text.size() + 1 > buff_size) {
          DPRINTF("max_len too small\n");
          DRETURN(-1);
       }
-      std::memcpy(buff, out.c_str(), out.size() + 1);
+      std::memcpy(buff, text.data(), text.size());
+      buff[text.size()] = '\0';
    }
 
    DRETURN(0);

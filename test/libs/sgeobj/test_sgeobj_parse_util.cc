@@ -383,7 +383,7 @@ static void test_compress() {
 }
 
 /**
- * @brief uni_print_list() into a stream and into a buffer [T18-T27]
+ * @brief uni_print_list() into a stream, a C buffer, a file and an ocs::OutputBuffer [T18-T27, T44-T45]
  * @return nothing; CHECK records the results
  */
 static void test_uni_print_list() {
@@ -467,6 +467,24 @@ static void test_uni_print_list() {
          fclose(fp);
       }
       CHECK(27, "the file form writes the stream's text", ret == 0 && text == "a=1,b=NONE\n");
+   }
+   {
+      ocs::OutputBuffer out;
+      out.append("x:");
+      const int ret = uni_print_list(out, *list, fields, delis, 0);
+      ocs::OutputBuffer none;
+      const int ret_none = uni_print_list(none, nullptr, fields, delis, 0);
+      CHECK(44, "the output buffer form appends the stream's text, NONE for no list",
+            ret == 0 && out.view() == "x:a=1,b=NONE\n" && ret_none == 0 && none.view() == "NONE\n");
+   }
+   {
+      int late_foreign[] = {CE_name, ST_name, 0};
+      ocs::OutputBuffer out;
+      std::ostringstream os;
+      const int ret = uni_print_list(out, *list, late_foreign, delis, 0);
+      const int ret_os = uni_print_list(os, *list, late_foreign, delis, 0);
+      CHECK(45, "an error keeps what was appended before it, in the buffer as in the stream",
+            ret == -19 && ret_os == -19 && out.view() == "a" && os.str() == "a");
    }
 }
 
@@ -812,11 +830,11 @@ int main(int argc, char *argv[]) {
        {}, {13, 14, 15, 16, 17, 33}, test_compress},
       {"PARSE-03", "printing a list by a field table",
        "uni_print_list() gives the former text for strings, hosts and numbers with every flag, into a stream, a "
-       "buffer and a file",
+       "buffer, a file and an output buffer",
        {"print a typed and a raw list", "print with every flag", "print fields of another type",
-        "print into a buffer and into a file"},
+        "print into a buffer and into a file", "print into an output buffer, also up to an error"},
        "the texts are the former ones, the errors give -1, -2 and -19",
-       {}, {18, 19, 20, 21, 22, 23, 24, 25, 26, 27}, test_uni_print_list},
+       {}, {18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 44, 45}, test_uni_print_list},
       {"PARSE-04", "writing an element of any type as XML",
        "the generic field walk of lWriteElemXMLTo() writes every field type in descriptor order byte for byte as "
        "before",
