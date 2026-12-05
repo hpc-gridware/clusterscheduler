@@ -59,6 +59,7 @@
 #include "sge_persistence_qmaster.h"
 #include "msg_qmaster.h"
 #include "ocs_Bootstrap.h"
+#include "ocs_JobAddTiming.h"
 
 static unsigned long spooling_wait_time = 0;
 
@@ -498,6 +499,8 @@ sge_event_spool(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, uint64_t timestamp
              * write functions, so that it applies to every spooling path and
              * not only to the ones going through sge_event_spool().
              */
+            // CS-3368: the write alone, apart from the event; times nothing outside a timed job add
+            const ocs::JobAddTiming::Scope timing(ocs::JobAddTiming::Phase::SPOOL_WRITE);
             ret = spool_write_object(&spool_answer_list, spool_get_default_context(),
                                      element, key, object_type);
          }

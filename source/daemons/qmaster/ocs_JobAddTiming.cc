@@ -275,6 +275,8 @@ namespace ocs {
             return "category";
          case Phase::OBJECT_SPOOL:
             return "object_spool";
+         case Phase::SPOOL_WRITE:
+            return "spool_write";
          case Phase::COMMIT:
             return "commit";
          case Phase::LINK:

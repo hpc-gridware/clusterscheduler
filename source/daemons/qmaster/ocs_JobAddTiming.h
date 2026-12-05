@@ -66,6 +66,7 @@ namespace ocs {
          SCRIPT_SPOOL,   ///< opening the spooling transaction and writing the job script
          CATEGORY,       ///< assigning the category and linking the predecessors
          OBJECT_SPOOL,   ///< spooling the job and creating its event
+         SPOOL_WRITE,    ///< the part of OBJECT_SPOOL that writes the job to the spooling (without the event)
          COMMIT,         ///< committing the spooling transaction
          LINK,           ///< adding the job to the master job list and counting it for its user
          TOTAL           ///< the whole job add, from the start of sge_gdi_add_job() to its end
@@ -77,7 +78,7 @@ namespace ocs {
          JSV         ///< with server JSV
       };
 
-      static constexpr size_t PHASES = 11;  ///< number of phases
+      static constexpr size_t PHASES = 12;  ///< number of phases
       static constexpr size_t KINDS = 2;    ///< number of kinds
 
       /** @brief The sums of one kind */

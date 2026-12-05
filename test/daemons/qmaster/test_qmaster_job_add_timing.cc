@@ -148,6 +148,9 @@ test_job_add_timing() {
                    report.find("job_add plain submits=1 not_added=0 lock_wait_wall_s=") != std::string::npos &&
                    report.find("job_add jsv submits=2 not_added=1 ") != std::string::npos &&
                    report.find(" total_cpu_s=") != std::string::npos && report.ends_with("\n"));
+   failed += check(12, "the report has the spool_write phase after object_spool",
+                   report.find(" object_spool_wall_s=") < report.find(" spool_write_wall_s=") &&
+                   report.find(" spool_write_wall_s=") != std::string::npos);
    printf("%s", report.c_str());
    return failed;
 }
