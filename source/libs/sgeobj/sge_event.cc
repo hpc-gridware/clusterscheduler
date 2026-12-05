@@ -523,6 +523,7 @@ static bool event_client_verify_subscription(const ocs::tom::ConstElement<ocs::t
  *    - EV_last_send_time (only used by qmaster)
  *    - EV_next_send_time (only used by qmaster)
  *    - EV_sub_array (only used by qmaster)
+ *    - EV_closing_time (only used by qmaster)
  *    - EV_changed (?)
  *    - EV_next_number (?)
  *    - EV_state (?)

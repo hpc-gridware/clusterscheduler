@@ -2225,10 +2225,10 @@ ocs_event_client_closing_without_connection(const ocs::tom::ConstElement<ocs::to
  * without connection nor reported as unknown when the exit message is handled, and its id cannot be handed
  * to a new event client which the late exit message would remove.
  *
- * The grace period is measured from the last delivery to the event client, which is the delivery of the
- * shutdown event for a client that was connected when it was asked to shut down. It is twice the delivery
- * interval of the event client, so that a client which lost its connection can contact sge_qmaster again
- * within one interval, and lies within [#EVENT_SHUTDOWN_GRACE_MIN, #EVENT_SHUTDOWN_GRACE_MAX], so that a
+ * The grace period is measured from the later of the last delivery to the event client, which is the delivery
+ * of the shutdown event for a client that was connected when it was asked to shut down, and the time the event
+ * client was set to closing (CS-3366). It is twice the delivery interval of the event client, so that a client
+ * which lost its connection can contact sge_qmaster again within one interval, and lies within [#EVENT_SHUTDOWN_GRACE_MIN, #EVENT_SHUTDOWN_GRACE_MAX], so that a
  * client with a short interval is not removed under load and one with a long interval is still removed far
  * ahead of the acknowledge timeout of at least #EVENT_ACK_MIN_TIMEOUT seconds.
  *
@@ -2245,11 +2245,13 @@ ocs_event_client_shutdown_grace_expired(const ocs::tom::ConstElement<ocs::tom::E
    // computed in 64 bit, twice a 32 bit interval cannot overflow; the result fits into 32 bit again
    const auto grace = static_cast<uint32_t>(std::clamp<uint64_t>(2ULL * event_client.get<EV_d_time>(),
                                                                  EVENT_SHUTDOWN_GRACE_MIN, EVENT_SHUTDOWN_GRACE_MAX));
-   const uint64_t last_send_time = event_client.get<EV_last_send_time>();
+   // a client that was idle for a long time, or never got an event, would otherwise have no grace period left
+   // when it exits at the same moment as qconf -kec asks it to (CS-3366)
+   const uint64_t since = std::max(event_client.get<EV_last_send_time>(), event_client.get<EV_closing_time>());
 
-   // sge_event_master_send_events() corrects a last_send_time in the future (clock turned back), at the latest
-   // in the next round; until then the grace period is only longer
-   DRETURN(now >= last_send_time + sge_gmt32_to_gmt64(grace));
+   // a time in the future (clock turned back) only makes the grace period longer; sge_event_master_send_events()
+   // corrects last_send_time at the latest in the next round, a future closing time ends with the clock
+   DRETURN(now >= since + sge_gmt32_to_gmt64(grace));
 }
 
 /**
@@ -3023,6 +3025,8 @@ static void add_list_event_direct(const ocs::tom::Element<ocs::tom::EV> event_cl
       /* the event client should be shutdown, so we do not add any events to it, after
          the shutdown event */
       event_client.set<EV_state>(EV_closing);
+      // the shutdown grace period starts here, not at the last delivery (CS-3366)
+      event_client.set<EV_closing_time>(sge_get_gmt64());
    } else if (subscription[type].flush) {
       DPRINTF("flushing event client\n");
       flush_events(event_client, subscription[type].flush_time);

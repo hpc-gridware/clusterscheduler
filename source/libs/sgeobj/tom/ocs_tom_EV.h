@@ -167,6 +167,14 @@ enum EV_Field {
     * The pointer can be specified during mirror/evc initialize.
     */
    EV_update_function_arg,
+   /**
+    * @brief closing time
+    *
+    * Timestamp (microseconds since epoch) when sge_qmaster set the event client to the closing state, 0 before.
+    * The shutdown grace period of an event client without connection is measured from it. Used in event
+    * master only.
+    */
+   EV_closing_time,
 };
 
 namespace ocs::tom {
@@ -205,6 +213,7 @@ namespace ocs::tom {
          {EV_state, "EV_state", FieldType::Uint32, Flag::None},
          {EV_update_function, "EV_update_function", FieldType::Ref, Flag::NoTransfer},
          {EV_update_function_arg, "EV_update_function_arg", FieldType::Ref, Flag::NoTransfer},
+         {EV_closing_time, "EV_closing_time", FieldType::Uint64, Flag::NoTransfer},
       };
 
       /** @brief The descriptor of the list library, derived from the field table */
