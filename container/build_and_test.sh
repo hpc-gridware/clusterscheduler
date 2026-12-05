@@ -7,6 +7,7 @@ DO_GCS=0
 DO_BUILD=1
 DO_BUILD_3RDPARTY=1
 DO_BUILD_DOC=0
+DO_CODE_CHECKS=1
 DO_TARGZ=0
 DO_UNITTEST=0
 DO_INSTALL=0
@@ -36,6 +37,7 @@ Usage()
    echo "   -gcs           build Cluster Scheduler with Gridware extensions"
    echo "   -pkg           create tar.gz packages"
    echo "   -no-3rdparty   do not build 3rdparty code"
+   echo "   -no-checks     do not run the code checks (ctest -R '^check_') after the build"
    exit $1
 }
 
@@ -60,6 +62,9 @@ ParseArgs()
             ;;
          -no-3rdparty)
             DO_BUILD_3RDPARTY=0
+            ;;
+         -no-checks)
+            DO_CODE_CHECKS=0
             ;;
           *)
             Usage 1
@@ -128,6 +133,17 @@ if [ $DO_BUILD -ne 0 ]; then
    if [ $? -ne 0 ]; then
       echo "make install failed" >&2
       exit 1
+   fi
+
+   # the checks of the source code itself (test/code_checks of both repositories, check_tom_api): cmake -P
+   # scripts, no cluster needed; --no-tests=error fails the job if renaming left no check_ test at all
+   if [ $DO_CODE_CHECKS -ne 0 ]; then
+      echo "Running code checks"
+      ctest -R '^check_' --no-tests=error --output-on-failure
+      if [ $? -ne 0 ]; then
+         echo "code checks failed" >&2
+         exit 1
+      fi
    fi
 fi
 

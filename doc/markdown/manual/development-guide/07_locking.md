@@ -64,8 +64,8 @@ Use the marker only when no guard fits, and say why.
 
 The check has run in enforce mode since the conversion was completed (CS-3261): every manual lock outside the
 allowlist and without a marker fails it, and so does an allowlist entry whose file no longer takes a lock by hand.
-Run it with `ctest -R check_raw_locks`. Without `-DENFORCE=ON` the script prints the count per directory
-instead of failing on it.
+Run it with `ctest -R check_raw_locks`; CI runs it with the other code checks after the build. Without
+`-DENFORCE=ON` the script prints the count per directory instead of failing on it.
 
 ### Debug builds
 
