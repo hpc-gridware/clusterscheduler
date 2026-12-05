@@ -29,6 +29,7 @@
 
 #include <cinttypes>
 
+#include "uti/ocs_ScopedLock.h"
 #include "uti/sge_time.h"
 #include "uti/sge_rmon_macros.h"
 
@@ -83,19 +84,20 @@ ocs::SessionManager::set_write_unique_id(const uint64_t session_id, const uint64
 
    Session s{};
    const uint64_t time = sge_get_gmt64();
-   pthread_mutex_lock(&mutex);
-   if (const auto it = session_map.find(session_id); it != session_map.end()) {
-      s = it->second;
-   }
-   s.write_unique_id = write_event_id;
+   {
+      ocs::uti::ScopedMutex guard("session_mutex", &mutex);
+      if (const auto it = session_map.find(session_id); it != session_map.end()) {
+         s = it->second;
+      }
+      s.write_unique_id = write_event_id;
 
-   // update the time when the session was accessed the last time
-   if (session_id != ocs::SessionManager::GDI_SESSION_NONE) {
-      s.write_time = time;
-   }
+      // update the time when the session was accessed the last time
+      if (session_id != ocs::SessionManager::GDI_SESSION_NONE) {
+         s.write_time = time;
+      }
 
-   session_map[session_id] = s;
-   pthread_mutex_unlock(&mutex);
+      session_map[session_id] = s;
+   }
 
 #if 0
    dump_all();
@@ -118,16 +120,16 @@ ocs::SessionManager::set_write_unique_id(const uint64_t session_id, const uint64
  */
 void
 ocs::SessionManager::set_process_unique_id(const uint64_t process_event_id) {
-   pthread_mutex_lock(&mutex);
+   ocs::uti::ScopedMutex guard("session_mutex", &mutex);
    ocs::SessionManager::process_unique_id = process_event_id;
-   pthread_mutex_unlock(&mutex);
 }
 
 /**
  * @brief Check if a sessions allows access for a reader
  *
  * @param session_id session ID
- * @return true if the session exists
+ * @return true if all write events of the session have been processed, also for an unknown session or
+ *         GDI_SESSION_NONE; false if write events of the session are still pending
  */
 bool
 ocs::SessionManager::is_uptodate(const uint64_t session_id) {
@@ -135,7 +137,7 @@ ocs::SessionManager::is_uptodate(const uint64_t session_id) {
       return true;
    }
 
-   pthread_mutex_lock(&mutex);
+   ocs::uti::ScopedMutex guard("session_mutex", &mutex);
    bool ret;
    if (const auto it = session_map.find(session_id); it != session_map.end()) {
       // all write events have been processed (==) => true
@@ -148,7 +150,6 @@ ocs::SessionManager::is_uptodate(const uint64_t session_id) {
       // otherwise the session would exit => session is up-to-date
       ret = true;
    }
-   pthread_mutex_unlock(&mutex);
    return ret;
 }
 
@@ -160,7 +161,7 @@ ocs::SessionManager::remove_unused() {
    const uint64_t time = sge_get_gmt64();
    const uint64_t time_threshold = time - 15 * 60 * 1000000;
 
-   pthread_mutex_lock(&mutex);
+   ocs::uti::ScopedMutex guard("session_mutex", &mutex);
    for (auto it = session_map.begin(); it != session_map.end(); ) {
 
       // delete sessions that have a write time (== all expect for ocs::SessionManager::GDI_SESSION_NONE)
@@ -171,7 +172,6 @@ ocs::SessionManager::remove_unused() {
          ++it;
       }
    }
-   pthread_mutex_unlock(&mutex);
 }
 
 /**
@@ -193,12 +193,13 @@ ocs::SessionManager::session_cleanup_handler(te_event_t anEvent, monitoring_t *m
 void
 ocs::SessionManager::dump_all() {
    DENTER(TOP_LAYER);
-   pthread_mutex_lock(&mutex);
-   for (auto & [session_id, session] : session_map) {
-      DPRINTF("session %20lu: write_time=%16lu, write_unique_id=%lu, process_unique_id=%lu\n",
-              session_id, session.write_time, session.write_unique_id, process_unique_id);
+   {
+      ocs::uti::ScopedMutex guard("session_mutex", &mutex);
+      for (auto & [session_id, session] : session_map) {
+         DPRINTF("session %20lu: write_time=%16lu, write_unique_id=%lu, process_unique_id=%lu\n",
+                 session_id, session.write_time, session.write_unique_id, process_unique_id);
+      }
    }
-   pthread_mutex_unlock(&mutex);
    DRETURN_VOID;
 }
 

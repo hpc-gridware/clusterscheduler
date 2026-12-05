@@ -264,9 +264,9 @@ bool
 ocs::MirrorDataStore::lock() {
    // acquire lock. first try to get the lock. Only if we have to wait to long we will enforce to get the lock
    if (do_try_lock) {
-      return SGE_TRY_LOCK(lock_type, LOCK_WRITE);
+      return SGE_TRY_LOCK(lock_type, LOCK_WRITE); // OCS_RAW_LOCK: the primitive under MirrorDataStore::Lock
    } else {
-      SGE_LOCK(lock_type, LOCK_WRITE);
+      SGE_LOCK(lock_type, LOCK_WRITE); // OCS_RAW_LOCK: the primitive under MirrorDataStore::Lock
       return true;
    }
 }
