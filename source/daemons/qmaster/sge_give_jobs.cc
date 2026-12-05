@@ -749,6 +749,30 @@ sge_job_resend_event_handler_sim_job_runtime(const uint64_t now, const ocs::tom:
    DRETURN(runtime);
 }
 
+/**
+ * @brief Remove an array task whose delivery the resend handler gives up, as a job delete does (CS-3362)
+ *
+ * The task goes through sge_commit_job() like a task deleted while it was being delivered: its granted
+ * resources are released, the job finish event is sent, the owner's job count is lowered once the job has no
+ * tasks left, and the task, or the job with its last task, is removed from the spool with the delete event.
+ * Removing it from the master job list by hand skipped all of this.
+ *
+ * @param jep the job; may be freed afterwards
+ * @param jatep the array task; freed afterwards unless finished jobs are retained
+ * @param monitor for monitoring qmaster threads
+ */
+static void
+ocs_job_resend_give_up(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Element<ocs::tom::JAT> jatep,
+                       monitoring_t *monitor) {
+   DENTER(TOP_LAYER);
+   const uint32_t jobid = jep.get<JB_job_number>();
+   const uint32_t jataskid = jatep.get<JAT_task_number>();
+   sge_commit_job(jep, jatep, nullptr, COMMIT_ST_FINISHED_FAILED_EE, COMMIT_DEFAULT | COMMIT_NEVER_RAN, monitor,
+                  ocs::SessionManager::GDI_SESSION_NONE);
+   cancel_job_resend(jobid, jataskid);
+   DRETURN_VOID;
+}
+
 /** @brief Redeliver a job whose execution host never confirmed it
  *
  * The handler for #TYPE_JOB_RESEND_EVENT.
@@ -813,15 +837,7 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
 
       if (!ep || !(qnm = ep.get<JG_qname>()) || !(hnm = ep.get<JG_qhostname>())) {
          ERROR(MSG_JOB_UNKNOWNGDIL4TJ_UU, jobid, jataskid);
-         job_suc_pre_remove(jep, true, ocs::SessionManager::GDI_SESSION_NONE);
-         job_suc_pre_ad_remove(jep, true, ocs::SessionManager::GDI_SESSION_NONE);
-         // CS-3216: a job leaving the job list must not keep its category alive
-         ocs::CategoryQmaster::detach_job_if_categorized(jep, true, ocs::SessionManager::GDI_SESSION_NONE);
-         master_job_list.erase<JB_job_number>(jobid);
-         // the master job list is freed when its last job goes, as the free erase() did
-         if (master_job_list.empty()) {
-            ocs::DataStore::replace_master_list<SGE_TYPE_JOB>(nullptr);
-         }
+         ocs_job_resend_give_up(jep, jatep, monitor);
          global_lock.unlock();
          DRETURN_VOID;
       }
@@ -830,9 +846,7 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
 
       if (!mqep) {
          ERROR(MSG_JOB_NOQUEUE4TJ_SUU, qnm, jobid, jataskid);
-         // a list that becomes empty is freed and the field set to nullptr; the free erase() on a copy of the
-         // list pointer left a dangling pointer in JB_ja_tasks then
-         jep.erase_in<JB_ja_tasks, JAT_task_number>(jataskid);
+         ocs_job_resend_give_up(jep, jatep, monitor);
          global_lock.unlock();
          DRETURN_VOID;
       }
@@ -840,9 +854,7 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
       if (!(hnm = mqep.get<QU_qhostname>()) ||
           !(hep = ocs::tom::Element<ocs::tom::EH>(host_list_locate(master_ehost_list, hnm)))) {
          ERROR(MSG_JOB_NOHOST4TJ_SUU, hnm, jobid, jataskid);
-         // a list that becomes empty is freed and the field set to nullptr; the free erase() on a copy of the
-         // list pointer left a dangling pointer in JB_ja_tasks then
-         jep.erase_in<JB_ja_tasks, JAT_task_number>(jataskid);
+         ocs_job_resend_give_up(jep, jatep, monitor);
          global_lock.unlock();
          DRETURN_VOID;
       }
@@ -1689,6 +1701,7 @@ release_successor_tasks_ad(const ocs::tom::ConstElement<ocs::tom::JB> jep, const
  * identifier list. Undebits the consumables of hosts, queue instances,
  * resource quota sets or the advance reservation and the slots of the
  * parallel environment, and forgets the grant.
+ * A host or queue instance that no longer exists is skipped.
  *
  * @param job the job
  * @param ja_task the array task
@@ -1773,8 +1786,9 @@ sge_clear_granted_resources(const ocs::tom::Element<ocs::tom::JB> job, const ocs
                answer_list_output(&answer_list);
             }
             const ocs::tom::Element<ocs::tom::EH> host(host_list_locate(master_exechost_list, queue_hostname));
-            if (debit_host_consumable(job, ja_task, granted_resources_list, pe, host, master_centry_list, -tmp_slot, master_task,
-                                      do_per_host_booking, nullptr) > 0) {
+            // a host that is gone has nothing to undebit; reading its name would throw (CS-3362)
+            if (host && debit_host_consumable(job, ja_task, granted_resources_list, pe, host, master_centry_list,
+                                              -tmp_slot, master_task, do_per_host_booking, nullptr) > 0) {
                /* this info is not spooled */
                sge_add_event(0, sgeE_EXECHOST_MOD, 0, 0, queue_hostname, nullptr, nullptr, host, gdi_session);
                ocs::ReportingFileWriter::create_host_consumable_records(&answer_list, host, job, now);
