@@ -2059,26 +2059,26 @@ int japi_synchronize(const char *job_ids[], signed long timeout, bool dispose, d
    }
 
    /* ensure japi_init() was called */
-   JAPI_LOCK_SESSION();
-   if (japi_session != JAPI_SESSION_ACTIVE) {
-      JAPI_UNLOCK_SESSION();
-      japi_standard_error(DRMAA_ERRNO_NO_ACTIVE_SESSION, diag);
-      DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
+   {
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
+      if (japi_session != JAPI_SESSION_ACTIVE) {
+         session_lock.unlock();
+         japi_standard_error(DRMAA_ERRNO_NO_ACTIVE_SESSION, diag);
+         DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
+      }
+
+      ocs::uti::ScopedMutex ec_state_lock("japi_ec_state_mutex", &japi_ec_state_mutex);
+      if (japi_ec_state != JAPI_EC_UP) {
+         ec_state_lock.unlock();
+         session_lock.unlock();
+         sge_dstring_copy_string(diag, MSG_JAPI_NO_EVENT_CLIENT);
+         DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
+      }
+      ec_state_lock.unlock();
+
+      /* ensure job list still is consistent when we wait jobs later on */
+      japi_inc_threads(__func__);
    }
-
-   JAPI_LOCK_EC_STATE();
-   if (japi_ec_state != JAPI_EC_UP) {
-      JAPI_UNLOCK_EC_STATE();
-      JAPI_UNLOCK_SESSION();
-      sge_dstring_copy_string(diag, MSG_JAPI_NO_EVENT_CLIENT);
-      DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
-   }
-   JAPI_UNLOCK_EC_STATE();
-
-   /* ensure job list still is consistent when we wait jobs later on */
-   japi_inc_threads(__func__);
-
-   JAPI_UNLOCK_SESSION();
 
    /* per thread initialization */
    if (japi_init_mt(diag)!=DRMAA_ERRNO_SUCCESS) {
@@ -2105,7 +2105,7 @@ int japi_synchronize(const char *job_ids[], signed long timeout, bool dispose, d
       }
    }
 
-   JAPI_LOCK_JOB_LIST();
+   ocs::uti::ScopedMutex job_list_lock("Master_japi_job_list_mutex", &Master_japi_job_list_mutex);
 
    /* If we're synchronizing against all jobs, make a new job id list from the
     * running jobs in the master job list. */
@@ -2169,36 +2169,36 @@ int japi_synchronize(const char *job_ids[], signed long timeout, bool dispose, d
       /* must return DRMAA_ERRNO_DRM_COMMUNICATION_FAILURE when event client
          thread was shutdown during japi_wait() use japi_session */
       /* has japi_exit() been called meanwhile ? */
-      JAPI_LOCK_SESSION();
-      if (japi_session != JAPI_SESSION_ACTIVE) {
-         JAPI_UNLOCK_SESSION();
-         JAPI_UNLOCK_JOB_LIST();
-         japi_dec_threads(__func__);
-         japi_standard_error(DRMAA_ERRNO_EXIT_TIMEOUT, diag);
+      {
+         ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
+         if (japi_session != JAPI_SESSION_ACTIVE) {
+            session_lock.unlock();
+            job_list_lock.unlock();
+            japi_dec_threads(__func__);
+            japi_standard_error(DRMAA_ERRNO_EXIT_TIMEOUT, diag);
 
-         /* If we created a new job list, we have to free it. sync_job_id_array points into it and is
-          * released on return. */
-         if (sync_all) {
-            sync_list.reset();
+            /* If we created a new job list, we have to free it. sync_job_id_array points into it and is
+             * released on return. */
+            if (sync_all) {
+               sync_list.reset();
+            }
+
+            DRETURN(DRMAA_ERRNO_EXIT_TIMEOUT);
          }
-
-         DRETURN(DRMAA_ERRNO_EXIT_TIMEOUT);
       }
-      JAPI_UNLOCK_SESSION();
 
       if (timeout != DRMAA_TIMEOUT_WAIT_FOREVER) {
-         if (ocs::uti::condition_timedwait(&Master_japi_job_list_finished_cv,
-                  &Master_japi_job_list_mutex, timeout) == ETIMEDOUT) {
+         if (ocs::uti::cond_timedwait(&Master_japi_job_list_finished_cv, job_list_lock, timeout) == ETIMEDOUT) {
             DPRINTF("got a timeout while waiting for job(s) to finish\n");
             wait_result = JAPI_WAIT_TIMEOUT;
             break;
          }
       } else {
-         pthread_cond_wait(&Master_japi_job_list_finished_cv, &Master_japi_job_list_mutex);
+         ocs::uti::cond_wait(&Master_japi_job_list_finished_cv, job_list_lock);
       }
    }
 
-   JAPI_UNLOCK_JOB_LIST();
+   job_list_lock.unlock();
 
    if (wait_result == JAPI_WAIT_TIMEOUT)
       drmaa_errno = DRMAA_ERRNO_EXIT_TIMEOUT;
@@ -2357,26 +2357,26 @@ int japi_wait(const char *job_id, dstring *waited_job, int *stat,
    }
 
    /* ensure japi_init() was called */
-   JAPI_LOCK_SESSION();
-   if (japi_session != JAPI_SESSION_ACTIVE) {
-      JAPI_UNLOCK_SESSION();
-      japi_standard_error(DRMAA_ERRNO_NO_ACTIVE_SESSION, diag);
-      DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
+   {
+      ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
+      if (japi_session != JAPI_SESSION_ACTIVE) {
+         session_lock.unlock();
+         japi_standard_error(DRMAA_ERRNO_NO_ACTIVE_SESSION, diag);
+         DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
+      }
+
+      ocs::uti::ScopedMutex ec_state_lock("japi_ec_state_mutex", &japi_ec_state_mutex);
+      if (japi_ec_state != JAPI_EC_UP) {
+         ec_state_lock.unlock();
+         session_lock.unlock();
+         sge_dstring_copy_string(diag, MSG_JAPI_NO_EVENT_CLIENT);
+         DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
+      }
+      ec_state_lock.unlock();
+
+      /* ensure job list still is consistent when we wait jobs later on */
+      japi_inc_threads(__func__);
    }
-
-   JAPI_LOCK_EC_STATE();
-   if (japi_ec_state != JAPI_EC_UP) {
-      JAPI_UNLOCK_EC_STATE();
-      JAPI_UNLOCK_SESSION();
-      sge_dstring_copy_string(diag, MSG_JAPI_NO_EVENT_CLIENT);
-      DRETURN(DRMAA_ERRNO_NO_ACTIVE_SESSION);
-   }
-   JAPI_UNLOCK_EC_STATE();
-
-   /* ensure job list still is consistent when we wait jobs later on */
-   japi_inc_threads(__func__);
-
-   JAPI_UNLOCK_SESSION();
 
    /* per thread initialization */
    if (japi_init_mt(diag)!=DRMAA_ERRNO_SUCCESS) {
@@ -2402,7 +2402,7 @@ int japi_wait(const char *job_id, dstring *waited_job, int *stat,
    {
       ocs::tom::ListPtr<ocs::tom::UA> rusagep;
 
-      JAPI_LOCK_JOB_LIST();
+      ocs::uti::ScopedMutex job_list_lock("Master_japi_job_list_mutex", &Master_japi_job_list_mutex);
 
       while ((wait_result = japi_wait_retry(ocs::tom::List<ocs::tom::JJ>(Master_japi_job_list), wait4any, jobid,
                                           taskid, is_array_task, event_mask, &waited_jobid,
@@ -2411,41 +2411,42 @@ int japi_wait(const char *job_id, dstring *waited_job, int *stat,
 
          ocs::tom::ConstElement<ocs::tom::AN> aep;
          /* has japi_exit() been called meanwhile ? */
-         JAPI_LOCK_SESSION();
-         if (japi_session != JAPI_SESSION_ACTIVE) {
-            JAPI_UNLOCK_SESSION();
-            JAPI_UNLOCK_JOB_LIST();
-            japi_dec_threads(__func__);
-            japi_standard_error(DRMAA_ERRNO_EXIT_TIMEOUT, diag);
-            DRETURN(DRMAA_ERRNO_EXIT_TIMEOUT); /* could also return something else here */
+         {
+            ocs::uti::ScopedMutex session_lock("SESSION", &japi_session_mutex);
+            if (japi_session != JAPI_SESSION_ACTIVE) {
+               session_lock.unlock();
+               job_list_lock.unlock();
+               japi_dec_threads(__func__);
+               japi_standard_error(DRMAA_ERRNO_EXIT_TIMEOUT, diag);
+               DRETURN(DRMAA_ERRNO_EXIT_TIMEOUT); /* could also return something else here */
+            }
          }
-         JAPI_UNLOCK_SESSION();
 
-         JAPI_LOCK_EC_ALP(japi_ec_alp_struct);
-         aep = (*japi_ec_alp())->front();
-         /* return error context from event client thread if there is such */
-         if (aep != nullptr) {
-            sge_dstring_clear(diag);
-            answer_to_dstring(aep, diag);
-            evc_killed = true;
-            JAPI_UNLOCK_EC_ALP(japi_ec_alp_struct);
-            break;
+         {
+            // break leaves the scope, which releases the answer list lock where the old code unlocked it
+            ocs::uti::ScopedMutex ec_alp_lock("EC_ALP", &japi_ec_alp_struct.mutex);
+            aep = (*japi_ec_alp())->front();
+            /* return error context from event client thread if there is such */
+            if (aep != nullptr) {
+               sge_dstring_clear(diag);
+               answer_to_dstring(aep, diag);
+               evc_killed = true;
+               break;
+            }
          }
-         JAPI_UNLOCK_EC_ALP(japi_ec_alp_struct);
 
          if (timeout != DRMAA_TIMEOUT_WAIT_FOREVER) {
-            if (ocs::uti::condition_timedwait(&Master_japi_job_list_finished_cv,
-                     &Master_japi_job_list_mutex, timeout) == ETIMEDOUT) {
+            if (ocs::uti::cond_timedwait(&Master_japi_job_list_finished_cv, job_list_lock, timeout) == ETIMEDOUT) {
                DPRINTF("got a timeout while waiting for job(s) to finish\n");
                wait_result = JAPI_WAIT_TIMEOUT;
                break;
             }
          } else {
-            pthread_cond_wait(&Master_japi_job_list_finished_cv, &Master_japi_job_list_mutex);
+            ocs::uti::cond_wait(&Master_japi_job_list_finished_cv, job_list_lock);
          }
       } /* while */
 
-      JAPI_UNLOCK_JOB_LIST();
+      job_list_lock.unlock();
 
       /* Build a drmaa_attr_values_t from the rusage list */
       if ((event_mask & JAPI_JOB_FINISH) && (rusage != nullptr)) {
