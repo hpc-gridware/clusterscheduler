@@ -25,9 +25,67 @@
 
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <ostream>
 
 namespace ocs {
+   /**
+    * @brief Append text with the characters XML reserves replaced by their entities
+    *
+    * Runs without a reserved character are appended in one piece.
+    *
+    * @tparam Sink a type with `append(std::string_view)`, e.g. `std::string` or `ocs::OutputBuffer`
+    * @param text the text to escape
+    * @param[out] sink receives the escaped text
+    * @return none
+    */
+   template<typename Sink>
+   void xml_escape_to(const std::string_view text, Sink &sink) {
+      std::size_t start = 0;
+      for (std::size_t i = 0; i < text.size(); i++) {
+         std::string_view entity;
+         switch (text[i]) {
+            case '<':
+               entity = "&lt;";
+               break;
+            case '>':
+               entity = "&gt;";
+               break;
+            case '&':
+               entity = "&amp;";
+               break;
+            case '\'':
+               entity = "&apos;";
+               break;
+            case '\"':
+               entity = "&quot;";
+               break;
+            default:
+               continue;
+         }
+         sink.append(text.substr(start, i - start));
+         sink.append(entity);
+         start = i + 1;
+      }
+      sink.append(text.substr(start));
+   }
+
+   /**
+    * @brief Return text with the characters XML reserves replaced by their entities
+    *
+    * Gives what streaming an EscapedString of @p text writes.
+    *
+    * @param text the text to escape; nullptr gives the empty string
+    * @return the escaped text
+    */
+   inline std::string xml_escaped(const char *text) {
+      std::string escaped;
+      if (text != nullptr) {
+         xml_escape_to(text, escaped);
+      }
+      return escaped;
+   }
+
    /**
     * @brief A string wrapper that XML-escapes itself when streamed
     *

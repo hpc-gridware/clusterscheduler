@@ -47,7 +47,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ostream>
-#include <sstream>
+#include <string>
 
 #include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
@@ -55,6 +55,7 @@
 #include "uti/sge_time.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_OutputBuffer.h"
 
 #include "tom/ocs_Types.h"
 
@@ -69,13 +70,13 @@
 #include "sgeobj/tom/ocs_tom_XMLS.h"
 #include "sgeobj/tom/ocs_tom_XMLH.h"
 
-static void lWriteElemXML_(ocs::tom::ConstRawElement ep, int nesting_level, std::ostream &os);
+static void lWriteElemXML_(ocs::tom::ConstRawElement ep, int nesting_level, ocs::OutputBuffer &out);
 
-static void lWriteListXML_(ocs::tom::ConstRawList lp, int nesting_level, std::ostream &os);
+static void lWriteListXML_(ocs::tom::ConstRawList lp, int nesting_level, ocs::OutputBuffer &out);
 
 static bool lAttributesToString_(ocs::tom::ConstList<ocs::tom::XMLA> attr_list, dstring *attr);
 
-static void lWriteXMLHead_(ocs::tom::ConstElement<ocs::tom::XMLH> ep, int nesting_level, std::ostream &os);
+static void lWriteXMLHead_(ocs::tom::ConstElement<ocs::tom::XMLH> ep, int nesting_level, ocs::OutputBuffer &out);
 
 static ocs::tom::Element<ocs::tom::XMLE> append_Attr_S(ocs::tom::List<ocs::tom::XMLE> attributeList, const char *name,
                                                        const char *value);
@@ -195,11 +196,11 @@ void xml_addAttribute(const ocs::tom::Element<ocs::tom::XMLE> xml_elem, const ch
  *
  * @param lp the list, of any type; an empty handle writes nothing
  * @param nesting_level current nesting level
- * @param[out] os the stream to write to
+ * @param[out] out the buffer to append to
  *
  * @note MT-NOTE: is thread safe, works only on the objects which are passed in
  */
-static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_level, std::ostream &os) {
+static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_level, ocs::OutputBuffer &out) {
    DENTER(TOM_LAYER);
    char indent[128];
    int i;
@@ -214,8 +215,9 @@ static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_le
 
    {
       int max = nesting_level * 2;
-      if (max > 128)
-      max = 128;
+      // one byte stays for the terminating NUL
+      if (max > 127)
+      max = 127;
       for (i = 0; i < max; i++)
          indent[i] = ' ';
       indent[i] = '\0';
@@ -238,16 +240,16 @@ static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_le
          // an element to be printed holds the name and the value of its tag
          const ocs::tom::ConstElement<ocs::tom::XMLA> elem = xml_elem.get_as<XMLE_Element, ocs::tom::XMLA>();
          if (elem.get<XMLA_Value>() != nullptr){
-            os << indent << "<" << elem.get<XMLA_Name>() << (is_attr ? sge_dstring_get_string(&attr) : "")
-               << ">";
-            os << elem.get<XMLA_Value>();
-            lWriteListXML_(xml_elem.get<XMLE_List>(), nesting_level + 1, os);
-            os << "</" << elem.get<XMLA_Name>() << ">\n";
+            out.append(indent).append('<').append(elem.get<XMLA_Name>())
+               .append(is_attr ? sge_dstring_get_string(&attr) : "").append('>');
+            out.append(elem.get<XMLA_Value>());
+            lWriteListXML_(xml_elem.get<XMLE_List>(), nesting_level + 1, out);
+            out.append("</").append(elem.get<XMLA_Name>()).append(">\n");
          } else {
-            os << indent << "<" << elem.get<XMLA_Name>() << (is_attr ? sge_dstring_get_string(&attr) : "")
-               << ">\n";
-            lWriteListXML_(xml_elem.get<XMLE_List>(), nesting_level + 1, os);
-            os << indent << "</" << elem.get<XMLA_Name>() << ">\n";
+            out.append(indent).append('<').append(elem.get<XMLA_Name>())
+               .append(is_attr ? sge_dstring_get_string(&attr) : "").append(">\n");
+            lWriteListXML_(xml_elem.get<XMLE_List>(), nesting_level + 1, out);
+            out.append(indent).append("</").append(elem.get<XMLA_Name>()).append(">\n");
          }
       }
       else {
@@ -256,9 +258,10 @@ static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_le
          if (listName == nullptr || strcmp(listName, "No list name specified") == 0 || strcmp(listName, "") == 0){
             listName = "element";
          }
-         os << indent << "<" << listName << (is_attr ? sge_dstring_get_string(&attr) : "") << ">\n";
-         lWriteElemXML_(ep, nesting_level + 1, os);
-         os << indent << "</" << listName << ">\n";
+         out.append(indent).append('<').append(listName).append(is_attr ? sge_dstring_get_string(&attr) : "")
+            .append(">\n");
+         lWriteElemXML_(ep, nesting_level + 1, out);
+         out.append(indent).append("</").append(listName).append(">\n");
       }
    }
    sge_dstring_free(&attr);
@@ -266,18 +269,36 @@ static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_le
 }
 
 /**
- * @brief Write a element to file stream
+ * @brief Append an element in XML format to an output buffer
  *
- * Write a element to file stream in XML format
+ * @param ep the element, of any type; an empty handle writes nothing
+ * @param[out] out buffer to append to
+ * @return none
+ *
+ * @note MT-NOTE: is thread safe, works only on the objects which are passed in
+ */
+void lWriteElemXMLTo(const ocs::tom::ConstRawElement ep, ocs::OutputBuffer &out) {
+   DENTER(TOM_LAYER);
+   lWriteElemXML_(ep, 0, out);
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Write an element in XML format to a stream
+ *
+ * The document is rendered into a buffer first and written with one insertion.
  *
  * @param ep the element, of any type; an empty handle writes nothing
  * @param[out] os stream to write to
+ * @return none
  *
  * @note MT-NOTE: is thread safe, works only on the objects which are passed in
  */
 void lWriteElemXMLTo(const ocs::tom::ConstRawElement ep, std::ostream &os) {
    DENTER(TOM_LAYER);
-   lWriteElemXML_(ep, 0, os);
+   ocs::OutputBuffer out;
+   lWriteElemXML_(ep, 0, out);
+   os << out.view();
    DRETURN_VOID;
 }
 /**
@@ -290,9 +311,9 @@ void lWriteElemXMLTo(const ocs::tom::ConstRawElement ep, std::ostream &os) {
  */
 void lWriteElemXMLTo(const ocs::tom::ConstRawElement ep, FILE *fp) {
    DENTER(TOM_LAYER);
-   std::ostringstream os;
-   lWriteElemXML_(ep, 0, os);
-   fprintf(fp, "%s", os.str().c_str());
+   ocs::OutputBuffer out;
+   lWriteElemXML_(ep, 0, out);
+   fprintf(fp, "%s", out.view().data());
    DRETURN_VOID;
 }
 
@@ -308,17 +329,17 @@ void lWriteElemXMLTo(const ocs::tom::ConstRawElement ep, FILE *fp) {
  * @param attr_name the field's name, the tag the value is written in
  * @param nesting_level indentation depth of the element
  * @param space the indentation of the element's fields, @p nesting_level times two blanks
- * @param os the stream to write to
+ * @param out the buffer to append to
  */
 static void ocs_xml_write_field_value(const ocs::tom::ConstRawElement ep, const int nm,
                                       const ocs::tom::FieldType type, const char *attr_name,
-                                      const int nesting_level, const char *space, std::ostream &os) {
+                                      const int nesting_level, const char *space, ocs::OutputBuffer &out) {
    switch (type) {
       case ocs::tom::FieldType::Int32:
-         os << ep.get<std::int32_t>(nm);
+         out.format("{}", ep.get<std::int32_t>(nm));
          break;
       case ocs::tom::FieldType::Uint32:
-         os << ep.get<std::uint32_t>(nm);
+         out.format("{}", ep.get<std::uint32_t>(nm));
          break;
       case ocs::tom::FieldType::Uint64: {
          const auto value = ep.get<std::uint64_t>(nm);
@@ -327,55 +348,56 @@ static void ocs_xml_write_field_value(const ocs::tom::ConstRawElement ep, const 
          if (strstr(attr_name, "time") != nullptr) {
             static bool compat = sge_getenv("SGE_QSTAT_SGE_COMPATIBILITY") != nullptr;
             if (compat) {
-               os << (value / 1000000);
+               out.format("{}", value / 1000000);
             } else {
                if (value == 0) {
-                  os << "0";
+                  out.append('0');
                } else {
                   DSTRING_STATIC(dstr, 128);
-                  os << sge_ctime64_xml(value, &dstr);
+                  out.append(sge_ctime64_xml(value, &dstr));
                }
             }
          } else {
-            os << value;
+            out.format("{}", value);
          }
       } break;
       case ocs::tom::FieldType::String: {
          dstring string = DSTRING_INIT;
          if (escape_string(ep.get<const char *>(nm), &string)) {
-            os << sge_dstring_get_string(&string);
+            out.append(sge_dstring_get_string(&string));
             sge_dstring_free(&string);
          }
       } break;
       case ocs::tom::FieldType::Host: {
          dstring string = DSTRING_INIT;
          if (escape_string(ep.get<ocs::tom::Host>(nm).c_str(), &string)) {
-            os << sge_dstring_get_string(&string);
+            out.append(sge_dstring_get_string(&string));
             sge_dstring_free(&string);
          }
       } break;
       case ocs::tom::FieldType::List:
          if (const auto tlp = ep.get<ocs::tom::ConstRawList>(nm)) {
-            os << "\n";
-            lWriteListXML_(tlp, nesting_level + 1, os);
-            os << space;
+            out.append('\n');
+            lWriteListXML_(tlp, nesting_level + 1, out);
+            out.append(space);
          }
          break;
       case ocs::tom::FieldType::Object:
          if (const auto tep = ep.get<ocs::tom::ConstRawElement>(nm)) {
-            os << "\n";
-            lWriteElemXML_(tep, nesting_level, os);
-            os << space;
+            out.append('\n');
+            lWriteElemXML_(tep, nesting_level, out);
+            out.append(space);
          }
          break;
       case ocs::tom::FieldType::Double:
-         os << ep.get<double>(nm);
+         // what operator<< printed: six significant digits, %g style
+         out.format("{:g}", ep.get<double>(nm));
          break;
       case ocs::tom::FieldType::Int64:
-         os << ep.get<std::int64_t>(nm);
+         out.format("{}", ep.get<std::int64_t>(nm));
          break;
       case ocs::tom::FieldType::Bool:
-         os << (ep.get<bool>(nm) ? "true" : "false");
+         out.append(ep.get<bool>(nm) ? "true" : "false");
          break;
       case ocs::tom::FieldType::Ref:
          /* cannot be printed */
@@ -395,9 +417,9 @@ static void ocs_xml_write_field_value(const ocs::tom::ConstRawElement ep, const 
  *
  * @param ep the element, of any type; an empty handle writes nothing
  * @param nesting_level indentation depth
- * @param os the stream to write to
+ * @param out the buffer to append to
  */
-static void lWriteElemXML_(const ocs::tom::ConstRawElement ep, const int nesting_level, std::ostream &os) {
+static void lWriteElemXML_(const ocs::tom::ConstRawElement ep, const int nesting_level, ocs::OutputBuffer &out) {
    DENTER(TOM_LAYER);
 
    int i;
@@ -408,8 +430,9 @@ static void lWriteElemXML_(const ocs::tom::ConstRawElement ep, const int nesting
       DRETURN_VOID;
    }
 
-   if (max > 128) {
-      max = 128;
+   // one byte stays for the terminating NUL
+   if (max > 127) {
+      max = 127;
    }
 
    for (i = 0; i < max; i++) {
@@ -419,7 +442,7 @@ static void lWriteElemXML_(const ocs::tom::ConstRawElement ep, const int nesting
 
    // ep is of any type; an element holding the fields of an XML head or element is written as such
    if (ocs::tom::has<XMLH_Version>(ep.raw())) {
-      lWriteXMLHead_(ocs::tom::ConstElement<ocs::tom::XMLH>(ep.raw()), nesting_level, os);
+      lWriteXMLHead_(ocs::tom::ConstElement<ocs::tom::XMLH>(ep.raw()), nesting_level, out);
    } else if (ocs::tom::has<XMLE_Attribute>(ep.raw())) {
       const ocs::tom::ConstElement<ocs::tom::XMLE> xml_elem(ep.raw());
       if (xml_elem.get<XMLE_Print>()) {
@@ -428,15 +451,16 @@ static void lWriteElemXML_(const ocs::tom::ConstRawElement ep, const int nesting
          const ocs::tom::ConstElement<ocs::tom::XMLA> elem = xml_elem.get_as<XMLE_Element, ocs::tom::XMLA>();
          const bool is_attr = lAttributesToString_(xml_elem.get<XMLE_Attribute>(), &attr);
 
-         os << space << "<" << elem.get<XMLA_Name>() << (is_attr ? sge_dstring_get_string(&attr) : "") << ">";
-         os << elem.get<XMLA_Value>();
-         lWriteListXML_(xml_elem.get<XMLE_List>(), nesting_level + 1, os);
-         os << "</" << elem.get<XMLA_Name>() << ">\n";
+         out.append(space).append('<').append(elem.get<XMLA_Name>())
+            .append(is_attr ? sge_dstring_get_string(&attr) : "").append('>');
+         out.append(elem.get<XMLA_Value>());
+         lWriteListXML_(xml_elem.get<XMLE_List>(), nesting_level + 1, out);
+         out.append("</").append(elem.get<XMLA_Name>()).append(">\n");
 
          sge_dstring_free(&attr);
       } else{
-         lWriteElemXML_(xml_elem.get<XMLE_Element>(), nesting_level, os);
-         lWriteListXML_(xml_elem.get<XMLE_List>(), nesting_level, os);
+         lWriteElemXML_(xml_elem.get<XMLE_Element>(), nesting_level, out);
+         lWriteListXML_(xml_elem.get<XMLE_List>(), nesting_level, out);
       }
    } else {
       const ocs::tom::FieldDescr *descr = ep.descr();
@@ -453,9 +477,9 @@ static void lWriteElemXML_(const ocs::tom::ConstRawElement ep, const int nesting
 
          // a name of the model is a constant, so it outlives the nested writes below
          const char *attr_name = ocs::tom::field_name(nm);
-         os << space << "<" << attr_name << ">";
-         ocs_xml_write_field_value(ep, nm, type, attr_name, nesting_level, space, os);
-         os << "</" << attr_name << ">\n";
+         out.append(space).append('<').append(attr_name).append('>');
+         ocs_xml_write_field_value(ep, nm, type, attr_name, nesting_level, space, out);
+         out.append("</").append(attr_name).append(">\n");
       }
    }
    DRETURN_VOID;
@@ -583,10 +607,10 @@ static bool lAttributesToString_(const ocs::tom::ConstList<ocs::tom::XMLA> attr_
  *
  * @param ep the document head; an empty handle writes nothing
  * @param nesting_level indentation depth of the nested elements, less one
- * @param os the stream to write to
+ * @param out the buffer to append to
  */
 static void lWriteXMLHead_(const ocs::tom::ConstElement<ocs::tom::XMLH> ep, const int nesting_level,
-                           std::ostream &os) {
+                           ocs::OutputBuffer &out) {
    DENTER(TOM_LAYER);
 
    if (!ep){
@@ -596,17 +620,17 @@ static void lWriteXMLHead_(const ocs::tom::ConstElement<ocs::tom::XMLH> ep, cons
    dstring attr = DSTRING_INIT;
    const bool is_attr = lAttributesToString_(ep.get<XMLH_Attribute>(), &attr);
 
-   os << ep.get<XMLH_Version>() << "\n";
+   out.append(ep.get<XMLH_Version>()).append('\n');
 
    for (const auto elem : ep.get<XMLH_Stylesheet>()) {
-      os << "<xsl:stylesheet " << elem.get<XMLS_Name>() << "=\"" << elem.get<XMLS_Value>()
-         << "\" version=\"" << elem.get<XMLS_Version>() << "\">\n";
+      out.append("<xsl:stylesheet ").append(elem.get<XMLS_Name>()).append("=\"").append(elem.get<XMLS_Value>())
+         .append("\" version=\"").append(elem.get<XMLS_Version>()).append("\">\n");
    }
 
    const char *name = ep.get<XMLH_Name>();
-   os << "<" << name << " " << (is_attr ? sge_dstring_get_string(&attr) : "") << ">\n";
-   lWriteListXML_(ep.get<XMLH_Element>(), nesting_level +1, os);
-   os << "</" << name << ">\n";
+   out.append('<').append(name).append(' ').append(is_attr ? sge_dstring_get_string(&attr) : "").append(">\n");
+   lWriteListXML_(ep.get<XMLH_Element>(), nesting_level +1, out);
+   out.append("</").append(name).append(">\n");
 
    sge_dstring_free(&attr);
    DRETURN_VOID;
@@ -655,10 +679,9 @@ bool escape_string(const char *string, dstring *target){
       DRETURN(false);
    }
 
-   // we use a ostringstream to add the given string
-   std::ostringstream oss;
-   oss << ocs::EscapedString(string);
-   sge_dstring_append(target, oss.str().c_str());
+   std::string escaped;
+   ocs::xml_escape_to(string, escaped);
+   sge_dstring_append(target, escaped.c_str());
    DRETURN(true);
 }
 

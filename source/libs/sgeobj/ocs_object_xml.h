@@ -48,11 +48,13 @@
 #include "sgeobj/tom/ocs_tom_XMLH.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_Raw.h"
+#include "uti/ocs_OutputBuffer.h"
 
 #include <cinttypes>
 
 void lWriteElemXMLTo(ocs::tom::ConstRawElement ep, FILE *fp);
 void lWriteElemXMLTo(ocs::tom::ConstRawElement ep, std::ostream &os);
+void lWriteElemXMLTo(ocs::tom::ConstRawElement ep, ocs::OutputBuffer &out);
 
 ocs::tom::ElementPtr<ocs::tom::XMLH> ocs_xml_create_head(const char *name,
                                                          ocs::tom::ListPtr<ocs::tom::XMLA> &&attributes);

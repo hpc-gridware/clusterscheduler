@@ -116,15 +116,16 @@ namespace ocs {
          return *this;
       }
 
-      /** @brief Refused: a number or a bool would be appended as a raw character
+      /** @brief Refused: a number, a bool or an enumerator would be appended as a raw character
        *
-       * `os << count` printed digits; `append(count)` would convert to the char overload. Use format().
+       * `os << count` printed digits; `append(count)` would convert to the char overload. Use format(); a double
+       * needs `{:g}` to print what `<<` printed.
        *
-       * @tparam T an integral type other than char
+       * @tparam T an arithmetic type other than char, or an enumeration
        * @return nothing, deleted
        */
       template<typename T>
-         requires (std::is_integral_v<T> && !std::is_same_v<T, char>)
+         requires ((std::is_arithmetic_v<T> && !std::is_same_v<T, char>) || std::is_enum_v<T>)
       OutputBuffer &
       append(T) = delete;
 

@@ -23,6 +23,7 @@
  */
 
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <format>
@@ -130,8 +131,9 @@ test_format() {
    CHECK(17, "a text longer than the stack chunk, exactly as long and one longer is formatted completely",
          long_text.view() == expected_long + std::string(ocs::OutputBuffer::FORMAT_CHUNK, 'c')
                              + std::string(ocs::OutputBuffer::FORMAT_CHUNK + 1, 'd'));
-   CHECK(18, "append() refuses integers and bool at compile time, a char is accepted",
-         !appendable<int> && !appendable<bool> && !appendable<uint32_t> && appendable<char>);
+   CHECK(18, "append() refuses numbers, bool and enumerations at compile time, a char is accepted",
+         !appendable<int> && !appendable<bool> && !appendable<uint32_t> && !appendable<double>
+         && !appendable<std::byte> && appendable<char>);
 }
 
 /**
@@ -229,7 +231,8 @@ int main(int argc, char *argv[]) {
        "format() appends std::format's output; integers, chars and strings equal a default std::ostream",
        {"format padded fields as the plain views do", "format integers, a char and a string, stream the same",
         "compare {:g} with << for doubles", "format with a negative dynamic width",
-        "format texts longer than, as long as and one longer than the stack chunk", "append an int, a bool"},
+        "format texts longer than, as long as and one longer than the stack chunk",
+        "append an int, a bool, a double, an enumerator"},
        "outputs are identical; a throwing format leaves the text unchanged; append(int) does not compile",
        {}, {4, 5, 6, 7, 17, 18}, test_format},
       {"OUTBUF-03", "stream adapter",
