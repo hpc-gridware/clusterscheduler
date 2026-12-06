@@ -557,11 +557,10 @@ namespace ocs::tom {
       /**
        * @brief The deepest nesting of conditions a buffer may hold (CS-3360)
        *
-       * A condition nests one level per operator. The conditions built in the
-       * code are chains: collecting with `|=` or `&=` adds one level per term,
-       * so a request naming n jobs or hosts nests about n levels (qstat -j adds
-       * one more for the owner), and one naming 10000 or more is rejected with a
-       * format error. The limit keeps a
+       * A condition nests one level per operator. Collecting with `|=` or `&=`
+       * builds balanced trees (CS-3374), so a request naming n jobs or hosts
+       * nests about log2(n) levels; only a condition chained by hand, one
+       * level per term, comes near the limit. The limit keeps a
        * forged buffer from recursing until the stack of the receiving thread is
        * exhausted. Reading, evaluating and freeing a condition costs about 80
        * bytes of stack per level in a debug build and 145 bytes under ASAN, so

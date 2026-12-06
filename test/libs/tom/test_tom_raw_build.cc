@@ -47,6 +47,7 @@
 #include "tom/ocs_Model.h"
 #include "tom/ocs_Raw.h"
 #include "tom/ocs_Descr.h"
+#include "tom/ocs_SelectCore.h"
 
 #include "ocs_module_test.h"
 #include "ocs_test_model.h"
@@ -733,6 +734,37 @@ namespace typed_select {
                nested == Contents({"acl:alice,bob,", "dept:carol,", "empty:"}) && renested_same && nest_refused);
    }
 
+   /**
+    * @brief SELECT-07: conditions collected with |= and &= form balanced trees (CS-3374)
+    *
+    * qstat -j collects one condition per job id with `|=`; as a chain, 10000 ids exceeded the nesting limit of
+    * unpack_where(). The depth of 20000 collected conditions must stay far below it.
+    *
+    * @return nothing; CHECK records the results
+    */
+   void test_collect_depth() {
+      constexpr std::uint32_t terms = 20000;
+      Where<TEST> any_of;
+      Where<TEST> none_of;
+      for (std::uint32_t key = 0; key < terms; key++) {
+         any_of |= field<TEST_uint32>() == key;
+         none_of &= field<TEST_uint32>() != key;
+      }
+      const int any_depth = ocs::tom::where_depth(any_of.get());
+      const int none_depth = ocs::tom::where_depth(none_of.get());
+      // a single collected condition stays what it was
+      Where<TEST> single;
+      single |= field<TEST_uint32>() == 1U;
+      const bool single_kept = ocs::tom::where_depth(single.get()) == 1;
+      // the rows hold small keys, all of them below terms: every row is in any_of, none in none_of
+      const ListPtr<TEST> rows = typed_rows();
+      const Where<TEST> all_rows = field<TEST_uint32>() < terms;
+      const bool selects = keys_of(*rows, any_of) == keys_of(*rows, all_rows) && keys_of(*rows, none_of).empty();
+      printf("depth of %u collected conditions: |= %d, &= %d\n", terms, any_depth, none_depth);
+      CHECK(16, "20000 conditions collected with |= and &= nest at most 16 levels and select as the chain did",
+            any_depth > 0 && any_depth <= 16 && none_depth > 0 && none_depth <= 16 && single_kept && selects);
+   }
+
 } // namespace typed_select
 
 /**
@@ -790,5 +822,12 @@ int main(int argc, char *argv[]) {
         "merge two selections of user sets and narrow their entries"},
        "the expected keys and contents; ForeignField for nest() on a field not selected and on ALL",
        {{"OPS-01", "covers"}, {"WHT-01", "covers"}}, {15}, typed_select::test_collect_and_nest},
+      {"RAW-BUILD-11", "collected conditions are balanced (CS-3374)",
+       "|= and &= build balanced trees, so 20000 collected conditions stay far below the nesting limit of "
+       "unpack_where()",
+       {"collect 20000 key conditions with |= and 20000 with &=, starting from no condition",
+        "measure their depth with where_depth()", "select the test rows with both"},
+       "at most 16 levels each; |= selects every row, &= none, as the chains did",
+       {{"OPS-01", "covers"}}, {16}, typed_select::test_collect_depth},
    });
 }

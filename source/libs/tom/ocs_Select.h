@@ -350,6 +350,11 @@ namespace ocs::tom {
    private:
       /**
        * @brief Combine another condition into this one, leaving an empty side out
+       *
+       * The collected conditions form a balanced tree (collect_logic()), so collecting n conditions nests at
+       * most ceil(log2(n)) + 1 levels instead of n, and a request naming 10000 or more jobs stays below the
+       * nesting limit of unpack_where() (CS-3374).
+       *
        * @param op And or Or
        * @param other the condition, taken over; empty afterwards
        * @throw ocs::RuntimeException if there is no memory; both conditions are freed then
@@ -362,8 +367,8 @@ namespace ocs::tom {
             cp_ = other.release();
             return;
          }
-         // make_logic() takes both over, also when it throws, so this handle never holds a freed condition
-         cp_ = make_logic(op, std::exchange(cp_, nullptr), other.release());
+         // collect_logic() takes both over, also when it throws, so this handle never holds a freed condition
+         cp_ = collect_logic(op, std::exchange(cp_, nullptr), other.release());
       }
 
       ocs::tom::WhereData *cp_ = nullptr;   ///< the condition owned, or nullptr

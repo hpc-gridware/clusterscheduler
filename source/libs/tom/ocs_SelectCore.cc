@@ -424,6 +424,71 @@ namespace ocs::tom {
       return cp;
    }
 
+   /**
+    * @brief The number of nodes of one operator along the left or the right spine of a condition
+    * @param cp the condition
+    * @param op_code the operator, AND or OR
+    * @param right true for the right spine, false for the left one
+    * @return the number of @p op_code nodes from @p cp down the spine
+    */
+   static int
+   ocs_where_spine_depth(const ocs::tom::WhereData *cp, const int op_code, const bool right) noexcept {
+      int depth = 0;
+      while (cp != nullptr && cp->op == op_code) {
+         depth++;
+         cp = right ? cp->operand.log.second : cp->operand.log.first;
+      }
+      return depth;
+   }
+
+   ocs::tom::WhereData *collect_logic(const LogicOp op, ocs::tom::WhereData *tree, ocs::tom::WhereData *cond) {
+      if (op == LogicOp::Not) {
+         free_where(tree);
+         free_where(cond);
+         throw_field_exception(FieldException::Reason::NullElement, NoName, nullptr);
+      }
+      if (tree == nullptr || cond == nullptr) {
+         // make_logic() frees both and throws
+         return make_logic(op, tree, cond);
+      }
+      const int op_code = op == LogicOp::And ? AND : OR;
+
+      // in a tree built here every left subtree is perfect, so a subtree is perfect if both spines are equally long;
+      // the right spine is measured once and shortens by one per step, so a chain made by hand costs linear time
+      ocs::tom::WhereData **slot = &tree;
+      int right_spine = ocs_where_spine_depth(tree, op_code, true);
+      while ((*slot)->op == op_code && ocs_where_spine_depth(*slot, op_code, false) != right_spine) {
+         slot = &((*slot)->operand.log.second);
+         right_spine--;
+      }
+      try {
+         *slot = make_logic(op, *slot, cond);
+      } catch (...) {
+         // make_logic() freed the subtree, which the tree still points to
+         *slot = nullptr;
+         free_where(tree);
+         throw;
+      }
+      return tree;
+   }
+
+   int where_depth(const ocs::tom::WhereData *cp) noexcept {
+      if (cp == nullptr) {
+         return 0;
+      }
+      switch (cp->op) {
+         case AND:
+         case OR:
+            return 1 + std::max(where_depth(cp->operand.log.first), where_depth(cp->operand.log.second));
+         case NEG:
+            return 1 + where_depth(cp->operand.log.first);
+         case SUBSCOPE:
+            return 1 + where_depth(cp->operand.cmp.val.cp);
+         default:
+            return 1;
+      }
+   }
+
    bool compare(const ocs::tom::ElementData *ep, const ocs::tom::WhereData *cp) {
       if (ep == nullptr) {
          throw_field_exception(FieldException::Reason::NullElement, NoName, nullptr);

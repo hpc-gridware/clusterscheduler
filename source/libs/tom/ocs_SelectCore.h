@@ -156,6 +156,37 @@ namespace ocs::tom {
    ocs::tom::WhereData *make_logic(LogicOp op, ocs::tom::WhereData *first, ocs::tom::WhereData *second);
 
    /**
+    * @brief Add a condition to a collection of conditions combined with AND or OR, keeping the tree balanced
+    *
+    * Code that collects conditions in a loop (`where |= cond`) used to chain them, one level per condition, so
+    * that a request naming 10000 jobs exceeded the nesting limit of unpack_where() (CS-3374). The new condition is
+    * added where the tree of @p op nodes stays left-complete: it wraps the first subtree on the right spine that is
+    * perfect or no @p op node, which is the whole tree if that is perfect. The depth of n collected conditions is
+    * then at most ceil(log2(n)) + 1. The order of the conditions from left to right is kept, so the evaluation order
+    * is the one of the chain. Nodes of another operator are taken as single conditions; a condition of the same
+    * operator is added as a whole and still evaluates correctly, only the balance suffers a little.
+    *
+    * @param op And or Or
+    * @param tree the conditions collected so far; taken over, also when the function throws
+    * @param cond the condition to add; taken over, also when the function throws
+    * @return the combined condition, owned by the caller, freed with lFreeWhere()
+    * @throw FieldException with reason NullElement if @p tree or @p cond is null or @p op is Not; both are freed
+    * @throw ListCoreError if there is no memory; both conditions are freed then
+    */
+   ocs::tom::WhereData *collect_logic(LogicOp op, ocs::tom::WhereData *tree, ocs::tom::WhereData *cond);
+
+   /**
+    * @brief The nesting depth of a condition, as unpack_where() counts it against its limit
+    *
+    * Recurses once per level, so it is meant for conditions built by collect_logic() and for tests, not for
+    * conditions of unchecked depth.
+    *
+    * @param cp the condition, or nullptr
+    * @return the number of nodes on the longest path from the root, 0 for nullptr
+    */
+   int where_depth(const ocs::tom::WhereData *cp) noexcept;
+
+   /**
     * @brief Whether an element fulfils a condition, as lCompare() decided it
     *
     * A comparison that cannot be made, a null string or an operator that does

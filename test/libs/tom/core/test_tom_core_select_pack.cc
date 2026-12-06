@@ -1115,10 +1115,10 @@ static std::string leaf_where_bytes() {
 }
 
 /**
- * @brief Write the condition `where |= SP_group == 1` collects over @p terms terms, without recursing
+ * @brief Write a left chain of @p terms conditions SP_group == 1, without recursing
  *
- * `|=` chains to the left: the first operand of every OR is the condition collected so far, so the bytes are
- * the heads of the ORs, then the first term and the second operand of every OR.
+ * The chain `|=` built before CS-3374: the first operand of every OR is the condition collected so far, so the
+ * bytes are the heads of the ORs, then the first term and the second operand of every OR.
  *
  * @param pb the buffer
  * @param terms the number of terms, at least 1; the chain nests @p terms - 1 ORs
@@ -1207,7 +1207,7 @@ static ocs::tom::RawListPtr make_nested_objects(const int objects) {
  * @brief Conditions, lists and sub-objects nested too deeply are rejected, the limits fit a small stack (CS-3360)
  *
  * unpack_where(), unpack_list() and unpack_object() recurse once per level. The limits are 10000 levels of
- * conditions - a `|=` chain over 10000 job ids - and 1000 levels of lists and sub-objects. A forged buffer nested
+ * conditions - a hand-made chain of 10000 terms - and 1000 levels of lists and sub-objects. A forged buffer nested
  * deeper exhausted the stack of the receiving qmaster thread. The scenario also measures what one level of each
  * costs on the stack, and checks that the deepest accepted buffer is read, evaluated and freed on a thread stack of
  * 2 MiB, a quarter of the usual default. Measured in December 2026: 80 bytes per condition level and 380 bytes per
@@ -1302,6 +1302,91 @@ static void test_nesting_limits() {
           list_deep, list_deep > list_small ? (list_deep - list_small) / 999 : 0);
    CHECK(50, "the deepest accepted condition and lists are read, evaluated and freed on a stack of 2 MiB",
          where_small > 0 && where_deep > where_small && list_small > 0 && list_deep > list_small);
+}
+
+/**
+ * @brief Collect @p terms conditions `SP_group <op> i` with collect_logic(), as `where |= ...` in a loop does
+ * @param logic And or Or
+ * @param compare the comparison of every term
+ * @param terms the number of terms, at least 1
+ * @return the owner of the collected condition
+ */
+static ocs::tom::RawWherePtr collect_terms(const ocs::tom::LogicOp logic, const ocs::tom::CompareOp compare,
+                                          const int terms) {
+   ocs::tom::WhereData *tree = group_is(compare, 0).release();
+   for (int i = 1; i < terms; i++) {
+      tree = ocs::tom::collect_logic(logic, tree, group_is(compare, static_cast<std::uint32_t>(i)).release());
+   }
+   return ocs::tom::RawWherePtr(tree);
+}
+
+/**
+ * @brief The value SP_group is compared with in the first or the last term of a collected condition
+ * @param cp the condition
+ * @param op_code the operator the terms are combined with, AND or OR
+ * @param last true for the last term, false for the first one
+ * @return the value of the term
+ */
+static std::uint32_t outer_term_value(const ocs::tom::WhereData *cp, const int op_code, const bool last) {
+   while (cp->op == op_code) {
+      cp = last ? cp->operand.log.second : cp->operand.log.first;
+   }
+   return cp->operand.cmp.val.ul;
+}
+
+/**
+ * @brief SELPACK-13: collected conditions are balanced trees (CS-3374)
+ *
+ * qstat -j with 10000 job ids collected a chain one level deeper than the limit of unpack_where(); collecting
+ * builds balanced trees now, so 20000 terms nest a few dozen levels and pass the limit, which stays in place.
+ */
+static void test_collected_condition_depth() {
+   constexpr int terms = 20000;
+   // ceil(log2(n)) + 1 for n = 20000
+   constexpr int max_depth = 16;
+
+   const ocs::tom::RawWherePtr any_of = collect_terms(ocs::tom::LogicOp::Or, ocs::tom::CompareOp::Equal, terms);
+   const ocs::tom::RawWherePtr none_of =
+      collect_terms(ocs::tom::LogicOp::And, ocs::tom::CompareOp::NotEqual, terms);
+   const int or_depth = ocs::tom::where_depth(any_of.get());
+   const int and_depth = ocs::tom::where_depth(none_of.get());
+   bool small_depths = true;
+   for (int n = 1; n <= 64; n++) {
+      // the balanced tree of n terms nests at most ceil(log2(n)) + 1 levels
+      const ocs::tom::RawWherePtr collected = collect_terms(ocs::tom::LogicOp::Or, ocs::tom::CompareOp::Equal, n);
+      const int depth = ocs::tom::where_depth(collected.get());
+      int ceil_log2 = 0;
+      while ((1 << ceil_log2) < n) {
+         ceil_log2++;
+      }
+      small_depths = small_depths && depth <= ceil_log2 + 1;
+   }
+   const bool order_kept = outer_term_value(any_of.get(), OR, false) == 0 &&
+                           outer_term_value(any_of.get(), OR, true) == terms - 1;
+   printf("depth of %d collected terms: OR %d, AND %d\n", terms, or_depth, and_depth);
+   CHECK(51, "20000 collected terms nest at most 16 levels with OR and AND, n <= 64 terms at most ceil(log2(n)) + 1, "
+             "and the terms keep their order",
+         or_depth <= max_depth && and_depth <= max_depth && small_depths && order_kept);
+
+   // the collected conditions pass the nesting limit of the receiver and still select what the chain selected
+   ocs::tom::RawWherePtr any_back;
+   ocs::tom::RawWherePtr none_back;
+   const bool any_read = unpack_forged_where([&any_of](sge_pack_buffer &pb) {
+      ocs::tom::pack_where(&pb, any_of.get());
+   }, any_back) == PACK_SUCCESS && any_back;
+   const bool none_read = unpack_forged_where([&none_of](sge_pack_buffer &pb) {
+      ocs::tom::pack_where(&pb, none_of.get());
+   }, none_back) == PACK_SUCCESS && none_back;
+   auto inside = ocs::tom::RawElementPtr::create(SP_Type);
+   inside->set(SP_group, static_cast<std::uint32_t>(terms - 1));
+   auto outside = ocs::tom::RawElementPtr::create(SP_Type);
+   outside->set(SP_group, static_cast<std::uint32_t>(terms));
+   const bool selects = any_read && none_read && ocs::tom::compare(inside.get(), any_back.get()) &&
+                        !ocs::tom::compare(outside.get(), any_back.get()) &&
+                        !ocs::tom::compare(inside.get(), none_back.get()) &&
+                        ocs::tom::compare(outside.get(), none_back.get());
+   CHECK(52, "the collected conditions of 20000 terms are unpacked below the nesting limit and select as before",
+         selects);
 }
 
 // ---------------------------------------------------------------------------
@@ -1415,5 +1500,14 @@ int main(int argc, char *argv[]) {
        "PACK_FORMAT; 1000 lists and 999 sub-objects are read, one level more is rejected; the threads on the "
        "small stack finish",
        {{"CLN-03", "partly"}}, {46, 47, 48, 49, 50}, test_nesting_limits},
+      {"SELPACK-13", "collected conditions are balanced trees (CS-3374)",
+       "collect_logic(), which `|=` and `&=` of Where use, builds balanced trees, so a qstat -j naming 20000 jobs "
+       "nests a few dozen levels and passes the nesting limit of unpack_where()",
+       {"collect 20000 equal terms with OR and 20000 not-equal terms with AND",
+        "collect 1 to 64 terms and measure each depth", "pack and unpack both 20000-term conditions",
+        "evaluate them on an element inside and one outside the collected values"},
+       "at most 16 levels for 20000 terms and at most ceil(log2(n)) + 1 for n terms, the first and the last term stay "
+       "outermost left and right, both are unpacked and select as the chain did",
+       {{"CLN-03", "partly"}}, {51, 52}, test_collected_condition_depth},
    });
 }
