@@ -219,7 +219,7 @@ static int
 mod_job_attributes(const ocs::gdi::Packet *packet, ocs::tom::Element<ocs::tom::JB> new_job,
                    ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListPtr<ocs::tom::AN> *alpp, int *trigger);
 
-static bool
+static void
 job_redebit(ocs::tom::ConstElement<ocs::tom::JB> old_job, ocs::tom::ConstElement<ocs::tom::JB> new_job,
             ocs::tom::ListPtr<ocs::tom::AN> *answer_list, uint32_t gdi_session);
 
@@ -1498,17 +1498,7 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
          // modification leaves the debits of the running tasks untouched; a verification (-w v) changes nothing
          if (trigger & REDEBIT_JOB) {
             INFO("re-debiting job " sge_u32 " after modifying resource requests with -when now", jobid);
-            if (!job_redebit(jobep, new_job, &tmp_alp, packet->gdi_session)) {
-               // job_redebit() reports no failure so far; should it, the modification is rolled back where the
-               // spooling method supports transactions, under classic spooling the written request stays
-               spool_transaction(&answer_list, spool_get_default_context(), STC_rollback);
-               answer_list_output(&answer_list);
-               if (*alpp == nullptr) {
-                  *alpp = ocs::tom::ListPtr<ocs::tom::AN>::create("answer");
-               }
-               (*alpp)->splice(std::move(tmp_alp));
-               DRETURN(STATUS_EUNKNOWN);
-            }
+            job_redebit(jobep, new_job, &tmp_alp, packet->gdi_session);
          }
 
          // CS-3216: the category list is shared, so the job moves to its new category only once the modification
@@ -4613,7 +4603,7 @@ get_job_log_name(const job_log_t type) {
  * @param gdi_session the session the change belongs to
  * @param[in] factor Multiplication factor: 1 for debiting (default), -1 for undebiting
  *
- * @return true on success, false on failure
+ * @return true; no path reports a failure so far (critical errors abort in debug builds)
  *
  * @note Thread-safe: Requires the global lock to be held by the caller
  * @todo Optionally also debit from PE? Not needed for -when now, but when we want to use
@@ -4764,7 +4754,7 @@ job_ja_task_debit(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::tom
  * @param[out] answer_list Pointer to answer list for error messages and reporting records
  * @param[in] gdi_session the session the change belongs to
  *
- * @return true on success, false on failure
+ * @return the result of job_ja_task_debit(), true so far
  *
  * @note Thread-safe: Requires the global lock to be held by the caller
  *
@@ -4789,45 +4779,39 @@ job_ja_task_undebit(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
  * This ensures that the resource accounting remains consistent when resource requests
  * are decreased (e.g., reducing the number of licenses or memory requested).
  *
+ * Debiting cannot fail: job_ja_task_debit() and job_ja_task_undebit() return true on every path (or abort on
+ * critical errors in debug builds), so there is nothing to report and no caller needs a rollback (CS-3375).
+ *
  * @param[in] old_job The job object (JB) with original resource requests
  * @param[in] new_job The job object (JB) with modified resource requests
  * @param[out] answer_list Pointer to answer list for error messages and reporting records
  * @param gdi_session the session the change belongs to
  *
- * @return true on success, false on failure
- *
  * @note Thread-safe: Requires the global lock to be held by the caller
  * @note This function processes all job array tasks (JB_ja_tasks) of the job
- * @note Currently always returns true or aborts on critical errors in debug builds
  *
  * @see job_ja_task_debit()
  * @see job_ja_task_undebit()
  * @see has_invalid_consumable_changes()
  */
-static bool
+static void
 job_redebit(const ocs::tom::ConstElement<ocs::tom::JB> old_job, const ocs::tom::ConstElement<ocs::tom::JB> new_job,
             ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t gdi_session) {
    DENTER(TOP_LAYER);
 
-   bool ret = true;
-
    // undebit old job
    for (const auto ja_task : old_job.get<JB_ja_tasks>()) {
-      // so far job_ja_task_undebit will always return true (or abort() on critical errors in the dev build)
       if (ja_task_is_running(ja_task)) {
          job_ja_task_undebit(old_job, ja_task, answer_list, gdi_session);
       }
    }
 
    // debit new job
-   if (ret) {
-      for (const auto ja_task : new_job.get<JB_ja_tasks>()) {
-         // so far job_ja_task_debit will always return true (or abort() on critical errors in the dev build)
-         if (ja_task_is_running(ja_task)) {
-            job_ja_task_debit(new_job, ja_task, answer_list, gdi_session);
-         }
+   for (const auto ja_task : new_job.get<JB_ja_tasks>()) {
+      if (ja_task_is_running(ja_task)) {
+         job_ja_task_debit(new_job, ja_task, answer_list, gdi_session);
       }
    }
 
-   DRETURN(ret);
+   DRETURN_VOID;
 }
