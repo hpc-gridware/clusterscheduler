@@ -61,6 +61,7 @@
 
 #include "sgeobj/sge_conf.h"
 #include "sgeobj/sge_event.h"
+#include "sgeobj/sge_object.h"
 #include "sgeobj/sge_schedd_conf.h"
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/ocs_object_type.h"
@@ -542,7 +543,8 @@ sge_mirror_error sge_mirror_shutdown(sge_evc_class_t **evc) {
  * @param where filter deciding which elements are mirrored at all
  * @param what field selection limiting what is mirrored of each element
  *
- * @return SGE_EM_OK or an error code
+ * @return SGE_EM_OK or an error code; SGE_EM_BAD_ARG also if @p where or @p what cannot be packed or set, the
+ *         type is not subscribed then (CS-3373). With SGE_TYPE_ALL the result of the single types is not returned.
  *
  * @see #sge_mirror_unsubscribe
  */
@@ -586,7 +588,8 @@ sge_mirror_error sge_mirror_subscribe(sge_evc_class_t *evc, sge_object_type type
  * @param client_data data passed to the callbacks
  * @param where the where clause for the events of the type, or nullptr
  * @param what the fields the events of the type carry, or nullptr for all
- * @return SGE_EM_OK or an error code
+ * @return SGE_EM_OK or an error code; SGE_EM_BAD_ARG also if @p where or @p what cannot be packed or set, the type
+ *         is not subscribed then (CS-3373)
  */
 static sge_mirror_error
 sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mirror_callback callback_before,
@@ -595,6 +598,12 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
    sge_mirror_error ret = SGE_EM_OK;
    const auto what_el = ocs_what_to_elem(what);
    const auto where_el = ocs_where_to_elem(where);
+   if (!what_el || !where_el) {
+      // subscribing without them would deliver more than the caller asked for (CS-3373)
+      ERROR(MSG_MIRROR_CANNOTPACKFILTER_S, object_type_get_name(type));
+      return SGE_EM_BAD_ARG;
+   }
+   bool filter_set = true;
 
    /* type already has been checked before */
    switch (type) {
@@ -604,10 +613,10 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_CALENDAR_DEL);
          evc->ec_subscribe(evc, sgeE_CALENDAR_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_CALENDAR_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CALENDAR_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CALENDAR_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CALENDAR_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CALENDAR_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CALENDAR_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CALENDAR_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CALENDAR_MOD, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_CKPT:
@@ -616,10 +625,10 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_CKPT_DEL);
          evc->ec_subscribe(evc, sgeE_CKPT_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_CKPT_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CKPT_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CKPT_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CKPT_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CKPT_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CKPT_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CKPT_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CKPT_MOD, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_CENTRY:
@@ -628,10 +637,10 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_CENTRY_DEL);
          evc->ec_subscribe(evc, sgeE_CENTRY_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_CENTRY_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CENTRY_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CENTRY_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CENTRY_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CENTRY_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CENTRY_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CENTRY_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CENTRY_MOD, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_CONFIG:
@@ -640,10 +649,10 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_CONFIG_DEL);
          evc->ec_subscribe(evc, sgeE_CONFIG_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_CONFIG_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CONFIG_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CONFIG_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CONFIG_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CONFIG_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CONFIG_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CONFIG_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CONFIG_MOD, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_EXECHOST:
@@ -652,10 +661,10 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_EXECHOST_DEL);
          evc->ec_subscribe(evc, sgeE_EXECHOST_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_EXECHOST_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_EXECHOST_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_EXECHOST_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_EXECHOST_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_EXECHOST_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_EXECHOST_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_EXECHOST_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_EXECHOST_MOD, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_JATASK:
@@ -663,17 +672,17 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_JATASK_DEL);
          evc->ec_subscribe(evc, sgeE_JATASK_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_JATASK_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_JATASK_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_JATASK_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_JATASK_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_JATASK_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_JATASK_MOD, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_PETASK:
          evc->ec_subscribe(evc, sgeE_PETASK_ADD);
          evc->ec_subscribe(evc, sgeE_PETASK_DEL);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_PETASK_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_PETASK_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_PETASK_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_PETASK_DEL, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_JOB:
@@ -682,10 +691,10 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_JOB_DEL);
          evc->ec_subscribe(evc, sgeE_JOB_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_JOB_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_JOB_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_JOB_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_JOB_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_JOB_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_JOB_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_JOB_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_JOB_MOD, *what_el, *where_el);
          }
          /* TODO: SG: what and where for usage */
          evc->ec_subscribe(evc, sgeE_JOB_USAGE);
@@ -701,16 +710,16 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_JOB_SCHEDD_INFO_DEL);
          evc->ec_subscribe(evc, sgeE_JOB_SCHEDD_INFO_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_JOB_SCHEDD_INFO_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_JOB_SCHEDD_INFO_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_JOB_SCHEDD_INFO_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_JOB_SCHEDD_INFO_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_JOB_SCHEDD_INFO_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_JOB_SCHEDD_INFO_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_JOB_SCHEDD_INFO_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_JOB_SCHEDD_INFO_MOD, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_SHARETREE:
          evc->ec_subscribe(evc, sgeE_NEW_SHARETREE);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_NEW_SHARETREE, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_NEW_SHARETREE, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_PE:
@@ -719,10 +728,10 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_PE_DEL);
          evc->ec_subscribe(evc, sgeE_PE_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_PE_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_PE_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_PE_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_PE_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_PE_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_PE_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_PE_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_PE_MOD, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_PROJECT:
@@ -731,10 +740,10 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_PROJECT_DEL);
          evc->ec_subscribe(evc, sgeE_PROJECT_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_PROJECT_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_PROJECT_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_PROJECT_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_PROJECT_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_PROJECT_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_PROJECT_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_PROJECT_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_PROJECT_MOD, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_CQUEUE:
@@ -743,10 +752,10 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_CQUEUE_DEL);
          evc->ec_subscribe(evc, sgeE_CQUEUE_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_CQUEUE_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CQUEUE_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CQUEUE_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CQUEUE_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CQUEUE_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CQUEUE_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CQUEUE_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CQUEUE_MOD, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_QINSTANCE:
@@ -756,37 +765,37 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_QINSTANCE_SOS);
          evc->ec_subscribe(evc, sgeE_QINSTANCE_USOS);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_QINSTANCE_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_QINSTANCE_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_QINSTANCE_MOD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_QINSTANCE_SOS, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_QINSTANCE_USOS, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_QINSTANCE_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_QINSTANCE_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_QINSTANCE_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_QINSTANCE_SOS, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_QINSTANCE_USOS, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_SCHEDD_CONF:
          evc->ec_subscribe(evc, sgeE_SCHED_CONF);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_SCHED_CONF, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_SCHED_CONF, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_SCHEDD_MONITOR:
          evc->ec_subscribe(evc, sgeE_SCHEDDMONITOR);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_SCHEDDMONITOR, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_SCHEDDMONITOR, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_SHUTDOWN:
          evc->ec_subscribe_flush(evc, sgeE_SHUTDOWN, 0);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_SHUTDOWN, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_SHUTDOWN, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_MARK_4_REGISTRATION:
          evc->ec_subscribe_flush(evc, sgeE_QMASTER_GOES_DOWN, 0);
          evc->ec_subscribe_flush(evc, sgeE_ACK_TIMEOUT, 0);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_QMASTER_GOES_DOWN, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_ACK_TIMEOUT, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_QMASTER_GOES_DOWN, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_ACK_TIMEOUT, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_USER:
@@ -795,10 +804,10 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_USER_DEL);
          evc->ec_subscribe(evc, sgeE_USER_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_USER_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_USER_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_USER_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_USER_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_USER_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_USER_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_USER_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_USER_MOD, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_USERSET:
@@ -807,10 +816,10 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_USERSET_DEL);
          evc->ec_subscribe(evc, sgeE_USERSET_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_USERSET_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_USERSET_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_USERSET_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_USERSET_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_USERSET_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_USERSET_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_USERSET_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_USERSET_MOD, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_HGROUP:
@@ -819,10 +828,10 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_HGROUP_DEL);
          evc->ec_subscribe(evc, sgeE_HGROUP_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_HGROUP_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_HGROUP_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_HGROUP_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_HGROUP_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_HGROUP_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_HGROUP_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_HGROUP_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_HGROUP_MOD, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_RQS:
@@ -831,10 +840,10 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_RQS_DEL);
          evc->ec_subscribe(evc, sgeE_RQS_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_RQS_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_RQS_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_RQS_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_RQS_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_RQS_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_RQS_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_RQS_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_RQS_MOD, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_SUSER:
@@ -846,10 +855,10 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_AR_DEL);
          evc->ec_subscribe(evc, sgeE_AR_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_AR_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_AR_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_AR_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_AR_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_AR_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_AR_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_AR_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_AR_MOD, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_JOBSCRIPT:
@@ -861,10 +870,10 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_CATEGORY_DEL);
          evc->ec_subscribe(evc, sgeE_CATEGORY_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_CATEGORY_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CATEGORY_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CATEGORY_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_CATEGORY_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CATEGORY_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CATEGORY_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CATEGORY_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_CATEGORY_MOD, *what_el, *where_el);
          }
          break;
       case SGE_TYPE_PROCEDURE:
@@ -876,15 +885,22 @@ sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mi
          evc->ec_subscribe(evc, sgeE_RL_DEL);
          evc->ec_subscribe(evc, sgeE_RL_MOD);
          if (what_el && where_el) {
-            evc->ec_mod_subscription_where(evc, sgeE_RL_LIST, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_RL_ADD, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_RL_DEL, *what_el, *where_el);
-            evc->ec_mod_subscription_where(evc, sgeE_RL_MOD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_RL_LIST, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_RL_ADD, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_RL_DEL, *what_el, *where_el);
+            filter_set &= evc->ec_mod_subscription_where(evc, sgeE_RL_MOD, *what_el, *where_el);
          }
          break;
       default:
          ret = SGE_EM_BAD_ARG;
          break;
+   }
+
+   if (ret == SGE_EM_OK && !filter_set) {
+      // the event client unsubscribed the events whose filter it could not set; the others of the type go too
+      ERROR(MSG_MIRROR_CANNOTPACKFILTER_S, object_type_get_name(type));
+      sge_mirror_unsubscribe_internal(evc, type);
+      ret = SGE_EM_BAD_ARG;
    }
 
    if (ret == SGE_EM_OK) { /* install callback function */

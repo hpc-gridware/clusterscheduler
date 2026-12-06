@@ -143,7 +143,8 @@ struct sge_evc_class_str {
    /// subscribe one event and configure its flushing in a single call
    bool (*ec_subscribe_flush)(sge_evc_class_t *thiz, ev_event event, int flush);
 
-   /// attach a what/where filter so qmaster reduces the data sent, see @ref evc_list_filtering
+   /// attach a what/where filter so qmaster reduces the data sent, see @ref evc_list_filtering; a missing or
+   /// uncopyable filter is an error and unsubscribes the event (CS-3373)
    bool (*ec_mod_subscription_where)(sge_evc_class_t *thiz, ev_event event, const ocs::tom::ElementData *what,
                                      const ocs::tom::ElementData *where);
 

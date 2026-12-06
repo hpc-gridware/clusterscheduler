@@ -58,3 +58,4 @@
 #define MSG_JAPI_BAD_JOB_ID_S  _MESSAGE(45518, _("Job id, " SFQ ", is not a valid job id"))
 #define MSG_JAPI_BAD_BULK_JOB_ID_S  _MESSAGE(45519, _("Job id, " SFQ ", is not a valid bulk job id"))
 #define MSG_JAPI_QMASTER_TIMEDOUT _MESSAGE(45520, _("Timed out at qmaster. Waiting to reconnect."))
+#define MSG_JAPI_CANNOTSUBSCRIBEJOBLIST _MESSAGE(45521, _("cannot set the filter of the job list subscription, the job list is not subscribed"))

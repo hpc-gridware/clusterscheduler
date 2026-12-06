@@ -1455,12 +1455,18 @@ ec2_mod_subscription_flush(sge_evc_class_t *thiz, ev_event event, bool flush, in
  * Allows to filter the event date on the master side to reduce the
  * date, which is send to the clients.
  *
+ * A missing filter or field selection (nullptr, as a caller passes it when its pack failed) or one that cannot be
+ * copied is an error (CS-3373): the event is then unsubscribed instead of staying subscribed without the filter,
+ * which would deliver more than the caller asked for. sgeE_QMASTER_GOES_DOWN, sgeE_SHUTDOWN and sgeE_ACK_TIMEOUT
+ * stay subscribed without the filter, as ec2_unsubscribe() keeps them: every client has to handle them.
+ *
  * @param thiz the event client handle
  * @param event event type
- * @param what what condition
- * @param where where condition
+ * @param what what condition, packed by ocs_what_to_elem()
+ * @param where where condition, packed by ocs_where_to_elem()
  *
- * @return true, if everything went fine
+ * @return true, if everything went fine; false if the event is not subscribed or the filter could not be set, the
+ *         event is not subscribed afterwards then (except the three events above)
  *
  * @see `ocs_what_to_elem()`, `ocs_what_from_elem()`, `ocs_where_to_elem()`, `ocs_where_from_elem()`
  */
@@ -1475,27 +1481,38 @@ static bool ec2_mod_subscription_where(sge_evc_class_t *thiz, ev_event event, co
    } else if (event <= sgeE_ALL_EVENTS || event >= sgeE_EVENTSIZE) {
       WARNING(MSG_EVENT_ILLEGALEVENTID_I, event);
    } else {
-      const ocs::tom::List<ocs::tom::EVS> subscribed = sge_evc->ec->get<EV_subscribed>();
+      ocs::tom::List<ocs::tom::EVS> subscribed = sge_evc->ec->get<EV_subscribed>();
       if (event != sgeE_ALL_EVENTS){
          if (subscribed) {
             ocs::tom::Element<ocs::tom::EVS> sub_el = subscribed.find_first<EVS_id>(event);
             if (sub_el) {
                // the packed selection and condition of ocs_what_to_elem() and ocs_where_to_elem(), so their type
-               // is known; a copy that cannot be made (no memory) leaves the field empty, as lCopyElem() gave nullptr
+               // is known
                ocs::tom::ElementPtr<ocs::tom::PACK> what_copy;
                ocs::tom::ElementPtr<ocs::tom::PACK> where_copy;
-               try {
-                  what_copy = ocs::tom::ConstElement<ocs::tom::PACK>::from_typed(what).clone();
-               } catch (const ocs::RuntimeException &) {
+               if (what != nullptr && where != nullptr) {
+                  try {
+                     what_copy = ocs::tom::ConstElement<ocs::tom::PACK>::from_typed(what).clone();
+                     where_copy = ocs::tom::ConstElement<ocs::tom::PACK>::from_typed(where).clone();
+                  } catch (const ocs::RuntimeException &) {
+                     // no memory: handled like a missing filter below
+                     what_copy.reset();
+                     where_copy.reset();
+                  }
                }
-               try {
-                  where_copy = ocs::tom::ConstElement<ocs::tom::PACK>::from_typed(where).clone();
-               } catch (const ocs::RuntimeException &) {
+               if (what_copy && where_copy) {
+                  sub_el.set<EVS_what>(std::move(what_copy));
+                  sub_el.set<EVS_where>(std::move(where_copy));
+                  ret = true;
+               } else {
+                  // without its filter the event would deliver more than the caller asked for; the events every
+                  // client has to handle stay subscribed, they carry no list data
+                  ERROR(MSG_EVENT_NOFILTER_I, event);
+                  if (event != sgeE_QMASTER_GOES_DOWN && event != sgeE_SHUTDOWN && event != sgeE_ACK_TIMEOUT) {
+                     subscribed.erase(sub_el);
+                  }
                }
-               sub_el.set<EVS_what>(std::move(what_copy));
-               sub_el.set<EVS_where>(std::move(where_copy));
                sge_evc->ec->set<EV_changed>(true);
-               ret = true;
             }
          }
       }

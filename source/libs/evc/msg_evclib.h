@@ -64,5 +64,6 @@
 #define MSG_EVENT_NOTREGISTERED                       _MESSAGE(65009, _("event client not registered"))
 #define MSG_EVENT_HAVETOHANDLEEVENTS                  _MESSAGE(65010, _("you have to handle the events sgeE_QMASTER_GOES_DOWN, sgeE_SHUTDOWN and sgeE_ACK_TIMEOUT"))
 #define MSG_EVENT_NOTSUBSCRIBED_I                     _MESSAGE(65011, _("event %d is not subscribed, its flush setting is ignored"))
+#define MSG_EVENT_NOFILTER_I                          _MESSAGE(65012, _("the filter or field selection of event %d is missing or cannot be copied, the event is unsubscribed unless every client has to handle it"))
 
 // clang-format on

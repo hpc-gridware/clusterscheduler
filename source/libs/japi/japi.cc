@@ -3665,15 +3665,20 @@ int japi_get_drm_system(dstring *drm, dstring *diag, ProgName me) {
  *     due to qmaster be shut-down and restarted
  * (b) when a JAPI session is restarted e.g when DRMAA is used
  *
+ * The job list is subscribed only with the filter of the session: if the filter or the field selection cannot be
+ * packed or set, the job list is not subscribed and false is returned (CS-3373), instead of subscribing the job
+ * lists of all sessions.
+ *
  * @param japi_session_key JAPI session key
  * @param evc event client object
+ * @param alpp receives an error answer if the job list could not be subscribed
+ * @return true if the job list is subscribed with the filter of the session
  *
  * @note MT-NOTE: japi_subscribe_job_list() is MT safe
  */
-static void japi_subscribe_job_list(const char *japi_session_key, sge_evc_class_t *evc) {
+static bool japi_subscribe_job_list(const char *japi_session_key, sge_evc_class_t *evc,
+                                    ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
    DENTER(TOP_LAYER);
-
-   evc->ec_subscribe(evc, sgeE_JOB_LIST);
 
    const auto where = ocs::tom::field<JB_session>() == japi_session_key;
    const auto what = ocs::tom::what<JB_job_number, JB_project, JB_type, JB_ja_tasks, JB_ja_structure,
@@ -3682,9 +3687,18 @@ static void japi_subscribe_job_list(const char *japi_session_key, sge_evc_class_
    const auto where_el = ocs_where_to_elem(where.get());
    const auto what_el = ocs_what_to_elem(what.get());
 
-   evc->ec_mod_subscription_where(evc, sgeE_JOB_LIST, what_el.get(), where_el.get());
+   // ec_subscribe() reports a change of the configuration, not the subscription: ec_mod_subscription_where()
+   // fails for an event that is not subscribed, and unsubscribes the event again if it cannot set the filter
+   bool ret = false;
+   if (where_el && what_el) {
+      evc->ec_subscribe(evc, sgeE_JOB_LIST);
+      ret = evc->ec_mod_subscription_where(evc, sgeE_JOB_LIST, what_el.get(), where_el.get());
+   }
+   if (!ret) {
+      answer_list_add(alpp, MSG_JAPI_CANNOTSUBSCRIBEJOBLIST, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+   }
 
-   DRETURN_VOID;
+   DRETURN(ret);
 }
 
 /**
@@ -3771,7 +3785,14 @@ static bool ocs_japi_ec_setup(sge_evc_class_t *&evc, ocs::tom::ListPtr<ocs::tom:
    /* subscription of the entire job list at start-up
       required only for session reconnect (DRMAA) */
    if (restarting) {
-      japi_subscribe_job_list(japi_session_key, evc);
+      ocs::tom::ListPtr<ocs::tom::AN> subscribe_alp;
+      if (!japi_subscribe_job_list(japi_session_key, evc, &subscribe_alp)) {
+         // without the job list of the session the restarted session cannot be continued; the answer comes from
+         // an own list, alp may still hold the warning of an earlier setup
+         ocs_japi_store_ec_answer(subscribe_alp->front());
+         alp.reset();
+         DRETURN(false);
+      }
       evc->ec_mark4registration(evc);
       *job_list_subscribed = true;
    }
@@ -3900,8 +3921,13 @@ static void *japi_implementation_thread(void *a_user_data_pointer) {
                error_handler (MSG_JAPI_RECONNECTED);
             }
             if (!job_list_subscribed) {
-               japi_subscribe_job_list(japi_session_key, evc);
-               job_list_subscribed = true;
+               ocs::tom::ListPtr<ocs::tom::AN> subscribe_alp;
+               if (japi_subscribe_job_list(japi_session_key, evc, &subscribe_alp)) {
+                  job_list_subscribed = true;
+               } else if (error_handler != nullptr) {
+                  // tried again after the next reconnect
+                  error_handler(MSG_JAPI_CANNOTSUBSCRIBEJOBLIST);
+               }
             }
 
             DPRINTF ((MSG_JAPI_RECONNECTED));
