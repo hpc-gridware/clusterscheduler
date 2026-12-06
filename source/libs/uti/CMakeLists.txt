@@ -23,6 +23,7 @@ set(LIBRARY_NAME uti)
 set(LIBRARY_SOURCES
         config_file.cc
         ocs_Bootstrap.cc
+        ocs_ByteBuffer.cc
         ocs_DebugParam.cc
         ocs_Encoder.cc
         ocs_Exception.cc

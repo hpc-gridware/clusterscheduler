@@ -82,6 +82,11 @@ target_include_directories(test_uti_output_buffer PRIVATE "./")
 target_link_libraries(test_uti_output_buffer PRIVATE uti commlists ${SGE_LIBS})
 add_test(NAME test_uti_output_buffer COMMAND test_uti_output_buffer)
 
+add_executable(test_uti_byte_buffer test_uti_byte_buffer.cc)
+target_include_directories(test_uti_byte_buffer PRIVATE "./")
+target_link_libraries(test_uti_byte_buffer PRIVATE uti commlists ${SGE_LIBS})
+add_test(NAME test_uti_byte_buffer COMMAND test_uti_byte_buffer)
+
 add_executable(test_uti_exception test_uti_exception.cc)
 target_include_directories(test_uti_exception PRIVATE "./")
 target_link_libraries(test_uti_exception PRIVATE uti commlists ${SGE_LIBS})
