@@ -61,6 +61,8 @@ int verydummyprocfs;
 #include <cstdlib>
 #include <cstring>
 #include <csignal>
+#include <algorithm>
+#include <vector>
 
 #if defined(SOLARIS)
 #  include <sys/procfs.h>   
@@ -108,24 +110,91 @@ static struct dirent *dent;
 
 #if defined(LINUX)
 
-int groups_in_proc () 
-{
-   char buf[1024];
-   FILE* fd = (FILE*) nullptr;
-   
-   if (!(fd = fopen(PROC_DIR "/self/status", "r"))) {
-      return 0;
+/** @brief The label of the line of /proc/<pid>/status that lists the supplementary groups */
+static constexpr char GROUPS_LABEL[] = "Groups:";
+
+/**
+ * @brief Tell whether /proc/<pid>/status lists the supplementary groups of a process
+ *
+ * @return 1 if /proc/self/status has a "Groups:" line, 0 otherwise
+ */
+int groups_in_proc() {
+   DENTER(TOP_LAYER);
+
+   FILE *f = fopen(PROC_DIR "/self/status", "r");
+   if (f == nullptr) {
+      DRETURN(0);
    }
-   while (fgets(buf, sizeof(buf), fd)) {
-      if (strcmp("Groups:", strtok(buf, "\t"))==0) {
-         FCLOSE(fd);
-         return 1;
+   std::vector<gid_t> groups;
+   const bool found = pt_read_status_groups(f, groups);
+   fclose(f);
+
+   DRETURN(found ? 1 : 0);
+}
+
+/**
+ * @brief Parse the group IDs of the "Groups:" line of /proc/<pid>/status
+ *
+ * @param values the part of the line after the label: decimal group IDs, separated by blanks
+ * @param[out] groups receives the group IDs, it is cleared first
+ * @return true if all values are group IDs, false if one is not; @p groups then holds the
+ *         IDs before it
+ */
+bool pt_parse_groups(const char *values, std::vector<gid_t> &groups) {
+   DENTER(TOP_LAYER);
+
+   groups.clear();
+   const char *pos = values;
+   while (true) {
+      while (*pos == ' ' || *pos == '\t' || *pos == '\n') {
+         pos++;
+      }
+      if (*pos == '\0') {
+         break;
+      }
+      if (*pos < '0' || *pos > '9') {
+         DRETURN(false);
+      }
+      char *end = nullptr;
+      errno = 0;
+      const unsigned long value = strtoul(pos, &end, 10);
+      if (errno != 0 || value > static_cast<unsigned long>(static_cast<gid_t>(-1)) ||
+          (*end != '\0' && *end != ' ' && *end != '\t' && *end != '\n')) {
+         DRETURN(false);
+      }
+      groups.push_back(static_cast<gid_t>(value));
+      pos = end;
+   }
+
+   DRETURN(true);
+}
+
+/**
+ * @brief Read the supplementary groups of a process from its /proc/<pid>/status
+ *
+ * Reads each line completely, whatever its length (CS-3204): with many supplementary groups the
+ * "Groups:" line is longer than any fixed size buffer.
+ *
+ * @param f the opened /proc/<pid>/status
+ * @param[out] groups receives the group IDs, it is cleared first
+ * @return true if the file has a "Groups:" line and all its values are group IDs
+ */
+bool pt_read_status_groups(FILE *f, std::vector<gid_t> &groups) {
+   DENTER(TOP_LAYER);
+
+   groups.clear();
+   bool found = false;
+   char *line = nullptr;
+   size_t size = 0;
+   while (getline(&line, &size, f) != -1) {
+      if (strncmp(line, GROUPS_LABEL, sizeof(GROUPS_LABEL) - 1) == 0) {
+         found = pt_parse_groups(line + sizeof(GROUPS_LABEL) - 1, groups);
+         break;
       }
    }
-   FCLOSE(fd);
-   return 0;
-FCLOSE_ERROR:
-   return 0;
+   free(line);
+
+   DRETURN(found);
 }
 
 #endif
@@ -194,23 +263,16 @@ static void touch_time_stamp(const char *d_name, int time_stamp, lnk_link_t *job
    DRETURN_VOID;
 }
 
-void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_trace)
-{
-   char procnam[1024];
-   int i;
-   int groups=0;
-   u_long32 max_groups;
-   gid_t *list;
-#if defined(SOLARIS)
-   int fd;
-   prcred_t proc_cred;
-#elif defined(LINUX)
-   FILE *fp;
-   char buffer[1024];
-   uid_t uids[4] = {0,0,0,0};
-   gid_t gids[4] = {0,0,0,0};
-#endif
-
+/**
+ * @brief Send a signal to all processes of a job, found by the job's additional group ID
+ *
+ * Processes of root (real and effective user and group ID 0) are not signalled.
+ *
+ * @param add_grp_id the additional group ID of the job
+ * @param sig the signal to send
+ * @param shepherd_trace the function to trace with, may be nullptr
+ */
+void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_trace) {
    DENTER(TOP_LAYER);
 
    /* quick return in case of invalid add. group id */
@@ -218,24 +280,24 @@ void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_tr
       DRETURN_VOID;
    }
 
-   max_groups = sge_sysconf(SGE_SYSCONF_NGROUPS_MAX);
-   if (max_groups <= 0)
+#if defined(SOLARIS)
+   const long max_groups = sge_sysconf(SGE_SYSCONF_NGROUPS_MAX);
+   if (max_groups <= 0) {
       if (shepherd_trace) {
          shepherd_trace(MSG_SGE_NGROUPS_MAXOSRECONFIGURATIONNECESSARY);
       }
-/*
- * INSURE detects a WRITE_OVERFLOW when getgroups was invoked (LINUX).
- * Is this a bug in the kernel or in INSURE?
- */
-#if defined(LINUX)
-   list = (gid_t*) sge_malloc(2*max_groups*sizeof(gid_t));
-#else
-   list = (gid_t*) sge_malloc(max_groups*sizeof(gid_t));
-#endif
-   if (list == nullptr)
+      DRETURN_VOID;
+   }
+   gid_t *list = (gid_t*) sge_malloc(max_groups*sizeof(gid_t));
+   if (list == nullptr) {
       if (shepherd_trace) {
          shepherd_trace(MSG_SGE_PROCFSKILLADDGRPIDMALLOCFAILED);
       }
+      DRETURN_VOID;
+   }
+#elif defined(LINUX)
+   std::vector<gid_t> list;
+#endif
 
    pt_open();
 
@@ -254,23 +316,19 @@ void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_tr
       if (atoi(dent->d_name) == 0)
          continue;
 
+      char procnam[1024];
+      int groups = 0;
+      bool is_member = false;
 #if defined(SOLARIS)
       sprintf(procnam, "%s/%s", PROC_DIR, dent->d_name);
-      if ((fd = open(procnam, O_RDONLY, 0)) == -1) {
+      int fd = open(procnam, O_RDONLY, 0);
+      if (fd == -1) {
          DPRINTF("open(%s) failed: %s\n", procnam, strerror(errno));
          continue;
       }
-#elif defined(LINUX)
-      if (!strcmp(dent->d_name, "self"))
-         continue;
 
-      sprintf(procnam, PROC_DIR "/%s/status", dent->d_name);
-      if (!(fp = fopen(procnam, "r")))
-         continue;
-#endif
-
-#if defined(SOLARIS)
       /* get number of groups */
+      prcred_t proc_cred;
       if (ioctl(fd, PIOCCRED, &proc_cred) == -1) {
          close(fd);
          continue;
@@ -282,93 +340,108 @@ void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_tr
          close(fd);
          continue;
       }
+      close(fd);
 
+      for (int i = 0; i < groups; i++) {
+         if (list[i] == add_grp_id) {
+            is_member = true;
+            break;
+         }
+      }
 #elif defined(LINUX)
-      /* get number of groups and current uids, gids
+      if (!strcmp(dent->d_name, "self"))
+         continue;
+
+      sprintf(procnam, PROC_DIR "/%s/status", dent->d_name);
+      FILE *fp = fopen(procnam, "r");
+      if (fp == nullptr) {
+         continue;
+      }
+
+      /* get the supplementary groups and current uids, gids
        * uids[0], gids[0] => UID and GID
        * uids[1], gids[1] => EUID and EGID
        * uids[2], gids[2] => SUID and SGID
        * uids[3], gids[3] => FSUID and FSGID
+       *
+       * each line is read completely, the "Groups:" line can be longer than any fixed size buffer
+       * (CS-3204)
        */
-      groups = 0;
-      while (fgets(buffer, sizeof(buffer), fp)) {
-         char *label = nullptr;
-         char *token = nullptr;
-
-         label = strtok(buffer, " \t\n");
-         if (label) {
-            if (!strcmp("Groups:", label)) {
-               while ((token = strtok((char*) nullptr, " \t\n"))) {
-                  list[groups]=(gid_t) atol(token);
-                  groups++;
-               }
-            } else if (!strcmp("Uid:", label)) {
+      uid_t uids[4] = {0, 0, 0, 0};
+      gid_t gids[4] = {0, 0, 0, 0};
+      list.clear();
+      char *line = nullptr;
+      size_t size = 0;
+      while (getline(&line, &size, fp) != -1) {
+         if (strncmp(line, GROUPS_LABEL, sizeof(GROUPS_LABEL) - 1) == 0) {
+            pt_parse_groups(line + sizeof(GROUPS_LABEL) - 1, list);
+            continue;
+         }
+         char *label = strtok(line, " \t\n");
+         if (label != nullptr) {
+            char *token = nullptr;
+            if (strcmp("Uid:", label) == 0) {
                int i = 0;
 
-               while ((i < 4) && (token = strtok((char*) nullptr, " \t\n"))) {
+               while ((i < 4) && (token = strtok(nullptr, " \t\n"))) {
                   uids[i]=(uid_t) atol(token);
                   i++;
                }
-            } else if (!strcmp("Gid:", label)) {
+            } else if (strcmp("Gid:", label) == 0) {
                int i = 0;
 
-               while ((i < 4) && (token = strtok((char*) nullptr, " \t\n"))) {
+               while ((i < 4) && (token = strtok(nullptr, " \t\n"))) {
                   gids[i]=(gid_t) atol(token);
                   i++;
                }
             }
          }
       }
-#endif
+      free(line);
+      fclose(fp);
 
-#if defined(SOLARIS)
-      close(fd);
-#elif defined(LINUX)
-      FCLOSE(fp);
-FCLOSE_ERROR:
+      groups = static_cast<int>(list.size());
+      is_member = std::find(list.begin(), list.end(), add_grp_id) != list.end();
 #endif
 
       /* send each process a signal which belongs to add_grg_id */
-      for (i = 0; i < groups; i++) {
-         if (list[i] == add_grp_id) {
-            pid_t pid;
-            pid = (pid_t) atol(dent->d_name);
+      if (is_member) {
+         pid_t pid = (pid_t) atol(dent->d_name);
 
 #if defined(LINUX)
-            /* if UID, GID, EUID and EGID == 0
-             *  don't kill the process!!! - it could be the rpc.nfs-daemon
-             */
-            if (!(uids[0] == 0 && gids[0] == 0 &&
-                  uids[1] == 0 && gids[1] == 0)) {
+         /* if UID, GID, EUID and EGID == 0
+          *  don't kill the process!!! - it could be the rpc.nfs-daemon
+          */
+         if (!(uids[0] == 0 && gids[0] == 0 &&
+               uids[1] == 0 && gids[1] == 0)) {
 #elif defined(SOLARIS)
-            if (!(proc_cred.pr_ruid == 0 && proc_cred.pr_rgid == 0 &&
-                  proc_cred.pr_euid == 0 && proc_cred.pr_egid == 0)) {
+         if (!(proc_cred.pr_ruid == 0 && proc_cred.pr_rgid == 0 &&
+               proc_cred.pr_euid == 0 && proc_cred.pr_egid == 0)) {
 #endif
 
-               if (shepherd_trace) {
-                  char err_str[256];
+            if (shepherd_trace) {
+               char err_str[256];
 
-                  sprintf(err_str, MSG_SGE_KILLINGPIDXY_PI, pid, groups);
-                  shepherd_trace(err_str);
-               }
-
-               kill(pid, sig);
-
-            } else {
-               if (shepherd_trace) {
-                  char err_str[256];
-
-                  sprintf(err_str, MSG_SGE_DONOTKILLROOTPROCESSXY_PI, static_cast<pid_t>(atol(dent->d_name)), groups);
-                  shepherd_trace(err_str);
-               }
+               sprintf(err_str, MSG_SGE_KILLINGPIDXY_PI, pid, groups);
+               shepherd_trace(err_str);
             }
 
-            break;
+            kill(pid, sig);
+
+         } else {
+            if (shepherd_trace) {
+               char err_str[256];
+
+               sprintf(err_str, MSG_SGE_DONOTKILLROOTPROCESSXY_PI, pid, groups);
+               shepherd_trace(err_str);
+            }
          }
       }
    }
    pt_close();
+#if defined(SOLARIS)
    sge_free(&list);
+#endif
    DRETURN_VOID;
 }
 
@@ -475,12 +548,11 @@ int pt_dispatch_proc_to_job(lnk_link_t *job_list, int time_stamp, time_t last_ti
 
 #if defined(SOLARIS)
    prcred_t proc_cred;
+   gid_t *list;
+   int groups=0;
 #endif
 
    int ret;
-   u_long32 max_groups;
-   gid_t *list;
-   int groups=0;
    int pid_tmp;
 
    proc_elem_t *proc_elem = nullptr;
@@ -489,17 +561,19 @@ int pt_dispatch_proc_to_job(lnk_link_t *job_list, int time_stamp, time_t last_ti
    double old_time = 0;
    uint64 old_vmem = 0;
 
-   max_groups = sge_sysconf(SGE_SYSCONF_NGROUPS_MAX);
+#if defined(SOLARIS)
+   const long max_groups = sge_sysconf(SGE_SYSCONF_NGROUPS_MAX);
    if (max_groups <= 0) {
       ERROR(SFNMAX, MSG_SGE_NGROUPS_MAXOSRECONFIGURATIONNECESSARY);
-      DRETURN(1);  
-   }   
+      DRETURN(1);
+   }
 
    list = (gid_t*) sge_malloc(max_groups*sizeof(gid_t));
    if (list == nullptr) {
       ERROR(SFNMAX, MSG_SGE_PTDISPATCHPROCTOJOBMALLOCFAILED);
       DRETURN(1);
    }
+#endif
 
    // loop over all processes in /proc
    while ((dent = readdir(cwd))) {
@@ -625,13 +699,13 @@ int pt_dispatch_proc_to_job(lnk_link_t *job_list, int time_stamp, time_t last_ti
       /* mark this proc as running */
       lSetPosBool(pr, pos_run, true);
 
-      /* 
-       * get number of groups; 
-       * get list of supplementary groups 
+      /*
+       * get the list of supplementary groups, it is kept in the process element and only read
+       * again when /proc/<pid>/status changed
        */
+      lList *groupTable = lGetPosList(pr, pos_groups);
       {
          char procnam[1024];
-         lList *groupTable = lGetPosList(pr, pos_groups);
 
          sprintf(procnam, PROC_DIR "/%s/status", dent->d_name);
          if (SGE_STAT(procnam, &fst) != 0) {
@@ -644,42 +718,26 @@ int pt_dispatch_proc_to_job(lnk_link_t *job_list, int time_stamp, time_t last_ti
             continue;
          }
 
-         groups = 0;
-         if (fst.st_mtime < last_time && groupTable != nullptr) {
-            const lListElem *group;
-
-            for_each_ep(group, groupTable) {
-               list[groups] = lGetPosUlong(group, pos_group);
-               groups++;
-            }
-         } else {
-            char buf[1024];
-            FILE* f = nullptr;
-
-            if (!(f = fopen(procnam, "r"))) {
+         if (fst.st_mtime >= last_time || groupTable == nullptr) {
+            FILE *f = fopen(procnam, "r");
+            if (f == nullptr) {
                continue;
             }
-            /* save groups also in the table */
+            // the whole "Groups:" line, it can be longer than any fixed size buffer (CS-3204)
+            std::vector<gid_t> groups;
+            pt_read_status_groups(f, groups);
+            fclose(f);
+
+            /* save groups in the table */
             groupTable = lCreateList("groupTable", GR_Type);
-            while (fgets(buf, sizeof(buf), f)) {
-               if (strcmp("Groups:", strtok(buf, "\t"))==0) {
-                  char *token;
-                  
-                  while ((token=strtok((char*) nullptr, " "))) {
-                     lListElem *gr = lCreateElem(GR_Type);
-                     long group = atol(token);
-                     list[groups] = group;
-                     lSetPosUlong(gr, pos_group, group);
-                     lAppendElem(groupTable, gr);
-                     groups++;
-                  }
-                  break;
-               }
+            for (const gid_t group : groups) {
+               lListElem *gr = lCreateElem(GR_Type);
+               lSetPosUlong(gr, pos_group, group);
+               lAppendElem(groupTable, gr);
             }
             lSetPosList(pr, pos_groups, groupTable);
-            fclose(f);
          }
-      } 
+      }
 #  elif defined(SOLARIS)
       
       /* 
@@ -727,22 +785,27 @@ int pt_dispatch_proc_to_job(lnk_link_t *job_list, int time_stamp, time_t last_ti
        * try to find a matching job 
        */
       for (curr=job_list->next; curr != job_list; curr=curr->next) {
-         int found_it = 0;
-         int group;
-         
          job_elem = LNK_DATA(curr, job_elem_t, link);
-         for (group=0; !found_it && group<groups; group++) {
-            if ((gid_t)job_elem->job.jd_jid == list[group]) {  // @todo: is this correct? jd_jid is a pid_t, list[group] gid_t
+         // jd_jid is the additional group ID of the job
+         const gid_t job_group = static_cast<gid_t>(job_elem->job.jd_jid);
 #if defined(LINUX)
-               // mark this process as relevant
-               lSetPosBool(pr, pos_rel, true);
-#endif
-               found_it = 1;
+         if (lGetElemUlong(groupTable, GR_group, job_group) != nullptr) {
+            // mark this process as relevant
+            lSetPosBool(pr, pos_rel, true);
+            break;
+         }
+#else
+         bool found_it = false;
+         for (int group = 0; group < groups; group++) {
+            if (job_group == list[group]) {
+               found_it = true;
+               break;
             }
          }
          if (found_it) {
             break;
          }
+#endif
       }
 
       if (curr == job_list) { /* this is not a traced process */ 
@@ -754,7 +817,9 @@ int pt_dispatch_proc_to_job(lnk_link_t *job_list, int time_stamp, time_t last_ti
       break;
    } /* while */
 
+#if defined(SOLARIS)
    sge_free(&list);
+#endif
 
    if (dent == nullptr) { // visited all files in procfs
 #if defined(LINUX)
