@@ -65,5 +65,6 @@ set_tests_properties(test_comm_loopback PROPERTIES TIMEOUT 120)
 
 if (INSTALL_SGE_TEST)
    install(TARGETS test_comm_xml_parse test_comm_host_list test_comm_compare_hosts test_comm_open_connection
-           test_comm_endpoint_list test_comm_lock_paths test_comm_list_contract DESTINATION testbin/${SGE_ARCH})
+           test_comm_endpoint_list test_comm_lock_paths test_comm_list_contract test_comm_loopback
+           DESTINATION testbin/${SGE_ARCH})
 endif ()

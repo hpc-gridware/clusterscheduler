@@ -61,8 +61,13 @@
 #include "uti/sge_stdlib.h"
 
 /** @brief Run the test
+ *
+ * Resolves the given host names and two fixed addresses through the commlib host cache, once a
+ * second. Without -loops it runs until it is killed, to watch the cache over time; with -loops it
+ * ends after that many rounds, as the testsuite runs it.
+ *
  * @param argc argument count
- * @param argv arguments
+ * @param argv arguments: [-loops <n>] <DEBUGLEVEL> hostnames
  * @return 0 on success, 1 on a usage error or failure
  */
 extern int
@@ -73,15 +78,19 @@ main(int argc, char **argv) {
    struct in_addr addr2;
    char *rhost = nullptr;
    int loops = INT_MAX;
+   int first = 1; // index of DEBUGLEVEL
 
-
-   if (argc < 3) {
-      printf("usage: test_cl_hostname_list <DEBUGLEVEL> hostnames\n");
+   if (argc > 2 && strcmp(argv[1], "-loops") == 0) {
+      loops = atoi(argv[2]);
+      first = 3;
+   }
+   if (argc < first + 2 || loops <= 0) {
+      printf("usage: test_cl_hostname_list [-loops <n>] <DEBUGLEVEL> hostnames\n");
       exit(1);
    }
 
    printf("commlib setup ...\n");
-   retval = cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) atoi(argv[1]), nullptr);
+   retval = cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) atoi(argv[first]), nullptr);
    printf("%s\n\n", cl_get_error_text(retval));
 
    printf("reslovling host addr 129.157.141.10 ...\n");
@@ -93,7 +102,7 @@ main(int argc, char **argv) {
 
 
    while ((loops--) != 0) {
-      arg = 2;
+      arg = first + 1;
       printf("loop\n\n\n");
       while (argv[arg] != nullptr) {
          printf("resolving host \"%s\" ...\n", argv[arg]);
@@ -131,7 +140,9 @@ main(int argc, char **argv) {
          printf("***********************************************************\n");
          arg++;
       }
-      sleep(1);
+      if (loops > 0) {
+         sleep(1);
+      }
    }
 
 
