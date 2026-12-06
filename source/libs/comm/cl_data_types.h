@@ -71,6 +71,7 @@
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_xml_parsing.h"
 
+#include "uti/ocs_ByteBuffer.h"
 #include "uti/ocs_OpenSSL.h"
 
 /** @brief What a line in the debug client stream describes */
@@ -555,8 +556,14 @@ typedef struct cl_com_fd_data_type {
  *
  * The same struct is used in both directions. `message_snd_pointer` and
  * `message_rcv_pointer` are how a half-transferred message survives a socket
- * that blocked: they say how much of `message` has already gone out or come
+ * that blocked: they say how much of `payload` has already gone out or come
  * in.
+ *
+ * The payload is owned by the message (CS-3262): a message is made with
+ * cl_com_create_message() (ocs::uti::create()) and freed with
+ * cl_com_free_message() (ocs::uti::destroy()), never with sge_malloc() or
+ * sge_free(), because the payload has a destructor. Whoever wants to keep the
+ * bytes beyond the message moves them out, e.g. into a pack buffer.
  */
 typedef struct cl_com_message_type {
    cl_message_state_t message_state;      ///< How far it has got
@@ -567,14 +574,14 @@ typedef struct cl_com_message_type {
    unsigned long message_tag;             ///< The application's own tag
    unsigned long message_id;              ///< Id of this message
    unsigned long message_response_id;     ///< The id this message answers, if it answers one
-   unsigned long message_length;          ///< Payload length
+   unsigned long message_length;          ///< Payload length: announced by the MIH, then `payload.size()`
    unsigned long message_snd_pointer;     ///< How much has been written out so far
    unsigned long message_rcv_pointer;     ///< How much has been read in so far
    struct timeval message_receive_time;   ///< When it arrived
    struct timeval message_remove_time;    ///< When it may be discarded unread
    struct timeval message_send_time;      ///< When it went out
    struct timeval message_insert_time;    ///< When it was queued
-   cl_byte_t *message;                    ///< The payload
+   ocs::ByteBuffer payload;               ///< The payload, empty until it is allocated or handed over
 } cl_com_message_t;
 
 

@@ -227,7 +227,8 @@ extern int main(int argc, char **argv) {
 /*     CL_LOG(CL_LOG_ERROR,"sending ack message ..."); */
 
       my_sent_error = cl_commlib_send_message(handle, argv[1], "server", 1, CL_MIH_MAT_ACK,
-                                              (cl_byte_t **) &welcome_text, welcome_text_size, &mid, 0, 0, true, false);
+                                              ocs::ByteBuffer::copy_of(welcome_text, welcome_text_size), &mid,
+                                              0, 0, false);
       if (retval == CL_RETVAL_CONNECTION_NOT_FOUND) {
          CL_LOG(CL_LOG_ERROR, "after new connection");
       }
@@ -334,7 +335,7 @@ extern int main(int argc, char **argv) {
 
             /*   printf("received message from \"%s\"\n", sender->comp_host); */
             CL_LOG_INT(CL_LOG_INFO, "bytes received:", (int) message->message_length);
-            if (strcmp((char *) message->message, welcome_text) != 0) {
+            if (strcmp(message->payload.data(), welcome_text) != 0) {
                printf("------------------------> message transfer error\n");
             }
             total_bytes_received = total_bytes_received + message->message_length;

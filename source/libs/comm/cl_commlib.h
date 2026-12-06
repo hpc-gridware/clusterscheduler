@@ -251,11 +251,10 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
 int cl_commlib_send_message(cl_com_handle_t *handle,
                             const char *un_resolved_hostname, const char *component_name, unsigned long component_id,
                             cl_xml_ack_type_t ack_type,
-                            cl_byte_t **data, unsigned long size,
+                            ocs::ByteBuffer &&payload,
                             unsigned long *mid,
                             unsigned long response_mid,
                             unsigned long tag,
-                            bool copy_data,
                             bool wait_for_ack);
 
 int cl_commlib_check_for_ack(cl_com_handle_t *handle,

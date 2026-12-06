@@ -347,8 +347,7 @@ static int rcv_from_execd(int options, ocs::gdi::ClientServerBase::ClientServerB
    DENTER(TOP_LAYER);
 
    int ret;
-   char *msg = nullptr;
-   uint32_t msg_len = 0;
+   ocs::ByteBuffer msg;
    sge_pack_buffer pb;
    u_short from_id;
    char host[1024];
@@ -364,7 +363,7 @@ static int rcv_from_execd(int options, ocs::gdi::ClientServerBase::ClientServerB
       strcpy(component_name, to_cstr(EXECD));
 
       ret = ocs::gdi::ClientServerBase::gdi_receive_message(component_name, &from_id, host,
-                                                        &tag, &msg, &msg_len, (options & OPT_SYNCHRON) ? 1 : 0);
+                                                        &tag, &msg, (options & OPT_SYNCHRON) ? 1 : 0);
 
       if (ret != CL_RETVAL_OK && ret != CL_RETVAL_SYNC_RECEIVE_TIMEOUT) {
          snprintf(lasterror, sizeof(lasterror), MSG_GDI_MESSAGERECEIVEFAILED_SI, cl_get_error_text(ret), ret);
@@ -376,7 +375,7 @@ static int rcv_from_execd(int options, ocs::gdi::ClientServerBase::ClientServerB
       DRETURN(1);
    }
 
-   ret = ocs::tom::try_init_buffer_from(&pb, msg, msg_len);
+   ret = ocs::tom::try_init_buffer_from(&pb, std::move(msg));
    if (ret != PACK_SUCCESS) {
       snprintf(lasterror, sizeof(lasterror), MSG_GDI_ERRORUNPACKINGGDIREQUEST_SSUS, host, to_cstr(EXECD), from_id,
                ocs::tom::pack_error_text(ret));

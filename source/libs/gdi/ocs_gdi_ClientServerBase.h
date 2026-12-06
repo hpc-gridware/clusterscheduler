@@ -39,6 +39,8 @@
 
 #include <arpa/inet.h>
 
+#include "uti/ocs_ByteBuffer.h"
+
 #include "tom/ocs_Types.h"
 
 #include "gdi/ocs_gdi_Packet.h"
@@ -53,7 +55,8 @@ namespace ocs::gdi {
     * `daemons/execd/dispatcher.cc` for the execd side.
     */
    class ClientServerBase {
-      static int gdi_send_message(int synchron, const char *tocomproc, int toid, const char *tohost, int tag, char **buffer, int buflen, uint32_t *mid);
+      static int gdi_send_message(int synchron, const char *tocomproc, int toid, const char *tohost, int tag,
+                                  ocs::ByteBuffer &&payload, uint32_t *mid);
 
    public:
       /// What a message contains, and therefore who handles it
@@ -100,7 +103,7 @@ namespace ocs::gdi {
                                      sge_pack_buffer *pb, uint32_t *mid);
 
       static int gdi_receive_message(char *fromcommproc, u_short *fromid, char *fromhost,
-                                     ClientServerBaseTag *tag, char **buffer, uint32_t *buflen, int synchron);
+                                     ClientServerBaseTag *tag, ocs::ByteBuffer *payload, int synchron);
 
       static int sge_gdi_get_any_request(char *rhost, char *commproc, u_short *id, sge_pack_buffer *pb, ClientServerBaseTag *tag,
                                          int synchron, uint32_t for_request_mid, uint32_t *mid,

@@ -22,9 +22,10 @@
  * @brief Module test of message payloads through commlib, server and client in one process (CS-3262)
  *
  * Pins what the payload redesign must keep: a payload arrives byte for byte with its length and tag, many
- * messages arrive in the order they were sent, cl_commlib_send_message() takes a payload over when `copy_data` is
- * false and leaves it with the caller when it is true, and it refuses invalid arguments before it takes the payload
- * over - the GDI relies on that to give an unsent pack buffer its bytes back.
+ * messages arrive in the order they were sent, cl_commlib_send_message() takes a moved ocs::ByteBuffer over (the
+ * caller's buffer is empty afterwards), a buffer made with ocs::ByteBuffer::copy_of() leaves its source intact, an
+ * empty buffer is refused, and invalid arguments are refused before the payload is taken over - the caller's buffer
+ * still holds its bytes then. The GDI relies on that to give an unsent pack buffer its bytes back.
  *
  * Both handles live in this process without threads (CL_NO_THREAD); the test drives them with
  * cl_commlib_trigger(). The server listens on a free port, so the test runs next to a cluster.
@@ -34,6 +35,7 @@
 #include <cstdio>
 #include <csignal>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #include <sys/time.h>
@@ -41,7 +43,7 @@
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
 #include "comm/lists/cl_log_list.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_ByteBuffer.h"
 
 #include "ocs_module_test.h"
 
@@ -86,31 +88,50 @@ namespace {
    }
 
    /**
-    * @brief A payload in C memory, as commlib takes it over
-    * @param size its length, more than 0
+    * @brief A test payload
+    * @param size its length
     * @param seed what makes payloads differ
-    * @return the payload, to be freed by commlib or with sge_free()
+    * @return the payload
     */
-   cl_byte_t *
+   ocs::ByteBuffer
    ocs_test_payload(const std::size_t size, const unsigned seed) {
-      auto *data = ocs::uti::c_alloc<cl_byte_t>(size);
+      ocs::ByteBuffer payload;
+      payload.resize(size);
       for (std::size_t i = 0; i < size; ++i) {
-         data[i] = ocs_test_byte(i, seed);
+         payload.data()[i] = static_cast<char>(ocs_test_byte(i, seed));
       }
-      return data;
+      return payload;
+   }
+
+   /**
+    * @brief Whether bytes are those of a test payload
+    * @param bytes the bytes, may be nullptr
+    * @param size the expected length, also the number of bytes compared
+    * @param seed the seed the payload was made with
+    * @return true if @p bytes is set and every byte matches
+    */
+   bool
+   ocs_test_bytes_are(const char *const bytes, const std::size_t size, const unsigned seed) {
+      if (bytes == nullptr) {
+         return false;
+      }
+      for (std::size_t i = 0; i < size; ++i) {
+         if (static_cast<cl_byte_t>(bytes[i]) != ocs_test_byte(i, seed)) {
+            return false;
+         }
+      }
+      return true;
    }
 
    /**
     * @brief Send a payload from the client to the server
-    * @param data the payload; taken over unless @p copy_data
-    * @param size its length
-    * @param copy_data true to let commlib copy it
+    * @param payload the payload; taken over (empty afterwards) once the arguments have been checked
     * @return what cl_commlib_send_message() returns
     */
    int
-   ocs_test_send(cl_byte_t **data, const std::size_t size, const bool copy_data) {
-      return cl_commlib_send_message(client, server->local->comp_host, "server", SERVER_ID, CL_MIH_MAT_NAK, data,
-                                     size, nullptr, 0, TEST_TAG, copy_data, false);
+   ocs_test_send(ocs::ByteBuffer &&payload) {
+      return cl_commlib_send_message(client, server->local->comp_host, "server", SERVER_ID, CL_MIH_MAT_NAK,
+                                     std::move(payload), nullptr, 0, TEST_TAG, false);
    }
 
    /**
@@ -151,30 +172,21 @@ namespace {
     */
    bool
    ocs_test_payload_is(const cl_com_message_t *message, const std::size_t size, const unsigned seed) {
-      if (message == nullptr || message->message == nullptr || message->message_length != size ||
-          message->message_tag != TEST_TAG) {
-         return false;
-      }
-      for (std::size_t i = 0; i < size; ++i) {
-         if (message->message[i] != ocs_test_byte(i, seed)) {
-            return false;
-         }
-      }
-      return true;
+      return message != nullptr && message->message_length == size && message->payload.size() == size &&
+             message->message_tag == TEST_TAG && ocs_test_bytes_are(message->payload.data(), size, seed);
    }
 
    /**
-    * @brief Send one payload of a size and check what arrives
+    * @brief Send one payload of a size by moving it and check what arrives
     * @param size the length
     * @param seed what makes the payload differ
-    * @return true if commlib took the payload over and it arrived exactly
+    * @return true if commlib took the payload over (the caller's buffer is empty) and it arrived exactly
     */
    bool
    ocs_test_round_trip(const std::size_t size, const unsigned seed) {
-      cl_byte_t *data = ocs_test_payload(size, seed);
-      const int ret = ocs_test_send(&data, size, false);
-      const bool taken = data == nullptr;
-      sge_free(&data);
+      auto data = ocs_test_payload(size, seed);
+      const int ret = ocs_test_send(std::move(data));
+      const bool taken = data.empty() && data.data() == nullptr; // NOLINT(bugprone-use-after-move)
       cl_com_message_t *message = ret == CL_RETVAL_OK ? ocs_test_receive() : nullptr;
       const bool arrived = ocs_test_payload_is(message, size, seed);
       if (message != nullptr) {
@@ -208,9 +220,8 @@ test_order() {
    constexpr unsigned COUNT = 200;
    bool sent = true;
    for (unsigned i = 0; i < COUNT && sent; ++i) {
-      cl_byte_t *data = ocs_test_payload(16 + i, 100 + i);
-      sent = ocs_test_send(&data, 16 + i, false) == CL_RETVAL_OK && data == nullptr;
-      sge_free(&data);
+      auto data = ocs_test_payload(16 + i, 100 + i);
+      sent = ocs_test_send(std::move(data)) == CL_RETVAL_OK && data.empty(); // NOLINT(bugprone-use-after-move)
    }
    CHECK(10, "200 messages are taken over and queued", sent);
 
@@ -229,34 +240,44 @@ test_order() {
 }
 
 /**
- * @brief With copy_data the caller keeps its payload; invalid arguments are refused before the payload is taken
+ * @brief A copy_of() send leaves its source intact; invalid arguments are refused before the payload is taken over,
+ *        so the caller's buffer still holds its bytes; an empty buffer is refused
  * @return nothing; CHECK records the results
  */
 static void
 test_ownership() {
-   cl_byte_t *data = ocs_test_payload(64, 7);
-   const cl_byte_t *const original = data;
-   const int copied = ocs_test_send(&data, 64, true);
-   CHECK(20, "with copy_data the caller keeps its payload unchanged",
-         copied == CL_RETVAL_OK && data == original && data[5] == ocs_test_byte(5, 7));
+   auto data = ocs_test_payload(64, 7);
+   const char *const original = data.data();
+   const int copied = ocs_test_send(ocs::ByteBuffer::copy_of(data.data(), data.size()));
+   CHECK(20, "a send of a copy_of() leaves the source bytes unchanged",
+         copied == CL_RETVAL_OK && data.data() == original && data.size() == 64 &&
+         ocs_test_bytes_are(data.data(), 64, 7));
    cl_com_message_t *message = ocs_test_receive();
    CHECK(21, "the copy arrives exactly", ocs_test_payload_is(message, 64, 7));
    if (message != nullptr) {
       cl_com_free_message(&message);
    }
 
-   // refusals before the payload is taken over: the caller still owns it
-   const int empty = ocs_test_send(&data, 0, false);
+   // refusals before the payload is taken over: the caller's buffer is not moved from
    const int no_handle = cl_commlib_send_message(nullptr, server->local->comp_host, "server", SERVER_ID,
-                                                 CL_MIH_MAT_NAK, &data, 64, nullptr, 0, TEST_TAG, false, false);
-   const int no_id = cl_commlib_send_message(client, server->local->comp_host, "server", 0, CL_MIH_MAT_NAK, &data,
-                                             64, nullptr, 0, TEST_TAG, false, false);
-   CHECK(22, "a size of 0, no handle and component id 0 are refused, and the payload stays with the caller",
-         empty == CL_RETVAL_PARAMS && no_handle == CL_RETVAL_HANDLE_NOT_FOUND && no_id == CL_RETVAL_UNKNOWN_ENDPOINT &&
-         data == original);
-   cl_byte_t *no_data = nullptr;
-   CHECK(23, "a nullptr payload is refused", ocs_test_send(&no_data, 64, false) == CL_RETVAL_PARAMS);
-   sge_free(&data);
+                                                 CL_MIH_MAT_NAK, std::move(data), nullptr, 0, TEST_TAG, false);
+   // NOLINTNEXTLINE(bugprone-use-after-move)
+   const bool kept_no_handle = data.data() == original && data.size() == 64 && ocs_test_bytes_are(data.data(), 64, 7);
+   const int no_id = cl_commlib_send_message(client, server->local->comp_host, "server", 0, CL_MIH_MAT_NAK,
+                                             std::move(data), nullptr, 0, TEST_TAG, false);
+   // NOLINTNEXTLINE(bugprone-use-after-move)
+   const bool kept_no_id = data.data() == original && data.size() == 64 && ocs_test_bytes_are(data.data(), 64, 7);
+   CHECK(22, "no handle and component id 0 are refused, and the buffer is not moved from",
+         no_handle == CL_RETVAL_HANDLE_NOT_FOUND && no_id == CL_RETVAL_UNKNOWN_ENDPOINT && kept_no_handle &&
+         kept_no_id);
+   CHECK(23, "an empty ByteBuffer is refused", ocs_test_send(ocs::ByteBuffer()) == CL_RETVAL_PARAMS);
+
+   // past the argument checks the payload is taken over, also when the send fails: here the host cannot be resolved
+   auto unsent = ocs_test_payload(32, 9);
+   const int no_host = cl_commlib_send_message(client, "no-such-host.invalid", "server", SERVER_ID, CL_MIH_MAT_NAK,
+                                               std::move(unsent), nullptr, 0, TEST_TAG, false);
+   CHECK(24, "a payload whose host cannot be resolved is refused, but taken over",
+         no_host != CL_RETVAL_OK && unsent.empty() && unsent.data() == nullptr); // NOLINT(bugprone-use-after-move)
 }
 
 /**
@@ -295,7 +316,7 @@ int main(int argc, char *argv[]) {
        "a payload of any size arrives byte for byte with its length and tag, and commlib takes it over",
        {"send payloads of 1, 1000, 1 MiB and 8 MiB + 1 bytes from the client to the server",
         "receive each at the server and compare"},
-       "every payload arrives exactly, the caller's pointer is nullptr after the send",
+       "every payload arrives exactly, the caller's moved buffer is empty after the send",
        {}, {1, 2, 3, 4}, test_sizes},
       {"LOOPBACK-02", "order",
        "many messages queued at once arrive complete and in the order they were sent",
@@ -303,12 +324,14 @@ int main(int argc, char *argv[]) {
        "all 200 arrive, each with its own size and content, in order",
        {}, {10, 11}, test_order},
       {"LOOPBACK-03", "ownership of the payload",
-       "with copy_data the caller keeps its payload; invalid arguments are refused before commlib takes it over",
-       {"send with copy_data and receive the copy", "send with size 0, without a handle, with component id 0",
-        "send a nullptr payload"},
-       "the caller's payload is unchanged after a copy and after every refusal; the codes are PARAMS, "
-       "HANDLE_NOT_FOUND, UNKNOWN_ENDPOINT and PARAMS",
-       {}, {20, 21, 22, 23}, test_ownership},
+       "a copy_of() send leaves its source intact; invalid arguments are refused before commlib takes the "
+       "payload over; an empty payload is refused; past the argument checks the payload is taken over also on an "
+       "error",
+       {"send a copy_of() the payload and receive the copy", "send the moved payload without a handle and with "
+        "component id 0", "send an empty ByteBuffer", "send a moved payload to a host that cannot be resolved"},
+       "the source is unchanged after the copy and the buffer is not moved from by either refusal; the codes are "
+       "HANDLE_NOT_FOUND, UNKNOWN_ENDPOINT and PARAMS; the payload sent to the unknown host is taken over",
+       {}, {20, 21, 22, 23, 24}, test_ownership},
    });
 
    // Without threads a handle only moves when it is triggered, and closing a connection blocks

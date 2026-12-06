@@ -110,44 +110,42 @@ ocs_gdi_sender_names_fit(const cl_com_endpoint_t *sender) {
 }
 
 /**
- * @brief Send the bytes of a pack buffer through a commlib call that takes them over
+ * @brief Make the bytes of a pack buffer that is to be sent end where packing ended
  *
- * cl_commlib_send_message() takes a C block and sets the pointer to it to nullptr once it owns it; it refuses
- * invalid arguments before that and leaves the block with the caller. The pack buffer gives its block away for the
- * call and takes it back if commlib did not take it, so that a buffer that could not be sent still holds its bytes,
- * as before.
+ * The bytes in use of a buffer that was written are exactly the packed ones; this only matters for a buffer that
+ * was read before, whose bytes reach beyond the read position. Before CS-3262 the send took #sge_pack_buffer
+ * bytes_used bytes; it now hands the whole ocs::ByteBuffer over.
  *
- * @tparam Send type of the call
- * @param pb the buffer, holding bytes; afterwards without them, unless commlib did not take them
- * @param send the call, given the address of the pointer to the block
- * @return what @p send returns
+ * @param pb the buffer to be sent
  */
-template<typename Send>
-static int
-ocs_gdi_send_pack_bytes(sge_pack_buffer *pb, Send &&send) {
-   const std::size_t size = pb->bytes.size();
-   const std::size_t capacity = pb->bytes.capacity();
-   char *bytes = pb->bytes.release();
-   const int ret = send(&bytes);
-   if (bytes != nullptr) {
-      pb->bytes = ocs::ByteBuffer::adopt(bytes, size, capacity);
+static void
+ocs_gdi_trim_to_packed(sge_pack_buffer *pb) {
+   if (pb->bytes_used < pb->bytes.size()) {
+      pb->bytes.resize(pb->bytes_used);   // shrinking keeps the block, it cannot fail
    }
-   return ret;
 }
 
-/************************************************************
-   TODO: rewrite this function
-   COMMLIB/SECURITY WRAPPERS
-   FIXME: FUNCTIONPOINTERS SHOULD BE SET IN sge_security_initialize !!!
-
-   Test dlopen functionality, stub libs or check if openssl calls can be added
-   without infringing a copyright
-
-   NOTES
-      MT-NOTE: gdi_send_message() is MT safe (assumptions)
-*************************************************************/
+/**
+ * @brief Send bytes as one message, to qmaster or, through a second handle, to an execd
+ *
+ * @todo The handle to an execd (for `qrsh -inherit`) should be passed in by the caller instead of being looked up
+ *       or created here.
+ *
+ * @note MT-NOTE: gdi_send_message() is MT safe (assumptions)
+ *
+ * @param synchron non-zero to wait until the message has been delivered
+ * @param tocomproc name of the receiving component, e.g. `execd`
+ * @param toid commlib id of the receiver, 0 for any
+ * @param tohost host to send to
+ * @param tag what the message contains
+ * @param payload the bytes; taken over by commlib unless it refuses the arguments, see cl_commlib_send_message()
+ * @param[out] mid receives the message id, may be nullptr
+ * @return CL_RETVAL_OK on success, otherwise a commlib error
+ */
 int
-ocs::gdi::ClientServerBase::gdi_send_message(int synchron, const char *tocomproc, int toid, const char *tohost, int tag, char **buffer, int buflen, uint32_t *mid) {
+ocs::gdi::ClientServerBase::gdi_send_message(const int synchron, const char *tocomproc, const int toid,
+                                             const char *tohost, const int tag, ocs::ByteBuffer &&payload,
+                                             uint32_t *mid) {
    DENTER(GDI_LAYER);
 
    /* CR- TODO: This is for tight integration of qrsh -inherit
@@ -239,9 +237,8 @@ ocs::gdi::ClientServerBase::gdi_send_message(int synchron, const char *tocomproc
       mid_pointer = &dummy_mid;
    }
 
-   const int ret = cl_commlib_send_message(handle, (char *) tohost, (char *) tocomproc,
-                               toid, ack_type, (cl_byte_t **) buffer, (unsigned long) buflen,
-                               mid_pointer, 0, tag, false, (bool) synchron);
+   const int ret = cl_commlib_send_message(handle, tohost, tocomproc, toid, ack_type, std::move(payload), mid_pointer,
+                                           0, tag, synchron != 0);
 
    if (mid != nullptr) {
       *mid = dummy_mid;
@@ -253,7 +250,8 @@ ocs::gdi::ClientServerBase::gdi_send_message(int synchron, const char *tocomproc
 /**
  * @brief Send the contents of a packbuffer as one message
  *
- * commlib takes the bytes over; the buffer keeps them only if commlib refused them before taking them.
+ * The bytes are moved from the buffer to commlib (CS-3262); the buffer keeps them only if commlib refused the
+ * arguments before taking them. Either way the caller clears the buffer afterwards.
  *
  * @note MT-NOTE: gdi_send_message_pb() is MT safe (assumptions)
  *
@@ -273,12 +271,11 @@ ocs::gdi::ClientServerBase::gdi_send_message_pb(int synchron, const char *tocomp
    int ret;
    if (pb == nullptr) {
       DPRINTF("no pointer for sge_pack_buffer\n");
-      ret = gdi_send_message(synchron, tocomproc, toid, tohost, tag, nullptr, 0, mid);
+      ret = gdi_send_message(synchron, tocomproc, toid, tohost, tag, ocs::ByteBuffer{}, mid);
       DRETURN(ret);
    }
-   ret = ocs_gdi_send_pack_bytes(pb, [&](char **bytes) {
-      return gdi_send_message(synchron, tocomproc, toid, tohost, tag, bytes, static_cast<int>(pb->bytes_used), mid);
-   });
+   ocs_gdi_trim_to_packed(pb);
+   ret = gdi_send_message(synchron, tocomproc, toid, tohost, tag, std::move(pb->bytes), mid);
    DRETURN(ret);
 }
 
@@ -300,14 +297,13 @@ ocs::gdi::ClientServerBase::gdi_send_message_pb(int synchron, const char *tocomp
  * @param[in,out] fromid commlib id to accept from, then the actual one
  * @param[in,out] fromhost host to accept from, then the actual one; a buffer of at least CL_MAXHOSTNAMELEN bytes
  * @param[in,out] tag tag to accept, then the actual one
- * @param[out] buffer receives the payload, allocated here; the caller owns it
- * @param[out] buflen receives the payload length
+ * @param[out] payload receives the payload on success, moved out of the message (CS-3262); untouched otherwise
  * @param synchron non-zero to block until a message arrives
  * @return CL_RETVAL_OK on success, CL_RETVAL_READ_ERROR when the sender names do not fit, otherwise a commlib error
  */
 int
 ocs::gdi::ClientServerBase::gdi_receive_message(char *fromcommproc, u_short *fromid, char *fromhost,
-                                            ClientServerBaseTag *tag, char **buffer, uint32_t *buflen, int synchron) {
+                                            ClientServerBaseTag *tag, ocs::ByteBuffer *payload, int synchron) {
    DENTER(GDI_LAYER);
 
    int ret;
@@ -403,9 +399,7 @@ ocs::gdi::ClientServerBase::gdi_receive_message(char *fromcommproc, u_short *fro
    }
 
    if (message != nullptr && ret == CL_RETVAL_OK) {
-      *buffer = (char *) message->message;
-      message->message = nullptr;
-      *buflen = message->message_length;
+      *payload = std::move(message->payload);
       if (tag) {
          *tag = static_cast<ClientServerBaseTag>(message->message_tag);
       }
@@ -491,10 +485,9 @@ ocs::gdi::ClientServerBase::sge_gdi_send_any_request(int synchron, uint32_t *mid
       mid_pointer = &dummy_mid;
    }
 
-   i = ocs_gdi_send_pack_bytes(pb, [&](char **bytes) {
-      return cl_commlib_send_message(handle, rhost, commproc, id, ack_type, reinterpret_cast<cl_byte_t **>(bytes),
-                                     pb->bytes_used, mid_pointer, response_id, tag, false, synchron != 0);
-   });
+   ocs_gdi_trim_to_packed(pb);
+   i = cl_commlib_send_message(handle, rhost, commproc, id, ack_type, std::move(pb->bytes), mid_pointer, response_id,
+                               tag, synchron != 0);
 
    if (mid) {
       *mid = dummy_mid;
@@ -612,11 +605,8 @@ ocs::gdi::ClientServerBase::sge_gdi_get_any_request(char *rhost, char *commproc,
          *mid = message->message_id;
       }
 
-      /* fill it in the packing buffer */
-      i = ocs::tom::try_init_buffer_from(pb, (char *) message->message, message->message_length);
-
-      // the payload belongs to pb from here on, also when its header could not be read
-      message->message = nullptr;
+      // the payload is moved into pb (CS-3262), it belongs to pb also when its header could not be read
+      i = ocs::tom::try_init_buffer_from(pb, std::move(message->payload));
 
       if (i != PACK_SUCCESS) {
          // nothing is handed over: the callers clear pb only on success (CS-3230)

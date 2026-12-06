@@ -88,7 +88,6 @@ extern int main(int argc, char **argv) {
    int server_port = -1;
    int i;
    char message_text[] = "blub";
-   cl_byte_t *message_text_pointer = (cl_byte_t *) message_text;
 
 
    if (getenv("CL_PORT")) {
@@ -173,9 +172,9 @@ extern int main(int argc, char **argv) {
       ret_val = cl_commlib_send_message(handle,
                                         server_host, "server", 1,
                                         CL_MIH_MAT_NAK,
-                                        &message_text_pointer, 5,
+                                        ocs::ByteBuffer::copy_of(message_text, sizeof(message_text)),
                                         nullptr, 0, 0,
-                                        true, false);
+                                        false);
       if (ret_val != CL_RETVAL_OK) {
          exit_state = 1;
       }
@@ -203,9 +202,9 @@ extern int main(int argc, char **argv) {
       ret_val = cl_commlib_send_message(handle,
                                         server_host, "server", 1,
                                         CL_MIH_MAT_NAK,
-                                        &message_text_pointer, 5,
+                                        ocs::ByteBuffer::copy_of(message_text, sizeof(message_text)),
                                         nullptr, 0, 0,
-                                        true, false);
+                                        false);
       if (ret_val != CL_RETVAL_OK) {
          exit_state = 1;
       }

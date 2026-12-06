@@ -47,14 +47,16 @@
  * on which queue the element is in - the `rcv_` member for
  * #cl_com_handle::received_message_queue, the `snd_` members for
  * #cl_com_handle::send_message_queue.
+ *
+ * Made with ocs::uti::create() and freed with ocs::uti::destroy(), which frees
+ * a payload that was not moved out (CS-3262).
  */
 typedef struct cl_app_message_queue_elem_t {
    cl_com_connection_t *rcv_connection;   ///< Receive queue: the connection a message arrived on
 
    cl_com_endpoint_t *snd_destination;    ///< Send queue: who the message goes to
    cl_xml_ack_type_t snd_ack_type;        ///< Send queue: whether and when the peer acknowledges
-   cl_byte_t *snd_data;                   ///< Send queue: the payload, owned by the element
-   unsigned long snd_size;                ///< Send queue: its length
+   ocs::ByteBuffer snd_data;              ///< Send queue: the payload, owned by the element
    unsigned long snd_response_mid;        ///< Send queue: the message id this answers, or 0
    unsigned long snd_tag;                 ///< Send queue: the application's own tag
 
@@ -73,8 +75,7 @@ int cl_app_message_queue_append(cl_raw_list_t *list_p,
                                 cl_com_connection_t *rcv_connection,
                                 cl_com_endpoint_t *snd_destination,
                                 cl_xml_ack_type_t snd_ack_type,
-                                cl_byte_t *snd_data,
-                                unsigned long snd_size,
+                                ocs::ByteBuffer &&snd_data,
                                 unsigned long snd_response_mid,
                                 unsigned long snd_tag,
                                 int do_lock);

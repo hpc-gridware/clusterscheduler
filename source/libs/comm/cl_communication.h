@@ -196,7 +196,7 @@ bool cl_com_get_ignore_timeouts_flag();
 
 /* message functions */
 int
-cl_com_setup_message(cl_com_message_t **message, cl_com_connection_t *connection, cl_byte_t *data, unsigned long size,
+cl_com_setup_message(cl_com_message_t **message, cl_com_connection_t *connection, ocs::ByteBuffer &&payload,
                      cl_xml_ack_type_t ack_type, unsigned long response_id,
                      unsigned long tag);   /* *message must be zero */
 int cl_com_create_message(cl_com_message_t **message);

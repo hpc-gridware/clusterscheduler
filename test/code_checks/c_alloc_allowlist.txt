@@ -25,7 +25,6 @@ source/libs/uti/sge_parse_args.cc                         # argv array the qsh c
 source/libs/uti/sge_stdio.cc                              # addenv() string kept by putenv(), child getpwnam_r() buffer
 
 # --- memory owned by commlib or the pack buffer ---
-source/common/sge_ijs_comm.cc                             # IJS send buffer, commlib frees it
 source/libs/uti/sge_monitor.cc                            # status text for qping, commlib frees it
 source/libs/uti/sge_hostname.cc                           # hostent deep copies, sge_copy_hostent()/sge_free_hostent()
 source/libs/tom/ocs_DumpCore.cc                           # bytes read from disk become the pack buffer

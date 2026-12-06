@@ -1362,7 +1362,6 @@ int main(int argc, char *argv[]) {
          if ( retval != CL_RETVAL_OK) {
             if ( retval == CL_RETVAL_CONNECTION_NOT_FOUND ) {
                 char command_buffer[256];
-                cl_byte_t *reference = (cl_byte_t *)command_buffer;
                 printf("open connection to \"%s/%s/%d\" ... " ,resolved_comp_host , comp_name, comp_id);
                 retval = cl_commlib_open_connection(handle, resolved_comp_host , comp_name, comp_id);
                 printf("%s\n", cl_get_error_text(retval));
@@ -1392,8 +1391,8 @@ int main(int argc, char *argv[]) {
                 cl_commlib_send_message(handle,
                                     resolved_comp_host, comp_name, comp_id,
                                     CL_MIH_MAT_NAK, 
-                                    &reference, strlen(command_buffer)+1, 
-                                    nullptr, 0, 0, true, false);
+                                    ocs::ByteBuffer::copy_of(command_buffer, strlen(command_buffer) + 1),
+                                    nullptr, 0, 0, false);
 
                 /*
                  * set if we want the message dump 
@@ -1407,8 +1406,8 @@ int main(int argc, char *argv[]) {
                 cl_commlib_send_message(handle,
                                     resolved_comp_host, comp_name, comp_id,
                                     CL_MIH_MAT_NAK, 
-                                    &reference, strlen(command_buffer)+1, 
-                                    nullptr, 0, 0, true, false);
+                                    ocs::ByteBuffer::copy_of(command_buffer, strlen(command_buffer) + 1),
+                                    nullptr, 0, 0, false);
 
                             
                 /*
@@ -1444,14 +1443,14 @@ int main(int argc, char *argv[]) {
                 cl_commlib_send_message(handle,
                                     resolved_comp_host, comp_name, comp_id,
                                     CL_MIH_MAT_NAK, 
-                                    &reference, strlen(command_buffer)+1, 
-                                    nullptr, 0, 0, true, false);
+                                    ocs::ByteBuffer::copy_of(command_buffer, strlen(command_buffer) + 1),
+                                    nullptr, 0, 0, false);
             }
          } else {
             size_t i;
             for (i=0; i < message->message_length; i++) {
-               sge_dstring_append_char(&line_buffer, message->message[i]);
-               if (message->message[i] == '\n') {
+               sge_dstring_append_char(&line_buffer, message->payload.data()[i]);
+               if (message->payload.data()[i] == '\n') {
                   qping_print_line(sge_dstring_get_string(&line_buffer), option_nonewline, dump_tag, sender->comp_name);
                   sge_dstring_free(&line_buffer);
                }

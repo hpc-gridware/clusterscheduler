@@ -134,8 +134,11 @@ void cl_com_dump_endpoint(cl_com_endpoint_t* endpoint, const char* text) {
 #endif
 
 /** @brief Release a message and its payload
- * @param message the message, set to nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ *
+ * The payload goes with the message unless it was moved out before.
+ *
+ * @param message the message, made with cl_com_create_message(); set to nullptr
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if there is no message
  */
 int cl_com_free_message(cl_com_message_t **message) {   /* CR check */
    if (message == nullptr || *message == nullptr) {
@@ -146,10 +149,7 @@ int cl_com_free_message(cl_com_message_t **message) {   /* CR check */
       CL_LOG(CL_LOG_WARNING, "freeing sirm in message struct");
       cl_com_free_sirm_message(&((*message)->message_sirm));
    }
-   if ((*message)->message != nullptr) {
-      sge_free(&((*message)->message));
-   }
-   sge_free(message);
+   ocs::uti::destroy(*message);
    return CL_RETVAL_OK;
 }
 
@@ -299,17 +299,20 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
             break;
 
          case CL_MIH_DF_BIN: {
-            cl_util_get_ascii_hex_buffer((unsigned char *) ms->message, ms->message_length, &xml_msg_buffer, nullptr);
+            cl_util_get_ascii_hex_buffer(reinterpret_cast<unsigned char *>(ms->payload.data()), ms->payload.size(),
+                                         &xml_msg_buffer, nullptr);
             if (xml_msg_buffer != nullptr) {
                xml_data = xml_msg_buffer;
             }
          }
             break;
          default: {
-            xml_msg_buffer = sge_malloc((ms->message_length + 1) * sizeof(char));
+            xml_msg_buffer = sge_malloc((ms->payload.size() + 1) * sizeof(char));
             if (xml_msg_buffer != nullptr) {
-               memcpy(xml_msg_buffer, ms->message, ms->message_length);
-               xml_msg_buffer[ms->message_length] = 0;
+               if (!ms->payload.empty()) {
+                  memcpy(xml_msg_buffer, ms->payload.data(), ms->payload.size());
+               }
+               xml_msg_buffer[ms->payload.size()] = 0;
                xml_data = xml_msg_buffer;
             }
          }
@@ -589,20 +592,19 @@ int cl_com_free_ssl_setup(cl_ssl_setup_t **del_setup) {
 /** @brief Build a message and queue it on a connection
  * @param message receives the message; must point at nullptr
  * @param connection the connection
- * @param data the payload, taken over by the message
- * @param size its length
+ * @param payload the payload, not empty; moved into the message on success, left untouched on an error
  * @param ack_type whether and when the peer acknowledges
  * @param response_id the message id this one answers, or 0
  * @param tag the application's own tag
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int
-cl_com_setup_message(cl_com_message_t **message, cl_com_connection_t *connection, cl_byte_t *data, unsigned long size,
-                     cl_xml_ack_type_t ack_type, unsigned long response_id, unsigned long tag) {
+cl_com_setup_message(cl_com_message_t **message, cl_com_connection_t *connection, ocs::ByteBuffer &&payload,
+                     const cl_xml_ack_type_t ack_type, const unsigned long response_id, const unsigned long tag) {
 
    int return_value = CL_RETVAL_OK;
 
-   if (message == nullptr || *message != nullptr || connection == nullptr || data == nullptr) {
+   if (message == nullptr || *message != nullptr || connection == nullptr || payload.empty()) {
       return CL_RETVAL_PARAMS;
    }
 
@@ -613,7 +615,8 @@ cl_com_setup_message(cl_com_message_t **message, cl_com_connection_t *connection
    (*message)->message_state = CL_MS_INIT_SND;
    (*message)->message_df = CL_MIH_DF_BIN;
    (*message)->message_mat = ack_type;
-   (*message)->message = data;
+   (*message)->message_length = payload.size();
+   (*message)->payload = std::move(payload);
    if (connection->last_send_message_id == 0) {
       /* the first send message will set last_send_message_id to 1 */
       /* last_send_message_id is initialized with 0 */
@@ -627,7 +630,6 @@ cl_com_setup_message(cl_com_message_t **message, cl_com_connection_t *connection
    } else {
       connection->last_send_message_id = connection->last_send_message_id + 1;
    }
-   (*message)->message_length = size;
    switch (connection->connection_state) {
       case CL_CONNECTED:
       case CL_CLOSING:
@@ -642,20 +644,20 @@ cl_com_setup_message(cl_com_message_t **message, cl_com_connection_t *connection
    return return_value;
 }
 
-/** @brief Allocate an empty message
- * @param message receives it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+/** @brief Allocate an empty message, without a payload
+ *
+ * Out of memory terminates the process, as sge_malloc() did (CS-3105).
+ *
+ * @param message receives it; must point at nullptr. Free it with cl_com_free_message()
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if @p message is nullptr or points at a message
  */
 int cl_com_create_message(cl_com_message_t **message) {
    if (message == nullptr || *message != nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   *message = (cl_com_message_t *) sge_malloc(sizeof(cl_com_message_t));
-   if (*message == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
-   memset(*message, 0, sizeof(cl_com_message_t));
+   // value-initialised: every field zero, the payload empty
+   *message = ocs::uti::create<cl_com_message_t>();
 
    (*message)->message_state = CL_MS_UNDEFINED;
    (*message)->message_df = CL_MIH_DF_UNDEFINED;
@@ -3901,7 +3903,7 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
       }
 
       if (connection->connection_sub_state == CL_COM_READ_CM) {
-         cl_byte_t *tmp_connect_message_buffer = nullptr;
+         ocs::ByteBuffer tmp_connect_message_buffer;   // a copy of the CM for the debug clients
          CL_LOG(CL_LOG_INFO, "connection state: CL_COM_READ_CM");
 
          /* calculate (rest) data size to read = data length - stream buff position */
@@ -3941,11 +3943,9 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
                /* don't add default case for this switch! */
                case CL_DEBUG_CLIENT_ALL:
                case CL_DEBUG_CLIENT_MSG: {
-                  tmp_connect_message_buffer = (cl_byte_t *) sge_malloc(
-                          connection->read_gmsh_header->dl * sizeof(cl_byte_t));
-                  memcpy(tmp_connect_message_buffer,
-                         &(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
-                         connection->read_gmsh_header->dl);
+                  tmp_connect_message_buffer = ocs::ByteBuffer::copy_of(
+                          &(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
+                          connection->read_gmsh_header->dl);
                   break;
                }
                case CL_DEBUG_CLIENT_OFF:
@@ -3959,9 +3959,6 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
                                   connection->read_gmsh_header->dl, &cm_message);
          if (retval != CL_RETVAL_OK) {
             cl_com_free_cm_message(&cm_message);
-            if (tmp_connect_message_buffer != nullptr) {
-               sge_free(&tmp_connect_message_buffer);
-            }
             return retval;
          }
 
@@ -4123,27 +4120,18 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
          if (connection->remote == nullptr) {
             cl_com_free_endpoint(&(connection->client_dst));
             cl_com_free_cm_message(&cm_message);
-            if (tmp_connect_message_buffer != nullptr) {
-               sge_free(&tmp_connect_message_buffer);
-            }
             return CL_RETVAL_MALLOC;
          }
 
          if (connection->client_dst == nullptr) {
             cl_com_free_endpoint(&(connection->remote));
             cl_com_free_cm_message(&cm_message);
-            if (tmp_connect_message_buffer != nullptr) {
-               sge_free(&tmp_connect_message_buffer);
-            }
             return CL_RETVAL_MALLOC;
          }
 
          if ((retval = cl_com_connection_get_connect_port(connection, &connect_port)) != CL_RETVAL_OK) {
             cl_com_free_endpoint(&(connection->remote));
             cl_com_free_cm_message(&cm_message);
-            if (tmp_connect_message_buffer != nullptr) {
-               sge_free(&tmp_connect_message_buffer);
-            }
             return retval;
          }
          if (connect_port != 0) {
@@ -4151,9 +4139,6 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
          } else if ((retval = cl_com_connection_set_connect_port(connection, (int) cm_message->port)) != CL_RETVAL_OK) {
             cl_com_free_endpoint(&(connection->remote));
             cl_com_free_cm_message(&cm_message);
-            if (tmp_connect_message_buffer != nullptr) {
-               sge_free(&tmp_connect_message_buffer);
-            }
             return retval;
          }
 
@@ -4169,9 +4154,8 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
                      dummy_message->message_mat = CL_MIH_MAT_NAK;
                      gettimeofday(&dummy_message->message_receive_time, nullptr);
                      gettimeofday(&dummy_message->message_remove_time, nullptr);
-                     dummy_message->message = tmp_connect_message_buffer;
-                     tmp_connect_message_buffer = nullptr;
-                     dummy_message->message_length = connection->read_gmsh_header->dl;
+                     dummy_message->message_length = tmp_connect_message_buffer.size();
+                     dummy_message->payload = std::move(tmp_connect_message_buffer);
                      cl_com_add_debug_message(connection, nullptr, dummy_message);
                      cl_com_free_message(&dummy_message);
                   }
@@ -4182,9 +4166,6 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
                   break;
                }
             }
-         }
-         if (tmp_connect_message_buffer != nullptr) {
-            sge_free(&tmp_connect_message_buffer);
          }
 
          cl_com_free_cm_message(&cm_message);
@@ -4734,13 +4715,14 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
                             connection->data_write_buffer[crm_pos + 1] == 'c' &&
                             connection->data_write_buffer[crm_pos + 2] == 'r' &&
                             connection->data_write_buffer[crm_pos + 3] == 'm') {
-                           dummy_message->message = (cl_byte_t *) &connection->data_write_buffer[crm_pos];
+                           // a copy: the message owns its payload, the write buffer stays the connection's
                            dummy_message->message_length = connection->data_write_buffer_pos - crm_pos;
+                           dummy_message->payload = ocs::ByteBuffer::copy_of(&connection->data_write_buffer[crm_pos],
+                                                                             dummy_message->message_length);
                            break;
                         }
                      }
                      cl_com_add_debug_message(connection, nullptr, dummy_message);
-                     dummy_message->message = nullptr;
                      cl_com_free_message(&dummy_message);
                   }
                   break;

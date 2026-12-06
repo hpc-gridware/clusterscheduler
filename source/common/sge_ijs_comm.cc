@@ -957,29 +957,26 @@ unsigned long comm_write_message(COMM_HANDLE *handle,
    DENTER(TOP_LAYER);
 
    int           ret;
-   cl_byte_t     *sendbuf;
    unsigned long nwritten = 0;
 
    /*
     * Copy only 'size' bytes from 'buffer' to a new sendbuf and add
     * one byte for the message type at the beginning of the sendbuf.
-    * The commlib will free this buffer when it's content was sent.
+    * The commlib takes this buffer over and frees it when its content was sent.
     */
-   sendbuf = (cl_byte_t *)sge_malloc(size+1);
-   sendbuf[0] = type;
-   memcpy(&sendbuf[1], buffer, size);
+   ocs::ByteBuffer sendbuf(size + 1);
+   sendbuf.append(&type, 1);
+   sendbuf.append(buffer, size);
 
    ret = cl_commlib_send_message(handle,
                            (char*)unresolved_hostname,
                            (char*)component_name,
                            component_id,
                            CL_MIH_MAT_NAK,
-                           &sendbuf,
-                           size+1,
+                           std::move(sendbuf),
                            nullptr,
                            0,
                            0,
-                           false,  /* don't copy the sendbuf */
                            false); /* don't wait for ack */
 
    /* TODO: change send_message to ACK, i.e. CL_MIH_MAT_ACK && true in
@@ -1135,7 +1132,8 @@ int comm_recv_message(COMM_HANDLE *handle, recv_message_t *recv_mess, dstring *e
       recv_mess->cl_message = message;
       if (message->message_length>0) {
          char tmpbuf[100];
-         switch (message->message[0]) {
+         char *payload = message->payload.data();
+         switch (payload[0]) {
             case STDIN_DATA_MSG:
             case STDOUT_DATA_MSG:
             case STDERR_DATA_MSG:
@@ -1158,8 +1156,8 @@ int comm_recv_message(COMM_HANDLE *handle, recv_message_t *recv_mess, dstring *e
             case NOECHO_CTRL_MSG:         // CS-1759
                DPRINTF("length of message: %d\n", (int)message->message_length);
                /* data message */
-               recv_mess->type = message->message[0];
-               recv_mess->data = (char*)&(message->message[1]);
+               recv_mess->type = payload[0];
+               recv_mess->data = &payload[1];
 
                DPRINTF("recv_mess->type = %d\n", recv_mess->type);
                memcpy(tmpbuf, recv_mess->data, std::min(99ul, message->message_length - 1));
@@ -1168,7 +1166,7 @@ int comm_recv_message(COMM_HANDLE *handle, recv_message_t *recv_mess, dstring *e
                break;
 
             case WINDOW_SIZE_CTRL_MSG:
-               memcpy(tmpbuf, message->message, std::min(99ul, message->message_length));
+               memcpy(tmpbuf, payload, std::min(99ul, message->message_length));
                tmpbuf[std::min(99ul, message->message_length)] = 0;
                /* control message */
                recv_mess->type = tmpbuf[0];

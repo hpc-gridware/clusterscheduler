@@ -248,7 +248,7 @@ extern int main(int argc, char **argv) {
          int is_route_message = 1;
          cl_com_endpoint_t *client = nullptr;
 
-         if (strcmp((char *) message->message, "announce") == 0) {
+         if (strcmp(message->payload.data(), "announce") == 0) {
             printf("server: received announce message from %s/%s/%ld\n", sender->comp_host, sender->comp_name,
                    sender->comp_id);
             receiver_list[endpoint_index] = sender;
@@ -259,9 +259,10 @@ extern int main(int argc, char **argv) {
          if ((sender != nullptr) && strcmp((char *) sender->comp_name, "client") == 0) {
             client = sender;
             cl_commlib_send_message(handle, client->comp_host, client->comp_name, client->comp_id,
-                                    CL_MIH_MAT_NAK, &message->message, message->message_length,
+                                    CL_MIH_MAT_NAK,
+                                    ocs::ByteBuffer::copy_of(message->payload.data(), message->payload.size()),
                                     nullptr, message->message_id, 0,
-                                    true, false);
+                                    false);
             is_route_message = 0;
          }
 
@@ -272,21 +273,25 @@ extern int main(int argc, char **argv) {
                message_counter++;
 
                cl_commlib_send_message(handle, client->comp_host, client->comp_name, client->comp_id,
-                                       CL_MIH_MAT_NAK, &message->message, message->message_length,
+                                       CL_MIH_MAT_NAK,
+                                       ocs::ByteBuffer::copy_of(message->payload.data(), message->payload.size()),
                                        nullptr, 0, 0,
-                                       true, false);
+                                       false);
                cl_commlib_send_message(handle, client->comp_host, client->comp_name, client->comp_id,
-                                       CL_MIH_MAT_NAK, &message->message, message->message_length,
+                                       CL_MIH_MAT_NAK,
+                                       ocs::ByteBuffer::copy_of(message->payload.data(), message->payload.size()),
                                        nullptr, 0, 0,
-                                       true, false);
+                                       false);
                cl_commlib_send_message(handle, client->comp_host, client->comp_name, client->comp_id,
-                                       CL_MIH_MAT_NAK, &message->message, message->message_length,
+                                       CL_MIH_MAT_NAK,
+                                       ocs::ByteBuffer::copy_of(message->payload.data(), message->payload.size()),
                                        nullptr, 0, 0,
-                                       true, false);
+                                       false);
                cl_commlib_send_message(handle, client->comp_host, client->comp_name, client->comp_id,
-                                       CL_MIH_MAT_NAK, &message->message, message->message_length,
+                                       CL_MIH_MAT_NAK,
+                                       ocs::ByteBuffer::copy_of(message->payload.data(), message->payload.size()),
                                        nullptr, 0, 0,
-                                       true, false);
+                                       false);
             }
 
          }
@@ -357,9 +362,9 @@ void *my_receive_thread(void *t_conf) {
    thread_config->thread_user_data = (void *) handle;
 
    cl_commlib_send_message(handle, test_server_host, "server", 1,
-                           CL_MIH_MAT_NAK, (cl_byte_t **) &message, strlen(message) + 1,
+                           CL_MIH_MAT_NAK, ocs::ByteBuffer::copy_of(message, strlen(message) + 1),
                            nullptr, 0, 0,
-                           true, false);
+                           false);
 
 
    /* ok, thread main */
@@ -398,7 +403,7 @@ void *my_receive_thread(void *t_conf) {
                                  0,
                                  &message, &sender);
       if (message != nullptr) {
-         /* printf("receiver: received message: \"%s\"\n", message->message); */
+         /* printf("receiver: received message: \"%s\"\n", message->payload.data()); */
          message_counter++;
       }
       cl_com_free_endpoint(&sender);
@@ -480,9 +485,9 @@ void *my_sender_thread(void *t_conf) {
 
       for (i = 0; i < 24; i++) {
          cl_commlib_send_message(handle, test_server_host, "server", 1,
-                                 CL_MIH_MAT_ACK, (cl_byte_t **) &message, 12048,
+                                 CL_MIH_MAT_ACK, ocs::ByteBuffer::copy_of(message, sizeof(message)),
                                  nullptr, 0, 0,
-                                 true, true);
+                                 true);
          message_counter++;
       }
 

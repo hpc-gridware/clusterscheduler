@@ -68,8 +68,8 @@ int cl_app_message_queue_cleanup(cl_raw_list_t **list_p) {
  * @param rcv_connection receive queue: the connection a message arrived on
  * @param snd_destination send queue: who the message goes to
  * @param snd_ack_type send queue: whether and when the peer acknowledges
- * @param snd_data send queue: the payload, taken over by the queue
- * @param snd_size send queue: its length
+ * @param snd_data send queue: the payload, empty for the receive queue; taken over unless @p list_p is nullptr,
+ *        also when the entry cannot be added
  * @param snd_response_mid send queue: the message id this answers, or 0
  * @param snd_tag send queue: the application's own tag
  * @param do_lock take the list lock; pass 0 when the caller already holds it
@@ -79,29 +79,22 @@ int cl_app_message_queue_append(cl_raw_list_t *list_p,
                                 cl_com_connection_t *rcv_connection,
                                 cl_com_endpoint_t *snd_destination,
                                 cl_xml_ack_type_t snd_ack_type,
-                                cl_byte_t *snd_data,
-                                unsigned long snd_size,
-                                unsigned long snd_response_mid,
-                                unsigned long snd_tag,
-                                int do_lock) {
-
-   cl_app_message_queue_elem_t *new_elem = nullptr;
+                                ocs::ByteBuffer &&snd_data,
+                                const unsigned long snd_response_mid,
+                                const unsigned long snd_tag,
+                                const int do_lock) {
 
    if (list_p == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
    /* add new element list */
-   new_elem = (cl_app_message_queue_elem_t *) sge_malloc(sizeof(cl_app_message_queue_elem_t));
-   if (new_elem == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
+   auto *new_elem = ocs::uti::create<cl_app_message_queue_elem_t>();
 
    new_elem->rcv_connection = rcv_connection;
    new_elem->snd_destination = snd_destination;
    new_elem->snd_ack_type = snd_ack_type;
-   new_elem->snd_data = snd_data;
-   new_elem->snd_size = snd_size;
+   new_elem->snd_data = std::move(snd_data);
    new_elem->snd_response_mid = snd_response_mid;
    new_elem->snd_tag = snd_tag;
    new_elem->raw_elem = nullptr;
@@ -109,15 +102,15 @@ int cl_app_message_queue_append(cl_raw_list_t *list_p,
    /* lock the list */
    cl::RawListLock list_lock(list_p, do_lock != 0);
    if (!list_lock.ok()) {
-      // nothing was added: the element is ours, the payload stays the caller's
-      sge_free(&new_elem);
+      // nothing was added: the element and the payload it took are freed
+      ocs::uti::destroy(new_elem);
       return list_lock.error();
    }
 
    new_elem->raw_elem = cl_raw_list_append_elem(list_p, (void *) new_elem);
    if (new_elem->raw_elem == nullptr) {
       list_lock.unlock();
-      sge_free(&new_elem);
+      ocs::uti::destroy(new_elem);
       return CL_RETVAL_MALLOC;
    }
 
@@ -155,7 +148,7 @@ int cl_app_message_queue_remove(cl_raw_list_t *list_p, cl_com_connection_t *conn
       if (elem->rcv_connection == connection) {
          /* found matching element */
          cl_raw_list_remove_elem(list_p, elem->raw_elem);
-         sge_free(&elem);
+         ocs::uti::destroy(elem);
          function_return = CL_RETVAL_OK;
          if (!remove_all_elements) {
             break; /* break here, we don't want to remove all elems */

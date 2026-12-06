@@ -47,6 +47,8 @@
 #include <csignal>
 #include <sys/time.h>
 #include <sys/resource.h>
+#include <new>
+#include <utility>
 
 #include "comm/cl_commlib.h"
 #include "comm/lists/cl_log_list.h"
@@ -284,7 +286,7 @@ extern int main(int argc, char **argv) {
          if (message != nullptr) {
             int do_reply = 1;
             CL_LOG_STR(CL_LOG_INFO, "received message from", sender->comp_host);
-            if (strstr((char *) message->message, "#1400i") && actual_issue != 1400) {
+            if (strstr(message->payload.data(), "#1400i") && actual_issue != 1400) {
                printf("switching to test #1400\n");
                do_reply = 0;
                actual_issue = 1400;
@@ -294,7 +296,7 @@ extern int main(int argc, char **argv) {
                cl_com_set_max_connections(handle, max_con_test_count);
             }
 
-            if (strstr((char *) message->message, "#1400r")) {
+            if (strstr(message->payload.data(), "#1400r")) {
                printf("resetting to defaults\n");
                do_reply = 0;
                actual_issue = 0;
@@ -309,10 +311,9 @@ extern int main(int argc, char **argv) {
                                                  sender->comp_host,
                                                  sender->comp_name,
                                                  sender->comp_id, CL_MIH_MAT_NAK,
-                                                 &message->message,
-                                                 message->message_length,
+                                                 std::move(message->payload),
                                                  nullptr, 0, 0,
-                                                 false, false);
+                                                 false);
                if (ret_val != CL_RETVAL_OK) {
                   CL_LOG_STR(CL_LOG_ERROR, "cl_commlib_send_message() returned:", cl_get_error_text(ret_val));
                }
@@ -323,15 +324,12 @@ extern int main(int argc, char **argv) {
       }
    } else {
       int ret_val;
-      char *data = nullptr;
       unsigned long data_size = 1024 * 1024;
       struct timeval now;
       struct timeval start;
       int runtime = 0;
       char iz1400_data[7] = "#1400i";
-      cl_byte_t *iz1400_pointer = (cl_byte_t *) iz1400_data;
       char test_data[5] = "test";
-      cl_byte_t *test_pointer = (cl_byte_t *) test_data;
       int timeout_reached_count = 0;
 
       printf("\ntesting issue #1389 ...\n");
@@ -344,22 +342,24 @@ extern int main(int argc, char **argv) {
             main_return = 1;
             break;
          }
-         data = sge_malloc(data_size * sizeof(char));
-         memset(data, 0, data_size * sizeof(char));
-         if (data == nullptr) {
+         ocs::ByteBuffer data;
+         try {
+            data.resize(data_size * sizeof(char));
+         } catch (const std::bad_alloc &) {
             printf("malloc() error: can't malloc(%ld)\n", data_size * sizeof(char));
             printf("issue #1389 failed\n");
             main_return = 1;
             break;
          }
+         memset(data.data(), 0, data.size());
          printf("malloced %.2f MB\n", (double) (data_size * sizeof(char)) / (1024 * 1024));
 
-         sprintf(data, "hallo du");
+         sprintf(data.data(), "hallo du");
 
          cl_commlib_send_message(handle, com_host, "server", 1,
                                  CL_MIH_MAT_NAK,
-                                 (cl_byte_t **) &data, data_size * sizeof(char),
-                                 nullptr, 0, 0, false, false);
+                                 std::move(data),
+                                 nullptr, 0, 0, false);
 
          printf("starting measurement...\n");
          gettimeofday(&start, nullptr);
@@ -400,8 +400,8 @@ extern int main(int argc, char **argv) {
          printf("setting up server for test 1400 ...\n");
          cl_commlib_send_message(handle, com_host, "server", 1,
                                  CL_MIH_MAT_ACK,
-                                 &iz1400_pointer, 7,
-                                 nullptr, 0, 0, true, true);
+                                 ocs::ByteBuffer::copy_of(iz1400_data, sizeof(iz1400_data)),
+                                 nullptr, 0, 0, true);
       }
 
 
@@ -419,20 +419,20 @@ extern int main(int argc, char **argv) {
       printf("sending via connection 1 ...\n");
       cl_commlib_send_message(handle, com_host, "server", 1,
                               CL_MIH_MAT_ACK,
-                              &test_pointer, 5,
-                              nullptr, 0, 0, true, true);
+                              ocs::ByteBuffer::copy_of(test_data, sizeof(test_data)),
+                              nullptr, 0, 0, true);
 
       printf("sending via connection 2 ...\n");
       cl_commlib_send_message(handle1, com_host, "server", 1,
                               CL_MIH_MAT_ACK,
-                              &test_pointer, 5,
-                              nullptr, 0, 0, true, true);
+                              ocs::ByteBuffer::copy_of(test_data, sizeof(test_data)),
+                              nullptr, 0, 0, true);
 
       printf("sending via connection 3 ...\n");
       ret_val = cl_commlib_send_message(handle2, com_host, "server", 1,
                                         CL_MIH_MAT_ACK,
-                                        &test_pointer, 5,
-                                        nullptr, 0, 0, true, true);
+                                        ocs::ByteBuffer::copy_of(test_data, sizeof(test_data)),
+                                        nullptr, 0, 0, true);
 
       if (ret_val == CL_RETVAL_OK) {
          printf("issue #1400 failed\n");
@@ -446,8 +446,8 @@ extern int main(int argc, char **argv) {
       iz1400_data[5] = 'r';
       cl_commlib_send_message(handle, com_host, "server", 1,
                               CL_MIH_MAT_ACK,
-                              &iz1400_pointer, 7,
-                              nullptr, 0, 0, true, true);
+                              ocs::ByteBuffer::copy_of(iz1400_data, sizeof(iz1400_data)),
+                              nullptr, 0, 0, true);
    }
 
    printf("shutting down ...\n");

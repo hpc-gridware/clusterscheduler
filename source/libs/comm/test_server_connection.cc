@@ -46,6 +46,7 @@
 #include <unistd.h>
 #include <csignal>
 #include <sys/time.h>
+#include <utility>
 
 #include "comm/cl_commlib.h"
 
@@ -157,10 +158,9 @@ extern int main(int argc, char **argv) {
                                            sender->comp_host,
                                            sender->comp_name,
                                            sender->comp_id, CL_MIH_MAT_NAK,
-                                           &message->message,
-                                           message->message_length,
+                                           std::move(message->payload),
                                            &mid, message->message_id, 0,
-                                           false, false);
+                                           false);
          if (ret_val != CL_RETVAL_OK) {
 /*
            printf("cl_commlib_send_message() returned: %s\n",cl_get_error_text(ret_val));

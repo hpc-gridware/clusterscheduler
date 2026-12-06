@@ -49,6 +49,7 @@
 #include <csignal>
 #include <sys/time.h>
 #include <pwd.h>
+#include <utility>
 
 #include "comm/cl_commlib.h"
 #include "comm/lists/cl_log_list.h"
@@ -327,7 +328,8 @@ extern int main(int argc, char **argv) {
 
 #if 0
       /* TODO: check behaviour for unknown host and for a host which is down */
-      cl_commlib_send_message(handle, "down_host", "nocomp", 1, CL_MIH_MAT_ACK, (cl_byte_t*)"blub", 5, nullptr, 1, 1 ); /* check wait for ack / ack_types  TODO*/
+      cl_commlib_send_message(handle, "down_host", "nocomp", 1, CL_MIH_MAT_ACK, ocs::ByteBuffer::copy_of("blub", 5),
+                              nullptr, 1, 1, true); /* check wait for ack / ack_types  TODO*/
 #endif
 
       ret_val = cl_commlib_receive_message(handle, nullptr, nullptr, 0, false, 0, &message, &sender);
@@ -340,7 +342,7 @@ extern int main(int argc, char **argv) {
 
 
 
-         if (strstr((char *) message->message, "exit") != nullptr) {
+         if (strstr(message->payload.data(), "exit") != nullptr) {
             printf("received \"exit\" message from host %s, component %s, id %ld\n",
                    sender->comp_host, sender->comp_name, sender->comp_id);
             cl_commlib_close_connection(handle, sender->comp_host, sender->comp_name, sender->comp_id, false);
@@ -350,10 +352,9 @@ extern int main(int argc, char **argv) {
                                               sender->comp_host,
                                               sender->comp_name,
                                               sender->comp_id, CL_MIH_MAT_NAK,
-                                              &message->message,
-                                              message->message_length,
+                                              std::move(message->payload),
                                               nullptr, message->message_id, 0,
-                                              false, false);
+                                              false);
             if (ret_val != CL_RETVAL_OK) {
                CL_LOG_INT(CL_LOG_ERROR, "sent message response for message id", (int) message->message_id);
                CL_LOG_STR(CL_LOG_ERROR, "cl_commlib_send_message() returned:", cl_get_error_text(ret_val));

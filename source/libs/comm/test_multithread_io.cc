@@ -152,8 +152,8 @@ extern int main() {
 
       } else {
          if (message != nullptr) {
-            CL_LOG_STR(CL_LOG_INFO, "received message:", (char *) message->message);
-            printf("received message from \"%s\": \"%s\"\n", sender->comp_host, message->message);
+            CL_LOG_STR(CL_LOG_INFO, "received message:", message->payload.data());
+            printf("received message from \"%s\": \"%s\"\n", sender->comp_host, message->payload.data());
          }
          cl_com_free_endpoint(&sender);
          cl_com_free_message(&message);
@@ -220,8 +220,8 @@ void *my_multi_thread(void *t_conf) {
 
       sprintf(message, "This message is from %s", thread_config->thread_name);
       message_length = strlen(message) + 1;
-      ret_val = cl_commlib_send_message(handle, "es-ergb01-01", "server", 1, CL_MIH_MAT_ACK, (cl_byte_t **) &message,
-                                        message_length, &mid, 0, 0, true, true);
+      ret_val = cl_commlib_send_message(handle, "es-ergb01-01", "server", 1, CL_MIH_MAT_ACK,
+                                        ocs::ByteBuffer::copy_of(message, message_length), &mid, 0, 0, true);
       if (ret_val != CL_RETVAL_OK) {
          CL_LOG_STR(CL_LOG_ERROR, "cl_commlib_send_message() returned", cl_get_error_text(ret_val));
       }
@@ -281,9 +281,9 @@ void *my_multi_read_thread(void *t_conf) {
 
       } else {
          if (message != nullptr) {
-            CL_LOG_STR(CL_LOG_INFO, "received message:", (char *) message->message);
+            CL_LOG_STR(CL_LOG_INFO, "received message:", message->payload.data());
 /*
-           printf("received message from \"%s\": \"%s\"\n", sender->comp_host,message->message);
+           printf("received message from \"%s\": \"%s\"\n", sender->comp_host, message->payload.data());
 */
          }
          cl_com_free_endpoint(&sender);

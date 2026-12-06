@@ -50,6 +50,7 @@
 #include <sys/time.h>
 #include <cstdlib>
 #include <csignal>
+#include <utility>
 
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_commlib.h"
@@ -298,7 +299,7 @@ void *my_message_thread(void *t_conf) {
       if (ret_val == CL_RETVAL_OK) {
          rcv_messages++;
 
-         if (strcmp((char *) message->message, "event") == 0) {
+         if (strcmp(message->payload.data(), "event") == 0) {
             /* This is a event client */
             int i, help;
             cl_com_free_message(&message);
@@ -319,8 +320,8 @@ void *my_message_thread(void *t_conf) {
             /* no event client, just return message to sender */
             ret_val = cl_commlib_send_message(handle, sender->comp_host, sender->comp_name, sender->comp_id,
                                               CL_MIH_MAT_NAK,
-                                              &(message->message), message->message_length,
-                                              nullptr, 0, 0, false, false);
+                                              std::move(message->payload),
+                                              nullptr, 0, 0, false);
             if (ret_val == CL_RETVAL_OK) {
                snd_messages++;
             }
@@ -339,7 +340,6 @@ void *my_event_thread(void *t_conf) {
    int do_exit = 0;
    /* get pointer to cl_thread_settings_t struct */
    cl_thread_settings_t *thread_config = (cl_thread_settings_t *) t_conf;
-   cl_byte_t *reference = nullptr;
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
@@ -382,10 +382,9 @@ void *my_event_thread(void *t_conf) {
                printf(" \"%s\" -> sending event to %s/%s/%ld\n", thread_config->thread_name, 
                                                                  client->comp_host, client->comp_name, client->comp_id  );
 #endif
-               reference = (cl_byte_t *) help;
                ret_val = cl_commlib_send_message(handle, client->comp_host, client->comp_name, client->comp_id,
-                                                 CL_MIH_MAT_NAK, &reference, DATA_SIZE,
-                                                 nullptr, 0, 0, true, false);
+                                                 CL_MIH_MAT_NAK, ocs::ByteBuffer::copy_of(help, DATA_SIZE),
+                                                 nullptr, 0, 0, false);
 
                if (ret_val != CL_RETVAL_OK) {
                   cl_com_free_endpoint(&(event_client_array[i])); /* should be locked at this point */

@@ -293,7 +293,7 @@ extern int main(int argc, char **argv) {
          }
       } else {
          for (unsigned long i = 0; i < message->message_length; i++) {
-            line_buffer[line_index] = message->message[i];
+            line_buffer[line_index] = message->payload.data()[i];
 
             switch (line_buffer[line_index]) {
                case 0:

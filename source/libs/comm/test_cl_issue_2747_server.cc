@@ -45,6 +45,7 @@
 #include <unistd.h>
 #include <csignal>
 #include <sys/time.h>
+#include <utility>
 
 #include "comm/cl_commlib.h"
 #include "comm/lists/cl_log_list.h"
@@ -216,9 +217,9 @@ extern int main(int argc, char **argv) {
          ret_val = cl_commlib_send_message(handle,
                                            sender->comp_host, sender->comp_name, sender->comp_id,
                                            CL_MIH_MAT_NAK,
-                                           &message->message, message->message_length,
+                                           std::move(message->payload),
                                            nullptr, message->message_id, 0,
-                                           false, false);
+                                           false);
          if (ret_val != CL_RETVAL_OK) {
             CL_LOG_INT(CL_LOG_ERROR, "sent message response for message id", (int) message->message_id);
             CL_LOG_STR(CL_LOG_ERROR, "cl_commlib_send_message() returned:", cl_get_error_text(ret_val));

@@ -36,6 +36,7 @@
  * @brief The commlib's public interface
  */
 
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -142,8 +143,7 @@ static int cl_com_handle_ccm_process(cl_com_connection_t *connection);
 static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                                                    cl_com_endpoint_t *endpoint,
                                                    cl_xml_ack_type_t ack_type,
-                                                   cl_byte_t *data,
-                                                   unsigned long size,
+                                                   ocs::ByteBuffer &&payload,
                                                    unsigned long response_mid,
                                                    unsigned long tag,
                                                    unsigned long *mid);
@@ -2207,17 +2207,17 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       CL_LOG(CL_LOG_INFO, "flushing send message queue ...");
 
       mq_return_value = cl_commlib_append_message_to_connection(handle, mq_elem->snd_destination,
-                                                                mq_elem->snd_ack_type, mq_elem->snd_data,
-                                                                mq_elem->snd_size, mq_elem->snd_response_mid,
-                                                                mq_elem->snd_tag, nullptr);
+                                                                mq_elem->snd_ack_type, std::move(mq_elem->snd_data),
+                                                                mq_elem->snd_response_mid, mq_elem->snd_tag,
+                                                                nullptr);
       /* remove queue entries */
       cl_raw_list_remove_elem(handle->send_message_queue, mq_elem->raw_elem);
       if (mq_return_value != CL_RETVAL_OK) {
          CL_LOG_STR(CL_LOG_ERROR, "can't send message:", cl_get_error_text(mq_return_value));
-         sge_free(&(mq_elem->snd_data));
+         // a payload that was not taken goes with the element
       }
       cl_com_free_endpoint(&(mq_elem->snd_destination));
-      sge_free(&mq_elem);
+      ocs::uti::destroy(mq_elem);
    }
    send_queue_lock.unlock();
 
@@ -3885,21 +3885,24 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
          /* set last transfer time of connection */
          memcpy(&connection->last_transfer_time, &message->message_receive_time, sizeof(struct timeval));
 
-         message->message = (cl_byte_t *) sge_malloc(sizeof(cl_byte_t) * size);
-         if (message->message == nullptr) {
+         // a zero length read is refused as before, when sge_malloc(0) returned nullptr
+         if (size == 0) {
             cl_com_free_message(&message);
             return CL_RETVAL_MALLOC;
          }
-         memcpy(message->message, connection->data_read_buffer, sizeof(cl_byte_t) * size);
+         message->payload = ocs::ByteBuffer::copy_of(connection->data_read_buffer, size);
          return_value = cl_message_list_append_receive(connection, message, 1);
-         if (return_value == CL_RETVAL_OK) {
+         if (return_value != CL_RETVAL_OK) {
+            // not queued: the message is still ours (it leaked before CS-3262)
+            cl_com_free_message(&message);
+         } else {
             if (connection->handler != nullptr) {
                cl_com_handle_t *handle = connection->handler;
                /* increase counter for ready messages */
                ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
                handle->messages_ready_for_read = handle->messages_ready_for_read + 1;
-               cl_app_message_queue_append(handle->received_message_queue, connection, nullptr, CL_MIH_MAT_UNDEFINED, nullptr,
-                                           0, 0, 0, 1);
+               cl_app_message_queue_append(handle->received_message_queue, connection, nullptr, CL_MIH_MAT_UNDEFINED,
+                                           ocs::ByteBuffer{}, 0, 0, 1);
                messages_ready_lock.unlock();
 
                cl_thread_trigger_thread_condition(handle->app_condition, 1);
@@ -4080,8 +4083,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
          message->message_tag = mih_message->tag;
          message->message_response_id = mih_message->rid;
          cl_com_free_mih_message(&mih_message);
-         message->message = (cl_byte_t *) sge_malloc(sizeof(cl_byte_t) * message->message_length);
-         if (message->message == nullptr) {
+         // a zero length payload is refused as before, when sge_malloc(0) returned nullptr; no sender makes one
+         if (message->message_length == 0) {
             received_list_lock.unlock();
             if (connection->handler != nullptr) {
                received_queue_lock.unlock();
@@ -4089,6 +4092,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
             }
             return CL_RETVAL_MALLOC;
          }
+         // the size the peer announced; out of memory terminates the process as sge_malloc() did
+         message->payload.resize(message->message_length);
          message->message_state = CL_MS_RCV;
       }
 
@@ -4099,7 +4104,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
          /* is message already complete received ? */
          if (message->message_rcv_pointer < message->message_length) {
             return_value = cl_com_read(connection,
-                                       &(message->message[message->message_rcv_pointer]),
+                                       reinterpret_cast<cl_byte_t *>(message->payload.data()) +
+                                       message->message_rcv_pointer,
                                        message->message_length - message->message_rcv_pointer,
                                        &size);
             message->message_rcv_pointer = message->message_rcv_pointer + size;
@@ -4209,8 +4215,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                }
                cl_com_add_debug_message(connection, nullptr, message);
 
-               return_value = cl_xml_parse_SIM((unsigned char *) message->message, message->message_length,
-                                               &sim_message);
+               return_value = cl_xml_parse_SIM(reinterpret_cast<unsigned char *>(message->payload.data()),
+                                               message->payload.size(), &sim_message);
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4263,8 +4269,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                }
                cl_com_add_debug_message(connection, nullptr, message);
 
-               return_value = cl_xml_parse_SIRM((unsigned char *) message->message, message->message_length,
-                                                &sirm_message);
+               return_value = cl_xml_parse_SIRM(reinterpret_cast<unsigned char *>(message->payload.data()),
+                                                message->payload.size(), &sirm_message);
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4313,8 +4319,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                }
                cl_com_add_debug_message(connection, nullptr, message);
 
-               return_value = cl_xml_parse_AM((unsigned char *) message->message, message->message_length,
-                                              &ack_message);
+               return_value = cl_xml_parse_AM(reinterpret_cast<unsigned char *>(message->payload.data()),
+                                              message->payload.size(), &ack_message);
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4364,8 +4370,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                }
                cl_com_add_debug_message(connection, nullptr, message);
 
-               return_value = cl_xml_parse_CCM((unsigned char *) message->message, message->message_length,
-                                               &ccm_message);
+               return_value = cl_xml_parse_CCM(reinterpret_cast<unsigned char *>(message->payload.data()),
+                                               message->payload.size(), &ccm_message);
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4420,8 +4426,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                }
                cl_com_add_debug_message(connection, nullptr, message);
 
-               return_value = cl_xml_parse_CCRM((unsigned char *) message->message, message->message_length,
-                                                &ccrm_message);
+               return_value = cl_xml_parse_CCRM(reinterpret_cast<unsigned char *>(message->payload.data()),
+                                                message->payload.size(), &ccrm_message);
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4463,7 +4469,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
             /* increase counter for ready messages */
             connection->handler->messages_ready_for_read = connection->handler->messages_ready_for_read + 1;
             cl_app_message_queue_append(connection->handler->received_message_queue, connection, nullptr,
-                                        CL_MIH_MAT_UNDEFINED, nullptr, 0, 0, 0, 0);
+                                        CL_MIH_MAT_UNDEFINED, ocs::ByteBuffer{}, 0, 0, 0);
 
             cl_thread_trigger_thread_condition(connection->handler->app_condition, 1);
          }
@@ -4796,37 +4802,32 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_li
             if (connection->data_flow_type == CL_CM_CT_STREAM && connection->connection_state == CL_CONNECTED) {
                if (strcmp(connection->remote->comp_name, CL_COM_DEBUG_CLIENT_NAME) == 0) {
                   cl_com_message_t *message = nullptr;
-                  char *message_text = strdup(log_string);
 
                   /* flush debug client */
-                  if (message_text != nullptr) {
-                     CL_LOG_STR_STR_INT(CL_LOG_INFO, "flushing debug client:",
-                                        connection->remote->comp_host,
-                                        connection->remote->comp_name,
-                                        (int) connection->remote->comp_id);
+                  CL_LOG_STR_STR_INT(CL_LOG_INFO, "flushing debug client:",
+                                     connection->remote->comp_host,
+                                     connection->remote->comp_name,
+                                     (int) connection->remote->comp_id);
 
-                     cl::RawListLock send_list_lock(connection->send_message_list);
-                     if (!send_list_lock.ok()) {
-                        // this debug client misses the message, but it is still connected: the debug mode stays on
-                        CL_LOG_STR(CL_LOG_ERROR, "cannot lock send message list:",
-                                   cl_get_error_text(send_list_lock.error()));
-                        sge_free(&message_text);
-                        flushed_client = true;
-                        elem = cl_connection_list_get_next_elem(elem);
-                        continue;
-                     }
-
-                     cl_com_setup_message(&message,
-                                          connection,
-                                          (cl_byte_t *) message_text,
-                                          strlen(message_text),
-                                          CL_MIH_MAT_NAK,
-                                          0,
-                                          0);
-                     cl_message_list_append_send(connection, message, 0);
-                     send_list_lock.unlock();
+                  cl::RawListLock send_list_lock(connection->send_message_list);
+                  if (!send_list_lock.ok()) {
+                     // this debug client misses the message, but it is still connected: the debug mode stays on
+                     CL_LOG_STR(CL_LOG_ERROR, "cannot lock send message list:",
+                                cl_get_error_text(send_list_lock.error()));
                      flushed_client = true;
+                     elem = cl_connection_list_get_next_elem(elem);
+                     continue;
                   }
+
+                  if (cl_com_setup_message(&message, connection,
+                                           ocs::ByteBuffer::copy_of(log_string, strlen(log_string)),
+                                           CL_MIH_MAT_NAK, 0, 0) == CL_RETVAL_OK &&
+                      cl_message_list_append_send(connection, message, 0) != CL_RETVAL_OK) {
+                     // not queued: the message is still ours (it leaked before CS-3262)
+                     cl_com_free_message(&message);
+                  }
+                  send_list_lock.unlock();
+                  flushed_client = true;
                }
             }
             elem = cl_connection_list_get_next_elem(elem);
@@ -5501,7 +5502,8 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
       if (message->message_state == CL_MS_SND) {
          unsigned long written = 0;
          return_value = cl_com_write(connection,
-                                     &(message->message[message->message_snd_pointer]),
+                                     reinterpret_cast<cl_byte_t *>(message->payload.data()) +
+                                     message->message_snd_pointer,
                                      message->message_length - message->message_snd_pointer,
                                      &written);
          message->message_snd_pointer = message->message_snd_pointer + written;
@@ -5684,7 +5686,8 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
       if (message->message_state == CL_MS_SND) {
          unsigned long written = 0;
          return_value = cl_com_write(connection,
-                                     &(message->message[message->message_snd_pointer]),
+                                     reinterpret_cast<cl_byte_t *>(message->payload.data()) +
+                                     message->message_snd_pointer,
                                      message->message_length - message->message_snd_pointer,
                                      &written);
          message->message_snd_pointer = message->message_snd_pointer + written;
@@ -6305,134 +6308,152 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
    return CL_RETVAL_OK;
 }
 
-/* connection_list is locked inside of this call */
+/**
+ * @brief Format the text of a protocol message into a payload
+ *
+ * The callers compute the length from the format and its arguments, as the protocol defines it.
+ *
+ * @param size the length of the text, without the terminating NUL; more than 0
+ * @param format the printf() format of the message, e.g. #CL_AM_MESSAGE
+ * @param ... its arguments
+ * @return the payload of @p size bytes; out of memory terminates the process as sge_malloc() did
+ */
+[[gnu::format(printf, 2, 3)]] static ocs::ByteBuffer
+cl_commlib_format_payload(const unsigned long size, const char *format, ...) {
+   ocs::ByteBuffer payload(size + 1);   // room for the NUL vsnprintf() writes; it is not sent
+   va_list args;
+   va_start(args, format);
+   vsnprintf(payload.data(), size + 1, format, args);
+   va_end(args);
+   payload.resize(size);
+   return payload;
+}
+
+/**
+ * @brief Queue a protocol message (AM, CCM, SIM, SIRM, CCRM) on a connection
+ *
+ * The send message list of the connection is locked here.
+ *
+ * @param connection the connection
+ * @param payload the text of the message, not empty; taken over
+ * @param df the data format of the message, e.g. #CL_MIH_DF_AM
+ * @param mid receives the id of the message, may be nullptr
+ * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code; nothing is queued then
+ */
+static int cl_commlib_send_protocol_message(cl_com_connection_t *connection, ocs::ByteBuffer &&payload,
+                                            const cl_xml_mih_data_format_t df, unsigned long *mid) {
+   cl_com_message_t *protocol_message = nullptr;
+   int ret_val = cl_com_setup_message(&protocol_message, connection, std::move(payload), CL_MIH_MAT_NAK, 0, 0);
+   if (ret_val != CL_RETVAL_OK) {
+      return ret_val;
+   }
+   protocol_message->message_df = df;
+   if (mid != nullptr) {
+      *mid = protocol_message->message_id;
+   }
+   ret_val = cl_message_list_append_send(connection, protocol_message, 1);
+   if (ret_val != CL_RETVAL_OK) {
+      // not queued: the message is still ours (it leaked before CS-3262)
+      cl_com_free_message(&protocol_message);
+   }
+   return ret_val;
+}
+
+/**
+ * @brief Acknowledge a received message (AM)
+ *
+ * The connection list is locked by the caller.
+ *
+ * @param connection the connection the message came in on
+ * @param message the message to acknowledge
+ * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ */
 static int cl_commlib_send_ack_message(cl_com_connection_t *connection, cl_com_message_t *message) {
-   cl_byte_t *ack_message_data = nullptr;
-   unsigned long ack_message_size = 0;
-   unsigned long ack_message_malloc_size = 0;
-
-   int ret_val = CL_RETVAL_OK;
-   cl_com_message_t *ack_message = nullptr;
-
    if (connection == nullptr || message == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   ack_message_size = CL_AM_MESSAGE_SIZE;
-   ack_message_size = ack_message_size + cl_util_get_ulong_number_length(message->message_id);
-   ack_message_malloc_size = sizeof(cl_byte_t) * (ack_message_size + 1);
-
-   ack_message_data = (cl_byte_t *) sge_malloc(ack_message_malloc_size);
-   if (ack_message_data == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
-   snprintf((char *) ack_message_data, ack_message_malloc_size, CL_AM_MESSAGE, CL_AM_MESSAGE_VERSION,
-            message->message_id);
-
-   ret_val = cl_com_setup_message(&ack_message, connection, ack_message_data, ack_message_size, CL_MIH_MAT_NAK, 0, 0);
-   if (ret_val != CL_RETVAL_OK) {
-      return ret_val;
-   }
-   ack_message->message_df = CL_MIH_DF_AM;
-
+   const unsigned long ack_message_size = CL_AM_MESSAGE_SIZE + cl_util_get_ulong_number_length(message->message_id);
+   auto payload = cl_commlib_format_payload(ack_message_size, CL_AM_MESSAGE, CL_AM_MESSAGE_VERSION,
+                                            message->message_id);
    CL_LOG_INT(CL_LOG_INFO, "sending ack for message=", (int) message->message_id);
-
-   ret_val = cl_message_list_append_send(connection, ack_message, 1);
-
-   return ret_val;
+   return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_AM, nullptr);
 }
 
-/* connection_list is locked inside of this call */
+/**
+ * @brief Ask the peer to close the connection (CCM)
+ *
+ * The connection list is locked by the caller.
+ *
+ * @param connection the connection
+ * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ */
 static int cl_commlib_send_ccm_message(cl_com_connection_t *connection) {
-   cl_byte_t *ccm_message_data = nullptr;
-   unsigned long ccm_message_size = 0;
-   unsigned long ccm_message_malloc_size = 0;
-   int ret_val = CL_RETVAL_OK;
-   cl_com_message_t *ccm_message = nullptr;
-
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   ccm_message_size = CL_CCM_MESSAGE_SIZE;
-   ccm_message_malloc_size = sizeof(cl_byte_t) * (ccm_message_size + 1);
-   ccm_message_data = (cl_byte_t *) sge_malloc(ccm_message_malloc_size);
-   if (ccm_message_data == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
-   snprintf((char *) ccm_message_data, ccm_message_malloc_size, CL_CCM_MESSAGE, CL_CCM_MESSAGE_VERSION);
-
-   ret_val = cl_com_setup_message(&ccm_message, connection, ccm_message_data, ccm_message_size, CL_MIH_MAT_NAK, 0, 0);
-   if (ret_val != CL_RETVAL_OK) {
-      return ret_val;
-   }
-   ccm_message->message_df = CL_MIH_DF_CCM;
+   auto payload = cl_commlib_format_payload(CL_CCM_MESSAGE_SIZE, CL_CCM_MESSAGE, CL_CCM_MESSAGE_VERSION);
    CL_LOG(CL_LOG_INFO, "sending connection close message");
-   ret_val = cl_message_list_append_send(connection, ccm_message, 1);
-   return ret_val;
+   return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_CCM, nullptr);
 }
 
-/* connection_list is locked inside of this call */
+/**
+ * @brief Ask the peer for its status (SIM)
+ *
+ * The connection list is locked by the caller.
+ *
+ * @param connection the connection
+ * @param mid receives the id of the message, to match the answer; may be nullptr
+ * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ */
 static int cl_commlib_send_sim_message(cl_com_connection_t *connection, unsigned long *mid) {
-   cl_byte_t *sim_message_data = nullptr;
-   unsigned long sim_message_size = 0;
-   unsigned long sim_message_malloc_size = 0;
-
-   int ret_val = CL_RETVAL_OK;
-   cl_com_message_t *sim_message = nullptr;
-
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   sim_message_size = CL_SIM_MESSAGE_SIZE;
-   sim_message_malloc_size = sizeof(cl_byte_t) * (sim_message_size + 1);
-   sim_message_data = (cl_byte_t *) sge_malloc(sim_message_malloc_size);
-   if (sim_message_data == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
-   snprintf((char *) sim_message_data, sim_message_malloc_size, CL_SIM_MESSAGE, CL_SIM_MESSAGE_VERSION);
-
-   ret_val = cl_com_setup_message(&sim_message, connection, sim_message_data, sim_message_size, CL_MIH_MAT_NAK, 0, 0);
-   if (ret_val != CL_RETVAL_OK) {
-      return ret_val;
-   }
-   sim_message->message_df = CL_MIH_DF_SIM;
-   if (mid != nullptr) {
-      *mid = sim_message->message_id;
-   }
+   auto payload = cl_commlib_format_payload(CL_SIM_MESSAGE_SIZE, CL_SIM_MESSAGE, CL_SIM_MESSAGE_VERSION);
    CL_LOG(CL_LOG_INFO, "sending information message (SIM)");
-   ret_val = cl_message_list_append_send(connection, sim_message, 1);
-   return ret_val;
+   return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_SIM, mid);
 }
 
-/* connection_list is locked inside of this call */
+/**
+ * @brief Answer a status request (SIRM)
+ *
+ * The connection list is locked by the caller.
+ *
+ * @param connection the connection the SIM came in on
+ * @param message the SIM
+ * @param starttime when this component started
+ * @param runtime how long it has been running
+ * @param buffered_read_messages messages received but not read by the application
+ * @param buffered_write_messages messages waiting to be sent
+ * @param connection_count number of connections
+ * @param application_status status the application reports
+ * @param infotext text the application reports
+ * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ */
 static int cl_commlib_send_sirm_message(cl_com_connection_t *connection,
                                         cl_com_message_t *message,
-                                        unsigned long starttime,
-                                        unsigned long runtime,
-                                        unsigned long buffered_read_messages,
-                                        unsigned long buffered_write_messages,
-                                        unsigned long connection_count,
-                                        unsigned long application_status,
+                                        const unsigned long starttime,
+                                        const unsigned long runtime,
+                                        const unsigned long buffered_read_messages,
+                                        const unsigned long buffered_write_messages,
+                                        const unsigned long connection_count,
+                                        const unsigned long application_status,
                                         const char *infotext) {
-   cl_byte_t *sirm_message_data = nullptr;
    char *xml_infotext = nullptr;
-   unsigned long sirm_message_size = 0;
-   unsigned long sirm_message_malloc_size = 0;
-   int ret_val = CL_RETVAL_OK;
-   cl_com_message_t *sirm_message = nullptr;
 
    if (connection == nullptr || message == nullptr || infotext == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   ret_val = cl_com_transformString2XML(infotext, &xml_infotext);
+   const int ret_val = cl_com_transformString2XML(infotext, &xml_infotext);
    if (ret_val != CL_RETVAL_OK) {
       return ret_val;
    }
 
-   sirm_message_size = CL_SIRM_MESSAGE_SIZE; /* already contains sizeof version */
+   unsigned long sirm_message_size = CL_SIRM_MESSAGE_SIZE; /* already contains sizeof version */
    sirm_message_size += cl_util_get_ulong_number_length(message->message_id);
    sirm_message_size += cl_util_get_ulong_number_length(starttime);
    sirm_message_size += cl_util_get_ulong_number_length(runtime);
@@ -6442,73 +6463,38 @@ static int cl_commlib_send_sirm_message(cl_com_connection_t *connection,
    sirm_message_size += cl_util_get_ulong_number_length(application_status);
    sirm_message_size += strlen(xml_infotext);
 
-   sirm_message_malloc_size = sizeof(cl_byte_t) * (sirm_message_size + 1);
-   sirm_message_data = (cl_byte_t *) sge_malloc(sirm_message_malloc_size);
-   if (sirm_message_data == nullptr) {
-      if (xml_infotext != nullptr) {
-         sge_free(&xml_infotext);
-      }
-      return CL_RETVAL_MALLOC;
-   }
-   snprintf((char *) sirm_message_data, sirm_message_malloc_size, CL_SIRM_MESSAGE,
-            CL_SIRM_MESSAGE_VERSION,
-            message->message_id,
-            starttime,
-            runtime,
-            buffered_read_messages,
-            buffered_write_messages,
-            connection_count,
-            application_status,
-            xml_infotext);
+   auto payload = cl_commlib_format_payload(sirm_message_size, CL_SIRM_MESSAGE,
+                                            CL_SIRM_MESSAGE_VERSION,
+                                            message->message_id,
+                                            starttime,
+                                            runtime,
+                                            buffered_read_messages,
+                                            buffered_write_messages,
+                                            connection_count,
+                                            application_status,
+                                            xml_infotext);
+   sge_free(&xml_infotext);
 
-   if (xml_infotext != nullptr) {
-      sge_free(&xml_infotext);
-   }
-
-   ret_val = cl_com_setup_message(&sirm_message, connection, sirm_message_data, sirm_message_size, CL_MIH_MAT_NAK, 0,
-                                  0);
-   if (ret_val != CL_RETVAL_OK) {
-      return ret_val;
-   }
-   sirm_message->message_df = CL_MIH_DF_SIRM;
    CL_LOG_INT(CL_LOG_INFO, "sending SIRM for message=", (int) message->message_id);
-
-   ret_val = cl_message_list_append_send(connection, sirm_message, 1);
-   return ret_val;
+   return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_SIRM, nullptr);
 }
 
-
-/* connection_list is locked inside of this call */
+/**
+ * @brief Confirm the close of a connection (CCRM)
+ *
+ * The connection list is locked by the caller.
+ *
+ * @param connection the connection
+ * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ */
 static int cl_commlib_send_ccrm_message(cl_com_connection_t *connection) {
-   cl_byte_t *ccrm_message_data = nullptr;
-   unsigned long ccrm_message_size = 0;
-   unsigned long ccrm_message_malloc_size = 0;
-
-   int ret_val = CL_RETVAL_OK;
-   cl_com_message_t *ccrm_message = nullptr;
-
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   ccrm_message_size = CL_CCRM_MESSAGE_SIZE;
-   ccrm_message_malloc_size = sizeof(cl_byte_t) * (ccrm_message_size + 1);
-   ccrm_message_data = (cl_byte_t *) sge_malloc(ccrm_message_malloc_size);
-   if (ccrm_message_data == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
-   snprintf((char *) ccrm_message_data, ccrm_message_malloc_size, CL_CCRM_MESSAGE, CL_CCRM_MESSAGE_VERSION);
-
-   ret_val = cl_com_setup_message(&ccrm_message, connection, ccrm_message_data, ccrm_message_size, CL_MIH_MAT_NAK, 0,
-                                  0);
-   if (ret_val != CL_RETVAL_OK) {
-      return ret_val;
-   }
-   ccrm_message->message_df = CL_MIH_DF_CCRM;
+   auto payload = cl_commlib_format_payload(CL_CCRM_MESSAGE_SIZE, CL_CCRM_MESSAGE, CL_CCRM_MESSAGE_VERSION);
    CL_LOG(CL_LOG_INFO, "sending connection close response message (CCRM)");
-   ret_val = cl_message_list_append_send(connection, ccrm_message, 1);
-   return ret_val;
-
+   return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_CCRM, nullptr);
 }
 
 
@@ -7038,17 +7024,17 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
       CL_LOG(CL_LOG_INFO, "flushing send message queue ...");
 
       mq_return_value = cl_commlib_append_message_to_connection(handle, mq_elem->snd_destination,
-                                                                mq_elem->snd_ack_type, mq_elem->snd_data,
-                                                                mq_elem->snd_size, mq_elem->snd_response_mid,
-                                                                mq_elem->snd_tag, nullptr);
+                                                                mq_elem->snd_ack_type, std::move(mq_elem->snd_data),
+                                                                mq_elem->snd_response_mid, mq_elem->snd_tag,
+                                                                nullptr);
       /* remove queue entries */
       cl_raw_list_remove_elem(handle->send_message_queue, mq_elem->raw_elem);
       if (mq_return_value != CL_RETVAL_OK) {
          CL_LOG_STR(CL_LOG_ERROR, "can't send message:", cl_get_error_text(mq_return_value));
-         sge_free(&(mq_elem->snd_data));
+         // a payload that was not taken goes with the element
       }
       cl_com_free_endpoint(&(mq_elem->snd_destination));
-      sge_free(&mq_elem);
+      ocs::uti::destroy(mq_elem);
    }
    send_queue_lock.unlock();
 
@@ -7264,8 +7250,8 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
       return CL_RETVAL_MALLOC;
    }
 
-   return_value = cl_commlib_append_message_to_connection(handle, &receiver, CL_MIH_MAT_UNDEFINED, nullptr, 0, 0, 0,
-                                                          &my_mid);
+   return_value = cl_commlib_append_message_to_connection(handle, &receiver, CL_MIH_MAT_UNDEFINED, ocs::ByteBuffer{},
+                                                          0, 0, &my_mid);
    /* we return as fast as possible with error */
    if (return_value != CL_RETVAL_OK) {
       sge_free(&unique_hostname);
@@ -7412,8 +7398,8 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
  * @param handle the handle
  * @param endpoint the receiver
  * @param ack_type the acknowledge type of the message; CL_MIH_MAT_UNDEFINED sends a SIM
- * @param data the message data, nullptr for a SIM; the caller keeps ownership on an error
- * @param size the length of @p data, 0 for a SIM
+ * @param payload the message data, empty for a SIM; moved into the message once it is set up, left untouched if
+ *        nothing was set up
  * @param response_mid the id of the message this one answers, or 0
  * @param tag the message tag
  * @param mid receives the id of the new message, may be nullptr
@@ -7421,11 +7407,10 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
  */
 static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                                                    cl_com_endpoint_t *endpoint,
-                                                   cl_xml_ack_type_t ack_type,
-                                                   cl_byte_t *data,
-                                                   unsigned long size,
-                                                   unsigned long response_mid,
-                                                   unsigned long tag,
+                                                   const cl_xml_ack_type_t ack_type,
+                                                   ocs::ByteBuffer &&payload,
+                                                   const unsigned long response_mid,
+                                                   const unsigned long tag,
                                                    unsigned long *mid) {
 
    cl_com_connection_t *connection = nullptr;
@@ -7436,13 +7421,13 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
 
    if (ack_type == CL_MIH_MAT_UNDEFINED) {
       /* If ack_type == CL_MIH_MAT_UNDEFINED we send a SIM to the endpoint */
-      if (data != nullptr || size != 0) {
+      if (!payload.empty()) {
          CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_PARAMS));
          return CL_RETVAL_PARAMS;
       }
       message_type = 1;
    } else {
-      if (data == nullptr || size == 0) {
+      if (payload.empty()) {
          CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_PARAMS));
          return CL_RETVAL_PARAMS;
       }
@@ -7634,7 +7619,7 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                          connection->remote->comp_name, (int) connection->remote->comp_id);
 
       /* Setup message object */
-      return_value = cl_com_setup_message(&message, connection, data, size, ack_type, response_mid, tag);
+      return_value = cl_com_setup_message(&message, connection, std::move(payload), ack_type, response_mid, tag);
       if (return_value != CL_RETVAL_OK) {
          return return_value;
       }
@@ -7642,12 +7627,7 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
       /* Add message obj to message send list of connection */
       return_value = cl_message_list_append_send(connection, message, 1);
       if (return_value != CL_RETVAL_OK) {
-         /*
-          * On error we have to delete the message obj:
-          * Never delete the data pointer while deleting message object.
-          * caller have to delete it, we set message->message to nullptr
-          */
-         message->message = nullptr;
+         // not queued: the message and the payload it took over are freed here
          cl_com_free_message(&message);
          return return_value;
       }
@@ -7685,35 +7665,31 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
  * @param component_name name of the peer component, e.g. `"qmaster"`
  * @param component_id id of the peer component
  * @param ack_type    whether and when the peer acknowledges
- * @param data        the payload; see the warning below
- * @param size        its length
+ * @param payload     the payload, not empty; see the note below
  * @param mid         receives the id given to this message, may be nullptr
  * @param response_mid the message id this one answers, or 0
  * @param tag         the application's own tag, passed through untouched
- * @param copy_data   copy the payload rather than taking it over
  * @param wait_for_ack block until the acknowledgement arrives
  *
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  *
- * @warning With `copy_data` false the commlib **takes the buffer over** and
- *          sets `*data` to nullptr. The caller must not use or free it
- *          afterwards. With true the caller keeps its buffer and the commlib
- *          copies.
+ * @note The commlib **takes the payload over** (CS-3262) once the arguments are checked: if the call returns
+ *       #CL_RETVAL_PARAMS (undefined ack type, empty payload), #CL_RETVAL_HANDLE_NOT_FOUND or
+ *       #CL_RETVAL_UNKNOWN_ENDPOINT for the arguments, @p payload is left untouched; on every other return it is
+ *       empty afterwards, also on an error. A caller that keeps its bytes passes a copy,
+ *       `ocs::ByteBuffer::copy_of(bytes, size)`.
  */
 int cl_commlib_send_message(cl_com_handle_t *handle,
                             const char *un_resolved_hostname, const char *component_name, unsigned long component_id,
-                            cl_xml_ack_type_t ack_type,
-                            cl_byte_t **data,
-                            unsigned long size,
+                            const cl_xml_ack_type_t ack_type,
+                            ocs::ByteBuffer &&payload,
                             unsigned long *mid,
-                            unsigned long response_mid,
-                            unsigned long tag,
-                            bool copy_data,
-                            bool wait_for_ack) {
+                            const unsigned long response_mid,
+                            const unsigned long tag,
+                            const bool wait_for_ack) {
    int return_value = CL_RETVAL_OK;
    char *unique_hostname = nullptr;
    struct in_addr in_addr;
-   cl_byte_t *help_data = nullptr;
 
    /*
     * Check callback functions a thread from application is calling this function.
@@ -7722,7 +7698,7 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
    cl_commlib_check_callback_functions();
 
    /* check acknowledge method */
-   if (ack_type == CL_MIH_MAT_UNDEFINED || data == nullptr || *data == nullptr || size == 0) {
+   if (ack_type == CL_MIH_MAT_UNDEFINED || payload.empty()) {
       CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_PARAMS));
       return CL_RETVAL_PARAMS;
    }
@@ -7738,24 +7714,13 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
       return CL_RETVAL_UNKNOWN_ENDPOINT;
    }
 
-   /* make a copy of the message data (if wished) */
-   if (copy_data) {
-      help_data = (cl_byte_t *) sge_malloc((sizeof(cl_byte_t) * size));
-      if (help_data == nullptr) {
-         return CL_RETVAL_MALLOC;
-      }
-      memcpy(help_data, *data, (sizeof(cl_byte_t) * size));
-   } else {
-      help_data = *data;
-      *data = nullptr;
-   }
-
+   // from here on the payload is ours, also on an error: it is freed when help_data goes out of scope
+   ocs::ByteBuffer help_data = std::move(payload);
 
    /* resolve hostname */
    return_value = cl_com_cached_gethostbyname(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
       CL_LOG(CL_LOG_ERROR, cl_get_error_text(return_value));
-      sge_free(&help_data);
       return return_value;
    }
 
@@ -7780,17 +7745,15 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
       sge_free(&unique_hostname);
       unique_hostname = nullptr;
       if (destination_endpoint == nullptr) {
-         sge_free(&help_data);
          return CL_RETVAL_MALLOC;
       }
       return_value = cl_app_message_queue_append(handle->send_message_queue, nullptr,
                                                  destination_endpoint, ack_type,
-                                                 help_data, size, response_mid, tag, 1);
+                                                 std::move(help_data), response_mid, tag, 1);
       if (return_value != CL_RETVAL_OK) {
          CL_LOG(CL_LOG_ERROR, cl_get_error_text(return_value));
-         // nothing was queued: the endpoint and the payload are still ours (CS-3365)
+         // nothing was queued: the endpoint is still ours (CS-3365), the payload went with the element
          cl_com_free_endpoint(&destination_endpoint);
-         sge_free(&help_data);
          return return_value;
       }
       /* trigger write thread. He can also add the messages to the send lists */
@@ -7808,18 +7771,16 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
       receiver.hash_id = cl_create_endpoint_string(&receiver);
       if (receiver.hash_id == nullptr) {
          sge_free(&unique_hostname);
-         sge_free(&help_data);
          return CL_RETVAL_MALLOC;
       }
 
       unsigned long my_mid = 0;
-      return_value = cl_commlib_append_message_to_connection(handle, &receiver, ack_type, help_data, size, response_mid,
-                                                             tag, &my_mid);
+      return_value = cl_commlib_append_message_to_connection(handle, &receiver, ack_type, std::move(help_data),
+                                                             response_mid, tag, &my_mid);
       /* We return as fast as possible */
       if (return_value != CL_RETVAL_OK) {
          sge_free(&unique_hostname);
          sge_free(&(receiver.hash_id));
-         sge_free(&help_data);
          return return_value;
       }
 
@@ -8227,17 +8188,17 @@ static void *cl_com_handle_read_thread(void *t_conf) {
       while (send_queue_lock.ok() &&
              (mq_elem = cl_app_message_queue_get_first_elem(handle->send_message_queue)) != nullptr) {
          mq_return_value = cl_commlib_append_message_to_connection(handle, mq_elem->snd_destination,
-                                                                   mq_elem->snd_ack_type, mq_elem->snd_data,
-                                                                   mq_elem->snd_size, mq_elem->snd_response_mid,
-                                                                   mq_elem->snd_tag, nullptr);
+                                                                   mq_elem->snd_ack_type, std::move(mq_elem->snd_data),
+                                                                   mq_elem->snd_response_mid, mq_elem->snd_tag,
+                                                                   nullptr);
          /* remove queue entries */
          cl_raw_list_remove_elem(handle->send_message_queue, mq_elem->raw_elem);
          if (mq_return_value != CL_RETVAL_OK) {
             CL_LOG_STR(CL_LOG_ERROR, "can't send message:", cl_get_error_text(mq_return_value));
-            sge_free(&(mq_elem->snd_data));
+            // a payload that was not taken goes with the element
          }
          cl_com_free_endpoint(&(mq_elem->snd_destination));
-         sge_free(&mq_elem);
+         ocs::uti::destroy(mq_elem);
       }
       send_queue_lock.unlock();
 
@@ -8624,17 +8585,17 @@ static void *cl_com_handle_write_thread(void *t_conf) {
       while (send_queue_lock.ok() &&
              (mq_elem = cl_app_message_queue_get_first_elem(handle->send_message_queue)) != nullptr) {
          mq_return_value = cl_commlib_append_message_to_connection(handle, mq_elem->snd_destination,
-                                                                   mq_elem->snd_ack_type, mq_elem->snd_data,
-                                                                   mq_elem->snd_size, mq_elem->snd_response_mid,
-                                                                   mq_elem->snd_tag, nullptr);
+                                                                   mq_elem->snd_ack_type, std::move(mq_elem->snd_data),
+                                                                   mq_elem->snd_response_mid, mq_elem->snd_tag,
+                                                                   nullptr);
          /* remove queue entries */
          cl_raw_list_remove_elem(handle->send_message_queue, mq_elem->raw_elem);
          if (mq_return_value != CL_RETVAL_OK) {
             CL_LOG_STR(CL_LOG_ERROR, "can't send message:", cl_get_error_text(mq_return_value));
-            sge_free(&(mq_elem->snd_data));
+            // a payload that was not taken goes with the element
          }
          cl_com_free_endpoint(&(mq_elem->snd_destination));
-         sge_free(&mq_elem);
+         ocs::uti::destroy(mq_elem);
       }
       send_queue_lock.unlock();
 

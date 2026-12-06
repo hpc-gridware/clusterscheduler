@@ -219,14 +219,13 @@ int sge_execd_process_messages() {
 
       uint64_t now = sge_get_gmt64();
       ocs::gdi::ClientServerBase::struct_msg_t msg{};
-      char* buffer     = nullptr;
-      uint32_t buflen  = 0;
+      ocs::ByteBuffer payload;
       sge_monitor_output(&monitor);
 
       ret = ocs::gdi::ClientServerBase::gdi_receive_message(msg.snd_name, &msg.snd_id, msg.snd_host,
-                                                        &msg.tag, &buffer, &buflen, 0);
+                                                        &msg.tag, &payload, 0);
       if (ret == CL_RETVAL_OK) {
-         int pack_ret = ocs::tom::try_init_buffer_from(&msg.buf, buffer, buflen);
+         int pack_ret = ocs::tom::try_init_buffer_from(&msg.buf, std::move(payload));
          if (pack_ret == PACK_SUCCESS) {
             bool from_qmaster = strcmp(msg.snd_name, to_cstr(QMASTER)) == 0;
             bool authentication_ok = true;

@@ -97,7 +97,6 @@ extern int main(int argc, char **argv) {
    time_t shutdown_time = 0;
    int i, first_message_sent = 0;
    int no_output = 0;
-   cl_byte_t *reference = nullptr;
 
    if (argc < 4) {
       printf("syntax: debug_level vmaster_port vmaster_host [no_output]\n");
@@ -184,7 +183,8 @@ extern int main(int argc, char **argv) {
          }
       } else {
 #if 0
-         printf("received message from %s/%s/%ld: \"%s\" (%ld bytes)\n", sender->comp_host,sender->comp_name,sender->comp_id, message->message, message->message_length);
+         printf("received message from %s/%s/%ld: \"%s\" (%ld bytes)\n", sender->comp_host, sender->comp_name,
+                sender->comp_id, message->payload.data(), message->message_length);
 #endif
          gettimeofday(&now, nullptr);
          shutdown_time = now.tv_sec + SGE_TEST_VIRTUAL_CLIENT_SHUTDOWN_TIMEOUT;
@@ -197,13 +197,12 @@ extern int main(int argc, char **argv) {
 #endif
 
       if (first_message_sent == 0) {
-         char data[6] = "event";
-         reference = (cl_byte_t *) data;
+         const char data[6] = "event";
          first_message_sent = 1;
          retval = cl_commlib_send_message(handle, argv[3], "virtual_master", 1,
                                           CL_MIH_MAT_ACK,
-                                          &reference, 6,
-                                          nullptr, 0, 0, true, true);
+                                          ocs::ByteBuffer::copy_of(data, sizeof(data)),
+                                          nullptr, 0, 0, true);
          if (retval == CL_RETVAL_OK) {
             snd_messages++;
          }

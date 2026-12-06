@@ -49,6 +49,7 @@
 #include <sys/time.h>
 #include <cstdlib>
 #include <csignal>
+#include <utility>
 
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_commlib.h"
@@ -147,7 +148,7 @@ extern int main(int argc, char **argv) {
    cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) atoi(argv[1]), nullptr);
 
    while (do_shutdown == 0) {
-      char *snd_data = nullptr;
+      ocs::ByteBuffer snd_data;
       gettimeofday(&now, nullptr);
 
       if (now.tv_sec > shutdown_time) {
@@ -182,17 +183,17 @@ extern int main(int argc, char **argv) {
          int retval = 0;
          cl_com_message_t *message = nullptr;
          cl_com_endpoint_t *sender = nullptr;
-         if (snd_data == nullptr) {
-            snd_data = sge_malloc(DATA_SIZE);
+         if (snd_data.empty()) {
 #ifdef PACKAGE_COUNTER
-            sprintf(snd_data, "%d\n", snd_messages);
+            snd_data.resize(DATA_SIZE);
+            sprintf(snd_data.data(), "%d\n", snd_messages);
 #else
-            memcpy(snd_data, data, DATA_SIZE);
+            snd_data = ocs::ByteBuffer::copy_of(data, DATA_SIZE);
 #endif
          }
 #ifdef PACKAGE_COUNTER
          else {
-            sprintf(snd_data, "%d\n", snd_messages);
+            sprintf(snd_data.data(), "%d\n", snd_messages);
          }
 #endif
 
@@ -204,10 +205,9 @@ extern int main(int argc, char **argv) {
 
          retval = cl_commlib_send_message(handle, argv[3], "virtual_master", 1,
                                           ack_type,
-                                          (cl_byte_t **) (&snd_data), DATA_SIZE,
-                                          nullptr, 0, 0, false, synchron);
+                                          std::move(snd_data),
+                                          nullptr, 0, 0, synchron);
          if (retval == CL_RETVAL_OK) {
-            snd_data = nullptr;
             snd_messages++;
             retval = cl_commlib_receive_message(handle, nullptr, nullptr, 0,  /* handle, comp_host, comp_name ,comp_id, */
                                                 true, 0,                   /* syncron, response_mid */
@@ -216,8 +216,7 @@ extern int main(int argc, char **argv) {
                gettimeofday(&now, nullptr);
                shutdown_time = now.tv_sec + SGE_TEST_VIRTUAL_CLIENT_SHUTDOWN_TIMEOUT;
 
-               snd_data = (char *) message->message;
-               message->message = nullptr;
+               snd_data = std::move(message->payload);
 
 #ifdef PACKAGE_COUNTER
                if (rcv_messages == 0) {
@@ -226,14 +225,14 @@ extern int main(int argc, char **argv) {
                    * might get a cannot connect error and the message is deleted. We have to take
                    * the id from the first received message and start counting with this id
                    */
-                  rcv_messages = atoi(snd_data);
+                  rcv_messages = atoi(snd_data.data());
                   if (rcv_messages != 0) {
                      printf("virtual gdi client lost %d messages, seems to take a long time to connect to virtual qmaster ...\n",
                             rcv_messages);
                   }
                }
-               if (atoi(snd_data) != rcv_messages) {
-                  printf("!!!! %d. message was lost, got %s\n", rcv_messages, snd_data);
+               if (atoi(snd_data.data()) != rcv_messages) {
+                  printf("!!!! %d. message was lost, got %s\n", rcv_messages, snd_data.data());
                   do_shutdown = 1;
                }
 #endif
@@ -268,8 +267,6 @@ extern int main(int argc, char **argv) {
             break;
          }
       } /* (do_shutdown == 0) */
-
-      sge_free(&snd_data);
 
       cl_commlib_shutdown_handle(handle, false);
    }

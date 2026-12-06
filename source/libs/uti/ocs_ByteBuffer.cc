@@ -88,8 +88,8 @@ ocs::ByteBuffer::adopt(char *const block, const std::size_t size, const std::siz
 
 /** @brief Give the block away
  *
- * The bridge to code that still frees with `free()` or sge_free(), e.g. cl_commlib_send_message() with `copy_data`
- * false. The buffer is empty and without a block afterwards.
+ * The bridge to code that still frees with `free()` or sge_free(). Since commlib takes an ocs::ByteBuffer
+ * (CS-3262) nothing in the product uses it. The buffer is empty and without a block afterwards.
  *
  * @return the block, to be freed by the caller with `free()` or sge_free(); nullptr if the buffer held none
  */
