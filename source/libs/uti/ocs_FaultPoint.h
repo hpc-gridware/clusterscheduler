@@ -38,6 +38,10 @@
  * getters take LOCK_MASTER_CONF, which is not recursive. The armed name is
  * kept as a 64 bit hash in an atomic.
  *
+ * A test hook that has to do something other than throw (e.g. stop qmaster
+ * on purpose) asks fault_point_is_armed() instead, which exists in debug
+ * builds only as well.
+ *
  * fault_point() and its message exist in debug builds only, so a test can
  * tell from the qmaster binary whether it has fault points (it contains the
  * text "armed through __TEST_FAULT").
@@ -49,6 +53,7 @@ namespace ocs::uti {
    void fault_point_arm(std::string_view name);
 #if defined(ENABLE_DEBUG_CHECKS)
    void fault_point(const char *name);
+   bool fault_point_is_armed(std::string_view name);
 #endif
 }
 

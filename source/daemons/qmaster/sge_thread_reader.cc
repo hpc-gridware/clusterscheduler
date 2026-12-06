@@ -24,6 +24,8 @@
 
 #include <pthread.h>
 #include <cstring>
+#include <string>
+#include <string_view>
 
 #include "ocs_Bootstrap.h"
 
@@ -40,6 +42,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
 #include "uti/ocs_TerminationManager.h"
+#include "uti/ocs_FaultPoint.h"
 
 #include "sgeobj/ocs_DataStore.h"
 
@@ -123,6 +126,35 @@ namespace {
          }
       }
    };
+
+#if defined(ENABLE_DEBUG_CHECKS)
+   /// prefix of the fault point that makes the reader thread read a master list without its lock
+   constexpr std::string_view UNLOCKED_LIST_READ_FAULT{"reader_unlocked_list_read:"};
+
+   /**
+    * @brief Test hook: read a master list of the reader data store without holding the reader lock
+    *
+    * Debug builds only (CS-3384). Armed through `qmaster_params __TEST_FAULT=reader_unlocked_list_read:<user>`,
+    * the reader thread reads the job list through the normal accessor after it has released LOCK_READER for a
+    * request of that user. The lock check of the accessor must then log a critical message and abort qmaster.
+    * The user in the name keeps the hook away from the requests of everybody else: the parameter stays spooled,
+    * so it is armed again when qmaster is restarted, and the execds' and the restart's own reads must pass until
+    * the test has removed it.
+    *
+    * @param packet the request the reader thread has just handled; its lock is released
+    */
+   void
+   ocs_test_unlocked_list_read(const ocs::gdi::Packet *const packet) {
+      if (packet->request_type != PACKET_GDI_REQUEST) {
+         return;
+      }
+      std::string name{UNLOCKED_LIST_READ_FAULT};
+      name += packet->user;
+      if (ocs::uti::fault_point_is_armed(name)) {
+         [[maybe_unused]] const auto jobs = ocs::DataStore::master_list_raw(SGE_TYPE_JOB);
+      }
+   }
+#endif
 } // namespace
 
 /** @brief Release the monitoring state when the reader thread ends
@@ -347,6 +379,9 @@ sge_reader_main(void *arg) {
 
          // unless a stored procedure has already released it
          reader_lock.unlock();
+#if defined(ENABLE_DEBUG_CHECKS)
+         ocs_test_unlocked_list_read(packet);
+#endif
 
          if (packet->request_type == PACKET_GDI_REQUEST) {
             /*

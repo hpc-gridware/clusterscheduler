@@ -75,9 +75,23 @@ ocs::uti::fault_point_arm(const std::string_view name) {
  */
 void
 ocs::uti::fault_point(const char *name) {
-   const uint64_t armed = armed_fault_point.load(std::memory_order_relaxed);
-   if (armed != 0 && name != nullptr && armed == fault_point_hash(name)) {
+   if (name != nullptr && fault_point_is_armed(name)) {
       throw ocs::RuntimeException(std::string("fault point \"") + name + "\" armed through __TEST_FAULT");
    }
+}
+
+/**
+ * @brief Whether the fault point @p name is armed
+ *
+ * For test hooks that do something other than throw. Debug builds only; no
+ * DENTER, it may run inside locked regions.
+ *
+ * @param name the name of the fault point
+ * @return true if `__TEST_FAULT` names it
+ */
+bool
+ocs::uti::fault_point_is_armed(const std::string_view name) {
+   const uint64_t armed = armed_fault_point.load(std::memory_order_relaxed);
+   return armed != 0 && armed == fault_point_hash(name);
 }
 #endif

@@ -164,6 +164,28 @@ namespace ocs {
    }
 
    /**
+    * @brief The name of a data store, for the messages of the lock check
+    *
+    * @param ds_id the data store
+    * @return its name, "unknown" for an id outside the enumeration
+    */
+   static const char *
+   data_store_name(DataStore::Id ds_id) {
+      switch (ds_id) {
+         case DataStore::Id::GLOBAL:
+            return "global";
+         case DataStore::Id::SCHEDULER:
+            return "scheduler";
+         case DataStore::Id::LISTENER:
+            return "listener";
+         case DataStore::Id::READER:
+            return "reader";
+         default:
+            return "unknown";
+      }
+   }
+
+   /**
     * @brief Whether the lock check applies to a thread
     *
     * The main thread is exempt: it reads the spooled objects into the master lists while sge_setup_qmaster()
@@ -236,8 +258,8 @@ namespace ocs {
          const bool held = ocs_lock_is_held(lock)
                            || (ds_id == DataStore::Id::GLOBAL && type == SGE_TYPE_CONFIG && ocs_lock_is_held(LOCK_MASTER_CONF));
          if (!held) {
-            CRITICAL("Thread %s is trying to access list %d of data store %d without holding its lock",
-                     thread_name, type, ds_id);
+            CRITICAL("Thread %s is trying to access list %s (%d) of data store %s (%d) without holding its lock",
+                     thread_name, object_type_get_name(type), type, data_store_name(ds_id), ds_id);
             ocs::TerminationManager::trigger_abort();
          }
          // @todo enable once CS-825 is fixed and a full testsuite run shows no violation
