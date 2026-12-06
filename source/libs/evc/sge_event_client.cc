@@ -395,6 +395,7 @@ struct sge_evc_t {
    ocs::tom::ElementPtr<ocs::tom::EV> ec; ///< `EV` object holding the configuration, see @ref evc_ev_type
    uint32_t ec_reg_id;          ///< id used to register at qmaster, see @ref evc_ids
    uint32_t next_event;         ///< sequence number of the next event expected
+   uint32_t registered_commid;  ///< commlib id the client registered from, 0 if unknown or internal (CS-3372)
    ec_control_t event_control;  ///< handover point, internal clients only
 };
 
@@ -781,6 +782,51 @@ ec2_mark4registration(sge_evc_class_t *thiz) {
    // after a deregistration the client holds no configuration object any more; nothing to mark then
    if (sge_evc->ec) {
       sge_evc->ec->set<EV_changed>(true);
+   }
+   DRETURN_VOID;
+}
+
+/**
+ * @brief The commlib id of this client towards qmaster
+ * @return the component id of the commlib handle of the client, 0 for a qmaster internal client or without a
+ *         handle
+ */
+static uint32_t
+ocs_evc_local_commid() {
+   if (component_is_qmaster_internal()) {
+      return 0;
+   }
+   const cl_com_handle_t *handle = cl_com_get_handle(component_get_component_name(), 0);
+   if (handle == nullptr || handle->local == nullptr) {
+      return 0;
+   }
+   return static_cast<uint32_t>(handle->local->comp_id);
+}
+
+/**
+ * @brief Register again if the commlib id of the client changed since its registration (CS-3372)
+ *
+ * qmaster accepts the exit message and the acknowledgements of an event client only from the commlib endpoint that
+ * registered it (CS-3359). A client that got a new commlib handle, and with it a new commlib id, could not
+ * unregister any more. It registers again from its new endpoint instead; the old registration ends with its ack
+ * timeout. The check runs in ec2_get(): a client that deregisters before its next ec2_get() still sends the exit
+ * message of the old registration, which qmaster rejects, and that registration also ends with the ack timeout.
+ *
+ * @param thiz the event client handle
+ */
+static void
+ocs_evc_check_commid(sge_evc_class_t *thiz) {
+   DENTER(EVC_LAYER);
+   auto *sge_evc = static_cast<sge_evc_t *>(thiz->sge_evc_handle);
+   if (!sge_evc->need_register && sge_evc->registered_commid != 0) {
+      const uint32_t commid = ocs_evc_local_commid();
+      if (commid != 0 && commid != sge_evc->registered_commid) {
+         // no INFO: in a command line client it would show up on stderr
+         DPRINTF("commlib id changed from " sge_u32 " to " sge_u32 ", registering again\n",
+                 sge_evc->registered_commid, commid);
+         sge_evc->registered_commid = 0;
+         ec2_mark4registration(thiz);
+      }
    }
    DRETURN_VOID;
 }
@@ -1208,6 +1254,8 @@ ec2_register(sge_evc_class_t *thiz, bool exit_on_qmaster_down, ocs::tom::ListPtr
             DPRINTF("REGISTERED with id " sge_u32 "\n", new_id);
             sge_evc->ec->set<EV_changed>(false);
             sge_evc->need_register = false;
+            // the registration request connected the client, so its commlib id is known now
+            sge_evc->registered_commid = ocs_evc_local_commid();
 
          }
       } else {
@@ -2260,9 +2308,12 @@ ec2_get(sge_evc_class_t *thiz, ocs::tom::ListData **event_list, bool exit_on_qma
    if (sge_evc->ec == nullptr) {
       ERROR(SFNMAX, MSG_EVENT_UNINITIALIZED_EC);
       ret = false;
-   } else if (thiz->ec_need_new_registration(thiz)) {
-      sge_evc->next_event = 1;
-      ret = thiz->ec_register(thiz, exit_on_qmaster_down, nullptr);
+   } else {
+      ocs_evc_check_commid(thiz);
+      if (thiz->ec_need_new_registration(thiz)) {
+         sge_evc->next_event = 1;
+         ret = thiz->ec_register(thiz, exit_on_qmaster_down, nullptr);
+      }
    }
 
    if (ret) {

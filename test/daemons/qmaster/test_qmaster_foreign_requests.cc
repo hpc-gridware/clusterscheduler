@@ -42,12 +42,17 @@
  *      acknowledge the events of the event client up to <event_number>
  *   test_qmaster_foreign_requests ack_sigjob <job_id> <task_id>
  *      acknowledge the delivery of a signal to the job task
+ *   test_qmaster_foreign_requests reconnect <edtime>
+ *      register an event client with the event delivery interval <edtime>, print "EVENT_CLIENT_ID <id>" and
+ *      "COMMID <commlib id>", replace the commlib handle by a new one (new commlib id), fetch events until the
+ *      event client registered again, print both lines again and deregister (CS-3372)
  */
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
+#include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
 
@@ -59,6 +64,8 @@
 #include "sgeobj/sge_ack.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_event.h"
+
+#include "comm/commlib.h"
 
 #include "gdi/ocs_gdi_ClientBase.h"
 #include "gdi/ocs_gdi_ClientServerBase.h"
@@ -72,7 +79,8 @@ usage() {
                    "       test_qmaster_foreign_requests exit <event_client_id>\n"
                    "       test_qmaster_foreign_requests ack_event <event_client_id> "
                    "<event_number>\n"
-                   "       test_qmaster_foreign_requests ack_sigjob <job_id> <task_id>\n");
+                   "       test_qmaster_foreign_requests ack_sigjob <job_id> <task_id>\n"
+                   "       test_qmaster_foreign_requests reconnect <edtime>\n");
 }
 
 /** @brief Parse an unsigned number argument.
@@ -136,6 +144,77 @@ run_event_client(uint32_t seconds, uint32_t edtime) {
    evc->ec_deregister(evc);
    sge_evc_class_destroy(&evc);
    DRETURN(0);
+}
+
+/** @brief The commlib id of this client towards qmaster
+ * @return the component id of the commlib handle, 0 without a handle or before it connected
+ */
+static uint32_t
+local_commid() {
+   const cl_com_handle_t *handle = cl_com_get_handle(component_get_component_name(), 0);
+   return handle != nullptr && handle->local != nullptr ? static_cast<uint32_t>(handle->local->comp_id) : 0;
+}
+
+/** @brief Register an event client, change the commlib id of the client and let the event client register again
+ *
+ * The commlib handle is shut down and created anew, as a client does after it lost its handle; the new handle gets
+ * a new commlib id from qmaster. The event client library has to notice the new id and register again, so that its
+ * exit message comes from the endpoint qmaster knows (CS-3372).
+ *
+ * @param edtime event delivery interval in seconds
+ * @return 0 if the event client registered again with the new commlib id and deregistered, 1 otherwise
+ */
+static int
+run_reconnect(uint32_t edtime) {
+   DENTER(TOP_LAYER);
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+   sge_evc_class_t *evc = nullptr;
+
+   if (!sge_gdi2_evc_setup(&evc, EV_ID_ANY, &alp, "foreign_test")) {
+      answer_list_output(&alp);
+      DRETURN(1);
+   }
+   evc->ec_set_edtime(evc, edtime);
+   evc->ec_subscribe(evc, sgeE_JOB_ADD);
+   if (!evc->ec_register(evc, false, &alp)) {
+      answer_list_output(&alp);
+      sge_evc_class_destroy(&evc);
+      DRETURN(1);
+   }
+   const auto old_id = static_cast<uint32_t>(evc->ec_get_id(evc));
+   const uint32_t old_commid = local_commid();
+   printf("EVENT_CLIENT_ID %u\nCOMMID %u\n", old_id, old_commid);
+   fflush(stdout);
+
+   // a new handle starts without a commlib id and gets the next free one from qmaster
+   cl_commlib_shutdown_handle(cl_com_get_handle(component_get_component_name(), 0), false);
+   if (ocs::gdi::ClientBase::prepare_enroll(&alp) != CL_RETVAL_OK ||
+       ocs::gdi::ClientBase::gdi_is_alive(&alp) != CL_RETVAL_OK) {
+      answer_list_output(&alp);
+      sge_evc_class_destroy(&evc);
+      DRETURN(1);
+   }
+   printf("NEW_COMMID %u\n", local_commid());
+   fflush(stdout);
+
+   // ec_get() registers again once it sees the new commlib id
+   const uint64_t end = sge_get_gmt64() + sge_gmt32_to_gmt64(60);
+   while (sge_get_gmt64() < end &&
+          (evc->ec_need_new_registration(evc) || static_cast<uint32_t>(evc->ec_get_id(evc)) == old_id)) {
+      ocs::tom::ListData *event_list_raw = nullptr;
+      evc->ec_get(evc, &event_list_raw, false);
+      // the events are not needed, the handle frees them
+      const auto event_list = ocs::tom::ListPtr<ocs::tom::ET>::from_typed(event_list_raw);
+   }
+   const auto new_id = static_cast<uint32_t>(evc->ec_get_id(evc));
+   const uint32_t new_commid = local_commid();
+   printf("EVENT_CLIENT_ID %u\nCOMMID %u\n", new_id, new_commid);
+   fflush(stdout);
+
+   const bool registered_again = !evc->ec_need_new_registration(evc) && new_id != old_id && new_commid != old_commid;
+   evc->ec_deregister(evc);
+   sge_evc_class_destroy(&evc);
+   DRETURN(registered_again ? 0 : 1);
 }
 
 /** @brief Send the exit message of an event client, as ec2_deregister() does.
@@ -215,6 +294,8 @@ main(int argc, char *argv[]) {
       ret = send_ack(ACK_EVENT_DELIVERY, arg2, arg1);
    } else if (strcmp(mode, "ack_sigjob") == 0) {
       ret = send_ack(ACK_SIGJOB, arg1, arg2);
+   } else if (strcmp(mode, "reconnect") == 0) {
+      ret = run_reconnect(arg1);
    } else {
       usage();
       ret = 2;
