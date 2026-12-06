@@ -57,6 +57,12 @@ target_link_libraries(test_comm_list_contract PRIVATE comm commlists uti ${SGE_L
 add_test(NAME test_comm_list_contract COMMAND test_comm_list_contract)
 set_tests_properties(test_comm_list_contract PROPERTIES TIMEOUT 60)
 
+add_executable(test_comm_loopback test_comm_loopback.cc)
+target_include_directories(test_comm_loopback PRIVATE "./")
+target_link_libraries(test_comm_loopback PRIVATE comm commlists uti ${SGE_LIBS})
+add_test(NAME test_comm_loopback COMMAND test_comm_loopback)
+set_tests_properties(test_comm_loopback PROPERTIES TIMEOUT 120)
+
 if (INSTALL_SGE_TEST)
    install(TARGETS test_comm_xml_parse test_comm_host_list test_comm_compare_hosts test_comm_open_connection
            test_comm_endpoint_list test_comm_lock_paths test_comm_list_contract DESTINATION testbin/${SGE_ARCH})
