@@ -44,6 +44,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <poll.h>
 #include <ctime>
 #include <cctype>
 #include <vector>
@@ -2291,6 +2292,50 @@ jsv_read_line(const ocs::tom::Element<ocs::tom::JSV> jsv, FILE *fp, std::string 
 }
 
 /**
+ * @brief Wait until a JSV process has written to its stdout or stderr, or a timeout has passed
+ *
+ * jsv_read_line() reads the streams until they are empty, so the stdio buffers hold no unread data
+ * when this function is called and the pipes themselves can be polled. Waiting on the pipes instead
+ * of sleeping a fixed time lets the answer of the script be handled as soon as it arrives; a fixed
+ * sleep of 10 ms cost up to 10 ms for each answer the master waits for (CS-3370). When the script
+ * has closed a stream, poll() returns at once; the function then sleeps 10 ms as before so that a
+ * dead script does not make the caller spin until its timeout.
+ *
+ * @param jsv the JSV, started
+ * @param timeout_us the longest time to wait, in microseconds
+ */
+static void
+jsv_wait_for_output(const ocs::tom::ConstElement<ocs::tom::JSV> jsv, const uint64_t timeout_us) {
+   DENTER(TOP_LAYER);
+   pollfd pfds[2]{};
+   nfds_t count = 0;
+   for (FILE *fp : {static_cast<FILE *>(jsv.get<JSV_out>()), static_cast<FILE *>(jsv.get<JSV_err>())}) {
+      if (fp != nullptr) {
+         pfds[count].fd = fileno(fp);
+         pfds[count].events = POLLIN;
+         count++;
+      }
+   }
+   const int timeout_ms = static_cast<int>(std::clamp<uint64_t>((timeout_us + 999) / 1000, 1, 1000));
+   if (count == 0) {
+      sge_usleep(10000);
+      DRETURN_VOID;
+   }
+   bool readable = false;
+   const int ready = poll(pfds, count, timeout_ms);
+   for (nfds_t i = 0; ready > 0 && i < count; i++) {
+      if (pfds[i].revents & POLLIN) {
+         readable = true;
+      }
+   }
+   // poll() returned at once without data: a closed stream (POLLHUP) or an error
+   if (ready != 0 && !readable) {
+      sge_usleep(10000);
+   }
+   DRETURN_VOID;
+}
+
+/**
  * @brief Starts communicating with a JSV script
  *
  * Start a communication cycle to verify one job. The job to
@@ -2465,7 +2510,8 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
                   sge_dstring_free(&command);
                   sge_dstring_free(&args);
                } else {
-                  sge_usleep(10000);
+                  const uint64_t waited = sge_get_gmt64() - start_time;
+                  jsv_wait_for_output(jsv, waited < jsv_timeout ? jsv_timeout - waited : 0);
                }
             }
 
