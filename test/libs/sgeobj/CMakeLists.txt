@@ -45,7 +45,7 @@ add_test(NAME test_sgeobj_attr COMMAND test_sgeobj_attr)
 
 add_executable(test_sgeobj_fgl test_sgeobj_fgl.cc)
 target_include_directories(test_sgeobj_fgl PRIVATE "./")
-target_link_libraries(test_sgeobj_fgl PRIVATE sgeobj tom commlists uti ${SGE_LIBS})
+target_link_libraries(test_sgeobj_fgl PRIVATE sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_sgeobj_fgl COMMAND test_sgeobj_fgl)
 
 # test_sgeobj_fgl is correct but long-running, so it is kept out of the default
