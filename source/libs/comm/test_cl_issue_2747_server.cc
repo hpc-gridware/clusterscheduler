@@ -178,6 +178,10 @@ extern int main(int argc, char **argv) {
          {
             ocs::uti::ScopedMutex mutex_guard("connection_list_mutex", handle->connection_list_mutex);
             cl::RawListLock lock(handle->connection_list);
+            if (!lock.ok()) {
+               printf("could not lock connection list: %s\n", cl_get_error_text(lock.error()));
+               exit(1);
+            }
             elem = cl_connection_list_get_first_elem(handle->connection_list);
             while (elem) {
                if (elem->connection->remote != nullptr &&

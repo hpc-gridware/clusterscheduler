@@ -87,6 +87,10 @@ main(int argc, char **argv) {
 
    {
       cl::RawListLock lock(alias_list);
+      if (!lock.ok()) {
+         printf("could not lock alias list: %s\n", cl_get_error_text(lock.error()));
+         exit(1);
+      }
       elem = cl_host_alias_list_get_first_elem(alias_list);
       while (elem) {
          printf("resolved host: \"%s\" has alias name \"%s\"\n", elem->local_resolved_hostname, elem->alias_name);
@@ -111,6 +115,10 @@ main(int argc, char **argv) {
 
    {
       cl::RawListLock lock(alias_list);
+      if (!lock.ok()) {
+         printf("could not lock alias list: %s\n", cl_get_error_text(lock.error()));
+         exit(1);
+      }
       elem = cl_host_alias_list_get_first_elem(alias_list);
       while (elem) {
          printf("resolved host: \"%s\" has alias name \"%s\"\n", elem->local_resolved_hostname, elem->alias_name);

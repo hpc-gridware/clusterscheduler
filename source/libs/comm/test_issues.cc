@@ -265,6 +265,11 @@ extern int main(int argc, char **argv) {
 
          if (actual_issue == 1400) {
             cl::RawListLock lock(handle->connection_list);
+            if (!lock.ok()) {
+               printf("could not lock connection list: %s\n", cl_get_error_text(lock.error()));
+               main_return = 1;
+               break;
+            }
             printf("actual connection count     = %lu\n", cl_raw_list_get_elem_count(handle->connection_list));
             printf("actual max connection count = %lu\n", handle->max_open_connections);
             if (cl_raw_list_get_elem_count(handle->connection_list) > handle->max_open_connections) {

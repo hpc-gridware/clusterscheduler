@@ -384,8 +384,12 @@ extern int main(int argc, char **argv) {
          printf("connections/s: %.2f ", (double) total_connections / (double) (end_time - start_time));
          printf("avg. connections/s: %.2f", (double) total_connection_sum / (double) (end_time - appl_start_time));
          {
+            // the connection info is only printed; a list that cannot be locked is reported and skipped
             cl::RawListLock lock(handle->connection_list);
-            elem = cl_connection_list_get_first_elem(handle->connection_list);
+            if (!lock.ok()) {
+               printf("could not lock connection list: %s", cl_get_error_text(lock.error()));
+            }
+            elem = lock.ok() ? cl_connection_list_get_first_elem(handle->connection_list) : nullptr;
             if (elem != nullptr) {
                con = elem->connection;
                if (elem->connection->local) {

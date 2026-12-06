@@ -1567,6 +1567,8 @@ static cl_com_tcp_private_t *cl_com_tcp_get_private(cl_com_connection_t *connect
  * error are set to CL_CLOSING.
  *
  * Locks the connection list itself, the caller must not hold its lock. The list is not locked during `poll()`.
+ * When the connection list cannot be locked again after `poll()`, no flag is changed and the lock error is
+ * returned; when the list of external descriptors cannot be locked, they are skipped for this round.
  *
  * @param poll_handle the `poll()` arrays, reused between calls
  * @param handle the handle the connections belong to
@@ -1921,7 +1923,11 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
    if (handle->file_descriptor_list != nullptr) {
       cl_fd_list_elem_t *elem = nullptr;
       cl::RawListLock fd_list_lock(handle->file_descriptor_list);
-      elem = cl_fd_list_get_first_elem(handle->file_descriptor_list);
+      if (!fd_list_lock.ok()) {
+         // the external descriptors are left out of this poll() round
+         CL_LOG_STR(CL_LOG_ERROR, "cannot lock file descriptor list:", cl_get_error_text(fd_list_lock.error()));
+      }
+      elem = fd_list_lock.ok() ? cl_fd_list_get_first_elem(handle->file_descriptor_list) : nullptr;
       /* TODO(SH): Use memsetting like in the sceanrio above */
       while (elem) {
          if (do_read_select == 1 || do_write_select == 1) {
@@ -2039,8 +2045,12 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                   CL_LOG(CL_LOG_WARNING, "errno=EINVAL, checking file descriptors");
                }
                /* now check all file descriptors and close those which errors */
-               connection_list_lock.lock();
-               con_elem = cl_connection_list_get_first_elem(connection_list);
+               if (connection_list_lock.lock() != CL_RETVAL_OK) {
+                  // the connections are not checked in this round
+                  CL_LOG(CL_LOG_ERROR, "could not lock connection list");
+               }
+               con_elem =
+                  connection_list_lock.owns_lock() ? cl_connection_list_get_first_elem(connection_list) : nullptr;
                while (con_elem) {
                   connection = con_elem->connection;
                   con_private = cl_com_tcp_get_private(connection);
@@ -2081,7 +2091,12 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                if (handle->file_descriptor_list != nullptr) {
                   cl_fd_list_elem_t *elem = nullptr;
                   cl::RawListLock fd_list_lock(handle->file_descriptor_list);
-                  for (fd_index = 0; fd_index < ufds_index; fd_index++) {
+                  if (!fd_list_lock.ok()) {
+                     // the broken external descriptors stay registered until the next round
+                     CL_LOG_STR(CL_LOG_ERROR, "cannot lock file descriptor list:",
+                                cl_get_error_text(fd_list_lock.error()));
+                  }
+                  for (fd_index = 0; fd_list_lock.ok() && fd_index < ufds_index; fd_index++) {
                      if (ufds_con[fd_index] != nullptr) {
                         continue;
                      }
@@ -2113,7 +2128,11 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
             break;
          default:
          {
-            connection_list_lock.lock();
+            if (connection_list_lock.lock() != CL_RETVAL_OK) {
+               // without the lock no flag of a connection may be changed
+               CL_LOG(CL_LOG_ERROR, "could not lock connection list");
+               return connection_list_lock.error();
+            }
             /* now set the read flags for connections where data is available */
             for (fd_index = 0; fd_index < ufds_index; fd_index++) {
                connection = ufds_con[fd_index];
@@ -2183,7 +2202,12 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                if (handle->file_descriptor_list != nullptr) {
                   cl_fd_list_elem_t *elem = nullptr;
                   cl::RawListLock fd_list_lock(handle->file_descriptor_list);
-                  elem = cl_fd_list_get_first_elem(handle->file_descriptor_list);
+                  if (!fd_list_lock.ok()) {
+                     // the ready flags of the external descriptors keep their old values
+                     CL_LOG_STR(CL_LOG_ERROR, "cannot lock file descriptor list:",
+                                cl_get_error_text(fd_list_lock.error()));
+                  }
+                  elem = fd_list_lock.ok() ? cl_fd_list_get_first_elem(handle->file_descriptor_list) : nullptr;
                   while (elem) {
                      if (elem->data->fd == ufds[fd_index].fd) {
                         if (do_read_select == 1) {
@@ -2213,7 +2237,11 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
    /* 
     * reset all is_XXXXX_selected flags for the connection
     */
-   connection_list_lock.lock();
+   if (connection_list_lock.lock() != CL_RETVAL_OK) {
+      // without the lock no flag of a connection may be changed
+      CL_LOG(CL_LOG_ERROR, "could not lock connection list");
+      return connection_list_lock.error();
+   }
    for (fd_index = 0; fd_index < ufds_index; fd_index++) {
       connection = ufds_con[fd_index];
       if (connection != nullptr) {

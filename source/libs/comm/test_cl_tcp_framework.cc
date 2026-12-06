@@ -230,7 +230,11 @@ void server_cleanup_conlist(cl_raw_list_t **connection_list) {
       cl_connection_list_elem_t *con_elem = nullptr;
       {
          cl::RawListLock lock(*connection_list);
-         con_elem = cl_connection_list_get_first_elem(*connection_list);
+         if (!lock.ok()) {
+            // the connections are not marked; the cleanup below refuses a non-empty list
+            CL_LOG_STR(CL_LOG_ERROR, "could not lock connection list:", cl_get_error_text(lock.error()));
+         }
+         con_elem = lock.ok() ? cl_connection_list_get_first_elem(*connection_list) : nullptr;
          while (con_elem) {
             cl_com_connection_t *connection = con_elem->connection;
             connection->connection_state = CL_CLOSING;
@@ -354,7 +358,11 @@ void *server_thread(void *t_conf) {
 
       if (retval == CL_RETVAL_OK) {
          cl::RawListLock lock(connection_list);
-         con_elem = cl_connection_list_get_first_elem(connection_list);
+         if (!lock.ok()) {
+            // nothing is read or written in this round
+            CL_LOG_STR(CL_LOG_ERROR, "could not lock connection list:", cl_get_error_text(lock.error()));
+         }
+         con_elem = lock.ok() ? cl_connection_list_get_first_elem(connection_list) : nullptr;
          while (con_elem) {
             connection = con_elem->connection;
 

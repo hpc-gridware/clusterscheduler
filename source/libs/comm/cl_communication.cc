@@ -1326,7 +1326,8 @@ int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_
  * the memory for the connection->com_private pointer.
  *
  * The received and the send message list of the connection are emptied, each under its own list lock (held by a
- * scoped guard and released before the list is freed).
+ * scoped guard and released before the list is freed). A list that cannot be locked is logged and left as it
+ * is; its cleanup then refuses it and leaks it instead of freeing messages another thread may use.
  *
  * @param connection pointer to a cl_com_connection_t structure
  *
@@ -1352,7 +1353,11 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
 
       /* rcv messages list */
       cl::RawListLock received_list_lock((*connection)->received_message_list);
-      elem = cl_message_list_get_first_elem((*connection)->received_message_list);
+      if (!received_list_lock.ok()) {
+         // the list is not emptied: its cleanup below refuses a non-empty list and leaks it
+         CL_LOG_STR(CL_LOG_ERROR, "cannot lock received message list:", cl_get_error_text(received_list_lock.error()));
+      }
+      elem = received_list_lock.ok() ? cl_message_list_get_first_elem((*connection)->received_message_list) : nullptr;
       while (elem != nullptr) {
          elem2 = elem;
          elem = cl_message_list_get_next_elem(elem);
@@ -1376,7 +1381,11 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
 
       /* snd messages list */
       cl::RawListLock send_list_lock((*connection)->send_message_list);
-      elem = cl_message_list_get_first_elem((*connection)->send_message_list);
+      if (!send_list_lock.ok()) {
+         // the list is not emptied: its cleanup below refuses a non-empty list and leaks it
+         CL_LOG_STR(CL_LOG_ERROR, "cannot lock send message list:", cl_get_error_text(send_list_lock.error()));
+      }
+      elem = send_list_lock.ok() ? cl_message_list_get_first_elem((*connection)->send_message_list) : nullptr;
       while (elem != nullptr) {
          elem2 = elem;
          elem = cl_message_list_get_next_elem(elem);
@@ -2057,6 +2066,9 @@ int cl_com_set_resolve_method(cl_host_resolve_method_t method, char *local_domai
       return CL_RETVAL_PARAMS;
    }
    cl::RawListLock host_list_lock(host_list);
+   if (!host_list_lock.ok()) {
+      return host_list_lock.error();
+   }
    host_list_data = cl_host_list_get_data(host_list);
    if (host_list_data == nullptr) {
       CL_LOG(CL_LOG_ERROR, "communication library setup error for hostlist");
@@ -2154,6 +2166,9 @@ int cl_com_compare_hosts(const char *host1, const char *host2) {
       }
    }
    cl::RawListLock host_list_lock(host_list);
+   if (!host_list_lock.ok()) {
+      return host_list_lock.error();
+   }
    host_list_data = cl_host_list_get_data(host_list);
    if (host_list_data == nullptr) {
       host_list_lock.unlock();
@@ -4580,7 +4595,10 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
                            int is_ok = 0;
                            if ( check_allowed_host_list != 0) {
                               cl::RawListLock allowed_host_list_lock(connection->handler->allowed_host_list);
-                              for (elem = cl_string_list_get_first_elem(connection->handler->allowed_host_list) ;
+                              // a list that cannot be locked admits nobody: is_ok stays 0
+                              for (elem = allowed_host_list_lock.ok()
+                                             ? cl_string_list_get_first_elem(connection->handler->allowed_host_list)
+                                             : nullptr;
                                    elem != nullptr;
                                    elem = cl_string_list_get_next_elem(elem)) {
                                  char* resolved_host = nullptr;

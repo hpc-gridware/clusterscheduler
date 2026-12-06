@@ -2002,11 +2002,18 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
     * One of the worker threads sent an event, so shut down both threads now.
     * Shutdown the threads thread_pty_to_commlib and thread_commlib_to_pty
     */
+   // threads that cannot be taken off the list stay in it and are not freed below, so it does not point to freed
+   // memory
+   bool threads_removed_from_list = false;
    {
-      // as before, the threads are taken off the list even if the lock fails
       cl::RawListLock lock(thread_lib_handle);
-      cl_thread_list_delete_thread_from_list(thread_lib_handle, thread_pty_to_commlib);
-      cl_thread_list_delete_thread_from_list(thread_lib_handle, thread_commlib_to_pty);
+      if (lock.ok()) {
+         cl_thread_list_delete_thread_from_list(thread_lib_handle, thread_pty_to_commlib);
+         cl_thread_list_delete_thread_from_list(thread_lib_handle, thread_commlib_to_pty);
+         threads_removed_from_list = true;
+      } else {
+         shepherd_trace("parent: cannot lock thread list: %s", cl_get_error_text(lock.error()));
+      }
    }
 
    shepherd_trace("parent: shutting down pty_to_commlib thread");
@@ -2039,11 +2046,13 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
     */
    cl_thread_join(thread_pty_to_commlib);
    cl_thread_join(thread_commlib_to_pty);
-   // both threads were already removed from the thread list above, so they are freed here
-   cl_thread_cleanup(thread_pty_to_commlib);
-   cl_thread_cleanup(thread_commlib_to_pty);
-   sge_free(&thread_pty_to_commlib);
-   sge_free(&thread_commlib_to_pty);
+   // both threads were removed from the thread list above, so they are freed here
+   if (threads_removed_from_list) {
+      cl_thread_cleanup(thread_pty_to_commlib);
+      cl_thread_cleanup(thread_commlib_to_pty);
+      sge_free(&thread_pty_to_commlib);
+      sge_free(&thread_commlib_to_pty);
+   }
 
    // Rollback workaround for CS-982
    cl_com_ignore_timeouts(false);

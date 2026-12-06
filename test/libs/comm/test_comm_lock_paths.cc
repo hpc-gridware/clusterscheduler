@@ -172,7 +172,7 @@ namespace {
     * without touching the list.
     *
     * @param list_p the log list
-    * @return #CL_RETVAL_OK
+    * @return #CL_RETVAL_OK, or the lock error if the list cannot be locked
     */
    int
    slow_flush(cl_raw_list_t *list_p) {
@@ -187,6 +187,9 @@ namespace {
          return CL_RETVAL_OK;
       }
       cl::RawListLock list_lock(list_p);
+      if (!list_lock.ok()) {
+         return list_lock.error();
+      }
       while (cl_log_list_get_first_elem(list_p) != nullptr) {
          cl_log_list_del_log(list_p);
       }

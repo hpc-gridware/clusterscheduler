@@ -133,6 +133,10 @@ main(int argc, char **argv) {
 
    {
       cl::RawListLock lock(endpoint_list);
+      if (!lock.ok()) {
+         printf("ERROR: could not lock endpoint list: %s\n", cl_get_error_text(lock.error()));
+         exit(1);
+      }
       elem = cl_endpoint_list_get_first_elem(endpoint_list);
       while (elem) {
          printf("actual endpoint: %s/%s/%ld (service:%d) (is_static:%d) (last_used:%ld)\n",
@@ -156,6 +160,10 @@ main(int argc, char **argv) {
 
       {
          cl::RawListLock lock(endpoint_list);
+         if (!lock.ok()) {
+            printf("ERROR: could not lock endpoint list: %s\n", cl_get_error_text(lock.error()));
+            exit(1);
+         }
          elem = cl_endpoint_list_get_first_elem(endpoint_list);
          while (elem) {
             printf("actual endpoint: %s/%s/%ld (service:%d) (is_static:%d) (last_used:%ld)\n",

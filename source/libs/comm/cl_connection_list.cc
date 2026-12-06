@@ -326,7 +326,9 @@ int cl_connection_list_remove_connection(cl_raw_list_t *list_p, cl_com_connectio
  *
  * A connection is taken out of the list and the hash table while the list is locked and is closed after the
  * list is unlocked. When unlocking fails, the failure is logged and the taken connections are closed anyway,
- * because nothing references them any longer (CS-3347).
+ * because nothing references them any longer (CS-3347). When the received message queue or a message list of a
+ * connection cannot be locked, the connection is logged and leaked instead of freed, because the queue may still
+ * reference it.
  *
  * @param handle the handle
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code; when connections were taken out, the result of
@@ -518,11 +520,26 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
       {
          ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
          cl::RawListLock received_queue_lock(handle->received_message_queue);
-         while ((elem = cl_connection_list_get_first_elem(delete_connections)) != nullptr) {
+         if (!received_queue_lock.ok()) {
+            // the queue may still reference the connections: leak them rather than free what it points to
+            CL_LOG_STR(CL_LOG_ERROR, "cannot lock received message queue, connections are not freed:",
+                       cl_get_error_text(received_queue_lock.error()));
+            ret_val = received_queue_lock.error();
+         }
+         while (received_queue_lock.ok() &&
+                (elem = cl_connection_list_get_first_elem(delete_connections)) != nullptr) {
             /* get connection from elem */
             connection = elem->connection;
 
             cl::RawListLock received_list_lock(connection->received_message_list);
+            if (!received_list_lock.ok()) {
+               // its unread messages may be in the received queue: leak the connection instead of freeing it
+               CL_LOG_STR(CL_LOG_ERROR, "cannot lock received message list, connection is not freed:",
+                          cl_get_error_text(received_list_lock.error()));
+               cl_raw_list_remove_elem(delete_connections, elem->raw_elem);
+               sge_free(&elem);
+               continue;
+            }
             while ((message_list_elem = cl_message_list_get_first_elem(connection->received_message_list)) != nullptr) {
                message = message_list_elem->message;
                if (message->message_state == CL_MS_READY) {
@@ -551,6 +568,14 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
 
             /* remove all messages from send_message_list */
             cl::RawListLock send_list_lock(connection->send_message_list);
+            if (!send_list_lock.ok()) {
+               // the messages it may still hold cannot be removed safely: leak the connection instead of freeing it
+               CL_LOG_STR(CL_LOG_ERROR, "cannot lock send message list, connection is not freed:",
+                          cl_get_error_text(send_list_lock.error()));
+               cl_raw_list_remove_elem(delete_connections, elem->raw_elem);
+               sge_free(&elem);
+               continue;
+            }
             while ((message_list_elem = cl_message_list_get_first_elem(connection->send_message_list)) != nullptr) {
                message = message_list_elem->message;
                CL_LOG(CL_LOG_ERROR, "deleting unsend message for connection");

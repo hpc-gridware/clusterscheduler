@@ -362,6 +362,9 @@ int cl_com_get_parameter_list_value(const char *parameter, char **value) {
 
    ocs::uti::ScopedMutex parameter_list_mutex_lock("cl_com_parameter_list_mutex", &cl_com_parameter_list_mutex);
    cl::RawListLock parameter_list_lock(cl_com_parameter_list);
+   if (!parameter_list_lock.ok()) {
+      return parameter_list_lock.error();
+   }
    elem = cl_parameter_list_get_first_elem(cl_com_parameter_list);
    while (elem != nullptr) {
       if (strcmp(elem->parameter, parameter) == 0) {
@@ -411,6 +414,9 @@ int cl_com_set_parameter_list_value(const char *parameter, const char *value) {
    ocs::uti::ScopedMutex parameter_list_mutex_lock("cl_com_parameter_list_mutex", &cl_com_parameter_list_mutex);
 
    cl::RawListLock parameter_list_lock(cl_com_parameter_list);
+   if (!parameter_list_lock.ok()) {
+      return parameter_list_lock.error();
+   }
    elem = cl_parameter_list_get_first_elem(cl_com_parameter_list);
    while (elem != nullptr) {
       if (strcmp(elem->parameter, parameter) == 0) {
@@ -579,7 +585,8 @@ int cl_commlib_push_application_error(cl_log_t cl_err_type, int cl_error, const 
  * Only called in the application's context (not by a commlib thread). cl_com_error_mutex and the application
  * error list are held by scoped guards while the list is drained.
  *
- * @return CL_RETVAL_OK
+ * @return CL_RETVAL_OK, or the lock error if the application error list cannot be locked; nothing is handed over
+ *         then
  */
 static int cl_commlib_check_callback_functions() {
    /*
@@ -616,6 +623,10 @@ static int cl_commlib_check_callback_functions() {
       /* here we are in application context, we can call trigger functions */
       ocs::uti::ScopedMutex error_mutex_lock("cl_com_error_mutex", &cl_com_error_mutex);
       cl::RawListLock error_list_lock(cl_com_application_error_list);
+      if (!error_list_lock.ok()) {
+         // nothing to hand over before cl_com_setup_commlib(); a mutex error is logged by the lock
+         return error_list_lock.error();
+      }
       while ((elem = cl_application_error_list_get_first_elem(cl_com_application_error_list)) != nullptr) {
          cl_raw_list_remove_elem(cl_com_application_error_list, elem->raw_elem);
 
@@ -910,7 +921,15 @@ int cl_com_cleanup_commlib() {
 
    /* shutdown all connection handle objects (and threads) */
    while ((elem = cl_handle_list_get_first_elem(cl_com_handle_list)) != nullptr) {
-      cl_commlib_shutdown_handle(elem->handle, false);
+      const cl_com_handle_t *handle = elem->handle;
+      const int shutdown_result = cl_commlib_shutdown_handle(elem->handle, false);
+      // a handle that could not be shut down stays first in the list: stop instead of trying it forever
+      if (shutdown_result != CL_RETVAL_OK && (elem = cl_handle_list_get_first_elem(cl_com_handle_list)) != nullptr &&
+          elem->handle == handle) {
+         CL_LOG_STR(CL_LOG_ERROR, "cannot shut down handle, stopping commlib cleanup of the handles:",
+                    cl_get_error_text(shutdown_result));
+         break;
+      }
    }
 
    CL_LOG(CL_LOG_INFO, "cleanup thread list ...");
@@ -933,7 +952,13 @@ int cl_com_cleanup_commlib() {
 
    while ((thread_p = cl_thread_list_get_first_thread(cl_com_thread_list)) != nullptr) {
       CL_LOG(CL_LOG_ERROR, "cleanup of threads did not shutdown all threads ...");
-      cl_thread_list_delete_thread(cl_com_thread_list, thread_p);
+      // a thread that cannot be deleted stays first in the list: stop instead of trying it forever
+      const int delete_result = cl_thread_list_delete_thread(cl_com_thread_list, thread_p);
+      if (delete_result != CL_RETVAL_OK && cl_thread_list_get_first_thread(cl_com_thread_list) == thread_p) {
+         CL_LOG_STR(CL_LOG_ERROR, "cannot delete thread, stopping commlib cleanup of the threads:",
+                    cl_get_error_text(delete_result));
+         break;
+      }
    }
 
    cl_thread_list_cleanup(&cl_com_thread_list);
@@ -1257,6 +1282,13 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
    /* first lock handle list */
    cl::RawListLock handle_list_lock(cl_com_handle_list);
+   if (!handle_list_lock.ok()) {
+      cl_commlib_push_application_error(CL_LOG_ERROR, handle_list_lock.error(), nullptr);
+      if (commlib_error) {
+         *commlib_error = handle_list_lock.error();
+      }
+      return nullptr;
+   }
 
    elem = cl_handle_list_get_first_elem(cl_com_handle_list);
    while (elem != nullptr) {
@@ -2040,6 +2072,9 @@ int cl_commlib_handle_update_ssl_client_context(cl_com_handle_t *handle) {
  * cleaned up and freed while another handle thread can still trigger it, therefore all threads
  * are first removed from the thread list, cancelled and joined, and only then their settings are
  * cleaned up and freed. The thread list is locked by a scoped guard only while the threads are removed from it.
+ * When the thread list cannot be locked, the threads are still shut down and joined, and the lock is tried once
+ * more to remove them; should that fail too, they stay in the list and their settings are not freed, so the list
+ * does not point to freed memory. The lock error is returned.
  *
  * @param handle the commlib handle whose threads are deleted
  * @return CL_RETVAL_OK or the error of the first thread that could not be joined or cleaned up
@@ -2054,12 +2089,19 @@ static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle) {
    handle->service_thread = nullptr;
 
    cl::RawListLock thread_list_lock(cl_com_thread_list);
-   for (cl_thread_settings_t *thread : threads) {
-      if (thread != nullptr) {
-         cl_thread_list_delete_thread_from_list(cl_com_thread_list, thread);
+   bool removed_from_list = thread_list_lock.ok();
+   if (removed_from_list) {
+      for (cl_thread_settings_t *thread : threads) {
+         if (thread != nullptr) {
+            cl_thread_list_delete_thread_from_list(cl_com_thread_list, thread);
+         }
       }
+      thread_list_lock.unlock();
+   } else {
+      CL_LOG_STR(CL_LOG_ERROR, "cannot lock thread list, handle threads are not freed:",
+                 cl_get_error_text(thread_list_lock.error()));
+      ret_val = thread_list_lock.error();
    }
-   thread_list_lock.unlock();
 
    for (cl_thread_settings_t *thread : threads) {
       if (thread != nullptr) {
@@ -2078,9 +2120,20 @@ static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle) {
       }
    }
 
+   // the joined threads must leave the list, or a later cl_thread_list_delete_thread() joins them again
+   if (!removed_from_list && thread_list_lock.lock() == CL_RETVAL_OK) {
+      for (cl_thread_settings_t *thread : threads) {
+         if (thread != nullptr) {
+            cl_thread_list_delete_thread_from_list(cl_com_thread_list, thread);
+         }
+      }
+      thread_list_lock.unlock();
+      removed_from_list = true;
+   }
+
    // all handle threads have terminated, none of them can trigger another one any more
    for (cl_thread_settings_t *thread : threads) {
-      if (thread != nullptr) {
+      if (thread != nullptr && removed_from_list) {
          int ret = cl_thread_cleanup(thread);
          if (ret != CL_RETVAL_OK) {
             CL_LOG_STR(CL_LOG_ERROR, "error cleaning up handle thread", cl_get_error_text(ret));
@@ -2105,7 +2158,9 @@ static bool debug_commlib_shutdown = getenv("SGE_DEBUG_COMMLIB_SHUTDOWN") != nul
  *
  * The handle list is locked by a scoped guard until the handle is removed from it; the connection list, the send
  * message queue and the messages ready mutex are held by guards only around the regions that use them, and
- * none of them is held when the lists of the handle are freed.
+ * none of them is held when the lists of the handle are freed. If the handle list or the send message queue
+ * cannot be locked, nothing is shut down and the lock error is returned. If the connection list cannot be locked,
+ * the function stops waiting for the connections, as after the shutdown timeout, and goes on with the shutdown.
  *
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
@@ -2129,6 +2184,10 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
    }
 
    cl::RawListLock handle_list_lock(cl_com_handle_list);
+   if (!handle_list_lock.ok()) {
+      // nothing is changed yet, the handle stays usable
+      return handle_list_lock.error();
+   }
 
    CL_LOG(CL_LOG_INFO, "shutting down handle ...");
    if (handle->do_shutdown == 0) {
@@ -2140,6 +2199,10 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
 
    /* flush send message queue */
    cl::RawListLock send_queue_lock(handle->send_message_queue);
+   if (!send_queue_lock.ok()) {
+      // the handle is not shut down yet, it stays usable
+      return send_queue_lock.error();
+   }
    while ((mq_elem = cl_app_message_queue_get_first_elem(handle->send_message_queue)) != nullptr) {
       CL_LOG(CL_LOG_INFO, "flushing send message queue ...");
 
@@ -2171,6 +2234,12 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       trigger_write = false;
 
       cl::RawListLock connection_list_lock(handle->connection_list);
+      if (!connection_list_lock.ok()) {
+         // the connections cannot be watched: stop waiting for them, as after the shutdown timeout
+         CL_LOG_STR(CL_LOG_ERROR, "cannot lock connection list, not waiting for the connections to close:",
+                    cl_get_error_text(connection_list_lock.error()));
+         break;
+      }
       cl_connection_list_elem_t *elem = cl_connection_list_get_first_elem(handle->connection_list);
       while (elem != nullptr) {
          connection_list_empty = false;
@@ -2286,7 +2355,11 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
          }
 
          /* shutdown stream connections when there are no more message connections */
-         connection_list_lock.lock();
+         if (connection_list_lock.lock() != CL_RETVAL_OK) {
+            CL_LOG_STR(CL_LOG_ERROR, "cannot lock connection list, not waiting for the connections to close:",
+                       cl_get_error_text(connection_list_lock.error()));
+            break;
+         }
          elem = cl_connection_list_get_first_elem(handle->connection_list);
          while (elem) {
             connection_list_empty = false;
@@ -2298,8 +2371,10 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
                      /* don't close STREAM connection when there are debug clients
                      and debug data list is not empty */
 
+                     // a debug list that cannot be locked counts as not empty: the connection stays open
                      cl::RawListLock debug_list_lock(handle->debug_client_setup->dc_debug_list);
-                     if (cl_raw_list_get_elem_count(handle->debug_client_setup->dc_debug_list) == 0) {
+                     if (debug_list_lock.ok() &&
+                         cl_raw_list_get_elem_count(handle->debug_client_setup->dc_debug_list) == 0) {
                         elem->connection->connection_state = CL_CLOSING;
                         elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
@@ -2332,7 +2407,11 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
 
    /* remove handle from list */
    cl::RawListLock connection_list_lock(handle->connection_list);
-   cl_connection_list_elem_t *elem = cl_connection_list_get_first_elem(handle->connection_list);
+   if (!connection_list_lock.ok()) {
+      CL_LOG_STR(CL_LOG_ERROR, "cannot lock connection list:", cl_get_error_text(connection_list_lock.error()));
+   }
+   cl_connection_list_elem_t *elem =
+      connection_list_lock.ok() ? cl_connection_list_get_first_elem(handle->connection_list) : nullptr;
    if (elem != nullptr) {
       CL_LOG(CL_LOG_WARNING, "######### connection list is not empty ##########");
       CL_LOG(CL_LOG_WARNING, "This means some clients are not correctly shutdown");
@@ -2390,10 +2469,14 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       }
 
       /* cleanup all connection list entries */
-      connection_list_lock.lock();
+      if (connection_list_lock.lock() != CL_RETVAL_OK) {
+         // the connections are not closed: the cleanup of the list below refuses a non-empty list and leaks it
+         CL_LOG_STR(CL_LOG_ERROR, "cannot lock connection list, connections are not closed:",
+                    cl_get_error_text(connection_list_lock.error()));
+      }
 
       /* mark each connection to close */
-      elem = cl_connection_list_get_first_elem(handle->connection_list);
+      elem = connection_list_lock.owns_lock() ? cl_connection_list_get_first_elem(handle->connection_list) : nullptr;
       while (elem) {
          elem->connection->connection_state = CL_CLOSING;
          elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
@@ -2754,6 +2837,9 @@ int cl_com_remove_host_alias(char *alias_name) {
    }
 
    cl::RawListLock alias_list_lock(ldata->host_alias_list);
+   if (!alias_list_lock.ok()) {
+      return alias_list_lock.error();
+   }
    elem = cl_host_alias_list_get_first_elem(ldata->host_alias_list);
    while (elem) {
       if (strcmp(elem->alias_name, alias_name) == 0) {
@@ -3012,6 +3098,9 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, int **fdArrayBack, unsigned l
 
    /* first lock handle list */
    cl::RawListLock handle_list_lock(cl_com_handle_list);
+   if (!handle_list_lock.ok()) {
+      return handle_list_lock.error();
+   }
 
    if (handle->service_handler != nullptr) {
       if (cl_com_connection_get_fd(handle->service_handler, &handle_fd) == CL_RETVAL_OK) {
@@ -3022,6 +3111,9 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, int **fdArrayBack, unsigned l
    }
 
    cl::RawListLock connection_list_lock(handle->connection_list);
+   if (!connection_list_lock.ok()) {
+      return connection_list_lock.error();
+   }
 
    fd_count += cl_raw_list_get_elem_count(handle->connection_list);
    if (fd_count > 0) {
@@ -3237,6 +3329,11 @@ static bool cl_com_trigger_external_fds(cl_com_handle_t *handle, cl_select_metho
    if (handle->file_descriptor_list != nullptr) {
       cl_fd_list_elem_t *fd;
       cl::RawListLock fd_list_lock(handle->file_descriptor_list);
+      if (!fd_list_lock.ok()) {
+         // no callback is called in this round
+         CL_LOG_STR(CL_LOG_ERROR, "cannot lock file descriptor list:", cl_get_error_text(fd_list_lock.error()));
+         return false;
+      }
       fd = cl_fd_list_get_first_elem(handle->file_descriptor_list);
       while (fd) {
          bool read = fd->data->read_ready;
@@ -3296,7 +3393,8 @@ static bool cl_com_trigger_external_fds(cl_com_handle_t *handle, cl_select_metho
  *
  * @param handle the handle
  * @param synchron 1 to wait in poll() for the select timeout of the handle, else return at once
- * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a handle, else the result of the poll
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a handle, the lock error if the connection list cannot be
+ *         locked, else the result of the poll
  */
 static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
    cl_connection_list_elem_t *elem = nullptr;
@@ -3352,6 +3450,10 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
 
    /* read / write messages */
    cl::RawListLock connection_list_lock(handle->connection_list);
+   if (!connection_list_lock.ok()) {
+      // no connection is read or written in this round
+      return connection_list_lock.error();
+   }
 
    elem = cl_connection_list_get_first_elem(handle->connection_list);
    while (elem) {
@@ -3829,6 +3931,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
       cl::RawListLock received_queue_lock(has_handler ? connection->handler->received_message_queue : nullptr,
                                           has_handler);
       cl::RawListLock received_list_lock(connection->received_message_list);
+      if (!received_queue_lock.ok() || !received_list_lock.ok()) {
+         // nothing is read; the caller closes the connection on this error
+         return !received_queue_lock.ok() ? received_queue_lock.error() : received_list_lock.error();
+      }
 
       message = nullptr;
       /* try to find actual message */
@@ -4167,7 +4273,12 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
 
                /* set sirm flag for sent SIM message with ack id from sirm */
                cl::RawListLock send_list_lock(connection->send_message_list);
-               message_list_elem = cl_message_list_get_first_elem(connection->send_message_list);
+               if (!send_list_lock.ok()) {
+                  // handled like a SIRM for an unknown message: dropped, the SIM runs into its ack timeout
+                  CL_LOG_STR(CL_LOG_ERROR, "cannot lock send message list:", cl_get_error_text(send_list_lock.error()));
+               }
+               message_list_elem =
+                  send_list_lock.ok() ? cl_message_list_get_first_elem(connection->send_message_list) : nullptr;
                sent_message = nullptr;
                while (message_list_elem != nullptr) {
                   sent_message = message_list_elem->message;
@@ -4212,7 +4323,12 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
 
                /* set ack flag for sent message with ack id from send_message_list */
                cl::RawListLock send_list_lock(connection->send_message_list);
-               message_list_elem = cl_message_list_get_first_elem(connection->send_message_list);
+               if (!send_list_lock.ok()) {
+                  // handled like an ACK for an unknown message: the sent message runs into its ack timeout
+                  CL_LOG_STR(CL_LOG_ERROR, "cannot lock send message list:", cl_get_error_text(send_list_lock.error()));
+               }
+               message_list_elem =
+                  send_list_lock.ok() ? cl_message_list_get_first_elem(connection->send_message_list) : nullptr;
                sent_message = nullptr;
                while (message_list_elem != nullptr) {
                   sent_message = message_list_elem->message;
@@ -4371,7 +4487,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
  * a scoped guard while it is walked.
  *
  * @param connection the connection
- * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a connection
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a connection, the lock error if the send message list cannot be
+ *         locked
  */
 static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connection) {
    cl_com_message_t *message = nullptr;
@@ -4415,6 +4532,10 @@ static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connec
 #endif
       /* lock received messages list */
       cl::RawListLock send_list_lock(connection->send_message_list);
+      if (!send_list_lock.ok()) {
+         // the timeouts are checked again in the next round
+         return send_list_lock.error();
+      }
 
       /* get current timeout time */
       gettimeofday(&now, nullptr);
@@ -4486,7 +4607,7 @@ static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connec
  * connection list is locked by a scoped guard during the check.
  *
  * @param handle the handle
- * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a handle
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a handle, the lock error if the connection list cannot be locked
  */
 static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
    cl_connection_list_elem_t *elem = nullptr;
@@ -4500,6 +4621,10 @@ static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
 
       /* first lock the connection list */
       cl::RawListLock connection_list_lock(handle->connection_list);
+      if (!connection_list_lock.ok()) {
+         // the count is checked again in the next round
+         return connection_list_lock.error();
+      }
 
       /* check if we exceed the max. connection count */
       if (cl_raw_list_get_elem_count(handle->connection_list) >= handle->max_open_connections) {
@@ -4605,7 +4730,8 @@ static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
  *
  * @param handle the handle
  * @param lock_list whether to lock the connection list; false if the caller holds its lock
- * @return CL_RETVAL_OK, CL_RETVAL_PARAMS, CL_RETVAL_DEBUG_CLIENTS_NOT_ENABLED or CL_RETVAL_UNKNOWN
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS, CL_RETVAL_DEBUG_CLIENTS_NOT_ENABLED, CL_RETVAL_UNKNOWN, or the lock error
+ *         if the connection list or the debug message list cannot be locked
  */
 static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_list) {
 
@@ -4633,15 +4759,25 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_li
    }
 
    cl::RawListLock connection_list_lock(handle->connection_list, lock_list);
+   if (!connection_list_lock.ok()) {
+      return connection_list_lock.error();
+   }
 
    cl::RawListLock debug_list_lock(handle->debug_client_setup->dc_debug_list);
+   if (!debug_list_lock.ok()) {
+      return debug_list_lock.error();
+   }
    CL_LOG_INT(CL_LOG_INFO, "elements to flush:",
               (int) cl_raw_list_get_elem_count(handle->debug_client_setup->dc_debug_list));
    debug_list_lock.unlock();
 
    while (!list_empty) {
       log_string = nullptr;
-      debug_list_lock.lock();
+      if (debug_list_lock.lock() != CL_RETVAL_OK) {
+         // the rest of the debug messages is flushed in a later round
+         CL_LOG_STR(CL_LOG_ERROR, "cannot lock debug message list:", cl_get_error_text(debug_list_lock.error()));
+         break;
+      }
       string_elem = cl_string_list_get_first_elem(handle->debug_client_setup->dc_debug_list);
       if (string_elem != nullptr) {
          cl_raw_list_remove_elem(handle->debug_client_setup->dc_debug_list, string_elem->raw_elem);
@@ -4670,6 +4806,15 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_li
                                         (int) connection->remote->comp_id);
 
                      cl::RawListLock send_list_lock(connection->send_message_list);
+                     if (!send_list_lock.ok()) {
+                        // this debug client misses the message, but it is still connected: the debug mode stays on
+                        CL_LOG_STR(CL_LOG_ERROR, "cannot lock send message list:",
+                                   cl_get_error_text(send_list_lock.error()));
+                        sge_free(&message_text);
+                        flushed_client = true;
+                        elem = cl_connection_list_get_next_elem(elem);
+                        continue;
+                     }
 
                      cl_com_setup_message(&message,
                                           connection,
@@ -4740,6 +4885,10 @@ int cl_com_get_actual_statistic_data(cl_com_handle_t *handle, cl_com_handle_stat
    }
 
    cl::RawListLock connection_list_lock(handle->connection_list);
+   if (!connection_list_lock.ok()) {
+      sge_free(statistics);
+      return connection_list_lock.error();
+   }
    if ((ret_val = cl_commlib_calculate_statistic(handle, true, 0)) == CL_RETVAL_OK) {
       memcpy(*statistics, handle->statistic, sizeof(cl_com_handle_statistic_t));
       (*statistics)->application_info = nullptr;
@@ -4751,6 +4900,11 @@ int cl_com_get_actual_statistic_data(cl_com_handle_t *handle, cl_com_handle_stat
    }
    connection_list_lock.unlock();
 
+   if (ret_val != CL_RETVAL_OK) {
+      // nothing was copied, application_info is not set
+      sge_free(statistics);
+      return ret_val;
+   }
    if ((*statistics)->application_info == nullptr) {
       cl_com_free_handle_statistic(statistics);
       return CL_RETVAL_MALLOC;
@@ -4765,7 +4919,8 @@ int cl_com_get_actual_statistic_data(cl_com_handle_t *handle, cl_com_handle_stat
  * @param handle the handle
  * @param fd the descriptor
  * @param lock non zero to lock the list (by a scoped guard); 0 if the caller holds its lock
- * @return CL_RETVAL_OK, CL_RETVAL_PARAMS if the descriptor is not registered, else the error of the unregister
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS if the descriptor is not registered, the lock error if the list cannot be
+ *         locked, else the error of the unregister
  */
 static int cl_commlib_external_fd_unregister(cl_com_handle_t *handle, int fd, int lock) {
    int ret_val = CL_RETVAL_PARAMS;
@@ -4776,6 +4931,9 @@ static int cl_commlib_external_fd_unregister(cl_com_handle_t *handle, int fd, in
    }
 
    cl::RawListLock fd_list_lock(handle->file_descriptor_list, lock != 0);
+   if (!fd_list_lock.ok()) {
+      return fd_list_lock.error();
+   }
 
    elem = cl_fd_list_get_first_elem(handle->file_descriptor_list);
 
@@ -4831,6 +4989,9 @@ int cl_com_external_fd_register(cl_com_handle_t *handle,
    }
 
    cl::RawListLock connection_list_lock(handle->connection_list);
+   if (!connection_list_lock.ok()) {
+      return connection_list_lock.error();
+   }
    con_elem = cl_connection_list_get_first_elem(handle->connection_list);
    while (con_elem) {
       cl_com_connection_get_fd(con_elem->connection, &con_fd);
@@ -4868,6 +5029,10 @@ int cl_com_external_fd_register(cl_com_handle_t *handle,
    /* if the fd already extists, delete it */
 
    cl::RawListLock fd_list_lock(handle->file_descriptor_list);
+   if (!fd_list_lock.ok()) {
+      sge_free(&new_fd);
+      return fd_list_lock.error();
+   }
    if (cl_commlib_external_fd_unregister(handle, fd, 0) == CL_RETVAL_OK) {
       CL_LOG(CL_LOG_WARNING, "fd was already registered, will be overwritten with the new one");
    }
@@ -4900,6 +5065,9 @@ int cl_com_external_fd_set_write_ready(cl_com_handle_t *handle, int fd) {
    }
 
    cl::RawListLock fd_list_lock(handle->file_descriptor_list);
+   if (!fd_list_lock.ok()) {
+      return fd_list_lock.error();
+   }
    elem = cl_fd_list_get_first_elem(handle->file_descriptor_list);
 
    while (elem) {
@@ -5033,7 +5201,12 @@ int cl_commlib_check_refresh_server_context(cl_com_handle_t *handle, bool &was_r
 
    // We lock the connection list.
    // This should ensure that the openssl context will not be accessed (when creating new connections).
-   cl::RawListLock connection_list_lock(handle->connection_list);
+   cl::RawListLock connection_list_lock(handle != nullptr ? handle->connection_list : nullptr, handle != nullptr);
+   if (!connection_list_lock.ok()) {
+      sge_dstring_sprintf(error_dstr, "cl_commlib_check_refresh_server_context: cannot lock connection list: %s",
+                          cl_get_error_text(connection_list_lock.error()));
+      DRETURN(connection_list_lock.error());
+   }
 
    if (handle != nullptr && handle->ssl_server_context != nullptr) {
       if (handle->ssl_server_context->certificate_recreate_required()) {
@@ -5078,7 +5251,7 @@ int cl_commlib_check_refresh_server_context(cl_com_handle_t *handle, bool &was_r
  * @param handle the handle
  * @param force_update update even if the last update is less than a second ago
  * @param lock_list whether to lock the connection list; false if the caller holds its lock
- * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a handle
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a handle, the lock error if the connection list cannot be locked
  */
 static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_update, bool lock_list) {
    cl_connection_list_elem_t *elem = nullptr;
@@ -5114,6 +5287,9 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_up
    }
 
    cl::RawListLock connection_list_lock(handle->connection_list, lock_list);
+   if (!connection_list_lock.ok()) {
+      return connection_list_lock.error();
+   }
    gettimeofday(&now, nullptr);  /* right after getting the lock */
 
    handle->last_statistic_update_time.tv_sec = now.tv_sec;
@@ -5285,8 +5461,8 @@ static int cl_commlib_finish_request_completeness(cl_com_connection_t *connectio
  * message is written; on an incomplete write the lock is released before the write timeout is recalculated.
  *
  * @param connection the connection to write to
- * @return CL_RETVAL_OK, CL_RETVAL_SEND_ERROR if the message could not be sent completely, else the error of the
- *         write or another `CL_RETVAL_*` code
+ * @return CL_RETVAL_OK, CL_RETVAL_SEND_ERROR if the message could not be sent completely, the lock error if the
+ *         send message list cannot be locked, else the error of the write or another `CL_RETVAL_*` code
  */
 static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
    cl_com_message_t *message = nullptr;
@@ -5303,6 +5479,9 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
    if (connection->data_flow_type == CL_CM_CT_STREAM) {
 
       cl::RawListLock send_list_lock(connection->send_message_list);
+      if (!send_list_lock.ok()) {
+         return send_list_lock.error();
+      }
 
       message_list_elem = cl_message_list_get_first_elem(connection->send_message_list);
       if (message_list_elem != nullptr) {
@@ -5366,6 +5545,9 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
    } else if (connection->data_flow_type == CL_CM_CT_MESSAGE) {
 
       cl::RawListLock send_list_lock(connection->send_message_list);
+      if (!send_list_lock.ok()) {
+         return send_list_lock.error();
+      }
       message = nullptr;
 #ifdef CL_DO_COMMLIB_DEBUG
       CL_LOG_INT(CL_LOG_INFO,"number of messages in send list:",(int)cl_raw_list_get_elem_count(connection->send_message_list));
@@ -5753,6 +5935,9 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
 
 
          cl::RawListLock received_queue_lock(handle->received_message_queue);
+         if (!received_queue_lock.ok()) {
+            return received_queue_lock.error();
+         }
          app_mq_elem = cl_app_message_queue_get_first_elem(handle->received_message_queue);
          while (app_mq_elem != nullptr) {
             connection = app_mq_elem->rcv_connection;
@@ -5761,6 +5946,13 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
 
             /* try to find complete received message in received message list of this connection */
             cl::RawListLock received_list_lock(connection->received_message_list);
+            if (!received_list_lock.ok()) {
+               // the messages of this connection are looked at again in the next round
+               CL_LOG_STR(CL_LOG_ERROR, "cannot lock received message list:",
+                          cl_get_error_text(received_list_lock.error()));
+               app_mq_elem = cl_app_message_queue_get_next_elem(app_mq_elem);
+               continue;
+            }
             message_elem = cl_message_list_get_first_elem(connection->received_message_list);
             while (message_elem) {
                if (message_elem->message->message_state == CL_MS_READY) {
@@ -5895,8 +6087,14 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
          /* check if it is possible to receive messages */
          if (!handle->service_provider) {
             cl::RawListLock send_queue_lock(handle->send_message_queue);
+            if (!send_queue_lock.ok()) {
+               return send_queue_lock.error();
+            }
             if (cl_connection_list_get_first_elem(handle->send_message_queue) == nullptr) {
                cl::RawListLock connection_list_lock(handle->connection_list);
+               if (!connection_list_lock.ok()) {
+                  return connection_list_lock.error();
+               }
                if (cl_connection_list_get_first_elem(handle->connection_list) == nullptr) {
                   leave_reason = CL_RETVAL_CONNECTION_NOT_FOUND;
                }
@@ -6012,6 +6210,11 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
    }
 
    cl::RawListLock connection_list_lock(handle->connection_list);
+   if (!connection_list_lock.ok()) {
+      sge_free(&resolved_hostname);
+      cl_endpoint_list_cleanup(endpoint_list);
+      return connection_list_lock.error();
+   }
    elem = cl_connection_list_get_first_elem(handle->connection_list);
    while (elem) {
       connection = elem->connection;
@@ -6052,6 +6255,11 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
          cl_endpoint_list_elem_t *act_endpoint_elem = nullptr;
 
          cl::RawListLock endpoint_list_lock(global_endpoint_list);
+         if (!endpoint_list_lock.ok()) {
+            sge_free(&resolved_hostname);
+            cl_endpoint_list_cleanup(endpoint_list);
+            return endpoint_list_lock.error();
+         }
          endpoint_elem = cl_endpoint_list_get_first_elem(global_endpoint_list);
          while (endpoint_elem) {
             act_endpoint_elem = endpoint_elem;
@@ -6370,6 +6578,11 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
       found_message = 0;
       /* lock handle connection list */
       cl::RawListLock connection_list_lock(handle->connection_list);
+      if (!connection_list_lock.ok()) {
+         sge_free(&unique_hostname);
+         sge_free(&(receiver.hash_id));
+         return connection_list_lock.error();
+      }
 
       connection = nullptr;
       elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
@@ -6378,6 +6591,11 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
 
          /* check for message acknowledge */
          cl::RawListLock send_list_lock(connection->send_message_list);
+         if (!send_list_lock.ok()) {
+            sge_free(&unique_hostname);
+            sge_free(&(receiver.hash_id));
+            return send_list_lock.error();
+         }
 
          message_list_elem = cl_message_list_get_first_elem(connection->send_message_list);
          while (message_list_elem != nullptr && found_message == 0) {
@@ -6527,6 +6745,11 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
 
    /* lock handle connection list */
    cl::RawListLock connection_list_lock(handle->connection_list);
+   if (!connection_list_lock.ok()) {
+      sge_free(&unique_hostname);
+      sge_free(&(receiver.hash_id));
+      return connection_list_lock.error();
+   }
    connection = nullptr;
    elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
    if (elem != nullptr) {
@@ -6677,7 +6900,15 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
 
 
    /* lock connection list */
-   connection_list_lock.lock();
+   if (connection_list_lock.lock() != CL_RETVAL_OK) {
+      // not in the list, so nothing else frees the connection
+      CL_LOG_STR(CL_LOG_ERROR, "cannot lock connection list:", cl_get_error_text(connection_list_lock.error()));
+      cl_com_close_connection(&new_con);
+      sge_free(&unique_hostname);
+      sge_free(&(receiver.hash_id));
+      receiver.comp_host = nullptr;
+      return connection_list_lock.error();
+   }
 
    /* Check if this connection is unique */
    elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
@@ -6798,6 +7029,11 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
 
    /* flush send message queue */
    cl::RawListLock send_queue_lock(handle->send_message_queue);
+   if (!send_queue_lock.ok()) {
+      sge_free(&unique_hostname);
+      sge_free(&(receiver.hash_id));
+      return send_queue_lock.error();
+   }
    while ((mq_elem = cl_app_message_queue_get_first_elem(handle->send_message_queue)) != nullptr) {
       CL_LOG(CL_LOG_INFO, "flushing send message queue ...");
 
@@ -6819,6 +7055,11 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
 
    /* lock handle connection list */
    cl::RawListLock connection_list_lock(handle->connection_list);
+   if (!connection_list_lock.ok()) {
+      sge_free(&unique_hostname);
+      sge_free(&(receiver.hash_id));
+      return connection_list_lock.error();
+   }
 
    connection = nullptr;
    elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
@@ -6872,7 +7113,12 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
          connection_removed = true;
 
          /* is connection still in list ??? */
-         connection_list_lock.lock();
+         if (connection_list_lock.lock() != CL_RETVAL_OK) {
+            // the connection is closing already, only the wait for its removal ends here
+            sge_free(&unique_hostname);
+            sge_free(&(receiver.hash_id));
+            return connection_list_lock.error();
+         }
 
          elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
          if (elem != nullptr) {
@@ -6882,8 +7128,9 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
             connection = elem->connection;
             connection_removed = false;
 
+            // a list that cannot be locked is looked at again in the next round
             cl::RawListLock received_list_lock(connection->received_message_list);
-            if (cl_raw_list_get_elem_count(connection->received_message_list) > 0) {
+            if (received_list_lock.ok() && cl_raw_list_get_elem_count(connection->received_message_list) > 0) {
                message_elem = cl_message_list_get_first_elem(connection->received_message_list);
                while (message_elem) {
                   /* set current message element */
@@ -7044,12 +7291,22 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
       found_message = 0;
       /* lock handle connection list */
       cl::RawListLock connection_list_lock(handle->connection_list);
+      if (!connection_list_lock.ok()) {
+         sge_free(&unique_hostname);
+         sge_free(&(receiver.hash_id));
+         return connection_list_lock.error();
+      }
 
       elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
       if (elem != nullptr) {
          connection = elem->connection;
          /* check for message acknowledge */
          cl::RawListLock send_list_lock(connection->send_message_list);
+         if (!send_list_lock.ok()) {
+            sge_free(&unique_hostname);
+            sge_free(&(receiver.hash_id));
+            return send_list_lock.error();
+         }
 
          message_list_elem = cl_message_list_get_first_elem(connection->send_message_list);
          while (message_list_elem != nullptr && found_message == 0) {
@@ -7213,6 +7470,10 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
    }
 
    cl::RawListLock connection_list_lock(handle->connection_list);
+   if (!connection_list_lock.ok()) {
+      // the message is not added, the caller keeps it
+      return connection_list_lock.error();
+   }
    elem = cl_connection_list_get_elem_endpoint(handle->connection_list, endpoint);
    if (elem == nullptr) {
       /*
@@ -7233,7 +7494,10 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
          return return_value;
       }
 
-      connection_list_lock.lock();
+      if (connection_list_lock.lock() != CL_RETVAL_OK) {
+         // the message is not added, the caller keeps it
+         return connection_list_lock.error();
+      }
       elem = cl_connection_list_get_elem_endpoint(handle->connection_list, endpoint);
       /* we cannot send the message */
       if (elem == nullptr) {
@@ -7713,6 +7977,11 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
 
    ocs::uti::ScopedMutex connection_list_mutex_lock("connection_list_mutex", handle->connection_list_mutex);
    cl::RawListLock connection_list_lock(handle->connection_list);
+   if (!connection_list_lock.ok()) {
+      sge_free(&unique_hostname);
+      sge_free(&(receiver.hash_id));
+      return connection_list_lock.error();
+   }
    connection = nullptr;
    elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
    if (elem != nullptr) {
@@ -7831,7 +8100,7 @@ static void *cl_com_handle_service_thread(void *t_conf) {
          gettimeofday(&now,nullptr);
 
          cl::RawListLock thread_list_lock(cl_com_thread_list);
-         elem = cl_thread_list_get_first_elem(cl_com_thread_list);
+         elem = thread_list_lock.ok() ? cl_thread_list_get_first_elem(cl_com_thread_list) : nullptr;
          while(elem) {
             if (elem->thread_config->thread_last_cancel_test_time.tv_sec + 15 < now.tv_sec ) {
                CL_LOG_STR(CL_LOG_ERROR,"POSSIBLE DEADLOCK DETECTED (thread_list) => ",elem->thread_config->thread_name);
@@ -7953,8 +8222,10 @@ static void *cl_com_handle_read_thread(void *t_conf) {
 
       cl_connection_list_destroy_connections_to_close(handle);
 
+      // a queue that cannot be locked is flushed in a later round
       cl::RawListLock send_queue_lock(handle->send_message_queue);
-      while ((mq_elem = cl_app_message_queue_get_first_elem(handle->send_message_queue)) != nullptr) {
+      while (send_queue_lock.ok() &&
+             (mq_elem = cl_app_message_queue_get_first_elem(handle->send_message_queue)) != nullptr) {
          mq_return_value = cl_commlib_append_message_to_connection(handle, mq_elem->snd_destination,
                                                                    mq_elem->snd_ack_type, mq_elem->snd_data,
                                                                    mq_elem->snd_size, mq_elem->snd_response_mid,
@@ -7996,8 +8267,12 @@ static void *cl_com_handle_read_thread(void *t_conf) {
 
 
       cl::RawListLock connection_list_lock(handle->connection_list);
+      if (!connection_list_lock.ok()) {
+         // no connection is read in this round
+         CL_LOG_STR(CL_LOG_ERROR, "cannot lock connection list:", cl_get_error_text(connection_list_lock.error()));
+      }
       /* read messages */
-      elem = cl_connection_list_get_first_elem(handle->connection_list);
+      elem = connection_list_lock.ok() ? cl_connection_list_get_first_elem(handle->connection_list) : nullptr;
       gettimeofday(&now, nullptr);
 
       while (elem) {
@@ -8344,8 +8619,10 @@ static void *cl_com_handle_write_thread(void *t_conf) {
       trigger_read_thread = 0;
       cl_thread_func_testcancel(thread_config);
 
+      // a queue that cannot be locked is flushed in a later round
       cl::RawListLock send_queue_lock(handle->send_message_queue);
-      while ((mq_elem = cl_app_message_queue_get_first_elem(handle->send_message_queue)) != nullptr) {
+      while (send_queue_lock.ok() &&
+             (mq_elem = cl_app_message_queue_get_first_elem(handle->send_message_queue)) != nullptr) {
          mq_return_value = cl_commlib_append_message_to_connection(handle, mq_elem->snd_destination,
                                                                    mq_elem->snd_ack_type, mq_elem->snd_data,
                                                                    mq_elem->snd_size, mq_elem->snd_response_mid,
@@ -8382,9 +8659,14 @@ static void *cl_com_handle_write_thread(void *t_conf) {
             break;
          case CL_RETVAL_OK:
             wait_for_events = 1;
-            connection_list_lock.lock();
+            if (connection_list_lock.lock() != CL_RETVAL_OK) {
+               // no connection is written in this round
+               CL_LOG_STR(CL_LOG_ERROR, "cannot lock connection list:",
+                          cl_get_error_text(connection_list_lock.error()));
+            }
             /* read messages */
-            elem = cl_connection_list_get_first_elem(handle->connection_list);
+            elem = connection_list_lock.owns_lock() ? cl_connection_list_get_first_elem(handle->connection_list)
+                                                    : nullptr;
             gettimeofday(&now, nullptr);
             while (elem) {
                switch (elem->connection->connection_state) {
@@ -8572,7 +8854,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
 
             /* now take list entry and add it at least if there are more connections */
             /* this must be done in order to NOT prefer the first connection in list */
-            if (cl_raw_list_get_elem_count(handle->connection_list) > 1) {
+            if (connection_list_lock.owns_lock() && cl_raw_list_get_elem_count(handle->connection_list) > 1) {
                elem = cl_connection_list_get_first_elem(handle->connection_list);
                cl_raw_list_dechain_elem(handle->connection_list, elem->raw_elem);
                cl_raw_list_append_dechained_elem(handle->connection_list, elem->raw_elem);
@@ -8688,6 +8970,12 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
          gettimeofday(&now, nullptr);
 
          cl::RawListLock received_queue_lock(handle->received_message_queue);
+         if (!received_queue_lock.ok()) {
+            // the timed out messages are removed in a later round
+            CL_LOG_STR(CL_LOG_ERROR, "cannot lock received message queue:",
+                       cl_get_error_text(received_queue_lock.error()));
+            return;
+         }
          app_mq_elem = cl_app_message_queue_get_first_elem(handle->received_message_queue);
          while (app_mq_elem) {
             cl_message_list_elem_t *message_elem = nullptr;
@@ -8697,6 +8985,12 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
             app_mq_elem = cl_app_message_queue_get_next_elem(app_mq_elem);
 
             cl::RawListLock received_list_lock(connection->received_message_list);
+            if (!received_list_lock.ok()) {
+               // the timed out messages of this connection are removed in a later round
+               CL_LOG_STR(CL_LOG_ERROR, "cannot lock received message list:",
+                          cl_get_error_text(received_list_lock.error()));
+               continue;
+            }
             next_message_elem = cl_message_list_get_first_elem(connection->received_message_list);
             while (next_message_elem) {
                cl_com_message_t *message = nullptr;
@@ -8745,12 +9039,13 @@ unsigned long cl_com_messages_in_send_queue(cl_com_handle_t *handle) {
 
    if (handle != nullptr) {
       if (handle->connection_list != nullptr) {
+         // a list that cannot be locked counts as empty
          cl::RawListLock connection_list_lock(handle->connection_list);
-         con_elem = cl_connection_list_get_first_elem(handle->connection_list);
+         con_elem = connection_list_lock.ok() ? cl_connection_list_get_first_elem(handle->connection_list) : nullptr;
 
          if (con_elem != nullptr) {
             cl::RawListLock send_list_lock(con_elem->connection->send_message_list);
-            elems = cl_raw_list_get_elem_count(con_elem->connection->send_message_list);
+            elems = send_list_lock.ok() ? cl_raw_list_get_elem_count(con_elem->connection->send_message_list) : 0;
          }
       }
    }
