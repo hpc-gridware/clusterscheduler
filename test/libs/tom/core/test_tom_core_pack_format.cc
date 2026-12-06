@@ -186,7 +186,7 @@ static bytes pack(const std::function<void(sge_pack_buffer *)> &pack) {
    }
    try {
       pack(&pb);
-      const auto *p = reinterpret_cast<const uint8_t *>(pb.head_ptr);
+      const auto *p = reinterpret_cast<const uint8_t *>(pb.bytes.data());
       result.assign(p, p + ocs::tom::buffer_used(&pb));
    } catch (const ocs::tom::PackException &) {
       // an empty result reports the failure

@@ -114,45 +114,24 @@ namespace ocs::tom {
          }
       }
 
-      /// the most a pack buffer grows by at once, so that a large buffer wastes at most this much
-      constexpr std::size_t MaxGrowth = 64 * static_cast<std::size_t>(CHUNK);
-
       /**
        * @brief Make room for bytes to be written, growing the buffer geometrically
        *
-       * The buffer grows by half its size, by at most #MaxGrowth, to at least what is needed, rounded up to
-       * whole chunks (#CHUNK): growing by one chunk made packing quadratic in the size of the buffer, every
-       * growth copied all bytes written so far. The memory stays C memory grown with realloc(): the buffer is
-       * handed to commlib, which releases it with free(). If the geometric size cannot be had, the size needed
-       * is tried. A failed growth keeps the buffer as it was (realloc() itself, not sge_realloc(), which frees
-       * it), so that clearing it still frees what it held.
+       * The buffer grows by half its size, by at most ocs::ByteBuffer::MAX_GROWTH, to at least what is needed,
+       * rounded up to whole chunks (#CHUNK): growing by one chunk made packing quadratic in the size of the buffer,
+       * every growth copied all bytes written so far. If the geometric size cannot be had, the size needed is
+       * tried. A failed growth keeps the buffer as it was, so that clearing it still frees what it held.
        *
        * @param pb the buffer, not one that only counts
        * @param n the bytes to be written
        * @throw PackException with PACK_ENOMEM if the buffer cannot grow
        */
       void make_room(sge_pack_buffer *pb, const std::size_t n) {
-         if (pb->bytes_used + n <= pb->mem_size) {
-            return;
-         }
-         // a size that cannot be rounded up to whole chunks cannot be had either
-         if (n > SIZE_MAX - CHUNK - pb->bytes_used) {
+         try {
+            pb->bytes.reserve_more(n, CHUNK);
+         } catch (const std::bad_alloc &) {
             fail(PACK_ENOMEM, "growing a pack buffer");
          }
-         const auto round_up = [](const std::size_t bytes) { return (bytes + CHUNK - 1) / CHUNK * CHUNK; };
-         const std::size_t need = round_up(pb->bytes_used + n);
-         std::size_t size = std::max(need, round_up(pb->mem_size + std::min(pb->mem_size / 2, MaxGrowth)));
-         auto *head = static_cast<char *>(realloc(pb->head_ptr, size));
-         if (head == nullptr && size > need) {
-            size = need;
-            head = static_cast<char *>(realloc(pb->head_ptr, size));
-         }
-         if (head == nullptr) {
-            fail(PACK_ENOMEM, "growing a pack buffer");
-         }
-         pb->head_ptr = head;
-         pb->mem_size = size;
-         pb->cur_ptr = &(pb->head_ptr[pb->bytes_used]);
       }
 
       /**
@@ -160,12 +139,13 @@ namespace ocs::tom {
        * @param pb the buffer
        * @param bytes the bytes
        * @param n how many
+       * @throw PackException with PACK_ENOMEM if the buffer cannot grow
        */
       void put_bytes(sge_pack_buffer *pb, const void *bytes, const std::size_t n) {
          if (!pb->just_count) {
             make_room(pb, n);
-            memcpy(pb->cur_ptr, bytes, n);
-            pb->cur_ptr = &(pb->cur_ptr[n]);
+            pb->bytes.append(bytes, n);   // fits, the room is made
+            pb->cur_ptr = pb->bytes.data() + pb->bytes.size();
          }
          pb->bytes_used += n;
       }
@@ -177,7 +157,7 @@ namespace ocs::tom {
        * @param what the operation, for the message
        */
       void need_bytes(const sge_pack_buffer *pb, const std::size_t n, const char *what) {
-         if (pb->bytes_used + n > pb->mem_size) {
+         if (pb->bytes_used + n > pb->bytes.size()) {
             fail(PACK_FORMAT, what);
          }
       }
@@ -206,7 +186,7 @@ namespace ocs::tom {
       const char *take_str(sge_pack_buffer *pb, std::size_t &len, const char *what) {
          need_buffer(pb, what);
          // at least the terminator must be left
-         if (pb->bytes_used >= pb->mem_size) {
+         if (pb->bytes_used >= pb->bytes.size()) {
             fail(PACK_FORMAT, what);
          }
          len = 0;
@@ -216,7 +196,7 @@ namespace ocs::tom {
             return nullptr;
          }
          // the terminator within the bytes left, never beyond them
-         const std::size_t remaining = pb->mem_size - pb->bytes_used;
+         const std::size_t remaining = pb->bytes.size() - pb->bytes_used;
          const void *nul = memchr(pb->cur_ptr, '\0', remaining);
          if (nul == nullptr) {
             fail(PACK_FORMAT, what);
@@ -239,7 +219,7 @@ namespace ocs::tom {
          fail(PACK_FORMAT, "initializing a pack buffer");
       }
 
-      memset(pb, 0, sizeof(sge_pack_buffer));
+      *pb = sge_pack_buffer{};
       if (just_count) {
          pb->just_count = true;
          DRETURN_VOID;
@@ -261,14 +241,14 @@ namespace ocs::tom {
       }
       initial_size += pb->auth_info != nullptr ? strlen(pb->auth_info) + 1 : 1;
 
-      pb->head_ptr = sge_malloc(initial_size);
-      if (pb->head_ptr == nullptr) {
+      try {
+         pb->bytes.reserve(initial_size);
+      } catch (const std::bad_alloc &) {
          ERROR(MSG_TOM_NOTENOUGHMEMORY_D, static_cast<int>(initial_size));
          sge_free(&(pb->auth_info));
          fail(PACK_ENOMEM, "initializing a pack buffer");
       }
-      pb->cur_ptr = pb->head_ptr;
-      pb->mem_size = initial_size;
+      pb->cur_ptr = pb->bytes.data();
       pb->bytes_used = 0;
       pb->just_count = false;
       pb->version = TOM_PACK_VERSION;
@@ -280,19 +260,28 @@ namespace ocs::tom {
    }
 
    void init_buffer_from(sge_pack_buffer *pb, char *buf, const std::uint32_t buflen, const bool with_auth_info) {
+      if (pb == nullptr) {
+         fail(PACK_FORMAT, "reading a pack buffer");
+      }
+      if (buf == nullptr && buflen > 0) {
+         fail(PACK_FORMAT, "reading a pack buffer");
+      }
+      init_buffer_from(pb, ocs::ByteBuffer::adopt(buf, buflen, buflen), with_auth_info);
+   }
+
+   void init_buffer_from(sge_pack_buffer *pb, ocs::ByteBuffer &&bytes, const bool with_auth_info) {
       DENTER(PACK_LAYER);
 
       if (pb == nullptr) {
          fail(PACK_FORMAT, "reading a pack buffer");
       }
 
-      memset(pb, 0, sizeof(sge_pack_buffer));
-      pb->head_ptr = buf;
-      pb->cur_ptr = buf;
-      pb->mem_size = buflen;
+      *pb = sge_pack_buffer{};
+      pb->bytes = std::move(bytes);
+      pb->cur_ptr = pb->bytes.data();
       pb->bytes_used = 0;
 
-      if (buflen == 0) {
+      if (pb->bytes.empty()) {
          pb->version = TOM_PACK_VERSION;
          DRETURN_VOID;
       }
@@ -322,7 +311,8 @@ namespace ocs::tom {
 
    void clear_buffer(sge_pack_buffer *pb) noexcept {
       if (pb != nullptr) {
-         sge_free(&pb->head_ptr);
+         pb->bytes.clear();
+         pb->cur_ptr = nullptr;
          sge_free(&pb->auth_info);
          sge_free(&pb->grp_array);
          free_descr_table(pb);
@@ -434,7 +424,8 @@ namespace ocs::tom {
       if (a == nullptr || b == nullptr) {
          return true;
       }
-      return a->bytes_used == b->bytes_used && memcmp(a->head_ptr, b->head_ptr, a->bytes_used) == 0;
+      return a->bytes_used == b->bytes_used &&
+             (a->bytes_used == 0 || memcmp(a->bytes.data(), b->bytes.data(), a->bytes_used) == 0);
    }
 
    // ================================================================ non-throwing fronts
@@ -467,6 +458,10 @@ namespace ocs::tom {
    int try_init_buffer_from(sge_pack_buffer *pb, char *buf, const std::uint32_t buflen,
                             const bool with_auth_info) noexcept {
       return pack_code_of([&] { init_buffer_from(pb, buf, buflen, with_auth_info); });
+   }
+
+   int try_init_buffer_from(sge_pack_buffer *pb, ocs::ByteBuffer &&bytes, const bool with_auth_info) noexcept {
+      return pack_code_of([&] { init_buffer_from(pb, std::move(bytes), with_auth_info); });
    }
 
    int try_put_uint32(sge_pack_buffer *pb, const std::uint32_t value) noexcept {
@@ -511,7 +506,7 @@ namespace ocs::tom {
    }
 
    bool buffer_has_unread(const sge_pack_buffer *pb) noexcept {
-      return pb->bytes_used < pb->mem_size;
+      return pb->bytes_used < pb->bytes.size();
    }
 
    // ================================================================ objects
@@ -1544,53 +1539,77 @@ namespace ocs::tom {
    namespace {
 
       /**
-       * @brief Skip a string on a copy of a buffer, without allocating it
-       * @param pb the copy
-       * @throw PackException with PACK_FORMAT if the buffer ends before the terminator
+       * @brief A read position on a buffer, moved by peeking instead of the position of the buffer itself
+       *
+       * Peeking used to read on a copy of the whole buffer; the buffer owns its bytes now and cannot be copied.
        */
-      void skip_str(sge_pack_buffer *pb) {
-         if (pb->bytes_used >= pb->mem_size) {
-            fail(PACK_FORMAT, "peeking past a string");
+      struct PeekCursor {
+         const sge_pack_buffer *pb; ///< the buffer, only read
+         std::size_t used;          ///< bytes of the buffer read so far, starting at its own position
+
+         /**
+          * @brief Read a number
+          * @return the number
+          * @throw PackException with PACK_FORMAT if the buffer ends before it
+          */
+         std::uint32_t get_uint32() {
+            if (used + INTSIZE > pb->bytes.size()) {
+               fail(PACK_FORMAT, "peeking at a number");
+            }
+            std::uint32_t net;
+            memcpy(&net, pb->bytes.data() + used, INTSIZE);
+            used += INTSIZE;
+            return ntohl(net);
          }
-         const void *nul = memchr(pb->cur_ptr, '\0', pb->mem_size - pb->bytes_used);
-         if (nul == nullptr) {
-            fail(PACK_FORMAT, "peeking past a string");
+
+         /**
+          * @brief Skip a string, without allocating it
+          * @throw PackException with PACK_FORMAT if the buffer ends before the terminator
+          */
+         void skip_str() {
+            if (used >= pb->bytes.size()) {
+               fail(PACK_FORMAT, "peeking past a string");
+            }
+            const char *const at = pb->bytes.data() + used;
+            const void *nul = memchr(at, '\0', pb->bytes.size() - used);
+            if (nul == nullptr) {
+               fail(PACK_FORMAT, "peeking past a string");
+            }
+            used += static_cast<std::size_t>(static_cast<const char *>(nul) - at) + 1;
          }
-         const std::size_t n = static_cast<std::size_t>(static_cast<const char *>(nul) - pb->cur_ptr) + 1;
-         pb->cur_ptr = &(pb->cur_ptr[n]);
-         pb->bytes_used += n;
-      }
+      };
 
       /**
-       * @brief The type a descriptor on the wire belongs to, read on a copy of a buffer
+       * @brief The type a descriptor on the wire belongs to, read by a cursor that leaves the buffer as it is
        *
        * Reads only as far as needed to name the type; the table of the buffer
        * is consulted for a reference, never changed.
        *
-       * @param pb the copy, positioned in front of the descriptor
+       * @param cursor the cursor, positioned in front of the descriptor
        * @return the first field number of the type
        * @throw PackException with PACK_FORMAT for bytes that are cut off or a descriptor of no known type
        */
-      int peek_descr_type(sge_pack_buffer *pb) {
-         const std::uint32_t n = get_uint32(pb);
+      int peek_descr_type(PeekCursor &cursor) {
+         const std::uint32_t n = cursor.get_uint32();
          int nm = NoName;
          if (n == TOM_PACK_DESCR_TYPE_REF) {
-            nm = static_cast<int>(get_uint32(pb));
+            nm = static_cast<int>(cursor.get_uint32());
          } else if (n == TOM_PACK_DESCR_TABLE_REF) {
-            const std::uint32_t index = get_uint32(pb);
-            if (pb->dtab == nullptr || index >= pb->dtab->entries.size()) {
+            const std::uint32_t index = cursor.get_uint32();
+            const ocs::tom::descr_table *dtab = cursor.pb->dtab;
+            if (dtab == nullptr || index >= dtab->entries.size()) {
                fail(PACK_FORMAT, "peeking at a reference to a descriptor table entry that does not exist");
             }
-            nm = pb->dtab->entries[index][0].nm;
+            nm = dtab->entries[index][0].nm;
          } else if (n == TOM_PACK_DESCR_TABLE_DEF) {
-            const std::uint32_t kind = get_uint32(pb);
+            const std::uint32_t kind = cursor.get_uint32();
             if (kind == TOM_PACK_DESCR_BY_INDEX) {
-               nm = static_cast<int>(get_uint32(pb));
+               nm = static_cast<int>(cursor.get_uint32());
             } else if (kind == TOM_PACK_DESCR_BY_FIELD) {
-               if (get_uint32(pb) == 0) {
+               if (cursor.get_uint32() == 0) {
                   fail(PACK_FORMAT, "peeking at a descriptor without fields");
                }
-               nm = static_cast<int>(get_uint32(pb));
+               nm = static_cast<int>(cursor.get_uint32());
             } else {
                fail(PACK_FORMAT, "peeking at a descriptor table entry of an unknown kind");
             }
@@ -1599,7 +1618,7 @@ namespace ocs::tom {
             if (n == 0) {
                fail(PACK_FORMAT, "peeking at a descriptor without fields");
             }
-            nm = static_cast<int>(get_uint32(pb));
+            nm = static_cast<int>(cursor.get_uint32());
          }
          int pos = 0;
          const ocs::tom::FieldDescr *type = ocs::tom::descr_static_containing(nm, &pos);
@@ -1613,26 +1632,26 @@ namespace ocs::tom {
 
    int peek_list_type(const sge_pack_buffer *pb) {
       need_buffer(pb, "peeking at a list");
-      // a copy of the position: the buffer itself is not moved
-      sge_pack_buffer copy = *pb;
-      if (get_uint32(&copy) == 0) {
+      // a cursor of its own: the position of the buffer itself is not moved
+      PeekCursor cursor{pb, pb->bytes_used};
+      if (cursor.get_uint32() == 0) {
          return NoName;
       }
-      skip_str(&copy);
-      return peek_descr_type(&copy);
+      cursor.skip_str();
+      return peek_descr_type(cursor);
    }
 
    int peek_elem_type(const sge_pack_buffer *pb) {
       need_buffer(pb, "peeking at an element");
-      sge_pack_buffer copy = *pb;
+      PeekCursor cursor{pb, pb->bytes_used};
       tom_elem_kind kind;
-      if (!elem_kind_from_wire(get_uint32(&copy), &kind)) {
+      if (!elem_kind_from_wire(cursor.get_uint32(), &kind)) {
          fail(PACK_FORMAT, "peeking at an element of an unknown kind");
       }
       if (kind != FREE_ELEM) {
          return NoName;
       }
-      return peek_descr_type(&copy);
+      return peek_descr_type(cursor);
    }
 
    void pack_what(sge_pack_buffer *pb, const ocs::tom::WhatData *what) {

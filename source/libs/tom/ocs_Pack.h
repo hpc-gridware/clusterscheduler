@@ -40,6 +40,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <new>
+#include <utility>
 
 #include "tom/ocs_FieldTraits.h"
 #include "tom/ocs_PackCore.h"
@@ -84,15 +86,14 @@ namespace ocs::tom {
        */
       [[nodiscard]] static PackBuffer reading(const char *bytes, const std::size_t size, const bool with_sender = false) {
          PackBuffer buffer(Empty{});
-         char *copy = sge_malloc(size > 0 ? size : 1);
-         if (copy == nullptr) {
+         ocs::ByteBuffer copy;
+         try {
+            copy = ocs::ByteBuffer::copy_of(bytes, size);
+         } catch (const std::bad_alloc &) {
             throw PackException(PACK_ENOMEM, "copying the bytes of a pack buffer");
          }
-         if (size > 0) {
-            memcpy(copy, bytes, size);
-         }
          // the buffer owns the copy from here on, also when reading the header fails
-         init_buffer_from(&buffer.pb_, copy, static_cast<std::uint32_t>(size), with_sender);
+         init_buffer_from(&buffer.pb_, std::move(copy), with_sender);
          return buffer;
       }
 
@@ -103,8 +104,8 @@ namespace ocs::tom {
        * @brief Take over the buffer of another handle
        * @param other the handle, empty afterwards
        */
-      PackBuffer(PackBuffer &&other) noexcept : pb_(other.pb_) {
-         memset(&other.pb_, 0, sizeof(other.pb_));
+      PackBuffer(PackBuffer &&other) noexcept : pb_(std::move(other.pb_)) {
+         other.pb_ = sge_pack_buffer{};
       }
 
       /**
@@ -115,8 +116,8 @@ namespace ocs::tom {
       PackBuffer &operator=(PackBuffer &&other) noexcept {
          if (this != &other) {
             clear_buffer(&pb_);
-            pb_ = other.pb_;
-            memset(&other.pb_, 0, sizeof(other.pb_));
+            pb_ = std::move(other.pb_);
+            other.pb_ = sge_pack_buffer{};
          }
          return *this;
       }
@@ -147,7 +148,7 @@ namespace ocs::tom {
        * @return the first byte
        */
       [[nodiscard]] const char *data() const noexcept {
-         return pb_.head_ptr;
+         return pb_.bytes.data();
       }
 
    private:
@@ -158,7 +159,6 @@ namespace ocs::tom {
        * @brief An empty buffer, to be prepared by a factory
        */
       explicit PackBuffer(Empty) noexcept {
-         memset(&pb_, 0, sizeof(pb_));
       }
 
       sge_pack_buffer pb_{};   ///< the buffer, owned

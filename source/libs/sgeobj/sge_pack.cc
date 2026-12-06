@@ -85,7 +85,7 @@ ocs::tom::ElementPtr<ocs::tom::PACK> ocs_where_to_elem(const ocs::tom::WhereData
       if (ocs_pack_soft(&pb, [where](sge_pack_buffer *buffer) { ocs::tom::pack_where(buffer, where); })) {
          where_elem = ocs::tom::ElementPtr<ocs::tom::PACK>::create();
          where_elem->set<PACK_id>(SGE_WHERE);
-         const std::string hex = ocs::tom::bytes_to_hex(pb.head_ptr, static_cast<int>(pb.bytes_used));
+         const std::string hex = ocs::tom::bytes_to_hex(pb.bytes.data(), static_cast<int>(pb.bytes_used));
          where_elem->set<PACK_string>(hex.c_str());
       }
    }
@@ -132,7 +132,8 @@ bool ocs_where_from_elem(const ocs::tom::ConstElement<ocs::tom::PACK> where, ocs
          }
          ocs::tom::clear_buffer(&pb);
       } else {
-         sge_free(&buffer);
+         // the pack buffer holds the bytes also when their header is wrong
+         ocs::tom::clear_buffer(&pb);
          ERROR(MSG_PACK_ERRORUNPACKING_S, ocs::tom::pack_error_text(pack_ret));
       }
    } else {
@@ -158,7 +159,7 @@ ocs::tom::ElementPtr<ocs::tom::PACK> ocs_what_to_elem(const ocs::tom::WhatData *
       if (ocs_pack_soft(&pb, [what](sge_pack_buffer *buffer) { ocs::tom::pack_what(buffer, what); })) {
          what_elem = ocs::tom::ElementPtr<ocs::tom::PACK>::create();
          what_elem->set<PACK_id>(SGE_WHAT);
-         const std::string hex = ocs::tom::bytes_to_hex(pb.head_ptr, static_cast<int>(pb.bytes_used));
+         const std::string hex = ocs::tom::bytes_to_hex(pb.bytes.data(), static_cast<int>(pb.bytes_used));
          what_elem->set<PACK_string>(hex.c_str());
       }
    }
@@ -205,7 +206,8 @@ bool ocs_what_from_elem(const ocs::tom::ConstElement<ocs::tom::PACK> what, ocs::
          }
          ocs::tom::clear_buffer(&pb);
       } else {
-         sge_free(&buffer);
+         // the pack buffer holds the bytes also when their header is wrong
+         ocs::tom::clear_buffer(&pb);
          ERROR(MSG_PACK_ERRORUNPACKING_S, ocs::tom::pack_error_text(pack_ret));
       }
    } else {

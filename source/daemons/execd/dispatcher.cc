@@ -218,12 +218,10 @@ int sge_execd_process_messages() {
       PROF_START_MEASUREMENT(SGE_PROF_CUSTOM1);
 
       uint64_t now = sge_get_gmt64();
-      ocs::gdi::ClientServerBase::struct_msg_t msg;
+      ocs::gdi::ClientServerBase::struct_msg_t msg{};
       char* buffer     = nullptr;
       uint32_t buflen  = 0;
       sge_monitor_output(&monitor);
-
-      memset((void*)&msg, 0, sizeof(ocs::gdi::ClientServerBase::struct_msg_t));
 
       ret = ocs::gdi::ClientServerBase::gdi_receive_message(msg.snd_name, &msg.snd_id, msg.snd_host,
                                                         &msg.tag, &buffer, &buflen, 0);

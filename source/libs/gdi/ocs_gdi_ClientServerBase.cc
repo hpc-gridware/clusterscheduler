@@ -109,6 +109,32 @@ ocs_gdi_sender_names_fit(const cl_com_endpoint_t *sender) {
    DRETURN(ret);
 }
 
+/**
+ * @brief Send the bytes of a pack buffer through a commlib call that takes them over
+ *
+ * cl_commlib_send_message() takes a C block and sets the pointer to it to nullptr once it owns it; it refuses
+ * invalid arguments before that and leaves the block with the caller. The pack buffer gives its block away for the
+ * call and takes it back if commlib did not take it, so that a buffer that could not be sent still holds its bytes,
+ * as before.
+ *
+ * @tparam Send type of the call
+ * @param pb the buffer, holding bytes; afterwards without them, unless commlib did not take them
+ * @param send the call, given the address of the pointer to the block
+ * @return what @p send returns
+ */
+template<typename Send>
+static int
+ocs_gdi_send_pack_bytes(sge_pack_buffer *pb, Send &&send) {
+   const std::size_t size = pb->bytes.size();
+   const std::size_t capacity = pb->bytes.capacity();
+   char *bytes = pb->bytes.release();
+   const int ret = send(&bytes);
+   if (bytes != nullptr) {
+      pb->bytes = ocs::ByteBuffer::adopt(bytes, size, capacity);
+   }
+   return ret;
+}
+
 /************************************************************
    TODO: rewrite this function
    COMMLIB/SECURITY WRAPPERS
@@ -224,20 +250,12 @@ ocs::gdi::ClientServerBase::gdi_send_message(int synchron, const char *tocomproc
    DRETURN(ret);
 }
 
-/**********************************************************************
-  send a message giving a packbuffer
-
-  same as gdi_send_message, but this is delivered a sge_pack_buffer.
-  this function flushes the z_stream_buffer if compression is turned on
-  and passes the result on to send_message
-  Always use this function instead of gdi_send_message directly, even
-  if compression is turned off.
-
-    NOTES
-       MT-NOTE: gdi_send_message_pb() is MT safe (assumptions)
-**********************************************************************/
 /**
  * @brief Send the contents of a packbuffer as one message
+ *
+ * commlib takes the bytes over; the buffer keeps them only if commlib refused them before taking them.
+ *
+ * @note MT-NOTE: gdi_send_message_pb() is MT safe (assumptions)
  *
  * @param synchron non-zero to wait until the message has been delivered
  * @param tocomproc name of the receiving component, e.g. `execd`
@@ -258,7 +276,9 @@ ocs::gdi::ClientServerBase::gdi_send_message_pb(int synchron, const char *tocomp
       ret = gdi_send_message(synchron, tocomproc, toid, tohost, tag, nullptr, 0, mid);
       DRETURN(ret);
    }
-   ret = gdi_send_message(synchron, tocomproc, toid, tohost, tag, &pb->head_ptr, pb->bytes_used, mid);
+   ret = ocs_gdi_send_pack_bytes(pb, [&](char **bytes) {
+      return gdi_send_message(synchron, tocomproc, toid, tohost, tag, bytes, static_cast<int>(pb->bytes_used), mid);
+   });
    DRETURN(ret);
 }
 
@@ -471,8 +491,10 @@ ocs::gdi::ClientServerBase::sge_gdi_send_any_request(int synchron, uint32_t *mid
       mid_pointer = &dummy_mid;
    }
 
-   i = cl_commlib_send_message(handle, (char *) rhost, (char *) commproc, id, ack_type, (cl_byte_t **) &pb->head_ptr,
-                               (unsigned long) pb->bytes_used, mid_pointer, response_id, tag, false, (bool) synchron);
+   i = ocs_gdi_send_pack_bytes(pb, [&](char **bytes) {
+      return cl_commlib_send_message(handle, rhost, commproc, id, ack_type, reinterpret_cast<cl_byte_t **>(bytes),
+                                     pb->bytes_used, mid_pointer, response_id, tag, false, synchron != 0);
+   });
 
    if (mid) {
       *mid = dummy_mid;

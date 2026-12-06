@@ -180,7 +180,7 @@ static bool pack_into(const ocs::tom::ListData *lp, const bool just_count, sge_p
 static bool reading_copy(const sge_pack_buffer *pb, sge_pack_buffer *in) {
    const std::size_t used = ocs::tom::buffer_used(pb);
    char *buf = sge_malloc(used);
-   memcpy(buf, pb->head_ptr, used);
+   memcpy(buf, pb->bytes.data(), used);
    return ocs::tom::try_init_buffer_from(in, buf, static_cast<std::uint32_t>(used), false) == PACK_SUCCESS;
 }
 

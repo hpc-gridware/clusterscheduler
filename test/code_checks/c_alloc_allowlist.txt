@@ -29,8 +29,7 @@ source/common/sge_ijs_comm.cc                             # IJS send buffer, com
 source/libs/uti/sge_monitor.cc                            # status text for qping, commlib frees it
 source/libs/uti/sge_hostname.cc                           # hostent deep copies, sge_copy_hostent()/sge_free_hostent()
 source/libs/tom/ocs_DumpCore.cc                           # bytes read from disk become the pack buffer
-source/libs/tom/ocs_Pack.h                                # copied bytes become the pack buffer
-source/libs/tom/ocs_PackCore.cc                           # pack bytes (commlib frees sent ones), strings, auth info
+source/libs/tom/ocs_PackCore.cc                           # strings, auth info, hex_to_bytes() result
 source/libs/sgeobj/sge_pack.cc                            # hex_to_bytes() result the pack buffer did not take over
 source/libs/uti/sge_component.cc                          # auth info (munge_encode() mallocs), ocs_get_groups() arrays
 source/libs/gdi/ocs_gdi_ClientServerBase.cc               # group array from the uti C producer

@@ -810,13 +810,16 @@ bool spool_berkeleydb_read_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bd
 
                DPRINTF(("read object with key " SFQ ", size %d\n",
                         key_dbt.data, data_dbt.size));
-               pack_ret = ocs::tom::try_init_buffer_from(&pb, (char *)data_dbt.data, data_dbt.size, false);
+               // the record belongs to the cursor: the pack buffer reads a copy, which it frees
+               auto copy = ocs::ByteBuffer::copy_of(data_dbt.data, data_dbt.size);
+               pack_ret = ocs::tom::try_init_buffer_from(&pb, std::move(copy), false);
                if (pack_ret != PACK_SUCCESS) {
                   answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
                                           ANSWER_QUALITY_ERROR, 
                                           MSG_BERKELEY_UNPACKINITERROR_SS,
                                           key_dbt.data,
                                           ocs::tom::pack_error_text(pack_ret));
+                  ocs::tom::clear_buffer(&pb);
                   ret = false;
                   done = true;
                   break;
@@ -831,14 +834,12 @@ bool spool_berkeleydb_read_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bd
                                           MSG_BERKELEY_UNPACKERROR_SS,
                                           key_dbt.data,
                                           ocs::tom::pack_error_text(e.code()));
+                  ocs::tom::clear_buffer(&pb);
                   ret = false;
                   done = true;
                   break;
                }
-               /* we may not free the packbuffer: it references the buffer
-                * delivered from the database
-                * ocs::tom::clear_buffer(&pb);
-                */
+               ocs::tom::clear_buffer(&pb);
                if (object) {
                   if (!list) {
                      list = ocs::tom::create_raw_list(descr, ocs::tom::Hashing::On, key);
@@ -957,7 +958,7 @@ bool spool_berkeleydb_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                memset(&data_dbt, 0, sizeof(data_dbt));
                key_dbt.data = (void *)key;
                key_dbt.size = strlen(key) + 1;
-               data_dbt.data = pb.head_ptr;
+               data_dbt.data = pb.bytes.data();
                data_dbt.size = pb.bytes_used;
 
                DPRINTF(("storing object with key " SFQ ", size = %d "
@@ -1757,8 +1758,8 @@ spool_berkeleydb_read_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bdb_i
                                  MSG_BERKELEY_QUERYERROR_SIS,
                                  key, dbret, db_strerror(dbret));
       } else {
-         // We specified DB_DBT_MALLOC - BDB mallocs the memory for the object found and we have to free it.
-         const ocs::uti::c_ptr<void> data_owner{data_dbt.data};
+         // We specified DB_DBT_MALLOC - BDB mallocs the memory for the object found, the pack buffer takes it over
+         // and frees it, also when its header cannot be read
          sge_pack_buffer pb;
          int pack_ret;
          const ocs::tom::FieldDescr *descr;
@@ -1789,7 +1790,7 @@ spool_berkeleydb_read_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bdb_i
                ret.reset();
             }
          }
-
+         ocs::tom::clear_buffer(&pb);
       }
    }
 

@@ -338,7 +338,7 @@ test_former_file_still_reads() {
    ocs::tom::pack_elem(&pb, job->raw(), nullptr, 0);
    {
       std::ofstream out("former_job", std::ios::binary);
-      out.write(pb.head_ptr, static_cast<std::streamsize>(pb.bytes_used));
+      out.write(pb.bytes.data(), static_cast<std::streamsize>(pb.bytes_used));
    }
    const std::size_t former_size = pb.bytes_used;
    ocs::tom::clear_buffer(&pb);

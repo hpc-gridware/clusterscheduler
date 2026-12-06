@@ -1011,7 +1011,7 @@ namespace ocs::tom {
          CRITICAL(MSG_TOM_CANTOPENXFORWRITINGOFYZ_SSS, filename.c_str(), obj_name, strerror(errno));
          throw ocs::RuntimeException("cannot open " + filename + " for writing");
       }
-      if (sge_writenbytes(fd, pb.head_ptr, pb.bytes_used) != static_cast<int>(pb.bytes_used)) {
+      if (sge_writenbytes(fd, pb.bytes.data(), pb.bytes_used) != static_cast<int>(pb.bytes_used)) {
          CRITICAL(MSG_TOM_CANTWRITEXTOFILEY_SS, obj_name, filename.c_str());
          close(fd);
          throw ocs::RuntimeException("cannot write " + filename);

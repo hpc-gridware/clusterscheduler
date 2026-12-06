@@ -304,7 +304,7 @@ static int copy_for_reading(const sge_pack_buffer *from, sge_pack_buffer *to) {
    const std::size_t used = ocs::tom::buffer_used(from);
    char *buf = sge_malloc(used);
    SGE_ASSERT(buf != nullptr);
-   memcpy(buf, from->head_ptr, used);
+   memcpy(buf, from->bytes.data(), used);
    return ocs::tom::try_init_buffer_from(to, buf, static_cast<std::uint32_t>(used), false);
 }
 
@@ -363,14 +363,15 @@ static int unpackstr_at_guard(const size_t remaining) {
    char *const buf_start = boundary - L;
    memset(buf_start, 0x41, L);                          // all non-NUL -> no in-bounds terminator
 
+   // the buffer borrows the mapped bytes: adopted for the read, released before it could free them
    sge_pack_buffer pb{};
-   pb.head_ptr = buf_start;
-   pb.mem_size = L;
-   pb.bytes_used = L - remaining;          // remaining = mem_size - bytes_used
+   pb.bytes = ocs::ByteBuffer::adopt(buf_start, L, L);
+   pb.bytes_used = L - remaining;          // remaining = bytes.size() - bytes_used
    pb.cur_ptr = buf_start + pb.bytes_used; // sits 'remaining' bytes before the guard page
 
    char *out = nullptr;
    const int ret = ocs::tom::try_get_str(&pb, &out);
+   [[maybe_unused]] char *const borrowed = pb.bytes.release();
    if (ret == PACK_SUCCESS) {
       sge_free(&out);
    }
@@ -602,12 +603,14 @@ int main(int argc, char *argv[]) {
    {
       // valid in-bounds string still round-trips
       char vbuf[] = "hello";
+      // the buffer borrows the array: adopted for the read, released before it could free it
       sge_pack_buffer pb{};
-      pb.head_ptr = pb.cur_ptr = vbuf;
-      pb.mem_size = sizeof(vbuf);   // includes the terminating NUL
+      pb.bytes = ocs::ByteBuffer::adopt(vbuf, sizeof(vbuf), sizeof(vbuf));   // includes the terminating NUL
+      pb.cur_ptr = vbuf;
       pb.bytes_used = 0;
       char *out = nullptr;
       const int ret = ocs::tom::try_get_str(&pb, &out);
+      [[maybe_unused]] char *const borrowed = pb.bytes.release();
       CHECK(24, "try_get_str valid string round-trips",
             ret == PACK_SUCCESS && out != nullptr && strcmp(out, "hello") == 0);
       sge_free(&out);
@@ -672,13 +675,13 @@ int main(int argc, char *argv[]) {
       bool sizes_ok = init_ok;
       for (std::size_t i = 0; init_ok && i < 4096; i++) {
          memset(block, static_cast<int>(i & 0xff), sizeof(block));
-         const std::size_t before = grow_pb.mem_size;
+         const std::size_t before = grow_pb.bytes.capacity();
          ocs::tom::put_buf(&grow_pb, block, sizeof(block));
-         if (grow_pb.mem_size != before) {
+         if (grow_pb.bytes.capacity() != before) {
             grows++;
-            sizes_ok = sizes_ok && grow_pb.mem_size % CHUNK == 0;
+            sizes_ok = sizes_ok && grow_pb.bytes.capacity() % CHUNK == 0;
          }
-         sizes_ok = sizes_ok && grow_pb.mem_size >= grow_pb.bytes_used;
+         sizes_ok = sizes_ok && grow_pb.bytes.capacity() >= grow_pb.bytes_used;
       }
       // 16 MiB written: growing by one chunk took 16 reallocations, growing by half the size takes 6
       CHECK(31, "pack buffer grows geometrically in whole chunks", init_ok && sizes_ok && grows <= 8);
@@ -686,7 +689,7 @@ int main(int argc, char *argv[]) {
       bool kept = init_ok;
       const std::size_t base = grow_pb.bytes_used - 4096 * sizeof(block);
       for (std::size_t k = 0; kept && k < 4096; k++) {
-         const auto *first = reinterpret_cast<const unsigned char *>(grow_pb.head_ptr + base + k * sizeof(block));
+         const auto *first = reinterpret_cast<const unsigned char *>(grow_pb.bytes.data() + base + k * sizeof(block));
          kept = first[0] == (k & 0xff) && first[sizeof(block) - 1] == (k & 0xff);
       }
       CHECK(32, "pack buffer keeps the bytes written across growths", kept);

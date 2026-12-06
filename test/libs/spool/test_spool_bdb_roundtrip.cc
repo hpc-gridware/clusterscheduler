@@ -263,7 +263,7 @@ bool record_has_bytes(const bdb_info info, const bdb_database database, const st
          printf("      no record under %s: %s\n", key.c_str(), db_strerror(dbret));
          ok = false;
       } else {
-         if (data_dbt.size != pb.bytes_used || memcmp(data_dbt.data, pb.head_ptr, pb.bytes_used) != 0) {
+         if (data_dbt.size != pb.bytes_used || memcmp(data_dbt.data, pb.bytes.data(), pb.bytes_used) != 0) {
             printf("      record %s: %u bytes stored, %zu bytes expected, or the bytes differ\n", key.c_str(),
                    data_dbt.size, pb.bytes_used);
             ok = false;

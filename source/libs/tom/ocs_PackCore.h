@@ -99,13 +99,28 @@ namespace ocs::tom {
     * information are read and checked.
     *
     * @param pb the buffer, overwritten
-    * @param buf the bytes, freed with the buffer
+    * @param buf the bytes, C memory freed with the buffer; nullptr only if @p buflen is 0
     * @param buflen how many there are
+    * @param with_auth_info true to check and read the sender information
+    * @throw PackException with PACK_FORMAT if @p pb is null, @p buf is nullptr for bytes or the header is cut off,
+    *        PACK_VERSION for a wrong padding or version, PACK_AUTHINFO if the sender information cannot be read,
+    *        PACK_ENOMEM
+    */
+   void init_buffer_from(sge_pack_buffer *pb, char *buf, std::uint32_t buflen, bool with_auth_info);
+
+   /**
+    * @brief Prepare a buffer for unpacking bytes received, taking them over as a byte buffer
+    *
+    * Like the overload for C memory; the buffer holds @p bytes also on an error (not when @p pb is null), and
+    * clear_buffer() frees them.
+    *
+    * @param pb the buffer, overwritten
+    * @param bytes the bytes received, all of size() to be read
     * @param with_auth_info true to check and read the sender information
     * @throw PackException with PACK_FORMAT if @p pb is null or the header is cut off, PACK_VERSION for a wrong
     *        padding or version, PACK_AUTHINFO if the sender information cannot be read, PACK_ENOMEM
     */
-   void init_buffer_from(sge_pack_buffer *pb, char *buf, std::uint32_t buflen, bool with_auth_info);
+   void init_buffer_from(sge_pack_buffer *pb, ocs::ByteBuffer &&bytes, bool with_auth_info);
 
    /**
     * @brief Free what a buffer holds, as clear_packbuffer() did
@@ -415,16 +430,31 @@ namespace ocs::tom {
    /**
     * @brief Prepare a buffer for unpacking bytes received, returning the code instead of throwing
     *
-    * The buffer takes the bytes over also on an error (not when @p pb is null); clear_buffer() frees them.
+    * The buffer takes the bytes over also on an error (not when @p pb is null); clear_buffer() or the end of the
+    * buffer's life frees them, so the caller must not free @p buf afterwards. Bytes the caller does not own (a
+    * database cursor, a query result) are passed as a copy, see the overload for an ocs::ByteBuffer.
     *
     * @param pb the buffer, overwritten
-    * @param buf the bytes, freed with the buffer
+    * @param buf the bytes, C memory freed with the buffer
     * @param buflen how many there are
     * @param with_auth_info true to check and read the sender information
     * @return PACK_SUCCESS, or the code init_buffer_from() throws with
     * @see Old form: init_packbuffer_from_buffer()
     */
    int try_init_buffer_from(sge_pack_buffer *pb, char *buf, std::uint32_t buflen, bool with_auth_info = true) noexcept;
+
+   /**
+    * @brief Prepare a buffer for unpacking bytes held by a byte buffer, returning the code instead of throwing
+    *
+    * The buffer takes the bytes over also on an error (not when @p pb is null).
+    * Example for bytes owned by someone else: `try_init_buffer_from(&pb, ocs::ByteBuffer::copy_of(data, size))`.
+    *
+    * @param pb the buffer, overwritten
+    * @param bytes the bytes, all of size() to be read
+    * @param with_auth_info true to check and read the sender information
+    * @return PACK_SUCCESS, or the code init_buffer_from() throws with
+    */
+   int try_init_buffer_from(sge_pack_buffer *pb, ocs::ByteBuffer &&bytes, bool with_auth_info = true) noexcept;
 
    /**
     * @brief Write a 32 bit number, returning the code instead of throwing

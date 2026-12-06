@@ -159,6 +159,9 @@ ocs::gdi::destroy_task_queues() {
    destroy_task_queue(&ReaderWaitingRequestQueue);
 }
 
+/**
+ * @brief An empty packet; its pack buffer holds no bytes until a request is read into it or packed
+ */
 ocs::gdi::Packet::Packet()
        : mutex(PTHREAD_MUTEX_INITIALIZER), cond(PTHREAD_COND_INITIALIZER), is_handled(false), is_intern_request(false),
          request_type(PACKET_GDI_REQUEST), host(""), ip(""), commproc(""), commproc_id(0),
@@ -166,7 +169,6 @@ ocs::gdi::Packet::Packet()
          ds_type(0) {
    DENTER(TOP_LAYER);
    version = ocs::Version::get_version();
-   memset(&pb, 0, sizeof(sge_pack_buffer));
    uti::condition_initialize(&cond);
    DRETURN_VOID;
 }

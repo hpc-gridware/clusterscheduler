@@ -2372,7 +2372,7 @@ core_code(Call &&call) {
 static char *
 copy_bytes(const sge_pack_buffer &pb) {
    char *copy = sge_malloc(pb.bytes_used > 0 ? pb.bytes_used : 1);
-   std::memcpy(copy, pb.head_ptr, pb.bytes_used);
+   std::memcpy(copy, pb.bytes.data(), pb.bytes_used);
    return copy;
 }
 
@@ -2403,7 +2403,8 @@ test_try_init() {
       const int new_code =
          ocs::tom::try_init_buffer(&new_pb, setup.initial_size, setup.just_count, setup.with_auth_info);
       const bool same = old_code == PACK_SUCCESS && new_code == old_code &&
-                        ocs::tom::buffers_equal(&old_pb, &new_pb) && old_pb.mem_size == new_pb.mem_size &&
+                        ocs::tom::buffers_equal(&old_pb, &new_pb) &&
+                        old_pb.bytes.capacity() == new_pb.bytes.capacity() &&
                         ocs::tom::buffer_used(&new_pb) == old_pb.bytes_used &&
                         ocs::tom::buffer_filled(&new_pb) == (old_pb.bytes_used > 2 * INTSIZE);
       if (!same) {
@@ -2435,7 +2436,7 @@ test_try_init() {
       core_code([&] { ocs::tom::init_buffer_from(&old_in, copy_bytes(out), out.bytes_used, false); });
    const int new_code = ocs::tom::try_init_buffer_from(&new_in, copy_bytes(out), out.bytes_used, false);
    bool from = old_code == PACK_SUCCESS && new_code == PACK_SUCCESS && old_in.bytes_used == new_in.bytes_used &&
-               ocs::tom::buffer_has_unread(&new_in) && old_in.mem_size > old_in.bytes_used;
+               ocs::tom::buffer_has_unread(&new_in) && old_in.bytes.size() > old_in.bytes_used;
    std::uint32_t number = 0;
    char *str = nullptr;
    ocs::tom::try_get_uint32(&new_in, &number);

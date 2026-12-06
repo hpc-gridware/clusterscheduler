@@ -3487,7 +3487,7 @@ static void op_unpack_jobs_100(Fixture &f, const Form form) {
       sge_pack_buffer pb;
       init_packbuffer(&pb, 0, false, false);
       cull_pack_list(&pb, f.jobs_pack);
-      bytes.assign(pb.head_ptr, pb.head_ptr + pb.bytes_used);
+      bytes.assign(pb.bytes.data(), pb.bytes.data() + pb.bytes_used);
       clear_packbuffer(&pb);
    }
    run("unpack_jobs_100", [&](std::uint64_t) {

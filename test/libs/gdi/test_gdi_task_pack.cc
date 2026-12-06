@@ -80,7 +80,7 @@ static int s_fail = 0;
  */
 static bool
 same_bytes(const sge_pack_buffer *a, const sge_pack_buffer *b) {
-   return a->bytes_used == b->bytes_used && memcmp(a->head_ptr, b->head_ptr, a->bytes_used) == 0;
+   return a->bytes_used == b->bytes_used && memcmp(a->bytes.data(), b->bytes.data(), a->bytes_used) == 0;
 }
 
 /**
@@ -233,7 +233,7 @@ test_select_pack_bytes() {
 static bool
 read_buffer_of(const sge_pack_buffer *from, const size_t size, sge_pack_buffer *to) {
    auto *bytes = static_cast<char *>(sge_malloc(size));
-   memcpy(bytes, from->head_ptr, size);
+   memcpy(bytes, from->bytes.data(), size);
    return ocs::tom::try_init_buffer_from(to, bytes, static_cast<uint32_t>(size), false) == PACK_SUCCESS;
 }
 

@@ -727,7 +727,7 @@ static bool pack_job_as_shorter(sge_pack_buffer *pb, const ocs::tom::ConstElemen
    }
    // element: kind, field count, then (nm, mt) per field
    for (int i = 0; ok && i < n; i++) {
-      char *mt_word = pb->head_ptr + start + 8 + 8 * i + 4;
+      char *mt_word = pb->bytes.data() + start + 8 + 8 * i + 4;
       uint32_t mt;
       memcpy(&mt, mt_word, sizeof(mt));
       mt = htonl(ntohl(mt) & ~MT_IS_REDUCED);
@@ -751,7 +751,7 @@ static void test_spooled_job_of_shorter_type() {
    if (ocs::tom::try_init_buffer(&pb, 1024, false, false) == PACK_SUCCESS) {
       if (pack_job_as_shorter(&pb, *job, 4)) {
          char *buf = sge_malloc(pb.bytes_used);
-         memcpy(buf, pb.head_ptr, pb.bytes_used);
+         memcpy(buf, pb.bytes.data(), pb.bytes_used);
          sge_pack_buffer in;
          if (ocs::tom::try_init_buffer_from(&in, buf, pb.bytes_used, false) == PACK_SUCCESS) {
             try {
@@ -799,7 +799,7 @@ static int pack_roundtrip(const ocs::tom::ConstElement<ocs::tom::PACK> ep,
       }
       if (packed) {
          char *buf = sge_malloc(pb.bytes_used);
-         memcpy(buf, pb.head_ptr, pb.bytes_used);
+         memcpy(buf, pb.bytes.data(), pb.bytes_used);
          sge_pack_buffer in;
          if (ocs::tom::try_init_buffer_from(&in, buf, pb.bytes_used, false) == PACK_SUCCESS) {
             try {
@@ -1123,7 +1123,7 @@ static bool unpack_verify_roundtrip(const ocs::tom::ConstRawElement ep, const oc
       }
       if (packed) {
          char *buf = sge_malloc(pb.bytes_used);
-         memcpy(buf, pb.head_ptr, pb.bytes_used);
+         memcpy(buf, pb.bytes.data(), pb.bytes_used);
          sge_pack_buffer in;
          // the buffer takes buf over on every path, also when the header is refused
          if (ocs::tom::try_init_buffer_from(&in, buf, pb.bytes_used, false) == PACK_SUCCESS) {

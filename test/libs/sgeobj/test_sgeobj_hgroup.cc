@@ -1183,17 +1183,16 @@ round_trip(const ocs::tom::ConstElement<ocs::tom::HGRP> ep) {
       sge_pack_buffer copy_pb;
 
       if (buf != nullptr) {
-         memcpy(buf, pb.head_ptr, pb.bytes_used);
+         memcpy(buf, pb.bytes.data(), pb.bytes_used);
          if (ocs::tom::try_init_buffer_from(&copy_pb, buf, pb.bytes_used, false) == PACK_SUCCESS) {
             try {
                copy = ocs::tom::ElementPtr<ocs::tom::HGRP>::unpack(copy_pb, 0);
             } catch (const ocs::tom::PackException &) {
                copy.reset();
             }
-            ocs::tom::clear_buffer(&copy_pb);
-         } else {
-            sge_free(&buf);
          }
+         // the pack buffer holds the bytes also when their header is wrong
+         ocs::tom::clear_buffer(&copy_pb);
       }
    }
    ocs::tom::clear_buffer(&pb);
