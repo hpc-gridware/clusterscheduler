@@ -39,6 +39,7 @@
 
 
 #include <pthread.h>
+#include <string>
 
 /* this timeout is in effect with SGE commprocs */
 #define SGE_COMMPROC_TIMEOUT 60*5
@@ -444,6 +445,16 @@ enum {
          - Wait for job to finish.
          - Exit session. */
    
+   ST_LONG_ENV,
+      /**< - drmaa_init() is called
+         - one job is submitted with DRMAA_V_ENV holding JSV_LONG_ENV,
+           a variable whose value has <length> characters, and its
+           output joined into <output_path>
+         - drmaa_wait() verifies that the job exited with status 0
+         - then drmaa_exit() is called
+         The test suite checks the output of the job, and configures a
+         server JSV that requests the environment (GS-107). */
+
    ST_ERROR_CODES
       /* - Test that each error code has the right value. */
 };
@@ -513,6 +524,7 @@ const struct test_name2number_map {
    { "ST_INPUT_BECOMES_OUTPUT",                  ST_INPUT_BECOMES_OUTPUT,                    2, "<input_path> <output_path>" },
    { "ST_ATTRIBUTE_CHECK",                       ST_ATTRIBUTE_CHECK,                         2, "<exit_arg_job> <email_addr>" },
    { "ST_SUBMIT_SUSPEND_RESUME_WAIT",            ST_SUBMIT_SUSPEND_RESUME_WAIT,              1, "<sleeper_job>" },
+   { "ST_LONG_ENV",                              ST_LONG_ENV,                                3, "<env_job> <output_path> <length>" },
 
    /* tests that test_drmaa can't test in an automated fashion (so far) */
    { "ST_DRMAA_JOB_PS",                          ST_DRMAA_JOB_PS,                            1, "<jobid> ..."   },
@@ -4828,6 +4840,88 @@ static int test(int *argc, char **argv[], int parse_args)
 
          if (exit_code != 0) {
             return exit_code;
+         }
+      }
+      break;
+
+   case ST_LONG_ENV:
+      {
+         const char *env_job = nullptr;
+         const char *env_output_path = nullptr;
+         int length = 0;
+         char jobid[1024];
+         int stat = 0;
+         int exited = 0;
+         int exit_status = 0;
+
+         if (parse_args) {
+            env_job = NEXT_ARGV(argc, argv);
+            env_output_path = NEXT_ARGV(argc, argv);
+            length = atoi(NEXT_ARGV(argc, argv));
+         }
+         if (env_job == nullptr || env_output_path == nullptr || length <= 0) {
+            fprintf(stderr, "ST_LONG_ENV needs <env_job> <output_path> <length>\n");
+            return 1;
+         }
+
+         std::string long_env = "JSV_LONG_ENV=";
+         long_env.append(length, 'x');
+         const char *job_env[] = { long_env.c_str(), nullptr };
+
+         if (drmaa_init(nullptr, diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS) {
+            fprintf(stderr, "drmaa_init() failed: %s\n", diagnosis);
+            return 1;
+         }
+         report_session_key();
+
+         if (drmaa_allocate_job_template(&jt, diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS ||
+             drmaa_set_attribute(jt, DRMAA_REMOTE_COMMAND, env_job, diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS ||
+             drmaa_set_vector_attribute(jt, DRMAA_V_ENV, job_env, diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS ||
+             drmaa_set_attribute(jt, DRMAA_JOIN_FILES, "y", diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS ||
+             set_path_attribute_plus_colon(jt, DRMAA_OUTPUT_PATH, env_output_path, diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS) {
+            fprintf(stderr, "filling the job template failed: %s\n", diagnosis);
+            return 1;
+         }
+
+         while ((drmaa_errno = drmaa_run_job(jobid, sizeof(jobid)-1, jt, diagnosis,
+                  sizeof(diagnosis)-1)) == DRMAA_ERRNO_DRM_COMMUNICATION_FAILURE) {
+            fprintf(stderr, "drmaa_run_job() failed - retry: %s\n", diagnosis);
+            sleep(1);
+         }
+         drmaa_delete_job_template(jt, nullptr, 0);
+         jt = nullptr;
+         if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
+            fprintf(stderr, "drmaa_run_job() failed: %s\n", diagnosis);
+            return 1;
+         }
+         printf("submitted job \"%s\" with a variable of %d characters\n", jobid, length);
+
+         do {
+            drmaa_errno = drmaa_wait(jobid, nullptr, 0, &stat, DRMAA_TIMEOUT_WAIT_FOREVER,
+                                     nullptr, diagnosis, sizeof(diagnosis)-1);
+            if (drmaa_errno == DRMAA_ERRNO_DRM_COMMUNICATION_FAILURE) {
+               fprintf(stderr, "drmaa_wait(%s) failed - retry: %s\n", jobid, diagnosis);
+               sleep(1);
+            }
+         } while (drmaa_errno == DRMAA_ERRNO_DRM_COMMUNICATION_FAILURE);
+         if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
+            fprintf(stderr, "drmaa_wait(%s) failed: %s\n", jobid, diagnosis);
+            return 1;
+         }
+
+         drmaa_wifexited(&exited, stat, nullptr, 0);
+         if (exited) {
+            drmaa_wexitstatus(&exit_status, stat, nullptr, 0);
+         }
+         if (!exited || exit_status != 0) {
+            report_wrong_job_finish("job of ST_LONG_ENV", jobid, stat);
+            return 1;
+         }
+         printf("job \"%s\" finished with exit status 0\n", jobid);
+
+         if (drmaa_exit(diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS) {
+            fprintf(stderr, "drmaa_exit() failed: %s\n", diagnosis);
+            return 1;
          }
       }
       break;
