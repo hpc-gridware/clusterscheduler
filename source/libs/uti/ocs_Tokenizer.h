@@ -191,8 +191,8 @@ namespace ocs::uti {
     * }
     * @endcode
     *
-    * A single pass: call begin() once (it reads the first token), and do not copy or move the range
- * after begin(), the iterator points to the tokenizer inside it.
+    * A single pass: call begin() once, it reads the first token. The range can be neither copied nor
+    * moved, the iterator points to the tokenizer inside it; a range-based for loop needs neither.
     */
    class Tokens {
    public:
@@ -245,8 +245,7 @@ namespace ocs::uti {
           * @return true when @p it has no current token
           */
          [[nodiscard]] friend constexpr bool
-         operator==(const iterator &it, std::default_sentinel_t sentinel) noexcept {
-            static_cast<void>(sentinel);
+         operator==(const iterator &it, [[maybe_unused]] std::default_sentinel_t sentinel) noexcept {
             return !it.current_.has_value();
          }
 
@@ -278,6 +277,32 @@ namespace ocs::uti {
        * @param delimiter the delimiter characters
        */
       Tokens(std::string &&input, const char *delimiter) = delete;
+
+      /** @brief Not copyable: the iterator would point to the tokenizer of the original
+       *
+       * @param other the range
+       */
+      Tokens(const Tokens &other) = delete;
+
+      /** @brief Not movable: the iterator would point to the tokenizer of the moved-from range
+       *
+       * @param other the range
+       */
+      Tokens(Tokens &&other) = delete;
+
+      /** @brief Not copy-assignable, see the copy constructor
+       *
+       * @param other the range
+       * @return this range
+       */
+      Tokens &operator=(const Tokens &other) = delete;
+
+      /** @brief Not move-assignable, see the move constructor
+       *
+       * @param other the range
+       * @return this range
+       */
+      Tokens &operator=(Tokens &&other) = delete;
 
       /** @brief Start the iteration
        *

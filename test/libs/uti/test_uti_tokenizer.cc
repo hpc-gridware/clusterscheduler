@@ -361,6 +361,9 @@ static_assert(count_tokens("", ",") == 0);
 static_assert(!std::is_constructible_v<ocs::uti::Tokenizer, std::string &&, const char *>);
 static_assert(!std::is_constructible_v<ocs::uti::Tokens, std::string &&, const char *>);
 static_assert(std::is_constructible_v<ocs::uti::Tokenizer, const std::string &, const char *>);
+// the iterator points into the range: it can be neither copied nor moved
+static_assert(!std::is_copy_constructible_v<ocs::uti::Tokens> && !std::is_move_constructible_v<ocs::uti::Tokens>);
+static_assert(!std::is_copy_assignable_v<ocs::uti::Tokens> && !std::is_move_assignable_v<ocs::uti::Tokens>);
 
 /** @brief next_string(): the cases of the other scenarios and random inputs, through the copying variant */
 static void
