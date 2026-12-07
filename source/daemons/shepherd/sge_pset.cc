@@ -50,6 +50,7 @@
 #   include <dlfcn.h>
 #endif
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_nprocs.h"
 #include "uti/config_file.h"
@@ -146,47 +147,20 @@ void sge_pset_free_processor_set() {
 }
 
 #if defined(SOLARIS64) || defined(SOLARISAMD64)
-/****** shepherd/pset/set_processor_range() ***********************************
-*  NAME
-*     set_processor_range() -- sets processor range according to string 
-*
-*  SYNOPSIS
-*     int set_processor_range(char *crange, 
-*                             int proc_set_num, 
-*                             char *err_str) 
-*
-*  FUNCTION
-*     Sets processor range according to string specification.
-*     The unique processor set number will be stored in the file
-*     "processor_set_number" located in the current working directory.
-*
-*     Format:
-*        n|[n][-[m]],...  , n,m  being int >= 0.
-*        no blanks are allowed in between (this is supposed to be 
-*        handled by the queue configuration parsing routine)
-*
-*  INPUTS
-*     char *crange     - String specifier of the range. Will be 
-*                        modified via strtok internally.
-*     int proc_set_num - The base for a unique processor set number.
-*                        This number is already supposed to be unique.
-*                        for the job (currently the job_id).
-*                        set_processor_range() manipulates it to make
-*                        sure that it is a unique processor set number. 
-*     char *err_str    - The error message string to be used by the
-*                        calling routine retuns value != PROC_SET_OK 
-*                        Also used for trace messages internally.
-*                        Passed to invoked subroutines.
-*
-*  RESULT
-*     int - error state
-*        PROC_SET_OK      - Ok
-*        PROC_SET_ERROR   - A critical error occurred; either during 
-*                           execution of sysmp() calls or as returned 
-*                           from range2proc_vec().
-*        PROC_SET_WARNING - A non-critical error occurred (e.g. the 
-*                           procedure is executed as unpriveliged user)
-******************************************************************************/
+/** @brief Set the processor range according to a string specification
+ *
+ * The unique processor set number is stored in the file "processor_set_number" in the current working
+ * directory. Format: n|[n][-[m]],...  with n, m being int >= 0, no blanks in between (the queue
+ * configuration parsing is supposed to handle that). On Solaris the first word of @p crange is the id
+ * of a processor set the administrator created.
+ *
+ * @param crange       the range specification; not modified
+ * @param proc_set_num the base of a unique processor set number, already unique for the job (the job id);
+ *                     made unique here
+ * @param err_str      receives the error message when the result is not PROC_SET_OK; also used for traces
+ * @return PROC_SET_OK, PROC_SET_ERROR on a critical error (system call or range2proc_vec()), or
+ *         PROC_SET_WARNING on a non-critical one (e.g. run as an unprivileged user)
+ */
 static int set_processor_range(char *crange, int proc_set_num, char *err_str) {
    FILE *fp;
 
@@ -197,9 +171,10 @@ static int set_processor_range(char *crange, int proc_set_num, char *err_str) {
     * We read one id from crange. This is the processor-set id we should use.
     */
    if (crange) {
-      char *tok, *next;
-
-      if ((tok=strtok(crange, " \t\n"))) {
+      ocs::uti::Tokenizer tokenizer{crange, " \t\n"};
+      if (const auto first = tokenizer.next_string()) {
+         const char *const tok = first->c_str();
+         char *next;
          proc_set_num = (int) strtol(tok, &next, 10);
          if (next == tok) {
             sprintf(err_str, "wrong processor set id format: %20.20s", crange);

@@ -45,6 +45,7 @@
 #include <utility>
 #include <vector>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge.h"
 #include "uti/sge_arch.h"
 #include "uti/sge_bootstrap_env.h"
@@ -617,22 +618,18 @@ static int sge_ls_start(const char *qualified_hostname, const char *binary_path,
 
    /* add / remove load sensors */
    if ((scriptfiles != nullptr) && (strcasecmp(scriptfiles, "NONE") != 0)) {
-      char *scriptfile = nullptr;
-
        if (strlen(scriptfiles) > MAX_STRING_SIZE - 1) {
           DRETURN(LS_NOT_STARTED);
        }
-   
-      strcpy(scriptfiles_buffer, scriptfiles);
+
       /* add new load sensors if necessary 
        * and remove tags from the existing load sensors 
        * contained in 'scriptfiles' */
-      scriptfile = strtok(scriptfiles_buffer, ",\n");
-      while (scriptfile) {
+      ocs::uti::Tokenizer tok{scriptfiles, ",\n"};
+      while (const auto scriptfile = tok.next_string()) {
          // the load sensor is known by its path with the special variables expanded
          std::string expanded;
-         if (!sge_ls_expand_variables(qualified_hostname, scriptfile, expanded)) {
-            scriptfile = strtok(nullptr, ",\n");
+         if (!sge_ls_expand_variables(qualified_hostname, scriptfile->c_str(), expanded)) {
             continue;
          }
          auto ls_elem = ocs::tom::List<ocs::tom::LS>(ls_list).find_first<LS_command>(expanded.c_str());
@@ -651,7 +648,6 @@ static int sge_ls_start(const char *qualified_hostname, const char *binary_path,
          if (ls_elem) {
             ls_elem.set<LS_tag>(0);
          }
-         scriptfile = strtok(nullptr, ",\n");
       }
    }
 

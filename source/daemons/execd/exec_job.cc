@@ -49,9 +49,11 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "uti/ocs_Systemd.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_arch.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_bootstrap_env.h"
@@ -1139,25 +1141,21 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
          old_qrsh_command_s = var_list_get_string(*environmentList, var_name);
          if (old_qrsh_command_s != nullptr) {
             char delim[2];
-            const char *buffer;
-            const char *token;
             int is_first_token = 1;
             dstring new_qrsh_command = DSTRING_INIT;
 
             snprintf(delim, sizeof(delim), "%c", 0xff);
+            // a copy: the tokens must not depend on the environment list, which is changed below
             sge_dstring_copy_string(&old_qrsh_command, old_qrsh_command_s);
-            buffer = sge_dstring_get_string(&old_qrsh_command);
-            token = sge_strtok(buffer, delim);
-            while (token != nullptr) {
+            for (const std::string_view token : ocs::uti::Tokens(sge_dstring_get_string(&old_qrsh_command), delim)) {
                if (is_first_token) {
                   sge_dstring_sprintf(&new_qrsh_command, "%s/%s/" sge_u32,
                                       execd_spool_dir, EXEC_DIR, job_id);
                   is_first_token = 0;
                } else {
                   sge_dstring_append(&new_qrsh_command, delim);
-                  sge_dstring_append(&new_qrsh_command, token);
+                  sge_dstring_nappend(&new_qrsh_command, token.data(), token.size());
                }
-               token = sge_strtok(nullptr, delim);
             }
             var_list_set_string(environmentList, var_name, sge_dstring_get_string(&new_qrsh_command));
             sge_dstring_free(&new_qrsh_command);

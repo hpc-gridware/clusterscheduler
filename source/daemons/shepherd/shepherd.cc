@@ -64,6 +64,7 @@
 #  include <grp.h>
 #endif
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
@@ -3348,8 +3349,6 @@ static int notify_tasker(uint32_t exit_status) {
    const char *const filename = "environment";
    FILE *fp;
    std::string buf;
-   char *name;
-   const char *value;
    int line=0;
    pid_t tasker_pid;
    // CS-873: the lines and the values have any length; a value of more than 999 characters overflowed the
@@ -3367,24 +3366,23 @@ static int notify_tasker(uint32_t exit_status) {
       if (buf.empty())     /* empty line */
          continue;
 
-      name = strtok(buf.data(), "=");
+      ocs::uti::Tokenizer tok{buf, "="};
+      const auto name = tok.next();
       if (!name) {
          shepherd_error(1, "error reading environment file: line=%d, "
                         "contents:%s", line, buf.c_str());
          FCLOSE(fp);
          return 1;
       }
-      value = strtok(nullptr, "\n");
-      if (!value)
-         value = "";
+      const std::string value = tok.next_string("\n").value_or("");
 
       // CS-3319: the values are escaped like all values of the file
-      if (!strcmp(name, "PVM_TASKER_PID"))
-         pvm_tasker_pid = ocs_env_file_decode_value(value);
-      if (!strcmp(name, "SIG_INFO_FILE"))
-         sig_info_file = ocs_env_file_decode_value(value);
-      if (!strcmp(name, "PVM_TASK_ID"))
-         pvm_task_id = ocs_env_file_decode_value(value);
+      if (*name == "PVM_TASKER_PID")
+         pvm_tasker_pid = ocs_env_file_decode_value(value.c_str());
+      if (*name == "SIG_INFO_FILE")
+         sig_info_file = ocs_env_file_decode_value(value.c_str());
+      if (*name == "PVM_TASK_ID")
+         pvm_task_id = ocs_env_file_decode_value(value.c_str());
 
       /*
        * CS-2764: this used to call sge_set_env_value(name, value) here, which put the whole

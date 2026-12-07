@@ -26,6 +26,7 @@
 
 #include "sgeobj/sge_conf.h"
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_signal.h"
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
@@ -135,14 +136,20 @@ namespace ocs {
 #define DEVICES_MODE_SEPARATOR ':'
 /** @brief The access mode assumed when an entry names none */
 #define DEVICES_DEFAULT_MODE "r"
-   //       DeviceAllow, array of structs having two strings: device name and access mode: a(ss)
-   //          use config file entry devices_allow to specify devices which are allowed
-   //          @todo have an execd_params for devices which shall always be allowed?
-   //       DevicePolicy, string:
-   //          "strict" - no devices allowed except what is specified in DeviceAllow
-   //          "closed" - like strict, but also allows /dev/null, /dev/zero, /dev/full, /dev/random, /dev/urandom
-   //          "auto" - allows all devices, unless DeviceAllow is set, then it behaves like closed (?)
-   //          @todo have an execd_params for this?
+   /**
+    * @brief Add the systemd properties DevicePolicy and DeviceAllow for the devices of `devices_allow`
+    *
+    * `devices_allow` is a list of entries "device[:mode]" separated by ";", mode one of "r", "w", "rw"
+    * (CS-2462), "r" when an entry names none. A non-empty list switches DevicePolicy to "closed".
+    * - DeviceAllow: array of structs of two strings, device name and access mode: a(ss)
+    *   @todo have an execd_params for devices which shall always be allowed?
+    * - DevicePolicy: "strict" - no devices allowed except what is specified in DeviceAllow;
+    *   "closed" - like strict, but also allows /dev/null, /dev/zero, /dev/full, /dev/random, /dev/urandom;
+    *   "auto" - allows all devices, unless DeviceAllow is set, then it behaves like closed (?)
+    *   @todo have an execd_params for this?
+    *
+    * Does nothing unless systemd is used.
+    */
    static void
    add_devices_allow() {
       if (g_use_systemd) {
@@ -151,28 +158,23 @@ namespace ocs {
             // switch to closed device policy
             g_systemd_properties["DevicePolicy"] = "closed";
             std::vector<ocs::uti::SystemdDevice_t> devices;
-            saved_vars_s *context = nullptr;
-            char *device = sge_strtok_r(devices_allow, DEVICES_DELIMITOR, &context);
             ocs::uti::SystemdDevice_t systemd_device{};
-            while (device != nullptr) {
+            for (const std::string_view device : ocs::uti::Tokens(devices_allow, DEVICES_DELIMITOR)) {
                // device is a string of the form "device_name:access_mode"
                // where access_mode can contain "r", "w", "rw" (CS-2462).
-               char *access_mode = strchr(device, DEVICES_MODE_SEPARATOR);
-               if (access_mode == nullptr || *access_mode == '\0') {
-                  shepherd_trace("no mode specified for device %s, using \"" DEVICES_DEFAULT_MODE "\" as default", device);
+               const auto separator = device.find(DEVICES_MODE_SEPARATOR);
+               if (separator == std::string_view::npos) {
+                  shepherd_trace("no mode specified for device %.*s, using \"" DEVICES_DEFAULT_MODE "\" as default",
+                                 static_cast<int>(device.size()), device.data());
                   systemd_device.second = DEVICES_DEFAULT_MODE; // default access mode
+                  systemd_device.first = device;                // device name
                } else {
-                  *access_mode = '\0'; // split device name and access mode
-                  access_mode++;
-                  systemd_device.second = access_mode;
+                  systemd_device.second = device.substr(separator + 1); // access mode, may be empty
+                  systemd_device.first = device.substr(0, separator);   // device name
                }
-               systemd_device.first = device; // device name
                shepherd_trace("adding device %s with access mode %s to systemd properties DeviceAllow",
                               systemd_device.first.c_str(), systemd_device.second.c_str());
                devices.push_back(systemd_device);
-
-               // optionally next device
-               device = sge_strtok_r(nullptr, DEVICES_DELIMITOR, &context);
             }
             g_systemd_properties["DeviceAllow"] = devices;
          }

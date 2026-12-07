@@ -42,12 +42,15 @@
 
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <string_view>
 #include <fcntl.h>
 #include <pwd.h>
 #include <cerrno>
 
 #include "sgeobj/sge_job.h"
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_string.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_stdlib.h"
@@ -972,7 +975,7 @@ int sge_set_environment(bool scrub_loader_vars) {
    const char *const filename = "environment";
    FILE *fp;
    std::string buf;
-   char *name, *value, err_str[10000];
+   char err_str[10000];
    int line=0;
 
    setup_environment();
@@ -989,23 +992,21 @@ int sge_set_environment(bool scrub_loader_vars) {
          continue;
       }
 
-      name = strtok(buf.data(), "=");
-      if (name == nullptr) {
+      ocs::uti::Tokenizer tok{buf, "="};
+      const auto name = tok.next_string();
+      if (!name) {
          FCLOSE(fp);
          shepherd_error(1, "error reading environment file: line=%d, contents:%s", line, buf.c_str());
       }
 
-      value = strtok(nullptr, "\n");
-      if (value == nullptr) {
-         value = (char *)"";
-      }
+      const std::string value = tok.next_string("\n").value_or("");
 
-      if (scrub_loader_vars && is_dangerous_env_var(name)) {
-         shepherd_trace("not passing %s on, this does not run as the job owner", name);
+      if (scrub_loader_vars && is_dangerous_env_var(name->c_str())) {
+         shepherd_trace("not passing %s on, this does not run as the job owner", name->c_str());
          continue;
       }
 
-      sge_set_env_value(name, ocs_env_file_decode_value(value).c_str());
+      sge_set_env_value(name->c_str(), ocs_env_file_decode_value(value.c_str()).c_str());
    }
 
    FCLOSE(fp);
@@ -1143,8 +1144,16 @@ const char *sge_get_env_value(const char *name) {
 
 /** @brief What separates the arguments in a configured method string */
 #define PROC_ARG_DELIM " \t"
+
+/** @brief Build the argument vector of a configured method: the preargs, then the words of the method
+ *
+ * @param script_file the method, its words separated by blanks or tabs
+ * @param preargs     the arguments that come first, nullptr-terminated; may be nullptr
+ * @param extra_args  number of further slots the caller fills in after these arguments
+ * @return the argument vector, nullptr-terminated, every entry and the vector allocated with malloc();
+ *         nullptr when there is no argument at all or on an allocation error
+ */
 static char **disassemble_proc_args(const char *script_file, char **preargs, int extra_args) {
-   char *s;
    unsigned long n_preargs = 0, n_procargs = 0, i;
    char **args, **pstr;
 
@@ -1153,8 +1162,9 @@ static char **disassemble_proc_args(const char *script_file, char **preargs, int
       n_preargs++;
 
    /* count procedure args */
-   for (s = sge_strtok(script_file, PROC_ARG_DELIM); s; s = sge_strtok(nullptr, PROC_ARG_DELIM))
+   for ([[maybe_unused]] const std::string_view arg : ocs::uti::Tokens(script_file, PROC_ARG_DELIM)) {
       n_procargs++;
+   }
 
    if (!(n_preargs + n_procargs))
       return nullptr;
@@ -1170,8 +1180,8 @@ static char **disassemble_proc_args(const char *script_file, char **preargs, int
    args[i] = nullptr;
 
    /* add procedure args */
-   for (s = sge_strtok(script_file, PROC_ARG_DELIM); s; s = sge_strtok(nullptr, PROC_ARG_DELIM)) {
-      args[i++] = strdup(s);
+   for (const std::string_view arg : ocs::uti::Tokens(script_file, PROC_ARG_DELIM)) {
+      args[i++] = strndup(arg.data(), arg.size());
    }
    args[i] = nullptr;
    return args;
@@ -1556,8 +1566,6 @@ check_configured_method(const char *method, const char *name, char *err_str, siz
    SGE_STRUCT_STAT     statbuf;
    unsigned int        file_perm = S_IXOTH;
    int                 ret = 0;
-   char                *command;
-   struct saved_vars_s *context = nullptr;
 
    /*
     * The configured method can include some parameters, e.g.
@@ -1565,7 +1573,10 @@ check_configured_method(const char *method, const char *name, char *err_str, siz
     * Only the command itself must be checked.
     */
 
-   command = sge_strtok_r(method, " ", &context);
+   // a method of blanks only has no command: it is reported as not absolute
+   ocs::uti::Tokenizer tok{method, " "};
+   const std::string command_buffer = tok.next_string().value_or("");
+   const char *const command = command_buffer.c_str();
 
    if (strncmp(command, "/", 1) != 0) {
       snprintf(err_str, err_str_size, "%s \"%s\" is not an absolute path", name, command);
@@ -1588,7 +1599,6 @@ check_configured_method(const char *method, const char *name, char *err_str, siz
       }
    }
 
-   sge_free_saved_vars(context);
    return ret;
 }
 

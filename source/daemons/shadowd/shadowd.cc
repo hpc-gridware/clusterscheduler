@@ -48,6 +48,8 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <string>
+#include <string_view>
 #include <cstdlib>
 #include <sys/stat.h>
 #include <ctime>
@@ -55,6 +57,7 @@
 #include <fcntl.h>
 
 #include "uti/ocs_TerminationManager.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_io.h"
@@ -602,10 +605,12 @@ host_in_file(const char *host, const char *file) {
 
    int ret = 1;
    char buf[512];
+   std::string name; // the host name as C string, reused for every name
    while (ret == 1 && fgets(buf, sizeof(buf), fp.get()) != nullptr) {
-      for (char *cp = strtok(buf, " \t\n,"); cp != nullptr; cp = strtok(nullptr, " \t\n,")) {
+      for (const std::string_view token : ocs::uti::Tokens(buf, " \t\n,")) {
+         name.assign(token);
          char *raw_host = nullptr;
-         cl_com_cached_gethostbyname(cp, &raw_host, nullptr, nullptr, nullptr);
+         cl_com_cached_gethostbyname(name.c_str(), &raw_host, nullptr, nullptr, nullptr);
          // commlib allocates the name with malloc(), it is released with free()
          const ocs::uti::c_ptr<char> resolved_host{raw_host};
          if (resolved_host && sge_hostcmp(host, resolved_host.get()) == 0) {

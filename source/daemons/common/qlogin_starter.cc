@@ -53,7 +53,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <netdb.h>
+#include <string>
+#include <string_view>
+#include <vector>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_os.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_uidgid.h"
@@ -353,8 +357,6 @@ int qlogin_starter(const char *cwd, char *daemon, char **env) {
    struct sockaddr_in serv_addr;
    struct timeval timeout;
    char buffer[2048];
-   char *args[20]; /* JG: TODO: should be dynamically allocated */
-   int argc = 0;
    const char *sge_root = nullptr;
    const char *arch = nullptr;
    
@@ -497,8 +499,16 @@ int qlogin_starter(const char *cwd, char *daemon, char **env) {
    /* JG: TODO: might contain quoted arguments containing spaces 
     *           make function to split or use an already existing one
     */
-   args[argc++] = strtok(daemon, " ");
-   while ((args[argc++] = strtok(nullptr, " ")) != nullptr);
+   std::vector<std::string> words;
+   for (const std::string_view word : ocs::uti::Tokens(daemon, " ")) {
+      words.emplace_back(word);
+   }
+   std::vector<char *> args;
+   for (std::string &word : words) {
+      args.push_back(word.data());
+   }
+   args.push_back(nullptr);
+   [[maybe_unused]] const int argc = static_cast<int>(args.size());
 #if 0
    {
       int i = 0;
@@ -511,7 +521,7 @@ int qlogin_starter(const char *cwd, char *daemon, char **env) {
 #endif
 
    /* that it. */
-   execve(args[0], args, env);
+   execve(args[0], args.data(), env);
 
    /* oh oh, exec failed */
    /* no way to tell anyone, becuase all FDs are closed */

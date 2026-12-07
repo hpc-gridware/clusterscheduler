@@ -38,10 +38,13 @@
  * @brief Reaping shepherds and turning what they left behind into a job report
  */
 #include <algorithm>
+#include <charconv>
 #include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <vector>
 #include <sys/types.h>
 #include <cerrno>
@@ -52,6 +55,7 @@
 #include <grp.h>
 
 #include "uti/config_file.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_bootstrap_env.h"
 #include "uti/sge_log.h"
@@ -1443,9 +1447,7 @@ cleanup_jobs_and_states(bool startup, const std::vector<pid_t> &shepherd_pids) {
    }
    SGE_STRUCT_DIRENT *dent;
    while ((dent = SGE_READDIR(cwd)) != nullptr) {
-      char string[256];
       const char *job_directory = dent->d_name;
-      strcpy(string, job_directory);
 
       // skip directories "." and ".."
       if (!strcmp(job_directory, ".") || !strcmp(job_directory, "..")) {
@@ -1455,17 +1457,23 @@ cleanup_jobs_and_states(bool startup, const std::vector<pid_t> &shepherd_pids) {
       // parse jid and tid from directory name (<jid>.<tid>)
       uint32_t jid = 0;
       uint32_t tid = 0;
-      if (const char *token = strtok(string, " ."); token != nullptr) {
-         char *end;
-         uint32_t tmp_id = strtol(token, &end, 10);
-         if (*end == '\0') {
+      /**
+       * @brief Parse a whole token as an id
+       * @param token the token
+       * @param id    receives the id when the whole token is a number
+       * @return true if the whole token is a number
+       */
+      const auto parse_id = [](const std::string_view token, uint32_t &id) {
+         const auto [end, ec] = std::from_chars(token.data(), token.data() + token.size(), id);
+         return ec == std::errc{} && end == token.data() + token.size();
+      };
+      ocs::uti::Tokenizer tokenizer{job_directory, " ."};
+      if (const auto token = tokenizer.next(); token) {
+         uint32_t tmp_id = 0;
+         if (parse_id(*token, tmp_id)) {
             jid = tmp_id;
-            token = strtok(nullptr, " \n\t");
-            if (token != nullptr) {
-               tmp_id = strtol(token, &end, 10);
-               if (*end == '\0') {
-                  tid = tmp_id;
-               }
+            if (const auto task = tokenizer.next(" \n\t"); task && parse_id(*task, tmp_id)) {
+               tid = tmp_id;
             }
          }
       }

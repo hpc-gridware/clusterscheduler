@@ -65,6 +65,10 @@ int verydummyprocfs;
 #include <cstdlib>
 #include <cstring>
 #include <csignal>
+#include <charconv>
+#include <optional>
+#include <string_view>
+#include <system_error>
 #include <vector>
 
 #if defined(SOLARIS)
@@ -76,6 +80,7 @@ int verydummyprocfs;
 #include "sgeobj/sge_proc.h"
 #endif
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
@@ -377,21 +382,30 @@ void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_tr
             pt_parse_groups(line + sizeof(GROUPS_LABEL) - 1, list);
             continue;
          }
-         char *label = strtok(line, " \t\n");
-         if (label != nullptr) {
-            char *token = nullptr;
-            if (strcmp("Uid:", label) == 0) {
+         ocs::uti::Tokenizer tok{line, " \t\n"};
+         if (const auto label = tok.next()) {
+            /**
+             * @brief The leading number of a token, 0 if there is none (what atol() gave)
+             * @param token the token
+             * @return the number
+             */
+            const auto number = [](const std::string_view token) {
+               long value = 0;
+               const auto result = std::from_chars(token.data(), token.data() + token.size(), value);
+               return result.ec == std::errc{} ? value : 0L;
+            };
+            if (*label == "Uid:") {
                int i = 0;
-
-               while ((i < 4) && (token = strtok(nullptr, " \t\n"))) {
-                  uids[i]=(uid_t) atol(token);
+               std::optional<std::string_view> token;
+               while ((i < 4) && (token = tok.next())) {
+                  uids[i]=(uid_t) number(*token);
                   i++;
                }
-            } else if (strcmp("Gid:", label) == 0) {
+            } else if (*label == "Gid:") {
                int i = 0;
-
-               while ((i < 4) && (token = strtok(nullptr, " \t\n"))) {
-                  gids[i]=(gid_t) atol(token);
+               std::optional<std::string_view> token;
+               while ((i < 4) && (token = tok.next())) {
+                  gids[i]=(gid_t) number(*token);
                   i++;
                }
             }
@@ -890,21 +904,21 @@ int pt_dispatch_proc_to_job(lnk_link_t *job_list, int time_stamp, time_t last_ti
                 */
 
                while (fgets(buf, sizeof(buf), f)) {
-                 char *label = strtok(buf, " \t\n");
-                 char *token = strtok((char*) nullptr, " \t\n");
+                 ocs::uti::Tokenizer tok{buf, " \t\n"};
+                 const auto label = tok.next();
+                 const auto token = tok.next();
 
-                 if (label != nullptr && token != nullptr) {
-                    if (strcmp("rchar:", label) == 0 ||
-                        strcmp("wchar:", label) == 0) {
-                       unsigned long long nchar = 0UL;
-                       if (sscanf(token, "%llu", &nchar) == 1) {
-                          new_iochars += (uint64) nchar;
+                 if (label && token) {
+                    unsigned long long value = 0UL;
+                    const bool parsed =
+                       std::from_chars(token->data(), token->data() + token->size(), value).ec == std::errc{};
+                    if (*label == "rchar:" || *label == "wchar:") {
+                       if (parsed) {
+                          new_iochars += (uint64) value;
                        }
-                    } else if (strcmp("syscr:", label) == 0 ||
-                               strcmp("syscw:", label) == 0) {
-                       unsigned long long nops = 0UL;
-                       if (sscanf(token, "%llu", &nops) == 1) {
-                          new_ioops += (uint64) nops;
+                    } else if (*label == "syscr:" || *label == "syscw:") {
+                       if (parsed) {
+                          new_ioops += (uint64) value;
                        }
                     }
                  }
