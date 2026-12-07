@@ -51,6 +51,7 @@
 #include "uti/sge_hostname.h"
 #include "uti/ocs_FaultPoint.h"
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
@@ -736,9 +737,10 @@ ocs_check_jsv_params(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *value) {
 
    bool ret = true;
    bool after_url = false;
-   struct saved_vars_s *context = nullptr;
-   for (const char *s = sge_strtok_r(value, PARAMS_DELIMITER, &context); ret && s != nullptr;
-        s = sge_strtok_r(nullptr, PARAMS_DELIMITER, &context)) {
+   ocs::uti::Tokenizer tok{value, PARAMS_DELIMITER};
+   std::optional<std::string> token;
+   while (ret && (token = tok.next_string())) {
+      const char *const s = token->c_str();
       if (strcasecmp(s, NONE_STR) == 0) {
          continue;
       }
@@ -762,7 +764,6 @@ ocs_check_jsv_params(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *value) {
             sge_dstring_free(&path);
             if (!url_ok) {
                // the answer is written by jsv_url_parse
-               sge_free_saved_vars(context);
                DRETURN(false);
             }
          }
@@ -783,7 +784,6 @@ ocs_check_jsv_params(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *value) {
       }
       after_url = is_url;
    }
-   sge_free_saved_vars(context);
    DRETURN(ret);
 }
 
@@ -892,11 +892,11 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
          // Validate parameters whose grammar we can fail-fast on. Today this
          // covers online_usage and usage_patterns; other reporting_params tokens are
          // sanity-checked at merge time in sge_conf.cc::merge_configuration().
-         struct saved_vars_s *context = nullptr;
          bool rp_valid = true;
-         for (const char *s = sge_strtok_r(value, PARAMS_DELIMITER, &context);
-              rp_valid && s != nullptr;
-              s = sge_strtok_r(nullptr, PARAMS_DELIMITER, &context)) {
+         ocs::uti::Tokenizer tok{value, PARAMS_DELIMITER};
+         std::optional<std::string> token;
+         while (rp_valid && (token = tok.next_string())) {
+            const char *const s = token->c_str();
             std::string online_usage_str;
             if (parse_string_param(s, "online_usage", online_usage_str)) {
                std::vector<std::string> discard;
@@ -913,7 +913,6 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
                }
             }
          }
-         sge_free_saved_vars(context);
          if (!rp_valid) {
             DRETURN(STATUS_EEXIST);
          }
@@ -921,11 +920,10 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
          // Validate parameters whose grammar we can fail-fast on. Today this covers only
          // AUTO_ADD_HOSTS; other qmaster_params tokens are sanity-checked at merge time
          // in sge_conf.cc::merge_configuration().
-         struct saved_vars_s *context = nullptr;
          bool qp_valid = true;
-         for (const char *s = sge_strtok_r(value, PARAMS_DELIMITER, &context);
-              s != nullptr;
-              s = sge_strtok_r(nullptr, PARAMS_DELIMITER, &context)) {
+         ocs::uti::Tokenizer tok{value, PARAMS_DELIMITER};
+         while (const auto token = tok.next_string()) {
+            const char *const s = token->c_str();
             std::string auto_add_hosts;
             if (parse_string_param(s, "AUTO_ADD_HOSTS", auto_add_hosts)) {
                std::vector<ocs::AutoAddHosts::Rule> discard;
@@ -953,7 +951,6 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
                continue;
             }
          }
-         sge_free_saved_vars(context);
          if (!qp_valid) {
             DRETURN(STATUS_EEXIST);
          }
@@ -1071,21 +1068,20 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
 
          /* load_sensor is a comma separated list of scripts */
       else if (strcmp(name, "load_sensor") == 0 && strcasecmp(value, "none") != 0) {
-         struct saved_vars_s *context = nullptr;
-         const char *path = sge_strtok_r(value, ",", &context);
+         // the first path is checked even when there is none (a value of commas only): path_verify() refuses it
+         ocs::uti::Tokenizer tok{value, ","};
+         std::optional<std::string> token = tok.next_string();
          do {
+            const char *const path = token ? token->c_str() : nullptr;
             if (!path_verify(path, alpp, name, false)) {
                answer_list_log(alpp, false, false);
-               sge_free_saved_vars(context);
                DRETURN(STATUS_EEXIST);
             }
             // force use of absolute paths and ensure that the variables are valid
             if (!check_config_script_path(alpp, name, path, load_sensor_variables)) {
-               sge_free_saved_vars(context);
                DRETURN(STATUS_EEXIST);
             }
-         } while ((path = sge_strtok_r(nullptr, ",", &context)) != nullptr);
-         sge_free_saved_vars(context);
+         } while ((token = tok.next_string()));
       }
    }
 
