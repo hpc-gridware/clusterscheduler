@@ -44,7 +44,8 @@
  *   - RAW-04 dechaining an element and appending it again;
  *   - RAW-05 the list lock keeps a second thread out until it is released;
  *   - RAW-06 the string list, an ocs::comm::StringList since step 8b: copies, duplicates, removal of the first
- *     match, the result for a missing string, draining, and two threads appending at once.
+ *     match, the result for a missing string, draining, and two threads appending at once;
+ *   - RAW-07 searching a nullptr list returns nullptr instead of crashing.
  */
 
 #include <atomic>
@@ -339,6 +340,23 @@ namespace {
             all.size() == 2 * PER_THREAD && in_order && next_first == PER_THREAD && next_second == PER_THREAD);
    }
 
+   /**
+    * @brief RAW-07: searching a nullptr list
+    * @return nothing
+    */
+   void
+   test_search_nullptr_list() {
+      CHECK(71, "searching a nullptr list finds nothing instead of dereferencing it",
+            cl_raw_list_search_elem(nullptr, data1) == nullptr);
+      CHECK(72, "searching a nullptr list for nullptr data finds nothing",
+            cl_raw_list_search_elem(nullptr, nullptr) == nullptr);
+      cl_raw_list_t *list = nullptr;
+      make_list_of_three(&list);
+      CHECK(73, "searching a list for nullptr data finds nothing, no element carries nullptr",
+            cl_raw_list_search_elem(list, nullptr) == nullptr && holds(list, {data1, data2, data3}));
+      drop_list(&list);
+   }
+
 } // namespace
 
 /** @brief Run the scenarios
@@ -389,5 +407,11 @@ main(int argc, char *argv[]) {
        "the order and contents are as appended, a missing string reports false, one duplicate goes per removal, "
        "the drain empties the list, no concurrent append is lost",
        {}, {51, 52, 53, 54, 55, 56, 57, 58, 59, 60}, test_string_list},
+      {"RAW-07", "raw list search in a nullptr list (CS-3262)",
+       "cl_raw_list_search_elem() returns nullptr for a nullptr list; before the fix it read the list type of the "
+       "nullptr list after the empty search and crashed",
+       {"search a nullptr list for a pointer and for nullptr", "search a list of three for nullptr"},
+       "every search returns nullptr, the list is unchanged",
+       {}, {71, 72, 73}, test_search_nullptr_list},
    });
 }

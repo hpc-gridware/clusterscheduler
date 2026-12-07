@@ -506,23 +506,22 @@ cl_raw_list_elem_t *cl_raw_list_get_least_elem(cl_raw_list_t *list_p) {   /* CR 
 }
 
 /** @brief Find the element carrying a given data pointer
- * @param list_p the list
+ * @param list_p the list, may be nullptr
  * @param data the pointer to look for, compared by identity
- * @return the element, or nullptr
+ * @return the element, or nullptr if the list does not hold the pointer or @p list_p is nullptr (it was
+ *         dereferenced before CS-3262)
  */
 cl_raw_list_elem_t *cl_raw_list_search_elem(cl_raw_list_t *list_p, void *data) {  /* CR check */
-   cl_raw_list_elem_t *elem = nullptr;
-
-   if (list_p != nullptr) {
-      elem = list_p->first_elem;
-      while (elem && elem->data != data) {
-         elem = elem->next;
-      }
+   if (list_p == nullptr) {
+      return nullptr;
    }
-   if (elem == nullptr) {
-      if (list_p->list_type != CL_LOG_LIST) {
-         CL_LOG_STR(CL_LOG_DEBUG, "element not found in list:", list_p->list_name);
-      }
+
+   cl_raw_list_elem_t *elem = list_p->first_elem;
+   while (elem != nullptr && elem->data != data) {
+      elem = elem->next;
+   }
+   if (elem == nullptr && list_p->list_type != CL_LOG_LIST) {
+      CL_LOG_STR(CL_LOG_DEBUG, "element not found in list:", list_p->list_name);
    }
    return elem;
 }
