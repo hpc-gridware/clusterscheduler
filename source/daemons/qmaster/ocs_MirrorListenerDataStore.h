@@ -36,7 +36,7 @@ namespace ocs {
    public:
       MirrorListenerDataStore() : MirrorServerDataStore(DataStore::Id::LISTENER, LOCK_LISTENER) {};
       ~MirrorListenerDataStore() override = default;
-      void subscribe_events() override;
+      bool subscribe_events() override;
       void update_sessions_and_move_requests(uint64_t unique_id) override {};
    };
 }

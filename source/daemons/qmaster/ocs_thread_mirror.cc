@@ -71,13 +71,19 @@ namespace ocs {
       DRETURN_VOID;
    }
 
-   /** @brief Block until all initial events have been handled by the mirror threads
+   /**
+    * @brief Block until all initial events have been handled by the mirror threads
+    * @return true when all data stores are ready, false if a mirror thread could not subscribe its events (CS-3380)
     */
-   void
+   bool
    event_mirror_block_till_initial_events_handled() {
+      bool ret = true;
       for (auto mirror_thread: Main_Control.mirror_thread_pool) {
-         mirror_thread->block_till_initial_events_handled();
+         if (!mirror_thread->block_till_initial_events_handled()) {
+            ret = false;
+         }
       }
+      return ret;
    }
 
    /** @brief Cancel and join every event mirror thread

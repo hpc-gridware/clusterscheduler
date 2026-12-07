@@ -147,45 +147,47 @@ void set_job_flushing(sge_evc_class_t *evc) {
  * @param evc the event client the scheduler runs as
  * @param where_what the `where`/`what` filters limiting each subscription to
  *                   the fields the scheduler actually reads
- * @return 0 on success
+ * @return true on success, false if a subscription failed; every type is tried, the error is logged by
+ *         sge_mirror_subscribe() (CS-3380)
  */
-int subscribe_scheduler(sge_evc_class_t *evc, sge_where_what_t *where_what) {
+bool subscribe_scheduler(sge_evc_class_t *evc, sge_where_what_t *where_what) {
    DENTER(TOP_LAYER);
 
-   /* subscribe event types for the mirroring interface */
-   sge_mirror_subscribe(evc, SGE_TYPE_AR,             nullptr, nullptr, nullptr, nullptr, nullptr);
-   sge_mirror_subscribe(evc, SGE_TYPE_CKPT,           nullptr, nullptr, nullptr, nullptr, nullptr);
-   sge_mirror_subscribe(evc, SGE_TYPE_CENTRY,         nullptr, nullptr, nullptr, nullptr, nullptr);
-   sge_mirror_subscribe(evc, SGE_TYPE_CQUEUE, nullptr, nullptr, nullptr,
-                        where_what->where_cqueue.get(), where_what->what_cqueue.get());
-   sge_mirror_subscribe(evc, SGE_TYPE_EXECHOST, nullptr, nullptr, nullptr,
-                        where_what->where_host.get(), where_what->what_host.get());
-   sge_mirror_subscribe(evc, SGE_TYPE_HGROUP,         nullptr, nullptr, nullptr, nullptr, nullptr);
-   sge_mirror_subscribe(evc, SGE_TYPE_CONFIG, nullptr, sge_process_global_config_event, nullptr,
-                        where_what->where_config.get(), where_what->what_config.get());
-   sge_mirror_subscribe(evc, SGE_TYPE_JOB, nullptr, sge_process_job_event_after, nullptr,
-                        where_what->where_job.get(), where_what->what_job.get());
-   sge_mirror_subscribe(evc, SGE_TYPE_JATASK, nullptr, nullptr, nullptr,
-                        where_what->where_jat.get(), where_what->what_jat.get());
-   sge_mirror_subscribe(evc, SGE_TYPE_PE,             nullptr, nullptr, nullptr, nullptr, where_what->what_pe.get());
-   sge_mirror_subscribe(evc, SGE_TYPE_CATEGORY,       nullptr, nullptr, nullptr, nullptr, nullptr);
+   /* subscribe event types for the mirroring interface; every type is tried, a failure is remembered */
+   bool ret = true;
+   const auto subscribe = [evc, &ret](const sge_object_type type, const sge_mirror_callback callback_after,
+                                      const ocs::tom::WhereData *where, const ocs::tom::WhatData *what) {
+      if (sge_mirror_subscribe(evc, type, nullptr, callback_after, nullptr, where, what) != SGE_EM_OK) {
+         ret = false;
+      }
+   };
+   subscribe(SGE_TYPE_AR, nullptr, nullptr, nullptr);
+   subscribe(SGE_TYPE_CKPT, nullptr, nullptr, nullptr);
+   subscribe(SGE_TYPE_CENTRY, nullptr, nullptr, nullptr);
+   subscribe(SGE_TYPE_CQUEUE, nullptr, where_what->where_cqueue.get(), where_what->what_cqueue.get());
+   subscribe(SGE_TYPE_EXECHOST, nullptr, where_what->where_host.get(), where_what->what_host.get());
+   subscribe(SGE_TYPE_HGROUP, nullptr, nullptr, nullptr);
+   subscribe(SGE_TYPE_CONFIG, sge_process_global_config_event, where_what->where_config.get(),
+             where_what->what_config.get());
+   subscribe(SGE_TYPE_JOB, sge_process_job_event_after, where_what->where_job.get(), where_what->what_job.get());
+   subscribe(SGE_TYPE_JATASK, nullptr, where_what->where_jat.get(), where_what->what_jat.get());
+   subscribe(SGE_TYPE_PE, nullptr, nullptr, where_what->what_pe.get());
+   subscribe(SGE_TYPE_CATEGORY, nullptr, nullptr, nullptr);
 
    /* we do *not* subscribe reduced elements for TYPE_PETASK:
     * event master currently cannot handle this, see IZ 3216
-    * sge_mirror_subscribe(evc, SGE_TYPE_PETASK,         nullptr, nullptr, nullptr, nullptr, where_what->what_pet);
+    * subscribe(SGE_TYPE_PETASK, nullptr, nullptr, where_what->what_pet);
     */
-   sge_mirror_subscribe(evc, SGE_TYPE_PETASK,         nullptr, nullptr, nullptr, nullptr, nullptr);
+   subscribe(SGE_TYPE_PETASK, nullptr, nullptr, nullptr);
 
-   sge_mirror_subscribe(evc, SGE_TYPE_PROJECT,        nullptr, nullptr, nullptr, nullptr, nullptr);
-   sge_mirror_subscribe(evc, SGE_TYPE_QINSTANCE, nullptr, nullptr, nullptr,
-                        where_what->where_all_queue.get(), where_what->what_queue.get());
-   sge_mirror_subscribe(evc, SGE_TYPE_RQS,            nullptr, nullptr, nullptr, nullptr, nullptr);
-   sge_mirror_subscribe(evc, SGE_TYPE_SCHEDD_CONF,    nullptr, nullptr, nullptr, nullptr, nullptr);
-   sge_mirror_subscribe(evc, SGE_TYPE_SCHEDD_MONITOR, nullptr, sge_process_schedd_monitor_event, nullptr,
-                        nullptr, nullptr);
-   sge_mirror_subscribe(evc, SGE_TYPE_SHARETREE,      nullptr, nullptr, nullptr, nullptr, nullptr);
-   sge_mirror_subscribe(evc, SGE_TYPE_USER,           nullptr, nullptr, nullptr, nullptr, nullptr);
-   sge_mirror_subscribe(evc, SGE_TYPE_USERSET,        nullptr, nullptr, nullptr, nullptr, nullptr);
+   subscribe(SGE_TYPE_PROJECT, nullptr, nullptr, nullptr);
+   subscribe(SGE_TYPE_QINSTANCE, nullptr, where_what->where_all_queue.get(), where_what->what_queue.get());
+   subscribe(SGE_TYPE_RQS, nullptr, nullptr, nullptr);
+   subscribe(SGE_TYPE_SCHEDD_CONF, nullptr, nullptr, nullptr);
+   subscribe(SGE_TYPE_SCHEDD_MONITOR, sge_process_schedd_monitor_event, nullptr, nullptr);
+   subscribe(SGE_TYPE_SHARETREE, nullptr, nullptr, nullptr);
+   subscribe(SGE_TYPE_USER, nullptr, nullptr, nullptr);
+   subscribe(SGE_TYPE_USERSET, nullptr, nullptr, nullptr);
 
    set_job_flushing(evc);
 
@@ -194,5 +196,5 @@ int subscribe_scheduler(sge_evc_class_t *evc, sge_where_what_t *where_what) {
    evc->ec_set_flush(evc, sgeE_SCHEDDMONITOR, true, 0);
    evc->ec_set_flush(evc, sgeE_CONFIG_MOD, true, 0);
 
-   DRETURN(true);
+   DRETURN(ret);
 }

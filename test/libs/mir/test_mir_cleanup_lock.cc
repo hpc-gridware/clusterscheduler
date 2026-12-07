@@ -59,8 +59,11 @@ namespace {
       void init_connection() override {}
       /** @brief Not used: the test thread does not register */
       void init_event_mirror() override {}
-      /** @brief Not used: the test thread does not subscribe */
-      void subscribe_events() override {}
+      /**
+       * @brief Not used: the test thread does not subscribe
+       * @return always true
+       */
+      bool subscribe_events() override { return true; }
       /**
        * @brief Not used: there are no sessions in the test
        * @param unique_id unused

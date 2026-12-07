@@ -47,7 +47,7 @@ void st_set_flag_new_global_conf(bool new_value);
 
 bool st_get_flag_new_global_conf();
 
-int subscribe_scheduler(sge_evc_class_t *evc, sge_where_what_t *where_what);
+bool subscribe_scheduler(sge_evc_class_t *evc, sge_where_what_t *where_what);
 
 void event_update_func(uint32_t ec_id, ocs::tom::ListPtr<ocs::tom::AN> *alpp, ocs::tom::ListData *event_list,
                        void * arg);

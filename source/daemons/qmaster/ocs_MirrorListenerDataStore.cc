@@ -39,11 +39,12 @@
 /**
  * @brief Subscribe the events the listener threads answer from: host groups, the names of the execution
  *        hosts and the usersets with the names of their entries
+ * @return true on success, false if a subscription failed (CS-3380)
  */
-void ocs::MirrorListenerDataStore::subscribe_events() {
+bool ocs::MirrorListenerDataStore::subscribe_events() {
    DENTER(TOP_LAYER);
 
-   sge_mirror_subscribe(evc, SGE_TYPE_HGROUP, nullptr, nullptr, nullptr, nullptr, nullptr);
+   bool ret = sge_mirror_subscribe(evc, SGE_TYPE_HGROUP, nullptr, nullptr, nullptr, nullptr, nullptr) == SGE_EM_OK;
    evc->ec_set_flush(evc, sgeE_HGROUP_LIST, true, 0);
    evc->ec_set_flush(evc, sgeE_HGROUP_ADD, true, 0);
    evc->ec_set_flush(evc, sgeE_HGROUP_MOD, true, 0);
@@ -54,7 +55,7 @@ void ocs::MirrorListenerDataStore::subscribe_events() {
 
    // We need just the name to see if a host is an execution host
    const auto eh_what = ocs::tom::what<EH_name>();
-   sge_mirror_subscribe(evc, SGE_TYPE_EXECHOST, nullptr, nullptr, nullptr, nullptr, eh_what.get());
+   ret &= sge_mirror_subscribe(evc, SGE_TYPE_EXECHOST, nullptr, nullptr, nullptr, nullptr, eh_what.get()) == SGE_EM_OK;
    evc->ec_set_flush(evc, sgeE_EXECHOST_LIST, true, 0);
    evc->ec_set_flush(evc, sgeE_EXECHOST_ADD, true, 0);
    evc->ec_set_flush(evc, sgeE_EXECHOST_MOD, true, 0);
@@ -62,7 +63,7 @@ void ocs::MirrorListenerDataStore::subscribe_events() {
 
    // We need the usernames of ACL lists and the ACL name itself to check if certain operations are allowed
    const auto us_what = ocs::tom::what<US_name>().with<US_entries>(ocs::tom::what<UE_name>());
-   sge_mirror_subscribe(evc, SGE_TYPE_USERSET, nullptr, nullptr, nullptr, nullptr, us_what.get());
+   ret &= sge_mirror_subscribe(evc, SGE_TYPE_USERSET, nullptr, nullptr, nullptr, nullptr, us_what.get()) == SGE_EM_OK;
    evc->ec_set_flush(evc, sgeE_USERSET_LIST, true, 0);
    evc->ec_set_flush(evc, sgeE_USERSET_ADD, true, 0);
    evc->ec_set_flush(evc, sgeE_USERSET_MOD, true, 0);
@@ -71,5 +72,5 @@ void ocs::MirrorListenerDataStore::subscribe_events() {
    evc->ec_set_edtime(evc, 15);
    // no need to call evc->ec_commit(). This is done directly after this method returns.
 
-   DRETURN_VOID;
+   DRETURN(ret);
 }

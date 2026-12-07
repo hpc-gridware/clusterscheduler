@@ -47,6 +47,7 @@
 #include "tom/ocs_List.h"
 
 #include "mir/sge_mirror.h"
+#include "mir/msg_mirlib.h"
 
 #include "ocs_ReportingFileWriter.h"
 #include "ocs_MirrorDataStore.h"
@@ -183,16 +184,47 @@ ocs::MirrorDataStore::event_mirror_update_func([[maybe_unused]] uint32_t ec_id,
    DRETURN_VOID;
 }
 
-/** @brief Block executing thread till initial events are handled.
+/**
+ * @brief Subscribe the events of the data store, and mark the start as failed if that is not possible
+ *
+ * Called by main() before the first commit. On failure the thread that waits in
+ * block_till_initial_events_handled() is released and told that the data store never gets ready (CS-3380).
+ *
+ * @param mirror_name the name of the mirror thread, for the log
+ * @return true if subscribe_events() succeeded, false otherwise; the error is logged as CRITICAL
  */
-void
+bool
+ocs::MirrorDataStore::start_subscriptions(const char *mirror_name) {
+   DENTER(TOP_LAYER);
+
+   const bool ret = subscribe_events();
+   if (!ret) {
+      CRITICAL(MSG_MIRROR_SUBSCRIBEFAILED_SS, mirror_name, "subscribe_events() failed");
+      ocs::uti::ScopedMutex mirror_lock(mutex_name.c_str(), &mutex);
+      start_failed = true;
+   }
+
+   DRETURN(ret);
+}
+
+/**
+ * @brief Block the executing thread till the initial events are handled
+ *
+ * Returns early if the mirror thread could not subscribe its events: the data store never gets ready then
+ * (CS-3380).
+ *
+ * @return true when the initial events are handled, false if the mirror thread failed to start
+ */
+bool
 ocs::MirrorDataStore::block_till_initial_events_handled() {
    DENTER(TOP_LAYER);
    volatile bool wait = true;
+   bool failed = false;
 
    do {
       ocs::uti::ScopedMutex mirror_lock(mutex_name.c_str(), &mutex);
-      wait = !did_handle_initial_events;
+      failed = start_failed;
+      wait = !did_handle_initial_events && !failed;
       mirror_lock.unlock();
 
       if (wait) {
@@ -200,7 +232,7 @@ ocs::MirrorDataStore::block_till_initial_events_handled() {
          sge_usleep(25000);
       }
    } while (wait);
-   DRETURN_VOID;
+   DRETURN(!failed);
 }
 
 /**
@@ -352,6 +384,7 @@ ocs::MirrorDataStore::main([[maybe_unused]] void *arg) {
    DPRINTF("prepared event client/mirror mechanism\n");
 
    // register as event mirror and subscribe events
+   bool started = false;
    if (local_ret) {
       // initialize the event mirror
       init_event_mirror();
@@ -359,12 +392,19 @@ ocs::MirrorDataStore::main([[maybe_unused]] void *arg) {
       evc->ec_register(evc, false, nullptr);
       evc->ec_set_busy_handling(evc, EV_BUSY_UNTIL_RELEASED);
 
-      // Subscribe events that are required for the data store
-      subscribe_events();
-
-      evc->ec_commit(evc, nullptr);
-
-      DPRINTF("registered at event mirror and subscribed events\n");
+      // Subscribe events that are required for the data store. Without them the data store never gets ready:
+      // the thread that waits for it is told so and does not start qmaster (CS-3380).
+      started = start_subscriptions(mirror_name.c_str());
+      if (started) {
+         evc->ec_commit(evc, nullptr);
+         DPRINTF("registered at event mirror and subscribed events\n");
+      }
+   } else {
+      // without an event client the data store never gets ready either
+      answer_list_output(&alp);
+      CRITICAL(MSG_MIRROR_SUBSCRIBEFAILED_SS, mirror_name.c_str(), "sge_gdi2_evc_setup() failed");
+      ocs::uti::ScopedMutex mirror_lock(mutex_name.c_str(), &mutex);
+      start_failed = true;
    }
 
    // do not exit even if event client shutdown event is received. We want the thread only to terminate in the
@@ -374,6 +414,22 @@ ocs::MirrorDataStore::main([[maybe_unused]] void *arg) {
    // the thread shall only terminate in pthread_testcancel() to ensure that proper cleanup is done
    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, nullptr);
    pthread_setcanceltype(PTHREAD_CANCEL_DEFERRED, nullptr);
+
+   // A mirror that did not start neither commits nor registers: it only waits at the cancellation point for the
+   // shutdown of qmaster, which runs the same cleanup handlers as the main loop below (CS-3380).
+   while (!started) {
+      int execute = 0;
+      pthread_cleanup_push(thread_cleanup_monitor, static_cast<void *>(&monitor));
+      pthread_cleanup_push(thread_cleanup_data_store, static_cast<void *>(this));
+      pthread_cleanup_push(thread_cleanup_event_client, static_cast<void *>(this));
+      pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, nullptr);
+      pthread_testcancel();
+      pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, nullptr);
+      pthread_cleanup_pop(execute); // event client registration
+      pthread_cleanup_pop(execute); // data store that was filled by this mirror
+      pthread_cleanup_pop(execute); // monitor
+      sge_usleep(50000);
+   }
 
    volatile bool do_qmaster_shutdown = false;
    while (true) {

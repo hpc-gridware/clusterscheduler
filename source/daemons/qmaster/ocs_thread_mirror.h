@@ -30,6 +30,6 @@ namespace ocs {
    void
    event_mirror_terminate();
 
-   void
+   bool
    event_mirror_block_till_initial_events_handled();
 }

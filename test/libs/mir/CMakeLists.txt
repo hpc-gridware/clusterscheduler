@@ -47,8 +47,16 @@ target_include_directories(test_mir_priority_events PRIVATE "./")
 target_link_libraries(test_mir_priority_events PRIVATE mir evc gdi sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_mir_priority_events COMMAND test_mir_priority_events)
 
+# CS-3380: a subscription that cannot be made is reported, a mirror data store whose subscription fails does not
+# get ready; it needs no cluster
+add_executable(test_mir_subscribe_error test_mir_subscribe_error.cc ../../../source/common/sig_handlers.cc)
+target_include_directories(test_mir_subscribe_error PRIVATE "./")
+target_link_libraries(test_mir_subscribe_error PRIVATE mir evc gdi sgeobj tom comm commlists uti ${SGE_LIBS})
+add_test(NAME test_mir_subscribe_error COMMAND test_mir_subscribe_error)
+
 if (INSTALL_SGE_TEST)
    install(TARGETS test_mir_basic DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_mir_cleanup_lock DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_mir_priority_events DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_mir_subscribe_error DESTINATION testbin/${SGE_ARCH})
 endif ()

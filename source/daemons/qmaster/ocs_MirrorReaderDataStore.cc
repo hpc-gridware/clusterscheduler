@@ -30,10 +30,15 @@
 
 #include <sge_tq.h>
 
-void ocs::MirrorReaderDataStore::subscribe_events() {
-   sge_mirror_subscribe(evc, SGE_TYPE_ALL, nullptr, nullptr, nullptr, nullptr, nullptr);
+/**
+ * @brief Subscribe all object types, the reader threads may be asked for any of them
+ * @return true on success, false if the subscription failed (CS-3380)
+ */
+bool ocs::MirrorReaderDataStore::subscribe_events() {
+   const bool ret = sge_mirror_subscribe(evc, SGE_TYPE_ALL, nullptr, nullptr, nullptr, nullptr, nullptr) == SGE_EM_OK;
    evc->ec_set_flush(evc, sgeE_ALL_EVENTS, true, 0);
    evc->ec_set_edtime(evc, 1);
+   return ret;
 }
 
 void ocs::MirrorReaderDataStore::update_sessions_and_move_requests(const uint64_t unique_id){

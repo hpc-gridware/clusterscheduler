@@ -604,11 +604,7 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
 
          auto new_where = is_pattern ? ocs::tom::field<AR_owner>().like(user_name)
                                      : ocs::tom::field<AR_owner>() == user_name;
-         if (!ar_where) {
-            ar_where = std::move(new_where);
-         } else {
-            ar_where = std::move(ar_where) || std::move(new_where);
-         }
+         ar_where |= std::move(new_where);
       }
    } else if (id_str != nullptr && !isdigit(id_str[0])) {
       /* CS-2863: no user list and a selection by name - plain or wildcard - selects only the
@@ -619,11 +615,7 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
        * and the permission check below decides whether the caller may have it. A manager who
        * wants the ARs of all users asks for them with -u '*'. */
       auto new_where = ocs::tom::field<AR_owner>() == packet->user;
-      if (!ar_where) {
-         ar_where = std::move(new_where);
-      } else {
-         ar_where = std::move(ar_where) || std::move(new_where);
-      }
+      ar_where |= std::move(new_where);
    }
 
    if (id_str != nullptr && (strcmp(id_str, "0") != 0)) {
@@ -653,11 +645,7 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
          }
       }
 
-      if (!ar_where) {
-         ar_where = std::move(new_where);
-      } else {
-         ar_where = std::move(ar_where) && std::move(new_where);
-      }
+      ar_where &= std::move(new_where);
    } else {
       id_str = nullptr;
    }

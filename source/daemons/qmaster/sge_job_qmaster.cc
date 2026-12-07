@@ -949,11 +949,7 @@ job_list_filter(const ocs::tom::ConstList<ocs::tom::ST> user_list, const char *j
          const char *user_name = user.get<ST_name>();
          auto new_where = ocs::is_pattern(user_name) ? ocs::tom::field<JB_owner>().like(user_name)
                                                      : ocs::tom::field<JB_owner>() == user_name;
-         if (!job_filter) {
-            job_filter = std::move(new_where);
-         } else {
-            job_filter = std::move(job_filter) || std::move(new_where);
-         }
+         job_filter |= std::move(new_where);
       }
    }
 
@@ -962,11 +958,7 @@ job_list_filter(const ocs::tom::ConstList<ocs::tom::ST> user_list, const char *j
       auto new_where = isdigit(jobid[0])
                        ? ocs::tom::field<JB_job_number>() == static_cast<uint32_t>(atol(jobid))
                        : ocs::tom::field<JB_job_name>().like(jobid);
-      if (!job_filter) {
-         job_filter = std::move(new_where);
-      } else {
-         job_filter = std::move(job_filter) && std::move(new_where);
-      }
+      job_filter &= std::move(new_where);
    }
 
    DRETURN(job_filter);

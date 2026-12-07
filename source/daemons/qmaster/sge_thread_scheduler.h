@@ -50,6 +50,8 @@ struct master_scheduler_class_t {
    bool is_running;        ///< is the scheduler thread running
    int thread_id;          ///< next thread id to be used when scheduler is restarted
    bool use_bootstrap;     ///< use bootstrap info to identify if scheduler should be started (true) or ignore that information (false)
+   bool has_ended_thread = false; ///< a scheduler thread ended itself and still has to be joined (CS-3380)
+   pthread_t ended_thread{};      ///< the thread that ended itself, valid if has_ended_thread
 };
 
 void

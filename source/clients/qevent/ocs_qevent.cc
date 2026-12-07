@@ -76,6 +76,7 @@
 #include "tom/ocs_Select.h"
 
 #include "mir/sge_mirror.h"
+#include "mir/msg_mirlib.h"
 
 #include "gdi/ocs_gdi_ClientBase.h"
 
@@ -100,6 +101,7 @@ static void qevent_show_usage();
 static void qevent_testsuite_mode(sge_evc_class_t *&evc);
 static void qevent_subscribe_mode(sge_evc_class_t *&evc);
 static void qevent_monitor_all_mode(sge_evc_class_t *&evc);
+static void ocs_qevent_check_subscribe(sge_mirror_error ret, sge_evc_class_t *&evc);
 static const char* qevent_get_event_name(int event);
 static void ocs_qevent_mirror_shutdown(sge_evc_class_t *&evc);
 static void qevent_trigger_scripts(int qevent_event, qevent_options *option_struct,
@@ -629,8 +631,8 @@ int main(int argc, char *argv[]) {
                                                    JB_ja_template>();
 
                   /* register for job events */
-                  sge_mirror_subscribe(evc, SGE_TYPE_JOB, analyze_jatask_event, nullptr, nullptr, nullptr,
-                                       what.get());
+                  ocs_qevent_check_subscribe(sge_mirror_subscribe(evc, SGE_TYPE_JOB, analyze_jatask_event, nullptr,
+                                                                  nullptr, nullptr, what.get()), evc);
                   evc->ec_set_flush(evc, sgeE_JOB_DEL,true, 1);
 
                   /* the mirror interface registers more events, than we need,
@@ -651,8 +653,8 @@ int main(int argc, char *argv[]) {
                   /* build mask for the job structure to contain only the needed elements */
                   const auto what = ocs::tom::what<JAT_status>();
                   /* register for JAT events */
-                  sge_mirror_subscribe(evc, SGE_TYPE_JATASK, analyze_jatask_event, nullptr, nullptr, nullptr,
-                                       what.get());
+                  ocs_qevent_check_subscribe(sge_mirror_subscribe(evc, SGE_TYPE_JATASK, analyze_jatask_event,
+                                                                  nullptr, nullptr, nullptr, what.get()), evc);
                   evc->ec_set_flush(evc, sgeE_JATASK_DEL,true, 1);
 
                   /* the mirror interface registers more events, than we need,
@@ -716,6 +718,23 @@ static void ocs_qevent_mirror_shutdown(sge_evc_class_t *&evc) {
 }
 
 /**
+ * @brief End qevent with exit status 1 if a subscription failed
+ *
+ * Without the subscription qevent would wait for events that never come (CS-3380). sge_mirror_subscribe() logged
+ * the cause already.
+ *
+ * @param ret the result of sge_mirror_subscribe()
+ * @param evc the event client; shut down before the exit
+ */
+static void ocs_qevent_check_subscribe(const sge_mirror_error ret, sge_evc_class_t *&evc) {
+   if (ret != SGE_EM_OK) {
+      CRITICAL(MSG_MIRROR_SUBSCRIBEFAILED_SS, "qevent", sge_mirror_strerror(ret));
+      ocs_qevent_mirror_shutdown(evc);
+      sge_exit(1);
+   }
+}
+
+/**
  * @brief `-testsuite` mode: print job and task events and the event client state
  *
  * @param evc the event client; destroyed and nullptr on return
@@ -736,7 +755,8 @@ static void qevent_testsuite_mode(sge_evc_class_t *&evc) {
    sge_mirror_initialize(evc, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 
 #ifdef QEVENT_SHOW_ALL
-   sge_mirror_subscribe(evc, SGE_TYPE_ALL, print_event, nullptr, nullptr, nullptr, nullptr);
+   ocs_qevent_check_subscribe(sge_mirror_subscribe(evc, SGE_TYPE_ALL, print_event, nullptr, nullptr, nullptr,
+                                                   nullptr), evc);
 #else /* QEVENT_SHOW_ALL */
    {
       // CS-3031: all range lists that job_is_enrolled() reads, the mirror
@@ -744,10 +764,12 @@ static void qevent_testsuite_mode(sge_evc_class_t *&evc) {
       const auto job_what = ocs::tom::what<JB_job_number, JB_host, JB_category, JB_project, JB_ja_tasks,
                                            JB_ja_structure, JB_ja_n_h_ids, JB_ja_u_h_ids, JB_ja_s_h_ids,
                                            JB_ja_o_h_ids, JB_ja_a_h_ids, JB_ja_template>();
-      sge_mirror_subscribe(evc, SGE_TYPE_JOB, print_jatask_event, nullptr, nullptr, nullptr, job_what.get());
+      ocs_qevent_check_subscribe(sge_mirror_subscribe(evc, SGE_TYPE_JOB, print_jatask_event, nullptr, nullptr, nullptr,
+                                                      job_what.get()), evc);
 
       const auto jat_what = ocs::tom::what<JAT_status, JAT_task_number>();
-      sge_mirror_subscribe(evc, SGE_TYPE_JATASK, print_jatask_event, nullptr, nullptr, nullptr, jat_what.get());
+      ocs_qevent_check_subscribe(sge_mirror_subscribe(evc, SGE_TYPE_JATASK, print_jatask_event, nullptr, nullptr,
+                                                      nullptr, jat_what.get()), evc);
    }
 
    // There are some JOB events we are not interested in.
@@ -807,16 +829,22 @@ static void qevent_subscribe_mode(sge_evc_class_t *&evc) {
    int event_type = SGE_TYPE_FIRST;
 
    sge_mirror_initialize(evc, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
-   sge_mirror_subscribe(evc, SGE_TYPE_SHUTDOWN, print_event, nullptr, nullptr, nullptr, nullptr);
+   ocs_qevent_check_subscribe(sge_mirror_subscribe(evc, SGE_TYPE_SHUTDOWN, print_event, nullptr, nullptr, nullptr,
+                                                   nullptr), evc);
 
    while(!shut_me_down) {
       sge_mirror_error error = sge_mirror_process_events(evc);
       // a shutdown event deregistered the event client, do not subscribe again
       if (!shut_me_down) {
-         if (event_type < SGE_TYPE_NONE) {
+         // the last type subscribed is SGE_TYPE_ALL; SGE_TYPE_NONE is no type and was refused (CS-3380)
+         if (event_type < SGE_TYPE_ALL) {
             event_type++;
             printf("Subscribe event_type: %d\n", event_type);
             error = sge_mirror_subscribe(evc, (sge_object_type)event_type, print_event, nullptr, nullptr, nullptr, nullptr);
+            // a type without events (job scripts, submit users, procedures) cannot be subscribed, it is skipped
+            if (error != SGE_EM_NOT_INITIALIZED) {
+               ocs_qevent_check_subscribe(error, evc);
+            }
          } else {
             event_type = SGE_TYPE_FIRST;
             printf("Unsubscribe all event_types\n");
@@ -852,7 +880,8 @@ static void qevent_monitor_all_mode(sge_evc_class_t *&evc) {
    DENTER(TOP_LAYER);
 
    sge_mirror_initialize(evc, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
-   sge_mirror_subscribe(evc, SGE_TYPE_ALL, print_event, nullptr, nullptr, nullptr, nullptr);
+   ocs_qevent_check_subscribe(sge_mirror_subscribe(evc, SGE_TYPE_ALL, print_event, nullptr, nullptr, nullptr,
+                                                   nullptr), evc);
 
    // Deliver events quickly and flush PROJECT_MOD immediately, so that an
    // observer (e.g. the testsuite) sees them within a scheduler interval

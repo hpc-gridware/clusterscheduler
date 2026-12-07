@@ -61,6 +61,7 @@ namespace ocs {
       ocs::tom::ListPtr<ocs::tom::ET> new_events;  ///< new events that need to get processed
       sge_locktype_t lock_type;                    ///< lock type used to secure the DS
       volatile bool did_handle_initial_events;     ///< true if the initial events have been handled and other threads can access the DS
+      bool start_failed = false;                   ///< true if the mirror failed to start, it never gets ready
       bool do_try_lock;                            ///< true if we should try to get the lock without waiting
 
       void lock_for_cleanup();
@@ -72,21 +73,26 @@ namespace ocs {
       pthread_t thread{};                          ///< pthread that handles the mirroring
       sge_evc_class_t *evc = nullptr;              ///< event client that is used to subscribe to events
 
+      bool start_subscriptions(const char *mirror_name);
+
    public:
       explicit MirrorDataStore(ocs::DataStore::Id data_store_id, sge_locktype_t lock_type);
       virtual ~MirrorDataStore();
 
       virtual ocs::tom::ListPtr<ocs::tom::ET> wait_for_event();
       virtual void wakeup();
-      virtual void block_till_initial_events_handled();
+      virtual bool block_till_initial_events_handled();
 
       [[noreturn]] virtual void *main([[maybe_unused]] void *arg);
       /// Establish this thread's connection to qmaster
       virtual void init_connection() = 0;
       /// Set up the event mirror for this data store
       virtual void init_event_mirror() = 0;
-      /// Subscribe the object types this data store needs
-      virtual void subscribe_events() = 0;
+      /**
+       * @brief Subscribe the object types this data store needs
+       * @return true on success, false if a subscription failed; the mirror thread is not started then (CS-3380)
+       */
+      virtual bool subscribe_events() = 0;
       /**
        * @brief Release the requests that were waiting for this snapshot to catch up
        *

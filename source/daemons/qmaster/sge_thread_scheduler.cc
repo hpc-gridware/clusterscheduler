@@ -61,6 +61,7 @@
 #include "uti/sge_time.h"
 
 #include "evm/sge_event_master.h"
+#include "mir/msg_mirlib.h"
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/sge_answer.h"
@@ -133,6 +134,22 @@ master_scheduler_class_t Master_Scheduler = {
         0,
         true
 };
+
+/**
+ * @brief Join a scheduler thread that ended itself
+ *
+ * A scheduler thread that could not subscribe its events ends without sge_scheduler_terminate() (CS-3380); it is
+ * joined here, before the next one starts or on the next terminate, so that its resources are released.
+ *
+ * @note MT-NOTE: the caller holds Master_Scheduler.mutex; the ended thread does not take it any more
+ */
+static void
+ocs_scheduler_join_ended_thread() {
+   if (Master_Scheduler.has_ended_thread) {
+      pthread_join(Master_Scheduler.ended_thread, nullptr);
+      Master_Scheduler.has_ended_thread = false;
+   }
+}
 
 
 static void
@@ -363,6 +380,7 @@ sge_scheduler_initialize(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    }
 
    ocs::uti::ScopedMutex guard("master scheduler struct", &(Master_Scheduler.mutex));
+   ocs_scheduler_join_ended_thread();
 
    if (!Master_Scheduler.is_running) {
       bool start_thread = true;
@@ -426,14 +444,15 @@ sge_scheduler_initialize(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
  * pthread cancellation point is passed.
  * 'Master_Scheduler' is accessed by this function.
  *
- * @param arg cleanup handler argument, unused
+ * @param arg nullptr as cleanup handler at the cancellation point; non-null if the thread ends itself without
+ *            sge_scheduler_terminate(), it is then joined later by ocs_scheduler_join_ended_thread() (CS-3380)
  *
  * @note MT-NOTE: sge_scheduler_cleanup_thread() is MT safe
  *
  * @see #sge_scheduler_initialize, #sge_scheduler_cleanup_thread, #sge_scheduler_terminate, #sge_scheduler_main
  */
 void
-sge_scheduler_cleanup_thread([[maybe_unused]] void *arg) {
+sge_scheduler_cleanup_thread(void *arg) {
    DENTER(TOP_LAYER);
 
    ocs::uti::ScopedMutex guard("master scheduler struct", &(Master_Scheduler.mutex));
@@ -463,6 +482,10 @@ sge_scheduler_cleanup_thread([[maybe_unused]] void *arg) {
        * now a new scheduler can start
        */
       Master_Scheduler.is_running = false;
+      if (arg != nullptr) {
+         Master_Scheduler.ended_thread = pthread_self();
+         Master_Scheduler.has_ended_thread = true;
+      }
    }
 
    guard.unlock();
@@ -488,6 +511,7 @@ sge_scheduler_terminate(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
 
    ocs::uti::ScopedMutex guard("master scheduler struct", &(Master_Scheduler.mutex));
+   ocs_scheduler_join_ended_thread();
 
    if (Master_Scheduler.is_running) {
       cl_thread_settings_t *thread = cl_thread_list_get_first_thread(Main_Control.scheduler_thread_pool);
@@ -715,7 +739,17 @@ sge_scheduler_main(void *arg) {
     * subscribe necessary data
     */
    ensure_valid_what_and_where(&where_what);
-   subscribe_scheduler(evc, &where_what);
+   if (!subscribe_scheduler(evc, &where_what)) {
+      // without its events the scheduler would schedule from an incomplete mirror: it is not started (CS-3380).
+      // The cleanup handlers of the cancellation point run here, in the same order; a later -at can start it again.
+      CRITICAL(MSG_MIRROR_SUBSCRIBEFAILED_SS, thread_name, "subscribe_scheduler() failed");
+      sge_scheduler_cleanup_where_what(&where_what);
+      sge_scheduler_cleanup_event_client(&evc);
+      sge_scheduler_cleanup_monitor(&monitor);
+      // non-null: the thread ends itself, the next sge_scheduler_initialize() or terminate joins it
+      sge_scheduler_cleanup_thread(&Master_Scheduler);
+      pthread_exit(nullptr);
+   }
    DPRINTF("subscribed necessary data from event master\n");
 
    // the start of the last scheduling run, for the runs without events (CS-3393)

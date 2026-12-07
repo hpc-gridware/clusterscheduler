@@ -355,14 +355,17 @@ int main(int argc, char *argv[]) {
 
    sge_worker_initialize();
 
-   // before we start reader and listener, we wait for the mirror threads to be ready
-   ocs::event_mirror_block_till_initial_events_handled();
+   // before we start reader and listener, we wait for the mirror threads to be ready; a mirror thread that
+   // could not subscribe its events logged it, qmaster does not start then and shuts down again (CS-3380)
+   if (ocs::event_mirror_block_till_initial_events_handled()) {
+      sge_reader_initialize();
+      sge_listener_initialize();
+      sge_scheduler_initialize(nullptr);
 
-   sge_reader_initialize();
-   sge_listener_initialize();
-   sge_scheduler_initialize(nullptr);
-
-   INFO("qmaster startup took %f seconds", sge_gmt64_to_gmt32_double(sge_get_gmt64() - start_time));
+      INFO("qmaster startup took %f seconds", sge_gmt64_to_gmt32_double(sge_get_gmt64() - start_time));
+   } else {
+      sge_qmaster_shutdown_via_signal_thread(1);
+   }
 
    /*
     * Block till signal from signal thread arrives us

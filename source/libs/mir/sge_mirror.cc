@@ -544,7 +544,8 @@ sge_mirror_error sge_mirror_shutdown(sge_evc_class_t **evc) {
  * @param what field selection limiting what is mirrored of each element
  *
  * @return SGE_EM_OK or an error code; SGE_EM_BAD_ARG also if @p where or @p what cannot be packed or set, the
- *         type is not subscribed then (CS-3373). With SGE_TYPE_ALL the result of the single types is not returned.
+ *         type is not subscribed then (CS-3373). With SGE_TYPE_ALL every type that has events is subscribed and
+ *         the first error of a single type is returned (CS-3380).
  *
  * @see #sge_mirror_unsubscribe
  */
@@ -564,8 +565,13 @@ sge_mirror_error sge_mirror_subscribe(sge_evc_class_t *evc, sge_object_type type
       int i;
       
       for (i = (int)SGE_TYPE_FIRST; i < (int)SGE_TYPE_ALL; i++) {
-         sge_mirror_subscribe_internal(evc, (sge_object_type) i, callback_before, callback_after, client_data,
-                                       nullptr, nullptr);
+         const sge_mirror_error type_ret = sge_mirror_subscribe_internal(evc, (sge_object_type) i, callback_before,
+                                                                         callback_after, client_data, nullptr,
+                                                                         nullptr);
+         // SGE_EM_NOT_INITIALIZED: a type that has no events (job scripts, submit users, procedures) is skipped
+         if (ret == SGE_EM_OK && type_ret != SGE_EM_NOT_INITIALIZED) {
+            ret = type_ret;
+         }
       }
    } else {
       ret = sge_mirror_subscribe_internal(evc, type, callback_before, callback_after, client_data, where, what);
