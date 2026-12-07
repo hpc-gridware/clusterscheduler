@@ -48,7 +48,7 @@
 #define RSMAP_CHARACTERISTICS_OPEN         '['   ///< Opens the characteristics block
 #define RSMAP_CHARACTERISTICS_CLOSE        ']'   ///< Closes the characteristics block
 #define RSMAP_CHARACTERISTIC_SEPARATOR     ','   ///< Between two characteristics
-#define RSMAP_CHARACTERISTIC_SEPARATOR_STR ","   ///< The same separator, as a string, for `strtok`-style use
+#define RSMAP_CHARACTERISTIC_SEPARATOR_STR ","   ///< The same separator, as a delimiter string for ocs::uti::Tokens
 /** @} */
 
 bool read_CE_stringval_host(ocs::tom::Element<ocs::tom::CE> centry, const char *buf,

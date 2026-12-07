@@ -43,6 +43,7 @@
 #include <tuple>
 #include <utility>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -1039,20 +1040,24 @@ static bool read_CF_value(const ocs::tom::Element<ocs::tom::CF> cf, const char *
    // the rest of the line entries end at a newline only, every other one at blanks and tabs as well
    const bool rest_of_line = ocs_conf_is_rest_of_line(name);
 
-   // sge_strtok_r() works on its own copy of the text
-   const char *buffer = buf != nullptr ? buf : "";
-   struct saved_vars_s *context = nullptr;
-   char *value = sge_strtok_r(buffer, rest_of_line ? "\n" : " \t\n", &context);
-   std::string normalized;
-   if (value != nullptr && rest_of_line) {
-      // CS-3252: a tab separates like a blank; a value of white space only is no value
-      normalized = ocs_conf_normalize_rest_of_line(value);
-      value = normalized.empty() ? nullptr : normalized.data();
+   ocs::uti::Tokenizer tok{buf, rest_of_line ? "\n" : " \t\n"};
+   const auto token = tok.next();
+   // the value is a copy, it is stored in CF_value below
+   std::string value_buffer;
+   const char *value = nullptr;
+   if (token) {
+      if (rest_of_line) {
+         // CS-3252: a tab separates like a blank; a value of white space only is no value
+         value_buffer = ocs_conf_normalize_rest_of_line(*token);
+      } else {
+         value_buffer.assign(*token);
+      }
+      value = value_buffer.empty() ? nullptr : value_buffer.c_str();
    }
 
    bool ret = true;
    if (value == nullptr) {
-      // an empty value gives no token; sge_strtok_r() splits at white space, so a token has no blank (CS-3165)
+      // an empty value gives no token; the tokenizer splits at white space, so a token has no blank (CS-3165)
       snprintf(message, sizeof(message), MSG_CONFIG_CONF_NOVALUEFORCONFIGATTRIB_S, name);
       ret = ocs_cf_refuse_value(alp, message);
    } else if (!strcmp(name, "gid_range") && strcasecmp(value, NONE_STR) != 0) {
@@ -1082,7 +1087,7 @@ static bool read_CF_value(const ocs::tom::Element<ocs::tom::CF> cf, const char *
    // gid_range and admin_user ignored further words before; every other entry but the rest of the line ones
    // allows only one value
    if (ret && !rest_of_line && strcmp(name, "gid_range") != 0 && strcmp(name, "admin_user") != 0 &&
-       sge_strtok_r(nullptr, " \t\n", &context) != nullptr) {
+       tok.next(" \t\n").has_value()) {
       snprintf(message, sizeof(message), MSG_CONFIG_CONF_ONLYSINGLEVALUEFORCONFIGATTRIB_S, name);
       ret = ocs_cf_refuse_value(alp, message);
    }
@@ -1091,7 +1096,6 @@ static bool read_CF_value(const ocs::tom::Element<ocs::tom::CF> cf, const char *
       cf.set<CF_value>(value);
    }
 
-   sge_free_saved_vars(context);
    DRETURN(ret);
 }
 

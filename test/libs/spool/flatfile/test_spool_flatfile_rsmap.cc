@@ -88,8 +88,7 @@ static ocs::tom::ElementPtr<ocs::tom::CE> make_rsmap_ce(const char *name) {
 /**
  * @brief Read a resource map value into a complex entry
  *
- * read_CE_stringval_host expects a mutable buffer (sge_strtok_r modifies it),
- * so hand it a copy.
+ * read_CE_stringval_host() is handed a copy of the input.
  *
  * @param ce the complex entry to fill
  * @param input the value

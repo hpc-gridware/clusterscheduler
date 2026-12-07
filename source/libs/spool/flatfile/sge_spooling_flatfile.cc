@@ -45,6 +45,7 @@
 
 #include "tom/ocs_Types.h"
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_Bootstrap.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_io.h"
@@ -140,20 +141,18 @@ spool_classic_create_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
                               ANSWER_QUALITY_ERROR,
                               MSG_SPOOL_INCORRECTSPOOLDIRPATH);
    } else {
-      char *first_token, *second_token, *spool_dir;
-      struct saved_vars_s *strtok_context = nullptr;
-
       /* The classic spooling parameter is the absolute path of the spool
        * directory. The legacy form "<common_dir>;<spool_dir>", where the
        * configuration was spooled into a separate common directory, is no longer
        * supported: configuration now lives in the spool directory, so a
        * bootstrap file still carrying the two-argument form must be migrated and
        * is rejected here rather than silently ignoring the common directory. */
-      first_token  = sge_strtok_r(args, ";", &strtok_context);
-      second_token = sge_strtok_r(nullptr, ";", &strtok_context);
-      spool_dir = first_token;
+      ocs::uti::Tokenizer tok{args, ";"};
+      const std::optional<std::string> first_token = tok.next_string();
+      const bool has_second_token = tok.next().has_value();
+      const char *const spool_dir = first_token ? first_token->c_str() : nullptr;
 
-      if (second_token != nullptr) {
+      if (has_second_token) {
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN,
                                  ANSWER_QUALITY_ERROR,
                                  MSG_SPOOL_LEGACYCLASSICPARAMS);
@@ -290,7 +289,6 @@ spool_classic_create_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
           * file at the spool dir root. They no longer use the common
           * directory. */
       }
-      sge_free_saved_vars(strtok_context);
    }
 
    DRETURN(context.release());

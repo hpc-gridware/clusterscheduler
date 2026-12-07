@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_dstring.h"
@@ -797,13 +798,9 @@ spool_json_write_config_value_list(rapidjson::PrettyWriter<rapidjson::StringBuff
                                    const char *s) {
    writer.StartArray();
    if (s != nullptr && *s != '\0' && sge_strnullcasecmp(s, NONE_STR) != 0) {
-      // sge_strtok_r() works on its own copy of the text
-      struct saved_vars_s *ctx = nullptr;
-      for (const char *tok = sge_strtok_r(s, " \t,", &ctx); tok != nullptr;
-           tok = sge_strtok_r(nullptr, " \t,", &ctx)) {
-         writer.String(tok);
+      for (const std::string_view tok : ocs::uti::Tokens(s, " \t,")) {
+         writer.String(tok.data(), static_cast<rapidjson::SizeType>(tok.size()));
       }
-      sge_free_saved_vars(ctx);
    }
    writer.EndArray();
 }
@@ -822,25 +819,24 @@ spool_json_write_config_namevalue_list(rapidjson::PrettyWriter<rapidjson::String
                                        const char *s) {
    writer.StartArray();
    if (s != nullptr && *s != '\0' && sge_strnullcasecmp(s, NONE_STR) != 0) {
-      // sge_strtok_r() works on its own copy of the text
-      struct saved_vars_s *ctx = nullptr;
-      for (const char *tok = sge_strtok_r(s, ", ", &ctx); tok != nullptr;
-           tok = sge_strtok_r(nullptr, ", ", &ctx)) {
-         const char *eq = strchr(tok, '=');
+      // the value is written as a C string
+      std::string value;
+      for (const std::string_view tok : ocs::uti::Tokens(s, ", ")) {
+         const size_t eq = tok.find('=');
          writer.StartObject();
          writer.Key("name");
-         if (eq != nullptr) {
-            writer.String(tok, static_cast<rapidjson::SizeType>(eq - tok));
+         if (eq != std::string_view::npos) {
+            writer.String(tok.data(), static_cast<rapidjson::SizeType>(eq));
             writer.Key("value");
-            spool_json_write_config_value(writer, eq + 1, ocs::CEntry::Type::NONE);
+            value.assign(tok.substr(eq + 1));
+            spool_json_write_config_value(writer, value.c_str(), ocs::CEntry::Type::NONE);
          } else {
-            writer.String(tok);
+            writer.String(tok.data(), static_cast<rapidjson::SizeType>(tok.size()));
             writer.Key("value");
             writer.String("");
          }
          writer.EndObject();
       }
-      sge_free_saved_vars(ctx);
    }
    writer.EndArray();
 }
@@ -868,29 +864,25 @@ spool_json_write_perm_list(rapidjson::PrettyWriter<rapidjson::StringBuffer> &wri
                            const char *s) {
    writer.StartArray();
    if (s != nullptr && *s != '\0' && sge_strnullcasecmp(s, NONE_STR) != 0) {
-      // sge_strtok_r() works on its own copy of the text
-      struct saved_vars_s *ctx = nullptr;
-      for (const char *rule = sge_strtok_r(s, ",", &ctx); rule != nullptr;
-           rule = sge_strtok_r(nullptr, ",", &ctx)) {
+      for (const std::string_view rule : ocs::uti::Tokens(s, ",")) {
          writer.StartObject();
-         const char *p = rule;
+         std::string_view p = rule;
          /* first five fields are split on the next colon; the sixth is the remainder */
          for (int i = 0; i < 5; i++) {
-            const char *colon = strchr(p, ':');
+            const size_t colon = p.find(':');
             writer.Key(perm_rule_fields[i]);
-            if (colon != nullptr) {
-               writer.String(p, static_cast<rapidjson::SizeType>(colon - p));
-               p = colon + 1;
+            if (colon != std::string_view::npos) {
+               writer.String(p.data(), static_cast<rapidjson::SizeType>(colon));
+               p.remove_prefix(colon + 1);
             } else {
-               writer.String(p);
+               writer.String(p.data(), static_cast<rapidjson::SizeType>(p.size()));
                p = "";   /* malformed (fewer than 6 fields): remaining fields empty */
             }
          }
          writer.Key(perm_rule_fields[5]);
-         writer.String(p);
+         writer.String(p.data(), static_cast<rapidjson::SizeType>(p.size()));
          writer.EndObject();
       }
-      sge_free_saved_vars(ctx);
    }
    writer.EndArray();
 }

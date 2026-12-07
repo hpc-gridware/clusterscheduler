@@ -40,8 +40,11 @@
 #include <cstring>
 #include <unistd.h>
 #include <cerrno>
+#include <charconv>
+#include <tuple>
 #include <utility>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_rmon_macros.h"
@@ -878,11 +881,9 @@ int job_list_read_from_disk(ocs::tom::ListData **job_list, const char *list_name
          snprintf(third_dir, sizeof(third_dir), SFN "/" SFN, second_dir, second_entry_string);
          const auto third_direnties = ocs_get_dirents(third_dir);
          for (const ocs::tom::ConstElement<ocs::tom::ST> third_direntry : *third_direnties) {
-            char *lasts = nullptr;
             char job_dir[SGE_PATH_MAX] = "";
             char fourth_dir[SGE_PATH_MAX] = "";
             char job_id_string[SGE_PATH_MAX] = "";
-            char *ja_task_id_string;
             uint32_t job_id, ja_task_id;
             int all_finished;
 
@@ -891,12 +892,15 @@ int job_list_read_from_disk(ocs::tom::ListData **job_list, const char *list_name
             snprintf(job_id_string, sizeof(job_id_string), SFN SFN SFN, first_direntry.get<ST_name>(),
                      second_direntry.get<ST_name>(), third_direntry.get<ST_name>());
             job_id = (uint32_t) strtol(job_id_string, nullptr, 10);
-            strtok_r(job_id_string, ".", &lasts);
-            ja_task_id_string = strtok_r(nullptr, ".", &lasts);
-            if (ja_task_id_string) {
-               ja_task_id = (uint32_t) strtol(ja_task_id_string, nullptr, 10);
-            } else {
-               ja_task_id = 0;
+            // the array task id follows the job id after a '.'
+            ocs::uti::Tokenizer tok{job_id_string, "."};
+            std::ignore = tok.next();
+            ja_task_id = 0;
+            if (const auto ja_task_id_token = tok.next()) {
+               const char *const end = ja_task_id_token->data() + ja_task_id_token->size();
+               if (std::from_chars(ja_task_id_token->data(), end, ja_task_id).ec != std::errc{}) {
+                  ja_task_id = 0;
+               }
             }
             sge_get_file_path(job_dir, sizeof(job_dir), JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id, ja_task_id, nullptr);
 

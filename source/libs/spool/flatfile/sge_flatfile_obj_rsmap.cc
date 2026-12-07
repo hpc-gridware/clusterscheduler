@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -143,7 +144,7 @@ store_resl(const ocs::tom::Element<ocs::tom::CE> centry, const char *id, ocs::to
  * during validation. Tokens without a '[' are stored as-is with an empty
  * property list. Without DENTER, as the other helpers of the field reader.
  *
- * @param token             the raw id token grabbed from strtok, e.g.
+ * @param token             the raw id token cut out of the value, e.g.
  *                          "gpu0" or "gpu0[device=/dev/nvidia0,memory=80G]"
  * @param id_out            filled in with the id portion (before '[')
  * @param alpp              answer list for parse-error messages
@@ -191,16 +192,16 @@ parse_id_characteristics(const char *token, std::string &id_out, ocs::tom::ListP
    std::string chars_buf(bracket + 1, chars_len);
 
    ocs::tom::ListPtr<ocs::tom::CE> props;
-   struct saved_vars_s *ctx = nullptr;
-   for (char *ctok = sge_strtok_r(&chars_buf[0], RSMAP_CHARACTERISTIC_SEPARATOR_STR, &ctx);
-        ctok != nullptr;
-        ctok = sge_strtok_r(nullptr, RSMAP_CHARACTERISTIC_SEPARATOR_STR, &ctx)) {
+   // a characteristic is split at its '=' in place, therefore in a copy
+   std::string characteristic;
+   for (const std::string_view ctok_view : ocs::uti::Tokens(chars_buf, RSMAP_CHARACTERISTIC_SEPARATOR_STR)) {
+      characteristic.assign(ctok_view);
+      char *const ctok = characteristic.data();
       char *eq = strchr(ctok, '=');
       if (eq == nullptr) {
          answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
                                  MSG_RSMAP_CHARACTERISTIC_NO_EQ_SSS,
                                  rsmap_name, id_out.c_str(), ctok);
-         sge_free_saved_vars(ctx);
          return std::nullopt;
       }
       *eq = '\0';
@@ -214,7 +215,6 @@ parse_id_characteristics(const char *token, std::string &id_out, ocs::tom::ListP
       cep->set<CE_stringval>(value);
       props->push_back(std::move(cep));
    }
-   sge_free_saved_vars(ctx);
 
    return std::optional<ocs::tom::ListPtr<ocs::tom::CE>>(std::move(props));
 }
@@ -257,7 +257,7 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
     *         memory=80G])
     * The bracket-depth-aware preprocessing below preserves the useful spaces
     * between id-specs (outside brackets) and removes the line-continuation
-    * residue (inside brackets) before the strtok-based tokenizer runs.
+    * residue (inside brackets) before the value is cut into tokens.
     */
    const char *rsmap_name = centry.get<CE_name>();
    std::string cleaned;
@@ -280,17 +280,22 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
       }
    }
 
-   struct saved_vars_s *context = nullptr;
-   char *token;
-   if ((token = sge_strtok_r(&cleaned[0], " (", &context))) {
+   ocs::uti::Tokenizer tok{cleaned, " ("};
+   // the current token as a C string
+   std::string token_buffer;
+   if (const auto amount_token = tok.next()) {
       // first token is the amount
+      token_buffer.assign(*amount_token);
+      const char *token = token_buffer.c_str();
       centry.set<CE_stringval>(token);
       uint32_t amount = SGE_STRTOU_LONG32(token);
 
       // the following tokens are individual ids or ranges
-      if ((token = sge_strtok_r(nullptr, " )", &context)) != nullptr) {
+      if (auto id_token = tok.next(" )")) {
          uint32_t num_ids = 0;
          do {
+            token_buffer.assign(*id_token);
+            token = token_buffer.c_str();
             uint32_t range_start = 0;
             uint32_t range_end = 0;
             uint32_t range_step = 0;
@@ -345,7 +350,7 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
                }
                num_ids++;
             }
-         } while ((token = sge_strtok_r(nullptr, " )", &context)));
+         } while ((id_token = tok.next(" )")));
 
          // check if data is consistent
          if (ret == 1 && amount != num_ids) {
@@ -360,7 +365,6 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
       }
    }
 
-   sge_free_saved_vars(context);
    DRETURN(ret == 1);
 }
 

@@ -53,6 +53,7 @@
 #include <string>
 #include <utility>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/config_file.h"
 #include "uti/sge_dstring.h"
@@ -1055,13 +1056,12 @@ spool_berkeleydb_option_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
    info = (bdb_info)rule.get<SPR_clientdata>();
 
    if (info != nullptr && option != nullptr && strlen(option) != 0) {
-      struct saved_vars_s *context = nullptr;
-      const char *token;
+      std::string token;
       bool recover = false;
 
-      for (token = sge_strtok_r(option, delimiter, &context); token != nullptr;
-           token = sge_strtok_r(nullptr, delimiter, &context)) {
-         if (parse_bool_param(token, "RECOVER", &recover)) {
+      for (const std::string_view token_view : ocs::uti::Tokens(option, delimiter)) {
+         token.assign(token_view);
+         if (parse_bool_param(token.c_str(), "RECOVER", &recover)) {
             bdb_set_recover(info, recover);
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN,
                                     ANSWER_QUALITY_INFO,
@@ -1072,8 +1072,6 @@ spool_berkeleydb_option_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
             continue;
          }
       }
-
-      sge_free_saved_vars(context);
    }
 
    DRETURN(ret);

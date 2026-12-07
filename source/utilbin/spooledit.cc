@@ -42,6 +42,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
@@ -141,6 +142,12 @@ get_database_from_key(const char *key)
 }
 #endif
 
+/**
+ * @brief The field descriptor of the object type a database key names
+ *
+ * @param key the database key, `<type name>:<object key>`, may be nullptr
+ * @return the descriptor, nullptr if the key names no known object type
+ */
 static const ocs::tom::FieldDescr *
 get_descr_from_key(const char *key) {
    DENTER(TOP_LAYER);
@@ -148,18 +155,13 @@ get_descr_from_key(const char *key) {
    const ocs::tom::FieldDescr *descr = nullptr;
 
    if (key != nullptr) {
-      struct saved_vars_s *context = nullptr;
-      const char *type_name;
-
-      type_name = sge_strtok_r(key, ":", &context);
-      if (type_name != nullptr) {
-         sge_object_type type = object_name_get_type(type_name);
+      ocs::uti::Tokenizer tok{key, ":"};
+      if (const std::optional<std::string> type_name = tok.next_string()) {
+         sge_object_type type = object_name_get_type(type_name->c_str());
          if (type != SGE_TYPE_ALL) {
             descr = object_type_get_descr(type);
          }
       }
-
-      sge_free_saved_vars(context);
 
       if (descr == nullptr) {
          ERROR(MSG_DBSTAT_INVALIDKEY_S, key);
