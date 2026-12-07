@@ -47,7 +47,6 @@
 #include "comm/lists/cl_lists.h"
 #include "comm/lists/cl_parameter_list.h"
 #include "comm/lists/cl_raw_list_lock.h"
-#include "comm/lists/cl_string_list.h"
 
 #include "ocs_module_test.h"
 
@@ -240,14 +239,8 @@ namespace {
    test_cleanup_lock_fault() {
       printf("\n--- CLEANUP: list cleanups when the list cannot be locked ---\n");
 
+      // checks 1 and 2 covered the string list, which holds a std::mutex since CS-3262 step 8b
       cl_raw_list_t *list = nullptr;
-      char string[] = "entry";
-      if (cl_string_list_setup(&list, "string list") == CL_RETVAL_OK &&
-          cl_string_list_append_string(list, string, 1) == CL_RETVAL_OK) {
-         cleanup_with_lock_fault(1, "string list", list, cl_string_list_cleanup);
-      }
-
-      list = nullptr;
       if (cl_parameter_list_setup(&list, "parameter list") == CL_RETVAL_OK &&
           cl_parameter_list_append_parameter(list, "name", "value", 1) == CL_RETVAL_OK) {
          cleanup_with_lock_fault(3, "parameter list", list, cl_parameter_list_cleanup);
@@ -378,13 +371,13 @@ int main(int argc, char *argv[]) {
 
    const int ret = ocs::module_test::run(argc, argv, {
       {"CONTRACT-01", "list cleanups when the list cannot be locked (CS-3357)",
-       "the cleanups of the string, parameter, host alias, application error and fd list return the lock "
+       "the cleanups of the parameter, host alias, application error and fd list return the lock "
        "error and free nothing when their list cannot be locked",
        {"set up each list with one entry",
         "replace the list's mutex by an error-checking mutex the test thread holds and clean up",
         "give the list its mutex back and clean up again"},
        "the first cleanup returns CL_RETVAL_MUTEX_LOCK_ERROR and leaves list and entry; the second frees the list",
-       {}, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, test_cleanup_lock_fault},
+       {}, {3, 4, 5, 6, 7, 8, 9, 10}, test_cleanup_lock_fault},
       {"CONTRACT-02", "unlock_with_result() (CS-3357)",
        "cl::RawListLock::unlock_with_result() keeps CL_RETVAL_OK when unlocking fails and returns the unlock "
        "error for any other result",

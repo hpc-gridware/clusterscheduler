@@ -1412,6 +1412,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       CL_LOG(CL_LOG_ERROR, "can't setup debug client structure");
       sge_free(&local_hostname);
       cl_com_free_ssl_contexts(new_handle);
+      cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
       sge_free(&new_handle);
       handle_list_lock.unlock();
       if (commlib_error) {
@@ -1488,6 +1489,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    if (new_handle->max_open_connections < 32) {
       CL_LOG_INT(CL_LOG_ERROR, "too few file descriptors:", (int) new_handle->max_open_connections);
       cl_com_free_ssl_contexts(new_handle);
+      cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
       sge_free(&new_handle);
       sge_free(&local_hostname);
       handle_list_lock.unlock();
@@ -1534,6 +1536,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       sge_free(&(new_handle->connection_list_mutex));
       cl_com_free_handle_statistic(&(new_handle->statistic));
       cl_com_free_ssl_contexts(new_handle);
+      cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
       sge_free(&new_handle);
       sge_free(&local_hostname);
       handle_list_lock.unlock();
@@ -1556,6 +1559,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       }
       cl_com_free_handle_statistic(&(new_handle->statistic));
       cl_com_free_ssl_contexts(new_handle);
+      cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
       sge_free(&new_handle);
       sge_free(&local_hostname);
       handle_list_lock.unlock();
@@ -1579,6 +1583,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       }
       cl_com_free_handle_statistic(&(new_handle->statistic));
       cl_com_free_ssl_contexts(new_handle);
+      cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
       sge_free(&new_handle);
       sge_free(&local_hostname);
       handle_list_lock.unlock();
@@ -1605,6 +1610,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       }
       cl_com_free_handle_statistic(&(new_handle->statistic));
       cl_com_free_ssl_contexts(new_handle);
+      cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
       sge_free(&new_handle);
       sge_free(&local_hostname);
       handle_list_lock.unlock();
@@ -1630,6 +1636,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       }
       cl_com_free_handle_statistic(&(new_handle->statistic));
       cl_com_free_ssl_contexts(new_handle);
+      cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
       sge_free(&new_handle);
       sge_free(&local_hostname);
       handle_list_lock.unlock();
@@ -1657,6 +1664,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       }
       cl_com_free_handle_statistic(&(new_handle->statistic));
       cl_com_free_ssl_contexts(new_handle);
+      cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
       sge_free(&new_handle);
       sge_free(&local_hostname);
       handle_list_lock.unlock();
@@ -1667,33 +1675,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       return nullptr;
    }
 
-   if ((return_value = cl_string_list_setup(&(new_handle->allowed_host_list), "allowed host list")) != CL_RETVAL_OK) {
-      int mutex_ret_val;
-
-      cl_string_list_cleanup(&(new_handle->allowed_host_list));
-      cl_app_message_queue_cleanup(&(new_handle->send_message_queue));
-      cl_app_message_queue_cleanup(&(new_handle->received_message_queue));
-      cl_connection_list_cleanup(&(new_handle->connection_list));
-      cl_com_free_endpoint(&(new_handle->local));
-      mutex_ret_val = pthread_mutex_destroy(new_handle->connection_list_mutex);
-      if (mutex_ret_val != EBUSY) {
-         sge_free(&(new_handle->connection_list_mutex));
-      }
-      mutex_ret_val = pthread_mutex_destroy(new_handle->messages_ready_mutex);
-      if (mutex_ret_val != EBUSY) {
-         sge_free(&(new_handle->messages_ready_mutex));
-      }
-      cl_com_free_handle_statistic(&(new_handle->statistic));
-      cl_com_free_ssl_contexts(new_handle);
-      sge_free(&new_handle);
-      sge_free(&local_hostname);
-      handle_list_lock.unlock();
-      if (commlib_error) {
-         *commlib_error = return_value;
-      }
-      cl_commlib_push_application_error(CL_LOG_ERROR, return_value, nullptr);
-      return nullptr;
-   }
+   new_handle->allowed_host_list = new ocs::comm::StringList();
 
    /* local host name not needed anymore */
    sge_free(&local_hostname);
@@ -1708,7 +1690,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       if (return_value != CL_RETVAL_OK) {
          int mutex_ret_val;
          cl_com_close_connection(&new_con);
-         cl_string_list_cleanup(&(new_handle->allowed_host_list));
+         delete new_handle->allowed_host_list;
+         new_handle->allowed_host_list = nullptr;
          cl_app_message_queue_cleanup(&(new_handle->send_message_queue));
          cl_app_message_queue_cleanup(&(new_handle->received_message_queue));
          cl_connection_list_cleanup(&(new_handle->connection_list));
@@ -1723,6 +1706,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          }
          cl_com_free_handle_statistic(&(new_handle->statistic));
          cl_com_free_ssl_contexts(new_handle);
+         cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
          sge_free(&new_handle);
          handle_list_lock.unlock();
          if (commlib_error) {
@@ -1742,7 +1726,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          int mutex_ret_val;
          cl_com_connection_request_handler_cleanup(new_con);
          cl_com_close_connection(&new_con);
-         cl_string_list_cleanup(&(new_handle->allowed_host_list));
+         delete new_handle->allowed_host_list;
+         new_handle->allowed_host_list = nullptr;
          cl_app_message_queue_cleanup(&(new_handle->send_message_queue));
          cl_app_message_queue_cleanup(&(new_handle->received_message_queue));
          cl_connection_list_cleanup(&(new_handle->connection_list));
@@ -1908,7 +1893,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       cl_connection_list_cleanup(&(new_handle->connection_list));
       cl_app_message_queue_cleanup(&(new_handle->send_message_queue));
       cl_app_message_queue_cleanup(&(new_handle->received_message_queue));
-      cl_string_list_cleanup(&(new_handle->allowed_host_list));
+      delete new_handle->allowed_host_list;
+      new_handle->allowed_host_list = nullptr;
       cl_com_free_endpoint(&(new_handle->local));
       mutex_ret_val = pthread_mutex_destroy(new_handle->connection_list_mutex);
       if (mutex_ret_val != EBUSY) {
@@ -1920,6 +1906,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       }
       cl_com_free_handle_statistic(&(new_handle->statistic));
       cl_com_free_ssl_contexts(new_handle);
+      cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
       sge_free(&new_handle);
       handle_list_lock.unlock();
       if (commlib_error) {
@@ -2290,10 +2277,8 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
                      /* don't close STREAM connection when there are debug clients
                      and debug data list is not empty */
 
-                     // a debug list that cannot be locked counts as not empty: the connection stays open
-                     cl::RawListLock debug_list_lock(handle->debug_client_setup->dc_debug_list);
-                     if (debug_list_lock.ok() &&
-                         cl_raw_list_get_elem_count(handle->debug_client_setup->dc_debug_list) == 0) {
+                     if (handle->debug_client_setup->dc_debug_list != nullptr &&
+                         handle->debug_client_setup->dc_debug_list->empty()) {
                         elem->connection->connection_state = CL_CLOSING;
                         elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
@@ -2416,7 +2401,8 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       cl_connection_list_cleanup(&(handle->connection_list));
       cl_com_free_endpoint(&(handle->local));
 
-      cl_string_list_cleanup(&(handle->allowed_host_list));
+      delete handle->allowed_host_list;
+      handle->allowed_host_list = nullptr;
 
       if (handle->messages_ready_mutex != nullptr) {
          if (pthread_mutex_destroy(handle->messages_ready_mutex) != EBUSY) {
@@ -3161,19 +3147,20 @@ int cl_com_add_allowed_host(cl_com_handle_t *handle, char *hostname) {
       return retval;
    }
    sge_free(&resolved_name);
-   retval = cl_string_list_append_string(handle->allowed_host_list, hostname, 1);
-   if (retval != CL_RETVAL_OK) {
+   if (handle->allowed_host_list == nullptr) {
       CL_LOG_STR(CL_LOG_WARNING, "could not add host to allowed host list:", hostname);
-   } else {
-      CL_LOG_STR(CL_LOG_INFO, "added host to allowed host list:", hostname);
+      return CL_RETVAL_PARAMS;
    }
-   return retval;
+   handle->allowed_host_list->append(hostname);
+   CL_LOG_STR(CL_LOG_INFO, "added host to allowed host list:", hostname);
+   return CL_RETVAL_OK;
 }
 
 /** @brief Take a host off the whitelist
  * @param handle the handle
  * @param hostname the host
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_UNKNOWN_HOST_ERROR if the host is not in the list,
+ *         #CL_RETVAL_PARAMS for a missing argument or list
  */
 int cl_com_remove_allowed_host(cl_com_handle_t *handle, char *hostname) {
    if (handle == nullptr) {
@@ -3184,7 +3171,11 @@ int cl_com_remove_allowed_host(cl_com_handle_t *handle, char *hostname) {
       CL_LOG(CL_LOG_ERROR, "no host specified");
       return CL_RETVAL_PARAMS;
    }
-   return cl_string_list_remove_string(handle->allowed_host_list, hostname, 1);
+   if (handle->allowed_host_list == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   // the result for a host that is not in the list is the one of the former commlib string list
+   return handle->allowed_host_list->remove(hostname) ? CL_RETVAL_OK : CL_RETVAL_UNKNOWN_HOST_ERROR;
 }
 
 /** @brief Let the commlib do its work
@@ -4651,21 +4642,19 @@ static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
 /**
  * @brief Send the queued debug messages to the connected debug clients (`qping -dump`)
  *
- * The connection list is locked by a scoped guard if @p lock_list is set; the debug message list and the send
- * message lists are held by guards only around the regions that use them. Without a connected debug client the
- * debug message creation is turned off.
+ * The connection list is locked by a scoped guard if @p lock_list is set; the send message lists are held by
+ * guards only around the regions that use them. The queued lines are taken out of the debug message list in
+ * batches, until it stays empty, so that lines appended meanwhile go out in the same call. Without a connected
+ * debug client the debug message creation is turned off.
  *
  * @param handle the handle
  * @param lock_list whether to lock the connection list; false if the caller holds its lock
  * @return CL_RETVAL_OK, CL_RETVAL_PARAMS, CL_RETVAL_DEBUG_CLIENTS_NOT_ENABLED, CL_RETVAL_UNKNOWN, or the lock error
- *         if the connection list or the debug message list cannot be locked
+ *         if the connection list cannot be locked
  */
 static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_list) {
 
    cl_connection_list_elem_t *elem = nullptr;
-   cl_string_list_elem_t *string_elem = nullptr;
-   char *log_string = nullptr;
-   bool list_empty = false;
    bool flushed_client = false;
    bool had_data_to_flush = false;
 
@@ -4690,33 +4679,12 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_li
       return connection_list_lock.error();
    }
 
-   cl::RawListLock debug_list_lock(handle->debug_client_setup->dc_debug_list);
-   if (!debug_list_lock.ok()) {
-      return debug_list_lock.error();
-   }
-   CL_LOG_INT(CL_LOG_INFO, "elements to flush:",
-              (int) cl_raw_list_get_elem_count(handle->debug_client_setup->dc_debug_list));
-   debug_list_lock.unlock();
+   ocs::comm::StringList *debug_list = handle->debug_client_setup->dc_debug_list;
+   CL_LOG_INT(CL_LOG_INFO, "elements to flush:", static_cast<int>(debug_list->size()));
 
-   while (!list_empty) {
-      log_string = nullptr;
-      if (debug_list_lock.lock() != CL_RETVAL_OK) {
-         // the rest of the debug messages is flushed in a later round
-         CL_LOG_STR(CL_LOG_ERROR, "cannot lock debug message list:", cl_get_error_text(debug_list_lock.error()));
-         break;
-      }
-      string_elem = cl_string_list_get_first_elem(handle->debug_client_setup->dc_debug_list);
-      if (string_elem != nullptr) {
-         cl_raw_list_remove_elem(handle->debug_client_setup->dc_debug_list, string_elem->raw_elem);
-         log_string = string_elem->string;
-         had_data_to_flush = true;
-         sge_free(&string_elem);
-      } else {
-         list_empty = true;
-      }
-      debug_list_lock.unlock();
-
-      if (log_string != nullptr) {
+   for (std::vector<std::string> batch = debug_list->take_all(); !batch.empty(); batch = debug_list->take_all()) {
+      had_data_to_flush = true;
+      for (const std::string &line : batch) {
          elem = cl_connection_list_get_first_elem(handle->connection_list);
          while (elem) {
             cl_com_connection_t *connection = elem->connection;
@@ -4741,7 +4709,7 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_li
                   }
 
                   if (cl_com_setup_message(&message, connection,
-                                           ocs::ByteBuffer::copy_of(log_string, strlen(log_string)),
+                                           ocs::ByteBuffer::copy_of(line.data(), line.size()),
                                            CL_MIH_MAT_NAK, 0, 0) == CL_RETVAL_OK &&
                       cl_message_list_append_send(connection, message, 0) != CL_RETVAL_OK) {
                      // not queued: the message is still ours (it leaked before CS-3262)
@@ -4753,8 +4721,6 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_li
             }
             elem = cl_connection_list_get_next_elem(elem);
          }
-         sge_free(&log_string);
-         log_string = nullptr;
       }
    }
 
@@ -5088,7 +5054,11 @@ int cl_com_application_debug(cl_com_handle_t *handle, const char *message) {
          found_last = 1;
       }
    }
-   ret_val = cl_string_list_append_string(handle->debug_client_setup->dc_debug_list, dm_buffer, 1);
+   if (handle->debug_client_setup->dc_debug_list == nullptr) {
+      ret_val = CL_RETVAL_PARAMS;
+   } else {
+      handle->debug_client_setup->dc_debug_list->append(dm_buffer);
+   }
    sge_free(&dm_buffer);
 
    return ret_val;

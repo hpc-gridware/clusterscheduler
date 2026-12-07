@@ -34,17 +34,17 @@
 /*___INFO__MARK_END__*/
 
 /** @file
- * @brief Module test of the commlib raw list and the string list on top of it (CS-3262)
+ * @brief Module test of the commlib raw list and the commlib string list (CS-3262)
  *
- * Pins the behaviour of cl_raw_list.cc and cl_string_list.cc before step 8b of the commlib redesign replaces
- * the containers:
+ * Pins the behaviour of cl_raw_list.cc while the commlib redesign (step 8) replaces its users by std::
+ * containers, and of ocs::comm::StringList, which replaced the string list on top of the raw list in step 8b:
  *   - RAW-01 setup and cleanup, with and without list locking, and the rejected arguments;
  *   - RAW-02 append order, navigation in both directions and the search by data pointer;
  *   - RAW-03 removing elements at the front, in the middle and at the end;
  *   - RAW-04 dechaining an element and appending it again;
  *   - RAW-05 the list lock keeps a second thread out until it is released;
- *   - RAW-06 the string list: copies, duplicates, removal of the first match, the result for a missing string,
- *     and the cleanup of a list that still holds strings.
+ *   - RAW-06 the string list, an ocs::comm::StringList since step 8b: copies, duplicates, removal of the first
+ *     match, the result for a missing string, draining, and two threads appending at once.
  */
 
 #include <atomic>
@@ -56,6 +56,7 @@
 #include <vector>
 
 #include "comm/lists/cl_lists.h"
+#include "comm/lists/ocs_StringList.h"
 
 #include "ocs_module_test.h"
 
@@ -274,69 +275,68 @@ namespace {
    }
 
    /**
-    * @brief Whether the string list holds exactly these strings, in this order
-    * @param list_p the list
-    * @param expected the strings from first to last
-    * @return true if count and contents match
-    */
-   bool
-   holds_strings(cl_raw_list_t *list_p, const std::vector<std::string> &expected) {
-      if (cl_raw_list_get_elem_count(list_p) != expected.size()) {
-         return false;
-      }
-      size_t i = 0;
-      for (auto *elem = cl_string_list_get_first_elem(list_p); elem != nullptr;
-           elem = cl_string_list_get_next_elem(elem)) {
-         if (i >= expected.size() || expected[i++] != elem->string) {
-            return false;
-         }
-      }
-      return i == expected.size();
-   }
-
-   /**
-    * @brief RAW-06: the string list
+    * @brief RAW-06: the string list, an ocs::comm::StringList since CS-3262 step 8b
+    *
+    * Keeps the behaviour the commlib string list had on top of the raw list: copies in append order, duplicates
+    * held, removal of the first match only, a missing string reported.
+    *
     * @return nothing
     */
    void
    test_string_list() {
-      cl_raw_list_t *list = nullptr;
-      CHECK(51, "setup gives an empty string list",
-            cl_string_list_setup(&list, "string_list") == CL_RETVAL_OK && holds_strings(list, {}));
+      ocs::comm::StringList list;
+      CHECK(51, "a new string list is empty", list.empty() && list.size() == 0 && list.snapshot().empty());
 
-      char blub[] = "blub";
-      char blab[] = "blab";
-      CHECK(52, "appending with and without the list lock keeps the order",
-            cl_string_list_append_string(list, blub, 1) == CL_RETVAL_OK &&
-            cl_string_list_append_string(list, blab, 0) == CL_RETVAL_OK &&
-            cl_string_list_append_string(list, blub, 1) == CL_RETVAL_OK &&
-            holds_strings(list, {"blub", "blab", "blub"}));
-      blab[1] = 'X';
+      std::string blub = "blub";
+      list.append(blub);
+      list.append("blab");
+      list.append(blub);
+      CHECK(52, "appending keeps the order and holds a duplicate twice",
+            (list.snapshot() == std::vector<std::string>{"blub", "blab", "blub"}) && list.size() == 3);
+      blub[1] = 'X';
       CHECK(53, "the list holds its own copies of the strings",
-            holds_strings(list, {"blub", "blab", "blub"}) && cl_string_list_get_first_elem(list)->string != blub);
-      blab[1] = 'l';
-      CHECK(54, "first, least, next and last element walk the list",
-            strcmp(cl_string_list_get_least_elem(list)->string, "blub") == 0 &&
-            strcmp(cl_string_list_get_last_elem(cl_string_list_get_least_elem(list))->string, "blab") == 0 &&
-            cl_string_list_get_last_elem(cl_string_list_get_first_elem(list)) == nullptr &&
-            cl_string_list_get_next_elem(cl_string_list_get_least_elem(list)) == nullptr);
-      CHECK(55, "removing a string takes it out", cl_string_list_remove_string(list, blab, 1) == CL_RETVAL_OK &&
-                                                  holds_strings(list, {"blub", "blub"}));
-      char missing[] = "missing";
-      CHECK(56, "removing a string the list does not hold is CL_RETVAL_UNKNOWN_HOST_ERROR",
-            cl_string_list_remove_string(list, missing, 1) == CL_RETVAL_UNKNOWN_HOST_ERROR &&
-            holds_strings(list, {"blub", "blub"}));
+            (list.snapshot() == std::vector<std::string>{"blub", "blab", "blub"}));
+      CHECK(54, "contains() finds a held string and no other",
+            list.contains("blab") && !list.contains("bla") && !list.contains("missing"));
+      CHECK(55, "removing a string takes it out", list.remove("blab") &&
+                                                  (list.snapshot() == std::vector<std::string>{"blub", "blub"}));
+      CHECK(56, "removing a string the list does not hold reports false and changes nothing",
+            !list.remove("missing") && list.size() == 2);
       CHECK(57, "removing a duplicate takes out one copy only",
-            cl_string_list_remove_string(list, blub, 0) == CL_RETVAL_OK && holds_strings(list, {"blub"}));
-      CHECK(58, "nullptr arguments are CL_RETVAL_PARAMS",
-            cl_string_list_append_string(list, nullptr, 1) == CL_RETVAL_PARAMS &&
-            cl_string_list_append_string(nullptr, blub, 1) == CL_RETVAL_PARAMS &&
-            cl_string_list_remove_string(list, nullptr, 1) == CL_RETVAL_PARAMS &&
-            cl_string_list_remove_string(nullptr, blub, 1) == CL_RETVAL_PARAMS && holds_strings(list, {"blub"}));
-      CHECK(59, "cleanup frees a list that still holds strings",
-            cl_string_list_cleanup(&list) == CL_RETVAL_OK && list == nullptr);
-      CHECK(60, "cleanup of a nullptr list is CL_RETVAL_PARAMS",
-            cl_string_list_cleanup(&list) == CL_RETVAL_PARAMS && cl_string_list_cleanup(nullptr) == CL_RETVAL_PARAMS);
+            list.remove("blub") && (list.snapshot() == std::vector<std::string>{"blub"}));
+      list.append("");
+      CHECK(58, "the empty string is a string like any other",
+            list.size() == 2 && list.contains("") && list.remove("") && list.size() == 1);
+      const std::vector<std::string> taken = list.take_all();
+      CHECK(59, "take_all() hands out every string in order and empties the list",
+            (taken == std::vector<std::string>{"blub"}) && list.empty() && list.take_all().empty());
+
+      constexpr int PER_THREAD = 1000;
+      std::thread first([&list] {
+         for (int i = 0; i < PER_THREAD; ++i) {
+            list.append("first " + std::to_string(i));
+         }
+      });
+      std::thread second([&list] {
+         for (int i = 0; i < PER_THREAD; ++i) {
+            list.append("second " + std::to_string(i));
+         }
+      });
+      first.join();
+      second.join();
+      const std::vector<std::string> all = list.take_all();
+      int next_first = 0;
+      int next_second = 0;
+      bool in_order = true;
+      for (const std::string &text : all) {
+         if (text.rfind("first ", 0) == 0) {
+            in_order = in_order && text == "first " + std::to_string(next_first++);
+         } else {
+            in_order = in_order && text == "second " + std::to_string(next_second++);
+         }
+      }
+      CHECK(60, "two threads appending at once lose nothing and keep their own order",
+            all.size() == 2 * PER_THREAD && in_order && next_first == PER_THREAD && next_second == PER_THREAD);
    }
 
 } // namespace
@@ -382,11 +382,12 @@ main(int argc, char *argv[]) {
        "the second thread gets the lock only after the unlock",
        {}, {41, 42, 43, 44}, test_lock},
       {"RAW-06", "string list (CS-3262)",
-       "the string list keeps copies in append order, removes the first match, and its cleanup frees what it holds",
-       {"append three strings, one twice", "change the caller's string", "walk the list",
-        "remove a string, a missing one and a duplicate", "pass nullptr arguments", "clean up the non-empty list"},
-       "the order and contents are as appended, a missing string is CL_RETVAL_UNKNOWN_HOST_ERROR, one duplicate goes "
-       "per removal, the cleanup succeeds",
+       "ocs::comm::StringList keeps copies in append order, holds duplicates, removes the first match, hands "
+       "everything out with take_all() and is safe for concurrent appends",
+       {"append three strings, one twice", "change the caller's string", "look up and remove strings, a missing "
+        "one, a duplicate and the empty string", "drain the list", "append 1000 strings from each of two threads"},
+       "the order and contents are as appended, a missing string reports false, one duplicate goes per removal, "
+       "the drain empties the list, no concurrent append is lost",
        {}, {51, 52, 53, 54, 55, 56, 57, 58, 59, 60}, test_string_list},
    });
 }

@@ -338,7 +338,7 @@ typedef struct cl_debug_client_setup_type {
    cl_debug_client_t dc_mode;      ///< How much to send
    bool dc_dump_flag;              ///< Include the message payload, not just the headers
    int dc_app_log_level;           ///< Application log level to forward
-   cl_raw_list_t *dc_debug_list;   ///< Queue of lines waiting to go to the debug client
+   ocs::comm::StringList *dc_debug_list;   ///< Queue of lines waiting to go to the debug client
 } cl_debug_client_setup_t;
 /** @brief The certificates and keys a secure handle uses
  *
@@ -437,7 +437,7 @@ typedef struct cl_com_handle {
 
    pthread_mutex_t *connection_list_mutex;  ///< Guards #connection_list
    cl_raw_list_t *connection_list;          ///< Every connection of this handle
-   cl_raw_list_t *allowed_host_list;        ///< Host names allowed to connect; empty means no restriction
+   ocs::comm::StringList *allowed_host_list; ///< Host names allowed to connect; empty means no restriction
    cl_raw_list_t *file_descriptor_list;     ///< Application descriptors registered with #cl_com_fd_data_t
    unsigned long next_free_client_id;       ///< Id handed to the next accepted client
 

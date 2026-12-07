@@ -365,7 +365,8 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
             commlib_time,
             nr_of_connections);
 
-   ret_val = cl_string_list_append_string(handle->debug_client_setup->dc_debug_list, dm_buffer, 1);
+   // the list was checked above
+   handle->debug_client_setup->dc_debug_list->append(dm_buffer);
 
    sge_free(&dm_buffer);
    if (xml_msg_buffer != nullptr) {
@@ -387,7 +388,6 @@ int cl_com_create_debug_client_setup(cl_debug_client_setup_t **new_setup,
                                      bool dc_dump_flag,        /* flag for sending message data */
                                      int dc_app_log_level) {  /* application log level */
 
-   int return_value = CL_RETVAL_OK;
    cl_debug_client_setup_t *tmp_setup = nullptr;
 
    if (new_setup == nullptr) {
@@ -399,12 +399,7 @@ int cl_com_create_debug_client_setup(cl_debug_client_setup_t **new_setup,
    // terminates on out of memory (CS-3105)
    tmp_setup = (cl_debug_client_setup_t *) sge_malloc(sizeof(cl_debug_client_setup_t));
 
-   tmp_setup->dc_debug_list = nullptr;
-   if ((return_value = cl_string_list_setup(&(tmp_setup->dc_debug_list), "debug list")) != CL_RETVAL_OK) {
-      CL_LOG_STR(CL_LOG_ERROR, "could not setup debug client information list:", cl_get_error_text(return_value));
-      cl_com_free_debug_client_setup(&tmp_setup);
-      return return_value;
-   }
+   tmp_setup->dc_debug_list = new ocs::comm::StringList();
 
    /* set values */
    tmp_setup->dc_mode = dc_mode;
@@ -421,8 +416,6 @@ int cl_com_create_debug_client_setup(cl_debug_client_setup_t **new_setup,
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_free_debug_client_setup(cl_debug_client_setup_t **dc_setup) {
-
-   int ret_val = CL_RETVAL_OK;
    if (dc_setup == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -430,15 +423,10 @@ int cl_com_free_debug_client_setup(cl_debug_client_setup_t **dc_setup) {
       return CL_RETVAL_PARAMS;
    }
 
-   ret_val = cl_string_list_cleanup(&((*dc_setup)->dc_debug_list));
-   if (ret_val != CL_RETVAL_OK) {
-      return ret_val;
-   }
-
-
+   delete (*dc_setup)->dc_debug_list;
+   (*dc_setup)->dc_debug_list = nullptr;
    sge_free(dc_setup);
-
-   return ret_val;
+   return CL_RETVAL_OK;
 }
 
 
@@ -4564,18 +4552,15 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
                            connection->crm_state = CL_CRM_CS_DENIED;
                            CL_LOG(CL_LOG_ERROR, connection_status_text );
                         } else {
-                           cl_string_list_elem_t* elem = nullptr;
                            int is_ok = 0;
                            if ( check_allowed_host_list != 0) {
-                              cl::RawListLock allowed_host_list_lock(connection->handler->allowed_host_list);
-                              // a list that cannot be locked admits nobody: is_ok stays 0
-                              for (elem = allowed_host_list_lock.ok()
-                                             ? cl_string_list_get_first_elem(connection->handler->allowed_host_list)
-                                             : nullptr;
-                                   elem != nullptr;
-                                   elem = cl_string_list_get_next_elem(elem)) {
+                              // the host names are resolved without holding the list's mutex
+                              const std::vector<std::string> allowed_hosts =
+                                      connection->handler->allowed_host_list->snapshot();
+                              for (const std::string &allowed_host : allowed_hosts) {
                                  char* resolved_host = nullptr;
-                                 retval = cl_com_cached_gethostbyname(elem->string, &resolved_host, nullptr, nullptr, nullptr );
+                                 retval = cl_com_cached_gethostbyname(allowed_host.c_str(), &resolved_host, nullptr,
+                                                                      nullptr, nullptr);
                                  if (retval == CL_RETVAL_OK && resolved_host != nullptr) {
                                     if(cl_com_compare_hosts(resolved_host, connection->client_host_name) == CL_RETVAL_OK) {
                                        is_ok = 1;
@@ -4585,7 +4570,6 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
                                  }
                                  sge_free(&resolved_host);
                               }
-                              allowed_host_list_lock.unlock();
                            } else {
                               CL_LOG(CL_LOG_INFO,"allowed host list check is not activated");
                               is_ok = 1;
