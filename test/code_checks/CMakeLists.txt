@@ -33,3 +33,10 @@ add_test(NAME check_raw_locks
          COMMAND ${CMAKE_COMMAND} "-DSCAN_ROOT=${PROJECT_SOURCE_DIR}" -DSCAN_DIRS=source -DENFORCE=ON
                  "-DALLOWLIST=${CMAKE_CURRENT_SOURCE_DIR}/raw_lock_allowlist.txt"
                  -P "${CMAKE_CURRENT_SOURCE_DIR}/check_raw_locks.cmake")
+
+# libc calls that are not thread safe (strtok, strerror, getpwnam, gethostbyname, rand, setenv, ...) only where
+# unsafe_call_allowlist.txt allows them; fails on a new site and on an allowlist entry without a site (CS-3405)
+add_test(NAME check_unsafe_calls
+         COMMAND ${CMAKE_COMMAND} "-DSCAN_ROOT=${PROJECT_SOURCE_DIR}" -DSCAN_DIRS=source,test
+                 "-DALLOWLIST=${CMAKE_CURRENT_SOURCE_DIR}/unsafe_call_allowlist.txt"
+                 -P "${CMAKE_CURRENT_SOURCE_DIR}/check_unsafe_calls.cmake")

@@ -1,0 +1,172 @@
+# Files that may call a libc function that is not thread safe, and which one. Checked by check_unsafe_calls.cmake
+# (ctest check_unsafe_calls, CS-3405). One entry per line: the path relative to the repository root, the call,
+# then '#' and the reason; a path ending in '/' covers the directory, the call '*' every call of the table. An
+# entry allows every site of its call in its file. An entry without a site makes the check fail: remove it when
+# its last site is gone.
+#
+# Reasons for good: the environment is set up before the threads start, a child after fork() changes only its
+# own copy, a single-threaded tool or test, a DIR stream of its own per thread, a call under a mutex whose
+# result is copied. "pending" entries are sites still to be converted.
+
+# --- third-party code ---
+source/3rdparty/  *                                               # third-party code
+
+# --- for good: checked, cannot race ---
+source/clients/qconf/ocs_qconf_common.cc  readdir                # each caller reads a DIR stream of its own
+source/daemons/common/pdc.cc  ctime                              # PDC_STANDALONE debug main, single-threaded
+source/daemons/common/startprog.cc  putenv                       # child after fork(), before exec()
+source/daemons/shepherd/builtin_starter.cc  getlogin             # child after fork(), before exec() (son())
+source/libs/comm/test_cl_hostname_list.cc  inet_ntoa             # single-threaded test program, starts no thread
+source/libs/uti/sge_hostname.cc  gethostbyaddr                   # under hostbyaddr_mutex, result copied
+source/libs/uti/sge_os.cc  readdir                               # each caller reads a DIR stream of its own
+source/libs/uti/sge_stdio.cc  putenv                             # child after fork() in sge_peopen*(), addenv()
+source/libs/uti/sge_unistd.cc  readdir                           # each caller reads a DIR stream of its own
+source/libs/uti/sge_unistd.h  readdir                            # SGE_READDIR(), each caller reads its own DIR
+source/libs/uti/sge_unistd.h  readdir64                          # SGE_READDIR(), each caller reads its own DIR
+source/utilbin/adminrun.cc  getpwnam                             # single-threaded tool
+source/utilbin/checkuser.cc  getpwnam                            # single-threaded tool
+source/utilbin/filestat.cc  getpwuid                             # single-threaded tool
+source/utilbin/gethostbyaddr.cc  inet_ntoa                       # single-threaded tool (commlib CL_NO_THREAD)
+source/utilbin/gethostbyname.cc  inet_ntoa                       # single-threaded tool (commlib CL_NO_THREAD)
+source/utilbin/gethostname.cc  inet_ntoa                         # single-threaded tool (commlib CL_NO_THREAD)
+source/utilbin/getservbyname.cc  getservbyname                   # single-threaded tool
+source/utilbin/getservbyname.cc  getservbyport                   # single-threaded tool
+test/libs/sgeobj/test_sgeobj_auto_add_hosts.cc  setenv           # single-threaded module test, starts no thread
+test/libs/sgeobj/test_sgeobj_hgroup.cc  setenv                   # single-threaded module test, starts no thread
+test/libs/sgeobj/test_sgeobj_jsv.cc  setenv                      # single-threaded module test, starts no thread
+test/libs/sgeobj/test_sgeobj_path_alias.cc  setenv               # single-threaded module test, starts no thread
+test/libs/sgeobj/test_sgeobj_performance.cc  rand                # single-threaded module test, starts no thread
+test/libs/sgeobj/test_sgeobj_performance.cc  srand               # single-threaded module test, starts no thread
+test/libs/sgeobj/test_sgeobj_qref.cc  setenv                     # single-threaded module test, starts no thread
+test/libs/sgeobj/test_sgeobj_unique_keys.cc  setenv              # single-threaded module test, starts no thread
+test/libs/sgeobj/test_sgeobj_unique_keys.cc  unsetenv            # single-threaded module test, starts no thread
+test/libs/spool/test_spool_bdb_roundtrip.cc  setenv              # single-threaded module test, starts no thread
+test/libs/spool/test_spool_classic_job.cc  setenv                # single-threaded module test, starts no thread
+test/libs/spool/test_spool_golden.cc  setenv                     # single-threaded module test, starts no thread
+test/libs/spool/test_spool_performance.cc  rand                  # single-threaded module test, starts no thread
+test/libs/spool/test_spool_performance.cc  srand                 # single-threaded module test, starts no thread
+test/libs/tom/core/test_tom_core_db.cc  setenv                   # single-threaded module test, starts no thread
+test/libs/tom/core/test_tom_core_hash.cc  rand                   # single-threaded module test, starts no thread
+test/libs/tom/core/test_tom_core_hash.cc  srand                  # single-threaded module test, starts no thread
+test/libs/tom/core/test_tom_core_lookup.cc  setenv               # single-threaded module test, starts no thread
+test/libs/tom/test_tom_soft_path.cc  setenv                      # single-threaded module test, starts no thread
+test/libs/uti/test_uti_bitfield.cc  rand                         # single-threaded module test, starts no thread
+test/libs/uti/test_uti_bitfield.cc  srand                        # single-threaded module test, starts no thread
+test/libs/uti/test_uti_dstring.cc  setenv                        # single-threaded module test, starts no thread
+test/libs/uti/test_uti_dstring.cc  unsetenv                      # single-threaded module test, starts no thread
+test/libs/uti/test_uti_rmon.cc  setenv                           # single-threaded module test, starts no thread
+test/libs/uti/test_uti_rmon.cc  unsetenv                         # single-threaded module test, starts no thread
+test/misc/openssl/test_openssl.cc  gethostbyname                 # single-threaded test program, starts no thread
+
+# --- strtok(): ocs::uti::Tokenizer or strtok_r() (CS-347) ---
+source/libs/comm/test_debug_client.cc  strtok                    # CS-347 strtok conversion pending
+source/utilbin/qping.cc  strtok                                  # CS-347 strtok conversion pending
+
+# --- pending conversion (CS-3405) ---
+source/clients/qconf/ocs_qconf_attr.cc  strerror                 # CS-3405 pending
+source/clients/qconf/ocs_qconf_common.cc  strerror               # CS-3405 pending
+source/clients/qconf/ocs_qconf_write.cc  strerror                # CS-3405 pending
+source/clients/qrsh_starter/ocs_qrsh_starter.cc  strerror        # CS-3405 pending
+source/clients/qsh/ocs_qsh.cc  rand                              # CS-3405 pending
+source/clients/qsh/ocs_qsh.cc  srand                             # CS-3405 pending
+source/clients/qsh/ocs_qsh.cc  strerror                          # CS-3405 pending
+source/clients/qsh/sge_client_ijs.cc  strerror                   # CS-3405 pending
+source/common/ocs_parse_job.cc  strerror                         # CS-3405 pending
+source/daemons/common/admin_mail.cc  strerror                    # CS-3405 pending
+source/daemons/common/err_trace.cc  strerror                     # CS-3405 pending
+source/daemons/common/mail.cc  strerror                          # CS-3405 pending
+source/daemons/common/procfs.cc  readdir                         # CS-3405 pending
+source/daemons/common/procfs.cc  strerror                        # CS-3405 pending
+source/daemons/common/qlogin_starter.cc  gethostbyname           # CS-3405 pending
+source/daemons/common/qlogin_starter.cc  strerror                # CS-3405 pending
+source/daemons/common/qmaster_heartbeat.cc  strerror             # CS-3405 pending
+source/daemons/common/startprog.cc  strerror                     # CS-3405 pending
+source/daemons/execd/dispatcher.cc  strerror                     # CS-3405 pending
+source/daemons/execd/exec_job.cc  strerror                       # CS-3405 pending
+source/daemons/execd/execd_ck_to_do.cc  strerror                 # CS-3405 pending
+source/daemons/execd/execd_job_exec.cc  strerror                 # CS-3405 pending
+source/daemons/execd/execd_reconnect.cc  strerror                # CS-3405 pending
+source/daemons/execd/execd_signal_queue.cc  strerror             # CS-3405 pending
+source/daemons/execd/get_path.cc  strerror                       # CS-3405 pending
+source/daemons/execd/ptf.cc  strerror                            # CS-3405 pending
+source/daemons/execd/reaper_execd.cc  strerror                   # CS-3405 pending
+source/daemons/execd/sge_load_sensor.cc  strerror                # CS-3405 pending
+source/daemons/qmaster/sge_advance_reservation_qmaster.cc  strerror  # CS-3405 pending
+source/daemons/qmaster/sge_job_qmaster.cc  strerror              # CS-3405 pending
+source/daemons/qmaster/sge_qmaster_threads.cc  strerror          # CS-3405 pending
+source/daemons/qmaster/sge_reconnect_qmaster.cc  getpwnam        # CS-3405 pending
+source/daemons/qmaster/sge_thread_scheduler.cc  strerror         # CS-3405 pending
+source/daemons/shepherd/builtin_starter.cc  strerror             # CS-3405 pending
+source/daemons/shepherd/ocs_shepherd_pty.cc  ptsname             # CS-3405 pending
+source/daemons/shepherd/ocs_shepherd_pty.cc  strerror            # CS-3405 pending
+source/daemons/shepherd/setrlimits.cc  strerror                  # CS-3405 pending
+source/daemons/shepherd/sge_fileio.cc  strerror                  # CS-3405 pending
+source/daemons/shepherd/sge_shepherd_ijs.cc  getpwuid            # CS-3405 pending
+source/daemons/shepherd/sge_shepherd_ijs.cc  strerror            # CS-3405 pending
+source/daemons/shepherd/shepherd.cc  strerror                    # CS-3405 pending
+source/libs/comm/cl_tcp_framework.cc  strerror                   # CS-3405 pending
+source/libs/gdi/ocs_gdi_ClientBase.cc  strerror                  # CS-3405 pending
+source/libs/gdi/sge_qexec.cc  strerror                           # CS-3405 pending
+source/libs/japi/drmaa.cc  strerror                              # CS-3405 pending
+source/libs/japi/japi.cc  strerror                               # CS-3405 pending
+source/libs/sched/schedd_monitor.cc  strerror                    # CS-3405 pending
+source/libs/sgeobj/sge_daemonize.cc  strerror                    # CS-3405 pending
+source/libs/sgeobj/sge_path_alias.cc  strerror                   # CS-3405 pending
+source/libs/spool/berkeleydb/sge_bdb_types.cc  strerror          # CS-3405 pending
+source/libs/spool/classic/read_write_job.cc  strerror            # CS-3405 pending
+source/libs/spool/flatfile/sge_flatfile.cc  strerror             # CS-3405 pending
+source/libs/spool/flatfile/sge_spooling_flatfile.cc  strerror    # CS-3405 pending
+source/libs/spool/sge_dirent.cc  strerror                        # CS-3405 pending
+source/libs/tom/ocs_DumpCore.cc  strerror                        # CS-3405 pending
+source/libs/uti/ocs_OpenSSL.cc  strerror                         # CS-3405 pending
+source/libs/uti/ocs_Systemd.cc  strerror                         # CS-3405 pending
+source/libs/uti/sge_dstring.cc  strerror                         # sge_strerror(), CS-3405 pending
+source/libs/uti/sge_getloadavg.cc  strerror                      # CS-3405 pending
+source/libs/uti/sge_hostname.cc  gethostbyname                   # no mutex on macOS/FreeBSD, CS-3405 pending
+source/libs/uti/sge_hostname.cc  getservbyname                   # CS-3405 pending
+source/libs/uti/sge_io.cc  strerror                              # CS-3405 pending
+source/libs/uti/sge_language.cc  strerror                        # CS-3405 pending
+source/libs/uti/sge_lock.cc  strerror                            # CS-3405 pending
+source/libs/uti/sge_mtutil.cc  strerror                          # CS-3405 pending
+source/libs/uti/sge_mtutil.h  strerror                           # CS-3405 pending
+source/libs/uti/sge_os.cc  strerror                              # CS-3405 pending
+source/libs/uti/sge_rmon_macros.cc  strerror                     # CS-3405 pending
+source/libs/uti/sge_signal.cc  strerror                          # CS-3405 pending
+source/libs/uti/sge_smf.cc  strerror                             # CS-3405 pending
+source/libs/uti/sge_spool.cc  strerror                           # CS-3405 pending
+source/libs/uti/sge_stdio.cc  strerror                           # CS-3405 pending
+source/libs/uti/sge_stdlib.cc  putenv                            # CS-3405 pending
+source/libs/uti/sge_stdlib.cc  unsetenv                          # CS-3405 pending
+source/libs/uti/sge_tmpnam.cc  strerror                          # CS-3405 pending
+source/libs/uti/sge_uidgid.cc  strerror                          # CS-3405 pending
+source/libs/uti/sge_unistd.cc  strerror                          # CS-3405 pending
+source/utilbin/adminrun.cc  strerror                             # CS-3405 pending
+source/utilbin/fstype.cc  strerror                               # CS-3405 pending
+source/utilbin/gethostbyaddr.cc  strerror                        # CS-3405 pending
+source/utilbin/gethostbyname.cc  strerror                        # CS-3405 pending
+source/utilbin/gethostname.cc  strerror                          # CS-3405 pending
+source/utilbin/spooledit.cc  strerror                            # CS-3405 pending
+source/utilbin/work.cc  strerror                                 # CS-3405 pending
+test/common/ocs_module_test.h  getpwuid                          # CS-3405 pending
+test/common/ocs_module_test.h  strerror                          # CS-3405 pending
+test/daemons/common/test_common_mail.cc  strerror                # CS-3405 pending
+test/libs/comm/test_cl_log_list.cc  unsetenv                     # CS-3405 pending
+test/libs/comm/test_comm_host_list.cc  setenv                    # CS-3405 pending
+test/libs/comm/test_comm_host_list.cc  unsetenv                  # CS-3405 pending
+test/libs/comm/test_comm_lock_paths.cc  strerror                 # CS-3405 pending
+test/libs/comm/test_comm_lock_paths.cc  unsetenv                 # CS-3405 pending
+test/libs/drmaa/test_drmaa.cc  putenv                            # CS-3405 pending
+test/libs/drmaa/test_drmaa.cc  strerror                          # CS-3405 pending
+test/libs/drmaa/test_drmaa_perf.cc  strerror                     # CS-3405 pending
+test/libs/sgeobj/test_sgeobj_fgl.cc  rand                        # CS-3405 pending
+test/libs/sgeobj/test_sgeobj_fgl.cc  srand                       # CS-3405 pending
+test/libs/spool/test_spool_bdb_roundtrip.cc  strerror            # CS-3405 pending
+test/libs/spool/test_spool_golden.cc  strerror                   # CS-3405 pending
+test/libs/tom/core/test_tom_core_pack.cc  strerror               # CS-3405 pending
+test/libs/uti/test_uti_dir_symlink.cc  strerror                  # CS-3405 pending
+test/libs/uti/test_uti_io.cc  strerror                           # CS-3405 pending
+test/libs/uti/test_uti_language.cc  setenv                       # CS-3405 pending
+test/libs/uti/test_uti_peopen.cc  getpwent                       # CS-3405 pending
+test/libs/uti/test_uti_peopen.cc  getpwnam                       # CS-3405 pending
+test/libs/uti/test_uti_sl.cc  random                             # CS-3405 pending
+test/misc/systemd/bus_teardown.c  strerror                       # CS-3405 pending
