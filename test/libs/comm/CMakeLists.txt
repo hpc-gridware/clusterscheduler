@@ -63,8 +63,20 @@ target_link_libraries(test_comm_loopback PRIVATE comm commlists uti ${SGE_LIBS})
 add_test(NAME test_comm_loopback COMMAND test_comm_loopback)
 set_tests_properties(test_comm_loopback PROPERTIES TIMEOUT 120)
 
+# the list programs of libs/comm/lists, module tests since CS-3262 step 8a: they pin the lists before the
+# containers are replaced
+foreach (list_test test_cl_raw_list test_cl_log_list test_cl_parameter_list test_cl_util test_cl_thread
+         test_cl_thread_list)
+   add_executable(${list_test} ${list_test}.cc)
+   target_include_directories(${list_test} PRIVATE "./")
+   target_link_libraries(${list_test} PRIVATE comm commlists uti ${SGE_LIBS})
+   add_test(NAME ${list_test} COMMAND ${list_test})
+   set_tests_properties(${list_test} PROPERTIES TIMEOUT 60)
+endforeach ()
+
 if (INSTALL_SGE_TEST)
    install(TARGETS test_comm_xml_parse test_comm_host_list test_comm_compare_hosts test_comm_open_connection
            test_comm_endpoint_list test_comm_lock_paths test_comm_list_contract test_comm_loopback
+           test_cl_raw_list test_cl_log_list test_cl_parameter_list test_cl_util test_cl_thread test_cl_thread_list
            DESTINATION testbin/${SGE_ARCH})
 endif ()

@@ -23,8 +23,5 @@ source/libs/spool/berkeleydb/sge_bdb_types.cc             # bdb_lock_info()/bdb_
 source/libs/spool/berkeleydb/sge_bdb_types.h              # their declarations
 
 # --- tests and C code ---
-source/libs/comm/lists/test_cl_log_list.cc                # test program of the commlib lists
-source/libs/comm/lists/test_cl_raw_list.cc                # test program of the commlib lists
-source/libs/comm/lists/test_cl_thread_list.cc             # test program of the commlib lists
 source/utilbin/tst_pthread_signals.cc                     # test program for pthread signal handling
 source/libs/jdrmaa/com_sun_grid_drmaa_SessionImpl.c       # JNI code in C, no C++ guards
