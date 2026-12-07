@@ -43,12 +43,14 @@
 #include <format>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <fnmatch.h>
 #include <dirent.h>
 #include <unistd.h>
 
 #include "uti/ocs_Pattern.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_edit.h"
 #include "uti/sge_tmpnam.h"
@@ -400,11 +402,11 @@ int sge_parse_qconf(char *argv[]) {
  *
  * @tparam F the field the name is written into; its type is the type of the elements
  * @param name the name of the new list
- * @param s the name list; taken apart in place by sge_strtok()
+ * @param s the name list, split at the commas; not modified
  * @return the new list, never an empty handle
  */
 template <auto F>
-ocs::tom::ListPtr<typename ocs::tom::FieldTraits<F>::Type> parse_name_list_to_list(const char *name, char *s) {
+ocs::tom::ListPtr<typename ocs::tom::FieldTraits<F>::Type> parse_name_list_to_list(const char *name, const char *s) {
    DENTER(TOP_LAYER);
 
    using T = typename ocs::tom::FieldTraits<F>::Type;
@@ -412,9 +414,11 @@ ocs::tom::ListPtr<typename ocs::tom::FieldTraits<F>::Type> parse_name_list_to_li
    auto list = ocs::tom::ListPtr<T>::create(name);
 
    // the first token is added even when there is none, as an element without a name
-   const char *cp2 = sge_strtok(s, ",");
+   ocs::uti::Tokenizer tok{s, ","};
+   std::optional<std::string> token = tok.next_string();
    bool first = true;
    do {
+      const char *cp2 = token ? token->c_str() : nullptr;
       DPRINTF("parse_name_list_to_list: Adding %s type element\n", is_host ? "MT_HOST" : "MT_STRING");
       auto ep = ocs::tom::ElementPtr<T>::create();
       if constexpr (is_host) {
@@ -431,12 +435,12 @@ ocs::tom::ListPtr<typename ocs::tom::FieldTraits<F>::Type> parse_name_list_to_li
       }
       list->push_back(std::move(ep));
       first = false;
-   } while ((cp2 = sge_strtok(nullptr, ",")) != nullptr);
+   } while ((token = tok.next_string()));
 
    DRETURN(list);
 }
 
-template ocs::tom::ListPtr<ocs::tom::EH> parse_name_list_to_list<EH_name>(const char *name, char *s);
-template ocs::tom::ListPtr<ocs::tom::US> parse_name_list_to_list<US_name>(const char *name, char *s);
-template ocs::tom::ListPtr<ocs::tom::HR> parse_name_list_to_list<HR_name>(const char *name, char *s);
-template ocs::tom::ListPtr<ocs::tom::HGRP> parse_name_list_to_list<HGRP_name>(const char *name, char *s);
+template ocs::tom::ListPtr<ocs::tom::EH> parse_name_list_to_list<EH_name>(const char *name, const char *s);
+template ocs::tom::ListPtr<ocs::tom::US> parse_name_list_to_list<US_name>(const char *name, const char *s);
+template ocs::tom::ListPtr<ocs::tom::HR> parse_name_list_to_list<HR_name>(const char *name, const char *s);
+template ocs::tom::ListPtr<ocs::tom::HGRP> parse_name_list_to_list<HGRP_name>(const char *name, const char *s);

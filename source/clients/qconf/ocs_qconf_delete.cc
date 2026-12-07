@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
@@ -338,11 +339,12 @@ qconf_delete_conf_hosts([[maybe_unused]] std::ostream &os, const qconf_op &op, o
       return 1;
    }
    int ret = 0;
-   std::string list = op.args[0];
+   const std::string &list = op.args[0];
    auto host_ep = ocs::tom::ElementPtr<ocs::tom::EH>::create();
    std::vector<std::string> names;
-   for (const char *cp = sge_strtok(list.data(), ","); cp != nullptr && *cp != '\0';
-        cp = sge_strtok(nullptr, ",")) {
+   ocs::uti::Tokenizer tok{list, ","};
+   while (const auto name = tok.next_string()) {
+      const char *cp = name->c_str();
       host_ep->set<EH_name>(ocs::tom::Host(cp));
       if (ocs_resolve_host<EH_name>(*host_ep) != CL_RETVAL_OK) {
          qconf_answer(alpp, ANSWER_QUALITY_ERROR, MSG_SGETEXT_CANTRESOLVEHOST_S, cp);

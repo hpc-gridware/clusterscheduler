@@ -31,6 +31,7 @@
 #include <string>
 #include <vector>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
 #include "uti/msg_utilib.h"
 #include "uti/sge_stdio.h"
@@ -464,8 +465,8 @@ qconf_names_user_list(const qconf_op &op, std::vector<std::string> &names, [[may
 
 /** @brief The host list of the configuration switches, each host resolved (CS-2967)
  *
- * "host1,host2,..." as sge_strtok() takes it apart - up to the first empty
- * entry -, "global" when no list is given, and the alias "global" in any case
+ * "host1,host2,..." split at the commas (a run of commas counts as one),
+ * "global" when no list is given, and the alias "global" in any case
  * spelled as the global configuration's name. A host that does not resolve is
  * reported with the reason; it is left out unless @p keep_unresolved, which is
  * what "-mconf" always did - it edits the configuration under the name as typed.
@@ -479,10 +480,11 @@ qconf_names_user_list(const qconf_op &op, std::vector<std::string> &names, [[may
 static void
 qconf_names_conf_hosts(const qconf_op &op, std::vector<std::string> &names, bool &failed,
                        ocs::tom::ListPtr<ocs::tom::AN> *alpp, const bool keep_unresolved) {
-   std::string list = op.args.empty() ? SGE_GLOBAL_NAME : op.args[0];
+   const std::string list = op.args.empty() ? SGE_GLOBAL_NAME : op.args[0];
    auto host_ep = ocs::tom::ElementPtr<ocs::tom::EH>::create();
-   for (const char *cp = sge_strtok(list.data(), ","); cp != nullptr && *cp != '\0';
-        cp = sge_strtok(nullptr, ",")) {
+   ocs::uti::Tokenizer tok{list, ","};
+   while (const auto name = tok.next_string()) {
+      const char *cp = name->c_str();
       host_ep->set<EH_name>(ocs::tom::Host(cp));
       const int ret = ocs_resolve_host<EH_name>(*host_ep);
       if (ret != CL_RETVAL_OK) {
@@ -512,9 +514,8 @@ qconf_names_conf_lenient(const qconf_op &op, std::vector<std::string> &names, bo
 void
 qconf_names_conf_paths(const qconf_op &op, std::vector<std::string> &names, [[maybe_unused]] bool &failed,
                        [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
-   std::string list = op.args.empty() ? SGE_GLOBAL_NAME : op.args[0];
-   for (const char *cp = sge_strtok(list.data(), ","); cp != nullptr && *cp != '\0';
-        cp = sge_strtok(nullptr, ",")) {
-      names.emplace_back(cp);
+   const std::string list = op.args.empty() ? SGE_GLOBAL_NAME : op.args[0];
+   for (const std::string_view name : ocs::uti::Tokens(list, ",")) {
+      names.emplace_back(name);
    }
 }

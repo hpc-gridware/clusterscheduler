@@ -50,7 +50,9 @@
 #  include <sys/mount.h>
 #elif defined(LINUX)
 #  include <sys/vfs.h>
+#  include <string_view>
 #  include "sge_string.h"
+#  include "uti/ocs_Tokenizer.h"
 #else
 #  include <sys/types.h>
 #  include <sys/statvfs.h>
@@ -65,6 +67,16 @@
 /** @brief Size of the buffer the mount table is read into */
 #define BUF_SIZE 8 * 1024
 
+/**
+ * @brief Print the file system type of a directory
+ *
+ * On Linux an NFS mount is looked up in /etc/mtab to tell NFSv4 ("nfs4") from older versions ("nfs").
+ *
+ * @param argc argument count
+ * @param argv argument vector, argv[1] is the directory
+ * @return 0 when the type was printed, 1 on a usage error or an unreadable mount table, 2 when the
+ *         directory cannot be examined
+ */
 int main(int argc, char *argv[]) {
 
    int ret=1;
@@ -111,23 +123,19 @@ int main(int argc, char *argv[]) {
          sge_strip_trailing_blanks(argv[1]);
          sge_strip_slash_at_eol(argv[1]);
 
+         const std::string_view path{argv[1]};
          while (fgets(buffer, sizeof(buffer), fd) != nullptr) {
-            //char* export = nullptr; /* where is the nfs exported*/
-            char* mountpoint = nullptr; /*where is it mounted to */
-            char* fstype = nullptr; /*type of exported file system */
-
-            /* export = */sge_strtok(buffer, " \t");
-            mountpoint = sge_strtok(nullptr, " \t");
-            fstype = sge_strtok(nullptr, " \t");
+            ocs::uti::Tokenizer tok{buffer, " \t"};
+            [[maybe_unused]] const auto exported = tok.next(); // where the file system is exported from
+            const auto mountpoint = tok.next();                // where it is mounted to
+            const auto fstype = tok.next();                    // type of the exported file system
 
             /* search only in valid lines that contain NFS4 mounts */
-            if (mountpoint != nullptr && fstype != nullptr && strcmp(fstype, "nfs4") == 0) {
-               /* search mountpoint in given path */
-               char *pos = strstr(argv[1], mountpoint);
-               if (pos == argv[1]) {
-                  /* we found the mountpoint at the start of the given path, this is it! */
+            if (mountpoint && fstype && *fstype == "nfs4") {
+               /* the mountpoint at the start of the given path: this is it */
+               if (path.starts_with(*mountpoint)) {
                   found_line = true;
-                  printf ("%s\n", fstype);
+                  printf("%.*s\n", static_cast<int>(fstype->size()), fstype->data());
                   break;
                }
             }

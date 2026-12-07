@@ -96,11 +96,11 @@ extern spool_flatfile_format qconf_opt_format;
  *
  * @tparam F the field the name is written into; its type is the type of the elements
  * @param name the name of the new list
- * @param s the name list; taken apart in place by sge_strtok()
+ * @param s the name list, split at the commas; not modified
  * @return the new list, never an empty handle
  */
 template <auto F>
-ocs::tom::ListPtr<typename ocs::tom::FieldTraits<F>::Type> parse_name_list_to_list(const char *name, char *s);
+ocs::tom::ListPtr<typename ocs::tom::FieldTraits<F>::Type> parse_name_list_to_list(const char *name, const char *s);
 
 
 /** @brief Work through the `qconf` command line, one switch at a time

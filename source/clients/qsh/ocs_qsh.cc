@@ -60,6 +60,7 @@
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_signal.h"
 #include "uti/sge_sl.h"
 #include "uti/sge_stdio.h"
@@ -146,7 +147,15 @@ static int start_client_program(const char *client_name,
                                 int nostdin,
                                 int noshell,
                                 int sock);
-static int get_client_server_context(int msgsock, char **port, char **job_dir, char **utilbin_dir, const char **host);
+/** @brief What qlogin_starter reports for a remote session: where to connect and which directories to use */
+struct QloginContext {
+   std::string port;        ///< port of the rshd/rlogind/telnetd
+   std::string utilbin_dir; ///< utilbin directory on the remote host
+   std::string job_dir;     ///< job directory on the remote host
+   std::string host;        ///< host to connect to with rsh/rlogin/telnet
+};
+
+static int get_client_server_context(int msgsock, QloginContext &context);
 static std::optional<std::string> get_client_name(int is_rsh, int is_rlogin, int inherit_job);
 static void set_job_info(ocs::tom::Element<ocs::tom::JB> job, const char *name, int is_qlogin, int is_rsh,
                          int is_rlogin);
@@ -785,26 +794,17 @@ static int start_client_program(const char *client_name,
  * In this case, the error code and message will be written to stderr.
  *
  * @param msgsock socket descriptor of connection to qlogin_starter
- * @param port reference to port number, see RESULT
- * @param job_dir reference to job_dir, see RESULT
- * @param utilbin_dir reference to utilbin_dir, see RESULT
- * @param host reference to host, see RESULT
+ * @param context receives port, utilbin_dir, job_dir and host; copies, independent of the static buffer of
+ *                read_from_qrsh_socket()
  *
- * @return 1, if everything ok, 0, if the required parameters are not found [port]        - used to return the port number to caller [job_dir]     - used to return the job directory to caller [utilbin_dir] - used to return the utilbin directory on the remote host [host]        - used to return the host, to which to connect with rsh/rlogin/telnet call
- *
- * @note port and data point to a static buffer in function
- *       read_from_qrsh_socket(). Subsequent calls to this function
- *       will overwrite this buffer.
+ * @return 1, if everything ok, 0, if the required parameters are not found
  *
  * @see #read_from_qrsh_socket
  */
-static int get_client_server_context(int msgsock, char **port, char **job_dir, char **utilbin_dir, const char **host) {
+static int get_client_server_context(int msgsock, QloginContext &context) {
    DENTER(TOP_LAYER);
 
-   char *s_code = nullptr;
-   char *data   = nullptr;
-
-   data = read_from_qrsh_socket(msgsock);
+   const char *data = read_from_qrsh_socket(msgsock);
 
    if (data == nullptr || *data == 0) {
       ERROR(MSG_QSH_ERRORREADINGCONTEXTFROMQLOGIN_STARTER_S,"qlogin_starter");
@@ -813,19 +813,24 @@ static int get_client_server_context(int msgsock, char **port, char **job_dir, c
 
    DPRINTF("qlogin_starter sent: %s\n", data);
 
-   s_code = strtok(data, ":");
+   ocs::uti::Tokenizer tok{data, ":"};
+   const auto s_code = tok.next_string();
 
-   if (s_code == nullptr) {
+   if (!s_code) {
       ERROR(MSG_QSH_ERRORREADINGCONTEXTFROMQLOGIN_STARTER_S,"qlogin_starter");
       DRETURN(0);
    }
 
-   if (strcmp(s_code, "0") == 0) {  /* qlogin_starter reports valid data */
-      if ((*port = strtok(nullptr, ":")) != nullptr) {
-         if ((*utilbin_dir = strtok(nullptr, ":")) != nullptr) {
-            if ((*job_dir = strtok(nullptr, ":")) != nullptr) {
-               if ((*host = strtok(nullptr, ":")) != nullptr) {
-                  return 1;
+   if (*s_code == "0") {  /* qlogin_starter reports valid data */
+      if (auto port = tok.next_string()) {
+         if (auto utilbin_dir = tok.next_string()) {
+            if (auto job_dir = tok.next_string()) {
+               if (auto host = tok.next_string()) {
+                  context.port = std::move(*port);
+                  context.utilbin_dir = std::move(*utilbin_dir);
+                  context.job_dir = std::move(*job_dir);
+                  context.host = std::move(*host);
+                  DRETURN(1);
                }
             }
          }
@@ -833,8 +838,8 @@ static int get_client_server_context(int msgsock, char **port, char **job_dir, c
       ERROR(MSG_QSH_ERRORREADINGCONTEXTFROMQLOGIN_STARTER_S,"qlogin_starter");
       DRETURN(0);
    } else {                        /* qlogin_starter reports error */
-      char *message = strtok(nullptr, "\n");
-      ERROR("%s: %s\n", s_code, message == nullptr ? "" : message);
+      const auto message = tok.next_string("\n");
+      ERROR("%s: %s\n", s_code->c_str(), message ? message->c_str() : "");
    }
 
    DRETURN(0);
@@ -1399,9 +1404,7 @@ int main(int argc, const char **argv) {
    char name[MAX_JOB_NAME + 1];
    std::optional<std::string> client_name_owner; // owns what client_name points to
    const char *client_name = nullptr;
-   char *port = nullptr;
-   char *job_dir = nullptr;
-   char *utilbin_dir = nullptr;
+   QloginContext qlogin_context; // owns what host points to after get_client_server_context()
    int alp_error;
    ocs::tom::Element<ocs::tom::SPA> ep;
    int sock = 0;
@@ -1927,17 +1930,19 @@ int main(int argc, const char **argv) {
          host = nullptr;
          inherit_host.clear();
          /* get host and port of rshd, job_dir and utilbin_dir over connection */
-         if (!get_client_server_context(msgsock, &port, &job_dir, &utilbin_dir, &host)) {
+         if (!get_client_server_context(msgsock, qlogin_context)) {
             sge_exit(EXIT_FAILURE);
          }
+         host = qlogin_context.host.c_str();
 
          VERBOSE_LOG((stderr, MSG_QSH_ESTABLISHINGREMOTESESSIONTO_SS,
             client_name, host));
          VERBOSE_LOG((stderr, "\n"));
 
          /* start task via rsh on rshd */
-         exit_status = start_client_program(client_name, *opts_qrsh, host, port,
-            job_dir, utilbin_dir, is_rsh, is_rlogin, nostdin, noshell, sock);
+         exit_status = start_client_program(client_name, *opts_qrsh, host, qlogin_context.port.c_str(),
+            qlogin_context.job_dir.c_str(), qlogin_context.utilbin_dir.c_str(), is_rsh, is_rlogin, nostdin, noshell,
+            sock);
       } else { /* g_new_interactive_job_support is true */
          int     ret;
          dstring err_msg = DSTRING_INIT;
@@ -2104,7 +2109,7 @@ int main(int argc, const char **argv) {
 
                /* qlogin_starter reports "ready to start" */
                if (msgsock >= 0) {
-                  if (!get_client_server_context(msgsock, &port, &job_dir, &utilbin_dir, &host)) {
+                  if (!get_client_server_context(msgsock, qlogin_context)) {
                      cl_com_ignore_timeouts(false);
                      // re-read the act_qmaster file
                      // it would be enough to do this if cl_commlib_open_connection fails, but even after a
@@ -2120,6 +2125,7 @@ int main(int argc, const char **argv) {
                      exit_status = 1;
                      break;
                   }
+                  host = qlogin_context.host.c_str();
                   VERBOSE_LOG((stderr, "\n"));
                   VERBOSE_LOG((stderr, MSG_QSH_INTERACTIVEJOBHASBEENSCHEDULED_S,
                                job_get_id_string(job_id, 0, nullptr, &id_dstring)));
@@ -2134,7 +2140,8 @@ int main(int argc, const char **argv) {
                    * it quits.
                    */
                   exit_status = start_client_program(client_name, *opts_qrsh,
-                     host, port, job_dir, utilbin_dir, is_rsh, is_rlogin,
+                     host, qlogin_context.port.c_str(), qlogin_context.job_dir.c_str(),
+                     qlogin_context.utilbin_dir.c_str(), is_rsh, is_rlogin,
                      nostdin, noshell, sock);
 
                   DPRINTF("exit_status = %d\n", exit_status);
