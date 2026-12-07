@@ -36,6 +36,7 @@
  * @brief Starting and stopping the scheduler thread while qmaster runs
  */
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 
@@ -64,6 +65,7 @@
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_conf.h"
+#include "sgeobj/sge_job.h"
 #include "sgeobj/sge_schedd_conf.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_ListCore.h"
@@ -90,6 +92,7 @@
 #include "gdi/ocs_gdi_Packet.h"
 
 #include "sched/sge_serf.h"
+#include "sched/sgeee.h"
 #include "sched/schedd_monitor.h"
 
 #include <cinttypes>
@@ -112,6 +115,12 @@
  * thread sleeps when nothing happens at all.
  */
 #define SCHEDULER_TIMEOUT_S 10
+
+/** @brief Microseconds the scheduler thread waits when a reprioritize run is already overdue before the wait
+ *
+ * Bounds the scheduling runs to one per second if a due run does not get to the ticket calculation (CS-3393).
+ */
+static constexpr uint64_t SCHEDULER_MIN_REPRIORITIZE_WAIT_US = 1'000'000;
 
 static char schedule_log_path[SGE_PATH_MAX + 1] = "";
 static const char *schedule_log_file = "schedule";
@@ -221,26 +230,73 @@ sge_scheduler_cleanup_where_what(void *where_what) {
 }
 
 /**
+ * @brief Whether the mirror of the scheduler thread holds a job with a task that is not idle
+ *
+ * Over-approximates the running jobs of a scheduling run (SPLIT_RUNNING of split_jobs()): suspended and
+ * finished tasks that are still in the mirror count as well, which costs at most one needless run per interval.
+ *
+ * @return true if a task of a job in the mirror has a status other than JIDLE
+ */
+static bool
+ocs_scheduler_has_running_jobs() {
+   for (const auto job : ocs::DataStore::master_list<SGE_TYPE_JOB>()) {
+      for (const auto task : job.get<JB_ja_tasks>()) {
+         if (task.get<JAT_status>() != JIDLE) {
+            return true;
+         }
+      }
+   }
+   return false;
+}
+
+/**
+ * @brief Time until a scheduling run without events starts to pass the tickets of the running jobs to the execds
+ *
+ * With a reprioritize interval the tickets go to the execution daemons once per interval, in the first scheduling
+ * run after it passed. Runs are started by events, which a quiet cluster seldom sends, so the scheduler thread
+ * wakes up for that run itself, but not earlier than the schedule interval after the last run (CS-3393).
+ *
+ * @param last_run the start of the last scheduling run in microseconds, 0 if there was none
+ * @return std::nullopt if no such run is needed: the reprioritize interval is 0 or no job is running;
+ *         otherwise the microseconds until the run may start, 0 if it may start now
+ */
+static std::optional<uint64_t>
+ocs_scheduler_reprioritize_due_in(const uint64_t last_run) {
+   const uint64_t now = sge_get_gmt64();
+   const auto due_in = ocs_sched_execd_tickets_next_due_in(sge_gmt32_to_gmt64(sconf_get_reprioritize_interval()),
+                                                           now);
+   if (!due_in || !ocs_scheduler_has_running_jobs()) {
+      return std::nullopt;
+   }
+   return ocs_sched_run_without_events_in(*due_in, now, last_run,
+                                          sge_gmt32_to_gmt64(sconf_get_schedule_interval()));
+}
+
+/**
  * @brief Wait until the events for the next scheduling run have arrived
  *
- * Waits at most SCHEDULER_TIMEOUT_S seconds for the event master to trigger the scheduler, takes over the new
- * events and acknowledges them to the event master.
+ * Waits at most @p timeout_us for the event master to trigger the scheduler, takes over the new events and
+ * acknowledges them to the event master.
  *
  * @param evc the event client
  * @param event_list receives the events that arrived (`ET`); left as it is when the wait timed out
+ * @param timeout_us the longest wait in microseconds
+ * @return true if the wait ended because @p timeout_us passed, false if the thread was woken up or did not wait
  */
-static void
-sge_scheduler_wait_for_event(sge_evc_class_t *evc, ocs::tom::ListPtr<ocs::tom::ET> &event_list) {
+static bool
+sge_scheduler_wait_for_event(sge_evc_class_t *evc, ocs::tom::ListPtr<ocs::tom::ET> &event_list,
+                             const uint64_t timeout_us) {
    DENTER(TOP_LAYER);
 
-   int wait_ret;
+   int wait_ret = 0;
    bool do_ack = false;
 
 
    ocs::uti::ScopedMutex guard("event_control_mutex", &Scheduler_Control.mutex);
 
    if (!Scheduler_Control.triggered) {
-      wait_ret = ocs::uti::cond_timedwait(&Scheduler_Control.cond_var, guard, SCHEDULER_TIMEOUT_S);
+      wait_ret = ocs::uti::cond_timedwait(&Scheduler_Control.cond_var, guard, static_cast<long>(timeout_us / 1'000'000),
+                                          static_cast<long>(timeout_us % 1'000'000));
 
       /*
        * if pthread_cond_timedwait returns 0, we were triggered by event master
@@ -269,7 +325,7 @@ sge_scheduler_wait_for_event(sge_evc_class_t *evc, ocs::tom::ListPtr<ocs::tom::E
       evc->ec_ack(evc);
    }
 
-   DRETURN_VOID;
+   DRETURN(wait_ret == ETIMEDOUT);
 }
 
 /**
@@ -553,7 +609,9 @@ static bool scheduler_hash_threshold_from_env(const char *name, std::uint32_t *v
 /**
  * @brief Main function of the scheduler thread
  *
- * Main function of the scheduler thread,
+ * Waits for events and starts a scheduling run when events arrived. With a reprioritize interval it also starts
+ * a run when the interval is due and jobs are running, but not more often than the schedule interval, so that
+ * their tickets reach the execution daemons on a quiet cluster as well (CS-3393).
  *
  * @param arg pointer to the thread function (type cl_thread_settings_t*)
  *
@@ -660,6 +718,9 @@ sge_scheduler_main(void *arg) {
    subscribe_scheduler(evc, &where_what);
    DPRINTF("subscribed necessary data from event master\n");
 
+   // the start of the last scheduling run, for the runs without events (CS-3393)
+   uint64_t last_run = 0;
+
    /*
     * schedulers main loop
     */
@@ -686,12 +747,20 @@ sge_scheduler_main(void *arg) {
       prof_start_stop(SGE_PROF_SCHEDLIB4, nullptr, do_start);
 
       /*
-       * Wait for new events
+       * Wait for new events, with a reprioritize interval at most until a run is due for it (CS-3393)
        */
-      MONITOR_IDLE_TIME(sge_scheduler_wait_for_event(evc, event_list), (&monitor), mconf_get_monitoring_options());
+      uint64_t timeout_us = sge_gmt32_to_gmt64(SCHEDULER_TIMEOUT_S);
+      if (const auto due_in = ocs_scheduler_reprioritize_due_in(last_run)) {
+         // an overdue run that did not get to the ticket calculation must not make this loop spin
+         timeout_us = *due_in == 0 ? SCHEDULER_MIN_REPRIORITIZE_WAIT_US : std::min(*due_in, timeout_us);
+      }
+      bool timed_out = false;
+      MONITOR_IDLE_TIME(timed_out = sge_scheduler_wait_for_event(evc, event_list, timeout_us), (&monitor),
+                        mconf_get_monitoring_options());
 
       /* If we lost connection we have to register again */
-      if (evc->ec_need_new_registration(evc)) {
+      const bool registers_again = evc->ec_need_new_registration(evc);
+      if (registers_again) {
          event_list.reset();
          if (evc->ec_register(evc, false, nullptr)) {
             DPRINTF("re-registered at event master!\n");
@@ -712,8 +781,17 @@ sge_scheduler_main(void *arg) {
          event_list.reset();
       }
 
-      /* if we actually got events, start the scheduling run and further event processing */
-      if (handled_events) {
+      /* after a wait that timed out a run is due when the tickets of the running jobs have to go to the execds;
+         a wake-up without events, e.g. by sge_scheduler_terminate(), goes on to the cancellation point (CS-3393) */
+      bool reprioritize_due = false;
+      if (timed_out && !handled_events && !do_shutdown && !registers_again) {
+         const auto due_in = ocs_scheduler_reprioritize_due_in(last_run);
+         reprioritize_due = due_in && *due_in == 0;
+      }
+
+      /* if we actually got events or a reprioritize run is due, start the scheduling run and event processing */
+      if (handled_events || reprioritize_due) {
+         last_run = sge_get_gmt64();
          ocs::tom::ListPtr<ocs::tom::AN> answer_list;
          // the snapshot owns its copies; they are freed at the end of the run, see below
          scheduler_all_data_t copy{};

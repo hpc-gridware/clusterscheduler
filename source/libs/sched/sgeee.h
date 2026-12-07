@@ -45,6 +45,7 @@
  */
 
 #include <cstdint>
+#include <optional>
 
 #include "sgeobj/tom/ocs_tom_boundaries.h"
 #include "tom/ocs_Types.h"
@@ -70,6 +71,15 @@ void sge_clear_job(ocs::tom::Element<ocs::tom::JB> job);
 
 bool
 ocs_sched_execd_tickets_due(uint64_t reprioritize_interval, uint64_t now, uint64_t last);
+
+std::optional<uint64_t>
+ocs_sched_execd_tickets_due_in(uint64_t reprioritize_interval, uint64_t now, uint64_t last);
+
+std::optional<uint64_t>
+ocs_sched_execd_tickets_next_due_in(uint64_t reprioritize_interval, uint64_t now);
+
+uint64_t
+ocs_sched_run_without_events_in(uint64_t due_in, uint64_t now, uint64_t last_run, uint64_t schedule_interval);
 
 void
 sge_build_sgeee_orders(scheduler_all_data_t *lists, ocs::tom::List<ocs::tom::JB> running_jobs,

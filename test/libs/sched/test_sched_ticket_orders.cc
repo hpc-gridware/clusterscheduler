@@ -1098,6 +1098,35 @@ test_running_task_keeps_urgency() {
 // ---------------------------------------------------------------------------
 
 /**
+ * @brief The scheduler thread learns how long it may wait until the tickets are due for the execution daemons
+ *        again; with the interval 0 never; a run without events keeps the schedule interval [T62–T64]
+ * @return nothing; CHECK records the results
+ */
+static void
+test_execd_tickets_due_in() {
+   constexpr uint64_t interval = 10'000'000;
+   constexpr uint64_t last = 1'000'000'000;
+   CHECK(62, "with the interval 0 no run is due ever",
+         !ocs_sched_execd_tickets_due_in(0, last, last) && !ocs_sched_execd_tickets_due_in(0, last + interval, last));
+   CHECK(63, "with an interval the remaining time, 0 once it passed or when the clock went back",
+         ocs_sched_execd_tickets_due_in(interval, last, last) == interval &&
+         ocs_sched_execd_tickets_due_in(interval, last + interval - 1, last) == 1U &&
+         ocs_sched_execd_tickets_due_in(interval, last + interval, last) == 0U &&
+         ocs_sched_execd_tickets_due_in(interval, last + 3 * interval, last) == 0U &&
+         ocs_sched_execd_tickets_due_in(interval, last - 1, last) == 0U);
+
+   constexpr uint64_t schedule_interval = 15'000'000;
+   constexpr uint64_t run = last + 2'000'000;
+   CHECK(64, "a run without events waits for the schedule interval after the last run, and only for that",
+         ocs_sched_run_without_events_in(0, run + 1'000'000, run, schedule_interval) == schedule_interval - 1'000'000 &&
+         ocs_sched_run_without_events_in(0, run + schedule_interval, run, schedule_interval) == 0U &&
+         ocs_sched_run_without_events_in(3'000'000, run + schedule_interval, run, schedule_interval) == 3'000'000U &&
+         ocs_sched_run_without_events_in(20'000'000, run + 1'000'000, run, schedule_interval) == 20'000'000U &&
+         ocs_sched_run_without_events_in(0, run - 1, run, schedule_interval) == 0U &&
+         ocs_sched_run_without_events_in(0, 1'000'000, 0, schedule_interval) == 0U);
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -1218,5 +1247,12 @@ main(int argc, char *argv[]) {
         "the same with a hold split"},
        "one job order with the running urgency and the template reset, no other order",
        {}, {60, 61}, test_running_task_keeps_urgency},
+      {"TIXORD-19", "the wait until the execds are due (CS-3393)",
+       "the scheduler thread wakes up for the run that passes the tickets on also without events",
+       {"ask for the time until the execds are due with the interval 0, before, at and after it passed, and "
+        "after the clock went back", "ask for the time until a run without events may start"},
+       "no time with the interval 0; the remaining time before, 0 once it passed and after the clock went back; "
+       "a run without events not earlier than the schedule interval after the last run",
+       {}, {62, 63, 64}, test_execd_tickets_due_in},
    });
 }

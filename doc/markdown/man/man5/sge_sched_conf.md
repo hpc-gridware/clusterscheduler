@@ -266,6 +266,9 @@ the *reprioritize_interval* has only a meaning if set greater than the scheduler
 scheduler_interval is 2 minutes and reprioritize_interval is set to 10 seconds, this means the jobs get
 re-prioritized every 2 minutes.
 
+On a quiet cluster the scheduler also runs without new events once the *reprioritize_interval* is due and jobs are
+running, but never more often than the schedule_interval. Each such interval costs a full scheduling run.
+
 ## report_pjob_tickets
 
 This parameter allows to tune the system's scheduling run time. It is used to enable / disable the reporting of 

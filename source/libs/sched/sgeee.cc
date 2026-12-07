@@ -60,6 +60,7 @@
 #include <cstring>
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <type_traits>
 #include <vector>
 #include <sys/types.h>
@@ -261,7 +262,7 @@ static uint32_t task_ref_job_pos = 0;   /* thread local */
 static double Master_min_tix = 0.0;     /* thread local */
 static double Master_max_tix = 0.0;     /* thread local */
 static int last_seqno = 0;              /* stores the last used seqno for the orders  thread_local*/
-static uint64_t past = 0;               /* stores the last re-order send time thread local */
+static uint64_t past = 0;               /* stores the last re-order send time, scheduler thread only */
 
 /**
  * @brief Store ticket range
@@ -3262,6 +3263,68 @@ sge_calc_node_targets(const ocs::tom::ConstElement<ocs::tom::STN> root,
 bool
 ocs_sched_execd_tickets_due(const uint64_t reprioritize_interval, const uint64_t now, const uint64_t last) {
    return reprioritize_interval > 0 && now >= last + reprioritize_interval;
+}
+
+/**
+ * @brief Time until the tickets of the running jobs are due for the execution daemons
+ *
+ * Gives the time until ocs_sched_execd_tickets_due() holds, so that the scheduler thread can wake up for the run
+ * that passes the tickets on also when no event arrives (CS-3393).
+ *
+ * @param reprioritize_interval the reprioritize interval of the scheduler configuration in microseconds;
+ *                              0 switches the reprioritization off
+ * @param now the current time in microseconds
+ * @param last the time of the last run that passed the tickets on in microseconds
+ * @return std::nullopt with the interval 0; 0 if the tickets are due or the clock went back before @p last,
+ *         since the next run then resets the reference time; otherwise the microseconds until they are due
+ */
+std::optional<uint64_t>
+ocs_sched_execd_tickets_due_in(const uint64_t reprioritize_interval, const uint64_t now, const uint64_t last) {
+   if (reprioritize_interval == 0) {
+      return std::nullopt;
+   }
+   if (now < last || ocs_sched_execd_tickets_due(reprioritize_interval, now, last)) {
+      return 0;
+   }
+   return last + reprioritize_interval - now;
+}
+
+/**
+ * @brief Time until the next scheduling run passes the tickets of the running jobs to the execution daemons
+ *
+ * Measures from the last run of sgeee_scheduler() that passed the tickets on. That time is kept by the
+ * scheduling code of the scheduler thread, so only the scheduler thread may call this function.
+ *
+ * @param reprioritize_interval the reprioritize interval of the scheduler configuration in microseconds;
+ *                              0 switches the reprioritization off
+ * @param now the current time in microseconds
+ * @return see ocs_sched_execd_tickets_due_in()
+ */
+std::optional<uint64_t>
+ocs_sched_execd_tickets_next_due_in(const uint64_t reprioritize_interval, const uint64_t now) {
+   return ocs_sched_execd_tickets_due_in(reprioritize_interval, now, past);
+}
+
+/**
+ * @brief Time until a scheduling run without events may start
+ *
+ * A run without events must wait until it is due and must not start earlier than the schedule interval after the
+ * start of the last scheduling run, so that the scheduler never runs more often than the schedule interval
+ * (CS-3393).
+ *
+ * @param due_in the microseconds until the run is due, see ocs_sched_execd_tickets_due_in()
+ * @param now the current time in microseconds
+ * @param last_run the start of the last scheduling run in microseconds, 0 if there was none
+ * @param schedule_interval the schedule interval of the scheduler configuration in microseconds
+ * @return the microseconds until the run may start, 0 if it may start now; a clock that went back before
+ *         @p last_run does not hold the run back
+ */
+uint64_t
+ocs_sched_run_without_events_in(const uint64_t due_in, const uint64_t now, const uint64_t last_run,
+                                const uint64_t schedule_interval) {
+   const uint64_t allowed_in = last_run == 0 || now < last_run || now >= last_run + schedule_interval
+                               ? 0 : last_run + schedule_interval - now;
+   return std::max(due_in, allowed_in);
 }
 
 /**
