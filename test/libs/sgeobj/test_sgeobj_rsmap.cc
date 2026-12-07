@@ -20,6 +20,8 @@
 
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <string>
 
 #include "basis_types.h"
 #include "sgeobj/tom/ocs_tom_all.h"
@@ -27,6 +29,9 @@
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_centry.h"
 #include "sgeobj/sge_centry_rsmap.h"
+#include "sgeobj/sge_grantedres.h"
+#include "sgeobj/ocs_GrantedResources.h"
+#include "sgeobj/tom/ocs_tom_GRU.h"
 #include "sgeobj/sge_host.h"
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
@@ -453,6 +458,81 @@ test_debit_check_mode() {
 
 
 /**
+ * @brief Add a granted RSMAP id to a granted resources list, as the scheduler books it.
+ * @param[in] gru_list the GRU list to add to
+ * @param[in] name     the name of the resource map
+ * @param[in] host     the host the id is granted on, or "global"
+ * @param[in] id       the granted id
+ * @param[in] devices  the "devices" characteristic of the id, nullptr for none
+ */
+static void
+add_granted_id(const ocs::tom::List<ocs::tom::GRU> gru_list, const char *name, const char *host,
+               const char *id, const char *devices) {
+   ocs::tom::Element<ocs::tom::GRU> gru = gru_list_search(gru_list, name, host);
+   if (!gru) {
+      auto new_gru = ocs::tom::ElementPtr<ocs::tom::GRU>::create();
+      new_gru->set<GRU_name>(name);
+      new_gru->set<GRU_host>(ocs::tom::Host(host));
+      new_gru->set<GRU_type>(
+         static_cast<uint32_t>(ocs::GrantedResources::Type::GRU_RESOURCE_MAP_TYPE));
+      gru_list.push_back(std::move(new_gru));
+      gru = gru_list_search(gru_list, name, host);
+   }
+   ocs::tom::Element<ocs::tom::RESL> resl =
+      gru.emplace_back_in<GRU_resource_map_list, RESL_value>(id);
+   resl.set<RESL_amount>(1);
+   if (devices != nullptr) {
+      auto prop = ocs::tom::ElementPtr<ocs::tom::CE>::create();
+      prop->set<CE_name>(LOAD_ATTR_DEVICES);
+      prop->set<CE_stringval>(devices);
+      resl.get_or_create<RESL_properties>("properties").push_back(std::move(prop));
+   }
+}
+
+/**
+ * @brief The access modes of the devices of the granted RSMAP ids are merged to the widest per
+ *        path, as sge_execd writes them to devices_allow (CS-3398).
+ */
+static void
+test_device_merge() {
+   // T24: two modes of one device are merged to the widest; no mode means read access
+   CHECK(24, "access modes are merged to the widest",
+         gru_merge_device_mode("", "") == "" && gru_merge_device_mode("", "w") == "rw" &&
+         gru_merge_device_mode("r", "w") == "rw" && gru_merge_device_mode("w", "w") == "w" &&
+         gru_merge_device_mode("rw", "r") == "rw" && gru_merge_device_mode("r", "") == "r");
+
+   // T25: the format of sge_execd's devices_allow line: ';' separated, a device without a mode
+   // stays without one, empty entries are skipped
+   {
+      auto grus = ocs::tom::ListPtr<ocs::tom::GRU>::create("granted");
+      add_granted_id(*grus, "gpu", "hostA", "gpu0", ";/dev/nvidiactl;;/dev/nvidia0:rw;");
+      std::map<std::string, std::string> device_modes;
+      gru_list_add_devices(device_modes, *grus);
+      CHECK(25, "the devices_allow format keeps a device without a mode",
+            gru_devices_to_string(device_modes, ';', false) == "/dev/nvidia0:rw;/dev/nvidiactl");
+   }
+
+   // T26: a device the filter refuses is left out, and the filter gets the map name and the id
+   {
+      auto grus = ocs::tom::ListPtr<ocs::tom::GRU>::create("granted");
+      add_granted_id(*grus, "gpu", "hostA", "gpu0", "/dev/nvidia0:rw;bad device:r");
+      std::map<std::string, std::string> device_modes;
+      std::string refused;
+      auto accept = [&refused](const std::string &path, const char *rsmap_name, const char *id) {
+         if (path == "bad device") {
+            refused = std::string(rsmap_name) + "/" + id;
+            return false;
+         }
+         return true;
+      };
+      gru_list_add_devices(device_modes, *grus, accept);
+      CHECK(26, "a refused device is left out",
+            gru_devices_to_string(device_modes, ' ', true) == "/dev/nvidia0:rw" &&
+            refused == "gpu/gpu0");
+   }
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -492,5 +572,14 @@ int main(int argc, char *argv[]) {
        "utilization of the host is unchanged, unconfigured ids and unutilized resources are not judged, "
        "and the partly used id takes 1 more",
        {}, {17, 18, 19, 20, 21, 22, 23}, test_debit_check_mode},
+      {"RSMAP-04", "merge of the device access modes of granted resource map ids (CS-3398)",
+       "the devices of the RSMAP ids granted on a host are merged to the widest access mode per "
+       "path, a device without a mode grants read access; sge_execd writes them to devices_allow",
+       {"merge access modes",
+        "write the devices_allow format",
+        "filter a device"},
+       "the modes are merged to the widest, a device without a mode and one with w give rw, the "
+       "devices_allow format keeps a device without a mode, a refused device is left out",
+       {}, {24, 25, 26}, test_device_merge},
    });
 }

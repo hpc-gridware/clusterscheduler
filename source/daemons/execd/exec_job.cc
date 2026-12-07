@@ -311,58 +311,6 @@ static int addgrpid_already_in_use(const long add_grp_id) {
 #endif
 
 /**
- * @brief the granted resources of a job which apply on one host
- *
- * The granted resource list of a job holds the grants of all hosts it runs on, one entry per
- * resource and host, and qmaster sends the whole list to every execd. What the job sees on a
- * host - SGE_HGR_<name> and the devices it may access - has to come from that host's entries
- * only, otherwise a task on a slave host is handed the identifiers another host granted.
- *
- * Grants booked on the global host (GRU_host is SGE_GLOBAL_NAME), e.g. licence seats, belong to
- * the whole job and apply on every host. A resource can be configured both on the global host
- * and on some hosts, and then a job may hold it from the global host for one of its hosts and
- * from the host itself for another; on a host with a grant of its own, that one applies.
- *
- * @param granted_resources_list the granted resources of the job, JAT_granted_resources_list
- * @param host_name              the host the job is started on
- * @return the owning handle on a new list holding copies of the entries of granted_resources_list which
- *         apply on host_name, in list order - an empty handle when there are none
- */
-static ocs::tom::ListPtr<ocs::tom::GRU>
-exec_job_granted_resources_for_host(const ocs::tom::ConstList<ocs::tom::GRU> granted_resources_list,
-                                    const char *host_name) {
-   DENTER(TOP_LAYER);
-
-   ocs::tom::ListPtr<ocs::tom::GRU> ret;
-   for (const auto gru : granted_resources_list) {
-      const char *gru_host = gru.get<GRU_host>();
-      bool applies = sge_hostcmp(gru_host, host_name) == 0;
-
-      // a global grant applies, unless this host holds the same resource itself
-      if (!applies && sge_hostcmp(gru_host, SGE_GLOBAL_NAME) == 0) {
-         const char *name = gru.get<GRU_name>();
-         applies = true;
-         for (const auto other : granted_resources_list) {
-            if (sge_strnullcmp(other.get<GRU_name>(), name) == 0 &&
-                sge_hostcmp(other.get<GRU_host>(), host_name) == 0) {
-               applies = false;
-               break;
-            }
-         }
-      }
-
-      if (applies) {
-         if (!ret) {
-            ret = ocs::tom::ListPtr<ocs::tom::GRU>::create("host granted resources");
-         }
-         ret->push_back(gru.clone());
-      }
-   }
-
-   DRETURN(ret);
-}
-
-/**
  * @brief Does a task get the sum of the limits of all its slots on the host?
  *
  * A task gets the limit of all slots of the job on the host if it runs the processes of the other
@@ -1086,7 +1034,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    {
       // this host's grants and those of the global host - not the whole list, which holds the
       // grants of every host of the job
-      const auto host_grants = exec_job_granted_resources_for_host(
+      const auto host_grants = gru_list_for_host(
          jatep.get<JAT_granted_resources_list>(), qualified_hostname);
 
       /* now setting the granted resources list */
@@ -1859,90 +1807,29 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
          // with the widest access mode ('r' and 'w' seen for the same path
          // becomes 'rw').
          {
-            std::map<std::string, std::string> device_modes;
-
-            auto merge_mode = [](const std::string &a, const std::string &b) -> std::string {
-               const bool r = a.find('r') != std::string::npos || b.find('r') != std::string::npos;
-               const bool w = a.find('w') != std::string::npos || b.find('w') != std::string::npos;
-               if (r && w) return "rw";
-               if (r) return "r";
-               if (w) return "w";
-               return "";
-            };
-
             // A device systemd does not accept makes the creation of the whole job scope fail,
             // and with it the job start. Leave such a device out instead and say so in the
             // messages file: that is fail-closed, the job gets less access and never more. The
             // configuration is checked when it is written, so only a value spooled before that
             // check existed can still arrive here (CS-2924).
-            auto add_devices = [&](const char *value, const char *rsmap_name, const char *id) {
-               if (value == nullptr || *value == '\0') {
-                  return;
+            auto accept = [](const std::string &path, const char *rsmap_name, const char *id) {
+               if (!ocs::uti::systemd_device_is_valid(path)) {
+                  WARNING(MSG_EXECD_SYSTEMD_DEVICE_INVALID_SSS, path.c_str(),
+                          rsmap_name != nullptr ? rsmap_name : "", id != nullptr ? id : "");
+                  return false;
                }
-               std::string buf{value};
-               struct saved_vars_s *ctx = nullptr;
-               for (char *tok = sge_strtok_r(buf.data(), ";", &ctx); tok != nullptr;
-                    tok = sge_strtok_r(nullptr, ";", &ctx)) {
-                  char *colon = strchr(tok, ':');
-                  std::string path;
-                  std::string mode;
-                  if (colon == nullptr) {
-                     path = tok;
-                  } else {
-                     *colon = '\0';
-                     path = tok;
-                     mode = colon + 1;
-                  }
-                  if (path.empty()) {
-                     continue;
-                  }
-                  if (!ocs::uti::systemd_device_is_valid(path)) {
-                     WARNING(MSG_EXECD_SYSTEMD_DEVICE_INVALID_SSS, path.c_str(),
-                             rsmap_name != nullptr ? rsmap_name : "",
-                             id != nullptr ? id : "");
-                     continue;
-                  }
-                  auto it = device_modes.find(path);
-                  if (it == device_modes.end()) {
-                     device_modes[path] = mode;
-                  } else {
-                     it->second = merge_mode(it->second, mode);
-                  }
-               }
-               sge_free_saved_vars(ctx);
+               return true;
             };
 
             // the "devices" characteristic of the RSMAP instances granted on this host - see
-            // exec_job_granted_resources_for_host()
-            const auto host_grants = exec_job_granted_resources_for_host(granted_resources_list,
-                                                                         qualified_hostname);
-            for (const auto gru : *host_grants) {
-               if (static_cast<ocs::GrantedResources::Type>(gru.get<GRU_type>()) !=
-                   ocs::GrantedResources::Type::GRU_RESOURCE_MAP_TYPE) {
-                  continue;
-               }
-               for (const auto resl : gru.get<GRU_resource_map_list>()) {
-                  const auto dev_prop = resl.get<RESL_properties>().find_first<CE_name>(LOAD_ATTR_DEVICES);
-                  if (dev_prop) {
-                     add_devices(dev_prop.get<CE_stringval>(), gru.get<GRU_name>(),
-                                 resl.get<RESL_value>());
-                  }
-               }
-            }
+            // gru_list_for_host()
+            std::map<std::string, std::string> device_modes;
+            const auto host_grants = gru_list_for_host(granted_resources_list, qualified_hostname);
+            gru_list_add_devices(device_modes, *host_grants, accept);
 
-            // Emit the merged line (sorted by path — deterministic for testing).
-            std::string devices_allow;
-            for (const auto &kv : device_modes) {
-               if (!devices_allow.empty()) {
-                  devices_allow += ';';
-               }
-               devices_allow += kv.first;
-               if (!kv.second.empty()) {
-                  devices_allow += ':';
-                  devices_allow += kv.second;
-               }
-            }
-            fprintf(fp, "devices_allow=%s\n", devices_allow.c_str());
+            // the merged line, sorted by path - deterministic for testing
+            fprintf(fp, "devices_allow=%s\n",
+                    gru_devices_to_string(device_modes, ';', false).c_str());
          }
 
          // in case of tightly integrated parallel jobs, we need to store the systemd slice.

@@ -25,6 +25,8 @@
  * @see sge_grantedres.cc
  */
 
+#include <functional>
+#include <map>
 #include <string>
 
 #include "tom/ocs_Element.h"
@@ -39,3 +41,27 @@ ocs::tom::ConstElement<ocs::tom::GRU>
 gru_list_search(ocs::tom::ConstList<ocs::tom::GRU> granted_resources_list, const char *name, const char *host_name);
 ocs::tom::Element<ocs::tom::GRU>
 gru_list_search(ocs::tom::List<ocs::tom::GRU> granted_resources_list, const char *name, const char *host_name);
+
+ocs::tom::ListPtr<ocs::tom::GRU>
+gru_list_for_host(ocs::tom::ConstList<ocs::tom::GRU> granted_resources_list, const char *host_name);
+
+/**
+ * @brief decides whether a device of an RSMAP id is granted
+ *
+ * Called with the device path, the name of the RSMAP and the id that names the device; returns
+ * false to leave the device out.
+ */
+using gru_device_filter = std::function<bool(const std::string &path, const char *rsmap_name,
+                                             const char *id)>;
+
+std::string
+gru_merge_device_mode(const std::string &mode_a, const std::string &mode_b);
+
+void
+gru_list_add_devices(std::map<std::string, std::string> &device_modes,
+                     ocs::tom::ConstList<ocs::tom::GRU> host_grants,
+                     const gru_device_filter &accept = nullptr);
+
+std::string
+gru_devices_to_string(const std::map<std::string, std::string> &device_modes, char separator,
+                      bool explicit_mode);
