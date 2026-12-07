@@ -33,6 +33,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
+#include "uti/sge_uidgid.h"
 #include "uti/ocs_ProgName.h"
 
 #include "tom/ocs_PackCore.h"
@@ -228,14 +229,15 @@ int qmaster_handle_reconnect_request(uint32_t job_id,
    // OCS assumption that uid/gid mapping is consistent across submit/exec hosts (NIS,
    // LDAP, or shared /etc/passwd).  If the job uses MUNGE id mapping the resolution
    // happens on the exec host via the same uid the shepherd already runs under.
-   struct passwd *pw = getpwnam(owner);
-   if (pw == nullptr) {
+   // getpwnam() keeps its result in a static buffer shared by all threads of qmaster (CS-3405); one attempt only,
+   // the worker holds the global lock and must not wait for a name service that does not answer
+   uid_t owner_uid = 0;
+   gid_t owner_gid = 0;
+   if (sge_user2uid(owner, &owner_uid, &owner_gid, 1) != 0) {
       answer_list_add_sprintf(answer_list, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR,
                               "could not resolve owner %s of job " sge_u32, owner, job_id);
       DRETURN(-1);
    }
-   uid_t owner_uid = pw->pw_uid;
-   gid_t owner_gid = pw->pw_gid;
 
    // Generate the one-time token AFTER all validation so we don't burn entropy on
    // requests that won't proceed.

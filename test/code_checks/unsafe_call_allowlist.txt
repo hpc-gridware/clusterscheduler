@@ -94,7 +94,6 @@ source/daemons/execd/sge_load_sensor.cc  strerror                # CS-3405 pendi
 source/daemons/qmaster/sge_advance_reservation_qmaster.cc  strerror  # CS-3405 pending
 source/daemons/qmaster/sge_job_qmaster.cc  strerror              # CS-3405 pending
 source/daemons/qmaster/sge_qmaster_threads.cc  strerror          # CS-3405 pending
-source/daemons/qmaster/sge_reconnect_qmaster.cc  getpwnam        # CS-3405 pending
 source/daemons/qmaster/sge_thread_scheduler.cc  strerror         # CS-3405 pending
 source/daemons/shepherd/builtin_starter.cc  strerror             # CS-3405 pending
 source/daemons/shepherd/ocs_shepherd_pty.cc  ptsname             # CS-3405 pending
