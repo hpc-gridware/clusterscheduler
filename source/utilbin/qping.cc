@@ -45,8 +45,13 @@
 #include <csignal>
 #include <cstring>
 #include <cctype>
+#include <charconv>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "uti/ocs_Bootstrap.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_component.h"
 #include "uti/sge_time.h"
 #include "uti/sge_arch.h"
@@ -234,35 +239,39 @@ static void qping_set_output_option(char* option_string) {
    
 }
 
-static void qping_convert_time(char* buffer, char* dest, size_t dest_size, bool show_hour) {
-   time_t i;
-   char* help;
-   char* help2;
+/** @brief Format a `<seconds>.<fraction>` time stamp of a debug line as local time
+ * @param buffer the time stamp, `-` or nothing for no time
+ * @param[out] dest receives the time, `N.A.` for no time
+ * @param dest_size the size of @p dest
+ * @param show_hour true to print the hour as well
+ * @return nothing
+ */
+static void qping_convert_time(const char* buffer, char* dest, size_t dest_size, bool show_hour) {
    struct tm tm_buffer{};
-   struct saved_vars_s *context = nullptr;
 
-   help=sge_strtok_r(buffer, ".", &context);
-   if (help == nullptr) {
-      help = (char*)"-";
-   }
-   help2=sge_strtok_r(nullptr,".", &context);
-   if (help2 == nullptr) {
-      help2 = (char*)"nullptr";
-   }
+   ocs::uti::Tokenizer tok{buffer, "."};
+   const std::string_view help = tok.next().value_or("-");
+   const std::string_view help2 = tok.next().value_or("nullptr");
 
-   if (strcmp(help,"-") == 0) {
+   if (help == "-") {
       snprintf(dest, dest_size, "N.A.");
    } else {
-
-      i = atoi(help);
+      time_t i = 0;
+      if (std::from_chars(help.data(), help.data() + help.size(), i).ec != std::errc{}) {
+         i = 0;
+      }
       auto *tm = (struct tm *)localtime_r(&i, &tm_buffer);
-      if (show_hour) {
-         snprintf(dest, dest_size, "%02d:%02d:%02d.%s", tm->tm_hour, tm->tm_min, tm->tm_sec, help2);
+      const int help2_len = static_cast<int>(help2.size());
+      if (tm == nullptr) {
+         // a time stamp out of the range of localtime_r()
+         snprintf(dest, dest_size, "N.A.");
+      } else if (show_hour) {
+         snprintf(dest, dest_size, "%02d:%02d:%02d.%.*s", tm->tm_hour, tm->tm_min, tm->tm_sec, help2_len,
+                  help2.data());
       } else {
-         snprintf(dest, dest_size, "%02d:%02d.%s", tm->tm_min, tm->tm_sec, help2);
+         snprintf(dest, dest_size, "%02d:%02d.%.*s", tm->tm_min, tm->tm_sec, help2_len, help2.data());
       }
    }
-   sge_free_saved_vars(context);
 }
 
 /** @brief Print a commlib error to stderr and stop qping on an access denial
@@ -284,20 +293,20 @@ static void qping_general_communication_error(const cl_application_error_list_el
    }
 }
 
+/** @brief Apply the output options given in SGE_QPING_OUTPUT_FORMAT, separated by blanks
+ * @return nothing
+ */
 static void qping_parse_environment() {
    char* env_opt = nullptr;
    char opt_buffer[1024];
-   char* opt_str = nullptr;
 
    env_opt = getenv("SGE_QPING_OUTPUT_FORMAT");
    if (env_opt != nullptr) {
       snprintf(opt_buffer, 1024, "%s", env_opt);
-      opt_str=strtok(opt_buffer, " ");
-      if (opt_str) {
-         qping_set_output_option(opt_str);
-      }
-      while( (opt_str=strtok(nullptr, " "))) {
-         qping_set_output_option(opt_str);
+      std::string option;
+      for (const std::string_view token : ocs::uti::Tokens(opt_buffer, " ")) {
+         option.assign(token);
+         qping_set_output_option(option.data());
       }
    }
 }
@@ -340,7 +349,6 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
    char  time[512];
    char  msg_time[512];
    char  com_time[512];
-   struct saved_vars_s *context = nullptr;
 
    for (i=0;i<ARGUMENT_COUNT;i++) {
       if (max_name_length < strlen(cl_names[i])) {
@@ -348,9 +356,26 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
       }
    }
    
-   i=0;
-   cl_values[i++] = sge_strtok_r(buffer, "\t", &context);
-   while ((cl_values[i++] = sge_strtok_r(nullptr, "\t\n", &context)));
+   // the columns are cut out of a copy of the line: they are terminated and partly rewritten in place
+   std::string line{buffer};
+   {
+      // the first column ends at a tab, every other one at a tab or a newline
+      std::vector<std::string_view> columns;
+      ocs::uti::Tokenizer tok{line, "\t"};
+      for (auto column = tok.next(); column; column = tok.next("\t\n")) {
+         columns.push_back(*column);
+      }
+      i = 0;
+      for (const std::string_view column : columns) {
+         if (i >= ARGUMENT_COUNT + 1) {
+            break;
+         }
+         char *const begin = line.data() + (column.data() - line.data());
+         begin[column.size()] = '\0';
+         cl_values[i++] = begin;
+      }
+      cl_values[i] = nullptr;
+   }
 
    i = atoi(cl_values[0]);
    /* check if this message version has tag info (qping after 60u3 release) */
@@ -865,7 +890,6 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
             printf("\n");
          }
       }
-      sge_free_saved_vars(context);
       return;
    }  /* end of CL_DMT_MESSAGE tag */
 
@@ -880,10 +904,8 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
          
          printf("--- APP: %s: %s\n", time, cl_values[1]);
       }
-      sge_free_saved_vars(context);
       return;
    }
-   sge_free_saved_vars(context);
    return;
 }
 
