@@ -47,11 +47,13 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "rapidjson/document.h"
 #include "rapidjson/internal/dtoa.h"
 
 #include "uti/ocs_TerminationManager.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_hostname.h"
@@ -1732,7 +1734,7 @@ static void free_qacct_lists(ocs::tom::ListPtr<ocs::tom::CE> &ppcentries, ocs::t
 }
 
 static int
-sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *options);
+sge_read_rusage_classic(std::string_view line, sge_rusage_type *d, sge_qacct_options *options);
 
 static int
 sge_read_rusage_json(const char *line, sge_rusage_type *d, sge_qacct_options *options);
@@ -1779,11 +1781,7 @@ sge_read_rusage(std::ifstream &acct_file_stream, sge_rusage_type *d, sge_qacct_o
       ret = sge_read_rusage_json(acct_file_line.c_str(), d, options);
    } else {
       // old colon separated file
-      // for parsing the old accounting file format we need a writable copy of the input data (one line)
-      // have it in memory once
-      static char old_acct_buffer[MAX_STRING_SIZE * 10];
-      sge_strlcpy(old_acct_buffer, acct_file_line.c_str(), sizeof(old_acct_buffer));
-      ret = sge_read_rusage_classic(old_acct_buffer, d, options);
+      ret = sge_read_rusage_classic(acct_file_line, d, options);
    }
 
    DRETURN(ret);
@@ -1818,17 +1816,50 @@ static bool matches_queue_name_list(sge_rusage_type *d, const ocs::tom::ConstLis
 /**
  * @brief Parse one record of the classic (colon separated) accounting file and apply the filters
  *
- * @param line the record; tokenized in place by strtok()
+ * @param line the record; not modified, the string fields of @p d point to copies that stay valid until the
+ *             next record is read
  * @param d receives the fields of the record
  * @param options the filters given on the command line
  * @return 0 when the record was read and passes the filters, -1 when it could not be parsed, -2 when a filter
  *         rejects it
  */
 static int
-sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *options) {
+sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qacct_options *options) {
    DENTER(TOP_LAYER);
 
-   char *pc = strtok(line, ":");
+   /// the fields of one record as C strings; reused for every record, so reading a record allocates
+   /// nothing once the buffers have grown, and the fields stay valid until the next record is read
+   struct Fields {
+      std::string qname;      ///< queue name
+      std::string hostname;   ///< execution host
+      std::string group;      ///< UNIX group
+      std::string owner;      ///< job owner
+      std::string job_name;   ///< job name
+      std::string account;    ///< account string
+      std::string project;    ///< project
+      std::string department; ///< department
+      std::string granted_pe; ///< parallel environment
+      std::string number;     ///< the number field being converted
+   };
+   static Fields fields;
+
+   ocs::uti::Tokenizer tok{line, ":"};
+   /**
+    * @brief The next field as a C string in a reused buffer
+    * @param buffer    the buffer the field is copied into
+    * @param delimiter the delimiter characters
+    * @return the field, nullptr when the record has no more fields
+    */
+   const auto next_field = [&tok](std::string &buffer, const char *const delimiter = ":") -> char * {
+      const auto token = tok.next(delimiter);
+      if (!token) {
+         return nullptr;
+      }
+      buffer.assign(*token);
+      return buffer.data();
+   };
+
+   char *pc = next_field(fields.qname);
    if (!pc) {
       DRETURN(-1);
    }
@@ -1837,7 +1868,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * hostname
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.hostname);
    if (!pc) {
       DRETURN(-1);
    }
@@ -1855,7 +1886,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * group
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.group);
    if (!pc) {
       DRETURN(-1);
    }
@@ -1867,7 +1898,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * owner
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.owner);
    if (!pc) {
       DRETURN(-1);
    }
@@ -1879,7 +1910,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * job_name
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.job_name);
    if (!pc) {
       DRETURN(-1);
    }
@@ -1888,7 +1919,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * job_number
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -1903,7 +1934,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * account
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.account);
    if (!pc) {
       DRETURN(-1);
    }
@@ -1915,7 +1946,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * priority
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -1924,7 +1955,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * submission_time
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -1933,7 +1964,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * start_time
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -1955,7 +1986,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * end_time
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -1964,7 +1995,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * failed
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -1973,7 +2004,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * exit_status
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -1982,7 +2013,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_wallclock
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -1991,7 +2022,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_utime
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2000,7 +2031,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_stime
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2009,7 +2040,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_maxrss
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2018,7 +2049,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_ixrss
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2027,7 +2058,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_ismrss
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2036,7 +2067,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_idrss
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2045,7 +2076,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_isrss
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2054,7 +2085,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_minflt
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2063,7 +2094,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_majflt
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2072,7 +2103,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_nswap
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2081,7 +2112,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_inblock
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2090,7 +2121,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_oublock
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2099,7 +2130,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_msgsnd
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2108,7 +2139,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_msgrcv
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2117,7 +2148,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_nsignals
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2126,7 +2157,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_nvcsw
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2135,7 +2166,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * ru_nivcsw
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2144,7 +2175,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * project
     */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.project);
    if (!pc) {
       DRETURN(-1);
    }
@@ -2156,7 +2187,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    /*
     * department
     */
-   pc = strtok(nullptr, ":\n");
+   pc = next_field(fields.department, ":\n");
    if (!pc) {
       DRETURN(-1);
    }
@@ -2166,7 +2197,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    }
 
    /* PE name */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.granted_pe);
    if (pc) {
       d->granted_pe = pc;
    } else {
@@ -2177,7 +2208,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    }
 
    /* slots */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (pc) {
       d->slots = SGE_STRTOU_LONG32(pc);
    } else {
@@ -2188,7 +2219,7 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
    }
 
    /* task number */
-   pc = strtok(nullptr, ":");
+   pc = next_field(fields.number);
    if (pc) {
       d->task_number = SGE_STRTOU_LONG32(pc);
    } else {
@@ -2205,14 +2236,14 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
       }
    }
 
-   d->cpu = ((pc=strtok(nullptr, ":")))?atof(pc):0;
-   d->mem = ((pc=strtok(nullptr, ":")))?atof(pc):0;
-   d->io = ((pc=strtok(nullptr, ":")))?atof(pc):0;
+   d->cpu = ((pc = next_field(fields.number))) ? atof(pc) : 0;
+   d->mem = ((pc = next_field(fields.number))) ? atof(pc) : 0;
+   d->io = ((pc = next_field(fields.number))) ? atof(pc) : 0;
 
    /* skip job category */
-   pc=strtok(nullptr, ":");
+   [[maybe_unused]] const auto category = tok.next();
 #if 0
-   while ((pc=strtok(nullptr, ":")) &&
+   while ((pc = next_field(fields.number)) &&
           strlen(pc) &&
           pc[strlen(pc)-1] != ' ' &&
           strcmp(pc, "none")) {
@@ -2224,13 +2255,13 @@ sge_read_rusage_classic(char *line, sge_rusage_type *d, sge_qacct_options *optio
       ;
    }
 #endif
-   d->iow = ((pc=strtok(nullptr, ":")))?atof(pc):0;
+   d->iow = ((pc = next_field(fields.number))) ? atof(pc) : 0;
 
    /* skip pe_taskid */
-   pc=strtok(nullptr, ":");
+   [[maybe_unused]] const auto pe_taskid = tok.next();
 
-   d->maxvmem = ((pc=strtok(nullptr, ":")))?atof(pc):0;
-   d->ar = ((pc=strtok(nullptr, ":")))?SGE_STRTOU_LONG32(pc):0;
+   d->maxvmem = ((pc = next_field(fields.number))) ? atof(pc) : 0;
+   d->ar = ((pc = next_field(fields.number))) ? SGE_STRTOU_LONG32(pc) : 0;
    if ((options->ar_number > 0) && (options->ar_number != d->ar)) {
       DRETURN(-2);
    }
