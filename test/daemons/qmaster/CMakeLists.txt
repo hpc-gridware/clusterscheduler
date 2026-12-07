@@ -76,6 +76,20 @@ target_link_libraries(test_qmaster_job_exec_file PRIVATE clientscommon procedure
 add_test(NAME test_qmaster_job_exec_file COMMAND test_qmaster_job_exec_file)
 set_tests_properties(test_qmaster_job_exec_file PROPERTIES DISABLED TRUE)
 
+# CS-3387/CS-3388: qmaster never takes a job number from the client and reads back the scripts it wrote; needs a
+# running qmaster
+add_executable(test_qmaster_job_number
+      test_qmaster_job_number.cc
+      ../../../source/common/ocs_parse_job.cc
+      ../../../source/common/parse_qsub.cc
+      ../../../source/common/sig_handlers.cc
+      ../../../source/common/sge_options.cc
+      ../../../source/common/usage.cc)
+target_include_directories(test_qmaster_job_number PRIVATE "./" ${SGE_INCLUDES})
+target_link_libraries(test_qmaster_job_number PRIVATE clientscommon procedure gdi sched sgeobj tom comm commlists uti ${SGE_LIBS})
+add_test(NAME test_qmaster_job_number COMMAND test_qmaster_job_number)
+set_tests_properties(test_qmaster_job_number PROPERTIES DISABLED TRUE)
+
 # CS-3125: the structure check of GDI request data in the listener thread; needs a running qmaster
 add_executable(test_qmaster_request_structure test_qmaster_request_structure.cc)
 target_include_directories(test_qmaster_request_structure PRIVATE "./")
@@ -195,6 +209,7 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_qmaster_hgroup_cache DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_procedure_mod DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_job_exec_file DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_qmaster_job_number DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_request_structure DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_timed_event DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_foreign_requests DESTINATION testbin/${SGE_ARCH})
