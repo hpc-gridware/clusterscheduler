@@ -21,28 +21,25 @@
 /*
  * Module test of the result contract of the commlib lists (CS-3357): CL_RETVAL_OK means the list was
  * changed, an unlock error after a change is only logged; any other code means nothing was changed.
- *   - the list cleanups return the lock error and free nothing when the list cannot be locked; before the
- *     fix they freed the entries without the lock and then failed on the mutex;
+ *   - the list cleanups returned the lock error and freed nothing when the list could not be locked; that
+ *     scenario (CONTRACT-01) went with the last of those lists, the fd list, which is an ocs::comm::FdList with
+ *     a std::mutex since CS-3262 step 8h;
  *   - cl::RawListLock::unlock_with_result() keeps a successful result and reports an unlock error only
  *     for a region that changed nothing;
  *   - cl_parameter_list_append_parameter() reported an added parameter as added when unlocking the list
  *     failed; that scenario (CONTRACT-03) went with the list itself, which is an ocs::comm::ParameterList
  *     without a lock of its own since CS-3262 step 8c.
  *
- * Locking fails on an error-checking mutex the test thread holds already (EDEADLK); unlocking fails on an
- * error-checking mutex nobody holds (EPERM). The test puts such a mutex in place of the list's own one.
+ * Unlocking fails on an error-checking mutex nobody holds (EPERM). The test puts such a mutex in place of the
+ * list's own one.
  */
 
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
+#include <vector>
 
 #include <pthread.h>
 
-#include "uti/sge_stdlib.h"
-
 #include "comm/cl_commlib.h"
-#include "comm/cl_fd_list.h"
 #include "comm/lists/cl_lists.h"
 #include "comm/lists/cl_raw_list_lock.h"
 
@@ -86,133 +83,6 @@ namespace {
          }
       }
       return CL_RETVAL_OK;
-   }
-
-   /** @brief A list whose mutex is replaced by one the calling thread holds, so that locking it fails */
-   class HeldLockFault {
-      cl_raw_list_t *list_;    ///< the list
-      pthread_mutex_t *saved_; ///< the list's own mutex
-      pthread_mutex_t fault_;  ///< the error-checking mutex the calling thread holds
-      bool armed_{false};      ///< whether the list has the fault mutex now
-
-   public:
-      /**
-       * @brief Replace the mutex of a list by a held error-checking mutex
-       * @param list the list
-       */
-      explicit HeldLockFault(cl_raw_list_t *list) : list_(list), saved_(list->list_mutex), fault_() {
-         if (init_errorcheck_mutex(&fault_) && pthread_mutex_lock(&fault_) == 0) {
-            list_->list_mutex = &fault_;
-            armed_ = true;
-         }
-      }
-
-      HeldLockFault(const HeldLockFault &) = delete;
-      HeldLockFault &operator=(const HeldLockFault &) = delete;
-
-      /** @brief Give the list its own mutex back */
-      ~HeldLockFault() {
-         disarm();
-      }
-
-      /**
-       * @brief Whether the fault is in place
-       * @return true if locking the list fails now
-       */
-      [[nodiscard]] bool armed() const {
-         return armed_;
-      }
-
-      /**
-       * @brief Free the fault mutex without touching the list, for a list that was freed meanwhile
-       * @return nothing
-       */
-      void forget() {
-         if (armed_) {
-            pthread_mutex_unlock(&fault_);
-            pthread_mutex_destroy(&fault_);
-            armed_ = false;
-         }
-      }
-
-      /**
-       * @brief Give the list its own mutex back and free the fault mutex
-       * @return nothing
-       */
-      void disarm() {
-         if (armed_) {
-            list_->list_mutex = saved_;
-            pthread_mutex_unlock(&fault_);
-            pthread_mutex_destroy(&fault_);
-            armed_ = false;
-         }
-      }
-   };
-
-   /**
-    * @brief Run one list cleanup against a list that cannot be locked, then without the fault
-    * @param first_check the id of the first of the two CHECKs
-    * @param name the list, for the labels
-    * @param list the list, with one entry
-    * @param cleanup the cleanup function of the list
-    * @return nothing; CHECK records the results
-    */
-   void
-   cleanup_with_lock_fault(const int first_check, const char *name, cl_raw_list_t *list,
-                           int (*cleanup)(cl_raw_list_t **)) {
-      char text[256];
-      int ret = CL_RETVAL_UNKNOWN;
-      unsigned long count = 0;
-      bool still_there = false;
-      {
-         HeldLockFault fault(list);
-         if (fault.armed()) {
-            cl_raw_list_t *list_p = list;
-            ret = cleanup(&list_p);
-            still_there = list_p == list;
-            if (still_there) {
-               count = cl_raw_list_get_elem_count(list);
-            } else {
-               fault.forget();
-            }
-         }
-      }
-      snprintf(text, sizeof(text), "CLEANUP: %s cleanup returns the lock error and keeps list and entry", name);
-      CHECK(first_check, text, ret == CL_RETVAL_MUTEX_LOCK_ERROR && still_there && count == 1);
-      if (ret != CL_RETVAL_MUTEX_LOCK_ERROR || !still_there || count != 1) {
-         printf("      returned %s, list %s, %lu entries\n", cl_get_error_text(ret), still_there ? "kept" : "gone",
-                count);
-      }
-
-      // a list the faulty cleanup freed must not be touched again
-      cl_raw_list_t *list_p = list;
-      ret = still_there ? cleanup(&list_p) : CL_RETVAL_UNKNOWN;
-      snprintf(text, sizeof(text), "CLEANUP: %s cleanup frees the list without the fault", name);
-      CHECK(first_check + 1, text, ret == CL_RETVAL_OK && list_p == nullptr);
-   }
-
-   /**
-    * @brief The list cleanups free nothing when their list cannot be locked
-    * @return nothing; CHECK records the results
-    */
-   void
-   test_cleanup_lock_fault() {
-      printf("\n--- CLEANUP: list cleanups when the list cannot be locked ---\n");
-
-      // checks 1 to 8 covered the string, the parameter, the host alias and the application error list, which are
-      // std::vector based since CS-3262 steps 8b, 8c, 8e and 8f
-      cl_raw_list_t *list = nullptr;
-      auto *fd_data = reinterpret_cast<cl_com_fd_data_t *>(sge_malloc(sizeof(cl_com_fd_data_t)));
-      if (fd_data != nullptr) {
-         memset(fd_data, 0, sizeof(cl_com_fd_data_t));
-         fd_data->fd = -1;
-         if (cl_fd_list_setup(&list, "fd list") == CL_RETVAL_OK &&
-             cl_fd_list_register_fd(list, fd_data, 1) == CL_RETVAL_OK) {
-            cleanup_with_lock_fault(9, "fd list", list, cl_fd_list_cleanup);
-         } else {
-            sge_free(&fd_data);
-         }
-      }
    }
 
    /**
@@ -278,14 +148,6 @@ int main(int argc, char *argv[]) {
    }
 
    const int ret = ocs::module_test::run(argc, argv, {
-      {"CONTRACT-01", "list cleanups when the list cannot be locked (CS-3357)",
-       "the cleanup of the fd list returns the lock "
-       "error and frees nothing when its list cannot be locked",
-       {"set up the list with one entry",
-        "replace the list's mutex by an error-checking mutex the test thread holds and clean up",
-        "give the list its mutex back and clean up again"},
-       "the first cleanup returns CL_RETVAL_MUTEX_LOCK_ERROR and leaves list and entry; the second frees the list",
-       {}, {9, 10}, test_cleanup_lock_fault},
       {"CONTRACT-02", "unlock_with_result() (CS-3357)",
        "cl::RawListLock::unlock_with_result() keeps CL_RETVAL_OK when unlocking fails and returns the unlock "
        "error for any other result",

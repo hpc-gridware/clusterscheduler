@@ -70,9 +70,12 @@
 #include <cinttypes>
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_xml_parsing.h"
-
 #include "uti/ocs_ByteBuffer.h"
 #include "uti/ocs_OpenSSL.h"
+
+namespace ocs::comm {
+   class FdList;   ///< The application file descriptors of a handle, see `ocs_FdList.h`
+}
 
 /** @brief What a line in the debug client stream describes */
 typedef enum cl_com_debug_message_tag_type {
@@ -438,7 +441,7 @@ typedef struct cl_com_handle {
    pthread_mutex_t *connection_list_mutex;  ///< Guards #connection_list
    cl_raw_list_t *connection_list;          ///< Every connection of this handle
    ocs::comm::StringList *allowed_host_list; ///< Host names allowed to connect; empty means no restriction
-   cl_raw_list_t *file_descriptor_list;     ///< Application descriptors registered with #cl_com_fd_data_t
+   ocs::comm::FdList *file_descriptor_list; ///< Application descriptors registered with #cl_com_fd_data_t
    unsigned long next_free_client_id;       ///< Id handed to the next accepted client
 
    cl_raw_list_t *send_message_queue;       ///< Messages handed over by `cl_commlib_send_message()`, not yet on a connection

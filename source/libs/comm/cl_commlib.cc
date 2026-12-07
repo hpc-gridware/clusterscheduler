@@ -63,7 +63,7 @@
 #include "comm/cl_host_list.h"
 #include "comm/ocs_EndpointList.h"
 #include "comm/ocs_ApplicationErrorList.h"
-#include "comm/cl_fd_list.h"
+#include "comm/ocs_FdList.h"
 #include "comm/cl_communication.h"
 #include "comm/cl_tcp_framework.h"
 #include "comm/lists/ocs_ParameterList.h"
@@ -248,8 +248,6 @@ static cl_app_debug_client_func_t cl_com_debug_client_callback_func = cl_com_def
 static pthread_mutex_t cl_com_ssl_setup_mutex = PTHREAD_MUTEX_INITIALIZER;
 static cl_ssl_setup_t *cl_com_ssl_setup_config = nullptr;
 
-/* external fd-list mutex */
-static pthread_mutex_t cl_com_external_fd_list_setup_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 /* this is the offical commlib boolean parameter setup
    TODO: merge all global settings into this structure */
@@ -1303,7 +1301,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    // sge_malloc() terminates the process on out of memory (CS-3105), here and below
    new_handle = (cl_com_handle_t *) sge_malloc(sizeof(cl_com_handle_t));
 
-   /* setup the file descriptor list */
+   // created right before the handle threads start, which read the pointer without a lock
    new_handle->file_descriptor_list = nullptr;
 
    // make sure the ssl_contexts are initialized
@@ -1755,6 +1753,9 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       }
    }
 
+   // the file descriptor list lives as long as the handle, so the pointer never changes while threads read it
+   new_handle->file_descriptor_list = new ocs::comm::FdList();
+
    /* create handle thread */
    thread_start_error = 0;
    switch (cl_com_create_threads) {
@@ -1882,6 +1883,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       cl_app_message_queue_cleanup(&(new_handle->received_message_queue));
       delete new_handle->allowed_host_list;
       new_handle->allowed_host_list = nullptr;
+      delete new_handle->file_descriptor_list;
+      new_handle->file_descriptor_list = nullptr;
       cl_com_free_endpoint(&(new_handle->local));
       mutex_ret_val = pthread_mutex_destroy(new_handle->connection_list_mutex);
       if (mutex_ret_val != EBUSY) {
@@ -2409,7 +2412,12 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
 
       cl_com_free_ssl_contexts(handle);
 
-      cl_fd_list_cleanup(&(handle->file_descriptor_list));
+      if (handle->file_descriptor_list != nullptr && handle->file_descriptor_list->size() > 0) {
+         CL_LOG(CL_LOG_WARNING,
+                "The list was NOT empty. Unregister all external file descriptors before cleanup next time, please");
+      }
+      delete handle->file_descriptor_list;
+      handle->file_descriptor_list = nullptr;
 
       sge_free(&handle);
 
@@ -3231,71 +3239,22 @@ int cl_commlib_trigger(cl_com_handle_t *handle, int synchron) {
 /**
  * @brief Call the callback functions of the external file descriptors that are ready
  *
- * The file descriptor list is locked by a scoped guard while it is walked; a descriptor whose callback fails is
- * unregistered.
+ * The callbacks run under the mutex of the file descriptor list (see ocs::comm::FdList::dispatch()); a descriptor
+ * whose callback fails is unregistered. The application condition is triggered once after a callback wrote.
  *
  * @param handle the handle the descriptors belong to
  * @param mode which readiness counts: reading, writing or both
  * @return true if at least one callback was called successfully
  */
 static bool cl_com_trigger_external_fds(cl_com_handle_t *handle, cl_select_method_t mode) {
-   bool retval = false;
-
-   if (handle->file_descriptor_list != nullptr) {
-      cl_fd_list_elem_t *fd;
-      cl::RawListLock fd_list_lock(handle->file_descriptor_list);
-      if (!fd_list_lock.ok()) {
-         // no callback is called in this round
-         CL_LOG_STR(CL_LOG_ERROR, "cannot lock file descriptor list:", cl_get_error_text(fd_list_lock.error()));
-         return false;
-      }
-      fd = cl_fd_list_get_first_elem(handle->file_descriptor_list);
-      while (fd) {
-         bool read = fd->data->read_ready;
-         bool write = fd->data->write_ready;
-         switch (mode) {
-            case CL_RW_SELECT: {
-               read &= true;
-               write &= true;
-               break;
-            }
-            case CL_R_SELECT: {
-               read &= true;
-               write &= false;
-               break;
-            }
-            case CL_W_SELECT: {
-               read &= false;
-               write &= true;
-               if (!write && fd->data->ready_for_writing)
-                  CL_LOG(CL_LOG_INFO, "fd seems not to be ready, yet");
-               break;
-            }
-         }
-         if (read || (write & fd->data->ready_for_writing)) {
-            /* reset ready_for_writing flag after writing */
-            bool written = false;
-            if (fd->data->ready_for_writing & write) {
-               fd->data->ready_for_writing = false;
-               written = true;
-            }
-
-            if (fd->data->callback(fd->data->fd, read, write, fd->data->user_data, 0) != CL_RETVAL_OK) {
-               cl_fd_list_elem_t *fd_temp = fd;
-               fd = cl_fd_list_get_next_elem(fd);
-               cl_fd_list_unregister_fd(handle->file_descriptor_list, fd_temp, 0);
-               continue;
-            }
-            /* trigger */
-            if (written) {
-               cl_thread_trigger_thread_condition(handle->app_condition, 1);
-            }
-            retval = true;
-         }
-         fd = cl_fd_list_get_next_elem(fd);
-      }
+   if (handle->file_descriptor_list == nullptr) {
+      return false;
    }
-
+   bool written = false;
+   const bool retval = handle->file_descriptor_list->dispatch(mode, written);
+   if (written) {
+      cl_thread_trigger_thread_condition(handle->app_condition, 1);
+   }
    return retval;
 }
 
@@ -4798,52 +4757,13 @@ int cl_com_get_actual_statistic_data(cl_com_handle_t *handle, cl_com_handle_stat
    return ret_val;
 }
 
-/**
- * @brief Remove an external file descriptor from the file descriptor list of a handle
- *
- * @param handle the handle
- * @param fd the descriptor
- * @param lock non zero to lock the list (by a scoped guard); 0 if the caller holds its lock
- * @return CL_RETVAL_OK, CL_RETVAL_PARAMS if the descriptor is not registered, the lock error if the list cannot be
- *         locked, else the error of the unregister
- */
-static int cl_commlib_external_fd_unregister(cl_com_handle_t *handle, int fd, int lock) {
-   int ret_val = CL_RETVAL_PARAMS;
-   cl_fd_list_elem_t *elem = nullptr;
-
-   if (handle == nullptr || !cl_com_is_valid_fd(fd) || handle->file_descriptor_list == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   cl::RawListLock fd_list_lock(handle->file_descriptor_list, lock != 0);
-   if (!fd_list_lock.ok()) {
-      return fd_list_lock.error();
-   }
-
-   elem = cl_fd_list_get_first_elem(handle->file_descriptor_list);
-
-   while (elem) {
-      if (elem->data->fd == fd) {
-         /* found matching element */
-         ret_val = cl_fd_list_unregister_fd(handle->file_descriptor_list, elem, 0);
-         break;
-      }
-      elem = cl_fd_list_get_next_elem(elem);
-   }
-   if (lock != 0) {
-      fd_list_lock.unlock();
-   }
-
-   return ret_val;
-}
-
 /** @brief Put an application descriptor into the commlib's `poll()`
  *
  * Saves the application from running a second event loop beside the
  * commlib's.
  *
- * The connection list, cl_com_external_fd_list_setup_mutex and the file descriptor list are held by scoped guards
- * one after the other; the setup mutex is released on a failed list setup too.
+ * The connection list is held by a scoped guard while it is searched; the file descriptor list, created with the
+ * handle, replaces an entry for the same descriptor under its own mutex.
  *
  * @param handle the handle
  * @param fd the descriptor
@@ -4857,9 +4777,7 @@ int cl_com_external_fd_register(cl_com_handle_t *handle,
                                 cl_fd_func_t callback,
                                 cl_select_method_t mode,
                                 void *user_data) {
-   int ret_val = CL_RETVAL_OK;
    int con_fd = -1;
-   cl_com_fd_data_t *new_fd = nullptr;
    cl_connection_list_elem_t *con_elem = nullptr;
 
    if (handle == nullptr || !cl_com_is_valid_fd(fd) || callback == nullptr) {
@@ -4887,82 +4805,45 @@ int cl_com_external_fd_register(cl_com_handle_t *handle,
    }
    connection_list_lock.unlock();
 
-   ocs::uti::ScopedMutex fd_list_setup_lock("cl_com_external_fd_list_setup_mutex",
-                                            &cl_com_external_fd_list_setup_mutex);
-   if (handle->file_descriptor_list == nullptr) {
-      if ((ret_val = cl_fd_list_setup(&(handle->file_descriptor_list), "external file descriptor list")) !=
-          CL_RETVAL_OK) {
-         return ret_val;
-      }
-   }
-   fd_list_setup_lock.unlock();
+   cl_com_fd_data_t new_fd{};
+   new_fd.fd = fd;
+   new_fd.callback = callback;
+   new_fd.select_mode = mode;
+   new_fd.user_data = user_data;
 
-   new_fd = (cl_com_fd_data_t *) sge_malloc(sizeof(cl_com_fd_data_t));   // terminates on out of memory (CS-3105)
-
-   new_fd->fd = fd;
-   new_fd->callback = callback;
-   new_fd->select_mode = mode;
-   new_fd->user_data = user_data;
-   new_fd->read_ready = false;
-   new_fd->write_ready = false;
-   new_fd->ready_for_writing = false;
-
-
-   /* if the fd already extists, delete it */
-
-   cl::RawListLock fd_list_lock(handle->file_descriptor_list);
-   if (!fd_list_lock.ok()) {
-      sge_free(&new_fd);
-      return fd_list_lock.error();
-   }
-   if (cl_commlib_external_fd_unregister(handle, fd, 0) == CL_RETVAL_OK) {
+   /* if the fd already extists, it is replaced */
+   if (handle->file_descriptor_list->register_fd(new_fd)) {
       CL_LOG(CL_LOG_WARNING, "fd was already registered, will be overwritten with the new one");
    }
-
-   ret_val = cl_fd_list_register_fd(handle->file_descriptor_list, new_fd, 0);
-
-   return ret_val;
+   return CL_RETVAL_OK;
 }
 
 /** @brief Take an application descriptor back out
  * @param handle the handle
  * @param fd the descriptor
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if the descriptor is not registered or an argument is invalid
  */
 int cl_com_external_fd_unregister(cl_com_handle_t *handle, int fd) {
-   return cl_commlib_external_fd_unregister(handle, fd, 1);
+   if (handle == nullptr || !cl_com_is_valid_fd(fd) || handle->file_descriptor_list == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   return handle->file_descriptor_list->unregister_fd(fd) ? CL_RETVAL_OK : CL_RETVAL_PARAMS;
 }
 
 /** @brief Tell the commlib the application has something to write on a descriptor
  * @param handle the handle
  * @param fd the descriptor
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if the descriptor is not registered or an argument is invalid
  */
 int cl_com_external_fd_set_write_ready(cl_com_handle_t *handle, int fd) {
-   int ret_val = CL_RETVAL_PARAMS;
-   cl_fd_list_elem_t *elem = nullptr;
-
    if (handle == nullptr || !cl_com_is_valid_fd(fd) || handle->file_descriptor_list == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-
-   cl::RawListLock fd_list_lock(handle->file_descriptor_list);
-   if (!fd_list_lock.ok()) {
-      return fd_list_lock.error();
+   if (!handle->file_descriptor_list->set_write_ready(fd)) {
+      return CL_RETVAL_PARAMS;
    }
-   elem = cl_fd_list_get_first_elem(handle->file_descriptor_list);
-
-   while (elem) {
-      if (elem->data->fd == fd) {
-         elem->data->ready_for_writing = true;
-         cl_thread_trigger_event(handle->write_thread);
-         ret_val = CL_RETVAL_OK;
-         break;
-      }
-      elem = cl_fd_list_get_next_elem(elem);
-   }
-
-   return ret_val;
+   cl_thread_trigger_event(handle->write_thread);
+   return CL_RETVAL_OK;
 }
 
 /** @brief Register the hook told when a debug client attaches or detaches

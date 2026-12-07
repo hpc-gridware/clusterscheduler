@@ -62,7 +62,7 @@
 #include "comm/cl_communication.h"
 #include "comm/cl_commlib.h"
 #include "comm/cl_connection_list.h"
-#include "comm/cl_fd_list.h"
+#include "comm/ocs_FdList.h"
 #include "comm/lists/cl_raw_list_lock.h"
 #include "comm/msg_commlib.h"
 
@@ -1659,7 +1659,12 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
    }
 
    /* first check if we have a poll_array of the correct size*/
-   fd_offset = fd_offset + cl_raw_list_get_elem_count(handle->file_descriptor_list);
+   // one snapshot of the external descriptors sizes the poll array and fills it, so a descriptor registered
+   // meanwhile cannot overflow the array
+   const std::vector<ocs::comm::PollFd> external_fds =
+           handle->file_descriptor_list != nullptr ? handle->file_descriptor_list->poll_fds()
+                                                   : std::vector<ocs::comm::PollFd>();
+   fd_offset = fd_offset + static_cast<int>(external_fds.size());
    if (poll_handle->poll_fd_count != handle->max_open_connections + fd_offset) {
       /* max_open_connections might have changed */
       int poll_return = cl_com_malloc_poll_array(poll_handle, handle->max_open_connections + fd_offset);
@@ -1920,34 +1925,25 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
    }
 
    /* add the external file descriptors to the FD_SETS */
-   if (handle->file_descriptor_list != nullptr) {
-      cl_fd_list_elem_t *elem = nullptr;
-      cl::RawListLock fd_list_lock(handle->file_descriptor_list);
-      if (!fd_list_lock.ok()) {
-         // the external descriptors are left out of this poll() round
-         CL_LOG_STR(CL_LOG_ERROR, "cannot lock file descriptor list:", cl_get_error_text(fd_list_lock.error()));
-      }
-      elem = fd_list_lock.ok() ? cl_fd_list_get_first_elem(handle->file_descriptor_list) : nullptr;
+   {
       /* TODO(SH): Use memsetting like in the sceanrio above */
-      while (elem) {
+      for (const ocs::comm::PollFd &poll_fd : external_fds) {
          if (do_read_select == 1 || do_write_select == 1) {
-            ufds[ufds_index].fd = elem->data->fd;
+            ufds[ufds_index].fd = poll_fd.fd;
             if (do_read_select == 1) {
                ufds[ufds_index].events |= POLLIN | POLLPRI;
             }
             if (do_write_select == 1) {
-               if (elem->data->ready_for_writing) {
+               if (poll_fd.ready_for_writing) {
                   ufds[ufds_index].events |= POLLOUT;
                }
             }
-            max_fd = std::max(max_fd, elem->data->fd);
+            max_fd = std::max(max_fd, poll_fd.fd);
             ufds_index++;
             ufds_con[ufds_index] = nullptr;
             memset(&(ufds[ufds_index]), 0, sizeof(struct pollfd));
             nr_of_descriptors++;
          }
-
-         elem = cl_fd_list_get_next_elem(elem);
       }
    }
 
@@ -2089,31 +2085,12 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                connection_list_lock.unlock();
                /* look for a broken external file descriptor call its callback function and remove it afterwards */
                if (handle->file_descriptor_list != nullptr) {
-                  cl_fd_list_elem_t *elem = nullptr;
-                  cl::RawListLock fd_list_lock(handle->file_descriptor_list);
-                  if (!fd_list_lock.ok()) {
-                     // the broken external descriptors stay registered until the next round
-                     CL_LOG_STR(CL_LOG_ERROR, "cannot lock file descriptor list:",
-                                cl_get_error_text(fd_list_lock.error()));
-                  }
-                  for (fd_index = 0; fd_list_lock.ok() && fd_index < ufds_index; fd_index++) {
+                  for (fd_index = 0; fd_index < ufds_index; fd_index++) {
                      if (ufds_con[fd_index] != nullptr) {
                         continue;
                      }
                      if (ufds[fd_index].revents & (POLLHUP | POLLERR | POLLNVAL)) {
-                        elem = cl_fd_list_get_first_elem(handle->file_descriptor_list);
-                        while (elem) {
-                           if (elem->data->fd == ufds[fd_index].fd) {
-                              elem->data->callback(elem->data->fd,
-                                                   elem->data->read_ready,
-                                                   elem->data->write_ready,
-                                                   elem->data->user_data,
-                                                   ufds[fd_index].revents);
-                              cl_fd_list_unregister_fd(handle->file_descriptor_list, elem, 0);
-                              break;
-                           }
-                           elem = cl_fd_list_get_next_elem(elem);
-                        }
+                        handle->file_descriptor_list->hang_up(ufds[fd_index].fd, ufds[fd_index].revents);
                      }
                   }
                }
@@ -2200,33 +2177,9 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                }
                /* look for external file descriptors and set its ready flags */
                if (handle->file_descriptor_list != nullptr) {
-                  cl_fd_list_elem_t *elem = nullptr;
-                  cl::RawListLock fd_list_lock(handle->file_descriptor_list);
-                  if (!fd_list_lock.ok()) {
-                     // the ready flags of the external descriptors keep their old values
-                     CL_LOG_STR(CL_LOG_ERROR, "cannot lock file descriptor list:",
-                                cl_get_error_text(fd_list_lock.error()));
-                  }
-                  elem = fd_list_lock.ok() ? cl_fd_list_get_first_elem(handle->file_descriptor_list) : nullptr;
-                  while (elem) {
-                     if (elem->data->fd == ufds[fd_index].fd) {
-                        if (do_read_select == 1) {
-                           if (ufds[fd_index].revents & (POLLIN | POLLPRI)) {
-                              elem->data->read_ready = true;
-                           } else {
-                              elem->data->read_ready = false;
-                           }
-                        }
-                        if (do_write_select == 1) {
-                           if (ufds[fd_index].revents & POLLOUT) {
-                              elem->data->write_ready = true;
-                           } else {
-                              elem->data->write_ready = false;
-                           }
-                        }
-                     }
-                     elem = cl_fd_list_get_next_elem(elem);
-                  }
+                  handle->file_descriptor_list->set_poll_result(
+                          ufds[fd_index].fd, do_read_select == 1, (ufds[fd_index].revents & (POLLIN | POLLPRI)) != 0,
+                          do_write_select == 1, (ufds[fd_index].revents & POLLOUT) != 0);
                }
             }
             connection_list_lock.unlock();
