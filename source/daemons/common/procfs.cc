@@ -206,7 +206,8 @@ bool pt_read_status_groups(FILE *f, std::vector<gid_t> &groups) {
          break;
       }
    }
-   free(line);
+   // getline() allocated the buffer, also when it read nothing
+   const ocs::uti::c_ptr<char> line_owner{line};
 
    DRETURN(found);
 }
@@ -396,7 +397,8 @@ void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_tr
             }
          }
       }
-      free(line);
+      // getline() allocated the buffer, also when it read nothing
+      const ocs::uti::c_ptr<char> line_owner{line};
       groups = static_cast<int>(list.size());
 #endif
 
