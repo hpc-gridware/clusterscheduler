@@ -1157,6 +1157,29 @@ static bool ocs_conf_parse_milliseconds(const std::string &text, int &value) {
 }
 
 /**
+ * @brief Match a `KEY=value` token of qmaster_params or execd_params against one key
+ *
+ * The key matches case-insensitively and only as a whole word: it must be followed by `=` or by the end of the
+ * token, so a longer key with the same prefix does not match (CS-3408). The key on its own counts as the key with
+ * an empty value.
+ *
+ * @param token the parameter token, NUL-terminated
+ * @param key the key to look for
+ * @return the value after the `=`, an empty string for the bare key, nullptr if the token sets another parameter
+ */
+static const char *
+match_param_key(const char *const token, const std::string_view key) {
+   if (strncasecmp(token, key.data(), key.size()) != 0) {
+      return nullptr;
+   }
+   const char *const end = token + key.size();
+   if (*end == '=') {
+      return end + 1;
+   }
+   return *end == '\0' ? end : nullptr;
+}
+
+/**
  * @brief merge global and local configuration
  *
  * @details
@@ -1369,8 +1392,8 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
          if (parse_time_param(s, "MONITOR_TIME", &qmaster_conf.monitor_time)) {
             continue;
          }
-         if (!strncasecmp(s, "MAX_DYN_EC", sizeof("MAX_DYN_EC")-1)) {
-            qmaster_conf.max_dynamic_event_clients = atoi(&s[sizeof("MAX_DYN_EC=")-1]);
+         if (const char *const value = match_param_key(s, "MAX_DYN_EC"); value != nullptr) {
+            qmaster_conf.max_dynamic_event_clients = atoi(value);
             continue;
          }
          if (parse_bool_param(s, "DISABLE_AUTO_RESCHEDULING", &qmaster_conf.disable_reschedule)) {
@@ -1411,9 +1434,8 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
          if (parse_bool_param(s, "SIMULATE_EXECDS", &qmaster_conf.simulate_execds)) {
             continue;
          }
-         if (!strncasecmp(s, "SCHEDULER_TIMEOUT",
-                    sizeof("SCHEDULER_TIMEOUT")-1)) {
-            qmaster_conf.scheduler_timeout=atoi(&s[sizeof("SCHEDULER_TIMEOUT=")-1]);
+         if (const char *const value = match_param_key(s, "SCHEDULER_TIMEOUT"); value != nullptr) {
+            qmaster_conf.scheduler_timeout = atoi(value);
             continue;
          }
          if (parse_int_param(s, "max_job_deletion_time", &qmaster_conf.max_job_deletion_time, ocs::CEntry::Type::TIME)) {
@@ -1535,8 +1557,8 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
             continue;
          }
          {
-            if (strncasecmp(s, "KEEP_ACTIVE", sizeof("KEEP_ACTIVE")-1) == 0) {
-               const char *keep_active_value = &s[sizeof("KEEP_ACTIVE=")-1];
+            if (const char *const keep_active_value = match_param_key(s, "KEEP_ACTIVE");
+                keep_active_value != nullptr) {
 
                if (strncasecmp(keep_active_value, "ERROR", sizeof("ERROR")-1) == 0) {
                   execd_conf.keep_active = KEEP_ACTIVE_ERROR;
@@ -1549,8 +1571,8 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
             }
          }
          {
-            if (strncasecmp(s, "USAGE_COLLECTION", sizeof("USAGE_COLLECTION")-1) == 0) {
-               const char *usage_collection_str = &s[sizeof("USAGE_COLLECTION=")-1];
+            if (const char *const usage_collection_str = match_param_key(s, "USAGE_COLLECTION");
+                usage_collection_str != nullptr) {
 
                if (strncasecmp(usage_collection_str, TRUE_STR, sizeof(TRUE_STR)-1) == 0) {
                   execd_conf.usage_collection = USAGE_COLLECTION_DEFAULT;
@@ -1641,12 +1663,12 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
          if (parse_bool_param(s, "USE_QSUB_GID", &execd_conf.use_qsub_gid)) {
             continue;
          }
-         if (!strncasecmp(s, "PTF_MAX_PRIORITY", sizeof("PTF_MAX_PRIORITY")-1)) {
-            execd_conf.ptf_max_priority=atoi(&s[sizeof("PTF_MAX_PRIORITY=")-1]);
+         if (const char *const value = match_param_key(s, "PTF_MAX_PRIORITY"); value != nullptr) {
+            execd_conf.ptf_max_priority = atoi(value);
             continue;
          }
-         if (!strncasecmp(s, "PTF_MIN_PRIORITY", sizeof("PTF_MIN_PRIORITY")-1)) {
-            execd_conf.ptf_min_priority=atoi(&s[sizeof("PTF_MIN_PRIORITY=")-1]);
+         if (const char *const value = match_param_key(s, "PTF_MIN_PRIORITY"); value != nullptr) {
+            execd_conf.ptf_min_priority = atoi(value);
             continue;
          }
          if (parse_bool_param(s, "SET_LIB_PATH", &execd_conf.set_lib_path)) {
@@ -1674,36 +1696,36 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
             }
             continue;
          }
-         if (!strncasecmp(s, "S_DESCRIPTORS", sizeof("S_DESCRIPTORS")-1)) {
-            sge_strlcpy(execd_conf.s_descriptors, s+sizeof("S_DESCRIPTORS"), 100);
+         if (const char *const value = match_param_key(s, "S_DESCRIPTORS"); value != nullptr) {
+            sge_strlcpy(execd_conf.s_descriptors, value, sizeof(execd_conf.s_descriptors));
             continue;
          }
-         if (!strncasecmp(s, "H_DESCRIPTORS", sizeof("H_DESCRIPTORS")-1)) {
-            sge_strlcpy(execd_conf.h_descriptors, s+sizeof("H_DESCRIPTORS"), 100);
+         if (const char *const value = match_param_key(s, "H_DESCRIPTORS"); value != nullptr) {
+            sge_strlcpy(execd_conf.h_descriptors, value, sizeof(execd_conf.h_descriptors));
             continue;
          }
-         if (!strncasecmp(s, "S_MAXPROC", sizeof("S_MAXPROC")-1)) {
-            sge_strlcpy(execd_conf.s_maxproc, s+sizeof("S_MAXPROC"), 100);
+         if (const char *const value = match_param_key(s, "S_MAXPROC"); value != nullptr) {
+            sge_strlcpy(execd_conf.s_maxproc, value, sizeof(execd_conf.s_maxproc));
             continue;
          }
-         if (!strncasecmp(s, "H_MAXPROC", sizeof("H_MAXPROC")-1)) {
-            sge_strlcpy(execd_conf.h_maxproc, s+sizeof("H_MAXPROC"), 100);
+         if (const char *const value = match_param_key(s, "H_MAXPROC"); value != nullptr) {
+            sge_strlcpy(execd_conf.h_maxproc, value, sizeof(execd_conf.h_maxproc));
             continue;
          }
-         if (!strncasecmp(s, "S_MEMORYLOCKED", sizeof("S_MEMORYLOCKED")-1)) {
-            sge_strlcpy(execd_conf.s_memorylocked, s+sizeof("S_MEMORYLOCKED"), 100);
+         if (const char *const value = match_param_key(s, "S_MEMORYLOCKED"); value != nullptr) {
+            sge_strlcpy(execd_conf.s_memorylocked, value, sizeof(execd_conf.s_memorylocked));
             continue;
          }
-         if (!strncasecmp(s, "H_MEMORYLOCKED", sizeof("H_MEMORYLOCKED")-1)) {
-            sge_strlcpy(execd_conf.h_memorylocked, s+sizeof("H_MEMORYLOCKED"), 100);
+         if (const char *const value = match_param_key(s, "H_MEMORYLOCKED"); value != nullptr) {
+            sge_strlcpy(execd_conf.h_memorylocked, value, sizeof(execd_conf.h_memorylocked));
             continue;
          }
-         if (!strncasecmp(s, "S_LOCKS", sizeof("S_LOCKS")-1)) {
-            sge_strlcpy(execd_conf.s_locks, s+sizeof("S_LOCKS"), 100);
+         if (const char *const value = match_param_key(s, "S_LOCKS"); value != nullptr) {
+            sge_strlcpy(execd_conf.s_locks, value, sizeof(execd_conf.s_locks));
             continue;
          }
-         if (!strncasecmp(s, "H_LOCKS", sizeof("H_LOCKS")-1)) {
-            sge_strlcpy(execd_conf.h_locks, s+sizeof("H_LOCKS"), 100);
+         if (const char *const value = match_param_key(s, "H_LOCKS"); value != nullptr) {
+            sge_strlcpy(execd_conf.h_locks, value, sizeof(execd_conf.h_locks));
             continue;
          }
          if (parse_bool_param(s, "IGNORE_NGROUPS_MAX_LIMIT", &execd_conf.ignore_ngroups_max_limit)) {
