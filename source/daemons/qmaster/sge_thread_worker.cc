@@ -308,7 +308,7 @@ sge_worker_main(void *arg) {
          // CS-3388: the scripts of submitted jobs are written before the global lock is taken
          if (adds_jobs) {
             ocs::JobAddTiming::packet_begin(p_monitor);
-            ocs::JobScriptPrewrite::write(packet, p_monitor);
+            ocs::JobScriptPrewrite::write(packet);
             ocs::JobAddTiming::packet_prewritten();
          }
 

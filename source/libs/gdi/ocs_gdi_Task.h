@@ -45,14 +45,18 @@ namespace ocs::gdi {
    struct PrewrittenScript {
       /** @brief How far the job of the script got */
       enum class State {
-         WRITTEN, ///< written; no job holds the number yet, the script is removed after the request
-         CLAIMED, ///< the job got the number; the script is removed after the request unless the job is added
+         UNWRITTEN,   ///< the number is handed out, the script could not be written; no job holds the number yet,
+                      ///< it is given back after the request
+         WRITTEN,     ///< written; no job holds the number yet, the script is removed and the number given back
+                      ///< after the request
+         CLAIMED,     ///< the job got the number; the script is removed after the request unless the job is added
+         NUMBER_ONLY, ///< the job got the number of an UNWRITTEN record; its script is written under the lock
          ADDED,   ///< the job is in the master job list, the script stays
          KEPT     ///< the number turned out to be in use; the script may belong to that job and stays
       };
 
       const void *job;     ///< the submitted request element, compared only, never dereferenced
-      uint32_t job_number; ///< the job number the script was written for
+      uint32_t job_number; ///< the job number the script was written (or was to be written) for
       State state;         ///< how far the job got
    };
 

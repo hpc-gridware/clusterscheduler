@@ -3461,17 +3461,15 @@ int job_verify_predecessors_ad(const ocs::tom::Element<ocs::tom::JB> job, ocs::t
 /** @brief Hand out the next job number
  *
  * At qmaster start the counter is set above the highest number of a job in the master job list (see
- * sge_init_job_number()), and every job added later gets its number from here. A number handed out before the
- * numbers start over with 1 is therefore held by no job. After that, a number may be held by a job that is still
- * there, and the caller has to check the master job list under the global lock.
+ * sge_init_job_number()), and every job added later gets its number from here or from ocs_get_fresh_job_number().
+ * When the highest number is reached, the numbers start over with 1; from then on a number may be held by a job
+ * that is still there, and the caller has to check the master job list under the global lock.
  *
  * @param monitor for monitoring qmaster threads
- * @param is_fresh if not nullptr, receives true when the numbers did not start over since qmaster start, so that
- *                 no job can hold the returned number
  * @return the job number
  */
 uint32_t
-sge_get_job_number(monitoring_t *monitor, bool *is_fresh) {
+sge_get_job_number(monitoring_t *monitor) {
    DENTER(TOP_LAYER);
 
    uint32_t job_nr;
@@ -3495,9 +3493,6 @@ sge_get_job_number(monitoring_t *monitor, bool *is_fresh) {
    job_number_control.job_number++;
    job_number_control.changed = true;
    job_nr = job_number_control.job_number;
-   if (is_fresh != nullptr) {
-      *is_fresh = !job_number_control.wrapped;
-   }
 
    job_number_lock.unlock();
 
@@ -3506,6 +3501,53 @@ sge_get_job_number(monitoring_t *monitor, bool *is_fresh) {
    }
 
    DRETURN(job_nr);
+}
+
+/** @brief Hand out the next job number only if no job can hold it (CS-3388)
+ *
+ * A number handed out before the numbers start over with 1 for the first time since qmaster start is held by no
+ * job, so the job script can be written under it before the global lock is taken. Once the numbers started over -
+ * or would start over with this number - the function hands out nothing and leaves the counter as it is: the
+ * number is then handed out under the global lock by sge_get_job_number(), which also does the start over.
+ *
+ * @return the job number, or 0 if the numbers started over or the highest number is reached
+ */
+uint32_t
+ocs_get_fresh_job_number() {
+   DENTER(TOP_LAYER);
+
+   ocs::uti::ScopedMutex job_number_lock("job_number_mutex", &job_number_control.job_number_mutex);
+
+   if (job_number_control.wrapped || job_number_control.job_number >= std::numeric_limits<uint32_t>::max()) {
+      DRETURN(0);
+   }
+   job_number_control.job_number++;
+   job_number_control.changed = true;
+
+   DRETURN(job_number_control.job_number);
+}
+
+/** @brief Give back a job number that ocs_get_fresh_job_number() handed out and that no job got (CS-3388)
+ *
+ * The number is taken back only if it is still the last one handed out, so that the next job gets it and the
+ * numbers stay without a gap. If another number was handed out meanwhile, the number stays unused.
+ *
+ * @param job_number the job number to give back
+ * @return true if the number was taken back
+ */
+bool
+ocs_release_job_number(const uint32_t job_number) {
+   DENTER(TOP_LAYER);
+
+   ocs::uti::ScopedMutex job_number_lock("job_number_mutex", &job_number_control.job_number_mutex);
+
+   if (job_number == 0 || job_number_control.wrapped || job_number_control.job_number != job_number) {
+      DRETURN(false);
+   }
+   job_number_control.job_number--;
+   job_number_control.changed = true;
+
+   DRETURN(true);
 }
 
 /** @brief Read the next job number back from the spool at startup

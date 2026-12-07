@@ -42,16 +42,18 @@ namespace ocs {
     * so the worker thread writes it before it takes the lock: it hands out the job number, writes the script in a
     * short spooling transaction of its own and records both with the task (`ocs::gdi::Task::prewritten_scripts`),
     * never with the job. Under the lock the job add takes the number over and does not write the script again.
-    * The script of a job that is not added is removed after the request, outside the lock.
+    * The script of a job that is not added is removed after the request, outside the lock, and its number is given
+    * back if no other number was handed out meanwhile.
     *
     * A job number a client sent is never used here: such a job is left alone and is refused under the lock, as
-    * before. A job whose script cannot be written here is handled under the lock as before. So is every job after
-    * the job numbers started over with 1, because a job that is still there may hold the number then.
+    * before. A job whose script cannot be written here keeps the number it was handed and gets its script under the
+    * lock. After the job numbers started over with 1 for the first time, every job is handled under the lock as
+    * before until the next qmaster start, because a job that is still there may hold the number then.
     */
    class JobScriptPrewrite {
    public:
       static void
-      write(ocs::gdi::Packet *packet, monitoring_t *monitor);
+      write(ocs::gdi::Packet *packet);
 
       static uint32_t
       claim(ocs::gdi::Task *task, ocs::tom::ConstElement<ocs::tom::JB> job,

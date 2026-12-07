@@ -100,16 +100,19 @@ ocs_job_script_file_name(const uint32_t job_number) {
  *
  * Walks the ADD tasks of jobs in the packet. For every job that qualifies (see is_candidate()) it hands out a job
  * number and writes the script under that number in a spooling transaction of its own, and records both with the
- * task. The job itself keeps job number 0 and gets its number under the lock from claim().
+ * task. The job itself keeps job number 0 and gets its number under the lock from claim(). A number is recorded
+ * also when its script cannot be written, so that the job gets it all the same; a number that no job gets is given
+ * back by remove_unused().
  *
- * Nothing is written once the job numbers started over with 1 since qmaster start: a job that is still there may
- * hold the number then, and its script would be overwritten before the lock could tell.
+ * After the job numbers started over with 1 for the first time since qmaster start, no script is written before the
+ * lock any more until the next qmaster start: a job that is still there may hold a number then, and its script would
+ * be overwritten before the lock could tell. No number is handed out then (ocs_get_fresh_job_number()), the numbers
+ * and the scripts come from the add under the lock.
  *
  * @param packet the request; only GDI requests are looked at
- * @param monitor for monitoring qmaster threads
  */
 void
-ocs::JobScriptPrewrite::write(ocs::gdi::Packet *packet, monitoring_t *monitor) {
+ocs::JobScriptPrewrite::write(ocs::gdi::Packet *packet) {
    DENTER(TOP_LAYER);
 
    if (packet == nullptr || packet->request_type != PACKET_GDI_REQUEST) {
@@ -132,16 +135,17 @@ ocs::JobScriptPrewrite::write(ocs::gdi::Packet *packet, monitoring_t *monitor) {
             }
 
             // a number no job can hold, or none at all once the numbers started over
-            bool is_fresh = false;
-            const uint32_t job_number = sge_get_job_number(monitor, &is_fresh);
-            if (!is_fresh) {
+            const uint32_t job_number = ocs_get_fresh_job_number();
+            if (job_number == 0) {
                DPRINTF("job numbers started over, job scripts are written under the global lock\n");
                DRETURN_VOID;
             }
 
+            // recorded before the writing: should it fail or throw, the job gets the number all the same
+            task->prewritten_scripts.push_back({job.raw(), job_number,
+                                                ocs::gdi::PrewrittenScript::State::UNWRITTEN});
             if (write_script(job, job_number)) {
-               task->prewritten_scripts.push_back({job.raw(), job_number,
-                                                   ocs::gdi::PrewrittenScript::State::WRITTEN});
+               task->prewritten_scripts.back().state = ocs::gdi::PrewrittenScript::State::WRITTEN;
             } else {
                WARNING(MSG_JOB_PREWRITESCRIPTFAILED_U, job_number);
             }
@@ -160,12 +164,13 @@ ocs::JobScriptPrewrite::write(ocs::gdi::Packet *packet, monitoring_t *monitor) {
  * Called under the global lock by sge_job_verify_adjust() for a job that has no number yet. A number found in the
  * master job list cannot occur (see write()); should it, the script was overwritten already and is not removed,
  * because it now stands for that job, and the submitted job gets another number and its script is written under
- * the lock.
+ * the lock. A number whose script could not be written is handed to the job as well; its script is then written
+ * under the lock.
  *
  * @param task the task that submits the job, may be nullptr
  * @param job the job as it was submitted (`JB`), identified by its element
  * @param master_job_list the master job list
- * @return the job number, 0 if no script was written for this job before the lock
+ * @return the job number, 0 if no number was handed out for this job before the lock
  */
 uint32_t
 ocs::JobScriptPrewrite::claim(ocs::gdi::Task *task, const ocs::tom::ConstElement<ocs::tom::JB> job,
@@ -177,7 +182,8 @@ ocs::JobScriptPrewrite::claim(ocs::gdi::Task *task, const ocs::tom::ConstElement
    }
 
    for (auto &script : task->prewritten_scripts) {
-      if (script.state != ocs::gdi::PrewrittenScript::State::WRITTEN || script.job != job.raw()) {
+      const bool written = script.state == ocs::gdi::PrewrittenScript::State::WRITTEN;
+      if ((!written && script.state != ocs::gdi::PrewrittenScript::State::UNWRITTEN) || script.job != job.raw()) {
          continue;
       }
       if (master_job_list.find_first<JB_job_number>(script.job_number)) {
@@ -185,7 +191,8 @@ ocs::JobScriptPrewrite::claim(ocs::gdi::Task *task, const ocs::tom::ConstElement
          script.state = ocs::gdi::PrewrittenScript::State::KEPT;
          DRETURN(0);
       }
-      script.state = ocs::gdi::PrewrittenScript::State::CLAIMED;
+      script.state = written ? ocs::gdi::PrewrittenScript::State::CLAIMED
+                             : ocs::gdi::PrewrittenScript::State::NUMBER_ONLY;
       DRETURN(script.job_number);
    }
 
@@ -236,12 +243,17 @@ ocs::JobScriptPrewrite::set_added(ocs::gdi::Task *task, const uint32_t job_numbe
 }
 
 /**
- * @brief Remove the scripts written before the lock whose jobs were not added
+ * @brief Remove the scripts written before the lock whose jobs were not added, give back unused numbers
  *
  * Called by the worker thread after it released the global lock. A script whose job got no number (refused before
- * that, e.g. by the structure check) or got it and was not added after all (refused by the verification or by
- * JSV, turned into a binary job by JSV, not spooled) is removed, each in a spooling transaction of its own. The
- * records of all tasks are emptied.
+ * that, e.g. by the structure check or the verification) or got it and was not added after all (refused by the
+ * verification or by JSV, turned into a binary job by JSV, not spooled) is removed, each in a spooling transaction
+ * of its own. The records of all tasks are emptied.
+ *
+ * A number that no job got is given back with ocs_release_job_number(), the last one handed out first, so that the
+ * numbers stay without a gap as long as no other request drew one meanwhile. Before CS-3388 such a job did not
+ * consume a number. A number a job got and kept although the job was refused is not given back, as before CS-3388.
+ * The number of a script that cannot be removed is not given back either, the next job would overwrite the script.
  *
  * @param packet the request
  */
@@ -253,21 +265,31 @@ ocs::JobScriptPrewrite::remove_unused(ocs::gdi::Packet *packet) {
       DRETURN_VOID;
    }
 
-   for (auto *task : packet->tasks) {
-      // this runs outside the exception net of the GDI tasks; a script that cannot be removed now is removed at
-      // the next qmaster start
-      try {
-         for (const auto &script : task->prewritten_scripts) {
+   // newest number first, so that each number given back is the last one handed out
+   for (auto task_it = packet->tasks.rbegin(); task_it != packet->tasks.rend(); ++task_it) {
+      auto *task = *task_it;
+      for (auto script_it = task->prewritten_scripts.rbegin(); script_it != task->prewritten_scripts.rend();
+           ++script_it) {
+         const auto &script = *script_it;
+         // this runs outside the exception net of the GDI tasks; a script that cannot be removed now is removed at
+         // the next qmaster start
+         try {
+            bool unused_number = script.state == ocs::gdi::PrewrittenScript::State::UNWRITTEN;
             if (script.state == ocs::gdi::PrewrittenScript::State::WRITTEN ||
                 script.state == ocs::gdi::PrewrittenScript::State::CLAIMED) {
                DPRINTF("removing the script of job " sge_u32 " which was not added\n", script.job_number);
-               if (!delete_script(script.job_number, true)) {
+               if (delete_script(script.job_number, true)) {
+                  unused_number = script.state == ocs::gdi::PrewrittenScript::State::WRITTEN;
+               } else {
                   ERROR(MSG_JOB_PREWRITTENSCRIPTNOTREMOVED_U, script.job_number);
                }
             }
+            if (unused_number && ocs_release_job_number(script.job_number)) {
+               DPRINTF("job number " sge_u32 " which no job got is given back\n", script.job_number);
+            }
+         } catch (const std::exception &e) {
+            ERROR(MSG_JOB_PREWRITEEXCEPTION_S, e.what());
          }
-      } catch (const std::exception &e) {
-         ERROR(MSG_JOB_PREWRITEEXCEPTION_S, e.what());
       }
       task->prewritten_scripts.clear();
    }
@@ -397,7 +419,7 @@ ocs::JobScriptPrewrite::is_candidate(const ocs::tom::Element<ocs::tom::JB> job) 
  * @brief Write the script of a job under a job number, in a spooling transaction of its own
  *
  * The job carries the number and the script file name only while the script is written and gets job number 0 and
- * no file name back afterwards. A script that was written in part is removed again.
+ * no file name back afterwards, also when the writing throws. A script that was written in part is removed again.
  *
  * @param job the submitted job (`JB`)
  * @param job_number the job number to write the script under
@@ -416,7 +438,17 @@ ocs::JobScriptPrewrite::write_script(const ocs::tom::Element<ocs::tom::JB> job, 
    const auto context = spool_get_default_context();
    bool ret = spool_transaction(&answer_list, context, STC_begin);
    if (ret) {
-      const bool written = spool_write_script(&answer_list, job_number, job);
+      bool written = false;
+      try {
+         written = spool_write_script(&answer_list, job_number, job);
+      } catch (...) {
+         // the job must not keep the number, it would be refused under the lock as one a client sent
+         job.set<JB_job_number>(0);
+         job.set<JB_exec_file>(nullptr);
+         spool_transaction(&answer_list, context, STC_rollback);
+         delete_script(job_number, false);
+         throw;
+      }
       const bool ended = spool_transaction(&answer_list, context, written ? STC_commit : STC_rollback);
       ret = written && ended;
    }
