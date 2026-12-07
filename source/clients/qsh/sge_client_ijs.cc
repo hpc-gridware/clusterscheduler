@@ -46,6 +46,7 @@
 #include <csignal>
 #include <cstring>
 #include <cctype>
+#include <vector>
 
 #include <termios.h>
 #include <sys/socket.h>
@@ -119,7 +120,12 @@ volatile sig_atomic_t received_signal = 0;
 static bool             g_forward_x11 = false;         ///< true when -X was given
 static char             g_x11_display[256] = "";       ///< client's DISPLAY (e.g. ":0.0")
 static char             g_x11_cookie_hex[33] = "";     ///< real MIT-MAGIC-COOKIE-1, pre-fetched before threads start
-static int              g_x11_fds[X11_MAX_CONNS];      ///< per-conn_id fd to real X server (-1 = unused)
+static int              g_x11_fds[X11_MAX_CONNS];      ///< per-conn_id fd to real X server (-1 = unused); only
+                                                       ///< tty_to_commlib closes it, it has the fd in its select()
+static bool             g_x11_closing[X11_MAX_CONNS];  ///< per-conn_id: the shepherd closed its side, the fd is shut
+                                                       ///< down and waits for tty_to_commlib to close it
+static std::vector<int> g_x11_retired_fds;             ///< shut down fds whose conn_id was opened again, closed by
+                                                       ///< tty_to_commlib before its next select()
 static pthread_mutex_t  g_x11_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 /**
@@ -621,7 +627,9 @@ static bool client_may_read_stdin() {
  * tty_escape_process() before forwarding: ESC_DISCONNECT exits immediately,
  * ESC_LOCAL_SUSPEND suspends the client without touching the remote job, and
  * ESC_HELP prints the escape reference to stdout.  Also relays data from local
- * X11 connections back to the shepherd when X11 forwarding is active.
+ * X11 connections back to the shepherd when X11 forwarding is active. This
+ * thread alone closes the X11 connections, because it has them in its select()
+ * (CS-3404); commlib_to_tty only shuts one down.
  *
  * @param t_conf Pointer to cl_thread_settings_t struct of the thread.
  * @return Always nullptr.
@@ -665,6 +673,11 @@ void *tty_to_commlib(void *t_conf) {
       if (g_forward_x11) {
          {
             ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
+            // CS-3404: no select() of this thread has them any more
+            for (const int retired_fd : g_x11_retired_fds) {
+               close(retired_fd);
+            }
+            g_x11_retired_fds.clear();
             memcpy(local_x11_fds, g_x11_fds, sizeof(local_x11_fds));
          }
          for (int xi = 0; xi < X11_MAX_CONNS; xi++) {
@@ -851,16 +864,37 @@ void *tty_to_commlib(void *t_conf) {
                if (local_x11_fds[xi] >= 0 && FD_ISSET(local_x11_fds[xi], &read_fds)) {
                   int nread = read(local_x11_fds[xi], x11_buf + 2, BUFSIZE - 1);
                   if (nread <= 0) {
-                     // X server closed this connection
-                     DPRINTF("tty_to_commlib: X11 conn %d closed by X server\n", xi);
-                     x11_buf[0] = static_cast<char>((xi >> 8) & 0xFF);
-                     x11_buf[1] = static_cast<char>(xi & 0xFF);
-                     comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
-                                        (unsigned char *)x11_buf, 2, X11_CLOSE_MSG, &err_msg);
-                     ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
-                     close(g_x11_fds[xi]);
-                     g_x11_fds[xi] = -1;
+                     // CS-3404: this thread alone closes the fd, it has it in its select(); commlib_to_tty only
+                     // shuts it down when the shepherd closed its side, and then the shepherd needs no X11_CLOSE_MSG
+                     bool closed_by_shepherd = true;
+                     {
+                        ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
+                        if (g_x11_fds[xi] == local_x11_fds[xi]) {
+                           closed_by_shepherd = g_x11_closing[xi];
+                           close(g_x11_fds[xi]);
+                           g_x11_fds[xi] = -1;
+                           g_x11_closing[xi] = false;
+                        }
+                     }
+                     if (!closed_by_shepherd) {
+                        // X server closed this connection
+                        DPRINTF("tty_to_commlib: X11 conn %d closed by X server\n", xi);
+                        x11_buf[0] = static_cast<char>((xi >> 8) & 0xFF);
+                        x11_buf[1] = static_cast<char>(xi & 0xFF);
+                        comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
+                                           (unsigned char *)x11_buf, 2, X11_CLOSE_MSG, &err_msg);
+                     }
                   } else {
+                     // CS-3404: data still buffered after the shepherd closed its side is dropped, the shepherd
+                     // no longer knows the conn_id and may give it to a new connection; so is data of a retired fd
+                     bool closing;
+                     {
+                        ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
+                        closing = g_x11_closing[xi] || g_x11_fds[xi] != local_x11_fds[xi];
+                     }
+                     if (closing) {
+                        continue;
+                     }
                      // relay X11 data to shepherd
                      x11_buf[0] = static_cast<char>((xi >> 8) & 0xFF);
                      x11_buf[1] = static_cast<char>(xi & 0xFF);
@@ -926,7 +960,8 @@ void *tty_to_commlib(void *t_conf) {
  * pre-fetched MIT-MAGIC-COOKIE-1 to the shepherd (X11_AUTH_MSG); on
  * X11_OPEN_MSG it connects to the real X server and registers the channel; on
  * X11_DATA_MSG it forwards X protocol bytes to the appropriate channel; on
- * X11_CLOSE_MSG it tears down the corresponding X11 connection.
+ * X11_CLOSE_MSG it shuts the corresponding X11 connection down, tty_to_commlib
+ * then closes it (CS-3404).
  *
  * @param t_conf Pointer to cl_thread_settings_t struct of the thread.
  * @return Always nullptr.
@@ -1094,9 +1129,12 @@ void *commlib_to_tty(void *t_conf) {
                {
                   ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
                   if (g_x11_fds[conn_id] >= 0) {
-                     close(g_x11_fds[conn_id]);
+                     // CS-3404: tty_to_commlib may have the old fd in its select(), it closes it
+                     shutdown(g_x11_fds[conn_id], SHUT_RDWR);
+                     g_x11_retired_fds.push_back(g_x11_fds[conn_id]);
                   }
                   g_x11_fds[conn_id] = x11_fd;
+                  g_x11_closing[conn_id] = false;
                }
                // Wake up tty_to_commlib so it picks up the new fd in its select loop.
                wakeup_tty_to_commlib_thread("commlib_to_tty X11_OPEN");
@@ -1114,15 +1152,26 @@ void *commlib_to_tty(void *t_conf) {
                   DPRINTF("commlib_to_tty: X11_DATA_MSG conn_id %d out of range\n", conn_id);
                   break;
                }
-               int fd;
+               // CS-3404: written to a duplicate, tty_to_commlib may close the fd meanwhile and the number be
+               // taken again; the mutex is not held for the write, the X server may be slow to read
+               int fd = -1;
                {
                   ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
-                  fd = g_x11_fds[conn_id];
+                  if (g_x11_fds[conn_id] >= 0 && !g_x11_closing[conn_id]) {
+                     fd = dup(g_x11_fds[conn_id]);
+                     if (fd < 0) {
+                        // the stream would have a hole; end the connection, tty_to_commlib reads its end
+                        DPRINTF("commlib_to_tty: X11_DATA_MSG conn_id %d: dup() failed: %s\n", conn_id,
+                                strerror(errno));
+                        shutdown(g_x11_fds[conn_id], SHUT_RDWR);
+                     }
+                  }
                }
                if (fd >= 0) {
                   int data_len = static_cast<int>(recv_mess.cl_message->message_length) - 3;
                   DPRINTF("commlib_to_tty: X11_DATA_MSG conn_id %d, %d bytes\n", conn_id, data_len);
                   sge_writenbytes(fd, recv_mess.data + 2, data_len);
+                  close(fd);
                }
                break;
             }
@@ -1140,10 +1189,12 @@ void *commlib_to_tty(void *t_conf) {
                }
                DPRINTF("commlib_to_tty: X11_CLOSE_MSG conn_id %d\n", conn_id);
                {
+                  // CS-3404: tty_to_commlib has the fd in its select(); shut it down, select() reports it readable
+                  // and tty_to_commlib reads the end of file and closes it
                   ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
-                  if (g_x11_fds[conn_id] >= 0) {
-                     close(g_x11_fds[conn_id]);
-                     g_x11_fds[conn_id] = -1;
+                  if (g_x11_fds[conn_id] >= 0 && !g_x11_closing[conn_id]) {
+                     shutdown(g_x11_fds[conn_id], SHUT_RDWR);
+                     g_x11_closing[conn_id] = true;
                   }
                }
                break;
@@ -1324,7 +1375,9 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    g_x11_cookie_hex[0] = '\0';
    for (int i = 0; i < X11_MAX_CONNS; i++) {
       g_x11_fds[i] = -1;
+      g_x11_closing[i] = false;
    }
+   g_x11_retired_fds.clear();
    if (forward_x11) {
       const char *display = getenv("DISPLAY");
       if (display != nullptr) {
@@ -1461,7 +1514,12 @@ cleanup:
             close(g_x11_fds[i]);
             g_x11_fds[i] = -1;
          }
+         g_x11_closing[i] = false;
       }
+      for (const int retired_fd : g_x11_retired_fds) {
+         close(retired_fd);
+      }
+      g_x11_retired_fds.clear();
    }
 
    thread_cleanup_lib(&thread_lib_handle);
