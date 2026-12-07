@@ -55,6 +55,7 @@
 #include <cinttypes>
 #include <string>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
@@ -1705,27 +1706,23 @@ bool validate_load_formula(const char *load_formula, ocs::tom::ListPtr<ocs::tom:
 
    /* Check complex attributes and type */
    if (ret) {
-      const char *term_delim = "+-";
-      const char *term, *next_term;
-      struct saved_vars_s *term_context = nullptr;
-
-      next_term = sge_strtok_r(load_formula, term_delim, &term_context);
-      while ((term = next_term) && ret) {
-         const char *fact_delim = "*";
-         const char *fact, *next_fact, *end;
-         struct saved_vars_s *fact_context = nullptr;
-
-         next_term = sge_strtok_r(nullptr, term_delim, &term_context);
-
-         fact = sge_strtok_r(term, fact_delim, &fact_context);
-         next_fact = sge_strtok_r(nullptr, fact_delim, &fact_context);
-         end = sge_strtok_r(nullptr, fact_delim, &fact_context);
+      ocs::uti::Tokenizer terms{load_formula, "+-"};
+      std::string fact_buffer;
+      std::string weight_buffer;
+      for (auto term = terms.next(); term && ret; term = terms.next()) {
+         ocs::uti::Tokenizer factors{*term, "*"};
+         const auto fact_token = factors.next();
+         const auto weight_token = factors.next();
+         const bool has_more_factors = factors.next().has_value();
 
          /* first factor has to be a complex attr */
-         if (fact != nullptr) {
-            if (strchr(fact, '$')) {
-               fact++;
+         if (fact_token) {
+            std::string_view fact_view = *fact_token;
+            if (fact_view.find('$') != std::string_view::npos) {
+               fact_view.remove_prefix(1);
             }
+            fact_buffer.assign(fact_view);
+            const char *const fact = fact_buffer.c_str();
 
             // in case the master list is available we can check that it is a complex name
             if (centry_list) {
@@ -1748,7 +1745,9 @@ bool validate_load_formula(const char *load_formula, ocs::tom::ListPtr<ocs::tom:
             }
          }
          /* is weighting factor a number? */
-         if (next_fact != nullptr) {
+         if (weight_token) {
+            weight_buffer.assign(*weight_token);
+            const char *const next_fact = weight_buffer.c_str();
             if (!sge_str_is_number(next_fact)) {
                snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_WEIGHTFACTNONUMB_SS, name, next_fact);
                answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
@@ -1757,15 +1756,13 @@ bool validate_load_formula(const char *load_formula, ocs::tom::ListPtr<ocs::tom:
          }
 
          /* multiple weighting factors? */
-         if (end != nullptr) {
+         if (has_more_factors) {
             snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_MULTIPLEWEIGHTFACT_S, name);
             answer_list_add(answer_list, SGE_EVENT,
                             STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
             ret = false;
          }
-         sge_free_saved_vars(fact_context);
       }
-      sge_free_saved_vars(term_context);
    }
 
    DRETURN(ret);
@@ -1789,35 +1786,24 @@ bool load_formula_is_centry_referenced(const char *load_formula, const ocs::tom:
    DENTER(TOP_LAYER);
 
    bool ret = false;
-   const char *term_delim = "+-";
-   const char *term, *next_term;
-   struct saved_vars_s *term_context = nullptr;
    const char *centry_name = centry.get<CE_name>();
 
-   if (load_formula == nullptr) {
+   if (load_formula == nullptr || centry_name == nullptr) {
       DRETURN(ret);
    }
 
-   next_term = sge_strtok_r(load_formula, term_delim, &term_context);
-   while ((term = next_term) && !ret) {
-      const char *fact_delim = "*";
-      const char *fact;
-      struct saved_vars_s *fact_context = nullptr;
-
-      next_term = sge_strtok_r(nullptr, term_delim, &term_context);
-
-      fact = sge_strtok_r(term, fact_delim, &fact_context);
-      if (fact != nullptr) {
-         if (strchr(fact, '$')) {
-            fact++;
+   ocs::uti::Tokenizer terms{load_formula, "+-"};
+   for (auto term = terms.next(); term && !ret; term = terms.next()) {
+      ocs::uti::Tokenizer factors{*term, "*"};
+      if (auto fact = factors.next()) {
+         if (fact->find('$') != std::string_view::npos) {
+            fact->remove_prefix(1);
          }
-         if (strcmp(fact, centry_name) == 0) {
+         if (*fact == centry_name) {
             ret = true;
          }
       }
-      sge_free_saved_vars(fact_context);
    }
-   sge_free_saved_vars(term_context);
 
    DRETURN(ret);
 }

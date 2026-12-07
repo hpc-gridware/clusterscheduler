@@ -50,6 +50,7 @@
 
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_string.h"
 
 #include "tom/ocs_Types.h"
@@ -71,7 +72,7 @@
  * @param fp the file to read
  * @param[out] alpp receives the error message; a nullptr answer list signals success
  * @param sublists true to read `{` ... `}` blocks into `CF_sublist`
- * @param delimitor separates name and value; may be nullptr, it is passed on to `sge_strtok`
+ * @param delimitor separates name and value; nullptr means white space
  * @param flag `RCL_NO_VALUE` to accept a line with a name but no value
  * @param[out] buffer scratch buffer the parser reads lines into
  * @param buffer_size the size of `buffer`
@@ -84,74 +85,77 @@ read_config_list(FILE *fp, ocs::tom::ListPtr<ocs::tom::AN> *alpp, const bool sub
    DENTER(TOP_LAYER);
 
    ocs::tom::ListPtr<ocs::tom::CF> config;
-   struct saved_vars_s *last = nullptr;
    const bool force_value = (flag & RCL_NO_VALUE) == 0;
    int ret = 0;
 
+   // the leading and trailing delimiters of a value are cut off
+   const auto is_delimiter = [delimitor](const char c) {
+      return delimitor != nullptr ? c != '\0' && std::strchr(delimitor, c) != nullptr
+                                  : std::isspace(static_cast<unsigned char>(c)) != 0;
+   };
+
+   // name and value are copies: buffer is overwritten by the next line and by a sub-list
+   std::string name;
+   std::string value;
+
    while (fgets(buffer, buffer_size, fp)) {
-      if (last) {
-         sge_free_saved_vars(last);
-         last = nullptr;
-      }
       /*
       ** skip empty and comment lines
       */
       if (buffer[0] == '#')
          continue;
-      char *s;
+      const char *s;
       for(s = buffer; *s == ' ' || *s == '\t'; s++)
          ;
       if (*s == '\n')
          continue;
 
       /*
-      ** get name and value
+      ** get name and value: a name in double quotes ends at the closing quote, otherwise at a
+      ** delimitor; the value is the rest of the line
       */
-      char *name;
-      if (*s != '"' || !(name = sge_strtok_r(s+1, "\"", &last))) {
-         if (!(name = sge_strtok_r(buffer, delimitor, &last)))
+      ocs::uti::Tokenizer quoted{*s == '"' ? s + 1 : nullptr, "\""};
+      ocs::uti::Tokenizer plain{buffer, delimitor};
+      ocs::uti::Tokenizer *tok = &quoted;
+      auto name_token = quoted.next();
+      if (!name_token) {
+         tok = &plain;
+         name_token = plain.next();
+         if (!name_token)
             break;
       }
-      char *value = sge_strtok_r(nullptr, "\n", &last);
+      name.assign(*name_token);
+      const auto value_token = tok->next("\n");
 
       /* handle end of sub-list */
-      if (sublists && strcmp(name, "}") == 0 && !value) {
+      if (sublists && name == "}" && !value_token) {
          break;
       }
 
-      if (!value && force_value)
+      if (!value_token && force_value)
          break;
 
-      /* skip leading delimitors */
-      if (value) {
-         while (*value && (delimitor? 
-            (nullptr != strchr(delimitor, *value)):
-            isspace((int) *value)))
-            value++;
+      /* skip leading and trailing delimitors */
+      std::string_view value_view = value_token.value_or(std::string_view{});
+      while (!value_view.empty() && is_delimiter(value_view.front())) {
+         value_view.remove_prefix(1);
+      }
+      while (!value_view.empty() && is_delimiter(value_view.back())) {
+         value_view.remove_suffix(1);
       }
 
-      if(!value || !(*value)) {
+      if (value_view.empty()) {
          if (force_value) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_CONFIGNOARGUMENTGIVEN_S , name);
+            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_CONFIGNOARGUMENTGIVEN_S , name.c_str());
             answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
             ret = -1;
             break;
          }
-         value = nullptr;
-      } else {
-         /* skip trailing delimitors */
-         char *tmp = &value[strlen(value)-1];
-
-         while (tmp>value && (delimitor?
-            (nullptr != strchr(delimitor, *tmp)):
-            isspace((int) *tmp))) {
-            *tmp = '\0';
-            tmp--;
-         }
       }
+      value.assign(value_view);
 
       /* handle sub-list */
-      if (sublists && value && strcmp(value, "{") == 0) {
+      if (sublists && value == "{") {
          auto [sub_ret, sub_config] = read_config_list(fp, alpp, sublists, delimitor, flag, buffer, buffer_size);
          if (sub_ret < 0) {
             ret = -1;
@@ -160,21 +164,18 @@ read_config_list(FILE *fp, ocs::tom::ListPtr<ocs::tom::AN> *alpp, const bool sub
          if (!config) {
             config = ocs::tom::ListPtr<ocs::tom::CF>::create("");
          }
-         auto ep = config->emplace_back<CF_name>(name);
+         auto ep = config->emplace_back<CF_name>(name.c_str());
          // CF_sublist has no sub-type in the model; it takes the owner of any type
          ep.set<CF_sublist>(std::move(sub_config));
       } else {
          if (!config) {
             config = ocs::tom::ListPtr<ocs::tom::CF>::create("");
          }
-         auto ep = config->emplace_back<CF_name>(name);
-         ep.set<CF_value>(value);
+         auto ep = config->emplace_back<CF_name>(name.c_str());
+         ep.set<CF_value>(value.empty() ? nullptr : value.c_str());
       }
    }
 
-   if (last) {
-      sge_free_saved_vars(last);
-   }
    DRETURN(std::make_pair(ret, std::move(config)));
 }
 

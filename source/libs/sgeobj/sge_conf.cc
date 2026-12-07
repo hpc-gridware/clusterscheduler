@@ -74,6 +74,7 @@
 #include "uti/config_file.h"
 #include "uti/ocs_FaultPoint.h"
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_component.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -795,7 +796,7 @@ std::string ocs_conf_normalize_rest_of_line(const std::string_view value) {
  *
  * The two sets below mirror exactly how the config loader parses them above: the value
  * lists are split at " \t," (chg_conf_list()); the *_params are tokenized via
- * sge_strtok_r(..., PARAMS_DELIMITER) into KEY=VALUE entries. Everything else is a
+ * ocs::uti::Tokenizer(..., PARAMS_DELIMITER) into KEY=VALUE entries. Everything else is a
  * plain scalar string.
  *
  * @param name  config parameter name
@@ -1216,8 +1217,8 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
    /* put contents of qmaster_params and execd_params
       into some convenient global variables */
    {
-      struct saved_vars_s *conf_context = nullptr;
-      const char *s;
+      // the current entry of a *_params value, as a C string for the parse_*_param() helpers
+      std::string param;
       const std::optional<std::string> qmaster_params = mconf_get_qmaster_params();
       const std::optional<std::string> execd_params = mconf_get_execd_params();
       const std::optional<std::string> reporting_params = mconf_get_reporting_params();
@@ -1234,8 +1235,10 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
       // always equal and removing ENABLE_MTRACE would never reach muntrace().
       qmaster_conf = {};
 
-      for (s = sge_strtok_r(ocs_conf_c_str(qmaster_params), PARAMS_DELIMITER, &conf_context); s;
-           s = sge_strtok_r(nullptr, PARAMS_DELIMITER, &conf_context)) {
+      for (ocs::uti::Tokenizer tok{ocs_conf_c_str(qmaster_params), PARAMS_DELIMITER};
+           const auto token = tok.next();) {
+         param.assign(*token);
+         const char *const s = param.c_str();
          if (parse_bool_param(s, "FORBID_RESCHEDULE", &qmaster_conf.forbid_reschedule)) {
             continue;
          }
@@ -1496,8 +1499,6 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
       }
       const std::string test_fault = qmaster_conf.test_fault;
       conf_lock.unlock();
-      sge_free_saved_vars(conf_context);
-      conf_context = nullptr;
 
       // only qmaster arms a fault point: a client that merges the configuration must not throw in its own copy
       // of a region (e.g. the client side of jsv_do_verify())
@@ -1526,8 +1527,10 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
       // every default comes from execd_params_t, so a removed token reverts
       execd_conf = {};
 
-      for (s = sge_strtok_r(ocs_conf_c_str(execd_params), PARAMS_DELIMITER, &conf_context); s;
-           s = sge_strtok_r(nullptr, PARAMS_DELIMITER, &conf_context)) {
+      for (ocs::uti::Tokenizer tok{ocs_conf_c_str(execd_params), PARAMS_DELIMITER};
+           const auto token = tok.next();) {
+         param.assign(*token);
+         const char *const s = param.c_str();
          if (parse_bool_param(s, "USE_QIDLE", &execd_conf.use_qidle)) {
             continue;
          }
@@ -1711,8 +1714,6 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
          }
       }
       conf_lock.unlock();
-      sge_free_saved_vars(conf_context);
-      conf_context = nullptr;
 
       /* If profiling configuration has changed,
          set_thread_prof_status_by_name has to be called for each thread
@@ -1724,8 +1725,10 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
       // every default comes from reporting_params_t, so a removed token reverts
       reporting_conf = {};
 
-      for (s = sge_strtok_r(ocs_conf_c_str(reporting_params), PARAMS_DELIMITER, &conf_context); s;
-           s = sge_strtok_r(nullptr, PARAMS_DELIMITER, &conf_context)) {
+      for (ocs::uti::Tokenizer tok{ocs_conf_c_str(reporting_params), PARAMS_DELIMITER};
+           const auto token = tok.next();) {
+         param.assign(*token);
+         const char *const s = param.c_str();
          if (parse_bool_param(s, "accounting", &reporting_conf.do_accounting)) {
             continue;
          }
@@ -1796,8 +1799,6 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
          }
       }
       conf_lock.unlock();
-      sge_free_saved_vars(conf_context);
-      conf_context=nullptr;
 
       /* parse binding parameters */
       conf_lock.lock();
@@ -1805,8 +1806,10 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
       // every default comes from binding_params_t, so a removed token reverts
       binding_conf = {};
 
-      for (s = sge_strtok_r(ocs_conf_c_str(binding_params), PARAMS_DELIMITER, &conf_context); s;
-           s = sge_strtok_r(nullptr, PARAMS_DELIMITER, &conf_context)) {
+      for (ocs::uti::Tokenizer tok{ocs_conf_c_str(binding_params), PARAMS_DELIMITER};
+           const auto token = tok.next();) {
+         param.assign(*token);
+         const char *const s = param.c_str();
          if (parse_bool_param(s, "enabled", &binding_conf.is_binding_enabled)) {
             continue;
          }
@@ -1857,8 +1860,6 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
          }
       }
       conf_lock.unlock();
-      sge_free_saved_vars(conf_context);
-      conf_context=nullptr;
 
       /* parse JSV parameters */
       conf_lock.lock();
@@ -1866,8 +1867,10 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
       // every default comes from jsv_params_t, so a removed key reverts (CS-2568)
       jsv_conf = {};
 
-      for (s = sge_strtok_r(ocs_conf_c_str(jsv_params), PARAMS_DELIMITER, &conf_context); s;
-           s = sge_strtok_r(nullptr, PARAMS_DELIMITER, &conf_context)) {
+      for (ocs::uti::Tokenizer tok{ocs_conf_c_str(jsv_params), PARAMS_DELIMITER};
+           const auto token = tok.next();) {
+         param.assign(*token);
+         const char *const s = param.c_str();
          // CS-2568: the server JSV; the qmaster checks the syntax before it stores a configuration
          if (parse_string_param(s, "url", jsv_conf.url)) {
             if (jsv_conf.url.empty()) {
@@ -1902,8 +1905,6 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
          }
       }
       conf_lock.unlock();
-      sge_free_saved_vars(conf_context);
-      conf_context=nullptr;
    }
 
    if (!global) {

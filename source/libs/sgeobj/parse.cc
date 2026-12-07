@@ -51,6 +51,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_Tokenizer.h"
 
 #include "sgeobj/sge_str.h"
 #include "sgeobj/parse.h"
@@ -116,9 +117,10 @@ static void sge_parse_string_list(ocs::tom::ListPtr<typename ocs::tom::FieldTrai
    DENTER(TOP_LAYER);
 
    using Type = typename ocs::tom::FieldTraits<F>::Type;
-   // CS-3171: the reentrant tokenizer, sge_strtok() keeps its state in static variables
-   struct saved_vars_s *context = nullptr;
-   for (const char *cp = sge_strtok_r(str, ",", &context); cp != nullptr; cp = sge_strtok_r(nullptr, ",", &context)) {
+   std::string name;
+   for (const std::string_view token : ocs::uti::Tokens(str, ",")) {
+      name.assign(token);
+      const char *const cp = name.c_str();
       if (!ocs::tom::FieldTraits<F>::unique || list->template find_first<F>(cp) == nullptr) {
          if (!list) {
             list = ocs::tom::ListPtr<Type>::create("");
@@ -126,7 +128,6 @@ static void sge_parse_string_list(ocs::tom::ListPtr<typename ocs::tom::FieldTrai
          list->template emplace_back<F>(cp);
       }
    }
-   sge_free_saved_vars(context);
 
    DRETURN_VOID;
 }
@@ -614,14 +615,13 @@ parse_group_options(const ocs::tom::ConstList<ocs::tom::ST> string_list, ocs::to
  * @param none_allowed true to accept `NONE` as the empty mask
  * @return true when every name was understood
  *
- * @note MT-NOTE: sge_parse_bitfield_str() is MT safe (CS-3171: uses sge_strtok_r())
+ * @note MT-NOTE: sge_parse_bitfield_str() is MT safe
  */
 bool sge_parse_bitfield_str(const char *str, const char *const *set_specifier,
                             uint32_t *value, const char *name, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
                             const bool none_allowed) {
    DENTER(TOP_LAYER);
 
-   const char *s;
    const char *const *cpp;
    uint32_t bitmask;
    /* isspace() character plus "," */
@@ -632,9 +632,10 @@ bool sge_parse_bitfield_str(const char *str, const char *const *set_specifier,
       DRETURN(true);
    }
 
-   // CS-3171: the reentrant tokenizer, the queue and userset types are parsed in the worker threads of qmaster
-   struct saved_vars_s *context = nullptr;
-   for (s = sge_strtok_r(str, delim, &context); s; s = sge_strtok_r(nullptr, delim, &context)) {
+   std::string word;
+   for (const std::string_view token : ocs::uti::Tokens(str, delim)) {
+      word.assign(token);
+      const char *const s = word.c_str();
 
       bitmask = 1;
       for (cpp=set_specifier; *cpp != nullptr; cpp++) {
@@ -644,7 +645,6 @@ bool sge_parse_bitfield_str(const char *str, const char *const *set_specifier,
                /* whops! same specifier, already supplied! */
                answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
                                        MSG_GDI_READCONFIGFILESPECGIVENTWICE_SS, *cpp, name);
-               sge_free_saved_vars(context);
                DRETURN(false);
             }
 
@@ -659,12 +659,10 @@ bool sge_parse_bitfield_str(const char *str, const char *const *set_specifier,
          /* whops! unknown specifier */
          answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_GDI_READCONFIGFILEUNKNOWNSPEC_SS,
                                  s, name);
-         sge_free_saved_vars(context);
          DRETURN(false);
       }
 
    }
-   sge_free_saved_vars(context);
 
    if (*value == 0) {
       /* empty or no specifier for userset type */

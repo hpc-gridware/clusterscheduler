@@ -28,6 +28,7 @@
 #include <sys/socket.h>
 
 #include "uti/ocs_Pattern.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -146,14 +147,13 @@ ocs::AutoAddHosts::parse(const char *value, std::vector<Rule> &rules, ocs::tom::
    }
 
    bool ret = true;
-   struct saved_vars_s *context = nullptr;
-   for (const char *s = sge_strtok_r(value, AUTO_ADD_HOSTS_RULE_DELIMITER, &context); s != nullptr;
-        s = sge_strtok_r(nullptr, AUTO_ADD_HOSTS_RULE_DELIMITER, &context)) {
-      if (!auto_add_hosts_parse_rule(s, rules, answer_list)) {
+   std::string rule;
+   for (const std::string_view token : ocs::uti::Tokens(value, AUTO_ADD_HOSTS_RULE_DELIMITER)) {
+      rule.assign(token);
+      if (!auto_add_hosts_parse_rule(rule.c_str(), rules, answer_list)) {
          ret = false;
       }
    }
-   sge_free_saved_vars(context);
 
    DRETURN(ret);
 }

@@ -47,6 +47,7 @@
 #include <cstring>
 
 #include "uti/ocs_Pattern.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -368,9 +369,8 @@ ocs_attr_list_ops<A>::parse_from_string(ocs::tom::ListPtr<A> &this_list, ocs::to
 
    bool ret = true;
    if (string != nullptr) {
-      struct saved_vars_s *strtok_context = nullptr;
-      char *token = nullptr;
-      char *next_token = nullptr;
+      ocs::uti::Tokenizer tok{string, "["};
+      std::string token_buffer;
       bool is_first_token = true;
       bool is_last_token = false;
 
@@ -396,12 +396,16 @@ ocs_attr_list_ops<A>::parse_from_string(ocs::tom::ListPtr<A> &this_list, ocs::to
        * 
        */
 
-      next_token = sge_strtok_r(string, "[", &strtok_context);
-      while (ret && (token = next_token)) {
-         size_t length; 
+      auto next_token = tok.next();
+      while (ret && next_token) {
+         size_t length;
 
-         next_token = sge_strtok_r(nullptr, "[", &strtok_context);
-         if (next_token == nullptr) {
+         // the token is shortened in place, therefore it is parsed in a copy
+         token_buffer.assign(*next_token);
+         char *const token = token_buffer.data();
+
+         next_token = tok.next();
+         if (!next_token) {
             is_last_token = true;
          }
 
@@ -447,7 +451,8 @@ ocs_attr_list_ops<A>::parse_from_string(ocs::tom::ListPtr<A> &this_list, ocs::to
              * this charcter has to be removed.
              */
             if (ret && !is_first_token) {
-               if (token[length - 1] == ']') {
+               // length can be 0 here: a token of a comma and blanks only
+               if (length > 0 && token[length - 1] == ']') {
                   token[length - 1] = '\0';
                   length--;
                } else {
@@ -463,7 +468,7 @@ ocs_attr_list_ops<A>::parse_from_string(ocs::tom::ListPtr<A> &this_list, ocs::to
              * we have to parse a group or host additionally
              */ 
             if (ret && is_first_token) {
-               if (token[length - 1] == ']') {
+               if (length > 0 && token[length - 1] == ']') {
                   token[length - 1] = '\0';
                   length--;
                   first_is_default = false;
@@ -516,9 +521,7 @@ ocs_attr_list_ops<A>::parse_from_string(ocs::tom::ListPtr<A> &this_list, ocs::to
             ret = false;
          }
          is_first_token = false;
-      } 
-      sge_free_saved_vars(strtok_context);
-      strtok_context = nullptr;
+      }
    } else {
       snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_INAVLID_PARAMETER_IN_S, __func__);
       answer_list_add(answer_list, SGE_EVENT, 
