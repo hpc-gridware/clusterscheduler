@@ -49,6 +49,8 @@
 #include <pthread.h>
 #include <vector>
 
+#include "comm/lists/ocs_ThreadList.h"
+
 #include "sgeobj/sge_daemonize.h"
 
 #include "gdi/ocs_gdi_Packet.h"
@@ -61,31 +63,31 @@ typedef struct {
    int exit_state;
 
    /** @brief Worker threads: handling incoming GDI requests (RW and RO) */
-   cl_raw_list_t *worker_thread_pool;
+   ocs::comm::ThreadList *worker_thread_pool;
 
    /** @brief Reader threads: handling incoming GDI requests (RO) */
-   cl_raw_list_t *reader_thread_pool;
+   ocs::comm::ThreadList *reader_thread_pool;
 
    /** @brief Message threads: accepting and answering certain commlib requests */
-   cl_raw_list_t *listener_thread_pool;
+   ocs::comm::ThreadList *listener_thread_pool;
 
    /** @brief Signal thread */
-   cl_raw_list_t *signal_thread_pool;
+   ocs::comm::ThreadList *signal_thread_pool;
 
    /** @brief Timed event thread */
-   cl_raw_list_t *timer_thread_pool;
+   ocs::comm::ThreadList *timer_thread_pool;
 
    /** @brief Event master thread */
-   cl_raw_list_t *event_master_thread_pool;
+   ocs::comm::ThreadList *event_master_thread_pool;
 
    /** @brief Scheduler thread */
-   cl_raw_list_t *scheduler_thread_pool;
+   ocs::comm::ThreadList *scheduler_thread_pool;
 
    /** @brief JVM thread */
-   cl_raw_list_t *jvm_thread_pool;
+   ocs::comm::ThreadList *jvm_thread_pool;
 
    /** @brief intern GDI test thread */
-   cl_raw_list_t *test_thread_pool;
+   ocs::comm::ThreadList *test_thread_pool;
 
    /** @brief Event mirror thread */
    std::vector<ocs::MirrorDataStore *>mirror_thread_pool;

@@ -51,7 +51,7 @@
 #include <unistd.h>
 
 #include "comm/lists/cl_lists.h"
-#include "comm/lists/cl_thread_list.h"
+#include "comm/lists/ocs_ThreadList.h"
 #include "comm/cl_commlib.h"
 
 /* some global things */
@@ -65,7 +65,7 @@ void sighandler_client(int sig);
 
 static int do_shutdown = 0;
 
-cl_raw_list_t *thread_list = nullptr;   ///< The threads this test started
+ocs::comm::ThreadList *thread_list = nullptr;   ///< The threads this test started
 
 /** @brief Receiver thread of the throughput test
  * @param t_conf the thread's settings
@@ -201,17 +201,17 @@ extern int main(int argc, char **argv) {
    printf("application running on host %s\n", test_server_host);
 
    /* setup thread list */
-   cl_thread_list_setup(&thread_list, "thread list");
+   thread_list = new ocs::comm::ThreadList();
 
    for (i = 1; i <= TEST_RECEIVER_COUNT; i++) {
       printf("starting receiver thread %i\n", i);
-      cl_thread_list_create_thread(thread_list, &dummy_thread_p, cl_com_get_log_list(), "receiver", i,
-                                   my_receive_thread, my_cleanup_func, nullptr, CL_TT_USER1);
+      thread_list->create_thread(&dummy_thread_p, cl_com_get_log_list(), "receiver", i,
+                                 my_receive_thread, my_cleanup_func, nullptr, CL_TT_USER1);
    }
-   cl_thread_list_create_thread(thread_list, &sender_thread, cl_com_get_log_list(), "sender1", 1, my_sender_thread,
-                                my_cleanup_func, nullptr, CL_TT_USER1);
-   cl_thread_list_create_thread(thread_list, &sender_thread, cl_com_get_log_list(), "sender2", 2, my_sender_thread,
-                                my_cleanup_func, nullptr, CL_TT_USER1);
+   thread_list->create_thread(&sender_thread, cl_com_get_log_list(), "sender1", 1, my_sender_thread,
+                              my_cleanup_func, nullptr, CL_TT_USER1);
+   thread_list->create_thread(&sender_thread, cl_com_get_log_list(), "sender2", 2, my_sender_thread,
+                              my_cleanup_func, nullptr, CL_TT_USER1);
 
 
 
@@ -303,19 +303,20 @@ extern int main(int argc, char **argv) {
 /* TODO: Fix this shutdown problem */
    exit(1);
 
-   cl_thread_list_delete_thread(thread_list, sender_thread);
+   thread_list->delete_thread(sender_thread);
 
    for (i = 1; i <= TEST_RECEIVER_COUNT; i++) {
-      thread_p = cl_thread_list_get_thread_by_id(thread_list, i);
+      thread_p = thread_list->find_by_id(i);
       cl_thread_shutdown(thread_p);
    }
 
    /* delete all threads */
-   while ((thread_p = cl_thread_list_get_first_thread(thread_list)) != nullptr) {
-      cl_thread_list_delete_thread(thread_list, thread_p);
+   while ((thread_p = thread_list->first()) != nullptr) {
+      thread_list->delete_thread(thread_p);
    }
 
-   cl_thread_list_cleanup(&thread_list);
+   delete thread_list;
+   thread_list = nullptr;
 
    sleep(2); /* flushing debug clients */
    cl_com_cleanup_commlib();

@@ -42,24 +42,26 @@
 /**
  * @brief Add one entry for a thread pool to the list of active threads
  *
- * @param threads the commlib thread list of the pool, holding at least one thread
+ * @param threads the commlib thread list of the pool; a pool that is not set up or empty adds nothing
  * @param active_thread_list the list to add to (ST); `ST_name` gets the name of the pool's first thread,
  *                           `ST_id` the number of threads in the pool
+ * @return nothing
  */
 static void
-add_active_threads(cl_raw_list_t *threads, const ocs::tom::List<ocs::tom::ST> active_thread_list) {
+add_active_threads(const ocs::comm::ThreadList *threads, const ocs::tom::List<ocs::tom::ST> active_thread_list) {
    DENTER(TOP_LAYER);
 
-   cl_thread_list_elem_t *thiz;
-   cl_thread_list_elem_t *next = cl_thread_list_get_first_elem(threads);
+   if (threads == nullptr) {
+      DRETURN_VOID;
+   }
+   const std::vector<cl_thread_settings_t *> pool = threads->threads();
+   if (pool.empty()) {
+      DRETURN_VOID;
+   }
 
    // Count the number of threads in the thread pool
-   const char *name = next->thread_config->thread_name;
-   int nthreads = 0;
-   while ((thiz = next) != nullptr) {
-      next = cl_thread_list_get_next_elem(thiz);
-      nthreads++;
-   }
+   const char *name = pool.front()->thread_name;
+   const auto nthreads = static_cast<int>(pool.size());
 
    // one entry per thread pool with the number of threads
    const auto st_elem = active_thread_list.emplace_back<ST_name>(name);

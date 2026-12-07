@@ -64,6 +64,7 @@
 #endif
 
 /** @brief Start the signal thread
+ * @return nothing
  */
 void
 sge_signaler_initialize() {
@@ -71,20 +72,21 @@ sge_signaler_initialize() {
 
    cl_thread_settings_t *dummy_thread_p = nullptr;
 
-   cl_thread_list_setup(&(Main_Control.signal_thread_pool), "signal thread pool");
-   cl_thread_list_create_thread(Main_Control.signal_thread_pool, &dummy_thread_p,
-                                cl_com_get_log_list(), to_cstr(SIGNAL_THREAD), 0,
-                                sge_signaler_main, nullptr, nullptr, CL_TT_SIGNALER);
+   Main_Control.signal_thread_pool = new ocs::comm::ThreadList();
+   Main_Control.signal_thread_pool->create_thread(&dummy_thread_p,
+                                                  cl_com_get_log_list(), to_cstr(SIGNAL_THREAD), 0,
+                                                  sge_signaler_main, nullptr, nullptr, CL_TT_SIGNALER);
    DRETURN_VOID;
 }
 
 /** @brief Ask the signal thread to stop
+ * @return nothing
  */
 void
 sge_signaler_initiate_termination() {
    DENTER(TOP_LAYER);
 
-   cl_thread_settings_t *thread = cl_thread_list_get_first_thread(Main_Control.signal_thread_pool);
+   cl_thread_settings_t *thread = Main_Control.signal_thread_pool->first();
    if (thread != nullptr) {
       pthread_kill(*(thread->thread_pointer), SIGINT);
       DPRINTF("send SIGINT to " SFN "\n", thread->thread_name);
@@ -93,15 +95,16 @@ sge_signaler_initiate_termination() {
 }
 
 /** @brief Wait for the signal thread to end
+ * @return nothing
  */
 void
 sge_signaler_terminate() {
    DENTER(TOP_LAYER);
 
-   cl_thread_settings_t *thread = cl_thread_list_get_first_thread(Main_Control.signal_thread_pool);
+   cl_thread_settings_t *thread = Main_Control.signal_thread_pool->first();
    if (thread != nullptr) {
       DPRINTF("getting canceled\n");
-      cl_thread_list_delete_thread(Main_Control.signal_thread_pool, thread);
+      Main_Control.signal_thread_pool->delete_thread(thread);
    }
    INFO(MSG_THREAD_XTERMINATED_S, to_cstr(SIGNAL_THREAD));
    DRETURN_VOID;

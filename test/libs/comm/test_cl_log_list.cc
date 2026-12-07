@@ -278,14 +278,13 @@ namespace {
    void
    test_threads() {
       const int calls_before = flush_calls;
-      cl_raw_list_t *thread_list = nullptr;
-      cl_thread_list_setup(&thread_list, "thread list");
+      auto *thread_list = new ocs::comm::ThreadList();
       cl_thread_settings_t *settings = nullptr;
       const bool created =
-              cl_thread_list_create_thread(thread_list, &settings, log_list, "1st worker", 1, worker_main, nullptr,
-                                           nullptr, CL_TT_USER1) == CL_RETVAL_OK &&
-              cl_thread_list_create_thread(thread_list, &settings, log_list, "2nd worker", 2, worker_main, nullptr,
-                                           nullptr, CL_TT_USER1) == CL_RETVAL_OK;
+              thread_list->create_thread(&settings, log_list, "1st worker", 1, worker_main, nullptr,
+                                         nullptr, CL_TT_USER1) == CL_RETVAL_OK &&
+              thread_list->create_thread(&settings, log_list, "2nd worker", 2, worker_main, nullptr,
+                                         nullptr, CL_TT_USER1) == CL_RETVAL_OK;
       CHECK(21, "two workers start with the log list", created && settings->thread_log_list == log_list);
       for (int i = 0; i < 500 && workers_done < 2; ++i) {
          std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -293,13 +292,14 @@ namespace {
       CHECK(22, "both workers logged all their messages", workers_done == 2);
       CHECK(23, "the messages are queued, not flushed",
             log_list->size() == 2 * WORKER_MESSAGES && flush_calls == calls_before);
-      while (cl_thread_settings_t *thread = cl_thread_list_get_first_thread(thread_list)) {
-         if (cl_thread_list_delete_thread(thread_list, thread) != CL_RETVAL_OK) {
+      while (cl_thread_settings_t *thread = thread_list->first()) {
+         if (thread_list->delete_thread(thread) != CL_RETVAL_OK) {
             break;
          }
       }
-      cl_thread_list_cleanup(&thread_list);
-      CHECK(24, "the workers are shut down", thread_list == nullptr);
+      const bool all_shut_down = thread_list->size() == 0;
+      delete thread_list;
+      CHECK(24, "the workers are shut down", all_shut_down);
 
       cl_log_list_flush();
       const std::vector<Message> got = take_flushed();
@@ -383,24 +383,23 @@ namespace {
 
       // at CL_LOG_DEBUG the commlib's own messages of thread setup, lookup and shutdown go into the list as well,
       // from the test thread and the workers, while other list locks are held
-      cl_raw_list_t *thread_list = nullptr;
-      cl_thread_list_setup(&thread_list, "thread list");
+      auto *thread_list = new ocs::comm::ThreadList();
       cl_thread_settings_t *settings = nullptr;
       const bool created =
-              cl_thread_list_create_thread(thread_list, &settings, concurrent, "1st worker", 1, worker_main, nullptr,
-                                           nullptr, CL_TT_USER1) == CL_RETVAL_OK &&
-              cl_thread_list_create_thread(thread_list, &settings, concurrent, "2nd worker", 2, worker_main, nullptr,
-                                           nullptr, CL_TT_USER1) == CL_RETVAL_OK;
+              thread_list->create_thread(&settings, concurrent, "1st worker", 1, worker_main, nullptr,
+                                         nullptr, CL_TT_USER1) == CL_RETVAL_OK &&
+              thread_list->create_thread(&settings, concurrent, "2nd worker", 2, worker_main, nullptr,
+                                         nullptr, CL_TT_USER1) == CL_RETVAL_OK;
       for (int i = 0; i < 500 && workers_done < 2; ++i) {
          std::this_thread::sleep_for(std::chrono::milliseconds(10));
       }
       CHECK(42, "both workers start and log all their messages", created && workers_done == 2);
-      while (cl_thread_settings_t *thread = cl_thread_list_get_first_thread(thread_list)) {
-         if (cl_thread_list_delete_thread(thread_list, thread) != CL_RETVAL_OK) {
+      while (cl_thread_settings_t *thread = thread_list->first()) {
+         if (thread_list->delete_thread(thread) != CL_RETVAL_OK) {
             break;
          }
       }
-      cl_thread_list_cleanup(&thread_list);
+      delete thread_list;
       CHECK(43, "nothing is left queued, every message was flushed when it was logged",
             concurrent->size() == 0);
 
@@ -544,23 +543,22 @@ namespace {
       workers_done = 0;
       overlapping_flushes = 0;
 
-      cl_raw_list_t *thread_list = nullptr;
-      cl_thread_list_setup(&thread_list, "thread list");
+      auto *thread_list = new ocs::comm::ThreadList();
       cl_thread_settings_t *settings = nullptr;
       const bool created =
-              cl_thread_list_create_thread(thread_list, &settings, list, "1st worker", 1, order_worker_main, nullptr,
-                                           nullptr, CL_TT_USER1) == CL_RETVAL_OK &&
-              cl_thread_list_create_thread(thread_list, &settings, list, "2nd worker", 2, order_worker_main, nullptr,
-                                           nullptr, CL_TT_USER1) == CL_RETVAL_OK;
+              thread_list->create_thread(&settings, list, "1st worker", 1, order_worker_main, nullptr,
+                                         nullptr, CL_TT_USER1) == CL_RETVAL_OK &&
+              thread_list->create_thread(&settings, list, "2nd worker", 2, order_worker_main, nullptr,
+                                         nullptr, CL_TT_USER1) == CL_RETVAL_OK;
       for (int i = 0; i < 1000 && workers_done < 2; ++i) {
          std::this_thread::sleep_for(std::chrono::milliseconds(10));
       }
-      while (cl_thread_settings_t *thread = cl_thread_list_get_first_thread(thread_list)) {
-         if (cl_thread_list_delete_thread(thread_list, thread) != CL_RETVAL_OK) {
+      while (cl_thread_settings_t *thread = thread_list->first()) {
+         if (thread_list->delete_thread(thread) != CL_RETVAL_OK) {
             break;
          }
       }
-      cl_thread_list_cleanup(&thread_list);
+      delete thread_list;
       cl_log_list_cleanup(&list);
 
       const std::vector<Message> got = take_flushed();

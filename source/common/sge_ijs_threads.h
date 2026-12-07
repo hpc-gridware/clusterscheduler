@@ -39,9 +39,10 @@
 
 #include "comm/cl_data_types.h"
 #include "comm/lists/cl_thread.h"
+#include "comm/lists/ocs_ThreadList.h"
 
 /** @brief The commlib thread list, under the name this module uses for it */
-#define THREAD_LIB_HANDLE cl_raw_list_t
+#define THREAD_LIB_HANDLE ocs::comm::ThreadList
 /** @brief One commlib thread, under the name this module uses for it */
 #define THREAD_HANDLE     cl_thread_settings_t
 

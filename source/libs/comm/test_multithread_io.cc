@@ -60,7 +60,7 @@ static int do_shutdown = 0;
 static cl_com_handle_t *handle = nullptr;
 
 
-cl_raw_list_t *thread_list = nullptr;   ///< The threads this test started
+ocs::comm::ThreadList *thread_list = nullptr;   ///< The threads this test started
 
 /** @brief Writer thread of the multi-threaded I/O test
  * @param t_conf the thread's settings
@@ -120,20 +120,20 @@ extern int main() {
    }
 
    /* setup thread list */
-   cl_thread_list_setup(&thread_list, "thread list");
+   thread_list = new ocs::comm::ThreadList();
 
    /* setup first thread */
-   cl_thread_list_create_thread(thread_list, &dummy_thread_p, cl_com_get_log_list(), "1st thread", 1, my_multi_thread,
-                                nullptr, nullptr, CL_TT_USER1);
+   thread_list->create_thread(&dummy_thread_p, cl_com_get_log_list(), "1st thread", 1, my_multi_thread,
+                              nullptr, nullptr, CL_TT_USER1);
 
 #if 1
    /* setup second thread */
-   cl_thread_list_create_thread(thread_list, &dummy_thread_p, cl_com_get_log_list(), "2nd thread", 2, my_multi_thread,
-                                nullptr, nullptr, CL_TT_USER1);
+   thread_list->create_thread(&dummy_thread_p, cl_com_get_log_list(), "2nd thread", 2, my_multi_thread,
+                              nullptr, nullptr, CL_TT_USER1);
 
    /* setup third thread */
-   cl_thread_list_create_thread(thread_list, &dummy_thread_p, cl_com_get_log_list(), "3nd thread", 3,
-                                my_multi_read_thread, nullptr, nullptr, CL_TT_USER1);
+   thread_list->create_thread(&dummy_thread_p, cl_com_get_log_list(), "3nd thread", 3,
+                              my_multi_read_thread, nullptr, nullptr, CL_TT_USER1);
 #endif
 
    while (do_shutdown == 0) {
@@ -161,16 +161,17 @@ extern int main() {
    }
 
    /* delete all threads */
-   while ((thread_p = cl_thread_list_get_first_thread(thread_list)) != nullptr) {
+   while ((thread_p = thread_list->first()) != nullptr) {
       int id = thread_p->thread_id;
       printf("-----------> delete thread %d ...\n", id);
 
-      cl_thread_list_delete_thread(thread_list, thread_p);
+      thread_list->delete_thread(thread_p);
       printf("<----------- delete thread %d done\n", id);
 
    }
 
-   cl_thread_list_cleanup(&thread_list);
+   delete thread_list;
+   thread_list = nullptr;
    while (cl_commlib_shutdown_handle(handle, true) == CL_RETVAL_MESSAGE_IN_BUFFER) {
       cl_com_message_t *message = nullptr;
       cl_com_endpoint_t *sender = nullptr;

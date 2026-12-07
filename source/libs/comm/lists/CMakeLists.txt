@@ -25,11 +25,11 @@ set(LIBRARY_SOURCES
         cl_log_list.cc
         cl_raw_list.cc
         cl_thread.cc
-        cl_thread_list.cc
         cl_util.cc
         ocs_LogList.cc
         ocs_ParameterList.cc
-        ocs_StringList.cc)
+        ocs_StringList.cc
+        ocs_ThreadList.cc)
 set(LIBRARY_INCLUDES "./")
 
 add_library(${LIBRARY_NAME} STATIC ${LIBRARY_SOURCES})

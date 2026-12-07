@@ -170,6 +170,7 @@ sge_reader_cleanup_monitor(void *arg) {
 }
 
 /** @brief Start the reader thread pool
+ * @return nothing
  */
 void
 sge_reader_initialize() {
@@ -182,15 +183,16 @@ sge_reader_initialize() {
       INFO(MSG_QMASTER_READERTHREADS_AUTO_II, ocs_available_cpus(), max_initial_reader_threads);
    }
    INFO(MSG_QMASTER_THREADCOUNT_IS, max_initial_reader_threads, to_cstr(READER_THREAD));
-   cl_thread_list_setup(&(Main_Control.reader_thread_pool), "thread pool");
+   Main_Control.reader_thread_pool = new ocs::comm::ThreadList();
    for (int i = 0; i < max_initial_reader_threads; i++) {
-      cl_thread_list_create_thread(Main_Control.reader_thread_pool, &dummy_thread_p, cl_com_get_log_list(),
-                                   to_cstr(READER_THREAD), i, sge_reader_main, nullptr, nullptr, CL_TT_READER);
+      Main_Control.reader_thread_pool->create_thread(&dummy_thread_p, cl_com_get_log_list(), to_cstr(READER_THREAD),
+                                                     i, sge_reader_main, nullptr, nullptr, CL_TT_READER);
    }
    DRETURN_VOID;
 }
 
 /** @brief Stop the reader threads and wait for them
+ * @return nothing
  */
 void
 sge_reader_terminate() {
@@ -200,13 +202,8 @@ sge_reader_terminate() {
     * trigger pthread_cancel for each thread so that further
     * shutdown process will be faster
     */
-   cl_thread_list_elem_t *thr;
-
-   cl_thread_list_elem_t *thr_nxt = cl_thread_list_get_first_elem(Main_Control.reader_thread_pool);
-   while ((thr = thr_nxt) != nullptr) {
-      thr_nxt = cl_thread_list_get_next_elem(thr);
-
-      cl_thread_shutdown(thr->thread_config);
+   for (cl_thread_settings_t *pool_thread : Main_Control.reader_thread_pool->threads()) {
+      cl_thread_shutdown(pool_thread);
    }
 
    sge_tq_wakeup_waiting(ReaderRequestQueue);
@@ -215,12 +212,12 @@ sge_reader_terminate() {
    /*
     * Shutdown/delete the threads and wait for termination
     */
-   cl_thread_settings_t *thread = cl_thread_list_get_first_thread(Main_Control.reader_thread_pool);
+   cl_thread_settings_t *thread = Main_Control.reader_thread_pool->first();
    while (thread != nullptr) {
       DPRINTF("gets canceled\n");
-      cl_thread_list_delete_thread(Main_Control.reader_thread_pool, thread);
+      Main_Control.reader_thread_pool->delete_thread(thread);
 
-      thread = cl_thread_list_get_first_thread(Main_Control.reader_thread_pool);
+      thread = Main_Control.reader_thread_pool->first();
    }
    DPRINTF("all " SFN " threads terminated\n", to_cstr(READER_THREAD));
    INFO(MSG_THREADPOOL_XTERMINATED_S, to_cstr(READER_THREAD));

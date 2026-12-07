@@ -323,4 +323,4 @@ int getuniquehostname(const char *hostin, char *hostout, int refresh_aliases);
  *          `daemons/qmaster/sge_thread_utility.cc`, sits inside an `#if 0`
  *          block - which is the only reason this has never been a link error.
  */
-cl_raw_list_t * cl_com_get_thread_list();
+ocs::comm::ThreadList *cl_com_get_thread_list();

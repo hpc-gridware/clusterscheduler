@@ -20,7 +20,7 @@ source/clients/qsh/ocs_qsh.cc                             # child: quoted args a
 source/clients/qsh/sge_client_ijs.cc                      # g_hostname, strdup() copy read by the IJS threads
 source/daemons/shepherd/builtin_starter.cc                # child: paths, argv, env strings left for exec()
 source/daemons/shepherd/ocs_shepherd_pty.cc               # Darwin only: getgrnam_r() buffer of ptys_open()
-source/daemons/shepherd/sge_shepherd_ijs.cc               # commlib THREAD_HANDLEs freed here, strdup() globals
+source/daemons/shepherd/sge_shepherd_ijs.cc               # strdup() globals
 source/libs/uti/sge_parse_args.cc                         # argv array the qsh child leaves for execvp()
 source/libs/uti/sge_stdio.cc                              # addenv() string kept by putenv(), child getpwnam_r() buffer
 

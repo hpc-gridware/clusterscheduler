@@ -72,7 +72,7 @@ static int evc_count = 0;
 static int events_sent = 0;
 
 static cl_com_handle_t *handle = nullptr;
-cl_raw_list_t *thread_list = nullptr;   ///< The threads this test started
+ocs::comm::ThreadList *thread_list = nullptr;   ///< The threads this test started
 
 #define MAX_EVENT_CLIENTS 1000   ///< Upper bound on event clients the virtual qmaster serves
 cl_com_endpoint_t *event_client_array[MAX_EVENT_CLIENTS];   ///< The event clients currently registered
@@ -178,15 +178,15 @@ extern int main(int argc, char **argv) {
                   handle->local->comp_id);
 
    printf("create application threads ...\n");
-   cl_thread_list_setup(&thread_list, "thread list");
-   cl_thread_list_create_thread(thread_list, &dummy_thread_p, cl_com_get_log_list(), "message_thread_1", 100,
-                                my_message_thread, nullptr, nullptr, CL_TT_USER1);
+   thread_list = new ocs::comm::ThreadList();
+   thread_list->create_thread(&dummy_thread_p, cl_com_get_log_list(), "message_thread_1", 100,
+                              my_message_thread, nullptr, nullptr, CL_TT_USER1);
 #if 1
-   cl_thread_list_create_thread(thread_list, &dummy_thread_p, cl_com_get_log_list(), "message_thread_2", 101,
-                                my_message_thread, nullptr, nullptr, CL_TT_USER1);
+   thread_list->create_thread(&dummy_thread_p, cl_com_get_log_list(), "message_thread_2", 101,
+                              my_message_thread, nullptr, nullptr, CL_TT_USER1);
 #endif
-   cl_thread_list_create_thread(thread_list, &dummy_thread_p, cl_com_get_log_list(), "event_thread", 3, my_event_thread,
-                                nullptr, nullptr, CL_TT_USER1);
+   thread_list->create_thread(&dummy_thread_p, cl_com_get_log_list(), "event_thread", 3, my_event_thread,
+                              nullptr, nullptr, CL_TT_USER1);
 
    gettimeofday(&last, nullptr);
    usec_last = (last.tv_sec * 1000000.0) + last.tv_usec;
@@ -241,15 +241,16 @@ extern int main(int argc, char **argv) {
    }
    printf("shutdown threads ...\n");
    /* delete all threads */
-   while ((thread_p = cl_thread_list_get_first_thread(thread_list)) != nullptr) {
+   while ((thread_p = thread_list->first()) != nullptr) {
       gettimeofday(&now, nullptr);
       printf("shutting down thread %s (%ld)...", thread_p->thread_name, (unsigned long) now.tv_sec);
       fflush(stdout);
-      cl_thread_list_delete_thread(thread_list, thread_p);
+      thread_list->delete_thread(thread_p);
       gettimeofday(&now, nullptr);
       printf(" done (%ld)\n", (unsigned long) now.tv_sec);
    }
-   cl_thread_list_cleanup(&thread_list);
+   delete thread_list;
+   thread_list = nullptr;
 
    cl_com_ignore_timeouts(true);
 

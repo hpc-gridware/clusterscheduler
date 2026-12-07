@@ -90,6 +90,7 @@ sge_event_master_cleanup_report_list(void *arg) {
 }
 
 /** @brief Start the event master thread pool
+ * @return nothing
  */
 void
 sge_event_master_initialize() {
@@ -97,15 +98,16 @@ sge_event_master_initialize() {
 
    DPRINTF("event master functionality has been initialized\n");
 
-   cl_thread_list_setup(&(Main_Control.event_master_thread_pool), "event master thread pool");
+   Main_Control.event_master_thread_pool = new ocs::comm::ThreadList();
    cl_thread_settings_t *dummy_thread_p = nullptr;
-   cl_thread_list_create_thread(Main_Control.event_master_thread_pool, &dummy_thread_p, cl_com_get_log_list(),
-                                to_cstr(EVENT_MASTER_THREAD), 0, sge_event_master_main, nullptr, nullptr,
-                                CL_TT_EVENT_MASTER);
+   Main_Control.event_master_thread_pool->create_thread(&dummy_thread_p, cl_com_get_log_list(),
+                                                        to_cstr(EVENT_MASTER_THREAD), 0, sge_event_master_main,
+                                                        nullptr, nullptr, CL_TT_EVENT_MASTER);
    DRETURN_VOID;
 }
 
 /** @brief Stop the event master threads and wait for them
+ * @return nothing
  */
 void
 sge_event_master_terminate() {
@@ -114,22 +116,18 @@ sge_event_master_terminate() {
     * trigger pthread_cancel for each thread so that further
     * shutdown process will be faster
     */
-   cl_thread_list_elem_t *thr;
-   cl_thread_list_elem_t *thr_nxt = cl_thread_list_get_first_elem(Main_Control.event_master_thread_pool);
-   while ((thr = thr_nxt) != nullptr) {
-      thr_nxt = cl_thread_list_get_next_elem(thr);
-
-      cl_thread_shutdown(thr->thread_config);
+   for (cl_thread_settings_t *pool_thread : Main_Control.event_master_thread_pool->threads()) {
+      cl_thread_shutdown(pool_thread);
    }
 
    // wakeup event master thread
    sge_event_master_flush_requests(true);
 
-   cl_thread_settings_t *thread = cl_thread_list_get_first_thread(Main_Control.event_master_thread_pool);
+   cl_thread_settings_t *thread = Main_Control.event_master_thread_pool->first();
    while (thread != nullptr) {
       DPRINTF(SFN " gets canceled\n", thread->thread_name);
-      cl_thread_list_delete_thread(Main_Control.event_master_thread_pool, thread);
-      thread = cl_thread_list_get_first_thread(Main_Control.event_master_thread_pool);
+      Main_Control.event_master_thread_pool->delete_thread(thread);
+      thread = Main_Control.event_master_thread_pool->first();
    }
    DPRINTF("all " SFN " threads terminated\n", to_cstr(EVENT_MASTER_THREAD));
    INFO(MSG_THREAD_XTERMINATED_S, to_cstr(EVENT_MASTER_THREAD));

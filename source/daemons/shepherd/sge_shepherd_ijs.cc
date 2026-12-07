@@ -42,6 +42,7 @@
 #include <cerrno>
 #include <csignal>
 #include <cstring>
+#include <memory>
 #include <unistd.h>
 
 #include <vector>
@@ -72,7 +73,6 @@
 #include "uti/sge_signal.h"
 #include "uti/config_file.h"
 
-#include "comm/lists/cl_raw_list_lock.h"
 
 #include "sge_ijs_comm.h"
 #include "sge_ijs_threads.h"
@@ -2097,19 +2097,9 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
     * One of the worker threads sent an event, so shut down both threads now.
     * Shutdown the threads thread_pty_to_commlib and thread_commlib_to_pty
     */
-   // threads that cannot be taken off the list stay in it and are not freed below, so it does not point to freed
-   // memory
-   bool threads_removed_from_list = false;
-   {
-      cl::RawListLock lock(thread_lib_handle);
-      if (lock.ok()) {
-         cl_thread_list_delete_thread_from_list(thread_lib_handle, thread_pty_to_commlib);
-         cl_thread_list_delete_thread_from_list(thread_lib_handle, thread_commlib_to_pty);
-         threads_removed_from_list = true;
-      } else {
-         shepherd_trace("parent: cannot lock thread list: %s", cl_get_error_text(lock.error()));
-      }
-   }
+   // the settings of both threads are owned here from now on and freed after the join below
+   std::unique_ptr<cl_thread_settings_t> owned_pty_to_commlib = thread_lib_handle->remove(thread_pty_to_commlib);
+   std::unique_ptr<cl_thread_settings_t> owned_commlib_to_pty = thread_lib_handle->remove(thread_commlib_to_pty);
 
    shepherd_trace("parent: shutting down pty_to_commlib thread");
    cl_thread_shutdown(thread_pty_to_commlib);
@@ -2146,12 +2136,12 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    cl_thread_join(thread_pty_to_commlib);
    cl_thread_join(thread_commlib_to_pty);
    // both threads were removed from the thread list above, so they are freed here
-   if (threads_removed_from_list) {
-      cl_thread_cleanup(thread_pty_to_commlib);
-      cl_thread_cleanup(thread_commlib_to_pty);
-      sge_free(&thread_pty_to_commlib);
-      sge_free(&thread_commlib_to_pty);
-   }
+   cl_thread_cleanup(thread_pty_to_commlib);
+   cl_thread_cleanup(thread_commlib_to_pty);
+   owned_pty_to_commlib.reset();
+   owned_commlib_to_pty.reset();
+   thread_pty_to_commlib = nullptr;
+   thread_commlib_to_pty = nullptr;
 
    // Rollback workaround for CS-982
    cl_com_ignore_timeouts(false);

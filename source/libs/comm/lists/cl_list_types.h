@@ -108,16 +108,7 @@ typedef struct cl_raw_list_type {
 /***********************************************************************/
 
 
-/***********************************************************************/
-/* THREAD_LIST */
-/***********************************************************************/
-typedef struct cl_thread_list_elem_type cl_thread_list_elem_t;   ///< One thread in a thread list
-
-/** @brief One thread in a thread list */
-struct cl_thread_list_elem_type {
-   cl_thread_settings_t *thread_config;   ///< The thread's settings
-   cl_raw_list_elem_t *raw_elem;          ///< Back pointer into the raw list
-};
+/* THREAD_LIST: ocs::comm::ThreadList since CS-3262 step 8i, see ocs_ThreadList.h */
 
 
 /***********************************************************************/

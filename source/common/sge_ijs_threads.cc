@@ -41,19 +41,30 @@
 /** @brief Create the thread list this module hangs its threads off
  *
  * @param thread_lib_handle receives the new thread list
- * @return `CL_RETVAL_OK` on success, a `CL_RETVAL_*` error otherwise
+ * @return `CL_RETVAL_OK` on success, `CL_RETVAL_PARAMS` for a nullptr address or a list that exists already
  */
 int thread_init_lib(THREAD_LIB_HANDLE **thread_lib_handle) {
-   return cl_thread_list_setup(thread_lib_handle, "thread list");
+   if (thread_lib_handle == nullptr || *thread_lib_handle != nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   *thread_lib_handle = new ocs::comm::ThreadList();
+   return CL_RETVAL_OK;
 }
 
 /** @brief Destroy the thread list
  *
+ * Threads still in the list are left alone, see ocs::comm::ThreadList::~ThreadList().
+ *
  * @param thread_lib_handle the list to destroy; set to `nullptr` afterwards
- * @return `CL_RETVAL_OK` on success, a `CL_RETVAL_*` error otherwise
+ * @return `CL_RETVAL_OK` on success, `CL_RETVAL_PARAMS` without a list
  */
 int thread_cleanup_lib(THREAD_LIB_HANDLE **thread_lib_handle) {
-   return cl_thread_list_cleanup(thread_lib_handle);
+   if (thread_lib_handle == nullptr || *thread_lib_handle == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   delete *thread_lib_handle;
+   *thread_lib_handle = nullptr;
+   return CL_RETVAL_OK;
 }
 
 /** @brief Start a thread and add it to the thread list
@@ -72,9 +83,9 @@ int create_thread(THREAD_LIB_HANDLE *thread_lib_handle,
                   const char *thread_name,
                   int thread_id,
                   void *thread_func(void *)) {
-   return cl_thread_list_create_thread(thread_lib_handle, thread, log_list, 
-                                       thread_name, thread_id,
-                                       thread_func, nullptr, nullptr, CL_TT_IJS);
+   return thread_lib_handle->create_thread(thread, log_list,
+                                           thread_name, thread_id,
+                                           thread_func, nullptr, nullptr, CL_TT_IJS);
 }
 
 /** @brief Register the calling thread with the commlib
@@ -165,7 +176,7 @@ int thread_join(THREAD_HANDLE *thread) {
 /**
  * @brief Removes a joined thread from the thread list and frees it.
  *
- * Only a thread list without threads can be freed with thread_cleanup_lib(). A thread that
+ * thread_cleanup_lib() leaves threads still in the list alone and does not free them. A thread that
  * already ended and was joined with thread_join() is removed with this function, which does
  * not join it a second time.
  *
@@ -175,7 +186,7 @@ int thread_join(THREAD_HANDLE *thread) {
  */
 int thread_delete_joined(THREAD_LIB_HANDLE *thread_lib_handle, THREAD_HANDLE **thread)
 {
-   int ret = cl_thread_list_delete_thread_without_join(thread_lib_handle, *thread);
+   int ret = thread_lib_handle->delete_thread_without_join(*thread);
    *thread = nullptr;
    return ret;
 }

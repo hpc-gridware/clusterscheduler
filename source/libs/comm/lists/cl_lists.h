@@ -44,6 +44,6 @@
 #include "comm/lists/cl_list_types.h"
 #include "comm/lists/cl_raw_list.h"
 #include "comm/lists/cl_thread.h"
-#include "comm/lists/cl_thread_list.h"
+#include "comm/lists/ocs_ThreadList.h"
 #include "comm/lists/cl_log_list.h"
 #include "comm/lists/ocs_StringList.h"

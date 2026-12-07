@@ -70,7 +70,7 @@ add_executable(test_cl_issue_2747_server test_cl_issue_2747_server.cc)
 target_include_directories(test_cl_issue_2747_server PRIVATE "./")
 target_link_libraries(test_cl_issue_2747_server PRIVATE comm commlists uti ${SGE_LIBS})
 
-#@todo: outdated, too few arguments to cl_thread_list_create_thread()
+#@todo: outdated, too few arguments to ocs::comm::ThreadList::create_thread()
 #add_executable(test_cl_tcp_framework test_cl_tcp_framework.c)
 #target_include_directories(test_cl_tcp_framework PRIVATE "./")
 #target_link_libraries(test_cl_tcp_framework PRIVATE comm commlists uti)

@@ -363,6 +363,7 @@ sge_scheduler_wait_for_event(sge_evc_class_t *evc, ocs::tom::ListPtr<ocs::tom::E
  * @note MT-NOTE: sge_scheduler_initialize() is MT safe
  *
  * @see #sge_scheduler_initialize, #sge_scheduler_cleanup_thread, #sge_scheduler_terminate, #sge_scheduler_main
+ * @return nothing
  */
 void
 sge_scheduler_initialize(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
@@ -402,14 +403,14 @@ sge_scheduler_initialize(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
          /*
           * initialize the thread pool
           */
-         cl_thread_list_setup(&(Main_Control.scheduler_thread_pool), "thread pool");
+         Main_Control.scheduler_thread_pool = new ocs::comm::ThreadList();
 
          /*
           * start the scheduler
           */
-         cl_thread_list_create_thread(Main_Control.scheduler_thread_pool, &dummy_thread_p,
-                                      cl_com_get_log_list(), to_cstr(SCHEDD_THREAD),
-                                      Master_Scheduler.thread_id, sge_scheduler_main, nullptr, nullptr, CL_TT_SCHEDULER);
+         Main_Control.scheduler_thread_pool->create_thread(&dummy_thread_p, cl_com_get_log_list(),
+                                                           to_cstr(SCHEDD_THREAD), Master_Scheduler.thread_id,
+                                                           sge_scheduler_main, nullptr, nullptr, CL_TT_SCHEDULER);
 
          /*
           * Increase the thread id so that the next instance of a scheduler will have a
@@ -450,6 +451,7 @@ sge_scheduler_initialize(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
  * @note MT-NOTE: sge_scheduler_cleanup_thread() is MT safe
  *
  * @see #sge_scheduler_initialize, #sge_scheduler_cleanup_thread, #sge_scheduler_terminate, #sge_scheduler_main
+ * @return nothing
  */
 void
 sge_scheduler_cleanup_thread(void *arg) {
@@ -463,20 +465,21 @@ sge_scheduler_cleanup_thread(void *arg) {
        * at the cancellation point as part of the cleanup.
        * Therefore, it has to unset the thread config before the
        * cl_thread is deleted. Otherwise, we might run into a race condition when logging
-       * is used after the call of cl_thread_list_delete_thread_without_join()
+       * is used after the call of ocs::comm::ThreadList::delete_thread_without_join()
        */
       cl_thread_unset_thread_config();
 
       /*
        * Delete the scheduler thread but don't wait for termination
        */
-      cl_thread_settings_t *thread = cl_thread_list_get_first_thread(Main_Control.scheduler_thread_pool);
-      cl_thread_list_delete_thread_without_join(Main_Control.scheduler_thread_pool, thread);
+      cl_thread_settings_t *thread = Main_Control.scheduler_thread_pool->first();
+      Main_Control.scheduler_thread_pool->delete_thread_without_join(thread);
 
       /*
        * Trash the thread pool
        */
-      cl_thread_list_cleanup(&Main_Control.scheduler_thread_pool);
+      delete Main_Control.scheduler_thread_pool;
+      Main_Control.scheduler_thread_pool = nullptr;
 
       /*
        * now a new scheduler can start
@@ -505,6 +508,7 @@ sge_scheduler_cleanup_thread(void *arg) {
  * @note MT-NOTE: sge_scheduler_terminate() is MT safe
  *
  * @see #sge_scheduler_initialize, #sge_scheduler_cleanup_thread, #sge_scheduler_terminate, #sge_scheduler_main
+ * @return nothing
  */
 void
 sge_scheduler_terminate(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
@@ -514,7 +518,7 @@ sge_scheduler_terminate(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    ocs_scheduler_join_ended_thread();
 
    if (Master_Scheduler.is_running) {
-      cl_thread_settings_t *thread = cl_thread_list_get_first_thread(Main_Control.scheduler_thread_pool);
+      cl_thread_settings_t *thread = Main_Control.scheduler_thread_pool->first();
       pthread_t thread_id = *(thread->thread_pointer);
 
       pthread_cancel(thread_id);

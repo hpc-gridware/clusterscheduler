@@ -46,7 +46,8 @@
  *   - THREAD-04 a condition counts triggers that arrive before the wait, and clearing drops them;
  *   - THREAD-05 the state letters and the rejected arguments;
  *   - THREAD-06 a wake-up without a trigger does not end a condition wait early;
- *   - THREAD-07 a broadcast ends the wait of every waiter.
+ *   - THREAD-07 a broadcast ends the wait of every waiter;
+ *   - THREAD-08 both trigger counters are guarded by the condition mutex (since step 8i).
  *
  * Every wait is bounded: a thread that misses its event ends after a few seconds and fails the check.
  */
@@ -425,6 +426,67 @@ namespace {
       cl_thread_delete_thread_condition(&condition);
    }
 
+   /**
+    * @brief THREAD-08: the trigger counters are guarded by the condition mutex
+    *
+    * Before step 8i clearing took a mutex of its own, so it could run between the check of a waiter and its wait.
+    *
+    * @return nothing
+    */
+   void
+   test_counter_mutex() {
+      cl_thread_condition_t *condition = nullptr;
+      cl_thread_create_thread_condition(&condition);
+      cl_thread_trigger_thread_condition(condition, 0);
+
+      std::atomic<bool> cleared{false};
+      pthread_mutex_lock(condition->thread_mutex_lock);
+      std::thread clearer([condition, &cleared] {
+         cl_thread_clear_triggered_conditions(condition);
+         cleared = true;
+      });
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+      const bool cleared_while_held = cleared;
+      const unsigned long count_while_held = condition->trigger_count;
+      pthread_mutex_unlock(condition->thread_mutex_lock);
+      clearer.join();
+      CHECK(71, "clearing waits for the condition mutex", !cleared_while_held && count_while_held == 1);
+      CHECK(72, "and then drops the pending trigger", cleared && condition->trigger_count == 0);
+
+      // many triggers and clears against one waiter: every wait ends, nothing deadlocks
+      std::atomic<bool> stop{false};
+      std::atomic<int> waits_triggered{0};
+      std::thread waiter([condition, &stop, &waits_triggered] {
+         while (!stop) {
+            if (cl_thread_wait_for_thread_condition(condition, 0, 20000) == CL_RETVAL_OK) {
+               ++waits_triggered;
+            }
+         }
+      });
+      std::thread trigger([condition, &stop] {
+         for (int i = 0; i < 2000; ++i) {
+            cl_thread_trigger_thread_condition(condition, i % 10 == 0 ? 1 : 0);
+            if (i % 3 == 0) {
+               cl_thread_clear_triggered_conditions(condition);
+            }
+         }
+         stop = true;
+         cl_thread_trigger_thread_condition(condition, 1);
+      });
+      trigger.join();
+      waiter.join();
+      cl_thread_clear_triggered_conditions(condition);
+      std::thread late_trigger([condition] {
+         std::this_thread::sleep_for(std::chrono::milliseconds(100));
+         cl_thread_trigger_thread_condition(condition, 0);
+      });
+      const int late_wait = cl_thread_wait_for_thread_condition(condition, 2, 0);
+      late_trigger.join();
+      CHECK(73, "triggers from another thread end waits, and a trigger after them ends a wait without timing out",
+            waits_triggered > 0 && late_wait == CL_RETVAL_OK);
+      cl_thread_delete_thread_condition(&condition);
+   }
+
 } // namespace
 
 /** @brief Run the scenarios
@@ -478,5 +540,11 @@ main(int argc, char *argv[]) {
        {"let three threads wait 5 s", "trigger the condition with a broadcast", "wait once more without a trigger"},
        "all three waits end with CL_RETVAL_OK in less than 4 s, the later wait times out",
        {}, {61, 62, 63}, test_broadcast},
+      {"THREAD-08", "thread condition counters under one mutex (CS-3262)",
+       "cl_thread_clear_triggered_conditions() and the trigger take the condition mutex that a waiter holds from "
+       "its check of the counters to its wait",
+       {"hold the condition mutex while another thread clears", "trigger and clear against a waiting thread"},
+       "the clear waits for the mutex and then drops the trigger; every wait ends",
+       {}, {71, 72, 73}, test_counter_mutex},
    });
 }

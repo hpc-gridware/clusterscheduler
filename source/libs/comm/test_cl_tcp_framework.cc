@@ -89,7 +89,7 @@ extern int main(int argc, char **argv) {
    int nr = 0;
 
    cl_thread_settings_t *dummy_thread_p;
-   cl_raw_list_t *thread_list = nullptr;
+   ocs::comm::ThreadList *thread_list = nullptr;
    ocs::comm::LogList *log_list = nullptr;
 
    strcpy(help, "");
@@ -133,7 +133,7 @@ extern int main(int argc, char **argv) {
 
    printf("debug1\n");
    /* setup thread list */
-   cl_thread_list_setup(&thread_list, "thread list");
+   thread_list = new ocs::comm::ThreadList();
    printf("debug2\n");
 
    if (strcmp(argv[1], "client") == 0 || strcmp(argv[1], "both") == 0) {
@@ -141,14 +141,14 @@ extern int main(int argc, char **argv) {
 
       printf("debug4\n");
 
-      cl_thread_list_create_thread(thread_list, &dummy_thread_p, log_list, "client1", 2, client_thread, nullptr, nullptr);
+      thread_list->create_thread(&dummy_thread_p, log_list, "client1", 2, client_thread, nullptr, nullptr);
       printf("debug5\n");
 
    }
    printf("debug6\n");
 
    if (strcmp(argv[1], "server") == 0 || strcmp(argv[1], "both") == 0) {
-      cl_thread_list_create_thread(thread_list, &dummy_thread_p, log_list, "server", 1, server_thread, nullptr, nullptr);
+      thread_list->create_thread(&dummy_thread_p, log_list, "server", 1, server_thread, nullptr, nullptr);
    }
 #if 0
    cl_thread_list_create_thread(thread_list, log_list, "client2", 3, client_thread );
@@ -162,7 +162,7 @@ extern int main(int argc, char **argv) {
       CL_LOG(CL_LOG_INFO, "still alive ...");
 
 
-      thread_p = cl_thread_list_get_thread_by_id(thread_list, 1);
+      thread_p = thread_list->find_by_id(1);
       if (thread_p) {
          if (thread_p->thread_state == CL_THREAD_EXIT || thread_p->thread_state == CL_THREAD_CANCELED) {
             do_shutdown = 1;
@@ -170,7 +170,7 @@ extern int main(int argc, char **argv) {
 /*        CL_LOG_STR(CL_LOG_INFO,"thread state of thread 1:", cl_thread_get_state(thread_p)); */
       }
 
-      thread_p = cl_thread_list_get_thread_by_id(thread_list, 2);
+      thread_p = thread_list->find_by_id(2);
       if (thread_p) {
          if (thread_p->thread_state == CL_THREAD_EXIT || thread_p->thread_state == CL_THREAD_CANCELED) {
             do_shutdown = 1;
@@ -186,8 +186,8 @@ extern int main(int argc, char **argv) {
    }
    nr = 1;
    CL_LOG(CL_LOG_INFO, "shutdown ...");
-   while (cl_thread_list_get_first_thread(thread_list) != nullptr) {
-      cl_thread_list_delete_thread_by_id(thread_list, nr);
+   while (thread_list->first() != nullptr) {
+      thread_list->delete_thread_by_id(nr);
       nr++;
    }
 #if 0
@@ -196,7 +196,8 @@ extern int main(int argc, char **argv) {
    cl_thread_list_delete_thread(thread_list, 5);
 #endif
 
-   cl_thread_list_cleanup(&thread_list);
+   delete thread_list;
+   thread_list = nullptr;
    cl_log_list_cleanup(&log_list);
    printf("main done\n");
    return 0;

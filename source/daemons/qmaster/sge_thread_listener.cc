@@ -70,6 +70,7 @@ sge_listener_cleanup_monitor(monitoring_t *monitor) {
 }
 
 /** @brief Start the listener thread pool
+ * @return nothing
  */
 void
 sge_listener_initialize() {
@@ -78,16 +79,17 @@ sge_listener_initialize() {
    cl_thread_settings_t *dummy_thread_p = nullptr;
 
    INFO(MSG_QMASTER_THREADCOUNT_IS, max_initial_listener_threads, to_cstr(LISTENER_THREAD));
-   cl_thread_list_setup(&(Main_Control.listener_thread_pool), "thread pool");
+   Main_Control.listener_thread_pool = new ocs::comm::ThreadList();
    for (int i = 0; i < max_initial_listener_threads; i++) {
-      cl_thread_list_create_thread(Main_Control.listener_thread_pool, &dummy_thread_p,
-                                   cl_com_get_log_list(), to_cstr(LISTENER_THREAD), i,
-                                   sge_listener_main, nullptr, nullptr, CL_TT_LISTENER);
+      Main_Control.listener_thread_pool->create_thread(&dummy_thread_p,
+                                                       cl_com_get_log_list(), to_cstr(LISTENER_THREAD), i,
+                                                       sge_listener_main, nullptr, nullptr, CL_TT_LISTENER);
    }
    DRETURN_VOID;
 }
 
 /** @brief Stop the listener threads and wait for them
+ * @return nothing
  */
 void
 sge_listener_terminate() {
@@ -109,12 +111,8 @@ sge_listener_terminate() {
 #if 0
    cl_com_handle_t *handle = cl_com_get_handle(component_get_component_name(), 0);
 #endif
-   cl_thread_list_elem_t *thr;
-   cl_thread_list_elem_t *thr_nxt = cl_thread_list_get_first_elem(Main_Control.listener_thread_pool);
-   while ((thr = thr_nxt) != nullptr) {
-      thr_nxt = cl_thread_list_get_next_elem(thr);
-
-      cl_thread_shutdown(thr->thread_config);
+   for (cl_thread_settings_t *pool_thread : Main_Control.listener_thread_pool->threads()) {
+      cl_thread_shutdown(pool_thread);
    }
 
 #if 0
@@ -129,11 +127,11 @@ sge_listener_terminate() {
    /*
     * delete all threads and wait for termination
     */
-   cl_thread_settings_t *thread = cl_thread_list_get_first_thread(Main_Control.listener_thread_pool);
+   cl_thread_settings_t *thread = Main_Control.listener_thread_pool->first();
    while (thread != nullptr) {
       DPRINTF(SFN " gets canceled\n", thread->thread_name);
-      cl_thread_list_delete_thread(Main_Control.listener_thread_pool, thread);
-      thread = cl_thread_list_get_first_thread(Main_Control.listener_thread_pool);
+      Main_Control.listener_thread_pool->delete_thread(thread);
+      thread = Main_Control.listener_thread_pool->first();
    }
    DPRINTF("all " SFN " threads exited\n", to_cstr(LISTENER_THREAD));
    INFO(MSG_THREADPOOL_XTERMINATED_S, to_cstr(LISTENER_THREAD));

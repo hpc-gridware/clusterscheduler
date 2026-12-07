@@ -1489,7 +1489,7 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    thread_join(pthread_tty_to_commlib);
    DPRINTF("tty_to_commlib thread terminated\n");
 
-   // remove both threads from the list, thread_cleanup_lib() frees only an empty list
+   // remove and free both threads; thread_cleanup_lib() leaves threads still in the list alone
    thread_delete_joined(thread_lib_handle, &pthread_commlib_to_tty);
    thread_delete_joined(thread_lib_handle, &pthread_tty_to_commlib);
 cleanup:

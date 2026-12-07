@@ -36,10 +36,13 @@
  * @brief The commlib's public interface
  */
 
+#include <array>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
+#include <memory>
 #include <optional>
 #include <string>
 #include <sys/time.h>
@@ -196,7 +199,7 @@ static ocs::comm::EndpointList *cl_com_endpoint_list = nullptr;
  * Each entry is a thread from cl_thread.c module
  */
 static pthread_mutex_t cl_com_thread_list_mutex = PTHREAD_MUTEX_INITIALIZER;
-static cl_raw_list_t *cl_com_thread_list = nullptr;
+static ocs::comm::ThreadList *cl_com_thread_list = nullptr;
 
 /* cl_com_application_error_list
  * =============================
@@ -824,24 +827,17 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
       }
       case CL_RW_THREAD: {
          if (cl_com_thread_list == nullptr) {
-            ret_val = cl_thread_list_setup(&cl_com_thread_list, "global_thread_list");
-            if (cl_com_thread_list == nullptr) {
-               thread_list_mutex_lock.unlock();
-               CL_LOG(CL_LOG_ERROR, "could not setup thread list");
-               cl_com_cleanup_commlib();
-               return ret_val;
-            }
+            cl_com_thread_list = new ocs::comm::ThreadList();
             CL_LOG(CL_LOG_INFO, "starting trigger thread ...");
 
             {
                sigset_t old_sigmask;
                sge_thread_block_all_signals(&old_sigmask);
 
-               ret_val = cl_thread_list_create_thread(cl_com_thread_list,
-                                                      &thread_p,
-                                                      cl_com_log_list,
-                                                      "trigger_thread", 1, cl_com_trigger_thread, nullptr, nullptr,
-                                                      CL_TT_COMMLIB);
+               ret_val = cl_com_thread_list->create_thread(&thread_p,
+                                                           cl_com_log_list,
+                                                           "trigger_thread", 1, cl_com_trigger_thread, nullptr, nullptr,
+                                                           CL_TT_COMMLIB);
                pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
             }
 
@@ -910,7 +906,7 @@ int cl_com_cleanup_commlib() {
          break;
       case CL_RW_THREAD:
          CL_LOG(CL_LOG_INFO, "shutdown trigger thread ...");
-         ret_val = cl_thread_list_delete_thread_by_id(cl_com_thread_list, 1);
+         ret_val = cl_com_thread_list != nullptr ? cl_com_thread_list->delete_thread_by_id(1) : CL_RETVAL_PARAMS;
          if (ret_val != CL_RETVAL_OK) {
             CL_LOG_STR(CL_LOG_ERROR, "error shutting down trigger thread", cl_get_error_text(ret_val));
          } else {
@@ -919,18 +915,19 @@ int cl_com_cleanup_commlib() {
          break;
    }
 
-   while ((thread_p = cl_thread_list_get_first_thread(cl_com_thread_list)) != nullptr) {
+   while (cl_com_thread_list != nullptr && (thread_p = cl_com_thread_list->first()) != nullptr) {
       CL_LOG(CL_LOG_ERROR, "cleanup of threads did not shutdown all threads ...");
       // a thread that cannot be deleted stays first in the list: stop instead of trying it forever
-      const int delete_result = cl_thread_list_delete_thread(cl_com_thread_list, thread_p);
-      if (delete_result != CL_RETVAL_OK && cl_thread_list_get_first_thread(cl_com_thread_list) == thread_p) {
+      const int delete_result = cl_com_thread_list->delete_thread(thread_p);
+      if (delete_result != CL_RETVAL_OK && cl_com_thread_list->first() == thread_p) {
          CL_LOG_STR(CL_LOG_ERROR, "cannot delete thread, stopping commlib cleanup of the threads:",
                     cl_get_error_text(delete_result));
          break;
       }
    }
 
-   cl_thread_list_cleanup(&cl_com_thread_list);
+   delete cl_com_thread_list;
+   cl_com_thread_list = nullptr;
 
    cl_thread_cleanup_global_thread_config_key();
 
@@ -1764,6 +1761,12 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          break;
       }
       case CL_RW_THREAD: {
+         if (cl_com_thread_list == nullptr) {
+            CL_LOG(CL_LOG_ERROR, "no thread list, cl_com_setup_commlib() was not called with threads");
+            return_value = CL_RETVAL_PARAMS;
+            thread_start_error = 1;
+            break;
+         }
          CL_LOG(CL_LOG_INFO, "creating read condition ...");
          return_value = cl_thread_create_thread_condition(&(new_handle->read_condition));
          if (return_value != CL_RETVAL_OK) {
@@ -1795,11 +1798,10 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             sigset_t old_sigmask;
             sge_thread_block_all_signals(&old_sigmask);
 
-            return_value = cl_thread_list_create_thread(cl_com_thread_list,
-                                                        &(new_handle->service_thread),
-                                                        cl_com_log_list,
-                                                        help_buffer, 2, cl_com_handle_service_thread, nullptr,
-                                                        (void *) new_handle, CL_TT_COMMLIB);
+            return_value = cl_com_thread_list->create_thread(&(new_handle->service_thread),
+                                                             cl_com_log_list,
+                                                             help_buffer, 2, cl_com_handle_service_thread, nullptr,
+                                                             (void *) new_handle, CL_TT_COMMLIB);
 
             pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
          }
@@ -1823,12 +1825,11 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             thread_data->handle = new_handle;
 
             sge_thread_block_all_signals(&old_sigmask);
-            return_value = cl_thread_list_create_thread(cl_com_thread_list,
-                                                        &(new_handle->read_thread),
-                                                        cl_com_log_list,
-                                                        help_buffer, 3, cl_com_handle_read_thread,
-                                                        cl_thread_read_write_thread_cleanup_function,
-                                                        (void *) thread_data, CL_TT_COMMLIB);
+            return_value = cl_com_thread_list->create_thread(&(new_handle->read_thread),
+                                                             cl_com_log_list,
+                                                             help_buffer, 3, cl_com_handle_read_thread,
+                                                             cl_thread_read_write_thread_cleanup_function,
+                                                             (void *) thread_data, CL_TT_COMMLIB);
             pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
          }
 
@@ -1851,12 +1852,11 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             thread_data->handle = new_handle;
 
             sge_thread_block_all_signals(&old_sigmask);
-            return_value = cl_thread_list_create_thread(cl_com_thread_list,
-                                                        &(new_handle->write_thread),
-                                                        cl_com_log_list,
-                                                        help_buffer, 2, cl_com_handle_write_thread,
-                                                        cl_thread_read_write_thread_cleanup_function,
-                                                        (void *) thread_data, CL_TT_COMMLIB);
+            return_value = cl_com_thread_list->create_thread(&(new_handle->write_thread),
+                                                             cl_com_log_list,
+                                                             help_buffer, 2, cl_com_handle_write_thread,
+                                                             cl_thread_read_write_thread_cleanup_function,
+                                                             (void *) thread_data, CL_TT_COMMLIB);
             pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
          }
 
@@ -1967,10 +1967,7 @@ int cl_commlib_handle_update_ssl_client_context(cl_com_handle_t *handle) {
  * The handle threads trigger each other with cl_thread_trigger_event(). A thread must not be
  * cleaned up and freed while another handle thread can still trigger it, therefore all threads
  * are first removed from the thread list, cancelled and joined, and only then their settings are
- * cleaned up and freed. The thread list is locked by a scoped guard only while the threads are removed from it.
- * When the thread list cannot be locked, the threads are still shut down and joined, and the lock is tried once
- * more to remove them; should that fail too, they stay in the list and their settings are not freed, so the list
- * does not point to freed memory. The lock error is returned.
+ * cleaned up and freed. Removing a thread hands its settings over to this function, which frees them at the end.
  *
  * @param handle the commlib handle whose threads are deleted
  * @return CL_RETVAL_OK or the error of the first thread that could not be joined or cleaned up
@@ -1984,19 +1981,19 @@ static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle) {
    handle->read_thread = nullptr;
    handle->service_thread = nullptr;
 
-   cl::RawListLock thread_list_lock(cl_com_thread_list);
-   bool removed_from_list = thread_list_lock.ok();
-   if (removed_from_list) {
-      for (cl_thread_settings_t *thread : threads) {
-         if (thread != nullptr) {
-            cl_thread_list_delete_thread_from_list(cl_com_thread_list, thread);
+   // the joined threads must leave the list, or a later ocs::comm::ThreadList::delete_thread() joins them again
+   std::array<std::unique_ptr<cl_thread_settings_t>, std::size(threads)> owned;
+   for (std::size_t i = 0; i < std::size(threads); ++i) {
+      if (threads[i] != nullptr) {
+         if (cl_com_thread_list != nullptr) {
+            owned[i] = cl_com_thread_list->remove(threads[i]);
+         }
+         if (owned[i] == nullptr) {
+            // joined below, but not freed: whoever holds the settings must not find them freed
+            CL_LOG_STR(CL_LOG_ERROR, "handle thread is not in the thread list:", threads[i]->thread_name);
+            ret_val = CL_RETVAL_THREAD_NOT_FOUND;
          }
       }
-      thread_list_lock.unlock();
-   } else {
-      CL_LOG_STR(CL_LOG_ERROR, "cannot lock thread list, handle threads are not freed:",
-                 cl_get_error_text(thread_list_lock.error()));
-      ret_val = thread_list_lock.error();
    }
 
    for (cl_thread_settings_t *thread : threads) {
@@ -2016,28 +2013,17 @@ static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle) {
       }
    }
 
-   // the joined threads must leave the list, or a later cl_thread_list_delete_thread() joins them again
-   if (!removed_from_list && thread_list_lock.lock() == CL_RETVAL_OK) {
-      for (cl_thread_settings_t *thread : threads) {
-         if (thread != nullptr) {
-            cl_thread_list_delete_thread_from_list(cl_com_thread_list, thread);
-         }
-      }
-      thread_list_lock.unlock();
-      removed_from_list = true;
-   }
-
    // all handle threads have terminated, none of them can trigger another one any more
-   for (cl_thread_settings_t *thread : threads) {
-      if (thread != nullptr && removed_from_list) {
-         int ret = cl_thread_cleanup(thread);
+   for (std::unique_ptr<cl_thread_settings_t> &thread : owned) {
+      if (thread != nullptr) {
+         int ret = cl_thread_cleanup(thread.get());
          if (ret != CL_RETVAL_OK) {
             CL_LOG_STR(CL_LOG_ERROR, "error cleaning up handle thread", cl_get_error_text(ret));
             if (ret_val == CL_RETVAL_OK) {
                ret_val = ret;
             }
          }
-         free(thread);
+         thread.reset();
       }
    }
 
@@ -7762,18 +7748,15 @@ static void *cl_com_handle_service_thread(void *t_conf) {
 #ifdef CL_DO_COMMLIB_DEBUG
                                                                                                                               {
          struct timeval now;
-         cl_thread_list_elem_t* elem = nullptr;
 
          gettimeofday(&now,nullptr);
 
-         cl::RawListLock thread_list_lock(cl_com_thread_list);
-         elem = thread_list_lock.ok() ? cl_thread_list_get_first_elem(cl_com_thread_list) : nullptr;
-         while(elem) {
-            if (elem->thread_config->thread_last_cancel_test_time.tv_sec + 15 < now.tv_sec ) {
-               CL_LOG_STR(CL_LOG_ERROR,"POSSIBLE DEADLOCK DETECTED (thread_list) => ",elem->thread_config->thread_name);
+         // under the list mutex, so that no thread is freed while it is looked at; the log list is not the thread list
+         cl_com_thread_list->for_each([&now](const cl_thread_settings_t &thread) {
+            if (thread.thread_last_cancel_test_time.tv_sec + 15 < now.tv_sec) {
+               CL_LOG_STR(CL_LOG_ERROR, "POSSIBLE DEADLOCK DETECTED (thread_list) => ", thread.thread_name);
             }
-            elem = cl_thread_list_get_next_elem(elem);
-         }
+         });
       }
 #endif /* CL_DO_COMMLIB_DEBUG */
 

@@ -36,12 +36,13 @@
 /** @file
  * @brief Module test of the commlib thread list (CS-3262)
  *
- * Pins the behaviour of cl_thread_list.cc before step 8b of the commlib redesign replaces its container:
+ * Pinned the behaviour of cl_thread_list.cc before step 8b of the commlib redesign; since step 8i the list is an
+ * ocs::comm::ThreadList on a std::list of std::unique_ptr:
  *   - TLIST-01 threads created through the list are found by id and by name, in creation order;
- *   - TLIST-02 two threads find each other through the locked list, one wakes the other;
+ *   - TLIST-02 two threads find each other through the list, one wakes the other;
  *   - TLIST-03 deleting a thread by id shuts it down and joins it, and a new thread can take its id;
- *   - TLIST-04 the rejected arguments, and a cleanup that refuses a list still holding threads;
- *   - TLIST-05 deleting every thread empties the list, which can then be cleaned up;
+ *   - TLIST-04 the rejected arguments, and remove() handing a thread over to the caller;
+ *   - TLIST-05 deleting every thread empties the list, which can then be freed;
  *   - TLIST-06 a thread is found by its pthread (runs right after TLIST-02, while both threads live).
  *
  * Every thread ends after about 5 s at the latest, so a missed shutdown fails a check instead of hanging.
@@ -52,6 +53,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -66,6 +68,9 @@ namespace {
    /** @brief Upper bound of the rounds of a test thread, about 5 s at 10 ms each */
    constexpr int MAX_ROUNDS = 500;
 
+   /** @brief Thread 1 looks thread 2 up and triggers it only while this is set, in TLIST-02 and TLIST-06 */
+   std::atomic<bool> partner_phase{true};
+
    /** @brief How many threads the test creates over all scenarios at most */
    constexpr int MAX_THREADS = 32;
 
@@ -75,11 +80,11 @@ namespace {
       std::atomic<int> triggered{0};       ///< events this thread triggered at its partner
       std::atomic<int> woken{0};           ///< waits that ended with a trigger
       std::atomic<bool> cleaned{false};    ///< the user cleanup function ran
-      std::atomic<bool> found_self{false}; ///< cl_thread_list_get_thread_by_self() found the thread's own settings
+      std::atomic<bool> found_self{false}; ///< ocs::comm::ThreadList::find_by_self() found the thread's own settings
    };
 
    /** @brief The list the test threads look each other up in */
-   cl_raw_list_t *thread_list = nullptr;
+   ocs::comm::ThreadList *thread_list = nullptr;
 
    /** @brief One report per created thread, handed out in creation order */
    std::array<ThreadReport, MAX_THREADS> reports;
@@ -124,18 +129,17 @@ namespace {
          while (report->rounds < MAX_ROUNDS) {
             cl_thread_func_testcancel(config);
             ++report->rounds;
-            if (!report->found_self && cl_raw_list_lock(thread_list) == CL_RETVAL_OK) {
+            if (!report->found_self) {
                pthread_t self = pthread_self();
-               report->found_self = cl_thread_list_get_thread_by_self(thread_list, &self) == config;
-               cl_raw_list_unlock(thread_list);
+               report->found_self = thread_list->find_by_self(&self) == config;
             }
-            if (config->thread_id == 1 && cl_raw_list_lock(thread_list) == CL_RETVAL_OK) {
-               if (cl_thread_settings_t *partner = cl_thread_list_get_thread_by_id(thread_list, 2)) {
+            if (config->thread_id == 1 && partner_phase) {
+               // no thread is deleted while partner_phase is set, so the pointer stays valid while it is used
+               if (cl_thread_settings_t *partner = thread_list->find_by_id(2)) {
                   if (cl_thread_trigger_event(partner) == CL_RETVAL_OK) {
                      ++report->triggered;
                   }
                }
-               cl_raw_list_unlock(thread_list);
             }
             if (cl_thread_wait_for_event(config, 0, 10 * 1000) == CL_RETVAL_OK) {
                ++report->woken;
@@ -152,7 +156,7 @@ namespace {
     * @param id the thread's id
     * @param report receives the report of the thread, nullptr when none is left
     * @param settings receives the settings of the thread
-    * @return the result of cl_thread_list_create_thread(), CL_RETVAL_MALLOC when no report is left
+    * @return the result of ocs::comm::ThreadList::create_thread(), CL_RETVAL_MALLOC when no report is left
     */
    int
    create_thread(const char *name, const int id, ThreadReport **report, cl_thread_settings_t **settings) {
@@ -162,8 +166,8 @@ namespace {
          return CL_RETVAL_MALLOC;
       }
       *report = &reports[next_report++];
-      return cl_thread_list_create_thread(thread_list, settings, nullptr, name, id, list_thread_main, mark_cleaned,
-                                          *report, CL_TT_USER1);
+      return thread_list->create_thread(settings, nullptr, name, id, list_thread_main, mark_cleaned,
+                                        *report, CL_TT_USER1);
    }
 
    /**
@@ -173,9 +177,8 @@ namespace {
    std::vector<int>
    ids_in_list() {
       std::vector<int> ids;
-      for (auto *elem = cl_thread_list_get_first_elem(thread_list); elem != nullptr;
-           elem = cl_thread_list_get_next_elem(elem)) {
-         ids.push_back(elem->thread_config->thread_id);
+      for (const cl_thread_settings_t *thread : thread_list->threads()) {
+         ids.push_back(thread->thread_id);
       }
       return ids;
    }
@@ -192,9 +195,9 @@ namespace {
     */
    void
    test_create_and_lookup() {
-      CHECK(1, "setup gives an empty list", cl_thread_list_setup(&thread_list, "thread list") == CL_RETVAL_OK &&
-                                            cl_raw_list_get_elem_count(thread_list) == 0 &&
-                                            cl_thread_list_get_first_thread(thread_list) == nullptr);
+      thread_list = new ocs::comm::ThreadList();
+      CHECK(1, "a new list is empty", thread_list->size() == 0 && thread_list->first() == nullptr &&
+                                      thread_list->threads().empty());
       cl_thread_settings_t *settings = nullptr;
       const int ret = create_thread("1st thread", 1, &first_report, &settings);
       CHECK(2, "create hands out the settings of the running thread",
@@ -203,18 +206,16 @@ namespace {
       cl_thread_settings_t *second = nullptr;
       CHECK(3, "a second thread is created", create_thread("2nd thread", 2, &second_report, &second) == CL_RETVAL_OK);
       CHECK(4, "the list holds both threads in creation order",
-            cl_raw_list_get_elem_count(thread_list) == 2 && (ids_in_list() == std::vector<int>{1, 2}) &&
-            cl_thread_list_get_first_thread(thread_list) == settings);
+            thread_list->size() == 2 && (ids_in_list() == std::vector<int>{1, 2}) &&
+            thread_list->first() == settings);
 
-      cl_raw_list_lock(thread_list);
-      cl_thread_settings_t *by_id = cl_thread_list_get_thread_by_id(thread_list, 1);
+      cl_thread_settings_t *by_id = thread_list->find_by_id(1);
       char second_name[] = "2nd thread";
-      cl_thread_settings_t *by_name = cl_thread_list_get_thread_by_name(thread_list, second_name);
+      cl_thread_settings_t *by_name = thread_list->find_by_name(second_name);
       char missing_name[] = "no thread";
-      const bool none_found = cl_thread_list_get_thread_by_id(thread_list, 99) == nullptr &&
-                              cl_thread_list_get_thread_by_name(thread_list, missing_name) == nullptr &&
-                              cl_thread_list_get_thread_by_name(thread_list, nullptr) == nullptr;
-      cl_raw_list_unlock(thread_list);
+      const bool none_found = thread_list->find_by_id(99) == nullptr &&
+                              thread_list->find_by_name(missing_name) == nullptr &&
+                              thread_list->find_by_name(nullptr) == nullptr;
       CHECK(5, "a thread is found by its id", by_id == settings && strcmp(by_id->thread_name, "1st thread") == 0);
       CHECK(6, "a thread is found by its name", by_name != nullptr && by_name->thread_id == 2);
       CHECK(7, "an unknown id or name, and a nullptr name, find nothing", none_found);
@@ -253,21 +254,36 @@ namespace {
       CHECK(51, "each thread finds its own settings by pthread_self()",
             first_report->found_self && second_report->found_self);
 
-      cl_raw_list_lock(thread_list);
-      bool each_found = cl_raw_list_get_elem_count(thread_list) == 2;
-      for (auto *elem = cl_thread_list_get_first_elem(thread_list); elem != nullptr;
-           elem = cl_thread_list_get_next_elem(elem)) {
-         each_found = each_found &&
-                      cl_thread_list_get_thread_by_self(thread_list, elem->thread_config->thread_pointer) ==
-                      elem->thread_config;
+      bool each_found = thread_list->size() == 2;
+      for (cl_thread_settings_t *thread : thread_list->threads()) {
+         each_found = each_found && thread_list->find_by_self(thread->thread_pointer) == thread;
       }
       pthread_t self = pthread_self();
-      cl_thread_settings_t *for_main = cl_thread_list_get_thread_by_self(thread_list, &self);
-      cl_thread_settings_t *for_nullptr = cl_thread_list_get_thread_by_self(thread_list, nullptr);
-      cl_raw_list_unlock(thread_list);
+      cl_thread_settings_t *for_main = thread_list->find_by_self(&self);
+      cl_thread_settings_t *for_nullptr = thread_list->find_by_self(nullptr);
       CHECK(52, "the pthread of each listed thread leads to that thread's settings", each_found);
       CHECK(53, "the test thread, which is not in the list, finds nothing", for_main == nullptr);
       CHECK(54, "a nullptr pthread finds nothing", for_nullptr == nullptr);
+   }
+
+   /**
+    * @brief End the phase in which thread 1 triggers thread 2, before the first thread is deleted
+    *
+    * Thread 1 must not hold a pointer to thread 2 any more when that is deleted; two more rounds of thread 1 make
+    * sure a lookup in flight has ended. Called before each scenario that deletes threads, a second call is cheap.
+    *
+    * @return nothing
+    */
+   void
+   end_partner_phase() {
+      if (!partner_phase.exchange(false) || first_report == nullptr) {
+         return;
+      }
+      const int rounds = first_report->rounds;
+      for (int i = 0; i < 500 && first_report->rounds < rounds + 2 && first_report->rounds < MAX_ROUNDS &&
+                      !first_report->cleaned; ++i) {
+         std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
    }
 
    /**
@@ -276,22 +292,23 @@ namespace {
     */
    void
    test_delete_and_recreate() {
+      end_partner_phase();
       bool all_deleted = true;
       bool all_cleaned = true;
       bool all_created = true;
       bool count_kept = true;
       for (int round = 0; round < 10; ++round) {
-         cl_thread_settings_t *first = cl_thread_list_get_first_thread(thread_list);
+         cl_thread_settings_t *first = thread_list->first();
          const int id = first->thread_id;
          auto *report = static_cast<ThreadReport *>(first->thread_user_data);
-         all_deleted = all_deleted && cl_thread_list_delete_thread_by_id(thread_list, id) == CL_RETVAL_OK;
+         all_deleted = all_deleted && thread_list->delete_thread_by_id(id) == CL_RETVAL_OK;
          // the delete joins the thread, so its cleanup functions have run when it returns
          all_cleaned = all_cleaned && report->cleaned && report->rounds < MAX_ROUNDS;
-         count_kept = count_kept && cl_raw_list_get_elem_count(thread_list) == 1;
+         count_kept = count_kept && thread_list->size() == 1;
          ThreadReport *new_report = nullptr;
          cl_thread_settings_t *new_settings = nullptr;
          all_created = all_created && create_thread("new thread", id, &new_report, &new_settings) == CL_RETVAL_OK;
-         count_kept = count_kept && cl_raw_list_get_elem_count(thread_list) == 2;
+         count_kept = count_kept && thread_list->size() == 2;
       }
       CHECK(21, "every delete by id succeeds", all_deleted);
       CHECK(22, "every deleted thread was cancelled and joined before the delete returned", all_cleaned);
@@ -308,34 +325,48 @@ namespace {
     */
    void
    test_arguments() {
+      end_partner_phase();
       CHECK(31, "deleting an unknown id is CL_RETVAL_PARAMS and changes nothing",
-            cl_thread_list_delete_thread_by_id(thread_list, 99) == CL_RETVAL_PARAMS &&
-            cl_raw_list_get_elem_count(thread_list) == 2);
+            thread_list->delete_thread_by_id(99) == CL_RETVAL_PARAMS &&
+            thread_list->size() == 2);
       cl_thread_settings_t not_in_list{};
-      cl_raw_list_lock(thread_list); // cl_thread_list_delete_thread_from_list() expects the caller to hold the lock
-      const int foreign_result = cl_thread_list_delete_thread_from_list(thread_list, &not_in_list);
-      cl_raw_list_unlock(thread_list);
-      CHECK(32, "removing settings the list does not hold is CL_RETVAL_THREAD_NOT_FOUND",
-            foreign_result == CL_RETVAL_THREAD_NOT_FOUND && cl_raw_list_get_elem_count(thread_list) == 2);
+      CHECK(32, "removing or deleting settings the list does not hold finds nothing",
+            thread_list->remove(&not_in_list) == nullptr &&
+            thread_list->delete_thread(&not_in_list) == CL_RETVAL_THREAD_NOT_FOUND &&
+            thread_list->delete_thread_without_join(&not_in_list) == CL_RETVAL_THREAD_NOT_FOUND &&
+            thread_list->size() == 2);
       CHECK(33, "deleting nullptr settings is CL_RETVAL_PARAMS",
-            cl_thread_list_delete_thread(thread_list, nullptr) == CL_RETVAL_PARAMS &&
-            cl_thread_list_delete_thread_without_join(thread_list, nullptr) == CL_RETVAL_PARAMS &&
-            cl_thread_list_delete_thread_from_list(thread_list, nullptr) == CL_RETVAL_PARAMS);
+            thread_list->delete_thread(nullptr) == CL_RETVAL_PARAMS &&
+            thread_list->delete_thread_without_join(nullptr) == CL_RETVAL_PARAMS &&
+            thread_list->remove(nullptr) == nullptr);
       cl_thread_settings_t *settings = nullptr;
-      CHECK(34, "create without list, settings pointer, name or start routine is CL_RETVAL_PARAMS",
-            cl_thread_list_create_thread(nullptr, &settings, nullptr, "x", 9, list_thread_main, nullptr, nullptr,
-                                         CL_TT_USER1) == CL_RETVAL_PARAMS &&
-            cl_thread_list_create_thread(thread_list, nullptr, nullptr, "x", 9, list_thread_main, nullptr, nullptr,
-                                         CL_TT_USER1) == CL_RETVAL_PARAMS &&
-            cl_thread_list_create_thread(thread_list, &settings, nullptr, nullptr, 9, list_thread_main, nullptr,
-                                         nullptr, CL_TT_USER1) == CL_RETVAL_PARAMS &&
-            cl_thread_list_create_thread(thread_list, &settings, nullptr, "x", 9, nullptr, nullptr, nullptr,
-                                         CL_TT_USER1) == CL_RETVAL_PARAMS &&
-            settings == nullptr && cl_raw_list_get_elem_count(thread_list) == 2);
-      cl_raw_list_t *kept = thread_list;
-      CHECK(35, "the cleanup of a list that holds threads is CL_RETVAL_LIST_NOT_EMPTY and keeps list and threads",
-            cl_thread_list_cleanup(&thread_list) == CL_RETVAL_LIST_NOT_EMPTY && thread_list == kept &&
-            cl_raw_list_get_elem_count(thread_list) == 2);
+      CHECK(34, "create without settings pointer, name or start routine is CL_RETVAL_PARAMS",
+            thread_list->create_thread(nullptr, nullptr, "x", 9, list_thread_main, nullptr, nullptr,
+                                       CL_TT_USER1) == CL_RETVAL_PARAMS &&
+            thread_list->create_thread(&settings, nullptr, nullptr, 9, list_thread_main, nullptr,
+                                       nullptr, CL_TT_USER1) == CL_RETVAL_PARAMS &&
+            thread_list->create_thread(&settings, nullptr, "x", 9, nullptr, nullptr, nullptr,
+                                       CL_TT_USER1) == CL_RETVAL_PARAMS &&
+            settings == nullptr && thread_list->size() == 2);
+
+      // remove() hands the settings over without stopping the thread; the test then ends it and starts a new one
+      cl_thread_settings_t *last = thread_list->threads().back();
+      const int last_id = last->thread_id;
+      auto *last_report = static_cast<ThreadReport *>(last->thread_user_data);
+      std::unique_ptr<cl_thread_settings_t> owned = thread_list->remove(last);
+      const bool removed =
+              owned.get() == last && thread_list->size() == 1 && thread_list->find_by_id(last_id) == nullptr;
+      const bool still_running = !last_report->cleaned;
+      cl_thread_shutdown(owned.get());
+      cl_thread_join(owned.get());
+      cl_thread_cleanup(owned.get());
+      owned.reset();
+      ThreadReport *new_report = nullptr;
+      cl_thread_settings_t *new_settings = nullptr;
+      const bool recreated = create_thread("new thread", last_id, &new_report, &new_settings) == CL_RETVAL_OK &&
+                             thread_list->size() == 2;
+      CHECK(35, "remove() hands a listed thread over to the caller, the thread keeps running",
+            removed && still_running && recreated);
    }
 
    /**
@@ -344,22 +375,25 @@ namespace {
     */
    void
    test_delete_all() {
+      end_partner_phase();
       bool all_deleted = true;
       bool all_cleaned = true;
       int deleted = 0;
-      while (cl_thread_settings_t *thread = cl_thread_list_get_first_thread(thread_list)) {
+      while (cl_thread_settings_t *thread = thread_list->first()) {
          auto *report = static_cast<ThreadReport *>(thread->thread_user_data);
-         all_deleted = all_deleted && cl_thread_list_delete_thread(thread_list, thread) == CL_RETVAL_OK;
+         all_deleted = all_deleted && thread_list->delete_thread(thread) == CL_RETVAL_OK;
          all_cleaned = all_cleaned && report->cleaned;
          if (++deleted > 2) {
             break; // the list held two threads, a third would mean a delete did not remove its thread
          }
       }
       CHECK(41, "both threads are deleted, cancelled and joined", all_deleted && all_cleaned && deleted == 2);
-      CHECK(42, "the list is empty", cl_raw_list_get_elem_count(thread_list) == 0 &&
-                                     cl_thread_list_get_first_thread(thread_list) == nullptr);
-      CHECK(43, "the empty list is cleaned up", cl_thread_list_cleanup(&thread_list) == CL_RETVAL_OK &&
-                                                thread_list == nullptr);
+      CHECK(42, "the list is empty", thread_list->size() == 0 &&
+                                     thread_list->first() == nullptr);
+      const bool empty_before = thread_list->size() == 0 && thread_list->threads().empty();
+      delete thread_list;
+      thread_list = nullptr;
+      CHECK(43, "the list is empty when it is freed", empty_before);
    }
 
 } // namespace
@@ -373,37 +407,37 @@ int
 main(int argc, char *argv[]) {
    return ocs::module_test::run(argc, argv, {
       {"TLIST-01", "thread list create and look up (CS-3262)",
-       "cl_thread_list_create_thread() starts a thread and appends it; the list finds it by id and by name",
+       "ocs::comm::ThreadList::create_thread() starts a thread and appends it; the list finds it by id and by name",
        {"set up the list", "create two threads", "look them up by id and name, and look up unknown ones"},
        "both threads run and are listed in creation order, the lookups find the right one or nothing",
        {}, {1, 2, 3, 4, 5, 6, 7}, test_create_and_lookup},
       {"TLIST-02", "threads find each other through the list (CS-3262)",
-       "a thread that looks its partner up in the locked list can wake it with cl_thread_trigger_event()",
+       "a thread that looks its partner up in the list can wake it with cl_thread_trigger_event()",
        {"wait up to 5 s until thread 2 was woken five times"},
        "thread 1 triggered and thread 2 was woken at least five times",
        {}, {11, 12}, test_partner_wakeup},
       {"TLIST-06", "thread list look up by pthread (CS-3262)",
-       "cl_thread_list_get_thread_by_self() returns the settings of the thread whose pthread it is given; before "
+       "ocs::comm::ThreadList::find_by_self() returns the settings of the thread whose pthread it is given; before "
        "the fix it returned the first thread that was not that thread",
        {"let each of the two threads look itself up by pthread_self()",
         "look up each listed thread by its pthread, the test thread and nullptr"},
        "each lookup finds the thread itself, the test thread and nullptr find nothing",
        {}, {51, 52, 53, 54}, test_lookup_by_self},
       {"TLIST-03", "thread list delete by id and create again (CS-3262)",
-       "cl_thread_list_delete_thread_by_id() removes the thread, cancels it and joins it before it returns; a new "
-       "thread can take the id",
+       "ocs::comm::ThreadList::delete_thread_by_id() removes the thread, cancels it and joins it before it returns; "
+       "a new thread can take the id",
        {"ten times: delete the first thread by id and create a new thread with that id"},
        "every delete and create succeeds, every deleted thread ran its cleanup early, the list holds ids 1 and 2",
        {}, {21, 22, 23, 24, 25}, test_delete_and_recreate},
       {"TLIST-04", "thread list arguments and cleanup of a full list (CS-3262)",
-       "the thread list rejects unknown ids, foreign settings and nullptr arguments, and cl_thread_list_cleanup() "
-       "frees only an empty list - it does not shut threads down",
+       "the thread list rejects unknown ids, foreign settings and nullptr arguments; remove() hands a thread over "
+       "without shutting it down",
        {"delete an unknown id and foreign settings", "delete and create with nullptr arguments",
-        "clean up the list that holds two threads"},
-       "CL_RETVAL_PARAMS, CL_RETVAL_THREAD_NOT_FOUND and CL_RETVAL_LIST_NOT_EMPTY, the list is unchanged",
+        "remove the last thread, end it, create a new one with its id"},
+       "CL_RETVAL_PARAMS, CL_RETVAL_THREAD_NOT_FOUND and nullptr, the list is unchanged; the removed thread ran on",
        {}, {31, 32, 33, 34, 35}, test_arguments},
       {"TLIST-05", "thread list delete all and cleanup (CS-3262)",
-       "cl_thread_list_delete_thread() shuts down and joins each thread; the empty list is freed",
+       "ocs::comm::ThreadList::delete_thread() shuts down and joins each thread; the empty list is freed",
        {"delete the first thread until the list is empty", "clean up the list"},
        "two deletes, every thread cleaned up, the list freed and the pointer nullptr",
        {}, {41, 42, 43}, test_delete_all},

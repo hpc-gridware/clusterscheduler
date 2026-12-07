@@ -634,6 +634,7 @@ void sge_timer_start_periodic_tasks() {
 /** @brief Start the timer thread pool
  *
  * @param monitor for monitoring qmaster threads
+ * @return nothing
  */
 void
 sge_timer_initialize(monitoring_t *monitor) {
@@ -670,24 +671,21 @@ sge_timer_initialize(monitoring_t *monitor) {
 
    DPRINTF(SFN " related initialisation has been done\n", to_cstr(TIMER_THREAD));
 
-   cl_thread_list_setup(&(Main_Control.timer_thread_pool), "timer thread pool");
-   cl_thread_list_create_thread(Main_Control.timer_thread_pool, &dummy_thread_p, cl_com_get_log_list(),
-                                to_cstr(TIMER_THREAD), 0, sge_timer_main, nullptr, nullptr, CL_TT_TIMER);
+   Main_Control.timer_thread_pool = new ocs::comm::ThreadList();
+   Main_Control.timer_thread_pool->create_thread(&dummy_thread_p, cl_com_get_log_list(), to_cstr(TIMER_THREAD), 0,
+                                                 sge_timer_main, nullptr, nullptr, CL_TT_TIMER);
    DRETURN_VOID;
 }
 
 /** @brief Stop the timer threads and wait for them
+ * @return nothing
  */
 void
 sge_timer_terminate() {
    DENTER(TOP_LAYER);
 
-   cl_thread_list_elem_t *thread_elem;
-   cl_thread_list_elem_t *next_thread_elem = cl_thread_list_get_first_elem(Main_Control.timer_thread_pool);
-   while ((thread_elem = next_thread_elem) != nullptr) {
-      next_thread_elem = cl_thread_list_get_next_elem(thread_elem);
-
-      cl_thread_shutdown(thread_elem->thread_config);
+   for (cl_thread_settings_t *pool_thread : Main_Control.timer_thread_pool->threads()) {
+      cl_thread_shutdown(pool_thread);
    }
 
    // wake up the timer thread(s)
@@ -695,12 +693,12 @@ sge_timer_terminate() {
    pthread_cond_broadcast(&Event_Control.cond_var);
    event_lock.unlock();
 
-   cl_thread_settings_t *thread = cl_thread_list_get_first_thread(Main_Control.timer_thread_pool);
+   cl_thread_settings_t *thread = Main_Control.timer_thread_pool->first();
    while (thread != nullptr) {
       DPRINTF("getting canceled\n");
-      cl_thread_list_delete_thread(Main_Control.timer_thread_pool, thread);
+      Main_Control.timer_thread_pool->delete_thread(thread);
 
-      thread = cl_thread_list_get_first_thread(Main_Control.timer_thread_pool);
+      thread = Main_Control.timer_thread_pool->first();
    }
    DPRINTF("all " SFN " threads terminated\n", to_cstr(TIMER_THREAD));
    te_shutdown();
