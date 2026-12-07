@@ -19,9 +19,7 @@
 /*___INFO__MARK_END_NEW__*/
 
 /*
- * Module test of three lock paths of the commlib (CS-3341):
- *   - cl_application_error_list_setup() returns, and leaves no list behind, when the setup of its
- *     second list fails; before the fix it locked the first list a second time and hung;
+ * Module test of lock paths of the commlib (CS-3341):
  *   - application threads logging and flushing while the log list is cleaned up never use the freed
  *     list; before the fix cl_log_list_flush() read the global log list without its mutex;
  *   - a thread cancelled while it waits in cl_thread_wait_for_thread_condition() leaves the mutex of
@@ -43,7 +41,6 @@
 #include <pthread.h>
 #include <unistd.h>
 
-#include "comm/cl_application_error_list.h"
 #include "comm/cl_commlib.h"
 #include "comm/lists/cl_lists.h"
 #include "comm/lists/cl_raw_list_lock.h"
@@ -69,93 +66,8 @@ namespace {
       return true;
    }
 
-   // ---------------------------------------------------------------------------------------------
-   // ELIST: setup failure of the application error list
-
-   /** @brief Fault hook that fails the setup of the "already logged data" list
-    * @param list_name name of the list that is being created
-    * @return true for the second list of the application error list
-    */
-   bool
-   fail_logged_data_list(const char *list_name) {
-      return list_name != nullptr && strcmp(list_name, "already logged data") == 0;
-   }
-
-   /** @brief Fault hook that fails the setup of every list
-    * @param list_name name of the list that is being created
-    * @return always true
-    */
-   bool
-   fail_every_list([[maybe_unused]] const char *list_name) {
-      return true;
-   }
-
-   /** @brief State shared with the thread that runs cl_application_error_list_setup() */
-   struct ErrorListSetup {
-      cl_raw_list_t *list{nullptr};  ///< the list the setup creates
-      int ret{CL_RETVAL_OK};         ///< what the setup returned
-      std::atomic<bool> done{false}; ///< set when the setup returned
-   };
-
-   /** @brief Thread body: run cl_application_error_list_setup()
-    * @param arg the ErrorListSetup
-    * @return nullptr
-    */
-   void *
-   run_error_list_setup(void *arg) {
-      auto *setup = static_cast<ErrorListSetup *>(arg);
-      setup->ret = cl_application_error_list_setup(&setup->list, "test error list");
-      setup->done.store(true);
-      return nullptr;
-   }
-
-   /**
-    * @brief A failing setup of the second list returns an error and leaves no list behind
-    * @return nothing; CHECK records the results
-    */
-   void
-   test_error_list_setup_failure() {
-      printf("\n--- ELIST: setup of the application error list fails ---\n");
-
-      // the setup runs in a thread of its own: before the fix it hangs in a self-deadlock
-      ocs_cl_raw_list_set_setup_fault(fail_logged_data_list);
-      auto *setup = new ErrorListSetup;
-      pthread_t thread;
-      const bool started = pthread_create(&thread, nullptr, run_error_list_setup, setup) == 0;
-      const bool returned = started && wait_for(setup->done, 5000);
-      ocs_cl_raw_list_set_setup_fault(nullptr);
-      CHECK(1, "ELIST: the setup returns although the second list cannot be created", returned);
-      if (!returned) {
-         // the thread hangs on the list mutex for good, leave it and its state alone
-         printf("      the setup did not return within 5 seconds - self-deadlock\n");
-         CHECK(2, "ELIST: the setup reports the failure", false);
-         CHECK(3, "ELIST: the setup leaves no list behind", false);
-      } else {
-         pthread_join(thread, nullptr);
-         CHECK(2, "ELIST: the setup reports the failure", setup->ret == CL_RETVAL_MALLOC);
-         CHECK(3, "ELIST: the setup leaves no list behind", setup->list == nullptr);
-         delete setup;
-      }
-
-      // the first list failing as well
-      ocs_cl_raw_list_set_setup_fault(fail_every_list);
-      cl_raw_list_t *list = nullptr;
-      int ret = cl_application_error_list_setup(&list, "test error list");
-      ocs_cl_raw_list_set_setup_fault(nullptr);
-      CHECK(4, "ELIST: a failing first list is reported, no list is left",
-            ret == CL_RETVAL_MALLOC && list == nullptr);
-
-      // and without a fault: both lists are created and freed again
-      ret = cl_application_error_list_setup(&list, "test error list");
-      const bool created = ret == CL_RETVAL_OK && list != nullptr && list->list_data != nullptr;
-      CHECK(5, "ELIST: without a fault the list and its logged data list are created", created);
-      if (created) {
-         CHECK(6, "ELIST: the list is freed again",
-               cl_application_error_list_cleanup(&list) == CL_RETVAL_OK && list == nullptr);
-      } else {
-         CHECK(6, "ELIST: the list is freed again", false);
-      }
-   }
+   // CLOCK-01 (setup failure of the application error list, checks 1 to 6) went with that list, which is an
+   // ocs::comm::ApplicationErrorList without a second raw list since CS-3262 step 8e
 
    // ---------------------------------------------------------------------------------------------
    // LOGLIST: logging and flushing while the log list is cleaned up
@@ -374,14 +286,6 @@ namespace {
  */
 int main(int argc, char *argv[]) {
    const int ret = ocs::module_test::run(argc, argv, {
-      {"CLOCK-01", "setup failure of the application error list (CS-3341)",
-       "cl_application_error_list_setup() returns an error and leaves no list behind when one of its "
-       "two lists cannot be created",
-       {"make the setup of the second list fail through the fault hook of cl_raw_list_setup()",
-        "make the setup of every list fail", "set up and clean up without a fault"},
-       "the setup returns CL_RETVAL_MALLOC within 5 seconds and leaves nullptr; without a fault both lists "
-       "are created and freed",
-       {}, {1, 2, 3, 4, 5, 6}, test_error_list_setup_failure},
       {"CLOCK-02", "logging while the log list is cleaned up (CS-3341)",
        "application threads that log and flush never reach a log list that cl_log_list_cleanup() freed",
        {"start 8 threads (OCS_TEST_LOG_LIST_THREADS) that log at the log level and flush the global log list",

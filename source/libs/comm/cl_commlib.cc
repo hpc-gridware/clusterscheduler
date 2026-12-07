@@ -62,7 +62,7 @@
 #include "comm/cl_message_list.h"
 #include "comm/cl_host_list.h"
 #include "comm/cl_endpoint_list.h"
-#include "comm/cl_application_error_list.h"
+#include "comm/ocs_ApplicationErrorList.h"
 #include "comm/cl_host_alias_list.h"
 #include "comm/cl_fd_list.h"
 #include "comm/cl_communication.h"
@@ -205,8 +205,8 @@ static cl_raw_list_t *cl_com_thread_list = nullptr;
  * Each entry is an error which has to provided to the application
  *
  */
-static pthread_mutex_t cl_com_application_error_list_mutex = PTHREAD_MUTEX_INITIALIZER;
-static cl_raw_list_t *cl_com_application_error_list = nullptr;
+// the pointer is set and read under cl_com_error_mutex, the list has its own mutex for its entries
+static ocs::comm::ApplicationErrorList *cl_com_application_error_list = nullptr;
 
 /* cl_com_parameter_list
  * =========================
@@ -234,7 +234,7 @@ static pthread_mutex_t cl_com_application_mutex = PTHREAD_MUTEX_INITIALIZER;
 static cl_app_status_func_t cl_com_application_status_func = nullptr;
 
 /* global application function pointer for errors */
-/* JG: TODO: we don't need this mutex, just lock cl_com_application_error_list instead. */
+// also guards the pointer cl_com_application_error_list
 static pthread_mutex_t cl_com_error_mutex = PTHREAD_MUTEX_INITIALIZER;
 static cl_error_func_t cl_com_error_status_func = nullptr;
 
@@ -496,7 +496,7 @@ int cl_com_update_parameter_list(char *parameter) {
  */
 int cl_com_set_error_func(cl_error_func_t error_func) {
    ocs::uti::ScopedMutex error_mutex_lock("cl_com_error_mutex", &cl_com_error_mutex);
-   cl_com_error_status_func = *error_func;
+   cl_com_error_status_func = error_func;
    return CL_RETVAL_OK;
 }
 
@@ -540,7 +540,9 @@ int cl_com_setup_callback_functions(cl_com_connection_t *connection) {
  * @param cl_err_type the level
  * @param cl_error the `CL_RETVAL_*` code
  * @param cl_info_text additional text, may be nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK when the error was queued, also before cl_com_setup_commlib(), when it is dropped;
+ *         #CL_RETVAL_PARAMS for a nullptr text, the error is queued with a placeholder text then;
+ *         #CL_RETVAL_UNKNOWN when no error function is set, the error is dropped then
  */
 int cl_commlib_push_application_error(cl_log_t cl_err_type, int cl_error, const char *cl_info_text) {
    const char *cl_info = cl_info_text;
@@ -555,7 +557,16 @@ int cl_commlib_push_application_error(cl_log_t cl_err_type, int cl_error, const 
    if (cl_com_error_status_func != nullptr) {
       CL_LOG_STR(CL_LOG_INFO, "add application error id: ", cl_get_error_text(cl_error));
       CL_LOG_STR(CL_LOG_INFO, "add application error: ", cl_info);
-      cl_application_error_list_push_error(cl_com_application_error_list, cl_err_type, cl_error, cl_info, 1);
+      struct timeval now{};
+      gettimeofday(&now, nullptr);
+      // before cl_com_setup_commlib() there is no list, the error is dropped as before
+      if (cl_com_application_error_list != nullptr &&
+          cl_com_application_error_list->push(cl_err_type, cl_error, cl_info, now)) {
+         // reported within the last CL_DEFINE_MESSAGE_DUP_LOG_TIMEOUT seconds: queued as already logged
+         CL_LOG_STR(CL_LOG_WARNING, "ignore application error - found entry in already logged list:",
+                    cl_get_error_text(cl_error));
+         CL_LOG_STR(CL_LOG_WARNING, "ignore application error - found entry in already logged list:", cl_info);
+      }
    } else {
       retval = CL_RETVAL_UNKNOWN;
       CL_LOG(CL_LOG_ERROR, "no application error function set");
@@ -568,11 +579,11 @@ int cl_commlib_push_application_error(cl_log_t cl_err_type, int cl_error, const 
 /**
  * @brief Hand the queued application errors to the application's error function
  *
- * Only called in the application's context (not by a commlib thread). cl_com_error_mutex and the application
- * error list are held by scoped guards while the list is drained.
+ * Only called in the application's context (not by a commlib thread). The queued errors are taken out of the list
+ * at once; cl_com_error_mutex is held while they are handed over, so the error function is called for one batch at
+ * a time and in the order the errors were queued, without the list lock.
  *
- * @return CL_RETVAL_OK, or the lock error if the application error list cannot be locked; nothing is handed over
- *         then
+ * @return CL_RETVAL_OK, or CL_RETVAL_PARAMS before cl_com_setup_commlib(); nothing is handed over then
  */
 static int cl_commlib_check_callback_functions() {
    /*
@@ -602,29 +613,22 @@ static int cl_commlib_check_callback_functions() {
 
    /* check if caller is application (thread) */
    if (!is_commlib_thread) {
-      cl_application_error_list_elem_t *elem = nullptr;
-
       CL_LOG(CL_LOG_INFO, "called by commlib external thread");
 
       /* here we are in application context, we can call trigger functions */
       ocs::uti::ScopedMutex error_mutex_lock("cl_com_error_mutex", &cl_com_error_mutex);
-      cl::RawListLock error_list_lock(cl_com_application_error_list);
-      if (!error_list_lock.ok()) {
-         // nothing to hand over before cl_com_setup_commlib(); a mutex error is logged by the lock
-         return error_list_lock.error();
+      if (cl_com_application_error_list == nullptr) {
+         // nothing to hand over before cl_com_setup_commlib()
+         return CL_RETVAL_PARAMS;
       }
-      while ((elem = cl_application_error_list_get_first_elem(cl_com_application_error_list)) != nullptr) {
-         cl_raw_list_remove_elem(cl_com_application_error_list, elem->raw_elem);
-
+      for (const cl_application_error_list_elem_t &error : cl_com_application_error_list->take_all()) {
          /* now trigger application error func */
          if (cl_com_error_status_func != nullptr) {
             CL_LOG(CL_LOG_INFO, "triggering application error function");
-            cl_com_error_status_func(elem);
+            cl_com_error_status_func(&error);
          } else {
             CL_LOG(CL_LOG_WARNING, "can't trigger application error function: no function set");
          }
-
-         ocs::uti::destroy(elem);
       }
    }
    return CL_RETVAL_OK;
@@ -770,15 +774,9 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
    }
 
    /* setup global application error list */
-   ocs::uti::ScopedMutex error_list_mutex_lock("cl_com_application_error_list_mutex",
-                                               &cl_com_application_error_list_mutex);
+   ocs::uti::ScopedMutex error_list_mutex_lock("cl_com_error_mutex", &cl_com_error_mutex);
    if (cl_com_application_error_list == nullptr) {
-      ret_val = cl_application_error_list_setup(&cl_com_application_error_list, "application errors");
-      if (cl_com_application_error_list == nullptr) {
-         error_list_mutex_lock.unlock();
-         cl_com_cleanup_commlib();
-         return ret_val;
-      }
+      cl_com_application_error_list = new ocs::comm::ApplicationErrorList();
    }
    error_list_mutex_lock.unlock();
 
@@ -973,9 +971,9 @@ int cl_com_cleanup_commlib() {
    parameter_list_mutex_lock.unlock();
 
    CL_LOG(CL_LOG_INFO, "cleanup application error list ...");
-   ocs::uti::ScopedMutex error_list_mutex_lock("cl_com_application_error_list_mutex",
-                                               &cl_com_application_error_list_mutex);
-   cl_application_error_list_cleanup(&cl_com_application_error_list);
+   ocs::uti::ScopedMutex error_list_mutex_lock("cl_com_error_mutex", &cl_com_error_mutex);
+   delete cl_com_application_error_list;
+   cl_com_application_error_list = nullptr;
    error_list_mutex_lock.unlock();
 
    CL_LOG(CL_LOG_INFO, "cleanup log list ...");

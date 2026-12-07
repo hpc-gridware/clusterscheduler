@@ -149,12 +149,12 @@ namespace ocs::comm {
  * connection that fails once a second from filling the log.
  */
 typedef struct cl_application_error_list_elem_t {
-   cl_raw_list_elem_t *raw_elem;   ///< Back pointer into the raw list
-   int cl_error;                   ///< The commlib code, resolve with #cl_get_error_text
-   std::string cl_info;            ///< Additional error information
-   struct timeval cl_log_time;     ///< When the message was added
-   bool cl_already_logged;         ///< Set when this error was already logged within the last `CL_DEFINE_MESSAGE_DUP_LOG_TIMEOUT` seconds
-   cl_log_t cl_err_type;           ///< The level to report it at
+   int cl_error{0};                   ///< The commlib code, resolve with #cl_get_error_text
+   std::string cl_info;               ///< Additional error information
+   struct timeval cl_log_time{};      ///< When the message was added
+   /// Set when this error was already logged within the last `CL_DEFINE_MESSAGE_DUP_LOG_TIMEOUT` seconds
+   bool cl_already_logged{false};
+   cl_log_t cl_err_type{CL_LOG_OFF};  ///< The level to report it at
 } cl_application_error_list_elem_t;
 
 /** @brief When queued log messages are written out */

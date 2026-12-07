@@ -41,7 +41,6 @@
 
 #include "uti/sge_stdlib.h"
 
-#include "comm/cl_application_error_list.h"
 #include "comm/cl_commlib.h"
 #include "comm/cl_fd_list.h"
 #include "comm/cl_host_alias_list.h"
@@ -201,18 +200,12 @@ namespace {
    test_cleanup_lock_fault() {
       printf("\n--- CLEANUP: list cleanups when the list cannot be locked ---\n");
 
-      // checks 1 to 4 covered the string and the parameter list, which are std::vector based since CS-3262 steps
-      // 8b and 8c
+      // checks 1 to 4 and 7, 8 covered the string, the parameter and the application error list, which are
+      // std::vector based since CS-3262 steps 8b, 8c and 8e
       cl_raw_list_t *list = nullptr;
       if (cl_host_alias_list_setup(&list, "host alias list") == CL_RETVAL_OK &&
           cl_host_alias_list_append_host(list, "host-a", "alias-a", 1) == CL_RETVAL_OK) {
          cleanup_with_lock_fault(5, "host alias list", list, cl_host_alias_list_cleanup);
-      }
-
-      list = nullptr;
-      if (cl_application_error_list_setup(&list, "application error list") == CL_RETVAL_OK &&
-          cl_application_error_list_push_error(list, CL_LOG_ERROR, CL_RETVAL_PARAMS, "test", 1) == CL_RETVAL_OK) {
-         cleanup_with_lock_fault(7, "application error list", list, cl_application_error_list_cleanup);
       }
 
       list = nullptr;
@@ -293,13 +286,13 @@ int main(int argc, char *argv[]) {
 
    const int ret = ocs::module_test::run(argc, argv, {
       {"CONTRACT-01", "list cleanups when the list cannot be locked (CS-3357)",
-       "the cleanups of the host alias, application error and fd list return the lock "
+       "the cleanups of the host alias and the fd list return the lock "
        "error and free nothing when their list cannot be locked",
        {"set up each list with one entry",
         "replace the list's mutex by an error-checking mutex the test thread holds and clean up",
         "give the list its mutex back and clean up again"},
        "the first cleanup returns CL_RETVAL_MUTEX_LOCK_ERROR and leaves list and entry; the second frees the list",
-       {}, {5, 6, 7, 8, 9, 10}, test_cleanup_lock_fault},
+       {}, {5, 6, 9, 10}, test_cleanup_lock_fault},
       {"CONTRACT-02", "unlock_with_result() (CS-3357)",
        "cl::RawListLock::unlock_with_result() keeps CL_RETVAL_OK when unlocking fails and returns the unlock "
        "error for any other result",

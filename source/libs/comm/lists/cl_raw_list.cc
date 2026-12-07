@@ -41,21 +41,10 @@
 #include <cstring>
 #include <sys/time.h>
 #include <cstdlib>
-#include <atomic>
 
 #include "uti/sge_stdlib.h"
 
 #include "comm/lists/cl_lists.h"
-
-// the fault hook of ocs_cl_raw_list_set_setup_fault(), nullptr outside of module tests
-static std::atomic<ocs_cl_raw_list_setup_fault_t> setup_fault{nullptr};
-
-/** @brief Install a fault hook for cl_raw_list_setup(), for module tests only
- * @param fault the hook, nullptr removes it
- */
-void ocs_cl_raw_list_set_setup_fault(const ocs_cl_raw_list_setup_fault_t fault) {
-   setup_fault.store(fault);
-}
 
 /* setup raw list
 
@@ -88,10 +77,6 @@ int cl_raw_list_setup(cl_raw_list_t **list_p, const char *list_name, int enable_
    if (*list_p != nullptr) {
       /* pointer to list pointer must be set to nullptr */
       return CL_RETVAL_PARAMS;
-   }
-
-   if (const auto fault = setup_fault.load(); fault != nullptr && fault(list_name)) {
-      return CL_RETVAL_MALLOC;
    }
 
    /* get memory for cl_raw_list_t list object */

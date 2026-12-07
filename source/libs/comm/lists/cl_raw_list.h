@@ -41,21 +41,6 @@
 int cl_raw_list_setup(cl_raw_list_t **list_p, const char *list_name, int enable_list_locking);         /* CR check */
 int cl_raw_list_cleanup(cl_raw_list_t **list_p);                                 /* CR check */
 
-/** @brief Signature of the fault hook of cl_raw_list_setup(), see ocs_cl_raw_list_set_setup_fault()
- * @param list_name name of the list that is being created
- * @return true to make the setup fail with #CL_RETVAL_MALLOC
- */
-using ocs_cl_raw_list_setup_fault_t = bool (*)(const char *list_name);
-
-/** @brief Install a fault hook for cl_raw_list_setup(), for module tests only
- *
- * The error paths after a failed list setup cannot be reached otherwise, because they need malloc() to fail at
- * one particular call. With a hook installed, cl_raw_list_setup() asks it before allocating anything and fails
- * with #CL_RETVAL_MALLOC when it returns true. Production code never installs one.
- *
- * @param fault the hook, nullptr removes it
- */
-void ocs_cl_raw_list_set_setup_fault(ocs_cl_raw_list_setup_fault_t fault);
 cl_raw_list_elem_t *cl_raw_list_append_elem(cl_raw_list_t *list_p, void *data);                      /* CR check */
 void *cl_raw_list_remove_elem(cl_raw_list_t *list_p, cl_raw_list_elem_t *delete_elem); /* CR check */
 int cl_raw_list_dechain_elem(cl_raw_list_t *list_p, cl_raw_list_elem_t *dechain_elem);
