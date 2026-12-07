@@ -185,8 +185,25 @@ void execd_merge_load_report(u_long32 seqno)
    lFreeElem(&last_lr);
 }
 
+/**
+ * @brief Send a full report with the next reports to sge_qmaster
+ *
+ * The next load report contains all load values, and the processors report is sent again.
+ * sge_qmaster asks for a full report (TAG_FULL_LOAD_REPORT) when its host object has not heard
+ * from the execd yet, e.g. when the host was deleted and added again while sge_execd is running:
+ * the new host object has no processor count until it gets a processors report (CS-3212).
+ */
 void execd_trash_load_report() {
+   DENTER(TOP_LAYER);
+
    send_all = true;
+   for (int i = 0; execd_report_sources[i].type != 0; i++) {
+      if (execd_report_sources[i].type == NUM_REP_REPORT_PROCESSORS) {
+         execd_report_sources[i].next_send = 0;
+      }
+   }
+
+   DRETURN_VOID;
 }
 
 static int 
@@ -313,9 +330,19 @@ execd_add_conf_report(lList *report_list, u_long64 now, u_long64 *next_send)
    DRETURN(0);
 }
 
-static int 
-execd_add_license_report(lList *report_list, u_long64 now, u_long64 *next_send)
-{
+/**
+ * @brief Add the processors report to the reports for sge_qmaster
+ *
+ * The report holds the number of processors and the architecture of the host. It is sent only
+ * while @p next_send is 0: after the start of sge_execd and after execd_trash_load_report().
+ *
+ * @param report_list the reports to send, the processors report is appended
+ * @param now the current time
+ * @param[in,out] next_send 0 if the report is to be sent, it is set to a time after @p now then
+ * @return 0
+ */
+static int
+execd_add_license_report(lList *report_list, u_long64 now, u_long64 *next_send) {
    DENTER(TOP_LAYER);
    if (*next_send == 0) {
       const char* qualified_hostname = component_get_qualified_hostname();
