@@ -304,14 +304,12 @@ sge_worker_main(void *arg) {
             is_only_read_request = false;
          }
 
+         // CS-3368: a packet that adds jobs times its script prewrite, its wait for the lock and its job adds;
          // CS-3388: the scripts of submitted jobs are written before the global lock is taken
          if (adds_jobs) {
-            ocs::JobScriptPrewrite::write(packet, p_monitor);
-         }
-
-         // CS-3368: a packet that adds jobs times its wait for the lock and its job adds
-         if (adds_jobs) {
             ocs::JobAddTiming::packet_begin(p_monitor);
+            ocs::JobScriptPrewrite::write(packet, p_monitor);
+            ocs::JobAddTiming::packet_prewritten();
          }
 
          // acquire the correct lock, read for read-only requests, write otherwise

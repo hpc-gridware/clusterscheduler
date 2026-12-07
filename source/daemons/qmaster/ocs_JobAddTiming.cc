@@ -44,8 +44,10 @@ namespace {
    /** @brief The packet and the job being timed in this thread */
    struct Pending {
       bool packet_active{false};                                   ///< between packet_begin() with monitoring on and packet_end()
-      uint64_t lock_start_wall_ns{0};                              ///< wall clock at packet_begin()
-      uint64_t lock_start_cpu_ns{0};                               ///< thread CPU clock at packet_begin()
+      uint64_t lock_start_wall_ns{0};                              ///< wall clock at the start of the lock wait
+      uint64_t lock_start_cpu_ns{0};                               ///< thread CPU clock at the start of the lock wait
+      uint64_t prewrite_wall_ns{0};                                ///< script prewrite not yet booked to a job
+      uint64_t prewrite_cpu_ns{0};                                 ///< CPU time of the script prewrite not yet booked
       uint64_t lock_wait_wall_ns{0};                               ///< lock wait not yet booked to a job
       uint64_t lock_wait_cpu_ns{0};                                ///< CPU time of the lock wait not yet booked
       bool job_active{false};                                      ///< while a Job object times a job
@@ -106,7 +108,7 @@ namespace ocs {
 
    /** @brief Start timing a job add, if a packet that adds jobs is being timed in this thread
     *
-    * The lock wait of the packet that was not yet booked goes to this job.
+    * The lock wait and the script prewrite of the packet that were not yet booked go to this job.
     */
    JobAddTiming::Job::Job() {
       if (!pending.packet_active) {
@@ -120,6 +122,10 @@ namespace ocs {
       pending.cpu_ns[static_cast<size_t>(Phase::LOCK_WAIT)] = pending.lock_wait_cpu_ns;
       pending.lock_wait_wall_ns = 0;
       pending.lock_wait_cpu_ns = 0;
+      pending.wall_ns[static_cast<size_t>(Phase::SCRIPT_PREWRITE)] = pending.prewrite_wall_ns;
+      pending.cpu_ns[static_cast<size_t>(Phase::SCRIPT_PREWRITE)] = pending.prewrite_cpu_ns;
+      pending.prewrite_wall_ns = 0;
+      pending.prewrite_cpu_ns = 0;
       wall_ns_ = job_add_clock_ns(CLOCK_MONOTONIC);
       cpu_ns_ = job_add_clock_ns(CLOCK_THREAD_CPUTIME_ID);
    }
@@ -161,7 +167,7 @@ namespace ocs {
       added_ = true;
    }
 
-   /** @brief Start timing a packet that adds jobs, before the worker takes the global lock
+   /** @brief Start timing a packet that adds jobs, before the worker writes its job scripts and takes the lock
     *
     * Only while monitoring is on, as for the other monitoring counters.
     *
@@ -173,6 +179,21 @@ namespace ocs {
          pending.packet_active = true;
          pending.lock_start_wall_ns = job_add_clock_ns(CLOCK_MONOTONIC);
          pending.lock_start_cpu_ns = job_add_clock_ns(CLOCK_THREAD_CPUTIME_ID);
+      }
+   }
+
+   /** @brief Record the script prewrite of the packet, once the worker wrote the job scripts before the lock
+    *
+    * The prewrite is booked to the first job of the packet; the lock wait starts now.
+    */
+   void JobAddTiming::packet_prewritten() {
+      if (pending.packet_active) {
+         const uint64_t wall_ns = job_add_clock_ns(CLOCK_MONOTONIC);
+         const uint64_t cpu_ns = job_add_clock_ns(CLOCK_THREAD_CPUTIME_ID);
+         pending.prewrite_wall_ns = wall_ns - pending.lock_start_wall_ns;
+         pending.prewrite_cpu_ns = cpu_ns - pending.lock_start_cpu_ns;
+         pending.lock_start_wall_ns = wall_ns;
+         pending.lock_start_cpu_ns = cpu_ns;
       }
    }
 
@@ -283,6 +304,8 @@ namespace ocs {
             return "link";
          case Phase::TOTAL:
             return "total";
+         case Phase::SCRIPT_PREWRITE:
+            return "script_prewrite";
       }
       return "unknown";
    }

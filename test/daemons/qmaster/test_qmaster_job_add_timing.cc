@@ -67,6 +67,8 @@ pause_ms(const long ms) {
 static void
 time_job(const monitoring_t *monitor, const Timing::Kind kind, const bool added) {
    Timing::packet_begin(monitor);
+   pause_ms(3);
+   Timing::packet_prewritten();
    pause_ms(2);
    Timing::packet_locked();
    {
@@ -117,13 +119,18 @@ test_job_add_timing() {
    };
    failed += check(3, "two jsv submissions are counted", totals.submits == 2 && totals.not_added == 0);
    failed += check(4, "the plain submission is counted apart", Timing::read(Timing::Kind::PLAIN).submits == 1);
-   failed += check(5, "the lock wait is booked", wall(Timing::Phase::LOCK_WAIT) >= 2 * 2000000ULL);
+   failed += check(5, "the lock wait is booked", wall(Timing::Phase::LOCK_WAIT) >= 2 * 2000000ULL &&
+                   wall(Timing::Phase::LOCK_WAIT) < 2 * 5000000ULL);
    failed += check(6, "the relock time is moved out of the jsv phase",
                    wall(Timing::Phase::RELOCK) == 2 * 1000000ULL && wall(Timing::Phase::JSV) >= 2 * 4000000ULL);
    failed += check(7, "the total covers the phases inside the job",
                    wall(Timing::Phase::TOTAL) >= wall(Timing::Phase::JSV) + wall(Timing::Phase::RELOCK) +
                                                  wall(Timing::Phase::VERIFY));
    failed += check(8, "untimed phases stay zero", wall(Timing::Phase::OBJECT_SPOOL) == 0);
+   failed += check(13, "the script prewrite is booked apart from the lock wait and outside the total",
+                   wall(Timing::Phase::SCRIPT_PREWRITE) >= 2 * 3000000ULL &&
+                   wall(Timing::Phase::TOTAL) < wall(Timing::Phase::JSV) + wall(Timing::Phase::RELOCK) +
+                                                wall(Timing::Phase::VERIFY) + wall(Timing::Phase::SCRIPT_PREWRITE));
 
    time_job(&on, Timing::Kind::JSV, false);
    const auto before = totals;
@@ -151,6 +158,9 @@ test_job_add_timing() {
    failed += check(12, "the report has the spool_write phase after object_spool",
                    report.find(" object_spool_wall_s=") < report.find(" spool_write_wall_s=") &&
                    report.find(" spool_write_wall_s=") != std::string::npos);
+   failed += check(14, "the report has the script_prewrite phase after total",
+                   report.find(" total_cpu_s=") < report.find(" script_prewrite_wall_s=") &&
+                   report.find(" script_prewrite_cpu_s=") != std::string::npos);
    printf("%s", report.c_str());
    return failed;
 }

@@ -36,9 +36,11 @@
  * monitoring is switched on (`MONITOR_TIME` in `qmaster_params`); a reader of
  * the values takes the difference of two readings.
  *
- * The worker marks a packet that adds jobs with packet_begin() before it takes
- * the global lock and with packet_locked() once it holds it; the time between
- * is the lock wait, which is booked to the first job of the packet.
+ * The worker marks a packet that adds jobs with packet_begin() before it writes
+ * the job scripts of the packet (CS-3388), with packet_prewritten() once they
+ * are written and with packet_locked() once it holds the global lock. The two
+ * times between are the script prewrite and the lock wait, both booked to the
+ * first job of the packet.
  * sge_gdi_add_job() times each job with a Job object and its phases with Scope
  * objects. A job that was not added (rejected, or only verified) is counted,
  * its times are dropped. All state between the calls is thread-local, the sums
@@ -69,7 +71,8 @@ namespace ocs {
          SPOOL_WRITE,    ///< the part of OBJECT_SPOOL that writes the job to the spooling (without the event)
          COMMIT,         ///< committing the spooling transaction
          LINK,           ///< adding the job to the master job list and counting it for its user
-         TOTAL           ///< the whole job add, from the start of sge_gdi_add_job() to its end
+         TOTAL,          ///< the whole job add, from the start of sge_gdi_add_job() to its end
+         SCRIPT_PREWRITE ///< writing the job scripts of the packet before the global lock (CS-3388), outside TOTAL
       };
 
       /** @brief The kinds of submission the sums are kept apart for */
@@ -78,7 +81,7 @@ namespace ocs {
          JSV         ///< with server JSV
       };
 
-      static constexpr size_t PHASES = 12;  ///< number of phases
+      static constexpr size_t PHASES = 13;  ///< number of phases
       static constexpr size_t KINDS = 2;    ///< number of kinds
 
       /** @brief The sums of one kind */
@@ -133,6 +136,7 @@ namespace ocs {
       };
 
       static void packet_begin(const monitoring_t *monitor);
+      static void packet_prewritten();
       static void packet_locked();
       static void packet_end();
       static bool is_active();
