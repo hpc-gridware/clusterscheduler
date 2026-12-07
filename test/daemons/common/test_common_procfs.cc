@@ -23,11 +23,17 @@
  * pt_parse_proc_stat() reads the usage values of a process also when its command name contains
  * whitespace or ')', and rejects lines it cannot parse.
  *
- * The test parses fixed lines, it does not read /proc. pt_parse_proc_stat() exists on Linux only.
+ * And of the supplementary groups in /proc/<pid>/status (CS-3204): pt_parse_groups() and
+ * pt_read_status_groups() read all group IDs of the "Groups:" line, also when the line is longer
+ * than 1023 characters.
+ *
+ * The test parses fixed lines and files it writes itself, it does not read /proc. The functions
+ * exist on Linux only.
  */
 
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "ocs_module_test.h"
 
@@ -104,6 +110,129 @@ test_invalid_lines() {
          parse_rejected((std::string("(sleep)") + stat_tail).c_str()));
 }
 
+/** @brief Build the values of a "Groups:" line, as the kernel writes them
+ * @param groups the group IDs
+ * @return the IDs, each followed by a blank, and a newline
+ */
+static std::string
+groups_values(const std::vector<gid_t> &groups) {
+   std::string values;
+   for (const gid_t group : groups) {
+      values += std::to_string(group) + " ";
+   }
+   return values + "\n";
+}
+
+/** @brief Many supplementary groups with long IDs, the additional group ID of a job last
+ *
+ * 300 IDs of 10 digits give a "Groups:" line of more than 3300 characters.
+ *
+ * @return the group IDs, in ascending order
+ */
+static std::vector<gid_t>
+many_groups() {
+   std::vector<gid_t> groups;
+   for (gid_t i = 0; i < 300; i++) {
+      groups.push_back(1000000000 + i * 1000);
+   }
+   groups.push_back(2000000123);
+   return groups;
+}
+
+/** @brief Parse the values of a "Groups:" line and compare them with the expected IDs
+ * @param values the part of the line after the label
+ * @param expected the group IDs the line holds
+ * @return true if the values are parsed and give exactly the expected IDs
+ */
+static bool
+groups_parsed(const std::string &values, const std::vector<gid_t> &expected) {
+   std::vector<gid_t> groups{42};
+   bool ret = pt_parse_groups(values.c_str(), groups);
+   printf("   parsed %d, %zu group(s), expected %zu\n", ret, groups.size(), expected.size());
+   return ret && groups == expected;
+}
+
+/** @brief Write a status file and read its supplementary groups
+ * @param content the content of the status file
+ * @param[out] groups receives the group IDs
+ * @return what pt_read_status_groups() returns, false if the file cannot be written
+ */
+static bool
+read_status(const std::string &content, std::vector<gid_t> &groups) {
+   FILE *f = tmpfile();
+   if (f == nullptr) {
+      printf("   tmpfile() failed\n");
+      return false;
+   }
+   fputs(content.c_str(), f);
+   rewind(f);
+   bool ret = pt_read_status_groups(f, groups);
+   fclose(f);
+   printf("   read %d, %zu group(s)\n", ret, groups.size());
+   return ret;
+}
+
+/** @brief The beginning of a status file, up to the "Groups:" label */
+static const std::string status_head = "Name:\tsleep\nUmask:\t0022\nState:\tS (sleeping)\n"
+                                       "Uid:\t1000\t1000\t1000\t1000\n"
+                                       "Gid:\t1000\t1000\t1000\t1000\nFDSize:\t64\n"
+                                       "Groups:\t";
+/** @brief The lines of a status file after the "Groups:" line */
+static const std::string status_tail = "NStgid:\t1234\nNSpid:\t1234\nVmPeak:\t   8192 kB\n";
+
+/**
+ * @brief The values of a "Groups:" line are parsed completely
+ * @return nothing; CHECK records the results
+ */
+static void
+test_parse_groups() {
+   printf("\n--- GROUPS: parse the group IDs ---\n");
+   CHECK(21, "GROUPS: a few group IDs", groups_parsed("4 24 27 1000 \n", {4, 24, 27, 1000}));
+   CHECK(22, "GROUPS: no group ID", groups_parsed("\n", {}));
+   CHECK(23, "GROUPS: no blank after the last group ID", groups_parsed("4 24", {4, 24}));
+   CHECK(24, "GROUPS: many long group IDs", groups_parsed(groups_values(many_groups()),
+                                                         many_groups()));
+   CHECK(25, "GROUPS: the largest group ID", groups_parsed("4294967294 \n", {4294967294U}));
+
+   std::vector<gid_t> groups;
+   CHECK(26, "GROUPS: a value that is not a number is rejected",
+         !pt_parse_groups("4 24x 27\n", groups));
+   CHECK(27, "GROUPS: a negative value is rejected", !pt_parse_groups("4 -24\n", groups));
+   CHECK(28, "GROUPS: a value larger than a group ID is rejected",
+         !pt_parse_groups("4294967296\n", groups));
+}
+
+/**
+ * @brief The "Groups:" line of a status file is read completely
+ * @return nothing; CHECK records the results
+ */
+static void
+test_read_status_groups() {
+   printf("\n--- GROUPS: read the groups from a status file ---\n");
+   const std::vector<gid_t> expected = many_groups();
+   const std::string line = groups_values(expected);
+   printf("   the \"Groups:\" line has %zu characters\n", line.size() + 7);
+
+   std::vector<gid_t> groups;
+   CHECK(31, "GROUPS: a \"Groups:\" line longer than 1023 characters is read completely",
+         line.size() > 1024 && read_status(status_head + line + status_tail, groups) &&
+         groups == expected);
+   CHECK(32, "GROUPS: the additional group ID at the end of a long line is found",
+         read_status(status_head + line + status_tail, groups) && !groups.empty() &&
+         groups.back() == 2000000123);
+   CHECK(33, "GROUPS: a \"Groups:\" line with a few groups is read",
+         read_status(status_head + "4 24 1000 \n" + status_tail, groups) &&
+         groups == std::vector<gid_t>({4, 24, 1000}));
+   CHECK(34, "GROUPS: an empty \"Groups:\" line is read",
+         read_status(status_head + "\n" + status_tail, groups) && groups.empty());
+   CHECK(35, "GROUPS: a long line before the \"Groups:\" line is skipped",
+         read_status("Name:\t" + std::string(3000, 'x') + "\n" + status_head + "4 24 \n" +
+                     status_tail, groups) && groups == std::vector<gid_t>({4, 24}));
+   CHECK(36, "GROUPS: a status file without a \"Groups:\" line gives no groups",
+         !read_status("Name:\tsleep\nUid:\t1000\t1000\t1000\t1000\n", groups) &&
+         groups.empty());
+}
+
 #endif
 
 /**
@@ -126,9 +255,21 @@ int main(int argc, char *argv[]) {
        {"parse empty, truncated and malformed stat lines"},
        "all lines are rejected",
        {}, {11, 12, 13, 14}, test_invalid_lines},
+      {"GROUPS-01", "parse the group IDs of the \"Groups:\" line (CS-3204)",
+       "all supplementary groups of a process are known, however many there are",
+       {"parse lists of group IDs of different lengths", "parse invalid values"},
+       "all group IDs are parsed, invalid values are rejected",
+       {}, {21, 22, 23, 24, 25, 26, 27, 28}, test_parse_groups},
+      {"GROUPS-02", "read a \"Groups:\" line of any length from /proc/<pid>/status (CS-3204)",
+       "a process is assigned to its job also when the job's additional group ID is behind the "
+       "first 1023 characters of the \"Groups:\" line",
+       {"write status files with short, long and missing \"Groups:\" lines", "read them"},
+       "all group IDs are read, the additional group ID at the end of a long line included",
+       {}, {31, 32, 33, 34, 35, 36}, test_read_status_groups},
    });
 #else
-   printf("pt_parse_proc_stat() exists on Linux only, nothing to test\n");
+   printf("pt_parse_proc_stat() and pt_read_status_groups() exist on Linux only, "
+          "nothing to test\n");
    return 0;
 #endif
 }
