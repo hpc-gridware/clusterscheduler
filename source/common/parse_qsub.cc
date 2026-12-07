@@ -45,6 +45,7 @@
 #include <vector>
 
 #include "uti/config_file.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
@@ -2439,27 +2440,26 @@ static ocs::tom::ListPtr<ocs::tom::VA> var_list_parse_from_environment(char **en
 
    auto env_list = ocs::tom::ListPtr<ocs::tom::VA>::create("env list");
 
+   std::string env_name;
    for (; *envp; envp++) {
-      struct saved_vars_s *context = nullptr;
-
-      // sge_strtok_r() tokenises its own copy of the entry, the environment stays untouched
-      char *env_name = sge_strtok_r(*envp, "=", &context);
-      // sge_strtok_r() returns nullptr for an all-delimiter entry (e.g. "="),
-      // which the old SGE_ASSERT turned into an abort / NULL deref on a crafted
-      // ambient environment (CS-2350, CWE-476/CWE-617). Skip such a nameless
-      // entry instead of crashing the whole -V parse.
-      if (env_name == nullptr) {
-         sge_free_saved_vars(context);
+      ocs::uti::Tokenizer tok{*envp, "="};
+      const auto env_name_token = tok.next();
+      // there is no token for an all-delimiter entry (e.g. "="), which the old
+      // SGE_ASSERT turned into an abort / NULL deref on a crafted ambient
+      // environment (CS-2350, CWE-476/CWE-617). Skip such a nameless entry
+      // instead of crashing the whole -V parse.
+      if (!env_name_token) {
          continue;
       }
-      auto ep = env_list->find_first<VA_variable>(env_name);
+      env_name.assign(*env_name_token);
+      auto ep = env_list->find_first<VA_variable>(env_name.c_str());
       if (ep == nullptr) {
-         ep = env_list->emplace_back<VA_variable>(env_name);
+         ep = env_list->emplace_back<VA_variable>(env_name.c_str());
       }
 
-      char *env_description = sge_strtok_r((char *) 0, "\0", &context);
-      ep.set<VA_value>(env_description);
-      sge_free_saved_vars(context);
+      // the value is the rest of the entry: no delimiter
+      const std::optional<std::string> env_description = tok.next_string("");
+      ep.set<VA_value>(env_description ? env_description->c_str() : nullptr);
    }
 
    DRETURN(env_list);

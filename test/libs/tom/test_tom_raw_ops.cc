@@ -1630,7 +1630,7 @@ namespace typed_ops {
     *
     * A quote inside a string is escaped. A quote at the start or the end of a
     * string, and one of two quotes in a row, is lost: the dump splits the
-    * string at its quotes with sge_strtok(), which drops empty pieces.
+    * string at its quotes into tokens, and there are no empty ones.
     *
     * @return nothing; CHECK records the results
     */

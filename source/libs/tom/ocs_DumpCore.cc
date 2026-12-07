@@ -37,6 +37,7 @@
 #define NO_SGE_COMPILE_DEBUG
 #endif
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_io.h"
 #include "uti/sge_log.h"
@@ -207,17 +208,14 @@ namespace ocs::tom {
                   break;
                case MT_STRING: {
                   // a " inside the string is escaped
-                  // CS-3171: the reentrant tokenizer, sge_strtok() keeps its state in static variables
-                  struct saved_vars_s *context = nullptr;
-                  const char *tok;
-                  if ((tok = sge_strtok_r(value.str, "\"", &context)) != nullptr) {
-                     sge_dstring_append(&dstr, tok);
-                     while ((tok = sge_strtok_r(nullptr, "\"", &context)) != nullptr) {
+                  bool first = true;
+                  for (const std::string_view tok : ocs::uti::Tokens(value.str, "\"")) {
+                     if (!first) {
                         sge_dstring_append(&dstr, "\\\"");
-                        sge_dstring_append(&dstr, tok);
                      }
+                     sge_dstring_nappend(&dstr, tok.data(), tok.size());
+                     first = false;
                   }
-                  sge_free_saved_vars(context);
                   const char *str = sge_dstring_get_string(&dstr);
                   ret = fprintf(fp, "%s/* %-20.20s */ \"%s\"\n", space, name, str != nullptr ? str : "");
                   sge_dstring_clear(&dstr);

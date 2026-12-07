@@ -68,6 +68,7 @@
 #include <pwd.h>
 
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_time.h"
 
@@ -522,28 +523,24 @@ int drmaa_init(const char *contact, char *error_diagnosis,
 static int drmaa_parse_contact_string(const char *contact, std::optional<std::string> &session) {
    DENTER(TOP_LAYER);
 
-   const char *full_str = contact;
-   char *token = nullptr;
-   char *str = nullptr;
-   struct saved_vars_s *context = nullptr;
    int drmaa_errno = DRMAA_ERRNO_SUCCESS;
 
    if (contact != nullptr) {
+      ocs::uti::Tokenizer tok{contact, "="};
       /* First look for the = sign to find the name. */
-      while ((token = sge_strtok_r(full_str, "=", &context)) != nullptr) {
-         full_str = nullptr;
-
+      while (const auto token = tok.next("=")) {
          /* Then look for the ; to find the value. */
-         str = sge_strtok_r(nullptr, ";", &context);
+         const auto str = tok.next(";");
 
-         if (str == nullptr) {
-            /* If str is nullptr, that means that the search for = did not find an
+         if (!str) {
+            /* If there is no value, that means that the search for = did not find an
              * = and so returned the remainder of the string.  In this case,
              * the contact string is malformed. */
              drmaa_errno = DRMAA_ERRNO_INVALID_ARGUMENT;
          }
-         else if(strcasecmp(token, "session") == 0) {
-            session = str;
+         else if (token->size() == sizeof("session") - 1 &&
+                  strncasecmp(token->data(), "session", sizeof("session") - 1) == 0) {
+            session = std::string(*str);
          }
 #if 0 /* For future use... */
          else if (strcasecmp(token, "sge_root") == 0) {
@@ -556,9 +553,6 @@ static int drmaa_parse_contact_string(const char *contact, std::optional<std::st
             drmaa_errno = DRMAA_ERRNO_INVALID_ARGUMENT;
          }
       }
-
-      sge_free_saved_vars(context);
-      context = nullptr;
    }
 
    DRETURN(drmaa_errno);
@@ -2687,8 +2681,7 @@ static int opt_list_append_opts_from_drmaa_attr(ocs::tom::ListPtr<ocs::tom::SPA>
    /* job environment -- -v */
    if ((nsv = vattrs.find_first<NSV_name>(DRMAA_V_ENV))) {
       dstring env = DSTRING_INIT;
-      char *variable = nullptr;
-      char *value = nullptr;
+      std::string variable;
       ocs::tom::ConstList<ocs::tom::ST> olp = nsv.get<NSV_strings>();
       auto nlp = ocs::tom::ListPtr<ocs::tom::VA>::create("variable list");
       int first_time = 1;
@@ -2696,7 +2689,6 @@ static int opt_list_append_opts_from_drmaa_attr(ocs::tom::ListPtr<ocs::tom::SPA>
       DPRINTF("processing %s\n", DRMAA_V_ENV);
 
       for (ocs::tom::ConstElement<ocs::tom::ST> oep : olp) {
-         struct saved_vars_s *context = nullptr;
          const char *str = oep.get<ST_name>();
 
          if (first_time) {
@@ -2707,23 +2699,22 @@ static int opt_list_append_opts_from_drmaa_attr(ocs::tom::ListPtr<ocs::tom::SPA>
          }
          sge_dstring_append(&env, str);
 
-         variable = sge_strtok_r(str, "=", &context);
-         if (variable == nullptr) {
-            sge_free_saved_vars(context);
+         ocs::uti::Tokenizer tok{str, "="};
+         const auto variable_token = tok.next();
+         if (!variable_token) {
             continue;
          }
+         variable.assign(*variable_token);
 
          // a variable given twice keeps the last value (CS-3053)
-         auto nep = nlp->find_first<VA_variable>(variable);
+         auto nep = nlp->find_first<VA_variable>(variable.c_str());
          if (nep == nullptr) {
-            nep = nlp->emplace_back<VA_variable>(variable);
+            nep = nlp->emplace_back<VA_variable>(variable.c_str());
          }
 
-         // the value is the rest of the entry, it may contain '=' itself
-         value = sge_strtok_r((char *)nullptr, "\0", &context);
-         nep.set<VA_value>(value);
-
-         sge_free_saved_vars(context);
+         // the value is the rest of the entry, it may contain '=' itself: no delimiter
+         const std::optional<std::string> value = tok.next_string("");
+         nep.set<VA_value>(value ? value->c_str() : nullptr);
       }
 
       DPRINTF("\"%s\"\n", sge_dstring_get_string(&env));

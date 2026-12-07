@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
 
@@ -373,10 +374,9 @@ void ocs::QStatJobViewJSON::report_effective_submit_cmd_line(OutputBuffer &out,
       DRETURN_VOID;
    }
 
-   // strtok_r() writes into the text, so it works on a copy
-   std::string copied_str{str};
-   char *saveptr = nullptr;
-   if (const char *command = strtok_r(copied_str.data(), " ", &saveptr); command != nullptr) {
+   // the command is the first word of the command line
+   ocs::uti::Tokenizer tok{str, " "};
+   if (const std::optional<std::string> command = tok.next_string()) {
       if (first_attribute) {
          out.append("\n");
          first_attribute = false;
@@ -385,7 +385,7 @@ void ocs::QStatJobViewJSON::report_effective_submit_cmd_line(OutputBuffer &out,
       }
       dstring dstr_cmd = DSTRING_INIT;
       out.indent(indent).append("\"effective_submit_cmd_line\": ")
-         .append(raw2quotedJSON(job_get_effective_command_line(job, &dstr_cmd, command)));
+         .append(raw2quotedJSON(job_get_effective_command_line(job, &dstr_cmd, command->c_str())));
       sge_dstring_free(&dstr_cmd);
    }
    DRETURN_VOID;

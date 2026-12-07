@@ -60,8 +60,8 @@ nth_var(const ocs::tom::ConstList<ocs::tom::VA> lp, const int n) {
  * list.
  *
  * SECURITY REGRESSION (CS-2350, MEDIUM-SGEOBJ-002, CWE-476/CWE-617): a token
- * consisting only of '=' characters (e.g. "==") makes sge_strtok_r() return
- * nullptr. The code used to SGE_ASSERT() on it and then call strlen() on the
+ * consisting only of '=' characters (e.g. "==") has no variable name. The
+ * code used to SGE_ASSERT() on it and then call strlen() on the
  * NULL pointer — abort() in debug builds, a NULL dereference under NDEBUG. The
  * fix rejects the token with return code 5. T02/T05/T06 exercise that path; on
  * the unpatched code they abort/segfault instead of returning.

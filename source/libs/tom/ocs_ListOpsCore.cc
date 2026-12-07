@@ -25,6 +25,7 @@
 #include <span>
 #include <string>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_string.h"
 
 #include "tom/detail/ocs_ListP.h"
@@ -38,20 +39,6 @@
 namespace ocs::tom {
 
    namespace {
-
-      /**
-       * @brief Free the saved state of sge_strtok_r() when the parsing ends, also by an exception
-       */
-      struct TokenState {
-         saved_vars_s *context = nullptr;   ///< the state, or nullptr
-
-         /** @brief Free the state */
-         ~TokenState() {
-            if (context != nullptr) {
-               sge_free_saved_vars(context);
-            }
-         }
-      };
 
       /**
        * @brief The first element of a list holding a name in a string or host field
@@ -87,10 +74,12 @@ namespace ocs::tom {
       if (type != MT_STRING && type != MT_HOST) {
          return;
       }
-      TokenState state;
+      // the current name as a C string
+      std::string name_buffer;
       try {
-         for (const char *name = sge_strtok_r(s, delimiters, &state.context); name != nullptr;
-              name = sge_strtok_r(nullptr, delimiters, &state.context)) {
+         for (const std::string_view token : ocs::uti::Tokens(s, delimiters)) {
+            name_buffer.assign(token);
+            const char *const name = name_buffer.c_str();
             // a repeated name is skipped
             if (find_name(lp, nm, type, name) != nullptr) {
                continue;

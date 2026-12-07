@@ -32,7 +32,7 @@
  *
  * A `"` inside a string is written escaped. As before, a `"` at the start or
  * the end of a string, and one of two in a row, is lost: the string is split at
- * its quotes with sge_strtok(), which drops empty pieces. The dump serves
+ * its quotes into tokens, and there are no empty ones. The dump serves
  * debugging and tests, so the text is kept as it was.
  *
  * Every failure throws a ListCoreError whose message names what failed, for a
