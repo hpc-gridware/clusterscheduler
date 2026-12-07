@@ -82,6 +82,9 @@ For jobs in E(rror) state the error reason is displayed. For jobs that could not
 scheduling interval the obstacles are shown, if 'schedd_job_info' in xxqs_name_sxx_sched_conf(5) is configured 
 accordingly.
 
+For running jobs the granted resource map identifiers are shown in the line *resource_map*, and the
+devices of these identifiers in the line *granted_devices*, see xxqs_name_sxx_rsmap(5).
+
 For running jobs available information on resource utilization is shown about consumed cpu time in seconds, integral 
 memory usage in Gbytes seconds, amount of data transferred in io operations, current virtual memory utilization in 
 Mbytes, and maximum virtual memory utilization in Mbytes. This information is not available if resource utilization

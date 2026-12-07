@@ -22,6 +22,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "sgeobj/cull/sge_grantedres_GRU_L.h"
 
@@ -53,3 +54,7 @@ gru_list_add_devices(std::map<std::string, std::string> &device_modes, const lLi
 std::string
 gru_devices_to_string(const std::map<std::string, std::string> &device_modes, char separator,
                       bool explicit_mode);
+
+std::string
+gru_list_get_devices_string(const lList *granted_resources_list,
+                            const std::vector<std::string> &host_names);

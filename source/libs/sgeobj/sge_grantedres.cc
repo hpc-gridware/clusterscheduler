@@ -257,3 +257,41 @@ gru_devices_to_string(const std::map<std::string, std::string> &device_modes, ch
 
    DRETURN(ret);
 }
+
+/**
+ * @brief The devices a job may access on its hosts, as shown by qstat -j
+ *
+ * For each host the devices of the RSMAP ids granted there (see gru_list_for_host()), merged to
+ * the widest mode per path and sorted by path - the devices sge_execd allows the job on that
+ * host. The format is host=(path:mode path:mode),host=(...); every device has its mode, a host
+ * without devices is left out.
+ *
+ * @param granted_resources_list the granted resources of the job, JAT_granted_resources_list
+ * @param host_names             the hosts of the job, in the order they shall be shown
+ * @return the devices, empty when the job has none
+ */
+std::string
+gru_list_get_devices_string(const lList *granted_resources_list,
+                            const std::vector<std::string> &host_names) {
+   DENTER(TOP_LAYER);
+
+   std::string ret;
+   for (const auto &host : host_names) {
+      lList *host_grants = gru_list_for_host(granted_resources_list, host.c_str());
+      std::map<std::string, std::string> device_modes;
+      gru_list_add_devices(device_modes, host_grants);
+      lFreeList(&host_grants);
+      if (device_modes.empty()) {
+         continue;
+      }
+      if (!ret.empty()) {
+         ret += ',';
+      }
+      ret += host;
+      ret += "=(";
+      ret += gru_devices_to_string(device_modes, ' ', true);
+      ret += ')';
+   }
+
+   DRETURN(ret);
+}

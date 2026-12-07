@@ -22,6 +22,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "basis_types.h"
 #include "sgeobj/cull/sge_all_listsL.h"
@@ -418,6 +419,59 @@ test_device_merge() {
    }
 }
 
+/**
+ * @brief The devices of the granted RSMAP ids, merged per host, as qstat -j shows them (CS-2712).
+ */
+static void
+test_granted_devices() {
+   // T20: the devices of all ids on a host are merged, sorted by path, every one with its mode
+   {
+      lList *grus = lCreateList("granted", GRU_Type);
+      add_granted_id(grus, "gpu", "hostA", "gpu0", "/dev/nvidia0:rw;/dev/nvidiactl");
+      add_granted_id(grus, "gpu", "hostA", "gpu1", "/dev/nvidiactl:r;/dev/nvidia1:rw");
+      const std::string devices = gru_list_get_devices_string(grus, {"hostA"});
+      CHECK(20, "the devices of one host are merged and sorted",
+            devices == "hostA=(/dev/nvidia0:rw /dev/nvidia1:rw /dev/nvidiactl:r)");
+      lFreeList(&grus);
+   }
+
+   // T21: each host shows only its own devices, in the order of the hosts; a host without
+   // devices is left out
+   {
+      lList *grus = lCreateList("granted", GRU_Type);
+      add_granted_id(grus, "gpu", "hostB", "gpu0", "/dev/nvidia0:rw");
+      add_granted_id(grus, "gpu", "hostA", "gpu3", "/dev/nvidia3:w");
+      add_granted_id(grus, "nic", "hostA", "nic0", nullptr);
+      add_granted_id(grus, "nic", "hostC", "nic0", nullptr);
+      const std::string devices = gru_list_get_devices_string(grus, {"hostA", "hostB", "hostC"});
+      CHECK(21, "every host shows its own devices",
+            devices == "hostA=(/dev/nvidia3:w),hostB=(/dev/nvidia0:rw)");
+      lFreeList(&grus);
+   }
+
+   // T22: a global grant applies on every host, unless the host has a grant of its own
+   {
+      lList *grus = lCreateList("granted", GRU_Type);
+      add_granted_id(grus, "lic", "global", "l0", "/dev/lic0:r");
+      add_granted_id(grus, "lic", "hostB", "l1", "/dev/lic1:r");
+      const std::string devices = gru_list_get_devices_string(grus, {"hostA", "hostB"});
+      CHECK(22, "a global grant applies on hosts without an own grant",
+            devices == "hostA=(/dev/lic0:r),hostB=(/dev/lic1:r)");
+      lFreeList(&grus);
+   }
+
+   // T23: no devices, no granted resources, no hosts: an empty string
+   {
+      lList *grus = lCreateList("granted", GRU_Type);
+      add_granted_id(grus, "gpu", "hostA", "gpu0", nullptr);
+      CHECK(23, "no devices give an empty string",
+            gru_list_get_devices_string(grus, {"hostA"}).empty() &&
+            gru_list_get_devices_string(nullptr, {"hostA"}).empty() &&
+            gru_list_get_devices_string(grus, {}).empty());
+      lFreeList(&grus);
+   }
+}
+
 // ---------------------------------------------------------------------------
 
 /**
@@ -459,5 +513,14 @@ int main(int argc, char *argv[]) {
        "the modes are merged to the widest, a device without a mode and one with w give rw, the "
        "devices_allow format keeps a device without a mode, a refused device is left out",
        {}, {17, 18, 19}, test_device_merge},
+      {"RSMAP-04", "devices of the granted resource map ids in qstat -j (CS-2712)",
+       "the devices of the RSMAP ids granted to a job are shown per host as "
+       "host=(path:mode ...), as qstat -j shows them",
+       {"show the devices of one host",
+        "show the devices of several hosts, with a global grant",
+        "show a job without devices"},
+       "every host shows only the devices that apply on it, sorted by path and each with its "
+       "mode; no devices give an empty string",
+       {}, {20, 21, 22, 23}, test_granted_devices},
    });
 }

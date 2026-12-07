@@ -33,6 +33,7 @@
 /*___INFO__MARK_END__*/
 
 #include <string>
+#include <vector>
 #include <cstring>
 #include <cstdio>
 
@@ -831,6 +832,25 @@ void cull_show_job(const lListElem *job, int flags, bool show_binding) {
             printf("%-17s %11d:   %s\n", "start_time",
                    static_cast<int>(lGetUlong(jatep, JAT_task_number)),
                    sge_ctime64(lGetUlong64(jatep, JAT_start_time), &time_ds));
+         }
+
+         // show the devices the task may access on its hosts, see gru_list_get_devices_string()
+         {
+            std::vector<std::string> host_names;
+            lList *gdil_unique =
+               gdil_make_host_unique(lGetList(jatep, JAT_granted_destin_identifier_list));
+            const lListElem *gdil_ep;
+            for_each_ep (gdil_ep, gdil_unique) {
+               host_names.emplace_back(lGetHost(gdil_ep, JG_qhostname));
+            }
+            lFreeList(&gdil_unique);
+
+            const std::string devices = gru_list_get_devices_string(
+               lGetList(jatep, JAT_granted_resources_list), host_names);
+            if (!devices.empty()) {
+               printf("%-17s %11d:   %s\n", "granted_devices",
+                      static_cast<int>(lGetUlong(jatep, JAT_task_number)), devices.c_str());
+            }
          }
 
          // show granted resources
