@@ -60,7 +60,8 @@ typedef enum {
    EVR_DEL_EVC,             ///< deregister an event client
    EVR_ADD_EVENT,           ///< add an event to be delivered
    EVR_ACK_EVENT,           ///< acknowledge events the client has processed
-   EVR_ACK_EVENT_OF_USER    ///< like EVR_ACK_EVENT, but only processed for the owner (EVR_uid)
+   EVR_ACK_EVENT_OF_USER,   ///< like EVR_ACK_EVENT, but only processed for the owner (EVR_uid)
+   EVR_MOD_EVC_OF_USER      ///< like EVR_MOD_EVC, but only processed if the client still belongs to EVR_uid
 } evm_request_t;
 
 /**

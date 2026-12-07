@@ -23,6 +23,7 @@
  *
  * sge_qmaster has to reject requests which act on objects of another user:
  *   - the exit message of an event client registered by another user
+ *   - a modify of an event client registered by another user, unless the sender is a manager (CS-3378)
  *   - an acknowledgement of the events of an event client registered by another user
  *   - with Munge authentication, an acknowledgement of a signal (ACK_SIGJOB) from a user who
  *     is neither the admin user nor root
@@ -38,6 +39,9 @@
  *      received, deregister after <seconds>
  *   test_qmaster_foreign_requests exit <event_client_id>
  *      send the exit message of the event client
+ *   test_qmaster_foreign_requests modify <event_client_id> <edtime>
+ *      send a modify request setting the event delivery interval of the event client to <edtime>, as ec2_commit()
+ *      does, and print "MODIFY_STATUS <status>" with the status of the answer (1 = STATUS_OK, 18 = STATUS_ENOTOWNER)
  *   test_qmaster_foreign_requests ack_event <event_client_id> <event_number>
  *      acknowledge the events of the event client up to <event_number>
  *   test_qmaster_foreign_requests ack_sigjob <job_id> <task_id>
@@ -67,6 +71,7 @@
 
 #include "comm/commlib.h"
 
+#include "gdi/ocs_gdi_Client.h"
 #include "gdi/ocs_gdi_ClientBase.h"
 #include "gdi/ocs_gdi_ClientServerBase.h"
 
@@ -77,6 +82,7 @@ static void
 usage() {
    fprintf(stderr, "usage: test_qmaster_foreign_requests register <seconds> <edtime>\n"
                    "       test_qmaster_foreign_requests exit <event_client_id>\n"
+                   "       test_qmaster_foreign_requests modify <event_client_id> <edtime>\n"
                    "       test_qmaster_foreign_requests ack_event <event_client_id> "
                    "<event_number>\n"
                    "       test_qmaster_foreign_requests ack_sigjob <job_id> <task_id>\n"
@@ -239,6 +245,46 @@ send_event_client_exit(uint32_t event_client_id) {
    DRETURN(ret == CL_RETVAL_OK ? 0 : 1);
 }
 
+/** @brief Send a modify request for an event client, as ec2_commit() does.
+ *
+ * The event client object is the one of an unregistered event client of this process, with the id of the event
+ * client to modify and the new event delivery interval. The subscription is left out, as ec2_commit() does when it
+ * did not change.
+ *
+ * @param event_client_id id of the event client to modify
+ * @param edtime the new event delivery interval in seconds
+ * @return 0 if qmaster answered the request, 1 otherwise
+ */
+static int
+send_event_client_modify(const uint32_t event_client_id, const uint32_t edtime) {
+   DENTER(TOP_LAYER);
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+   sge_evc_class_t *evc = nullptr;
+
+   if (!sge_gdi2_evc_setup(&evc, EV_ID_ANY, &alp, "foreign_test")) {
+      answer_list_output(&alp);
+      DRETURN(1);
+   }
+   evc->ec_set_edtime(evc, edtime);
+   evc->ec_subscribe(evc, sgeE_JOB_ADD);
+
+   auto request = ocs::tom::ListPtr<ocs::tom::EV>::create("modify foreign event client");
+   const auto ec = request->push_back(evc->ec_get_event_client(evc).clone());
+   ec.set<EV_id>(event_client_id);
+   ec.set<EV_changed>(false);
+   ec.set<EV_subscribed>(nullptr);
+   alp = ocs::gdi::Client::sge_gdi(ocs::gdi::Target::EV_LIST, ocs::gdi::Command::MOD, ocs::gdi::SubCommand::NONE,
+                                   request);
+   sge_evc_class_destroy(&evc);
+
+   if (!alp || alp->size() == 0) {
+      DRETURN(1);
+   }
+   printf("MODIFY_STATUS " sge_u32 "\n", alp->front().get<AN_status>());
+   answer_list_output(&alp);
+   DRETURN(0);
+}
+
 /** @brief Send an acknowledgement to sge_qmaster.
  * @param type ACK_EVENT_DELIVERY or ACK_SIGJOB
  * @param id the first id of the acknowledgement
@@ -270,7 +316,7 @@ main(int argc, char *argv[]) {
    }
    const char *mode = argv[1];
    bool needs_two = strcmp(mode, "register") == 0 || strcmp(mode, "ack_event") == 0 ||
-                    strcmp(mode, "ack_sigjob") == 0;
+                    strcmp(mode, "ack_sigjob") == 0 || strcmp(mode, "modify") == 0;
    if ((needs_two && argc != 4) || (!needs_two && argc != 3)) {
       usage();
       DRETURN(2);
@@ -289,6 +335,8 @@ main(int argc, char *argv[]) {
       ret = run_event_client(arg1, arg2);
    } else if (strcmp(mode, "exit") == 0) {
       ret = send_event_client_exit(arg1);
+   } else if (strcmp(mode, "modify") == 0) {
+      ret = send_event_client_modify(arg1, arg2);
    } else if (strcmp(mode, "ack_event") == 0) {
       // the event client library sends the event number as id and the client id as id2
       ret = send_ack(ACK_EVENT_DELIVERY, arg2, arg1);

@@ -803,40 +803,29 @@ int sge_add_event_client(const ocs::gdi::Packet *packet, ocs::tom::ElementData *
 } /* sge_event_master_process_add_event_client() */
 
 /**
- * @brief Modify event client
+ * @brief Queue a modify request for the event master thread
  *
- * An event client object is modified.
- * It is possible to modify the event delivery time and
- * the subscription.
- * If the subscription is changed, and new sgeE*_LIST events are subscribed,
- * these lists are sent to the event client.
+ * The event client of the request is copied into an event master request, which the event master thread applies
+ * later (sge_event_master_process_mod_event_client()).
  *
- * @param clio object containing the data to change
+ * @param client the event client object containing the data to change
+ * @param operation EVR_MOD_EVC, or EVR_MOD_EVC_OF_USER to have the owner checked again when the request is applied
+ * @param uid for EVR_MOD_EVC_OF_USER the user id of the owner of the event client the modify was permitted for
  * @param alpp answer list pointer
  * @param ruser user that triggered the modify action
  * @param rhost host that triggered the modify action
  *
- * @return AN_status code. STATUS_OK on success, else error code
- *
- * @note MT-NOTE: sge_mod_event_client() is MT safe, uses internal locks
+ * @return STATUS_OK
  */
-int sge_mod_event_client(ocs::tom::ElementData *clio, ocs::tom::ListPtr<ocs::tom::AN> *alpp, char *ruser, char *rhost) {
+static int
+store_mod_request(const ocs::tom::ConstElement<ocs::tom::EV> client, const uint32_t operation, const uint32_t uid,
+                  ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *ruser, const char *rhost) {
    DENTER(TOP_LAYER);
 
-
-   if (clio == nullptr) {
-      ERROR("nullptr element passed to sge_mod_event_client");
-      ocs::TerminationManager::trigger_abort();
-      DRETURN(STATUS_ESEMANTIC);
-   }
-
-   // the event client may come from the network: the checked handle throws for an element of another type, as
-   // reading its name below did before
-   const ocs::tom::ConstElement<ocs::tom::EV> client(clio);
-
    auto evr = ocs::tom::ElementPtr<ocs::tom::EVR>::create();
-   evr->set<EVR_operation>(EVR_MOD_EVC);
+   evr->set<EVR_operation>(operation);
    evr->set<EVR_timestamp>(sge_get_gmt64());
+   evr->set<EVR_uid>(uid);
    evr->set<EVR_event_client>(client.clone());
 
    {
@@ -862,6 +851,101 @@ int sge_mod_event_client(ocs::tom::ElementData *clio, ocs::tom::ListPtr<ocs::tom
 }
 
 /**
+ * @brief Modify an internal event client
+ *
+ * An event client object is modified.
+ * It is possible to modify the event delivery time and
+ * the subscription.
+ * If the subscription is changed, and new sgeE*_LIST events are subscribed,
+ * these lists are sent to the event client.
+ *
+ * Used by the event clients inside sge_qmaster, which modify only themselves. A modify request coming in through
+ * the GDI is handled by ocs_mod_event_client_of_user(), which checks the permission of the sender (CS-3378).
+ *
+ * @param clio object containing the data to change
+ * @param alpp answer list pointer
+ * @param ruser user that triggered the modify action
+ * @param rhost host that triggered the modify action
+ *
+ * @return AN_status code. STATUS_OK on success, else error code
+ *
+ * @note MT-NOTE: sge_mod_event_client() is MT safe, uses internal locks
+ */
+int sge_mod_event_client(ocs::tom::ElementData *clio, ocs::tom::ListPtr<ocs::tom::AN> *alpp, char *ruser, char *rhost) {
+   DENTER(TOP_LAYER);
+
+   if (clio == nullptr) {
+      ERROR("nullptr element passed to sge_mod_event_client");
+      ocs::TerminationManager::trigger_abort();
+      DRETURN(STATUS_ESEMANTIC);
+   }
+
+   // the checked handle throws for an element of another type, as reading its name did before
+   const ocs::tom::ConstElement<ocs::tom::EV> client(clio);
+   const int ret = store_mod_request(client, EVR_MOD_EVC, 0, alpp, ruser, rhost);
+
+   DRETURN(ret);
+}
+
+/**
+ * @brief Modify an event client on request of a GDI client
+ *
+ * Like sge_mod_event_client(), but the event client is only modified if the sender of the request is the user who
+ * registered the event client, or a manager (CS-3378). Otherwise the request is answered with STATUS_ENOTOWNER and the
+ * event client stays unchanged. The event master thread applies the modify later; it checks again that the event
+ * client still belongs to the same user, so that a modify of an event client that is gone does not change a new
+ * event client of another user that got the same id. A new event client of the same user may be changed, as that
+ * user may modify it anyway.
+ *
+ * A modify of an id that no event client has is answered with STATUS_OK and not applied, as before: the event
+ * client library would take an error as a lost connection. The unknown id is logged.
+ *
+ * @param packet the request, which carries the sending user and host
+ * @param clio object containing the data to change, its EV_id names the event client
+ * @param alpp answer list pointer, receives the permission error
+ *
+ * @return STATUS_OK on success or for an unknown id, STATUS_ENOTOWNER if the sender may not modify the event client
+ *
+ * @note MT-NOTE: ocs_mod_event_client_of_user() is MT safe, uses internal locks. The caller must hold the read lock
+ *       of its data store, as manop_is_manager() requires (CS-2633); the GDI worker holds LOCK_GLOBAL.
+ */
+int
+ocs_mod_event_client_of_user(const ocs::gdi::Packet *packet, ocs::tom::ElementData *clio,
+                             ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
+   DENTER(TOP_LAYER);
+
+   // the event client comes from the network: the checked handle throws for an element of another type
+   const ocs::tom::ConstElement<ocs::tom::EV> client(clio);
+   const uint32_t id = client.get<EV_id>();
+   uint32_t owner_uid = 0;
+
+   {
+      ocs::uti::ScopedMutex ev_lock("event_master_mutex", &Event_Master_Control.mutex);
+      const auto event_client = get_event_client(id);
+      if (!event_client) {
+         ev_lock.unlock();
+         ERROR(MSG_EVE_UNKNOWNEVCLIENT_US, id, "modify");
+         answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MODIFIEDINLIST_SSSS,
+                                 packet->user, packet->host, client.get<EV_name>(), MSG_EVE_EVENTCLIENT);
+         DRETURN(STATUS_OK);
+      }
+      owner_uid = event_client.get<EV_uid>();
+   }
+
+   // the userset lookup only for a request of another user than the owner
+   if (owner_uid != static_cast<uint32_t>(packet->uid) && !manop_is_manager(packet)) {
+      ERROR(MSG_EVE_NOTOWNER_SUU, "modify", id, packet->uid);
+      answer_list_add_sprintf(alpp, STATUS_ENOTOWNER, ANSWER_QUALITY_ERROR, MSG_EVE_NOTOWNER_SUU, "modify", id,
+                              packet->uid);
+      DRETURN(STATUS_ENOTOWNER);
+   }
+
+   const int ret = store_mod_request(client, EVR_MOD_EVC_OF_USER, owner_uid, alpp, packet->user, packet->host);
+
+   DRETURN(ret);
+}
+
+/**
  * @brief Modify event client
  *
  * An event client object is modified.
@@ -874,12 +958,15 @@ int sge_mod_event_client(ocs::tom::ElementData *clio, ocs::tom::ListPtr<ocs::tom
  * built and exchanged into the stored client, so the request is not const.
  *
  * @param request the event master request (EVR) holding the event client to change
+ * @param check_owner if true, the request is only applied if the event client still belongs to the user it was
+ *                    permitted for (EVR_uid, CS-3378)
  * @param monitor the monitoring of the calling thread
  *
- * @note MT-NOTE: sge_mod_event_client() is NOT MT safe.
+ * @note MT-NOTE: sge_event_master_process_mod_event_client() is NOT MT safe.
  */
 static void
-sge_event_master_process_mod_event_client(const ocs::tom::Element<ocs::tom::EVR> request, monitoring_t *monitor) {
+sge_event_master_process_mod_event_client(const ocs::tom::Element<ocs::tom::EVR> request, const bool check_owner,
+                                          monitoring_t *monitor) {
    DENTER(TOP_LAYER);
 
    ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_READ, monitor);
@@ -896,6 +983,14 @@ sge_event_master_process_mod_event_client(const ocs::tom::Element<ocs::tom::EVR>
       ev_lock.unlock();
       global_lock.unlock();
       ERROR(MSG_EVE_UNKNOWNEVCLIENT_US, id, "modify");
+      DRETURN_VOID;
+   }
+
+   if (check_owner && event_client.get<EV_uid>() != request.get<EVR_uid>()) {
+      const uint32_t owner_uid = event_client.get<EV_uid>();
+      ev_lock.unlock();
+      global_lock.unlock();
+      ERROR(MSG_EVE_OWNERCHANGED_UUU, id, request.get<EVR_uid>(), owner_uid);
       DRETURN_VOID;
    }
 
@@ -3702,7 +3797,10 @@ void sge_event_master_process_requests(monitoring_t *monitor) {
                sge_event_master_process_add_event_client(request, monitor);
                break;
             case EVR_MOD_EVC:
-               sge_event_master_process_mod_event_client(request, monitor);
+               sge_event_master_process_mod_event_client(request, false, monitor);
+               break;
+            case EVR_MOD_EVC_OF_USER:
+               sge_event_master_process_mod_event_client(request, true, monitor);
                break;
             case EVR_DEL_EVC:
                break;

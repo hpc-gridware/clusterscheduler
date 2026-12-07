@@ -1702,7 +1702,7 @@ static void sge_c_gdi_mod(gdi_object_t *ao, ocs::gdi::Packet *packet, ocs::gdi::
                if (!event_client_verify(ev, &(task->answer_list), false)) {
                   ERROR(MSG_QMASTER_INVALIDEVENTCLIENT_SSS, packet->user, packet->commproc, packet->host);
                } else {
-                  sge_mod_event_client(ev, &(task->answer_list), packet->user, packet->host);
+                  ocs_mod_event_client_of_user(packet, ev, &(task->answer_list));
                }
             }
             break;
@@ -1803,6 +1803,7 @@ sge_chck_mod_perm_user(const ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::to
             an event client can be started by any user - it can only
             read objects like SGE_GDI_GET
             delete requires more info - is done in ocs::gdi::Client::sge_gdi_kill_eventclient
+            a modify is checked per event client in ocs_mod_event_client_of_user() (CS-3378)
          */
          break;
       case ocs::gdi::Target::AR_LIST: {

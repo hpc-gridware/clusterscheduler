@@ -41,7 +41,7 @@ enum EVR_Field {
    /**
     * @brief Operation
     *
-    * Which request this is: `EVR_ADD_EVC`, `EVR_MOD_EVC`, `EVR_DEL_EVC`, `EVR_ADD_EVENT`, `EVR_ACK_EVENT` or `EVR_ACK_EVENT_OF_USER`. See `sge_event.h`.
+    * Which request this is: `EVR_ADD_EVC`, `EVR_MOD_EVC`, `EVR_DEL_EVC`, `EVR_ADD_EVENT`, `EVR_ACK_EVENT`, `EVR_ACK_EVENT_OF_USER` or `EVR_MOD_EVC_OF_USER`. See `sge_event.h`.
     */
    EVR_operation = EVR_LOWERBOUND,
    /**
@@ -83,7 +83,7 @@ enum EVR_Field {
    /**
     * @brief User Id
     *
-    * The user id of the sender of the request. Requests that act on an existing event client, e.g. `EVR_ACK_EVENT_OF_USER`, are only processed if the event client was registered by this user.
+    * The user id of the sender of the request. Requests that act on an existing event client, e.g. `EVR_ACK_EVENT_OF_USER`, are only processed if the event client was registered by this user. For `EVR_MOD_EVC_OF_USER` it is the owner of the event client at the time the modify was permitted.
     */
    EVR_uid,
 };
