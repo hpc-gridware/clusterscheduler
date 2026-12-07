@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <optional>
 #include <random>
 #include <string>
@@ -147,6 +148,44 @@ new_tokens(ocs::uti::Tokenizer tok, const std::vector<const char *> &delimiters)
       }
    }
    return r;
+}
+
+/**
+ * @brief Tokenize with ocs::uti::Tokenizer::next_string(), the variant that copies
+ * @param tok        the tokenizer, constructed with delimiter_of_call(delimiters, 0)
+ * @param delimiters the delimiter strings per call, see delimiter_of_call()
+ * @return the result; a token whose c_str() is not as long as the token (no NUL termination) is recorded
+ *         as "<not terminated>"
+ */
+static Result
+new_string_tokens(ocs::uti::Tokenizer tok, const std::vector<const char *> &delimiters) {
+   Result r;
+   const auto take = [](std::vector<std::string> &into, const std::string &t) {
+      into.emplace_back(std::strlen(t.c_str()) == t.size() ? t : std::string{"<not terminated>"});
+   };
+   std::size_t i = 0;
+   for (auto t = tok.next_string(delimiter_of_call(delimiters, i)); t;
+        t = tok.next_string(delimiter_of_call(delimiters, ++i))) {
+      take(r.tokens, *t);
+   }
+   for (std::size_t n = 0; n < calls_after_end; ++n) {
+      if (const auto t = tok.next_string(delimiter_after_end(delimiters, n))) {
+         take(r.after_end, *t);
+      }
+   }
+   return r;
+}
+
+/**
+ * @brief Whether next_string() agrees with sge_strtok_r()
+ * @param input      the string, may be nullptr
+ * @param delimiters the delimiter strings per call, see delimiter_of_call()
+ * @return true if the results are equal
+ */
+static bool
+same_string(const char *const input, const std::vector<const char *> &delimiters) {
+   return new_string_tokens(ocs::uti::Tokenizer{input, delimiter_of_call(delimiters, 0)}, delimiters) ==
+          old_tokens(input, delimiters);
 }
 
 /**
@@ -323,6 +362,52 @@ static_assert(!std::is_constructible_v<ocs::uti::Tokenizer, std::string &&, cons
 static_assert(!std::is_constructible_v<ocs::uti::Tokens, std::string &&, const char *>);
 static_assert(std::is_constructible_v<ocs::uti::Tokenizer, const std::string &, const char *>);
 
+/** @brief next_string(): the cases of the other scenarios and random inputs, through the copying variant */
+static void
+test_string() {
+   CHECK(70, "edge cases", same_string("a,b,c", {","}) && same_string(",,a,,b,,", {","}) &&
+                           same_string("", {","}) && same_string(nullptr, {","}) && same_string(",,,", {","}) &&
+                           same_string(" a b\tc\n\v\f\rd  ", {nullptr}) && same_string(" a,b c ", {""}) &&
+                           same_string("a,b;c:d e;;,f", {",;: "}));
+   CHECK(71, "delimiter changes", same_string("key=value with = signs\nnext", {"=", "\n"}) &&
+                                  same_string("a==b", {"=", "\n"}) && same_string("a,;", {",", ";"}) &&
+                                  same_string("::", {":", ","}) && same_string("a,b c,d e", {",", " ", ",", " "}));
+
+   std::string input;
+   for (int i = 0; i < 5000; ++i) {
+      input += std::string(static_cast<std::size_t>(i % 13 + 1), static_cast<char>('a' + i % 26)) + ",; "[i % 3];
+   }
+   CHECK(72, "long input", same_string(input.c_str(), {",; "}));
+
+   static constexpr std::string_view alphabet = "ab,; \t:\n\xe4";
+   static const std::vector<const char *> sets = {",", ";", ",;", " ", "", nullptr, "\xe4"};
+   std::mt19937 gen(3470);
+   std::uniform_int_distribution<std::size_t> len(0, 24);
+   std::uniform_int_distribution<std::size_t> chr(0, alphabet.size() - 1);
+   std::uniform_int_distribution<std::size_t> set(0, sets.size() - 1);
+   std::uniform_int_distribution<std::size_t> calls(1, 6);
+   int mismatches = 0;
+   for (int i = 0; i < 5000; ++i) {
+      std::string random_input;
+      for (std::size_t n = len(gen); n > 0; --n) {
+         random_input += alphabet[chr(gen)];
+      }
+      std::vector<const char *> delimiters;
+      for (std::size_t n = calls(gen); n > 0; --n) {
+         delimiters.push_back(sets[set(gen)]);
+      }
+      mismatches += same_string(random_input.c_str(), delimiters) ? 0 : 1;
+   }
+   CHECK(73, "5000 random inputs agree", mismatches == 0);
+
+   const char *const buffer = "ab,cd";
+   ocs::uti::Tokenizer tok{buffer, ","};
+   const auto first = tok.next_string();
+   const auto second = tok.next();
+   CHECK(74, "next_string() and next() share the position, the copy is not a view into the input",
+         first == "ab" && first->c_str() != buffer && second == "cd" && !tok.next_string().has_value());
+}
+
 /** @brief The range form, the run-time form of the compile-time checks, and the NUL byte */
 static void
 test_range() {
@@ -387,5 +472,11 @@ int main(int argc, char *argv[]) {
        {"iterate with ocs::uti::Tokens", "tokenize a view with a NUL byte"},
        "the range gives the tokens of sge_strtok_r(), a NUL byte does not split",
        {}, {60, 61, 62, 63, 64}, test_range},
+      {"TOKENIZER-06", "copying variant",
+       "next_string() gives NUL-terminated copies of the tokens sge_strtok_r() gives",
+       {"tokenize the edge cases, delimiter changes, a long and random inputs with next_string()",
+        "mix next_string() and next() on one tokenizer"},
+       "the copies are NUL-terminated and equal to the tokens of sge_strtok_r()",
+       {}, {70, 71, 72, 73, 74}, test_string},
    });
 }

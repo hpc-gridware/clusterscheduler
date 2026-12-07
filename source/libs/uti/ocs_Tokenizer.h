@@ -132,6 +132,31 @@ namespace ocs::uti {
          return input_.substr(start, end - start);
       }
 
+      /** @brief The next token as a NUL-terminated copy, split at the delimiters given to the constructor
+       *
+       * For a token that goes on to a function that needs a C string (`c_str()`), or that must outlive the
+       * input.
+       *
+       * @return the copy of the token, or no value when the input is exhausted
+       */
+      [[nodiscard]] std::optional<std::string>
+      next_string() {
+         return next_string(delimiter_);
+      }
+
+      /** @brief The next token as a NUL-terminated copy, split at @p delimiter for this call only
+       *
+       * @param delimiter the delimiter characters of this call, nullptr selects isspace()
+       * @return the copy of the token, or no value when only delimiters of this call's set are left
+       */
+      [[nodiscard]] std::optional<std::string>
+      next_string(const char *const delimiter) {
+         if (const auto token = next(delimiter)) {
+            return std::string{*token};
+         }
+         return std::nullopt;
+      }
+
    private:
       /** @brief Whether @p c separates tokens
        *
