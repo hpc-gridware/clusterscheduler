@@ -1703,6 +1703,30 @@ void ocs::QStatJobViewPlain::report_task_end_time(OutputBuffer &out, const ocs::
 }
 
 /**
+ * @brief Report the devices the task may access on its hosts, as plain text
+ *
+ * One line per task, host=(path:mode ...) per host, see gru_list_get_devices_string(); left out
+ * when the task has no devices.
+ *
+ * @param out buffer to write to
+ * @param job the job
+ * @param task the array task the row is about
+ */
+void
+ocs::QStatJobViewPlain::report_task_granted_devices(OutputBuffer &out,
+                                                 const ocs::tom::ConstElement<ocs::tom::JB> job,
+                                                 const ocs::tom::ConstElement<ocs::tom::JAT> task) {
+   DENTER(TOP_LAYER);
+   const std::string devices =
+         gru_list_get_devices_string(task.get<JAT_granted_resources_list>(), task_host_names(task));
+   if (!devices.empty()) {
+      out.format("{:<{}} {:>{}}: {}\n", ocs::ascii_width("granted_devices"), left_width_short,
+                 task.get<JAT_task_number>(), mid_width, devices);
+   }
+   DRETURN_VOID;
+}
+
+/**
  * @brief Report the resource map ids the task was granted, as plain text
  * @param out buffer to write to
  * @param job the job

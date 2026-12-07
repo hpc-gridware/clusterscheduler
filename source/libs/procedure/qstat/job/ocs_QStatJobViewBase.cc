@@ -41,6 +41,7 @@
 #include "tom/ocs_List.h"
 #include "sgeobj/tom/ocs_tom_JAT.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
+#include "sgeobj/tom/ocs_tom_JG.h"
 #include "sgeobj/tom/ocs_tom_PET.h"
 #include "sgeobj/tom/ocs_tom_SME.h"
 #include "sgeobj/tom/ocs_tom_UA.h"
@@ -197,6 +198,7 @@ void ocs::QStatJobViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstLis
          report_task_exec_host_list(out, job, ja_task);
          report_task_start_time(out, job, ja_task);
          report_task_end_time(out, job, ja_task);
+         report_task_granted_devices(out, job, ja_task);
          report_task_resource_map(out, job, ja_task);
          report_task_error_reason(out, job, ja_task);
 
@@ -209,6 +211,28 @@ void ocs::QStatJobViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstLis
    report_schedd_job_info(out, ilp, job);
 
    DRETURN_VOID;
+}
+
+/** @brief The hosts a task runs on, each once, in the order of its granted queues
+ *
+ * @param task the task (`JAT`)
+ * @return the host names, empty for a task that has not been scheduled
+ */
+std::vector<std::string>
+ocs::QStatJobViewBase::task_host_names(const ocs::tom::ConstElement<ocs::tom::JAT> task) {
+   DENTER(TOP_LAYER);
+
+   std::vector<std::string> host_names;
+   if (task.has<JAT_granted_destin_identifier_list>()) {
+      const auto gdil = task.get<JAT_granted_destin_identifier_list>();
+      if (const auto gdil_unique = gdil_make_host_unique(gdil)) {
+         for (const ocs::tom::ConstElement<ocs::tom::JG> gdil_ep : *gdil_unique) {
+            host_names.emplace_back(gdil_ep.get<JG_qhostname>());
+         }
+      }
+   }
+
+   DRETURN(host_names);
 }
 
 /** @brief Count the tasks of an array job that have not started yet

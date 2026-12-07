@@ -28,6 +28,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
@@ -65,3 +66,7 @@ gru_list_add_devices(std::map<std::string, std::string> &device_modes,
 std::string
 gru_devices_to_string(const std::map<std::string, std::string> &device_modes, char separator,
                       bool explicit_mode);
+
+std::string
+gru_list_get_devices_string(ocs::tom::ConstList<ocs::tom::GRU> granted_resources_list,
+                            const std::vector<std::string> &host_names);

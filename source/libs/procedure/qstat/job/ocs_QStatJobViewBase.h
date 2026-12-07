@@ -24,6 +24,8 @@
  */
 
 #include <ostream>
+#include <string>
+#include <vector>
 
 #include "uti/ocs_OutputBuffer.h"
 
@@ -82,6 +84,8 @@ namespace ocs {
       static void accumulate_usage(ocs::tom::ConstElement<ocs::tom::JAT> task, Usage &usage);
 
       static uint32_t count_pending_tasks(ocs::tom::ConstElement<ocs::tom::JB> job);
+
+      static std::vector<std::string> task_host_names(ocs::tom::ConstElement<ocs::tom::JAT> task);
    public:
       /** @brief Build a view for one `qstat -j` call
        * @param parameter the call's parameters
@@ -512,6 +516,14 @@ namespace ocs {
        */
       virtual void report_task_end_time(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                                         ocs::tom::ConstElement<ocs::tom::JAT> task) = 0;
+      /** @brief Report the devices the task may access on its hosts (CS-2712)
+       * @param out buffer to write to
+       * @param job the job (`JB`)
+       * @param task the task of the job the row is about
+       */
+      virtual void report_task_granted_devices(OutputBuffer &out,
+                                               ocs::tom::ConstElement<ocs::tom::JB> job,
+                                               ocs::tom::ConstElement<ocs::tom::JAT> task) = 0;
       /** @brief Report the resource map ids the task was granted
        * @param out buffer to write to
        * @param job the job (`JB`)

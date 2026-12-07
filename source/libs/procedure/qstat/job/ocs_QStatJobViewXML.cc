@@ -930,6 +930,21 @@ void ocs::QStatJobViewXML::report_task_end_time(OutputBuffer &out, const ocs::to
 }
 
 /**
+ * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons(); the devices
+ *        of the granted ids are part of it (RESL_properties)
+ * @param out buffer to write to
+ * @param job the job
+ * @param task the array task the row is about
+ */
+void
+ocs::QStatJobViewXML::report_task_granted_devices(OutputBuffer &out,
+                                                 const ocs::tom::ConstElement<ocs::tom::JB> job,
+                                                 const ocs::tom::ConstElement<ocs::tom::JAT> task) {
+   DENTER(TOP_LAYER);
+   DRETURN_VOID;
+}
+
+/**
  * @brief Unused: the XML view writes the whole job list in show_jobs_and_reasons()
  * @param out buffer to write to
  * @param job the job

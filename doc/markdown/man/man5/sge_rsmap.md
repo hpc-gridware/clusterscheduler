@@ -349,6 +349,16 @@ listed for the instances it was granted, and in addition `/dev/null`, `/dev/zero
 `/dev/random` and `/dev/urandom`. A job that does not request the resource map is not restricted by
 it.
 
+`xxqs_name_sxx_qstat -j` shows the devices of a running job in the line *granted_devices*, one line
+per array task. For each host of the task it lists the devices of the instances granted there,
+sorted by path and each with its access mode, the mode a path written without one included:
+
+    granted_devices           1:   node01=(/dev/nvidia0:rw /dev/nvidiactl:r),node02=(/dev/nvidia1:r)
+
+A host whose granted instances name no devices is left out, and a task without devices has no such
+line. The line shows the devices the configuration grants, whether or not the host runs jobs under
+systemd.
+
 # LIMITATIONS
 
 A resource map cannot be attached to a queue.

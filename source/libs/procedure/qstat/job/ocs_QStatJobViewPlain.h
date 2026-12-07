@@ -151,6 +151,8 @@ namespace ocs {
                                   ocs::tom::ConstElement<ocs::tom::JAT> task) override;
       void report_task_end_time(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                                 ocs::tom::ConstElement<ocs::tom::JAT> task) override;
+      void report_task_granted_devices(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
+                                       ocs::tom::ConstElement<ocs::tom::JAT> task) override;
       void report_task_resource_map(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                                     ocs::tom::ConstElement<ocs::tom::JAT> task) override;
       void report_task_error_reason(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,

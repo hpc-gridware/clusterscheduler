@@ -279,6 +279,33 @@
             }
          }
       },
+      "granted_device": {
+         "type": "object",
+         "additionalProperties": true,
+         "required": [
+            "path",
+            "access"
+         ],
+         "properties": {
+            "path": {"type": "string"},
+            "access": {"enum": ["r", "w", "rw"]}
+         }
+      },
+      "granted_devices": {
+         "type": "object",
+         "additionalProperties": true,
+         "required": [
+            "hostname",
+            "devices"
+         ],
+         "properties": {
+            "hostname": {"$ref": "#/$defs/hostname"},
+            "devices": {
+               "type": "array",
+               "items": {"$ref": "#/$defs/granted_device"}
+            }
+         }
+      },
       "resource_map": {
          "type": "object",
          "additionalProperties": true,
@@ -341,6 +368,10 @@
                "items": {"$ref": "#/$defs/exec_host"}
             },
             "start_time": {"$ref": "#/$defs/timestamp"},
+            "granted_devices": {
+               "type": "array",
+               "items": {"$ref": "#/$defs/granted_devices"}
+            },
             "resource_map": {
                "type": "array",
                "items": {"$ref": "#/$defs/resource_map"}

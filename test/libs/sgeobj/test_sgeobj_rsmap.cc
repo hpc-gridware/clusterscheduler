@@ -22,6 +22,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "basis_types.h"
 #include "sgeobj/tom/ocs_tom_all.h"
@@ -533,6 +534,55 @@ test_device_merge() {
 }
 
 /**
+ * @brief The devices of the granted RSMAP ids, merged per host, as qstat -j shows them (CS-2712).
+ */
+static void
+test_granted_devices() {
+   // T27: the devices of all ids on a host are merged, sorted by path, every one with its mode
+   {
+      auto grus = ocs::tom::ListPtr<ocs::tom::GRU>::create("granted");
+      add_granted_id(*grus, "gpu", "hostA", "gpu0", "/dev/nvidia0:rw;/dev/nvidiactl");
+      add_granted_id(*grus, "gpu", "hostA", "gpu1", "/dev/nvidiactl:r;/dev/nvidia1:rw");
+      const std::string devices = gru_list_get_devices_string(*grus, {"hostA"});
+      CHECK(27, "the devices of one host are merged and sorted",
+            devices == "hostA=(/dev/nvidia0:rw /dev/nvidia1:rw /dev/nvidiactl:r)");
+   }
+
+   // T28: each host shows only its own devices, in the order of the hosts; a host without
+   // devices is left out
+   {
+      auto grus = ocs::tom::ListPtr<ocs::tom::GRU>::create("granted");
+      add_granted_id(*grus, "gpu", "hostB", "gpu0", "/dev/nvidia0:rw");
+      add_granted_id(*grus, "gpu", "hostA", "gpu3", "/dev/nvidia3:w");
+      add_granted_id(*grus, "nic", "hostA", "nic0", nullptr);
+      add_granted_id(*grus, "nic", "hostC", "nic0", nullptr);
+      const std::string devices = gru_list_get_devices_string(*grus, {"hostA", "hostB", "hostC"});
+      CHECK(28, "every host shows its own devices",
+            devices == "hostA=(/dev/nvidia3:w),hostB=(/dev/nvidia0:rw)");
+   }
+
+   // T29: a global grant applies on every host, unless the host has a grant of its own
+   {
+      auto grus = ocs::tom::ListPtr<ocs::tom::GRU>::create("granted");
+      add_granted_id(*grus, "lic", "global", "l0", "/dev/lic0:r");
+      add_granted_id(*grus, "lic", "hostB", "l1", "/dev/lic1:r");
+      const std::string devices = gru_list_get_devices_string(*grus, {"hostA", "hostB"});
+      CHECK(29, "a global grant applies on hosts without an own grant",
+            devices == "hostA=(/dev/lic0:r),hostB=(/dev/lic1:r)");
+   }
+
+   // T30: no devices, no granted resources, no hosts: an empty string
+   {
+      auto grus = ocs::tom::ListPtr<ocs::tom::GRU>::create("granted");
+      add_granted_id(*grus, "gpu", "hostA", "gpu0", nullptr);
+      CHECK(30, "no devices give an empty string",
+            gru_list_get_devices_string(*grus, {"hostA"}).empty() &&
+            gru_list_get_devices_string(nullptr, {"hostA"}).empty() &&
+            gru_list_get_devices_string(*grus, {}).empty());
+   }
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -581,5 +631,14 @@ int main(int argc, char *argv[]) {
        "the modes are merged to the widest, a device without a mode and one with w give rw, the "
        "devices_allow format keeps a device without a mode, a refused device is left out",
        {}, {24, 25, 26}, test_device_merge},
+      {"RSMAP-05", "devices of the granted resource map ids in qstat -j (CS-2712)",
+       "the devices of the RSMAP ids granted to a job are shown per host as "
+       "host=(path:mode ...), as qstat -j shows them",
+       {"show the devices of one host",
+        "show the devices of several hosts, with a global grant",
+        "show a job without devices"},
+       "every host shows only the devices that apply on it, sorted by path and each with its "
+       "mode; no devices give an empty string",
+       {}, {27, 28, 29, 30}, test_granted_devices},
    });
 }

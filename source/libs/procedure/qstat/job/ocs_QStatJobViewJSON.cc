@@ -22,7 +22,10 @@
  * @brief JSON rendering of `qstat -j`
  */
 
+#include <map>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
@@ -38,6 +41,7 @@
 #include "sgeobj/ocs_BindingType.h"
 #include "sgeobj/ocs_BindingUnit.h"
 #include "sgeobj/ocs_GrantedResources.h"
+#include "sgeobj/sge_grantedres.h"
 #include "sgeobj/ocs_TopologyString.h"
 #include "sgeobj/sge_var.h"
 #include "sgeobj/sge_centry.h"
@@ -2060,6 +2064,74 @@ void ocs::QStatJobViewJSON::report_task_end_time(OutputBuffer &out, const ocs::t
       DRETURN_VOID;
    }
    report_X_task_ISO_8601_timestamp<JAT_end_time>(out, task, "end_time");
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Report the devices the task may access on its hosts, as JSON
+ *
+ * The key granted_devices holds per host the devices of the RSMAP ids granted there, merged to the
+ * widest access mode and sorted by path, see gru_list_add_devices(); a device without a mode is
+ * shown with "r". Left out when the task has no devices.
+ *
+ * @param out buffer to write to
+ * @param job the job
+ * @param task the array task the row is about
+ */
+void
+ocs::QStatJobViewJSON::report_task_granted_devices(OutputBuffer &out,
+                                                 const ocs::tom::ConstElement<ocs::tom::JB> job,
+                                                 const ocs::tom::ConstElement<ocs::tom::JAT> task) {
+   DENTER(TOP_LAYER);
+
+   const auto granted_resources = task.get<JAT_granted_resources_list>();
+   std::vector<std::pair<std::string, std::map<std::string, std::string>>> hosts;
+   for (const auto &host : task_host_names(task)) {
+      const auto host_grants = gru_list_for_host(granted_resources, host.c_str());
+      std::map<std::string, std::string> device_modes;
+      gru_list_add_devices(device_modes, *host_grants);
+      if (!device_modes.empty()) {
+         hosts.emplace_back(host, std::move(device_modes));
+      }
+   }
+   if (hosts.empty()) {
+      DRETURN_VOID;
+   }
+
+   if (first_task_attribute) {
+      out.append("\n");
+      first_task_attribute = false;
+   } else {
+      out.append(",\n");
+   }
+   out.indent(indent).append("\"granted_devices\": [");
+   indent++;
+   bool first_host = true;
+   for (const auto &[host, device_modes] : hosts) {
+      out.append(first_host ? "\n" : ",\n");
+      first_host = false;
+      out.indent(indent).append("{\n");
+      indent++;
+      out.indent(indent).append("\"hostname\": ").append(raw2quotedJSON(host.c_str()))
+         .append(",\n");
+      out.indent(indent).append("\"devices\": [");
+      indent++;
+      bool first_device = true;
+      for (const auto &[path, mode] : device_modes) {
+         out.append(first_device ? "\n" : ",\n");
+         first_device = false;
+         out.indent(indent).append("{\"path\": ").append(raw2quotedJSON(path.c_str()))
+            .append(", \"access\": ").append(raw2quotedJSON(mode.empty() ? "r" : mode.c_str()))
+            .append("}");
+      }
+      indent--;
+      out.append("\n").indent(indent).append("]");
+      indent--;
+      out.append("\n").indent(indent).append("}");
+   }
+   indent--;
+   out.append("\n").indent(indent).append("]");
+
    DRETURN_VOID;
 }
 
