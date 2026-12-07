@@ -45,13 +45,13 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
-#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
@@ -333,6 +333,22 @@ namespace {
    }
 
    /**
+    * @brief Strip the blanks around a token of a subordinate list in place
+    *
+    * @param[in,out] token the token, may be empty
+    * @return the stripped token as a C string, nullptr if there is no token; valid as long as `token` is not changed
+    */
+   const char *
+   strip_token(std::optional<std::string> &token) {
+      if (!token) {
+         return nullptr;
+      }
+      sge_strip_blanks(token->data());
+      token->resize(std::strlen(token->c_str()));
+      return token->c_str();
+   }
+
+   /**
     * @brief Parse a subordinate list and store it in the cluster queue attribute
     *
     * Two forms are accepted: queue wise (`A.q=3,B.q=4`) and slot wise
@@ -357,7 +373,7 @@ namespace {
       }
 
       ocs::tom::ListPtr<ocs::tom::SO> tmp_list;
-      struct saved_vars_s *last = nullptr;
+      ocs::uti::Tokenizer tok{string, "="};
 
       /*
        * The queue wise subordinate is defined like this:
@@ -372,8 +388,8 @@ namespace {
        * that begins with a queue called "slots" will be interpreted as
        * slotwise subordinate and therefore lead to an error.
        */
-      const char *slots_text = sge_strtok_r(string, "=", &last);
-      if (slots_text != nullptr && strncasecmp("slots", slots_text, 5) == 0) {
+      const auto slots_text = tok.next();
+      if (slots_text && slots_text->size() >= 5 && strncasecmp("slots", slots_text->data(), 5) == 0) {
          /*
           * slot-wise suspend on subordinate
           */
@@ -383,11 +399,11 @@ namespace {
          /*
           * format of string: slots=8(queue1.q:3:sr, queue2.q:2:lr)
           */
-         /* the "slots=" was already skipped in the first sge_strtok_r() */
+         /* the "slots=" was already skipped by the first token */
          /* parse the "8" in our example above */
-         const char *slots_sum_text = sge_strtok_r(nullptr, "(", &last);
-         if (slots_sum_text != nullptr) {
-            slots_sum_value = strtol(slots_sum_text, &end_ptr, 10);
+         const std::optional<std::string> slots_sum_text = tok.next_string("(");
+         if (slots_sum_text) {
+            slots_sum_value = strtol(slots_sum_text->c_str(), &end_ptr, 10);
          } else {
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ERRORPARSINGVALUEFORNM_S,
                                     string);
@@ -399,24 +415,21 @@ namespace {
             ret = false;
          }
          if (ret) {
-            /* point the "sub_queues_text" to the start of the sub queue list */
-            const char *sub_queues_text = sge_strtok_r(nullptr, ")", &last);
+            /* the sub queue list ends at the ")" */
+            const std::optional<std::string> sub_queues_text = tok.next_string(")");
             /* split up the original string from the first subordinated queue on */
-            tmp_list = ocs::tom::ListPtr<ocs::tom::SO>::from_string<SO_name>(sub_queues_text, ",) \t");
+            tmp_list = ocs::tom::ListPtr<ocs::tom::SO>::from_string<SO_name>(
+               sub_queues_text ? sub_queues_text->c_str() : nullptr, ",) \t");
             for (const auto tmp_elem : *tmp_list) {
-               const char *queue_value = tmp_elem.get<SO_name>();
-               // CS-3171: the reentrant tokenizer, a subordinate list is parsed in the worker threads of qmaster
-               struct saved_vars_s *so_context = nullptr;
-               char *queuename = sge_strtok_r(queue_value, ":", &so_context);
-               char *value_str = sge_strtok_r(nullptr, ":", &so_context);
-               char *action_str = sge_strtok_r(nullptr, ":", &so_context);
-               // the tokens live in the context, which is freed when the entry is done
-               const std::unique_ptr<saved_vars_s, void (*)(saved_vars_s *)> so_context_guard(
-                  so_context, sge_free_saved_vars);
-
-               sge_strip_blanks(queuename);
-               sge_strip_blanks(value_str);
-               sge_strip_blanks(action_str);
+               // the parts are copies: they are stripped in place, and SO_name, which they are cut out of,
+               // is replaced below
+               ocs::uti::Tokenizer so_tok{tmp_elem.get<SO_name>(), ":"};
+               std::optional<std::string> queuename_token = so_tok.next_string();
+               std::optional<std::string> value_token = so_tok.next_string();
+               std::optional<std::string> action_token = so_tok.next_string();
+               const char *const queuename = strip_token(queuename_token);
+               const char *const value_str = strip_token(value_token);
+               const char *const action_str = strip_token(action_token);
 
                if (queuename != nullptr) {
                   tmp_elem.set<SO_name>(queuename);
@@ -484,13 +497,12 @@ namespace {
                 * queue instance-wise suspend on subordinate
                 */
                for (const auto tmp_elem : *tmp_list) {
-                  const char *queue_value = tmp_elem.get<SO_name>();
-                  // CS-3171: the reentrant tokenizer, see above
-                  struct saved_vars_s *so_context = nullptr;
-                  const char *queuename = sge_strtok_r(queue_value, ":=", &so_context);
-                  const char *value_str = sge_strtok_r(nullptr, ":=", &so_context);
-                  const std::unique_ptr<saved_vars_s, void (*)(saved_vars_s *)> so_context_guard(
-                     so_context, sge_free_saved_vars);
+                  // copies: SO_name, which they are cut out of, is replaced before the value is parsed
+                  ocs::uti::Tokenizer so_tok{tmp_elem.get<SO_name>(), ":="};
+                  const std::optional<std::string> queuename_token = so_tok.next_string();
+                  const std::optional<std::string> value_token = so_tok.next_string();
+                  const char *const queuename = queuename_token ? queuename_token->c_str() : nullptr;
+                  const char *const value_str = value_token ? value_token->c_str() : nullptr;
 
                   tmp_elem.set<SO_name>(queuename);
                   if (value_str != nullptr) {
@@ -517,7 +529,6 @@ namespace {
             }
          }
       }
-      sge_free_saved_vars(last);
       DRETURN(ret);
    }
 } // namespace

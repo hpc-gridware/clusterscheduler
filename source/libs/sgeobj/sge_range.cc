@@ -48,6 +48,7 @@
 #include <cctype>
 #include <utility>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -1508,23 +1509,21 @@ range_list_parse_from_string(ocs::tom::ListPtr<ocs::tom::RN> &this_list, ocs::to
                              const bool step_allowed, const bool inf_allowed) {
    DENTER(TOP_LAYER);
 
-   const char *s;
    bool undefined = false, first = true;
-   struct saved_vars_s *context = nullptr;
+   std::string token;
 
-   for (s = sge_strtok_r(string, RANGE_SEPARATOR_CHARS, &context);
-        s; s = sge_strtok_r(nullptr, RANGE_SEPARATOR_CHARS, &context)) {
+   for (const std::string_view token_view : ocs::uti::Tokens(string, RANGE_SEPARATOR_CHARS)) {
       if (!first && undefined) {
          /* first was undefined - no more ranges allowed */
          ERROR(SFNMAX, MSG_GDI_UNEXPECTEDRANGEFOLLOWINGUNDEFINED);
-         sge_free_saved_vars(context);
          answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX,
                          ANSWER_QUALITY_ERROR);
          this_list.reset();
          DRETURN(false);
       }
 
-      auto range = range_parse_from_string(answer_list, s, step_allowed, inf_allowed);
+      token.assign(token_view);
+      auto range = range_parse_from_string(answer_list, token.c_str(), step_allowed, inf_allowed);
 
       if (!range) {
          if (first) {
@@ -1532,7 +1531,6 @@ range_list_parse_from_string(ocs::tom::ListPtr<ocs::tom::RN> &this_list, ocs::to
          } else {
             /* second range may not be undefined ! */
             ERROR(SFNMAX, MSG_GDI_UNEXPECTEDUNDEFINEDFOLLOWINGRANGE);
-            sge_free_saved_vars(context);
             answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX,
                             ANSWER_QUALITY_ERROR);
             this_list.reset();
@@ -1546,7 +1544,6 @@ range_list_parse_from_string(ocs::tom::ListPtr<ocs::tom::RN> &this_list, ocs::to
       first = false;
    }
 
-   sge_free_saved_vars(context);
    DRETURN(true);
 }
 

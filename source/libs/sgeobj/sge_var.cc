@@ -51,6 +51,7 @@
 #include <string>
 #include <vector>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_arch.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -601,19 +602,19 @@ int var_list_parse_from_string(ocs::tom::ListPtr<ocs::tom::VA> &lpp, const char 
       lpp = ocs::tom::ListPtr<ocs::tom::VA>::create("variable list");
    }
 
+   std::string variable_buffer;
    for (char **pstr = str_str.data(); *pstr; pstr++) {
-      struct saved_vars_s *context = nullptr;
-      const char *variable = sge_strtok_r(*pstr, "=", &context);
-      // sge_strtok_r() returns nullptr when the token is all delimiters (e.g.
-      // "=="); string_list() does not strip '=', so such a token is reachable
-      // from client input. Reject it gracefully instead of asserting / running
-      // strlen() on NULL (CS-2350, CWE-476/CWE-617). context is already
-      // allocated by the first sge_strtok_r() call and must be freed here.
-      if (variable == nullptr) {
-         sge_free_saved_vars(context);
+      ocs::uti::Tokenizer tok{*pstr, "="};
+      const auto variable_token = tok.next();
+      // there is no token when the entry is all delimiters (e.g. "=="); string_list() does not
+      // strip '=', so such an entry is reachable from client input. Reject it gracefully
+      // (CS-2350, CWE-476/CWE-617).
+      if (!variable_token) {
          DRETURN(5);
       }
-      const size_t var_len = strlen(variable);
+      variable_buffer.assign(*variable_token);
+      const char *const variable = variable_buffer.c_str();
+      const size_t var_len = variable_buffer.size();
       auto ep = lpp->find_first<VA_variable>(variable);
       if (!ep) {
          ep = lpp->emplace_back<VA_variable>(variable);
@@ -635,7 +636,6 @@ int var_list_parse_from_string(ocs::tom::ListPtr<ocs::tom::VA> &lpp, const char 
       } else {
          ep.set<VA_value>(nullptr);
       }
-      sge_free_saved_vars(context);
    }
    DRETURN(0);
 }

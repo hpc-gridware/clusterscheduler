@@ -62,6 +62,7 @@
 #include "tom/ocs_Types.h"
 
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
@@ -2000,7 +2001,8 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
  /* --- SC_params */
    {
       const char *sparams = ocs_sconf_elem().get<SC_params>();
-      char *s = nullptr;
+      // the current entry of SC_params, as a C string for the setParam functions
+      std::string param;
 
       /* the implementation has a problem. If an entry is removed, its setting is not
          changed, but it should be turned off. This means we have to turn everything off,
@@ -2011,16 +2013,15 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
       pe_algorithm = SCHEDD_PE_AUTO;
 
       if (sparams) {
-         struct saved_vars_s *context = nullptr;
-
          if (pos.c_params == nullptr) {
             // the cache is a process-lifetime static and stays a raw pointer
             pos.c_params = ocs::tom::ListPtr<ocs::tom::PARA>::create("params").release();
          }
          // filled with PARA elements only, see above
          const auto c_params = ocs::tom::List<ocs::tom::PARA>::from_typed(pos.c_params);
-         for (s = sge_strtok_r(sparams, PARAMS_DELIMITER, &context); s;
-              s = sge_strtok_r(nullptr, PARAMS_DELIMITER, &context)) {
+         for (ocs::uti::Tokenizer tok{sparams, PARAMS_DELIMITER}; const auto token = tok.next();) {
+            param.assign(*token);
+            const char *const s = param.c_str();
             int i = 0;
             bool added = false;
             for(i=0; params[i].name ;i++ ){
@@ -2037,7 +2038,6 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
                ret = false;
             }
          }
-         sge_free_saved_vars(context);
       } else {
          ocs_sconf_elem_rw().set<SC_params>("none");
       }
@@ -2089,8 +2089,6 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
 
   /* --- SC_schedd_job_info */
    {
-      char buf[4096];
-      char* key = nullptr;
       int ikey = 0;
       ocs::tom::ListPtr<ocs::tom::RN> rlp;
       ocs::tom::ListPtr<ocs::tom::AN> alp;
@@ -2102,15 +2100,14 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
          ret = false;
       }
       else {
-         struct saved_vars_s *context = nullptr;
-         strcpy(buf, schedd_info);
+         ocs::uti::Tokenizer tok{schedd_info, " \t"};
          /* on/off or watch a set of jobs */
-         key = sge_strtok_r(buf, " \t", &context);
-         if (!strcmp("true", key))
+         const auto key = tok.next();
+         if (key && *key == "true")
             ikey = SCHEDD_JOB_INFO_TRUE;
-         else if (!strcmp("false", key))
+         else if (key && *key == "false")
             ikey = SCHEDD_JOB_INFO_FALSE;
-         else if (!strcmp("job_list", key))
+         else if (key && *key == "job_list")
             ikey = SCHEDD_JOB_INFO_JOB_LIST;
          else {
             snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_ATTRIB_SCHEDDJOBINFONOVALIDPARAM );
@@ -2119,8 +2116,8 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
          }
          /* check list of groups */
          if (ikey == SCHEDD_JOB_INFO_JOB_LIST) {
-            key = sge_strtok_r(nullptr, "\n", &context);
-            range_list_parse_from_string(rlp, &alp, key, false, false,
+            const std::optional<std::string> job_list = tok.next_string("\n");
+            range_list_parse_from_string(rlp, &alp, job_list ? job_list->c_str() : nullptr, false, false,
                                          INF_NOT_ALLOWED);
             if (!rlp) {
                alp.reset();
@@ -2137,7 +2134,6 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
          else{
             pos.c_is_schedd_job_info = ikey;
          }
-         sge_free_saved_vars(context);
       }
    }
 
@@ -2160,28 +2156,22 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
       s = get_halflife_decay_list_str();
       if (s && (strcasecmp(s, "none") != 0)) {
          ocs::tom::ListPtr<ocs::tom::UA> halflife_decay_list;
-         const char *s0 = nullptr;
-         const char *s1 = nullptr;
-         const char *s2 = nullptr;
-         const char *s3 = nullptr;
          double value;
-         struct saved_vars_s *sv1=nullptr;
-         struct saved_vars_s *sv2=nullptr;
-         s0 = s;
-         for(s1=sge_strtok_r(s0, ":", &sv1); s1 != nullptr;
-             s1=sge_strtok_r(nullptr, ":", &sv1)) {
-            if (((s2=sge_strtok_r(s1, "=", &sv2)) != nullptr) &&
-                ((s3=sge_strtok_r(nullptr, "=", &sv2)) != nullptr) &&
-                (sscanf(s3, "%lf", &value) == 1)) {
+         std::string name;
+         std::string value_str;
+         for (const std::string_view entry : ocs::uti::Tokens(s, ":")) {
+            ocs::uti::Tokenizer entry_tok{entry, "="};
+            const auto name_token = entry_tok.next();
+            // no name means no value: a tokenizer that found nothing stays at the end
+            const auto value_token = entry_tok.next();
+            if (value_token && sscanf(value_str.assign(*value_token).c_str(), "%lf", &value) == 1) {
                if (!halflife_decay_list) {
                   halflife_decay_list = ocs::tom::ListPtr<ocs::tom::UA>::create("");
                }
-               const auto ep = halflife_decay_list->emplace_back<UA_name>(s2);
+               const auto ep = halflife_decay_list->emplace_back<UA_name>(name.assign(*name_token).c_str());
                ep.set<UA_value>(value);
             }
-            sge_free_saved_vars(sv2);
          }
-         sge_free_saved_vars(sv1);
 
          if (halflife_decay_list.get().empty()) {
             answer_list_add(answer_list, MSG_GDI_INVALIDHALFLIFE_DECAY, STATUS_ESYNTAX,

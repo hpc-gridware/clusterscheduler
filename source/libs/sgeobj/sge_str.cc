@@ -40,6 +40,7 @@
 
 #include <cstring>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 
@@ -117,17 +118,14 @@ ocs::tom::ListPtr<ocs::tom::ST> str_list_parse_from_string(const char *string, c
    ocs::tom::ListPtr<ocs::tom::ST> ret;
 
    if (string != nullptr && delimitor != nullptr) {
-      struct saved_vars_s *context = nullptr;
-
-      const char *token = sge_strtok_r(string, delimitor, &context);
-      while (token != nullptr) {
+      std::string name;
+      for (const std::string_view token : ocs::uti::Tokens(string, delimitor)) {
          if (!ret) {
             ret = ocs::tom::ListPtr<ocs::tom::ST>::create("");
          }
-         ret->emplace_back<ST_name>(token);
-         token = sge_strtok_r(nullptr, delimitor, &context);
+         name.assign(token);
+         ret->emplace_back<ST_name>(name.c_str());
       }
-      sge_free_saved_vars(context);
    }
    DRETURN(ret);
 }

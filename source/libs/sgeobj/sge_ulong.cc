@@ -48,8 +48,8 @@
 #include <cstring>
 #include <cerrno>
 #include <climits>
-#include <memory>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge.h"               // INFINITY_STR
 #include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
@@ -316,7 +316,6 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
    time_t gmt_secs;
    struct tm res;
    struct tm *tmp_timeptr,timeptr;
-   struct saved_vars_s *context = nullptr;
 
    memset(tmp_str, 0, sizeof(tmp_str));
 
@@ -349,10 +348,12 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
    }
 
    sge_strlcpy(inp_date_str, string, sizeof(inp_date_str));
-   non_seconds=sge_strtok_r(inp_date_str, ".", &context);
-   seconds=sge_strtok_r(nullptr, ".", &context);
-   // the tokens live in the context, which is freed on every return
-   const std::unique_ptr<saved_vars_s, void (*)(saved_vars_s *)> context_guard(context, sge_free_saved_vars);
+   // both parts are needed as C strings: their length is checked and the date part is read field by field
+   ocs::uti::Tokenizer tok{inp_date_str, "."};
+   const std::optional<std::string> non_seconds_token = tok.next_string();
+   const std::optional<std::string> seconds_token = tok.next_string();
+   non_seconds = non_seconds_token ? non_seconds_token->c_str() : nullptr;
+   seconds = seconds_token ? seconds_token->c_str() : nullptr;
 
    if (seconds) {
       i=strlen(seconds);
@@ -630,13 +631,12 @@ ulong_list_parse_from_string(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
    ocs::tom::ListPtr<ocs::tom::ULNG> list;
 
    if (string != nullptr && delimitor != nullptr) {
-      struct saved_vars_s *context = nullptr;
-
-      const char *token = sge_strtok_r(string, delimitor, &context);
-      while (token != nullptr) {
+      std::string token;
+      for (const std::string_view token_view : ocs::uti::Tokens(string, delimitor)) {
          uint32_t value;
 
-         ret = ulong_parse_from_string(&value, answer_list, token);
+         token.assign(token_view);
+         ret = ulong_parse_from_string(&value, answer_list, token.c_str());
          if (ret) {
             if (!list) {
                list = ocs::tom::ListPtr<ocs::tom::ULNG>::create("ulong_sublist");
@@ -648,9 +648,7 @@ ulong_list_parse_from_string(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
          } else {
             break;
          }
-         token = sge_strtok_r(nullptr, delimitor, &context);
       }
-      sge_free_saved_vars(context);
    }
    DRETURN(std::make_pair(ret, std::move(list)));
 }

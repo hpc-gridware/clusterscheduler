@@ -41,6 +41,7 @@
 #include <string>
 #include <vector>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
@@ -113,12 +114,13 @@ static int mailrec_parse_into(ocs::tom::ListPtr<ocs::tom::MR> &list, const char 
    }
 
    for (char **pstr = str_str.data(); *pstr; pstr++) {
-      struct saved_vars_s *context = nullptr;
-      const char *user = sge_strtok_r(*pstr, "@", &context);
-      const char *host = sge_strtok_r(nullptr, "@", &context);
+      ocs::uti::Tokenizer tok{*pstr, "@"};
+      const std::optional<std::string> user_token = tok.next_string();
+      const std::optional<std::string> host_token = tok.next_string();
+      const char *const user = user_token ? user_token->c_str() : nullptr;
+      const char *const host = host_token ? host_token->c_str() : nullptr;
       // CS-3188: an address given twice is kept once, every entry of the user is compared, not only the first
       if (ocs_mailrec_contains(*list, user, host)) {
-         sge_free_saved_vars(context);
          continue;
       }
 
@@ -128,8 +130,6 @@ static int mailrec_parse_into(ocs::tom::ListPtr<ocs::tom::MR> &list, const char 
       if (host) 
          ep->set<MR_host>(host);
       list->push_back(std::move(ep));
-
-      sge_free_saved_vars(context);
    }
 
    DRETURN(0);
