@@ -30,6 +30,7 @@
 #include <string>
 #include <sys/time.h>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
@@ -143,24 +144,22 @@ static ocs::tom::ListPtr<ocs::tom::US> test_create_access() {
 
    if (access_list != nullptr) {
       for (int i = 0; AccessList[i] != nullptr; i++) {
-         std::string access_cp{AccessList[i]}; // strtok_r() cuts the copy
-         char *iter_dash = nullptr;
+         ocs::uti::Tokenizer tok{AccessList[i], " "};
 
-         for (const char *access_str = strtok_r(access_cp.data(), " ", &iter_dash); access_str;
-              access_str = strtok_r(nullptr, " ", &iter_dash)) {
+         // the first word is the name of the access list, the following ones are its users
+         for (auto access_str = tok.next_string(); access_str; access_str = tok.next_string()) {
             auto acc_elem = ocs::tom::ElementPtr<ocs::tom::US>::create();
             if (acc_elem != nullptr) {
                auto users_ptr = ocs::tom::ListPtr<ocs::tom::UE>::create("user");
                const ocs::tom::List<ocs::tom::UE> users = *users_ptr;
-               acc_elem->set<US_name>(access_str);
+               acc_elem->set<US_name>(access_str->c_str());
                acc_elem->set<US_entries>(std::move(users_ptr));
                acc_elem->set<US_consider_with_categories>(true);
                access_list->push_back(std::move(acc_elem));
 
-               for (access_str = strtok_r(nullptr, " ", &iter_dash); access_str;
-                    access_str = strtok_r(nullptr, " ", &iter_dash)) {
+               for (access_str = tok.next_string(); access_str; access_str = tok.next_string()) {
                   auto user = ocs::tom::ElementPtr<ocs::tom::UE>::create();
-                  user->set<UE_name>(access_str);
+                  user->set<UE_name>(access_str->c_str());
                   users.push_back(std::move(user));
                }
             }
@@ -220,14 +219,13 @@ static ocs::tom::ListPtr<ocs::tom::CE> test_create_request(const char *requestSt
    auto requests = ocs::tom::ListPtr<ocs::tom::CE>::create("requests");
    if (requests != nullptr) {
       for (int i = 0; i < count; i++) {
-         std::string request_cp{requestStr}; // strtok_r() cuts the copy
-         char *iter_dash = nullptr;
-         for (const char *request_str = strtok_r(request_cp.data(), " ", &iter_dash); request_str;
-              request_str = strtok_r(nullptr, " ", &iter_dash)) {
+         ocs::uti::Tokenizer tok{requestStr, " "};
+         for (auto request_str = tok.next_string(); request_str; request_str = tok.next_string()) {
             auto request = ocs::tom::ElementPtr<ocs::tom::CE>::create();
             if (request != nullptr) {
-               request->set<CE_name>(request_str);
-               request->set<CE_stringval>(strtok_r(nullptr, " ", &iter_dash));
+               request->set<CE_name>(request_str->c_str());
+               const auto value = tok.next_string();
+               request->set<CE_stringval>(value ? value->c_str() : nullptr);
             } else {
                requests.reset();
                goto end;
@@ -250,13 +248,11 @@ static ocs::tom::ListPtr<ocs::tom::QR> test_create_queue(const char *queueStr, c
    auto queues = ocs::tom::ListPtr<ocs::tom::QR>::create("queues");
    if (queues != nullptr) {
       for (int i = 0; i < count; i++) {
-         std::string queue_cp{queueStr}; // strtok_r() cuts the copy
-         char *iter_dash = nullptr;
-         for (const char *queues_str = strtok_r(queue_cp.data(), " ", &iter_dash); queues_str;
-              queues_str = strtok_r(nullptr, " ", &iter_dash)) {
+         ocs::uti::Tokenizer tok{queueStr, " "};
+         for (auto queues_str = tok.next_string(); queues_str; queues_str = tok.next_string()) {
             auto queue = ocs::tom::ElementPtr<ocs::tom::QR>::create();
             if (queue != nullptr) {
-               queue->set<QR_name>(queues_str);
+               queue->set<QR_name>(queues_str->c_str());
             } else {
                queues.reset();
                goto end;
@@ -275,14 +271,15 @@ end:
  * @param job_elem the job
  */
 static void test_create_pe(const char *peStr, const ocs::tom::Element<ocs::tom::JB> job_elem) {
-   std::string pe_cp{peStr}; // strtok_r() cuts the copy
-   char *iter_dash = nullptr;
+   ocs::uti::Tokenizer tok{peStr, " "};
 
-   for (const char *pe_str = strtok_r(pe_cp.data(), " ", &iter_dash); pe_str; pe_str = strtok_r(nullptr, " ", &iter_dash)) {
-      job_elem.set<JB_pe>(pe_str);
-      pe_str = strtok_r(nullptr, " ", &iter_dash);
+   // pairs of a pe name and its range
+   for (auto pe_str = tok.next_string(); pe_str; pe_str = tok.next_string()) {
+      job_elem.set<JB_pe>(pe_str->c_str());
+      const auto range_str = tok.next_string();
       ocs::tom::ListPtr<ocs::tom::RN> range;
-      range_list_parse_from_string(range, nullptr, pe_str, false, false, INF_ALLOWED);
+      range_list_parse_from_string(range, nullptr, range_str ? range_str->c_str() : nullptr, false, false,
+                                   INF_ALLOWED);
       if (range != nullptr) {
          job_elem.set<JB_pe_range>(std::move(range));
       } else {
@@ -298,10 +295,8 @@ static void test_create_pe(const char *peStr, const ocs::tom::Element<ocs::tom::
  * @param job_elem the job
  */
 static void test_create_groups(const char *groupStr, const ocs::tom::Element<ocs::tom::JB> job_elem) {
-   std::string cp{groupStr}; // strtok_r() cuts the copy
-   char *iter_dash = nullptr;
-   for (const char *s = strtok_r(cp.data(), " ", &iter_dash); s; s = strtok_r(nullptr, " ", &iter_dash)) {
-      job_elem.emplace_back_in<JB_grp_list, ST_name>(s);
+   for (ocs::uti::Tokenizer tok{groupStr, " "}; const auto group = tok.next_string();) {
+      job_elem.emplace_back_in<JB_grp_list, ST_name>(group->c_str());
    }
 }
 

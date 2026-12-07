@@ -42,7 +42,9 @@
 #include <cerrno>
 
 #include <pthread.h>
+#include <charconv>
 #include <string>
+#include <string_view>
 
 /** @brief How long a commproc may be silent before the test gives up, in seconds */
 #define SGE_COMMPROC_TIMEOUT 60*5
@@ -51,6 +53,7 @@
 #include "japi/japi.h"
 #include "japi/japiP.h"
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_component.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_rmon_macros.h"
@@ -6040,24 +6043,18 @@ static int job_run_sequence_verify(int pos, const char *all_jobids[], int *order
  * @return the groups, a nullptr terminated array of -1 terminated arrays, C memory the caller frees
  */
 static int **job_run_sequence_parse(const char *jrs_str) {
-   char *s = nullptr, *group_str = nullptr;
-
-   /* control outer loop */
-   char *jrs_str_cp = strdup(jrs_str);
-   char  *iter_dash = nullptr;
    int **sequence = nullptr;
    int groups_total = GROUP_CHUNK;
    int groups_used = 0;
    int i = 0;
 
 
-   printf("parsing sequence: \"%s\"\n", jrs_str_cp);
+   printf("parsing sequence: \"%s\"\n", jrs_str);
 
    sequence = (int **)sge_malloc(sizeof(int *)*(GROUP_CHUNK+1));
 
    /* groups are delimited by dashes '-' */
-   for (group_str=strtok_r(jrs_str_cp, "-", &iter_dash); group_str; group_str=strtok_r(nullptr, "-", &iter_dash)) {
-      char  *iter_comma = nullptr;
+   for (const std::string_view group_str : ocs::uti::Tokens(jrs_str, "-")) {
       int *group;
       int numbers_total;
       int numbers_used;
@@ -6075,13 +6072,17 @@ static int **job_run_sequence_parse(const char *jrs_str) {
       SGE_ASSERT(group != nullptr);
 
       /* sequence numbers within a group are delimited by comma ',' */
-      for (s=strtok_r(group_str, ",", &iter_comma); s; s=strtok_r(nullptr, ",", &iter_comma)) {
+      for (const std::string_view s : ocs::uti::Tokens(group_str, ",")) {
          if (++numbers_used > numbers_total) {
             numbers_total += NUMBER_CHUNK;
             group = (int *)sge_realloc(group, sizeof(int) * (numbers_total + 1), 1);
          }
-         printf("%s ", s);
-         group[j] = atoi(s);
+         printf("%.*s ", static_cast<int>(s.size()), s.data());
+         int number = 0;
+         if (std::from_chars(s.data(), s.data() + s.size(), number).ec != std::errc{}) {
+            number = 0;
+         }
+         group[j] = number;
          j++;
       }
       printf("\n");
@@ -6091,8 +6092,7 @@ static int **job_run_sequence_parse(const char *jrs_str) {
       i++;
    }
    sequence[i] = nullptr;
-   
-   sge_free(&jrs_str_cp);
+
    return sequence;
 }
 
