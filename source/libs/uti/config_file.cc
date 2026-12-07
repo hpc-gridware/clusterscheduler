@@ -53,6 +53,7 @@
 #include <unordered_map>
 
 #include "uti/config_file.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
@@ -240,7 +241,9 @@ void (*config_errfunc)(const char *) = nullptr;
  */
 int read_config(const char *fname) {
    FILE *fp;
-   char buf[100000], *name, *value;
+   char buf[100000];
+   // name and value as C strings for add_config_entry(), which copies them
+   std::string name;
 
    delete_config();
 
@@ -250,17 +253,15 @@ int read_config(const char *fname) {
    }
 
    while (fgets(buf, sizeof(buf), fp)) {
-      struct saved_vars_s *context;
-      context = nullptr;
-      name = sge_strtok_r(buf, " =", &context);
-      if (!name) {
-         sge_free_saved_vars(context);
+      ocs::uti::Tokenizer tok{buf, " ="};
+      const auto name_token = tok.next();
+      if (!name_token) {
          break;
       }
-      value = sge_strtok_r(nullptr, "\n", &context);
+      name.assign(*name_token);
+      const std::optional<std::string> value = tok.next_string("\n");
 
-      add_config_entry(name, value);
-      sge_free_saved_vars(context);
+      add_config_entry(name.c_str(), value ? value->c_str() : nullptr);
    }
    FCLOSE(fp);
 

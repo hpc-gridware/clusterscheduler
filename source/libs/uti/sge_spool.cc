@@ -40,11 +40,13 @@
 #include <cstring>
 #include <cstdlib>
 #include <cctype>
+#include <charconv>
 #include <cerrno>
 #include <fcntl.h>
 #include <vector>
 
 #include "uti/msg_utilib.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_spool.h"
@@ -331,7 +333,7 @@ pid_t sge_readpid(const char *fname) {
    DENTER(TOP_LAYER);
 
    FILE *fp;
-   char buf[512], *cp;
+   char buf[512];
    pid_t pid;
 
    if (!(fp = fopen(fname, "r"))) {
@@ -340,21 +342,22 @@ pid_t sge_readpid(const char *fname) {
 
    pid = 0;
    while (fgets(buf, sizeof(buf), fp)) {
-      char *pos = nullptr;
-
       /*
-       * set chrptr to the first non blank character
+       * take the first word of the line
        * If line is empty continue with next line
        */
-      if (!(cp = strtok_r(buf, " \t\n", &pos))) {
+      ocs::uti::Tokenizer tok{buf, " \t\n"};
+      const auto word = tok.next();
+      if (!word) {
          continue;
       }
 
       /* Check for negative numbers */
-      if (!isdigit((int) *cp)) {
-         pid = 0;
-      } else {
-         pid = atoi(cp);
+      pid = 0;
+      if (isdigit(static_cast<unsigned char>(word->front()))) {
+         if (std::from_chars(word->data(), word->data() + word->size(), pid).ec != std::errc{}) {
+            pid = 0;
+         }
       }
       break;
    }
@@ -461,13 +464,19 @@ int sge_get_confval_array(const char *fname, int n, int nmissing, bootstrap_entr
    std::vector<bool> is_found(n, false);
 
    while (fgets(buf, sizeof(buf), fp)) {
-      char *pos = nullptr;
-
       /* set chrptr to the first non-blank character
        * If line is empty continue with next line
        */
-      if (!(cp = strtok_r(buf, " \t\n", &pos))) {
+      ocs::uti::Tokenizer tok{buf, " \t\n"};
+      const auto attribute = tok.next();
+      if (!attribute) {
          continue;
+      }
+      // the attribute name is terminated in place, pos points just past the delimiter that ended it
+      cp = buf + (attribute->data() - buf);
+      char *pos = cp + attribute->size();
+      if (*pos != '\0') {
+         *pos++ = '\0';
       }
 
       /* allow commentaries */
@@ -485,10 +494,10 @@ int sge_get_confval_array(const char *fname, int n, int nmissing, bootstrap_entr
              * (host=... port=... dbname=...), and tokenizing would silently drop
              * everything after the first key=value. The classic and berkeleydb
              * spool_params values are single tokens, so they used to be parsed
-             * correctly by strtok_r; the new logic preserves that case and
+             * correctly as a single token; the new logic preserves that case and
              * additionally handles multi-token values cleanly.
              *
-             * pos points just past the NUL that strtok_r wrote in place of the
+             * pos points just past the NUL that was written in place of the
              * delimiter that ended the attribute name. Skip remaining
              * whitespace, then copy through end-of-line, stripping trailing
              * whitespace and the line terminator.

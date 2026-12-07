@@ -40,6 +40,7 @@
 #include <string>
 #include <vector>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_sl.h"
 #include "uti/sge_string.h"
@@ -60,14 +61,9 @@
 int sge_quick_count_num_args(const char *args) {
    DENTER(TOP_LAYER);
    int num_args = 0;
-   struct saved_vars_s *context = nullptr;
-
-   // sge_strtok_r() tokenises its own copy of args
-   for (const char *s = sge_strtok_r(args, " \t", &context); s != nullptr;
-        s = sge_strtok_r(nullptr, " \t", &context)) {
+   for ([[maybe_unused]] const std::string_view s : ocs::uti::Tokens(args, " \t")) {
       num_args++;
    }
-   sge_free_saved_vars(context);
 
    DRETURN(num_args);
 }

@@ -34,11 +34,13 @@
 #include <climits>
 #include <cstring>
 #include <mutex>
+#include <string>
 #include <string_view>
 #include <vector>
 #include <array>
 
 #include "uti/ocs_Bootstrap.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_hostname.h"
@@ -218,9 +220,10 @@ void
 ocs::Bootstrap::set_security_mode(const char *new_security_mode) {
    DENTER(TOP_LAYER);
 
-   saved_vars_s *context = nullptr;
-   const char *mode = sge_strtok_r(new_security_mode, ",", &context);
-   while (mode != nullptr) {
+   std::string mode_buffer;
+   for (const std::string_view token : ocs::uti::Tokens(new_security_mode, ",")) {
+      mode_buffer.assign(token);
+      const char *const mode = mode_buffer.c_str();
       if (strcmp(mode, "tls") == 0) {
          security_modes[BS_SEC_MODE_TLS] = true;
       } else if (strcmp(mode, "munge") == 0) {
@@ -231,7 +234,6 @@ ocs::Bootstrap::set_security_mode(const char *new_security_mode) {
          // administrator asked for a security mode, so coming up without one
          // would be worse than not coming up at all.
          CRITICAL(MSG_UTI_SECURITYMODEREMOVED_S, mode);
-         sge_free_saved_vars(context);
          sge_exit(1);
       } else if (strcasecmp(mode, NONE_STR) == 0) {
          // "none" is a special case, it means that no security mode is enabled, so we just ignore it
@@ -240,13 +242,9 @@ ocs::Bootstrap::set_security_mode(const char *new_security_mode) {
          // A typo here means the administrator believes the cluster is secured
          // when it is not, so this is fatal as well.
          CRITICAL(MSG_UTI_UNKNOWNSECURITYMODE_S, mode);
-         sge_free_saved_vars(context);
          sge_exit(1);
       }
-      // next mode
-      mode = sge_strtok_r(nullptr, ",", &context);
    }
-   sge_free_saved_vars(context);
 
    DRETURN_VOID;
 }
@@ -256,13 +254,22 @@ ocs::Bootstrap::set_security_mode(const char *new_security_mode) {
 #define MIN_CERTIFICATE_START_OFFSET (-300)           ///< earliest accepted certificate start, in seconds before now
 #define DEFAULT_CERTIFICATE_START_OFFSET (-10)        ///< certificate start used when none is configured
 #define MAX_CERTIFICATE_START_OFFSET (0)              ///< latest accepted certificate start: never in the future
+
+/** @brief Set the security parameters from the `security_params` entry
+ *
+ * The entry is a comma separated list of `certificate_lifetime=<seconds>` and
+ * `certificate_start_offset=<seconds>`; a value out of range is clamped, an unknown parameter is ignored.
+ *
+ * @param new_security_params the value of the entry, may be nullptr
+ */
 void
 ocs::Bootstrap::set_security_params(const char *new_security_params) {
    DENTER(TOP_LAYER);
 
-   saved_vars_s *context = nullptr;
-   const char *param = sge_strtok_r(new_security_params, ",", &context);
-   while (param != nullptr) {
+   std::string param_buffer;
+   for (const std::string_view token : ocs::uti::Tokens(new_security_params, ",")) {
+      param_buffer.assign(token);
+      const char *const param = param_buffer.c_str();
       if (strncasecmp(param, "certificate_lifetime=", strlen("certificate_lifetime=")) == 0) {
          const char *str_value = std::strchr(param, '=');
          if (str_value != nullptr) {
@@ -290,10 +297,9 @@ ocs::Bootstrap::set_security_params(const char *new_security_params) {
       } else {
          DPRINTF("invalid security parameter %s\n", param);
       }
-      // next param
-      param = sge_strtok_r(nullptr, ",", &context);
    }
-   sge_free_saved_vars(context);
+
+   DRETURN_VOID;
 }
 
 /**
@@ -364,9 +370,10 @@ ocs::Bootstrap::set_communication_params(const char *new_communication_params) {
       DRETURN_VOID;
    }
 
-   saved_vars_s *context = nullptr;
-   const char *param = sge_strtok_r(new_communication_params, ",", &context);
-   while (param != nullptr) {
+   std::string param_buffer;
+   for (const std::string_view token : ocs::uti::Tokens(new_communication_params, ",")) {
+      param_buffer.assign(token);
+      const char *const param = param_buffer.c_str();
       const char *str_value;
 
       if (param_matches(param, "address_from_hostname=", &str_value)) {
@@ -388,10 +395,7 @@ ocs::Bootstrap::set_communication_params(const char *new_communication_params) {
       } else {
          WARNING(MSG_UTI_UNKNOWNCOMMUNICATIONPARAM_S, param);
       }
-      // next param
-      param = sge_strtok_r(nullptr, ",", &context);
    }
-   sge_free_saved_vars(context);
 
    DRETURN_VOID;
 }

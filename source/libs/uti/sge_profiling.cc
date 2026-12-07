@@ -44,6 +44,7 @@
 
 #include "uti/msg_utilib.h"
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_log.h"
@@ -1126,17 +1127,14 @@ bool prof_output_info(prof_level level, bool with_sub, const char *info) {
       thread_num = get_prof_info_thread_id(thread_id);
 
       if ((thread_num >= 0) && (thread_num < MAX_THREAD_NUM) && prof_is_active(level)) {
-         struct saved_vars_s *context = nullptr;
-
          const char *info_message = prof_get_info_string(level, with_sub, nullptr);
          PROFILING("PROF(%d): %s%s", (int) thread_num, info, "");
-         for (const char *message = sge_strtok_r(info_message, "\n", &context); message != nullptr;
-              message = sge_strtok_r(nullptr, "\n", &context)) {
-            PROFILING("PROF(%d): %s", (int) thread_num, message);
+         // the lines point into the info string of the thread, which is only reset below
+         for (const std::string_view message : ocs::uti::Tokens(info_message, "\n")) {
+            PROFILING("PROF(%d): %.*s", (int) thread_num, static_cast<int>(message.size()), message.data());
          }
          prof_reset(level, nullptr);
 
-         sge_free_saved_vars(context);
          ret = true;
       }
    }

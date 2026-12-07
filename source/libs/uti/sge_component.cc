@@ -37,6 +37,7 @@
 #include "sge_log.h"
 #include "sge_mtutil.h"
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_Tokenizer.h"
 #include "sge_security.h"
 #include "sge_string.h"
 #include "sge_uidgid.h"
@@ -1122,12 +1123,16 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
    }
 
    bool ret = true;
-   saved_vars_s *context = nullptr;
    constexpr char separator[] = "\xff";
-   const char *token;
-   const char *next_token = sge_strtok_r(auth_buffer_str.c_str(), separator, &context);
+   // c_str(): the decoded text may hold a NUL byte, the auth info ends at it, as it always did
+   ocs::uti::Tokenizer tok{auth_buffer_str.c_str(), separator};
+   // the current token as a C string for sscanf() and sge_strlcpy()
+   std::string token_buffer;
+   auto next_token = tok.next();
    int pos = 0;
-   while ((token = next_token) != nullptr) {
+   while (next_token) {
+      token_buffer.assign(*next_token);
+      const char *const token = token_buffer.c_str();
       switch (pos) {
          case 0:
             uid_t auth_uid;
@@ -1228,9 +1233,8 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
          break;
       }
       pos++;
-      next_token = sge_strtok_r(nullptr, separator, &context);
+      next_token = tok.next();
    }
-   sge_free_saved_vars(context);
 
    if (ret) {
       // beginning with v9.0.0 authinfo has to contain at least 5 token (uid, uname, git, gname, #grps)
