@@ -20,12 +20,16 @@
 
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <string>
 
 #include "basis_types.h"
 #include "sgeobj/cull/sge_all_listsL.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_centry.h"
 #include "sgeobj/sge_centry_rsmap.h"
+#include "sgeobj/sge_grantedres.h"
+#include "sgeobj/sge_host.h"
 
 #include "ocs_module_test.h"
 
@@ -336,6 +340,84 @@ test_check_characteristics() {
    lFreeList(&master);
 }
 
+/**
+ * @brief Add a granted RSMAP id to a granted resources list, as the scheduler books it.
+ * @param[in,out] gru_list the GRU_Type list to add to
+ * @param[in]     name     the name of the resource map
+ * @param[in]     host     the host the id is granted on, or "global"
+ * @param[in]     id       the granted id
+ * @param[in]     devices  the "devices" characteristic of the id, nullptr for none
+ */
+static void
+add_granted_id(lList *gru_list, const char *name, const char *host, const char *id,
+               const char *devices) {
+   lListElem *gru = nullptr;
+   lListElem *ep;
+   for_each_rw (ep, gru_list) {
+      if (strcmp(lGetString(ep, GRU_name), name) == 0 &&
+          strcmp(lGetHost(ep, GRU_host), host) == 0) {
+         gru = ep;
+         break;
+      }
+   }
+   if (gru == nullptr) {
+      gru = lAddElemStr(&gru_list, GRU_name, name, GRU_Type);
+      lSetUlong(gru, GRU_type, GRU_RESOURCE_MAP_TYPE);
+      lSetHost(gru, GRU_host, host);
+   }
+   lListElem *resl = lAddSubStr(gru, RESL_value, id, GRU_resource_map_list, RESL_Type);
+   lSetUlong(resl, RESL_amount, 1);
+   if (devices != nullptr) {
+      lListElem *prop = lAddSubStr(resl, CE_name, LOAD_ATTR_DEVICES, RESL_properties, CE_Type);
+      lSetString(prop, CE_stringval, devices);
+   }
+}
+
+/**
+ * @brief The access modes of the devices of the granted RSMAP ids are merged to the widest per
+ *        path, as sge_execd writes them to devices_allow (CS-3398).
+ */
+static void
+test_device_merge() {
+   // T17: two modes of one device are merged to the widest; no mode means read access
+   CHECK(17, "access modes are merged to the widest",
+         gru_merge_device_mode("", "") == "" && gru_merge_device_mode("", "w") == "rw" &&
+         gru_merge_device_mode("r", "w") == "rw" && gru_merge_device_mode("w", "w") == "w" &&
+         gru_merge_device_mode("rw", "r") == "rw" && gru_merge_device_mode("r", "") == "r");
+
+   // T18: the format of sge_execd's devices_allow line: ';' separated, a device without a mode
+   // stays without one, empty entries are skipped
+   {
+      lList *grus = lCreateList("granted", GRU_Type);
+      add_granted_id(grus, "gpu", "hostA", "gpu0", ";/dev/nvidiactl;;/dev/nvidia0:rw;");
+      std::map<std::string, std::string> device_modes;
+      gru_list_add_devices(device_modes, grus);
+      CHECK(18, "the devices_allow format keeps a device without a mode",
+            gru_devices_to_string(device_modes, ';', false) == "/dev/nvidia0:rw;/dev/nvidiactl");
+      lFreeList(&grus);
+   }
+
+   // T19: a device the filter refuses is left out, and the filter gets the map name and the id
+   {
+      lList *grus = lCreateList("granted", GRU_Type);
+      add_granted_id(grus, "gpu", "hostA", "gpu0", "/dev/nvidia0:rw;bad device:r");
+      std::map<std::string, std::string> device_modes;
+      std::string refused;
+      auto accept = [&refused](const std::string &path, const char *rsmap_name, const char *id) {
+         if (path == "bad device") {
+            refused = std::string(rsmap_name) + "/" + id;
+            return false;
+         }
+         return true;
+      };
+      gru_list_add_devices(device_modes, grus, accept);
+      CHECK(19, "a refused device is left out",
+            gru_devices_to_string(device_modes, ' ', true) == "/dev/nvidia0:rw" &&
+            refused == "gpu/gpu0");
+      lFreeList(&grus);
+   }
+}
+
 // ---------------------------------------------------------------------------
 
 /**
@@ -368,5 +450,14 @@ int main(int argc, char *argv[]) {
        "the string and the consumable characteristic are accepted, the string one typed; every "
        "other case is refused with its own message",
        {}, {11, 12, 13, 14, 15, 16}, test_check_characteristics},
+      {"RSMAP-03", "merge of the device access modes of granted resource map ids (CS-3398)",
+       "the devices of the RSMAP ids granted on a host are merged to the widest access mode per "
+       "path, a device without a mode grants read access; sge_execd writes them to devices_allow",
+       {"merge access modes",
+        "write the devices_allow format",
+        "filter a device"},
+       "the modes are merged to the widest, a device without a mode and one with w give rw, the "
+       "devices_allow format keeps a device without a mode, a refused device is left out",
+       {}, {17, 18, 19}, test_device_merge},
    });
 }

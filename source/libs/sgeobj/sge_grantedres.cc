@@ -18,10 +18,14 @@
  ***************************************************************************/
 /*___INFO__MARK_END_NEW__*/
 
+#include "sgeobj/sge_centry.h"
 #include "sgeobj/sge_host.h"
+#include "sgeobj/cull/sge_host_RESL_L.h"
 
+#include "uti/sge.h"
 #include "uti/sge_string.h"
 #include "uti/sge_hostname.h"
+#include "uti/sge_rmon_macros.h"
 
 #include "sge_grantedres.h"
 
@@ -73,3 +77,183 @@ gru_list_search(lList *granted_resources_list, const char *name, const char *hos
    return nullptr;
 }
 
+/**
+ * @brief the granted resources of a job which apply on one host
+ *
+ * The granted resource list of a job holds the grants of all hosts it runs on, one entry per
+ * resource and host, and qmaster sends the whole list to every execd. What the job sees on a
+ * host - SGE_HGR_<name> and the devices it may access - has to come from that host's entries
+ * only, otherwise a task on a slave host is handed the identifiers another host granted.
+ *
+ * Grants booked on the global host (GRU_host is SGE_GLOBAL_NAME), e.g. licence seats, belong to
+ * the whole job and apply on every host. A resource can be configured both on the global host
+ * and on some hosts, and then a job may hold it from the global host for one of its hosts and
+ * from the host itself for another; on a host with a grant of its own, that one applies.
+ *
+ * @param granted_resources_list the granted resources of the job, JAT_granted_resources_list
+ * @param host_name              the host
+ * @return a new GRU_Type list holding copies of the entries of granted_resources_list which
+ *         apply on host_name, in list order - nullptr when there are none. The caller frees it.
+ */
+lList *
+gru_list_for_host(const lList *granted_resources_list, const char *host_name) {
+   DENTER(TOP_LAYER);
+
+   lList *ret = nullptr;
+   const lListElem *gru;
+   for_each_ep (gru, granted_resources_list) {
+      const char *gru_host = lGetHost(gru, GRU_host);
+      bool applies = sge_hostcmp(gru_host, host_name) == 0;
+
+      // a global grant applies, unless this host holds the same resource itself
+      if (!applies && sge_hostcmp(gru_host, SGE_GLOBAL_NAME) == 0) {
+         const char *name = lGetString(gru, GRU_name);
+         applies = true;
+         const lListElem *other;
+         for_each_ep (other, granted_resources_list) {
+            if (sge_strnullcmp(lGetString(other, GRU_name), name) == 0 &&
+                sge_hostcmp(lGetHost(other, GRU_host), host_name) == 0) {
+               applies = false;
+               break;
+            }
+         }
+      }
+
+      if (applies) {
+         if (ret == nullptr) {
+            ret = lCreateList("host granted resources", GRU_Type);
+         }
+         lAppendElem(ret, lCopyElem(gru));
+      }
+   }
+
+   DRETURN(ret);
+}
+
+/**
+ * @brief Merge two access modes of the same device to the widest one
+ *
+ * A mode is "r", "w", "rw" or empty. Empty means that the "devices" value names the device
+ * without a mode, which grants read access: merged with "w" it gives "rw".
+ *
+ * @param mode_a the first mode
+ * @param mode_b the second mode
+ * @return the merged mode, empty only when both modes are empty
+ */
+std::string
+gru_merge_device_mode(const std::string &mode_a, const std::string &mode_b) {
+   DENTER(TOP_LAYER);
+
+   if (mode_a.empty() && mode_b.empty()) {
+      DRETURN("");
+   }
+   const bool read = mode_a.empty() || mode_b.empty() ||
+                     mode_a.find('r') != std::string::npos || mode_b.find('r') != std::string::npos;
+   const bool write = mode_a.find('w') != std::string::npos ||
+                      mode_b.find('w') != std::string::npos;
+   std::string ret;
+   if (read) {
+      ret += 'r';
+   }
+   if (write) {
+      ret += 'w';
+   }
+   DRETURN(ret);
+}
+
+/**
+ * @brief Add the devices of the granted RSMAP ids of one host to a device map
+ *
+ * Goes over the RSMAP entries of @p host_grants and adds the devices named in the "devices"
+ * characteristic of each granted id. The value has the format path[:mode];path[:mode]... A path
+ * that is in the map already gets the widest mode of both, see gru_merge_device_mode().
+ *
+ * @param device_modes the map of device paths to access modes to add to; a mode is empty when the
+ *                     value names the device without a mode
+ * @param host_grants  the granted resources that apply on the host, see gru_list_for_host()
+ * @param accept       called for each device, a device it returns false for is left out;
+ *                     nullptr accepts all devices
+ */
+void
+gru_list_add_devices(std::map<std::string, std::string> &device_modes, const lList *host_grants,
+                     const gru_device_filter &accept) {
+   DENTER(TOP_LAYER);
+
+   const lListElem *gru;
+   for_each_ep (gru, host_grants) {
+      if (lGetUlong(gru, GRU_type) != GRU_RESOURCE_MAP_TYPE) {
+         continue;
+      }
+      const lListElem *resl;
+      for_each_ep (resl, lGetList(gru, GRU_resource_map_list)) {
+         const lListElem *dev_prop = lGetSubStr(resl, CE_name, LOAD_ATTR_DEVICES, RESL_properties);
+         if (dev_prop == nullptr) {
+            continue;
+         }
+         const char *value = lGetString(dev_prop, CE_stringval);
+         if (value == nullptr) {
+            continue;
+         }
+         const std::string devices{value};
+         std::string::size_type pos = 0;
+         while (pos <= devices.size()) {
+            std::string::size_type end = devices.find(';', pos);
+            if (end == std::string::npos) {
+               end = devices.size();
+            }
+            const std::string token = devices.substr(pos, end - pos);
+            pos = end + 1;
+
+            const std::string::size_type colon = token.find(':');
+            const std::string path = token.substr(0, colon);
+            const std::string mode = colon == std::string::npos ? "" : token.substr(colon + 1);
+            if (path.empty()) {
+               continue;
+            }
+            if (accept != nullptr &&
+                !accept(path, lGetString(gru, GRU_name), lGetString(resl, RESL_value))) {
+               continue;
+            }
+            auto it = device_modes.find(path);
+            if (it == device_modes.end()) {
+               device_modes[path] = mode;
+            } else {
+               it->second = gru_merge_device_mode(it->second, mode);
+            }
+         }
+      }
+   }
+
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Write a device map as a string, sorted by path
+ *
+ * @param device_modes  the map of device paths to access modes, see gru_list_add_devices()
+ * @param separator     the character between two devices
+ * @param explicit_mode true: a device without a mode is written with "r", the mode it grants;
+ *                      false: it is written without a mode
+ * @return the devices as path[:mode] entries, empty when the map is empty
+ */
+std::string
+gru_devices_to_string(const std::map<std::string, std::string> &device_modes, char separator,
+                      bool explicit_mode) {
+   DENTER(TOP_LAYER);
+
+   std::string ret;
+   for (const auto &[path, mode] : device_modes) {
+      if (!ret.empty()) {
+         ret += separator;
+      }
+      ret += path;
+      if (!mode.empty()) {
+         ret += ':';
+         ret += mode;
+      } else if (explicit_mode) {
+         ret += ":r";
+      }
+   }
+
+   DRETURN(ret);
+}
