@@ -189,7 +189,7 @@ ocs_conf_drop_afs_attributes(const ocs::tom::Element<ocs::tom::CONF> conf) {
             const char *value = entry.get<CF_value>();
             if (strcasecmp(name, "token_extend_time") != 0 && value != nullptr && value[0] != '\0' &&
                 strcasecmp(value, NONE_STR) != 0) {
-               WARNING(MSG_CONF_AFS_ATTR_IGNORED_SSS, conf.get<CONF_name>(), name, value);
+               WARNING(MSG_CONF_AFS_ATTR_IGNORED_SSS, conf.get<CONF_name>().c_str(), name, value);
             }
             dropped.push_back(entry);
          }
