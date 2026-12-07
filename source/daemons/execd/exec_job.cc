@@ -71,6 +71,7 @@
 #include "uti/sge_time.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 #include "gdi/ocs_gdi_ClientBase.h"
 
@@ -893,7 +894,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
                                              PE_HOSTFILE);
       fp = fopen(str_hostfilename, "w");
       if (!fp) {
-         snprintf(err_str, err_length, MSG_FILE_NOOPEN_SS, str_hostfilename, strerror(errno));
+         snprintf(err_str, err_length, MSG_FILE_NOOPEN_SS, str_hostfilename, ocs_strerror(errno));
          DRETURN(-2);
       }
 
@@ -952,7 +953,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    str_fname = sge_dstring_sprintf(&dstr_fname, "%s/%s/environment", execd_spool_dir, active_dir_buffer);
    fp = fopen(str_fname, "w");
    if (!fp) {
-      snprintf(err_str, err_length, MSG_FILE_NOOPEN_SS, str_fname, strerror(errno));
+      snprintf(err_str, err_length, MSG_FILE_NOOPEN_SS, str_fname, ocs_strerror(errno));
       DRETURN(-2);
    }
 
@@ -1391,7 +1392,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    fp = fopen(str_fname, "w");
    if (!fp) {
       environmentList.reset();
-      snprintf(err_str, err_length, MSG_FILE_NOOPEN_SS, str_fname, strerror(errno));
+      snprintf(err_str, err_length, MSG_FILE_NOOPEN_SS, str_fname, ocs_strerror(errno));
       DRETURN(-2);
    }
 
@@ -2178,7 +2179,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       if (jb_now == 0) {                          /* it is a batch job */
          if (SGE_STAT(str_script_file, &buf)) {
             snprintf(err_str, err_length, MSG_EXECD_UNABLETOFINDSCRIPTFILE_SS,
-                     str_script_file, strerror(errno));
+                     str_script_file, ocs_strerror(errno));
             DRETURN(-2);
          }
       }
@@ -2191,7 +2192,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       /* second chance: without architecture */
       snprintf(shepherd_path, sizeof(shepherd_path), "%s/%s", binary_path, shepherd_name);
       if (SGE_STAT(shepherd_path, &buf)) {
-         snprintf(err_str, err_length, MSG_EXECD_NOSHEPHERD_SSS, arch, shepherd_path, strerror(errno));
+         snprintf(err_str, err_length, MSG_EXECD_NOSHEPHERD_SSS, arch, shepherd_path, ocs_strerror(errno));
          DRETURN(-2);
       }
    }
@@ -2204,7 +2205,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    if (shepherd_cmd && !shepherd_cmd->empty() &&
        strcasecmp(shepherd_cmd->c_str(), "none")) {
       if (SGE_STAT(shepherd_cmd->c_str(), &buf)) {
-         snprintf(err_str, err_length, MSG_EXECD_NOSHEPHERDWRAP_SS, shepherd_cmd->c_str(), strerror(errno));
+         snprintf(err_str, err_length, MSG_EXECD_NOSHEPHERDWRAP_SS, shepherd_cmd->c_str(), ocs_strerror(errno));
          DRETURN(-2);
       }
       exec_path = *shepherd_cmd;
@@ -2260,7 +2261,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    /* Change to jobs directory. Father changes back to cwd. We do this to
       ensure chdir() works before forking. */
    if (chdir(active_dir_buffer)) {
-      snprintf(err_str, err_length, MSG_FILE_CHDIR_SS, active_dir_buffer, strerror(errno));
+      snprintf(err_str, err_length, MSG_FILE_CHDIR_SS, active_dir_buffer, ocs_strerror(errno));
       DRETURN(-2);
    }
 
@@ -2273,7 +2274,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
     * (SIGKILL/SIGTSTP, SIGTTOU, SIGUSR1, SIGUSR2) are NOT routed here. Best-effort: on failure the execd falls back
     * to the legacy signal path (back-compat / safety). */
    if (mkfifo("signal_pipe", 0600) != 0 && errno != EEXIST) {
-      ERROR("mkfifo(signal_pipe) failed: %s - falling back to legacy signal path\n", strerror(errno));
+      ERROR("mkfifo(signal_pipe) failed: %s - falling back to legacy signal path\n", ocs_strerror(errno));
    }
 
    {
@@ -2324,12 +2325,12 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
       if (chdir(execd_spool_dir))       /* go back */
          /* if this happens (don't know how) we have a real problem */
-         ERROR(MSG_FILE_CHDIR_SS, execd_spool_dir, strerror(errno));
+         ERROR(MSG_FILE_CHDIR_SS, execd_spool_dir, ocs_strerror(errno));
       if (i == -1) {
          if (getenv("SGE_FAILURE_BEFORE_FORK")) {
             snprintf(err_str, err_length, "FAILURE_BEFORE_FORK");
          } else {
-            snprintf(err_str, err_length, MSG_EXECD_NOFORK_S, strerror(errno));
+            snprintf(err_str, err_length, MSG_EXECD_NOFORK_S, ocs_strerror(errno));
          }
       }
 

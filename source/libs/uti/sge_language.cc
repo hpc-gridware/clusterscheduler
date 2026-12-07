@@ -51,6 +51,7 @@
 #include "uti/sge_mtutil.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include <cinttypes>
 
@@ -629,7 +630,7 @@ static void message_id_once_init() {
    int res = pthread_setspecific(message_id_key, (const void *) buf);
 
    if (0 != res) {
-      fprintf(stderr, "pthread_set_specific(%s) failed: %s\n", "log_buffer_getspecific", strerror(res));
+      fprintf(stderr, "pthread_set_specific(%s) failed: %s\n", "log_buffer_getspecific", ocs_strerror(res));
       ocs::TerminationManager::trigger_abort();
    }
 }

@@ -61,6 +61,7 @@
 #include "uti/config_file.h"
 #include "uti/sge_time.h"
 #include "uti/sge_uidgid.h"
+#include "uti/ocs_strerror.h"
 
 #include "setosjobid.h"
 
@@ -282,7 +283,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
          /* were not in a new session - create a new one */
          newpgrp = setsid();
          if (newpgrp < 0) {
-            shepherd_error(1, "setsid() failed, errno=%d, %s", errno, strerror(errno));
+            shepherd_error(1, "setsid() failed, errno=%d, %s", errno, ocs_strerror(errno));
          }
       }
    } else {
@@ -682,7 +683,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
       in = SGE_OPEN2(script_file, O_RDONLY);
       if (in == -1) {
          shepherd_error(1, "error: can't open %s script file \"%s\": %s",
-                        childname, script_file, strerror(errno));
+                        childname, script_file, ocs_strerror(errno));
       }
    } else {
       /*
@@ -709,7 +710,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
       /* -cwd or from pw->pw_dir */
       if (sge_chdir(cwd)) {
          shepherd_state = SSTATE_NO_CWD;
-         shepherd_error(1, "error: can't chdir to %s: %s", cwd, strerror(errno));
+         shepherd_error(1, "error: can't chdir to %s: %s", cwd, ocs_strerror(errno));
       }
    }
    /* open stdout - not for interactive jobs */
@@ -725,7 +726,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
          if (out==-1) {
             shepherd_state = SSTATE_OPEN_OUTPUT;
             shepherd_error(1, "error: can't open output file \"%s\": %s",
-                           stdout_path.c_str(), strerror(errno));
+                           stdout_path.c_str(), ocs_strerror(errno));
          }
 
          if (out!=1) {
@@ -746,7 +747,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
             if (err == -1) {
                shepherd_state = SSTATE_OPEN_OUTPUT;
                shepherd_error(1, "error: can't open output file \"%s\": %s",
-                              stderr_path.c_str(), strerror(errno));
+                              stderr_path.c_str(), ocs_strerror(errno));
             }
 
 #ifndef __INSURE__
@@ -981,7 +982,7 @@ int sge_set_environment(bool scrub_loader_vars) {
    setup_environment();
 
    if (!(fp = fopen(filename, "r"))) {
-      shepherd_error(1, "can't open environment file: %s", strerror(errno));
+      shepherd_error(1, "can't open environment file: %s", ocs_strerror(errno));
    }
 
    while (ocs_shepherd_read_env_line(fp, buf)) {
@@ -1012,7 +1013,7 @@ int sge_set_environment(bool scrub_loader_vars) {
    FCLOSE(fp);
    return 0;
 FCLOSE_ERROR:
-   snprintf(err_str, sizeof(err_str), MSG_FILE_ERRORCLOSEINGXY_SS, filename, strerror(errno));
+   snprintf(err_str, sizeof(err_str), MSG_FILE_ERRORCLOSEINGXY_SS, filename, ocs_strerror(errno));
    return 1;
 }
 
@@ -1528,7 +1529,7 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
          // execvp() failed
          {
             char failed_str[2048+128];
-            snprintf(failed_str, sizeof(failed_str), "%s failed: %s", err_str, strerror(errno));
+            snprintf(failed_str, sizeof(failed_str), "%s failed: %s", err_str, ocs_strerror(errno));
 
             if (strcmp(childname, "prolog") == 0) {
                shepherd_state = SSTATE_PROLOG_FAILED;
@@ -1583,7 +1584,7 @@ check_configured_method(const char *method, const char *name, char *err_str, siz
       ret = -1;
    } else {
       if (SGE_STAT(command, &statbuf) != 0) {
-         snprintf(err_str, err_str_size, "%s \"%s\" can't be read: %s (%d)", name, command, strerror(errno), errno);
+         snprintf(err_str, err_str_size, "%s \"%s\" can't be read: %s (%d)", name, command, ocs_strerror(errno), errno);
          ret = -1;
       } else {
          if (getuid() == statbuf.st_uid) {
@@ -1656,7 +1657,7 @@ build_path(int type) {
       /* An error occurred */
       if (errno != ENOENT) {
          char *t;
-         snprintf(err_str, sizeof(err_str), "can't stat() \"%s\" as %s: %s", base, name, strerror(errno));
+         snprintf(err_str, sizeof(err_str), "can't stat() \"%s\" as %s: %s", base, name, ocs_strerror(errno));
          snprintf(err_str + strlen(err_str), sizeof(err_str) - strlen(err_str), " KRB5CCNAME=%s uid=" uid_t_fmt " gid=" uid_t_fmt " ",
                  (t=getenv("KRB5CCNAME"))?t:"none", getuid(), getgid());
          {

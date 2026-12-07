@@ -47,6 +47,7 @@
 #include "uti/sge_profiling.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/sge_conf.h"
@@ -139,14 +140,14 @@ execd_setup_reap_wakeup(cl_com_handle_t *handle) {
    DENTER(TOP_LAYER);
    int fds[2];
    if (pipe(fds) != 0) {
-      WARNING(MSG_EXECD_REAPWAKEUP_S, strerror(errno));
+      WARNING(MSG_EXECD_REAPWAKEUP_S, ocs_strerror(errno));
       DRETURN_VOID;
    }
    for (int fd : fds) {
       int flags = fcntl(fd, F_GETFL);
       if (flags == -1 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1 ||
           fcntl(fd, F_SETFD, FD_CLOEXEC) == -1) {
-         WARNING(MSG_EXECD_REAPWAKEUP_S, strerror(errno));
+         WARNING(MSG_EXECD_REAPWAKEUP_S, ocs_strerror(errno));
          close(fds[0]);
          close(fds[1]);
          DRETURN_VOID;

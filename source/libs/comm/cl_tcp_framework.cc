@@ -70,6 +70,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_os.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 /** @brief What the TCP framework hangs off a connection
  *
@@ -394,7 +395,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
                shutdown(private_com->sockfd, 2);
                close(private_com->sockfd);
                private_com->sockfd = -1;
-               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_CONNECT_ERROR, strerror(my_error));
+               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_CONNECT_ERROR, ocs_strerror(my_error));
                return CL_RETVAL_CONNECT_ERROR;
             }
             case EADDRNOTAVAIL: {
@@ -403,7 +404,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
                shutdown(private_com->sockfd, 2);
                close(private_com->sockfd);
                private_com->sockfd = -1;
-               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_CONNECT_ERROR, strerror(my_error));
+               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_CONNECT_ERROR, ocs_strerror(my_error));
                return CL_RETVAL_CONNECT_ERROR;
             }
             case EINPROGRESS:
@@ -417,7 +418,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
                shutdown(private_com->sockfd, 2);
                close(private_com->sockfd);
                private_com->sockfd = -1;
-               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_CONNECT_ERROR, strerror(my_error));
+               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_CONNECT_ERROR, ocs_strerror(my_error));
                return CL_RETVAL_CONNECT_ERROR;
             }
          }
@@ -448,7 +449,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
             shutdown(private_com->sockfd, 2);
             close(private_com->sockfd);
             private_com->sockfd = -1;
-            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_CONNECT_ERROR, strerror(socket_error));
+            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_CONNECT_ERROR, ocs_strerror(socket_error));
             return CL_RETVAL_CONNECT_ERROR;
          }
 
@@ -2025,7 +2026,7 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                break;
             }
 
-            CL_LOG_STR(CL_LOG_ERROR, "select error", strerror(my_errno));
+            CL_LOG_STR(CL_LOG_ERROR, "select error", ocs_strerror(my_errno));
             retval = CL_RETVAL_SELECT_ERROR;
 
             /*
@@ -2065,8 +2066,9 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                      const int reported_error = (get_sock_opt_error != 0) ? errno : socket_error;
                      connection->connection_state = CL_CLOSING;
                      connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
-                     CL_LOG_STR(CL_LOG_ERROR, "select() or poll() - socket error is: ", strerror(reported_error));
-                     cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR, strerror(reported_error));
+                     CL_LOG_STR(CL_LOG_ERROR, "select() or poll() - socket error is: ", ocs_strerror(reported_error));
+                     cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR,
+                                                       ocs_strerror(reported_error));
 
                      if (connection->remote != nullptr &&
                          connection->remote->comp_host != nullptr &&
@@ -2159,8 +2161,9 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                         const int reported_error = (get_sock_opt_error != 0) ? errno : socket_error;
                         connection->connection_state = CL_CLOSING;
                         connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
-                        CL_LOG_STR(CL_LOG_ERROR, "socket error: ", strerror(reported_error));
-                        cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR, strerror(reported_error));
+                        CL_LOG_STR(CL_LOG_ERROR, "socket error: ", ocs_strerror(reported_error));
+                        cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR,
+                                                          ocs_strerror(reported_error));
                         if (connection->remote != nullptr &&
                             connection->remote->comp_host != nullptr &&
                             connection->remote->comp_name != nullptr) {

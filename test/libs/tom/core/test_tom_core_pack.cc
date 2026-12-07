@@ -77,6 +77,7 @@
 #include "uti/sge_stdio.h"
 #include "uti/sge_string.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "msg_common.h"
 
@@ -573,7 +574,7 @@ int main(int argc, char *argv[]) {
             copy.reset();
          }
          if (fclose(fd) != 0) {
-            fprintf(stderr, MSG_FILE_ERRORCLOSEINGXY_SS, filename, strerror(errno));
+            fprintf(stderr, MSG_FILE_ERRORCLOSEINGXY_SS, filename, ocs_strerror(errno));
          }
       }
       unlink(filename);

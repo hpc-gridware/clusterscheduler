@@ -25,6 +25,7 @@
 #include <string>
 
 #include "ocs_Systemd.h"
+#include "uti/ocs_strerror.h"
 
 namespace ocs::uti {
    /** @brief Whether systemd would accept a device for the DeviceAllow of a unit
@@ -683,7 +684,7 @@ namespace ocs::uti {
             error_class = ErrorClass::transport;
             if (!quiet) {
                ERROR(MSG_SYSTEMD_CONNECTION_LOST_SISI, sge_dstring_get_string(error_dstr), r,
-                     strerror(-r), bus != nullptr ? sd_bus_is_open_func(bus) : -1);
+                     ocs_strerror(-r), bus != nullptr ? sd_bus_is_open_func(bus) : -1);
             }
             break;
          case ETIMEDOUT:
@@ -815,7 +816,7 @@ namespace ocs::uti {
 
       int r = sd_bus_open_system_func(&bus);
       if (r < 0) {
-         sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CONNECT_IS, r, strerror(-r));
+         sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CONNECT_IS, r, ocs_strerror(-r));
          ret = false;
       } else {
          // remember the file descriptor and the socket it points to, see bus_fd_is_ours()
@@ -1366,7 +1367,7 @@ namespace ocs::uti {
                  "org.freedesktop.systemd1.Manager",  // interface name
                  "StartTransientUnit");       // method name
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CREATE_MESSAGE_CALL_SIS, "StartTransientUnit", r, strerror(-r));
+            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CREATE_MESSAGE_CALL_SIS, "StartTransientUnit", r, ocs_strerror(-r));
             ret = false;
          }
       }
@@ -1374,7 +1375,7 @@ namespace ocs::uti {
       if (ret) {
          r = sd_bus_message_append_func(m, "ss", scope.c_str(), "fail");
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_TO_MESSAGE_SSIS, "name and mode", "StartTransientUnit", r, strerror(-r));
+            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_TO_MESSAGE_SSIS, "name and mode", "StartTransientUnit", r, ocs_strerror(-r));
             ret = false;
          }
       }
@@ -1383,7 +1384,7 @@ namespace ocs::uti {
       if (ret) {
          r = sd_bus_message_open_container_func(m, SD_BUS_TYPE_ARRAY, "(sv)");
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "properties", "StartTransientUnit", r, strerror(-r));
+            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "properties", "StartTransientUnit", r, ocs_strerror(-r));
             ret = false;
          }
       }
@@ -1391,21 +1392,21 @@ namespace ocs::uti {
       if (ret) {
          r = sd_bus_message_append_func(m, "(sv)", "Delegate", "b", 1);
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "Delegate", "StartTransientUnit", r, strerror(-r));
+            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "Delegate", "StartTransientUnit", r, ocs_strerror(-r));
             ret = false;
          }
       }
       if (ret) {
          r = sd_bus_message_append_func(m, "(sv)", "Slice", "s", slice.c_str());
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "Slice", "StartTransientUnit", r, strerror(-r));
+            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "Slice", "StartTransientUnit", r, ocs_strerror(-r));
             ret = false;
          }
       }
       if (ret) {
          r = sd_bus_message_append_func(m, "(sv)", "PIDs", "au", 1, pid);
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "PIDs", "StartTransientUnit", r, strerror(-r));
+            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "PIDs", "StartTransientUnit", r, ocs_strerror(-r));
             ret = false;
          }
       }
@@ -1418,13 +1419,13 @@ namespace ocs::uti {
                // open the struct (sv)
                r = sd_bus_message_open_container_func(m, SD_BUS_TYPE_STRUCT, "sv");
                if (r < 0) {
-                  sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "one property struct", "StartTransientUnit", r, strerror(-r));
+                  sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "one property struct", "StartTransientUnit", r, ocs_strerror(-r));
                   ret = false;
                }
                if (ret) {
                   r = sd_bus_message_append_func(m, "s", key.c_str());
                   if (r < 0) {
-                     sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "one property key", "StartTransientUnit", r, strerror(-r));
+                     sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "one property key", "StartTransientUnit", r, ocs_strerror(-r));
                      ret = false;
                   }
                }
@@ -1450,7 +1451,7 @@ namespace ocs::uti {
                         break;
                   }
                   if (r < 0) {
-                     sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "one property variant", "StartTransientUnit", r, strerror(-r));
+                     sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "one property variant", "StartTransientUnit", r, ocs_strerror(-r));
                      ret = false;
                   }
                }
@@ -1498,7 +1499,7 @@ namespace ocs::uti {
                         break;
                   }
                   if (r < 0) {
-                     sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, key.c_str(), "StartTransientUnit", r, strerror(-r));
+                     sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, key.c_str(), "StartTransientUnit", r, ocs_strerror(-r));
                      ret = false;
                   }
                }
@@ -1506,14 +1507,14 @@ namespace ocs::uti {
                if (ret) {
                   r = sd_bus_message_close_container_func(m);
                   if (r < 0) {
-                     sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "one property variant", "StartTransientUnit", r, strerror(-r));
+                     sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "one property variant", "StartTransientUnit", r, ocs_strerror(-r));
                      ret = false;
                   }
                }
                if (ret) {
                   r = sd_bus_message_close_container_func(m);
                   if (r < 0) {
-                     sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "one property struct", "StartTransientUnit", r, strerror(-r));
+                     sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "one property struct", "StartTransientUnit", r, ocs_strerror(-r));
                      ret = false;
                   }
                }
@@ -1524,21 +1525,21 @@ namespace ocs::uti {
       if (ret) {
          r = sd_bus_message_close_container_func(m);
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "properties", "StartTransientUnit", r, strerror(-r));
+            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "properties", "StartTransientUnit", r, ocs_strerror(-r));
             ret = false;
          }
       }
       if (ret) {
          r = sd_bus_message_open_container_func(m, SD_BUS_TYPE_ARRAY, "(sa(sv))");
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "aux", "StartTransientUnit", r, strerror(-r));
+            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "aux", "StartTransientUnit", r, ocs_strerror(-r));
             ret = false;
          }
       }
       if (ret) {
          r = sd_bus_message_close_container_func(m);
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "aux", "StartTransientUnit", r, strerror(-r));
+            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "aux", "StartTransientUnit", r, ocs_strerror(-r));
             ret = false;
          }
       }
@@ -1571,7 +1572,7 @@ namespace ocs::uti {
             const char *job = nullptr;
             r = sd_bus_message_read_func(reply, "o", &job);
             if (r < 0) {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_READ_RESULT_SISS, "StartTransientUnit", r, strerror(-r));
+               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_READ_RESULT_SISS, "StartTransientUnit", r, ocs_strerror(-r));
                ret = false;
             } else {
                if (job == nullptr) {
@@ -1617,7 +1618,7 @@ namespace ocs::uti {
       // @todo should also work but doesn't
       // int r = sd_bus_match_signal_func(bus, &slot, nullptr, nullptr, "JobRemoved", nullptr, nullptr);
       if (r < 0) {
-         sge_dstring_sprintf(error_dstr, SFN ": adding match func " SFQ " failed: error %d: " SFN, __func__, match_rule.c_str(), r, strerror(-r));
+         sge_dstring_sprintf(error_dstr, SFN ": adding match func " SFQ " failed: error %d: " SFN, __func__, match_rule.c_str(), r, ocs_strerror(-r));
       }
 
       DRETURN(slot);
@@ -1677,7 +1678,7 @@ namespace ocs::uti {
          if (r < 0) {
             if (-r != EINTR) {
                // We ignore EINTR, as we might get it, e.g., when sge_execd gets a SIGCHILD from an exiting sge_shepherd.
-               sge_dstring_sprintf(error_dstr, SFN ": processing bus failed: error %d: " SFN, __func__, r, strerror(-r));
+               sge_dstring_sprintf(error_dstr, SFN ": processing bus failed: error %d: " SFN, __func__, r, ocs_strerror(-r));
                classify_error(r, error_dstr);
                ret = false;
             }
@@ -1690,7 +1691,7 @@ namespace ocs::uti {
                r = sd_bus_wait_func(bus, 100000);
                DPRINTF("sd_bus_wait_func(bus, nullptr) returned %d", r);
                if (r < 0) {
-                  sge_dstring_sprintf(error_dstr, SFN ": waiting for bus failed: error %d: " SFN, __func__, r, strerror(-r));
+                  sge_dstring_sprintf(error_dstr, SFN ": waiting for bus failed: error %d: " SFN, __func__, r, ocs_strerror(-r));
                   classify_error(r, error_dstr);
                   ret = false;
                }
@@ -1712,7 +1713,7 @@ namespace ocs::uti {
                r = sd_bus_message_read_func(m, "uos", nullptr, &completed_job_path, nullptr);
                DPRINTF("sd_bus_message_read_func(m, \"uos\", &completed_job_path) returned %d", r);
                if (r < 0) {
-                  sge_dstring_sprintf(error_dstr, SFN ": reading job path failed: error %d: " SFN, __func__, r, strerror(-r));
+                  sge_dstring_sprintf(error_dstr, SFN ": reading job path failed: error %d: " SFN, __func__, r, ocs_strerror(-r));
                   ret = false;
                } else {
                   DPRINTF("completed_job_path = %s", completed_job_path);
@@ -1770,7 +1771,7 @@ namespace ocs::uti {
          encoded_path.reset(raw_path);
          path = encoded_path.get();
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_ENCODE_PATH_SIS, unit.c_str(), r, strerror(-r));
+            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_ENCODE_PATH_SIS, unit.c_str(), r, ocs_strerror(-r));
             ret = false;
          }
       }
@@ -1808,7 +1809,7 @@ namespace ocs::uti {
             char *result = nullptr;
             r = sd_bus_message_read_func(m, "s", &result);
             if (r < 0) {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_READ_PROPERTY_RESULT_SIS, property.c_str(), r, strerror(-r));
+               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_READ_PROPERTY_RESULT_SIS, property.c_str(), r, ocs_strerror(-r));
                value.clear();
                ret = false;
             } else {
@@ -1858,7 +1859,7 @@ namespace ocs::uti {
       int r = sd_bus_path_encode_func("/org/freedesktop/systemd1/unit", unit.c_str(), &raw_path);
       const ocs::uti::c_ptr<char> path{raw_path};
       if (r < 0) {
-         sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_ENCODE_PATH_SIS, unit.c_str(), r, strerror(-r));
+         sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_ENCODE_PATH_SIS, unit.c_str(), r, ocs_strerror(-r));
          ret = false;
       }
 
@@ -1895,7 +1896,7 @@ namespace ocs::uti {
             uint64_t result{};
             r = sd_bus_message_read_func(m, "t", &result);
             if (r < 0) {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_READ_PROPERTY_RESULT_SIS, property.c_str(), r, strerror(-r));
+               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_READ_PROPERTY_RESULT_SIS, property.c_str(), r, ocs_strerror(-r));
                value = 0;
                ret = false;
             } else {

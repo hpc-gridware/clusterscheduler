@@ -55,6 +55,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/ocs_PriorityData.h"
 #include "sgeobj/ocs_DataStore.h"
@@ -375,7 +376,7 @@ static int handle_job(ocs::tom::ElementPtr<ocs::tom::JB> &owned_job, const ocs::
                if (fd < 0) {
                   sge_dstring_sprintf(&err_str, MSG_ERRORWRITINGFILE_SS,
                                       jelem.get<JB_exec_file>(),
-                                      strerror(errno));
+                                      ocs_strerror(errno));
                   goto Error;
                }
 
@@ -385,7 +386,7 @@ static int handle_job(ocs::tom::ElementPtr<ocs::tom::JB> &owned_job, const ocs::
                   sge_dstring_sprintf(&err_str, MSG_EXECD_NOWRITESCRIPT_SIUS,
                                       jelem.get<JB_exec_file>(), nwritten,
                                       jelem.get<JB_script_size>(),
-                                      strerror(errno));
+                                      ocs_strerror(errno));
                   close(fd);
                   goto Error;
                }

@@ -73,6 +73,7 @@
 #include "uti/config_file.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_os.h"
+#include "uti/ocs_strerror.h"
 #include "sgeobj/sge_conf.h"
 
 static void pushlimit(int, struct RLIMIT_STRUCT_TAG *, bool trace_rlimit);
@@ -652,7 +653,7 @@ static void pushlimit(int resource, struct RLIMIT_STRUCT_TAG *rlp,
       if (ret) {
          /* exit or not exit ? */
          snprintf(trace_str, sizeof(trace_str), "setrlimit(%s, {" limit_fmt ", " limit_fmt "}) failed: %s",
-                  limit_str, FORMAT_LIMIT(rlp->rlim_cur), FORMAT_LIMIT(rlp->rlim_max), strerror(errno));
+                  limit_str, FORMAT_LIMIT(rlp->rlim_cur), FORMAT_LIMIT(rlp->rlim_max), ocs_strerror(errno));
                   shepherd_trace(trace_str);
       } else {
          getrlimit(resource,&dlp);

@@ -40,6 +40,7 @@
 #include <pthread.h>
 #include "uti/ocs_TerminationManager.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 /**
  * @brief Fetch, and lazily create, the thread local data of a module
@@ -64,7 +65,7 @@
       init_func(_variable); \
       int _ret = pthread_setspecific(_key, (void*)_variable); \
       if (_ret != 0) { \
-         fprintf(stderr, "pthread_setspecific(%s) failed: %s\n", __func__, strerror(_ret)); \
+         fprintf(stderr, "pthread_setspecific(%s) failed: %s\n", __func__, ocs_strerror(_ret)); \
          ocs::TerminationManager::trigger_abort(); \
       } \
    } \

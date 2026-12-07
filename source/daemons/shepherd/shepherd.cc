@@ -77,6 +77,7 @@
 #include "uti/sge_time.h"
 #include "uti/sge_os.h"
 #include "uti/ocs_Systemd.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/ocs_Version.h"
 #include "sgeobj/sge_job.h"
@@ -285,7 +286,7 @@ static int handle_io_file(const char* file, const char* owner, bool rw) {
     * the euid to any other than current the user-id.
     */
    if (seteuid(SGE_SUPERUSER_UID) != 0) {
-      shepherd_trace("Cannot become root due to %s", strerror(errno));
+      shepherd_trace("Cannot become root due to %s", ocs_strerror(errno));
       return -1;
    }
 
@@ -293,13 +294,13 @@ static int handle_io_file(const char* file, const char* owner, bool rw) {
    old_egid = getegid();
    /* set effective group-id to the group-id of job-owner */
    if (setegid(jobuser_gid) != 0) {
-      shepherd_trace("Cannot change egid due to %s", strerror(errno));
+      shepherd_trace("Cannot change egid due to %s", ocs_strerror(errno));
       return -1;
    }
 
    /* set effective user-id to the user-id of job-owner */
    if (seteuid(jobuser_id) != 0) {
-      shepherd_trace("Cannot become %s due to %s", owner, strerror(errno));
+      shepherd_trace("Cannot become %s due to %s", owner, ocs_strerror(errno));
       return -1;
    }
 
@@ -307,7 +308,7 @@ static int handle_io_file(const char* file, const char* owner, bool rw) {
       /* create the given file with the credentials of the job-owner */
       fd = SGE_OPEN3(file, O_WRONLY | O_CREAT | O_APPEND, 0644);
       if (fd == -1) {
-         shepherd_trace("Cannot open %s due to %s", file, strerror(errno));
+         shepherd_trace("Cannot open %s due to %s", file, ocs_strerror(errno));
          return -1;
       }
    } else {
@@ -321,12 +322,12 @@ static int handle_io_file(const char* file, const char* owner, bool rw) {
 
    /* reset egid and euid to the stored values */
    if (seteuid(old_euid) != 0) {
-      shepherd_trace("Cannot reset euid due to %s", owner, strerror(errno));
+      shepherd_trace("Cannot reset euid due to %s", ocs_strerror(errno));
       SGE_CLOSE(fd);
       return -1;
    }
    if (setegid(old_egid) != 0) {
-      shepherd_trace("Cannot reset egid due to %s", owner, strerror(errno));
+      shepherd_trace("Cannot reset egid due to %s", ocs_strerror(errno));
       SGE_CLOSE(fd);
       return -1;
    }
@@ -352,7 +353,7 @@ static int wait_until_parent_has_registered_to_server(int fd_pipe_to_child[]) {
    shepherd_trace("child: trying to read from parent through the pipe_to_child[0] = %d", fd_pipe_to_child[0]);
    ret = read(fd_pipe_to_child[0], tmpbuf, 11);
    if (ret <= 0) {
-      shepherd_trace("child: error communicating with parent: %d, %s", errno, strerror(errno));
+      shepherd_trace("child: error communicating with parent: %d, %s", errno, ocs_strerror(errno));
       ret = -1;
    } else {
       /* close other side of our copy of the pipe */
@@ -362,7 +363,7 @@ static int wait_until_parent_has_registered_to_server(int fd_pipe_to_child[]) {
       shepherd_trace("child: parent sent us '%s'", tmpbuf);
       sscanf(tmpbuf, "noshell = %d", &g_noshell);
       if (g_noshell != 0 && g_noshell != 1) {
-         shepherd_trace("child: parent didn't register to server. %d, %s", errno, strerror(errno));
+         shepherd_trace("child: parent didn't register to server. %d, %s", errno, ocs_strerror(errno));
          ret = -1;
       }
    }
@@ -411,7 +412,7 @@ static int map_signal(int sig) {
    }
    return ret;
 FCLOSE_ERROR:
-   shepherd_trace(MSG_FILE_ERRORCLOSEINGXY_SS, "signal", strerror(errno));
+   shepherd_trace(MSG_FILE_ERRORCLOSEINGXY_SS, "signal", ocs_strerror(errno));
    return ret;
 }
 
@@ -780,7 +781,7 @@ int main(int argc, char **argv) {
 
    shepherd_state = SSTATE_BEFORE_PROLOG;
    if (getcwd(shepherd_job_dir, 2047) == nullptr) {
-      shepherd_error(1, "can't read cwd - getcwd failed: %s", strerror(errno));
+      shepherd_error(1, "can't read cwd - getcwd failed: %s", ocs_strerror(errno));
    }
 
    /* CS-2226: open the FIFO (created by execd in the
@@ -792,7 +793,7 @@ int main(int argc, char **argv) {
     * issue with holding this fd. */
    g_sr_fifo_fd = open("signal_pipe", O_RDWR | O_NONBLOCK | O_CLOEXEC);
    if (g_sr_fifo_fd < 0 && errno != ENOENT) {
-      shepherd_trace("open(signal_pipe) failed: %s", strerror(errno));
+      shepherd_trace("open(signal_pipe) failed: %s", ocs_strerror(errno));
    } else {
       shepherd_trace("opened signal_pipe successfully");
    }
@@ -825,7 +826,7 @@ int main(int argc, char **argv) {
              sge_switch2admin_user();
           }
       }
-      shepherd_error(1, "can't read configuration file: %s", strerror(errno));
+      shepherd_error(1, "can't read configuration file: %s", ocs_strerror(errno));
    }
 
    {
@@ -1152,7 +1153,7 @@ static int start_child(
          ret = pipe(fd_pipe_to_child);
          shepherd_trace("pipe to child uses fds %d and %d", fd_pipe_to_child[0], fd_pipe_to_child[1]);
          if (ret < 0) {
-            shepherd_error(1, "can't create pipe to child! %s (%d)", strerror(errno), errno);
+            shepherd_error(1, "can't create pipe to child! %s (%d)", ocs_strerror(errno), errno);
             return 1;
          }
 
@@ -2681,7 +2682,7 @@ int fd_std_err             /* fd of stderr. -1 if not set */
          fcntl(sr_pidfd, F_SETFD, FD_CLOEXEC);
          sr_use_fifo = true;
       } else {
-         shepherd_trace("pidfd_open failed (%s) - legacy signal path", strerror(errno));
+         shepherd_trace("pidfd_open failed (%s) - legacy signal path", ocs_strerror(errno));
          close(g_sr_fifo_fd);
          g_sr_fifo_fd = -1;
       }
@@ -2780,7 +2781,7 @@ int fd_std_err             /* fd of stderr. -1 if not set */
                      tmp_written = write(fdout, buffer, read_bytes);
                      if (tmp_written == -1) {
                         stop_job = 1;
-                        shepherd_trace("Could not write to %s. Error: %s", stdout_path.c_str(), strerror(errno));
+                        shepherd_trace("Could not write to %s. Error: %s", stdout_path.c_str(), ocs_strerror(errno));
                      }
                      written_bytes += tmp_written;
                   }
@@ -2788,7 +2789,7 @@ int fd_std_err             /* fd of stderr. -1 if not set */
                   /* if read was interrupted by a signal we do not have to abort */
                   if (errno != EINTR) {
                      stop_job = 1;
-                     shepherd_trace("Could not read from pty_master fd. Error: %s", strerror(errno));
+                     shepherd_trace("Could not read from pty_master fd. Error: %s", ocs_strerror(errno));
                   }
                }
             }
@@ -2806,7 +2807,7 @@ int fd_std_err             /* fd of stderr. -1 if not set */
                         tmp_written = write(fderr, buffer, read_bytes);
                         if (tmp_written == -1) {
                            stop_job = 1;
-                           shepherd_trace("Could not write to %s. Error: %s", stderr_path.c_str(), strerror(errno));
+                           shepherd_trace("Could not write to %s. Error: %s", stderr_path.c_str(), ocs_strerror(errno));
                         }
                         written_bytes += tmp_written;
                      }
@@ -2814,7 +2815,7 @@ int fd_std_err             /* fd of stderr. -1 if not set */
                      /* if read was interrupted by a signal we do not have to abort */
                      if (errno != EINTR) {
                         stop_job = 1;
-                        shepherd_trace("Could not read from std_err fd. Error: %s", strerror(errno));
+                        shepherd_trace("Could not read from std_err fd. Error: %s", ocs_strerror(errno));
                      }
                   }
                }
@@ -2835,7 +2836,7 @@ int fd_std_err             /* fd of stderr. -1 if not set */
                         /* if write was interrupted by a signal we do not have to abort */
                         if (errno != EINTR) {
                            stop_job = 1;
-                           shepherd_trace("Could not write to PTY. Error: %s", strerror(errno));
+                           shepherd_trace("Could not write to PTY. Error: %s", ocs_strerror(errno));
                         } else {
                            tmp_written = 0;
                         }
@@ -2846,7 +2847,7 @@ int fd_std_err             /* fd of stderr. -1 if not set */
                   /* if read was interrupted by a signal we do not have to abort */
                   if (errno != EINTR) {
                      stop_job = 1;
-                     shepherd_trace("Could not read from %s. Error: %s", stdin_path, strerror(errno));
+                     shepherd_trace("Could not read from %s. Error: %s", stdin_path, ocs_strerror(errno));
                   }
                } else if (read_bytes == 0) {
                   shepherd_trace("Reached end of %s", stdin_path);
@@ -2882,7 +2883,7 @@ int fd_std_err             /* fd of stderr. -1 if not set */
             if (errno != EINTR) {
                /* On all other errors we have to exit. */
                stop_job = 1;
-               shepherd_trace("Could not poll pty fds. Error: %s", strerror(errno));
+               shepherd_trace("Could not poll pty fds. Error: %s", ocs_strerror(errno));
             }
          }
 
@@ -3356,7 +3357,7 @@ static int notify_tasker(uint32_t exit_status) {
    std::string pvm_tasker_pid, sig_info_file, pvm_task_id;
 
    if (!(fp = fopen(filename, "r"))) {
-      shepherd_error(1, "can't open environment file: %s", strerror(errno));
+      shepherd_error(1, "can't open environment file: %s", ocs_strerror(errno));
       return 1;
    }
 
@@ -3441,7 +3442,7 @@ static int notify_tasker(uint32_t exit_status) {
 
    return 0;
 FCLOSE_ERROR:
-   shepherd_error(1, MSG_FILE_ERRORCLOSEINGXY_SS, filename, strerror(errno));
+   shepherd_error(1, MSG_FILE_ERRORCLOSEINGXY_SS, filename, ocs_strerror(errno));
    return 1;
 }
 

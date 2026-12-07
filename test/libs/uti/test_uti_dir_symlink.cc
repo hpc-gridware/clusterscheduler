@@ -55,6 +55,7 @@
 #include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 static int s_fail = 0;
 
@@ -105,7 +106,7 @@ static bool is_symlink(const std::string &path) {
  */
 static bool make_dir(const std::string &path) {
    if (mkdir(path.c_str(), 0755) != 0) {
-      printf("setup: mkdir(%s) failed: %s\n", path.c_str(), strerror(errno));
+      printf("setup: mkdir(%s) failed: %s\n", path.c_str(), ocs_strerror(errno));
       return false;
    }
    return true;
@@ -119,7 +120,7 @@ static bool make_dir(const std::string &path) {
 static bool make_file(const std::string &path) {
    FILE *fp = fopen(path.c_str(), "w");
    if (fp == nullptr) {
-      printf("setup: fopen(%s) failed: %s\n", path.c_str(), strerror(errno));
+      printf("setup: fopen(%s) failed: %s\n", path.c_str(), ocs_strerror(errno));
       return false;
    }
    fputs("keep me\n", fp);
@@ -135,7 +136,7 @@ static bool make_file(const std::string &path) {
  */
 static bool make_link(const std::string &target, const std::string &path) {
    if (symlink(target.c_str(), path.c_str()) != 0) {
-      printf("setup: symlink(%s, %s) failed: %s\n", target.c_str(), path.c_str(), strerror(errno));
+      printf("setup: symlink(%s, %s) failed: %s\n", target.c_str(), path.c_str(), ocs_strerror(errno));
       return false;
    }
    return true;
@@ -240,19 +241,19 @@ static bool get_stat(const std::string &path, struct stat &st) {
 static bool make_deep_tree(const std::string &top, const int depth) {
    int fd = open(top.c_str(), O_RDONLY | O_DIRECTORY);
    if (fd < 0) {
-      printf("setup: open(%s) failed: %s\n", top.c_str(), strerror(errno));
+      printf("setup: open(%s) failed: %s\n", top.c_str(), ocs_strerror(errno));
       return false;
    }
    for (int i = 0; i < depth; i++) {
       if (mkdirat(fd, "dd", 0755) != 0) {
-         printf("setup: mkdirat() at level %d failed: %s\n", i, strerror(errno));
+         printf("setup: mkdirat() at level %d failed: %s\n", i, ocs_strerror(errno));
          close(fd);
          return false;
       }
       const int sub = openat(fd, "dd", O_RDONLY | O_DIRECTORY);
       close(fd);
       if (sub < 0) {
-         printf("setup: openat() at level %d failed: %s\n", i, strerror(errno));
+         printf("setup: openat() at level %d failed: %s\n", i, ocs_strerror(errno));
          return false;
       }
       fd = sub;
@@ -620,7 +621,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    const char *tmp = getenv("TMPDIR");
    std::string templ = std::string(tmp != nullptr && *tmp != '\0' ? tmp : "/tmp") + "/test_uti_dir_symlink.XXXXXX";
    if (mkdtemp(templ.data()) == nullptr) {
-      printf("FAIL  mkdtemp(%s) failed: %s\n", templ.c_str(), strerror(errno));
+      printf("FAIL  mkdtemp(%s) failed: %s\n", templ.c_str(), ocs_strerror(errno));
       DRETURN(1);
    }
    const std::string base = templ;

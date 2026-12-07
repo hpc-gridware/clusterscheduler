@@ -49,6 +49,7 @@
 #include "uti/sge_arch.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "comm/cl_commlib.h"
 
@@ -135,7 +136,7 @@ int main(int argc,char *argv[]) {
   if (retval != CL_RETVAL_OK) {
      // cl_com_get_h_error_string() returns strdup'd memory or nullptr
      const ocs::uti::c_ptr<char> h_err_text{cl_com_get_h_error_string(system_error)};
-     const char *err_text = h_err_text != nullptr ? h_err_text.get() : strerror(system_error);
+     const char *err_text = h_err_text != nullptr ? h_err_text.get() : ocs_strerror(system_error);
      fprintf(stderr,"error resolving local host: %s (%s)\n",cl_get_error_text(retval), err_text);
      cl_com_cleanup_commlib();
      exit(1);

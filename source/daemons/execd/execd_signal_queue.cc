@@ -47,6 +47,7 @@
 #include "uti/sge_time.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #if defined(DARWIN)
 #  include "uti/sge_uidgid.h"
@@ -614,7 +615,7 @@ CheckShepherdStillRunning:
          sge_dstring_free(&path);
          DRETURN(0);
       } else {
-         WARNING(MSG_JOB_DELIVERSIGNAL_ISSIS, sig, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), sge_sig2str(sge_signal), pid, strerror(errno)); sge_dstring_free(&path);
+         WARNING(MSG_JOB_DELIVERSIGNAL_ISSIS, sig, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), sge_sig2str(sge_signal), pid, ocs_strerror(errno)); sge_dstring_free(&path);
          DRETURN(-2);
       }
    }

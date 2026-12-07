@@ -53,6 +53,7 @@
 #include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/sge_daemonize.h"
 
@@ -226,7 +227,7 @@ int main(int argc, char *argv[]) {
             usage(1);
          if ((in = open(argv[1], O_RDONLY, 0644))<0) {
             fprintf(stderr, "cannot read from \"%s\": %s\n", 
-               argv[1], strerror(errno));
+               argv[1], ocs_strerror(errno));
          }
          argc--;
          argv++;
@@ -240,7 +241,7 @@ int main(int argc, char *argv[]) {
             usage(1);
          if ((out = open(argv[1], O_CREAT|O_APPEND|O_WRONLY, 0644))<0) {
             fprintf(stderr, "cannot write to \"%s\": %s\n", 
-               argv[1], strerror(errno));
+               argv[1], ocs_strerror(errno));
          }
          argc--;
          argv++;

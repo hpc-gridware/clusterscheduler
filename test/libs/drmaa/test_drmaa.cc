@@ -69,6 +69,7 @@
 #include "msg_common.h"
 
 #include <uti/sge_log.h>
+#include "uti/ocs_strerror.h"
 
 #define JOB_CHUNK 8   ///< how many jobs a test case submits at a time
 #define NTHREADS 3    ///< how many application threads the multi-threaded cases run
@@ -2215,7 +2216,7 @@ static int test(int *argc, char **argv[], int parse_args) {
          }
 
          if (!(fp = fopen(input_path, "w"))) {
-            fprintf(stderr, "fopen(w) failed: %s\n", strerror(errno));
+            fprintf(stderr, "fopen(w) failed: %s\n", ocs_strerror(errno));
             return 1;
          }
          fprintf(fp, "%s\n", mirror_text);
@@ -2243,7 +2244,7 @@ static int test(int *argc, char **argv[], int parse_args) {
          }
 
          if (!(fp=fopen(output_path, "r"))) {
-            fprintf(stderr, "fopen(%s) failed: %s\n", output_path, strerror(errno));
+            fprintf(stderr, "fopen(%s) failed: %s\n", output_path, ocs_strerror(errno));
             return 1;
          }
          if (fscanf(fp, "%s", buffer) != 1) {
@@ -3147,7 +3148,7 @@ static int test(int *argc, char **argv[], int parse_args) {
             
             strcpy (abs_path, "/tmp/");
             if (!(fp = fopen (strcat (abs_path, input_path), "w"))) {
-               fprintf(stderr, "fopen(%s, w) failed: %s\n", abs_path, strerror(errno));
+               fprintf(stderr, "fopen(%s, w) failed: %s\n", abs_path, ocs_strerror(errno));
                failed_test = 1;
                continue;
             }
@@ -3158,7 +3159,7 @@ static int test(int *argc, char **argv[], int parse_args) {
             printf ("Clearing output file\n");
             strcpy (abs_path, "/tmp/");
             if ((unlink (strcat (abs_path, output_path)) == -1) && (errno != ENOENT)) {
-               fprintf(stderr, "unlink(%s) failed: %s\n", abs_path, strerror(errno));
+               fprintf(stderr, "unlink(%s) failed: %s\n", abs_path, ocs_strerror(errno));
                failed_test = 1;
                continue;
             }
@@ -3211,7 +3212,7 @@ static int test(int *argc, char **argv[], int parse_args) {
 
             strcpy (abs_path, "/tmp/");
             if (!(fp=fopen(strcat (abs_path, output_path), "r"))) {
-               fprintf(stderr, "fopen(%s) failed: %s\n", abs_path, strerror(errno));
+               fprintf(stderr, "fopen(%s) failed: %s\n", abs_path, ocs_strerror(errno));
                failed_test = 1;
                continue;
             }
@@ -3248,7 +3249,7 @@ static int test(int *argc, char **argv[], int parse_args) {
             
             strcpy (abs_path, "/tmp/");
             if ((unlink (strcat (abs_path, error_path)) == -1) && (errno != ENOENT)) {
-               fprintf(stderr, "unlink(%s) failed: %s\n", abs_path, strerror(errno));
+               fprintf(stderr, "unlink(%s) failed: %s\n", abs_path, ocs_strerror(errno));
                failed_test = 1;
                continue;
             }
@@ -3300,7 +3301,7 @@ static int test(int *argc, char **argv[], int parse_args) {
 
             strcpy (abs_path, "/tmp/");
             if (!(fp=fopen(strcat (abs_path, error_path), "r"))) {
-               fprintf(stderr, "fopen(%s) failed: %s\n", abs_path, strerror(errno));
+               fprintf(stderr, "fopen(%s) failed: %s\n", abs_path, ocs_strerror(errno));
                failed_test = 1;
                continue;
             }
@@ -3338,7 +3339,7 @@ static int test(int *argc, char **argv[], int parse_args) {
             printf ("Clearing output file\n");
             strcpy (abs_path, "/tmp/");
             if ((unlink (strcat (abs_path, output_path)) == -1) && (errno != ENOENT)) {
-               fprintf(stderr, "unlink(%s) failed: %s\n", abs_path, strerror(errno));
+               fprintf(stderr, "unlink(%s) failed: %s\n", abs_path, ocs_strerror(errno));
                failed_test = 1;
                continue;
             }
@@ -3346,7 +3347,7 @@ static int test(int *argc, char **argv[], int parse_args) {
             printf ("Clearing tar file\n");
             strcpy (abs_path, "/tmp/");
             if ((unlink (strcat (abs_path, tar_path)) == -1) && (errno != ENOENT)) {
-               fprintf(stderr, "unlink(%s) failed: %s\n", abs_path, strerror(errno));
+               fprintf(stderr, "unlink(%s) failed: %s\n", abs_path, ocs_strerror(errno));
                failed_test = 1;
                continue;
             }
@@ -3457,7 +3458,7 @@ static int test(int *argc, char **argv[], int parse_args) {
 
             strcpy (abs_path, "/tmp/");
             if (!(fp=fopen(strcat (abs_path, output_path), "r"))) {
-               fprintf(stderr, "fopen(%s) failed: %s\n", abs_path, strerror(errno));
+               fprintf(stderr, "fopen(%s) failed: %s\n", abs_path, ocs_strerror(errno));
                failed_test = 1;
                continue;
             }
@@ -4059,7 +4060,7 @@ static int test(int *argc, char **argv[], int parse_args) {
             printf ("Clearing output file\n");
             strcpy (abs_path, "/tmp/");
             if ((unlink (strcat (abs_path, output_path)) == -1) && (errno != ENOENT)) {
-               fprintf(stderr, "unlink(%s) failed: %s\n", abs_path, strerror(errno));
+               fprintf(stderr, "unlink(%s) failed: %s\n", abs_path, ocs_strerror(errno));
                failed_test = 1;
                continue;
             }
@@ -4118,7 +4119,7 @@ static int test(int *argc, char **argv[], int parse_args) {
 
             strcpy (abs_path, "/tmp/");
             if (!(fp=fopen(strcat (abs_path, output_path), "r"))) {
-               fprintf(stderr, "fopen(%s) failed: %s\n", abs_path, strerror(errno));
+               fprintf(stderr, "fopen(%s) failed: %s\n", abs_path, ocs_strerror(errno));
                failed_test = 1;
                continue;
             }
@@ -5083,7 +5084,7 @@ static int test(int *argc, char **argv[], int parse_args) {
 
    return 0;
 FCLOSE_ERROR:
-   fprintf(stderr, MSG_FILE_ERRORCLOSEINGXY_SS, input_path, strerror(errno));
+   fprintf(stderr, MSG_FILE_ERRORCLOSEINGXY_SS, input_path, ocs_strerror(errno));
    return 1;
 }
 

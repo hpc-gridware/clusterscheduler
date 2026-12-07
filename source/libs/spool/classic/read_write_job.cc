@@ -51,6 +51,7 @@
 #include "uti/sge_spool.h"
 #include "uti/sge_time.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 #include "tom/ocs_Types.h"
 
@@ -808,7 +809,7 @@ static int job_remove_script_file(uint32_t job_id) {
    sge_get_file_path(script_file, sizeof(script_file), JOB_SCRIPT_FILE, FORMAT_DEFAULT, SPOOL_DEFAULT, job_id, 0, nullptr);
    if (sge_unlink(nullptr, script_file)) {
       if (errno!=ENOENT) {
-         ERROR(MSG_CONFIG_FAILEDREMOVINGSCRIPT_SS, strerror(errno), script_file);
+         ERROR(MSG_CONFIG_FAILEDREMOVINGSCRIPT_SS, ocs_strerror(errno), script_file);
          DTRACE;
          ret = 1;
       }

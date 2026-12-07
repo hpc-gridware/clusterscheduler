@@ -72,6 +72,7 @@
 #include "uti/sge_unistd.h"
 #include "uti/sge_signal.h"
 #include "uti/config_file.h"
+#include "uti/ocs_strerror.h"
 
 
 #include "sge_ijs_comm.h"
@@ -478,11 +479,11 @@ static bool setup_x11_forwarding(const char *cookie_hex) {
    // from one job would reach the other's X server.
    int lock_fd = open("/tmp/.X11-unix-shepherd.lock", O_CREAT | O_RDWR, 0666);
    if (lock_fd < 0) {
-      shepherd_trace("setup_x11_forwarding: cannot open lock file: %s", strerror(errno));
+      shepherd_trace("setup_x11_forwarding: cannot open lock file: %s", ocs_strerror(errno));
       return false;
    }
    if (flock(lock_fd, LOCK_EX) != 0) {
-      shepherd_trace("setup_x11_forwarding: cannot acquire X11 setup lock: %s", strerror(errno));
+      shepherd_trace("setup_x11_forwarding: cannot acquire X11 setup lock: %s", ocs_strerror(errno));
       close(lock_fd);
       return false;
    }
@@ -590,7 +591,7 @@ static bool setup_x11_forwarding(const char *cookie_hex) {
       int xauth_lock_fd = open(xauth_lock_path, O_CREAT | O_RDWR, 0600);
       if (xauth_lock_fd >= 0 && flock(xauth_lock_fd, LOCK_EX) != 0) {
          shepherd_trace("setup_x11_forwarding: cannot acquire lock %s: %s",
-                        xauth_lock_path, strerror(errno));
+                        xauth_lock_path, ocs_strerror(errno));
          close(xauth_lock_fd);
          xauth_lock_fd = -1;
       }
@@ -622,7 +623,7 @@ static bool setup_x11_forwarding(const char *cookie_hex) {
                         xauth_path, g_x11_display_num);
       } else {
          shepherd_trace("setup_x11_forwarding: cannot open %s for writing: %s",
-                        xauth_path, strerror(errno));
+                        xauth_path, ocs_strerror(errno));
       }
       if (xauth_lock_fd >= 0) {
          flock(xauth_lock_fd, LOCK_UN);
@@ -673,7 +674,7 @@ static bool setup_x11_forwarding(const char *cookie_hex) {
 static void restore_euid_after_xauth(uid_t prev_euid) {
    if (seteuid(prev_euid) != 0) {
       shepherd_trace("cleanup_x11_xauth_entry: cannot switch back to uid %d: %s",
-                     (int)prev_euid, strerror(errno));
+                     (int)prev_euid, ocs_strerror(errno));
    }
 }
 
@@ -731,7 +732,7 @@ static void cleanup_x11_xauth_entry() {
          euid_switched = true;
       } else {
          shepherd_trace("cleanup_x11_xauth_entry: cannot switch to uid %d: %s -- trying as uid %d",
-                        (int)owner_uid, strerror(errno), (int)prev_euid);
+                        (int)owner_uid, ocs_strerror(errno), (int)prev_euid);
       }
    }
 
@@ -743,10 +744,10 @@ static void cleanup_x11_xauth_entry() {
    int lock_fd = open(lock_path, O_CREAT | O_RDWR, 0600);
    if (lock_fd < 0) {
       shepherd_trace("cleanup_x11_xauth_entry: cannot open lock %s: %s -- continuing unserialised",
-                     lock_path, strerror(errno));
+                     lock_path, ocs_strerror(errno));
    } else if (flock(lock_fd, LOCK_EX) != 0) {
       shepherd_trace("cleanup_x11_xauth_entry: cannot acquire lock %s: %s -- continuing unserialised",
-                     lock_path, strerror(errno));
+                     lock_path, ocs_strerror(errno));
       close(lock_fd);
       lock_fd = -1;
    }
@@ -860,7 +861,7 @@ static void cleanup_x11_xauth_entry() {
       int fd = open(g_x11_xauth_path, O_WRONLY);
       if (fd < 0) {
          shepherd_trace("cleanup_x11_xauth_entry: cannot open %s for writing: %s",
-                        g_x11_xauth_path, strerror(errno));
+                        g_x11_xauth_path, ocs_strerror(errno));
       } else {
          bool ok = true;
          size_t off = 0;
@@ -879,7 +880,7 @@ static void cleanup_x11_xauth_entry() {
                            removed, g_x11_display_num);
          } else {
             shepherd_trace("cleanup_x11_xauth_entry: writing %s failed: %s",
-                           g_x11_xauth_path, strerror(errno));
+                           g_x11_xauth_path, ocs_strerror(errno));
          }
       }
    }
@@ -1014,7 +1015,7 @@ static void *pty_to_commlib(void *t_conf) {
       if (ret < 0) {
          /* select error */
 #ifdef EXTENSIVE_TRACING
-         shepherd_trace("pty_to_commlib: select() returned %d, reason: %d, %s", ret, errno, strerror(errno));
+         shepherd_trace("pty_to_commlib: select() returned %d, reason: %d, %s", ret, errno, ocs_strerror(errno));
 #endif
          if (errno == EINTR) {
             /* If we have a buffer, send it now (as we don't want to care about
@@ -1638,7 +1639,7 @@ static void *commlib_to_pty(void *t_conf) {
                           (int)(recv_mess.cl_message->message_length-1))
                        != (int)(recv_mess.cl_message->message_length-1)) {
                   shepherd_trace("commlib_to_pty: error writing to stdin of "
-                                 "child: %d, %s", errno, strerror(errno));
+                                 "child: %d, %s", errno, ocs_strerror(errno));
                }
                b_was_connected = 1;
                break;
@@ -1660,7 +1661,7 @@ static void *commlib_to_pty(void *t_conf) {
                   const char eot = 0x04;
                   if (write(fd_write, &eot, 1) != 1) {
                      shepherd_trace("commlib_to_pty: failed to write EOT to pty master: %d, %s",
-                                    errno, strerror(errno));
+                                    errno, ocs_strerror(errno));
                   }
                } else {
                   SGE_CLOSE(fd_write);
@@ -1714,11 +1715,11 @@ static void *commlib_to_pty(void *t_conf) {
                      tio.c_lflag &= ~(ECHO | ECHOE | ECHOK | ECHONL);
                      if (tcsetattr(g_p_ijs_fds->pty_master, TCSANOW, &tio) == -1) {
                         shepherd_trace("commlib_to_pty: NOECHO tcsetattr failed: %d, %s",
-                                       errno, strerror(errno));
+                                       errno, ocs_strerror(errno));
                      }
                   } else {
                      shepherd_trace("commlib_to_pty: NOECHO tcgetattr failed: %d, %s",
-                                    errno, strerror(errno));
+                                    errno, ocs_strerror(errno));
                   }
                }
                b_was_connected = 1;

@@ -47,6 +47,7 @@
 #include "uti/sge_stdlib.h"
 #include "uti/sge_bootstrap_env.h"
 #include "uti/sge_string.h"
+#include "uti/ocs_strerror.h"
 
 #include "ocs_OpenSSL.h"
 
@@ -1269,7 +1270,7 @@ namespace ocs::uti {
       // Try to open the certificate file.
       FILE *fp = fopen(cert_path.c_str(), "r");
       if (fp == nullptr) {
-         sge_dstring_sprintf(error_dstr, MSG_OPENSSL_CANNOT_OPEN_CERT_FILE_SS, cert_path.c_str(), strerror(errno));
+         sge_dstring_sprintf(error_dstr, MSG_OPENSSL_CANNOT_OPEN_CERT_FILE_SS, cert_path.c_str(), ocs_strerror(errno));
          ok = false;
          ret = true; // We cannot read the cert file, so try to recreate it.
       }
@@ -1703,7 +1704,7 @@ namespace ocs::uti {
             const std::string key_dir_str = key_path.parent_path().string();
             struct stat key_dir_st{};
             if (stat(key_dir_str.c_str(), &key_dir_st) != 0) {
-               sge_dstring_sprintf(error_dstr, MSG_OPENSSL_CANNOT_STAT_KEY_DIR_SS, key_dir_str.c_str(), strerror(errno));
+               sge_dstring_sprintf(error_dstr, MSG_OPENSSL_CANNOT_STAT_KEY_DIR_SS, key_dir_str.c_str(), ocs_strerror(errno));
                DPRINTF(SFNMAX "\n", sge_dstring_get_string(error_dstr));
                ret = false;
             } else if ((key_dir_st.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
@@ -1719,7 +1720,8 @@ namespace ocs::uti {
                f = fopen(key_path.c_str(), "wb");
             }
             if (ret && f == nullptr) {
-               sge_dstring_sprintf(error_dstr, MSG_OPENSSL_CANNOT_OPEN_KEY_FILE_SS, key_path.c_str(), strerror(errno));
+               sge_dstring_sprintf(error_dstr, MSG_OPENSSL_CANNOT_OPEN_KEY_FILE_SS, key_path.c_str(),
+                                   ocs_strerror(errno));
                DPRINTF(SFNMAX "\n", sge_dstring_get_string(error_dstr));
                ret = false;
             } else if (ret) {
@@ -1733,7 +1735,7 @@ namespace ocs::uti {
                // fchmod() acts on the descriptor rather than the path, which also removes the
                // symlink swap a path based chmod invites in a directory we do not control.
                if (fchmod(fileno(f), S_IRUSR | S_IWUSR) != 0) {
-                  sge_dstring_sprintf(error_dstr, MSG_OPENSSL_CANNOT_PERM_KEY_FILE_SS, key_path.c_str(), strerror(errno));
+                  sge_dstring_sprintf(error_dstr, MSG_OPENSSL_CANNOT_PERM_KEY_FILE_SS, key_path.c_str(), ocs_strerror(errno));
                   DPRINTF(SFNMAX "\n", sge_dstring_get_string(error_dstr));
                   fclose(f);
                   ret = false;
@@ -1759,7 +1761,7 @@ namespace ocs::uti {
                DPRINTF("writing certificate to file %s\n", cert_path.c_str());
                f = fopen(cert_path.c_str(), "wb");
                if (f == nullptr) {
-                  sge_dstring_sprintf(error_dstr, MSG_OPENSSL_CANNOT_OPEN_CERT_FILE_SS, cert_path.c_str(), strerror(errno));
+                  sge_dstring_sprintf(error_dstr, MSG_OPENSSL_CANNOT_OPEN_CERT_FILE_SS, cert_path.c_str(), ocs_strerror(errno));
                   DPRINTF(SFNMAX "\n", sge_dstring_get_string(error_dstr));
                   ret = false;
                } else {

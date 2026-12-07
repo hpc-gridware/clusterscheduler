@@ -64,6 +64,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 #include "sig_handlers.h"
 
@@ -394,7 +395,7 @@ std::set<int> get_all_fds(pid_t pid) {
 #else
    DIR *cwd = opendir(proc_path.c_str());
    if (cwd == nullptr) {
-      DPRINTF("get_all_fds(): cannot open directory %s: %s", proc_path.c_str(), strerror(errno));
+      DPRINTF("get_all_fds(): cannot open directory %s: %s", proc_path.c_str(), ocs_strerror(errno));
    } else {
       // Iterate over the directory stream.
       // Do not use readdir.2 or readdir_r - they are deprecated.
@@ -447,7 +448,7 @@ static void sge_close_fd(int fd) {
 #endif
 #if 1
    if (close(fd) == -1) {
-      DPRINTF("close(%d) failed: %s\n", fd, strerror(errno));
+      DPRINTF("close(%d) failed: %s\n", fd, ocs_strerror(errno));
    }
 #else
    // @todo When closing all fds is called for fork()/exec(), we could just set the FD_CLOEXEC flag
@@ -458,7 +459,7 @@ static void sge_close_fd(int fd) {
    // which is not the case on the execution side, but might be in sge_qmaster,
    // e.g., when starting a JSV script in a big cluster.
    if (fcntl(fd, F_SETFD, FD_CLOEXEC) == -1) {
-      DPRINTF("fcntl(%d, F_SETFD, FD_CLOEXEC) failed: %s\n", fd, strerror(errno));
+      DPRINTF("fcntl(%d, F_SETFD, FD_CLOEXEC) failed: %s\n", fd, ocs_strerror(errno));
    }
 #endif
    DRETURN_VOID;

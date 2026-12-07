@@ -45,6 +45,7 @@
 #include "uti/sge_lock_fifo.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_TerminationManager.h"
+#include "uti/ocs_strerror.h"
 
 
 #ifdef SGE_DEBUG_LOCK_TIME
@@ -223,7 +224,7 @@ void sge_try_lock(sge_locktype_t aType, sge_lockmode_t aMode, const char *func, 
    }
 
    if (res != 0) {
-      DPRINTF(MSG_LCK_RWLOCKFORWRITINGFAILED_SSS, func, locktype_names[aType], strerror(res));
+      DPRINTF(MSG_LCK_RWLOCKFORWRITINGFAILED_SSS, func, locktype_names[aType], ocs_strerror(res));
       ocs::TerminationManager::trigger_abort();
    }
    LOCK_HELD_BOOK(aType, aMode, 1);
@@ -368,7 +369,7 @@ void sge_lock(sge_locktype_t aType, sge_lockmode_t aMode, const char *func, sge_
    }   
 
    if (res != 0) {
-      DPRINTF(MSG_LCK_RWLOCKFORWRITINGFAILED_SSS, func, locktype_names[aType], strerror(res));
+      DPRINTF(MSG_LCK_RWLOCKFORWRITINGFAILED_SSS, func, locktype_names[aType], ocs_strerror(res));
       ocs::TerminationManager::trigger_abort();
    }
    LOCK_HELD_BOOK(aType, aMode, 1);
@@ -420,7 +421,7 @@ void sge_lock(sge_locktype_t aType, sge_lockmode_t aMode, const char *func, sge_
    }
 
    if (res != 0) {
-      DPRINTF(MSG_LCK_RWLOCKFORWRITINGFAILED_SSS, func, locktype_names[aType], strerror(res));
+      DPRINTF(MSG_LCK_RWLOCKFORWRITINGFAILED_SSS, func, locktype_names[aType], ocs_strerror(res));
       ocs::TerminationManager::trigger_abort();
    }
    LOCK_HELD_BOOK(aType, aMode, 1);
@@ -482,7 +483,7 @@ void sge_unlock(sge_locktype_t aType, sge_lockmode_t aMode, const char *func, sg
    res = pthread_rwlock_unlock(SGE_RW_Locks[aType]);
 #endif
    if (res != 0) {
-      DPRINTF(MSG_LCK_RWLOCKUNLOCKFAILED_SSS, func, locktype_names[aType], strerror(res));
+      DPRINTF(MSG_LCK_RWLOCKUNLOCKFAILED_SSS, func, locktype_names[aType], ocs_strerror(res));
       ocs::TerminationManager::trigger_abort();
    }
    LOCK_HELD_BOOK(aType, aMode, -1);
@@ -513,7 +514,7 @@ void sge_unlock(sge_locktype_t aType, sge_lockmode_t aMode, const char *func, sg
    res = pthread_rwlock_unlock(SGE_RW_Locks[aType]);
 #endif
    if (res != 0) {
-      DPRINTF(MSG_LCK_RWLOCKUNLOCKFAILED_SSS, func, locktype_names[aType], strerror(res));
+      DPRINTF(MSG_LCK_RWLOCKUNLOCKFAILED_SSS, func, locktype_names[aType], ocs_strerror(res));
       ocs::TerminationManager::trigger_abort();
    }
    LOCK_HELD_BOOK(aType, aMode, -1);

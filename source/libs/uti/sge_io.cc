@@ -54,6 +54,7 @@
 #include "uti/sge_unistd.h"
 
 #include "uti/msg_utilib.h"
+#include "uti/ocs_strerror.h"
 
 #include "msg_common.h"
 
@@ -130,7 +131,7 @@ int sge_writenbytes(int sfd, const char *ptr, int n) {
       DTRACE;
       i = write(sfd, ptr, nleft);
       if (i == -1) {
-         DPRINTF("write failed with error %d: %s\n", i, strerror(errno));
+         DPRINTF("write failed with error %d: %s\n", i, ocs_strerror(errno));
       } else {
          DPRINTF("wrote %d bytes on fd %d\n", i, sfd);
       }
@@ -298,7 +299,7 @@ std::optional<std::string> sge_file2string(const char *fname) {
 
    FILE *fp = fopen(fname, "r");
    if (fp == nullptr) {
-      ERROR(MSG_FILE_FOPENFAILED_SS, fname, strerror(errno));
+      ERROR(MSG_FILE_FOPENFAILED_SS, fname, ocs_strerror(errno));
       DRETURN(std::nullopt);
    }
 
@@ -316,7 +317,7 @@ std::optional<std::string> sge_file2string(const char *fname) {
    */
    if (size > 0) {
       if (fread(str.data(), size, 1, fp) != 1) {
-         ERROR(MSG_FILE_FREADFAILED_SS, fname, strerror(errno));
+         ERROR(MSG_FILE_FREADFAILED_SS, fname, ocs_strerror(errno));
          FCLOSE(fp);
          DRETURN(std::nullopt);
       }
@@ -383,13 +384,13 @@ int sge_string2file(const char *str, int len, const char *fname, mode_t mode) {
 
    int fd = open(fname, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, mode);
    if (fd < 0) {
-      ERROR(MSG_FILE_NOOPEN_SS, fname, strerror(errno));
+      ERROR(MSG_FILE_NOOPEN_SS, fname, ocs_strerror(errno));
       DRETURN(-1);
    }
    if (fchmod(fd, mode) != 0) {
       int old_errno = errno;
       ERROR(MSG_FILE_SETMODEFAILED_SOS, fname, static_cast<unsigned int>(mode),
-            strerror(old_errno));
+            ocs_strerror(old_errno));
       close(fd);
       errno = old_errno;
       DRETURN(-1);
@@ -408,7 +409,7 @@ int sge_string2file(const char *str, int len, const char *fname, mode_t mode) {
    }
 
    if (close(fd) != 0) {
-      ERROR(MSG_FILE_FCLOSEFAILED_SS, fname, strerror(errno));
+      ERROR(MSG_FILE_FCLOSEFAILED_SS, fname, ocs_strerror(errno));
       DRETURN(-1);
    }
    DRETURN(0);

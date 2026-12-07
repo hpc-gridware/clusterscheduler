@@ -78,6 +78,7 @@
 #include "uti/sge_time.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/ocs_PriorityData.h"
 #include "sgeobj/tom/ocs_tom_all.h"
@@ -436,7 +437,7 @@ ptf_setpriority_addgrpid(const ocs::tom::ConstElement<ocs::tom::JL> job,
       if (setpriority(PRIO_PROCESS, pid.get<JP_pid>(), pri) < 0 &&
           errno != ESRCH) {
          ERROR(MSG_PRIO_JOBXPIDYSETPRIORITYFAILURE_UUS, job.get<JL_job_ID>(), pid.get<JP_pid>(),
-               strerror(errno));
+               ocs_strerror(errno));
       } else {
          DPRINTF("Changing Priority of process " sge_u32 " to %ld\n", pid.get<JP_pid>(), pri);
       }
@@ -1525,7 +1526,7 @@ int ptf_init() {
 #if defined(SOLARIS) || defined(LINUX) || defined(FREEBSD) || defined(DARWIN)
    if (getuid() == 0) {
       if (setpriority(PRIO_PROCESS, getpid(), PTF_MAX_PRIORITY) < 0) {
-         ERROR(MSG_PRIO_SETPRIOFAILED_S, strerror(errno));
+         ERROR(MSG_PRIO_SETPRIOFAILED_S, ocs_strerror(errno));
       }
    }
 #endif

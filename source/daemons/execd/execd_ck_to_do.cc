@@ -51,6 +51,7 @@
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
 #include "uti/ocs_TerminationManager.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/ocs_Job.h"
@@ -1060,7 +1061,7 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
    // We need to read the addgrpid file.
    FILE *fp;
    if (!(fp = fopen(sge_dstring_get_string(&addgrpid_path), "r"))) {
-      ERROR(MSG_EXECD_NOADDGIDOPEN_SSS, sge_dstring_get_string(&addgrpid_path), job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), strerror(errno));
+      ERROR(MSG_EXECD_NOADDGIDOPEN_SSS, sge_dstring_get_string(&addgrpid_path), job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), ocs_strerror(errno));
       DRETURN(-1);
    }
 
@@ -1157,7 +1158,7 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
    osjobid = static_cast<gid_t>(std::stoul(osjobid_str));
 #else
    if (!(fp=fopen(sge_dstring_get_string(&osjobid_path), "r"))) {
-      ERROR(MSG_EXECD_NOOSJOBIDOPEN_SSS, sge_dstring_get_string(&osjobid_path), job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), strerror(errno));
+      ERROR(MSG_EXECD_NOOSJOBIDOPEN_SSS, sge_dstring_get_string(&osjobid_path), job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), ocs_strerror(errno));
       sge_dstring_free(&osjobid_path);
       DRETURN(-1);
    }

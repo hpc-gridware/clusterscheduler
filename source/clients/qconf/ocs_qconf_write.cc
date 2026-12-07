@@ -38,6 +38,7 @@
 #include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 #include "sgeobj/sge_answer.h"
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_EH.h"
@@ -326,7 +327,7 @@ qconf_edit_text(std::string &text, const uid_t uid, const gid_t gid, const bool 
    errno = 0;
    FILE *fp = fdopen(fd, "w");
    if (fp == nullptr) {
-      qconf_answer(alpp, ANSWER_QUALITY_ERROR, MSG_ERROROPENINGFILEFORWRITING_SS, filename, strerror(errno));
+      qconf_answer(alpp, ANSWER_QUALITY_ERROR, MSG_ERROROPENINGFILEFORWRITING_SS, filename, ocs_strerror(errno));
       close(fd);
       unlink(filename);
       DRETURN(QConfEditStatus::WRITE_FAILED);
@@ -335,7 +336,7 @@ qconf_edit_text(std::string &text, const uid_t uid, const gid_t gid, const bool 
    fprintf(fp, "%s", text.c_str());
    const bool written = (fclose(fp) == 0);
    if (!written) {
-      qconf_answer(alpp, ANSWER_QUALITY_ERROR, MSG_ERROROPENINGFILEFORWRITING_SS, filename, strerror(errno));
+      qconf_answer(alpp, ANSWER_QUALITY_ERROR, MSG_ERROROPENINGFILEFORWRITING_SS, filename, ocs_strerror(errno));
       unlink(filename);
       DRETURN(QConfEditStatus::WRITE_FAILED);
    }
@@ -351,7 +352,7 @@ qconf_edit_text(std::string &text, const uid_t uid, const gid_t gid, const bool 
 
    const bool read_ok = qconf_read_file_text(filename, text);
    if (!read_ok) {
-      qconf_answer(alpp, ANSWER_QUALITY_ERROR, MSG_ERROROPENINGFILEFORREADING_SS, filename, strerror(errno));
+      qconf_answer(alpp, ANSWER_QUALITY_ERROR, MSG_ERROROPENINGFILEFORREADING_SS, filename, ocs_strerror(errno));
    }
    unlink(filename);
 

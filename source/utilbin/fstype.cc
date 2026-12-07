@@ -44,6 +44,7 @@
 #include <cstdio>
 #include <cerrno>
 #include <cstring>
+#include "uti/ocs_strerror.h"
 
 #if defined(DARWIN) || defined(FREEBSD) || defined(NETBSD)
 #  include <sys/param.h>
@@ -99,7 +100,7 @@ int main(int argc, char *argv[]) {
 #endif
 
    if(ret!=0) {
-      printf("Error: %s\n", strerror(errno));
+      printf("Error: %s\n", ocs_strerror(errno));
       return 2;
    }
 

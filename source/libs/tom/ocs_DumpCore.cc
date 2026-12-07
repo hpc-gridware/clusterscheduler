@@ -46,6 +46,7 @@
 #include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 #include "tom/detail/ocs_ListP.h"
 #include "tom/detail/ocs_MultitypeP.h"
@@ -1006,7 +1007,7 @@ namespace ocs::tom {
       SpoolingProfile profile;
       const int fd = SGE_OPEN3(filename.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
       if (fd < 0) {
-         CRITICAL(MSG_TOM_CANTOPENXFORWRITINGOFYZ_SSS, filename.c_str(), obj_name, strerror(errno));
+         CRITICAL(MSG_TOM_CANTOPENXFORWRITINGOFYZ_SSS, filename.c_str(), obj_name, ocs_strerror(errno));
          throw ocs::RuntimeException("cannot open " + filename + " for writing");
       }
       if (sge_writenbytes(fd, pb.bytes.data(), pb.bytes_used) != static_cast<int>(pb.bytes_used)) {

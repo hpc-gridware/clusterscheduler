@@ -67,6 +67,7 @@
 #include "uti/sge_time.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/config.h"
@@ -708,7 +709,7 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
       }      
       FCLOSE_IGNORE_ERROR(fp);
    } else {
-      ERROR(MSG_FILE_NOOPEN_SS, sge_dstring_get_string(&fname), strerror(errno));
+      ERROR(MSG_FILE_NOOPEN_SS, sge_dstring_get_string(&fname), ocs_strerror(errno));
       /* There is no error file. */
    }
 
@@ -1442,7 +1443,7 @@ cleanup_jobs_and_states(bool startup, const std::vector<pid_t> &shepherd_pids) {
    // process all active job directories to sync state with qmaster or remove active job directories
    DIR *cwd = opendir(ACTIVE_DIR);
    if (cwd == nullptr) {
-      ERROR(MSG_FILE_CANTOPENDIRECTORYX_SS, ACTIVE_DIR, strerror(errno));
+      ERROR(MSG_FILE_CANTOPENDIRECTORYX_SS, ACTIVE_DIR, ocs_strerror(errno));
       DRETURN(false);
    }
    SGE_STRUCT_DIRENT *dent;
@@ -1805,7 +1806,7 @@ examine_job_task_from_file(const int startup, char *dir, const ocs::tom::Element
    }
 
    if (SGE_STAT(dir, &statbuf)) {
-      ERROR(MSG_SHEPHERD_CANTSTATXY_SS, dir, strerror(errno));
+      ERROR(MSG_SHEPHERD_CANTSTATXY_SS, dir, ocs_strerror(errno));
       DRETURN_VOID;
    }
 
@@ -1833,7 +1834,7 @@ examine_job_task_from_file(const int startup, char *dir, const ocs::tom::Element
       if (startup && startup_time >= jatep.get<JAT_start_time>()) {
          DSTRING_STATIC(dstr, 100);
          ERROR(MSG_SHEPHERD_CANTREADPIDFILEXFORJOBYSTARTTIMEZX_SSSS, fname, dir,
-               sge_ctime64(jatep.get<JAT_start_time>(), &dstr), strerror(errno));
+               sge_ctime64(jatep.get<JAT_start_time>(), &dstr), ocs_strerror(errno));
          /* seek job report for this job - it must be contained in job report
             If this is a newly started execd we can assume the execd was broken
             in the interval between making the jobs active directory and writing
@@ -2053,7 +2054,7 @@ read_dusage(const ocs::tom::Element<ocs::tom::JR> jr, const char *jobdir, const 
             usage_list.push_back(std::move(parsed));
          }
       } else {
-         ERROR(MSG_SHEPHERD_CANTOPENUSAGEFILEXFORJOBYZX_SUUS, usage_file, jobid, jataskid, strerror(errno));
+         ERROR(MSG_SHEPHERD_CANTOPENUSAGEFILEXFORJOBYZX_SUUS, usage_file, jobid, jataskid, ocs_strerror(errno));
          DRETURN(-1);
       }
    }
@@ -2061,7 +2062,7 @@ read_dusage(const ocs::tom::Element<ocs::tom::JR> jr, const char *jobdir, const 
 
    DRETURN(0);
 FCLOSE_ERROR:
-   ERROR(MSG_FILE_ERRORCLOSEINGXY_SS, "usage or pid", strerror(errno));
+   ERROR(MSG_FILE_ERRORCLOSEINGXY_SS, "usage or pid", ocs_strerror(errno));
    DRETURN(-1);
 }
 

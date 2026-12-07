@@ -48,6 +48,7 @@
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/sge_conf.h"
 #include "sgeobj/sge_ja_task.h"
@@ -368,9 +369,9 @@ const char *sge_make_ja_task_active_dir(const ocs::tom::ConstElement<ocs::tom::J
    if (result == -1) {
       /* error creating directory */
       if (err_str != nullptr) {
-         sge_dstring_sprintf(err_str, MSG_FILE_CREATEDIR_SS, path, strerror(errno));
+         sge_dstring_sprintf(err_str, MSG_FILE_CREATEDIR_SS, path, ocs_strerror(errno));
       } else {
-         ERROR(MSG_FILE_CREATEDIR_SS, path, strerror(errno));
+         ERROR(MSG_FILE_CREATEDIR_SS, path, ocs_strerror(errno));
       }
       DRETURN(nullptr);
    }
@@ -419,9 +420,9 @@ const char *sge_make_pe_task_active_dir(const ocs::tom::ConstElement<ocs::tom::J
    if (sge_mkdir(path, 0755, false, false) == -1) {
       /* error creating directory */
       if(err_str != nullptr) {
-         sge_dstring_sprintf(err_str, MSG_FILE_CREATEDIR_SS, path, strerror(errno));
+         sge_dstring_sprintf(err_str, MSG_FILE_CREATEDIR_SS, path, ocs_strerror(errno));
       } else {
-         ERROR(MSG_FILE_CREATEDIR_SS, path, strerror(errno));
+         ERROR(MSG_FILE_CREATEDIR_SS, path, ocs_strerror(errno));
       }
       DRETURN(nullptr);
    }

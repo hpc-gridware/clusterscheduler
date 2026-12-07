@@ -46,6 +46,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "spool/berkeleydb/msg_spoollib_berkeleydb.h"
 #include "spool/berkeleydb/sge_bdb_types.h"
@@ -116,7 +117,7 @@ bdb_create(const char *path) {
    pthread_mutex_init(&(info->mtx), nullptr);
    const int ret = pthread_key_create(&(info->key), bdb_destroy_connection);
    if (ret != 0) {
-      fprintf(stderr, "can't initialize key for thread local storage: %s\n", strerror(ret));
+      fprintf(stderr, "can't initialize key for thread local storage: %s\n", ocs_strerror(ret));
    }
    info->path   = path;
    info->env    = nullptr;

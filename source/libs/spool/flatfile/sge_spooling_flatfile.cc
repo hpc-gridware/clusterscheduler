@@ -75,6 +75,7 @@
 #include "sgeobj/tom/ocs_tom_STU.h"
 
 #include "uti/sge.h"
+#include "uti/ocs_strerror.h"
 
 /* includes for old job spooling */
 #include "spool/ocs_spool_duplicates.h"
@@ -316,7 +317,7 @@ spool_classic_restrict_mode(const char *base, const char *name) {
        (S_ISDIR(st.st_mode) || S_ISREG(st.st_mode))) {
       const mode_t mode = S_ISDIR(st.st_mode) ? S_IRWXU : (S_IRUSR | S_IWUSR);
       if (chmod(sge_dstring_get_string(&path), mode) != 0) {
-         WARNING(MSG_SPOOL_CANNOT_RESTRICT_MODE_SS, sge_dstring_get_string(&path), strerror(errno));
+         WARNING(MSG_SPOOL_CANNOT_RESTRICT_MODE_SS, sge_dstring_get_string(&path), ocs_strerror(errno));
       }
    }
 
@@ -369,7 +370,7 @@ bool spool_classic_default_startup_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN,
                                  ANSWER_QUALITY_ERROR,
                                  MSG_ERRORCHANGINGCWD_SS, url,
-                                 strerror(errno));
+                                 ocs_strerror(errno));
         ret = false;
       } else {
          /* Create spool sub directories owner-only (0700). Their entry names
@@ -1199,7 +1200,7 @@ bool spool_classic_default_write_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_li
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN,
                                     ANSWER_QUALITY_ERROR,
                                     MSG_ERRORRENAMING_SSS,
-                                    spooled_path->c_str(), filepath, strerror(errno));
+                                    spooled_path->c_str(), filepath, ocs_strerror(errno));
             ret = false;
          }
       }

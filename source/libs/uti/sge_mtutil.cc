@@ -53,6 +53,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_strerror.h"
 
 /* enable or disable lock printing*/
 /* #define PRINT_LOCK */
@@ -172,7 +173,7 @@ void sge_mutex_lock(const char *mutex_name, const char *func, int line, pthread_
 #endif  
   
    if (( res = pthread_mutex_lock(mutex)) != 0) {
-      CRITICAL(MSG_LCK_MUTEXLOCKFAILED_SSS, func, mutex_name, strerror(res));
+      CRITICAL(MSG_LCK_MUTEXLOCKFAILED_SSS, func, mutex_name, ocs_strerror(res));
       ocs::TerminationManager::trigger_abort();
    }
    MUTEX_HELD_BOOK_LOCK(mutex);
@@ -196,7 +197,7 @@ void sge_mutex_lock(const char *mutex_name, const char *func, int line, pthread_
 
    int res = pthread_mutex_lock(mutex);
    if (res != 0) {
-      CRITICAL(MSG_LCK_MUTEXLOCKFAILED_SSS, func, mutex_name, strerror(res));
+      CRITICAL(MSG_LCK_MUTEXLOCKFAILED_SSS, func, mutex_name, ocs_strerror(res));
       ocs::TerminationManager::trigger_abort();
    }
    MUTEX_HELD_BOOK_LOCK(mutex);
@@ -235,7 +236,7 @@ void sge_mutex_unlock(const char *mutex_name, const char *func, int line, pthrea
    MUTEX_HELD_BOOK_UNLOCK(mutex_name, func, mutex);
    if (( res = pthread_mutex_unlock(mutex)) != 0)
    {
-      CRITICAL(MSG_LCK_MUTEXUNLOCKFAILED_SSS, func, mutex_name, strerror(res));
+      CRITICAL(MSG_LCK_MUTEXUNLOCKFAILED_SSS, func, mutex_name, ocs_strerror(res));
       ocs::TerminationManager::trigger_abort();
    }
 
@@ -260,7 +261,7 @@ void sge_mutex_unlock(const char *mutex_name, const char *func, int line, pthrea
 
    MUTEX_HELD_BOOK_UNLOCK(mutex_name, func, mutex);
    if ((res = pthread_mutex_unlock(mutex)) != 0) {
-      CRITICAL(MSG_LCK_MUTEXUNLOCKFAILED_SSS, func, mutex_name, strerror(res));
+      CRITICAL(MSG_LCK_MUTEXUNLOCKFAILED_SSS, func, mutex_name, ocs_strerror(res));
       ocs::TerminationManager::trigger_abort();
    }
 

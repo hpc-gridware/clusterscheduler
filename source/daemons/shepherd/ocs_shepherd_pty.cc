@@ -58,6 +58,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 #include "err_trace.h"
 #include "ocs_shepherd_pty.h"
@@ -134,7 +135,7 @@ ptym_open(char *pts_name, uid_t uid) {
    // process group.
    int fdm = posix_openpt(O_RDWR | O_NOCTTY);
    if (fdm < 0) {
-      shepherd_trace("posix_openpt() failed %d: %s", errno, strerror(errno));
+      shepherd_trace("posix_openpt() failed %d: %s", errno, ocs_strerror(errno));
       return -1;
    }
 
@@ -155,20 +156,20 @@ ptym_open(char *pts_name, uid_t uid) {
    //      exist on all OSes.
    // Therefore, we need to change owner explicitly.
    if (grantpt(fdm) < 0) {    /* grant access to slave */
-      shepherd_trace("grantpt() failed %d: %s", errno, strerror(errno));
+      shepherd_trace("grantpt() failed %d: %s", errno, ocs_strerror(errno));
       close(fdm);
       return -3;
    }
    if (uid != 0) {
       if (chown(pts_name, uid, -1) < 0) {
-         shepherd_trace("chown(%s, %d) failed %d: %s", pts_name, uid, errno, strerror(errno));
+         shepherd_trace("chown(%s, %d) failed %d: %s", pts_name, uid, errno, ocs_strerror(errno));
          close(fdm);
          return -3;
       }
    }
 
    if (unlockpt(fdm) < 0) {   /* clear slave's lock flag */
-      shepherd_trace("unlockpt() failed %d: %s", errno, strerror(errno));
+      shepherd_trace("unlockpt() failed %d: %s", errno, ocs_strerror(errno));
       close(fdm);
       return -4;
    }
@@ -241,25 +242,25 @@ ptys_open(int fdm, char *pts_name) {
 
    /* following should allocate controlling terminal */
    if ((fds = open(pts_name, O_RDWR)) < 0) {
-      shepherd_trace("open(%s) failed %d: %s", pts_name, errno, strerror(errno));
+      shepherd_trace("open(%s) failed %d: %s", pts_name, errno, ocs_strerror(errno));
       close(fdm);
       return -5;
    }
 #if defined(SOLARIS64) || defined(SOLARISAMD64)
    if (ioctl(fds, I_PUSH, "ptem") < 0) {
-      shepherd_trace("ioctl(ptem) failed %d: %s", errno, strerror(errno));
+      shepherd_trace("ioctl(ptem) failed %d: %s", errno, ocs_strerror(errno));
       close(fdm);
       close(fds);
       return -6;
    }
    if (ioctl(fds, I_PUSH, "ldterm") < 0) {
-      shepherd_trace("ioctl(ldterm) failed %d: %s", errno, strerror(errno));
+      shepherd_trace("ioctl(ldterm) failed %d: %s", errno, ocs_strerror(errno));
       close(fdm);
       close(fds);
       return -7;
    }
    if (ioctl(fds, I_PUSH, "ttcompat") < 0) {
-      shepherd_trace("ioctl(ttcompat) failed %d: %s", errno, strerror(errno));
+      shepherd_trace("ioctl(ttcompat) failed %d: %s", errno, ocs_strerror(errno));
       close(fdm);
       close(fds);
       return -8;
@@ -304,26 +305,26 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
    bool changed_uid = false;
    if (old_euid != SGE_SUPERUSER_UID) {
       if (seteuid(SGE_SUPERUSER_UID) < 0) {
-         sge_dstring_sprintf(err_msg, "seteuid(root) error: %d, %s", errno, strerror(errno));
+         sge_dstring_sprintf(err_msg, "seteuid(root) error: %d, %s", errno, ocs_strerror(errno));
          return -1;
       }
       changed_uid = true;
    }
 #if defined(FREEBSD) || defined(NETBSD)
    if (openpty(&fdm, &fds, pts_name, nullptr, nullptr) < 0) {
-      sge_dstring_sprintf(err_msg, "can't open master and slave pty: %d, %s", errno, strerror(errno));
+      sge_dstring_sprintf(err_msg, "can't open master and slave pty: %d, %s", errno, ocs_strerror(errno));
       return -1;
    }
 #else
    if ((fdm = ptym_open(pts_name, old_euid)) < 0) {
-      sge_dstring_sprintf(err_msg, "can't open master pty \"%s\": %d, %s", pts_name, errno, strerror(errno));
+      sge_dstring_sprintf(err_msg, "can't open master pty \"%s\": %d, %s", pts_name, errno, ocs_strerror(errno));
       return -1;
    }
    shepherd_trace("created pty with slave device %s", pts_name);
 #endif
    if (changed_uid) {
       if (seteuid(old_euid) < 0) {
-         sge_dstring_sprintf(err_msg, "seteuid(%d) error: %d, %s", (int) old_euid, errno, strerror(errno));
+         sge_dstring_sprintf(err_msg, "seteuid(%d) error: %d, %s", (int) old_euid, errno, ocs_strerror(errno));
          close(fdm);
          return -1;
       }
@@ -331,7 +332,7 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
 #if defined(USE_PTY_AND_PIPE_ERR)
    if (pipe(fd_pipe_err) == -1) {
       sge_dstring_sprintf(err_msg, "can't create pipe for stderr: %d, %s",
-                          errno, strerror(errno));
+                          errno, ocs_strerror(errno));
       close(fdm);
       return -1;
    }
@@ -342,7 +343,7 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
    } else if (pid == 0) {     /* child */
       // Create a new session and process group.
       if ((g_newpgrp = setsid()) < 0) {
-         sge_dstring_sprintf(err_msg, "setsid() error: %d, %s", errno, strerror(errno));
+         sge_dstring_sprintf(err_msg, "setsid() error: %d, %s", errno, ocs_strerror(errno));
          return -1;
       }
 
@@ -371,33 +372,33 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
       /* 44BSD way to acquire controlling terminal */
       /* !CIBAUD to avoid doing this under SunOS */
       if (ioctl(fds, TIOCSCTTY, (char *) nullptr) < 0) {
-         sge_dstring_sprintf(err_msg, "TIOCSCTTY error: %d, %s", errno, strerror(errno));
+         sge_dstring_sprintf(err_msg, "TIOCSCTTY error: %d, %s", errno, ocs_strerror(errno));
          return -1;
       }
 #endif
       /* slave becomes stdin/stdout/stderr of child */
       if ((dup2(fds, STDIN_FILENO)) != STDIN_FILENO) {
          sge_dstring_sprintf(err_msg, "dup2 to stdin error: %d, %s",
-                             errno, strerror(errno));
+                             errno, ocs_strerror(errno));
          return -1;
       }
       if ((dup2(fds, STDOUT_FILENO)) != STDOUT_FILENO) {
          sge_dstring_sprintf(err_msg, "dup2 to stdout error: %d, %s",
-                             errno, strerror(errno));
+                             errno, ocs_strerror(errno));
          return -1;
       }
 #if defined(USE_PTY_AND_PIPE_ERR)
       close(fd_pipe_err[0]); fd_pipe_err[0] = -1;
       if ((dup2(fd_pipe_err[1], STDERR_FILENO)) != STDERR_FILENO) {
          sge_dstring_sprintf(err_msg, "dup2 to stderr error: %d, %s",
-                             errno, strerror(errno));
+                             errno, ocs_strerror(errno));
          return -1;
       }
       close(fd_pipe_err[1]); fd_pipe_err[1] = -1;
 #else
       if ((dup2(fds, STDERR_FILENO)) != STDERR_FILENO) {
          sge_dstring_sprintf(err_msg, "dup2 to stderr error: %d, %s",
-                             errno, strerror(errno));
+                             errno, ocs_strerror(errno));
          return -1;
       }
 #endif
@@ -438,19 +439,19 @@ pid_t fork_no_pty(int *fd_pipe_in, int *fd_pipe_out,
 
    ret = pipe(fd_pipe_in);
    if (ret == -1) {
-      sge_dstring_sprintf(err_msg, "can't create pipe for stdin: %d: %s", errno, strerror(errno));
+      sge_dstring_sprintf(err_msg, "can't create pipe for stdin: %d: %s", errno, ocs_strerror(errno));
       return -1;
    }
 
    ret = pipe(fd_pipe_out);
    if (ret == -1) {
-      sge_dstring_sprintf(err_msg, "can't create pipe for stdout: %d: %s", errno, strerror(errno));
+      sge_dstring_sprintf(err_msg, "can't create pipe for stdout: %d: %s", errno, ocs_strerror(errno));
       return -1;
    }
 
    ret = pipe(fd_pipe_err);
    if (ret == -1) {
-      sge_dstring_sprintf(err_msg, "can't create pipe for stderr: %d: %s", errno, strerror(errno));
+      sge_dstring_sprintf(err_msg, "can't create pipe for stderr: %d: %s", errno, ocs_strerror(errno));
       return -1;
    }
 
@@ -458,7 +459,7 @@ pid_t fork_no_pty(int *fd_pipe_in, int *fd_pipe_out,
       return -1;
    } else if (pid == 0) {     /* child */
       if (setsid() < 0) {
-         sge_dstring_sprintf(err_msg, "setsid() error: %d, %s", errno, strerror(errno));
+         sge_dstring_sprintf(err_msg, "setsid() error: %d, %s", errno, ocs_strerror(errno));
          return -1;
       }
 
@@ -466,7 +467,7 @@ pid_t fork_no_pty(int *fd_pipe_in, int *fd_pipe_out,
       close(fd_pipe_in[1]);
       fd_pipe_in[1] = -1;
       if ((dup2(fd_pipe_in[0], STDIN_FILENO)) != STDIN_FILENO) {
-         sge_dstring_sprintf(err_msg, "dup2 to stdin error: %d, %s", errno, strerror(errno));
+         sge_dstring_sprintf(err_msg, "dup2 to stdin error: %d, %s", errno, ocs_strerror(errno));
          return -1;
       }
       close(fd_pipe_in[0]);
@@ -475,7 +476,7 @@ pid_t fork_no_pty(int *fd_pipe_in, int *fd_pipe_out,
       close(fd_pipe_out[0]);
       fd_pipe_out[0] = -1;
       if ((dup2(fd_pipe_out[1], STDOUT_FILENO)) != STDOUT_FILENO) {
-         sge_dstring_sprintf(err_msg, "dup2 to stdout error: %d, %s", errno, strerror(errno));
+         sge_dstring_sprintf(err_msg, "dup2 to stdout error: %d, %s", errno, ocs_strerror(errno));
          return -1;
       }
       close(fd_pipe_out[1]);
@@ -484,7 +485,7 @@ pid_t fork_no_pty(int *fd_pipe_in, int *fd_pipe_out,
       close(fd_pipe_err[0]);
       fd_pipe_out[0] = -1;
       if ((dup2(fd_pipe_err[1], STDERR_FILENO)) != STDERR_FILENO) {
-         sge_dstring_sprintf(err_msg, "dup2 to stderr error: %d, %s", errno, strerror(errno));
+         sge_dstring_sprintf(err_msg, "dup2 to stderr error: %d, %s", errno, ocs_strerror(errno));
          return -1;
       }
       close(fd_pipe_err[1]);

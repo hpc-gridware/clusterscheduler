@@ -40,6 +40,7 @@
 #include "uti/sge_stdlib.h"
 #include "uti/sge_tmpnam.h"
 #include "uti/sge.h"
+#include "uti/ocs_strerror.h"
 #include "sgeobj/msg_sgeobjlib.h"
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/config.h"
@@ -94,7 +95,7 @@ write_attr_tmp_file(const char *name, const char *value, const char *delimiter, 
    const int my_errno = errno;
 
    if (fp == nullptr) {
-      sge_dstring_sprintf(error_message, MSG_ERROROPENINGFILEFORWRITING_SS, filename, strerror(my_errno));
+      sge_dstring_sprintf(error_message, MSG_ERROROPENINGFILEFORWRITING_SS, filename, ocs_strerror(my_errno));
       DRETURN(std::nullopt);
    }
 

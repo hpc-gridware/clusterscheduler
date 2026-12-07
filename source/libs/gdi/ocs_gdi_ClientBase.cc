@@ -70,6 +70,7 @@
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge.h"
+#include "uti/ocs_strerror.h"
 
 #include "gdi/ocs_gdi_ClientBase.h"
 #include "gdi/ocs_gdi_ClientServerBase.h"
@@ -868,7 +869,7 @@ ocs::gdi::ClientBase::get_qm_name(char *master_host, const char *master_file, ch
 
    FILE *fp;
    if (!(fp = fopen(master_file, "r"))) {
-      ERROR(MSG_GDI_FOPEN_FAILED, master_file, strerror(errno));
+      ERROR(MSG_GDI_FOPEN_FAILED, master_file, ocs_strerror(errno));
       if (err_str) {
          snprintf(err_str, err_str_size, MSG_GDI_OPENMASTERFILEFAILED_S, master_file);
       }
@@ -951,7 +952,7 @@ ocs::gdi::ClientBase::write_qm_name(const char *master_host, const char *master_
    FILE *fp = fopen(tmp.c_str(), "w");
    if (fp == nullptr) {
       if (err_str != nullptr) {
-         snprintf(err_str, err_str_size, MSG_GDI_OPENWRITEMASTERHOSTNAMEFAILED_SS, tmp.c_str(), strerror(errno));
+         snprintf(err_str, err_str_size, MSG_GDI_OPENWRITEMASTERHOSTNAMEFAILED_SS, tmp.c_str(), ocs_strerror(errno));
       }
       DRETURN(-1);
    }

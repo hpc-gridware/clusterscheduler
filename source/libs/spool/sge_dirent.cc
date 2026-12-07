@@ -46,6 +46,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_unistd.h"
 #include "uti/msg_utilib.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/sge_str.h"
 #include "tom/ocs_Element.h"
@@ -80,7 +81,7 @@ ocs::tom::ListPtr<ocs::tom::ST> ocs_get_dirents(const char *path) {
    DIR *cwd = opendir(path);
 
    if (cwd == (DIR *) 0) {
-      ERROR(MSG_FILE_CANTOPENDIRECTORYX_SS, path, strerror(errno));
+      ERROR(MSG_FILE_CANTOPENDIRECTORYX_SS, path, ocs_strerror(errno));
       DRETURN(entries);
    }
 

@@ -37,6 +37,7 @@
 #include "uti/sge_stdio.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_host.h"
 #include "sgeobj/tom/ocs_tom_EH.h"
@@ -245,7 +246,7 @@ qconf_for_each_file(const char *path, int (*per_file)(const char *, void *), voi
 
    DIR *dir = opendir(path);
    if (dir == nullptr) {
-      qconf_answer(alpp, ANSWER_QUALITY_ERROR, MSG_QCONF_CANTOPENDIRECTORY_SS, path, strerror(errno));
+      qconf_answer(alpp, ANSWER_QUALITY_ERROR, MSG_QCONF_CANTOPENDIRECTORY_SS, path, ocs_strerror(errno));
       return 1;
    }
    int failures = 0;
@@ -314,7 +315,7 @@ qconf_collect_text(const char *filepath, void *vctx) {
    const bool ok = (strcmp(filepath, "-") == 0) ? qconf_read_stream_text(stdin, text)
                                                 : qconf_read_file_text(filepath, text);
    if (!ok) {
-      qconf_answer(ctx->alpp, ANSWER_QUALITY_ERROR, MSG_ERROROPENINGFILEFORREADING_SS, filepath, strerror(errno));
+      qconf_answer(ctx->alpp, ANSWER_QUALITY_ERROR, MSG_ERROROPENINGFILEFORREADING_SS, filepath, ocs_strerror(errno));
       ctx->n_fail++;
       return 1;
    }

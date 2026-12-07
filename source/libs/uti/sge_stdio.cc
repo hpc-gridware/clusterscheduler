@@ -55,6 +55,7 @@
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include <algorithm>
 #include <chrono>
@@ -170,7 +171,7 @@ ocs_peopen_parent_exec_ok(const pid_t pid, int status_fds[2], int pipefds[3][2],
       while (waitpid(pid, nullptr, 0) == -1 && errno == EINTR) {
       }
    }
-   ERROR(MSG_SYSTEM_EXECFAILED_SSS, shell, command, strerror(exec_errno));
+   ERROR(MSG_SYSTEM_EXECFAILED_SSS, shell, command, ocs_strerror(exec_errno));
    DRETURN(false);
 }
 
@@ -227,7 +228,7 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
       pw_buffer.resize(get_pw_buffer_size());
       pw = sge_getpwnam_r(user, &pw_struct, pw_buffer.data(), pw_buffer.size());
       if (pw == nullptr) {
-         ERROR(MSG_SYSTEM_NOUSERFOUND_SS, user, strerror(errno));
+         ERROR(MSG_SYSTEM_NOUSERFOUND_SS, user, ocs_strerror(errno));
          DRETURN(-1);
       }
    }
@@ -239,12 +240,12 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
             close(pipefds[i][0]);
             close(pipefds[i][1]);
          }
-         ERROR(MSG_SYSTEM_FAILOPENPIPES_SS, command, strerror(errno));
+         ERROR(MSG_SYSTEM_FAILOPENPIPES_SS, command, ocs_strerror(errno));
          DRETURN(-1);
       }
    }
    if (!ocs_pipe_cloexec(status_fds)) {
-      ERROR(MSG_SYSTEM_FAILOPENPIPES_SS, command, strerror(errno));
+      ERROR(MSG_SYSTEM_FAILOPENPIPES_SS, command, ocs_strerror(errno));
       for (i = 0; i < 3; i++) {
          close(pipefds[i][0]);
          close(pipefds[i][1]);
@@ -276,7 +277,7 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
          /* open /dev/null */
          int fd = open("/dev/null", O_WRONLY);
          if (fd == -1) {
-            snprintf(err_str, sizeof(err_str), MSG_ERROROPENINGFILEFORWRITING_SS, "/dev/null", strerror(errno));
+            snprintf(err_str, sizeof(err_str), MSG_ERROROPENINGFILEFORWRITING_SS, "/dev/null", ocs_strerror(errno));
             sge_peopen_child_error(err_str, sizeof(err_str));
             _exit(1);
          }
@@ -327,7 +328,8 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
             }
             res = initgroups(pw->pw_name, pw->pw_gid);
             if (res) {
-               snprintf(err_str, sizeof(err_str), MSG_SYSTEM_INITGROUPSFORUSERFAILED_ISS, res, user, strerror(errno));
+               snprintf(err_str, sizeof(err_str), MSG_SYSTEM_INITGROUPSFORUSERFAILED_ISS, res, user,
+                        ocs_strerror(errno));
                sge_peopen_child_error(err_str, sizeof(err_str));
                _exit(1);
             }
@@ -343,7 +345,7 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
             }
 
             if (setuid(pw->pw_uid)) {
-               snprintf(err_str, sizeof(err_str), MSG_SYSTEM_SWITCHTOUSERFAILED_SS, user, strerror(errno));
+               snprintf(err_str, sizeof(err_str), MSG_SYSTEM_SWITCHTOUSERFAILED_SS, user, ocs_strerror(errno));
                sge_peopen_child_error(err_str, sizeof(err_str));
                _exit(1);
             }
@@ -384,7 +386,7 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
       }
 #endif
       /* fork could have failed, report it */
-      ERROR(MSG_SMF_FORK_FAILED_SS, "sge_peopen()", strerror(errno));
+      ERROR(MSG_SMF_FORK_FAILED_SS, "sge_peopen()", ocs_strerror(errno));
       DRETURN(-1);
    }
 
@@ -486,12 +488,12 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
             close(pipefds[i][0]);
             close(pipefds[i][1]);
          }
-         ERROR(MSG_SYSTEM_FAILOPENPIPES_SS, command, strerror(errno));
+         ERROR(MSG_SYSTEM_FAILOPENPIPES_SS, command, ocs_strerror(errno));
          DRETURN(-1);
       }
    }
    if (!ocs_pipe_cloexec(status_fds)) {
-      ERROR(MSG_SYSTEM_FAILOPENPIPES_SS, command, strerror(errno));
+      ERROR(MSG_SYSTEM_FAILOPENPIPES_SS, command, ocs_strerror(errno));
       for (i = 0; i < 3; i++) {
          close(pipefds[i][0]);
          close(pipefds[i][1]);
@@ -527,7 +529,7 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
        */
       pw = sge_getpwnam_r(user, &pw_struct, pw_buffer.data(), pw_buffer.size());
       if (pw == nullptr) {
-         ERROR(MSG_SYSTEM_NOUSERFOUND_SS, user, strerror(errno));
+         ERROR(MSG_SYSTEM_NOUSERFOUND_SS, user, ocs_strerror(errno));
          for (i = 0; i < 3; i++) {
             close(pipefds[i][0]);
             close(pipefds[i][1]);

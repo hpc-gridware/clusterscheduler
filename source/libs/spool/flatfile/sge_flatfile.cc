@@ -79,6 +79,7 @@
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/sge_job.h"
 #include "sgeobj/config.h"
@@ -1252,7 +1253,7 @@ spool_flatfile_open_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
             answer_list_add_sprintf(answer_list, STATUS_EDISK,
                                     ANSWER_QUALITY_ERROR, 
                                     MSG_ERROROPENINGFILEFORWRITING_SS, 
-                                    filepath_in, strerror(errno));
+                                    filepath_in, ocs_strerror(errno));
          }
 
          filepath_out = filepath_in;
@@ -1270,7 +1271,7 @@ spool_flatfile_open_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                if (sge_dstring_get_string(&tmp_name_error) != nullptr) {
                   answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, sge_dstring_get_string(&tmp_name_error));
                } else {
-                  answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ERRORGETTINGTMPNAM_S, strerror(errno));
+                  answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ERRORGETTINGTMPNAM_S, ocs_strerror(errno));
                }
                sge_dstring_free(&tmp_name_error);
                DRETURN(fd);
@@ -1298,7 +1299,7 @@ spool_flatfile_open_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                answer_list_add_sprintf(answer_list, STATUS_EDISK, 
                                        ANSWER_QUALITY_ERROR, 
                                        MSG_ERROROPENINGFILEFORWRITING_SS, 
-                                       filepath_in, strerror(errno));
+                                       filepath_in, ocs_strerror(errno));
                DRETURN(fd);
             }
 #endif
@@ -1368,7 +1369,7 @@ spool_flatfile_close_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, int fd, 
                                     ANSWER_QUALITY_ERROR,
                                     MSG_ERRORCLOSINGFILE_SS,
                                     filepath != nullptr ? filepath : "<null>",
-                                    strerror(errno));
+                                    ocs_strerror(errno));
             return false;
          }
 #endif
@@ -1450,7 +1451,7 @@ spool_flatfile_write_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const vo
    {
       answer_list_add_sprintf(answer_list, STATUS_EDISK,
                               ANSWER_QUALITY_ERROR, MSG_ERRORWRITINGFILE_SS,
-                              result.c_str(), strerror(errno));
+                              result.c_str(), ocs_strerror(errno));
       spool_flatfile_close_file(answer_list, fd, result.c_str(), destination);
       // remove the half-written file; for SP_DEST_TMP its name is only in result, filepath is nullptr
       if (destination == SP_DEST_TMP || destination == SP_DEST_SPOOL) {
@@ -1893,7 +1894,7 @@ spool_flatfile_read_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const o
          answer_list_add_sprintf(answer_list, STATUS_EDISK,
                                  ANSWER_QUALITY_ERROR, 
                                  MSG_ERROROPENINGFILEFORREADING_SS,
-                                 filepath, strerror(errno));
+                                 filepath, ocs_strerror(errno));
          DRETURN(nullptr);
       }
 
@@ -1902,7 +1903,7 @@ spool_flatfile_read_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const o
          answer_list_add_sprintf(answer_list, STATUS_EDISK,
                                  ANSWER_QUALITY_ERROR, 
                                  MSG_ERROROPENINGFILEFORREADING_SS,
-                                 filepath, strerror(errno));
+                                 filepath, ocs_strerror(errno));
          DRETURN(nullptr);
       }
       file_opened = true;
@@ -2614,7 +2615,7 @@ spool_flatfile_read_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs
          answer_list_add_sprintf(answer_list, STATUS_EDISK,
                                  ANSWER_QUALITY_ERROR, 
                                  MSG_ERROROPENINGFILEFORREADING_SS,
-                                 filepath, strerror(errno));
+                                 filepath, ocs_strerror(errno));
          DRETURN(nullptr);
       }
 
@@ -2623,7 +2624,7 @@ spool_flatfile_read_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs
          answer_list_add_sprintf(answer_list, STATUS_EDISK,
                                  ANSWER_QUALITY_ERROR, 
                                  MSG_ERROROPENINGFILEFORREADING_SS,
-                                 filepath, strerror(errno));
+                                 filepath, ocs_strerror(errno));
          DRETURN(nullptr);
       }
 

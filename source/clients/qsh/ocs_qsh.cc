@@ -107,6 +107,7 @@
 #include "uti/sge_parse_args.h"
 #include "uti/sge_arch.h"
 #include "uti/sge_signal.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/ocs_parse_util.h"
 #include "sgeobj/sge_feature.h"
@@ -338,19 +339,19 @@ static int open_qrsh_socket(int *port, const ocs::tom::ConstList<ocs::tom::RN> p
       // OS-assigned ephemeral port
       sock = socket(AF_INET, SOCK_STREAM, 0);
       if (sock == -1) {
-         ERROR(MSG_QSH_ERROROPENINGSTREAMSOCKET_S, strerror(errno));
+         ERROR(MSG_QSH_ERROROPENINGSTREAMSOCKET_S, ocs_strerror(errno));
          sge_exit(1);
       }
       server.sin_family      = AF_INET;
       server.sin_addr.s_addr = INADDR_ANY;
       server.sin_port        = 0;
       if (bind(sock, (struct sockaddr *) &server, sizeof server) == -1) {
-         ERROR(MSG_QSH_ERRORBINDINGSTREAMSOCKET_S, strerror(errno));
+         ERROR(MSG_QSH_ERRORBINDINGSTREAMSOCKET_S, ocs_strerror(errno));
          sge_exit(1);
       }
       length = sizeof server;
       if (getsockname(sock, (struct sockaddr *)&server, &length) == -1) {
-         ERROR(MSG_QSH_ERRORGETTINGSOCKETNAME_S, strerror(errno));
+         ERROR(MSG_QSH_ERRORGETTINGSOCKETNAME_S, ocs_strerror(errno));
          sge_exit(1);
       }
       *port = ntohs(server.sin_port);
@@ -394,7 +395,7 @@ static int open_qrsh_socket(int *port, const ocs::tom::ConstList<ocs::tom::RN> p
    DPRINTF("qrsh will listen on port %d\n", *port);
 
    if (listen(sock, 1) == -1) {
-      ERROR(MSG_QSH_ERRORLISTENINGONSOCKETCONNECTION_S, strerror(errno));
+      ERROR(MSG_QSH_ERRORLISTENINGONSOCKETCONNECTION_S, ocs_strerror(errno));
       DRETURN(0);
    }
 
@@ -428,7 +429,7 @@ static int wait_for_qrsh_socket(int sock, int timeout) {
    to.tv_usec = 0;
    switch(select(sock + 1, &ready, (fd_set *)0, (fd_set *)0, &to)) {
       case -1:
-         ERROR(MSG_QSH_ERRORWAITINGONSOCKETFORCLIENTTOCONNECT_S, strerror(errno));
+         ERROR(MSG_QSH_ERRORWAITINGONSOCKETFORCLIENTTOCONNECT_S, ocs_strerror(errno));
          break;
       case 0:
          VERBOSE_LOG((stderr, "timeout (%d s) expired while waiting on socket fd %d\n", timeout, sock));
@@ -439,7 +440,7 @@ static int wait_for_qrsh_socket(int sock, int timeout) {
             msgsock = accept(sock,(struct sockaddr *) 0,(socklen_t *) nullptr);
 
             if (msgsock == -1) {
-               ERROR(MSG_QSH_ERRORINACCEPTONSOCKET_S, strerror(errno));
+               ERROR(MSG_QSH_ERRORINACCEPTONSOCKET_S, ocs_strerror(errno));
             }
             DPRINTF("accepted client connection, fd = %d\n", msgsock);
          }
@@ -475,7 +476,7 @@ static char *read_from_qrsh_socket(int msgsock) {
       *c = 0;
 
       if ((rval = read(msgsock, c, 1)) == -1) {
-         ERROR(MSG_QSH_ERRORREADINGSTREAMMESSAGE_S, strerror(errno));
+         ERROR(MSG_QSH_ERRORREADINGSTREAMMESSAGE_S, ocs_strerror(errno));
          DRETURN(nullptr);
       } else {
          if (rval == 0) {
@@ -659,7 +660,7 @@ static int start_client_program(const char *client_name,
    child_pid = fork();
 
    if (child_pid == -1) {
-      ERROR(MSG_QSH_CANNOTFORKPROCESS_S, strerror(errno));
+      ERROR(MSG_QSH_CANNOTFORKPROCESS_S, ocs_strerror(errno));
       DRETURN(1);
    }
 
@@ -774,7 +775,7 @@ static int start_client_program(const char *client_name,
 #endif
 
       execvp(args[0], args);
-      ERROR(MSG_EXEC_CANTEXECXYZ_SS, args[0], strerror(errno));
+      ERROR(MSG_EXEC_CANTEXECXYZ_SS, args[0], ocs_strerror(errno));
       exit(EXIT_FAILURE);
    }
 

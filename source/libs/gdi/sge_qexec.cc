@@ -51,6 +51,7 @@
 #include "uti/sge_time.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "gdi/sge_qexec.h"
 #include "gdi/msg_gdilib.h"
@@ -139,7 +140,7 @@ sge_qexecve(const char *hostname, const char *queuename, const char *cwd,
    /* resolve user */
    uid_t uid = getuid();
    if (sge_uid2user(uid, myname, sizeof(myname) - 1, MAX_NIS_RETRIES)) {
-      snprintf(lasterror, sizeof(lasterror), MSG_GDI_RESOLVINGUIDTOUSERNAMEFAILED_IS, uid, strerror(errno));
+      snprintf(lasterror, sizeof(lasterror), MSG_GDI_RESOLVINGUIDTOUSERNAMEFAILED_IS, uid, ocs_strerror(errno));
       DRETURN(nullptr);
    }
 

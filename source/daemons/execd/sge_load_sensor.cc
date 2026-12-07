@@ -55,6 +55,7 @@
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/sge_conf.h"
 #include "sgeobj/sge_report.h"
@@ -286,7 +287,7 @@ sge_ls_create_ls(const char *qualified_hostname, const char *name, const char *s
    if (scriptfile != nullptr) {
       if (SGE_STAT(scriptfile, &st) != 0) {
          if (strcmp(name, "extern") == 0) {
-            WARNING(MSG_LS_NOMODTIME_SS, scriptfile, strerror(errno));
+            WARNING(MSG_LS_NOMODTIME_SS, scriptfile, ocs_strerror(errno));
          }
          DRETURN(nullptr);
       }
@@ -494,7 +495,7 @@ static int ls_send_command(const ocs::tom::ConstElement<ocs::tom::LS> this_ls, c
          break;
       default:
          DPRINTF("select failed with unexpected errno %d", errno);
-         WARNING("[load_sensor %s] select failed with [%s]", this_ls.get<LS_pid>(), strerror(errno));
+         WARNING("[load_sensor %s] select failed with [%s]", this_ls.get<LS_pid>(), ocs_strerror(errno));
       }
       DRETURN(-1);
    }
@@ -507,11 +508,11 @@ static int ls_send_command(const ocs::tom::ConstElement<ocs::tom::LS> this_ls, c
 
    /* send command to load sensor */
    if (fprintf(file, "%s", command) != (int)strlen(command)) {
-      WARNING("[load_sensor %s] couldn't send command [%s]", this_ls.get<LS_pid>(), strerror(errno));
+      WARNING("[load_sensor %s] couldn't send command [%s]", this_ls.get<LS_pid>(), ocs_strerror(errno));
       DRETURN(-1);
    }
    if (fflush(file) != 0) {
-      WARNING("[load_sensor %s] fflush failed [%s]", this_ls.get<LS_pid>(), strerror(errno));
+      WARNING("[load_sensor %s] fflush failed [%s]", this_ls.get<LS_pid>(), ocs_strerror(errno));
       DRETURN(-1);
    }
 
@@ -804,7 +805,7 @@ int sge_ls_get(const char *qualified_hostname, const char *binary_path, ocs::tom
          if (ls_command && SGE_STAT(ls_command, &st)) {
             if (!strcmp(GNU_LOADSENSOR_NAME, ls_name) ||
                 !strcmp(IDLE_LOADSENSOR_NAME, ls_name)) {
-               WARNING(MSG_LS_NOMODTIME_SS, ls_command, strerror(errno));
+               WARNING(MSG_LS_NOMODTIME_SS, ls_command, ocs_strerror(errno));
             }
             continue;
          }

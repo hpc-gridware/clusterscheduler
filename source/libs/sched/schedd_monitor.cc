@@ -44,6 +44,7 @@
 #include "uti/sge_stdio.h"
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_time.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/ocs_parse_util.h"
 #include "sgeobj/sge_answer.h"
@@ -139,7 +140,7 @@ int schedd_log_close() {
    FCLOSE(fp);
    DRETURN(0);
 FCLOSE_ERROR:
-   DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, schedd_log_file, strerror(errno));
+   DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, schedd_log_file, ocs_strerror(errno));
    DRETURN(-1);
 }
 

@@ -51,6 +51,7 @@
 
 #include <uti/sge_log.h>
 #include <uti/sge_stdlib.h>
+#include "uti/ocs_strerror.h"
 
 /** @name What the benchmark run does, set from the command line
  *
@@ -263,7 +264,7 @@ int main(int argc, char *argv[]) {
 
          for (i = 0; i < nthreads; i++) {
             if (pthread_create(&ids[i], nullptr, submit_jobs, nullptr)) {
-               fprintf(stderr, "pthread_create() failed: %s\n", strerror(errno));
+               fprintf(stderr, "pthread_create() failed: %s\n", ocs_strerror(errno));
                return 1;
             }
          }

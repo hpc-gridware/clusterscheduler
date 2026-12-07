@@ -50,6 +50,7 @@
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/sge_answer.h"
@@ -343,7 +344,7 @@ load_object(const char *key, const char *fname) {
       FILE *fd;
 
       if((fd = fopen(fname, "r")) == nullptr) {
-         ERROR(MSG_ERROROPENINGFILEFORREADING_SS, fname, strerror(errno));
+         ERROR(MSG_ERROROPENINGFILEFORREADING_SS, fname, ocs_strerror(errno));
          ret = EXIT_FAILURE;
       } else {
          try {
@@ -387,7 +388,7 @@ load_object(const char *key, const char *fname) {
    DRETURN(ret);
 
 FCLOSE_ERROR:
-   ERROR(MSG_FILE_ERRORCLOSEINGXY_SS, fname, strerror(errno));
+   ERROR(MSG_FILE_ERRORCLOSEINGXY_SS, fname, ocs_strerror(errno));
    DRETURN(EXIT_FAILURE);
 }
 

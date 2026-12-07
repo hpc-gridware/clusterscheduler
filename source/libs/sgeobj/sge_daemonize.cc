@@ -61,6 +61,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 #include "sge_daemonize.h"
 
@@ -135,7 +136,7 @@ bool sge_daemonize_prepare() {
    /* first fork */
    pid = fork();
    if (pid < 0) {
-      CRITICAL(MSG_PROC_FIRSTFORKFAILED_S, strerror(errno));
+      CRITICAL(MSG_PROC_FIRSTFORKFAILED_S, ocs_strerror(errno));
       exit(1);
    }
 
@@ -204,7 +205,7 @@ bool sge_daemonize_prepare() {
    /* second fork */
    pid = fork();
    if (pid < 0) {
-      CRITICAL(MSG_PROC_SECONDFORKFAILED_S, strerror(errno));
+      CRITICAL(MSG_PROC_SECONDFORKFAILED_S, ocs_strerror(errno));
       exit(1);
    }
    if (pid > 0) {
@@ -316,7 +317,7 @@ int sge_daemonize(int *keep_open, unsigned long nr_of_fds) {
 
    if ((pid = fork()) != 0) {             /* 1st child not pgrp leader */
       if (pid < 0) {
-         CRITICAL(MSG_PROC_FIRSTFORKFAILED_S, strerror(errno));
+         CRITICAL(MSG_PROC_FIRSTFORKFAILED_S, ocs_strerror(errno));
       }
       exit(0);
    }
@@ -331,7 +332,7 @@ int sge_daemonize(int *keep_open, unsigned long nr_of_fds) {
 
    if ((pid = fork()) != 0) {
       if (pid < 0) {
-         CRITICAL(MSG_PROC_SECONDFORKFAILED_S, strerror(errno));
+         CRITICAL(MSG_PROC_SECONDFORKFAILED_S, ocs_strerror(errno));
       }
       exit(0);
    }

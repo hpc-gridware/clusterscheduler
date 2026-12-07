@@ -51,6 +51,7 @@
 #include "uti/sge_stdio.h"
 #include "uti/sge_string.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "sge.h"
 
@@ -450,10 +451,10 @@ int sge_get_confval_array(const char *fname, int n, int nmissing, bootstrap_entr
 
    if (!(fp = fopen(fname, "r"))) {
       if (error_dstring == nullptr) {
-         CRITICAL(MSG_FILE_FOPENFAILED_SS, fname, strerror(errno));
+         CRITICAL(MSG_FILE_FOPENFAILED_SS, fname, ocs_strerror(errno));
       } else {
          sge_dstring_sprintf(error_dstring, MSG_FILE_FOPENFAILED_SS,
-                             fname, strerror(errno));
+                             fname, ocs_strerror(errno));
       }
       DRETURN(n);
    }
@@ -689,10 +690,10 @@ int sge_get_management_entry(const char *fname, int n, int nmissing, bootstrap_e
 
    if (!(fp = fopen(fname, "r"))) {
       if (error_dstring == nullptr) {
-         CRITICAL(MSG_FILE_FOPENFAILED_SS, fname, strerror(errno));
+         CRITICAL(MSG_FILE_FOPENFAILED_SS, fname, ocs_strerror(errno));
       } else {
          sge_dstring_sprintf(error_dstring, MSG_FILE_FOPENFAILED_SS,
-                             fname, strerror(errno));
+                             fname, ocs_strerror(errno));
       }
       DRETURN(n);
    }

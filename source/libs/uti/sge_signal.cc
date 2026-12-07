@@ -47,6 +47,7 @@
 #include "uti/sge_string.h"
 #include "uti/sge_stdlib.h"
 #include "uti/msg_utilib.h"
+#include "uti/ocs_strerror.h"
 
 /// maps every portable signal code to the local signal number and name
 const sig_mapT sig_map[] =
@@ -296,7 +297,7 @@ void sge_set_def_sig_mask(sigset_t *sig_num, err_func_t err_func) {
       if (sigaction(i, &sig_vec, nullptr)) {
          if (err_func) {
             char err_str[256];
-            snprintf(err_str, 256, MSG_PROC_SIGACTIONFAILED_IS, i, strerror(errno));
+            snprintf(err_str, 256, MSG_PROC_SIGACTIONFAILED_IS, i, ocs_strerror(errno));
             err_func(err_str);
          }
       }

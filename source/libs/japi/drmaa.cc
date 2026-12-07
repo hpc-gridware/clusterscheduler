@@ -102,6 +102,7 @@
 
 /* RMON */
 #include "uti/sge_rmon_macros.h"
+#include "uti/ocs_strerror.h"
 
 /* SGEOBJ */
 #include "sgeobj/sge_job.h"
@@ -260,7 +261,7 @@ static int init_qtask_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, print_func_t
    snprintf(fname, sizeof(fname), "%s/common/qtask", cell_root);
 
    if (!(fp = fopen(fname, "r")) && errno != ENOENT) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_CANT_OPEN_SS, fname, strerror(errno));
+      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_CANT_OPEN_SS, fname, ocs_strerror(errno));
       answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
       (*ostream)("%s", SGE_EVENT);
       goto Error;
@@ -304,7 +305,7 @@ static int init_qtask_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, print_func_t
    snprintf(fname, sizeof(fname), "%s/.qtask", pwd->pw_dir);
 
    if (!(fp = fopen(fname, "r")) && errno != ENOENT) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_CANT_OPEN_SS, fname, strerror(errno));
+      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_CANT_OPEN_SS, fname, ocs_strerror(errno));
       answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
       (*ostream)("%s", SGE_EVENT);
       goto Error;

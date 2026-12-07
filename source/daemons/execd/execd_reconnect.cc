@@ -34,6 +34,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_spool.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "tom/ocs_PackCore.h"
 
@@ -95,7 +96,7 @@ int execd_write_reconnect_info(uint32_t job_id, uint32_t ja_task_id, const char 
 
    int fd = open(tmp_str, O_WRONLY | O_CREAT | O_EXCL, 0600);
    if (fd < 0) {
-      ERROR("execd_write_reconnect_info: open(%s) failed: %s", tmp_str, strerror(errno));
+      ERROR("execd_write_reconnect_info: open(%s) failed: %s", tmp_str, ocs_strerror(errno));
       DRETURN(-1);
    }
 
@@ -124,7 +125,7 @@ int execd_write_reconnect_info(uint32_t job_id, uint32_t ja_task_id, const char 
          if (errno == EINTR) {
             continue;
          }
-         ERROR("execd_write_reconnect_info: write(%s) failed: %s", tmp_str, strerror(errno));
+         ERROR("execd_write_reconnect_info: write(%s) failed: %s", tmp_str, ocs_strerror(errno));
          close(fd);
          unlink(tmp_str);
          DRETURN(-1);
@@ -133,7 +134,7 @@ int execd_write_reconnect_info(uint32_t job_id, uint32_t ja_task_id, const char 
    }
 
    if (fsync(fd) != 0) {
-      ERROR("execd_write_reconnect_info: fsync(%s) failed: %s", tmp_str, strerror(errno));
+      ERROR("execd_write_reconnect_info: fsync(%s) failed: %s", tmp_str, ocs_strerror(errno));
       close(fd);
       unlink(tmp_str);
       DRETURN(-1);
@@ -144,7 +145,7 @@ int execd_write_reconnect_info(uint32_t job_id, uint32_t ja_task_id, const char 
    // chown to the job owner; without this the shepherd's fopen() returns EACCES.
    if (chown(tmp_str, owner_uid, owner_gid) != 0) {
       ERROR("execd_write_reconnect_info: chown(%s, %d, %d) failed: %s",
-            tmp_str, (int)owner_uid, (int)owner_gid, strerror(errno));
+            tmp_str, (int)owner_uid, (int)owner_gid, ocs_strerror(errno));
       unlink(tmp_str);
       DRETURN(-1);
    }
@@ -153,7 +154,7 @@ int execd_write_reconnect_info(uint32_t job_id, uint32_t ja_task_id, const char 
    // or a fully-written, correctly-permissioned one.
    if (rename(tmp_str, final_str) != 0) {
       ERROR("execd_write_reconnect_info: rename(%s -> %s) failed: %s",
-            tmp_str, final_str, strerror(errno));
+            tmp_str, final_str, ocs_strerror(errno));
       unlink(tmp_str);
       DRETURN(-1);
    }
@@ -196,7 +197,7 @@ static int execd_write_reconnect_cert(uint32_t job_id, uint32_t ja_task_id,
    unlink(tmp_str);
    int fd = open(tmp_str, O_WRONLY | O_CREAT | O_EXCL, 0600);
    if (fd < 0) {
-      ERROR("execd_write_reconnect_cert: open(%s) failed: %s", tmp_str, strerror(errno));
+      ERROR("execd_write_reconnect_cert: open(%s) failed: %s", tmp_str, ocs_strerror(errno));
       DRETURN(-1);
    }
 
@@ -208,7 +209,7 @@ static int execd_write_reconnect_cert(uint32_t job_id, uint32_t ja_task_id,
          if (errno == EINTR) {
             continue;
          }
-         ERROR("execd_write_reconnect_cert: write(%s) failed: %s", tmp_str, strerror(errno));
+         ERROR("execd_write_reconnect_cert: write(%s) failed: %s", tmp_str, ocs_strerror(errno));
          close(fd);
          unlink(tmp_str);
          DRETURN(-1);
@@ -216,7 +217,7 @@ static int execd_write_reconnect_cert(uint32_t job_id, uint32_t ja_task_id,
       total += w;
    }
    if (fsync(fd) != 0) {
-      ERROR("execd_write_reconnect_cert: fsync(%s) failed: %s", tmp_str, strerror(errno));
+      ERROR("execd_write_reconnect_cert: fsync(%s) failed: %s", tmp_str, ocs_strerror(errno));
       close(fd);
       unlink(tmp_str);
       DRETURN(-1);
@@ -227,13 +228,13 @@ static int execd_write_reconnect_cert(uint32_t job_id, uint32_t ja_task_id,
    // period, so it must be owner-readable (execd runs as root).
    if (chown(tmp_str, owner_uid, owner_gid) != 0) {
       ERROR("execd_write_reconnect_cert: chown(%s, %d, %d) failed: %s",
-            tmp_str, (int)owner_uid, (int)owner_gid, strerror(errno));
+            tmp_str, (int)owner_uid, (int)owner_gid, ocs_strerror(errno));
       unlink(tmp_str);
       DRETURN(-1);
    }
    if (rename(tmp_str, final_str) != 0) {
       ERROR("execd_write_reconnect_cert: rename(%s -> %s) failed: %s",
-            tmp_str, final_str, strerror(errno));
+            tmp_str, final_str, ocs_strerror(errno));
       unlink(tmp_str);
       DRETURN(-1);
    }

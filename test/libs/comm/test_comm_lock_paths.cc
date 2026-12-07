@@ -46,6 +46,7 @@
 #include "comm/lists/cl_raw_list_lock.h"
 
 #include "ocs_module_test.h"
+#include "uti/ocs_strerror.h"
 
 namespace {
 
@@ -251,7 +252,7 @@ namespace {
       snprintf(text, sizeof(text), "CANCEL: the mutex of the condition is free after the %s", label);
       CHECK(first_check + 1, text, trylock == 0);
       if (trylock != 0) {
-         printf("      pthread_mutex_trylock() returned %d (%s)\n", trylock, strerror(trylock));
+         printf("      pthread_mutex_trylock() returned %d (%s)\n", trylock, ocs_strerror(trylock));
       }
 
       // a further waiter is woken by a trigger, which needs the mutex

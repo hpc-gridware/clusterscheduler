@@ -49,6 +49,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 #include <cinttypes>
 
@@ -179,7 +180,7 @@ static int spawn_file(dstring *aBuffer, int *fd, dstring *error_message) {
    *fd = mkstemp(tmp_string);
    my_errno = errno;
    if (*fd == -1) {
-      sge_dstring_sprintf(error_message, MSG_TMPNAM_GOT_SYSTEM_ERROR_SS, strerror(my_errno), sge_dstring_get_string(aBuffer));
+      sge_dstring_sprintf(error_message, MSG_TMPNAM_GOT_SYSTEM_ERROR_SS, ocs_strerror(my_errno), sge_dstring_get_string(aBuffer));
       return -1;
    }
 

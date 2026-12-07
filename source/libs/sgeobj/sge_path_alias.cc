@@ -71,6 +71,7 @@
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "comm/lists/cl_errors.h"
 
@@ -272,7 +273,7 @@ static int path_alias_read_from_file(ocs::tom::ListPtr<ocs::tom::PA> &path_alias
 
    DRETURN(ret);
 FCLOSE_ERROR:
-   snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_FILE_ERRORCLOSEINGXY_SS, file_name, strerror(errno));
+   snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_FILE_ERRORCLOSEINGXY_SS, file_name, ocs_strerror(errno));
    answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
    return -1;
 }
@@ -349,7 +350,7 @@ int path_alias_list_initialize(ocs::tom::ListPtr<ocs::tom::PA> &path_alias_list,
 
       for (i=0; i<2; i++) {
          if (path_alias_read_from_file(path_alias_list, alpp, filename[i]) != 0) {
-            snprintf(err, sizeof(err), MSG_ALIAS_CANTREAD_SS, filename[i], strerror(errno));
+            snprintf(err, sizeof(err), MSG_ALIAS_CANTREAD_SS, filename[i], ocs_strerror(errno));
             answer_list_add(alpp, err, STATUS_EDISK, ANSWER_QUALITY_ERROR);
             DRETURN(-1);
          }

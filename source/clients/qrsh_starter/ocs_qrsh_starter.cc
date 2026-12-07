@@ -61,6 +61,7 @@
 #include "uti/sge_time.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 #include "msg_common.h"
 #include "msg_daemons_common.h"
@@ -131,7 +132,7 @@ static void qrsh_error(const char *fmt, ...) {
 
    if ((file = SGE_OPEN3(fileName, O_WRONLY | O_APPEND | O_CREAT, 00744)) == -1) {
       fprintf(stderr, "%s\n", message);
-      fprintf(stderr, MSG_QRSH_STARTER_CANNOTOPENFILE_SS, fileName, strerror(errno));
+      fprintf(stderr, MSG_QRSH_STARTER_CANNOTOPENFILE_SS, fileName, ocs_strerror(errno));
       fprintf(stderr, "\n");
       return;
    }
@@ -236,7 +237,7 @@ static std::optional<std::string> setEnvironment(const char *jobdir, std::option
     * retrieve file size. We will take file size as maximum possible line length
     */
    if (SGE_STAT(envFileName, &statbuf) != 0) {
-      qrsh_error(MSG_QRSH_STARTER_CANNOTOPENFILE_SS, envFileName, strerror(errno));
+      qrsh_error(MSG_QRSH_STARTER_CANNOTOPENFILE_SS, envFileName, ocs_strerror(errno));
       return std::nullopt;
    }
 
@@ -246,7 +247,7 @@ static std::optional<std::string> setEnvironment(const char *jobdir, std::option
 
    /* open sge environment file */
    if ((envFile = fopen(envFileName, "r")) == nullptr) {
-      qrsh_error(MSG_QRSH_STARTER_CANNOTOPENFILE_SS, envFileName, strerror(errno));
+      qrsh_error(MSG_QRSH_STARTER_CANNOTOPENFILE_SS, envFileName, ocs_strerror(errno));
       return std::nullopt;
    }
 
@@ -307,7 +308,7 @@ static std::optional<std::string> setEnvironment(const char *jobdir, std::option
 
    return command;
 FCLOSE_ERROR:
-   qrsh_error(MSG_FILE_ERRORCLOSEINGXY_SS, envFileName, strerror(errno));
+   qrsh_error(MSG_FILE_ERRORCLOSEINGXY_SS, envFileName, ocs_strerror(errno));
    return std::nullopt;
 }
 
@@ -358,7 +359,7 @@ static int changeDirectory() {
 
    /* change to dir cwd */
    if(chdir(cwd) == -1) {
-      fprintf(stderr, MSG_QRSH_STARTER_CANNOTCHANGEDIR_SS, cwd, strerror(errno));
+      fprintf(stderr, MSG_QRSH_STARTER_CANNOTCHANGEDIR_SS, cwd, ocs_strerror(errno));
       fprintf(stderr, "\n");
       return 0;
    }
@@ -600,7 +601,7 @@ static int startJob(char *command, char *wrapper, int noshell) {
 
    child_pid = fork();
    if (child_pid == -1) {
-      qrsh_error(MSG_QRSH_STARTER_CANNOTFORKCHILD_S, strerror(errno));
+      qrsh_error(MSG_QRSH_STARTER_CANNOTFORKCHILD_S, ocs_strerror(errno));
       return EXIT_FAILURE;
    }
 
@@ -658,7 +659,7 @@ static int startJob(char *command, char *wrapper, int noshell) {
          struct passwd *pw = nullptr;
 
          if((userName = search_conf_val("job_owner")) == nullptr) {
-            qrsh_error(MSG_QRSH_STARTER_CANNOTGETLOGIN_S, strerror(errno));
+            qrsh_error(MSG_QRSH_STARTER_CANNOTGETLOGIN_S, ocs_strerror(errno));
             exit(EXIT_FAILURE);
          }
 
@@ -669,7 +670,7 @@ static int startJob(char *command, char *wrapper, int noshell) {
                              &lookup_error);
          if (pw == nullptr) {
             if (lookup_error != 0) {
-               qrsh_error(MSG_QRSH_STARTER_CANNOTGETUSERINFO_S, strerror(lookup_error));
+               qrsh_error(MSG_QRSH_STARTER_CANNOTGETUSERINFO_S, ocs_strerror(lookup_error));
             } else {
                qrsh_error(MSG_SYSTEM_USERDOESNOTEXIST_S, userName);
             }
@@ -730,7 +731,7 @@ static int startJob(char *command, char *wrapper, int noshell) {
 
       execvp(cmd, const_cast<char *const *>(args.data()));
       /* exec failed */
-      fprintf(stderr, MSG_QRSH_STARTER_EXECCHILDFAILED_S, args[0], strerror(errno));
+      fprintf(stderr, MSG_QRSH_STARTER_EXECCHILDFAILED_S, args[0], ocs_strerror(errno));
       fprintf(stderr, "\n");
       exit(EXIT_FAILURE);
    }

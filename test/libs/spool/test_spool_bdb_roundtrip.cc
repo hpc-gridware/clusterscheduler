@@ -58,6 +58,7 @@
 #include "uti/ocs_Bootstrap.h"
 #include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/tom/ocs_tom_all.h"
@@ -777,7 +778,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
    char scratch_template[] = "/tmp/test_spool_bdb_roundtrip.XXXXXX";
    const char *scratch = mkdtemp(scratch_template);
    if (scratch == nullptr) {
-      printf("FAIL - cannot create a temporary directory: %s\n", strerror(errno));
+      printf("FAIL - cannot create a temporary directory: %s\n", ocs_strerror(errno));
       DRETURN(1);
    }
    if (!setup_bootstrap(std::string(scratch) + "/sge_root")) {

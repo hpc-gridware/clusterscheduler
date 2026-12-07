@@ -72,6 +72,7 @@
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include <cinttypes>
 
@@ -1024,7 +1025,7 @@ sge_add_group(const gid_t add_grp_id, char *err_str, const size_t err_str_size, 
       if (err_str != nullptr) {
          int error = errno;
          snprintf(err_str, err_str_size, MSG_SYSTEM_ADDGROUPIDFORSGEFAILED_uuS, getuid(), geteuid(),
-                  strerror(error));
+                  ocs_strerror(error));
       }
       return -1;
    }
@@ -1037,7 +1038,7 @@ sge_add_group(const gid_t add_grp_id, char *err_str, const size_t err_str_size, 
          if (err_str != nullptr) {
             int error = errno;
             snprintf(err_str, err_str_size, MSG_SYSTEM_ADDGROUPIDFORSGEFAILED_uuS, getuid(), geteuid(),
-                     strerror(error));
+                     ocs_strerror(error));
          }
          return -1;
       }

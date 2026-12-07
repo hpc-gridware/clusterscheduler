@@ -58,6 +58,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 #include <cinttypes>
 
@@ -115,10 +116,10 @@ static int sge_domkdir(const char *path_, int fmode, bool exit_on_error, bool ma
       }
 
       if (exit_on_error) {
-         CRITICAL(MSG_FILE_CREATEDIRFAILED_SS, path_, strerror(errno));
+         CRITICAL(MSG_FILE_CREATEDIRFAILED_SS, path_, ocs_strerror(errno));
          sge_exit(1);
       } else {
-         ERROR(MSG_FILE_CREATEDIRFAILED_SS, path_, strerror(errno));
+         ERROR(MSG_FILE_CREATEDIRFAILED_SS, path_, ocs_strerror(errno));
          DRETURN(-1);
       }
    }
@@ -158,7 +159,7 @@ bool sge_unlink(const char *prefix, const char *suffix) {
    status = unlink(str);
 
    if (status) {
-      ERROR(MSG_FILE_UNLINKFAILED_SS, str, strerror(errno));
+      ERROR(MSG_FILE_UNLINKFAILED_SS, str, ocs_strerror(errno));
       DRETURN(false);
    } else {
       DRETURN(true);
@@ -402,7 +403,7 @@ int ocs_mkdir_for_owner(const char *path, const int fmode, const uid_t uid, cons
       const bool created = mkdir(path, static_cast<mode_t>(fmode)) == 0;
       if (!created && errno != EEXIST) {
          const int saved_errno = errno;
-         sge_dstring_sprintf(error, MSG_FILE_CREATEDIRFAILED_SS, path, strerror(saved_errno));
+         sge_dstring_sprintf(error, MSG_FILE_CREATEDIRFAILED_SS, path, ocs_strerror(saved_errno));
          DRETURN(OCS_MKDIR_FOR_OWNER_ERROR);
       }
 
@@ -411,7 +412,7 @@ int ocs_mkdir_for_owner(const char *path, const int fmode, const uid_t uid, cons
       const int fd = SGE_OPEN2(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
       if (fd < 0) {
          const int open_errno = errno;
-         sge_dstring_sprintf(error, MSG_FILE_OPENDIRECTORYFAILED_SS, path, strerror(open_errno));
+         sge_dstring_sprintf(error, MSG_FILE_OPENDIRECTORYFAILED_SS, path, ocs_strerror(open_errno));
          if (open_errno == ENOENT) {
             // removed in between, try again
             continue;
@@ -423,7 +424,7 @@ int ocs_mkdir_for_owner(const char *path, const int fmode, const uid_t uid, cons
          WARNING(MSG_FILE_REMOVINGPLANTED_S, path);
          if (unlink(path) != 0 && errno != ENOENT) {
             const int unlink_errno = errno;
-            sge_dstring_sprintf(error, MSG_FILE_UNLINKFAILED_SS, path, strerror(unlink_errno));
+            sge_dstring_sprintf(error, MSG_FILE_UNLINKFAILED_SS, path, ocs_strerror(unlink_errno));
             break;
          }
          continue;
@@ -432,7 +433,7 @@ int ocs_mkdir_for_owner(const char *path, const int fmode, const uid_t uid, cons
       SGE_STRUCT_STAT stat_buffer{};
       if (SGE_FSTAT(fd, &stat_buffer) != 0) {
          const int saved_errno = errno;
-         sge_dstring_sprintf(error, MSG_FILE_STATFAILED_SS, path, strerror(saved_errno));
+         sge_dstring_sprintf(error, MSG_FILE_STATFAILED_SS, path, ocs_strerror(saved_errno));
          close(fd);
          break;
       }
@@ -447,7 +448,7 @@ int ocs_mkdir_for_owner(const char *path, const int fmode, const uid_t uid, cons
          if (rename(path, sge_dstring_get_string(&aside)) != 0 && errno != ENOENT) {
             const int rename_errno = errno;
             sge_dstring_sprintf(error, MSG_FILE_RENAMEFAILED_SSS, path, sge_dstring_get_string(&aside),
-                                strerror(rename_errno));
+                                ocs_strerror(rename_errno));
             break;
          }
          sge_dstring_sprintf(error, MSG_FILE_DIRNOTOURS_S, path);
@@ -458,11 +459,11 @@ int ocs_mkdir_for_owner(const char *path, const int fmode, const uid_t uid, cons
       int ret = OCS_MKDIR_FOR_OWNER_OK;
       if (fchown(fd, uid, gid) != 0) {
          const int saved_errno = errno;
-         sge_dstring_sprintf(error, MSG_FILE_FCHOWNFAILED_SS, path, strerror(saved_errno));
+         sge_dstring_sprintf(error, MSG_FILE_FCHOWNFAILED_SS, path, ocs_strerror(saved_errno));
          ret = OCS_MKDIR_FOR_OWNER_ERROR;
       } else if (fchmod(fd, static_cast<mode_t>(fmode)) != 0) {
          const int saved_errno = errno;
-         sge_dstring_sprintf(error, MSG_FILE_FCHMODFAILED_SS, path, strerror(saved_errno));
+         sge_dstring_sprintf(error, MSG_FILE_FCHMODFAILED_SS, path, ocs_strerror(saved_errno));
          ret = OCS_MKDIR_FOR_OWNER_ERROR;
       }
       close(fd);
@@ -551,13 +552,13 @@ int ocs_moved_aside_paths(const char *path, const uid_t owner, std::vector<std::
       if (open_errno == ENOENT) {
          DRETURN(0);
       }
-      sge_dstring_sprintf(error, MSG_FILE_OPENDIRFAILED_SS, parent.c_str(), strerror(open_errno));
+      sge_dstring_sprintf(error, MSG_FILE_OPENDIRFAILED_SS, parent.c_str(), ocs_strerror(open_errno));
       DRETURN(-1);
    }
    DIR *dir = fdopendir(parent_fd);
    if (dir == nullptr) {
       const int saved_errno = errno;
-      sge_dstring_sprintf(error, MSG_FILE_OPENDIRFAILED_SS, parent.c_str(), strerror(saved_errno));
+      sge_dstring_sprintf(error, MSG_FILE_OPENDIRFAILED_SS, parent.c_str(), ocs_strerror(saved_errno));
       close(parent_fd);
       DRETURN(-1);
    }
@@ -613,7 +614,7 @@ static int ocs_rmdir_contents(const int top_fd, const char *path, dstring *error
 
    DIR *top = fdopendir(top_fd);
    if (top == nullptr) {
-      sge_dstring_sprintf(error, MSG_FILE_OPENDIRFAILED_SS, path, strerror(errno));
+      sge_dstring_sprintf(error, MSG_FILE_OPENDIRFAILED_SS, path, ocs_strerror(errno));
       close(top_fd);
       DRETURN(-1);
    }
@@ -642,7 +643,8 @@ static int ocs_rmdir_contents(const int top_fd, const char *path, dstring *error
          levels.pop_back();
          if (!levels.empty() && unlinkat(dirfd(levels.back().dir), name.c_str(), AT_REMOVEDIR) != 0) {
             const int saved_errno = errno;
-            sge_dstring_sprintf(error, MSG_FILE_RMDIRFAILED_SS, path_of(name.c_str()).c_str(), strerror(saved_errno));
+            sge_dstring_sprintf(error, MSG_FILE_RMDIRFAILED_SS, path_of(name.c_str()).c_str(),
+                                ocs_strerror(saved_errno));
             ret = -1;
          }
          continue;
@@ -656,7 +658,7 @@ static int ocs_rmdir_contents(const int top_fd, const char *path, dstring *error
       SGE_STRUCT_STAT stat_buffer{};
       if (SGE_FSTATAT(dir_fd, name, &stat_buffer, AT_SYMLINK_NOFOLLOW) != 0) {
          const int saved_errno = errno;
-         sge_dstring_sprintf(error, MSG_FILE_STATFAILED_SS, path_of(name).c_str(), strerror(saved_errno));
+         sge_dstring_sprintf(error, MSG_FILE_STATFAILED_SS, path_of(name).c_str(), ocs_strerror(saved_errno));
          ret = -1;
       } else if (S_ISDIR(stat_buffer.st_mode)) {
          if (levels.size() > OCS_RMDIR_MAX_DEPTH) {
@@ -669,7 +671,7 @@ static int ocs_rmdir_contents(const int top_fd, const char *path, dstring *error
          DIR *sub = sub_fd < 0 ? nullptr : fdopendir(sub_fd);
          if (sub == nullptr) {
             const int saved_errno = errno;
-            sge_dstring_sprintf(error, MSG_FILE_OPENDIRFAILED_SS, path_of(name).c_str(), strerror(saved_errno));
+            sge_dstring_sprintf(error, MSG_FILE_OPENDIRFAILED_SS, path_of(name).c_str(), ocs_strerror(saved_errno));
             if (sub_fd >= 0) {
                close(sub_fd);
             }
@@ -682,7 +684,7 @@ static int ocs_rmdir_contents(const int top_fd, const char *path, dstring *error
          DPRINTF("sge_rmdir: unlink %s\n", name);
          if (unlinkat(dir_fd, name, 0) != 0) {
             const int saved_errno = errno;
-            sge_dstring_sprintf(error, MSG_FILE_UNLINKFAILED_SS, path_of(name).c_str(), strerror(saved_errno));
+            sge_dstring_sprintf(error, MSG_FILE_UNLINKFAILED_SS, path_of(name).c_str(), ocs_strerror(saved_errno));
             ret = -1;
          }
       }
@@ -725,7 +727,7 @@ int sge_rmdir(const char *cp, dstring *error, const bool recursive, const bool i
    if (recursive) {
       const int dir_fd = SGE_OPEN2(cp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
       if (dir_fd < 0) {
-         sge_dstring_sprintf(error, MSG_FILE_OPENDIRFAILED_SS, cp, strerror(errno));
+         sge_dstring_sprintf(error, MSG_FILE_OPENDIRFAILED_SS, cp, ocs_strerror(errno));
          DRETURN(-1);
       }
       if (ocs_rmdir_contents(dir_fd, cp, error) != 0) {
@@ -737,7 +739,7 @@ int sge_rmdir(const char *cp, dstring *error, const bool recursive, const bool i
       if (errno == ENOTEMPTY && ignore_notempty) {
          DPRINTF("rmdir %s: not empty, ignoring\n", cp);
       } else {
-         sge_dstring_sprintf(error, MSG_FILE_RMDIRFAILED_SS, cp, strerror(errno));
+         sge_dstring_sprintf(error, MSG_FILE_RMDIRFAILED_SS, cp, ocs_strerror(errno));
          DRETURN(-1);
       }
    }

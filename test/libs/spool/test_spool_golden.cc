@@ -70,6 +70,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_spool.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "symbols.h"
 
@@ -2168,7 +2169,7 @@ int main(int argc, char *argv[]) {
    char scratch_template[] = "/tmp/test_spool_golden.XXXXXX";
    const char *scratch = mkdtemp(scratch_template);
    if (scratch == nullptr) {
-      printf("FAIL - cannot create a temporary directory: %s\n", strerror(errno));
+      printf("FAIL - cannot create a temporary directory: %s\n", ocs_strerror(errno));
       DRETURN(1);
    }
    const bool temporary_outdir = outdir.empty();

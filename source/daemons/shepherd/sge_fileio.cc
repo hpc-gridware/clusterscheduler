@@ -49,6 +49,7 @@
 #include "uti/sge_time.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 #include "err_trace.h"
 #include "execution_states.h"
@@ -70,22 +71,22 @@ bool shepherd_write_pid_file(pid_t pid, dstring *errmsg) {
    fp = fopen("pid", "w");
    if (fp != nullptr) {
       if (fprintf(fp, pid_t_fmt "\n", pid) < 0) {
-         sge_dstring_sprintf(errmsg, MSG_FILE_CANNOT_WRITE_SS, "pid", strerror(errno));
+         sge_dstring_sprintf(errmsg, MSG_FILE_CANNOT_WRITE_SS, "pid", ocs_strerror(errno));
          ret = false;
       } else {
          if (fflush(fp) < 0) {
-            sge_dstring_sprintf(errmsg, MSG_FILE_CANNOT_FLUSH_SS, "pid", strerror(errno));
+            sge_dstring_sprintf(errmsg, MSG_FILE_CANNOT_FLUSH_SS, "pid", ocs_strerror(errno));
             ret = false;
          }
       }
       FCLOSE(fp);
    } else {
-      sge_dstring_sprintf(errmsg, MSG_FILE_NOOPEN_SS, "pid", strerror(errno));
+      sge_dstring_sprintf(errmsg, MSG_FILE_NOOPEN_SS, "pid", ocs_strerror(errno));
       ret = false;
    }
    return ret;
 FCLOSE_ERROR:
-   sge_dstring_sprintf(errmsg, MSG_FILE_NOCLOSE_SS, "pid", strerror(errno));
+   sge_dstring_sprintf(errmsg, MSG_FILE_NOCLOSE_SS, "pid", ocs_strerror(errno));
    return false;
 }
 
@@ -124,7 +125,7 @@ bool shepherd_read_qrsh_pid_file(const char *filename, pid_t *qrsh_pid,
        * CR 6588743 - raising a shepherd_error here would set the queue in
        *              error state and rerun the job
        */
-      shepherd_trace(MSG_FILE_NOOPEN_SS, filename, strerror(errno));
+      shepherd_trace(MSG_FILE_NOOPEN_SS, filename, ocs_strerror(errno));
       ret = false;
    }
    return ret;
@@ -133,7 +134,7 @@ FCLOSE_ERROR:
     * CR 6588743 - raising a shepherd_error here would set the queue in
     *              error state and rerun the job
     */
-   shepherd_trace(MSG_FILE_NOCLOSE_SS, filename, strerror(errno));
+   shepherd_trace(MSG_FILE_NOCLOSE_SS, filename, ocs_strerror(errno));
    return false;
 }
 
@@ -195,13 +196,13 @@ bool shepherd_write_usage_file(uint32_t wait_status, int exit_status,
       FCLOSE(fp);
 
    } else {
-      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, strerror(errno));
+      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, ocs_strerror(errno));
       ret = false;
    }
    return ret;
 FPRINTF_ERROR:
 FCLOSE_ERROR:
-   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, strerror(errno));
+   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, ocs_strerror(errno));
    return false;
 }
 
@@ -219,13 +220,13 @@ bool shepherd_write_job_pid_file(const char *job_pid) {
       FPRINTF((fp, "%s\n", job_pid));
       FCLOSE(fp);
    } else {
-      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, strerror(errno));
+      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, ocs_strerror(errno));
       ret = false;
    }
    return ret;
 FPRINTF_ERROR:
 FCLOSE_ERROR:
-   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, strerror(errno));
+   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, ocs_strerror(errno));
    return false;
 }
 
@@ -244,13 +245,13 @@ bool shepherd_write_sig_info_file(const char *filename, const char *task_id, uin
       FPRINTF((fp, "%s " sge_u32 "\n", task_id, exit_status));
       FCLOSE(fp);
    } else {
-      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, strerror(errno));
+      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, ocs_strerror(errno));
       ret = false;
    }
    return ret;
 FPRINTF_ERROR:
 FCLOSE_ERROR:
-   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, strerror(errno));
+   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, ocs_strerror(errno));
    return false;
 }
 
@@ -268,13 +269,13 @@ bool shepherd_write_processor_set_number_file(int proc_set) {
       FPRINTF((fp, "%d\n", proc_set));
       FCLOSE(fp);
    } else {
-      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, strerror(errno));
+      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, ocs_strerror(errno));
       ret = false;
    }
    return ret;
 FPRINTF_ERROR:
 FCLOSE_ERROR:
-   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, strerror(errno));
+   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, ocs_strerror(errno));
    return false;
 }
 
@@ -295,12 +296,12 @@ bool shepherd_write_shepherd_about_to_exit_file() {
    if (fd != nullptr) {
       FCLOSE(fd);
    } else {
-      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, strerror(errno));
+      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, ocs_strerror(errno));
       ret = false;
    }
    return ret;
 FCLOSE_ERROR:
-   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, strerror(errno));
+   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, ocs_strerror(errno));
    return false;
 }
 
@@ -324,13 +325,13 @@ bool shepherd_read_exit_status_file(int *return_code) {
          ret = false;
       }
    } else {
-      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, strerror(errno));
+      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, ocs_strerror(errno));
       ret = false;
    }
    FCLOSE(fp);
    return ret;
 FCLOSE_ERROR:
-   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, strerror(errno));
+   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, ocs_strerror(errno));
    return false;
 }
 
@@ -359,7 +360,7 @@ bool shepherd_read_qrsh_file(const char *pid_file_name, pid_t *qrsh_pid) {
        * CR 6588743 - raising a shepherd_error here would set the queue in
        *              error state and rerun the job
        */
-      shepherd_trace(MSG_FILE_NOOPEN_SS, pid_file_name, strerror(errno));
+      shepherd_trace(MSG_FILE_NOOPEN_SS, pid_file_name, ocs_strerror(errno));
       ret = false;
    }
    return ret;
@@ -368,7 +369,7 @@ FCLOSE_ERROR:
     * CR 6588743 - raising a shepherd_error here would set the queue in
     *              error state and rerun the job
     */
-   shepherd_trace(MSG_FILE_NOCLOSE_SS, pid_file_name, strerror(errno));
+   shepherd_trace(MSG_FILE_NOCLOSE_SS, pid_file_name, ocs_strerror(errno));
    return false;
 }
 
@@ -391,13 +392,13 @@ bool shepherd_read_processor_set_number_file(int *proc_set) {
          ret = false;
       } 
    } else {
-      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, strerror(errno));
+      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, ocs_strerror(errno));
       ret = false;
    }
    FCLOSE(fp);
    return ret;
 FCLOSE_ERROR:
-   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, strerror(errno));
+   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, ocs_strerror(errno));
    return false;
 }
 
@@ -415,12 +416,12 @@ void create_checkpointed_file(int ckpt_is_in_arena) {
       }
       FCLOSE(fp);
    } else {
-      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, strerror(errno));
+      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, ocs_strerror(errno));
    }
    return;
 FPRINTF_ERROR:
 FCLOSE_ERROR:
-   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, strerror(errno));
+   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, ocs_strerror(errno));
    return;
 }
 

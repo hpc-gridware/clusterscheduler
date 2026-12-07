@@ -50,6 +50,7 @@
 #include <cinttypes>
 #include "msg_utilbin.h"
 #include "uti/sge_uidgid.h"
+#include "uti/ocs_strerror.h"
 
 
 void usage() {
@@ -95,11 +96,11 @@ int main(int argc, char **argv) {
    }
    
    if (setgid(pw->pw_gid)) {
-      fprintf(stderr, "setgid(%d) failed: %s\n", (int) pw->pw_gid, strerror(errno));
+      fprintf(stderr, "setgid(%d) failed: %s\n", (int) pw->pw_gid, ocs_strerror(errno));
       return 1;
    }
    if (setuid(pw->pw_uid)) {
-      fprintf(stderr, "setuid(%d) failed: %s\n", (int) pw->pw_uid, strerror(errno));
+      fprintf(stderr, "setuid(%d) failed: %s\n", (int) pw->pw_uid, ocs_strerror(errno));
       return 1;
    }
 

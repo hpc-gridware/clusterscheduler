@@ -97,6 +97,7 @@
 #include "uti/sge_uidgid.h"
 #include "uti/sge.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "japi/drmaa.h"
 #include "japi/japi.h"
@@ -778,7 +779,7 @@ int japi_enable_job_wait(const char *username, const char *unqualified_hostname,
 
       if (diag != nullptr) {
          // pthread_create() returns the error instead of setting errno
-         sge_dstring_sprintf(diag, MSG_JAPI_EC_THREAD_NOT_STARTED_S, strerror(i));
+         sge_dstring_sprintf(diag, MSG_JAPI_EC_THREAD_NOT_STARTED_S, ocs_strerror(i));
       }
 
       DRETURN(DRMAA_ERRNO_INTERNAL_ERROR);

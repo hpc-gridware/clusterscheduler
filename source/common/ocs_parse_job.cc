@@ -53,6 +53,7 @@
 #include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/ocs_Job.h"
 #include "sgeobj/ocs_parse_util.h"
@@ -898,7 +899,7 @@ ocs::tom::ListPtr<ocs::tom::AN> parse_script_file(const uint32_t prog_number, co
          /* are we able to access this file? */
          if ((fp = fopen(script_file, "r")) == nullptr) {
             snprintf(error_string, sizeof(error_string),
-                     MSG_FILE_ERROROPENINGXY_SS, script_file, strerror(errno));
+                     MSG_FILE_ERROROPENINGXY_SS, script_file, ocs_strerror(errno));
             answer_list_add(&answer, error_string, STATUS_EDISK, ANSWER_QUALITY_ERROR);
             DRETURN(answer);
          }
@@ -1134,7 +1135,7 @@ ocs::tom::ListPtr<ocs::tom::AN> parse_script_file(const uint32_t prog_number, co
    DRETURN(answer);
 FCLOSE_ERROR:
    snprintf(error_string, sizeof(error_string),
-            MSG_FILE_ERRORCLOSEINGXY_SS, script_file, strerror(errno));
+            MSG_FILE_ERRORCLOSEINGXY_SS, script_file, ocs_strerror(errno));
    answer_list_add(&answer, error_string,
                    STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
 

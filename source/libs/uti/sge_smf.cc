@@ -56,6 +56,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_uidgid.h"
 #include "uti/msg_utilib.h"
+#include "uti/ocs_strerror.h"
 
 /* Redefinitions from libcontract.h */
 typedef void *ct_stathdl_t;
@@ -492,7 +493,7 @@ static void init_use_smf() {
              /* File does not exist - no SMF */
              useSMF = 0;
          } else {
-             ERROR("Repository stat call failed: %s", strerror(errno));
+             ERROR("Repository stat call failed: %s", ocs_strerror(errno));
              useSMF = 0;
              /* What now disable queues or just disable SMF ? */
          }
@@ -642,12 +643,12 @@ static int contracts_post_fork(int ctfd, int pid, char *err_str, int err_length)
 /* Parent has to explicitly abandon the new contract */
 if ((cfd = open64(CTFS_ROOT "/process/latest", O_RDONLY)) == -1) {
     snprintf(err_str,err_length, MSG_SMF_CONTRACT_CREATE_FAILED_S,
-             strerror(errno));
+             ocs_strerror(errno));
    return -2;
 }
 if ((errno = shared_contract_func__ct_status_read(cfd, CTD_COMMON, &st)) != 0) {
     snprintf(err_str, err_length, MSG_SMF_CONTRACT_CREATE_FAILED_S,
-             strerror(errno));
+             ocs_strerror(errno));
     close(cfd);
    return -2;
 }
@@ -657,17 +658,17 @@ close(cfd);
 n = snprintf(path, PATH_MAX, CTFS_ROOT "/all/%ld/ctl", latest);
 if (n >= PATH_MAX) {
    snprintf(err_str, err_length, MSG_SMF_CONTRACT_CONTROL_OPEN_FAILED_S,
-            strerror(ENAMETOOLONG));
+            ocs_strerror(ENAMETOOLONG));
    return -2;
 }
 if ((cfd = open64(path, O_WRONLY)) == -1) {
    snprintf(err_str, err_length, MSG_SMF_CONTRACT_CONTROL_OPEN_FAILED_S,
-            strerror(errno));
+            ocs_strerror(errno));
    return -2;
 }
 if (shared_contract_func__ct_ctl_abandon(cfd)) {
    snprintf(err_str, err_length, MSG_SMF_CONTRACT_ABANDON_FAILED_US,
-            cfd, strerror(errno));
+            cfd, ocs_strerror(errno));
    close(cfd);
    return -2;
 }

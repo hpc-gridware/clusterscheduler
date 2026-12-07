@@ -54,6 +54,7 @@
 #include <sge_time.h>
 
 #include "uti/sge_rmon_monitoring_level.h"
+#include "uti/ocs_strerror.h"
 
 /// default monitoring type compiled into this translation unit
 #define DEBUG RMON_LOCAL
@@ -415,7 +416,7 @@ static int set_debug_target_from_env() {
     } else if ((rmon_fp = fopen(s, "w")) == nullptr) {
         rmon_fp = stderr;
         fprintf(rmon_fp, MSG_RMON_UNABLETOOPENXFORWRITING_S, s);
-        fprintf(rmon_fp, MSG_RMON_ERRNOXY_DS, errno, strerror(errno));
+        fprintf(rmon_fp, MSG_RMON_ERRNOXY_DS, errno, ocs_strerror(errno));
         return EINVAL;
     }
 

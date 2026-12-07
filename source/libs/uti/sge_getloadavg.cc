@@ -48,6 +48,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "sge.h"
 
@@ -166,7 +167,7 @@ long *address
       *address = kernel_nlist[0].n_value;
       ret = 1;
    } else {
-      DPRINTF("nlist(%s) failed: %s\n", name, strerror(errno));
+      DPRINTF("nlist(%s) failed: %s\n", name, ocs_strerror(errno));
       *address = 0;
       ret = 0;
    }
@@ -187,7 +188,7 @@ kernel_fd_type *fd
       {
          kernel_initialized = 1;
       } else {
-         DPRINTF("kvm_open() failed: %s\n", strerror(errno));
+         DPRINTF("kvm_open() failed: %s\n", ocs_strerror(errno));
          kernel_initialized = 0;
       }
    } 

@@ -53,6 +53,7 @@
 #include "uti/sge_language.h"
 #include "uti/sge_arch.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/ocs_Version.h"
 
@@ -139,7 +140,7 @@ int main(int argc, char *argv[]) {
   if (retval != CL_RETVAL_OK) {
      // cl_com_get_h_error_string() returns strdup'd memory or nullptr
      const ocs::uti::c_ptr<char> h_err_text{cl_com_get_h_error_string(system_error)};
-     const char *err_text = h_err_text != nullptr ? h_err_text.get() : strerror(system_error);
+     const char *err_text = h_err_text != nullptr ? h_err_text.get() : ocs_strerror(system_error);
      if (unresolved_name == nullptr) {
         unresolved_name = "nullptr";
      }

@@ -64,6 +64,7 @@
 #include "uti/sge_pty.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "sge_ijs_comm.h"
 #include "sge_ijs_threads.h"
@@ -445,7 +446,7 @@ wakeup_tty_to_commlib_thread(const char *source) {
    if (g_wakeup_pipe[1] != -1) {
       DPRINTF("%s: writing wakeup byte to pipe\n", source);
       if (write(g_wakeup_pipe[1], "x", 1) < 0) {
-         DPRINTF("%s: write() to wakeup pipe failed: %s\n", source, strerror(errno));
+         DPRINTF("%s: write() to wakeup pipe failed: %s\n", source, ocs_strerror(errno));
       }
    } else {
       DPRINTF("%s: g_wakeup_pipe[1] is -1, not writing wakeup byte\n", source);
@@ -848,7 +849,7 @@ void *tty_to_commlib(void *t_conf) {
             //   3. commlib_to_tty when a new X11 connection was opened (X11_OPEN_MSG)
             char wakeup_byte;
             if (read(g_wakeup_pipe[0], &wakeup_byte, 1) < 0) {
-               DPRINTF("tty_to_commlib: read() from wakeup pipe failed: %s\n", strerror(errno));
+               DPRINTF("tty_to_commlib: read() from wakeup pipe failed: %s\n", ocs_strerror(errno));
             }
             DPRINTF("tty_to_commlib: wakeup pipe was triggered\n");
             if (g_do_exit) {
@@ -1420,7 +1421,7 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
       ret = terminal_enter_raw_mode();
       if (ret != 0) {
          sge_dstring_sprintf(p_err_msg, "can't set terminal to raw mode: %s (%d)",
-            strerror(ret), ret);
+            ocs_strerror(ret), ret);
          return 3;
       } else {
         g_raw_mode_state = 1;
@@ -1435,7 +1436,7 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    // 2. Once the client is connected the tty_to_commlib thread waits for data from stdin and on the wakeup pipe.
    //    This allows us to wake it up (for termination) when the client disconnected.
    if (pipe(g_wakeup_pipe) < 0) {
-      DPRINTF("tty_to_commlib: pipe() failed: %s\n", strerror(errno));
+      DPRINTF("tty_to_commlib: pipe() failed: %s\n", ocs_strerror(errno));
       // @todo we should return here, no use to continue
    }
 
@@ -1498,9 +1499,9 @@ cleanup:
     * by OS on process end, but we want to be sure.
     */
    ret = terminal_leave_raw_mode();
-   DPRINTF("terminal_leave_raw_mode() returned %s (%d)\n", strerror(ret), ret);
+   DPRINTF("terminal_leave_raw_mode() returned %s (%d)\n", ocs_strerror(ret), ret);
    if (ret != 0) {
-      sge_dstring_sprintf(p_err_msg, "error resetting terminal mode: %s (%d)", strerror(ret), ret);
+      sge_dstring_sprintf(p_err_msg, "error resetting terminal mode: %s (%d)", ocs_strerror(ret), ret);
       ret_val = 7;
    }
 
