@@ -51,6 +51,7 @@
 #include <cstring>
 #include <fnmatch.h>
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
@@ -854,16 +855,14 @@ int string_base_cmp_old(ocs::CEntry::Type type, const char *s1, const char *s2) 
       case ocs::CEntry::Type::HOST:  match = sge_hostcmp(s1, s2);
          break;
       case ocs::CEntry::Type::RESTR:  {
-                           char *s = nullptr;
-                           struct saved_vars_s *context=nullptr;
-                           for (s=sge_strtok_r(s1, "|", &context); s; s=sge_strtok_r(nullptr, "|", &context)) {
-                              /* Old implementation shloud be kept for performance tests */                              
-                              if ((match = fnmatch(s, s2, 0)) == 0) {
+                           std::string pattern;
+                           for (const std::string_view token : ocs::uti::Tokens(s1, "|")) {
+                              /* Old implementation shloud be kept for performance tests */
+                              pattern.assign(token);
+                              if ((match = fnmatch(pattern.c_str(), s2, 0)) == 0) {
                                  break;
-                              }   
+                              }
                            }
-                           sge_free_saved_vars(context);
-                           context = nullptr;
                         }
          break;
       default: match = -1;

@@ -46,6 +46,7 @@
 #include <pthread.h>
 
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_rmon_macros.h"
@@ -372,21 +373,15 @@ print_node(dstring *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom::Co
       }
 
       if (format->field_names != nullptr) {
-         struct saved_vars_s *context = nullptr;
-         char *field;
-
-         field = sge_strtok_r(format->field_names, ",", &context);
-         while (field) {
+         for (const std::string_view field : ocs::uti::Tokens(format->field_names, ",")) {
             for (i = 0; i < items; i++) {
-               if (strcmp(field, item[i].name) == 0) {
+               if (field == item[i].name) {
                   print_field(out, writer, &item[i], format);
                   fields_printed++;
                   break;
                }
             }
-            field = sge_strtok_r(nullptr, ",", &context);
          }
-         sge_free_saved_vars(context);
       } else {
          for (i = 0; i < items; i++) {
             print_field(out, writer, &item[i], format);
@@ -485,21 +480,15 @@ void print_hdr(dstring *out, const format_t *format) {
    ocs::uti::ScopedMutex print_lock("sharetree_printing", &mtx);
    
    if (format->field_names) {
-      struct saved_vars_s *context = nullptr;
-      char *field;
-
-      field = sge_strtok_r(format->field_names, ",", &context);
-      while (field) {
+      for (const std::string_view field : ocs::uti::Tokens(format->field_names, ",")) {
          for (i=0; i<items; i++) {
-            if (strcmp(field, item[i].name) == 0) {
-               sge_dstring_sprintf_append(out, "%s%s", item[i].name, 
+            if (field == item[i].name) {
+               sge_dstring_sprintf_append(out, "%s%s", item[i].name,
                                           format->delim);
                break;
             }
          }
-         field = sge_strtok_r(nullptr, ",", &context);
       }
-      sge_free_saved_vars(context);
    } else {
       for (i=0; i<items; i++) {
          sge_dstring_sprintf_append(out, "%s%s", item[i].name, format->delim);

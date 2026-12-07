@@ -50,6 +50,7 @@
 #   include <malloc.h>
 #endif
 
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 #include "uti/sge_stdlib.h"
@@ -164,7 +165,6 @@ double scaled_mixed_load(const char *load_formula, const ocs::tom::ConstElement<
                          const ocs::tom::ConstList<ocs::tom::CE> load_adjustments) {
    DENTER(TOP_LAYER);
 
-   char *cp = nullptr;
    char *ptr = nullptr;
    char *ptr2 = nullptr;
    char *op_ptr=nullptr;
@@ -172,10 +172,6 @@ double scaled_mixed_load(const char *load_formula, const ocs::tom::ConstElement<
    double val=0, val2=0;
    double load=0;
    int op_pos, next_op=LOAD_OP_NONE;
-   char *lasts = nullptr;
-
-   // we'll use strtok ==> we need a safety copy
-   std::string tf{load_formula};
 
    /* 
     * + and - have the lowest precedence. all else are equal,
@@ -183,11 +179,15 @@ double scaled_mixed_load(const char *load_formula, const ocs::tom::ConstElement<
     * if the load formula begins with a "-" we need to multiply the
     * first load value with -1
     */
-   if (tf[0] == '-') {
+   if (load_formula[0] == '-') {
       next_op = LOAD_OP_MINUS;
    }
 
-   for (cp=strtok_r(tf.data(), "+-", &lasts); cp; cp = strtok_r(nullptr, "+-", &lasts)) {
+   // the current subexpression as a C string: strtod() and strcspn() stop at its end
+   std::string term;
+   for (const std::string_view term_view : ocs::uti::Tokens(load_formula, "+-")) {
+      term.assign(term_view);
+      char *const cp = term.data();
 
       /* ---------------------------------------- */
       /* get scaled load value                    */
@@ -275,8 +275,8 @@ double scaled_mixed_load(const char *load_formula, const ocs::tom::ConstElement<
             break;
       }
 
-      /* determine next_op from the safety copy of the stripped formula */
-      if (load_formula[cp - tf.data() + strlen(cp)] == '+') {
+      /* determine next_op from the character of the formula that ended the subexpression */
+      if (term_view.data()[term_view.size()] == '+') {
          next_op = LOAD_OP_PLUS;
       }   
       else {
