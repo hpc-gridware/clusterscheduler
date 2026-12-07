@@ -36,6 +36,8 @@
  * @brief The commlib's thread wrapper
  */
 
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cerrno>
 #include <cstring>
@@ -112,6 +114,7 @@ int cl_thread_create_thread_condition(cl_thread_condition_t **condition) {
       return CL_RETVAL_MALLOC;
    }
    new_condition->trigger_count = 0;
+   new_condition->broadcast_count = 0;
 
 
    new_condition->thread_cond_var = (pthread_cond_t *) sge_malloc(sizeof(pthread_cond_t));
@@ -216,7 +219,11 @@ int cl_thread_delete_thread_condition(cl_thread_condition_t **condition) {
 /** @brief Sleep on a condition until it is triggered or the time runs out
  *
  * Returns at once when triggers are already pending, so a wake-up that
- * arrives before the wait is not lost.
+ * arrives before the wait is not lost. Otherwise it returns when a trigger
+ * arrives (consuming it) or a broadcast is sent (consuming a trigger if one
+ * is left), so a broadcast wakes every waiter. A wake-up without either - a
+ * spurious one, or a signal from elsewhere - waits again for the rest of the
+ * time; before CS-3262 it was reported as a trigger.
  *
  * The wait is a cancellation point for a thread that has cancellation enabled, an application thread for
  * example; commlib threads have it disabled outside of cl_thread_func_testcancel(). A cleanup handler releases
@@ -224,8 +231,8 @@ int cl_thread_delete_thread_condition(cl_thread_condition_t **condition) {
  * thread that no longer exists.
  *
  * @param condition the condition to sleep on
- * @param sec seconds to wait at most
- * @param micro_sec microseconds to add to that
+ * @param sec seconds to wait at most; values above about 100 years are taken as 100 years
+ * @param micro_sec microseconds to add to that; @p sec and @p micro_sec both <= 0 wait without a time limit
  * @return #CL_RETVAL_OK when triggered, #CL_RETVAL_CONDITION_WAIT_TIMEOUT
  *         when the time ran out, else a `CL_RETVAL_*` code
  */
@@ -248,62 +255,47 @@ int cl_thread_wait_for_thread_condition(cl_thread_condition_t *condition, long s
    constexpr int execute_cleanup = 0;
    pthread_cleanup_push(ocs_cl_thread_unlock_condition_mutex, condition->thread_mutex_lock);
 
-   // released before the wait and taken again after it, only to update the trigger count
+   // released before the wait and taken again after it, only to read and update the trigger count
    ocs::uti::ScopedMutex trigger_count_lock("trigger_count_mutex", condition->trigger_count_mutex);
 #if CL_DO_THREAD_DEBUG
    CL_LOG_INT(CL_LOG_DEBUG,"Trigger count:", (int)condition->trigger_count );
 #endif
 
-   if (condition->trigger_count == 0) {
-      /* trigger count is zero, wait for trigger */
-
+   // sec and micro_sec <= 0 wait without a time limit
+   const bool timed = sec > 0 || micro_sec > 0;
+   // a limit far beyond any real wait keeps the deadline inside the range of the clock
+   constexpr long MAX_WAIT_SEC = 100L * 365 * 24 * 3600;
+   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(std::min(sec, MAX_WAIT_SEC)) +
+                         std::chrono::microseconds(std::min(micro_sec, MAX_WAIT_SEC));
+   const unsigned long broadcasts_at_start = condition->broadcast_count;
+   while (ret_val == CL_RETVAL_OK && condition->trigger_count == 0 &&
+          condition->broadcast_count == broadcasts_at_start) {
       trigger_count_lock.unlock();
-
-      if (sec <= 0 && micro_sec <= 0) {
-         /* do a not timed wait */
-         if (pthread_cond_wait(condition->thread_cond_var, condition->thread_mutex_lock) != 0) {
-            ret_val = CL_RETVAL_CONDITION_ERROR;
-            trigger_count_lock.lock();
-            condition->trigger_count = 0;
-            trigger_count_lock.unlock();
-         } else {
-            /* triggered, do not count the awake trigger */
-            trigger_count_lock.lock();
-            if (condition->trigger_count > 0) {
-               condition->trigger_count = condition->trigger_count - 1;
-            }
-            trigger_count_lock.unlock();
-         }
+      int retcode = 0;
+      if (!timed) {
+         retcode = pthread_cond_wait(condition->thread_cond_var, condition->thread_mutex_lock);
       } else {
-         int retcode = ocs::uti::condition_timedwait(condition->thread_cond_var, condition->thread_mutex_lock, sec, micro_sec);
-
-         if (retcode == ETIMEDOUT) {
-            ret_val = CL_RETVAL_CONDITION_WAIT_TIMEOUT;   /* timeout */
-         } else if (retcode != 0) {
-            ret_val = CL_RETVAL_CONDITION_ERROR;
-            trigger_count_lock.lock();
-            condition->trigger_count = 0;
-            trigger_count_lock.unlock();
-         }
-
-         if (ret_val != CL_RETVAL_CONDITION_WAIT_TIMEOUT && ret_val != CL_RETVAL_CONDITION_ERROR) {
-            /* triggered, do not count the awake trigger */
-            trigger_count_lock.lock();
-            if (condition->trigger_count > 0) {
-               condition->trigger_count = condition->trigger_count - 1;
-            }
-            trigger_count_lock.unlock();
-         }
+         const auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(
+                 deadline - std::chrono::steady_clock::now()).count();
+         retcode = remaining <= 0 ? ETIMEDOUT
+                                  : ocs::uti::condition_timedwait(condition->thread_cond_var,
+                                                                  condition->thread_mutex_lock,
+                                                                  remaining / 1000000, remaining % 1000000);
       }
-   } else {
-      /* trigger count is > zero, do not trigger */
-#if CL_DO_THREAD_DEBUG
-      CL_LOG(CL_LOG_DEBUG,"Thread was triggerd before wait - continue");
-      CL_LOG_INT(CL_LOG_DEBUG,"Trigger count:", (int)condition->trigger_count );
-#endif
-      condition->trigger_count = condition->trigger_count - 1;
-      trigger_count_lock.unlock();
+      trigger_count_lock.lock();
+      if (retcode == ETIMEDOUT) {
+         ret_val = CL_RETVAL_CONDITION_WAIT_TIMEOUT;
+      } else if (retcode != 0) {
+         ret_val = CL_RETVAL_CONDITION_ERROR;
+         condition->trigger_count = 0;
+      }
    }
+
+   // triggered, before or during the wait, or woken by a broadcast: the wake-up uses up one pending trigger
+   if (ret_val == CL_RETVAL_OK && condition->trigger_count > 0) {
+      condition->trigger_count = condition->trigger_count - 1;
+   }
+   trigger_count_lock.unlock();
 
    pthread_cleanup_pop(execute_cleanup);
 
@@ -362,6 +354,9 @@ int cl_thread_trigger_thread_condition(cl_thread_condition_t *condition, int do_
    /* increase trigger count; raw, a lock or unlock failure is logged and the trigger goes on */
    if (pthread_mutex_lock(condition->trigger_count_mutex) == 0) { // OCS_RAW_LOCK: a failure is logged, not fatal
       condition->trigger_count = condition->trigger_count + 1;
+      if (do_broadcast != 0) {
+         condition->broadcast_count = condition->broadcast_count + 1;
+      }
       if (pthread_mutex_unlock(condition->trigger_count_mutex) != 0) {
          CL_LOG(CL_LOG_ERROR, "could not unlock trigger_count_mutex");
       }

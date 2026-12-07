@@ -155,6 +155,7 @@ struct cl_thread_condition_type {
 
    pthread_mutex_t *trigger_count_mutex; ///< Guards `trigger_count`
    unsigned long trigger_count;          ///< Pending #cl_thread_trigger_thread_condition calls
+   unsigned long broadcast_count;        ///< Broadcasts so far; a change ends every wait that began before it
 };
 
 

@@ -44,7 +44,9 @@
  *   - THREAD-03 cl_thread_shutdown() cancels a thread at its next cl_thread_func_testcancel(), and both cleanup
  *     functions run;
  *   - THREAD-04 a condition counts triggers that arrive before the wait, and clearing drops them;
- *   - THREAD-05 the state letters and the rejected arguments.
+ *   - THREAD-05 the state letters and the rejected arguments;
+ *   - THREAD-06 a wake-up without a trigger does not end a condition wait early;
+ *   - THREAD-07 a broadcast ends the wait of every waiter.
  *
  * Every wait is bounded: a thread that misses its event ends after a few seconds and fails the check.
  */
@@ -56,6 +58,7 @@
 #include <cstring>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <pthread.h>
 
@@ -319,6 +322,109 @@ namespace {
             cl_thread_func_testcancel(nullptr) == CL_RETVAL_THREAD_CANCELSTATE_ERROR);
    }
 
+   /**
+    * @brief Wake every waiter of a condition without a trigger, as a spurious wake-up would
+    * @param condition the condition
+    * @return nothing
+    */
+   void
+   fake_wakeup(cl_thread_condition_t *condition) {
+      pthread_mutex_lock(condition->thread_mutex_lock);
+      pthread_cond_broadcast(condition->thread_cond_var);
+      pthread_mutex_unlock(condition->thread_mutex_lock);
+   }
+
+   /** @brief The result of a wait in another thread, and how long it took */
+   struct WaitResult {
+      std::atomic<bool> about_to_wait{false};         ///< the thread is about to call the wait
+      std::atomic<bool> done{false};                  ///< the wait returned
+      std::atomic<int> result{CL_RETVAL_UNKNOWN};     ///< what it returned
+      std::atomic<long> millis{0};                    ///< how long it waited
+   };
+
+   /**
+    * @brief Wait on a condition in the calling thread and record the result
+    * @param condition the condition
+    * @param sec seconds to wait at most
+    * @param micro_sec microseconds to add
+    * @param wait receives the result
+    * @return nothing
+    */
+   void
+   wait_and_record(cl_thread_condition_t *condition, const long sec, const long micro_sec, WaitResult &wait) {
+      const auto start = std::chrono::steady_clock::now();
+      wait.about_to_wait = true;
+      wait.result = cl_thread_wait_for_thread_condition(condition, sec, micro_sec);
+      wait.millis = static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+              std::chrono::steady_clock::now() - start).count());
+      wait.done = true;
+   }
+
+   /**
+    * @brief THREAD-06: a wake-up without a trigger does not end the wait
+    * @return nothing
+    */
+   void
+   test_spurious_wakeup() {
+      cl_thread_condition_t *condition = nullptr;
+      cl_thread_create_thread_condition(&condition);
+
+      WaitResult long_wait;
+      std::thread waiter([condition, &long_wait] { wait_and_record(condition, 3, 0, long_wait); });
+      wait_for(long_wait.about_to_wait);
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      fake_wakeup(condition);
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      CHECK(51, "a wake-up without a trigger does not end a wait of 3 s", !long_wait.done);
+      cl_thread_trigger_thread_condition(condition, 0);
+      waiter.join();
+      CHECK(52, "the trigger that follows ends the wait with CL_RETVAL_OK",
+            long_wait.result == CL_RETVAL_OK && long_wait.millis < 2500 && condition->trigger_count == 0);
+
+      WaitResult short_wait;
+      std::thread short_waiter([condition, &short_wait] { wait_and_record(condition, 0, 500 * 1000, short_wait); });
+      wait_for(short_wait.about_to_wait);
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      fake_wakeup(condition);
+      short_waiter.join();
+      CHECK(53, "after a wake-up without a trigger the wait times out at its original end, not earlier",
+            short_wait.result == CL_RETVAL_CONDITION_WAIT_TIMEOUT && short_wait.millis >= 450);
+      cl_thread_delete_thread_condition(&condition);
+   }
+
+   /**
+    * @brief THREAD-07: a broadcast ends every wait
+    * @return nothing
+    */
+   void
+   test_broadcast() {
+      cl_thread_condition_t *condition = nullptr;
+      cl_thread_create_thread_condition(&condition);
+      std::array<WaitResult, 3> waits;
+      std::vector<std::thread> waiters;
+      for (WaitResult &wait : waits) {
+         waiters.emplace_back([condition, &wait] { wait_and_record(condition, 5, 0, wait); });
+      }
+      for (WaitResult &wait : waits) {
+         wait_for(wait.about_to_wait);
+      }
+      // a waiter that reaches the wait only after the broadcast would sleep its full 5 s: give them ample time
+      std::this_thread::sleep_for(std::chrono::milliseconds(500));
+      CHECK(61, "the broadcast trigger succeeds", cl_thread_trigger_thread_condition(condition, 1) == CL_RETVAL_OK);
+      for (std::thread &waiter : waiters) {
+         waiter.join();
+      }
+      bool all_woken = true;
+      for (const WaitResult &wait : waits) {
+         all_woken = all_woken && wait.result == CL_RETVAL_OK && wait.millis < 4000;
+      }
+      CHECK(62, "one broadcast ends all three waits with CL_RETVAL_OK", all_woken);
+      CHECK(63, "the broadcast's trigger is used up, a later wait times out",
+            condition->trigger_count == 0 &&
+            cl_thread_wait_for_thread_condition(condition, 0, 1000) == CL_RETVAL_CONDITION_WAIT_TIMEOUT);
+      cl_thread_delete_thread_condition(&condition);
+   }
+
 } // namespace
 
 /** @brief Run the scenarios
@@ -360,5 +466,17 @@ main(int argc, char *argv[]) {
        {"convert every state", "call the functions with nullptr"},
        "the letters are exact, nullptr is CL_RETVAL_PARAMS (CL_RETVAL_THREAD_CANCELSTATE_ERROR for the cancel test)",
        {}, {41, 42, 43, 44}, test_states_and_arguments},
+      {"THREAD-06", "thread condition and spurious wake-ups (CS-3262)",
+       "cl_thread_wait_for_thread_condition() ends only for a trigger, a broadcast or its timeout; a wake-up without "
+       "a trigger waits again for the rest of the time (before the fix it was reported as a trigger)",
+       {"let a thread wait 3 s, wake it without a trigger, then trigger it",
+        "let a thread wait 500 ms and wake it without a trigger after 100 ms"},
+       "the first wait ends only with the trigger, CL_RETVAL_OK; the second times out after 450 ms or more",
+       {}, {51, 52, 53}, test_spurious_wakeup},
+      {"THREAD-07", "thread condition broadcast (CS-3262)",
+       "a broadcast trigger ends the wait of every waiter, and its one trigger is used up",
+       {"let three threads wait 5 s", "trigger the condition with a broadcast", "wait once more without a trigger"},
+       "all three waits end with CL_RETVAL_OK in less than 4 s, the later wait times out",
+       {}, {61, 62, 63}, test_broadcast},
    });
 }
