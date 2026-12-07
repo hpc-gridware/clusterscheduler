@@ -36,45 +36,57 @@
  * @brief The commlib log message queue
  */
 
+
 #include <cstdio>
-#include <cerrno>
 #include <cstring>
 #include <sys/time.h>
 #include <cstdlib>
 #include <unistd.h>
-#include <libgen.h>
 
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_stdlib.h"
 
 #include "comm/lists/cl_lists.h"
-#include "comm/lists/cl_raw_list_lock.h"
 #include "comm/lists/cl_util.h"
 
+/** @brief Guards #global_cl_log_list, and is held while an application thread logs to or flushes that list */
 static pthread_mutex_t global_cl_log_list_mutex = PTHREAD_MUTEX_INITIALIZER;
-static cl_raw_list_t *global_cl_log_list = nullptr;
+/** @brief The log list of application threads: the one set up last and not cleaned up yet */
+static ocs::comm::LogList *global_cl_log_list = nullptr;
 
-
-/* this functions must lock / unlock the raw list manually */
-static int cl_log_list_add_log(cl_raw_list_t *list_p, const char *thread_name, int line, const char *function_name,
-                               const char *module_name, int thread_id, int thread_state, cl_log_t log_type,
-                               const char *message, const char *parameter); /* CR check */
-
-/** @brief Whether a message of a level passes the level of a log list
- * @param ldata the list data of the log list, nullptr while the list is being set up
- * @param log_type the level of the message
- * @return true if the message is to be queued
+/** @brief The default flush function: write a batch of log messages to stdout
+ * @param entries the messages in the order they were logged
+ * @return #CL_RETVAL_OK
  */
-static bool ocs_cl_log_list_level_passes(const cl_log_list_data_t *ldata, const cl_log_t log_type) {
-   return ldata != nullptr && ldata->current_log_level >= log_type && ldata->current_log_level != CL_LOG_OFF;
+static int ocs_cl_log_list_print(const std::vector<ocs::comm::LogEntry> &entries) {
+   for (const ocs::comm::LogEntry &entry : entries) {
+      struct timeval now{};
+      gettimeofday(&now, nullptr);
+
+      printf("%-76s|", entry.module_name.c_str());
+      if (entry.parameter.empty()) {
+         printf("%10ld.%-6ld|%35s|%s|%s| %s\n", static_cast<long>(now.tv_sec), static_cast<long>(now.tv_usec),
+                entry.thread_name.c_str(), cl_thread_convert_state_id(entry.thread_state),
+                cl_log_list_convert_type_id(entry.type), entry.message.c_str());
+      } else {
+         printf("%10ld.%-6ld|%35s|%s|%s| %s %s\n", static_cast<long>(now.tv_sec), static_cast<long>(now.tv_usec),
+                entry.thread_name.c_str(), cl_thread_convert_state_id(entry.thread_state),
+                cl_log_list_convert_type_id(entry.type), entry.message.c_str(), entry.parameter.c_str());
+      }
+      fflush(stdout);
+   }
+   return CL_RETVAL_OK;
 }
 
 /** @brief Find out whether the calling thread's log list takes a message of a level
  *
- * A commlib thread uses its own log list, any other thread the global one. The list data of the global list is
- * only read while #global_cl_log_list_mutex is held: cl_log_list_cleanup() frees it right after it has reset
+ * A commlib thread uses its own log list. An application thread inside a flush function uses the list being
+ * flushed, any other application thread the global one; the global list is only read while
+ * #global_cl_log_list_mutex is held, because cl_log_list_cleanup() deletes it right after it has reset
  * #global_cl_log_list under that mutex.
  *
  * @param log_type the level of the message
@@ -87,52 +99,24 @@ static int ocs_cl_log_list_check_level(const cl_log_t log_type, bool &do_log) {
       if (thread_config->thread_log_list == nullptr) {
          return CL_RETVAL_LOG_NO_LOGLIST;
       }
-      const auto *ldata = static_cast<cl_log_list_data_t *>(thread_config->thread_log_list->list_data);
-      do_log = ocs_cl_log_list_level_passes(ldata, log_type);
+      do_log = thread_config->thread_log_list->passes(log_type);
+   } else if (const ocs::comm::LogList *flushing = ocs::comm::LogList::current_flush(); flushing != nullptr) {
+      // the flushing thread holds global_cl_log_list_mutex already when it flushes the global list
+      do_log = flushing->passes(log_type);
    } else {
       /* TODO: This happens to threads of application which have not started commlib setup function. A thread
        *       config should be provided for these threads, or the application should use commlib threads
        *       ( lists/thread module ) */
       ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
       if (global_cl_log_list != nullptr) {
-         const auto *ldata = static_cast<cl_log_list_data_t *>(global_cl_log_list->list_data);
-         do_log = ocs_cl_log_list_level_passes(ldata, log_type);
+         do_log = global_cl_log_list->passes(log_type);
       }
    }
    return CL_RETVAL_OK;
 }
 
-/** @brief Write out a log list through its flush function
- *
- * For the global log list the caller holds #global_cl_log_list_mutex, so that cl_log_list_cleanup() cannot free
- * the list while it is flushed.
- *
- * @param list_p the log list
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-static int ocs_cl_log_list_flush_with_function(cl_raw_list_t *list_p) {
-   if (list_p == nullptr) {
-      return CL_RETVAL_LOG_NO_LOGLIST;
-   }
-   if (const auto *ldata = static_cast<cl_log_list_data_t *>(list_p->list_data);
-       ldata != nullptr && ldata->flush_function != nullptr) {
-      return ldata->flush_function(list_p);
-   }
-   return cl_log_list_flush_list(list_p);
-}
-
-#if 0
-/* this functions are not needed */
-static cl_log_list_elem_t* cl_log_list_get_next_elem(cl_raw_list_t* list_p, cl_log_list_elem_t* elem);
-static cl_log_list_elem_t* cl_log_list_get_last_elem(cl_raw_list_t* list_p, cl_log_list_elem_t* elem);
-#endif
-
-/** @brief Append one message to a log list
- *
- * The caller holds the list lock. The texts are copied into the new element.
- *
- * @param list_p the log list
- * @param thread_name name of the logging thread
+/** @brief Build one log entry
+ * @param thread_name name of the logging thread, with its pthread id and the process id
  * @param line the source line the message came from
  * @param function_name the function it came from
  * @param module_name the source file it came from, reduced to its base name
@@ -141,44 +125,33 @@ static cl_log_list_elem_t* cl_log_list_get_last_elem(cl_raw_list_t* list_p, cl_l
  * @param log_type the level
  * @param message the message
  * @param parameter additional text, may be nullptr; nullptr and an empty string both mean "no parameter"
- * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for a missing argument, #CL_RETVAL_MALLOC when the
- *         element cannot be appended
+ * @return the entry
  */
-static int cl_log_list_add_log(cl_raw_list_t *list_p, const char *thread_name, int line, const char *function_name,
-                               const char *module_name, int thread_id, int thread_state, cl_log_t log_type,
-                               const char *message, const char *parameter) { /* CR check */
-   if (list_p == nullptr || thread_name == nullptr || function_name == nullptr || module_name == nullptr ||
-       message == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
+static ocs::comm::LogEntry ocs_cl_log_list_make_entry(const char *thread_name, const int line,
+                                                      const char *function_name, const char *module_name,
+                                                      const int thread_id, const int thread_state,
+                                                      const cl_log_t log_type, const char *message,
+                                                      const char *parameter) {
    /* this is   b a s e n a m e ( )  */
    const char *mod_name_start = strrchr(module_name, '/');
    mod_name_start = mod_name_start != nullptr ? mod_name_start + 1 : module_name;
 
-   auto *new_elem = ocs::uti::create<cl_log_list_elem_t>();
+   ocs::comm::LogEntry entry;
    if (parameter != nullptr) {
-      new_elem->log_parameter = parameter;
+      entry.parameter = parameter;
    }
-   new_elem->log_message = message;
-   new_elem->log_thread_name = thread_name;
-   new_elem->log_module_name = std::string(function_name) + " [" + mod_name_start + "/" + std::to_string(line) + "]";
-   new_elem->log_thread_id = thread_id;
-   new_elem->log_thread_state = thread_state;
-   new_elem->log_type = log_type;
-
-   /* append elem and set elem pointer in new element */
-   new_elem->raw_elem = cl_raw_list_append_elem(list_p, (void *) new_elem);
-   if (new_elem->raw_elem == nullptr) {
-      ocs::uti::destroy(new_elem);
-      return CL_RETVAL_MALLOC;
-   }
-   return CL_RETVAL_OK;
+   entry.message = message;
+   entry.thread_name = thread_name;
+   entry.module_name = std::string(function_name) + " [" + mod_name_start + "/" + std::to_string(line) + "]";
+   entry.thread_id = thread_id;
+   entry.thread_state = thread_state;
+   entry.type = log_type;
+   return entry;
 }
 
 /** @brief The name of a log level
  * @param id the level
- * @return its name, e.g. `"WARNING"`
+ * @return its name, e.g. `"W"`
  */
 const char *cl_log_list_convert_type_id(cl_log_t id) {  /* CR check */
 
@@ -198,23 +171,22 @@ const char *cl_log_list_convert_type_id(cl_log_t id) {  /* CR check */
    }
 }
 
-/** @brief Set the level below which messages are dropped
+/** @brief Set the level up to which messages are queued
+ *
+ * The environment variable `SGE_COMMLIB_DEBUG` overrides @p new_log_level.
+ *
  * @param list_p the log list
  * @param new_log_level the new level
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for a missing list or a level out of range
  */
-int cl_log_list_set_log_level(cl_raw_list_t *list_p, cl_log_t new_log_level) {  /* CR check */
-   cl_log_list_data_t *ldata = nullptr;
-   cl_log_t log_level = CL_LOG_OFF;
-   char *env_sge_commlib_debug = nullptr;
+int cl_log_list_set_log_level(ocs::comm::LogList *list_p, cl_log_t new_log_level) {  /* CR check */
    if (list_p == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
    /* check for environment variable SGE_COMMLIB_DEBUG */
-   log_level = new_log_level;
-   env_sge_commlib_debug = getenv("SGE_COMMLIB_DEBUG");
-   if (env_sge_commlib_debug != nullptr) {
+   cl_log_t log_level = new_log_level;
+   if (const char *env_sge_commlib_debug = getenv("SGE_COMMLIB_DEBUG"); env_sge_commlib_debug != nullptr) {
       log_level = (cl_log_t) cl_util_get_ulong_value(env_sge_commlib_debug);
    }
 
@@ -223,111 +195,27 @@ int cl_log_list_set_log_level(cl_raw_list_t *list_p, cl_log_t new_log_level) {  
       return CL_RETVAL_PARAMS;
    }
 
-   ldata = (cl_log_list_data_t *)list_p->list_data;
-   if (ldata != nullptr) {
-      CL_LOG_STR(CL_LOG_INFO, "setting loglevel to", cl_log_list_convert_type_id(log_level));
-      ldata->current_log_level = log_level;
-      return CL_RETVAL_OK;
-   }
-
-   return CL_RETVAL_LIST_DATA_IS_NULL;
+   CL_LOG_STR(CL_LOG_INFO, "setting loglevel to", cl_log_list_convert_type_id(log_level));
+   list_p->set_level(log_level);
+   return CL_RETVAL_OK;
 }
 
-/** @brief Remove and free the oldest queued message
- * @param list_p the log list
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_log_list_del_log(cl_raw_list_t *list_p) {  /* CR check */
-   cl_log_list_elem_t *elem = nullptr;
-
-   /* search for element */
-   elem = cl_log_list_get_first_elem(list_p);
-
-   /* remove elem from list and delete elem */
-   if (elem) {
-      cl_raw_list_remove_elem(list_p, elem->raw_elem);
-      ocs::uti::destroy(elem);
-      return CL_RETVAL_OK;
-   }
-   return CL_RETVAL_THREAD_NOT_FOUND;
-}
-
-/** @brief The oldest queued message
- * @param list_p the log list
- * @return the element, or nullptr when the queue is empty
- */
-cl_log_list_elem_t *cl_log_list_get_first_elem(cl_raw_list_t *list_p) {   /* CR check */
-   cl_raw_list_elem_t *raw_elem = cl_raw_list_get_first_elem(list_p);
-   if (raw_elem) {
-      return (cl_log_list_elem_t *) raw_elem->data;
-   }
-   return nullptr;
-}
-
-#if 0
-static cl_log_list_elem_t* cl_log_list_get_next_elem(cl_raw_list_t* list_p, cl_log_list_elem_t* elem) {
-   cl_raw_list_elem_t* next_raw_elem = nullptr;
- 
-   if (elem != nullptr) {
-      cl_raw_list_elem_t* raw_elem = elem->raw_elem;
-      next_raw_elem = cl_raw_list_get_next_elem(raw_elem);
-      if (next_raw_elem) {
-         return (cl_log_list_elem_t*) next_raw_elem->data;
-      }
-   }
-   return nullptr;
-}
-
-static cl_log_list_elem_t* cl_log_list_get_last_elem(cl_raw_list_t* list_p, cl_log_list_elem_t* elem) {
-   cl_raw_list_elem_t* last_raw_elem = nullptr;
-   
-   if (elem != nullptr) {
-      cl_raw_list_elem_t* raw_elem = elem->raw_elem;
-      last_raw_elem = cl_raw_list_get_last_elem(raw_elem);
-      if (last_raw_elem) {
-         return (cl_log_list_elem_t*) last_raw_elem->data;
-      }
-   }
-   return nullptr;
-}
-#endif
-
-
-/* functions from header file */
-
-
-
-/* setup log list 
-
-   cl_raw_list_t** list_p       -> address to raw list pointer to setup 
-   const char*     creator_name -> name of the creator thread (e.g. "application")
-   int id                       -> creator id
-
-   return values
-
-      CL_RETVAL_OK   - list initalized, to cleanup call cl_log_list_cleanup()
-      CL_RETVAL_XXX  - error code   
-
-   CL_RETVAL_XXX integer
-*/
-/** @brief Create the log list
- * @param list_p receives the new list
+/** @brief Create a log list
+ *
+ * The calling thread gets settings as the list's creator (cl_thread_setup() makes them its thread config), and
+ * the list becomes the global log list that application threads log to.
+ *
+ * @param list_p receives the new list; must point at a nullptr
  * @param creator_name name of the creating thread
  * @param creator_id id of the creating thread
  * @param flush_type when queued messages are written out
- * @param flush_func the application's writer, may be nullptr for the default; it is called with the global
- *                   log list mutex held for application threads, so it must not log through `CL_LOG*` or
- *                   call cl_log_list_flush()
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param flush_func the application's writer, nullptr for the default that prints to stdout; it gets the
+ *                   messages without the list lock, see ocs::comm::LogList for what it may do
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for a bad argument, #CL_RETVAL_MALLOC, else the error of
+ *         cl_thread_setup()
  */
-int cl_log_list_setup(cl_raw_list_t **list_p, const char *creator_name, int creator_id,
+int cl_log_list_setup(ocs::comm::LogList **list_p, const char *creator_name, int creator_id,
                       cl_log_list_flush_method_t flush_type, cl_log_func_t flush_func) {
-   int ret_val;
-   char *env_sge_commlib_debug = nullptr;
-
-   cl_log_list_data_t *ldata = nullptr;
-   cl_thread_settings_t *creator_settings = nullptr;
-
    if (list_p == nullptr || creator_name == nullptr) {
       /* parameter error */
       return CL_RETVAL_PARAMS;
@@ -338,65 +226,36 @@ int cl_log_list_setup(cl_raw_list_t **list_p, const char *creator_name, int crea
       return CL_RETVAL_PARAMS;
    }
 
-   /* malloc creator and list data structures */
-   creator_settings = (cl_thread_settings_t *) sge_malloc(sizeof(cl_thread_settings_t));
+   auto *creator_settings = reinterpret_cast<cl_thread_settings_t *>(sge_malloc(sizeof(cl_thread_settings_t)));
    if (creator_settings == nullptr) {
       return CL_RETVAL_MALLOC;
    }
 
-   ldata = (cl_log_list_data_t *) sge_malloc(sizeof(cl_log_list_data_t));
-   if (ldata == nullptr) {
-      free(creator_settings);
-      return CL_RETVAL_MALLOC;
-   }
-   ldata->list_creator_settings = nullptr;  /* init the list data to nullptr */
-
-   /* all CL_LOG() macro function calls in startup phase of the log list
-      are lost, because the list is not completey set up !!! */
-
-   /* create a raw list */
-   ret_val = cl_raw_list_setup(list_p, "log list", 1);/* enable list locking */
-   if (ret_val != CL_RETVAL_OK) {
-      free(creator_settings);
-      free(ldata);
-      return ret_val;
-   }
-
-   /* set list_data pointer to nullptr to disable logging */
-   (*list_p)->list_data = nullptr;        /* do not log in setup phase */
-   (*list_p)->list_type = CL_LOG_LIST;
-
-
-   /* setup creator thread information */
-   if ((ret_val = cl_thread_setup(creator_settings, *list_p, creator_name, creator_id, nullptr, nullptr, nullptr,
-                                  CL_TT_CREATOR)) != CL_RETVAL_OK) {
-      cl_thread_cleanup(creator_settings);
-      free(creator_settings);
-      free(ldata);
-      cl_log_list_cleanup(list_p);
-      return ret_val;
-   }
-
-   /* initialization done, now set list_data to enable logging */
-   (*list_p)->list_data = ldata;
-   ldata->list_creator_settings = creator_settings;
-   ldata->current_log_level = CL_LOG_WARNING;  /* initial loglevel is CL_LOG_WARNING */
-   ldata->flush_type = flush_type;
-   if (flush_func != nullptr) {
-      ldata->flush_function = *flush_func;
-   } else {
-      ldata->flush_function = cl_log_list_flush_list;
-   }
+   auto *list = new ocs::comm::LogList(flush_type, flush_func != nullptr ? flush_func : ocs_cl_log_list_print,
+                                       creator_settings);
 
    /* check for environment variable SGE_COMMLIB_DEBUG */
-   env_sge_commlib_debug = getenv("SGE_COMMLIB_DEBUG");
-   if (env_sge_commlib_debug != nullptr) {
-      ldata->current_log_level = (cl_log_t) cl_util_get_ulong_value(env_sge_commlib_debug);
+   if (const char *env_sge_commlib_debug = getenv("SGE_COMMLIB_DEBUG"); env_sge_commlib_debug != nullptr) {
+      list->set_level((cl_log_t) cl_util_get_ulong_value(env_sge_commlib_debug));
    }
 
-   CL_LOG(CL_LOG_INFO, "cl_log_list_setup() complete");
+   /* setup creator thread information */
+   if (const int ret_val = cl_thread_setup(creator_settings, list, creator_name, creator_id, nullptr, nullptr,
+                                           nullptr, CL_TT_CREATOR);
+       ret_val != CL_RETVAL_OK) {
+      cl_thread_cleanup(creator_settings);
+      if (cl_thread_get_thread_config() == creator_settings) {
+         cl_thread_unset_thread_config();
+      }
+      delete list;
+      sge_free(&creator_settings);
+      return ret_val;
+   }
 
-   switch (ldata->flush_type) {
+   *list_p = list;
+
+   CL_LOG(CL_LOG_INFO, "cl_log_list_setup() complete");
+   switch (flush_type) {
       case CL_LOG_FLUSHED:
          CL_LOG(CL_LOG_INFO, "log entries are flushed by application");
          break;
@@ -407,111 +266,68 @@ int cl_log_list_setup(cl_raw_list_t **list_p, const char *creator_name, int crea
 
    {
       ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
-      global_cl_log_list = *list_p;
+      global_cl_log_list = list;
    }
 
    return CL_RETVAL_OK;
 }
 
-/** @brief Flush what is queued and free the log list
+/** @brief Flush what is queued and delete the log list
+ *
+ * The list stops being the global log list first; an application thread that is flushing it holds
+ * #global_cl_log_list_mutex, so the cleanup waits for that flush to end. The final flush is serialised with any
+ * other flush of the list by the list's flush mutex.
  *
  * cl_log_list_setup() made the creator settings the calling thread's own thread config. When that entry still
  * points to the settings freed here, it is cleared, so that a later `CL_LOG*` or cl_log_list_setup() of the
  * thread does not use freed memory. Only the entry of the calling thread can be cleared, so the list has to be
  * cleaned up by the thread that set it up; cl_com_cleanup_commlib() deletes the thread config key beforehand
- * anyway.
+ * anyway. Commlib threads that log to the list must be gone before. What the flush function logs during the last
+ * flushes is written by up to three rounds; whatever it still logs after that is dropped with the list.
  *
- * When the list cannot be locked, nothing is detached or freed and the lock error is returned (CS-3357); the
- * flush below locks it again.
- *
- * @param list_p the list, set to nullptr on success
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param list_p the list, set to nullptr
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for a missing list, else the error of cl_thread_cleanup()
  */
-int cl_log_list_cleanup(cl_raw_list_t **list_p) {          /* CR check */
-   int ret_val;
-   int ret_val2;
-   cl_log_list_data_t *ldata = nullptr;
-   cl_thread_settings_t *creator_settings = nullptr;
-
-   if (list_p == nullptr) {
+int cl_log_list_cleanup(ocs::comm::LogList **list_p) {          /* CR check */
+   if (list_p == nullptr || *list_p == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-   if (*list_p == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   {
-      // a list that cannot be locked cannot be flushed: it is left alone before anything is detached or freed
-      // (CS-3357)
-      const cl::RawListLock probe_lock(*list_p);
-      if (!probe_lock.ok()) {
-         return probe_lock.error();
-      }
-   }
+   ocs::comm::LogList *list = *list_p;
 
    {
       ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
-      global_cl_log_list = nullptr;
-   }
-
-   /* set ldata and creator_settings */
-   ldata = (cl_log_list_data_t *) (*list_p)->list_data;
-   if (ldata != nullptr) {
-      creator_settings = ldata->list_creator_settings;
+      if (global_cl_log_list == list) {
+         global_cl_log_list = nullptr;
+      }
    }
 
    /* cleanup creator thread */
-   ret_val = cl_thread_cleanup(creator_settings);
+   cl_thread_settings_t *creator_settings = list->creator_settings();
+   const int ret_val = cl_thread_cleanup(creator_settings);
 
    // the creator settings are freed below, the calling thread must not keep them as its thread config
    if (creator_settings != nullptr && cl_thread_get_thread_config() == creator_settings) {
       cl_thread_unset_thread_config();
    }
 
-   /* flush all list content to get list empty*/
-   cl_log_list_flush_list(*list_p);
-
-   /* free list data */
-   free(ldata);
-   (*list_p)->list_data = nullptr;
-
-   /* free creator_settings */
-   free(creator_settings);
-
-   ret_val2 = cl_raw_list_cleanup(list_p);
-
-   if (ret_val != CL_RETVAL_OK) {
-      return ret_val;
+   // what the flush function logs itself is queued again; a few rounds write it, anything beyond is dropped
+   for (int round = 0; round < 3 && list->size() > 0; ++round) {
+      list->flush();
    }
-   return ret_val2;
+
+   delete list;
+   *list_p = nullptr;
+   sge_free(&creator_settings);
+
+   return ret_val;
 }
-
-#if 0
-
-cl_thread_settings_t* cl_log_list_get_creator_thread(cl_thread_settings_t* thread_config) {  /* CR check */
-   cl_raw_list_t*         log_list = nullptr;
-   cl_thread_settings_t*  creator_thread = nullptr;
-   cl_log_list_data_t*    ldata = nullptr;
-
-   if (thread_config == nullptr) {
-      return nullptr;
-   }
-
-   log_list = thread_config->thread_log_list;   
-   if (log_list != nullptr) {
-      ldata = log_list->list_data;
-      if (ldata != nullptr) {
-         creator_thread = ldata->list_creator_settings;
-      }
-   }
-   return creator_thread;
-}
-#endif
 
 /** @brief Queue one log message
  *
- * Behind #CL_LOG. Appends and returns; nothing is written here, so a thread
- * holding a connection lock never blocks on the log file.
+ * Behind #CL_LOG. Appends and returns; with #CL_LOG_IMMEDIATE the list is flushed right after, otherwise
+ * nothing is written here, so a thread holding a connection lock never blocks on the log file. Called from
+ * inside a flush function, the message is only queued in the list being flushed (for an application thread) or
+ * in the thread's own list, and written by the next flush.
  *
  * @param log_type the level
  * @param line the source line the message came from
@@ -519,121 +335,69 @@ cl_thread_settings_t* cl_log_list_get_creator_thread(cl_thread_settings_t* threa
  * @param module_name the module it came from
  * @param log_text the message
  * @param log_param additional text, may be nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK when the message was queued or dropped by the level, #CL_RETVAL_PARAMS for a missing
+ *         argument, #CL_RETVAL_LOG_NO_LOGLIST when the calling thread has no log list; the result of an
+ *         immediate flush is not reported, as before
  */
 int
 cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const char *module_name, const char *log_text,
                 const char *log_param) {
-
-   int ret_val2;
-   cl_thread_settings_t *thread_config = nullptr;
-   cl_log_list_data_t *ldata = nullptr;
-   char help[64];
-
    if (log_text == nullptr || module_name == nullptr || function_name == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
+   char help[64];
+
    /* get the thread configuration for the calling thread */
-   thread_config = cl_thread_get_thread_config();
-
-#if 0
-   /* This is to get all debug messages at startup of log list, only enable this
-      for debugging the log list code */
-   if (thread_config == nullptr) {
-      printf("cl_log_list_log(): cl_thread_get_thread_config() returns nullptr\n");
-      if (log_text && module_name && log_param) { printf("%s:%s %s\n",function_name , log_text, log_param);}
-   }
-#endif
-
-
-   if (thread_config != nullptr) {
-      if (thread_config->thread_log_list == nullptr) {
+   if (const cl_thread_settings_t *thread_config = cl_thread_get_thread_config(); thread_config != nullptr) {
+      ocs::comm::LogList *list = thread_config->thread_log_list;
+      if (list == nullptr) {
          return CL_RETVAL_LOG_NO_LOGLIST;
       }
-
-
-      /* check current log level */
-      ldata = (cl_log_list_data_t *)thread_config->thread_log_list->list_data;
-      if (ldata != nullptr) {
-         if (ldata->current_log_level < log_type || ldata->current_log_level == CL_LOG_OFF) {
-            return CL_RETVAL_OK;  /* message log doesn't match current log level or is switched off */
-         }
-      } else {
-         return CL_RETVAL_OK;  /* never try logging without list data ( this happens on setting up the log list ) */
+      if (!list->passes(log_type)) {
+         return CL_RETVAL_OK;  /* message log doesn't match current log level or is switched off */
       }
 
-      cl::RawListLock log_list_lock(thread_config->thread_log_list);
-      if (!log_list_lock.ok()) {
-         return log_list_lock.error();
-      }
-
-      snprintf(help, 64, "%s (t@%ld/pid=%ld)", thread_config->thread_name, (unsigned long) pthread_self(),
+      snprintf(help, sizeof(help), "%s (t@%ld/pid=%ld)", thread_config->thread_name, (unsigned long) pthread_self(),
                (unsigned long) getpid());
-      ret_val2 = cl_log_list_add_log(thread_config->thread_log_list,
-                                     help,
-                                     line,
-                                     function_name,
-                                     module_name,
-                                     thread_config->thread_id,
-                                     thread_config->thread_state,
-                                     log_type,
-                                     log_text,
-                                     log_param);
-
-      // a queued message stays queued and is flushed also when unlocking fails (CS-3357)
-      const int add_result = log_list_lock.unlock_with_result(ret_val2);
-      if (ldata != nullptr) {
-         if (ldata->flush_type == CL_LOG_IMMEDIATE) {
-            cl_log_list_flush();
-         }
+      list->append(ocs_cl_log_list_make_entry(help, line, function_name, module_name, thread_config->thread_id,
+                                              thread_config->thread_state, log_type, log_text, log_param));
+      if (list->flush_type() == CL_LOG_IMMEDIATE) {
+         list->flush();
       }
-      return add_result;
-   } else {
-      /* TODO 2 of 2 :
-       *  This happens to threads of application which have not started 
-       *  commlib setup function. A thread config should be provided for these
-       *  threads, or the application should use commlib threads ( lists/thread module ) 
-       */
-      // held until the message is queued and, with CL_LOG_IMMEDIATE, flushed
-      ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
-      /* This must be an application thread */
-      if (global_cl_log_list != nullptr) {
-         ldata = (cl_log_list_data_t *)global_cl_log_list->list_data;
-         if (ldata != nullptr) {
-            if (ldata->current_log_level < log_type || ldata->current_log_level == CL_LOG_OFF) {
-               return CL_RETVAL_OK;  /* message log doesn't match current log level or is switched off */
-            }
-         } else {
-            return CL_RETVAL_OK;  /* never try logging without list data ( this happens on setting up the log list ) */
-         }
-         cl::RawListLock log_list_lock(global_cl_log_list);
-         if (!log_list_lock.ok()) {
-            return log_list_lock.error();
-         }
+      return CL_RETVAL_OK;
+   }
 
-         snprintf(help, 64, "unknown (t@%ld/pid=%ld)", (unsigned long) pthread_self(), (unsigned long) getpid());
-         ret_val2 = cl_log_list_add_log(global_cl_log_list,
-                                        help,
-                                        line,
-                                        function_name,
-                                        module_name,
-                                        -1,
-                                        -1,
-                                        log_type,
-                                        log_text,
-                                        log_param);
+   snprintf(help, sizeof(help), "unknown (t@%ld/pid=%ld)", (unsigned long) pthread_self(), (unsigned long) getpid());
 
-         // a queued message stays queued and is flushed also when unlocking fails (CS-3357)
-         const int add_result = log_list_lock.unlock_with_result(ret_val2);
-         if (ldata->flush_type == CL_LOG_IMMEDIATE) {
-            // global_cl_log_list_mutex is still held, cl_log_list_flush() would take it again
-            ocs_cl_log_list_flush_with_function(global_cl_log_list);
-         }
-         return add_result;
+   if (ocs::comm::LogList *flushing = ocs::comm::LogList::current_flush(); flushing != nullptr) {
+      // logged by a flush function: only queued, the flushing thread may hold global_cl_log_list_mutex already
+      if (flushing->passes(log_type)) {
+         flushing->append(ocs_cl_log_list_make_entry(help, line, function_name, module_name, -1, -1, log_type,
+                                                     log_text, log_param));
       }
+      return CL_RETVAL_OK;
+   }
+
+   /* TODO 2 of 2 :
+    *  This happens to threads of application which have not started
+    *  commlib setup function. A thread config should be provided for these
+    *  threads, or the application should use commlib threads ( lists/thread module )
+    */
+   // held until the message is queued and, with CL_LOG_IMMEDIATE, flushed
+   ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
+   if (global_cl_log_list == nullptr) {
       return CL_RETVAL_LOG_NO_LOGLIST;
    }
+   if (!global_cl_log_list->passes(log_type)) {
+      return CL_RETVAL_OK;  /* message log doesn't match current log level or is switched off */
+   }
+   global_cl_log_list->append(ocs_cl_log_list_make_entry(help, line, function_name, module_name, -1, -1, log_type,
+                                                         log_text, log_param));
+   if (global_cl_log_list->flush_type() == CL_LOG_IMMEDIATE) {
+      global_cl_log_list->flush();
+   }
+   return CL_RETVAL_OK;
 }
 
 /** @brief Queue one log message with two strings and a number appended
@@ -691,72 +455,30 @@ int cl_log_list_log_int(cl_log_t log_type, int line, const char *function_name, 
 /** @brief Write out what is queued in the calling thread's log list
  *
  * A commlib thread flushes its own log list. Any other thread flushes the global one, and holds
- * #global_cl_log_list_mutex for the whole flush, so that cl_log_list_cleanup() cannot free the list under it.
+ * #global_cl_log_list_mutex for the whole flush, so that cl_log_list_cleanup() cannot delete the list under it.
+ * Called from inside a flush function it does nothing: what is queued is written by the next flush.
  *
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_LOG_NO_LOGLIST when the calling thread has no log list, else the
+ *         result of the flush function
  */
 int cl_log_list_flush() {        /* CR check */
    if (const cl_thread_settings_t *thread_config = cl_thread_get_thread_config(); thread_config != nullptr) {
       /* This is a commlib internal thread use thread config */
-      return ocs_cl_log_list_flush_with_function(thread_config->thread_log_list);
+      if (thread_config->thread_log_list == nullptr) {
+         return CL_RETVAL_LOG_NO_LOGLIST;
+      }
+      return thread_config->thread_log_list->flush();
+   }
+
+   if (ocs::comm::LogList::current_flush() != nullptr) {
+      // the flushing thread may hold global_cl_log_list_mutex already
+      return CL_RETVAL_OK;
    }
 
    /* This thread has had no setup by commlib, it must be an application thread */
    ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
-   return ocs_cl_log_list_flush_with_function(global_cl_log_list);
-}
-
-/** @brief Write out what is queued in a given log list
- * @param list_p the log list
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_log_list_flush_list(cl_raw_list_t *list_p) {        /* CR check */
-   cl_log_list_elem_t *elem = nullptr;
-   struct timeval now;
-
-
-   if (list_p == nullptr) {
+   if (global_cl_log_list == nullptr) {
       return CL_RETVAL_LOG_NO_LOGLIST;
    }
-
-   cl::RawListLock list_lock(list_p);
-   if (!list_lock.ok()) {
-      return list_lock.error();
-   }
-
-   while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
-      /* TODO: rework logging output (log to file? call foreign log function, got by function pointer ?) */
-
-      gettimeofday(&now, nullptr);
-
-      printf("%-76s|", elem->log_module_name.c_str());
-      if (elem->log_parameter.empty()) {
-         printf("%10ld.%-6ld|%35s|%s|%s| %s\n",
-                (long) now.tv_sec,
-                (long) now.tv_usec,
-                elem->log_thread_name.c_str(),
-                cl_thread_convert_state_id(elem->log_thread_state),
-                cl_log_list_convert_type_id(elem->log_type),
-                elem->log_message.c_str());
-      } else {
-         printf("%10ld.%-6ld|%35s|%s|%s| %s %s\n",
-                (long) now.tv_sec,
-                (long) now.tv_usec,
-                elem->log_thread_name.c_str(),
-                cl_thread_convert_state_id(elem->log_thread_state),
-                cl_log_list_convert_type_id(elem->log_type),
-                elem->log_message.c_str(),
-                elem->log_parameter.c_str());
-      }
-      cl_log_list_del_log(list_p);
-      fflush(stdout);
-   }
-
-   return list_lock.unlock_with_result(CL_RETVAL_OK);
+   return global_cl_log_list->flush();
 }
-
-
-
-
-
-

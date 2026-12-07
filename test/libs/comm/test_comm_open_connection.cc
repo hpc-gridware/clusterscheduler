@@ -234,55 +234,51 @@ ocs_test_restore_list() {
 
 /** @brief Flush function of the commlib log: prints errors, drops the messages and injects the scenarios' faults
  *
- * Called with the log list mutex held, so nothing in here may log, not even a message below the log
- * level: adding a connection to the connection list does not log. For OPENCON-01 it adds the closing
+ * Called right after the commlib queued a message (CL_LOG_IMMEDIATE), without the log list lock; a message logged
+ * in here is only queued until the next flush. For OPENCON-01 it adds the closing
  * connection, for OPENCON-02 it takes the connection list from the handle and gives it back, for OPENCON-03 it
  * replaces the mutex of the server's connection list.
  *
- * @param list_p the log list to empty
+ * @param entries the messages in the order they were logged
  * @return CL_RETVAL_OK
  */
 static int
-ocs_test_log_flush(cl_raw_list_t *list_p) {
+ocs_test_log_flush(const std::vector<ocs::comm::LogEntry> &entries) {
    bool inject = false;
-   cl_raw_list_lock(list_p);
-   cl_log_list_elem_t *elem;
-   while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
-      if (elem->log_message == INJECT_AFTER_MESSAGE) {
+   for (const ocs::comm::LogEntry &entry : entries) {
+      if (entry.message == INJECT_AFTER_MESSAGE) {
          inject = true;
          if (hide_handle != nullptr && hidden_list == nullptr && hide_handle->connection_list != nullptr) {
             hidden_list = hide_handle->connection_list;
             hide_handle->connection_list = nullptr;
          }
       }
-      if (lock_fault_list != nullptr && lock_fault_saved == nullptr && elem->log_message == ADD_CLIENT_MESSAGE) {
+      if (lock_fault_list != nullptr && lock_fault_saved == nullptr && entry.message == ADD_CLIENT_MESSAGE) {
          lock_fault_saved = lock_fault_list->list_mutex;
          lock_fault_list->list_mutex = &lock_fault_mutex;
       }
-      if (lock_fault_list != nullptr && elem->log_message == ADD_CLIENT_ERROR_MESSAGE) {
+      if (lock_fault_list != nullptr && entry.message == ADD_CLIENT_ERROR_MESSAGE) {
          add_client_error_logged = true;
       }
-      if (unlock_fault_list != nullptr && elem->log_message == UNLOCK_ERROR_MESSAGE) {
+      if (unlock_fault_list != nullptr && entry.message == UNLOCK_ERROR_MESSAGE) {
          unlock_error_logged = true;
       }
-      if (unlock_fault_list != nullptr && elem->log_message == REMOVE_UNLOCK_ERROR_MESSAGE) {
+      if (unlock_fault_list != nullptr && entry.message == REMOVE_UNLOCK_ERROR_MESSAGE) {
          remove_unlock_error_logged = true;
       }
-      if (hide_handle != nullptr && !elem->log_message.empty()) {
-         if (elem->log_message == CREATED_MESSAGE) {
+      if (hide_handle != nullptr && !entry.message.empty()) {
+         if (entry.message == CREATED_MESSAGE) {
             // without the fix the function goes on to trigger the handle, which needs its list
             created_logged = true;
             ocs_test_restore_list();
-         } else if (elem->log_message == APPEND_ERROR_MESSAGE) {
+         } else if (entry.message == APPEND_ERROR_MESSAGE) {
             append_error_logged = true;
          }
       }
-      if (elem->log_type == CL_LOG_ERROR && !elem->log_message.empty()) {
-         printf("   commlib error: %s %s\n", elem->log_message.c_str(), elem->log_parameter.c_str());
+      if (entry.type == CL_LOG_ERROR && !entry.message.empty()) {
+         printf("   commlib error: %s %s\n", entry.message.c_str(), entry.parameter.c_str());
       }
-      cl_log_list_del_log(list_p);
    }
-   cl_raw_list_unlock(list_p);
 
    if (inject && !injected && inject_handle != nullptr && inject_connection != nullptr) {
       injected = cl_connection_list_append_connection(inject_handle->connection_list, inject_connection, 1) ==

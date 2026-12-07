@@ -164,18 +164,18 @@ namespace {
    std::atomic<bool> loggers_stop{false};    ///< ends the logging threads
    std::atomic<long> flushes_on_freed{0};    ///< flush function calls on a list already freed
    std::atomic<long> flushes{0};             ///< flush function calls
+   std::atomic<long> flushed_entries{0};     ///< messages handed to the flush function
 
    /** @brief Flush function of the test log list
     *
-    * Takes its time before it touches the list, as a flush function writing to a file does. A call
-    * that finds the list freed when it starts, or freed while it waited, is counted; it then returns
-    * without touching the list.
+    * Takes its time, as a flush function writing to a file does. A call that finds the list freed when it
+    * starts, or freed while it waited, is counted.
     *
-    * @param list_p the log list
-    * @return #CL_RETVAL_OK, or the lock error if the list cannot be locked
+    * @param entries the messages in the order they were logged
+    * @return #CL_RETVAL_OK
     */
    int
-   slow_flush(cl_raw_list_t *list_p) {
+   slow_flush(const std::vector<ocs::comm::LogEntry> &entries) {
       flushes++;
       if (!log_list_live.load()) {
          flushes_on_freed++;
@@ -186,17 +186,11 @@ namespace {
          flushes_on_freed++;
          return CL_RETVAL_OK;
       }
-      cl::RawListLock list_lock(list_p);
-      if (!list_lock.ok()) {
-         return list_lock.error();
-      }
-      while (cl_log_list_get_first_elem(list_p) != nullptr) {
-         cl_log_list_del_log(list_p);
-      }
+      flushed_entries += static_cast<long>(entries.size());
       return CL_RETVAL_OK;
    }
 
-   /** @brief Thread body: log below the log level and flush, until told to stop
+   /** @brief Thread body: log at the log level and flush, until told to stop
     *
     * The thread is no commlib thread, so the commlib takes the global log list for it. Every 16th round it
     * flushes and then pauses, so that the setup and cleanup get the global log list mutex in between.
@@ -207,8 +201,9 @@ namespace {
    void *
    log_and_flush([[maybe_unused]] void *arg) {
       for (unsigned round = 1; !loggers_stop.load(); round++) {
-         cl_log_list_log_int(CL_LOG_DEBUG, __LINE__, __func__, __FILE__, "test message", 1);
-         cl_log_list_log_ssi(CL_LOG_DEBUG, __LINE__, __func__, __FILE__, "test message", "a", "b", 2);
+         // CL_LOG_WARNING is the level of a new list: the flush function only gets called for a list holding messages
+         cl_log_list_log_int(CL_LOG_WARNING, __LINE__, __func__, __FILE__, "test message", 1);
+         cl_log_list_log_ssi(CL_LOG_WARNING, __LINE__, __func__, __FILE__, "test message", "a", "b", 2);
          if (round % 16 == 0) {
             cl_log_list_flush();
             std::this_thread::sleep_for(std::chrono::microseconds(500));
@@ -253,7 +248,7 @@ namespace {
       bool config_cleared = true;
       const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
       while (started && setup_ok && std::chrono::steady_clock::now() < end) {
-         cl_raw_list_t *log_list = nullptr;
+         ocs::comm::LogList *log_list = nullptr;
          // live before the setup publishes the list, dead only after the cleanup returned
          log_list_live.store(true);
          if (cl_log_list_setup(&log_list, "test", 0, CL_LOG_FLUSHED, slow_flush) != CL_RETVAL_OK) {
@@ -277,8 +272,8 @@ namespace {
          pthread_join(thread, nullptr);
       }
 
-      printf("      %ld setup/cleanup cycles, %ld flushes, %ld on a freed list\n", cycles, flushes.load(),
-             flushes_on_freed.load());
+      printf("      %ld setup/cleanup cycles, %ld flushes of %ld messages, %ld on a freed list\n", cycles,
+             flushes.load(), flushed_entries.load(), flushes_on_freed.load());
       CHECK(11, "LOGLIST: the logging threads and at least 20 setup/cleanup cycles ran",
             started && setup_ok && cycles >= 20 && flushes.load() > 0);
       CHECK(12, "LOGLIST: no flush ran on a log list that was cleaned up", flushes_on_freed.load() == 0);
@@ -389,10 +384,9 @@ int main(int argc, char *argv[]) {
        {}, {1, 2, 3, 4, 5, 6}, test_error_list_setup_failure},
       {"CLOCK-02", "logging while the log list is cleaned up (CS-3341)",
        "application threads that log and flush never reach a log list that cl_log_list_cleanup() freed",
-       {"start 8 threads (OCS_TEST_LOG_LIST_THREADS) that log below the log level and flush the global log "
-        "list",
+       {"start 8 threads (OCS_TEST_LOG_LIST_THREADS) that log at the log level and flush the global log list",
         "set up and clean up the log list in a loop for 3 seconds (OCS_TEST_LOG_LIST_SECONDS)",
-        "the flush function waits before it touches the list and counts calls on a freed list",
+        "the flush function takes its time and counts calls on a freed list",
         "read the thread config of the setting up thread after every setup and every cleanup"},
        "at least 20 cycles ran, no flush function call finds its list freed and after every cleanup the "
        "creating thread has no thread config left",

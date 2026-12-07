@@ -328,30 +328,27 @@ start_race() {
 /** @brief Flush function of the commlib log: prints errors, drops the messages, arms the hook of HCACHE-04 and
  * adds the entry of HCACHE-05
  *
- * Called while the commlib holds its log mutex, so nothing in here may log; adding an entry to the cache does not.
+ * Called without the log list lock; a message logged in here, e.g. by adding an entry to the cache, is only
+ * queued until the next flush.
  *
- * @param list_p the log list to empty
+ * @param entries the messages in the order they were logged
  * @return CL_RETVAL_OK
  */
 static int
-log_flush(cl_raw_list_t *list_p) {
-   cl_raw_list_lock(list_p);
-   cl_log_list_elem_t *elem;
-   while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
-      if (elem->log_message == NOT_IN_CACHE_MESSAGE && elem->log_parameter == RACE_HOST &&
+log_flush(const std::vector<ocs::comm::LogEntry> &entries) {
+   for (const ocs::comm::LogEntry &entry : entries) {
+      if (entry.message == NOT_IN_CACHE_MESSAGE && entry.parameter == RACE_HOST &&
           race_armable.exchange(false)) {
          ocs::test::arm_time_hook(start_race);
       }
-      if (elem->log_message == REFRESH_RESOLVE_MESSAGE && elem->log_parameter == RACE_HOST &&
+      if (entry.message == REFRESH_RESOLVE_MESSAGE && entry.parameter == RACE_HOST &&
           refresh_armable.exchange(false)) {
          refresh_added = add_entry(REFRESH_ADDED_HOST, "added-during-refresh.example.com", "192.0.2.5");
       }
-      if (elem->log_type == CL_LOG_ERROR && !elem->log_message.empty()) {
-         printf("   commlib error: %s %s\n", elem->log_message.c_str(), elem->log_parameter.c_str());
+      if (entry.type == CL_LOG_ERROR && !entry.message.empty()) {
+         printf("   commlib error: %s %s\n", entry.message.c_str(), entry.parameter.c_str());
       }
-      cl_log_list_del_log(list_p);
    }
-   cl_raw_list_unlock(list_p);
    return CL_RETVAL_OK;
 }
 

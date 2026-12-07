@@ -70,7 +70,7 @@
 /* commlib init and hostlist functions */
 cl_raw_list_t *cl_com_get_host_list();
 
-cl_raw_list_t *cl_com_get_log_list();
+ocs::comm::LogList *cl_com_get_log_list();
 
 cl_raw_list_t *cl_com_get_endpoint_list();
 

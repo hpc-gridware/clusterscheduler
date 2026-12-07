@@ -154,8 +154,6 @@ int cl_raw_list_setup(cl_raw_list_t **list_p, const char *list_name, int enable_
 int cl_raw_list_cleanup(cl_raw_list_t **list_p) {  /* CR check */
    int ret_val;
 
-   int do_log = 1;
-
    if (list_p == nullptr) {
       /* we expect an address of an pointer */
       return CL_RETVAL_PARAMS;
@@ -165,23 +163,14 @@ int cl_raw_list_cleanup(cl_raw_list_t **list_p) {  /* CR check */
       return CL_RETVAL_PARAMS;
    }
 
-   if ((*list_p)->list_type == CL_LOG_LIST) {
-      /* never try to log when cleaning up log list !!! */
-      do_log = 0;
-   }
-
    /* check if list is empty */
    if ((*list_p)->list_data != nullptr) {
-      if (do_log) {
-         CL_LOG_STR(CL_LOG_ERROR, "list_data is not empty for list:", (*list_p)->list_name);
-      }
+      CL_LOG_STR(CL_LOG_ERROR, "list_data is not empty for list:", (*list_p)->list_name);
       return CL_RETVAL_LIST_DATA_NOT_EMPTY;
    }
 
    if ((*list_p)->first_elem != nullptr) {
-      if (do_log) {
-         CL_LOG_STR(CL_LOG_ERROR, "list is not empty listname is:", (*list_p)->list_name);
-      }
+      CL_LOG_STR(CL_LOG_ERROR, "list is not empty listname is:", (*list_p)->list_name);
       return CL_RETVAL_LIST_NOT_EMPTY;
    }
 
@@ -189,12 +178,10 @@ int cl_raw_list_cleanup(cl_raw_list_t **list_p) {  /* CR check */
    if ((*list_p)->list_mutex != nullptr) {
       ret_val = pthread_mutex_destroy((*list_p)->list_mutex);
       if (ret_val == EBUSY) {
-         if (do_log) {
-            CL_LOG_STR(CL_LOG_ERROR, "raw list mutex cleanup error: EBUSY for list:", (*list_p)->list_name);
+         CL_LOG_STR(CL_LOG_ERROR, "raw list mutex cleanup error: EBUSY for list:", (*list_p)->list_name);
 #ifdef CL_DO_COMMLIB_DEBUG
-            CL_LOG_STR(CL_LOG_ERROR, "last logger:", (*list_p)->last_locker);
+         CL_LOG_STR(CL_LOG_ERROR, "last logger:", (*list_p)->last_locker);
 #endif
-         }
          return CL_RETVAL_MUTEX_CLEANUP_ERROR;
       }
       free((*list_p)->list_mutex);
@@ -202,9 +189,7 @@ int cl_raw_list_cleanup(cl_raw_list_t **list_p) {  /* CR check */
    }
 
 #ifdef CL_DO_COMMLIB_DEBUG
-   if (do_log) {
-      CL_LOG_STR(CL_LOG_DEBUG,"raw list cleanup complete for list:",(*list_p)->list_name );
-   }
+   CL_LOG_STR(CL_LOG_DEBUG,"raw list cleanup complete for list:",(*list_p)->list_name );
    free((*list_p)->last_locker);
    (*list_p)->last_locker = nullptr;
 #endif
@@ -261,10 +246,8 @@ cl_raw_list_elem_t *cl_raw_list_append_elem(cl_raw_list_t *list_p, void *data) {
 
 #ifdef CL_DO_COMMLIB_DEBUG
    /* ENABLE THIS ONLY FOR LIST DEBUGING */
-   if ( list_p->list_type != CL_LOG_LIST ) {
-      CL_LOG_STR(CL_LOG_DEBUG, "list:", list_p->list_name);
-      CL_LOG_INT(CL_LOG_DEBUG,"elements in list:", (int)list_p->elem_count); 
-   }
+   CL_LOG_STR(CL_LOG_DEBUG, "list:", list_p->list_name);
+   CL_LOG_INT(CL_LOG_DEBUG,"elements in list:", (int)list_p->elem_count); 
 #endif
    return new_elem;
 }
@@ -373,10 +356,8 @@ void *cl_raw_list_remove_elem(cl_raw_list_t *list_p, cl_raw_list_elem_t *delete_
    free(delete_elem);
 
 #ifdef CL_DO_COMMLIB_DEBUG
-   if ( list_p->list_type != CL_LOG_LIST ) {
-      CL_LOG_STR(CL_LOG_DEBUG, "list:", list_p->list_name);
-      CL_LOG_INT(CL_LOG_DEBUG,"elements in list:", (int)list_p->elem_count); 
-   }
+   CL_LOG_STR(CL_LOG_DEBUG, "list:", list_p->list_name);
+   CL_LOG_INT(CL_LOG_DEBUG,"elements in list:", (int)list_p->elem_count); 
 #endif
    return old_data;
 }
@@ -408,42 +389,36 @@ int cl_raw_list_lock(cl_raw_list_t *list_p) {             /* CR check */
    if (list_p->list_mutex != nullptr) {
 #ifdef CL_DO_COMMLIB_DEBUG
       /* ENABLE THIS ONLY FOR LOCK DEBUGING (1 of 2) */
-      if ( list_p->list_type != CL_LOG_LIST ) {
-        CL_LOG_STR(CL_LOG_INFO, "try locking list:", list_p->list_name); 
-        if (list_p->last_locker != nullptr) {
-           CL_LOG_STR(CL_LOG_INFO, "last locker thread:", list_p->last_locker);
-        }
+      CL_LOG_STR(CL_LOG_INFO, "try locking list:", list_p->list_name); 
+      if (list_p->last_locker != nullptr) {
+        CL_LOG_STR(CL_LOG_INFO, "last locker thread:", list_p->last_locker);
       }
 #endif
       if (pthread_mutex_lock(list_p->list_mutex) != 0) {
-         if (list_p->list_type != CL_LOG_LIST) {
-            CL_LOG_STR(CL_LOG_ERROR, "mutex lock error for list:", list_p->list_name);
-         }
+         CL_LOG_STR(CL_LOG_ERROR, "mutex lock error for list:", list_p->list_name);
          return CL_RETVAL_MUTEX_LOCK_ERROR;
       }
 #ifdef CL_DO_COMMLIB_DEBUG
-      if ( list_p->list_type != CL_LOG_LIST ) {
-         cl_thread_settings_t* thread_config_p = nullptr;
-         if (list_p->last_locker != nullptr) {
-            free(list_p->last_locker);
-            list_p->last_locker = nullptr;
-         }
-         thread_config_p = cl_thread_get_thread_config();
-         if (thread_config_p == nullptr) {
-            list_p->last_locker = strdup("unknown");
-         } else {
-            list_p->last_locker = strdup(thread_config_p->thread_name);
-         }
-         
-         CL_LOG_STR(CL_LOG_INFO, "got lock:", list_p->list_name); 
-         if (list_p->unlock_count != list_p->lock_count) {
-            CL_LOG_STR(CL_LOG_ERROR, "unlock count doesn't match lock count: ", list_p->list_name); 
-            printf("abort due thread lock error\n");
-            exit(1);
-         }
-         list_p->lock_count = list_p->lock_count + 1;
-         CL_LOG_INT(CL_LOG_INFO, "lock_count is", list_p->lock_count ); 
+      cl_thread_settings_t* thread_config_p = nullptr;
+      if (list_p->last_locker != nullptr) {
+         free(list_p->last_locker);
+         list_p->last_locker = nullptr;
       }
+      thread_config_p = cl_thread_get_thread_config();
+      if (thread_config_p == nullptr) {
+         list_p->last_locker = strdup("unknown");
+      } else {
+         list_p->last_locker = strdup(thread_config_p->thread_name);
+      }
+      
+      CL_LOG_STR(CL_LOG_INFO, "got lock:", list_p->list_name); 
+      if (list_p->unlock_count != list_p->lock_count) {
+         CL_LOG_STR(CL_LOG_ERROR, "unlock count doesn't match lock count: ", list_p->list_name); 
+         printf("abort due thread lock error\n");
+         exit(1);
+      }
+      list_p->lock_count = list_p->lock_count + 1;
+      CL_LOG_INT(CL_LOG_INFO, "lock_count is", list_p->lock_count ); 
 #endif
    }
    return CL_RETVAL_OK;
@@ -460,20 +435,16 @@ int cl_raw_list_unlock(cl_raw_list_t *list_p) {
    if (list_p->list_mutex != nullptr) {
 #ifdef CL_DO_COMMLIB_DEBUG
       /* ENABLE THIS ONLY FOR LOCK DEBUGING (2 of 2) */
-      if ( list_p->list_type != CL_LOG_LIST ) {
-         CL_LOG_STR(CL_LOG_INFO, "unlocking list:",list_p->list_name); 
-         list_p->unlock_count = list_p->unlock_count + 1;
-         if (list_p->unlock_count != list_p->lock_count) {
-            CL_LOG_STR(CL_LOG_ERROR, "unlock count doesn't match lock count: ", list_p->list_name); 
-            printf("abort due thread lock error\n");
-            exit(1);
-         }
+      CL_LOG_STR(CL_LOG_INFO, "unlocking list:",list_p->list_name); 
+      list_p->unlock_count = list_p->unlock_count + 1;
+      if (list_p->unlock_count != list_p->lock_count) {
+         CL_LOG_STR(CL_LOG_ERROR, "unlock count doesn't match lock count: ", list_p->list_name); 
+         printf("abort due thread lock error\n");
+         exit(1);
       }
 #endif
       if (pthread_mutex_unlock(list_p->list_mutex) != 0) {
-         if (list_p->list_type != CL_LOG_LIST) {
-            CL_LOG_STR(CL_LOG_ERROR, "mutex unlock error for list:", list_p->list_name);
-         }
+         CL_LOG_STR(CL_LOG_ERROR, "mutex unlock error for list:", list_p->list_name);
          return CL_RETVAL_MUTEX_UNLOCK_ERROR;
       }
    }
@@ -520,7 +491,7 @@ cl_raw_list_elem_t *cl_raw_list_search_elem(cl_raw_list_t *list_p, void *data) {
    while (elem != nullptr && elem->data != data) {
       elem = elem->next;
    }
-   if (elem == nullptr && list_p->list_type != CL_LOG_LIST) {
+   if (elem == nullptr) {
       CL_LOG_STR(CL_LOG_DEBUG, "element not found in list:", list_p->list_name);
    }
    return elem;

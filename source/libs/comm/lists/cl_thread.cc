@@ -419,7 +419,7 @@ void cl_thread_cleanup_global_thread_config_key() {
  *         `CL_RETVAL_*` code
  */
 int cl_thread_setup(cl_thread_settings_t *thread_config,
-                    cl_raw_list_t *log_list,
+                    ocs::comm::LogList *log_list,
                     const char *name,
                     int id,
                     void *(*start_routine)(void *),

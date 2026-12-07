@@ -52,16 +52,15 @@
 
 #include <cinttypes>
 #include <string>
+#include <vector>
 
 /** @name The list types that need special handling
  *
- * Stored in #cl_raw_list_t::list_type. Only these two are distinguished,
- * because only they may be touched while the log list is being flushed;
+ * Stored in #cl_raw_list_t::list_type. Only the thread list is distinguished;
  * every other list leaves the field at zero.
  * @{
  */
 #define CL_THREAD_LIST 1   ///< A list of threads
-#define CL_LOG_LIST    2   ///< The log message list
 /** @} */
 
 typedef struct cl_thread_settings_type cl_thread_settings_t;      ///< Forward declaration, see `cl_thread.h`
@@ -92,10 +91,10 @@ struct cl_raw_list_elem_type {
  */
 typedef struct cl_raw_list_type {
    char *list_name;                ///< Name of the list, used in log messages
-   int list_type;                  ///< #CL_THREAD_LIST, #CL_LOG_LIST, or 0 for anything else
+   int list_type;                  ///< #CL_THREAD_LIST, or 0 for anything else
    pthread_mutex_t *list_mutex;    ///< Guards every member below
    unsigned long elem_count;       ///< Number of entries
-   void *list_data;                ///< The user's list wide data, e.g. #cl_log_list_data_t
+   void *list_data;                ///< The user's list wide data, e.g. #cl_endpoint_list_data_t
 
 #ifdef CL_DO_COMMLIB_DEBUG
    char* last_locker;              ///< Name of the function that took the lock last
@@ -138,24 +137,10 @@ typedef enum cl_log_type {
 /***********************************************************************/
 /* LOG_LIST */
 /***********************************************************************/
-typedef struct cl_log_list_elem_type cl_log_list_elem_t;   ///< One queued log message
-
-/** @brief One queued log message
- *
- * Logging does not write; it appends one of these and returns, so that a
- * thread holding a connection lock never blocks on the log file. The
- * flushing thread turns them into output later.
- */
-struct cl_log_list_elem_type {
-   std::string log_parameter;      ///< Additional text appended to the message, empty when there is none
-   std::string log_message;        ///< The message itself
-   std::string log_thread_name;    ///< Name of the thread that logged it
-   int log_thread_id{0};           ///< Id of that thread
-   int log_thread_state{0};        ///< The thread's state at the time
-   cl_log_t log_type{};            ///< The level it was logged at
-   std::string log_module_name;    ///< Name of the module it came from, `function [file/line]`
-   cl_raw_list_elem_t *raw_elem{nullptr};   ///< Back pointer into the raw list
-};
+namespace ocs::comm {
+   struct LogEntry;   ///< One queued log message, see `ocs_LogList.h`
+   class LogList;     ///< The log message queue, see `ocs_LogList.h`
+}
 
 /** @brief One error the commlib wants the application to know about
  *
@@ -186,7 +171,8 @@ typedef enum cl_log_list_flush_method_type {
  * file, its message tags or its state.
  * @{
  */
-typedef int               (*cl_log_func_t)(cl_raw_list_t *log_list);   ///< Write out the queued log messages
+/// Write out a batch of log messages; called without the log list lock, see ocs::comm::LogList
+typedef int (*cl_log_func_t)(const std::vector<ocs::comm::LogEntry> &entries);
 typedef unsigned long     (*cl_app_status_func_t)(char **info_message);   ///< Report the application's state, answered to a `qping -info`
 typedef void              (*cl_error_func_t)(const cl_application_error_list_elem_t *commlib_error);   ///< Take one queued commlib error
 typedef const char *(*cl_tag_name_func_t)(unsigned long tag);   ///< Turn a numeric message tag into a name, for readable traces
@@ -194,10 +180,3 @@ typedef void              (*cl_app_debug_client_func_t)(int cl_connected, int de
 /** @} */
 
 
-/** @brief The list wide state of a log list, kept in #cl_raw_list_t::list_data */
-typedef struct cl_log_list_data_type {
-   cl_log_t current_log_level;             ///< Messages above this level are dropped rather than queued
-   cl_log_list_flush_method_t flush_type;  ///< When the queue is written out
-   cl_log_func_t flush_function;           ///< The application's writer
-   cl_thread_settings_t *list_creator_settings;   ///< Settings of the thread that created the list
-} cl_log_list_data_t;

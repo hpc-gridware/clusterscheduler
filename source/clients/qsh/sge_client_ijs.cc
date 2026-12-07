@@ -1296,7 +1296,7 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    THREAD_HANDLE     *pthread_tty_to_commlib = nullptr;
    THREAD_HANDLE     *pthread_commlib_to_tty = nullptr;
    THREAD_LIB_HANDLE *thread_lib_handle = nullptr;
-   cl_raw_list_t     *cl_com_log_list = nullptr;
+   ocs::comm::LogList *cl_com_log_list = nullptr;
 
    if (handle == nullptr || p_err_msg == nullptr || p_exit_status == nullptr || remote_host == nullptr) {
       return 1;

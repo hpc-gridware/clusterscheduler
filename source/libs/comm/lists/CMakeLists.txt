@@ -27,6 +27,7 @@ set(LIBRARY_SOURCES
         cl_thread.cc
         cl_thread_list.cc
         cl_util.cc
+        ocs_LogList.cc
         ocs_ParameterList.cc
         ocs_StringList.cc)
 set(LIBRARY_INCLUDES "./")

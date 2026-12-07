@@ -57,7 +57,7 @@ int main(int argc, char **argv) {
    int test = 1;
    int my_error = 0;
    cl_raw_list_t *list = nullptr;
-   cl_raw_list_t *log_list = nullptr;
+   ocs::comm::LogList *log_list = nullptr;
 
    my_error = cl_log_list_setup(&log_list, "test_dummy", 0, CL_LOG_FLUSHED, nullptr);
    printf("log list setup: %s\n", cl_get_error_text(my_error));
@@ -70,7 +70,7 @@ int main(int argc, char **argv) {
    my_error = CL_LOG(CL_LOG_INFO, "hallo");
    printf("log: %s\n", cl_get_error_text(my_error));
 
-   printf("log list entries: %ld\n", cl_raw_list_get_elem_count(log_list));
+   printf("log list entries: %zu\n", log_list->size());
 
    cl_raw_list_remove_elem(list, cl_raw_list_search_elem(list, (void *) &test));
 

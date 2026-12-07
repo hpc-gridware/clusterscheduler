@@ -90,7 +90,7 @@ extern int main(int argc, char **argv) {
 
    cl_thread_settings_t *dummy_thread_p;
    cl_raw_list_t *thread_list = nullptr;
-   cl_raw_list_t *log_list = nullptr;
+   ocs::comm::LogList *log_list = nullptr;
 
    strcpy(help, "");
 #if 0

@@ -51,7 +51,6 @@
 #endif
 
 #include "comm/commlib.h"
-#include "comm/lists/cl_raw_list_lock.h"
 
 #include "uti/ocs_Munge.h"
 #include "uti/msg_utilib.h"
@@ -286,39 +285,26 @@ ocs::gdi::ClientBase::general_communication_error(const cl_application_error_lis
 }
 
 /**
- * @brief Flush the commlib log list into the logging of this component
+ * @brief Write a batch of commlib log messages into the logging of this component
  *
- * Writes every entry of the list through the logging macros if the log level allows it, otherwise to stdout,
- * and removes it from the list. The list is locked while it is flushed.
+ * Writes every message through the logging macros if the log level allows it, otherwise to stdout. The commlib
+ * calls it without the log list lock.
  *
- * @param list_p the commlib log list
- * @return CL_RETVAL_OK on success, CL_RETVAL_LOG_NO_LOGLIST if @p list_p is nullptr, otherwise the error of
- *         locking or unlocking the list
+ * @param entries the messages in the order they were logged
+ * @return CL_RETVAL_OK
  */
 int
-ocs::gdi::ClientBase::log_flush_func(cl_raw_list_t *list_p) {
+ocs::gdi::ClientBase::log_flush_func(const std::vector<ocs::comm::LogEntry> &entries) {
    DENTER(COMMD_LAYER);
 
-   int ret_val;
+   for (const ocs::comm::LogEntry &entry : entries) {
+      // an entry without a parameter holds an empty string, printed as such
+      const char *thread = entry.thread_name.c_str();
+      const char *message = entry.message.c_str();
+      const char *param = entry.parameter.c_str();
+      const char *module = entry.module_name.c_str();
 
-   if (list_p == nullptr) {
-      DRETURN(CL_RETVAL_LOG_NO_LOGLIST);
-   }
-
-   cl::RawListLock list_lock(list_p);
-   if (!list_lock.ok()) {
-      DRETURN(list_lock.error());
-   }
-
-   cl_log_list_elem_t *elem = cl_log_list_get_first_elem(list_p);
-   while (elem != nullptr) {
-      // an element without a parameter holds an empty string, printed as such
-      const char *thread = elem->log_thread_name.c_str();
-      const char *message = elem->log_message.c_str();
-      const char *param = elem->log_parameter.c_str();
-      const char *module = elem->log_module_name.c_str();
-
-      switch (elem->log_type) {
+      switch (entry.type) {
          case CL_LOG_ERROR:
             if (log_state_get_log_level() >= LOG_ERR) {
                ERROR("%-15s=> %s %s (%s)", thread, message, param, module);
@@ -350,13 +336,8 @@ ocs::gdi::ClientBase::log_flush_func(cl_raw_list_t *list_p) {
          case CL_LOG_OFF:
             break;
       }
-      cl_log_list_del_log(list_p);
-      elem = cl_log_list_get_first_elem(list_p);
    }
 
-   if ((ret_val = list_lock.unlock()) != CL_RETVAL_OK) {
-      DRETURN(ret_val);
-   }
    DRETURN(CL_RETVAL_OK);
 }
 

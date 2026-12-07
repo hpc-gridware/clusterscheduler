@@ -168,7 +168,7 @@ static cl_raw_list_t *cl_com_handle_list = nullptr;
  * also used for setting cl_commlib_debug_resolvable_hosts and cl_commlib_debug_unresolvable_hosts
  */
 static pthread_mutex_t cl_com_log_list_mutex = PTHREAD_MUTEX_INITIALIZER;
-static cl_raw_list_t *cl_com_log_list = nullptr;
+static ocs::comm::LogList *cl_com_log_list = nullptr;
 static char *cl_commlib_debug_resolvable_hosts = nullptr;
 static char *cl_commlib_debug_unresolvable_hosts = nullptr;
 
@@ -332,8 +332,8 @@ cl_raw_list_t *cl_com_get_endpoint_list() {
 /** @brief The commlib's log message queue
  * @return the list, or nullptr before setup
  */
-cl_raw_list_t *cl_com_get_log_list() {
-   cl_raw_list_t *log_list = nullptr;
+ocs::comm::LogList *cl_com_get_log_list() {
+   ocs::comm::LogList *log_list = nullptr;
    ocs::uti::ScopedMutex log_list_mutex_lock("cl_com_log_list_mutex", &cl_com_log_list_mutex);
    log_list = cl_com_log_list;
    return log_list;

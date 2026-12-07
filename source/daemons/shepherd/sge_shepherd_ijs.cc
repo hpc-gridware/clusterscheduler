@@ -136,43 +136,28 @@ static pthread_mutex_t  g_x11_xauth_mutex                = PTHREAD_MUTEX_INITIAL
 /**
  * @brief Write the commlib log to the shepherd trace file, only with EXTENSIVE_TRACING
  *
- * The flush function of the shepherd's commlib log list: drains the list into the trace file via
- * shepherd_trace().
+ * The flush function of the shepherd's commlib log list: writes a batch of messages to the trace file via
+ * shepherd_trace(). The commlib calls it without the log list lock.
  *
- * @param list_p the commlib log list to drain
- * @return CL_RETVAL_OK, CL_RETVAL_LOG_NO_LOGLIST without a list, or the error of locking or unlocking the list
+ * @param entries the commlib log messages in the order they were logged
+ * @return CL_RETVAL_OK
  */
 static int
-shepherd_log_list_flush_list(cl_raw_list_t* list_p) {
-
-   if (list_p == nullptr) {
-      return CL_RETVAL_LOG_NO_LOGLIST;
-   }
-
-   cl::RawListLock lock(list_p);
-   if (!lock.ok()) {
-      return lock.error();
-   }
-
-   // Log all entries of the log list via shepherd_trace().
-   cl_log_list_elem_t *elem = nullptr;
-   while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
-      if (elem->log_parameter.empty()) {
+shepherd_log_list_flush_list(const std::vector<ocs::comm::LogEntry> &entries) {
+   for (const ocs::comm::LogEntry &entry : entries) {
+      if (entry.parameter.empty()) {
          shepherd_trace("COMMLIB|%s|%s|%s",
-                        cl_thread_convert_state_id(elem->log_thread_state),
-                        cl_log_list_convert_type_id(elem->log_type),
-                        elem->log_message.c_str());
+                        cl_thread_convert_state_id(entry.thread_state),
+                        cl_log_list_convert_type_id(entry.type),
+                        entry.message.c_str());
       } else {
          shepherd_trace("COMMLIB|%s|%s|%s %s",
-                        cl_thread_convert_state_id(elem->log_thread_state),
-                        cl_log_list_convert_type_id(elem->log_type),
-                        elem->log_message.c_str(), elem->log_parameter.c_str());
+                        cl_thread_convert_state_id(entry.thread_state),
+                        cl_log_list_convert_type_id(entry.type),
+                        entry.message.c_str(), entry.parameter.c_str());
       }
-
-      cl_log_list_del_log(list_p);
    }
-
-   return lock.unlock();
+   return CL_RETVAL_OK;
 }
 
 /****** trace_buf() **********************************************************
@@ -1816,7 +1801,7 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    THREAD_LIB_HANDLE *thread_lib_handle     = nullptr;
    THREAD_HANDLE     *thread_pty_to_commlib = nullptr;
    THREAD_HANDLE     *thread_commlib_to_pty = nullptr;
-   cl_raw_list_t     *cl_com_log_list = nullptr;
+   ocs::comm::LogList *cl_com_log_list = nullptr;
 
    shepherd_trace("parent: starting parent loop with remote_host = %s, "
                   "remote_port = %d, job_owner = %s, fd_pty_master = %d, "

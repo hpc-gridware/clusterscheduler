@@ -340,59 +340,39 @@ int comm_get_application_error(dstring *err_msg) {
 
 /** @brief Write the commlib log to `cl_log.txt` instead of to stderr
  *
- * A modified copy of `cl_log_list_flush_list()`. It exists because an
+ * A modified copy of the commlib's default flush function. It exists because an
  * interactive job's stderr carries the job's own output: anything the commlib
  * logged there would be mixed into what the user sees.
  *
- * @param list_p the commlib log list to drain
- * @return `CL_RETVAL_OK`, or a `CL_RETVAL_*` error from locking or draining the list
+ * @param entries the commlib log messages in the order they were logged
+ * @return `CL_RETVAL_OK`, or `CL_RETVAL_NOT_OPEN` when `cl_log.txt` cannot be opened; the batch is then lost,
+ *         the commlib has taken it out of its list already
  */
-int my_log_list_flush_list(cl_raw_list_t* list_p) {
-   cl_log_list_elem_t *elem = nullptr;
-   FILE               *fp = nullptr;
-   struct timeval     now;
-
-   if (list_p == nullptr) {
-      return CL_RETVAL_LOG_NO_LOGLIST;
-   }
-
-   cl::RawListLock lock(list_p);
-   if (!lock.ok()) {
-      return lock.error();
-   }
-
-   if ((fp = fopen("cl_log.txt", "a")) == nullptr) {
+int my_log_list_flush_list(const std::vector<ocs::comm::LogEntry> &entries) {
+   FILE *fp = fopen("cl_log.txt", "a");
+   if (fp == nullptr) {
       return CL_RETVAL_NOT_OPEN;
    }
 
-   while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
-      gettimeofday(&now,nullptr);
+   for (const ocs::comm::LogEntry &entry : entries) {
+      struct timeval now{};
+      gettimeofday(&now, nullptr);
 
-      fprintf(fp, "%-76s|", elem->log_module_name.c_str());
-      if (elem->log_parameter.empty()) {
-         fprintf(fp, "%ld.%ld|%20s|%s|%s| %s\n",
-                 (long)now.tv_sec,
-                 (long)now.tv_usec,
-                 elem->log_thread_name.c_str(),
-                 cl_thread_convert_state_id(elem->log_thread_state),
-                 cl_log_list_convert_type_id(elem->log_type),
-                 elem->log_message.c_str());
+      fprintf(fp, "%-76s|", entry.module_name.c_str());
+      if (entry.parameter.empty()) {
+         fprintf(fp, "%ld.%ld|%20s|%s|%s| %s\n", (long)now.tv_sec, (long)now.tv_usec, entry.thread_name.c_str(),
+                 cl_thread_convert_state_id(entry.thread_state), cl_log_list_convert_type_id(entry.type),
+                 entry.message.c_str());
       } else {
-         fprintf(fp, "%ld.%ld|%20s|%s|%s| %s %s\n",
-                 (long)now.tv_sec,
-                 (long)now.tv_usec,
-                 elem->log_thread_name.c_str(),
-                 cl_thread_convert_state_id(elem->log_thread_state),
-                 cl_log_list_convert_type_id(elem->log_type),
-                 elem->log_message.c_str(),
-                 elem->log_parameter.c_str());
+         fprintf(fp, "%ld.%ld|%20s|%s|%s| %s %s\n", (long)now.tv_sec, (long)now.tv_usec, entry.thread_name.c_str(),
+                 cl_thread_convert_state_id(entry.thread_state), cl_log_list_convert_type_id(entry.type),
+                 entry.message.c_str(), entry.parameter.c_str());
       }
-      cl_log_list_del_log(list_p);
       fflush(fp);
    }
 
    fclose(fp);
-   return lock.unlock();
+   return CL_RETVAL_OK;
 }
 
 /**

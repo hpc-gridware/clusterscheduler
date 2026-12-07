@@ -51,12 +51,12 @@ int thread_cleanup_lib(THREAD_LIB_HANDLE **thread_lib_handle);
 
 int create_thread(THREAD_LIB_HANDLE *thread_lib_handle,
                   THREAD_HANDLE **thread,
-                  cl_raw_list_t *log_list,
+                  ocs::comm::LogList *log_list,
                   const char *thread_name,
                   int thread_id,
                   void* thread_func(void*));
 
-int register_thread(cl_raw_list_t     *log_list,
+int register_thread(ocs::comm::LogList *log_list,
                     THREAD_HANDLE     *thread,
                     const char *thread_name);
 

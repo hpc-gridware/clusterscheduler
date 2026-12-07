@@ -75,22 +75,18 @@ namespace {
    /**
     * @brief Flush function of the commlib log: drops the messages and prints errors
     *
-    * Runs inside a commlib log call and takes the log list lock itself, so nothing in here may log.
+    * Runs inside a commlib log call, without the log list lock.
     *
-    * @param list_p the log list to empty
+    * @param entries the messages in the order they were logged
     * @return CL_RETVAL_OK
     */
    int
-   log_flush(cl_raw_list_t *list_p) {
-      cl_raw_list_lock(list_p); // OCS_RAW_LOCK: the log flush function of the test, may not log
-      cl_log_list_elem_t *elem;
-      while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
-         if (elem->log_type == CL_LOG_ERROR && !elem->log_message.empty()) {
-            printf("   commlib error: %s %s\n", elem->log_message.c_str(), elem->log_parameter.c_str());
+   log_flush(const std::vector<ocs::comm::LogEntry> &entries) {
+      for (const ocs::comm::LogEntry &entry : entries) {
+         if (entry.type == CL_LOG_ERROR && !entry.message.empty()) {
+            printf("   commlib error: %s %s\n", entry.message.c_str(), entry.parameter.c_str());
          }
-         cl_log_list_del_log(list_p);
       }
-      cl_raw_list_unlock(list_p);
       return CL_RETVAL_OK;
    }
 

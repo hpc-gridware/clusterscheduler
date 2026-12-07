@@ -134,7 +134,7 @@ struct cl_thread_settings_type {
    int thread_id;                 ///< Id of the thread
    int thread_state;              ///< One of the `CL_THREAD_*` states
    unsigned long thread_event_count;   ///< How often #cl_thread_wait_for_event has returned
-   cl_raw_list_t *thread_log_list;     ///< The log list to append to, may be nullptr
+   ocs::comm::LogList *thread_log_list;   ///< The log list to append to, may be nullptr
    pthread_t *thread_pointer;          ///< The pthread itself
    cl_thread_condition_t *thread_event_condition;     ///< What the thread sleeps on and is woken through
    cl_thread_condition_t *thread_startup_condition;   ///< What the creator waits on until #cl_thread_func_startup signals it
@@ -160,7 +160,7 @@ struct cl_thread_condition_type {
 
 
 int cl_thread_setup(cl_thread_settings_t *thread_config,
-                    cl_raw_list_t *log_list,
+                    ocs::comm::LogList *log_list,
                     const char *name,
                     int id,
                     void *(*start_routine)(void *),

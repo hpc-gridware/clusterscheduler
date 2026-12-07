@@ -71,7 +71,7 @@ namespace ocs::gdi {
    class ClientBase : public ClientServerBase {
       // required by commlib
       static void general_communication_error(const cl_application_error_list_elem_t *commlib_error);
-      static int log_flush_func(cl_raw_list_t *list_p);
+      static int log_flush_func(const std::vector<ocs::comm::LogEntry> &entries);
    public:
       static bool sge_get_com_error_flag(uint32_t progid, sge_gdi_stored_com_error_t error_type, bool reset_error_flag);
 

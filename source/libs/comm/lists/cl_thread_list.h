@@ -45,7 +45,7 @@ int cl_thread_list_cleanup(cl_raw_list_t **list_p);                 /* CR check 
 /* thread list functions that will lock the list */
 int cl_thread_list_create_thread(cl_raw_list_t *list_p,
                                  cl_thread_settings_t **new_thread_p,
-                                 cl_raw_list_t *log_list,
+                                 ocs::comm::LogList *log_list,
                                  const char *name,
                                  int id,
                                  void *(*start_routine)(void *),
