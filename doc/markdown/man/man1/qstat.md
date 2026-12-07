@@ -95,9 +95,6 @@ The topology string will contain capital letters for all those cores that were n
 cores will be shown lowercase (E.g "SCCcCSCCcC" means that core 2 on the two available sockets where bound to this 
 job).
 
-Please refer to the file \<xxqs_name_sxx_root>/doc/load_parameters.asc for detailed information on the standard set 
-of load values.
-
 ## -l resource\[=value\],...  
 Defines the resources required by the jobs or granted by the queues on which information is requested. Matching is 
 performed on queues based on non-mutable resource availability information only. That means load values are always 
