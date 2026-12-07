@@ -94,7 +94,7 @@ typedef struct cl_raw_list_type {
    int list_type;                  ///< #CL_THREAD_LIST, or 0 for anything else
    pthread_mutex_t *list_mutex;    ///< Guards every member below
    unsigned long elem_count;       ///< Number of entries
-   void *list_data;                ///< The user's list wide data, e.g. #cl_endpoint_list_data_t
+   void *list_data;                ///< The user's list wide data, e.g. #cl_host_list_data_t
 
 #ifdef CL_DO_COMMLIB_DEBUG
    char* last_locker;              ///< Name of the function that took the lock last

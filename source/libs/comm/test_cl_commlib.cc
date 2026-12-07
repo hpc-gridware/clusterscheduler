@@ -53,7 +53,6 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/lists/cl_log_list.h"
-#include "comm/cl_endpoint_list.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_uidgid.h"
 
@@ -288,41 +287,26 @@ extern int main(int argc, char **argv) {
       }
 #if 0
       {
-         cl_raw_list_t* tmp_endpoint_list = nullptr;
-         cl_endpoint_list_elem_t* elem = nullptr;
-
-         cl_commlib_search_endpoint(handle, nullptr, nullptr, 1, true, &tmp_endpoint_list);
-         elem = cl_endpoint_list_get_first_elem(tmp_endpoint_list);
-         printf("\nconnected endpoints with id=1:\n");
-         printf("==============================\n");
-
-         while(elem) {
-            printf("%s/%s/%d\n", elem->endpoint->comp_host, elem->endpoint->comp_name, elem->endpoint->comp_id);
-            elem = cl_endpoint_list_get_next_elem(tmp_endpoint_list, elem);
+         std::vector<ocs::comm::EndpointEntry> matches;
+         const struct {
+            char *component_name;
+            unsigned long component_id;
+            bool only_connected;
+            const char *title;
+         } searches[] = {
+            {nullptr, 1, true, "connected endpoints with id=1:"},
+            {nullptr, 1, false, "connected and known endpoints with id=1:"},
+            {(char *) "client", 0, false, "connected and known endpoints with comp_name=client:"},
+         };
+         for (const auto &search : searches) {
+            cl_commlib_search_endpoint(handle, nullptr, search.component_name, search.component_id,
+                                       search.only_connected, matches);
+            printf("\n%s\n", search.title);
+            printf("=====================================================\n");
+            for (const ocs::comm::EndpointEntry &match : matches) {
+               printf("%s/%s/%lu\n", match.comp_host.c_str(), match.comp_name.c_str(), match.comp_id);
+            }
          }
-         cl_endpoint_list_cleanup(&tmp_endpoint_list);
-
-         cl_commlib_search_endpoint(handle, nullptr, nullptr, 1, false, &tmp_endpoint_list);
-         elem = cl_endpoint_list_get_first_elem(tmp_endpoint_list);
-         printf("\nconnected and known endpoints with id=1:\n");
-         printf("=========================================\n");
-
-         while(elem) {
-            printf("%s/%s/%d\n", elem->endpoint->comp_host, elem->endpoint->comp_name, elem->endpoint->comp_id);
-            elem = cl_endpoint_list_get_next_elem(tmp_endpoint_list, elem);
-         }
-         cl_endpoint_list_cleanup(&tmp_endpoint_list);
-
-         cl_commlib_search_endpoint(handle, nullptr, "client", 0, false, &tmp_endpoint_list);
-         elem = cl_endpoint_list_get_first_elem(tmp_endpoint_list);
-         printf("\nconnected and known endpoints with comp_name=client:\n");
-         printf("=====================================================\n");
-
-         while(elem) {
-            printf("%s/%s/%d\n", elem->endpoint->comp_host, elem->endpoint->comp_name, elem->endpoint->comp_id);
-            elem = cl_endpoint_list_get_next_elem(tmp_endpoint_list, elem);
-         }
-         cl_endpoint_list_cleanup(&tmp_endpoint_list);
       }
 #endif
 

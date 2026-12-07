@@ -18,588 +18,346 @@
  ***************************************************************************/
 /*___INFO__MARK_END_NEW__*/
 
-/*
- * Module test of the endpoint list of the commlib (CS-3347):
+/** @file
+ * @brief Module test of the endpoint list of the commlib (CS-3347, CS-3262)
  *
- * cl_endpoint_list_define_endpoint() looked the endpoint up, unlocked the list, built the new element and
- * locked the list again to append it. Two threads defining the same endpoint could both miss it and both
- * append it: the list held the endpoint twice, and sge_htable_store() replaced the hash entry of the first
- * element silently (EPLIST-01). When the second lock failed, the new element and its copy of the endpoint
- * leaked (EPLIST-02, visible under valgrind or LeakSanitizer). The function also returned the unlock error
- * after it had defined the endpoint (EPLIST-03), and cl_endpoint_list_undefine_endpoint() returned it after it
- * had removed the endpoint (EPLIST-04), so that a caller could not tell whether the list was changed.
- *
- * The tests need no seam in the library: the test binary defines gettimeofday() (ocs_test_time_hook.h), which
- * the define function called after the lookup, while the list was unlocked (with the fix it reads the clock
- * before it locks the list, so the second definition of EPLIST-01 runs first and the first one finds its entry);
- * and the list's hash table is replaced
- * by one whose hash function replaces the list's mutex by an error-checking mutex nobody holds, so that the next
- * unlock fails with EPERM.
- *
- * cl_endpoint_list_cleanup() did not check whether it locked the list and freed the entries anyway (EPLIST-05:
- * the list's mutex is replaced by an error-checking mutex the test thread holds, so that locking fails with
- * EDEADLK). cl_com_create_endpoint() documents that the address may be nullptr, and dereferenced it (EPLIST-06).
+ * Since step 8g of the commlib redesign the endpoint list is an ocs::comm::EndpointList: a std::list of entries
+ * with an std::unordered_map index, one std::mutex, copies handed out only. The lock fault scenarios of CS-3347
+ * (EPLIST-02 to EPLIST-05 of the raw list version) have no counterpart any more: the list has no lock that can
+ * fail. The race of CS-3347, two threads defining the same endpoint, is pinned by EPLIST-04.
+ *   - EPLIST-01 define appends new endpoints in order and updates known ones; a static entry stays static;
+ *   - EPLIST-02 undefine removes non-static entries only, the index follows;
+ *   - EPLIST-03 refresh removes unused non-static entries once per refresh interval;
+ *   - EPLIST-04 threads defining, finding and removing the same endpoint at once keep list and index consistent;
+ *   - EPLIST-05 an endpoint without a key is found by host, name and id;
+ *   - EPLIST-06 cl_com_create_endpoint() accepts nullptr for the address;
+ *   - EPLIST-07 the cl_com_*_known_endpoint_* functions on top of the global list.
  */
 
+#include <atomic>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
+#include <optional>
+#include <thread>
+#include <vector>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
-#include <pthread.h>
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
-#include "comm/cl_endpoint_list.h"
-#include "comm/lists/cl_log_list.h"
-#include "uti/sge_htable.h"
-#include "uti/sge_stdlib.h"
+#include "comm/ocs_EndpointList.h"
 
 #include "ocs_module_test.h"
-#include "ocs_test_time_hook.h"
 
-/** @brief Log message of cl_endpoint_list_define_endpoint() when unlocking fails after the define (CS-3347) */
-static const char *const DEFINE_UNLOCK_ERROR_MESSAGE = "defined endpoint, but could not unlock the endpoint list";
+namespace {
 
-/** @brief Log message of cl_endpoint_list_undefine_endpoint() when unlocking fails after the removal (CS-3347) */
-static const char *const UNDEFINE_UNLOCK_ERROR_MESSAGE =
-        "undefined endpoint, but could not unlock the endpoint list";
+   /**
+    * @brief Create an endpoint with an address
+    * @param host the host name
+    * @param name the component name
+    * @param id the component id
+    * @param address the address in dotted form
+    * @return the endpoint; the caller frees it with cl_com_free_endpoint()
+    */
+   cl_com_endpoint_t *
+   make_endpoint(const char *host, const char *name, const unsigned long id, const char *address) {
+      struct in_addr addr{};
+      inet_pton(AF_INET, address, &addr);
+      return cl_com_create_endpoint(host, name, id, &addr);
+   }
 
-/** @brief Whether the unlock error of cl_endpoint_list_define_endpoint() was logged */
-static bool define_unlock_error_logged = false;
+   /**
+    * @brief EPLIST-01: define and find
+    * @return nothing
+    */
+   void
+   test_define() {
+      ocs::comm::EndpointList list(100, 10);
+      cl_com_endpoint_t *a = make_endpoint("host-a", "execd", 1, "10.0.0.1");
+      cl_com_endpoint_t *b = make_endpoint("host-b", "execd", 1, "10.0.0.2");
+      cl_com_endpoint_t *c = make_endpoint("host-a", "qmaster", 1, "10.0.0.1");
 
-/** @brief Whether the unlock error of cl_endpoint_list_undefine_endpoint() was logged */
-static bool undefine_unlock_error_logged = false;
+      list.define(*a, 6445, CL_CM_AC_ENABLED, false, 1000);
+      list.define(*b, 6446, CL_CM_AC_DISABLED, true, 1001);
+      list.define(*c, 6444, CL_CM_AC_UNDEFINED, false, 1002);
+      const std::vector<ocs::comm::EndpointEntry> entries = list.entries();
+      CHECK(1, "three endpoints are appended in order with their data",
+            list.size() == 3 && entries.size() == 3 && entries[0].comp_host == "host-a" &&
+            entries[0].comp_name == "execd" && entries[1].comp_host == "host-b" && entries[1].is_static &&
+            entries[2].comp_name == "qmaster" && entries[0].service_port == 6445 && entries[0].last_used == 1000);
 
-/** @brief The endpoint list the second definition goes to, set while EPLIST-01 runs */
-static cl_raw_list_t *race_list = nullptr;
+      const std::optional<ocs::comm::EndpointEntry> found = list.find(*b);
+      CHECK(2, "find() hands out a copy of the entry",
+            found && found->service_port == 6446 && found->autoclose == CL_CM_AC_DISABLED && found->is_static &&
+            found->last_used == 1001 && found->hash_id == b->hash_id);
 
-/** @brief The endpoint the second definition defines, set while EPLIST-01 runs */
-static cl_com_endpoint_t *race_endpoint = nullptr;
+      list.define(*a, 7000, CL_CM_AC_DISABLED, true, 2000);
+      list.define(*b, 7001, CL_CM_AC_ENABLED, false, 2001);
+      const std::optional<ocs::comm::EndpointEntry> updated_a = list.find(*a);
+      const std::optional<ocs::comm::EndpointEntry> updated_b = list.find(*b);
+      CHECK(3, "defining a known endpoint updates port, autoclose and last use and appends nothing",
+            list.size() == 3 && updated_a && updated_a->service_port == 7000 &&
+            updated_a->autoclose == CL_CM_AC_DISABLED && updated_a->last_used == 2000 && updated_b &&
+            updated_b->service_port == 7001 && updated_b->last_used == 2001);
+      CHECK(4, "an entry becomes static, but a static entry stays static",
+            updated_a && updated_a->is_static && updated_b && updated_b->is_static);
 
-/** @brief Result of the second definition of EPLIST-01 */
-static int race_result = CL_RETVAL_UNKNOWN;
+      cl_com_free_endpoint(&a);
+      cl_com_free_endpoint(&b);
+      cl_com_free_endpoint(&c);
+   }
 
-/** @brief Guards race_done */
-static pthread_mutex_t race_mutex = PTHREAD_MUTEX_INITIALIZER;
+   /**
+    * @brief EPLIST-02: undefine
+    * @return nothing
+    */
+   void
+   test_undefine() {
+      ocs::comm::EndpointList list(100, 10);
+      cl_com_endpoint_t *a = make_endpoint("host-a", "execd", 1, "10.0.0.1");
+      cl_com_endpoint_t *b = make_endpoint("host-b", "execd", 1, "10.0.0.2");
+      cl_com_endpoint_t *missing = make_endpoint("host-c", "execd", 1, "10.0.0.3");
+      list.define(*a, 1, CL_CM_AC_UNDEFINED, false, 1000);
+      list.define(*b, 2, CL_CM_AC_UNDEFINED, true, 1000);
 
-/** @brief Signals race_done */
-static pthread_cond_t race_cond = PTHREAD_COND_INITIALIZER;
+      CHECK(11, "an unknown endpoint is not removed", !list.undefine(*missing) && list.size() == 2);
+      CHECK(12, "a static endpoint is not removed", !list.undefine(*b) && list.find(*b) && list.size() == 2);
+      CHECK(13, "a non-static endpoint is removed from list and index",
+            list.undefine(*a) && !list.find(*a) && list.size() == 1 && list.entries()[0].comp_host == "host-b");
+      list.define(*a, 3, CL_CM_AC_UNDEFINED, false, 1001);
+      const std::optional<ocs::comm::EndpointEntry> again = list.find(*a);
+      CHECK(14, "a removed endpoint can be defined again",
+            again && again->service_port == 3 && list.size() == 2 && list.entries()[1].comp_host == "host-a");
 
-/** @brief Whether the second definition of EPLIST-01 returned */
-static bool race_done = false;
+      cl_com_free_endpoint(&a);
+      cl_com_free_endpoint(&b);
+      cl_com_free_endpoint(&missing);
+   }
 
-/** @brief Whether the second definition of EPLIST-01 returned while the first one waited for it */
-static bool race_done_in_time = false;
+   /**
+    * @brief EPLIST-03: refresh
+    * @return nothing
+    */
+   void
+   test_refresh() {
+      ocs::comm::EndpointList list(10, 5);
+      const long start = list.last_refresh_time();
+      cl_com_endpoint_t *a = make_endpoint("host-a", "execd", 1, "10.0.0.1");
+      cl_com_endpoint_t *b = make_endpoint("host-b", "execd", 1, "10.0.0.2");
+      cl_com_endpoint_t *c = make_endpoint("host-c", "execd", 1, "10.0.0.3");
+      list.define(*a, 1, CL_CM_AC_UNDEFINED, false, start);
+      list.define(*b, 2, CL_CM_AC_UNDEFINED, true, start);
+      list.define(*c, 3, CL_CM_AC_UNDEFINED, false, start + 8);
 
-/** @brief The thread of the second definition of EPLIST-01 */
-static pthread_t race_thread{};
+      CHECK(21, "nothing is removed before the refresh interval has passed",
+            list.refresh(start + 4).empty() && list.size() == 3 && list.last_refresh_time() == start);
+      const std::vector<ocs::comm::EndpointEntry> first = list.refresh(start + 11);
+      CHECK(22, "after the interval the entries unused for longer than the life time are removed, static ones stay",
+            first.size() == 1 && first[0].comp_host == "host-a" && list.size() == 2 && !list.find(*a) &&
+            list.find(*b) && list.find(*c) && list.last_refresh_time() == start + 11);
+      CHECK(23, "the next sweep waits for the interval again", list.refresh(start + 15).empty() && list.size() == 2);
+      const std::vector<ocs::comm::EndpointEntry> second = list.refresh(start + 19);
+      CHECK(24, "the next sweep removes the next expired entry",
+            second.size() == 1 && second[0].comp_host == "host-c" && list.size() == 1 && list.find(*b));
 
-/** @brief Whether race_thread was started */
-static bool race_thread_started = false;
+      // the boundaries: a sweep runs at last sweep + interval, an entry used at now - life time survives it
+      list.define(*a, 1, CL_CM_AC_UNDEFINED, false, start + 14);
+      const std::vector<ocs::comm::EndpointEntry> third = list.refresh(start + 24);
+      CHECK(25, "a sweep runs once the interval has passed exactly, an entry exactly at its life time survives",
+            third.empty() && list.last_refresh_time() == start + 24 && list.find(*a));
 
-/** @brief The list whose mutex a fault replaces, set while EPLIST-02 to EPLIST-04 run */
-static cl_raw_list_t *fault_list = nullptr;
+      cl_com_free_endpoint(&a);
+      cl_com_free_endpoint(&b);
+      cl_com_free_endpoint(&c);
+   }
 
-/** @brief The original mutex of fault_list while a fault replaced it, else nullptr */
-static pthread_mutex_t *fault_saved = nullptr;
+   /** @brief Rounds of EPLIST-04 */
+   constexpr int ROUNDS = 100;
 
-/** @brief Error-checking mutex; held by the test thread in EPLIST-02, held by nobody in EPLIST-03 and EPLIST-04 */
-static pthread_mutex_t fault_mutex;
+   /** @brief Threads defining the endpoint in each round of EPLIST-04 */
+   constexpr int DEFINERS = 6;
 
-/** @brief Flush function of the commlib log: prints errors, notes the unlock errors and drops the messages
- *
- * Called without the log list lock; a message logged in here is only queued until the next flush.
- *
- * @param entries the messages in the order they were logged
- * @return CL_RETVAL_OK
- */
-static int
-ocs_test_log_flush(const std::vector<ocs::comm::LogEntry> &entries) {
-   for (const ocs::comm::LogEntry &entry : entries) {
-      if (!entry.message.empty()) {
-         if (entry.message == DEFINE_UNLOCK_ERROR_MESSAGE) {
-            define_unlock_error_logged = true;
-         } else if (entry.message == UNDEFINE_UNLOCK_ERROR_MESSAGE) {
-            undefine_unlock_error_logged = true;
+   /**
+    * @brief EPLIST-04: concurrent define, find and undefine of one endpoint
+    * @return nothing
+    */
+   void
+   test_concurrent_define() {
+      cl_com_endpoint_t *a = make_endpoint("host-a", "execd", 1, "10.0.0.1");
+      bool once = true;
+      bool consistent = true;
+      for (int round = 0; round < ROUNDS; ++round) {
+         ocs::comm::EndpointList list(100, 10);
+         std::atomic<bool> go{false};
+         std::vector<std::thread> threads;
+         for (int definer = 0; definer < DEFINERS; ++definer) {
+            threads.emplace_back([&list, &go, a, definer] {
+               while (!go.load()) {
+                  std::this_thread::yield();
+               }
+               for (int i = 0; i < 50; ++i) {
+                  list.define(*a, definer, CL_CM_AC_UNDEFINED, false, 1000 + i);
+                  [[maybe_unused]] const auto found = list.find(*a);
+                  if (definer == 0 && i % 2 == 0) {
+                     list.undefine(*a);
+                  }
+               }
+            });
          }
-         if (entry.type == CL_LOG_ERROR) {
-            printf("   commlib error: %s %s\n", entry.message.c_str(), entry.parameter.c_str());
+         go.store(true);
+         for (std::thread &thread : threads) {
+            thread.join();
          }
+         list.define(*a, 99, CL_CM_AC_UNDEFINED, false, 2000);
+         const std::optional<ocs::comm::EndpointEntry> found = list.find(*a);
+         once = once && list.size() == 1 && list.entries().size() == 1;
+         consistent = consistent && found && found->service_port == 99 && list.undefine(*a) && list.size() == 0 &&
+                      !list.find(*a);
       }
+      CHECK(31, "the endpoint is in the list at most once in every round", once);
+      CHECK(32, "list and index agree in every round: the entry is found, removed and gone", consistent);
+      cl_com_free_endpoint(&a);
    }
-   return CL_RETVAL_OK;
-}
 
-/** @brief Initialise an error-checking mutex
- * @param mutex the mutex
- * @return true on success
+   /**
+    * @brief EPLIST-05: an endpoint without a key
+    * @return nothing
+    */
+   void
+   test_endpoint_without_key() {
+      ocs::comm::EndpointList list(100, 10);
+      cl_com_endpoint_t *a = make_endpoint("localhost", "execd", 1, "127.0.0.1");
+      list.define(*a, 1, CL_CM_AC_UNDEFINED, false, 1000);
+
+      cl_com_endpoint_t keyless{};
+      keyless.comp_host = const_cast<char *>("localhost");
+      keyless.comp_name = "execd";
+      keyless.comp_id = 1;
+      keyless.addr = a->addr;
+      keyless.hash_id = nullptr;
+      const std::optional<ocs::comm::EndpointEntry> found = list.find(keyless);
+      CHECK(41, "an endpoint without a key is found by host, name and id", found && found->service_port == 1);
+      keyless.comp_id = 2;
+      CHECK(42, "another id does not match", !list.find(keyless));
+      keyless.comp_id = 1;
+      list.define(keyless, 5, CL_CM_AC_UNDEFINED, false, 1001);
+      const std::optional<ocs::comm::EndpointEntry> updated = list.find(*a);
+      CHECK(43, "defining it updates the known entry and appends none",
+            list.size() == 1 && updated && updated->service_port == 5);
+
+      // a host name that does not compare equal, but the same address, name and id: the key of the entry
+      keyless.comp_host = const_cast<char *>("ocs-no-such-host.invalid");
+      list.define(keyless, 6, CL_CM_AC_UNDEFINED, false, 1002);
+      const std::optional<ocs::comm::EndpointEntry> by_key = list.find(keyless);
+      CHECK(44, "an endpoint without a key and another host name is found under the key, by find() and define()",
+            list.size() == 1 && by_key && by_key->service_port == 6 && list.undefine(keyless) && list.size() == 0);
+
+      // define() of an entry of another list
+      list.define(*a, 7, CL_CM_AC_ENABLED, true, 1003);
+      ocs::comm::EndpointList other(100, 10);
+      other.define(list.entries()[0], 1004);
+      const std::vector<ocs::comm::EndpointEntry> copied = other.entries();
+      CHECK(45, "an entry of another list is taken over with port, autoclose mode and static flag",
+            copied.size() == 1 && copied[0].service_port == 7 && copied[0].autoclose == CL_CM_AC_ENABLED &&
+            copied[0].is_static && copied[0].last_used == 1004 && other.find(*a));
+      cl_com_free_endpoint(&a);
+   }
+
+   /**
+    * @brief EPLIST-06: an endpoint can be created without an address
+    * @return nothing
+    */
+   void
+   test_create_endpoint_without_address() {
+      cl_com_endpoint_t *endpoint = cl_com_create_endpoint("localhost", "execd", 6, nullptr);
+      CHECK(51, "EPLIST: the endpoint is created", endpoint != nullptr);
+      CHECK(52, "EPLIST: its address is 0 and its other parts are taken over",
+            endpoint != nullptr && endpoint->addr.s_addr == 0 && strcmp(endpoint->comp_host, "localhost") == 0 &&
+            strcmp(endpoint->comp_name, "execd") == 0 && endpoint->comp_id == 6 && endpoint->hash_id != nullptr);
+      cl_com_free_endpoint(&endpoint);
+   }
+
+   /**
+    * @brief EPLIST-07: the known endpoint functions of the commlib
+    * @return nothing
+    */
+   void
+   test_known_endpoints() {
+      char host[] = "localhost";
+      const bool appended =
+              cl_com_append_known_endpoint_from_name(host, "ocs_test", 1, 7001, CL_CM_AC_ENABLED, false) ==
+              CL_RETVAL_OK &&
+              cl_com_append_known_endpoint_from_name(host, "ocs_test", 2, 7002, CL_CM_AC_DISABLED, true) ==
+              CL_RETVAL_OK;
+      int port = 0;
+      cl_xml_connection_autoclose_t autoclose = CL_CM_AC_UNDEFINED;
+      CHECK(61, "known endpoints are appended and report their port and autoclose mode",
+            appended && cl_com_get_known_endpoint_port_from_name(host, "ocs_test", 1, &port) == CL_RETVAL_OK &&
+            port == 7001 &&
+            cl_com_get_known_endpoint_autoclose_mode_from_name(host, "ocs_test", 2, &autoclose) == CL_RETVAL_OK &&
+            autoclose == CL_CM_AC_DISABLED);
+      CHECK(62, "a static known endpoint is not removed",
+            cl_com_remove_known_endpoint_from_name(host, "ocs_test", 2) == CL_RETVAL_UNKNOWN_ENDPOINT &&
+            cl_com_get_known_endpoint_port_from_name(host, "ocs_test", 2, &port) == CL_RETVAL_OK);
+      CHECK(63, "a non-static known endpoint is removed",
+            cl_com_remove_known_endpoint_from_name(host, "ocs_test", 1) == CL_RETVAL_OK);
+      port = 42;
+      CHECK(64, "a removed endpoint is unknown and reports port 0",
+            cl_com_get_known_endpoint_port_from_name(host, "ocs_test", 1, &port) == CL_RETVAL_UNKNOWN_ENDPOINT &&
+            port == 0);
+   }
+
+} // namespace
+
+/** @brief Run the scenarios
+ * @param argc argument count
+ * @param argv arguments, see ocs_module_test.h for the report options
+ * @return 0 if every check passed, 1 otherwise
  */
-static bool
-ocs_test_init_errorcheck_mutex(pthread_mutex_t *mutex) {
-   pthread_mutexattr_t attr;
-   if (pthread_mutexattr_init(&attr) != 0) {
-      return false;
-   }
-   const bool ok = pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_ERRORCHECK) == 0 &&
-                   pthread_mutex_init(mutex, &attr) == 0;
-   pthread_mutexattr_destroy(&attr);
-   return ok;
-}
-
-/** @brief Replace the mutex of fault_list by fault_mutex, once
- * @return nothing
- */
-static void
-ocs_test_replace_mutex() {
-   if (fault_list != nullptr && fault_saved == nullptr) {
-      fault_saved = fault_list->list_mutex;
-      fault_list->list_mutex = &fault_mutex;
-   }
-}
-
-/** @brief Give fault_list its own mutex back
- * @param unlock_saved unlock the own mutex too, which a failed unlock of the replacing mutex left locked
- * @return whether the mutex had been replaced
- */
-static bool
-ocs_test_restore_mutex(const bool unlock_saved) {
-   pthread_mutex_t *saved = fault_saved;
-   if (fault_list != nullptr && saved != nullptr) {
-      fault_list->list_mutex = saved;
-      if (unlock_saved) {
-         pthread_mutex_unlock(saved);
-      }
-   }
-   fault_list = nullptr;
-   fault_saved = nullptr;
-   return saved != nullptr;
-}
-
-/** @brief Hash function of the hash tables of EPLIST-03 and EPLIST-04: replaces the list's mutex, then hashes
- *
- * The define and undefine functions call it in their lookup, while they hold the list lock, so the next unlock
- * goes to a mutex nobody holds and fails: in a definition the unlock after the lookup, if there is one, or the
- * unlock at the end. It replaces the mutex only while fault_list is set.
- *
- * @param key the key, a string
- * @return the hash value
- */
-static int
-ocs_test_replace_mutex_and_hash(const void *key) {
-   ocs_test_replace_mutex();
-   return hash_func_string(key);
-}
-
-/** @brief Give an endpoint list a hash table whose hash function replaces the list's mutex
- * @param list the endpoint list, empty
- * @return true on success
- */
-static bool
-ocs_test_replace_hash_table(cl_raw_list_t *list) {
-   auto *ldata = static_cast<cl_endpoint_list_data_t *>(list->list_data);
-   if (ldata->ht != nullptr) {
-      sge_htable_destroy(ldata->ht);
-   }
-   ldata->ht = sge_htable_create(4, dup_func_string, ocs_htable_release_string, ocs_test_replace_mutex_and_hash,
-                                 hash_compare_string);
-   return ldata->ht != nullptr;
-}
-
-/** @brief Count the elements of an endpoint list that hold an endpoint
- * @param list the endpoint list
- * @param endpoint the endpoint
- * @return the number of elements
- */
-static int
-ocs_test_count_endpoint(cl_raw_list_t *list, cl_com_endpoint_t *endpoint) {
-   int count = 0;
-   cl_raw_list_lock(list);
-   for (cl_endpoint_list_elem_t *elem = cl_endpoint_list_get_first_elem(list); elem != nullptr;
-        elem = cl_endpoint_list_get_next_elem(elem)) {
-      if (cl_com_compare_endpoints(elem->endpoint, endpoint) == 1) {
-         count++;
-      }
-   }
-   cl_raw_list_unlock(list);
-   return count;
-}
-
-/** @brief Tell whether the hash table of an endpoint list finds an endpoint, and in which element
- * @param list the endpoint list
- * @param endpoint the endpoint
- * @return the element the hash table holds for the endpoint, or nullptr
- */
-static const cl_endpoint_list_elem_t *
-ocs_test_hashed_elem(cl_raw_list_t *list, const cl_com_endpoint_t *endpoint) {
-   const auto *ldata = static_cast<cl_endpoint_list_data_t *>(list->list_data);
-   const void *found = nullptr;
-   if (ldata->ht == nullptr || sge_htable_lookup(ldata->ht, endpoint->hash_id, &found) != True) {
-      return nullptr;
-   }
-   return static_cast<const cl_endpoint_list_elem_t *>(found);
-}
-
-/** @brief Thread of EPLIST-01: defines race_endpoint in race_list and tells the waiting thread
- * @param arg unused
- * @return nullptr
- */
-static void *
-ocs_test_race_thread([[maybe_unused]] void *arg) {
-   const int ret = cl_endpoint_list_define_endpoint(race_list, race_endpoint, 2, CL_CM_AC_DISABLED, false);
-   pthread_mutex_lock(&race_mutex);
-   race_result = ret;
-   race_done = true;
-   pthread_cond_signal(&race_cond);
-   pthread_mutex_unlock(&race_mutex);
-   return nullptr;
-}
-
-/** @brief Time hook action of EPLIST-01: starts the second definition and waits up to 5 seconds for it
- *
- * Without the fix the first definition runs it after its lookup, with the list unlocked, so the second
- * definition misses the endpoint as well and appends it. A definition that held the list lock here would make
- * the second one wait for the lock; the timeout then lets the first one go on.
- *
- * @return nothing
- */
-static void
-ocs_test_start_race() {
-   race_done = false;
-   race_done_in_time = false;
-   race_thread_started = pthread_create(&race_thread, nullptr, ocs_test_race_thread, nullptr) == 0;
-   if (!race_thread_started) {
-      return;
-   }
-   struct timespec deadline{};
-   clock_gettime(CLOCK_REALTIME, &deadline);
-   deadline.tv_sec += 5;
-   pthread_mutex_lock(&race_mutex);
-   while (!race_done) {
-      if (pthread_cond_timedwait(&race_cond, &race_mutex, &deadline) != 0) {
-         break;
-      }
-   }
-   race_done_in_time = race_done;
-   pthread_mutex_unlock(&race_mutex);
-}
-
-/** @brief Time hook action of EPLIST-02: replaces the list's mutex by fault_mutex, which this thread holds
- *
- * Locking the list afterwards fails with EDEADLK.
- *
- * @return nothing
- */
-static void
-ocs_test_lock_fault() {
-   if (pthread_mutex_lock(&fault_mutex) == 0) {
-      ocs_test_replace_mutex();
-   }
-}
-
-/** @brief Create a test endpoint on the loopback address
- * @param name the component name
- * @param id the component id
- * @return the endpoint, which the caller frees, or nullptr
- */
-static cl_com_endpoint_t *
-ocs_test_create_endpoint(const char *name, const unsigned long id) {
-   struct in_addr in_addr{};
-   in_addr.s_addr = htonl(INADDR_LOOPBACK);
-   return cl_com_create_endpoint("localhost", name, id, &in_addr);
-}
-
-/**
- * @brief Two threads define the same endpoint at once: it is in the list once
- * @return nothing; CHECK records the results
- */
-static void
-test_define_race() {
-   printf("\n--- EPLIST: two threads define the same endpoint ---\n");
-
-   cl_raw_list_t *list = nullptr;
-   cl_com_endpoint_t *endpoint = ocs_test_create_endpoint("execd", 1);
-   const bool prepared = cl_endpoint_list_setup(&list, "test endpoint list", 0, 0, true) == CL_RETVAL_OK &&
-                         endpoint != nullptr;
-   CHECK(1, "EPLIST: an endpoint list with a hash table and an endpoint are prepared", prepared);
-
-   if (prepared) {
-      race_list = list;
-      race_endpoint = endpoint;
-      race_result = CL_RETVAL_UNKNOWN;
-      ocs::test::arm_time_hook(ocs_test_start_race);
-      const int ret = cl_endpoint_list_define_endpoint(list, endpoint, 1, CL_CM_AC_DISABLED, false);
-      ocs::test::disarm_time_hook();
-      if (race_thread_started) {
-         pthread_join(race_thread, nullptr);
-         race_thread_started = false;
-      }
-
-      const int count = ocs_test_count_endpoint(list, endpoint);
-      const cl_endpoint_list_elem_t *hashed = ocs_test_hashed_elem(list, endpoint);
-      printf("   first definition: %s, second definition: %s (%s), elements for the endpoint: %d\n",
-             cl_get_error_text(ret), cl_get_error_text(race_result),
-             race_done_in_time ? "while the first one waited" : "after the first one", count);
-
-      CHECK(2, "EPLIST: the second definition ran while the first one was defining the endpoint",
-            ocs::test::time_hook_fired.load());
-      CHECK(3, "EPLIST: both definitions return CL_RETVAL_OK", ret == CL_RETVAL_OK && race_result == CL_RETVAL_OK);
-      CHECK(4, "EPLIST: the list holds the endpoint once", count == 1);
-      CHECK(5, "EPLIST: the hash table finds the element of the list",
-            hashed != nullptr && hashed == cl_endpoint_list_get_first_elem(list));
-      CHECK(6, "EPLIST: the list holds nothing else", cl_raw_list_get_elem_count(list) == 1);
-   }
-
-   race_list = nullptr;
-   race_endpoint = nullptr;
-   cl_com_free_endpoint(&endpoint);
-   if (list != nullptr) {
-      cl_endpoint_list_cleanup(&list);
-   }
-}
-
-/**
- * @brief Locking the list fails while an endpoint is defined: nothing changes, nothing is lost
- * @return nothing; CHECK records the results
- */
-static void
-test_define_lock_fails() {
-   printf("\n--- EPLIST: locking the endpoint list fails while an endpoint is defined ---\n");
-
-   cl_raw_list_t *list = nullptr;
-   cl_com_endpoint_t *endpoint = ocs_test_create_endpoint("execd", 2);
-   const bool mutex_initialized = ocs_test_init_errorcheck_mutex(&fault_mutex);
-   const bool prepared = cl_endpoint_list_setup(&list, "test endpoint list", 0, 0, true) == CL_RETVAL_OK &&
-                         endpoint != nullptr && mutex_initialized;
-   CHECK(11, "EPLIST: an endpoint list, an endpoint and an error-checking mutex are prepared", prepared);
-
-   if (prepared) {
-      fault_list = list;
-      fault_saved = nullptr;
-      ocs::test::arm_time_hook(ocs_test_lock_fault);
-      const int ret = cl_endpoint_list_define_endpoint(list, endpoint, 1, CL_CM_AC_DISABLED, false);
-      ocs::test::disarm_time_hook();
-      const bool replaced = ocs_test_restore_mutex(false);
-      if (replaced) {
-         pthread_mutex_unlock(&fault_mutex);
-      }
-
-      printf("   cl_endpoint_list_define_endpoint() returned %s\n", cl_get_error_text(ret));
-      CHECK(12, "EPLIST: the mutex of the list was replaced during the definition", replaced);
-      CHECK(13, "EPLIST: the definition returns the lock error", ret == CL_RETVAL_MUTEX_LOCK_ERROR);
-      CHECK(14, "EPLIST: the list is unchanged", cl_raw_list_get_elem_count(list) == 0 &&
-                                                ocs_test_hashed_elem(list, endpoint) == nullptr);
-   }
-
-   if (mutex_initialized) {
-      pthread_mutex_destroy(&fault_mutex);
-   }
-   cl_com_free_endpoint(&endpoint);
-   if (list != nullptr) {
-      cl_endpoint_list_cleanup(&list);
-   }
-}
-
-/**
- * @brief Cleaning up an endpoint list that cannot be locked frees nothing
- * @return nothing; CHECK records the results
- */
-static void
-test_cleanup_lock_fails() {
-   printf("\n--- EPLIST: locking the endpoint list fails while it is cleaned up ---\n");
-
-   cl_raw_list_t *list = nullptr;
-   cl_com_endpoint_t *endpoint = ocs_test_create_endpoint("execd", 5);
-   const bool mutex_initialized = ocs_test_init_errorcheck_mutex(&fault_mutex);
-   const bool prepared = cl_endpoint_list_setup(&list, "test endpoint list", 0, 0, true) == CL_RETVAL_OK &&
-                         endpoint != nullptr && mutex_initialized &&
-                         cl_endpoint_list_define_endpoint(list, endpoint, 1, CL_CM_AC_DISABLED, false) == CL_RETVAL_OK;
-   CHECK(41, "EPLIST: an endpoint list holding an endpoint and an error-checking mutex are prepared", prepared);
-
-   if (prepared) {
-      pthread_mutex_lock(&fault_mutex);
-      fault_list = list;
-      fault_saved = nullptr;
-      ocs_test_replace_mutex();
-      cl_raw_list_t *cleaned = list;
-      const int ret = cl_endpoint_list_cleanup(&cleaned);
-      ocs_test_restore_mutex(false);
-      pthread_mutex_unlock(&fault_mutex);
-
-      printf("   cl_endpoint_list_cleanup() returned %s\n", cl_get_error_text(ret));
-      CHECK(42, "EPLIST: the cleanup returns the lock error", ret == CL_RETVAL_MUTEX_LOCK_ERROR);
-      CHECK(43, "EPLIST: the list is left as it was", cleaned == list && list->list_data != nullptr &&
-                                                      ocs_test_count_endpoint(list, endpoint) == 1 &&
-                                                      ocs_test_hashed_elem(list, endpoint) != nullptr);
-   }
-
-   if (mutex_initialized) {
-      pthread_mutex_destroy(&fault_mutex);
-   }
-   cl_com_free_endpoint(&endpoint);
-   if (list != nullptr) {
-      cl_endpoint_list_cleanup(&list);
-   }
-}
-
-/**
- * @brief An endpoint can be created without an address
- * @return nothing; CHECK records the results
- */
-static void
-test_create_endpoint_without_address() {
-   printf("\n--- EPLIST: an endpoint without an address ---\n");
-
-   cl_com_endpoint_t *endpoint = cl_com_create_endpoint("localhost", "execd", 6, nullptr);
-   CHECK(51, "EPLIST: the endpoint is created", endpoint != nullptr);
-   CHECK(52, "EPLIST: its address is 0 and its other parts are taken over",
-         endpoint != nullptr && endpoint->addr.s_addr == 0 && strcmp(endpoint->comp_host, "localhost") == 0 &&
-         strcmp(endpoint->comp_name, "execd") == 0 && endpoint->comp_id == 6 && endpoint->hash_id != nullptr);
-   cl_com_free_endpoint(&endpoint);
-}
-
-/**
- * @brief The list lock is held from the lookup to the append, and an unlock error after the define is no error
- * @return nothing; CHECK records the results
- */
-static void
-test_define_unlock_fails() {
-   printf("\n--- EPLIST: unlocking the endpoint list fails after the lookup of a definition ---\n");
-
-   cl_raw_list_t *list = nullptr;
-   cl_com_endpoint_t *endpoint = ocs_test_create_endpoint("execd", 3);
-   const bool mutex_initialized = ocs_test_init_errorcheck_mutex(&fault_mutex);
-   const bool prepared = cl_endpoint_list_setup(&list, "test endpoint list", 0, 0, true) == CL_RETVAL_OK &&
-                         endpoint != nullptr && mutex_initialized &&
-                         ocs_test_replace_hash_table(list);
-   CHECK(21, "EPLIST: an endpoint list with a mutex replacing hash table and an endpoint are prepared", prepared);
-
-   if (prepared) {
-      fault_list = list;
-      fault_saved = nullptr;
-      define_unlock_error_logged = false;
-      const int ret = cl_endpoint_list_define_endpoint(list, endpoint, 1, CL_CM_AC_DISABLED, false);
-      // the failed unlock left the list's own mutex locked
-      const bool replaced = ocs_test_restore_mutex(true);
-
-      const int count = ocs_test_count_endpoint(list, endpoint);
-      printf("   cl_endpoint_list_define_endpoint() returned %s, elements for the endpoint: %d\n",
-             cl_get_error_text(ret), count);
-      CHECK(22, "EPLIST: the mutex of the list was replaced in the lookup", replaced);
-      CHECK(23, "EPLIST: the endpoint was appended under the lock of the lookup and is in list and hash table",
-            count == 1 && ocs_test_hashed_elem(list, endpoint) == cl_endpoint_list_get_first_elem(list));
-      CHECK(24, "EPLIST: the definition returns CL_RETVAL_OK, the endpoint is defined", ret == CL_RETVAL_OK);
-      CHECK(25, "EPLIST: the failed unlock is logged", define_unlock_error_logged);
-   }
-
-   if (mutex_initialized) {
-      pthread_mutex_destroy(&fault_mutex);
-   }
-   cl_com_free_endpoint(&endpoint);
-   if (list != nullptr) {
-      cl_endpoint_list_cleanup(&list);
-   }
-}
-
-/**
- * @brief An unlock error after an endpoint was removed is no error
- * @return nothing; CHECK records the results
- */
-static void
-test_undefine_unlock_fails() {
-   printf("\n--- EPLIST: unlocking the endpoint list fails after an endpoint was removed ---\n");
-
-   cl_raw_list_t *list = nullptr;
-   cl_com_endpoint_t *endpoint = ocs_test_create_endpoint("execd", 4);
-   const bool mutex_initialized = ocs_test_init_errorcheck_mutex(&fault_mutex);
-   const bool prepared = cl_endpoint_list_setup(&list, "test endpoint list", 0, 0, true) == CL_RETVAL_OK &&
-                         endpoint != nullptr && mutex_initialized &&
-                         ocs_test_replace_hash_table(list) &&
-                         cl_endpoint_list_define_endpoint(list, endpoint, 1, CL_CM_AC_DISABLED, false) ==
-                         CL_RETVAL_OK;
-   CHECK(31, "EPLIST: an endpoint list with a mutex replacing hash table holds an endpoint", prepared);
-
-   if (prepared) {
-      fault_list = list;
-      fault_saved = nullptr;
-      undefine_unlock_error_logged = false;
-      const int ret = cl_endpoint_list_undefine_endpoint(list, endpoint);
-      // the failed unlock left the list's own mutex locked
-      const bool replaced = ocs_test_restore_mutex(true);
-
-      printf("   cl_endpoint_list_undefine_endpoint() returned %s\n", cl_get_error_text(ret));
-      CHECK(32, "EPLIST: the mutex of the list was replaced while the list was locked", replaced);
-      CHECK(33, "EPLIST: the endpoint is neither in the list nor in the hash table",
-            cl_raw_list_get_elem_count(list) == 0 && ocs_test_hashed_elem(list, endpoint) == nullptr);
-      CHECK(34, "EPLIST: the removal returns CL_RETVAL_OK, the endpoint is removed", ret == CL_RETVAL_OK);
-      CHECK(35, "EPLIST: the failed unlock is logged", undefine_unlock_error_logged);
-   }
-
-   if (mutex_initialized) {
-      pthread_mutex_destroy(&fault_mutex);
-   }
-   cl_com_free_endpoint(&endpoint);
-   if (list != nullptr) {
-      cl_endpoint_list_cleanup(&list);
-   }
-}
-
-/**
- * @brief Module-test entry point; runs the scenarios through the shared frame.
- * @param argc argument count, see ocs_module_test.h for the frame's options
- * @param argv argument vector
- * @return 0 if all checks pass, 1 otherwise, 2 on a usage error
- */
-int main(int argc, char *argv[]) {
-   if (cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_INFO, ocs_test_log_flush) != CL_RETVAL_OK) {
+int
+main(int argc, char *argv[]) {
+   if (cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr) != CL_RETVAL_OK) {
       printf("cl_com_setup_commlib() failed\n");
       return 1;
    }
 
-   int ret = ocs::module_test::run(argc, argv, {
-      {"EPLIST-01", "two threads define the same endpoint at once (CS-3347)",
-       "cl_endpoint_list_define_endpoint() looks the endpoint up and appends it under one list lock, so that a "
-       "second definition of the endpoint finds it instead of appending it a second time",
-       {"create an endpoint list with a hash table",
-        "define an endpoint; when the definition reads the clock, define the same endpoint in a second thread and "
-        "wait up to 5 seconds for it"},
-       "both definitions return CL_RETVAL_OK, the list holds the endpoint once and the hash table finds that element",
-       {}, {1, 2, 3, 4, 5, 6}, test_define_race},
-      {"EPLIST-02", "locking the endpoint list fails while an endpoint is defined (CS-3347)",
-       "cl_endpoint_list_define_endpoint() returns the lock error and changes nothing when it cannot lock the list, "
-       "and frees what it allocated",
-       {"create an endpoint list",
-        "define an endpoint; when the definition reads the clock, replace the list's mutex by an error-checking "
-        "mutex the test thread holds"},
-       "the definition returns CL_RETVAL_MUTEX_LOCK_ERROR and the list is empty; under valgrind or LeakSanitizer "
-       "nothing is lost",
-       {}, {11, 12, 13, 14}, test_define_lock_fails},
-      {"EPLIST-03", "unlocking the endpoint list fails after the lookup of a definition (CS-3347)",
-       "cl_endpoint_list_define_endpoint() holds the list lock from the lookup to the append, and returns "
-       "CL_RETVAL_OK and logs the error when unlocking the list fails after the endpoint was defined",
-       {"create an endpoint list whose hash function replaces the list's mutex by an error-checking mutex nobody "
-        "holds", "define an endpoint"},
-       "the definition returns CL_RETVAL_OK, logs the unlock error, and the endpoint is in list and hash table",
-       {}, {21, 22, 23, 24, 25}, test_define_unlock_fails},
-      {"EPLIST-04", "unlocking the endpoint list fails after an endpoint was removed (CS-3347)",
-       "cl_endpoint_list_undefine_endpoint() returns CL_RETVAL_OK and logs the error when unlocking the list fails "
-       "after the endpoint was taken out of list and hash table",
-       {"create an endpoint list whose hash function replaces the list's mutex by an error-checking mutex nobody "
-        "holds, and define an endpoint", "remove the endpoint"},
-       "the removal returns CL_RETVAL_OK, logs the unlock error, and the endpoint is neither in list nor hash table",
-       {}, {31, 32, 33, 34, 35}, test_undefine_unlock_fails},
-      {"EPLIST-05", "locking the endpoint list fails while it is cleaned up (CS-3347)",
-       "cl_endpoint_list_cleanup() returns the lock error and frees nothing when it cannot lock the list",
-       {"create an endpoint list and define an endpoint",
-        "replace the list's mutex by an error-checking mutex the test thread holds", "clean the list up"},
-       "the cleanup returns CL_RETVAL_MUTEX_LOCK_ERROR; the list, its endpoint and its hash table are kept",
-       {}, {41, 42, 43}, test_cleanup_lock_fails},
+   const int ret = ocs::module_test::run(argc, argv, {
+      {"EPLIST-01", "defining endpoints (CS-3262)",
+       "ocs::comm::EndpointList::define() appends new endpoints in order and updates known ones",
+       {"define three endpoints", "find one", "define two of them again with other data"},
+       "the entries are kept in order with their data; a known endpoint is updated, a static one stays static",
+       {}, {1, 2, 3, 4}, test_define},
+      {"EPLIST-02", "removing endpoints (CS-3262)",
+       "undefine() removes non-static entries from list and index",
+       {"remove an unknown, a static and a non-static endpoint", "define the removed one again"},
+       "only the non-static endpoint is removed; it can be defined again",
+       {}, {11, 12, 13, 14}, test_undefine},
+      {"EPLIST-03", "expiry of endpoints (CS-3262)",
+       "refresh() removes non-static entries unused for longer than the life time, once per refresh interval",
+       {"define two non-static and a static endpoint", "refresh before and after the interval, twice"},
+       "expired non-static entries are removed when the interval has passed, static ones stay",
+       {}, {21, 22, 23, 24, 25}, test_refresh},
+      {"EPLIST-04", "concurrent definitions of an endpoint (CS-3347, CS-3262)",
+       "six threads define one endpoint while one of them also removes it, 100 rounds",
+       {"start the threads together", "join them", "define, find and remove the endpoint"},
+       "the endpoint is in the list at most once and list and index agree",
+       {}, {31, 32}, test_concurrent_define},
+      {"EPLIST-05", "an endpoint without a key (CS-3262)",
+       "an endpoint without a hash key is found by host, name and id, as cl_com_compare_endpoints() compares",
+       {"define an endpoint", "find and define it through a copy without a key"},
+       "the copy finds and updates the entry",
+       {}, {41, 42, 43, 44, 45}, test_endpoint_without_key},
       {"EPLIST-06", "an endpoint without an address (CS-3347)",
        "cl_com_create_endpoint() accepts nullptr for the address, as documented, and gives the endpoint the address 0",
        {"create an endpoint without an address"},
        "the endpoint is created with the address 0 and the given host, name and id",
        {}, {51, 52}, test_create_endpoint_without_address},
+      {"EPLIST-07", "known endpoints of the commlib (CS-3262)",
+       "the cl_com_*_known_endpoint_* functions work on the global endpoint list",
+       {"append a non-static and a static endpoint", "read port and autoclose mode", "remove both"},
+       "port and mode are reported, only the non-static endpoint is removed and then unknown",
+       {}, {61, 62, 63, 64}, test_known_endpoints},
    });
 
    cl_com_cleanup_commlib();

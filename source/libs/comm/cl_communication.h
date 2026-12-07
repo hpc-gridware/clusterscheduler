@@ -52,6 +52,10 @@
 #include "comm/cl_xml_parsing.h"
 #include "comm/cl_connection_list.h"
 
+namespace ocs::comm {
+   class EndpointList;   ///< The known endpoints, see `ocs_EndpointList.h`
+}
+
 /** @name Default timeouts, in seconds
  *
  * These are the values a fresh handle starts with; an application can change
@@ -111,7 +115,7 @@ int cl_com_compare_endpoints(cl_com_endpoint_t *endpoint1, cl_com_endpoint_t *en
  */
 void cl_com_dump_endpoint(cl_com_endpoint_t *endpoint, const char *text);
 
-int cl_com_endpoint_list_refresh(cl_raw_list_t *endpoint_list);
+int cl_com_endpoint_list_refresh(ocs::comm::EndpointList *endpoint_list);
 
 /* debug client functions */
 int cl_com_add_debug_message(cl_com_connection_t *connection, const char *message, cl_com_message_t *ms);

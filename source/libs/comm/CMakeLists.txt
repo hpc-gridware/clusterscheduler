@@ -25,7 +25,6 @@ set(LIBRARY_SOURCES
         cl_commlib.cc
         cl_communication.cc
         cl_connection_list.cc
-        cl_endpoint_list.cc
         cl_fd_list.cc
         cl_handle_list.cc
         cl_host_list.cc
@@ -33,7 +32,8 @@ set(LIBRARY_SOURCES
         cl_tcp_framework.cc
         cl_xml_parsing.cc
         ocs_ApplicationErrorList.cc
-        ocs_HostAliasList.cc)
+        ocs_HostAliasList.cc
+        ocs_EndpointList.cc)
 set(LIBRARY_INCLUDES "./")
 
 add_compile_options(-Wno-deprecated-declarations)

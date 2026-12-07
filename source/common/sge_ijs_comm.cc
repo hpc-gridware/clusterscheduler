@@ -64,7 +64,6 @@
 
 #include "comm/cl_data_types.h"
 #include "comm/cl_commlib.h"
-#include "comm/cl_endpoint_list.h"
 #include "comm/lists/cl_raw_list_lock.h"
 #include "comm/lists/msg_commlistslib.h"
 
@@ -789,31 +788,26 @@ int comm_wait_for_connection(COMM_HANDLE *handle,
    // Wait for a client to connect.
    // We get the commlib endpoint list and if there is an endpoint registered we are done.
    // Until an endpoint appears or an error happens we wait with cl_commlib_trigger (synchronously).
-   cl_raw_list_t *endpoint_list = nullptr;
+   std::vector<ocs::comm::EndpointEntry> endpoints;
    // Wait with timeout.
    uint64_t now = sge_get_gmt64();
    uint64_t timeout = now + sge_gmt32_to_gmt64(wait_secs);
    while (ret_val == COMM_RETVAL_OK && now < timeout) {
       // From commlib get an endpoint list containing the connected clients matching component and component_id.
       int cl_ret = cl_commlib_search_endpoint(handle, nullptr, (char *)component,
-                                  0, true, &endpoint_list);
+                                  0, true, endpoints);
       if (cl_ret != CL_RETVAL_OK) {
          // Fetching the endpoint list failed.
          sge_dstring_sprintf(err_msg, cl_get_error_text(cl_ret));
          DPRINTF("cl_commlib_search_endpoint() failed: %s (%d)\n", sge_dstring_get_string(err_msg), cl_ret);
          ret_val = COMM_CANT_SEARCH_ENDPOINT;
       } else {
-         if (endpoint_list != nullptr) {
-            DPRINTF("cl_commlib_search_endpoint succeeded, %d connections\n", endpoint_list->elem_count);
-            if (endpoint_list->elem_count > 0) {
-               // A client matching our constraints has connected - we are done with waiting.
-               break;
-            }
+         DPRINTF("cl_commlib_search_endpoint succeeded, %zu connections\n", endpoints.size());
+         if (!endpoints.empty()) {
+            // A client matching our constraints has connected - we are done with waiting.
+            break;
          }
       }
-
-      // cl_commlib_search_endpoint() will always return a list, even if it is empty - need to free it.
-      cl_endpoint_list_cleanup(&endpoint_list);
 
       if (ret_val == COMM_RETVAL_OK) {
          // Wait for something to happen in commlib (app_condition triggered) with 1s timeout.
@@ -849,14 +843,10 @@ int comm_wait_for_connection(COMM_HANDLE *handle,
    }
 
    if (ret_val == COMM_RETVAL_OK) {
-      if (endpoint_list != nullptr) {
-         if (endpoint_list->elem_count > 0) {
-            /* A client connected to us, get its hostname */
-            cl_endpoint_list_elem_t *endpoint = cl_endpoint_list_get_first_elem(endpoint_list);
-            host = endpoint->endpoint->comp_host;
-            DPRINTF("A client from host %s has connected\n", host->c_str());
-         }
-         cl_endpoint_list_cleanup(&endpoint_list);
+      if (!endpoints.empty()) {
+         /* A client connected to us, get its hostname */
+         host = endpoints.front().comp_host;
+         DPRINTF("A client from host %s has connected\n", host->c_str());
       }
    }
 

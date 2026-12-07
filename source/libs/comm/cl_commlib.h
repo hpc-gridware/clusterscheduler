@@ -55,10 +55,12 @@
  */
 
 #include <cinttypes>
+#include <vector>
 
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_data_types.h"
 #include "comm/cl_communication.h"
+#include "comm/ocs_EndpointList.h"
 
 /** @brief Component name a `qping -dump` client connects under
  *
@@ -72,7 +74,7 @@ cl_raw_list_t *cl_com_get_host_list();
 
 ocs::comm::LogList *cl_com_get_log_list();
 
-cl_raw_list_t *cl_com_get_endpoint_list();
+ocs::comm::EndpointList *cl_com_get_endpoint_list();
 
 int cl_com_set_parameter_list_value(const char *parameter, const char *value);
 
@@ -269,7 +271,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle,
 int cl_commlib_search_endpoint(cl_com_handle_t *handle,
                                char *un_resolved_hostname, char *component_name, unsigned long component_id,
                                bool only_connected,
-                               cl_raw_list_t **endpoint_list);
+                               std::vector<ocs::comm::EndpointEntry> &matches);
 
 
 int cl_commlib_get_connect_time(cl_com_handle_t *handle, const char *un_resolved_hostname, const char *component_name,

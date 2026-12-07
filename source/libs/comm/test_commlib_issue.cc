@@ -52,7 +52,6 @@
 #include <sys/resource.h>
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_endpoint_list.h"
 #include "uti/sge_profiling.h"
 
 /** @brief Note the signal so the reproducer can leave

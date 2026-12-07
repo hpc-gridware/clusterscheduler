@@ -45,11 +45,38 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
+#include <optional>
 #include <unistd.h>
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_endpoint_list.h"
-#include "comm/lists/cl_raw_list_lock.h"
+#include "comm/ocs_EndpointList.h"
+
+/** @brief Print every entry of an endpoint list
+ * @param endpoint_list the list
+ * @return nothing
+ */
+static void
+print_endpoints(const ocs::comm::EndpointList &endpoint_list) {
+   for (const ocs::comm::EndpointEntry &entry : endpoint_list.entries()) {
+      printf("actual endpoint: %s/%s/%lu (service:%d) (is_static:%d) (last_used:%ld)\n",
+             entry.comp_host.c_str(), entry.comp_name.c_str(), entry.comp_id, entry.service_port,
+             entry.is_static, entry.last_used);
+   }
+}
+
+/** @brief The service port of an endpoint, as cl_com_get_known_endpoint_port() reports it
+ * @param endpoint_list the list
+ * @param endpoint the endpoint
+ * @param service_port receives the port, 0 if the list has no entry
+ * @return #CL_RETVAL_OK, or #CL_RETVAL_UNKNOWN_ENDPOINT if the list has no entry
+ */
+static int
+get_service_port(const ocs::comm::EndpointList &endpoint_list, const cl_com_endpoint_t &endpoint, int *service_port) {
+   const std::optional<ocs::comm::EndpointEntry> entry = endpoint_list.find(endpoint);
+   *service_port = entry ? entry->service_port : 0;
+   return entry ? CL_RETVAL_OK : CL_RETVAL_UNKNOWN_ENDPOINT;
+}
 
 /** @brief Run the test
  * @param argc argument count
@@ -64,9 +91,7 @@ main(int argc, char **argv) {
    int service_port = 0;
    char *local_host = nullptr;
    struct in_addr in_addr;
-   cl_raw_list_t *endpoint_list = nullptr;
-   cl_endpoint_list_data_t *list_data = nullptr;
-   cl_endpoint_list_elem_t *elem = nullptr;
+   ocs::comm::EndpointList *endpoint_list = nullptr;
    cl_com_endpoint_t *last_endpoint = nullptr;
    cl_com_handle_t *handle = nullptr;
 
@@ -89,8 +114,8 @@ main(int argc, char **argv) {
 
 
    printf("setup endpoint list ...\n");
-   retval = cl_endpoint_list_setup(&endpoint_list, "endpoint list", 5, 2, true);
-   printf("%s\n\n", cl_get_error_text(retval));
+   endpoint_list = new ocs::comm::EndpointList(5, 2);
+   printf("%s\n\n", cl_get_error_text(CL_RETVAL_OK));
 
 
    while (argv[arg] != nullptr) {
@@ -98,18 +123,18 @@ main(int argc, char **argv) {
 
       printf("append \"%s\" (static):\n", argv[arg]);
       new_ep = cl_com_create_endpoint(argv[arg], "name", 1, &in_addr);
-      retval = cl_endpoint_list_define_endpoint(endpoint_list, new_ep, 1024 + arg, CL_CM_AC_DISABLED, true);
-      printf("%s\n\n", cl_get_error_text(retval));
-      retval = cl_endpoint_list_define_endpoint(endpoint_list, new_ep, 1024 + arg, CL_CM_AC_DISABLED, true);
-      printf("%s\n\n", cl_get_error_text(retval));
+      endpoint_list->define(*new_ep, 1024 + arg, CL_CM_AC_DISABLED, true, time(nullptr));
+      printf("%s\n\n", cl_get_error_text(CL_RETVAL_OK));
+      endpoint_list->define(*new_ep, 1024 + arg, CL_CM_AC_DISABLED, true, time(nullptr));
+      printf("%s\n\n", cl_get_error_text(CL_RETVAL_OK));
 
       cl_com_free_endpoint(&new_ep);
 
 
       printf("append \"%s\" (non static):\n", argv[arg]);
       new_ep = cl_com_create_endpoint(argv[arg], "name", 2, &in_addr);
-      retval = cl_endpoint_list_define_endpoint(endpoint_list, new_ep, 1024 + arg, CL_CM_AC_DISABLED, false);
-      printf("%s\n\n", cl_get_error_text(retval));
+      endpoint_list->define(*new_ep, 1024 + arg, CL_CM_AC_DISABLED, false, time(nullptr));
+      printf("%s\n\n", cl_get_error_text(CL_RETVAL_OK));
       cl_com_free_endpoint(&new_ep);
 
       arg++;
@@ -119,79 +144,38 @@ main(int argc, char **argv) {
    last_endpoint = cl_com_create_endpoint(argv[arg], "name", 2, &in_addr);
 
 
-   list_data = cl_endpoint_list_get_data(endpoint_list);
-   if (list_data != nullptr) {
-      printf("list data:\n");
-      printf("entry life time:   %ld\n", list_data->entry_life_time);
-      printf("refresh interval:  %ld\n", list_data->refresh_interval);
-      printf("last refresh time: %ld\n", list_data->last_refresh_time);
+   printf("list data:\n");
+   printf("entry life time:   %ld\n", endpoint_list->entry_life_time());
+   printf("refresh interval:  %ld\n", endpoint_list->refresh_interval());
+   printf("last refresh time: %ld\n", endpoint_list->last_refresh_time());
 
-   } else {
-      printf("ERROR: could not get list data");
-      exit(1);
-   }
-
-   {
-      cl::RawListLock lock(endpoint_list);
-      if (!lock.ok()) {
-         printf("ERROR: could not lock endpoint list: %s\n", cl_get_error_text(lock.error()));
-         exit(1);
-      }
-      elem = cl_endpoint_list_get_first_elem(endpoint_list);
-      while (elem) {
-         printf("actual endpoint: %s/%s/%ld (service:%d) (is_static:%d) (last_used:%ld)\n",
-                elem->endpoint->comp_host,
-                elem->endpoint->comp_name,
-                elem->endpoint->comp_id,
-                elem->service_port,
-                elem->is_static,
-                elem->last_used);
-         elem = cl_endpoint_list_get_next_elem(elem);
-      }
-   }
+   print_endpoints(*endpoint_list);
 
 
-   arg = cl_raw_list_get_elem_count(endpoint_list);
+   arg = static_cast<unsigned long>(endpoint_list->size());
    arg = arg / 2;
-   while (cl_raw_list_get_elem_count(endpoint_list) != arg) {
+   while (static_cast<unsigned long>(endpoint_list->size()) != arg) {
       printf("waiting for list count getting %ld\n", arg);
-      printf("elements in list: %ld\n", cl_raw_list_get_elem_count(endpoint_list));
+      printf("elements in list: %lu\n", static_cast<unsigned long>(endpoint_list->size()));
       sleep(1);
 
-      {
-         cl::RawListLock lock(endpoint_list);
-         if (!lock.ok()) {
-            printf("ERROR: could not lock endpoint list: %s\n", cl_get_error_text(lock.error()));
-            exit(1);
-         }
-         elem = cl_endpoint_list_get_first_elem(endpoint_list);
-         while (elem) {
-            printf("actual endpoint: %s/%s/%ld (service:%d) (is_static:%d) (last_used:%ld)\n",
-                   elem->endpoint->comp_host,
-                   elem->endpoint->comp_name,
-                   elem->endpoint->comp_id,
-                   elem->service_port,
-                   elem->is_static,
-                   elem->last_used);
-            elem = cl_endpoint_list_get_next_elem(elem);
-         }
-      }
+      print_endpoints(*endpoint_list);
 
 
-      if (cl_raw_list_get_elem_count(endpoint_list) == arg + 1 && touches > 0) {
+      if (static_cast<unsigned long>(endpoint_list->size()) == arg + 1 && touches > 0) {
          touches--;
       }
 
       if (touches) {
          printf("touch endpoint %s/%s/%ld:\n", last_endpoint->comp_host, last_endpoint->comp_name,
                 last_endpoint->comp_id);
-         retval = cl_endpoint_list_define_endpoint(endpoint_list, last_endpoint, 1024 + arg, CL_CM_AC_DISABLED, false);
-         printf("%s\n\n", cl_get_error_text(retval));
+         endpoint_list->define(*last_endpoint, 1024 + arg, CL_CM_AC_DISABLED, false, time(nullptr));
+         printf("%s\n\n", cl_get_error_text(CL_RETVAL_OK));
       }
 
       printf("try to get port for endpoint %s/%s/%ld:\n", last_endpoint->comp_host, last_endpoint->comp_name,
              last_endpoint->comp_id);
-      retval = cl_endpoint_list_get_service_port(endpoint_list, last_endpoint, &service_port);
+      retval = get_service_port(*endpoint_list, *last_endpoint, &service_port);
       printf("%s\n", cl_get_error_text(retval));
       printf("-> port is %d\n\n", service_port);
 
@@ -199,7 +183,7 @@ main(int argc, char **argv) {
    }
 
    printf("touch endpoint %s/%s/%ld:\n", last_endpoint->comp_host, last_endpoint->comp_name, last_endpoint->comp_id);
-   retval = cl_endpoint_list_get_service_port(endpoint_list, last_endpoint, &service_port);
+   retval = get_service_port(*endpoint_list, *last_endpoint, &service_port);
 
    if (retval == CL_RETVAL_OK) {
       printf("error this endpoint should not be in list\n");
@@ -210,7 +194,7 @@ main(int argc, char **argv) {
 
    printf("try to get port for endpoint %s/%s/%ld:\n", last_endpoint->comp_host, last_endpoint->comp_name,
           last_endpoint->comp_id);
-   retval = cl_endpoint_list_get_service_port(endpoint_list, last_endpoint, &service_port);
+   retval = get_service_port(*endpoint_list, *last_endpoint, &service_port);
    if (retval == CL_RETVAL_OK) {
       printf("error this endpoint should not be in list\n");
       exit(1);
@@ -225,20 +209,21 @@ main(int argc, char **argv) {
    arg = 2;
    while (argv[arg] != nullptr) {
       cl_com_endpoint_t *new_ep = nullptr;
-      printf("elements in list: %ld\n", cl_raw_list_get_elem_count(endpoint_list));
+      printf("elements in list: %lu\n", static_cast<unsigned long>(endpoint_list->size()));
       printf("delete %s/%s/%ld (static):\n", argv[arg], "name", (unsigned long) 1);
       new_ep = cl_com_create_endpoint(argv[arg], "name", 1, &in_addr);
-      retval = cl_endpoint_list_undefine_endpoint(endpoint_list, new_ep);
+      retval = endpoint_list->undefine(*new_ep) ? CL_RETVAL_OK : CL_RETVAL_UNKNOWN_ENDPOINT;
       printf("%s\n\n", cl_get_error_text(retval));
       cl_com_free_endpoint(&new_ep);
       arg++;
-      printf("elements in list: %ld\n", cl_raw_list_get_elem_count(endpoint_list));
+      printf("elements in list: %lu\n", static_cast<unsigned long>(endpoint_list->size()));
    }
 
 
    printf("cleanup endpoint list ...\n");
-   retval = cl_endpoint_list_cleanup(&endpoint_list);
-   printf("%s\n\n", cl_get_error_text(retval));
+   delete endpoint_list;
+   endpoint_list = nullptr;
+   printf("%s\n\n", cl_get_error_text(CL_RETVAL_OK));
 
 
    printf("commlib cleanup ...\n");
@@ -263,10 +248,9 @@ main(int argc, char **argv) {
 
    cl_com_gethostname(&local_host, nullptr, nullptr, nullptr);
 
-   list_data = cl_endpoint_list_get_data(cl_com_get_endpoint_list());
-   if (list_data) {
+   if (cl_com_get_endpoint_list() != nullptr) {
       printf("setting entry life time to 10 seconds\n");
-      list_data->entry_life_time = 10;
+      cl_com_get_endpoint_list()->set_entry_life_time(10);
    }
 
    printf("append endpoint host/name/1 on (port 1024) (not static)...\n");
@@ -327,7 +311,7 @@ main(int argc, char **argv) {
       exit(1);
    }
 
-   if (cl_raw_list_get_elem_count(cl_com_get_endpoint_list()) != 1) {
+   if (static_cast<unsigned long>(cl_com_get_endpoint_list()->size()) != 1) {
       printf("error: number of endpoint entries should be 1\n");
       exit(1);
    }
@@ -336,9 +320,9 @@ main(int argc, char **argv) {
    retval = cl_com_remove_known_endpoint_from_name(local_host, "name", 2);
    printf("%s\n\n", cl_get_error_text(retval));
 
-   if (cl_raw_list_get_elem_count(cl_com_get_endpoint_list()) != 1) {
-      printf("error: number of endpoint entries should be 1, but is %ld\n",
-             cl_raw_list_get_elem_count(cl_com_get_endpoint_list()));
+   if (static_cast<unsigned long>(cl_com_get_endpoint_list()->size()) != 1) {
+      printf("error: number of endpoint entries should be 1, but is %lu\n",
+             static_cast<unsigned long>(cl_com_get_endpoint_list()->size()));
       exit(1);
    }
 
@@ -364,10 +348,9 @@ main(int argc, char **argv) {
 
    cl_com_gethostname(&local_host, nullptr, nullptr, nullptr);
 
-   list_data = cl_endpoint_list_get_data(cl_com_get_endpoint_list());
-   if (list_data) {
+   if (cl_com_get_endpoint_list() != nullptr) {
       printf("setting entry life time to 10 seconds\n");
-      list_data->entry_life_time = 10;
+      cl_com_get_endpoint_list()->set_entry_life_time(10);
    }
 
    printf("append endpoint host/name/1 on (port 1024) (not static)...\n");
@@ -428,7 +411,7 @@ main(int argc, char **argv) {
       exit(1);
    }
 
-   if (cl_raw_list_get_elem_count(cl_com_get_endpoint_list()) != 1) {
+   if (static_cast<unsigned long>(cl_com_get_endpoint_list()->size()) != 1) {
       printf("error: number of endpoint entries should be 1\n");
       exit(1);
    }
@@ -437,7 +420,7 @@ main(int argc, char **argv) {
    retval = cl_com_remove_known_endpoint_from_name(local_host, "name", 2);
    printf("%s\n\n", cl_get_error_text(retval));
 
-   if (cl_raw_list_get_elem_count(cl_com_get_endpoint_list()) != 1) {
+   if (static_cast<unsigned long>(cl_com_get_endpoint_list()->size()) != 1) {
       printf("error: number of endpoint entries should be 1\n");
       exit(1);
    }

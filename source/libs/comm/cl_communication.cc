@@ -68,7 +68,6 @@
 #include "comm/cl_message_list.h"
 #include "comm/cl_host_list.h"
 #include "comm/cl_connection_list.h"
-#include "comm/cl_endpoint_list.h"
 #include "comm/cl_communication.h"
 #include "comm/msg_commlib.h"
 
@@ -3032,66 +3031,23 @@ int cl_com_host_list_refresh(cl_raw_list_t *list_p) {
 }
 
 /**
- * @brief Drop endpoint entries whose cached resolution has expired
+ * @brief Drop endpoint entries that were not used within their life time
  *
- * The list is locked by a scoped guard while the expired entries are removed. When the list cannot be locked,
- * nothing is removed and the lock error is returned (CS-3347).
+ * Runs at most once per refresh interval of the list; static entries are kept.
  *
- * @param list_p the list
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param endpoint_list the list
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS without a list
  */
-int cl_com_endpoint_list_refresh(cl_raw_list_t *list_p) {
-   struct timeval now;
-   cl_endpoint_list_elem_t *act_elem = nullptr;
-   cl_endpoint_list_elem_t *elem = nullptr;
-   cl_endpoint_list_data_t *ldata = nullptr;
-
-   if (list_p == nullptr || list_p->list_data == nullptr) {
+int cl_com_endpoint_list_refresh(ocs::comm::EndpointList *endpoint_list) {
+   if (endpoint_list == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-
-   ldata = (cl_endpoint_list_data_t *) list_p->list_data;
-
+   struct timeval now{};
    gettimeofday(&now, nullptr);
-
-   // the refresh time is read and set under the lock of the list, as every other access to the list data
-   // (CS-3357)
-   cl::RawListLock list_lock(list_p);
-   if (!list_lock.ok()) {
-      return list_lock.error();
+   for (const ocs::comm::EndpointEntry &removed : endpoint_list->refresh(now.tv_sec)) {
+      CL_LOG_STR(CL_LOG_INFO, "removing non static element (life timeout) with comp host:",
+                 removed.comp_host.c_str());
    }
-   if (now.tv_sec < ldata->refresh_interval + ldata->last_refresh_time) {
-      return CL_RETVAL_OK;
-   }
-
-   ldata->last_refresh_time = now.tv_sec;
-
-   CL_LOG_INT(CL_LOG_INFO, "number of endpoint entries:", (int) cl_raw_list_get_elem_count(list_p));
-
-   elem = cl_endpoint_list_get_first_elem(list_p);
-   while (elem != nullptr) {
-      act_elem = elem;
-      elem = cl_endpoint_list_get_next_elem(elem);
-
-      /* static elements aren't removed */
-      if (act_elem->is_static == 0) {
-         if (act_elem->last_used + ldata->entry_life_time < now.tv_sec) {
-            CL_LOG_STR(CL_LOG_INFO, "removing non static element (life timeout) with comp host:",
-                       act_elem->endpoint->comp_host);
-            cl_raw_list_remove_elem(list_p, act_elem->raw_elem);
-            if (ldata->ht != nullptr && act_elem->endpoint != nullptr && act_elem->endpoint->hash_id != nullptr) {
-               sge_htable_delete(ldata->ht, act_elem->endpoint->hash_id);
-            }
-            cl_com_free_endpoint(&(act_elem->endpoint));
-            sge_free(&act_elem);
-            continue;
-         }
-      } else {
-         CL_LOG_STR(CL_LOG_INFO, "ignoring static element with comp host:", act_elem->endpoint->comp_host);
-      }
-   }
-   list_lock.unlock();
-
    return CL_RETVAL_OK;
 }
 

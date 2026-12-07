@@ -61,7 +61,7 @@
 #include "comm/cl_app_message_queue.h"
 #include "comm/cl_message_list.h"
 #include "comm/cl_host_list.h"
-#include "comm/cl_endpoint_list.h"
+#include "comm/ocs_EndpointList.h"
 #include "comm/ocs_ApplicationErrorList.h"
 #include "comm/cl_fd_list.h"
 #include "comm/cl_communication.h"
@@ -188,7 +188,7 @@ static cl_raw_list_t *cl_com_host_list = nullptr;
  *
  * Each entry in this list is a known endpoint */
 static pthread_mutex_t cl_com_endpoint_list_mutex = PTHREAD_MUTEX_INITIALIZER;
-static cl_raw_list_t *cl_com_endpoint_list = nullptr;
+static ocs::comm::EndpointList *cl_com_endpoint_list = nullptr;
 
 /* cl_com_thread_list
  * ================
@@ -321,8 +321,8 @@ cl_raw_list_t *cl_com_get_host_list() {
 /** @brief The endpoints the commlib knows about
  * @return the list, or nullptr before setup
  */
-cl_raw_list_t *cl_com_get_endpoint_list() {
-   cl_raw_list_t *endpoint_list = nullptr;
+ocs::comm::EndpointList *cl_com_get_endpoint_list() {
+   ocs::comm::EndpointList *endpoint_list = nullptr;
    ocs::uti::ScopedMutex endpoint_list_mutex_lock("cl_com_endpoint_list_mutex", &cl_com_endpoint_list_mutex);
    endpoint_list = cl_com_endpoint_list;
    return endpoint_list;
@@ -806,12 +806,7 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
    /* setup global endpoint list */
    ocs::uti::ScopedMutex endpoint_list_mutex_lock("cl_com_endpoint_list_mutex", &cl_com_endpoint_list_mutex);
    if (cl_com_endpoint_list == nullptr) {
-      ret_val = cl_endpoint_list_setup(&cl_com_endpoint_list, "global_endpoint_list", 0, 0, true);
-      if (cl_com_endpoint_list == nullptr) {
-         endpoint_list_mutex_lock.unlock();
-         cl_com_cleanup_commlib();
-         return ret_val;
-      }
+      cl_com_endpoint_list = new ocs::comm::EndpointList();
    }
    endpoint_list_mutex_lock.unlock();
 
@@ -955,7 +950,8 @@ int cl_com_cleanup_commlib() {
 
    CL_LOG(CL_LOG_INFO, "cleanup endpoint list ...");
    ocs::uti::ScopedMutex endpoint_list_mutex_lock("cl_com_endpoint_list_mutex", &cl_com_endpoint_list_mutex);
-   cl_endpoint_list_cleanup(&cl_com_endpoint_list);
+   delete cl_com_endpoint_list;
+   cl_com_endpoint_list = nullptr;
    endpoint_list_mutex_lock.unlock();
 
    CL_LOG(CL_LOG_INFO, "cleanup host list ...");
@@ -1006,7 +1002,12 @@ int cl_commlib_set_connection_param(cl_com_handle_t *handle, int parameter, int 
             handle->last_heard_from_timeout = value;
             /* add a few seconds to actual HEARD_FROM_TIMEOUT, because we want to be sure that
                qmaster will find the execd when try to send a job at end of HEARD_FROM_TIMEOUT intervall */
-            cl_endpoint_list_set_entry_life_time(cl_com_get_endpoint_list(), value + handle->open_connection_timeout);
+            if (ocs::comm::EndpointList *endpoint_list = cl_com_get_endpoint_list(); endpoint_list != nullptr) {
+               endpoint_list->set_entry_life_time(value + handle->open_connection_timeout);
+               CL_LOG_INT(CL_LOG_INFO, "setting entry life time to", value + handle->open_connection_timeout);
+            } else {
+               CL_LOG(CL_LOG_ERROR, "can't set new entry_life_time");
+            }
             break;
       }
    }
@@ -2788,19 +2789,32 @@ cl_com_append_known_endpoint_from_name(char *unresolved_comp_host,
  * @param service_port the port it listens on
  * @param autoclose whether its connections may be closed to make room
  * @param is_static true for an entry that must not be forgotten again
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK, or #CL_RETVAL_PARAMS for a nullptr endpoint or before cl_com_setup_commlib()
  */
 int cl_com_append_known_endpoint(cl_com_endpoint_t *endpoint, int service_port, cl_xml_connection_autoclose_t autoclose,
                                  bool is_static) {
-   return cl_endpoint_list_define_endpoint(cl_com_get_endpoint_list(), endpoint, service_port, autoclose, is_static);
+   ocs::comm::EndpointList *endpoint_list = cl_com_get_endpoint_list();
+   if (endpoint == nullptr || endpoint_list == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   struct timeval now{};
+   gettimeofday(&now, nullptr);
+   endpoint_list->define(*endpoint, service_port, autoclose, is_static, now.tv_sec);
+   return CL_RETVAL_OK;
 }
 
 /** @brief Forget a recorded endpoint
  * @param endpoint the endpoint
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK, #CL_RETVAL_UNKNOWN_ENDPOINT for an unknown or static endpoint, or #CL_RETVAL_PARAMS for a
+ *         nullptr endpoint or before cl_com_setup_commlib()
  */
 int cl_com_remove_known_endpoint(cl_com_endpoint_t *endpoint) {
-   return cl_endpoint_list_undefine_endpoint(cl_com_get_endpoint_list(), endpoint);
+   ocs::comm::EndpointList *endpoint_list = cl_com_get_endpoint_list();
+   if (endpoint == nullptr || endpoint_list == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   // a static entry is not removed
+   return endpoint_list->undefine(*endpoint) ? CL_RETVAL_OK : CL_RETVAL_UNKNOWN_ENDPOINT;
 }
 
 /** @brief The recorded autoclose mode of an endpoint
@@ -2810,8 +2824,18 @@ int cl_com_remove_known_endpoint(cl_com_endpoint_t *endpoint) {
  */
 int
 cl_com_get_known_endpoint_autoclose_mode(cl_com_endpoint_t *endpoint, cl_xml_connection_autoclose_t *auto_close_mode) {
-   return cl_endpoint_list_get_autoclose_mode(cl_com_get_endpoint_list(), endpoint, auto_close_mode);
-
+   ocs::comm::EndpointList *endpoint_list = cl_com_get_endpoint_list();
+   if (endpoint_list == nullptr || endpoint == nullptr || auto_close_mode == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   *auto_close_mode = CL_CM_AC_UNDEFINED;
+   const std::optional<ocs::comm::EndpointEntry> entry = endpoint_list->find(*endpoint);
+   if (!entry) {
+      return CL_RETVAL_UNKNOWN_ENDPOINT;
+   }
+   CL_LOG_INT(CL_LOG_INFO, "setting autoclose to:", entry->autoclose);
+   *auto_close_mode = entry->autoclose;
+   return CL_RETVAL_OK;
 }
 
 /** @brief The recorded port of an endpoint
@@ -2820,7 +2844,17 @@ cl_com_get_known_endpoint_autoclose_mode(cl_com_endpoint_t *endpoint, cl_xml_con
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_get_known_endpoint_port(cl_com_endpoint_t *endpoint, int *service_port) {
-   return cl_endpoint_list_get_service_port(cl_com_get_endpoint_list(), endpoint, service_port);
+   ocs::comm::EndpointList *endpoint_list = cl_com_get_endpoint_list();
+   if (endpoint_list == nullptr || endpoint == nullptr || service_port == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   *service_port = 0;
+   const std::optional<ocs::comm::EndpointEntry> entry = endpoint_list->find(*endpoint);
+   if (!entry) {
+      return CL_RETVAL_UNKNOWN_ENDPOINT;
+   }
+   *service_port = entry->service_port;
+   return CL_RETVAL_OK;
 }
 
 /** @brief Forget a recorded endpoint, naming it by parts
@@ -3725,10 +3759,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
 
          /* Touch endpoint, he is still active */
          if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
-            cl_endpoint_list_define_endpoint(cl_com_get_endpoint_list(),
-                                             connection->remote,
-                                             connect_port,
-                                             connection->auto_close_type, false);
+            cl_com_append_known_endpoint(connection->remote, connect_port, connection->auto_close_type, false);
          }
          gettimeofday(&connection->last_transfer_time, nullptr);   /* set receive time */
          connection->statistic->bytes_received = connection->statistic->bytes_received + size;
@@ -3759,10 +3790,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
 
          /* Touch endpoint, he is still active */
          if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
-            cl_endpoint_list_define_endpoint(cl_com_get_endpoint_list(),
-                                             connection->remote,
-                                             connect_port,
-                                             connection->auto_close_type, false);
+            cl_com_append_known_endpoint(connection->remote, connect_port, connection->auto_close_type, false);
          }
 
          /* set last transfer time of connection */
@@ -4035,11 +4063,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
             int connect_port = 0;
             /* Touch endpoint, he is still active */
             if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
-               return_value = cl_endpoint_list_define_endpoint(cl_com_get_endpoint_list(),
-                                                               connection->remote,
-                                                               connect_port,
-                                                               connection->auto_close_type,
-                                                               false);
+               return_value = cl_com_append_known_endpoint(connection->remote, connect_port,
+                                                           connection->auto_close_type, false);
             }
          }
 
@@ -5394,10 +5419,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
 
          /* Touch endpoint, he is still active */
          if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
-            cl_endpoint_list_define_endpoint(cl_com_get_endpoint_list(),
-                                             connection->remote,
-                                             connect_port,
-                                             connection->auto_close_type, false);
+            cl_com_append_known_endpoint(connection->remote, connect_port, connection->auto_close_type, false);
          }
       }
    } else if (connection->data_flow_type == CL_CM_CT_MESSAGE) {
@@ -5576,10 +5598,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
             int connect_port = 0;
             /* Touch endpoint, he is still active */
             if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
-               cl_endpoint_list_define_endpoint(cl_com_get_endpoint_list(),
-                                                connection->remote,
-                                                connect_port,
-                                                connection->auto_close_type, false);
+               cl_com_append_known_endpoint(connection->remote, connect_port, connection->auto_close_type, false);
             }
          }
 
@@ -5615,7 +5634,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
                   connection->connection_sub_state = CL_COM_DONE;   /* CLOSE message */
                   connection->data_write_flag = CL_COM_DATA_NOT_READY;
                   /* This client has been gone forever, remove his port from endpoint list */
-                  cl_endpoint_list_undefine_endpoint(cl_com_get_endpoint_list(), connection->remote);
+                  cl_com_remove_known_endpoint(connection->remote);
                } else {
                   CL_LOG_STR(CL_LOG_ERROR,
                              "Protocol Error: Sent connection close response message (CCRM) with connection sub state:",
@@ -6020,86 +6039,65 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
    return leave_reason;
 }
 
-/*
- *   o search for endpoint with matching hostname, component name or component id
- *   o un_resolved_hostname, component_name and component_id can be nullptr or 0
- *   o caller must free returned endpoint list with cl_endpoint_list_cleanup()
- *
- */
 /** @brief Find endpoints matching a pattern
  *
- * The connection list and then the global endpoint list are locked by scoped guards while they are searched.
+ * An endpoint matches when its component id is `component_id` (if that is > 0), or its component name is
+ * `component_name`, or its host compares equal to the resolved `un_resolved_hostname`. The connections of the handle
+ * are searched first, under the connection list lock; unless `only_connected` is set, the known endpoints follow,
+ * taken as a copy of the global endpoint list. An endpoint found twice is reported once, with the data of the known
+ * endpoint.
  *
  * @param handle the handle
- * @param un_resolved_hostname host of the peer, as written by the caller
- * @param component_name name of the peer component, e.g. `"qmaster"`
- * @param component_id id of the peer component
+ * @param un_resolved_hostname host of the peer, as written by the caller, may be nullptr
+ * @param component_name name of the peer component, e.g. `"qmaster"`, may be nullptr
+ * @param component_id id of the peer component, 0 for any
  * @param only_connected skip endpoints that are merely known
- * @param endpoint_list receives the matches; the caller frees the list
+ * @param matches receives the matches in the order they were found; it is cleared first
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_commlib_search_endpoint(cl_com_handle_t *handle,
                                char *un_resolved_hostname, char *component_name, unsigned long component_id,
                                bool only_connected,
-                               cl_raw_list_t **endpoint_list) {
-
-   cl_com_connection_t *connection = nullptr;
-   cl_connection_list_elem_t *elem = nullptr;
+                               std::vector<ocs::comm::EndpointEntry> &matches) {
    char *resolved_hostname = nullptr;
-   int retval = CL_RETVAL_OK;
 
-
-   if (handle == nullptr || endpoint_list == nullptr || *endpoint_list != nullptr) {
+   matches.clear();
+   if (handle == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
    if (un_resolved_hostname != nullptr) {
-      retval = cl_com_cached_gethostbyname(un_resolved_hostname, &resolved_hostname, nullptr, nullptr, nullptr);
+      const int retval = cl_com_cached_gethostbyname(un_resolved_hostname, &resolved_hostname, nullptr, nullptr,
+                                                     nullptr);
       if (retval != CL_RETVAL_OK) {
          CL_LOG_STR(CL_LOG_ERROR, "could not resolve host", un_resolved_hostname);
          return retval;
       }
    }
 
-   retval = cl_endpoint_list_setup(endpoint_list, "matching endpoints", 0, 0, true);
-   if (retval != CL_RETVAL_OK) {
-      sge_free(&resolved_hostname);
-      cl_endpoint_list_cleanup(endpoint_list);
-      return retval;
-   }
+   struct timeval now{};
+   gettimeofday(&now, nullptr);
+   ocs::comm::EndpointList found;
 
    cl::RawListLock connection_list_lock(handle->connection_list);
    if (!connection_list_lock.ok()) {
       sge_free(&resolved_hostname);
-      cl_endpoint_list_cleanup(endpoint_list);
       return connection_list_lock.error();
    }
-   elem = cl_connection_list_get_first_elem(handle->connection_list);
+   cl_connection_list_elem_t *elem = cl_connection_list_get_first_elem(handle->connection_list);
    while (elem) {
-      connection = elem->connection;
+      const cl_com_connection_t *connection = elem->connection;
       elem = cl_connection_list_get_next_elem(elem);
 
-      if (connection->remote != nullptr) {
-         if (component_id > 0) {
-            if (connection->remote->comp_id == component_id) {
-               cl_endpoint_list_define_endpoint(*endpoint_list, connection->remote, 0, connection->auto_close_type,
-                                                false);
-               continue;
-            }
-         }
-         if (component_name != nullptr && connection->remote->comp_name != nullptr) {
-            if (strcasecmp(connection->remote->comp_name, component_name) == 0) {
-               cl_endpoint_list_define_endpoint(*endpoint_list, connection->remote, 0, connection->auto_close_type,
-                                                false);
-               continue;
-            }
-         }
-         if (resolved_hostname != nullptr) {
-            if (cl_com_compare_hosts(resolved_hostname, connection->remote->comp_host) == CL_RETVAL_OK) {
-               cl_endpoint_list_define_endpoint(*endpoint_list, connection->remote, 0, connection->auto_close_type,
-                                                false);
-               continue;
-            }
+      const cl_com_endpoint_t *remote = connection->remote;
+      if (remote != nullptr) {
+         const bool matching = (component_id > 0 && remote->comp_id == component_id) ||
+                               (component_name != nullptr && remote->comp_name != nullptr &&
+                                strcasecmp(remote->comp_name, component_name) == 0) ||
+                               (resolved_hostname != nullptr &&
+                                cl_com_compare_hosts(resolved_hostname, remote->comp_host) == CL_RETVAL_OK);
+         if (matching) {
+            found.define(*remote, 0, connection->auto_close_type, false, now.tv_sec);
          }
       }
    }
@@ -6107,60 +6105,21 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
 
    if (!only_connected) {
       /* also search in known endpoint list for matching connections */
-      cl_raw_list_t *global_endpoint_list = cl_com_get_endpoint_list();
-
-      if (global_endpoint_list != nullptr) {
-         cl_endpoint_list_elem_t *endpoint_elem = nullptr;
-         cl_endpoint_list_elem_t *act_endpoint_elem = nullptr;
-
-         cl::RawListLock endpoint_list_lock(global_endpoint_list);
-         if (!endpoint_list_lock.ok()) {
-            sge_free(&resolved_hostname);
-            cl_endpoint_list_cleanup(endpoint_list);
-            return endpoint_list_lock.error();
-         }
-         endpoint_elem = cl_endpoint_list_get_first_elem(global_endpoint_list);
-         while (endpoint_elem) {
-            act_endpoint_elem = endpoint_elem;
-            endpoint_elem = cl_endpoint_list_get_next_elem(endpoint_elem);
-
-            if (act_endpoint_elem->endpoint) {
-               if (component_id > 0) {
-                  if (act_endpoint_elem->endpoint->comp_id == component_id) {
-                     cl_endpoint_list_define_endpoint(*endpoint_list,
-                                                      act_endpoint_elem->endpoint,
-                                                      act_endpoint_elem->service_port,
-                                                      act_endpoint_elem->autoclose,
-                                                      act_endpoint_elem->is_static);
-                     continue;
-                  }
-               }
-               if (component_name != nullptr && act_endpoint_elem->endpoint->comp_name != nullptr) {
-                  if (strcmp(act_endpoint_elem->endpoint->comp_name, component_name) == 0) {
-                     cl_endpoint_list_define_endpoint(*endpoint_list,
-                                                      act_endpoint_elem->endpoint,
-                                                      act_endpoint_elem->service_port,
-                                                      act_endpoint_elem->autoclose,
-                                                      act_endpoint_elem->is_static);
-                     continue;
-                  }
-               }
-               if (resolved_hostname != nullptr) {
-                  if (cl_com_compare_hosts(resolved_hostname, act_endpoint_elem->endpoint->comp_host) == CL_RETVAL_OK) {
-                     cl_endpoint_list_define_endpoint(*endpoint_list,
-                                                      act_endpoint_elem->endpoint,
-                                                      act_endpoint_elem->service_port,
-                                                      act_endpoint_elem->autoclose,
-                                                      act_endpoint_elem->is_static);
-                     continue;
-                  }
-               }
-
+      if (const ocs::comm::EndpointList *global_endpoint_list = cl_com_get_endpoint_list();
+          global_endpoint_list != nullptr) {
+         for (const ocs::comm::EndpointEntry &known : global_endpoint_list->entries()) {
+            const bool matching = (component_id > 0 && known.comp_id == component_id) ||
+                                  (component_name != nullptr && known.comp_name == component_name) ||
+                                  (resolved_hostname != nullptr &&
+                                   cl_com_compare_hosts(resolved_hostname, known.comp_host.c_str()) == CL_RETVAL_OK);
+            if (matching) {
+               found.define(known, now.tv_sec);
             }
          }
       }
    }
    sge_free(&resolved_hostname);
+   matches = found.entries();
    return CL_RETVAL_OK;
 }
 
@@ -7727,7 +7686,17 @@ int cl_commlib_get_last_message_time(cl_com_handle_t *handle,
       return CL_RETVAL_MALLOC;
    }
 
-   return_value = cl_endpoint_list_get_last_touch_time(cl_com_get_endpoint_list(), &receiver, message_time);
+   return_value = CL_RETVAL_PARAMS;
+   if (ocs::comm::EndpointList *endpoint_list = cl_com_get_endpoint_list(); endpoint_list != nullptr) {
+      return_value = CL_RETVAL_UNKNOWN_ENDPOINT;
+      if (const std::optional<ocs::comm::EndpointEntry> entry = endpoint_list->find(receiver); entry) {
+         return_value = CL_RETVAL_OK;
+         CL_LOG_STR(CL_LOG_INFO, "found endpoint comp_host:", entry->comp_host.c_str());
+         if (message_time != nullptr) {
+            *message_time = entry->last_used;
+         }
+      }
+   }
    if (message_time != nullptr) {
       CL_LOG_STR(CL_LOG_DEBUG, "host              :", receiver.comp_host);
       CL_LOG_STR(CL_LOG_DEBUG, "component         :", receiver.comp_name);
