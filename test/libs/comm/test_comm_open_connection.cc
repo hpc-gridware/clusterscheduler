@@ -248,42 +248,37 @@ ocs_test_log_flush(cl_raw_list_t *list_p) {
    cl_raw_list_lock(list_p);
    cl_log_list_elem_t *elem;
    while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
-      if (elem->log_message != nullptr && strcmp(elem->log_message, INJECT_AFTER_MESSAGE) == 0) {
+      if (elem->log_message == INJECT_AFTER_MESSAGE) {
          inject = true;
          if (hide_handle != nullptr && hidden_list == nullptr && hide_handle->connection_list != nullptr) {
             hidden_list = hide_handle->connection_list;
             hide_handle->connection_list = nullptr;
          }
       }
-      if (lock_fault_list != nullptr && lock_fault_saved == nullptr && elem->log_message != nullptr &&
-          strcmp(elem->log_message, ADD_CLIENT_MESSAGE) == 0) {
+      if (lock_fault_list != nullptr && lock_fault_saved == nullptr && elem->log_message == ADD_CLIENT_MESSAGE) {
          lock_fault_saved = lock_fault_list->list_mutex;
          lock_fault_list->list_mutex = &lock_fault_mutex;
       }
-      if (lock_fault_list != nullptr && elem->log_message != nullptr &&
-          strcmp(elem->log_message, ADD_CLIENT_ERROR_MESSAGE) == 0) {
+      if (lock_fault_list != nullptr && elem->log_message == ADD_CLIENT_ERROR_MESSAGE) {
          add_client_error_logged = true;
       }
-      if (unlock_fault_list != nullptr && elem->log_message != nullptr &&
-          strcmp(elem->log_message, UNLOCK_ERROR_MESSAGE) == 0) {
+      if (unlock_fault_list != nullptr && elem->log_message == UNLOCK_ERROR_MESSAGE) {
          unlock_error_logged = true;
       }
-      if (unlock_fault_list != nullptr && elem->log_message != nullptr &&
-          strcmp(elem->log_message, REMOVE_UNLOCK_ERROR_MESSAGE) == 0) {
+      if (unlock_fault_list != nullptr && elem->log_message == REMOVE_UNLOCK_ERROR_MESSAGE) {
          remove_unlock_error_logged = true;
       }
-      if (hide_handle != nullptr && elem->log_message != nullptr) {
-         if (strcmp(elem->log_message, CREATED_MESSAGE) == 0) {
+      if (hide_handle != nullptr && !elem->log_message.empty()) {
+         if (elem->log_message == CREATED_MESSAGE) {
             // without the fix the function goes on to trigger the handle, which needs its list
             created_logged = true;
             ocs_test_restore_list();
-         } else if (strcmp(elem->log_message, APPEND_ERROR_MESSAGE) == 0) {
+         } else if (elem->log_message == APPEND_ERROR_MESSAGE) {
             append_error_logged = true;
          }
       }
-      if (elem->log_type == CL_LOG_ERROR && elem->log_message != nullptr) {
-         printf("   commlib error: %s %s\n", elem->log_message,
-                elem->log_parameter != nullptr ? elem->log_parameter : "");
+      if (elem->log_type == CL_LOG_ERROR && !elem->log_message.empty()) {
+         printf("   commlib error: %s %s\n", elem->log_message.c_str(), elem->log_parameter.c_str());
       }
       cl_log_list_del_log(list_p);
    }

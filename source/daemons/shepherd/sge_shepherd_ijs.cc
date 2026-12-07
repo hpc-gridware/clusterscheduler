@@ -157,16 +157,16 @@ shepherd_log_list_flush_list(cl_raw_list_t* list_p) {
    // Log all entries of the log list via shepherd_trace().
    cl_log_list_elem_t *elem = nullptr;
    while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
-      if (elem->log_parameter == nullptr) {
+      if (elem->log_parameter.empty()) {
          shepherd_trace("COMMLIB|%s|%s|%s",
                         cl_thread_convert_state_id(elem->log_thread_state),
                         cl_log_list_convert_type_id(elem->log_type),
-                        elem->log_message);
+                        elem->log_message.c_str());
       } else {
          shepherd_trace("COMMLIB|%s|%s|%s %s",
                         cl_thread_convert_state_id(elem->log_thread_state),
                         cl_log_list_convert_type_id(elem->log_type),
-                        elem->log_message, elem->log_parameter);
+                        elem->log_message.c_str(), elem->log_parameter.c_str());
       }
 
       cl_log_list_del_log(list_p);

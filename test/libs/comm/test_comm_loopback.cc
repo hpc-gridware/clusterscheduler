@@ -40,6 +40,7 @@
 #include <cstdio>
 #include <csignal>
 #include <cstring>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -81,12 +82,11 @@ namespace {
       cl_raw_list_lock(list_p);
       cl_log_list_elem_t *elem;
       while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
-         if (elem->log_message != nullptr && strstr(elem->log_message, PEER_ALLOC_LOG) != nullptr) {
+         if (elem->log_message.find(PEER_ALLOC_LOG) != std::string::npos) {
             ++peer_alloc_failures;
          }
-         if (elem->log_type == CL_LOG_ERROR && elem->log_message != nullptr) {
-            printf("   commlib error: %s %s\n", elem->log_message,
-                   elem->log_parameter != nullptr ? elem->log_parameter : "");
+         if (elem->log_type == CL_LOG_ERROR && !elem->log_message.empty()) {
+            printf("   commlib error: %s %s\n", elem->log_message.c_str(), elem->log_parameter.c_str());
          }
          cl_log_list_del_log(list_p);
       }

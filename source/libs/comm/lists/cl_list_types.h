@@ -51,6 +51,7 @@
 #include <pthread.h>
 
 #include <cinttypes>
+#include <string>
 
 /** @name The list types that need special handling
  *
@@ -146,14 +147,14 @@ typedef struct cl_log_list_elem_type cl_log_list_elem_t;   ///< One queued log m
  * flushing thread turns them into output later.
  */
 struct cl_log_list_elem_type {
-   char *log_parameter;      ///< Additional text appended to the message
-   char *log_message;        ///< The message itself
-   char *log_thread_name;    ///< Name of the thread that logged it
-   int log_thread_id;        ///< Id of that thread
-   int log_thread_state;     ///< The thread's state at the time
-   cl_log_t log_type;        ///< The level it was logged at
-   char *log_module_name;    ///< Name of the module it came from
-   cl_raw_list_elem_t *raw_elem;   ///< Back pointer into the raw list
+   std::string log_parameter;      ///< Additional text appended to the message, empty when there is none
+   std::string log_message;        ///< The message itself
+   std::string log_thread_name;    ///< Name of the thread that logged it
+   int log_thread_id{0};           ///< Id of that thread
+   int log_thread_state{0};        ///< The thread's state at the time
+   cl_log_t log_type{};            ///< The level it was logged at
+   std::string log_module_name;    ///< Name of the module it came from, `function [file/line]`
+   cl_raw_list_elem_t *raw_elem{nullptr};   ///< Back pointer into the raw list
 };
 
 /** @brief One error the commlib wants the application to know about
@@ -165,7 +166,7 @@ struct cl_log_list_elem_type {
 typedef struct cl_application_error_list_elem_t {
    cl_raw_list_elem_t *raw_elem;   ///< Back pointer into the raw list
    int cl_error;                   ///< The commlib code, resolve with #cl_get_error_text
-   char *cl_info;                  ///< Additional error information
+   std::string cl_info;            ///< Additional error information
    struct timeval cl_log_time;     ///< When the message was added
    bool cl_already_logged;         ///< Set when this error was already logged within the last `CL_DEFINE_MESSAGE_DUP_LOG_TIMEOUT` seconds
    cl_log_t cl_err_type;           ///< The level to report it at

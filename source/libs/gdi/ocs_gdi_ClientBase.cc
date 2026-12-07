@@ -240,32 +240,36 @@ ocs::gdi::ClientBase::general_communication_error(const cl_application_error_lis
 
          switch (commlib_error->cl_err_type) {
             case CL_LOG_ERROR: {
-               if (commlib_error->cl_info != nullptr) {
-                  ERROR(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error), commlib_error->cl_info);
+               if (!commlib_error->cl_info.empty()) {
+                  ERROR(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error),
+                        commlib_error->cl_info.c_str());
                } else {
                   ERROR(MSG_GDI_GENERAL_COM_ERROR_S, cl_get_error_text(commlib_error->cl_error));
                }
                break;
             }
             case CL_LOG_WARNING: {
-               if (commlib_error->cl_info != nullptr) {
-                  WARNING(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error), commlib_error->cl_info);
+               if (!commlib_error->cl_info.empty()) {
+                  WARNING(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error),
+                          commlib_error->cl_info.c_str());
                } else {
                   WARNING(MSG_GDI_GENERAL_COM_ERROR_S, cl_get_error_text(commlib_error->cl_error));
                }
                break;
             }
             case CL_LOG_INFO: {
-               if (commlib_error->cl_info != nullptr) {
-                  INFO(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error), commlib_error->cl_info);
+               if (!commlib_error->cl_info.empty()) {
+                  INFO(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error),
+                       commlib_error->cl_info.c_str());
                } else {
                   INFO(MSG_GDI_GENERAL_COM_ERROR_S, cl_get_error_text(commlib_error->cl_error));
                }
                break;
             }
             case CL_LOG_DEBUG: {
-               if (commlib_error->cl_info != nullptr) {
-                  DEBUG(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error), commlib_error->cl_info);
+               if (!commlib_error->cl_info.empty()) {
+                  DEBUG(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error),
+                        commlib_error->cl_info.c_str());
                } else {
                   DEBUG(MSG_GDI_GENERAL_COM_ERROR_S, cl_get_error_text(commlib_error->cl_error));
                }
@@ -308,40 +312,39 @@ ocs::gdi::ClientBase::log_flush_func(cl_raw_list_t *list_p) {
 
    cl_log_list_elem_t *elem = cl_log_list_get_first_elem(list_p);
    while (elem != nullptr) {
-      const char *param;
-      if (elem->log_parameter == nullptr) {
-         param = "";
-      } else {
-         param = elem->log_parameter;
-      }
+      // an element without a parameter holds an empty string, printed as such
+      const char *thread = elem->log_thread_name.c_str();
+      const char *message = elem->log_message.c_str();
+      const char *param = elem->log_parameter.c_str();
+      const char *module = elem->log_module_name.c_str();
 
       switch (elem->log_type) {
          case CL_LOG_ERROR:
             if (log_state_get_log_level() >= LOG_ERR) {
-               ERROR("%-15s=> %s %s (%s)", elem->log_thread_name, elem->log_message, param, elem->log_module_name);
+               ERROR("%-15s=> %s %s (%s)", thread, message, param, module);
             } else {
-               printf("%-15s=> %s %s (%s)\n", elem->log_thread_name, elem->log_message, param, elem->log_module_name);
+               printf("%-15s=> %s %s (%s)\n", thread, message, param, module);
             }
             break;
          case CL_LOG_WARNING:
             if (log_state_get_log_level() >= LOG_WARNING) {
-               WARNING("%-15s=> %s %s (%s)", elem->log_thread_name, elem->log_message, param, elem->log_module_name);
+               WARNING("%-15s=> %s %s (%s)", thread, message, param, module);
             } else {
-               printf("%-15s=> %s %s (%s)\n", elem->log_thread_name, elem->log_message, param, elem->log_module_name);
+               printf("%-15s=> %s %s (%s)\n", thread, message, param, module);
             }
             break;
          case CL_LOG_INFO:
             if (log_state_get_log_level() >= LOG_INFO) {
-               INFO("%-15s=> %s %s (%s)", elem->log_thread_name, elem->log_message, param, elem->log_module_name);
+               INFO("%-15s=> %s %s (%s)", thread, message, param, module);
             } else {
-               printf("%-15s=> %s %s (%s)\n", elem->log_thread_name, elem->log_message, param, elem->log_module_name);
+               printf("%-15s=> %s %s (%s)\n", thread, message, param, module);
             }
             break;
          case CL_LOG_DEBUG:
             if (log_state_get_log_level() >= LOG_DEBUG) {
-               DEBUG("%-15s=> %s %s (%s)", elem->log_thread_name, elem->log_message, param, elem->log_module_name);
+               DEBUG("%-15s=> %s %s (%s)", thread, message, param, module);
             } else {
-               printf("%-15s=> %s %s (%s)\n", elem->log_thread_name, elem->log_message, param, elem->log_module_name);
+               printf("%-15s=> %s %s (%s)\n", thread, message, param, module);
             }
             break;
          case CL_LOG_OFF:

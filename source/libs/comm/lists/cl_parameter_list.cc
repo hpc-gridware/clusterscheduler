@@ -37,11 +37,11 @@
  */
 
 #include <cstring>
-#include <cstdlib>
+#include <string>
+
 #include "comm/lists/cl_parameter_list.h"
 #include "comm/lists/cl_raw_list_lock.h"
 
-#include "uti/sge_string.h"
 #include "uti/sge_stdlib.h"
 
 /** @brief Create a parameter list
@@ -82,15 +82,13 @@ int cl_parameter_list_cleanup(cl_raw_list_t **list_p) {
    }
    while ((elem = cl_parameter_list_get_first_elem(*list_p)) != nullptr) {
       cl_raw_list_remove_elem(*list_p, elem->raw_elem);
-      free(elem->parameter);
-      free(elem->value);
-      free(elem);
+      ocs::uti::destroy(elem);
    }
    list_lock.unlock();
    return cl_raw_list_cleanup(list_p);
 }
 
-/** @brief Append a name/value pair, replacing an existing one of that name
+/** @brief Append a name/value pair; an existing pair of that name is not checked for or replaced
  * @param list_p the list
  * @param parameter the name
  * @param value the value
@@ -99,8 +97,6 @@ int cl_parameter_list_cleanup(cl_raw_list_t **list_p) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_parameter_list_append_parameter(cl_raw_list_t *list_p, const char *parameter, const char *value, int lock_list) {
-
-   cl_parameter_list_elem_t *new_elem = nullptr;
 
    if (parameter == nullptr || value == nullptr || list_p == nullptr) {
       return CL_RETVAL_PARAMS;
@@ -112,39 +108,18 @@ int cl_parameter_list_append_parameter(cl_raw_list_t *list_p, const char *parame
       return list_lock.error();
    }
 
-   /* add new element list */
-   new_elem = (cl_parameter_list_elem_t *) sge_malloc(sizeof(cl_parameter_list_elem_t));
-
-   if (new_elem == nullptr) {
-      list_lock.unlock();
-      return CL_RETVAL_MALLOC;
-   }
-
-   new_elem->parameter = strdup(parameter);
-   if (new_elem->parameter == nullptr) {
-      free(new_elem);
-      list_lock.unlock();
-      return CL_RETVAL_MALLOC;
-   }
-
-   new_elem->value = strdup(value);
-   if (new_elem->value == nullptr) {
-      free(new_elem->parameter);
-      free(new_elem);
-      list_lock.unlock();
-      return CL_RETVAL_MALLOC;
-   }
+   auto *new_elem = ocs::uti::create<cl_parameter_list_elem_t>();
+   new_elem->parameter = parameter;
+   new_elem->value = value;
 
    new_elem->raw_elem = cl_raw_list_append_elem(list_p, (void *) new_elem);
    if (new_elem->raw_elem == nullptr) {
-      free(new_elem->parameter);
-      free(new_elem->value);
-      free(new_elem);
+      ocs::uti::destroy(new_elem);
       list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }
-   CL_LOG_STR(CL_LOG_INFO, "adding new parameter:", new_elem->parameter);
-   CL_LOG_STR(CL_LOG_INFO, "value is            :", new_elem->value);
+   CL_LOG_STR(CL_LOG_INFO, "adding new parameter:", new_elem->parameter.c_str());
+   CL_LOG_STR(CL_LOG_INFO, "value is            :", new_elem->value.c_str());
 
    return list_lock.unlock_with_result(CL_RETVAL_OK);
 }
@@ -171,14 +146,11 @@ int cl_parameter_list_remove_parameter(cl_raw_list_t *list_p, const char *parame
 
    elem = cl_parameter_list_get_first_elem(list_p);
    while (elem != nullptr) {
-      if (strcmp(elem->parameter, parameter) == 0) {
+      if (elem->parameter == parameter) {
          /* found matching element */
          cl_raw_list_remove_elem(list_p, elem->raw_elem);
          function_return = CL_RETVAL_OK;
-         free(elem->parameter);
-         free(elem->value);
-         free(elem);
-         elem = nullptr;
+         ocs::uti::destroy(elem);
          break;
       }
       elem = cl_parameter_list_get_next_elem(elem);
@@ -247,19 +219,18 @@ cl_parameter_list_elem_t *cl_parameter_list_get_last_elem(cl_parameter_list_elem
    return nullptr;
 }
 
-/** @brief Render the whole list as one `name=value,...` string
+/** @brief Render the whole list as one `name=value:name=value` string
+ *
+ * The pairs are joined in list order with `:`; an empty list gives an empty string.
+ *
  * @param list_p the list
- * @param param_string receives the string, which the caller frees
+ * @param param_string receives the string, a C heap block the caller frees with sge_free(); must point at a
+ *                     nullptr
  * @param lock_list take the list lock; pass 0 when the caller already
  *                  holds it
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_parameter_list_get_param_string(cl_raw_list_t *list_p, char **param_string, int lock_list) {
-   cl_parameter_list_elem_t *elem = nullptr;
-   cl_parameter_list_elem_t *next_elem = nullptr;
-   cl_parameter_list_elem_t *first_elem = nullptr;
-   size_t malloc_size = 0;
-
    if (list_p == nullptr || param_string == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -268,63 +239,24 @@ int cl_parameter_list_get_param_string(cl_raw_list_t *list_p, char **param_strin
       return CL_RETVAL_PARAMS;
    }
 
-
    cl::RawListLock list_lock(list_p, lock_list == 1);
    if (!list_lock.ok()) {
       return list_lock.error();
    }
 
-   /* If we have no elems, return empty malloced string */
-   if (cl_raw_list_get_elem_count(list_p) == 0) {
-      *param_string = strdup("");
-      // a string handed out is the caller's, also when unlocking fails
-      return list_lock.unlock_with_result(*param_string == nullptr ? CL_RETVAL_MALLOC : CL_RETVAL_OK);
-   }
-
-   /* store first and last elem of list */
-   first_elem = cl_parameter_list_get_first_elem(list_p);
-
-   /* go over list and calculate string size:
-    * each parameter value pair have an "=" and a ":"
-    * the last entry has no ":" so we can simply add 2 bytes for each
-    * parameter/value string.
-    * The string termination value "0" is also recognized because
-    * the last elem has no ":"
-    */
-   elem = first_elem;
-   while (elem != nullptr) {
-      malloc_size = malloc_size + strlen(elem->parameter) + strlen(elem->value) + 2;
-      elem = cl_parameter_list_get_next_elem(elem);
-   }
-
-   /* malloc return string */
-   *param_string = (char *)calloc(malloc_size, sizeof(char));
-   if (*param_string == nullptr) {
-      /*unlock parameter list*/
-      if (const int unlock_result = list_lock.unlock(); unlock_result != CL_RETVAL_OK) {
-         return unlock_result;
+   std::string result;
+   for (auto *elem = cl_parameter_list_get_first_elem(list_p); elem != nullptr;
+        elem = cl_parameter_list_get_next_elem(elem)) {
+      if (!result.empty()) {
+         result += ':';
       }
-      return CL_RETVAL_MALLOC;
+      result += elem->parameter;
+      result += '=';
+      result += elem->value;
    }
 
-   elem = first_elem;
-   while (elem != nullptr) {
-      next_elem = cl_parameter_list_get_next_elem(elem);
-      if (next_elem == nullptr) {
-         /* this is last elem! */
-         /* we need no ":" at the end, because it's the last element*/
-         sge_strlcat(*param_string, elem->parameter, malloc_size);
-         sge_strlcat(*param_string, "=", malloc_size);
-         sge_strlcat(*param_string, elem->value, malloc_size);
-      } else {
-         sge_strlcat(*param_string, elem->parameter, malloc_size);
-         sge_strlcat(*param_string, "=", malloc_size);
-         sge_strlcat(*param_string, elem->value, malloc_size);
-         sge_strlcat(*param_string, ":", malloc_size);
-      }
-      elem = next_elem;
-   }
-
-   // the string is the caller's, also when unlocking fails
-   return list_lock.unlock_with_result(CL_RETVAL_OK);
+   // the caller frees the string with sge_free(), so it is handed out as a C heap copy
+   *param_string = strdup(result.c_str());
+   // a string handed out is the caller's, also when unlocking fails
+   return list_lock.unlock_with_result(*param_string == nullptr ? CL_RETVAL_MALLOC : CL_RETVAL_OK);
 }

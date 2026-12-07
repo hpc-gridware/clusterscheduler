@@ -66,12 +66,16 @@ void usage() {
 
 static int error_reported = 0;
 
+/** @brief Print a commlib error of level ERROR to stderr and remember that one was reported
+ * @param commlib_error the queued commlib error, may be nullptr
+ * @return nothing
+ */
 static void gethostbyaddr_communication_error(const cl_application_error_list_elem_t *commlib_error) {
    if (commlib_error != nullptr) {
       switch (commlib_error->cl_err_type) {
          case CL_LOG_ERROR: {
-            if (commlib_error->cl_info != nullptr) {
-               fprintf(stderr, "%s: %s\n", cl_get_error_text(commlib_error->cl_error), commlib_error->cl_info);
+            if (!commlib_error->cl_info.empty()) {
+               fprintf(stderr, "%s: %s\n", cl_get_error_text(commlib_error->cl_error), commlib_error->cl_info.c_str());
             } else {
                fprintf(stderr, "%s\n", cl_get_error_text(commlib_error->cl_error));
             }

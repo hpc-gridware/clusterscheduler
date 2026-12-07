@@ -230,32 +230,36 @@ static void ijs_general_communication_error(
 
       switch (effective_log_type) {
          case CL_LOG_ERROR:
-            if (commlib_error->cl_info != nullptr) {
-               ERROR(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error), commlib_error->cl_info);
+            if (!commlib_error->cl_info.empty()) {
+               ERROR(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error),
+                     commlib_error->cl_info.c_str());
             } else {
                ERROR(MSG_GDI_GENERAL_COM_ERROR_S, cl_get_error_text(commlib_error->cl_error));
             }
             break;
 
          case CL_LOG_WARNING:
-            if (commlib_error->cl_info != nullptr) {
-               WARNING(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error), commlib_error->cl_info);
+            if (!commlib_error->cl_info.empty()) {
+               WARNING(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error),
+                       commlib_error->cl_info.c_str());
             } else {
                WARNING(MSG_GDI_GENERAL_COM_ERROR_S, cl_get_error_text(commlib_error->cl_error));
             }
             break;
 
          case CL_LOG_INFO:
-            if (commlib_error->cl_info != nullptr) {
-               INFO(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error), commlib_error->cl_info);
+            if (!commlib_error->cl_info.empty()) {
+               INFO(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error),
+                    commlib_error->cl_info.c_str());
             } else {
                INFO(MSG_GDI_GENERAL_COM_ERROR_S, cl_get_error_text(commlib_error->cl_error));
             }
             break;
 
          case CL_LOG_DEBUG:
-            if (commlib_error->cl_info != nullptr) {
-               DEBUG(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error), commlib_error->cl_info);
+            if (!commlib_error->cl_info.empty()) {
+               DEBUG(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error),
+                     commlib_error->cl_info.c_str());
             } else {
                DEBUG(MSG_GDI_GENERAL_COM_ERROR_S, cl_get_error_text(commlib_error->cl_error));
             }
@@ -364,24 +368,24 @@ int my_log_list_flush_list(cl_raw_list_t* list_p) {
    while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
       gettimeofday(&now,nullptr);
 
-      fprintf(fp, "%-76s|", elem->log_module_name);
-      if (elem->log_parameter == nullptr) {
+      fprintf(fp, "%-76s|", elem->log_module_name.c_str());
+      if (elem->log_parameter.empty()) {
          fprintf(fp, "%ld.%ld|%20s|%s|%s| %s\n",
                  (long)now.tv_sec,
                  (long)now.tv_usec,
-                 elem->log_thread_name,
+                 elem->log_thread_name.c_str(),
                  cl_thread_convert_state_id(elem->log_thread_state),
                  cl_log_list_convert_type_id(elem->log_type),
-                 elem->log_message);
+                 elem->log_message.c_str());
       } else {
          fprintf(fp, "%ld.%ld|%20s|%s|%s| %s %s\n",
                  (long)now.tv_sec,
                  (long)now.tv_usec,
-                 elem->log_thread_name,
+                 elem->log_thread_name.c_str(),
                  cl_thread_convert_state_id(elem->log_thread_state),
                  cl_log_list_convert_type_id(elem->log_type),
-                 elem->log_message,
-                 elem->log_parameter);
+                 elem->log_message.c_str(),
+                 elem->log_parameter.c_str());
       }
       cl_log_list_del_log(list_p);
       fflush(fp);

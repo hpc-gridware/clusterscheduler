@@ -36,9 +36,7 @@
  * @brief Errors the commlib wants the application to see
  */
 
-#include <cstdio>
-#include <cstring>
-#include <cstdlib>
+#include <string>
 
 #include "uti/sge_stdlib.h"
 
@@ -125,8 +123,7 @@ int cl_application_error_list_cleanup(cl_raw_list_t **list_p) {
 
    while ((elem = cl_application_error_list_get_first_elem(*list_p)) != nullptr) {
       cl_raw_list_remove_elem(*list_p, elem->raw_elem);
-      sge_free(&(elem->cl_info));
-      sge_free(&elem);
+      ocs::uti::destroy(elem);
    }
    list_lock.unlock();
    ret_val = cl_raw_list_cleanup(list_p);
@@ -189,9 +186,7 @@ int cl_application_error_list_push_error(cl_raw_list_t *list_p, cl_log_t cl_err_
             CL_LOG_INT(CL_LOG_INFO, "removing error log from already logged list. linger time =",
                        (int) (now.tv_sec - al_list_elem->cl_log_time.tv_sec));
             cl_raw_list_remove_elem(logged_error_list, al_list_elem->raw_elem);
-            sge_free(&(al_list_elem->cl_info));
-            sge_free(&al_list_elem);
-            al_list_elem = nullptr;
+            ocs::uti::destroy(al_list_elem);
          }
 
          al_list_elem = next_elem;
@@ -201,7 +196,7 @@ int cl_application_error_list_push_error(cl_raw_list_t *list_p, cl_log_t cl_err_
       al_list_elem = cl_application_error_list_get_first_elem(logged_error_list);
       while (al_list_elem != nullptr) {
          if (al_list_elem->cl_error == cl_error) {
-            if (strcmp(al_list_elem->cl_info, cl_info) == 0) {
+            if (al_list_elem->cl_info == cl_info) {
                do_log = false;
                break;
             }
@@ -211,19 +206,8 @@ int cl_application_error_list_push_error(cl_raw_list_t *list_p, cl_log_t cl_err_
    }
 
    /* add new element into application error push list */
-   new_elem = (cl_application_error_list_elem_t *) sge_malloc(sizeof(cl_application_error_list_elem_t));
-   if (new_elem == nullptr) {
-      list_lock.unlock();
-      return CL_RETVAL_MALLOC;
-   }
-
-   new_elem->cl_info = strdup(cl_info);
-   if (new_elem->cl_info == nullptr) {
-      // checked before the already-logged list below is changed (CS-3365)
-      sge_free(&new_elem);
-      list_lock.unlock();
-      return CL_RETVAL_MALLOC;
-   }
+   new_elem = ocs::uti::create<cl_application_error_list_elem_t>();
+   new_elem->cl_info = cl_info;
    new_elem->cl_error = cl_error;
    gettimeofday(&(new_elem->cl_log_time), nullptr);
    new_elem->cl_already_logged = false;
@@ -248,8 +232,7 @@ int cl_application_error_list_push_error(cl_raw_list_t *list_p, cl_log_t cl_err_
 
    new_elem->raw_elem = cl_raw_list_append_elem(list_p, (void *) new_elem);
    if (new_elem->raw_elem == nullptr) {
-      sge_free(&(new_elem->cl_info));
-      sge_free(&new_elem);
+      ocs::uti::destroy(new_elem);
       list_lock.unlock();
       return CL_RETVAL_MALLOC;
    }

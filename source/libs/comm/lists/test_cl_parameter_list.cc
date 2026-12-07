@@ -72,8 +72,8 @@ extern int main() {
    printf("nr of elems: %ld\n", cl_raw_list_get_elem_count(my_parameter_list));
    for (elem = cl_parameter_list_get_first_elem(my_parameter_list);
         elem != nullptr; elem = cl_parameter_list_get_next_elem(elem)) {
-      printf("parameter: %s\n", elem->parameter);
-      printf("value: %s\n", elem->value);
+      printf("parameter: %s\n", elem->parameter.c_str());
+      printf("value: %s\n", elem->value.c_str());
    }
 
    printf("\nappend parameter ...\n");
@@ -86,8 +86,8 @@ extern int main() {
    for (elem = cl_parameter_list_get_first_elem(my_parameter_list);
         elem != nullptr; elem = cl_parameter_list_get_next_elem(elem)) {
       printf("Print elements:\n");
-      printf("parameter: %s\n", elem->parameter);
-      printf("value: %s\n", elem->value);
+      printf("parameter: %s\n", elem->parameter.c_str());
+      printf("value: %s\n", elem->value.c_str());
    }
 
    printf("\nappend parameter ...\n");
@@ -100,8 +100,8 @@ extern int main() {
    for (elem = cl_parameter_list_get_first_elem(my_parameter_list);
         elem != nullptr; elem = cl_parameter_list_get_next_elem(elem)) {
       printf("Print elements:\n");
-      printf("parameter: %s\n", elem->parameter);
-      printf("value: %s\n", elem->value);
+      printf("parameter: %s\n", elem->parameter.c_str());
+      printf("value: %s\n", elem->value.c_str());
    }
 
    printf("\nappend parameter ...\n");
@@ -114,8 +114,8 @@ extern int main() {
    for (elem = cl_parameter_list_get_first_elem(my_parameter_list);
         elem != nullptr; elem = cl_parameter_list_get_next_elem(elem)) {
       printf("Print elements:\n");
-      printf("parameter: %s\n", elem->parameter);
-      printf("value: %s\n", elem->value);
+      printf("parameter: %s\n", elem->parameter.c_str());
+      printf("value: %s\n", elem->value.c_str());
    }
 
    printf("\nremove parameter ...\n");
@@ -129,8 +129,8 @@ extern int main() {
    for (elem = cl_parameter_list_get_first_elem(my_parameter_list);
         elem != nullptr; elem = cl_parameter_list_get_next_elem(elem)) {
       printf("Print elements:\n");
-      printf("parameter: %s\n", elem->parameter);
-      printf("value: %s\n", elem->value);
+      printf("parameter: %s\n", elem->parameter.c_str());
+      printf("value: %s\n", elem->value.c_str());
    }
 
 

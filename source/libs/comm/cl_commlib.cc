@@ -367,9 +367,9 @@ int cl_com_get_parameter_list_value(const char *parameter, char **value) {
    }
    elem = cl_parameter_list_get_first_elem(cl_com_parameter_list);
    while (elem != nullptr) {
-      if (strcmp(elem->parameter, parameter) == 0) {
-         /* found matching element */
-         *value = strdup(elem->value);
+      if (elem->parameter == parameter) {
+         /* found matching element, handed out as a C heap copy the caller frees */
+         *value = strdup(elem->value.c_str());
          if (*value == nullptr) {
             retval = CL_RETVAL_MALLOC;
          } else {
@@ -382,7 +382,7 @@ int cl_com_get_parameter_list_value(const char *parameter, char **value) {
    return retval;
 }
 
-/** @brief All parameters as one `name=value,...` string
+/** @brief All parameters as one `name=value:name=value` string
  * @param param_string receives the string; the caller frees it
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
@@ -419,17 +419,10 @@ int cl_com_set_parameter_list_value(const char *parameter, const char *value) {
    }
    elem = cl_parameter_list_get_first_elem(cl_com_parameter_list);
    while (elem != nullptr) {
-      if (strcmp(elem->parameter, parameter) == 0) {
+      if (elem->parameter == parameter) {
          /* found matching element */
-         if (elem->value != nullptr) {
-            sge_free(&(elem->value));
-         }
-         elem->value = strdup(value);
-         if (elem->value == nullptr) {
-            retval = CL_RETVAL_MALLOC;
-         } else {
-            retval = CL_RETVAL_OK;
-         }
+         elem->value = value;
+         retval = CL_RETVAL_OK;
       }
       elem = cl_parameter_list_get_next_elem(elem);
    }
@@ -638,9 +631,7 @@ static int cl_commlib_check_callback_functions() {
             CL_LOG(CL_LOG_WARNING, "can't trigger application error function: no function set");
          }
 
-         sge_free(&(elem->cl_info));
-         sge_free(&elem);
-         elem = nullptr;
+         ocs::uti::destroy(elem);
       }
    }
    return CL_RETVAL_OK;

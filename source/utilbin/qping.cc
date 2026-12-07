@@ -265,11 +265,15 @@ static void qping_convert_time(char* buffer, char* dest, size_t dest_size, bool 
    sge_free_saved_vars(context);
 }
 
+/** @brief Print a commlib error to stderr and stop qping on an access denial
+ * @param commlib_error the queued commlib error, may be nullptr
+ * @return nothing
+ */
 static void qping_general_communication_error(const cl_application_error_list_elem_t* commlib_error) {
    if (commlib_error != nullptr) {
       if (!commlib_error->cl_already_logged) {
-         if (commlib_error->cl_info != nullptr) {
-            fprintf(stderr,"%s: %s\n", cl_get_error_text(commlib_error->cl_error), commlib_error->cl_info);
+         if (!commlib_error->cl_info.empty()) {
+            fprintf(stderr,"%s: %s\n", cl_get_error_text(commlib_error->cl_error), commlib_error->cl_info.c_str());
          } else {
             fprintf(stderr,"error: %s\n", cl_get_error_text(commlib_error->cl_error));
          }

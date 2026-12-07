@@ -44,6 +44,8 @@
 #include <unistd.h>
 #include <libgen.h>
 
+#include <string>
+
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_stdlib.h"
 
@@ -125,92 +127,50 @@ static cl_log_list_elem_t* cl_log_list_get_next_elem(cl_raw_list_t* list_p, cl_l
 static cl_log_list_elem_t* cl_log_list_get_last_elem(cl_raw_list_t* list_p, cl_log_list_elem_t* elem);
 #endif
 
+/** @brief Append one message to a log list
+ *
+ * The caller holds the list lock. The texts are copied into the new element.
+ *
+ * @param list_p the log list
+ * @param thread_name name of the logging thread
+ * @param line the source line the message came from
+ * @param function_name the function it came from
+ * @param module_name the source file it came from, reduced to its base name
+ * @param thread_id id of the logging thread
+ * @param thread_state state of the logging thread
+ * @param log_type the level
+ * @param message the message
+ * @param parameter additional text, may be nullptr; nullptr and an empty string both mean "no parameter"
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for a missing argument, #CL_RETVAL_MALLOC when the
+ *         element cannot be appended
+ */
 static int cl_log_list_add_log(cl_raw_list_t *list_p, const char *thread_name, int line, const char *function_name,
                                const char *module_name, int thread_id, int thread_state, cl_log_t log_type,
                                const char *message, const char *parameter) { /* CR check */
-   cl_log_list_elem_t *new_elem = nullptr;
-   int module_length = 0;
-   char *mod_name_start1 = nullptr;
-   char *mod_name_start = nullptr;
-
-
-   if (list_p == nullptr || thread_name == nullptr || function_name == nullptr || module_name == nullptr || message == nullptr) {
+   if (list_p == nullptr || thread_name == nullptr || function_name == nullptr || module_name == nullptr ||
+       message == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   /* create new cl_log_list_elem_t element */
-   new_elem = (cl_log_list_elem_t *) sge_malloc(sizeof(cl_log_list_elem_t));
-   if (new_elem == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
-
-   new_elem->log_parameter = nullptr;
-
-   if (parameter != nullptr) {
-      new_elem->log_parameter = strdup(parameter);
-      if (new_elem->log_parameter == nullptr) {
-         free(new_elem);
-         return CL_RETVAL_MALLOC;
-      }
-   }
-
-   new_elem->log_message = strdup(message);    /* malloc */
-   if (new_elem->log_message == nullptr) {
-      if (new_elem->log_parameter != nullptr) {
-         free(new_elem->log_parameter);
-      }
-      free(new_elem);
-      return CL_RETVAL_MALLOC;
-   }
-
-   new_elem->log_thread_name = strdup(thread_name); /* malloc */
-   if (new_elem->log_thread_name == nullptr) {
-      free(new_elem->log_message);
-      if (new_elem->log_parameter != nullptr) {
-         free(new_elem->log_parameter);
-      }
-      free(new_elem);
-      return CL_RETVAL_MALLOC;
-   }
-
    /* this is   b a s e n a m e ( )  */
-   mod_name_start1 = strrchr((char *)module_name, '/');
-   if (mod_name_start1 != nullptr) {
-      mod_name_start = mod_name_start1;
-      mod_name_start++;
-   }
-   if (mod_name_start == nullptr) {
-      mod_name_start = (char *) module_name;
-   }
+   const char *mod_name_start = strrchr(module_name, '/');
+   mod_name_start = mod_name_start != nullptr ? mod_name_start + 1 : module_name;
 
-   module_length = strlen(function_name) + strlen(mod_name_start) + cl_util_get_int_number_length(line) + 1 + 4;
-   new_elem->log_module_name = sge_malloc(sizeof(char) * module_length);
-   if (new_elem->log_module_name == nullptr) {
-      free(new_elem->log_message);
-      free(new_elem->log_thread_name);
-      if (new_elem->log_parameter != nullptr) {
-         free(new_elem->log_parameter);
-      }
-      free(new_elem);
-      return CL_RETVAL_MALLOC;
+   auto *new_elem = ocs::uti::create<cl_log_list_elem_t>();
+   if (parameter != nullptr) {
+      new_elem->log_parameter = parameter;
    }
-   snprintf(new_elem->log_module_name, module_length, "%s [%s/%d]", function_name, mod_name_start, line);
-
+   new_elem->log_message = message;
+   new_elem->log_thread_name = thread_name;
+   new_elem->log_module_name = std::string(function_name) + " [" + mod_name_start + "/" + std::to_string(line) + "]";
    new_elem->log_thread_id = thread_id;
    new_elem->log_thread_state = thread_state;
    new_elem->log_type = log_type;
 
    /* append elem and set elem pointer in new element */
    new_elem->raw_elem = cl_raw_list_append_elem(list_p, (void *) new_elem);
-
    if (new_elem->raw_elem == nullptr) {
-      free(new_elem->log_message);
-      free(new_elem->log_thread_name);
-      if (new_elem->log_parameter != nullptr) {
-         free(new_elem->log_parameter);
-      }
-      free(new_elem->log_module_name);
-      free(new_elem);
+      ocs::uti::destroy(new_elem);
       return CL_RETVAL_MALLOC;
    }
    return CL_RETVAL_OK;
@@ -286,11 +246,7 @@ int cl_log_list_del_log(cl_raw_list_t *list_p) {  /* CR check */
    /* remove elem from list and delete elem */
    if (elem) {
       cl_raw_list_remove_elem(list_p, elem->raw_elem);
-      free(elem->log_parameter);
-      free(elem->log_message);
-      free(elem->log_thread_name);
-      free(elem->log_module_name);
-      free(elem);
+      ocs::uti::destroy(elem);
       return CL_RETVAL_OK;
    }
    return CL_RETVAL_THREAD_NOT_FOUND;
@@ -773,24 +729,24 @@ int cl_log_list_flush_list(cl_raw_list_t *list_p) {        /* CR check */
 
       gettimeofday(&now, nullptr);
 
-      printf("%-76s|", elem->log_module_name);
-      if (elem->log_parameter == nullptr) {
+      printf("%-76s|", elem->log_module_name.c_str());
+      if (elem->log_parameter.empty()) {
          printf("%10ld.%-6ld|%35s|%s|%s| %s\n",
                 (long) now.tv_sec,
                 (long) now.tv_usec,
-                elem->log_thread_name,
+                elem->log_thread_name.c_str(),
                 cl_thread_convert_state_id(elem->log_thread_state),
                 cl_log_list_convert_type_id(elem->log_type),
-                elem->log_message);
+                elem->log_message.c_str());
       } else {
          printf("%10ld.%-6ld|%35s|%s|%s| %s %s\n",
                 (long) now.tv_sec,
                 (long) now.tv_usec,
-                elem->log_thread_name,
+                elem->log_thread_name.c_str(),
                 cl_thread_convert_state_id(elem->log_thread_state),
                 cl_log_list_convert_type_id(elem->log_type),
-                elem->log_message,
-                elem->log_parameter);
+                elem->log_message.c_str(),
+                elem->log_parameter.c_str());
       }
       cl_log_list_del_log(list_p);
       fflush(stdout);

@@ -120,15 +120,14 @@ ocs_test_log_flush(cl_raw_list_t *list_p) {
    cl_raw_list_lock(list_p);
    cl_log_list_elem_t *elem;
    while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
-      if (elem->log_message != nullptr) {
-         if (strcmp(elem->log_message, DEFINE_UNLOCK_ERROR_MESSAGE) == 0) {
+      if (!elem->log_message.empty()) {
+         if (elem->log_message == DEFINE_UNLOCK_ERROR_MESSAGE) {
             define_unlock_error_logged = true;
-         } else if (strcmp(elem->log_message, UNDEFINE_UNLOCK_ERROR_MESSAGE) == 0) {
+         } else if (elem->log_message == UNDEFINE_UNLOCK_ERROR_MESSAGE) {
             undefine_unlock_error_logged = true;
          }
          if (elem->log_type == CL_LOG_ERROR) {
-            printf("   commlib error: %s %s\n", elem->log_message,
-                   elem->log_parameter != nullptr ? elem->log_parameter : "");
+            printf("   commlib error: %s %s\n", elem->log_message.c_str(), elem->log_parameter.c_str());
          }
       }
       cl_log_list_del_log(list_p);

@@ -338,19 +338,16 @@ log_flush(cl_raw_list_t *list_p) {
    cl_raw_list_lock(list_p);
    cl_log_list_elem_t *elem;
    while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
-      if (elem->log_message != nullptr && elem->log_parameter != nullptr &&
-          strcmp(elem->log_message, NOT_IN_CACHE_MESSAGE) == 0 && strcmp(elem->log_parameter, RACE_HOST) == 0 &&
+      if (elem->log_message == NOT_IN_CACHE_MESSAGE && elem->log_parameter == RACE_HOST &&
           race_armable.exchange(false)) {
          ocs::test::arm_time_hook(start_race);
       }
-      if (elem->log_message != nullptr && elem->log_parameter != nullptr &&
-          strcmp(elem->log_message, REFRESH_RESOLVE_MESSAGE) == 0 && strcmp(elem->log_parameter, RACE_HOST) == 0 &&
+      if (elem->log_message == REFRESH_RESOLVE_MESSAGE && elem->log_parameter == RACE_HOST &&
           refresh_armable.exchange(false)) {
          refresh_added = add_entry(REFRESH_ADDED_HOST, "added-during-refresh.example.com", "192.0.2.5");
       }
-      if (elem->log_type == CL_LOG_ERROR && elem->log_message != nullptr) {
-         printf("   commlib error: %s %s\n", elem->log_message,
-                elem->log_parameter != nullptr ? elem->log_parameter : "");
+      if (elem->log_type == CL_LOG_ERROR && !elem->log_message.empty()) {
+         printf("   commlib error: %s %s\n", elem->log_message.c_str(), elem->log_parameter.c_str());
       }
       cl_log_list_del_log(list_p);
    }

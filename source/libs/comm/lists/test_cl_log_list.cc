@@ -87,14 +87,9 @@ int my_log_flush_list(cl_raw_list_t *list_p) {
    }
 
    while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
-      char *param;
-      if (elem->log_parameter == nullptr) {
-         param = "";
-      } else {
-         param = elem->log_parameter;
-      }
-      printf("%-15s|%-10s|%s%s\n", elem->log_thread_name, cl_log_list_convert_type_id(elem->log_type),
-             elem->log_message, param);
+      const char *param = elem->log_parameter.c_str();
+      printf("%-15s|%-10s|%s%s\n", elem->log_thread_name.c_str(), cl_log_list_convert_type_id(elem->log_type),
+             elem->log_message.c_str(), param);
       cl_log_list_del_log(list_p);
    }
 

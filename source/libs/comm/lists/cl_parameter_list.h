@@ -37,13 +37,15 @@
  * @brief A commlib list of name/value parameters
  */
 
+#include <string>
+
 #include "comm/lists/cl_lists.h"
 
 /** @brief One name/value pair in a parameter list */
 typedef struct cl_parameter_list_elem_t {
-   char *parameter;                ///< The name, owned by the list
-   char *value;                    ///< The value, owned by the list
-   cl_raw_list_elem_t *raw_elem;   ///< Back pointer into the raw list
+   std::string parameter;                  ///< The name
+   std::string value;                      ///< The value
+   cl_raw_list_elem_t *raw_elem{nullptr};  ///< Back pointer into the raw list
 } cl_parameter_list_elem_t;
 
 
