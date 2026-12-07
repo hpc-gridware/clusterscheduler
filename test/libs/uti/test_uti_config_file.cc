@@ -19,10 +19,15 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief Module test of replace_params(), the `$variable` expansion of the shepherd's methods (CS-3282)
+ * @brief Module test of replace_params(), the `$variable` expansion of the shepherd's methods (CS-3282),
+ *        and of read_config() (CS-347)
  */
 
+#include <cstdio>
+#include <cstring>
 #include <string>
+
+#include <unistd.h>
 
 #include "uti/config_file.h"
 
@@ -148,6 +153,58 @@ test_validate() {
 }
 
 /**
+ * @brief read_config() reads lines of any length, skips empty lines and leading whitespace
+ */
+static void
+test_read_config() {
+   delete_config();
+   config_errfunc = count_error;
+   reported_errors = 0;
+
+   char path[] = "/tmp/test_uti_config_file_XXXXXX";
+   const int fd = mkstemp(path);
+   const std::string long_value(150000, 'x');
+   const std::string content = "first=1\n"
+                               "\n"
+                               "\tindented=tab\n"
+                               "bare\n"
+                               "empty=\n"
+                               "long=" + long_value + "\n"
+                               "  = =\n"
+                               "last=2";
+   const bool written = fd >= 0 && write(fd, content.data(), content.size()) ==
+                                   static_cast<ssize_t>(content.size());
+   if (fd >= 0) {
+      close(fd);
+   }
+   CHECK(40, "the configuration file is written", written);
+
+   CHECK(41, "read_config() returns 0", read_config(path) == 0);
+   const char *value = get_conf_val("first");
+   CHECK(42, "the first line is read", value != nullptr && strcmp(value, "1") == 0);
+   value = get_conf_val("last");
+   CHECK(43, "an empty line does not end the file, the last line without newline is read",
+         value != nullptr && strcmp(value, "2") == 0);
+   value = get_conf_val("indented");
+   CHECK(44, "a tab-indented line gives its name without the tab", value != nullptr && strcmp(value, "tab") == 0);
+   CHECK(45, "a name without value is an entry with nullptr value",
+         get_conf_val("bare") == nullptr && get_conf_val("empty") == nullptr && reported_errors == 0);
+   value = get_conf_val("long");
+   CHECK(46, "a line of more than 100000 characters is read in full",
+         value != nullptr && value == long_value);
+   // the former 100000 byte buffer ended the first part after 99999 characters, the rest including its newline
+   // became the name of a second entry
+   const std::string split_rest =
+      std::string(content.find("\n  =") - content.find("long=") - (100000 - 1), 'x') + "\n";
+   CHECK(47, "the long line is not split into a second entry", search_conf_val(split_rest.c_str()) == nullptr);
+
+   unlink(path);
+   delete_config();
+   CHECK(48, "a missing file gives 1", read_config(path) == 1);
+   config_errfunc = nullptr;
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -177,5 +234,11 @@ int main(int argc, char *argv[]) {
        {"validate allowed names with an empty configuration", "validate a name that is not allowed"},
        "allowed names pass, others fail and are reported",
        {}, {30, 31}, test_validate},
+      {"CONFIG-05", "read_config() reads lines of any length (CS-347)",
+       "lines have no length limit, empty lines and leading whitespace are skipped",
+       {"write a file with an empty line in the middle, a tab-indented line, names without value, "
+        "a line of 150005 characters and a last line without newline", "read it", "read a missing file"},
+       "every entry is there with its value, the long line is one entry, a missing file gives 1",
+       {}, {40, 41, 42, 43, 44, 45, 46, 47, 48}, test_read_config},
    });
 }

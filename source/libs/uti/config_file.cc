@@ -54,6 +54,7 @@
 
 #include "uti/config_file.h"
 #include "uti/ocs_Tokenizer.h"
+#include "uti/sge_io.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
@@ -229,9 +230,13 @@ void (*config_errfunc)(const char *) = nullptr;
 /**
  * @brief Read a configuration file into the global list
  *
- * Discards the current list first, so this replaces rather than merges. Each
- * line is split into a name and a value at the first space or `=`; a line with
- * no separator becomes an entry with a nullptr value.
+ * Discards the current list first, so this replaces rather than merges. Lines
+ * can have any length, they are read with ocs_read_line(): empty lines are
+ * skipped and so is the leading whitespace of a line, tabs included. Each line
+ * is split into a name and a value at the first space or `=`, the separators in
+ * front of the name are skipped; a line with no separator becomes an entry with
+ * a nullptr value, and so does a name followed by one separator only. A line
+ * made of blanks and `=` only is skipped.
  *
  * @param fname the file to read
  * @return 0 on success, 1 if the file could not be opened or closed (`errno`
@@ -240,26 +245,25 @@ void (*config_errfunc)(const char *) = nullptr;
  * @note MT-NOTE: read_config() is not MT safe
  */
 int read_config(const char *fname) {
-   FILE *fp;
-   char buf[100000];
-   // name and value as C strings for add_config_entry(), which copies them
-   std::string name;
-
    delete_config();
 
-   fp = fopen(fname, "r");
-   if (!fp) {
+   FILE *fp = fopen(fname, "r");
+   if (fp == nullptr) {
       return 1;
    }
 
-   while (fgets(buf, sizeof(buf), fp)) {
-      ocs::uti::Tokenizer tok{buf, " ="};
+   std::string line;
+   // the name as a C string for add_config_entry(), which copies it
+   std::string name;
+   while (ocs_read_line(fp, line)) {
+      // c_str(): a NUL byte in the file ends the line, as it did with fgets()
+      ocs::uti::Tokenizer tok{line.c_str(), " ="};
       const auto name_token = tok.next();
       if (!name_token) {
-         break;
+         continue;
       }
       name.assign(*name_token);
-      const std::optional<std::string> value = tok.next_string("\n");
+      const std::optional<std::string> value = tok.next_string("");
 
       add_config_entry(name.c_str(), value ? value->c_str() : nullptr);
    }
