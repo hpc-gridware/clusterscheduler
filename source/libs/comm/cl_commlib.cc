@@ -1322,17 +1322,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    CL_LOG_STR(CL_LOG_INFO, "local host name is", local_hostname);
 
 
+   // sge_malloc() terminates the process on out of memory (CS-3105), here and below
    new_handle = (cl_com_handle_t *) sge_malloc(sizeof(cl_com_handle_t));
-   if (new_handle == nullptr) {
-      sge_free(&local_hostname);
-      CL_LOG(CL_LOG_ERROR, "malloc() error");
-      cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_MALLOC, nullptr);
-      handle_list_lock.unlock();
-      if (commlib_error) {
-         *commlib_error = CL_RETVAL_MALLOC;
-      }
-      return nullptr;
-   }
 
    /* setup the file descriptor list */
    new_handle->file_descriptor_list = nullptr;
@@ -1531,17 +1522,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
 
    new_handle->statistic = (cl_com_handle_statistic_t *) sge_malloc(sizeof(cl_com_handle_statistic_t));
-   if (new_handle->statistic == nullptr) {
-      cl_com_free_ssl_contexts(new_handle);
-      sge_free(&new_handle);
-      sge_free(&local_hostname);
-      handle_list_lock.unlock();
-      if (commlib_error) {
-         *commlib_error = CL_RETVAL_MALLOC;
-      }
-      cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_MALLOC, nullptr);
-      return nullptr;
-   }
    memset(new_handle->statistic, 0, sizeof(cl_com_handle_statistic_t));
 
    /* init time structures with current system time */
@@ -1552,33 +1532,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    gettimeofday(&(new_handle->last_trigger_work_time), nullptr);
 
    new_handle->messages_ready_mutex = (pthread_mutex_t *) sge_malloc(sizeof(pthread_mutex_t));
-   if (new_handle->messages_ready_mutex == nullptr) {
-      cl_com_free_handle_statistic(&(new_handle->statistic));
-      cl_com_free_ssl_contexts(new_handle);
-      sge_free(&new_handle);
-      sge_free(&local_hostname);
-      handle_list_lock.unlock();
-      if (commlib_error) {
-         *commlib_error = CL_RETVAL_MALLOC;
-      }
-      cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_MALLOC, nullptr);
-      return nullptr;
-   }
-
    new_handle->connection_list_mutex = (pthread_mutex_t *) sge_malloc(sizeof(pthread_mutex_t));
-   if (new_handle->connection_list_mutex == nullptr) {
-      sge_free(&(new_handle->messages_ready_mutex));
-      cl_com_free_handle_statistic(&(new_handle->statistic));
-      cl_com_free_ssl_contexts(new_handle);
-      sge_free(&new_handle);
-      sge_free(&local_hostname);
-      handle_list_lock.unlock();
-      if (commlib_error) {
-         *commlib_error = CL_RETVAL_MALLOC;
-      }
-      cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_MALLOC, nullptr);
-      return nullptr;
-   }
 
 
    if (pthread_mutex_init(new_handle->messages_ready_mutex, nullptr) != 0) {
@@ -1897,34 +1851,21 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
          {
             sigset_t old_sigmask;
-            cl_com_thread_data_t *thread_data = nullptr;
-            thread_data = (cl_com_thread_data_t *) sge_malloc(sizeof(cl_com_thread_data_t));
-            if (thread_data == nullptr) {
-               return_value = CL_RETVAL_MALLOC;
-            } else {
-               cl_com_poll_t *poll_handle = (cl_com_poll_t *) sge_malloc(sizeof(cl_com_poll_t));
-               if (poll_handle == nullptr) {
-                  return_value = CL_RETVAL_MALLOC;
-                  sge_free(&thread_data);
-                  thread_data = nullptr;
-               } else {
-                  memset(poll_handle, 0, sizeof(cl_com_poll_t));
-                  thread_data->poll_handle = poll_handle;
-               }
-               thread_data->handle = new_handle;
-            }
+            // out of memory terminates the process (CS-3105)
+            auto *thread_data = (cl_com_thread_data_t *) sge_malloc(sizeof(cl_com_thread_data_t));
+            auto *poll_handle = (cl_com_poll_t *) sge_malloc(sizeof(cl_com_poll_t));
+            memset(poll_handle, 0, sizeof(cl_com_poll_t));
+            thread_data->poll_handle = poll_handle;
+            thread_data->handle = new_handle;
 
-            if (return_value == CL_RETVAL_OK) {
-               sge_thread_block_all_signals(&old_sigmask);
-
-               return_value = cl_thread_list_create_thread(cl_com_thread_list,
-                                                           &(new_handle->read_thread),
-                                                           cl_com_log_list,
-                                                           help_buffer, 3, cl_com_handle_read_thread,
-                                                           cl_thread_read_write_thread_cleanup_function,
-                                                           (void *) thread_data, CL_TT_COMMLIB);
-               pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
-            }
+            sge_thread_block_all_signals(&old_sigmask);
+            return_value = cl_thread_list_create_thread(cl_com_thread_list,
+                                                        &(new_handle->read_thread),
+                                                        cl_com_log_list,
+                                                        help_buffer, 3, cl_com_handle_read_thread,
+                                                        cl_thread_read_write_thread_cleanup_function,
+                                                        (void *) thread_data, CL_TT_COMMLIB);
+            pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
          }
 
          if (return_value != CL_RETVAL_OK) {
@@ -1938,34 +1879,21 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
          {
             sigset_t old_sigmask;
-            cl_com_thread_data_t *thread_data = nullptr;
-            thread_data = (cl_com_thread_data_t *) sge_malloc(sizeof(cl_com_thread_data_t));
-            if (thread_data == nullptr) {
-               return_value = CL_RETVAL_MALLOC;
-            } else {
-               cl_com_poll_t *poll_handle = (cl_com_poll_t *) sge_malloc(sizeof(cl_com_poll_t));
-               if (poll_handle == nullptr) {
-                  return_value = CL_RETVAL_MALLOC;
-                  sge_free(&thread_data);
-                  thread_data = nullptr;
-               } else {
-                  memset(poll_handle, 0, sizeof(cl_com_poll_t));
-                  thread_data->poll_handle = poll_handle;
-               }
-               thread_data->handle = new_handle;
-            }
+            // out of memory terminates the process (CS-3105)
+            auto *thread_data = (cl_com_thread_data_t *) sge_malloc(sizeof(cl_com_thread_data_t));
+            auto *poll_handle = (cl_com_poll_t *) sge_malloc(sizeof(cl_com_poll_t));
+            memset(poll_handle, 0, sizeof(cl_com_poll_t));
+            thread_data->poll_handle = poll_handle;
+            thread_data->handle = new_handle;
 
-            if (return_value == CL_RETVAL_OK) {
-               sge_thread_block_all_signals(&old_sigmask);
-
-               return_value = cl_thread_list_create_thread(cl_com_thread_list,
-                                                           &(new_handle->write_thread),
-                                                           cl_com_log_list,
-                                                           help_buffer, 2, cl_com_handle_write_thread,
-                                                           cl_thread_read_write_thread_cleanup_function,
-                                                           (void *) thread_data, CL_TT_COMMLIB);
-               pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
-            }
+            sge_thread_block_all_signals(&old_sigmask);
+            return_value = cl_thread_list_create_thread(cl_com_thread_list,
+                                                        &(new_handle->write_thread),
+                                                        cl_com_log_list,
+                                                        help_buffer, 2, cl_com_handle_write_thread,
+                                                        cl_thread_read_write_thread_cleanup_function,
+                                                        (void *) thread_data, CL_TT_COMMLIB);
+            pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
          }
 
          if (return_value != CL_RETVAL_OK) {
@@ -3117,10 +3045,7 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, int **fdArrayBack, unsigned l
 
    fd_count += cl_raw_list_get_elem_count(handle->connection_list);
    if (fd_count > 0) {
-      fd_array = (int *) sge_malloc(sizeof(int) * fd_count);
-      if (fd_array == nullptr) {
-         return CL_RETVAL_MALLOC;
-      }
+      fd_array = (int *) sge_malloc(sizeof(int) * fd_count);   // terminates on out of memory (CS-3105)
    }
 
    if (handle_fd != -1) {
@@ -3719,7 +3644,9 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
  * messages (SIM, SIRM, AM, CCM, CCRM) are handled after the guards released their locks.
  *
  * @param connection the connection to read from
- * @return CL_RETVAL_OK, CL_RETVAL_UNCOMPLETE_READ if the message is not complete yet, else a `CL_RETVAL_*` code
+ * @return CL_RETVAL_OK, CL_RETVAL_UNCOMPLETE_READ if the message is not complete yet, CL_RETVAL_MALLOC if the
+ *         payload is empty or its memory cannot be had (the caller closes the connection), else a `CL_RETVAL_*`
+ *         code
  */
 static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
    cl_com_message_t *message = nullptr;
@@ -3885,12 +3812,13 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
          /* set last transfer time of connection */
          memcpy(&connection->last_transfer_time, &message->message_receive_time, sizeof(struct timeval));
 
-         // a zero length read is refused as before, when sge_malloc(0) returned nullptr
-         if (size == 0) {
+         // a zero length read is refused as before, when sge_malloc(0) returned nullptr; out of memory closes
+         // the connection like every receive payload (CS-3262)
+         if (size == 0 || ocs_cl_com_resize_peer_sized(message->payload, size) != CL_RETVAL_OK) {
             cl_com_free_message(&message);
             return CL_RETVAL_MALLOC;
          }
-         message->payload = ocs::ByteBuffer::copy_of(connection->data_read_buffer, size);
+         memcpy(message->payload.data(), connection->data_read_buffer, size);
          return_value = cl_message_list_append_receive(connection, message, 1);
          if (return_value != CL_RETVAL_OK) {
             // not queued: the message is still ours (it leaked before CS-3262)
@@ -4083,8 +4011,12 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
          message->message_tag = mih_message->tag;
          message->message_response_id = mih_message->rid;
          cl_com_free_mih_message(&mih_message);
-         // a zero length payload is refused as before, when sge_malloc(0) returned nullptr; no sender makes one
-         if (message->message_length == 0) {
+         // A zero length payload is refused as before, when sge_malloc(0) returned nullptr; no sender makes one.
+         // The size is the one the peer announced (up to CL_DEFINE_MAX_MESSAGE_LENGTH): out of memory closes this
+         // connection instead of ending the daemon (CS-3262). The message stays in the received list in state
+         // CL_MS_RCV_MIH with an empty payload and is freed when the connection is closed.
+         if (message->message_length == 0 ||
+             ocs_cl_com_resize_peer_sized(message->payload, message->message_length) != CL_RETVAL_OK) {
             received_list_lock.unlock();
             if (connection->handler != nullptr) {
                received_queue_lock.unlock();
@@ -4092,8 +4024,6 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
             }
             return CL_RETVAL_MALLOC;
          }
-         // the size the peer announced; out of memory terminates the process as sge_malloc() did
-         message->payload.resize(message->message_length);
          message->message_state = CL_MS_RCV;
       }
 
@@ -4880,10 +4810,8 @@ int cl_com_get_actual_statistic_data(cl_com_handle_t *handle, cl_com_handle_stat
       return CL_RETVAL_PARAMS;
    }
 
+   // terminates on out of memory (CS-3105)
    *statistics = (cl_com_handle_statistic_t *) sge_malloc(sizeof(cl_com_handle_statistic_t));
-   if (*statistics == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
 
    cl::RawListLock connection_list_lock(handle->connection_list);
    if (!connection_list_lock.ok()) {
@@ -5013,10 +4941,7 @@ int cl_com_external_fd_register(cl_com_handle_t *handle,
    }
    fd_list_setup_lock.unlock();
 
-   new_fd = (cl_com_fd_data_t *) sge_malloc(sizeof(cl_com_fd_data_t));
-   if (new_fd == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
+   new_fd = (cl_com_fd_data_t *) sge_malloc(sizeof(cl_com_fd_data_t));   // terminates on out of memory (CS-3105)
 
    new_fd->fd = fd;
    new_fd->callback = callback;
@@ -5152,32 +5077,28 @@ int cl_com_application_debug(cl_com_handle_t *handle, const char *message) {
    dm_buffer_len += strlen(CL_DEBUG_DMT_APP_MESSAGE_FORMAT_STRING);
    dm_buffer_len += 1;
 
-   dm_buffer = sge_malloc(sizeof(char) * dm_buffer_len);
-   if (dm_buffer == nullptr) {
-      return CL_RETVAL_MALLOC;
-   } else {
-      unsigned long i;
-      int found_last = 0;
-      snprintf(dm_buffer, dm_buffer_len, CL_DEBUG_DMT_APP_MESSAGE_FORMAT_STRING,
-               (unsigned long) debug_message_tag,
-               time_now,
-               message);
+   dm_buffer = sge_malloc(sizeof(char) * dm_buffer_len);   // terminates on out of memory (CS-3105)
+   unsigned long i;
+   int found_last = 0;
+   snprintf(dm_buffer, dm_buffer_len, CL_DEBUG_DMT_APP_MESSAGE_FORMAT_STRING,
+            (unsigned long) debug_message_tag,
+            time_now,
+            message);
 
-      /*
-       * remove all "\n" execpt the last one, because any additional "\n" in application message
-       * would break qping message format parsing.
-       */
-      for (i = dm_buffer_len - 1; i > 0; i--) {
-         if (dm_buffer[i] == '\n') {
-            if (found_last == 1) {
-               dm_buffer[i] = ' ';
-            }
-            found_last = 1;
+   /*
+    * remove all "\n" execpt the last one, because any additional "\n" in application message
+    * would break qping message format parsing.
+    */
+   for (i = dm_buffer_len - 1; i > 0; i--) {
+      if (dm_buffer[i] == '\n') {
+         if (found_last == 1) {
+            dm_buffer[i] = ' ';
          }
+         found_last = 1;
       }
-      ret_val = cl_string_list_append_string(handle->debug_client_setup->dc_debug_list, dm_buffer, 1);
-      sge_free(&dm_buffer);
    }
+   ret_val = cl_string_list_append_string(handle->debug_client_setup->dc_debug_list, dm_buffer, 1);
+   sge_free(&dm_buffer);
 
    return ret_val;
 }

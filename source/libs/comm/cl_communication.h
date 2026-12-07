@@ -195,6 +195,10 @@ bool cl_com_get_ignore_timeouts_flag();
 
 
 /* message functions */
+/// Resize a buffer to a size a peer announced; out of memory gives #CL_RETVAL_MALLOC instead of terminating
+[[nodiscard]] int
+ocs_cl_com_resize_peer_sized(ocs::ByteBuffer &buffer, std::size_t size);
+
 int
 cl_com_setup_message(cl_com_message_t **message, cl_com_connection_t *connection, ocs::ByteBuffer &&payload,
                      cl_xml_ack_type_t ack_type, unsigned long response_id,

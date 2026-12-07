@@ -39,8 +39,8 @@
  * the transition adopt() and release() exchange blocks with code that still frees them with sge_free().
  *
  * Out of memory throws `std::bad_alloc` and leaves the buffer as it was. Unlike ocs::uti::c_alloc() nothing aborts
- * here: the caller decides, e.g. the pack code reports PACK_ENOMEM. commlib does not catch it yet, so a payload that
- * cannot be had terminates the process as sge_malloc() did; refusing such a message is a later step of CS-3262.
+ * here: the caller decides, e.g. the pack code reports PACK_ENOMEM; commlib turns it into CL_RETVAL_MALLOC for the
+ * sizes a peer chose and closes that connection (ocs_cl_com_resize_peer_sized()).
  */
 
 #include <cstddef>

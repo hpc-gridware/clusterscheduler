@@ -27,6 +27,11 @@
  * empty buffer is refused, and invalid arguments are refused before the payload is taken over - the caller's buffer
  * still holds its bytes then. The GDI relies on that to give an unsent pack buffer its bytes back.
  *
+ * Step 4 of CS-3262: an allocation of a size the peer chose (a received payload, the copy of a connect message for
+ * the debug clients) that fails is reported as CL_RETVAL_MALLOC and closes that one connection; the receiving
+ * handle goes on working. Debug builds force the failure through the fault point `comm_peer_sized_alloc`; in other
+ * builds those scenarios are skipped.
+ *
  * Both handles live in this process without threads (CL_NO_THREAD); the test drives them with
  * cl_commlib_trigger(). The server listens on a free port, so the test runs next to a cluster.
  */
@@ -44,6 +49,7 @@
 #include "comm/cl_communication.h"
 #include "comm/lists/cl_log_list.h"
 #include "uti/ocs_ByteBuffer.h"
+#include "uti/ocs_FaultPoint.h"
 
 #include "ocs_module_test.h"
 
@@ -53,8 +59,17 @@ namespace {
    constexpr int RECEIVE_SECONDS = 20;          ///< how long a message may take to arrive
    constexpr std::size_t MiB = 1024 * 1024;     ///< one mebibyte
 
-   cl_com_handle_t *server = nullptr; ///< the receiving handle, listening on a free port
-   cl_com_handle_t *client = nullptr; ///< the sending handle
+   [[maybe_unused]] constexpr unsigned long CLIENT2_ID = 2; ///< component id of the second client handle
+   [[maybe_unused]] constexpr int CLOSE_SECONDS = 10;       ///< how long closing a failed connection may take
+
+   /// what the commlib logs when it cannot allocate a size the peer announced
+   constexpr const char *PEER_ALLOC_LOG = "cannot allocate the size announced by the peer";
+
+   cl_com_handle_t *server = nullptr;  ///< the receiving handle, listening on a free port
+   cl_com_handle_t *client = nullptr;  ///< the sending handle
+   cl_com_handle_t *client2 = nullptr; ///< a second sending handle, for a connect that fails; nullptr until needed
+   int peer_alloc_failures = 0;        ///< how often the commlib logged PEER_ALLOC_LOG
+   int malloc_errors = 0;              ///< how often the commlib reported CL_RETVAL_MALLOC to the application
 
    /**
     * @brief Drop the commlib log, printing errors
@@ -66,6 +81,9 @@ namespace {
       cl_raw_list_lock(list_p);
       cl_log_list_elem_t *elem;
       while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
+         if (elem->log_message != nullptr && strstr(elem->log_message, PEER_ALLOC_LOG) != nullptr) {
+            ++peer_alloc_failures;
+         }
          if (elem->log_type == CL_LOG_ERROR && elem->log_message != nullptr) {
             printf("   commlib error: %s %s\n", elem->log_message,
                    elem->log_parameter != nullptr ? elem->log_parameter : "");
@@ -74,6 +92,42 @@ namespace {
       }
       cl_raw_list_unlock(list_p);
       return CL_RETVAL_OK;
+   }
+
+   /**
+    * @brief Count the CL_RETVAL_MALLOC errors the commlib hands to the application
+    * @param commlib_error the error
+    * @return nothing
+    */
+   void
+   ocs_test_error(const cl_application_error_list_elem_t *commlib_error) {
+      if (commlib_error != nullptr && commlib_error->cl_error == CL_RETVAL_MALLOC) {
+         ++malloc_errors;
+      }
+   }
+
+   /**
+    * @brief Move every handle of the test once
+    * @return nothing
+    */
+   void
+   ocs_test_trigger_all() {
+      cl_commlib_trigger(client, 0);
+      if (client2 != nullptr) {
+         cl_commlib_trigger(client2, 0);
+      }
+      cl_commlib_trigger(server, 0);
+      cl_log_list_flush();
+   }
+
+   /**
+    * @brief The number of connections of a handle
+    * @param handle the handle
+    * @return the number of elements of its connection list
+    */
+   [[maybe_unused]] unsigned long
+   ocs_test_connections(cl_com_handle_t *handle) {
+      return cl_raw_list_get_elem_count(handle->connection_list);
    }
 
    /**
@@ -124,14 +178,25 @@ namespace {
    }
 
    /**
+    * @brief Send a payload from a client handle to the server
+    * @param from the sending handle
+    * @param payload the payload; taken over (empty afterwards) once the arguments have been checked
+    * @return what cl_commlib_send_message() returns
+    */
+   int
+   ocs_test_send_from(cl_com_handle_t *from, ocs::ByteBuffer &&payload) {
+      return cl_commlib_send_message(from, server->local->comp_host, "server", SERVER_ID, CL_MIH_MAT_NAK,
+                                     std::move(payload), nullptr, 0, TEST_TAG, false);
+   }
+
+   /**
     * @brief Send a payload from the client to the server
     * @param payload the payload; taken over (empty afterwards) once the arguments have been checked
     * @return what cl_commlib_send_message() returns
     */
    int
    ocs_test_send(ocs::ByteBuffer &&payload) {
-      return cl_commlib_send_message(client, server->local->comp_host, "server", SERVER_ID, CL_MIH_MAT_NAK,
-                                     std::move(payload), nullptr, 0, TEST_TAG, false);
+      return ocs_test_send_from(client, std::move(payload));
    }
 
    /**
@@ -143,8 +208,7 @@ namespace {
       struct timeval start{};
       gettimeofday(&start, nullptr);
       while (true) {
-         cl_commlib_trigger(client, 0);
-         cl_commlib_trigger(server, 0);
+         ocs_test_trigger_all();
          cl_com_message_t *message = nullptr;
          cl_com_endpoint_t *sender = nullptr;
          const int ret = cl_commlib_receive_message(server, nullptr, nullptr, 0, false, 0, &message, &sender);
@@ -180,12 +244,13 @@ namespace {
     * @brief Send one payload of a size by moving it and check what arrives
     * @param size the length
     * @param seed what makes the payload differ
+    * @param from the sending handle
     * @return true if commlib took the payload over (the caller's buffer is empty) and it arrived exactly
     */
    bool
-   ocs_test_round_trip(const std::size_t size, const unsigned seed) {
+   ocs_test_round_trip(const std::size_t size, const unsigned seed, cl_com_handle_t *from = client) {
       auto data = ocs_test_payload(size, seed);
-      const int ret = ocs_test_send(std::move(data));
+      const int ret = ocs_test_send_from(from, std::move(data));
       const bool taken = data.empty() && data.data() == nullptr; // NOLINT(bugprone-use-after-move)
       cl_com_message_t *message = ret == CL_RETVAL_OK ? ocs_test_receive() : nullptr;
       const bool arrived = ocs_test_payload_is(message, size, seed);
@@ -280,6 +345,124 @@ test_ownership() {
          no_host != CL_RETVAL_OK && unsent.empty() && unsent.data() == nullptr); // NOLINT(bugprone-use-after-move)
 }
 
+#if defined(ENABLE_DEBUG_CHECKS)
+/**
+ * @brief Trigger the handles until a forced peer-sized allocation failure has closed its connection
+ *
+ * Done means: the commlib logged the failed allocation, the server is down to @p server_connections connections
+ * and the sender has no connection left (it noticed the close and will open a new one for its next send). No
+ * message may arrive at the server meanwhile.
+ *
+ * @param sender the handle whose connection fails
+ * @param failures_before peer_alloc_failures before the failure was armed
+ * @param server_connections the number of server connections expected once the failed one is gone
+ * @param received set true if a message arrived at the server
+ * @return true if all of that happened within CLOSE_SECONDS
+ */
+static bool
+ocs_test_wait_for_failed_connection(cl_com_handle_t *sender, const int failures_before,
+                                    const unsigned long server_connections, bool &received) {
+   struct timeval start{};
+   gettimeofday(&start, nullptr);
+   while (true) {
+      ocs_test_trigger_all();
+      cl_com_message_t *message = nullptr;
+      cl_com_endpoint_t *sender_endpoint = nullptr;
+      cl_commlib_receive_message(server, nullptr, nullptr, 0, false, 0, &message, &sender_endpoint);
+      cl_com_free_endpoint(&sender_endpoint);
+      if (message != nullptr) {
+         received = true;
+         cl_com_free_message(&message);
+      }
+      if (peer_alloc_failures > failures_before && ocs_test_connections(server) == server_connections &&
+          ocs_test_connections(sender) == 0) {
+         return true;
+      }
+      struct timeval now{};
+      gettimeofday(&now, nullptr);
+      if (now.tv_sec - start.tv_sec > CLOSE_SECONDS) {
+         printf("   failures %d -> %d, server connections %lu (want %lu), sender connections %lu\n", failures_before,
+                peer_alloc_failures, ocs_test_connections(server), server_connections, ocs_test_connections(sender));
+         return false;
+      }
+   }
+}
+#endif
+
+/**
+ * @brief A received payload whose memory cannot be had closes the connection with CL_RETVAL_MALLOC; the server
+ *        handle goes on working
+ * @return nothing; CHECK records the results
+ */
+static void
+test_peer_sized_payload() {
+#if !defined(ENABLE_DEBUG_CHECKS)
+   ocs::module_test::unsupported("debug only: the fault point comm_peer_sized_alloc exists in debug builds only");
+#else
+   // a connection that the failure can close
+   CHECK(30, "a round trip before the failure works", ocs_test_round_trip(100, 30));
+   const unsigned long connections = ocs_test_connections(server);
+   const int failures_before = peer_alloc_failures;
+   const int malloc_errors_before = malloc_errors;
+
+   ocs::uti::fault_point_arm("comm_peer_sized_alloc");
+   const int sent = ocs_test_send(ocs_test_payload(1000, 31));
+   bool received = false;
+   const bool closed = sent == CL_RETVAL_OK &&
+                       ocs_test_wait_for_failed_connection(client, failures_before, connections - 1, received);
+   ocs::uti::fault_point_arm("");
+   // the error reaches the application with the next callback round
+   ocs_test_trigger_all();
+
+   CHECK(31, "the failed payload allocation closes the connection and is reported as CL_RETVAL_MALLOC",
+         closed && malloc_errors > malloc_errors_before);
+   CHECK(32, "the message whose payload could not be allocated does not arrive", !received);
+   CHECK(33, "after the failure the server receives again over a new connection", ocs_test_round_trip(1000, 33));
+#endif
+}
+
+/**
+ * @brief A connect message whose copy for the debug clients cannot be allocated closes that connection; the server
+ *        handle goes on working
+ * @return nothing; CHECK records the results
+ */
+static void
+test_peer_sized_connect() {
+#if !defined(ENABLE_DEBUG_CHECKS)
+   ocs::module_test::unsupported("debug only: the fault point comm_peer_sized_alloc exists in debug builds only");
+#else
+   int error = CL_RETVAL_OK;
+   int port = 0;
+   cl_com_get_service_port(server, &port);
+   client2 = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, port, CL_TCP_DEFAULT, "client2",
+                                  CLIENT2_ID, 0, 10000);
+   CHECK(40, "a second client handle is created", client2 != nullptr);
+   if (client2 == nullptr) {
+      printf("   no second client handle: %s\n", cl_get_error_text(error));
+      return;
+   }
+   client2->close_connection_timeout = 1;
+
+   const unsigned long connections = ocs_test_connections(server);
+   const int failures_before = peer_alloc_failures;
+   // the connect message is copied only while debug clients get the message traffic
+   server->debug_client_setup->dc_mode = CL_DEBUG_CLIENT_MSG;
+   ocs::uti::fault_point_arm("comm_peer_sized_alloc");
+   const int sent = ocs_test_send_from(client2, ocs_test_payload(100, 41));
+   bool received = false;
+   const bool closed = sent == CL_RETVAL_OK &&
+                       ocs_test_wait_for_failed_connection(client2, failures_before, connections, received);
+   ocs::uti::fault_point_arm("");
+   server->debug_client_setup->dc_mode = CL_DEBUG_CLIENT_OFF;
+
+   CHECK(41, "the failed copy of the connect message closes the new connection, nothing arrives",
+         closed && !received);
+   CHECK(42, "after the failure the second client connects and its payload arrives",
+         ocs_test_round_trip(1000, 42, client2));
+   CHECK(43, "the first client still reaches the server", ocs_test_round_trip(1000, 43));
+#endif
+}
+
 /**
  * @brief Set up a server and a client handle without threads and run the scenarios over them
  * @param argc number of arguments
@@ -293,6 +476,7 @@ int main(int argc, char *argv[]) {
       printf("cl_com_setup_commlib() failed\n");
       return 1;
    }
+   cl_com_set_error_func(ocs_test_error);
    int error = CL_RETVAL_OK;
    server = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, true, 0, CL_TCP_DEFAULT, "server", SERVER_ID,
                                  0, 10000);
@@ -332,6 +516,23 @@ int main(int argc, char *argv[]) {
        "the source is unchanged after the copy and the buffer is not moved from by either refusal; the codes are "
        "HANDLE_NOT_FOUND, UNKNOWN_ENDPOINT and PARAMS; the payload sent to the unknown host is taken over",
        {}, {20, 21, 22, 23, 24}, test_ownership},
+      {"LOOPBACK-04", "peer-sized payload allocation fails softly",
+       "a received payload whose memory cannot be had is refused with CL_RETVAL_MALLOC, its connection is closed, "
+       "and the server handle receives again afterwards (debug builds only)",
+       {"make one round trip", "arm the fault point comm_peer_sized_alloc and send a payload",
+        "trigger until the connection is closed on both sides", "disarm and make a round trip again"},
+       "the failure is logged, CL_RETVAL_MALLOC reaches the error function, the server has one connection less, "
+       "the payload does not arrive, and the next payload arrives over a new connection",
+       {}, {30, 31, 32, 33}, test_peer_sized_payload},
+      {"LOOPBACK-05", "peer-sized connect message copy fails softly",
+       "a connect message whose copy for the debug clients cannot be had closes the new connection; the server "
+       "and the clients go on working (debug builds only)",
+       {"create a second client handle", "switch the server's debug client mode to message traffic",
+        "arm the fault point and send from the second client", "trigger until its connection is closed",
+        "disarm, switch the debug mode off, make a round trip from both clients"},
+       "the failure is logged, no message arrives, the server keeps its other connections, and both clients reach "
+       "the server afterwards",
+       {}, {40, 41, 42, 43}, test_peer_sized_connect},
    });
 
    // Without threads a handle only moves when it is triggered, and closing a connection blocks
@@ -340,6 +541,9 @@ int main(int argc, char *argv[]) {
    client->close_connection_timeout = 1;
    server->close_connection_timeout = 1;
    cl_commlib_shutdown_handle(client, false);
+   if (client2 != nullptr) {
+      cl_commlib_shutdown_handle(client2, false);
+   }
    cl_commlib_shutdown_handle(server, false);
    cl_com_cleanup_commlib();
    return ret;

@@ -36,12 +36,14 @@
  * @brief The protocol layer under the public interface
  */
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cerrno>
 #include <cstring>
 #include <climits>
+#include <new>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -56,6 +58,7 @@
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_FaultPoint.h"
 
 #include "comm/lists/cl_raw_list_lock.h"
 #include "comm/lists/cl_util.h"
@@ -343,32 +346,28 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
    dm_buffer_len += strlen(CL_DEBUG_MESSAGE_FORMAT_STRING);
    dm_buffer_len += 1;
 
-   dm_buffer = sge_malloc(sizeof(char) * dm_buffer_len);
-   if (dm_buffer == nullptr) {
-      ret_val = CL_RETVAL_MALLOC;
-   } else {
-      snprintf(dm_buffer, dm_buffer_len, CL_DEBUG_MESSAGE_FORMAT_STRING,
-               (unsigned long) debug_message_tag,
-               time_now,
-               sender,
-               direction,
-               receiver,
-               cl_com_get_mih_df_string(ms->message_df),
-               cl_com_get_mih_mat_string(ms->message_mat),
-               message_tag,
-               ms->message_id,
-               ms->message_response_id,
-               ms->message_length,
-               message_time,
-               xml_data,
-               info,
-               commlib_time,
-               nr_of_connections);
+   dm_buffer = sge_malloc(sizeof(char) * dm_buffer_len);   // terminates on out of memory (CS-3105)
+   snprintf(dm_buffer, dm_buffer_len, CL_DEBUG_MESSAGE_FORMAT_STRING,
+            (unsigned long) debug_message_tag,
+            time_now,
+            sender,
+            direction,
+            receiver,
+            cl_com_get_mih_df_string(ms->message_df),
+            cl_com_get_mih_mat_string(ms->message_mat),
+            message_tag,
+            ms->message_id,
+            ms->message_response_id,
+            ms->message_length,
+            message_time,
+            xml_data,
+            info,
+            commlib_time,
+            nr_of_connections);
 
-      ret_val = cl_string_list_append_string(handle->debug_client_setup->dc_debug_list, dm_buffer, 1);
+   ret_val = cl_string_list_append_string(handle->debug_client_setup->dc_debug_list, dm_buffer, 1);
 
-      sge_free(&dm_buffer);
-   }
+   sge_free(&dm_buffer);
    if (xml_msg_buffer != nullptr) {
       sge_free(&xml_msg_buffer);
    }
@@ -397,10 +396,8 @@ int cl_com_create_debug_client_setup(cl_debug_client_setup_t **new_setup,
    if (*new_setup != nullptr) {
       return CL_RETVAL_PARAMS;
    }
+   // terminates on out of memory (CS-3105)
    tmp_setup = (cl_debug_client_setup_t *) sge_malloc(sizeof(cl_debug_client_setup_t));
-   if (tmp_setup == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
 
    tmp_setup->dc_debug_list = nullptr;
    if ((return_value = cl_string_list_setup(&(tmp_setup->dc_debug_list), "debug list")) != CL_RETVAL_OK) {
@@ -487,10 +484,7 @@ int cl_com_create_ssl_setup(cl_ssl_setup_t **new_setup,
    }
 
 
-   tmp_setup = (cl_ssl_setup_t *) sge_malloc(sizeof(cl_ssl_setup_t));
-   if (tmp_setup == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
+   tmp_setup = (cl_ssl_setup_t *) sge_malloc(sizeof(cl_ssl_setup_t));   // terminates on out of memory (CS-3105)
 
    memset(tmp_setup, 0, sizeof(cl_ssl_setup_t));
 
@@ -589,6 +583,38 @@ int cl_com_free_ssl_setup(cl_ssl_setup_t **del_setup) {
    return CL_RETVAL_OK;
 }
 
+/** @brief Give a buffer a size that a peer chose, reporting out of memory instead of terminating
+ *
+ * Used where commlib allocates a size a peer announced: the payload of a received message (up to
+ * CL_DEFINE_MAX_MESSAGE_LENGTH) and the copy of a connect message for the debug clients (CS-3262). A broken or
+ * malicious peer must not end the daemon, so the `std::bad_alloc` of the allocation is caught here and becomes
+ * #CL_RETVAL_MALLOC; the caller closes the connection. Every other allocation of commlib terminates the process on
+ * out of memory - also the dump of a received payload for an attached `qping -dump` client
+ * (cl_com_add_debug_message()), whose size follows the payload. The buffer is unchanged on an error.
+ *
+ * Debug builds have a test hook: while the fault point `comm_peer_sized_alloc` is armed, the allocation fails.
+ *
+ * @param buffer the buffer to resize
+ * @param size the size the peer announced, in bytes
+ * @return #CL_RETVAL_OK, or #CL_RETVAL_MALLOC if the memory cannot be had
+ */
+int
+ocs_cl_com_resize_peer_sized(ocs::ByteBuffer &buffer, const std::size_t size) {
+   try {
+#if defined(ENABLE_DEBUG_CHECKS)
+      if (ocs::uti::fault_point_is_armed("comm_peer_sized_alloc")) {
+         throw std::bad_alloc();
+      }
+#endif
+      buffer.resize(size);
+   } catch (const std::bad_alloc &) {
+      CL_LOG_INT(CL_LOG_ERROR, "cannot allocate the size announced by the peer, closing the connection:",
+                 static_cast<int>(std::min<std::size_t>(size, INT_MAX)));
+      return CL_RETVAL_MALLOC;
+   }
+   return CL_RETVAL_OK;
+}
+
 /** @brief Build a message and queue it on a connection
  * @param message receives the message; must point at nullptr
  * @param connection the connection
@@ -676,10 +702,8 @@ int cl_com_create_connection(cl_com_connection_t **connection) {
       return CL_RETVAL_PARAMS;
    }
 
+   // sge_malloc() terminates the process on out of memory (CS-3105), here and below
    *connection = (cl_com_connection_t *) sge_malloc(sizeof(cl_com_connection_t));
-   if (*connection == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
 
    /* init connection struct */
    (*connection)->check_endpoint_flag = false;
@@ -731,14 +755,6 @@ int cl_com_create_connection(cl_com_connection_t **connection) {
    (*connection)->data_write_buffer = (cl_byte_t *) sge_malloc(sizeof(cl_byte_t) * ((*connection)->data_buffer_size));
    (*connection)->read_gmsh_header = (cl_com_GMSH_t *) sge_malloc(sizeof(cl_com_GMSH_t));
    (*connection)->statistic = (cl_com_con_statistic_t *) sge_malloc(sizeof(cl_com_con_statistic_t));
-
-   if ((*connection)->data_read_buffer == nullptr ||
-       (*connection)->data_write_buffer == nullptr ||
-       (*connection)->read_gmsh_header == nullptr ||
-       (*connection)->statistic == nullptr) {
-      cl_com_close_connection(connection);
-      return CL_RETVAL_MALLOC;
-   }
 
    (*connection)->read_gmsh_header->dl = 0;
 
@@ -1740,14 +1756,7 @@ static int cl_com_gethostbyname(const char *hostname_unresolved, cl_com_hostent_
    }
 
    /* get memory for cl_com_hostent_t struct */
-   hostent_p = (cl_com_hostent_t *) sge_malloc(sizeof(cl_com_hostent_t));
-   if (hostent_p == nullptr) {
-      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_MALLOC));
-      if (do_free_host) {
-         sge_free(&hostname);
-      }
-      return CL_RETVAL_MALLOC;          /* could not get memory */
-   }
+   hostent_p = (cl_com_hostent_t *) sge_malloc(sizeof(cl_com_hostent_t));   // terminates on out of memory (CS-3105)
    hostent_p->he = nullptr;
 
    /* use sge_gethostbyname() */
@@ -1793,11 +1802,7 @@ static int cl_com_gethostbyaddr(struct in_addr *addr, cl_com_hostent_t **hostent
    }
 
    /* get memory for cl_com_hostent_t struct */
-   hostent_p = (cl_com_hostent_t *) sge_malloc(sizeof(cl_com_hostent_t));
-   if (hostent_p == nullptr) {
-      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_MALLOC));
-      return CL_RETVAL_MALLOC;          /* could not get memory */
-   }
+   hostent_p = (cl_com_hostent_t *) sge_malloc(sizeof(cl_com_hostent_t));   // terminates on out of memory (CS-3105)
    hostent_p->he = nullptr;
 
    he = sge_gethostbyaddr(addr, system_error_retval);
@@ -1862,9 +1867,6 @@ static int cl_com_dup_host(char **host_dest, const char *source, cl_host_resolve
                /* error copy host without domain name , host is short */
                if (!is_static_buffer) {
                   *host_dest = (char *) sge_malloc(sizeof(char) * (hostlen + 1));
-                  if (*host_dest == nullptr) {
-                     return CL_RETVAL_MALLOC;
-                  }
                }
 
                sge_strlcpy(*host_dest, source, hostlen + 1);
@@ -1876,9 +1878,6 @@ static int cl_com_dup_host(char **host_dest, const char *source, cl_host_resolve
                /* we have a short hostname, add the default domain */
                if (!is_static_buffer) {
                   *host_dest = (char *) sge_malloc(sizeof(char) * (length + 1));
-                  if (*host_dest == nullptr) {
-                     return CL_RETVAL_MALLOC;
-                  }
                }
                for (counter = 0; counter < hostlen; counter++) {
                   (*host_dest)[counter] = source[counter];
@@ -1893,9 +1892,6 @@ static int cl_com_dup_host(char **host_dest, const char *source, cl_host_resolve
             /* we have a long hostname, return original name */
             if (!is_static_buffer) {
                *host_dest = (char *) sge_malloc(sizeof(char) * (hostlen + 1));
-               if (*host_dest == nullptr) {
-                  return CL_RETVAL_MALLOC;
-               }
             }
 
             sge_strlcpy(*host_dest, source, hostlen + 1);
@@ -2601,10 +2597,8 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
       }
       host_list_lock.unlock();
 
+      // terminates on out of memory (CS-3105)
       hostspec = (cl_com_host_spec_t *) sge_malloc(sizeof(cl_com_host_spec_t));
-      if (hostspec == nullptr) {
-         return CL_RETVAL_MALLOC;
-      }
 
       hostspec->in_addr = nullptr;
       hostspec->resolved_name = nullptr;
@@ -2634,10 +2628,6 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
             return CL_RETVAL_MALLOC;
          }
          hostspec->in_addr = (struct in_addr *) sge_malloc(sizeof(struct in_addr));
-         if (hostspec->in_addr == nullptr) {
-            cl_com_free_hostspec(&hostspec);
-            return CL_RETVAL_MALLOC;
-         }
          memcpy(hostspec->in_addr, hostspec->hostent->he->h_addr, sizeof(struct in_addr));
       } else {
          hostspec->resolved_name = nullptr;
@@ -3264,17 +3254,11 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
       CL_LOG(CL_LOG_INFO, "addr NOT found in cache");
       host_list_lock.unlock();
 
+      // terminates on out of memory (CS-3105)
       hostspec = (cl_com_host_spec_t *) sge_malloc(sizeof(cl_com_host_spec_t));
-      if (hostspec == nullptr) {
-         return CL_RETVAL_MALLOC;
-      }
 
       hostspec->unresolved_name = nullptr;
       hostspec->in_addr = (struct in_addr *) sge_malloc(sizeof(struct in_addr));
-      if (hostspec->in_addr == nullptr) {
-         cl_com_free_hostspec(&hostspec);
-         return CL_RETVAL_MALLOC;
-      }
       memcpy(hostspec->in_addr, addr, sizeof(struct in_addr));
 
       /* resolve host with cl_com_gethostbyaddr() */
@@ -3799,7 +3783,9 @@ int cl_com_malloc_poll_array(cl_com_poll_t *poll_handle, unsigned long nr_of_mal
  * @param timeout when to give up
  * @param select_mode what the connection was polled for
  * @return #CL_RETVAL_OK when the connection is connected, #CL_RETVAL_UNCOMPLETE_READ while waiting for client data,
- *         #CL_RETVAL_UNCOMPLETE_WRITE when not all data could be sent, else a `CL_RETVAL_*` code
+ *         #CL_RETVAL_UNCOMPLETE_WRITE when not all data could be sent, #CL_RETVAL_MALLOC if the copy of the connect
+ *         message for the debug clients cannot be allocated (the caller closes the connection), else a `CL_RETVAL_*`
+ *         code
  */
 int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connection_list_elem_t *elem, long timeout,
                                        cl_select_method_t select_mode) {
@@ -3943,9 +3929,15 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
                /* don't add default case for this switch! */
                case CL_DEBUG_CLIENT_ALL:
                case CL_DEBUG_CLIENT_MSG: {
-                  tmp_connect_message_buffer = ocs::ByteBuffer::copy_of(
-                          &(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
-                          connection->read_gmsh_header->dl);
+                  // the peer chose the size: out of memory closes this connection, it does not end the daemon
+                  const std::size_t cm_size = connection->read_gmsh_header->dl;
+                  if (ocs_cl_com_resize_peer_sized(tmp_connect_message_buffer, cm_size) != CL_RETVAL_OK) {
+                     return CL_RETVAL_MALLOC;
+                  }
+                  if (cm_size > 0) {
+                     memcpy(tmp_connect_message_buffer.data(),
+                            &connection->data_read_buffer[connection->data_read_buffer_processed], cm_size);
+                  }
                   break;
                }
                case CL_DEBUG_CLIENT_OFF:
