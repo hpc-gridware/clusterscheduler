@@ -40,6 +40,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
+#include <string>
 #include <sys/time.h>
 #include <sys/resource.h>
 #include <cerrno>
@@ -65,7 +67,7 @@
 #include "comm/cl_fd_list.h"
 #include "comm/cl_communication.h"
 #include "comm/cl_tcp_framework.h"
-#include "comm/lists/cl_parameter_list.h"
+#include "comm/lists/ocs_ParameterList.h"
 #include "comm/lists/cl_raw_list_lock.h"
 #include "comm/lists/cl_util.h"
 
@@ -209,10 +211,10 @@ static cl_raw_list_t *cl_com_application_error_list = nullptr;
 /* cl_com_parameter_list
  * =========================
  *
- * Each entry in this list is a parameter out
-   the qmaster params */
+ * Each entry in this list is a parameter out of the qmaster params. The mutex guards the pointer and the list,
+ * which has no lock of its own; the list exists between cl_com_setup_commlib() and cl_com_cleanup_commlib(). */
 static pthread_mutex_t cl_com_parameter_list_mutex = PTHREAD_MUTEX_INITIALIZER;
-static cl_raw_list_t *cl_com_parameter_list = nullptr;
+static ocs::comm::ParameterList *cl_com_parameter_list = nullptr;
 
 static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle);
 
@@ -349,98 +351,89 @@ int cl_com_set_status_func(cl_app_status_func_t status_func) {
 
 /** @brief Read one commlib parameter
  * @param parameter the name
- * @param value receives the value; the caller frees it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param value receives a copy of the value, a C heap block the caller frees with sge_free(); must point at a
+ *              nullptr
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_UNKNOWN_PARAMETER for a name that is not set,
+ *         #CL_RETVAL_PARAMS for a bad argument or before cl_com_setup_commlib(), #CL_RETVAL_MALLOC if the copy
+ *         cannot be had
  */
 int cl_com_get_parameter_list_value(const char *parameter, char **value) {
-   cl_parameter_list_elem_t *elem = nullptr;
-   int retval = CL_RETVAL_UNKNOWN_PARAMETER;
-
    if (parameter == nullptr || value == nullptr || *value != nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
    ocs::uti::ScopedMutex parameter_list_mutex_lock("cl_com_parameter_list_mutex", &cl_com_parameter_list_mutex);
-   cl::RawListLock parameter_list_lock(cl_com_parameter_list);
-   if (!parameter_list_lock.ok()) {
-      return parameter_list_lock.error();
+   if (cl_com_parameter_list == nullptr) {
+      return CL_RETVAL_PARAMS;
    }
-   elem = cl_parameter_list_get_first_elem(cl_com_parameter_list);
-   while (elem != nullptr) {
-      if (elem->parameter == parameter) {
-         /* found matching element, handed out as a C heap copy the caller frees */
-         *value = strdup(elem->value.c_str());
-         if (*value == nullptr) {
-            retval = CL_RETVAL_MALLOC;
-         } else {
-            retval = CL_RETVAL_OK;
-         }
-         break;
-      }
-      elem = cl_parameter_list_get_next_elem(elem);
+   const std::optional<std::string> found = cl_com_parameter_list->get(parameter);
+   if (!found) {
+      return CL_RETVAL_UNKNOWN_PARAMETER;
    }
-   return retval;
+   // handed out as a C heap copy the caller frees
+   *value = strdup(found->c_str());
+   return *value == nullptr ? CL_RETVAL_MALLOC : CL_RETVAL_OK;
 }
 
 /** @brief All parameters as one `name=value:name=value` string
- * @param param_string receives the string; the caller frees it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param param_string receives the string in the order the names were first set, the empty string if no
+ *                     parameter is set; a C heap block the caller frees with sge_free(); must point at a nullptr
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for a bad argument or before cl_com_setup_commlib(),
+ *         #CL_RETVAL_MALLOC if the string cannot be had
  */
 int cl_com_get_parameter_list_string(char **param_string) {
-   int retval = CL_RETVAL_UNKNOWN_PARAMETER;
-
-   if (*param_string != nullptr) {
+   if (param_string == nullptr || *param_string != nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
    ocs::uti::ScopedMutex parameter_list_mutex_lock("cl_com_parameter_list_mutex", &cl_com_parameter_list_mutex);
-   retval = cl_parameter_list_get_param_string(cl_com_parameter_list, param_string, 1);
-   return retval;
+   if (cl_com_parameter_list == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   // the caller frees the string with sge_free(), so it is handed out as a C heap copy
+   *param_string = strdup(cl_com_parameter_list->to_string().c_str());
+   return *param_string == nullptr ? CL_RETVAL_MALLOC : CL_RETVAL_OK;
 }
 
-/** @brief Set one commlib parameter
+/** @brief Set one commlib parameter; the value of a name that is set already is replaced
  * @param parameter the name
  * @param value the value
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for a bad argument or before cl_com_setup_commlib()
  */
 int cl_com_set_parameter_list_value(const char *parameter, const char *value) {
-   cl_parameter_list_elem_t *elem = nullptr;
-   int retval = CL_RETVAL_UNKNOWN_PARAMETER;
-
    if (parameter == nullptr || value == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
    ocs::uti::ScopedMutex parameter_list_mutex_lock("cl_com_parameter_list_mutex", &cl_com_parameter_list_mutex);
-
-   cl::RawListLock parameter_list_lock(cl_com_parameter_list);
-   if (!parameter_list_lock.ok()) {
-      return parameter_list_lock.error();
+   if (cl_com_parameter_list == nullptr) {
+      return CL_RETVAL_PARAMS;
    }
-   elem = cl_parameter_list_get_first_elem(cl_com_parameter_list);
-   while (elem != nullptr) {
-      if (elem->parameter == parameter) {
-         /* found matching element */
-         elem->value = value;
-         retval = CL_RETVAL_OK;
-      }
-      elem = cl_parameter_list_get_next_elem(elem);
+   const bool appended = cl_com_parameter_list->set(parameter, value);
+   // logged without the list mutex, so that the application's log flush function does not run under it
+   parameter_list_mutex_lock.unlock();
+   if (appended) {
+      CL_LOG_STR(CL_LOG_INFO, "adding new parameter:", parameter);
+      CL_LOG_STR(CL_LOG_INFO, "value is            :", value);
    }
-   if (retval == CL_RETVAL_UNKNOWN_PARAMETER) {
-      retval = cl_parameter_list_append_parameter(cl_com_parameter_list, parameter, value, 0);
-   }
-   return retval;
+   return CL_RETVAL_OK;
 }
 
 /** @brief Forget one commlib parameter
  * @param parameter the name
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_UNKNOWN_PARAMETER for a name that is not set,
+ *         #CL_RETVAL_PARAMS for a bad argument or before cl_com_setup_commlib()
  */
 int cl_com_remove_parameter_list_value(const char *parameter) {
-   int retval = CL_RETVAL_OK;
+   if (parameter == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+
    ocs::uti::ScopedMutex parameter_list_mutex_lock("cl_com_parameter_list_mutex", &cl_com_parameter_list_mutex);
-   retval = cl_parameter_list_remove_parameter(cl_com_parameter_list, parameter, 1);
-   return retval;
+   if (cl_com_parameter_list == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   return cl_com_parameter_list->remove(parameter) ? CL_RETVAL_OK : CL_RETVAL_UNKNOWN_PARAMETER;
 }
 
 /** @brief Apply a whole `name=value,...` parameter string at once
@@ -828,12 +821,7 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
    /* setup global parameter list */
    ocs::uti::ScopedMutex parameter_list_mutex_lock("cl_com_parameter_list_mutex", &cl_com_parameter_list_mutex);
    if (cl_com_parameter_list == nullptr) {
-      ret_val = cl_parameter_list_setup(&cl_com_parameter_list, "global_parameter_list");
-      if (cl_com_parameter_list == nullptr) {
-         parameter_list_mutex_lock.unlock();
-         cl_com_cleanup_commlib();
-         return ret_val;
-      }
+      cl_com_parameter_list = new ocs::comm::ParameterList();
    }
    parameter_list_mutex_lock.unlock();
 
@@ -980,7 +968,8 @@ int cl_com_cleanup_commlib() {
 
    CL_LOG(CL_LOG_INFO, "cleanup parameter list ...");
    ocs::uti::ScopedMutex parameter_list_mutex_lock("cl_com_parameter_list_mutex", &cl_com_parameter_list_mutex);
-   cl_parameter_list_cleanup(&cl_com_parameter_list);
+   delete cl_com_parameter_list;
+   cl_com_parameter_list = nullptr;
    parameter_list_mutex_lock.unlock();
 
    CL_LOG(CL_LOG_INFO, "cleanup application error list ...");

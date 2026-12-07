@@ -25,8 +25,9 @@
  *     fix they freed the entries without the lock and then failed on the mutex;
  *   - cl::RawListLock::unlock_with_result() keeps a successful result and reports an unlock error only
  *     for a region that changed nothing;
- *   - cl_parameter_list_append_parameter() reports an added parameter as added when unlocking the list
- *     fails; before the fix it returned the unlock error for a parameter that was in the list.
+ *   - cl_parameter_list_append_parameter() reported an added parameter as added when unlocking the list
+ *     failed; that scenario (CONTRACT-03) went with the list itself, which is an ocs::comm::ParameterList
+ *     without a lock of its own since CS-3262 step 8c.
  *
  * Locking fails on an error-checking mutex the test thread holds already (EDEADLK); unlocking fails on an
  * error-checking mutex nobody holds (EPERM). The test puts such a mutex in place of the list's own one.
@@ -45,21 +46,11 @@
 #include "comm/cl_fd_list.h"
 #include "comm/cl_host_alias_list.h"
 #include "comm/lists/cl_lists.h"
-#include "comm/lists/cl_parameter_list.h"
 #include "comm/lists/cl_raw_list_lock.h"
 
 #include "ocs_module_test.h"
 
 namespace {
-
-   /** @brief Log message of cl_parameter_list_append_parameter() while it holds the list lock */
-   constexpr const char *ADD_PARAMETER_MESSAGE = "adding new parameter:";
-
-   /** @brief The list whose mutex the log flush function replaces, set while CONTRACT-03 runs */
-   cl_raw_list_t *unlock_fault_list = nullptr;
-
-   /** @brief The original mutex of unlock_fault_list while the flush function replaced it, else nullptr */
-   pthread_mutex_t *unlock_fault_saved = nullptr;
 
    /** @brief Error-checking mutex nobody holds, so that unlocking it fails */
    pthread_mutex_t unlock_fault_mutex;
@@ -82,11 +73,9 @@ namespace {
    }
 
    /**
-    * @brief Flush function of the commlib log: drops the messages, prints errors and injects the unlock fault
+    * @brief Flush function of the commlib log: drops the messages and prints errors
     *
-    * Runs inside a commlib log call and takes the log list lock itself, so nothing in here may log. When
-    * cl_parameter_list_append_parameter() logs the new parameter it holds the lock of its list; the list then gets
-    * a mutex nobody holds, so that the following unlock fails.
+    * Runs inside a commlib log call and takes the log list lock itself, so nothing in here may log.
     *
     * @param list_p the log list to empty
     * @return CL_RETVAL_OK
@@ -96,11 +85,6 @@ namespace {
       cl_raw_list_lock(list_p); // OCS_RAW_LOCK: the log flush function of the test, may not log
       cl_log_list_elem_t *elem;
       while ((elem = cl_log_list_get_first_elem(list_p)) != nullptr) {
-         if (unlock_fault_list != nullptr && unlock_fault_saved == nullptr &&
-             elem->log_message == ADD_PARAMETER_MESSAGE) {
-            unlock_fault_saved = unlock_fault_list->list_mutex;
-            unlock_fault_list->list_mutex = &unlock_fault_mutex;
-         }
          if (elem->log_type == CL_LOG_ERROR && !elem->log_message.empty()) {
             printf("   commlib error: %s %s\n", elem->log_message.c_str(), elem->log_parameter.c_str());
          }
@@ -108,24 +92,6 @@ namespace {
       }
       cl_raw_list_unlock(list_p);
       return CL_RETVAL_OK;
-   }
-
-   /**
-    * @brief Give a list its own mutex back after the flush function replaced it, and release that mutex
-    *
-    * The function under test locked the original mutex and unlocked the replacement, so the original is still
-    * held by this thread.
-    *
-    * @return nothing
-    */
-   void
-   restore_unlock_fault() {
-      if (unlock_fault_list != nullptr && unlock_fault_saved != nullptr) {
-         unlock_fault_list->list_mutex = unlock_fault_saved;
-         pthread_mutex_unlock(unlock_fault_saved);
-      }
-      unlock_fault_list = nullptr;
-      unlock_fault_saved = nullptr;
    }
 
    /** @brief A list whose mutex is replaced by one the calling thread holds, so that locking it fails */
@@ -239,14 +205,9 @@ namespace {
    test_cleanup_lock_fault() {
       printf("\n--- CLEANUP: list cleanups when the list cannot be locked ---\n");
 
-      // checks 1 and 2 covered the string list, which holds a std::mutex since CS-3262 step 8b
+      // checks 1 to 4 covered the string and the parameter list, which are std::vector based since CS-3262 steps
+      // 8b and 8c
       cl_raw_list_t *list = nullptr;
-      if (cl_parameter_list_setup(&list, "parameter list") == CL_RETVAL_OK &&
-          cl_parameter_list_append_parameter(list, "name", "value", 1) == CL_RETVAL_OK) {
-         cleanup_with_lock_fault(3, "parameter list", list, cl_parameter_list_cleanup);
-      }
-
-      list = nullptr;
       if (cl_host_alias_list_setup(&list, "host alias list") == CL_RETVAL_OK &&
           cl_host_alias_list_append_host(list, "host-a", "alias-a", 1) == CL_RETVAL_OK) {
          cleanup_with_lock_fault(5, "host alias list", list, cl_host_alias_list_cleanup);
@@ -316,41 +277,6 @@ namespace {
       cl_raw_list_cleanup(&list);
    }
 
-   /**
-    * @brief An added parameter is reported as added when unlocking the list fails
-    * @return nothing; CHECK records the results
-    */
-   void
-   test_append_unlock_fault() {
-      printf("\n--- APPEND: parameter list append when unlocking fails ---\n");
-
-      cl_raw_list_t *list = nullptr;
-      if (cl_parameter_list_setup(&list, "parameter list") != CL_RETVAL_OK) {
-         CHECK(21, "APPEND: the append reports CL_RETVAL_OK", false);
-         CHECK(22, "APPEND: the unlock fault was injected", false);
-         CHECK(23, "APPEND: the parameter is in the list", false);
-         return;
-      }
-
-      unlock_fault_list = list;
-      const int ret = cl_parameter_list_append_parameter(list, "name", "value", 1);
-      const bool injected = unlock_fault_saved != nullptr;
-      restore_unlock_fault();
-
-      CHECK(21, "APPEND: the append reports CL_RETVAL_OK", ret == CL_RETVAL_OK);
-      if (ret != CL_RETVAL_OK) {
-         printf("      returned %s\n", cl_get_error_text(ret));
-      }
-      CHECK(22, "APPEND: the unlock fault was injected", injected);
-
-      char *param_string = nullptr;
-      const bool present = cl_parameter_list_get_param_string(list, &param_string, 1) == CL_RETVAL_OK &&
-                           param_string != nullptr && strcmp(param_string, "name=value") == 0;
-      CHECK(23, "APPEND: the parameter is in the list", present);
-      sge_free(&param_string);
-      cl_parameter_list_cleanup(&list);
-   }
-
 } // namespace
 
 /**
@@ -371,13 +297,13 @@ int main(int argc, char *argv[]) {
 
    const int ret = ocs::module_test::run(argc, argv, {
       {"CONTRACT-01", "list cleanups when the list cannot be locked (CS-3357)",
-       "the cleanups of the parameter, host alias, application error and fd list return the lock "
+       "the cleanups of the host alias, application error and fd list return the lock "
        "error and free nothing when their list cannot be locked",
        {"set up each list with one entry",
         "replace the list's mutex by an error-checking mutex the test thread holds and clean up",
         "give the list its mutex back and clean up again"},
        "the first cleanup returns CL_RETVAL_MUTEX_LOCK_ERROR and leaves list and entry; the second frees the list",
-       {}, {3, 4, 5, 6, 7, 8, 9, 10}, test_cleanup_lock_fault},
+       {}, {5, 6, 7, 8, 9, 10}, test_cleanup_lock_fault},
       {"CONTRACT-02", "unlock_with_result() (CS-3357)",
        "cl::RawListLock::unlock_with_result() keeps CL_RETVAL_OK when unlocking fails and returns the unlock "
        "error for any other result",
@@ -386,13 +312,6 @@ int main(int argc, char *argv[]) {
         "lock and unlock with CL_RETVAL_PARAMS without a fault"},
        "CL_RETVAL_OK, CL_RETVAL_MUTEX_UNLOCK_ERROR and CL_RETVAL_PARAMS",
        {}, {11, 12, 13}, test_unlock_with_result},
-      {"CONTRACT-03", "parameter append when unlocking fails (CS-3357)",
-       "cl_parameter_list_append_parameter() reports a parameter it added as added when unlocking the list fails",
-       {"let the log flush function replace the list's mutex by one nobody holds while the append holds the "
-        "lock",
-        "append a parameter", "give the list its mutex back and read the parameters"},
-       "the append returns CL_RETVAL_OK and the parameter is in the list",
-       {}, {21, 22, 23}, test_append_unlock_fault},
    });
 
    cl_com_cleanup_commlib();

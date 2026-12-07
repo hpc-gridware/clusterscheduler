@@ -36,106 +36,53 @@
 /** @file
  * @brief Module test of the commlib name/value parameter list (CS-3262)
  *
- * Pins the behaviour of cl_parameter_list.cc before step 8b of the commlib redesign replaces its container
- * (since step 5c the elements hold std::string):
- *   - PARAM-01 append keeps the order and copies name and value, and a name appended twice is held twice;
- *   - PARAM-02 remove takes out the first element of a name and reports a missing name;
+ * Since step 8c of the commlib redesign the parameter list is an ocs::comm::ParameterList on a std::vector,
+ * reached through the cl_com_*_parameter_list_* functions:
+ *   - PARAM-01 set keeps the order the names were first set in, copies name and value, and replaces the value
+ *     of a name that is set already;
+ *   - PARAM-02 remove takes out the pair of a name and reports a missing name;
  *   - PARAM-03 the parameter string is "name=value" joined by ':', the empty string for an empty list;
- *   - PARAM-04 the rejected arguments, and the cleanup of a list that still holds parameters.
+ *   - PARAM-04 the cl_com_* functions on top of it: results, rejected arguments, and the list only existing
+ *     between cl_com_setup_commlib() and cl_com_cleanup_commlib().
  */
 
 #include <cstdio>
 #include <cstring>
 #include <string>
-#include <utility>
-#include <vector>
 
 #include "uti/sge_stdlib.h"
 
-#include "comm/lists/cl_errors.h"
-#include "comm/lists/cl_parameter_list.h"
+#include "comm/cl_commlib.h"
+#include "comm/lists/ocs_ParameterList.h"
 
 #include "ocs_module_test.h"
 
 namespace {
 
-   /** @brief One expected list element, name and value */
-   using Parameter = std::pair<std::string, std::string>;
-
    /**
-    * @brief Whether the list holds exactly these parameters, in this order, in both directions
-    * @param list_p the list
-    * @param expected the parameters from first to last
-    * @return true if count, forward walk and backward walk match
-    */
-   bool
-   holds(cl_raw_list_t *list_p, const std::vector<Parameter> &expected) {
-      if (cl_raw_list_get_elem_count(list_p) != expected.size()) {
-         return false;
-      }
-      size_t i = 0;
-      for (auto *elem = cl_parameter_list_get_first_elem(list_p); elem != nullptr;
-           elem = cl_parameter_list_get_next_elem(elem)) {
-         if (i >= expected.size() || elem->parameter != expected[i].first || elem->value != expected[i].second) {
-            return false;
-         }
-         ++i;
-      }
-      if (i != expected.size()) {
-         return false;
-      }
-      for (auto *elem = cl_parameter_list_get_least_elem(list_p); elem != nullptr;
-           elem = cl_parameter_list_get_last_elem(elem)) {
-         if (i == 0 || elem->parameter != expected[i - 1].first) {
-            return false;
-         }
-         --i;
-      }
-      return i == 0;
-   }
-
-   /**
-    * @brief The parameter string of a list
-    * @param list_p the list
-    * @param result receives the result code of cl_parameter_list_get_param_string()
-    * @return the string, "<nullptr>" if none was handed out
-    */
-   std::string
-   param_string(cl_raw_list_t *list_p, int &result) {
-      char *text = nullptr;
-      result = cl_parameter_list_get_param_string(list_p, &text, 1);
-      std::string copy = text != nullptr ? text : "<nullptr>";
-      sge_free(&text);
-      return copy;
-   }
-
-   /**
-    * @brief PARAM-01: append
+    * @brief PARAM-01: set and get
     * @return nothing
     */
    void
-   test_append() {
-      cl_raw_list_t *list = nullptr;
-      CHECK(1, "setup gives an empty list", cl_parameter_list_setup(&list, "parameter_list") == CL_RETVAL_OK &&
-                                            holds(list, {}));
+   test_set() {
+      ocs::comm::ParameterList list;
+      CHECK(1, "a new list is empty and knows no name", list.empty() && list.size() == 0 && !list.get("param1"));
       std::string name = "param1";
       std::string value = "val1";
-      CHECK(2, "three appends, with and without the list lock, keep the order",
-            cl_parameter_list_append_parameter(list, name.c_str(), value.c_str(), 1) == CL_RETVAL_OK &&
-            cl_parameter_list_append_parameter(list, "param2", "val2", 0) == CL_RETVAL_OK &&
-            cl_parameter_list_append_parameter(list, "param3", "val3", 1) == CL_RETVAL_OK &&
-            holds(list, {{"param1", "val1"}, {"param2", "val2"}, {"param3", "val3"}}));
+      const bool appended = list.set(name, value) && list.set("param2", "val2") && list.set("param3", "val3");
+      CHECK(2, "three new names are appended in order",
+            appended && list.size() == 3 && list.to_string() == "param1=val1:param2=val2:param3=val3");
       name = "changed";
       value = "changed";
       CHECK(3, "the list holds its own copies of name and value",
-            holds(list, {{"param1", "val1"}, {"param2", "val2"}, {"param3", "val3"}}));
-      CHECK(4, "a name appended again is held a second time, nothing is replaced",
-            cl_parameter_list_append_parameter(list, "param1", "other", 1) == CL_RETVAL_OK &&
-            holds(list, {{"param1", "val1"}, {"param2", "val2"}, {"param3", "val3"}, {"param1", "other"}}));
+            list.get("param1") == std::string("val1") && !list.get("changed"));
+      CHECK(4, "setting a name again replaces its value in place and appends nothing",
+            !list.set("param1", "other") && list.size() == 3 &&
+            list.to_string() == "param1=other:param2=val2:param3=val3");
       CHECK(5, "an empty name and an empty value are accepted",
-            cl_parameter_list_append_parameter(list, "", "", 1) == CL_RETVAL_OK &&
-            cl_raw_list_get_elem_count(list) == 5 && cl_parameter_list_get_least_elem(list)->parameter.empty());
-      cl_parameter_list_cleanup(&list);
+            list.set("", "") && list.size() == 4 && list.get("") == std::string());
+      CHECK(6, "names are compared exactly, a prefix or another case does not match",
+            !list.get("param") && !list.get("PARAM1") && !list.get("param1 "));
    }
 
    /**
@@ -144,30 +91,20 @@ namespace {
     */
    void
    test_remove() {
-      cl_raw_list_t *list = nullptr;
-      cl_parameter_list_setup(&list, "parameter_list");
-      cl_parameter_list_append_parameter(list, "param1", "val1", 1);
-      cl_parameter_list_append_parameter(list, "param2", "val2", 1);
-      cl_parameter_list_append_parameter(list, "param3", "val3", 1);
-      cl_parameter_list_append_parameter(list, "param2", "again", 1);
+      ocs::comm::ParameterList list;
+      list.set("param1", "val1");
+      list.set("param2", "val2");
+      list.set("param3", "val3");
 
-      CHECK(11, "removing a name takes out its first element only",
-            cl_parameter_list_remove_parameter(list, "param2", 1) == CL_RETVAL_OK &&
-            holds(list, {{"param1", "val1"}, {"param3", "val3"}, {"param2", "again"}}));
-      CHECK(12, "removing it again takes out the second element",
-            cl_parameter_list_remove_parameter(list, "param2", 0) == CL_RETVAL_OK &&
-            holds(list, {{"param1", "val1"}, {"param3", "val3"}}));
-      CHECK(13, "removing a name the list does not hold is CL_RETVAL_UNKNOWN_PARAMETER and changes nothing",
-            cl_parameter_list_remove_parameter(list, "param2", 1) == CL_RETVAL_UNKNOWN_PARAMETER &&
-            holds(list, {{"param1", "val1"}, {"param3", "val3"}}));
-      CHECK(14, "names are compared exactly, a prefix does not match",
-            cl_parameter_list_remove_parameter(list, "param", 1) == CL_RETVAL_UNKNOWN_PARAMETER &&
-            cl_parameter_list_remove_parameter(list, "PARAM1", 1) == CL_RETVAL_UNKNOWN_PARAMETER);
-      CHECK(15, "removing the first and the last element empties the list",
-            cl_parameter_list_remove_parameter(list, "param1", 1) == CL_RETVAL_OK &&
-            cl_parameter_list_remove_parameter(list, "param3", 1) == CL_RETVAL_OK && holds(list, {}) &&
-            cl_parameter_list_get_first_elem(list) == nullptr && cl_parameter_list_get_least_elem(list) == nullptr);
-      cl_parameter_list_cleanup(&list);
+      CHECK(11, "removing a name takes out its pair and keeps the order of the rest",
+            list.remove("param2") && list.size() == 2 && list.to_string() == "param1=val1:param3=val3");
+      CHECK(12, "removing a name the list does not hold reports it and changes nothing",
+            !list.remove("param2") && !list.remove("param") && !list.remove("PARAM1") && list.size() == 2);
+      CHECK(13, "a removed name set again is appended at the end",
+            list.set("param2", "again") && list.to_string() == "param1=val1:param3=val3:param2=again");
+      CHECK(14, "removing every name empties the list",
+            list.remove("param1") && list.remove("param3") && list.remove("param2") && list.empty() &&
+            list.to_string().empty());
    }
 
    /**
@@ -176,65 +113,104 @@ namespace {
     */
    void
    test_param_string() {
-      cl_raw_list_t *list = nullptr;
-      cl_parameter_list_setup(&list, "parameter_list");
-      int result = CL_RETVAL_UNKNOWN;
-
-      std::string text = param_string(list, result);
-      CHECK(21, "an empty list gives the empty string", result == CL_RETVAL_OK && text.empty());
-      cl_parameter_list_append_parameter(list, "param1", "val1", 1);
-      text = param_string(list, result);
-      CHECK(22, "one parameter gives \"param1=val1\"", result == CL_RETVAL_OK && text == "param1=val1");
-      cl_parameter_list_append_parameter(list, "param2", "", 1);
-      cl_parameter_list_append_parameter(list, "param3", "val3", 1);
-      text = param_string(list, result);
+      ocs::comm::ParameterList list;
+      CHECK(21, "an empty list gives the empty string", list.to_string().empty());
+      list.set("param1", "val1");
+      CHECK(22, "one parameter gives \"param1=val1\"", list.to_string() == "param1=val1");
+      list.set("param2", "");
+      list.set("param3", "val3");
       CHECK(23, "parameters are joined by ':' in list order, an empty value stays empty",
-            result == CL_RETVAL_OK && text == "param1=val1:param2=:param3=val3");
-      cl_parameter_list_remove_parameter(list, "param2", 1);
-      text = param_string(list, result);
-      CHECK(24, "a removed parameter is gone from the string",
-            result == CL_RETVAL_OK && text == "param1=val1:param3=val3");
-
-      char preset[] = "preset";
-      char *set = preset;
-      CHECK(25, "an output pointer that is already set is CL_RETVAL_PARAMS and is left alone",
-            cl_parameter_list_get_param_string(list, &set, 1) == CL_RETVAL_PARAMS && set == preset);
-      CHECK(26, "a missing list or output pointer is CL_RETVAL_PARAMS",
-            cl_parameter_list_get_param_string(nullptr, &set, 1) == CL_RETVAL_PARAMS &&
-            cl_parameter_list_get_param_string(list, nullptr, 1) == CL_RETVAL_PARAMS);
-      cl_parameter_list_cleanup(&list);
+            list.to_string() == "param1=val1:param2=:param3=val3");
+      list.remove("param2");
+      CHECK(24, "a removed parameter is gone from the string", list.to_string() == "param1=val1:param3=val3");
    }
 
    /**
-    * @brief PARAM-04: rejected arguments and the cleanup
+    * @brief Read one parameter through the commlib
+    * @param name the name
+    * @param result receives the result code of cl_com_get_parameter_list_value()
+    * @return the value, "<nullptr>" if none was handed out
+    */
+   std::string
+   commlib_value(const char *name, int &result) {
+      char *value = nullptr;
+      result = cl_com_get_parameter_list_value(name, &value);
+      std::string copy = value != nullptr ? value : "<nullptr>";
+      sge_free(&value);
+      return copy;
+   }
+
+   /**
+    * @brief The parameter string of the commlib
+    * @param result receives the result code of cl_com_get_parameter_list_string()
+    * @return the string, "<nullptr>" if none was handed out
+    */
+   std::string
+   commlib_string(int &result) {
+      char *text = nullptr;
+      result = cl_com_get_parameter_list_string(&text);
+      std::string copy = text != nullptr ? text : "<nullptr>";
+      sge_free(&text);
+      return copy;
+   }
+
+   /**
+    * @brief PARAM-04: the commlib functions on top of the list
     * @return nothing
     */
    void
-   test_arguments_and_cleanup() {
-      cl_raw_list_t *list = nullptr;
-      cl_parameter_list_setup(&list, "parameter_list");
-      cl_parameter_list_append_parameter(list, "param1", "val1", 1);
-      CHECK(31, "append with a nullptr list, name or value is CL_RETVAL_PARAMS and appends nothing",
-            cl_parameter_list_append_parameter(nullptr, "p", "v", 1) == CL_RETVAL_PARAMS &&
-            cl_parameter_list_append_parameter(list, nullptr, "v", 1) == CL_RETVAL_PARAMS &&
-            cl_parameter_list_append_parameter(list, "p", nullptr, 1) == CL_RETVAL_PARAMS &&
-            holds(list, {{"param1", "val1"}}));
-      CHECK(32, "remove with a nullptr list or name is CL_RETVAL_PARAMS",
-            cl_parameter_list_remove_parameter(nullptr, "param1", 1) == CL_RETVAL_PARAMS &&
-            cl_parameter_list_remove_parameter(list, nullptr, 1) == CL_RETVAL_PARAMS &&
-            holds(list, {{"param1", "val1"}}));
-      cl_raw_list_t *kept = list;
-      CHECK(33, "setup into a pointer that is already set is CL_RETVAL_PARAMS and keeps the list",
-            cl_parameter_list_setup(&list, "other") == CL_RETVAL_PARAMS && list == kept);
-      CHECK(34, "cleanup frees a list that still holds parameters",
-            cl_parameter_list_cleanup(&list) == CL_RETVAL_OK && list == nullptr);
-      CHECK(35, "cleanup of a nullptr list is CL_RETVAL_PARAMS",
-            cl_parameter_list_cleanup(&list) == CL_RETVAL_PARAMS &&
-            cl_parameter_list_cleanup(nullptr) == CL_RETVAL_PARAMS);
-      CHECK(36, "element navigation from nullptr gives nullptr",
-            cl_parameter_list_get_next_elem(nullptr) == nullptr &&
-            cl_parameter_list_get_last_elem(nullptr) == nullptr &&
-            cl_parameter_list_get_first_elem(nullptr) == nullptr);
+   test_commlib_api() {
+      int result = CL_RETVAL_UNKNOWN;
+      CHECK(31, "before cl_com_setup_commlib() every function is CL_RETVAL_PARAMS",
+            cl_com_set_parameter_list_value("param1", "val1") == CL_RETVAL_PARAMS &&
+            commlib_value("param1", result) == "<nullptr>" && result == CL_RETVAL_PARAMS &&
+            commlib_string(result) == "<nullptr>" && result == CL_RETVAL_PARAMS &&
+            cl_com_remove_parameter_list_value("param1") == CL_RETVAL_PARAMS);
+
+      if (cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr) != CL_RETVAL_OK) {
+         CHECK(32, "set, replace and read a parameter", false);
+         CHECK(33, "a name that is not set is CL_RETVAL_UNKNOWN_PARAMETER", false);
+         CHECK(34, "the parameter string of the commlib", false);
+         CHECK(35, "remove a parameter", false);
+         CHECK(36, "nullptr arguments and a set output pointer are CL_RETVAL_PARAMS", false);
+         CHECK(37, "after cl_com_cleanup_commlib() every function is CL_RETVAL_PARAMS again", false);
+         cl_com_cleanup_commlib();
+         return;
+      }
+
+      const bool set = cl_com_set_parameter_list_value("param1", "val1") == CL_RETVAL_OK &&
+                       cl_com_set_parameter_list_value("param2", "val2") == CL_RETVAL_OK &&
+                       cl_com_set_parameter_list_value("param1", "other") == CL_RETVAL_OK;
+      CHECK(32, "set, replace and read a parameter",
+            set && commlib_value("param1", result) == "other" && result == CL_RETVAL_OK);
+      CHECK(33, "a name that is not set is CL_RETVAL_UNKNOWN_PARAMETER",
+            commlib_value("param3", result) == "<nullptr>" && result == CL_RETVAL_UNKNOWN_PARAMETER &&
+            cl_com_remove_parameter_list_value("param3") == CL_RETVAL_UNKNOWN_PARAMETER);
+      CHECK(34, "the parameter string of the commlib",
+            commlib_string(result) == "param1=other:param2=val2" && result == CL_RETVAL_OK);
+      CHECK(35, "remove a parameter",
+            cl_com_remove_parameter_list_value("param1") == CL_RETVAL_OK &&
+            commlib_string(result) == "param2=val2" && result == CL_RETVAL_OK);
+
+      char preset[] = "preset";
+      char *out = preset;
+      CHECK(36, "nullptr arguments and a set output pointer are CL_RETVAL_PARAMS",
+            cl_com_set_parameter_list_value(nullptr, "v") == CL_RETVAL_PARAMS &&
+            cl_com_set_parameter_list_value("p", nullptr) == CL_RETVAL_PARAMS &&
+            cl_com_get_parameter_list_value(nullptr, &out) == CL_RETVAL_PARAMS &&
+            cl_com_get_parameter_list_value("param2", nullptr) == CL_RETVAL_PARAMS &&
+            cl_com_get_parameter_list_value("param2", &out) == CL_RETVAL_PARAMS && out == preset &&
+            cl_com_get_parameter_list_string(nullptr) == CL_RETVAL_PARAMS &&
+            cl_com_get_parameter_list_string(&out) == CL_RETVAL_PARAMS && out == preset &&
+            cl_com_remove_parameter_list_value(nullptr) == CL_RETVAL_PARAMS &&
+            commlib_string(result) == "param2=val2");
+
+      cl_com_cleanup_commlib();
+      CHECK(37, "after cl_com_cleanup_commlib() every function is CL_RETVAL_PARAMS again",
+            cl_com_set_parameter_list_value("param1", "val1") == CL_RETVAL_PARAMS &&
+            commlib_value("param2", result) == "<nullptr>" && result == CL_RETVAL_PARAMS &&
+            commlib_string(result) == "<nullptr>" && result == CL_RETVAL_PARAMS &&
+            cl_com_remove_parameter_list_value("param2") == CL_RETVAL_PARAMS);
    }
 
 } // namespace
@@ -247,30 +223,30 @@ namespace {
 int
 main(int argc, char *argv[]) {
    return ocs::module_test::run(argc, argv, {
-      {"PARAM-01", "parameter list append (CS-3262)",
-       "cl_parameter_list_append_parameter() appends a copy of name and value at the end and never replaces an "
-       "element of the same name",
-       {"append three parameters", "change the caller's strings", "append a name again", "append empty strings"},
-       "the list holds the copies in append order, the repeated name twice",
-       {}, {1, 2, 3, 4, 5}, test_append},
+      {"PARAM-01", "parameter list set (CS-3262)",
+       "ocs::comm::ParameterList::set() appends a copy of a new name and its value at the end and replaces the "
+       "value of a name that is set already",
+       {"set three names", "change the caller's strings", "set a name again", "set empty strings",
+        "look up near misses"},
+       "the list holds the copies in the order the names were first set, one pair per name",
+       {}, {1, 2, 3, 4, 5, 6}, test_set},
       {"PARAM-02", "parameter list remove (CS-3262)",
-       "cl_parameter_list_remove_parameter() removes the first element whose name matches exactly",
-       {"fill the list with a name twice", "remove it twice, then a missing name and near misses",
+       "ocs::comm::ParameterList::remove() removes the pair whose name matches exactly",
+       {"fill the list", "remove a name, then a missing name and near misses", "set the removed name again",
         "remove the rest"},
-       "one element per removal, CL_RETVAL_UNKNOWN_PARAMETER for a name not held, the list ends empty",
-       {}, {11, 12, 13, 14, 15}, test_remove},
+       "one pair per removal, false for a name not held, the list ends empty",
+       {}, {11, 12, 13, 14}, test_remove},
       {"PARAM-03", "parameter string (CS-3262)",
-       "cl_parameter_list_get_param_string() hands out the list as name=value pairs joined by ':'",
-       {"take the string of an empty list, of one, three and two parameters",
-        "pass a set output pointer and nullptr arguments"},
-       "the strings are exact, the bad arguments are CL_RETVAL_PARAMS and leave the output pointer alone",
-       {}, {21, 22, 23, 24, 25, 26}, test_param_string},
-      {"PARAM-04", "parameter list arguments and cleanup (CS-3262)",
-       "the parameter list refuses nullptr arguments and a set list pointer, and its cleanup frees a list that still "
-       "holds parameters",
-       {"append and remove with nullptr arguments", "set up into a set pointer", "clean up the non-empty list twice"},
-       "the bad arguments are CL_RETVAL_PARAMS and change nothing, the first cleanup succeeds, the second is "
-       "CL_RETVAL_PARAMS",
-       {}, {31, 32, 33, 34, 35, 36}, test_arguments_and_cleanup},
+       "ocs::comm::ParameterList::to_string() gives the list as name=value pairs joined by ':'",
+       {"take the string of an empty list, of one, three and two parameters"},
+       "the strings are exact",
+       {}, {21, 22, 23, 24}, test_param_string},
+      {"PARAM-04", "commlib parameter functions (CS-3262)",
+       "cl_com_set/get/remove_parameter_list_value() and cl_com_get_parameter_list_string() work on the list "
+       "between cl_com_setup_commlib() and cl_com_cleanup_commlib() and refuse bad arguments",
+       {"call every function before the setup", "set up the commlib, set, replace, read and remove parameters",
+        "pass nullptr arguments and set output pointers", "clean up the commlib and call every function again"},
+       "CL_RETVAL_PARAMS outside the setup and for bad arguments, the stored values and strings inside it",
+       {}, {31, 32, 33, 34, 35, 36, 37}, test_commlib_api},
    });
 }
