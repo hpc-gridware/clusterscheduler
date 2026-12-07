@@ -166,6 +166,11 @@ target_include_directories(test_uti_stdlib PRIVATE "./")
 target_link_libraries(test_uti_stdlib PRIVATE uti commlists ${SGE_LIBS})
 add_test(NAME test_uti_stdlib COMMAND test_uti_stdlib)
 
+add_executable(test_uti_strerror test_uti_strerror.cc)
+target_include_directories(test_uti_strerror PRIVATE "./")
+target_link_libraries(test_uti_strerror PRIVATE uti commlists ${SGE_LIBS})
+add_test(NAME test_uti_strerror COMMAND test_uti_strerror)
+
 # CS-3348: sge_free() accepts only the address of a pointer. Each source of compile_fail/ is compiled with the flags
 # of test_uti_stdlib as part of the build, which fails if one compiles or fails with another error than the one it
 # names; test_uti_stdlib holds the correct uses.
@@ -320,6 +325,7 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_uti_string DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_rmon DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_stdlib DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_uti_strerror DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_config_file DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_unique_fifo DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_tokenizer DESTINATION testbin/${SGE_ARCH})

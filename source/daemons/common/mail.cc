@@ -52,6 +52,7 @@
 #include "uti/sge_stdio.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/sge_conf.h"
 #include "sgeobj/sge_job.h"
@@ -254,16 +255,16 @@ ocs_mail_log_child_status(const char *mailer, const ocs_mail_child_status &statu
    DENTER(TOP_LAYER);
    switch (status.code) {
       case OCS_MAIL_CHILD_NOPIPE:
-         ERROR(MSG_MAIL_NOPIPE_S, strerror(status.err));
+         ERROR(MSG_MAIL_NOPIPE_S, ocs_strerror(status.err));
          break;
       case OCS_MAIL_CHILD_NOFORK:
-         ERROR(MSG_MAIL_NOFORK_S, strerror(status.err));
+         ERROR(MSG_MAIL_NOFORK_S, ocs_strerror(status.err));
          break;
       case OCS_MAIL_CHILD_NODUP:
-         CRITICAL(MSG_MAIL_NODUP_S, strerror(status.err));
+         CRITICAL(MSG_MAIL_NODUP_S, ocs_strerror(status.err));
          break;
       default:
-         CRITICAL(MSG_MAIL_NOEXEC_SS, mailer != nullptr ? mailer : "", strerror(status.err));
+         CRITICAL(MSG_MAIL_NOEXEC_SS, mailer != nullptr ? mailer : "", ocs_strerror(status.err));
          break;
    }
    DRETURN_VOID;
@@ -322,7 +323,7 @@ sge_send_mail(const char *mailer, const int mailer_has_subj_line, const char *us
       snprintf(user_str, sizeof(user_str), "%s", user);
    }
    if (!ocs_pipe_cloexec(status_fds)) {
-      ERROR(MSG_MAIL_NOPIPE_S, strerror(errno));
+      ERROR(MSG_MAIL_NOPIPE_S, ocs_strerror(errno));
       DRETURN_VOID;
    }
 
@@ -352,7 +353,7 @@ sge_send_mail(const char *mailer, const int mailer_has_subj_line, const char *us
       close(status_fds[0]);
       close(status_fds[1]);
       if (i == -1) {
-         ERROR(MSG_MAIL_NOFORK_S, strerror(errno));
+         ERROR(MSG_MAIL_NOFORK_S, ocs_strerror(errno));
       }
       DRETURN_VOID;
    }

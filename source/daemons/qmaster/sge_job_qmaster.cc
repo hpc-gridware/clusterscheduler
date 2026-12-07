@@ -57,6 +57,7 @@
 #include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/ocs_BindingUnit.h"
 #include "sgeobj/ocs_BindingStop.h"
@@ -3563,13 +3564,13 @@ void sge_init_job_number() {
 
    if ((fp = fopen(SEQ_NUM_FILE, "r"))) {
       if (fscanf(fp, sge_u32, &job_nr) != 1) {
-         ERROR(MSG_NOSEQNRREAD_SSS, SGE_OBJ_JOB, SEQ_NUM_FILE, strerror(errno));
+         ERROR(MSG_NOSEQNRREAD_SSS, SGE_OBJ_JOB, SEQ_NUM_FILE, ocs_strerror(errno));
       }
       FCLOSE(fp);
       FCLOSE_ERROR:
       fp = nullptr;
    } else {
-      WARNING(MSG_NOSEQFILEOPEN_SSS, SGE_OBJ_JOB, SEQ_NUM_FILE, strerror(errno));
+      WARNING(MSG_NOSEQFILEOPEN_SSS, SGE_OBJ_JOB, SEQ_NUM_FILE, ocs_strerror(errno));
    }
 
    guess_job_nr = guess_highest_job_number();
@@ -3611,7 +3612,7 @@ void sge_store_job_number(te_event_t anEvent, monitoring_t *monitor) {
       FILE *fp = fopen(SEQ_NUM_FILE, "w");
 
       if (fp == nullptr) {
-         ERROR(MSG_NOSEQFILECREATE_SSS, SGE_OBJ_JOB, SEQ_NUM_FILE, strerror(errno));
+         ERROR(MSG_NOSEQFILECREATE_SSS, SGE_OBJ_JOB, SEQ_NUM_FILE, ocs_strerror(errno));
       } else {
          FPRINTF((fp, sge_u32"\n", job_nr));
          FCLOSE(fp);
@@ -3621,7 +3622,7 @@ void sge_store_job_number(te_event_t anEvent, monitoring_t *monitor) {
 
    FPRINTF_ERROR:
    FCLOSE_ERROR:
-   ERROR(MSG_NOSEQFILECLOSE_SSS, SGE_OBJ_JOB, SEQ_NUM_FILE, strerror(errno));
+   ERROR(MSG_NOSEQFILECLOSE_SSS, SGE_OBJ_JOB, SEQ_NUM_FILE, ocs_strerror(errno));
    DRETURN_VOID;
 }
 

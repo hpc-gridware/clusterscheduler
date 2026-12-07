@@ -46,6 +46,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 #include <cinttypes>
 #include "startprog.h"
@@ -128,7 +129,7 @@ int startprog(int out, int err,
        *ptr = '\0';
        strcat(prog_path, name);
        if (SGE_STAT(prog_path, &sb)) {
-          ERROR(MSG_FILE_STATFAILED_SS, prog_path, strerror(errno));
+          ERROR(MSG_FILE_STATFAILED_SS, prog_path, ocs_strerror(errno));
           DRETURN(-2);
        }
    } else {
@@ -142,7 +143,7 @@ int startprog(int out, int err,
     if (SGE_STAT(prog_path, &sb)) {
        snprintf(prog_path, sizeof(prog_path), "%s/%s", path, name);
        if (SGE_STAT(prog_path, &sb)) {
-          ERROR(MSG_FILE_STATFAILED_SS, prog_path, strerror(errno));
+          ERROR(MSG_FILE_STATFAILED_SS, prog_path, ocs_strerror(errno));
           DRETURN(-2);
        }
     }

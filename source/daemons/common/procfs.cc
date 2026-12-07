@@ -86,6 +86,7 @@ int verydummyprocfs;
 #include "uti/sge_stdio.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_strerror.h"
 
 #include "tom/ocs_Types.h"
 #include "tom/ocs_Element.h"
@@ -336,7 +337,7 @@ void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_tr
 #if defined(SOLARIS)
       sprintf(procnam, "%s/%s", PROC_DIR, dent->d_name);
       if ((fd = open(procnam, O_RDONLY, 0)) == -1) {
-         DPRINTF("open(%s) failed: %s\n", procnam, strerror(errno));
+         DPRINTF("open(%s) failed: %s\n", procnam, ocs_strerror(errno));
          continue;
       }
 #elif defined(LINUX)

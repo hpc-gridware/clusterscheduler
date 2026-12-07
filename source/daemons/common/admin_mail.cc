@@ -68,6 +68,7 @@
 #include "msg_common.h"
 #include "msg_daemons_common.h"
 #include "uti/sge.h"
+#include "uti/ocs_strerror.h"
 
 /*
  * How often an administrator mail is sent for an error state.
@@ -344,7 +345,7 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
    }
    DRETURN_VOID;
 FCLOSE_ERROR:
-   DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, shepherd_files[i].filepath, strerror(errno));
+   DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, shepherd_files[i].filepath, ocs_strerror(errno));
    sge_dstring_free(&dstr_sge_mail_body_total);
 
    DRETURN_VOID;

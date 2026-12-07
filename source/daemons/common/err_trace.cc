@@ -73,6 +73,7 @@
 #include "uti/sge_uidgid.h"
 #include "uti/config_file.h"
 #include "uti/sge_string.h"
+#include "uti/ocs_strerror.h"
 
 #include "basis_types.h"
 #include "err_trace.h"
@@ -566,7 +567,18 @@ static int set_cloexec(int fd) {
 	return 1;
 }
 
-/*-----------------------------------------------------------------*/
+/**
+ * @brief Write one line to a shepherd file and flush it
+ *
+ * The line is header_str followed by str; either may be nullptr. As root the write is done
+ * with euid root and the effective uid is switched back afterwards. A failed write or flush
+ * is reported with shepherd_panic().
+ *
+ * @param header_str text written first, or nullptr
+ * @param str        text written after header_str, or nullptr
+ * @param fp         the open file to write to, nothing is written if nullptr
+ * @return 0 if the line was written and flushed, 1 otherwise
+ */
 static int sh_str2file(const char *header_str, const char *str, FILE *fp) {
    int     ret = 1;
    int     ret_fp = -1;
@@ -617,44 +629,30 @@ static int sh_str2file(const char *header_str, const char *str, FILE *fp) {
          sge_dstring_init(&ds, buffer, sizeof(buffer));
          sge_dstring_sprintf(&ds, "fprintf(%x,%s,%s) failed: %s", 
                              fp, header_str?header_str:"<null>", 
-                             str?str:"<null>", strerror(errno));
+                             str?str:"<null>", ocs_strerror(errno));
          shepherd_panic(buffer);
       }
       if(ret_fl != 0) {
          sge_dstring_init(&ds, buffer, sizeof(buffer));
          sge_dstring_sprintf(&ds, "fflush(%x) failed: %s", 
-                             fp, strerror(errno));
+                             fp, ocs_strerror(errno));
          shepherd_panic(buffer);
       }
 	}
    return ret;
 }
 
-/****** err_trace/shepherd_trace_init_intern() *******************************
-*  NAME
-*     shepherd_trace_init_intern() -- Initialize shepherd's tracing. 
-*
-*  SYNOPSIS
-*     static FILE* shepherd_trace_init(char *trace_file_path,
-*													char *trace_file_name)
-*
-*  FUNCTION
-*     Opens the shepherd's trace file and sets the FD_CLOEXEC-flag so it will
-*     be closed automatically in an exec()-call.
-*     Must be called with euid=admin user to work properly!
-*
-*  INPUTS
-*     char *trace_file_path - either the whole path of the trace file (including
-*                             the file itself)
-*                             or nullptr to retrieve the file pointer of an already
-*                             opened trace file.
-*     char *trace_file_name - the name of the trace file itself. Ignored when
-*                             *trace_file_path is nullptr.
-* 
-*  RESULT
-*     FILE* - If successfully opened, the file pointer of shepherd's trace file.
-*           - Otherwise nullptr.
-*******************************************************************************/
+/**
+ * @brief Open one of the shepherd's files (trace, exit_status or error) for appending
+ *
+ * The file is created in the current working directory on the first call, which is the
+ * job's spool directory; its absolute path is kept in g_shepherd_file_path. The FD_CLOEXEC
+ * flag is set so that the file is closed on exec(). Must be called with euid admin user.
+ * A failing system call is reported with shepherd_panic().
+ *
+ * @param shepherd_file which file to open
+ * @return the file pointer of the opened file, nullptr on error
+ */
 static FILE *shepherd_trace_init_intern(st_shepherd_file_t shepherd_file) {
    static char     path[SGE_PATH_MAX];
    static bool     called = false;
@@ -676,7 +674,7 @@ static FILE *shepherd_trace_init_intern(st_shepherd_file_t shepherd_file) {
 	if (!called) {
       if (getcwd(path, sizeof(path)) == nullptr) {
          sge_dstring_init(&ds, buffer, sizeof(buffer));
-         sge_dstring_sprintf(&ds, "getcwd() failed: %s", strerror(errno));
+         sge_dstring_sprintf(&ds, "getcwd() failed: %s", ocs_strerror(errno));
          shepherd_panic(buffer);
 	   }
 		called=true;
@@ -690,7 +688,7 @@ static FILE *shepherd_trace_init_intern(st_shepherd_file_t shepherd_file) {
 	  fd = SGE_OPEN3(tmppath, O_RDWR | O_CREAT | O_APPEND, 0644);
       if (fd<0) {
          sge_dstring_init(&ds, buffer, sizeof(buffer));
-         sge_dstring_sprintf(&ds, "creat(%s) failed: %s", tmppath, strerror(errno));
+         sge_dstring_sprintf(&ds, "creat(%s) failed: %s", tmppath, ocs_strerror(errno));
          shepherd_panic(buffer);
       }
 
@@ -737,7 +735,7 @@ static FILE *shepherd_trace_init_intern(st_shepherd_file_t shepherd_file) {
       if (fd<0) {
          sge_dstring_init(&ds, buffer, sizeof(buffer));
          sge_dstring_sprintf(&ds, "open(%s) failed: %s",
-                             tmppath, strerror(errno));
+                             tmppath, ocs_strerror(errno));
          shepherd_panic(buffer);
       }
       do_chown = 0;
@@ -777,7 +775,7 @@ static FILE *shepherd_trace_init_intern(st_shepherd_file_t shepherd_file) {
       sge_dstring_init(&ds, buffer, sizeof(buffer));
       sge_dstring_sprintf(&ds, "can't open %s file \"%s\": %s\n",
 				              g_shepherd_file_name[shepherd_file], tmppath, 
-                          strerror(errno));
+                          ocs_strerror(errno));
       shepherd_panic(buffer);
       return nullptr;
    }
@@ -806,14 +804,21 @@ FCLOSE_ERROR:
    return;
 }
 
-/* Wraps seteuid(), logging to the shepherd panic file on failure instead of
- * silently leaving the process at the wrong privilege level. */
+/**
+ * @brief Wrap seteuid() and log a failure to the shepherd panic file
+ *
+ * The process is not left silently at the wrong privilege level.
+ *
+ * @param uid the effective user id to switch to
+ * @param op  name of the operation, written into the panic message
+ * @return true if seteuid() succeeded, false otherwise
+ */
 static bool shepherd_seteuid(uid_t uid, const char *op) {
    if (seteuid(uid) != 0) {
       char buffer[256];
 
       snprintf(buffer, sizeof(buffer), "seteuid(" uid_t_fmt ") failed (%s): %s",
-               uid, op, strerror(errno));
+               uid, op, ocs_strerror(errno));
       shepherd_panic(buffer);
       return false;
    }
@@ -883,7 +888,7 @@ static void shepherd_trace_chown_intern(const char *job_owner, FILE *fp,
                 */
                shepherd_seteuid(old_euid, "shepherd_trace_chown_intern restore (chown failed)");
                if (fchmod(fd, 0666) == -1) {
-                  snprintf(buffer, sizeof(buffer), "can't fchmod(fd, 0666): %s\n", strerror(errno));
+                  snprintf(buffer, sizeof(buffer), "can't fchmod(fd, 0666): %s\n", ocs_strerror(errno));
                   shepherd_panic(buffer);
                   return;
                }
@@ -905,7 +910,7 @@ static void shepherd_trace_chown_intern(const char *job_owner, FILE *fp,
          } else {
             /* Can't get jobuser_id -> grant access for everyone */
             if (fchmod(fd, 0666)==-1) {
-               snprintf(buffer, sizeof(buffer), "could not fchmod(): %s", strerror(errno));
+               snprintf(buffer, sizeof(buffer), "could not fchmod(): %s", ocs_strerror(errno));
                shepherd_panic(buffer);
             }
          }

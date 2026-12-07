@@ -55,6 +55,7 @@
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
 #include "uti/sge_hostname.h"
+#include "uti/ocs_strerror.h"
 
 #include "spool/sge_spooling.h"
 
@@ -826,7 +827,7 @@ sge_store_ar_id(te_event_t anEvent, monitoring_t *monitor) {
       FILE *fp = fopen(ARSEQ_NUM_FILE, "w");
 
       if (fp == nullptr) {
-         ERROR(MSG_NOSEQFILECREATE_SSS, "ar", ARSEQ_NUM_FILE, strerror(errno));
+         ERROR(MSG_NOSEQFILECREATE_SSS, "ar", ARSEQ_NUM_FILE, ocs_strerror(errno));
       } else {
          FPRINTF((fp, sge_u32 "\n", ar_id));
          FCLOSE(fp);
@@ -836,7 +837,7 @@ sge_store_ar_id(te_event_t anEvent, monitoring_t *monitor) {
 
    FPRINTF_ERROR:
    FCLOSE_ERROR:
-   ERROR(MSG_NOSEQFILECLOSE_SSS, "ar", ARSEQ_NUM_FILE, strerror(errno));
+   ERROR(MSG_NOSEQFILECLOSE_SSS, "ar", ARSEQ_NUM_FILE, ocs_strerror(errno));
    DRETURN_VOID;
 }
 
@@ -857,13 +858,13 @@ sge_init_ar_id() {
 
    if ((fp = fopen(ARSEQ_NUM_FILE, "r"))) {
       if (fscanf(fp, sge_u32, &ar_id) != 1) {
-         ERROR(MSG_NOSEQNRREAD_SSS, "ar", ARSEQ_NUM_FILE, strerror(errno));
+         ERROR(MSG_NOSEQNRREAD_SSS, "ar", ARSEQ_NUM_FILE, ocs_strerror(errno));
       }
       FCLOSE(fp);
       FCLOSE_ERROR:
       fp = nullptr;
    } else {
-      WARNING(MSG_NOSEQFILEOPEN_SSS, "ar", ARSEQ_NUM_FILE, strerror(errno));
+      WARNING(MSG_NOSEQFILEOPEN_SSS, "ar", ARSEQ_NUM_FILE, ocs_strerror(errno));
    }
 
    guess_ar_id = guess_highest_ar_id();

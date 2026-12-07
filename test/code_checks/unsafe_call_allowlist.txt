@@ -72,15 +72,8 @@ source/clients/qsh/ocs_qsh.cc  srand                             # CS-3405 pendi
 source/clients/qsh/ocs_qsh.cc  strerror                          # CS-3405 pending
 source/clients/qsh/sge_client_ijs.cc  strerror                   # CS-3405 pending
 source/common/ocs_parse_job.cc  strerror                         # CS-3405 pending
-source/daemons/common/admin_mail.cc  strerror                    # CS-3405 pending
-source/daemons/common/err_trace.cc  strerror                     # CS-3405 pending
-source/daemons/common/mail.cc  strerror                          # CS-3405 pending
 source/daemons/common/procfs.cc  readdir                         # CS-3405 pending
-source/daemons/common/procfs.cc  strerror                        # CS-3405 pending
 source/daemons/common/qlogin_starter.cc  gethostbyname           # CS-3405 pending
-source/daemons/common/qlogin_starter.cc  strerror                # CS-3405 pending
-source/daemons/common/qmaster_heartbeat.cc  strerror             # CS-3405 pending
-source/daemons/common/startprog.cc  strerror                     # CS-3405 pending
 source/daemons/execd/dispatcher.cc  strerror                     # CS-3405 pending
 source/daemons/execd/exec_job.cc  strerror                       # CS-3405 pending
 source/daemons/execd/execd_ck_to_do.cc  strerror                 # CS-3405 pending
@@ -91,10 +84,6 @@ source/daemons/execd/get_path.cc  strerror                       # CS-3405 pendi
 source/daemons/execd/ptf.cc  strerror                            # CS-3405 pending
 source/daemons/execd/reaper_execd.cc  strerror                   # CS-3405 pending
 source/daemons/execd/sge_load_sensor.cc  strerror                # CS-3405 pending
-source/daemons/qmaster/sge_advance_reservation_qmaster.cc  strerror  # CS-3405 pending
-source/daemons/qmaster/sge_job_qmaster.cc  strerror              # CS-3405 pending
-source/daemons/qmaster/sge_qmaster_threads.cc  strerror          # CS-3405 pending
-source/daemons/qmaster/sge_thread_scheduler.cc  strerror         # CS-3405 pending
 source/daemons/shepherd/builtin_starter.cc  strerror             # CS-3405 pending
 source/daemons/shepherd/ocs_shepherd_pty.cc  ptsname             # CS-3405 pending
 source/daemons/shepherd/ocs_shepherd_pty.cc  strerror            # CS-3405 pending
@@ -119,7 +108,6 @@ source/libs/spool/sge_dirent.cc  strerror                        # CS-3405 pendi
 source/libs/tom/ocs_DumpCore.cc  strerror                        # CS-3405 pending
 source/libs/uti/ocs_OpenSSL.cc  strerror                         # CS-3405 pending
 source/libs/uti/ocs_Systemd.cc  strerror                         # CS-3405 pending
-source/libs/uti/sge_dstring.cc  strerror                         # sge_strerror(), CS-3405 pending
 source/libs/uti/sge_getloadavg.cc  strerror                      # CS-3405 pending
 source/libs/uti/sge_hostname.cc  gethostbyname                   # no mutex on macOS/FreeBSD, CS-3405 pending
 source/libs/uti/sge_hostname.cc  getservbyname                   # CS-3405 pending

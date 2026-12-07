@@ -43,6 +43,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
+#include "uti/ocs_strerror.h"
 
 #include "qmaster_heartbeat.h"
 #include "msg_daemons_common.h"
@@ -78,13 +79,13 @@ int get_qmaster_heartbeat(const char *file, time_t read_timeout) {
 
    fp = fopen(file, "r");
    if (!fp) {
-      ERROR(MSG_HEART_CANNOTOPEN_SS, file, strerror(errno));
+      ERROR(MSG_HEART_CANNOTOPEN_SS, file, ocs_strerror(errno));
       DRETURN(-1);
    }
 
    if (fscanf(fp, "%d", &hb) != 1) {
       FCLOSE(fp);
-      ERROR(MSG_HEART_CANNOT_READ_FILE_S, strerror(errno));
+      ERROR(MSG_HEART_CANNOT_READ_FILE_S, ocs_strerror(errno));
       DRETURN(-2);
    }
 
@@ -104,7 +105,7 @@ int get_qmaster_heartbeat(const char *file, time_t read_timeout) {
 
    DRETURN(hb);
 FCLOSE_ERROR:
-   ERROR(MSG_HEART_CLOSE_ERROR_SS, file, strerror(errno));
+   ERROR(MSG_HEART_CLOSE_ERROR_SS, file, ocs_strerror(errno));
    DRETURN(-4);
 }
 
@@ -159,7 +160,7 @@ int inc_qmaster_heartbeat(const char *file, time_t write_timeout , int* beat_val
    if (!fp) {
       fp = fopen(file, "w+");
       if (!fp) {
-         ERROR(MSG_HEART_CANNOTOPEN_SS, file, strerror(errno));
+         ERROR(MSG_HEART_CANNOTOPEN_SS, file, ocs_strerror(errno));
          DRETURN(-1);
       }
    }
@@ -180,14 +181,14 @@ int inc_qmaster_heartbeat(const char *file, time_t write_timeout , int* beat_val
 
    /* seek to beginning of file */
    if ( fseek(fp, 0, 0) != 0 ) {
-      ERROR(MSG_HEART_CANNOT_FSEEK_SS, file, strerror(errno));
+      ERROR(MSG_HEART_CANNOT_FSEEK_SS, file, ocs_strerror(errno));
       DRETURN(-2);   
    }
 
    /* write in curent data (always write 5 characters) */
    if (fprintf(fp, "%05d\n", hb) == EOF) {
       FCLOSE(fp);
-      ERROR(MSG_HEART_WRITE_ERROR_SS, file, strerror(errno));
+      ERROR(MSG_HEART_WRITE_ERROR_SS, file, ocs_strerror(errno));
       DRETURN(-3);
    }
    FCLOSE(fp);
@@ -211,7 +212,7 @@ int inc_qmaster_heartbeat(const char *file, time_t write_timeout , int* beat_val
 
    DRETURN(0);
 FCLOSE_ERROR:
-   ERROR(MSG_HEART_CLOSE_ERROR_SS, file, strerror(errno));
+   ERROR(MSG_HEART_CLOSE_ERROR_SS, file, ocs_strerror(errno));
    DRETURN(-5);
 }
 

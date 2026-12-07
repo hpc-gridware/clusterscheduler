@@ -59,6 +59,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_time.h"
+#include "uti/ocs_strerror.h"
 
 #include "evm/sge_event_master.h"
 #include "mir/msg_mirlib.h"
@@ -166,7 +167,21 @@ schedd_set_serf_log_file() {
    DRETURN_VOID;
 }
 
-/* MT-NOTE: schedd_serf_record_func() is not MT safe */
+/**
+ * @brief Append one record to the schedule file of the scheduler (schedd_serf)
+ *
+ * @param job_id      job id
+ * @param ja_taskid   array task id
+ * @param state       one of the SCHEDULING_RECORD_ENTRY_TYPE_* texts, e.g. "RUNNING"
+ * @param start_time  start of the utilization
+ * @param end_time    end of the utilization, the record holds the duration
+ * @param level_char  level of the object: Q queue, H host, G global, P parallel environment
+ * @param object_name name of the object
+ * @param name        name of the resource
+ * @param utilization amount of the resource
+ *
+ * @note MT-NOTE: schedd_serf_record_func() is not MT safe
+ */
 static void
 schedd_serf_record_func(uint32_t job_id, uint32_t ja_taskid, const char *state, uint64_t start_time, uint64_t end_time,
                         char level_char, const char *object_name, const char *name, double utilization) {
@@ -186,11 +201,15 @@ schedd_serf_record_func(uint32_t job_id, uint32_t ja_taskid, const char *state, 
 
    DRETURN_VOID;
 FCLOSE_ERROR:
-   DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, schedule_log_path, strerror(errno));
+   DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, schedule_log_path, ocs_strerror(errno));
    DRETURN_VOID;
 }
 
-/* MT-NOTE: schedd_serf_newline() is not MT safe */
+/**
+ * @brief Append the separator line of a new scheduling run to the schedule file
+ *
+ * @note MT-NOTE: schedd_serf_newline() is not MT safe
+ */
 static void
 schedd_serf_newline() {
    DENTER(TOP_LAYER);
@@ -205,7 +224,7 @@ schedd_serf_newline() {
    }
    DRETURN_VOID;
    FCLOSE_ERROR:
-   DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, schedule_log_path, strerror(errno));
+   DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, schedule_log_path, ocs_strerror(errno));
    DRETURN_VOID;
 }
 

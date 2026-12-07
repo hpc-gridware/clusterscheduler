@@ -47,6 +47,7 @@
 #include "uti/sge_string.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_strerror.h"
 
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/sge_manop.h"
@@ -154,7 +155,7 @@ sge_daemonize_qmaster() {
 
    if ((pid = fork()) != 0) {
       if (pid < 0) {
-         CRITICAL(MSG_PROC_FIRSTFORKFAILED_S, strerror(errno));
+         CRITICAL(MSG_PROC_FIRSTFORKFAILED_S, ocs_strerror(errno));
       }
       exit(0); /* parent terminates */
    }
@@ -165,7 +166,7 @@ sge_daemonize_qmaster() {
 
    if ((pid = fork()) != 0) {
       if (pid < 0) {
-         CRITICAL(MSG_PROC_SECONDFORKFAILED_S, strerror(errno));
+         CRITICAL(MSG_PROC_SECONDFORKFAILED_S, ocs_strerror(errno));
       }
       exit(0); /* child 1 terminates */
    }

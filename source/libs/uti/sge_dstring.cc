@@ -49,7 +49,7 @@
 #endif
 
 #include "symbols.h"
-#include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_strerror.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -817,32 +817,20 @@ sge_dstring_from_argv(dstring *dstr, int argc, const char *argv[], bool quote_wh
 }
 
 /**
- * @brief Replacement for strerror
+ * @brief Replacement for strerror() that copies the text into a dstring
  *
- * Returns a string describing an error condition set by system
- * calls (errno).
- *
- * Wrapper arround strerror. Access to strerrror is serialized by the
- * use of a mutex variable to make strerror thread safe.
+ * Returns a string describing an error condition set by system calls (errno). The text comes from
+ * ocs_strerror(), which is thread safe without a lock (CS-3405).
  *
  * @param errnum the errno to explain
  * @param buffer buffer into which the error message is written
- *
- * @return pointer to a string explaining errnum
+ * @return pointer to the string in @p buffer explaining errnum
  *
  * @note MT-NOTE: sge_strerror() is MT safe
  */
 const char *
-sge_strerror(int errnum, dstring *buffer) {
-   static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
-   const char *ret;
-
-   ocs::uti::ScopedMutex guard("strerror_mutex", &mtx);
-   ret = strerror(errnum);
-   ret = sge_dstring_copy_string(buffer, ret);
-   guard.unlock();
-
-   return ret;
+sge_strerror(const int errnum, dstring *buffer) {
+   return sge_dstring_copy_string(buffer, ocs_strerror(errnum));
 }
 
 #if 0 /* EB: DEBUG: */

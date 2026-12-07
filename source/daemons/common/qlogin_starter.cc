@@ -63,6 +63,7 @@
 #include "uti/sge_uidgid.h"
 #include "uti/config_file.h"
 #include "uti/sge_arch.h"
+#include "uti/ocs_strerror.h"
 
 #include "err_trace.h"
 #include "qlogin_starter.h"
@@ -144,7 +145,7 @@ int write_to_qrsh(const char *data) {
    /* create socket. */
    sock = socket( AF_INET, SOCK_STREAM, 0);
    if (sock == -1) {
-      shepherd_trace("error opening stream socket: %s", strerror(errno));
+      shepherd_trace("error opening stream socket: %s", ocs_strerror(errno));
       return 3;
    }
 
@@ -166,7 +167,7 @@ int write_to_qrsh(const char *data) {
    server.sin_port = htons(port);
  
    if (connect(sock, (struct sockaddr *) &server, sizeof server) == -1) {
-      shepherd_trace("error connecting stream socket: %s", strerror(errno));
+      shepherd_trace("error connecting stream socket: %s", ocs_strerror(errno));
       close(sock);
       return 5;
    }
@@ -256,7 +257,7 @@ int get_exit_code_of_qrsh_starter(int *exit_code) {
                shepherd_trace("can't delete %s", buffer);
             }
          } else {
-            shepherd_trace("can't open file %s: %s", buffer, strerror(errno));
+            shepherd_trace("can't open file %s: %s", buffer, ocs_strerror(errno));
          }
       } else {
         shepherd_trace("unable to get qrsh_tmpdir");
@@ -264,7 +265,7 @@ int get_exit_code_of_qrsh_starter(int *exit_code) {
    }
    return ret;        
 FCLOSE_ERROR:
-   shepherd_trace(MSG_FILE_NOCLOSE_SS, buffer, strerror(errno));
+   shepherd_trace(MSG_FILE_NOCLOSE_SS, buffer, ocs_strerror(errno));
    return ret;
 }
 
@@ -317,7 +318,7 @@ std::optional<std::string> get_error_of_qrsh_starter() {
    }
    return ret;  
 FCLOSE_ERROR:
-   shepherd_trace(MSG_FILE_NOCLOSE_SS, buffer, strerror(errno));
+   shepherd_trace(MSG_FILE_NOCLOSE_SS, buffer, ocs_strerror(errno));
    return ret;
 }
 
@@ -394,7 +395,7 @@ int qlogin_starter(const char *cwd, char *daemon, char **env) {
    serv_addr.sin_addr.s_addr = INADDR_ANY;
    ret = bind(sockfd, (struct sockaddr *) &serv_addr, sizeof(serv_addr)); 
    if (ret != 0) {
-      shepherd_trace("cannot bind socket: %s", strerror(errno));
+      shepherd_trace("cannot bind socket: %s", ocs_strerror(errno));
       shutdown(sockfd, 2);
       close(sockfd);
       return 6;
@@ -403,7 +404,7 @@ int qlogin_starter(const char *cwd, char *daemon, char **env) {
    /* find out assigned port number and pass it to caller */
    length = sizeof(serv_addr);
    if (getsockname(sockfd,(struct sockaddr *) &serv_addr, &length) == -1) {
-      shepherd_trace("getting socket name failed: %s", strerror(errno));
+      shepherd_trace("getting socket name failed: %s", ocs_strerror(errno));
       shutdown(sockfd, 2);
       close(sockfd);
       return 7;
@@ -411,7 +412,7 @@ int qlogin_starter(const char *cwd, char *daemon, char **env) {
    
    /* listen on socked - make connections be accepted */
    if (listen(sockfd, 1) != 0) {
-      shepherd_trace("listen failed: %s", strerror(errno));
+      shepherd_trace("listen failed: %s", ocs_strerror(errno));
       shutdown(sockfd, 2);
       close(sockfd);
       return 8;
