@@ -63,7 +63,6 @@
 #include "comm/cl_host_list.h"
 #include "comm/cl_endpoint_list.h"
 #include "comm/ocs_ApplicationErrorList.h"
-#include "comm/cl_host_alias_list.h"
 #include "comm/cl_fd_list.h"
 #include "comm/cl_communication.h"
 #include "comm/cl_tcp_framework.h"
@@ -2699,7 +2698,10 @@ int cl_com_append_host_alias(char *local_resolved_name, char *alias_name) {
    if (ldata == nullptr) {
       return CL_RETVAL_NO_FRAMEWORK_INIT;
    }
-   ret_val = cl_host_alias_list_append_host(ldata->host_alias_list, local_resolved_name, alias_name, 1);
+   if (!ldata->host_alias_list->add(local_resolved_name, alias_name)) {
+      CL_LOG_STR(CL_LOG_ERROR, "alias for host exists already:", local_resolved_name);
+      ret_val = CL_RETVAL_ALIAS_EXISTS;
+   }
    if (ret_val == CL_RETVAL_OK) {
       CL_LOG(CL_LOG_INFO, "added host alias:");
       CL_LOG_STR(CL_LOG_INFO, "local resolved name:", local_resolved_name);
@@ -2710,15 +2712,13 @@ int cl_com_append_host_alias(char *local_resolved_name, char *alias_name) {
 
 /** @brief Remove one host alias
  *
- * The host alias list is locked by a scoped guard while it is searched.
+ * The first entry with exactly this alias is removed; the table takes its own mutex.
  *
  * @param alias_name the alias
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_remove_host_alias(char *alias_name) {
-   int ret_val = CL_RETVAL_OK;
    cl_host_list_data_t *ldata = nullptr;
-   cl_host_alias_list_elem_t *elem = nullptr;
    if (alias_name == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -2728,27 +2728,14 @@ int cl_com_remove_host_alias(char *alias_name) {
       return CL_RETVAL_NO_FRAMEWORK_INIT;
    }
 
-   cl::RawListLock alias_list_lock(ldata->host_alias_list);
-   if (!alias_list_lock.ok()) {
-      return alias_list_lock.error();
+   const std::optional<ocs::comm::HostAlias> removed = ldata->host_alias_list->remove_alias(alias_name);
+   if (!removed) {
+      return CL_RETVAL_UNKNOWN;
    }
-   elem = cl_host_alias_list_get_first_elem(ldata->host_alias_list);
-   while (elem) {
-      if (strcmp(elem->alias_name, alias_name) == 0) {
-         CL_LOG(CL_LOG_INFO, "removing host alias:");
-         CL_LOG_STR(CL_LOG_INFO, "local resolved name:", elem->local_resolved_hostname);
-         CL_LOG_STR(CL_LOG_INFO, "aliased name       :", elem->alias_name);
-
-         ret_val = cl_host_alias_list_remove_host(ldata->host_alias_list, elem, 0);
-         alias_list_lock.unlock();
-         if (ret_val != CL_RETVAL_OK) {
-            CL_LOG(CL_LOG_ERROR, "error removing host alias");
-         }
-         return ret_val;
-      }
-      elem = cl_host_alias_list_get_next_elem(elem);
-   }
-   return CL_RETVAL_UNKNOWN;
+   CL_LOG(CL_LOG_INFO, "removed host alias:");
+   CL_LOG_STR(CL_LOG_INFO, "local resolved name:", removed->resolved_name.c_str());
+   CL_LOG_STR(CL_LOG_INFO, "aliased name       :", removed->alias_name.c_str());
+   return CL_RETVAL_OK;
 }
 
 /** @brief Record where a component can be reached, naming it by parts

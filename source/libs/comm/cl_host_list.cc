@@ -48,7 +48,6 @@
 #include "comm/lists/cl_raw_list_lock.h"
 #include "comm/lists/cl_util.h"
 #include "comm/cl_host_list.h"
-#include "comm/cl_host_alias_list.h"
 #include "comm/cl_commlib.h"
 
 static struct in_addr *cl_com_copy_in_addr(struct in_addr *in_addr);
@@ -169,13 +168,6 @@ int cl_host_list_setup(cl_raw_list_t **list_p,
       return CL_RETVAL_PARAMS;
    }
 
-   ret_val = cl_host_alias_list_setup(&(ldata->host_alias_list), "host alias list");
-   if (ret_val != CL_RETVAL_OK) {
-      sge_free(&ldata);
-      CL_LOG(CL_LOG_ERROR, "error setting up host alias list");
-      return ret_val;
-   }
-
    if (host_alias_file != nullptr) {
       ldata->host_alias_file = strdup(host_alias_file);
       ldata->alias_file_changed = 1;
@@ -258,6 +250,9 @@ int cl_host_list_setup(cl_raw_list_t **list_p,
       CL_LOG(CL_LOG_INFO, "created NO hash table!");
       ldata->ht = nullptr;
    }
+
+   // created last, so none of the failure paths above has to free it
+   ldata->host_alias_list = new ocs::comm::HostAliasList();
 
    /* set private list data */
    (*list_p)->list_data = ldata;
@@ -358,7 +353,6 @@ int cl_host_list_copy(cl_raw_list_t **destination, cl_raw_list_t *source, bool c
    int ret_val = CL_RETVAL_OK;
    cl_host_list_data_t *ldata_source = nullptr;
    cl_host_list_data_t *ldata_dest = nullptr;
-   cl_host_alias_list_elem_t *alias_elem = nullptr;
    cl_host_list_elem_t *host_elem = nullptr;
 
    if (source == nullptr) {
@@ -399,28 +393,9 @@ int cl_host_list_copy(cl_raw_list_t **destination, cl_raw_list_t *source, bool c
    ldata_dest->alias_file_changed = ldata_source->alias_file_changed;
    ldata_dest->last_refresh_time = ldata_source->last_refresh_time;
 
-   /* now copy alias list, its lock nested inside the one of the source list */
-   {
-      cl::RawListLock alias_lock(ldata_source->host_alias_list);
-      if (!alias_lock.ok()) {
-         source_lock.unlock();
-         cl_host_list_cleanup(destination);
-         return alias_lock.error();
-      }
-
-      alias_elem = cl_host_alias_list_get_first_elem(ldata_source->host_alias_list);
-      while (alias_elem) {
-         ret_val = cl_host_alias_list_append_host(ldata_dest->host_alias_list,
-                                                  alias_elem->local_resolved_hostname,
-                                                  alias_elem->alias_name, 0);
-         if (ret_val != CL_RETVAL_OK) {
-            alias_lock.unlock();
-            source_lock.unlock();
-            cl_host_list_cleanup(destination);
-            return ret_val;
-         }
-         alias_elem = cl_host_alias_list_get_next_elem(alias_elem);
-      }
+   /* now copy the alias list; its mutex is a leaf lock, taken inside the one of the source list */
+   for (const ocs::comm::HostAlias &alias : ldata_source->host_alias_list->entries()) {
+      ldata_dest->host_alias_list->add(alias.resolved_name, alias.alias_name);
    }
 
    /* ok, now copy the entries */
@@ -598,8 +573,7 @@ int cl_host_list_set_alias_file(cl_raw_list_t *list_p, const char *host_alias_fi
 
 /** @brief Free the host cache and everything in it
  *
- * The alias list is freed first; when that fails, its error is returned and the host list is left complete
- * (CS-3357).
+ * The alias table is deleted with the list's private data; it has no lock that could fail.
  * When the list cannot be locked, nothing more is freed and the lock error is returned (CS-3347): freeing entries
  * another thread may use would be worse than leaving the list behind.
  *
@@ -617,16 +591,6 @@ int cl_host_list_cleanup(cl_raw_list_t **list_p) {
    if (*list_p == nullptr) {
       /* we expect an initalized pointer */
       return CL_RETVAL_PARAMS;
-   }
-
-   // the alias list goes first: when it cannot be freed, the host list is left complete, the entries and the
-   // hash table pointing at them included (CS-3357)
-   ldata = (cl_host_list_data_t *)(*list_p)->list_data;
-   if (ldata != nullptr && ldata->host_alias_list != nullptr) {
-      if (const int alias_result = cl_host_alias_list_cleanup(&(ldata->host_alias_list));
-          alias_result != CL_RETVAL_OK) {
-         return alias_result;
-      }
    }
 
    /* delete all entries in list */
@@ -653,6 +617,7 @@ int cl_host_list_cleanup(cl_raw_list_t **list_p) {
       if (ldata->host_alias_file != nullptr) {
          sge_free(&(ldata->host_alias_file));
       }
+      delete ldata->host_alias_list;
       sge_free(&ldata);
    }
    (*list_p)->list_data = nullptr;

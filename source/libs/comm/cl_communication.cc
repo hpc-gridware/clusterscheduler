@@ -67,7 +67,6 @@
 #include "comm/cl_tcp_framework.h"
 #include "comm/cl_message_list.h"
 #include "comm/cl_host_list.h"
-#include "comm/cl_host_alias_list.h"
 #include "comm/cl_connection_list.h"
 #include "comm/cl_endpoint_list.h"
 #include "comm/cl_communication.h"
@@ -2408,7 +2407,6 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
    cl_host_list_data_t *ldata = nullptr;
    cl_raw_list_t *hostlist = nullptr;
    int function_return = CL_RETVAL_GETHOSTNAME_ERROR;
-   int ret_val = CL_RETVAL_OK;
    char *alias_name = nullptr;
    char *help = nullptr;
 
@@ -2525,10 +2523,11 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
     * enable this code for 1:1 mapping or for virtual host mapping
     * (e.g. my_virtual_hostname real_host_name in alias file )
     *
-    * DO NOT FORGET TO ALSO ENABLE CODE IN cl_host_alias_list_append_host()
+    * DO NOT FORGET TO ALSO ENABLE A CHECK IN ocs::comm::HostAliasList::add() THAT THE ALIAS IS NOT TAKEN
     */
 
-   if ( cl_host_alias_list_get_local_resolved_name(ldata->host_alias_list,unresolved_host, &alias_name) == CL_RETVAL_OK) {
+   if (const auto resolved = ldata->host_alias_list->resolved_name_of(unresolved_host); resolved) {
+      alias_name = strdup(resolved->c_str());
       CL_LOG_STR(CL_LOG_INFO,"unresolved host name is aliased to", alias_name);
    }
 #endif
@@ -2667,13 +2666,17 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
    CL_LOG_STR(CL_LOG_DEBUG,"resolved name:", *unique_hostname );
 #endif
 
-   ret_val = cl_host_alias_list_get_alias_name(ldata->host_alias_list, *unique_hostname, &alias_name);
-   if (ret_val == CL_RETVAL_OK) {
+   // a failing strdup() keeps the resolved name, as before
+   char *aliased_name = nullptr;
+   if (const auto alias = ldata->host_alias_list->alias_of(*unique_hostname); alias) {
+      aliased_name = strdup(alias->c_str());
+   }
+   if (aliased_name != nullptr) {
 #if CL_DO_COMMUNICATION_DEBUG
-      CL_LOG_STR(CL_LOG_DEBUG,"resolved name aliased to", alias_name);
+      CL_LOG_STR(CL_LOG_DEBUG,"resolved name aliased to", aliased_name);
 #endif
       sge_free(unique_hostname);
-      *unique_hostname = alias_name;
+      *unique_hostname = aliased_name;
    }
 
    return CL_RETVAL_OK;
@@ -3146,8 +3149,6 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
    cl_com_host_spec_t *elem_host = nullptr;
    cl_host_list_data_t *ldata = nullptr;
    cl_raw_list_t *hostlist = nullptr;
-   int ret_val = CL_RETVAL_OK;
-   char *alias_name = nullptr;
    int resolve_name_ok = 0;
 
    if (addr == nullptr || unique_hostname == nullptr || *unique_hostname != nullptr) {
@@ -3279,13 +3280,11 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
             return CL_RETVAL_GETHOSTADDR_ERROR;
          }
          resolve_name_ok = 1;
-         ret_val = cl_host_alias_list_get_alias_name(ldata->host_alias_list, hostent->he->h_name, &alias_name);
-         if (ret_val == CL_RETVAL_OK) {
-            CL_LOG_STR(CL_LOG_INFO, "resolved addr name aliased to", alias_name);
-            if (cl_com_compare_hosts(hostname, alias_name) != CL_RETVAL_OK) {
+         if (const auto alias = ldata->host_alias_list->alias_of(hostent->he->h_name); alias) {
+            CL_LOG_STR(CL_LOG_INFO, "resolved addr name aliased to", alias->c_str());
+            if (cl_com_compare_hosts(hostname, alias->c_str()) != CL_RETVAL_OK) {
                resolve_name_ok = 0;
             }
-            sge_free(&alias_name);
          } else {
             if (cl_com_compare_hosts(hostname, hostent->he->h_name) != CL_RETVAL_OK &&
                 strcasecmp(hostent->he->h_name, "localhost") != 0) {
@@ -3347,11 +3346,15 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
 #if CL_DO_COMMUNICATION_DEBUG
    CL_LOG_STR(CL_LOG_DEBUG,"resolved name:", *unique_hostname );
 #endif
-   ret_val = cl_host_alias_list_get_alias_name(ldata->host_alias_list, *unique_hostname, &alias_name);
-   if (ret_val == CL_RETVAL_OK) {
-      CL_LOG_STR(CL_LOG_DEBUG, "resolved name aliased to", alias_name);
+   // a failing strdup() keeps the resolved name, as before
+   char *aliased_name = nullptr;
+   if (const auto alias = ldata->host_alias_list->alias_of(*unique_hostname); alias) {
+      aliased_name = strdup(alias->c_str());
+   }
+   if (aliased_name != nullptr) {
+      CL_LOG_STR(CL_LOG_DEBUG, "resolved name aliased to", aliased_name);
       sge_free(unique_hostname);
-      *unique_hostname = alias_name;
+      *unique_hostname = aliased_name;
    }
    return CL_RETVAL_OK;
 }

@@ -28,12 +28,12 @@ set(LIBRARY_SOURCES
         cl_endpoint_list.cc
         cl_fd_list.cc
         cl_handle_list.cc
-        cl_host_alias_list.cc
         cl_host_list.cc
         cl_message_list.cc
         cl_tcp_framework.cc
         cl_xml_parsing.cc
-        ocs_ApplicationErrorList.cc)
+        ocs_ApplicationErrorList.cc
+        ocs_HostAliasList.cc)
 set(LIBRARY_INCLUDES "./")
 
 add_compile_options(-Wno-deprecated-declarations)
@@ -57,10 +57,6 @@ target_link_libraries(test_cl_commlib_client PRIVATE comm commlists uti ${SGE_LI
 add_executable(test_cl_endpoint_list test_cl_endpoint_list.cc)
 target_include_directories(test_cl_endpoint_list PRIVATE "./")
 target_link_libraries(test_cl_endpoint_list PRIVATE comm commlists uti ${SGE_LIBS})
-
-add_executable(test_cl_hostalias_list test_cl_hostalias_list.cc)
-target_include_directories(test_cl_hostalias_list PRIVATE "./")
-target_link_libraries(test_cl_hostalias_list PRIVATE comm commlists uti ${SGE_LIBS})
 
 add_executable(test_cl_hostname_list test_cl_hostname_list.cc)
 target_include_directories(test_cl_hostname_list PRIVATE "./")
@@ -132,7 +128,6 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_cl_commlib DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_cl_commlib_client DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_cl_endpoint_list DESTINATION testbin/${SGE_ARCH})
-   install(TARGETS test_cl_hostalias_list DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_cl_hostname_list DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_cl_issue_2747_client DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_cl_issue_2747_server DESTINATION testbin/${SGE_ARCH})

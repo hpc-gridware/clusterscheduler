@@ -42,6 +42,8 @@
 #include "comm/cl_data_types.h"
 #include "uti/sge_htable.h"
 
+#include "comm/ocs_HostAliasList.h"
+
 /** @name How long a cached resolution is kept
  *
  * Three different ages because the three cases differ: a name that failed to
@@ -72,7 +74,7 @@ typedef struct cl_host_list_data_type {
    char *host_alias_file;                     ///< Path to the alias file
    int alias_file_changed;                    ///< Set when the file has to be read again
    char *local_domain_name;                   ///< The domain stripped for short comparison
-   cl_raw_list_t *host_alias_list;            ///< The aliases read from the file
+   ocs::comm::HostAliasList *host_alias_list; ///< The aliases read from the file
    unsigned long entry_life_time;             ///< How long an entry survives untouched
    unsigned long entry_update_time;           ///< How long a resolution stays valid
    unsigned long entry_reresolve_time;        ///< How soon an unresolvable name is retried
