@@ -243,7 +243,9 @@ int cl_thread_wait_for_thread_condition(cl_thread_condition_t *condition, long s
    if (pthread_mutex_lock(condition->thread_mutex_lock) != 0) { // OCS_RAW_LOCK: cond wait with cancel cleanup
       return CL_RETVAL_MUTEX_LOCK_ERROR;
    }
-   // push and pop open and close one block: no return in between, and the guard below ends at the pop
+   // push and pop open and close one block: no return in between, and the guard below ends at the pop;
+   // the pop argument is declared before the push, on FreeBSD the pop macro closes the block before reading it
+   constexpr int execute_cleanup = 0;
    pthread_cleanup_push(ocs_cl_thread_unlock_condition_mutex, condition->thread_mutex_lock);
 
    // released before the wait and taken again after it, only to update the trigger count
@@ -303,7 +305,6 @@ int cl_thread_wait_for_thread_condition(cl_thread_condition_t *condition, long s
       trigger_count_lock.unlock();
    }
 
-   constexpr int execute_cleanup = 0;
    pthread_cleanup_pop(execute_cleanup);
 
    /* unlock condition mutex */
