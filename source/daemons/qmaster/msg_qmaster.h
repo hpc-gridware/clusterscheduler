@@ -804,4 +804,12 @@
 #define MSG_CONF_AFS_ATTR_REMOVED_S   _MESSAGE(34032, _("attribute " SFQ " was removed together with the AFS support"))
 #define MSG_CONF_AFS_ATTR_IGNORED_SSS _MESSAGE(34033, _("configuration " SFQ ": attribute " SFQ " with value " SFQ " is ignored, the AFS support was removed"))
 
+// CS-3388: job scripts written before the global lock is taken
+#define MSG_JOB_PREWRITESCRIPTFAILED_U        _MESSAGE(34034, _("the script of job " sge_u32 " could not be written before the global lock was taken, it is written under the lock"))
+#define MSG_JOB_PREWRITTENNUMBERINUSE_U       _MESSAGE(34035, _("job number " sge_u32 " of a script written before the global lock was taken is held by a job, the script was replaced and is not removed"))
+#define MSG_JOB_PREWRITTENSCRIPTNOTREMOVED_U  _MESSAGE(34036, _("the script of job " sge_u32 " which was not added could not be removed"))
+#define MSG_QMASTER_ORPHANSCRIPTS_U           _MESSAGE(34037, _("removed " sge_u32 " job script(s) which belong to no job"))
+#define MSG_QMASTER_ORPHANSCRIPTNOTREMOVED_U  _MESSAGE(34038, _("the script of job " sge_u32 " belongs to no job and could not be removed"))
+#define MSG_JOB_PREWRITEEXCEPTION_S           _MESSAGE(34039, _("writing or removing job scripts outside the global lock stopped: " SFNMAX))
+
 // clang-format on

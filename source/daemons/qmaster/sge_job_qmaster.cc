@@ -147,6 +147,7 @@
 
 #include "ocs_CategoryQmaster.h"
 #include "ocs_JobAddTiming.h"
+#include "ocs_JobScriptPrewrite.h"
 #include "ocs_ReportingFileWriter.h"
 #include "sge_task_depend.h"
 #include "sge_persistence_qmaster.h"
@@ -205,10 +206,11 @@
 typedef struct {
    uint32_t job_number;              ///< The next job number to hand out
    bool changed;                     ///< The spooled value is out of date
-   pthread_mutex_t job_number_mutex; ///< Guards both fields above
+   bool wrapped;                     ///< The numbers started over with 1 since qmaster start (CS-3388)
+   pthread_mutex_t job_number_mutex; ///< Guards the fields above
 } job_number_t;
 
-job_number_t job_number_control = {0, false, PTHREAD_MUTEX_INITIALIZER};   ///< @copybrief job_number_t
+job_number_t job_number_control = {0, false, false, PTHREAD_MUTEX_INITIALIZER};   ///< @copybrief job_number_t
 
 static int
 mod_task_attributes(const ocs::gdi::Packet *packet, ocs::tom::Element<ocs::tom::JB> job,
@@ -359,8 +361,13 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
       DRETURN(STATUS_EDISK);
    }
 
+   // CS-3388: the script may have been written before the global lock was taken; a job that JSV turned into a
+   // binary job does not keep it
+   const bool has_script = job.get<JB_script_file>() && !JOB_TYPE_IS_BINARY(job.get<JB_type>());
+   const bool prewritten = ocs::JobScriptPrewrite::is_claimed(task, job.get<JB_job_number>());
+
    // write script to file separately,  we do not want to hold it in memory
-   if (job.get<JB_script_file>() && !JOB_TYPE_IS_BINARY(job.get<JB_type>())) {
+   if (!prewritten && has_script) {
       if (!spool_write_script(&spool_answer_list, job.get<JB_job_number>(), job)) {
          spool_transaction(&spool_answer_list, spool_get_default_context(), STC_rollback);
          answer_list_output(&spool_answer_list);
@@ -408,12 +415,18 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
       answer_list_output(&spool_answer_list);
       ERROR(MSG_JOB_NOWRITE_U, job.get<JB_job_number>());
       answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
-      // CS-3134: only the file qmaster named itself is removed
-      if (ocs_job_exec_file_is_valid(job.get<JB_exec_file>(), job.get<JB_job_number>())) {
+      // CS-3134: only the file qmaster named itself is removed; a script written before the lock is removed
+      // after the request by ocs::JobScriptPrewrite::remove_unused() (CS-3388)
+      if (!prewritten && ocs_job_exec_file_is_valid(job.get<JB_exec_file>(), job.get<JB_job_number>())) {
          unlink(job.get<JB_exec_file>());
       }
       job.set<JB_exec_file>(nullptr);
       DRETURN(STATUS_EDISK);
+   }
+
+   // CS-3388: the job is spooled, a script written before the lock belongs to it now and stays
+   if (prewritten && has_script) {
+      ocs::JobScriptPrewrite::set_added(task, job.get<JB_job_number>());
    }
 
    // close the spooling transaction
@@ -3454,11 +3467,19 @@ int job_verify_predecessors_ad(const ocs::tom::Element<ocs::tom::JB> job, ocs::t
 }
 
 /** @brief Hand out the next job number
+ *
+ * At qmaster start the counter is set above the highest number of a job in the master job list (see
+ * sge_init_job_number()), and every job added later gets its number from here. A number handed out before the
+ * numbers start over with 1 is therefore held by no job. After that, a number may be held by a job that is still
+ * there, and the caller has to check the master job list under the global lock.
+ *
  * @param monitor for monitoring qmaster threads
+ * @param is_fresh if not nullptr, receives true when the numbers did not start over since qmaster start, so that
+ *                 no job can hold the returned number
  * @return the job number
  */
 uint32_t
-sge_get_job_number(monitoring_t *monitor) {
+sge_get_job_number(monitoring_t *monitor, bool *is_fresh) {
    DENTER(TOP_LAYER);
 
    uint32_t job_nr;
@@ -3469,6 +3490,7 @@ sge_get_job_number(monitoring_t *monitor) {
    if (job_number_control.job_number >= std::numeric_limits<uint32_t>::max()) {
       DPRINTF("highest job number std::numeric_limits<uint32_t>::max() " sge_u32 " reached, starting over with 1\n", std::numeric_limits<uint32_t>::max());
       job_number_control.job_number = 0;
+      job_number_control.wrapped = true;
       is_store_job = true;
       /*
        * We need to sleep at least for one second to make sure
@@ -3481,6 +3503,9 @@ sge_get_job_number(monitoring_t *monitor) {
    job_number_control.job_number++;
    job_number_control.changed = true;
    job_nr = job_number_control.job_number;
+   if (is_fresh != nullptr) {
+      *is_fresh = !job_number_control.wrapped;
+   }
 
    job_number_lock.unlock();
 

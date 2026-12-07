@@ -42,6 +42,7 @@ set(QMASTER_SOURCES
         ocs_QConfDeleteQmaster.cc
         ocs_QConfWriteQmaster.cc
         ocs_JobAddTiming.cc
+        ocs_JobScriptPrewrite.cc
         ocs_ProcedureTiming.cc
         ocs_ReportingFileWriter.cc
         ocs_security_qmaster.cc

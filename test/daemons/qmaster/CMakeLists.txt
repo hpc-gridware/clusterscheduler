@@ -160,6 +160,7 @@ add_executable(test_qmaster_calendar
       ../../../source/daemons/qmaster/sge_c_gdi.cc
       ../../../source/daemons/qmaster/sge_c_gdi_procedure.cc
       ../../../source/daemons/qmaster/ocs_JobAddTiming.cc
+      ../../../source/daemons/qmaster/ocs_JobScriptPrewrite.cc
       ../../../source/daemons/qmaster/ocs_ProcedureTiming.cc
       ../../../source/daemons/qmaster/sge_pe_qmaster.cc
       ../../../source/daemons/qmaster/sge_role_qmaster.cc

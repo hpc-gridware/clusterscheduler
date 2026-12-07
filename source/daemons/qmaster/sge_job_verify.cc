@@ -77,6 +77,7 @@
 #include "sge_userprj_qmaster.h"
 #include "sge_userset_qmaster.h"
 #include "sge_job_qmaster.h"
+#include "ocs_JobScriptPrewrite.h"
 #include "symbols.h"
 #include "msg_common.h"
 #include "sgeobj/msg_sgeobjlib.h"
@@ -773,11 +774,12 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
     */
    /* ORDER IS IMPORTANT */
    if (jep.get<JB_job_number>() == 0) {
-      uint32_t jid;
+      // CS-3388: the number the script was written under before the global lock was taken, if it was
+      uint32_t jid = ocs::JobScriptPrewrite::claim(task, jep, master_job_list);
 
-      do {
+      while (jid == 0 || master_job_list.find_first<JB_job_number>(jid)) {
          jid = sge_get_job_number(monitor);
-      } while (master_job_list.find_first<JB_job_number>(jid));
+      }
       jep.set<JB_job_number>(jid);
       jep.set<JB_submission_time>(sge_get_gmt64());
    }

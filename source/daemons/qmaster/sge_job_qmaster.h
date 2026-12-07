@@ -170,7 +170,7 @@ bool
 spool_read_script(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, uint32_t jobid, ocs::tom::Element<ocs::tom::JB> jep);
 
 uint32_t
-sge_get_job_number(monitoring_t *monitor);
+sge_get_job_number(monitoring_t *monitor, bool *is_fresh = nullptr);
 
 int
 deny_soft_consumables(ocs::tom::ListPtr<ocs::tom::AN> *alpp, ocs::tom::ConstList<ocs::tom::CE> srl,

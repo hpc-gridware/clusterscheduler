@@ -70,6 +70,7 @@
 #include "sge_userprj_qmaster.h"
 #include "sge_job_qmaster.h"
 #include "ocs_JobAddTiming.h"
+#include "ocs_JobScriptPrewrite.h"
 #include "sge_advance_reservation_qmaster.h"
 #include "sge_c_report.h"
 #include "sge_thread_main.h"
@@ -108,6 +109,9 @@ sge_worker_initialize() {
    sge_init_job_number();
    sge_init_ar_id();
    DPRINTF("job/ar counter have been initialized\n");
+
+   // CS-3388: scripts left behind by a qmaster that ended between writing a script and spooling its job
+   ocs::JobScriptPrewrite::remove_orphans();
 
    reporting_initialize();
    DPRINTF("accounting and reporting module has been initialized\n");
@@ -300,6 +304,11 @@ sge_worker_main(void *arg) {
             is_only_read_request = false;
          }
 
+         // CS-3388: the scripts of submitted jobs are written before the global lock is taken
+         if (adds_jobs) {
+            ocs::JobScriptPrewrite::write(packet, p_monitor);
+         }
+
          // CS-3368: a packet that adds jobs times its wait for the lock and its job adds
          if (adds_jobs) {
             ocs::JobAddTiming::packet_begin(p_monitor);
@@ -343,6 +352,9 @@ sge_worker_main(void *arg) {
          global_lock.unlock();
          if (adds_jobs) {
             ocs::JobAddTiming::packet_end();
+
+            // CS-3388: the scripts written before the lock whose jobs were not added, outside the lock
+            ocs::JobScriptPrewrite::remove_unused(packet);
          }
 
          if (packet->request_type == PACKET_GDI_REQUEST) {

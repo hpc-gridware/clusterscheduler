@@ -24,6 +24,7 @@
  */
 
 #include <string>
+#include <vector>
 
 #include <cinttypes>
 
@@ -35,6 +36,26 @@
 #include "sgeobj/sge_answer.h"
 
 namespace ocs::gdi {
+   /**
+    * @brief A job script qmaster wrote before it took the global lock (CS-3388)
+    *
+    * qmaster keeps the record with the task that submits the job and never with the job, which is spooled and sent
+    * to clients. Set and read by qmaster only.
+    */
+   struct PrewrittenScript {
+      /** @brief How far the job of the script got */
+      enum class State {
+         WRITTEN, ///< written; no job holds the number yet, the script is removed after the request
+         CLAIMED, ///< the job got the number; the script is removed after the request unless the job is added
+         ADDED,   ///< the job is in the master job list, the script stays
+         KEPT     ///< the number turned out to be in use; the script may belong to that job and stays
+      };
+
+      const void *job;     ///< the submitted request element, compared only, never dereferenced
+      uint32_t job_number; ///< the job number the script was written for
+      State state;         ///< how far the job got
+   };
+
    /**
     * @brief One operation inside a GDI request
     *
@@ -93,6 +114,15 @@ namespace ocs::gdi {
        * forgotten by whoever adds the next such path.
        */
       bool exec_hostgroup_out_of_sync;
+
+      /**
+       * @brief The job scripts qmaster wrote for this task before it took the global lock (CS-3388)
+       *
+       * Filled by the worker thread before it takes the lock, for an ADD of jobs only; read and updated by the
+       * job add under the lock; emptied after the request, when the scripts of jobs that were not added are
+       * removed. See `ocs::JobScriptPrewrite`.
+       */
+      std::vector<PrewrittenScript> prewritten_scripts;
    public:
       Task(Target target, Command command, SubCommand sub_cmd, ocs::tom::RawListPtr data,
            ocs::tom::ListPtr<ocs::tom::AN> answers, ocs::tom::RawWherePtr condition,
