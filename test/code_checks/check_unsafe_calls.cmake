@@ -44,7 +44,8 @@
 # recognised, a call directly after '>' without a blank (a>rand()) is taken for a member call, a parenthesised name
 # ((strerror)(e)) and a name passed as a function pointer are not seen (setlocale() handed to
 # sge_init_language_func() and called through setlocale_func in sge_language.cc), and neither are the calls behind
-# an own wrapper or macro (sge_putenv(), SGE_READDIR()): the wrapper's file is on the allowlist instead. A
+# an own wrapper or macro (SGE_READDIR()): the wrapper's file is on the allowlist instead, except for the
+# environment wrappers sge_putenv(), sge_setenv() and sge_unsetenv(), which are in the table themselves. A
 # declaration of a function with a banned name (int rand();) is reported like a call, and '#if (0)' is not taken
 # for '#if 0'. An allowlist entry for a path outside SCAN_DIRS counts as an entry without a site.
 
@@ -108,6 +109,10 @@ set(hint_setenv "${r_env}")
 set(hint_putenv "${r_env}")
 set(hint_unsetenv "${r_env}")
 set(hint_setlocale "${r_env}")
+# the own wrappers of setenv(), putenv() and unsetenv() change the same global environment
+set(hint_sge_putenv "${r_env}")
+set(hint_sge_setenv "${r_env}")
+set(hint_sge_unsetenv "${r_env}")
 set(hint_readdir64 "a DIR stream of its own per thread, there add the file with that reason")
 set(hint_readdir "a DIR stream of its own per thread, there add the file with that reason")
 
@@ -115,7 +120,7 @@ set(names "strtok|strerror|strsignal|localtime|gmtime|ctime|asctime|getpwnam|get
 string(APPEND names "|getgrent|gethostbyname|gethostbyname2|gethostbyaddr|gethostent|getservbyname|getservbyport")
 string(APPEND names "|getprotobyname|getprotobynumber|getnetbyname|inet_ntoa|rand|srand|random|srandom|drand48")
 string(APPEND names "|lrand48|mrand48|srand48|seed48|lcong48|getlogin|ptsname|ttyname|crypt|tmpnam|tempnam|ecvt")
-string(APPEND names "|fcvt|setenv|putenv|unsetenv|setlocale|readdir|readdir64")
+string(APPEND names "|fcvt|setenv|putenv|unsetenv|setlocale|readdir|readdir64|sge_putenv|sge_setenv|sge_unsetenv")
 # a plain call (also after a single ':' as in 'c ? 0:rand()'), ::name(, std::name( or ::std::name(, but not a
 # member call and not a name of another namespace or class
 set(call_re "(^|[^A-Za-z0-9_.>:]|(^|[^:]):|(^|[^A-Za-z0-9_:])(::)?(std)?::)(${names})[ \t]*\\(")

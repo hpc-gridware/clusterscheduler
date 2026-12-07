@@ -13,13 +13,21 @@ source/3rdparty/  *                                               # third-party 
 
 # --- for good: checked, cannot race ---
 source/clients/qconf/ocs_qconf_common.cc  readdir                # each caller reads a DIR stream of its own
+source/clients/qrsh_starter/ocs_qrsh_starter.cc  sge_putenv      # single-threaded tool, starts no thread
 source/daemons/common/pdc.cc  ctime                              # PDC_STANDALONE debug main, single-threaded
 source/daemons/common/startprog.cc  putenv                       # child after fork(), before exec()
 source/daemons/shepherd/builtin_starter.cc  getlogin             # child after fork(), before exec() (son())
+source/daemons/shepherd/builtin_starter.cc  sge_setenv           # child after fork() (son(), sge_set_environment())
 source/libs/comm/test_cl_hostname_list.cc  inet_ntoa             # single-threaded test program, starts no thread
 source/libs/uti/sge_hostname.cc  gethostbyaddr                   # under hostbyaddr_mutex, result copied
 source/libs/uti/sge_os.cc  readdir                               # each caller reads a DIR stream of its own
 source/libs/uti/sge_stdio.cc  putenv                             # child after fork() in sge_peopen*(), addenv()
+source/libs/uti/sge_stdlib.cc  sge_putenv                        # the wrappers themselves, their callers are listed
+source/libs/uti/sge_stdlib.cc  sge_setenv                        # the wrappers themselves, their callers are listed
+source/libs/uti/sge_stdlib.cc  sge_unsetenv                      # the wrappers themselves, their callers are listed
+source/libs/uti/sge_stdlib.h  sge_putenv                         # declaration of the wrapper
+source/libs/uti/sge_stdlib.h  sge_setenv                         # declaration of the wrapper
+source/libs/uti/sge_stdlib.h  sge_unsetenv                       # declaration of the wrapper
 source/libs/uti/sge_unistd.cc  readdir                           # each caller reads a DIR stream of its own
 source/libs/uti/sge_unistd.h  readdir                            # SGE_READDIR(), each caller reads its own DIR
 source/libs/uti/sge_unistd.h  readdir64                          # SGE_READDIR(), each caller reads its own DIR
@@ -51,6 +59,7 @@ test/libs/tom/core/test_tom_core_hash.cc  rand                   # single-thread
 test/libs/tom/core/test_tom_core_hash.cc  srand                  # single-threaded module test, starts no thread
 test/libs/tom/core/test_tom_core_lookup.cc  setenv               # single-threaded module test, starts no thread
 test/libs/tom/test_tom_soft_path.cc  setenv                      # single-threaded module test, starts no thread
+test/libs/uti/test_uti_authinfo.cc  sge_setenv                   # single-threaded module test, starts no thread
 test/libs/uti/test_uti_bitfield.cc  rand                         # single-threaded module test, starts no thread
 test/libs/uti/test_uti_bitfield.cc  srand                        # single-threaded module test, starts no thread
 test/libs/uti/test_uti_dstring.cc  setenv                        # single-threaded module test, starts no thread
@@ -69,8 +78,10 @@ source/clients/qsh/ocs_qsh.cc  rand                              # CS-3405 pendi
 source/clients/qsh/ocs_qsh.cc  srand                             # CS-3405 pending
 source/daemons/common/procfs.cc  readdir                         # CS-3405 pending
 source/daemons/common/qlogin_starter.cc  gethostbyname           # CS-3405 pending
+source/daemons/execd/execd.cc  sge_unsetenv                      # CS-3405 pending
 source/daemons/shepherd/ocs_shepherd_pty.cc  ptsname             # CS-3405 pending
 source/daemons/shepherd/sge_shepherd_ijs.cc  getpwuid            # CS-3405 pending
+source/libs/uti/ocs_gperf.cc  sge_setenv                         # per profiled thread, CS-3405 pending
 source/libs/uti/sge_hostname.cc  gethostbyname                   # no mutex on macOS/FreeBSD, CS-3405 pending
 source/libs/uti/sge_hostname.cc  getservbyname                   # CS-3405 pending
 source/libs/uti/sge_stdlib.cc  putenv                            # CS-3405 pending
