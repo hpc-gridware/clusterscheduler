@@ -374,21 +374,26 @@ cl_thread_settings_t *cl_thread_list_get_thread_by_id(cl_raw_list_t *list_p, int
 }
 
 /** @brief Find a thread by its pthread handle
+ *
+ * The caller holds the list lock. Before CS-3262 the function returned the first thread that was *not* the
+ * given one (pthread_equal() is non-zero for equal threads).
+ *
  * @param list_p the list
- * @param thread the pthread to look for
- * @return the thread's settings, or nullptr
+ * @param thread the pthread to look for, e.g. the result of pthread_self()
+ * @return the settings of the thread, or nullptr if the list holds no such thread or @p thread is nullptr
  */
 cl_thread_settings_t *cl_thread_list_get_thread_by_self(cl_raw_list_t *list_p, pthread_t *thread) {  /* CR check */
-   cl_thread_list_elem_t *elem = nullptr;
-   cl_thread_settings_t *thread_config = nullptr;
-
-   for (elem = cl_thread_list_get_first_elem(list_p); elem != nullptr; elem = cl_thread_list_get_next_elem(elem)) {
-      if (pthread_equal(*(elem->thread_config->thread_pointer), *thread) == 0) {
-         thread_config = elem->thread_config;
-         return thread_config;
+   if (thread == nullptr) {
+      return nullptr;
+   }
+   for (auto *elem = cl_thread_list_get_first_elem(list_p); elem != nullptr;
+        elem = cl_thread_list_get_next_elem(elem)) {
+      const pthread_t *const candidate = elem->thread_config->thread_pointer;
+      if (candidate != nullptr && pthread_equal(*candidate, *thread) != 0) {
+         return elem->thread_config;
       }
    }
-   return thread_config;
+   return nullptr;
 }
 
 /** @brief Find a thread by name

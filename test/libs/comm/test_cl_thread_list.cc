@@ -41,7 +41,8 @@
  *   - TLIST-02 two threads find each other through the locked list, one wakes the other;
  *   - TLIST-03 deleting a thread by id shuts it down and joins it, and a new thread can take its id;
  *   - TLIST-04 the rejected arguments, and a cleanup that refuses a list still holding threads;
- *   - TLIST-05 deleting every thread empties the list, which can then be cleaned up.
+ *   - TLIST-05 deleting every thread empties the list, which can then be cleaned up;
+ *   - TLIST-06 a thread is found by its pthread (runs right after TLIST-02, while both threads live).
  *
  * Every thread ends after about 5 s at the latest, so a missed shutdown fails a check instead of hanging.
  */
@@ -74,6 +75,7 @@ namespace {
       std::atomic<int> triggered{0};       ///< events this thread triggered at its partner
       std::atomic<int> woken{0};           ///< waits that ended with a trigger
       std::atomic<bool> cleaned{false};    ///< the user cleanup function ran
+      std::atomic<bool> found_self{false}; ///< cl_thread_list_get_thread_by_self() found the thread's own settings
    };
 
    /** @brief The list the test threads look each other up in */
@@ -122,6 +124,11 @@ namespace {
          while (report->rounds < MAX_ROUNDS) {
             cl_thread_func_testcancel(config);
             ++report->rounds;
+            if (!report->found_self && cl_raw_list_lock(thread_list) == CL_RETVAL_OK) {
+               pthread_t self = pthread_self();
+               report->found_self = cl_thread_list_get_thread_by_self(thread_list, &self) == config;
+               cl_raw_list_unlock(thread_list);
+            }
             if (config->thread_id == 1 && cl_raw_list_lock(thread_list) == CL_RETVAL_OK) {
                if (cl_thread_settings_t *partner = cl_thread_list_get_thread_by_id(thread_list, 2)) {
                   if (cl_thread_trigger_event(partner) == CL_RETVAL_OK) {
@@ -224,6 +231,43 @@ namespace {
       }
       CHECK(11, "thread 1 found thread 2 in the list and triggered it", first_report->triggered >= 5);
       CHECK(12, "thread 2 was woken by the triggers", second_report->woken >= 5);
+   }
+
+   /**
+    * @brief TLIST-06: look a thread up by its pthread
+    * @return nothing
+    */
+   void
+   test_lookup_by_self() {
+      if (first_report == nullptr || second_report == nullptr) {
+         // TLIST-01 could not create the threads: the checks fail instead of reading through nullptr
+         CHECK(51, "each thread finds its own settings by pthread_self()", false);
+         CHECK(52, "the pthread of each listed thread leads to that thread's settings", false);
+         CHECK(53, "the test thread, which is not in the list, finds nothing", false);
+         CHECK(54, "a nullptr pthread finds nothing", false);
+         return;
+      }
+      for (int i = 0; i < 500 && !(first_report->found_self && second_report->found_self); ++i) {
+         std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      CHECK(51, "each thread finds its own settings by pthread_self()",
+            first_report->found_self && second_report->found_self);
+
+      cl_raw_list_lock(thread_list);
+      bool each_found = cl_raw_list_get_elem_count(thread_list) == 2;
+      for (auto *elem = cl_thread_list_get_first_elem(thread_list); elem != nullptr;
+           elem = cl_thread_list_get_next_elem(elem)) {
+         each_found = each_found &&
+                      cl_thread_list_get_thread_by_self(thread_list, elem->thread_config->thread_pointer) ==
+                      elem->thread_config;
+      }
+      pthread_t self = pthread_self();
+      cl_thread_settings_t *for_main = cl_thread_list_get_thread_by_self(thread_list, &self);
+      cl_thread_settings_t *for_nullptr = cl_thread_list_get_thread_by_self(thread_list, nullptr);
+      cl_raw_list_unlock(thread_list);
+      CHECK(52, "the pthread of each listed thread leads to that thread's settings", each_found);
+      CHECK(53, "the test thread, which is not in the list, finds nothing", for_main == nullptr);
+      CHECK(54, "a nullptr pthread finds nothing", for_nullptr == nullptr);
    }
 
    /**
@@ -338,6 +382,13 @@ main(int argc, char *argv[]) {
        {"wait up to 5 s until thread 2 was woken five times"},
        "thread 1 triggered and thread 2 was woken at least five times",
        {}, {11, 12}, test_partner_wakeup},
+      {"TLIST-06", "thread list look up by pthread (CS-3262)",
+       "cl_thread_list_get_thread_by_self() returns the settings of the thread whose pthread it is given; before "
+       "the fix it returned the first thread that was not that thread",
+       {"let each of the two threads look itself up by pthread_self()",
+        "look up each listed thread by its pthread, the test thread and nullptr"},
+       "each lookup finds the thread itself, the test thread and nullptr find nothing",
+       {}, {51, 52, 53, 54}, test_lookup_by_self},
       {"TLIST-03", "thread list delete by id and create again (CS-3262)",
        "cl_thread_list_delete_thread_by_id() removes the thread, cancels it and joins it before it returns; a new "
        "thread can take the id",
