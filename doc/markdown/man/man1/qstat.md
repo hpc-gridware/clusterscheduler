@@ -206,7 +206,14 @@ found in $SGE_ROOT/util/resources/schemas/qstat.
 
 If the `-xml` parameter is combined with `-ncb` then the XML output does not contain tags with information about 
 job to core binding. You can also find schema files with the suffix "\_ncb" in the directory
-$SGE_ROOT/util/resources/schemas/qstat that describe that changes.  
+$SGE_ROOT/util/resources/schemas/qstat that describe that changes. The schema
+detailed_job_info.xsd for the output of `qstat -j -xml` covers the output with and without `-ncb`.
+
+In the output of `qstat -j -xml` the entries of a list attribute are written as elements whose name
+depends on how the list was created. The entries of *JB_stdout_path_list*, for example, are named
+*path_list* for a job submitted with `qsub`, *stdout_path_list* for a job submitted with `qrsh` and
+*element* after `qalter -o`. The schema detailed_job_info.xsd lists the names that can occur for
+each list.
 
 In combination with `-sdv` the XML output will be restricted to a department specific view. This means that the XML
 output will be restricted to the information according to access and department rights.
