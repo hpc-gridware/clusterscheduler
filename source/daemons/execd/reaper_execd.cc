@@ -2297,6 +2297,9 @@ convert_attribute(const ocs::tom::List<ocs::tom::CF> cflp, const ocs::tom::Eleme
 /**
  * @brief Take an unsigned value out of the usage file
  *
+ * The value is parsed strictly since CS-3423: text after the number or a value out of range is no number. The
+ * shepherd writes the file with printf formats, so a valid file has neither.
+ *
  * @param cflp the entries of the usage file, or an empty handle
  * @param name the name of the value
  * @param valuep where the value is stored
@@ -2307,16 +2310,15 @@ extract_ulong_attribute(const ocs::tom::List<ocs::tom::CF> cflp, const char *nam
    DENTER(TOP_LAYER);
 
    const char *s;
-   int ret;
 
    if (!(s = get_conf_value(nullptr, cflp, name))) {
       DRETURN(-1);
    }
-   ret = sscanf(s, sge_u32, valuep);
+   const bool ok = ocs::uti::parse_number(s, *valuep);
    if (cflp) {
       cflp.erase<CF_name>(name);
    }
-   DRETURN((ret == 1)?0:-1);
+   DRETURN(ok ? 0 : -1);
 }
 
 
