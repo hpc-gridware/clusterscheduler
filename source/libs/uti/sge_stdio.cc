@@ -38,6 +38,9 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <grp.h>
+#include <algorithm>
+#include <chrono>
+#include <thread>
 #include <vector>
 #include <pwd.h>
 #include <csignal>
@@ -645,33 +648,35 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
    DRETURN(pid);
 }
 
-/****** uti/stdio/sge_peclose() ***********************************************
-*  NAME
-*     sge_peclose() -- pclose() call which is suitable for sge_peopen()
-*
-*  SYNOPSIS
-*     int sge_peclose(pid_t pid, FILE *fp_in, FILE *fp_out, 
-*                     FILE *fp_err, struct timeval *timeout)
-*
-*  FUNCTION
-*     ???
-*
-*  INPUTS
-*     pid_t pid               - pid returned by peopen()
-*     FILE *fp_in
-*     FILE *fp_out
-*     FILE *fp_err
-*     struct timeval *timeout
-*
-*  RESULT
-*     int - exit code of command or -1 in case of errors
-*
-*  SEE ALSO
-*     uti/stdio/peopen()
-*
-*  NOTES
-*     MT-NOTE: sge_peclose() is MT safe
-******************************************************************************/
+/**
+ * @brief pclose() counterpart for #sge_peopen
+ *
+ * Closes the three streams handed out by #sge_peopen and reaps the child.
+ *
+ * Without @p timeout the call blocks until the child exits. With @p timeout it
+ * polls the child with `waitpid(WNOHANG)`, sleeping 1 ms between the first polls
+ * and doubling the pause up to 50 ms, until @p timeout->tv_sec seconds have
+ * passed on the monotonic clock (`tv_usec` is ignored). Then the child is killed
+ * with `SIGKILL` and the call blocks until it is reaped. A child that exits
+ * right after its streams were closed, like a JSV after `QUIT`, is reaped within
+ * milliseconds instead of after a full second (CS-3417). @p timeout is not
+ * modified. A wait interrupted by a signal is repeated.
+ *
+ * @param pid process id returned by #sge_peopen
+ * @param fp_in the child's stdin stream, or nullptr
+ * @param fp_out the child's stdout stream, or nullptr
+ * @param fp_err the child's stderr stream, or nullptr
+ * @param timeout seconds to wait for the child before it is killed, 0 to kill
+ *                it at once if it has not exited yet, or nullptr to wait
+ *                indefinitely
+ *
+ * @return exit code of the command, or -1 if it was terminated by a signal or
+ *         the wait failed
+ *
+ * @note MT-NOTE: sge_peclose() is MT safe
+ *
+ * @see #sge_peopen
+ */
 int sge_peclose(pid_t pid, FILE *fp_in, FILE *fp_out, FILE *fp_err,
                 struct timeval *timeout) {
    int i, status;
@@ -688,23 +693,36 @@ int sge_peclose(pid_t pid, FILE *fp_in, FILE *fp_out, FILE *fp_err,
       FCLOSE(fp_err);
    }
 
-   do {
-      i = waitpid(pid, &status, timeout ? WNOHANG : 0);
-      if (i == -1) {
-         DRETURN(-1);
-      }
-      if (i == 0) { /* not yet exited */
-         if (timeout->tv_sec == 0) {
-            DPRINTF("killing\n");
-            timeout = nullptr;
-            kill(pid, SIGKILL);
-         } else {
-            DPRINTF("%d seconds waiting for exit\n", timeout->tv_sec);
-            sleep(1);
-            timeout->tv_sec -= 1;
+   {
+      // poll in short steps: a child that exits right away must not cost a full second (CS-3417)
+      constexpr std::chrono::milliseconds first_pause{1};
+      constexpr std::chrono::milliseconds max_pause{50};
+      bool polling = timeout != nullptr;
+      const auto deadline = std::chrono::steady_clock::now() +
+                            std::chrono::seconds(polling ? std::max<time_t>(timeout->tv_sec, 0) : 0);
+      auto pause = first_pause;
+      do {
+         i = waitpid(pid, &status, polling ? WNOHANG : 0);
+         if (i == -1) {
+            if (errno == EINTR) {
+               continue; // a signal interrupted the wait, the child still has to be reaped
+            }
+            DRETURN(-1);
          }
-      }
-   } while (i != pid);
+         if (i == 0) { /* not yet exited */
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline) {
+               DPRINTF("killing\n");
+               polling = false;
+               kill(pid, SIGKILL);
+            } else {
+               const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - now);
+               std::this_thread::sleep_for(std::min(pause, left));
+               pause = std::min(pause * 2, max_pause);
+            }
+         }
+      } while (i != pid);
+   }
 
    if (status & 0xff) {    /* terminated by signal */
       DRETURN(-1);
