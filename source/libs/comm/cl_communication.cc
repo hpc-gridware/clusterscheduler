@@ -57,6 +57,7 @@
 #include <sys/poll.h>
 
 #include "uti/sge_hostname.h"
+#include "uti/sge_io.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
@@ -2593,7 +2594,11 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
 /** @brief Read the host alias file into a host list
  *
  * Each line holds a main name and its aliases, separated by blanks, tabs, `,` or `;`; lines starting with `#`
- * are comments. A main name that cannot be resolved skips its line. The caller holds the lock of the host list;
+ * are comments. The lines are read with ocs_read_line(), so they can have any length (CS-3409); before, a line
+ * longer than 4 * LINE_MAX bytes was split and its rest taken for a line with a main name of its own. Empty
+ * lines and the indentation of a line are skipped, so different from before an indented `#` line is a comment
+ * too instead of a main name that cannot be resolved. A carriage return separates names anywhere in a line;
+ * before, everything after the last one of a line was cut off. A main name that cannot be resolved skips its line. The caller holds the lock of the host list;
  * the aliases are changed in the alias table of the list directly, so that no other commlib lock is taken.
  *
  * @param hostlist the list to fill
@@ -2603,9 +2608,8 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
 static int cl_com_read_alias_file(ocs::comm::HostList *hostlist, const ocs::comm::HostList::Lock &lock) {
    SGE_STRUCT_STAT sb;
    FILE *fp;
-   char alias_file_buffer[LINE_MAX * 4];
-   int max_line = LINE_MAX * 4;
-   const char *alias_delemiters = "\n\t ,;";
+   // '\r' separates as well: the carriage return of a line with DOS line ends is no part of a name
+   const char *alias_delemiters = "\n\r\t ,;";
    char printbuf[(2 * CL_MAXHOSTNAMELEN) + 100];
 
    if (hostlist == nullptr) {
@@ -2629,19 +2633,10 @@ static int cl_com_read_alias_file(ocs::comm::HostList *hostlist, const ocs::comm
       return CL_RETVAL_OPEN_ALIAS_FILE_FAILED;
    }
 
-   CL_LOG_INT(CL_LOG_INFO, "max. supported line length:", max_line);
-   while (fgets(alias_file_buffer, sizeof(alias_file_buffer), fp)) {
-      char *help = nullptr;
-
-      help = strrchr(alias_file_buffer, '\r');
-      if (help != nullptr) {
-         help[0] = '\0';
-      }
-      help = strrchr(alias_file_buffer, '\n');
-      if (help != nullptr) {
-         help[0] = '\0';
-      }
-
+   std::string line;
+   while (ocs_read_line(fp, line)) {
+      // a NUL byte ends the line, as it did with fgets()
+      const char *const alias_file_buffer = line.c_str();
       if (alias_file_buffer[0] == '#') {
          CL_LOG_STR(CL_LOG_INFO, "ignoring comment:", alias_file_buffer);
          continue;

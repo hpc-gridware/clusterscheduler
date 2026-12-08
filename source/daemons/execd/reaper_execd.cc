@@ -1994,11 +1994,10 @@ read_dusage(const ocs::tom::Element<ocs::tom::JR> jr, const char *jobdir, const 
       snprintf(usage_file, sizeof(usage_file), "%s/usage", jobdir);
       fp = fopen(usage_file, "r");
       if (fp) {
-         char buf[10000];
          uint32_t wait_status;
 
          // freed on every way out, also when FCLOSE() jumps to FCLOSE_ERROR
-         const auto cflp = read_config_list(fp, nullptr, false, "=", 0, buf, sizeof(buf)).second;
+         const auto cflp = read_config_list(fp, nullptr, false, "=", 0).second;
          FCLOSE(fp);
 
          if (extract_ulong_attribute(*cflp, "wait_status", &wait_status)==0)

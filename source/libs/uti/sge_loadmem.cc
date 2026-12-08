@@ -37,6 +37,9 @@
  */
 
 #include <cstring>
+#include <string>
+#include <string_view>
+#include <utility>
 
 #ifdef TEST
 #include <unistd.h>
@@ -44,6 +47,9 @@
 #endif
 
 #include "uti/msg_utilib.h"
+#include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
+#include "uti/sge_io.h"
 #include "uti/sge_loadmem.h"
 #include "uti/sge_log.h"
 #include "uti/sge_os.h"
@@ -255,34 +261,43 @@ int sge_loadmem(sge_mem_info_t *mem_info) {
  * are counted as free, since the kernel reclaims them on demand — so
  * @ref sge_mem_info_t::mem_free is larger than the raw `MemFree` value.
  *
+ * The lines are read with ocs_read_line() and split at the `:` (CS-3409); before, they were read into a buffer
+ * of 1024 bytes and scanned with sscanf(), which also matched a key that only begins with one of the names
+ * and stored an undefined value when no number followed. Now the key must match exactly, and a key without
+ * a number leaves its figure unchanged.
+ *
  * @param[out] mem_info receives the figures, in megabytes
- * @return 0 on success, -1 when the source could not be read
+ * @return 0 on success, 1 when the source could not be read
  */
 int sge_loadmem(sge_mem_info_t *mem_info) {
    int ret = 0;
-   char dummy[512], buffer[1024];
-   double kbytes;
    FILE *fp;
    double buffers = 0, cached = 0;
 
    if ((fp = fopen(PROC_MEMINFO, "r"))) {
-      while (fgets(buffer, sizeof(buffer) - 1, fp)) {
-
-/// @cond   function local: pull one `key: value` line out of the buffer
-#define READ_VALUE(key, dest)    if (!strncmp(buffer, key, sizeof(key)-1)) { \
-            sscanf(buffer, "%[^0-9]%lf", dummy, &kbytes); \
-            dest = kbytes/1024; \
-            continue; \
+      // `Key:   value kB`; the targets of the keys this function reads
+      const std::pair<std::string_view, double *> targets[] = {
+         {KEY_MEMTOTAL, &mem_info->mem_total}, {KEY_MEMFREE, &mem_info->mem_free},
+         {KEY_SWAPTOTAL, &mem_info->swap_total}, {KEY_SWAPFREE, &mem_info->swap_free},
+         {KEY_BUFFERS, &buffers}, {KEY_CACHED, &cached}
+      };
+      std::string line;
+      while (ocs_read_line(fp, line)) {
+         const std::size_t colon = line.find(':');
+         if (colon == std::string::npos) {
+            continue;
          }
-/// @endcond
-
-         READ_VALUE(KEY_MEMTOTAL, mem_info->mem_total);
-         READ_VALUE(KEY_MEMFREE, mem_info->mem_free);
-         READ_VALUE(KEY_SWAPTOTAL, mem_info->swap_total);
-         READ_VALUE(KEY_SWAPFREE, mem_info->swap_free);
-         READ_VALUE(KEY_BUFFERS, buffers);
-         READ_VALUE(KEY_CACHED, cached);
-
+         const std::string_view key{line.data(), colon};
+         for (const auto &[name, dest] : targets) {
+            if (key == name) {
+               ocs::uti::Tokenizer tok{std::string_view{line}.substr(colon + 1), nullptr};
+               double kbytes = 0;
+               if (const auto value = tok.next(); value && ocs::uti::parse_number(*value, kbytes)) {
+                  *dest = kbytes / 1024;
+               }
+               break;
+            }
+         }
       }
       FCLOSE(fp);
       mem_info->mem_free += buffers + cached;

@@ -44,6 +44,7 @@
  */
 
 #include <cstdio>
+#include <string>
 #include <cstdlib>
 #include <cstring>
 #include <cerrno>
@@ -695,6 +696,33 @@ int main(int argc, char *argv[]) {
       }
       CHECK(32, "pack buffer keeps the bytes written across growths", kept);
       ocs::tom::clear_buffer(&grow_pb);
+   }
+
+   // --- dump/undump of long and multi-line strings (CS-3409: no fixed-size line buffer) ---
+   printf("\n--- dump/undump of long and multi-line strings ---\n");
+   {
+      // longer than the MAX_STRING_SIZE bytes a line of the dump could have before
+      const std::string long_string(20000, 's');
+      const auto le = ocs::tom::RawElementPtr::create(TEST_Type);
+      le->set(TEST_string, long_string.c_str());
+      ocs::tom::RawElementPtr long_copy;
+      CHECK(33, "a string of 20000 characters survives dump/undump in one piece",
+            dump_ok([&] { ocs::tom::dump_elem_to(filename, le.get(), 0); }) &&
+            (long_copy = undump_or_empty([&] { return ocs::tom::undump_elem_from(filename, TEST_Type); })) &&
+            long_copy->get<const char *>(TEST_string) != nullptr &&
+            long_string == long_copy->get<const char *>(TEST_string));
+      unlink(filename);
+
+      // a string divided by newlines keeps its empty line and the indentation of its last line
+      const char *const multi_line = "first line\n\n   indented last line";
+      le->set(TEST_string, multi_line);
+      ocs::tom::RawElementPtr multi_copy;
+      CHECK(34, "a string with an empty line and an indented line survives dump/undump",
+            dump_ok([&] { ocs::tom::dump_elem_to(filename, le.get(), 0); }) &&
+            (multi_copy = undump_or_empty([&] { return ocs::tom::undump_elem_from(filename, TEST_Type); })) &&
+            multi_copy->get<const char *>(TEST_string) != nullptr &&
+            strcmp(multi_copy->get<const char *>(TEST_string), multi_line) == 0);
+      unlink(filename);
    }
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);

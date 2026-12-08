@@ -27,6 +27,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <fcntl.h>
@@ -38,6 +39,7 @@
 #endif
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_io.h"
 #include "uti/sge_log.h"
@@ -61,8 +63,6 @@ namespace ocs::tom {
 
    namespace {
 
-      /// buffer size for one line read back from a dump
-      constexpr int ReadLineLength = MAX_STRING_SIZE;
       /// the string one nesting level is indented by
       constexpr const char *IndentString = "   ";
 
@@ -324,36 +324,42 @@ namespace ocs::tom {
 
       /**
        * @brief Blank out the comments of a line
-       * @param s the line
+       * @param line the line
        * @return false if a comment is not closed
        */
-      bool blank_comments(char *s) {
-         char *t;
-         while ((t = strstr(s, "/*")) != nullptr) {
-            char *p = strstr(t + 2, "*/");
-            if (p == nullptr) {
+      bool blank_comments(std::string &line) {
+         std::size_t start = 0;
+         while ((start = line.find("/*", start)) != std::string::npos) {
+            const std::size_t end = line.find("*/", start + 2);
+            if (end == std::string::npos) {
                return false;
             }
-            while (t < p + 2) {
-               *t++ = ' ';
-            }
+            line.replace(start, end + 2 - start, end + 2 - start, ' ');
          }
          return true;
       }
 
       /**
        * @brief Read a line with its comments blanked out
+       *
+       * The line is read with ocs_read_raw_line(), so it can have any length (CS-3409); before, it was read
+       * with fgets() into a buffer of MAX_STRING_SIZE bytes, and a longer line (a long string value) was split.
+       * As with fgets(), the line keeps its newline (a string value can span lines), empty lines and leading
+       * whitespace are kept, and a last line without a newline is returned without one.
+       *
        * @param fp the stream
        * @param line receives the line
-       * @param max_line the size of @p line
        * @throw ListCoreError if the stream is null, no line can be read or a comment is not closed
        */
-      void read_line(FILE *fp, char *line, const int max_line) {
+      void read_line(FILE *fp, std::string &line) {
          if (fp == nullptr) {
             fail("reading a line from no stream");
          }
-         if (fgets(line, max_line, fp) == nullptr) {
+         if (!ocs_read_raw_line(fp, line)) {
             fail("reading a line");
+         }
+         if (!feof(fp)) {
+            line.push_back('\n');
          }
          if (!blank_comments(line)) {
             fail("reading a line with a comment that is not closed");
@@ -367,9 +373,9 @@ namespace ocs::tom {
        * @throw ListCoreError if no line can be read
        */
       bool read_bra(FILE *fp) {
-         char s[ReadLineLength + 1];
-         relabel("reading the opening of a block", [&] { read_line(fp, s, ReadLineLength); });
-         return strstr(s, "{") != nullptr;
+         std::string s;
+         relabel("reading the opening of a block", [&] { read_line(fp, s); });
+         return s.find('{') != std::string::npos;
       }
 
       /**
@@ -379,9 +385,9 @@ namespace ocs::tom {
        * @throw ListCoreError if no line can be read
        */
       bool read_ket(FILE *fp) {
-         char s[ReadLineLength + 1];
-         relabel("reading the closing of a block", [&] { read_line(fp, s, ReadLineLength); });
-         return strstr(s, "}") != nullptr;
+         std::string s;
+         relabel("reading the closing of a block", [&] { read_line(fp, s); });
+         return s.find('}') != std::string::npos;
       }
 
       /**
@@ -411,48 +417,66 @@ namespace ocs::tom {
       }
 
       /**
-       * @brief Read a value line with sscanf()
+       * @brief Read a value line
+       *
+       * The value is parsed with ocs::uti::parse_number() (CS-3409): the line, with its comment blanked out,
+       * must hold the number and nothing else; sscanf() ignored text after the number and an overflow.
+       *
        * @param fp the stream
-       * @param format the format, with one conversion
        * @param value receives the value
        * @throw ListCoreError if the stream is null or the value cannot be read
        */
       template <typename V>
-      void read_number(FILE *fp, const char *format, V *value) {
-         char s[ReadLineLength + 1];
+      void read_number(FILE *fp, V *value) {
+         std::string s;
          if (fp == nullptr) {
             fail("reading a value from no stream");
          }
-         relabel("reading a value", [&] { read_line(fp, s, ReadLineLength); });
-         if (sscanf(s, format, value) != 1) {
+         relabel("reading a value", [&] { read_line(fp, s); });
+         if (!ocs::uti::parse_number(s, *value)) {
             fail("reading a value");
          }
       }
 
       /**
        * @brief Read a descriptor entry `{ nm, mt }`; the slot offset is 0
+       *
+       * The two numbers are parsed strictly with ocs::uti::parse_number() (CS-3409), so text between a number
+       * and the following `,` or `}` is an error; sscanf("%d") ignored it.
+       *
        * @param fp the stream
        * @param dp receives the entry
        * @throw ListCoreError if the stream is null or the entry cannot be read
        */
       void read_descr_entry(FILE *fp, ocs::tom::FieldDescr *dp) {
-         char s[ReadLineLength + 1];
+         std::string s;
          if (fp == nullptr) {
             fail("reading a descriptor entry from no stream");
          }
-         relabel("reading a descriptor entry", [&] { read_line(fp, s, ReadLineLength); });
-         int mt;
-         int nm;
-         char bra[2];
-         char comma[2];
-         char ket[2];
-         // this form of sscanf skips the white space at the beginning
-         if (sscanf(s, "%1s %d %1s %d %1s", bra, &nm, comma, &mt, ket) != 5) {
-            fail("reading a descriptor entry");
-         }
-         if (bra[0] != '{' || comma[0] != ',' || ket[0] != '}') {
-            fail("reading a descriptor entry");
-         }
+         relabel("reading a descriptor entry", [&] { read_line(fp, s); });
+         // `{ nm, mt }`, white space around every part is allowed, text after the `}` is ignored
+         std::string_view rest{s};
+         const auto expect = [&rest](const char c) {
+            rest = ocs::uti::trim_whitespace(rest);
+            if (rest.empty() || rest.front() != c) {
+               fail("reading a descriptor entry");
+            }
+            rest.remove_prefix(1);
+         };
+         const auto number = [&rest](const char end) {
+            const std::size_t pos = rest.find(end);
+            int value = 0;
+            if (pos == std::string_view::npos || !ocs::uti::parse_number(rest.substr(0, pos), value)) {
+               fail("reading a descriptor entry");
+            }
+            rest.remove_prefix(pos);
+            return value;
+         };
+         expect('{');
+         const int nm = number(',');
+         expect(',');
+         const int mt = number('}');
+         expect('}');
          dp->nm = nm;
          dp->mt = mt;
          dp->off = 0;
@@ -465,12 +489,12 @@ namespace ocs::tom {
        * @throw ListCoreError if the stream is null or the text cannot be read
        */
       std::string read_string(FILE *fp) {
-         char line[ReadLineLength + 1];
+         std::string line;
          if (fp == nullptr) {
             fail("reading a string from no stream");
          }
-         relabel("reading a string", [&] { read_line(fp, line, ReadLineLength); });
-         const char *s = line;
+         relabel("reading a string", [&] { read_line(fp, line); });
+         const char *s = line.c_str();
          while (isspace(static_cast<int>(*s))) {
             s++;
          }
@@ -489,8 +513,8 @@ namespace ocs::tom {
             // the string is divided by a newline
             bool done = false;
             while (!done) {
-               relabel("reading the rest of a string", [&] { read_line(fp, line, ReadLineLength); });
-               s = line;
+               relabel("reading the rest of a string", [&] { read_line(fp, line); });
+               s = line.c_str();
                int j;
                for (j = 0; s[j] != '\0' && s[j] != '"'; j++) {
                   sp += s[j];
@@ -508,12 +532,12 @@ namespace ocs::tom {
        * @throw ListCoreError if the stream is null or the text cannot be read
        */
       std::string read_host(FILE *fp) {
-         char line[ReadLineLength + 1];
+         std::string line;
          if (fp == nullptr) {
             fail("reading a host name from no stream");
          }
-         relabel("reading a host name", [&] { read_line(fp, line, ReadLineLength); });
-         const char *s = line;
+         relabel("reading a host name", [&] { read_line(fp, line); });
+         const char *s = line.c_str();
          while (isspace(static_cast<int>(*s))) {
             s++;
          }
@@ -536,12 +560,12 @@ namespace ocs::tom {
        * @throw ListCoreError if the stream is null or the sub-list cannot be read
        */
       ocs::tom::ListData *read_sub_list(FILE *fp) {
-         char s[ReadLineLength + 1];
+         std::string s;
          if (fp == nullptr) {
             fail("reading a sub-list from no stream");
          }
-         relabel("reading a sub-list", [&] { read_line(fp, s, ReadLineLength); });
-         if (strstr(s, "empty") != nullptr) {
+         relabel("reading a sub-list", [&] { read_line(fp, s); });
+         if (s.find("empty") != std::string::npos) {
             return nullptr;
          }
          return relabel("reading a sub-list", [&] { return read_list(fp, nullptr, nullptr); });
@@ -554,15 +578,15 @@ namespace ocs::tom {
        * @throw ListCoreError if the stream is null or the sub-object cannot be read
        */
       ocs::tom::ElementData *read_sub_object(FILE *fp) {
-         char s[ReadLineLength + 1];
+         std::string s;
          if (fp == nullptr) {
             fail("reading a sub-object from no stream");
          }
-         relabel("reading a sub-object", [&] { read_line(fp, s, ReadLineLength); });
-         if (strstr(s, "none") != nullptr) {
+         relabel("reading a sub-object", [&] { read_line(fp, s); });
+         if (s.find("none") != std::string::npos) {
             return nullptr;
          }
-         if (strstr(s, "object") == nullptr) {
+         if (s.find("object") == std::string::npos) {
             fail("reading a sub-object");
          }
          ocs::tom::ElementData *ep = relabel("reading a sub-object", [&] { return read_object(fp); });
@@ -582,13 +606,13 @@ namespace ocs::tom {
             ocs::tom::FieldValue &value = ep->cont[f.slot];
             switch (mt_get_type(dp[f.pos].mt)) {
                case MT_INT32:
-                  read_number(fp, "%d", &(value.i));
+                  read_number(fp, &(value.i));
                   break;
                case MT_UINT32:
-                  read_number(fp, sge_u32, &(value.ul));
+                  read_number(fp, &(value.ul));
                   break;
                case MT_UINT64:
-                  read_number(fp, sge_u64, &(value.ul64));
+                  read_number(fp, &(value.ul64));
                   break;
                case MT_STRING:
                case MT_HOST: {
@@ -597,21 +621,21 @@ namespace ocs::tom {
                   break;
                }
                case MT_DOUBLE:
-                  read_number(fp, "%lf", &(value.db));
+                  read_number(fp, &(value.db));
                   break;
                case MT_INT64:
-                  read_number(fp, "%ld", &(value.l));
+                  read_number(fp, &(value.l));
                   break;
                case MT_BOOL: {
                   int i = 0;
-                  read_number(fp, "%d", &i);
+                  read_number(fp, &i);
                   value.b = i;
                   break;
                }
                case MT_REF: {
-                  // a reference is not read back, but its line is skipped
-                  uint32_t dummy;
-                  read_number(fp, sge_u32, &dummy);
+                  // a reference is not read back, but its line is skipped; it was written with %ld
+                  long dummy;
+                  read_number(fp, &dummy);
                   value.ref = nullptr;
                   break;
                }
@@ -643,7 +667,7 @@ namespace ocs::tom {
          }
          int n = 0;
          try {
-            read_number(fp, "%d", &n);
+            read_number(fp, &n);
          } catch (const ListCoreError &) {
             printf("reading integer from dump file failed\n");
             fail("reading the number of fields of a descriptor");
@@ -773,7 +797,7 @@ namespace ocs::tom {
          }
          int nelem = 0;
          try {
-            read_number(fp, "%d", &nelem);
+            read_number(fp, &nelem);
          } catch (const ListCoreError &) {
             printf("fGetInt failed\n");
             fail("reading the number of elements of a list");

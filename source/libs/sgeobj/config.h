@@ -57,8 +57,7 @@ enum {
 };
 
 std::pair<int, ocs::tom::ListPtr<ocs::tom::CF>>
-read_config_list(FILE *fp, ocs::tom::ListPtr<ocs::tom::AN> *alpp, bool sublists, const char *delimitor, int flag,
-                 char *buffer, int buffer_size);
+read_config_list(FILE *fp, ocs::tom::ListPtr<ocs::tom::AN> *alpp, bool sublists, const char *delimitor, int flag);
 
 const char *get_conf_value(ocs::tom::ListPtr<ocs::tom::AN> *alpp, ocs::tom::ConstList<ocs::tom::CF> config,
                            const char *key);

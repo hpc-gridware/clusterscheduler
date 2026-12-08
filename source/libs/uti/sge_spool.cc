@@ -40,13 +40,15 @@
 #include <cstring>
 #include <cstdlib>
 #include <cctype>
-#include <charconv>
+#include <string>
 #include <cerrno>
 #include <fcntl.h>
 #include <vector>
 
 #include "uti/msg_utilib.h"
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
+#include "uti/sge_io.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_spool.h"
@@ -321,45 +323,35 @@ void sge_spoolmsg_append(dstring *ds, char comment_char, const char *version) {
  * Read pid from file 'fname'. The pidfile may be terminated with
  * a '\n'. Empty lines at the beginning of the file are ignored.
  * Whitespaces at the beginning of the line are ignored.
- * Any characters or lines after a valid pid are ignored.
+ * Any words or lines after a valid pid are ignored.
+ *
+ * The line is read with ocs_read_line(), so it can have any length; before, it was read into a buffer of
+ * 512 bytes and a longer line was split (CS-3409). The first word of the line must be a number of digits
+ * only: different from before, a word like `123abc` is no pid (0) instead of 123.
  *
  * @param fname filename
  *
- * @return process id
+ * @return process id, 0 if the file cannot be opened or holds no pid
  *
  * @note MT-NOTE: sge_readpid() is MT safe.
  */
-pid_t sge_readpid(const char *fname) {
+pid_t sge_readpid(const char *const fname) {
    DENTER(TOP_LAYER);
 
-   FILE *fp;
-   char buf[512];
-   pid_t pid;
-
-   if (!(fp = fopen(fname, "r"))) {
+   FILE *fp = fopen(fname, "r");
+   if (fp == nullptr) {
       DRETURN(0);
    }
 
-   pid = 0;
-   while (fgets(buf, sizeof(buf), fp)) {
-      /*
-       * take the first word of the line
-       * If line is empty continue with next line
-       */
-      ocs::uti::Tokenizer tok{buf, " \t\n"};
+   pid_t pid = 0;
+   std::string line;
+   if (ocs_read_line(fp, line)) {
+      // the first word of the first line that is not empty; a sign is no pid
+      ocs::uti::Tokenizer tok{line, " \t"};
       const auto word = tok.next();
-      if (!word) {
-         continue;
+      if (!word || !isdigit(static_cast<unsigned char>(word->front())) || !ocs::uti::parse_number(*word, pid)) {
+         pid = 0;
       }
-
-      /* Check for negative numbers */
-      pid = 0;
-      if (isdigit(static_cast<unsigned char>(word->front()))) {
-         if (std::from_chars(word->data(), word->data() + word->size(), pid).ec != std::errc{}) {
-            pid = 0;
-         }
-      }
-      break;
    }
 
    FCLOSE(fp);
@@ -431,6 +423,10 @@ char *sge_get_confval(const char *conf_val, const char *fname) {
  *
  * Reads in an array of configuration file entries
  *
+ * The lines are read with ocs_read_line(), so they can have any length (CS-3409); before, a line longer than
+ * 4095 bytes was split and its rest was read as a line of its own. A value is still cut to 4096 bytes, the
+ * size of the @p value rows.
+ *
  * @return 0 on success
  *
  * @note MT-NOTE: sge_get_confval_array() is MT safe
@@ -449,7 +445,7 @@ int sge_get_confval_array(const char *fname, int n, int nmissing, bootstrap_entr
    DENTER(TOP_LAYER);
 
    FILE *fp;
-   char buf[4096], *cp;
+   char *cp;
    int i;
 
    if (!(fp = fopen(fname, "r"))) {
@@ -463,7 +459,11 @@ int sge_get_confval_array(const char *fname, int n, int nmissing, bootstrap_entr
    }
    std::vector<bool> is_found(n, false);
 
-   while (fgets(buf, sizeof(buf), fp)) {
+   std::string line;
+   while (ocs_read_line(fp, line)) {
+      // the name is terminated in place, so the parser works on the string's own characters
+      char *const buf = line.data();
+
       /* set chrptr to the first non-blank character
        * If line is empty continue with next line
        */

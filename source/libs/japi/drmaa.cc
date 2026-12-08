@@ -247,7 +247,6 @@ static int init_qtask_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, print_func_t
 
    struct passwd *pwd;
    char fname[SGE_PATH_MAX + 1];
-   char buffer[10000];
    FILE *fp;
    ocs::tom::ListPtr<ocs::tom::CF> clp_cluster;
    ocs::tom::ListPtr<ocs::tom::CF> clp_user;
@@ -268,7 +267,7 @@ static int init_qtask_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, print_func_t
    }
    if (fp) {
       /* read in config file */
-      auto [read_ret, config] = read_config_list(fp, alpp, true, nullptr, RCL_NO_VALUE, buffer, sizeof(buffer)-1);
+      auto [read_ret, config] = read_config_list(fp, alpp, true, nullptr, RCL_NO_VALUE);
       clp_cluster = std::move(config);
       if (read_ret) {
          FCLOSE(fp);
@@ -312,7 +311,7 @@ static int init_qtask_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, print_func_t
    }
    if (fp) {
       /* read in config file */
-      auto [read_ret, config] = read_config_list(fp, alpp, true, nullptr, RCL_NO_VALUE, buffer, sizeof(buffer)-1);
+      auto [read_ret, config] = read_config_list(fp, alpp, true, nullptr, RCL_NO_VALUE);
       clp_user = std::move(config);
       if (read_ret) {
          FCLOSE(fp);

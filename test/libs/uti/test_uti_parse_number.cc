@@ -26,11 +26,15 @@
 #include <climits>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <unistd.h>
 
 #include "uti/ocs_parse_number.h"
 #include "uti/sge_io.h"
+#include "uti/sge_spool.h"
 
 #include "ocs_module_test.h"
 
@@ -208,6 +212,97 @@ namespace {
       }
    }
 
+   /**
+    * @brief A temporary file with a name, removed when the object goes
+    */
+   class NamedFile {
+   public:
+      /**
+       * @brief Create the file with the given content
+       * @param content the content
+       */
+      explicit NamedFile(const std::string_view content) {
+         char name[] = "/tmp/test_uti_parse_number.XXXXXX";
+         const int fd = mkstemp(name);
+         if (fd >= 0) {
+            ok_ = write(fd, content.data(), content.size()) == static_cast<ssize_t>(content.size());
+            close(fd);
+            name_ = name;
+         }
+      }
+
+      /** @brief Remove the file */
+      ~NamedFile() {
+         if (!name_.empty()) {
+            unlink(name_.c_str());
+         }
+      }
+
+      NamedFile(const NamedFile &) = delete;
+      NamedFile &operator=(const NamedFile &) = delete;
+
+      /**
+       * @brief The name of the file
+       * @return the name, empty if the file could not be created
+       */
+      [[nodiscard]] const char *name() const {
+         return name_.c_str();
+      }
+
+      /**
+       * @brief Whether the file was written completely
+       * @return true if it was
+       */
+      [[nodiscard]] bool ok() const {
+         return ok_;
+      }
+
+   private:
+      std::string name_; ///< the file name
+      bool ok_{false};   ///< the content was written
+   };
+
+   /** @brief sge_readpid() and sge_get_confval_array() read lines of any length (CS-3409) */
+   void
+   test_uti_readers() {
+      {
+         const NamedFile pid_file("\n   4711 trailing words are ignored\n");
+         CHECK(60, "sge_readpid() reads the pid after an empty line and blanks, words after it are ignored",
+               pid_file.ok() && sge_readpid(pid_file.name()) == 4711);
+      }
+      {
+         const NamedFile pid_file("4711" + std::string(LONG_LINE, ' ') + "\n");
+         CHECK(61, "sge_readpid() reads the pid of a line longer than its old buffer of 512 bytes",
+               pid_file.ok() && sge_readpid(pid_file.name()) == 4711);
+      }
+      {
+         const NamedFile pid_file("123abc\n");
+         CHECK(62, "sge_readpid() gives 0 for a word that is not only digits", pid_file.ok() &&
+               sge_readpid(pid_file.name()) == 0);
+      }
+      {
+         // the first line is longer than the 4096 bytes of the old buffer; its tail must not become a line of
+         // its own that sets spooling_params
+         const std::string filler(4096 - std::strlen("comment_key "), 'x');
+         const NamedFile conf("comment_key " + filler + "spooling_params fake\n"
+                              "\n  # comment\n"
+                              "qmaster_spool_dir   /a/b\n"
+                              "spooling_params host=a port=5 \n"
+                              "long_value " + std::string(LONG_LINE, 'v') + "\n");
+         bootstrap_entry_t names[] = {{"qmaster_spool_dir", true}, {"spooling_params", true},
+                                      {"long_value", true}};
+         auto values = std::make_unique<char[][4097]>(3);
+         const int missing = sge_get_confval_array(conf.name(), 3, 3, names, values.get(), nullptr);
+         CHECK(63, "sge_get_confval_array() finds every key", conf.ok() && missing == 0);
+         CHECK(64, "the tail of a long line is no line of its own",
+               std::strcmp(values[1], "host=a port=5") == 0);
+         CHECK(65, "qmaster_spool_dir is read after an empty line and an indented comment",
+               std::strcmp(values[0], "/a/b") == 0);
+         CHECK(66, "a value longer than the value buffer is cut to 4096 bytes",
+               std::strlen(values[2]) == 4096 && values[2][0] == 'v');
+      }
+   }
+
 }
 
 /**
@@ -246,5 +341,11 @@ int main(int argc, char *argv[]) {
         "without a newline, with both readers"},
        "each reader returns the lines its contract promises and false at the end",
        {}, {50, 51, 52, 53, 54, 55, 56, 57, 58}, test_read_lines},
+      {"PNUM-06", "readers of libs/uti (CS-3409)",
+       "sge_readpid() and sge_get_confval_array() read lines longer than their former fixed-size buffers",
+       {"read pid files with an empty line, a long line and a word that is no number",
+        "read a bootstrap-like file with a line longer than 4096 bytes, a comment and a long value"},
+       "the pids and values are the ones of the lines, the tail of a long line is no line of its own",
+       {}, {60, 61, 62, 63, 64, 65, 66}, test_uti_readers},
    });
 }

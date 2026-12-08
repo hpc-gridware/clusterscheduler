@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "sgeobj/config.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_conf.h"
 #include "sgeobj/tom/ocs_tom_all.h"
@@ -260,6 +261,79 @@ test_prefix_keys() {
 }
 
 /**
+ * @brief Write a text into a temporary file and rewind it
+ * @param content the text
+ * @return the file, nullptr if it could not be created; the caller closes it
+ */
+static FILE *
+file_with(const std::string &content) {
+   FILE *fp = tmpfile();
+   if (fp != nullptr) {
+      if (fwrite(content.data(), 1, content.size(), fp) != content.size()) {
+         fclose(fp);
+         return nullptr;
+      }
+      rewind(fp);
+   }
+   return fp;
+}
+
+/**
+ * @brief read_config_list() reads lines of any length and skips comments, empty lines and the indentation (CS-3409)
+ * @return the number of failed checks
+ */
+static int
+test_read_config_list() {
+   int ret = 0;
+   const auto check = [&ret](const char *label, const bool ok) {
+      if (!ok) {
+         printf("FAILED: read_config_list(): %s\n", label);
+         ret++;
+      }
+   };
+
+   // a value longer than the 10000 bytes the callers' buffers had, an indented comment, an empty line
+   const std::string long_value(20000, 'v');
+   FILE *fp = file_with("  # an indented comment is a comment\n\nname1 value1\n   name2 " + long_value +
+                        "\n\"quoted name\" v3\n");
+   check("the test file can be written", fp != nullptr);
+   if (fp != nullptr) {
+      auto [rc, config] = read_config_list(fp, nullptr, false, nullptr, 0);
+      fclose(fp);
+      check("a file with a long line is read", rc == 0 && config);
+      if (config) {
+         check("the comment and the empty line give no entry", config->size() == 3);
+         const char *value = get_conf_value(nullptr, *config, "name1");
+         check("name1 is value1", value != nullptr && strcmp(value, "value1") == 0);
+         value = get_conf_value(nullptr, *config, "name2");
+         check("the indented name2 has its value of 20000 characters in one piece",
+               value != nullptr && long_value == value);
+         value = get_conf_value(nullptr, *config, "quoted name");
+         check("a quoted name is read", value != nullptr && strcmp(value, "v3") == 0);
+      }
+   }
+
+   // with the delimiter '=' the indentation is no part of the name any more, as in the usage file of a job
+   fp = file_with("  exit_status=7\nsignal=0\n");
+   if (fp != nullptr) {
+      auto [rc, config] = read_config_list(fp, nullptr, false, "=", 0);
+      fclose(fp);
+      const char *value = config ? get_conf_value(nullptr, *config, "exit_status") : nullptr;
+      check("an indented name=value line is found by its name", rc == 0 && value != nullptr &&
+            strcmp(value, "7") == 0);
+   }
+
+   // a sub-list in braces
+   fp = file_with("outer {\n   inner 1\n}\nlast 2\n");
+   if (fp != nullptr) {
+      auto [rc, config] = read_config_list(fp, nullptr, true, nullptr, 0);
+      fclose(fp);
+      check("a sub-list and the entry after it are read", rc == 0 && config && config->size() == 2);
+   }
+   return ret;
+}
+
+/**
  * @brief Run the checks of the configuration ordering, the usage patterns and the rest of the line values
  * @param argc the number of arguments, unused
  * @param argv the arguments, unused
@@ -384,6 +458,9 @@ main(int argc, char *argv[]) {
 
    // CS-3408: prefix keys of qmaster_params and execd_params
    ret += test_prefix_keys();
+
+   // CS-3409: read_config_list() without a fixed-size line buffer
+   ret += test_read_config_list();
 
    if (ret == 0) {
       printf("PASS: test solved!\n");

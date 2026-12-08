@@ -48,6 +48,7 @@
 #include <cstring>
 #include <cctype>
 
+#include "uti/sge_io.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_Tokenizer.h"
@@ -69,19 +70,23 @@
  * carrying only a name is an error. With `sublists`, a value `{` starts a
  * sub-list that is read recursively into `CF_sublist` and ends with a line `}`.
  *
+ * Lines are read with ocs_read_line(), so they can have any length (CS-3409); before, a line longer than the
+ * caller's buffer was split into several lines. Empty lines and lines of only whitespace are skipped as
+ * before. Leading whitespace is now removed from every line before it is parsed, so different from before
+ * an indented `#` line is a comment as well, and with a delimiter that is not whitespace (e.g. `=`) the
+ * indentation no longer becomes part of the name. A NUL byte ends the line, as it did with fgets().
+ *
  * @param fp the file to read
  * @param[out] alpp receives the error message; a nullptr answer list signals success
  * @param sublists true to read `{` ... `}` blocks into `CF_sublist`
  * @param delimitor separates name and value; nullptr means white space
  * @param flag `RCL_NO_VALUE` to accept a line with a name but no value
- * @param[out] buffer scratch buffer the parser reads lines into
- * @param buffer_size the size of `buffer`
  * @return 0 on success or -1 on an error, and the entries read so far, also on an error; an empty
  *         handle when no entry was read
  */
 std::pair<int, ocs::tom::ListPtr<ocs::tom::CF>>
 read_config_list(FILE *fp, ocs::tom::ListPtr<ocs::tom::AN> *alpp, const bool sublists, const char *delimitor,
-                 const int flag, char *buffer, const int buffer_size) {
+                 const int flag) {
    DENTER(TOP_LAYER);
 
    ocs::tom::ListPtr<ocs::tom::CF> config;
@@ -94,27 +99,21 @@ read_config_list(FILE *fp, ocs::tom::ListPtr<ocs::tom::AN> *alpp, const bool sub
                                   : std::isspace(static_cast<unsigned char>(c)) != 0;
    };
 
-   // name and value are copies: buffer is overwritten by the next line and by a sub-list
    std::string name;
    std::string value;
+   std::string line;
 
-   while (fgets(buffer, buffer_size, fp)) {
-      /*
-      ** skip empty and comment lines
-      */
-      if (buffer[0] == '#')
+   while (ocs_read_line(fp, line)) {
+      // ocs_read_line() skipped empty lines and the indentation; c_str(): a NUL byte ends the line
+      const char *const buffer = line.c_str();
+      if (buffer[0] == '#' || buffer[0] == '\0') {
          continue;
-      const char *s;
-      for(s = buffer; *s == ' ' || *s == '\t'; s++)
-         ;
-      if (*s == '\n')
-         continue;
-
+      }
       /*
       ** get name and value: a name in double quotes ends at the closing quote, otherwise at a
       ** delimitor; the value is the rest of the line
       */
-      ocs::uti::Tokenizer quoted{*s == '"' ? s + 1 : nullptr, "\""};
+      ocs::uti::Tokenizer quoted{*buffer == '"' ? buffer + 1 : nullptr, "\""};
       ocs::uti::Tokenizer plain{buffer, delimitor};
       ocs::uti::Tokenizer *tok = &quoted;
       auto name_token = quoted.next();
@@ -156,7 +155,7 @@ read_config_list(FILE *fp, ocs::tom::ListPtr<ocs::tom::AN> *alpp, const bool sub
 
       /* handle sub-list */
       if (sublists && value == "{") {
-         auto [sub_ret, sub_config] = read_config_list(fp, alpp, sublists, delimitor, flag, buffer, buffer_size);
+         auto [sub_ret, sub_config] = read_config_list(fp, alpp, sublists, delimitor, flag);
          if (sub_ret < 0) {
             ret = -1;
             break;
