@@ -50,6 +50,7 @@
 #include <cstring>
 #include <csignal>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
@@ -137,12 +138,13 @@ int main(int argc, char *argv[]) {
    int i;
    char *kmp = nullptr, *mmp = nullptr, *tmp = nullptr; /* pointers for mallocing */
 
+   // the numbers of the options are parsed strictly since CS-3423, "10s" is no working time
    while (argc>1 && argv[1][0] == '-') {
       /* ---------------------- cpu load cmd line options ------- */
       if (!strcmp(argv[1], "-w")) {
          argc--;
          argv++;
-         if (argc== 1 || sscanf(argv[1], "%d", &working_time)!=1)
+         if (argc== 1 || !ocs::uti::parse_number(argv[1], working_time))
             usage(1);
    
 /*          fprintf(stderr, "-w = %d\n", working_time); */
@@ -154,7 +156,7 @@ int main(int argc, char *argv[]) {
          argc--;
          argv++;
 
-         if (argc== 1 || sscanf(argv[1], "%d", &nproc)!=1)
+         if (argc== 1 || !ocs::uti::parse_number(argv[1], nproc))
             usage(1);
 /*          fprintf(stderr, "-f = %d\n", nproc); */
          argc--;
@@ -191,7 +193,7 @@ int main(int argc, char *argv[]) {
       if (!strcmp(argv[1], "-mallocM")) {
          argc--;
          argv++;
-         if (argc== 1 || sscanf(argv[1], "%d", &malloc_mb)!=1)
+         if (argc== 1 || !ocs::uti::parse_number(argv[1], malloc_mb))
             usage(1);
          argc--;
          argv++;
@@ -201,7 +203,7 @@ int main(int argc, char *argv[]) {
       if (!strcmp(argv[1], "-touchM")) {
          argc--;
          argv++;
-         if (argc == 1 || sscanf(argv[1], "%d", &touch_mb) != 1 || touch_mb < 0) {
+         if (argc == 1 || !ocs::uti::parse_number(argv[1], touch_mb) || touch_mb < 0) {
             usage(1);
          }
          argc--;
@@ -212,7 +214,7 @@ int main(int argc, char *argv[]) {
       if (!strcmp(argv[1], "-mallocK")) {
          argc--;
          argv++;
-         if (argc== 1 || sscanf(argv[1], "%d", &malloc_kb)!=1)
+         if (argc== 1 || !ocs::uti::parse_number(argv[1], malloc_kb))
             usage(1);
          argc--;
          argv++;
@@ -252,7 +254,7 @@ int main(int argc, char *argv[]) {
       if (!strcmp(argv[1], "-stackM")) {
          argc--;
          argv++;
-         if (argc== 1 || sscanf(argv[1], "%d", &stack_mb)!=1)
+         if (argc== 1 || !ocs::uti::parse_number(argv[1], stack_mb))
             usage(1);
          argc--;
          argv++;
@@ -262,7 +264,7 @@ int main(int argc, char *argv[]) {
       if (!strcmp(argv[1], "-stackK")) {
          argc--;
          argv++;
-         if (argc== 1 || sscanf(argv[1], "%d", &stack_kb)!=1)
+         if (argc== 1 || !ocs::uti::parse_number(argv[1], stack_kb))
             usage(1);
          argc--;
          argv++;

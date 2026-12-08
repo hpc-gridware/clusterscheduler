@@ -40,6 +40,7 @@
 #include <unistd.h>
 #include <cstring>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_language.h"
 #include "uti/sge_rmon_macros.h"
@@ -310,16 +311,17 @@ int main(int argc, char **argv) {
 #endif /* __SGE_COMPILE_WITH_GETTEXT__  */
 
 
+   // -i and -c are parsed strictly since CS-3423: "5s" is no interval, sscanf() took it as 5
    while ((c = getopt(argc, argv, "i:c:f:d:hl:m:no:r:s:tux")) != -1) {
       switch(c) {
 	 case 'i':
-	    if (sscanf(optarg, "%d", &interval) != 1) {
+	    if (!ocs::uti::parse_number(optarg, interval)) {
 		fprintf(stderr, MSG_ERROR_XISNOTAVALIDINTERVAL_S , optarg);
 		err++;
 	    }
 	    break;
 	 case 'c':
-	    if (sscanf(optarg, "%d", &count) != 1) {
+	    if (!ocs::uti::parse_number(optarg, count)) {
 		fprintf(stderr, MSG_ERROR_XISNOTAVALIDCOUNT_S , optarg);
 		err++;
 	    }

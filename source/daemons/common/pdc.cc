@@ -128,6 +128,7 @@ int main(int argc, char *argv[]) {
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_parse_number.h"
 
 #include "tom/ocs_Types.h"
 
@@ -1105,7 +1106,8 @@ int main(int argc, char **argv) {
             /* no break here, fall into 'k' case */
          case 'k':
 	    killjob = 1;
-            if (sscanf(optarg, "%d", &signo)!=1) {
+            // the numbers of the options are parsed strictly since CS-3423, "5x" is no signal and no interval
+            if (!ocs::uti::parse_number(optarg, signo)) {
                fprintf(stderr, MSG_SGE_XISNOTAVALIDSIGNALNUMBER_S , optarg);
                fprintf(stderr, "\n");
                usage();
@@ -1125,29 +1127,31 @@ int main(int argc, char **argv) {
 	    showproc = 1;
 	    break;
 	 case 'S':
-            if (sscanf(optarg, "%d", &sysi)!=1) {
+            if (!ocs::uti::parse_number(optarg, sysi)) {
                fprintf(stderr, MSG_SGE_XISNOTAVALIDINTERVAL_S, optarg);
-               fprintf(stderr, MSG_SGE_XISNOTAVALIDSIGNALNUMBER_S , optarg);
+               fprintf(stderr, "\n");
                usage();
                exit(4);
             }
 	    break;
 	 case 'P':
-            if (sscanf(optarg, "%d", &prci)!=1) {
+            if (!ocs::uti::parse_number(optarg, prci)) {
                fprintf(stderr, MSG_SGE_XISNOTAVALIDINTERVAL_S, optarg);
+               fprintf(stderr, "\n");
                usage();
                exit(5);
             }
 	    break;
 	 case 'J':
-            if (sscanf(optarg, "%d", &jobi)!=1) {
+            if (!ocs::uti::parse_number(optarg, jobi)) {
                fprintf(stderr, MSG_SGE_XISNOTAVALIDINTERVAL_S, optarg);
+               fprintf(stderr, "\n");
                usage();
                exit(6);
             }
 	    break;
 	 case 'i':
-            if (sscanf(optarg, "%d", &interval)!=1) {
+            if (!ocs::uti::parse_number(optarg, interval)) {
                fprintf(stderr, MSG_SGE_XISNOTAVALIDINTERVAL_S, optarg);
                fprintf(stderr, "\n");
                usage();
@@ -1161,7 +1165,7 @@ int main(int argc, char **argv) {
       }
 
    for (arg=optind; arg<argc; arg++) {
-      if (sscanf(argv[arg], OSJOBID_FMT, &osjobid) != 1) {
+      if (!ocs::uti::parse_number(argv[arg], osjobid)) {
 	      fprintf(stderr, MSG_SGE_XISNOTAVALIDJOBID_S , argv[arg]);
          fprintf(stderr, "\n");
 	      exit(2);
