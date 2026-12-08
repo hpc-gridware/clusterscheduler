@@ -49,7 +49,6 @@
 #endif
 
 #include "symbols.h"
-#include "uti/ocs_strerror.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -814,23 +813,6 @@ sge_dstring_from_argv(dstring *dstr, int argc, const char *argv[], bool quote_wh
    }
 
    return sge_dstring_get_string(dstr);
-}
-
-/**
- * @brief Replacement for strerror() that copies the text into a dstring
- *
- * Returns a string describing an error condition set by system calls (errno). The text comes from
- * ocs_strerror(), which is thread safe without a lock (CS-3405).
- *
- * @param errnum the errno to explain
- * @param buffer buffer into which the error message is written
- * @return pointer to the string in @p buffer explaining errnum
- *
- * @note MT-NOTE: sge_strerror() is MT safe
- */
-const char *
-sge_strerror(const int errnum, dstring *buffer) {
-   return sge_dstring_copy_string(buffer, ocs_strerror(errnum));
 }
 
 #if 0 /* EB: DEBUG: */

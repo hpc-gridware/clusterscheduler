@@ -69,6 +69,8 @@
 #include <pwd.h>
 #include <unistd.h>
 
+#include "uti/ocs_strerror.h"
+
 namespace ocs::module_test {
 
    /** @brief A catalog test case a scenario relates to. */
@@ -441,7 +443,7 @@ namespace ocs::module_test {
          s.out = fopen(report.c_str(), "a");
          if (s.out == nullptr) {
             fprintf(stderr, "%s: cannot open report file %s: %s\n", s.name.c_str(), report.c_str(),
-                    strerror(errno));
+                    ocs_strerror(errno));
             return 2;
          }
       }

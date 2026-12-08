@@ -112,6 +112,22 @@ sym(void *handle, const char *name) {
    return ret;
 }
 
+/**
+ * @brief The text of an error number, without the static buffer of strerror()
+ *
+ * The code check of CS-3405 bans strerror(). This program stays plain C without our libraries (see above), so
+ * it cannot use ocs_strerror() and calls the GNU strerror_r() (_GNU_SOURCE is defined) instead.
+ *
+ * @param errnum the error number
+ * @param buffer receives the text when the C library has no constant one for @p errnum
+ * @param size   size of @p buffer in bytes
+ * @return the text, in @p buffer or a constant string
+ */
+static const char *
+error_text(int errnum, char *buffer, size_t size) {
+   return strerror_r(errnum, buffer, size);
+}
+
 /* read the systemd Version property - the same call Systemd::initialize() makes */
 static int
 read_version(sd_bus *bus, char **value) {
@@ -157,6 +173,7 @@ int
 main(int argc, char *argv[]) {
    const char *teardown = argc > 1 ? argv[1] : "guard";
    const char *reset = argc > 2 ? argv[2] : "shutdown";
+   char err[256];
 
    void *handle = dlopen("libsystemd.so.0", RTLD_LAZY);
    if (handle == NULL) {
@@ -177,7 +194,7 @@ main(int argc, char *argv[]) {
    sd_bus *bus = NULL;
    int ret = f_open(&bus);
    if (ret < 0) {
-      fprintf(stderr, "sd_bus_open_system: %d %s\n", ret, strerror(-ret));
+      fprintf(stderr, "sd_bus_open_system: %d %s\n", ret, error_text(-ret, err, sizeof(err)));
       return 2;
    }
    printf("teardown %s, reset %s\n", teardown, reset);
@@ -213,7 +230,7 @@ main(int argc, char *argv[]) {
       printf("closed              %d of %ld descriptors blindly\n", closed, fdmax);
    } else if (strcmp(reset, "close") == 0 || strcmp(reset, "reuse") == 0) {
       if (close(fd) < 0) {
-         fprintf(stderr, "close: %s\n", strerror(errno));
+         fprintf(stderr, "close: %s\n", error_text(errno, err, sizeof(err)));
          return 2;
       }
       if (strcmp(reset, "reuse") == 0) {
@@ -223,14 +240,15 @@ main(int argc, char *argv[]) {
       }
    } else {
       if (shutdown(fd, SHUT_RDWR) < 0) {
-         fprintf(stderr, "shutdown: %s\n", strerror(errno));
+         fprintf(stderr, "shutdown: %s\n", error_text(errno, err, sizeof(err)));
          return 2;
       }
    }
    printf("reset               by %s\n", reset);
 
    ret = read_version(bus, NULL);
-   printf("read after reset    ret=%d %s\n", ret, ret < 0 ? strerror(-ret) : "unexpectedly ok");
+   printf("read after reset    ret=%d %s\n", ret,
+          ret < 0 ? error_text(-ret, err, sizeof(err)) : "unexpectedly ok");
    report_state(bus, "after reset");
 
    printf("tearing down with %s ...\n", teardown);

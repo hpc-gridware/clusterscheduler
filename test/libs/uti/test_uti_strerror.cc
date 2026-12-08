@@ -30,7 +30,6 @@
 #include <vector>
 
 #include "uti/ocs_strerror.h"
-#include "uti/sge_dstring.h"
 
 #include "ocs_module_test.h"
 
@@ -65,11 +64,6 @@ namespace {
       CHECK(3, "ocs_strerror_r(EACCES) is \"Permission denied\"",
             text_r != nullptr && strcmp(text_r, "Permission denied") == 0);
       CHECK(4, "ocs_strerror_r() leaves errno unchanged", errno == EBADF);
-
-      DSTRING_STATIC(dstr, 256);
-      const char *copy = sge_strerror(ENOENT, &dstr);
-      CHECK(5, "sge_strerror(ENOENT) copies the same text into the dstring",
-            copy != nullptr && strcmp(copy, "No such file or directory") == 0);
    }
 
    /** @brief An unknown error number gives a text that names it, a short buffer is truncated */
@@ -143,10 +137,10 @@ namespace {
 int main(int argc, char *argv[]) {
    return ocs::module_test::run(argc, argv, {
       {"STRERROR-01", "known error number (CS-3405)",
-       "ocs_strerror(), ocs_strerror_r() and sge_strerror() give the text of a known error number",
-       {"describe ENOENT and EACCES with errno set to EBADF", "copy the text of ENOENT into a dstring"},
+       "ocs_strerror() and ocs_strerror_r() give the text of a known error number",
+       {"describe ENOENT and EACCES with errno set to EBADF"},
        "the texts are the ones of the C library, errno is still EBADF",
-       {}, {1, 2, 3, 4, 5}, test_known},
+       {}, {1, 2, 3, 4}, test_known},
       {"STRERROR-02", "unknown error number and short buffer (CS-3405)",
        "a number without a text is named in the result, a short buffer is never overrun",
        {"describe 123456", "describe 123456 into an 8-byte buffer", "pass size 0 and no buffer"},

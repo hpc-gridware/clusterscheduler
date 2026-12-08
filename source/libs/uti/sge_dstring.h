@@ -138,4 +138,3 @@ void sge_dstring_strip_trailing_blanks(dstring *string);
 const char *sge_dstring_from_argv(dstring *dstr, int argc, const char *argv[],
                                   bool quote_whitespace, bool quote_patterns);
 
-const char *sge_strerror(int errnum, dstring *buffer);

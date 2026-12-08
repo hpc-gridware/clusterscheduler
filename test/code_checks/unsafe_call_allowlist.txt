@@ -39,7 +39,6 @@ source/utilbin/gethostbyname.cc  inet_ntoa                       # single-thread
 source/utilbin/gethostname.cc  inet_ntoa                         # single-threaded tool (commlib CL_NO_THREAD)
 source/utilbin/getservbyname.cc  getservbyname                   # single-threaded tool
 source/utilbin/getservbyname.cc  getservbyport                   # single-threaded tool
-test/common/ocs_module_test.h  strerror                          # frame of the module tests, in run() before a scenario starts
 test/libs/sgeobj/test_sgeobj_auto_add_hosts.cc  setenv           # single-threaded module test, starts no thread
 test/libs/sgeobj/test_sgeobj_hgroup.cc  setenv                   # single-threaded module test, starts no thread
 test/libs/sgeobj/test_sgeobj_jsv.cc  setenv                      # single-threaded module test, starts no thread
@@ -67,7 +66,6 @@ test/libs/uti/test_uti_dstring.cc  unsetenv                      # single-thread
 test/libs/uti/test_uti_rmon.cc  setenv                           # single-threaded module test, starts no thread
 test/libs/uti/test_uti_rmon.cc  unsetenv                         # single-threaded module test, starts no thread
 test/misc/openssl/test_openssl.cc  gethostbyname                 # single-threaded test program, starts no thread
-test/misc/systemd/bus_teardown.c  strerror                       # standalone single-threaded C test program
 
 # --- pending conversion (CS-3405) ---
 source/clients/qsh/ocs_qsh.cc  rand                              # CS-3405 pending
