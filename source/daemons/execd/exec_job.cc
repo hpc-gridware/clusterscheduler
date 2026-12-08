@@ -753,9 +753,6 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
    bool bInputFileStaging, bOutputFileStaging, bErrorFileStaging;
 
-   /* string reflecting the logical socket,core pairs if "pe" is set */
-   dstring core_binding_strategy_string = DSTRING_INIT;
-
    /* retrieve the job, jatask and petask id once */
    uint32_t job_id;
    uint32_t ja_task_id;
@@ -1936,7 +1933,6 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
             snprintf(err_str, err_length, SFNMAX, MSG_EXECD_NOXTERM);
             FCLOSE(fp);
             environmentList.reset();
-            sge_dstring_free(&core_binding_strategy_string);
             DRETURN(-2);
             /*
             ** this causes a general failure
@@ -2008,7 +2004,6 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
             answer_list.reset();
             environmentList.reset();
             FCLOSE(fp);
-            sge_dstring_free(&core_binding_strategy_string);
             DRETURN(-1);
          }
       }
@@ -2140,8 +2135,6 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
    environmentList.reset();
    FCLOSE(fp);
-
-   sge_dstring_free(&core_binding_strategy_string);
 
    /********************** finished writing config ************************/
 
