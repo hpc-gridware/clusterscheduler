@@ -312,6 +312,38 @@ int main(int /*argc*/, char * /*argv*/[]) {
       sge_free(&r.grp);
    }
 
+   printf("\n--- AUTHINFO: trailing text and overflow in the numbers (CS-3423) ---\n");
+   {
+      parse_result_t r = parse({"1001x", "0", "u", "g", "0"});
+      CHECK(id++, "uid with trailing text rejected", !r.ret);
+      sge_free(&r.grp);
+   }
+   {
+      parse_result_t r = parse({"0", "2002 7", "u", "g", "0"});
+      CHECK(id++, "gid with trailing text rejected", !r.ret);
+      sge_free(&r.grp);
+   }
+   {
+      parse_result_t r = parse({"4294967296", "0", "u", "g", "0"});
+      CHECK(id++, "uid out of range rejected", !r.ret);
+      sge_free(&r.grp);
+   }
+   {
+      parse_result_t r = parse({"0", "0", "u", "g", "1abc", "10", "a"});
+      CHECK(id++, "group count with trailing text rejected", !r.ret && r.grp == nullptr);
+      sge_free(&r.grp);
+   }
+   {
+      parse_result_t r = parse({"0", "0", "u", "g", "99999999999", "10", "a"});
+      CHECK(id++, "group count out of range rejected", !r.ret && r.grp == nullptr);
+      sge_free(&r.grp);
+   }
+   {
+      parse_result_t r = parse({"0", "0", "u", "g", "1", "10;", "a"});
+      CHECK(id++, "supplementary gid with trailing text rejected", !r.ret);
+      sge_free(&r.grp);
+   }
+
    {
       DSTRING_STATIC(err, MAX_STRING_SIZE);
       sge_rmdir(private_root.c_str(), &err);

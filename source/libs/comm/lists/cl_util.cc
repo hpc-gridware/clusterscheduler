@@ -40,6 +40,7 @@
 #include <cstring>
 #include <cstdlib>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_stdlib.h"
 
 #include "comm/lists/cl_util.h"
@@ -76,13 +77,18 @@ int cl_util_get_double_number_length(double id) {
 }
 
 /** @brief Parse an unsigned number out of a string
- * @param text the text to parse
- * @return the value, 0 when the text does not parse
+ *
+ * Strict since CS-3423: the text must be one number with optional whitespace around it, as
+ * ocs::uti::parse_number() takes it. Text after the number, a sign or a value out of range give 0;
+ * before, `%lu` took the leading digits and wrapped a negative number around.
+ *
+ * @param text the text to parse, a field of a commlib message or an environment variable; may be nullptr
+ * @return the value, 0 when the text is nullptr or does not parse
  */
 unsigned long cl_util_get_ulong_value(const char *text) {
    unsigned long value = 0;
-   if (text != nullptr) {
-      sscanf(text, "%lu", &value);
+   if (text == nullptr || !ocs::uti::parse_number(text, value)) {
+      return 0;
    }
    return value;
 }

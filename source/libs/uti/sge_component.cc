@@ -37,6 +37,7 @@
 #include "sge_log.h"
 #include "sge_mtutil.h"
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_Tokenizer.h"
 #include "sge_security.h"
 #include "sge_string.h"
@@ -1054,6 +1055,9 @@ component_get_auth_info() {
  * Parses a given authentication information string and extracts the user ID, group ID, username, groupname and supplementary groups.
  * It can either be encrypted by a simple custom encryption or by Munge.
  *
+ * The numbers in it are parsed strictly with ocs::uti::parse_number(): text after a number or a number out of range
+ * is an error (CS-3423). The client writes them with printf formats, so a valid request never has either.
+ *
  * @param[in] error_dstr Pointer to a dstring for storing an error message.
  * @param[in] auth_info Authentication information string to parse.
  * @param[out] uid Pointer to the user ID.
@@ -1126,7 +1130,7 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
    constexpr char separator[] = "\xff";
    // c_str(): the decoded text may hold a NUL byte, the auth info ends at it, as it always did
    ocs::uti::Tokenizer tok{auth_buffer_str.c_str(), separator};
-   // the current token as a C string for sscanf() and sge_strlcpy()
+   // the current token as a C string for sge_strlcpy()
    std::string token_buffer;
    auto next_token = tok.next();
    int pos = 0;
@@ -1136,7 +1140,7 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
       switch (pos) {
          case 0:
             uid_t auth_uid;
-            if (sscanf(token, uid_t_fmt, &auth_uid) == 1) {
+            if (ocs::uti::parse_number(token_buffer, auth_uid)) {
                if (uid != nullptr) {
                   *uid = auth_uid;
                }
@@ -1152,7 +1156,7 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
             break;
          case 1:
             gid_t auth_gid;
-            if (sscanf(token, gid_t_fmt, &auth_gid) == 1) {
+            if (ocs::uti::parse_number(token_buffer, auth_gid)) {
                if (gid != nullptr) {
                   *gid = auth_gid;
                }
@@ -1178,7 +1182,11 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
             break;
          case 4:
             if (amount != nullptr && grp_array != nullptr) {
-               if (sscanf(token, "%d", amount) == 1) {
+               if (!ocs::uti::parse_number(token_buffer, *amount)) {
+                  // CS-3423: was ignored before, which left the count at whatever the caller had set
+                  sge_dstring_sprintf(error_dstr, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_NSUP);
+                  ret = false;
+               } else {
                   if (*amount > 0) {
                      // The count is attacker-controlled and arrives pre-auth. Cap it at the OS
                      // supplementary-group maximum (the client builds the list from getgroups(),
@@ -1211,7 +1219,7 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
                   if (pos % 2 == 1) {
                      gid_t supplementary_gid;
 
-                     if (sscanf(token, gid_t_fmt, &supplementary_gid) == 1) {
+                     if (ocs::uti::parse_number(token_buffer, supplementary_gid)) {
                         (*grp_array)[idx].id= supplementary_gid;
                      } else {
                         sge_dstring_sprintf(error_dstr, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "failed parsing gid");

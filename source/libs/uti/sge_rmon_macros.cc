@@ -36,6 +36,7 @@
  * @brief Implementation of the RMON debug tracing layer
  */
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -43,11 +44,13 @@
 #include <fnmatch.h>
 #include <pthread.h>
 #include <sstream>
+#include <string_view>
 #include <thread>
 
 #include "uti/msg_utilib.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_DebugParam.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/sge_stdlib.h"
 
@@ -359,7 +362,9 @@ mwrite(char *message, const char *thread_name, int thread_id) {
  * @brief Set debug level from environment variable
  *
  * Set debug level. Read environment variable "SGE_DEBUG_LEVEL" and use it
- * to initialize debug levels.
+ * to initialize debug levels. It must hold exactly one integer per layer, separated by whitespace; since
+ * CS-3423 a word that is not an integer, a value out of range or a word after the last layer is an error
+ * (with sscanf(), "2x 0 ..." and extra words were taken).
  *
  * @return 0 on success, ENOENT if the environment variable is not set, EINVAL for an unexpected format
  *
@@ -373,7 +378,22 @@ static int set_debug_level_from_env() {
     }
 
     int l[N_LAYER];
-    int i = sscanf(env, "%d%d%d%d%d%d%d%d", l, l + 1, l + 2, l + 3, l + 4, l + 5, l + 6, l + 7);
+    int i = 0;
+    std::string_view rest{env};
+    while (true) {
+        const size_t start = rest.find_first_not_of(" \t\n\r\f\v");
+        if (start == std::string_view::npos) {
+            break;
+        }
+        rest.remove_prefix(start);
+        const size_t end = std::min(rest.find_first_of(" \t\n\r\f\v"), rest.size());
+        if (i == N_LAYER || !ocs::uti::parse_number(rest.substr(0, end), l[i])) {
+            printf("%s\n", MSG_RMON_ILLEGALDBUGLEVELFORMAT);
+            return EINVAL;
+        }
+        i++;
+        rest.remove_prefix(end);
+    }
     if (i != N_LAYER) {
         printf("%s\n", MSG_RMON_ILLEGALDBUGLEVELFORMAT);
         return EINVAL;
