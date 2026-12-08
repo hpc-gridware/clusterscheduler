@@ -1230,8 +1230,9 @@ void block_notification_signals() {
  *      "RECONNECT_OK <token> <exec_host> <suspend_remote>". The job's -suspend_remote value
  *      decides how Ctrl+Z behaves in the resumed session (CS-2194).
  *   6. Tell sge_client_ijs to expect the token on the inbound handshake.
- *   7. Enter run_ijs_server which waits for the shepherd to connect back, exchanges
- *      RECONNECT_REQUEST_MSG / RECONNECT_ACCEPT_MSG, and resumes the PTY bridge.
+ *   7. Wait for the shepherd to connect back, like the normal start does (CS-3407).
+ *   8. Enter run_ijs_server which exchanges RECONNECT_REQUEST_MSG / RECONNECT_ACCEPT_MSG
+ *      and resumes the PTY bridge.
  *
  * On any failure before run_ijs_server, returns non-zero so the caller can sge_exit.
  *
@@ -1340,6 +1341,17 @@ static int do_qrsh_reconnect(const char *job_id_str,
    // The shepherd's handshake on its way in will present this same token; the
    // commlib_to_tty thread compares and accepts or rejects.
    set_expected_reconnect_token(token);
+
+   // CS-3407: run_ijs_server() expects a connected shepherd, as in the normal start. Its stdin thread ends when
+   // it finds no connection after its first one-second wait, and the resumed session would get no input.
+   std::optional<std::string> shepherd_host;
+   rc = comm_wait_for_connection(comm_handle, COMM_CLIENT, QSH_SOCKET_FINAL_TIMEOUT, shepherd_host, &err_msg);
+   if (rc != COMM_RETVAL_OK) {
+      ERROR(MSG_QSH_GOTNOCONNECTIONWITHINSECONDS_IS, QSH_SOCKET_FINAL_TIMEOUT, sge_dstring_get_string(&err_msg));
+      set_expected_reconnect_token(nullptr);
+      stop_ijs_server(&comm_handle, &err_msg);
+      DRETURN(1);
+   }
 
    int exit_status = 0;
    sge_dstring_sprintf(&err_msg, "<null>");
