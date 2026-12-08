@@ -645,6 +645,9 @@ bool rqs_xattr_pre_gdi(ocs::tom::ListData *this_list, ocs::tom::ListPtr<ocs::tom
  * @param queue queue name
  * @param pe pe name
  *
+ * The host name is copied into a buffer of CL_MAXHOSTNAMELEN bytes, the most sge_hostcpy() writes (CS-3409);
+ * it was a buffer of 10240 bytes.
+ *
  * @return false for an empty rule, true otherwise
  *
  * @note MT-NOTE: rqs_get_rue_string() is MT safe
@@ -689,7 +692,8 @@ bool rqs_get_rue_string(dstring *name, const ocs::tom::ConstElement<ocs::tom::RQ
 
    if (const auto filter = rule.get<RQR_filter_hosts>()) {
       if (host != nullptr && filter.get<RQRF_expand>()) {
-         char buffer[10240];
+         // sge_hostcpy() writes at most CL_MAXHOSTNAMELEN bytes; the buffer had 10240 (CS-3409)
+         char buffer[CL_MAXHOSTNAMELEN];
          sge_hostcpy(buffer, host);
          sge_dstring_append(name, buffer);
       }

@@ -151,6 +151,9 @@ static std::map<admail_key_t, admail_sent_t> &admail_sent = *new std::map<admail
  * @param job_owner the submitting user
  * @param qversion the version of the queue instance the job ran in
  *
+ * The body is formatted into a growing dstring (CS-3409); before, it went through a buffer of 20480 bytes,
+ * so a long error text of the job cut off the end of the body.
+ *
  * @note This reports on errors that have nothing to do with a particular job
  *       as well; it might not be apt for those.
  */
@@ -159,7 +162,6 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
    DENTER(TOP_LAYER);
 
    char sge_mail_subj[1024];
-   char sge_mail_body[20480];
    char sge_mail_start[128];
    char sge_mail_end[128];
    char str_general[MAX_STRING_SIZE] = "";
@@ -293,7 +295,8 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
                   feature_get_product_name(FS_SHORT_VERSION, &ds), jobid);
       }
 
-      snprintf(sge_mail_body, sizeof(sge_mail_body),
+      // formatted straight into the growing body, the error text is never cut off (CS-3409)
+      sge_dstring_sprintf(&dstr_sge_mail_body_total,
               MSG_MAIL_BODY_USSSSSSS,
               jobid,
               str_general,
@@ -318,7 +321,6 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
          }
       }
 
-      sge_dstring_copy_string(&dstr_sge_mail_body_total, sge_mail_body);
      
       if (max_shepherd_files_size > 0) {
          std::vector<char> shepherd_file_buf(max_shepherd_files_size + 1);
