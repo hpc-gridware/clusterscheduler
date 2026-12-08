@@ -22,6 +22,9 @@
 /** @file
  * @brief A thread-safe tokenizer over std::string_view with the semantics of sge_strtok_r()
  *
+ * The tokenizer replaced sge_strtok_r() and sge_strtok(), which are removed from libs/uti (CS-347); their code is
+ * kept as the frozen reference of test/libs/uti/test_uti_tokenizer.cc.
+ *
  * Splitting rules, the same as those of sge_strtok_r():
  * - every character of the delimiter string separates, a run of delimiters counts as one,
  *   leading and trailing delimiters give no empty token

@@ -19,9 +19,11 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief Module test of ocs::uti::Tokenizer: every result is compared with sge_strtok_r() on the same input
+ * @brief Module test of ocs::uti::Tokenizer: every result is compared with the removed sge_strtok_r() on the same
+ *        input, whose code this file keeps as a frozen reference
  */
 
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -34,9 +36,111 @@
 #include <vector>
 
 #include "uti/ocs_Tokenizer.h"
-#include "uti/sge_string.h"
 
 #include "ocs_module_test.h"
+
+/**
+ * @name Frozen reference of the removed sge_strtok_r() and sge_strtok()
+ *
+ * The tokenizer replaced sge_strtok_r() and sge_strtok() of libs/uti, which are gone from the library. Their
+ * splitting is kept here, file-local and unchanged except for the parser state, as the oracle every result of
+ * ocs::uti::Tokenizer is compared with. Do not change it to match the tokenizer: its value is that it is the old
+ * behaviour. The one deviation: isspace() gets the character as unsigned char, the old code passed a negative
+ * value for a byte above 127, which is undefined; in the "C" locale both say such a byte is no space.
+ * @{
+ */
+namespace {
+
+   /** @brief Parser state of reference_strtok_r(), the context of the removed sge_strtok_r() */
+   struct ReferenceState {
+      std::string copy;   ///< the writable copy the tokens point into; never resized after the first call
+      char *pos{nullptr}; ///< position reached in copy, nullptr until a call has returned a token
+   };
+
+   /**
+    * @brief Whether @p c separates tokens, the IS_DELIMITOR() macro of the removed code
+    * @param c         the character, not '\0'
+    * @param delimiter the delimiter characters, nullptr selects isspace()
+    * @return true if @p c is a delimiter
+    */
+   bool
+   is_reference_delimiter(const char c, const char *const delimiter) {
+      return delimiter != nullptr ? std::strchr(delimiter, c) != nullptr
+                                  : std::isspace(static_cast<unsigned char>(c)) != 0;
+   }
+
+   /**
+    * @brief Cut the next token out of a writable string, the loop both removed functions shared
+    * @param start     where the search starts, may be nullptr (no token)
+    * @param delimiter the delimiter characters, nullptr selects isspace()
+    * @param pos       set behind the token (behind the delimiter that ended it, which is overwritten with
+    *                  '\0'); left unchanged when no token is found
+    * @return the token, or nullptr if only delimiters are left
+    */
+   char *
+   next_reference_token(char *start, const char *const delimiter, char *&pos) {
+      if (start == nullptr) {
+         return nullptr;
+      }
+      while (*start != '\0' && is_reference_delimiter(*start, delimiter)) {
+         ++start;
+      }
+      if (*start == '\0') {
+         return nullptr;
+      }
+      char *end = start;
+      while (*end != '\0' && !is_reference_delimiter(*end, delimiter)) {
+         ++end;
+      }
+      if (*end != '\0') {
+         *end++ = '\0';
+      }
+      pos = end;
+      return start;
+   }
+
+   /**
+    * @brief The removed sge_strtok_r(): a first call with @p str copies it, later calls with nullptr continue
+    *
+    * A first call that finds no token leaves the position unset, so no later call finds one, whatever its set.
+    *
+    * @param str       the string for the first call, nullptr for the following ones
+    * @param delimiter the delimiter characters of this call, nullptr selects isspace()
+    * @param state     the parser state; a call with @p str replaces it
+    * @return the token, valid while @p state is not replaced or destroyed; nullptr if there is none
+    */
+   char *
+   reference_strtok_r(const char *const str, const char *const delimiter, ReferenceState &state) {
+      char *start = state.pos;
+      if (str != nullptr) {
+         state = ReferenceState{str};
+         start = state.copy.data();
+      }
+      return next_reference_token(start, delimiter, state.pos);
+   }
+
+   /**
+    * @brief The removed sge_strtok(), the variant with one static state
+    *
+    * Unlike reference_strtok_r() a call with @p str sets the position at once, so after a first call without a
+    * token a later call with another set can still find one.
+    *
+    * @param str       the string for the first call, nullptr for the following ones
+    * @param delimiter the delimiter characters of this call, nullptr selects isspace()
+    * @return the token, valid until the next call with @p str; nullptr if there is none
+    */
+   char *
+   reference_strtok(const char *const str, const char *const delimiter) {
+      static ReferenceState state;
+      if (str != nullptr) {
+         state = ReferenceState{str};
+         state.pos = state.copy.data();
+      }
+      return next_reference_token(state.pos, delimiter, state.pos);
+   }
+
+} // namespace
+/** @} */
 
 /** @brief What a tokenizer gave: the tokens up to the first call without one, and those of the calls after it */
 struct Result {
@@ -77,7 +181,7 @@ delimiter_of_call(const std::vector<const char *> &delimiters, const std::size_t
 }
 
 /**
- * @brief Tokenize with sge_strtok_r()
+ * @brief Tokenize with the reference of the removed sge_strtok_r()
  * @param input      the string, may be nullptr
  * @param delimiters the delimiter strings per call, see delimiter_of_call()
  * @return the result
@@ -85,31 +189,30 @@ delimiter_of_call(const std::vector<const char *> &delimiters, const std::size_t
 static Result
 old_tokens(const char *const input, const std::vector<const char *> &delimiters) {
    Result r;
-   saved_vars_s *context = nullptr;
+   ReferenceState context;
    if (input == nullptr) {
-      // sge_strtok_r(nullptr, ..., &context) with context nullptr logs an error and gives no token
-      if (const char *t = sge_strtok_r(nullptr, delimiter_of_call(delimiters, 0), &context); t != nullptr) {
+      // sge_strtok_r(nullptr, ..., &context) with context nullptr logged an error and gave no token
+      if (const char *t = reference_strtok_r(nullptr, delimiter_of_call(delimiters, 0), context); t != nullptr) {
          r.after_end.emplace_back(t);
       }
       return r;
    }
    std::size_t i = 0;
-   for (const char *t = sge_strtok_r(input, delimiter_of_call(delimiters, i), &context); t != nullptr;
-        t = sge_strtok_r(nullptr, delimiter_of_call(delimiters, ++i), &context)) {
+   for (const char *t = reference_strtok_r(input, delimiter_of_call(delimiters, i), context); t != nullptr;
+        t = reference_strtok_r(nullptr, delimiter_of_call(delimiters, ++i), context)) {
       r.tokens.emplace_back(t);
    }
    for (std::size_t n = 0; n < calls_after_end; ++n) {
-      if (const char *t = sge_strtok_r(nullptr, delimiter_after_end(delimiters, n), &context); t != nullptr) {
+      if (const char *t = reference_strtok_r(nullptr, delimiter_after_end(delimiters, n), context); t != nullptr) {
          r.after_end.emplace_back(t);
       }
    }
-   sge_free_saved_vars(context);
    return r;
 }
 
 /**
- * @brief Tokenize with sge_strtok(), the variant with the static buffer
- * @param input      the string, not nullptr (sge_strtok(nullptr, ...) continues the previous string)
+ * @brief Tokenize with the reference of the removed sge_strtok(), the variant with the static buffer
+ * @param input      the string, not nullptr (reference_strtok(nullptr, ...) continues the previous string)
  * @param delimiters the delimiter strings per call, see delimiter_of_call()
  * @return the result
  */
@@ -117,12 +220,12 @@ static Result
 static_tokens(const char *const input, const std::vector<const char *> &delimiters) {
    Result r;
    std::size_t i = 0;
-   for (const char *t = sge_strtok(input, delimiter_of_call(delimiters, i)); t != nullptr;
-        t = sge_strtok(nullptr, delimiter_of_call(delimiters, ++i))) {
+   for (const char *t = reference_strtok(input, delimiter_of_call(delimiters, i)); t != nullptr;
+        t = reference_strtok(nullptr, delimiter_of_call(delimiters, ++i))) {
       r.tokens.emplace_back(t);
    }
    for (std::size_t n = 0; n < calls_after_end; ++n) {
-      if (const char *t = sge_strtok(nullptr, delimiter_after_end(delimiters, n)); t != nullptr) {
+      if (const char *t = reference_strtok(nullptr, delimiter_after_end(delimiters, n)); t != nullptr) {
          r.after_end.emplace_back(t);
       }
    }

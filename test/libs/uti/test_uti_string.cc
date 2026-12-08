@@ -640,23 +640,6 @@ static void test_str_reverse() {
 }
 
 /**
- * @brief Tests for sge_strtok() — tokenizing including the continuation form.
- */
-static void test_strtok() {
-   printf("\n--- sge_strtok ---\n");
-
-   // T71-T74: tokenize "a:b:c" on ':' using the str / nullptr continuation form
-   const char *t = sge_strtok("a:b:c", ":");
-   CHECK(71, "sge_strtok first token 'a'", t != nullptr && strcmp(t, "a") == 0);
-   t = sge_strtok(nullptr, ":");
-   CHECK(72, "sge_strtok next token 'b'", t != nullptr && strcmp(t, "b") == 0);
-   t = sge_strtok(nullptr, ":");
-   CHECK(73, "sge_strtok next token 'c'", t != nullptr && strcmp(t, "c") == 0);
-   t = sge_strtok(nullptr, ":");
-   CHECK(74, "sge_strtok exhausted → nullptr", t == nullptr);
-}
-
-/**
  * @brief Tests for ocs_jobname(): the first word before the first ';', without its directories
  */
 static void test_jobname() {
@@ -812,7 +795,6 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_strip_slash_at_eol();
    test_dirname();
    test_str_reverse();
-   test_strtok();
    test_jobname();
    test_string_list();
    test_parse_args();

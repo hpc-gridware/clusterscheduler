@@ -62,26 +62,11 @@
 #define SN_UNLIMITED  "%s"    ///< deliberately unlimited, use only where the length is known
 /** @} */
 
-/** @brief Parser state of #sge_strtok_r, the reentrant strtok variant
- *
- * Opaque: it owns the writable copy the tokens point into and is defined in sge_string.cc. It is created
- * by the first #sge_strtok_r call and released with #sge_free_saved_vars - never with free() or delete.
- * The header stays includable from C (the JNI code of libs/jdrmaa).
- */
-struct saved_vars_s;
-
 const char *sge_basename(const char *name, int delim);
 
 size_t sge_strlen(const char *str);
 
-char *sge_strtok(const char *str, const char *delimitor);
-
 bool sge_has_whitespace(const char *s);
-
-char *sge_strtok_r(const char *str, const char *delimitor,
-                   struct saved_vars_s **last);
-
-void sge_free_saved_vars(struct saved_vars_s *last);
 
 int sge_strnullcasecmp(const char *a, const char *b);
 

@@ -109,8 +109,8 @@ echo "shepherd_wrapper: GPU RSMAP selection (${RSMAP_VAR}): $GPU_IDS"
 #      #define DEVICES_MODE_SEPARATOR ':' <- colon separates path and mode
 #      #define DEVICES_DEFAULT_MODE "r"
 #
-#      Parsing: sge_strtok_r(devices_allow, ";", ...)
-#               then strchr(device, ':') to split name from mode
+#      Parsing: ocs::uti::Tokens(devices_allow, ";")
+#               then device.find(':') to split name from mode
 #
 #      Format per entry:  <device_path>:<mode>
 #      Full string:       /dev/nvidia0:rw;/dev/nvidia1:rw;/dev/nvidiactl:rw

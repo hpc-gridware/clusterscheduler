@@ -64,7 +64,7 @@ set(r_time "the _r variant (localtime_r(), gmtime_r(), ctime_r(), asctime_r()) o
 set(r_rand "a <random> engine owned by the thread, or rand_r() with a seed of its own")
 set(r_env "only before the threads start or in a child after fork(), there add the file with that reason")
 set(r_host "getaddrinfo()/getnameinfo(), sge_gethostbyname() or sge_gethostbyaddr()")
-set(hint_strtok "strtok_r() or ocs::uti::Tokenizer (CS-347)")
+set(hint_strtok "ocs::uti::Tokenizer from uti/ocs_Tokenizer.h (CS-347)")
 set(hint_strerror "ocs_strerror() from uti/ocs_strerror.h (the strerror() buffer is static on FreeBSD and macOS)")
 set(hint_strsignal "sge_sig2str() or sge_sys_sig2str()")
 set(hint_localtime "${r_time}")
