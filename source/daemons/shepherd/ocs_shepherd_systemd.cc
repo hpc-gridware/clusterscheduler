@@ -27,6 +27,7 @@
 #include "sgeobj/sge_conf.h"
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_signal.h"
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
@@ -66,7 +67,13 @@ namespace ocs {
          // execd didn't write config?
          g_use_systemd = false;
       } else {
-         g_use_systemd = std::stoi(enable_systemd) != 0;
+         // strict (CS-3423): std::stoi() took "1x" as 1 and threw on a value that is no number
+         if (int enable = 0; ocs::uti::parse_number(enable_systemd, enable)) {
+            g_use_systemd = enable != 0;
+         } else {
+            shepherd_trace("enable_systemd \"%s\" is no number, systemd integration is disabled", enable_systemd);
+            g_use_systemd = false;
+         }
       }
       if (g_use_systemd) {
          // try to initialize the Systemd integration,
@@ -116,8 +123,13 @@ namespace ocs {
          // get usage collection mode from execd_params
          const char *usage_collection_str = get_conf_val("usage_collection");
          usage_collection_t usage_collection = USAGE_COLLECTION_DEFAULT;
-         if (usage_collection_str != nullptr) {
-            usage_collection = static_cast<usage_collection_t>(std::stoi(usage_collection_str));
+         // strict (CS-3423): a value that is no number keeps the default; std::stoi() threw
+         if (int mode = 0; usage_collection_str != nullptr) {
+            if (ocs::uti::parse_number(usage_collection_str, mode)) {
+               usage_collection = static_cast<usage_collection_t>(mode);
+            } else {
+               shepherd_trace("usage_collection \"%s\" is no number, the default is used", usage_collection_str);
+            }
          }
          // we enable accounting settings only if we are using systemd for usage collection
          if (usage_collection == USAGE_COLLECTION_DEFAULT || usage_collection == USAGE_COLLECTION_HYBRID) {

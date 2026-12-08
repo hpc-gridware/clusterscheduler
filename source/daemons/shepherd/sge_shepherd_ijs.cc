@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <cstdio>
 #include <cerrno>
 #include <csignal>
@@ -46,6 +47,8 @@
 #include <initializer_list>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <unistd.h>
 
 #include <vector>
@@ -68,6 +71,7 @@
 #endif
 
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_pty.h"
@@ -565,14 +569,14 @@ static bool setup_x11_forwarding(const char *cookie_hex) {
 
    // Convert 32-char hex cookie to 16 binary bytes and write an Xau entry directly.
    // Avoids calling system()/xauth in a multithreaded context where waitpid races can deadlock.
+   // Strict (CS-3423): exactly 32 hex digits. "%02x" also took a sign, a blank or one digit followed by the end
+   // of the string, and then went on reading behind the terminator.
    uint8_t cookie_bin[16];
-   bool cookie_ok = true;
-   for (int ci = 0; ci < 16 && cookie_ok; ci++) {
-      unsigned int bval = 0;
-      if (sscanf(cookie_hex + 2 * ci, "%02x", &bval) != 1) {
-         cookie_ok = false;
-      }
-      cookie_bin[ci] = static_cast<uint8_t>(bval);
+   bool cookie_ok = strlen(cookie_hex) == 2 * sizeof(cookie_bin);
+   for (size_t ci = 0; ci < sizeof(cookie_bin) && cookie_ok; ci++) {
+      const char *const digits = cookie_hex + 2 * ci;
+      const auto [ptr, ec] = std::from_chars(digits, digits + 2, cookie_bin[ci], 16);
+      cookie_ok = ec == std::errc{} && ptr == digits + 2;
    }
    if (cookie_ok) {
       // Under the lock the cleanup uses, not the display lock released above: the
@@ -1581,8 +1585,11 @@ static bool attempt_reconnect_grace_period() {
                              : 0;
          memcpy(ws_buf, reply.data, ws_len);
          ws_buf[ws_len] = '\0';
-         if (sscanf(ws_buf, "WS %d %d %d %d",
-                    &row, &col, &xpix, &ypix) == 4 && row > 0 && col > 0) {
+         // strict (CS-3423): exactly "WS <row> <col> <xpixel> <ypixel>", otherwise the old geometry stays
+         constexpr std::string_view ws_prefix = "WS ";
+         const std::string_view ws_text{ws_buf};
+         if (ws_text.starts_with(ws_prefix) &&
+             ocs::uti::parse_numbers(ws_text.substr(ws_prefix.size()), row, col, xpix, ypix) && row > 0 && col > 0) {
             new_ws.ws_row    = (unsigned short) row;
             new_ws.ws_col    = (unsigned short) col;
             new_ws.ws_xpixel = (unsigned short) xpix;

@@ -55,6 +55,7 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /* TODO: (SH) get_path.h is a header-file of execd. We have to do a CLEANUP here. */
@@ -344,11 +345,13 @@ static int wait_until_parent_has_registered_to_server(int fd_pipe_to_child[]) {
       close(fd_pipe_to_child[0]);
       fd_pipe_to_child[0] = -1;
       shepherd_trace("child: parent sent us '%s'", tmpbuf);
-      ocs::uti::Tokenizer tok{tmpbuf, " ="};
-      if (const auto key = tok.next(); key && *key == "noshell") {
-         if (const auto value = tok.next(); value && !ocs::uti::parse_number(*value, g_noshell)) {
-            shepherd_trace("child: no number in the message of the parent");
-         }
+      // strict (CS-3423): the parent sends exactly "noshell = <n>"; a message that does not parse is the
+      // same error as a value other than 0 or 1, sscanf() left g_noshell at 0 then and the child went on
+      constexpr std::string_view noshell_prefix = "noshell = ";
+      const std::string_view message{tmpbuf};
+      if (!message.starts_with(noshell_prefix) ||
+          !ocs::uti::parse_number(message.substr(noshell_prefix.size()), g_noshell)) {
+         g_noshell = -1;
       }
       if (g_noshell != 0 && g_noshell != 1) {
          shepherd_trace("child: parent didn't register to server. %d, %s", errno, ocs_strerror(errno));
@@ -1121,8 +1124,9 @@ static int start_child(
    /* Try to read "pty" from config, if it is not there or set to "2", use default */
    {
       char *conf_val = get_conf_val("pty");
-      // strict since CS-3409: a value with text attached is the default
-      if (int pty = 0; conf_val != nullptr && ocs::uti::parse_number(conf_val, pty)) {
+      // strict (CS-3423): a value that is no number keeps the default, as before; "1x" was taken as 1
+      if (int pty = 0; conf_val != nullptr && ocs::uti::parse_number(conf_val, pty) &&
+                       pty >= static_cast<int>(ocs::Ternary::No) && pty <= static_cast<int>(ocs::Ternary::Unset)) {
          use_pty = static_cast<ocs::Ternary>(pty);
       }
       if (use_pty == ocs::Ternary::Unset) {  /* use default */
@@ -3422,6 +3426,7 @@ static int notify_tasker(uint32_t exit_status) {
       return 0;
    }
 
+   // strict (CS-3423): the line holds the pid and nothing else
    if (!ocs::uti::parse_number(pvm_tasker_pid, tasker_pid)) {
       shepherd_error(1, "unable to parse pvm tasker pid from \"%s\"",
                      pvm_tasker_pid.c_str());
