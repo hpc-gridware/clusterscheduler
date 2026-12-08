@@ -51,6 +51,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <memory>
 #include <strings.h>
 #include <unistd.h>
 #include <sys/socket.h>
@@ -106,7 +107,7 @@ add_entry(const char *unresolved_name, const char *resolved_name, const char *ad
    spec->resolve_error = CL_RETVAL_OK;
    spec->creation_time = time(nullptr);
    spec->last_resolve_time = spec->creation_time;
-   ocs::comm::HostList *list = cl_com_get_host_list();
+   const std::shared_ptr<ocs::comm::HostList> list = cl_com_get_host_list();
    const ocs::comm::HostList::Lock lock = list->lock();
    list->append(lock, ocs::comm::HostSpecPtr(spec));
    return true;
@@ -117,7 +118,7 @@ add_entry(const char *unresolved_name, const char *resolved_name, const char *ad
  */
 static int
 count_entries() {
-   ocs::comm::HostList *list = cl_com_get_host_list();
+   const std::shared_ptr<ocs::comm::HostList> list = cl_com_get_host_list();
    const ocs::comm::HostList::Lock lock = list->lock();
    return static_cast<int>(list->size(lock));
 }
@@ -128,7 +129,7 @@ count_entries() {
  */
 static int
 count_resolved(const char *resolved_name) {
-   ocs::comm::HostList *list = cl_com_get_host_list();
+   const std::shared_ptr<ocs::comm::HostList> list = cl_com_get_host_list();
    const ocs::comm::HostList::Lock lock = list->lock();
    int count = 0;
    for (const ocs::comm::HostSpecPtr &spec : list->entries(lock)) {
@@ -145,7 +146,7 @@ count_resolved(const char *resolved_name) {
  */
 static bool
 has_name_entry(const char *unresolved_name) {
-   ocs::comm::HostList *list = cl_com_get_host_list();
+   const std::shared_ptr<ocs::comm::HostList> list = cl_com_get_host_list();
    const ocs::comm::HostList::Lock lock = list->lock();
    return list->find(lock, unresolved_name) != nullptr;
 }
@@ -153,7 +154,7 @@ has_name_entry(const char *unresolved_name) {
 /** @brief Remove all entries from the host name cache */
 static void
 clear_entries() {
-   ocs::comm::HostList *list = cl_com_get_host_list();
+   const std::shared_ptr<ocs::comm::HostList> list = cl_com_get_host_list();
    const ocs::comm::HostList::Lock lock = list->lock();
    list->remove_if(lock, [](const cl_com_host_spec_t &) {
       return true;
@@ -342,7 +343,7 @@ log_flush(const std::vector<ocs::comm::LogEntry> &entries) {
  */
 static int
 count_unresolved(const char *unresolved_name) {
-   ocs::comm::HostList *list = cl_com_get_host_list();
+   const std::shared_ptr<ocs::comm::HostList> list = cl_com_get_host_list();
    const ocs::comm::HostList::Lock lock = list->lock();
    int count = 0;
    for (const ocs::comm::HostSpecPtr &spec : list->entries(lock)) {
@@ -374,7 +375,7 @@ test_resolve_race() {
    }
 
    const int count = count_unresolved(RACE_HOST);
-   ocs::comm::HostList *list = cl_com_get_host_list();
+   const std::shared_ptr<ocs::comm::HostList> list = cl_com_get_host_list();
    ocs::comm::HostList::Lock lock = list->lock();
    const cl_com_host_spec_t *hashed = list->find(lock, RACE_HOST);
    const cl_com_host_spec_t *first = list->entries(lock).empty() ? nullptr : list->entries(lock).front().get();
@@ -399,7 +400,7 @@ test_resolve_race() {
  */
 static bool
 make_due(const char *unresolved_name) {
-   ocs::comm::HostList *list = cl_com_get_host_list();
+   const std::shared_ptr<ocs::comm::HostList> list = cl_com_get_host_list();
    const ocs::comm::HostList::Lock lock = list->lock();
    ocs::comm::HostListConfig &config = list->config(lock);
    cl_com_host_spec_t *spec = list->find(lock, unresolved_name);
@@ -416,7 +417,7 @@ make_due(const char *unresolved_name) {
  */
 static long
 resolve_time(const char *unresolved_name) {
-   ocs::comm::HostList *list = cl_com_get_host_list();
+   const std::shared_ptr<ocs::comm::HostList> list = cl_com_get_host_list();
    const ocs::comm::HostList::Lock lock = list->lock();
    const cl_com_host_spec_t *spec = list->find(lock, unresolved_name);
    return spec != nullptr ? spec->last_resolve_time : 0;
@@ -437,7 +438,7 @@ test_refresh_keeps_added() {
 
    refresh_added = false;
    refresh_armable = true;
-   const int ret = cl_com_host_list_refresh(cl_com_get_host_list());
+   const int ret = cl_com_host_list_refresh(cl_com_get_host_list().get());
    refresh_armable = false;
 
    printf("   refresh: %s, entries: %d\n", cl_get_error_text(ret), count_entries());
@@ -503,7 +504,7 @@ test_addr_mismatch_returns_nothing() {
  */
 static bool
 times_are(unsigned long life_time, unsigned long update_time, unsigned long reresolve_time) {
-   ocs::comm::HostList *list = cl_com_get_host_list();
+   const std::shared_ptr<ocs::comm::HostList> list = cl_com_get_host_list();
    if (list == nullptr) {
       return false;
    }
@@ -545,6 +546,77 @@ test_set_times() {
                               CL_HOST_LIST_DEFAULT_RERESOLVE_TIME);
 }
 
+/** @brief Resolver threads of HCACHE-07 run while this is false */
+static std::atomic<bool> cleanup_race_stop{false};
+/** @brief Resolutions of the resolver threads of HCACHE-07 that did not return CL_RETVAL_OK */
+static std::atomic<int> cleanup_race_failures{0};
+/** @brief Resolutions of the resolver threads of HCACHE-07 */
+static std::atomic<long> cleanup_race_resolutions{0};
+
+/** @brief Resolver thread of HCACHE-07: resolves localhost until told to stop
+ *
+ * @param arg unused
+ * @return nullptr
+ */
+static void *
+cleanup_race_resolve([[maybe_unused]] void *arg) {
+   while (!cleanup_race_stop.load()) {
+      char *name = nullptr;
+      if (cl_com_cached_gethostbyname("localhost", &name, nullptr, nullptr, nullptr) != CL_RETVAL_OK) {
+         ++cleanup_race_failures;
+      }
+      sge_free(&name);
+      ++cleanup_race_resolutions;
+   }
+   return nullptr;
+}
+
+/** @brief HCACHE-07: the host name cache outlives cl_com_cleanup_commlib() for a thread that still uses it
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_list_outlives_cleanup() {
+   // a reference taken before the cleanup stays valid after it
+   const std::shared_ptr<ocs::comm::HostList> held = cl_com_get_host_list();
+   const bool added = held != nullptr && add_entry("keepme", "keepme.example.com", "192.0.2.77");
+   cl_com_cleanup_commlib();
+   const bool getter_empty = cl_com_get_host_list() == nullptr;
+   bool still_found = false;
+   if (held != nullptr) {
+      const ocs::comm::HostList::Lock lock = held->lock();
+      still_found = held->find(lock, "keepme") != nullptr;
+   }
+   CHECK(61, "after the cleanup the getter returns no cache", added && getter_empty);
+   CHECK(62, "a cache taken before the cleanup is still usable after it", still_found);
+
+   // resolver threads keep resolving while the commlib is cleaned up and set up again
+   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_INFO, log_flush);
+   constexpr int THREADS = 4;
+   constexpr int CYCLES = 50;
+   pthread_t threads[THREADS];
+   int started = 0;
+   cleanup_race_stop = false;
+   for (int i = 0; i < THREADS; ++i) {
+      if (pthread_create(&threads[i], nullptr, cleanup_race_resolve, nullptr) == 0) {
+         ++started;
+      }
+   }
+   for (int cycle = 0; cycle < CYCLES; ++cycle) {
+      usleep(2000);
+      cl_com_cleanup_commlib();
+      usleep(500);
+      cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_INFO, log_flush);
+   }
+   cleanup_race_stop = true;
+   for (int i = 0; i < started; ++i) {
+      pthread_join(threads[i], nullptr);
+   }
+   printf("   %ld resolutions during %d cleanups\n", cleanup_race_resolutions.load(), CYCLES);
+   CHECK(63, "the resolver threads ran", started == THREADS && cleanup_race_resolutions.load() > 0);
+   CHECK(64, "every resolution during the cleanups succeeded", cleanup_race_failures.load() == 0);
+}
+
 /**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
@@ -555,6 +627,10 @@ int main(int argc, char *argv[]) {
    unsetenv("SGE_COMMLIB_HOST_LIST_LIFE_TIME");
    unsetenv("SGE_COMMLIB_HOST_LIST_UPDATE_TIME");
    unsetenv("SGE_COMMLIB_HOST_LIST_RERESOLVE_TIME");
+   // their values are read without the cleanup excluding the reader; HCACHE-07 cleans up while threads resolve
+   unsetenv("SGE_COMMLIB_DEBUG_RESOLVE");
+   unsetenv("SGE_COMMLIB_DEBUG_NO_RESOLVE");
+   unsetenv("SGE_ADDRESS_FROM_HOSTNAME");
    cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_INFO, log_flush);
 
    int ret = ocs::module_test::run(argc, argv, {
@@ -600,6 +676,14 @@ int main(int argc, char *argv[]) {
        "the resolution fails with CL_RETVAL_GETHOSTADDR_ERROR and returns neither a name nor a resolver result; "
        "skipped when the address of the host resolves to no name or to localhost",
        {}, {51, 52, 53}, test_addr_mismatch_returns_nothing},
+      {"HCACHE-07", "the host name cache outlives the commlib cleanup for its users (CS-3426)",
+       "cl_com_get_host_list() shares the cache: cl_com_cleanup_commlib() drops only the global reference, a thread "
+       "that still resolves keeps the cache alive until it is done",
+       {"take the cache, add an entry, clean the commlib up, look the entry up in the cache taken before",
+        "resolve localhost in four threads while the commlib is cleaned up and set up again 50 times"},
+       "the getter returns no cache after the cleanup, the cache taken before still finds the entry; every "
+       "resolution succeeds and nothing crashes (a freed cache would be used without the sharing)",
+       {}, {61, 62, 63, 64}, test_list_outlives_cleanup},
    });
 
    cl_com_cleanup_commlib();

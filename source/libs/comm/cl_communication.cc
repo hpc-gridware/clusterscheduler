@@ -1949,7 +1949,7 @@ int cl_com_host_list_forget_host(const char *hostname, int *removed) {
       return CL_RETVAL_PARAMS;
    }
 
-   ocs::comm::HostList *host_list = cl_com_get_host_list();
+   const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list();
    if (host_list == nullptr) {
       // no cache, nothing to forget
       return CL_RETVAL_OK;
@@ -2014,7 +2014,7 @@ int cl_com_set_resolve_method(cl_host_resolve_method_t method, char *local_domai
    if (local_domain_name == nullptr && method == CL_LONG) {
       CL_LOG(CL_LOG_WARNING, "can't compare short host names without default domain when method is CL_LONG");
    }
-   ocs::comm::HostList *host_list = cl_com_get_host_list();
+   const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list();
    if (host_list == nullptr) {
       CL_LOG(CL_LOG_WARNING, "communication library setup error");
       return CL_RETVAL_PARAMS;
@@ -2075,7 +2075,7 @@ int cl_com_compare_hosts(const char *host1, const char *host2) {
    char *malloc_hostbuf2 = nullptr;
    char *hostbuf1 = nullptr;
    char *hostbuf2 = nullptr;
-   ocs::comm::HostList *host_list = nullptr;
+   std::shared_ptr<ocs::comm::HostList> host_list;
    cl_host_resolve_method_t resolve_method;
    char *local_domain_name = nullptr;
    int domain_length = 0;
@@ -2337,7 +2337,7 @@ static char *cl_com_hostname_from_address(const struct in_addr *addr, const char
 int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostname, struct in_addr *copy_addr,
                                 struct hostent **he_copy, int *system_error_value) {
    cl_com_host_spec_t *elem_host = nullptr;
-   ocs::comm::HostList *hostlist = nullptr;
+   std::shared_ptr<ocs::comm::HostList> hostlist;
    char *alias_name = nullptr;
    char *help = nullptr;
 
@@ -2438,7 +2438,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
    }
 
    if (cl_commlib_get_thread_state() == CL_NO_THREAD || hostlist->alias_file_changed()) {
-      cl_com_host_list_refresh(hostlist);
+      cl_com_host_list_refresh(hostlist.get());
    }
 
 
@@ -2876,7 +2876,7 @@ static int cl_com_get_ip_string(struct in_addr *addr, char **ipstr) {
  */
 static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **unique_hostname,
                                                struct hostent **he_copy, int *system_error_val) {
-   ocs::comm::HostList *hostlist = nullptr;
+   std::shared_ptr<ocs::comm::HostList> hostlist;
    int resolve_name_ok = 0;
 
    if (addr == nullptr || unique_hostname == nullptr || *unique_hostname != nullptr) {
@@ -2913,7 +2913,7 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
    }
 
    if (cl_commlib_get_thread_state() == CL_NO_THREAD || hostlist->alias_file_changed()) {
-      cl_com_host_list_refresh(hostlist);
+      cl_com_host_list_refresh(hostlist.get());
    }
 
    ocs::comm::HostList::Lock host_list_lock = hostlist->lock();

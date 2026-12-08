@@ -186,7 +186,7 @@ namespace {
             cl_com_append_host_alias(const_cast<char *>(resolved.c_str()), const_cast<char *>("other-alias")) ==
             CL_RETVAL_ALIAS_EXISTS);
 
-      ocs::comm::HostList *host_list = cl_com_get_host_list();
+      const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list();
       CHECK(33, "the alias table of the host list has the alias",
             host_list != nullptr && host_list->aliases().alias_of(resolved) == std::string(TEST_ALIAS) &&
             host_list->aliases().size() == 1);

@@ -185,9 +185,10 @@ static char *cl_commlib_env_address_from_hostname = nullptr;
  * ================
  *
  * Each entry in this list is a cached cl_get_hostbyname()
-   or cl_gethostbyaddr() call */
+   or cl_gethostbyaddr() call. Shared: cl_com_cleanup_commlib() only drops the global reference, a thread that
+   got the list from cl_com_get_host_list() keeps it alive until it is done with it (CS-3426). */
 static pthread_mutex_t cl_com_host_list_mutex = PTHREAD_MUTEX_INITIALIZER;
-static ocs::comm::HostList *cl_com_host_list = nullptr;
+static std::shared_ptr<ocs::comm::HostList> cl_com_host_list;
 
 /* cl_com_endpoint_list
  * ====================
@@ -313,13 +314,15 @@ static int cl_message_list_remove_receive(cl_com_connection_t *c, cl_com_message
 }
 
 /** @brief The host name cache
- * @return the cache, or nullptr before setup
+ *
+ * The caller shares the ownership of the cache: it stays valid as long as the returned pointer is held, also when
+ * cl_com_cleanup_commlib() runs meanwhile (CS-3426). Hold it only for the work at hand, not across calls.
+ *
+ * @return the cache, or an empty pointer before setup and after cleanup
  */
-ocs::comm::HostList *cl_com_get_host_list() {
-   ocs::comm::HostList *host_list = nullptr;
+std::shared_ptr<ocs::comm::HostList> cl_com_get_host_list() {
    ocs::uti::ScopedMutex host_list_mutex_lock("cl_com_host_list_mutex", &cl_com_host_list_mutex);
-   host_list = cl_com_host_list;
-   return host_list;
+   return cl_com_host_list;
 }
 
 /** @brief The endpoints the commlib knows about
@@ -784,7 +787,9 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
    /* setup global host list */
    ocs::uti::ScopedMutex host_list_mutex_lock("cl_com_host_list_mutex", &cl_com_host_list_mutex);
    if (cl_com_host_list == nullptr) {
-      ret_val = ocs::comm::HostList::create(&cl_com_host_list, CL_SHORT, nullptr, nullptr, 0, 0, 0);
+      ocs::comm::HostList *created = nullptr;
+      ret_val = ocs::comm::HostList::create(&created, CL_SHORT, nullptr, nullptr, 0, 0, 0);
+      cl_com_host_list.reset(created);
       if (cl_com_host_list == nullptr) {
          host_list_mutex_lock.unlock();
          cl_com_cleanup_commlib();
@@ -945,8 +950,8 @@ int cl_com_cleanup_commlib() {
 
    CL_LOG(CL_LOG_INFO, "cleanup host list ...");
    ocs::uti::ScopedMutex host_list_mutex_lock("cl_com_host_list_mutex", &cl_com_host_list_mutex);
-   delete cl_com_host_list;
-   cl_com_host_list = nullptr;
+   // a thread that still resolves holds its own reference, the last one frees the cache (CS-3426)
+   cl_com_host_list.reset();
    host_list_mutex_lock.unlock();
 
    CL_LOG(CL_LOG_INFO, "cleanup parameter list ...");
@@ -2564,7 +2569,7 @@ int cl_com_set_alias_file(const char *alias_file) {
       return CL_RETVAL_PARAMS;
    }
 
-   if (ocs::comm::HostList *host_list = cl_com_get_host_list(); host_list != nullptr) {
+   if (const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list(); host_list != nullptr) {
       ocs::comm::HostList::Lock host_list_lock = host_list->lock();
       host_list->config(host_list_lock).host_alias_file = alias_file;
       host_list->set_alias_file_changed(true);
@@ -2616,7 +2621,7 @@ int cl_com_set_host_list_times(unsigned long entry_life_time, unsigned long entr
                                unsigned long entry_reresolve_time) {
    int ret_val = CL_RETVAL_NO_FRAMEWORK_INIT;
 
-   if (ocs::comm::HostList *host_list = cl_com_get_host_list(); host_list != nullptr) {
+   if (const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list(); host_list != nullptr) {
       ocs::comm::HostList::Lock host_list_lock = host_list->lock();
       ocs::comm::HostListConfig &config = host_list->config(host_list_lock);
       const unsigned long life_time = ocs_host_list_pick_time("SGE_COMMLIB_HOST_LIST_LIFE_TIME",
@@ -2658,7 +2663,7 @@ int cl_com_set_host_list_times(unsigned long entry_life_time, unsigned long entr
 int cl_com_set_alias_file_dirty() {
    int ret_val = CL_RETVAL_NO_FRAMEWORK_INIT;
 
-   if (ocs::comm::HostList *host_list = cl_com_get_host_list(); host_list != nullptr) {
+   if (const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list(); host_list != nullptr) {
       host_list->set_alias_file_changed(true);
       ret_val = CL_RETVAL_OK;
    }
@@ -2679,7 +2684,7 @@ int cl_com_append_host_alias(char *local_resolved_name, char *alias_name) {
       return CL_RETVAL_PARAMS;
    }
 
-   ocs::comm::HostList *host_list = cl_com_get_host_list();
+   const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list();
    if (host_list == nullptr) {
       CL_LOG(CL_LOG_WARNING, "no global hostlist");
       return CL_RETVAL_NO_FRAMEWORK_INIT;
@@ -2708,7 +2713,7 @@ int cl_com_remove_host_alias(char *alias_name) {
       return CL_RETVAL_PARAMS;
    }
 
-   ocs::comm::HostList *host_list = cl_com_get_host_list();
+   const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list();
    if (host_list == nullptr) {
       CL_LOG(CL_LOG_WARNING, "no global hostlist");
       return CL_RETVAL_NO_FRAMEWORK_INIT;
@@ -3260,7 +3265,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
    }
 
    /* when threads enabled: this is done by cl_com_trigger_thread() - OK */
-   cl_com_host_list_refresh(cl_com_get_host_list());
+   cl_com_host_list_refresh(cl_com_get_host_list().get());
    cl_com_endpoint_list_refresh(cl_com_get_endpoint_list());
 
    /* remove broken connections */
@@ -7639,7 +7644,7 @@ static void *cl_com_trigger_thread(void *t_conf) {
       cl_thread_func_testcancel(thread_config);
 
       CL_LOG(CL_LOG_INFO, "trigger host list refresh ...");
-      cl_com_host_list_refresh(cl_com_get_host_list());
+      cl_com_host_list_refresh(cl_com_get_host_list().get());
       cl_com_endpoint_list_refresh(cl_com_get_endpoint_list());
 
       CL_LOG(CL_LOG_INFO, "wait for event ...");

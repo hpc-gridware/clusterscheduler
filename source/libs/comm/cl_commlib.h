@@ -81,6 +81,7 @@
  */
 
 #include <cinttypes>
+#include <memory>
 #include <vector>
 
 #include "comm/lists/cl_lists.h"
@@ -96,7 +97,7 @@
 #define CL_COM_DEBUG_CLIENT_NAME "debug_client"
 
 /* commlib init and hostlist functions */
-ocs::comm::HostList *cl_com_get_host_list();
+std::shared_ptr<ocs::comm::HostList> cl_com_get_host_list();
 
 ocs::comm::LogList *cl_com_get_log_list();
 
