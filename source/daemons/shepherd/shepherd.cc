@@ -71,6 +71,7 @@
 #include "uti/sge_unistd.h"
 #include "uti/config_file.h"
 #include "uti/sge_dstring.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_signal.h"
@@ -342,7 +343,17 @@ static int wait_until_parent_has_registered_to_server(int fd_pipe_to_child[]) {
    return ret;
 }
 
-static int map_signal(int sig) {
+/**
+ * @brief Map the signal the shepherd received to the signal it delivers to the job
+ *
+ * SIGTTIN stands for the signal written into the file "signal" (read with ocs_read_number(), strict since
+ * CS-3409: text after the number is an error and SIGTTIN is kept), SIGUSR2 for SIGXCPU or SIGKILL; every
+ * other signal is delivered as it is.
+ *
+ * @param sig the signal the shepherd received
+ * @return the signal to deliver
+ */
+static int map_signal(const int sig) {
    int ret = sig;
 
    if (sig == SIGTTIN) {
@@ -352,7 +363,8 @@ static int map_signal(int sig) {
       FILE *signal_file = fopen("signal", "r");
 
       if (signal_file != nullptr) {
-         if (fscanf(signal_file, "%d", &ret) != 1) {
+         // strict since CS-3409: text after the signal number is an error, ret stays the signal received
+         if (!ocs_read_number(signal_file, ret)) {
             shepherd_trace("error reading signal file");
          }
          FCLOSE(signal_file);

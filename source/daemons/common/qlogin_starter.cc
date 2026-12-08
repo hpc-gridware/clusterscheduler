@@ -59,6 +59,8 @@
 
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_os.h"
+#include "uti/ocs_parse_number.h"
+#include "uti/sge_io.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_uidgid.h"
 #include "uti/config_file.h"
@@ -214,7 +216,8 @@ void write_exit_code_to_qrsh(int exit_code) {
 /** @brief Read the real exit code of a job started through `qrsh_starter`
  *
  * `rshd` reports its own status, not the job's, so the job's is left in a file
- * in the job's `TMPDIR` for this to pick up.
+ * in the job's `TMPDIR` for this to pick up. The code is read with ocs_read_number() (CS-3409): text after
+ * it on its line is an error now and leaves @p exit_code at 1.
  *
  * @param[out] exit_code receives the exit code of qrsh_starter
  * @return 0 on success, 1 if an error occurred while trying to get the exit code
@@ -249,7 +252,8 @@ int get_exit_code_of_qrsh_starter(int *exit_code) {
          errorfile = fopen(buffer, "r");
          if (errorfile != nullptr) {
             ret = 0;
-            if (fscanf(errorfile, "%d", exit_code) == 1) {
+            // strict since CS-3409: text after the exit code leaves *exit_code unchanged
+            if (ocs_read_number(errorfile, *exit_code)) {
                shepherd_trace("error code from remote command is %d", *exit_code);
             }
             FCLOSE(errorfile);
@@ -274,6 +278,10 @@ FCLOSE_ERROR:
  * The startup phase of a qrsh job runs where nobody is listening, so a failure
  * there is written into the job's tmpdir and collected here. The error file is
  * deleted after it was read.
+ *
+ * The line is read with ocs_read_line() (CS-3409), so it can have any length; before, it was cut at
+ * MAX_STRING_SIZE. Different from before, the line has no trailing newline, and empty lines and leading
+ * whitespace in front of it are skipped: a file of only whitespace is no error any more.
  *
  * @return the first line of the error message from qrsh_starter, or std::nullopt if no error was
  *         generated - the job started up without problems
@@ -303,11 +311,9 @@ std::optional<std::string> get_error_of_qrsh_starter() {
          FILE *errorfile = fopen(buffer, "r");
          if (errorfile != nullptr) {
             // the line got its own name: it shadowed the file name, so the error string was unlinked
-            char line[MAX_STRING_SIZE];
-
-            if (fgets(line, MAX_STRING_SIZE, errorfile) != nullptr) {
-               shepherd_trace("error string from qrsh_starter is %s", line);
-               ret = line;
+            if (std::string line; ocs_read_line(errorfile, line)) {
+               shepherd_trace("error string from qrsh_starter is %s", line.c_str());
+               ret = std::move(line);
             }
             FCLOSE(errorfile);
             if (unlink(buffer) != 0) {

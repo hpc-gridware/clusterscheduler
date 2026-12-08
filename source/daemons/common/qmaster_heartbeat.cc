@@ -42,6 +42,7 @@
 
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_stdio.h"
 #include "uti/ocs_strerror.h"
 
@@ -58,6 +59,9 @@ static int sge_testmode_timeout_at_heartbeat = 0;
  *
  * @param file the heartbeat file, normally #QMASTER_HEARTBEAT_FILE
  * @param read_timeout seconds to allow for the read
+ * The counter is read with ocs_read_number() (CS-3409): text after the number on its line is an error (-2)
+ * now, fscanf() ignored it.
+ *
  * @return the counter (> 0), -1 can't open file, -2 can't read entry,
  *         -3 read timeout, -4 fclose error
  */
@@ -83,7 +87,8 @@ int get_qmaster_heartbeat(const char *file, time_t read_timeout) {
       DRETURN(-1);
    }
 
-   if (fscanf(fp, "%d", &hb) != 1) {
+   // CS-3409: strict, text after the counter makes the file unreadable
+   if (!ocs_read_number(fp, hb)) {
       FCLOSE(fp);
       ERROR(MSG_HEART_CANNOT_READ_FILE_S, ocs_strerror(errno));
       DRETURN(-2);
@@ -129,7 +134,8 @@ FCLOSE_ERROR:
  *-------------------------------------------------------------*/
 /** @brief Bump the heartbeat counter
  *
- * Called by the qmaster itself, once per interval.
+ * Called by the qmaster itself, once per interval. The old counter is read with ocs_read_number() (CS-3409),
+ * so a file with text after the counter is unreadable and the counter starts again at 1.
  *
  * @param file the heartbeat file
  * @param write_timeout seconds to allow for the write
@@ -168,7 +174,8 @@ int inc_qmaster_heartbeat(const char *file, time_t write_timeout , int* beat_val
    /* Read the heartbeat file which should contain only
     * one matching input item 
     */
-   if (fscanf(fp, "%d", &hb) != 1) {
+   // CS-3409: strict, a file with text after the counter counts as unreadable and restarts at 1
+   if (!ocs_read_number(fp, hb)) {
       /* can't read file, reset hb */
       hb = 1;
    } else {

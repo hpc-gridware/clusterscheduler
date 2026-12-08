@@ -54,6 +54,7 @@
 #include "uti/sge_uidgid.h"
 #include "uti/sge_nprocs.h"
 #include "uti/config_file.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_stdio.h"
 
 #include "sge_pset.h"
@@ -233,41 +234,24 @@ FCLOSE_ERROR:
    return PROC_SET_ERROR;
 }
 
-/****** shepherd/pset/free_processor_set() ************************************
-*  NAME
-*     free_processor_set() -- Release the previously occupied proc set. 
-*
-*  SYNOPSIS
-*     int free_processor_set(char *err_str) 
-*
-*  FUNCTION
-*     Release the previously occupied processor set. The unique 
-*     processor set number is read from the file "processor_set_number"
-*     which has to be located in the current working directory.
-*
-*  INPUTS
-*     char *err_str - The error message string to be used by the calling
-*                     routine if return value != PROC_SET_OK. Also used
-*                     for trace messages internally 
-*
-*  RESULT
-*     int - Error state
-*        PROC_SET_OK      - Ok
-*        PROC_SET_BUSY    - The processor set is still in use, i.e.
-*                           processes originating from the job have not 
-*                           finished.
-*        PROC_SET_ERROR   - A critical error occurred. During execution
-*                           of sysmp() calls.
-*        PROC_SET_WARNING - A non-critical error occurred (e.g. the
-*                           procedure is executed as unpriviliged user)
-******************************************************************************/
-static int free_processor_set(char *err_str) {
+/**
+ * @brief Release the processor set the job occupied
+ *
+ * The unique number of the set is read from the file "processor_set_number" in the current working directory
+ * with ocs_read_number() (CS-3409); before, the result of fscanf() was not checked, now a file without a
+ * number is traced. The set itself is not released: on Solaris the administrator does it.
+ *
+ * @param err_str receives the error message of the caller if the result is not PROC_SET_OK (not written)
+ * @return PROC_SET_OK, or PROC_SET_ERROR if the file cannot be opened
+ */
+static int free_processor_set([[maybe_unused]] char *err_str) {
    FILE *fp;
-   int proc_set_num;
 
    /* read unique processor set number from file */
    if ((fp = fopen("processor_set_number","r"))) {
-      fscanf(fp, "%d", &proc_set_num);
+      if (int proc_set_num = 0; !ocs_read_number(fp, proc_set_num)) {
+         shepherd_trace("MPPS_CREATE: no processor set number in file processor_set_number");
+      }
       FCLOSE_IGNORE_ERROR(fp);
    } else {
       shepherd_trace("MPPS_CREATE: failed reading from file processor_set_number");

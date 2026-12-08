@@ -45,6 +45,7 @@
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_signal.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
@@ -1012,6 +1013,10 @@ static int exec_job_or_task(const ocs::tom::Element<ocs::tom::JB> jep, const ocs
  * @param job the job
  * @param ja_task the array task
  * @param pe_task the PE task, or an empty handle
+ *
+ * The additional group id comes from the spooled task. The disabled branches that read it from the addgrpid
+ * or osjobid file use ocs_read_number() since CS-3409 (they are not compiled).
+ *
  * @return 0 on success, 1 while the job is still waiting for its additional group id or could not be
  *         registered
  */
@@ -1066,7 +1071,7 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
    }
 
    /* read addgrpid */
-   int success = fscanf(fp, gid_t_fmt, &addgrpid) == 1;
+   const bool success = ocs_read_number(fp, addgrpid);
    FCLOSE(fp);
    if (!success) {
       // can happen that shepherd has opened the file but not yet written
@@ -1165,7 +1170,7 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
 
    sge_dstring_free(&osjobid_path);
 
-   success = (fscanf(fp, OSJOBID_FMT, &osjobid)==1);
+   success = ocs_read_number(fp, osjobid);
    FCLOSE(fp);
    if (!success) {
       /* can happen that shepherd has opend the file but not written */

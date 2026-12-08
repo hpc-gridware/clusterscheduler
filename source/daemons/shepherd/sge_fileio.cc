@@ -45,6 +45,7 @@
 #include <cinttypes>
 
 #include "uti/config_file.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_time.h"
 #include "uti/sge_uidgid.h"
@@ -96,6 +97,9 @@ FCLOSE_ERROR:
  * @param[out] qrsh_pid receives the pid
  * @param[out] replace_qrsh_pid receives whether the shepherd should track this
  *        pid instead of the one it started
+ *
+ * The pid is read with ocs_read_number() (CS-3409): text after it is an error now.
+ *
  * @return true on success
  */
 bool shepherd_read_qrsh_pid_file(const char *filename, pid_t *qrsh_pid,
@@ -105,9 +109,7 @@ bool shepherd_read_qrsh_pid_file(const char *filename, pid_t *qrsh_pid,
 
    fp = fopen(filename, "r");
    if (fp != nullptr) {
-      int arguments = fscanf(fp, pid_t_fmt, qrsh_pid);
-
-      if (arguments == 1) {
+      if (ocs_read_number(fp, *qrsh_pid)) {
          char buffer[50];
 
          /* set pid from qrsh_starter as job_pid */
@@ -306,6 +308,9 @@ FCLOSE_ERROR:
 }
 
 /** @brief Read the job's exit status back
+ *
+ * The first line of the file is read with ocs_read_number() (CS-3409): text after the number is an error now.
+ *
  * @param[out] return_code receives the status
  * @return true on success
  */
@@ -316,10 +321,8 @@ bool shepherd_read_exit_status_file(int *return_code) {
 
    fp = fopen(filename, "r");
    if (fp != nullptr) {
-      int arguments = fscanf(fp, "%d\n", return_code);
-      /* retrieve first exit status from exit status file */
-
-      if (arguments != 1) {
+      // the first exit status of the file, strict since CS-3409
+      if (!ocs_read_number(fp, *return_code)) {
          shepherd_trace("could not read exit_status file");
          *return_code = ESSTATE_NO_EXITSTATUS;
          ret = false;
@@ -336,6 +339,9 @@ FCLOSE_ERROR:
 }
 
 /** @brief Read a pid out of a `qrsh` pid file
+ *
+ * The pid is read with ocs_read_number() (CS-3409): text after it is an error now.
+ *
  * @param pid_file_name the file to read
  * @param[out] qrsh_pid receives the pid
  * @return true on success
@@ -346,10 +352,8 @@ bool shepherd_read_qrsh_file(const char *pid_file_name, pid_t *qrsh_pid) {
 
    fp = fopen(pid_file_name, "r");
    if (fp != nullptr) {
-      int arguments = fscanf(fp, pid_t_fmt, qrsh_pid);
-
-      /* retrieve first exit status from exit status file */
-      if (arguments != 1) {
+      // strict since CS-3409: text after the pid is an error
+      if (!ocs_read_number(fp, *qrsh_pid)) {
          shepherd_trace("could not read qrsh_pid_file '%s'", pid_file_name);
          *qrsh_pid = 0;
          ret = false;
@@ -374,6 +378,9 @@ FCLOSE_ERROR:
 }
 
 /** @brief Read back which processor set the job was placed in
+ *
+ * The number is read with ocs_read_number() (CS-3409): text after it is an error now.
+ *
  * @param[out] proc_set receives the processor set
  * @return true on success
  */
@@ -384,9 +391,8 @@ bool shepherd_read_processor_set_number_file(int *proc_set) {
 
    fp = fopen(filename, "r");
    if (fp != nullptr) {
-      int arguments = fscanf(fp, "%d", proc_set);
-
-      if (arguments != 1) {
+      // strict since CS-3409: text after the number is an error
+      if (!ocs_read_number(fp, *proc_set)) {
          shepherd_trace("could not read processor_set_number file");
          *proc_set = 0;
          ret = false;

@@ -50,6 +50,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_rmon_macros.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
@@ -844,7 +845,9 @@ sge_store_ar_id(te_event_t anEvent, monitoring_t *monitor) {
 /**
  * @brief Init ar id counter
  *
- * Called during startup and sets the advance reservation id counter.
+ * Called during startup and sets the advance reservation id counter. The id is read with ocs_read_number()
+ * (CS-3409): text after it, or a number out of the range of uint32_t, makes the file unreadable, and the id
+ * is then guessed from the spooled advance reservations only.
  *
  * @note MT-NOTE: sge_init_ar_id() is MT safe
  */
@@ -857,7 +860,7 @@ sge_init_ar_id() {
    uint32_t guess_ar_id = 0;
 
    if ((fp = fopen(ARSEQ_NUM_FILE, "r"))) {
-      if (fscanf(fp, sge_u32, &ar_id) != 1) {
+      if (!ocs_read_number(fp, ar_id)) {
          ERROR(MSG_NOSEQNRREAD_SSS, "ar", ARSEQ_NUM_FILE, ocs_strerror(errno));
       }
       FCLOSE(fp);

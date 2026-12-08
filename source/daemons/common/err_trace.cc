@@ -67,6 +67,8 @@
 
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_dstring.h"
+#include "uti/ocs_parse_number.h"
+#include "uti/sge_io.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_time.h"
@@ -510,20 +512,22 @@ int get_shepherd_trace_fp() {
  * `pe_start`, `prolog`, the job itself, `epilog` and `pe_stop` each append a
  * line, so the count says how far the shepherd got before it failed.
  *
+ * The lines are read with ocs_read_line() and parsed with ocs::uti::parse_number() (CS-3409): a line of any
+ * length is one line, and a line with text after the number is not counted any more.
+ *
  * @return Number of lines in the exit_status file.
  */
 int count_exit_status() {
    int n = 0;
    SGE_STRUCT_STAT sbuf;
-   char buf[1024];
 
    if (!SGE_STAT("exit_status", &sbuf) && sbuf.st_size) {
       FILE *fp;
-      int dummy;
 
       if ((fp = fopen("exit_status", "r"))) {
-         while (fgets(buf, sizeof(buf), fp)) {
-            if (sscanf(buf, "%d\n", &dummy) == 1) {
+         std::string line;
+         while (ocs_read_line(fp, line)) {
+            if (int status = 0; ocs::uti::parse_number(line, status)) {
                n++;
             }
          }

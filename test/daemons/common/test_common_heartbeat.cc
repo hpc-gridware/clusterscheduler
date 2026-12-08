@@ -155,6 +155,25 @@ int main(int argc, char *argv[]) {
       CHECK(17, "inc on value 0 produces beat_val 1", beat_val == 1);
    }
 
+   // --- strict reading, lines of any length (CS-3409) ---
+   printf("\n--- strict reading, lines of any length ---\n");
+   {
+      // an empty line and blanks in front of the counter, a line longer than any old buffer
+      FILE *fp = fopen(filename, "w");
+      fprintf(fp, "\n   00042%*s\n", 20000, "");
+      fclose(fp);
+      CHECK(21, "get reads the counter after an empty line, from a line of 20000 characters",
+            get_qmaster_heartbeat(filename, timeout) == 42);
+
+      // text after the counter: fscanf() took 42, ocs_read_number() rejects the line
+      fp = fopen(filename, "w");
+      fputs("00042 trailing text\n", fp);
+      fclose(fp);
+      CHECK(22, "get on a counter with text after it returns -2", get_qmaster_heartbeat(filename, timeout) == -2);
+      ret = inc_qmaster_heartbeat(filename, timeout, &beat_val);
+      CHECK(23, "inc on a counter with text after it resets beat_val to 1", ret == 0 && beat_val == 1);
+   }
+
    // --- error cases ---
    printf("\n--- error cases ---\n");
    unlink(filename);

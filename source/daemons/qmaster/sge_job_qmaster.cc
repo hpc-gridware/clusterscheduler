@@ -53,6 +53,7 @@
 #include "uti/sge_profiling.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_signal.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
@@ -3553,7 +3554,9 @@ ocs_release_job_number(const uint32_t job_number) {
 
 /** @brief Read the next job number back from the spool at startup
  *
- * A restart must not hand out a number a previous qmaster already used.
+ * A restart must not hand out a number a previous qmaster already used. The number is read with
+ * ocs_read_number() (CS-3409): text after it, or a number out of the range of uint32_t, makes the file
+ * unreadable, and the number is then guessed from the spooled jobs only.
  */
 void sge_init_job_number() {
    DENTER(TOP_LAYER);
@@ -3563,7 +3566,7 @@ void sge_init_job_number() {
    uint32_t guess_job_nr;
 
    if ((fp = fopen(SEQ_NUM_FILE, "r"))) {
-      if (fscanf(fp, sge_u32, &job_nr) != 1) {
+      if (!ocs_read_number(fp, job_nr)) {
          ERROR(MSG_NOSEQNRREAD_SSS, SGE_OBJ_JOB, SEQ_NUM_FILE, ocs_strerror(errno));
       }
       FCLOSE(fp);

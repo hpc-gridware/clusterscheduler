@@ -63,6 +63,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_signal.h"
 #include "uti/sge_spool.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_time.h"
 #include "uti/sge_unistd.h"
@@ -534,6 +535,11 @@ reaper_finish_job_scope(const ocs::tom::Element<ocs::tom::JR> jr, const ocs::tom
  * @param is_array whether the job is an array job, for the administrator mail
  * @param ja_task the array task, or an empty handle
  * @param job_owner the owner of the job, for the administrator mail
+ *
+ * The one-value files `exit_status` (its first line), `checkpointed` and `job_pid` are read with
+ * ocs_read_number() (CS-3409): text after the number on its line makes the file unreadable, fscanf() ignored
+ * it. An empty `job_pid` file now gives the pid 0; before, the pid stayed undefined.
+ *
  * @return 0, or -1 if the job report is missing or the active jobs directory cannot be found
  */
 static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, const int shepherd_exit_status,
@@ -644,11 +650,11 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
        * parent in case we can't open the exit_status file
        */
    } else {
-      int fscanf_count, shepherd_exit_status_file;
-         
-      fscanf_count = fscanf(fp, "%d", &shepherd_exit_status_file);
+      // the first line holds the exit status of the first phase; strict since CS-3409
+      int shepherd_exit_status_file = 0;
+      const bool status_read = ocs_read_number(fp, shepherd_exit_status_file);
       FCLOSE_IGNORE_ERROR(fp);
-      if (fscanf_count != 1) {
+      if (!status_read) {
          snprintf(error, sizeof(error), MSG_STATUS_ABNORMALTERMINATIONFOSHEPHERDFORJOBXYEXITSTATEFILEISEMPTY_S,
                   job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
          ERROR(SFNMAX, error);
@@ -778,12 +784,11 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
    ckpt_arena = 1;   /* 1 job will be restarted in case of failure *
                       * 2 job will be restarted from ckpt arena    */
    if (!SGE_STAT(sge_dstring_get_string(&fname), &statbuf)) {
-      int dummy;
-
       failed = SSTATE_MIGRATE;
       if ((fp = fopen(sge_dstring_get_string(&fname), "r"))) {
          DPRINTF("found checkpointed file\n");
-         if (fscanf(fp, "%d", &dummy)==1) {
+         // the file is empty, or holds "1" for a checkpoint in the arena
+         if (int in_arena = 0; ocs_read_number(fp, in_arena)) {
             DPRINTF("need restart from ckpt arena\n");
             ckpt_arena = 2;
          }
@@ -793,8 +798,10 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
       sge_get_active_job_file_path(&fname, job_id, ja_task_id, pe_task_id, "job_pid");
       if (!SGE_STAT(sge_dstring_get_string(&fname), &statbuf)) {
          if ((fp = fopen(sge_dstring_get_string(&fname), "r"))) {
-            if (!fscanf(fp, sge_u32 , &job_pid))
+            // an empty file left job_pid undefined before CS-3409
+            if (!ocs_read_number(fp, job_pid)) {
                job_pid = 0;
+            }
             FCLOSE_IGNORE_ERROR(fp);
          } else {
             job_pid = 0;
@@ -1781,6 +1788,9 @@ clean_up_old_jobs(bool startup) {
  * @param jatep the array task
  * @param petep the PE task, or an empty handle for the array task itself
  * @param pids the pids of the shepherds running on this host
+ *
+ * The pid file of the shepherd is read with ocs_read_number() (CS-3409): text after the pid makes it
+ * unreadable, which is reported like a pid file the shepherd has not written yet.
  */
 static void
 examine_job_task_from_file(const int startup, char *dir, const ocs::tom::Element<ocs::tom::JB> jep,
@@ -1851,7 +1861,7 @@ examine_job_task_from_file(const int startup, char *dir, const ocs::tom::Element
       DRETURN_VOID;
    }
    
-   if (fscanf(fp, pid_t_fmt, &pid) != 1) {
+   if (!ocs_read_number(fp, pid)) {
       /* most probably a newly started job
          shepherd usually just had not enough time for writing the pid file 
          if these warnings do appear frequently one might consider having
@@ -1941,6 +1951,10 @@ examine_job_task_from_file(const int startup, char *dir, const ocs::tom::Element
  * @param jataskid the array task
  * @param pe_task_id the PE task, or nullptr
  * @param failed the failure state found so far, see shepherd_states.h
+ *
+ * The pid file is read with ocs_read_number() and the usage file with read_config_list(), so its lines can
+ * have any length (CS-3409); text after the pid makes the pid file unreadable.
+ *
  * @return 0, or -1 if the usage file cannot be read or closed
  */
 static int
@@ -1959,7 +1973,7 @@ read_dusage(const ocs::tom::Element<ocs::tom::JR> jr, const char *jobdir, const 
    if (failed != ESSTATE_NO_PID) {
       fp = fopen(pid_file, "r");
       if (fp != nullptr) {
-         if (fscanf(fp, sge_u32 , &pid) != 1) {
+         if (!ocs_read_number(fp, pid)) {
             ERROR(MSG_EXECD_ERRORREADINGPIDOFJOB_UU, jobid, jataskid);
          }
          FCLOSE(fp);
