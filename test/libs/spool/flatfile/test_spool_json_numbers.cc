@@ -163,6 +163,20 @@ int main(int /*argc*/, char * /*argv*/[]) {
    ep = read_test(fields, replace_once(json, std::to_string(I64), "\"12abc\""), &error);
    CHECK(11, "a string that is not a number is reported", !ep && error);
 
+   // CS-3423: the date-time strings of the JSON spooling are parsed strictly
+   const std::uint64_t t_iso = ocs_spool_json_datetime_from_string("2026-06-13T14:30:13");
+   const std::uint64_t t_space = ocs_spool_json_datetime_from_string("2026-06-13 14:30:13");
+   CHECK(12, "a date-time in the ISO and in the space form is read, both give the same time",
+         t_iso != 0 && t_iso == t_space && t_iso % 1000000 == 0);
+   CHECK(13, "a date-time with text after the seconds gives 0",
+         ocs_spool_json_datetime_from_string("2026-06-13T14:30:13junk") == 0 &&
+            ocs_spool_json_datetime_from_string("2026-06-13T14:30:13 ") == 0);
+   CHECK(14, "a date-time with a sign, a missing field or a field out of range gives 0",
+         ocs_spool_json_datetime_from_string("2026-+6-13T14:30:13") == 0 &&
+            ocs_spool_json_datetime_from_string("2026-06-13T14:30") == 0 &&
+            ocs_spool_json_datetime_from_string("99999999999-06-13T14:30:13") == 0 &&
+            ocs_spool_json_datetime_from_string("") == 0);
+
    ep.reset();
    if (fields != nullptr) {
       spool_free_spooling_fields(fields);

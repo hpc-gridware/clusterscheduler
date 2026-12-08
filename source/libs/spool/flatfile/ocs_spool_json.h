@@ -23,6 +23,8 @@
  * @brief Rendering objects as JSON, for `qconf -fmt json`
  */
 
+#include <cstdint>
+
 #include "tom/ocs_Types.h"
 #include "tom/ocs_Raw.h"
 #include "uti/sge_dstring.h"
@@ -132,3 +134,12 @@ spool_json_read_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::
 ocs::tom::RawListPtr
 spool_json_read_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::FieldDescr *descr,
                      const spooling_field *fields, int fields_out[], const char *json_text);
+
+/**
+ * @brief Parse a local ISO date-time string ("2026-06-13T14:30:13" or with a space) into a gmt64 timestamp
+ *
+ * @param s the string
+ * @return the gmt64 timestamp, 0 for an empty or unparsable string
+ */
+uint64_t
+ocs_spool_json_datetime_from_string(const char *s);

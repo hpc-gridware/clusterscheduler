@@ -29,8 +29,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_dstring.h"
@@ -548,21 +550,57 @@ spool_json_write_datetime(rapidjson::PrettyWriter<rapidjson::StringBuffer> &writ
 }
 
 /**
+ * @brief Read the decimal digits at the start of a text
+ *
+ * @param[in,out] text the text, moved past the digits on success
+ * @param[out] value receives the number
+ * @return true if the text starts with digits that make a number of type int
+ */
+static bool
+spool_json_datetime_digits(std::string_view &text, int &value) {
+   std::size_t length = 0;
+   while (length < text.size() && isdigit(static_cast<unsigned char>(text[length])) != 0) {
+      length++;
+   }
+   if (length == 0 || !ocs::uti::parse_number(text.substr(0, length), value)) {
+      return false;
+   }
+   text.remove_prefix(length);
+   return true;
+}
+
+/**
  * @brief Parse a local ISO date-time string back into a gmt64 microsecond timestamp.
  *
- * Accepts both the "2026-06-13T14:30:13" and the space-separated form.
+ * Accepts both the "2026-06-13T14:30:13" and the space-separated form. Strict since CS-3423: the fields are
+ * digits only, and nothing may follow the seconds (sscanf() took "2026-06-13T14:30:13junk" and signs in the
+ * fields).
  *
  * @param s  the ISO date-time string
  * @return the gmt64 timestamp, or 0 for an empty/unparsable input
  */
-static uint64_t
-spool_json_datetime_from_string(const char *s) {
+uint64_t
+ocs_spool_json_datetime_from_string(const char *s) {
    if (s == nullptr || *s == '\0') {
       return 0;
    }
    int y, mo, d, h, mi, sec;
-   if (sscanf(s, "%d-%d-%dT%d:%d:%d", &y, &mo, &d, &h, &mi, &sec) == 6 ||
-       sscanf(s, "%d-%d-%d %d:%d:%d", &y, &mo, &d, &h, &mi, &sec) == 6) {
+   std::string_view rest{s};
+   // a field and the character that follows it; the seconds are followed by the end of the text
+   const auto field = [&rest](int &value, const char *separators) {
+      if (!spool_json_datetime_digits(rest, value)) {
+         return false;
+      }
+      if (*separators == '\0') {
+         return rest.empty();
+      }
+      if (rest.empty() || strchr(separators, rest.front()) == nullptr) {
+         return false;
+      }
+      rest.remove_prefix(1);
+      return true;
+   };
+   if (field(y, "-") && field(mo, "-") && field(d, "T ") && field(h, ":") && field(mi, ":") && field(sec, "")) {
       struct tm tm{};
       tm.tm_year = y - 1900;
       tm.tm_mon = mo - 1;
@@ -2038,7 +2076,8 @@ spool_json_populate_members(const ocs::tom::RawElement ep, const spooling_field 
       } else if (field.ops->json == ocs_spool_render::datetime) {
          /* ISO date-time string -> gmt64 timestamp */
          dstring s = DSTRING_INIT;
-         const std::uint64_t timestamp = spool_json_datetime_from_string(spool_json_value_to_string(m->value, &s));
+         const std::uint64_t timestamp =
+            ocs_spool_json_datetime_from_string(spool_json_value_to_string(m->value, &s));
          sge_dstring_free(&s);
          ep.set(nm, timestamp);
       } else if (field.ops->json == ocs_spool_render::bitfield) {
