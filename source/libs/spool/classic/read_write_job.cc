@@ -94,6 +94,9 @@ static int job_has_to_spool_one_file(const lListElem *job,
                                      const lList *pe_list,
                                      sge_spool_flags_t flags);
 
+static int job_is_spooled_as_one_file(const lListElem *job, u_long32 job_id, u_long32 ja_task_id,
+                                      const lList *pe_list, sge_spool_flags_t flags);
+
 static lListElem *pe_task_create_from_file(u_long32 job_id,
                                            u_long32 ja_task_id,
                                            const char *pe_task_id,
@@ -348,7 +351,8 @@ int job_write_spool_file(lListElem *job, u_long32 ja_taskid,
       start = sge_get_gmt64();
    }
 
-   if (job_has_to_spool_one_file(job, *ocs::DataStore::get_master_list(SGE_TYPE_PE), flags)) {
+   if (job_is_spooled_as_one_file(job, lGetUlong(job, JB_job_number), ja_taskid,
+                                  *ocs::DataStore::get_master_list(SGE_TYPE_PE), flags)) {
       ret = job_write_as_single_file(job, ja_taskid, flags); 
    } else {
       if (!(flags & SPOOL_ONLY_JATASK) && !(flags & SPOOL_ONLY_PETASK)) {
@@ -388,6 +392,41 @@ static int job_has_to_spool_one_file(const lListElem *job,
    DRETURN(1);
 }
 
+/** @brief Checks whether a job is spooled as one file or as a directory
+ *
+ * A job keeps the layout it was spooled with: when its spool file or directory exists, the layout
+ * on disk is used. Otherwise job_has_to_spool_one_file() decides from the job and its parallel
+ * environment. Whether a job might be tightly integrated changes with qalter -pe or with
+ * control_slaves of its parallel environment, and a write or remove in the other layout fails.
+ *
+ * @param job        the job, may be nullptr if the job no longer exists
+ * @param job_id     the job id
+ * @param ja_task_id the array task id, used for the spool path only
+ * @param pe_list    the parallel environment list
+ * @param flags      the spooling flags
+ * @return 1 if the job is spooled as one file, 0 if as a directory
+ */
+static int job_is_spooled_as_one_file(const lListElem *job, u_long32 job_id, u_long32 ja_task_id,
+                                      const lList *pe_list, sge_spool_flags_t flags) {
+   DENTER(TOP_LAYER);
+
+   if ((flags & SPOOL_HANDLE_AS_ZOMBIE) != 0 || (flags & SPOOL_WITHIN_EXECD) != 0) {
+      DRETURN(1);
+   }
+
+   char spool_path[SGE_PATH_MAX];
+   sge_get_file_path(spool_path, sizeof(spool_path), JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id,
+                     ja_task_id, nullptr);
+   if (sge_is_directory(spool_path) != 0) {
+      DRETURN(0);
+   }
+   if (sge_is_file(spool_path) != 0) {
+      DRETURN(1);
+   }
+
+   DRETURN(job_has_to_spool_one_file(job, pe_list, flags));
+}
+
 static int job_write_as_single_file(const lListElem *job, u_long32 ja_task_id,
                                    sge_spool_flags_t flags) 
 {
@@ -407,6 +446,10 @@ static int job_write_as_single_file(const lListElem *job, u_long32 ja_task_id,
    ret = lWriteElemToDisk(job, tmp_spool_file, nullptr, "job");
    if (!ret && (rename(tmp_spool_file, spool_file) == -1)) {
       ret = 1;
+   }
+   if (ret != 0) {
+      // do not leave the temporary file behind
+      unlink(tmp_spool_file);
    }
    DRETURN(ret);
 }
@@ -474,6 +517,10 @@ int job_write_common_part(lListElem *job, u_long32 ja_task_id,
    if (!ret && (rename(tmp_spoolpath_common, spoolpath_common) == -1)) {
       DTRACE;
       ret = 1;
+   }
+   if (ret != 0) {
+      // do not leave the temporary file behind
+      unlink(tmp_spoolpath_common);
    }
 
    DRETURN(ret);
@@ -615,7 +662,8 @@ int job_remove_spool_file(u_long32 jobid, u_long32 ja_taskid,
 
    sge_dstring_init(&error_msg, error_msg_buffer, sizeof(error_msg_buffer));
 
-   one_file = job_has_to_spool_one_file(job, *ocs::DataStore::get_master_list(SGE_TYPE_PE), flags);
+   one_file = job_is_spooled_as_one_file(job, jobid, ja_taskid,
+                                         *ocs::DataStore::get_master_list(SGE_TYPE_PE), flags);
    if (ja_taskid != 0 && pe_task_id != nullptr && !one_file) {
        char pe_task_spool_file[SGE_PATH_MAX];
 
