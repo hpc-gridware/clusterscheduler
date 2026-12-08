@@ -381,8 +381,10 @@ std::set<int> get_all_fds(pid_t pid) {
    try {
       std::filesystem::directory_iterator iter{proc_path};
       for (const auto &entry : iter) {
-         int fd = std::stoi(entry.path().filename());
-         fds.insert(fd);
+         // strict (CS-3423), as below
+         if (int fd = 0; ocs::uti::parse_number(entry.path().filename().string(), fd)) {
+            fds.insert(fd);
+         }
       }
    } catch (std::filesystem::filesystem_error &e) {
       // this should never happen
@@ -402,8 +404,10 @@ std::set<int> get_all_fds(pid_t pid) {
             DPRINTF("get_all_fds(): empty filename in directory %s", proc_path.c_str());
          } else if (strcmp(dent->d_name, "..") == 0 || strcmp(dent->d_name, ".") == 0) {
             DPRINTF("get_all_fds(): skipping %s", dent->d_name);
+         } else if (int fd = 0; !ocs::uti::parse_number(dent->d_name, fd)) {
+            // strict (CS-3423): a name that is no fd number is skipped, std::stoi() threw and ended the process
+            DPRINTF("get_all_fds(): skipping %s, it is no fd number", dent->d_name);
          } else {
-            int fd = std::stoi(dent->d_name);
             if (fd == cwd_fd) {
                DPRINTF("get_all_fds(): skipping opendir() internal fd %d", fd);
             } else {

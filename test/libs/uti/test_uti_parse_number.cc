@@ -122,6 +122,32 @@ namespace {
       CHECK(34, "\"1.5x\" is rejected, the value stays", !ocs::uti::parse_number("1.5x", d) && d == 9.0);
       CHECK(35, "\"1e99999\" is rejected as out of range", !ocs::uti::parse_number("1e99999", d) && d == 9.0);
       CHECK(36, "\"+ 1\" and \"\" are rejected", !ocs::uti::parse_number("+ 1", d) && !ocs::uti::parse_number("", d));
+      // CS-3423: strtold() reads 1e999 as a finite long double, the cast to double gave inf
+      CHECK(37, "\"1e999\" is rejected for a double, the value stays", !ocs::uti::parse_number("1e999", d) && d == 9.0);
+      float f = 1.0f;
+      CHECK(38, "\"1e39\" is rejected for a float, \"1e38\" is read",
+            !ocs::uti::parse_number("1e39", f) && f == 1.0f && ocs::uti::parse_number("1e38", f) && f > 9e37f);
+   }
+
+   /** @brief parse_numbers(): a fixed count of whitespace-separated numbers, each one strict (CS-3423) */
+   void
+   test_numbers() {
+      int a = 1;
+      unsigned long b = 2;
+      CHECK(70, "\" 12  34 \" gives 12 and 34", ocs::uti::parse_numbers(" 12  34 ", a, b) && a == 12 && b == 34);
+      a = 1;
+      b = 2;
+      CHECK(71, "a missing number is an error, no value changes",
+            !ocs::uti::parse_numbers("12", a, b) && a == 1 && b == 2);
+      CHECK(72, "an additional number is an error (sscanf() ignored it)",
+            !ocs::uti::parse_numbers("12 34 56", a, b) && a == 1 && b == 2);
+      CHECK(73, "trailing text on the last number is an error", !ocs::uti::parse_numbers("12 34x", a, b) && a == 1);
+      CHECK(74, "trailing text on the first number is an error", !ocs::uti::parse_numbers("12x 34", a, b) && b == 2);
+      CHECK(75, "an overflow of one number is an error",
+            !ocs::uti::parse_numbers("2147483648 1", a, b) && a == 1 && b == 2);
+      std::string_view text = "  7 rest";
+      CHECK(76, "parse_next_number() takes the first word and leaves the rest",
+            ocs::uti::parse_next_number(text, a) && a == 7 && text == " rest");
    }
 
    /** @brief ocs_read_number(): empty lines in front are skipped, the line can be long, trailing text is an error */
@@ -325,9 +351,10 @@ int main(int argc, char *argv[]) {
        {}, {20, 21, 22, 23, 24}, test_unsigned},
       {"PNUM-03", "floating point numbers (CS-3409)",
        "parse_number() reads a double strictly",
-       {"parse valid doubles", "parse a double with trailing text, an overflow, an empty text"},
+       {"parse valid doubles", "parse a double with trailing text, an overflow, an empty text",
+        "parse a value beyond the range of double and of float (CS-3423)"},
        "valid texts give their value, the others are rejected and leave the value unchanged",
-       {}, {30, 31, 32, 33, 34, 35, 36}, test_double},
+       {}, {30, 31, 32, 33, 34, 35, 36, 37, 38}, test_double},
       {"PNUM-04", "one-value files (CS-3409)",
        "ocs_read_number() reads the number of the first non-empty line, of any length, strictly",
        {"read a file with empty lines in front", "read a number followed by 100000 blanks",
@@ -347,5 +374,10 @@ int main(int argc, char *argv[]) {
         "read a bootstrap-like file with a line longer than 4096 bytes, a comment and a long value"},
        "the pids and values are the ones of the lines, the tail of a long line is no line of its own",
        {}, {60, 61, 62, 63, 64, 65, 66}, test_uti_readers},
+      {"PNUM-07", "several numbers in one text (CS-3423)",
+       "parse_numbers() reads exactly one strict number per value, parse_next_number() reads one word",
+       {"parse two numbers, one, three, with trailing text, with an overflow", "take the first word of a text"},
+       "the good case gives both values, every other case is an error that changes no value",
+       {}, {70, 71, 72, 73, 74, 75, 76}, test_numbers},
    });
 }

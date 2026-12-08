@@ -22,7 +22,9 @@
  * @brief Implementation of the systemd integration declared in ocs_Systemd.h
  */
 
+#include <charconv>
 #include <string>
+#include <system_error>
 
 #include "ocs_Systemd.h"
 #include "uti/ocs_strerror.h"
@@ -496,7 +498,14 @@ namespace ocs::uti {
                // get systemd version
                std::string systemd_version_str;
                systemd.sd_bus_get_property("Manager", "", "Version", systemd_version_str, error_dstr);
-               systemd_version = std::stoi(systemd_version_str);
+               // Prefix (CS-3423): the property is e.g. "252.38-1.el9" or "255 (255.4-1ubuntu8)", only the leading
+               // number is the version. std::stoi() threw when there was none and ended the daemon; the version
+               // stays 0 then.
+               const char *const first = systemd_version_str.data();
+               const char *const last = first + systemd_version_str.size();
+               if (int version = 0; std::from_chars(first, last, version).ec == std::errc{}) {
+                  systemd_version = version;
+               }
                DPRINTF("systemd version: %d", systemd_version);
 
                std::string service_unit_path;

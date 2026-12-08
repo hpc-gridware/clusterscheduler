@@ -31,6 +31,7 @@
 #include "sge_rmon_macros.h"
 #include "sge_stdlib.h"
 #include "sge_unistd.h"
+#include "ocs_parse_number.h"
 
 #include "sgeobj/ocs_TopologyString.h"
 
@@ -433,9 +434,8 @@ ocs::Topo::CpuKind::detect_via_hwloc() {
                DPRINTF("  %s = %s\n", info[j].name, info[j].value);
                continue;
             }
-            try {
-               linux_capacity = std::stoi(info[j].value);
-            } catch (...) {
+            // strict (CS-3423): hwloc gives the capacity as a plain number; std::stoi() also took "1024x"
+            if (info[j].value == nullptr || !ocs::uti::parse_number(info[j].value, linux_capacity)) {
                linux_capacity = -1;
             }
             if (linux_capacity != -1) {

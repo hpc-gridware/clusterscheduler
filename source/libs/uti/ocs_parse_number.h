@@ -33,10 +33,13 @@
 #include <cerrno>
 #include <charconv>
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <type_traits>
 
 #include "uti/sge_io.h"
@@ -93,6 +96,10 @@ namespace ocs::uti {
          if (end != copy.c_str() + copy.size() || errno == ERANGE) {
             return false;
          }
+         // strtold() has a wider range than double and float: "1e999" is finite as long double (CS-3423)
+         if (std::isfinite(parsed) && std::fabs(parsed) > static_cast<long double>(std::numeric_limits<T>::max())) {
+            return false;
+         }
          value = static_cast<T>(parsed);
          return true;
       } else {
@@ -105,6 +112,59 @@ namespace ocs::uti {
          value = parsed;
          return true;
       }
+   }
+
+   /** @brief Parse the next whitespace-separated word of a text as a number and remove it from the text
+    *
+    * @tparam T an arithmetic type
+    * @param text the text; on success the word and the whitespace in front of it are removed
+    * @param value receives the number; it is left unchanged if the word is not a number of type @p T
+    * @return true if there was a word and it is a number of type @p T
+    *
+    * @note MT-NOTE: parse_next_number() is MT safe
+    */
+   template<typename T>
+   [[nodiscard]] bool
+   parse_next_number(std::string_view &text, T &value) {
+      const auto is_space = [](const char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; };
+      std::string_view rest = text;
+      while (!rest.empty() && is_space(rest.front())) {
+         rest.remove_prefix(1);
+      }
+      size_t length = 0;
+      while (length < rest.size() && !is_space(rest[length])) {
+         length++;
+      }
+      if (length == 0 || !parse_number(rest.substr(0, length), value)) {
+         return false;
+      }
+      text = rest.substr(length);
+      return true;
+   }
+
+   /** @brief Parse a text that consists of exactly as many whitespace-separated numbers as values are given
+    *
+    * The replacement for `sscanf(text, "%d %d", &a, &b) == 2`: each word is parsed strictly with
+    * parse_number(), a missing word, an additional word or a word that is no number is an error.
+    *
+    * @tparam T the arithmetic types of the values
+    * @param text the text
+    * @param values receive the numbers; all of them are left unchanged if the text does not parse
+    * @return true if the text is exactly one number of the matching type for each value
+    *
+    * @note MT-NOTE: parse_numbers() is MT safe
+    */
+   template<typename... T>
+   [[nodiscard]] bool
+   parse_numbers(std::string_view text, T &...values) {
+      std::tuple<T...> parsed{values...};
+      const bool ok = std::apply([&text](auto &...value) { return (parse_next_number(text, value) && ...); },
+                                 parsed);
+      if (!ok || !trim_whitespace(text).empty()) {
+         return false;
+      }
+      std::tie(values...) = parsed;
+      return true;
    }
 
 }
