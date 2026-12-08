@@ -131,7 +131,106 @@ static std::vector<int> g_x11_retired_fds;             ///< shut down fds whose 
                                                        ///< tty_to_commlib before its next select()
 static uint16_t         g_x11_gen[X11_MAX_CONNS];      ///< per-conn_id generation the shepherd gave the channel with
                                                        ///< X11_OPEN_MSG, see #X11_CHANNEL_HEADER_SIZE (CS-3406)
+/// Most bytes from the job that the client keeps for one connection to the real X server which does not read them;
+/// a connection that falls further behind is ended (CS-3432), as the shepherd does on its side (CS-3406)
+static constexpr size_t X11_MAX_PENDING = 4 * 1024 * 1024;
+static std::string      g_x11_pending[X11_MAX_CONNS];  ///< per-conn_id bytes not yet written to the X server;
+                                                       ///< tty_to_commlib writes them when the socket can take them
 static pthread_mutex_t  g_x11_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+#ifdef MSG_NOSIGNAL
+/// send() flags for an X11 socket: never block, report a closed peer as EPIPE instead of SIGPIPE
+static constexpr int X11_SEND_FLAGS = MSG_DONTWAIT | MSG_NOSIGNAL;
+#else
+/// send() flags for an X11 socket: never block; a closed peer is EPIPE as well, the client handles SIGPIPE
+static constexpr int X11_SEND_FLAGS = MSG_DONTWAIT;
+#endif
+
+/**
+ * @brief Write to the socket of an X server connection without blocking
+ *
+ * @param fd   the socket
+ * @param data the bytes to write
+ * @param len  number of bytes
+ * @return number of bytes written, 0 if the socket takes no data now, -1 if the connection is broken
+ */
+static ssize_t x11_try_send(const int fd, const char *data, const size_t len) {
+   ssize_t n = send(fd, data, len, X11_SEND_FLAGS);
+   if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+      n = 0;
+   }
+   return n;
+}
+
+/**
+ * @brief Hand data from the job to the real X server without blocking the receive thread
+ *
+ * commlib_to_tty receives the output of the job, the control messages and the X11 data of all channels. A
+ * blocking write to an X server that does not read would stop all of them (CS-3432). So the data is written as
+ * far as the socket takes it, the rest is queued in #g_x11_pending and written by tty_to_commlib once the socket
+ * can take it. Data queued before is written first, the stream keeps its order. A connection with more than
+ * #X11_MAX_PENDING bytes queued is shut down: tty_to_commlib then reads its end, closes it and tells the shepherd
+ * with X11_CLOSE_MSG and the channel's generation.
+ *
+ * @param conn_id the channel; its connection must be open and not closing
+ * @param data    the bytes for the X server
+ * @param len     number of bytes
+ * @return true if data was queued into an empty queue and tty_to_commlib must be woken up
+ * @note MT-NOTE: to be called with #g_x11_mutex held
+ */
+static bool x11_queue_for_server(const int conn_id, const char *data, size_t len) {
+   DENTER(TOP_LAYER);
+   std::string &pending = g_x11_pending[conn_id];
+   const int fd = g_x11_fds[conn_id];
+   if (pending.empty()) {
+      const ssize_t sent = x11_try_send(fd, data, len);
+      if (sent < 0) {
+         // the X server is gone; tty_to_commlib reads the end of the connection and closes it
+         DRETURN(false);
+      }
+      data += sent;
+      len -= static_cast<size_t>(sent);
+   }
+   if (len == 0) {
+      DRETURN(false);
+   }
+   if (pending.size() + len > X11_MAX_PENDING) {
+      DPRINTF("commlib_to_tty: X11 conn %d: the X server does not read, %zu bytes are queued, shutting the "
+              "connection down\n", conn_id, pending.size());
+      shutdown(fd, SHUT_RDWR);
+      pending.clear();
+      pending.shrink_to_fit();
+      DRETURN(false);
+   }
+   const bool wake = pending.empty();
+   pending.append(data, len);
+   DRETURN(wake);
+}
+
+/**
+ * @brief Write queued data to the X server as far as its socket takes it
+ *
+ * Called by tty_to_commlib when select() reports the socket writable, see x11_queue_for_server().
+ *
+ * @param conn_id the channel
+ * @note MT-NOTE: to be called with #g_x11_mutex held
+ */
+static void x11_flush_to_server(const int conn_id) {
+   std::string &pending = g_x11_pending[conn_id];
+   if (pending.empty() || g_x11_fds[conn_id] < 0) {
+      return;
+   }
+   const ssize_t sent = x11_try_send(g_x11_fds[conn_id], pending.data(), pending.size());
+   if (sent < 0) {
+      // broken connection, the read side ends it
+      pending.clear();
+   } else {
+      pending.erase(0, static_cast<size_t>(sent));
+   }
+   if (pending.empty()) {
+      pending.shrink_to_fit();
+   }
+}
 
 /**
  * @brief Restore the terminal on exit()-based abnormal exits.
@@ -633,9 +732,10 @@ static bool client_may_read_stdin() {
  * tty_escape_process() before forwarding: ESC_DISCONNECT exits immediately,
  * ESC_LOCAL_SUSPEND suspends the client without touching the remote job, and
  * ESC_HELP prints the escape reference to stdout.  Also relays data from local
- * X11 connections back to the shepherd when X11 forwarding is active. This
- * thread alone closes the X11 connections, because it has them in its select()
- * (CS-3404); commlib_to_tty only shuts one down.
+ * X11 connections back to the shepherd when X11 forwarding is active, and
+ * writes the data that commlib_to_tty queued for an X server once its socket
+ * can take it (CS-3432). This thread alone closes the X11 connections, because
+ * it has them in its select() (CS-3404); commlib_to_tty only shuts one down.
  *
  * @param t_conf Pointer to cl_thread_settings_t struct of the thread.
  * @return Always nullptr.
@@ -662,7 +762,9 @@ void *tty_to_commlib(void *t_conf) {
       // REGISTER_CTRL_MSG from the sge_shepherd and replied to it
       // We wait on the wakeup_pipe for a byte sent from the commlib_to_tty thread.
       fd_set read_fds;
+      fd_set write_fds;
       FD_ZERO(&read_fds);
+      FD_ZERO(&write_fds);
       if (g_nostdin == 0 && g_client_connected && client_may_read_stdin()) {
          /* wait for input on tty - but only while we own the terminal, otherwise
           * a background read() would raise SIGTTIN and stop the whole client */
@@ -675,6 +777,7 @@ void *tty_to_commlib(void *t_conf) {
 
       // Snapshot X11 fds and add them to the fd_set so data from X clients reaches the job.
       int local_x11_fds[X11_MAX_CONNS];
+      bool local_x11_pending[X11_MAX_CONNS] = {};
       int fd_max = std::max(STDIN_FILENO, g_wakeup_pipe[0]);
       if (g_forward_x11) {
          {
@@ -685,10 +788,17 @@ void *tty_to_commlib(void *t_conf) {
             }
             g_x11_retired_fds.clear();
             memcpy(local_x11_fds, g_x11_fds, sizeof(local_x11_fds));
+            for (int xi = 0; xi < X11_MAX_CONNS; xi++) {
+               local_x11_pending[xi] = !g_x11_pending[xi].empty();
+            }
          }
          for (int xi = 0; xi < X11_MAX_CONNS; xi++) {
             if (local_x11_fds[xi] >= 0) {
                FD_SET(local_x11_fds[xi], &read_fds);
+               // CS-3432: queued data for the X server is written once the socket can take it
+               if (local_x11_pending[xi]) {
+                  FD_SET(local_x11_fds[xi], &write_fds);
+               }
                if (local_x11_fds[xi] > fd_max) {
                   fd_max = local_x11_fds[xi];
                }
@@ -727,7 +837,7 @@ void *tty_to_commlib(void *t_conf) {
       }
 
       DPRINTF("tty_to_commlib: Waiting in select() for data\n");
-      int ret = select(fd_max + 1, &read_fds, nullptr, nullptr, &timeout);
+      int ret = select(fd_max + 1, &read_fds, &write_fds, nullptr, &timeout);
       DPRINTF("tty_to_commlib: select returned %d\n", ret);
 
       thread_testcancel(t_conf);
@@ -852,14 +962,28 @@ void *tty_to_commlib(void *t_conf) {
             //      — g_client_connected is set but g_do_exit is still false at that point
             //   2. run_ijs_server (~line 821) when it sets g_do_exit = true for shutdown
             //   3. commlib_to_tty when a new X11 connection was opened (X11_OPEN_MSG)
-            char wakeup_byte;
-            if (read(g_wakeup_pipe[0], &wakeup_byte, 1) < 0) {
+            //   4. commlib_to_tty when it queued data for an X server (CS-3432)
+            // all bytes there are are read, the pipe is ready, so read() does not block
+            char wakeup_bytes[64];
+            if (read(g_wakeup_pipe[0], wakeup_bytes, sizeof(wakeup_bytes)) < 0) {
                DPRINTF("tty_to_commlib: read() from wakeup pipe failed: %s\n", ocs_strerror(errno));
             }
             DPRINTF("tty_to_commlib: wakeup pipe was triggered\n");
             if (g_do_exit) {
                DPRINTF("tty_to_commlib: exit was requested\n");
                do_exit = true;
+            }
+         }
+
+         // CS-3432: write queued data to the X servers that can take it
+         if (g_forward_x11) {
+            for (int xi = 0; xi < X11_MAX_CONNS; xi++) {
+               if (local_x11_fds[xi] >= 0 && FD_ISSET(local_x11_fds[xi], &write_fds)) {
+                  ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
+                  if (g_x11_fds[xi] == local_x11_fds[xi]) {
+                     x11_flush_to_server(xi);
+                  }
+               }
             }
          }
 
@@ -882,6 +1006,8 @@ void *tty_to_commlib(void *t_conf) {
                            close(g_x11_fds[xi]);
                            g_x11_fds[xi] = -1;
                            g_x11_closing[xi] = false;
+                           g_x11_pending[xi].clear();
+                           g_x11_pending[xi].shrink_to_fit();
                         }
                      }
                      if (!closed_by_shepherd) {
@@ -969,7 +1095,8 @@ void *tty_to_commlib(void *t_conf) {
  * job).  Also handles X11 forwarding: on REGISTER_CTRL_MSG it sends the
  * pre-fetched MIT-MAGIC-COOKIE-1 to the shepherd (X11_AUTH_MSG); on
  * X11_OPEN_MSG it connects to the real X server and registers the channel; on
- * X11_DATA_MSG it forwards X protocol bytes to the appropriate channel; on
+ * X11_DATA_MSG it forwards X protocol bytes to the appropriate channel without
+ * blocking, see x11_queue_for_server() (CS-3432); on
  * X11_CLOSE_MSG it shuts the corresponding X11 connection down, tty_to_commlib
  * then closes it (CS-3404).
  *
@@ -1143,6 +1270,8 @@ void *commlib_to_tty(void *t_conf) {
                      shutdown(g_x11_fds[conn_id], SHUT_RDWR);
                      g_x11_retired_fds.push_back(g_x11_fds[conn_id]);
                   }
+                  // CS-3432: what was queued for the old connection does not belong to the new one
+                  g_x11_pending[conn_id].clear();
                   g_x11_fds[conn_id] = x11_fd;
                   g_x11_closing[conn_id] = false;
                   g_x11_gen[conn_id] = generation;
@@ -1164,27 +1293,19 @@ void *commlib_to_tty(void *t_conf) {
                   DPRINTF("commlib_to_tty: X11_DATA_MSG conn_id %d out of range\n", conn_id);
                   break;
                }
-               // CS-3404: written to a duplicate, tty_to_commlib may close the fd meanwhile and the number be
-               // taken again; the mutex is not held for the write, the X server may be slow to read
-               int fd = -1;
+               // CS-3432: written without blocking under the mutex, the rest is queued for tty_to_commlib; an X
+               // server that does not read must not stop the output and the control messages of the job
+               bool wake = false;
                {
                   ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
                   // CS-3406: data of an earlier connection with this id is dropped
                   if (g_x11_fds[conn_id] >= 0 && !g_x11_closing[conn_id] && g_x11_gen[conn_id] == generation) {
-                     fd = dup(g_x11_fds[conn_id]);
-                     if (fd < 0) {
-                        // the stream would have a hole; end the connection, tty_to_commlib reads its end
-                        DPRINTF("commlib_to_tty: X11_DATA_MSG conn_id %d: dup() failed: %s\n", conn_id,
-                                ocs_strerror(errno));
-                        shutdown(g_x11_fds[conn_id], SHUT_RDWR);
-                     }
+                     DPRINTF("commlib_to_tty: X11_DATA_MSG conn_id %d, %zu bytes\n", conn_id, payload_len);
+                     wake = x11_queue_for_server(conn_id, recv_mess.data + X11_CHANNEL_HEADER_SIZE, payload_len);
                   }
                }
-               if (fd >= 0) {
-                  const int data_len = static_cast<int>(payload_len);
-                  DPRINTF("commlib_to_tty: X11_DATA_MSG conn_id %d, %d bytes\n", conn_id, data_len);
-                  sge_writenbytes(fd, recv_mess.data + X11_CHANNEL_HEADER_SIZE, data_len);
-                  close(fd);
+               if (wake) {
+                  wakeup_tty_to_commlib_thread("commlib_to_tty X11_DATA");
                }
                break;
             }
@@ -1396,6 +1517,7 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
       g_x11_fds[i] = -1;
       g_x11_closing[i] = false;
       g_x11_gen[i] = 0;
+      g_x11_pending[i].clear();
    }
    g_x11_retired_fds.clear();
    if (forward_x11) {
@@ -1535,6 +1657,8 @@ cleanup:
             g_x11_fds[i] = -1;
          }
          g_x11_closing[i] = false;
+         g_x11_pending[i].clear();
+         g_x11_pending[i].shrink_to_fit();
       }
       for (const int retired_fd : g_x11_retired_fds) {
          close(retired_fd);
