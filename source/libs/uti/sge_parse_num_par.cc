@@ -66,38 +66,6 @@ static double get_multiplier(sge_rlim_t *rlimp, char **dptr,
 static sge_rlim_t add_infinity(sge_rlim_t rlim, sge_rlim_t offset);
 
 
-/* -----------------------------------------
-
-NAME
-   parse_ulong_val()
-
-DESCR
-   is a wrapper around sge_parse_num_val()
-   for migration to code that returns an
-   error and does not exit() 
-
-   parse_ulong_val() should be used instead 
-   of sge_parse_num_val()
-
-PARAM
-   uvalp - where to write the parsed value
-   type  - one of :
-            TYPE_INT   any number
-            TYPE_TIM   h:m:s
-            TYPE_MEM   [mMkK] postfix
-            TYPE_BOO   true or false
-            TYPE_ACC   user access to queue
-           if type == 0 all above types will get accepted
-
-   s     - string to parse
-
-RETURN
-      1 - ok, value in *uvalp is valid
-      0 - parsing error
-
-NOTES
-   MT-NOTE: parse_ulong_val() is MT safe
-*/
 /**
  * @brief Parse a configuration value of a given type
  *
@@ -108,14 +76,32 @@ NOTES
  * @param[out] uvalp receives the value as an unsigned, or nullptr if not wanted
  * @param type how to interpret @p s — a time, a memory size, a plain number
  * @param s the text to parse
- * @param[out] error_str receives the reason on failure, or nullptr
- * @param error_len size of @p error_str
+ * @param[out] err_str receives the reason on failure; a std::string since CS-3424, it was a buffer and its
+ *            size
  * @return 1 when the value parsed, 0 on a parsing error
  *
  * @note MT-NOTE: parse_ulong_val() is MT safe
  */
-int parse_ulong_val(double *dvalp, uint32_t *uvalp, ocs::CEntry::Type type, const char *s, char *error_str, int error_len) {
-   return extended_parse_ulong_val(dvalp, uvalp, type, s, error_str, error_len, 1, false);
+int parse_ulong_val(double *const dvalp, uint32_t *const uvalp, const ocs::CEntry::Type type, const char *const s,
+                    std::string &err_str) {
+   return extended_parse_ulong_val(dvalp, uvalp, type, s, err_str, 1, false);
+}
+
+/**
+ * @brief Parse a configuration value of a given type, without the reason of a failure
+ *
+ * For the callers that passed a nullptr buffer before CS-3424.
+ *
+ * @param[out] dvalp receives the value as a double, or nullptr if not wanted
+ * @param[out] uvalp receives the value as an unsigned, or nullptr if not wanted
+ * @param type how to interpret @p s — a time, a memory size, a plain number
+ * @param s the text to parse
+ * @return 1 when the value parsed, 0 on a parsing error
+ *
+ * @note MT-NOTE: parse_ulong_val() is MT safe
+ */
+int parse_ulong_val(double *const dvalp, uint32_t *const uvalp, const ocs::CEntry::Type type, const char *const s) {
+   return extended_parse_ulong_val(dvalp, uvalp, type, s, 1, false);
 }
 
 /**
@@ -125,17 +111,17 @@ int parse_ulong_val(double *dvalp, uint32_t *uvalp, ocs::CEntry::Type type, cons
  * @param[out] uvalp receives the value as an unsigned, or nullptr if not wanted
  * @param type how to interpret @p s — a time, a memory size, a plain number
  * @param s the text to parse; nullptr is a parsing error
- * @param[out] error_str receives the reason on failure, or nullptr
- * @param error_len size of @p error_str
+ * @param[out] err_str receives the reason on failure, it is cleared when a number parses; a std::string since
+ *            CS-3424, it was an optional buffer and its size
  * @param enable_infinity 0 to reject `INFINITY` as a value
  * @param only_positive true to reject any value containing a minus sign
  * @return 1 when the value parsed, 0 on a parsing error
  *
  * @note MT-NOTE: extended_parse_ulong_val() is MT safe
  */
-int extended_parse_ulong_val(double *dvalp, uint32_t *uvalp, ocs::CEntry::Type type, const char *s, char *error_str, int error_len, int enable_infinity, bool only_positive) {
+int extended_parse_ulong_val(double *const dvalp, uint32_t *uvalp, const ocs::CEntry::Type type, const char *const s,
+                             std::string &err_str, const int enable_infinity, const bool only_positive) {
    int retval = 0; /* error */
-   char dummy[10];
    uint32_t dummy_uval;
 
    if (s == nullptr) {
@@ -143,16 +129,12 @@ int extended_parse_ulong_val(double *dvalp, uint32_t *uvalp, ocs::CEntry::Type t
    }
 
    if (only_positive && (strchr(s, '-') != nullptr)) {
-      if (error_str) {
-         sge_strlcpy(error_str, MSG_GDI_NUMERICALVALUENOTPOSITIVE, error_len);
-      }
+      err_str = MSG_GDI_NUMERICALVALUENOTPOSITIVE;
       return 0;
    }
 
    if ((enable_infinity == 0) && (strcasecmp(s, INFINITY_STR) == 0)) {
-      if (error_str) {
-         sge_strlcpy(error_str, MSG_GDI_VALUETHATCANBESETTOINF, error_len);
-      }
+      err_str = MSG_GDI_VALUETHATCANBESETTOINF;
       return 0;
    }
 
@@ -169,9 +151,7 @@ int extended_parse_ulong_val(double *dvalp, uint32_t *uvalp, ocs::CEntry::Type t
       case ocs::CEntry::Type::TYPE_LOG:
          retval = sge_parse_loglevel_val(uvalp, s);
          if (retval != 1) {
-            if (error_str != nullptr) {
-               sge_strlcpy(error_str, "loglevel value", error_len);
-            }
+            err_str = "loglevel value";
          }
          break;
 
@@ -180,39 +160,55 @@ int extended_parse_ulong_val(double *dvalp, uint32_t *uvalp, ocs::CEntry::Type t
       case ocs::CEntry::Type::TIME:
       case ocs::CEntry::Type::MEM:
       case ocs::CEntry::Type::BOOL:
-      case ocs::CEntry::Type::DOUBLE:
-         /* dirty but isolated .. */
-         if (error_str != nullptr) {
-            *uvalp = sge_parse_num_val(nullptr, dvalp, s, s, error_str, error_len);
-            if (!error_str[0]) {/* err msg written ? */
-               retval = 1; /* no error */
-            } else {
-               if (type == ocs::CEntry::Type::RSMAP)
-                  sge_strlcpy(error_str, "rsmap value", error_len);
-               if (type == ocs::CEntry::Type::INT)
-                  sge_strlcpy(error_str, "integer value", error_len);
-               else if (type == ocs::CEntry::Type::TIME)
-                  sge_strlcpy(error_str, "time value", error_len);
-               else if (type == ocs::CEntry::Type::BOOL)
-                  sge_strlcpy(error_str, "boolean value", error_len);
-               else if (type == ocs::CEntry::Type::DOUBLE)
-                  sge_strlcpy(error_str, "double value", error_len);
-               else
-                  sge_strlcpy(error_str, "memory value", error_len);
-            }
+      case ocs::CEntry::Type::DOUBLE: {
+         // sge_parse_num_val() only tells by a written message that it failed; the message itself is replaced
+         char parse_error[256];
+         *uvalp = sge_parse_num_val(nullptr, dvalp, s, s, parse_error, sizeof(parse_error));
+         if (parse_error[0] == '\0') {
+            err_str.clear();
+            retval = 1; /* no error */
          } else {
-            dummy[0] = '\0';
-            *uvalp = sge_parse_num_val(nullptr, dvalp, s, s, dummy, sizeof(dummy));
-            if (!dummy[0]) { /* err msg written ? */
-               retval = 1; /* no error */
-            }
+            if (type == ocs::CEntry::Type::RSMAP)
+               err_str = "rsmap value";
+            if (type == ocs::CEntry::Type::INT)
+               err_str = "integer value";
+            else if (type == ocs::CEntry::Type::TIME)
+               err_str = "time value";
+            else if (type == ocs::CEntry::Type::BOOL)
+               err_str = "boolean value";
+            else if (type == ocs::CEntry::Type::DOUBLE)
+               err_str = "double value";
+            else
+               err_str = "memory value";
          }
          break;
+      }
 
       default:
          break;
    }
    return retval;
+}
+
+/**
+ * @brief Parse a configuration value, controlling what is accepted, without the reason of a failure
+ *
+ * For the callers that passed a nullptr buffer before CS-3424.
+ *
+ * @param[out] dvalp receives the value as a double, or nullptr if not wanted
+ * @param[out] uvalp receives the value as an unsigned, or nullptr if not wanted
+ * @param type how to interpret @p s — a time, a memory size, a plain number
+ * @param s the text to parse; nullptr is a parsing error
+ * @param enable_infinity 0 to reject `INFINITY` as a value
+ * @param only_positive true to reject any value containing a minus sign
+ * @return 1 when the value parsed, 0 on a parsing error
+ *
+ * @note MT-NOTE: extended_parse_ulong_val() is MT safe
+ */
+int extended_parse_ulong_val(double *const dvalp, uint32_t *const uvalp, const ocs::CEntry::Type type,
+                             const char *const s, const int enable_infinity, const bool only_positive) {
+   std::string ignored;
+   return extended_parse_ulong_val(dvalp, uvalp, type, s, ignored, enable_infinity, only_positive);
 }
 
 /*----------------------------------------------------------------------*/

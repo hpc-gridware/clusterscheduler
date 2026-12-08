@@ -90,7 +90,7 @@ void suspend_job_in_queues(const ocs::tom::List<ocs::tom::QU> susp_queues, const
       uint32_t interval;
 
       /* are suspend thresholds enabled? */
-      parse_ulong_val(nullptr, &interval, ocs::CEntry::Type::TIME, qep.get<QU_suspend_interval>(), nullptr, 0);
+      parse_ulong_val(nullptr, &interval, ocs::CEntry::Type::TIME, qep.get<QU_suspend_interval>());
 
       if (interval == 0
           || !qep.get<QU_nsuspend>()
@@ -156,7 +156,7 @@ void unsuspend_job_in_queues(const ocs::tom::List<ocs::tom::QU> queue_list, cons
       uint32_t interval;
 
       /* are suspend thresholds enabled? */
-      parse_ulong_val(nullptr, &interval, ocs::CEntry::Type::TIME, qep.get<QU_suspend_interval>(), nullptr, 0);
+      parse_ulong_val(nullptr, &interval, ocs::CEntry::Type::TIME, qep.get<QU_suspend_interval>());
 
        if (interval == 0
            || !qep.get<QU_nsuspend>()

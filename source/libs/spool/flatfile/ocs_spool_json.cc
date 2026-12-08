@@ -427,7 +427,7 @@ spool_json_write_avalue(rapidjson::PrettyWriter<rapidjson::StringBuffer> &writer
       return;
    }
    double dval = 0.0;
-   if (parse_ulong_val(&dval, nullptr, type, s, nullptr, 0)) {
+   if (parse_ulong_val(&dval, nullptr, type, s)) {
       spool_json_write_typed_number(writer, dval, type);
    } else {
       writer.String(s);   /* not parseable for this type -> raw string */

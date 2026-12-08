@@ -113,7 +113,7 @@ centry_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs
    bool is_slots_attr = false;
 
    double dval;
-   char error_msg[200];
+   std::string error_msg; // a std::string since CS-3424
 
    /*
     * At least the centry name has to be available (CE_name)
@@ -212,9 +212,9 @@ centry_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs
 
       /* Check that the entry is valid */
       const char *attrname = reduced.get<CE_name>();
-      if (!parse_ulong_val(&dval, nullptr, ocs::CEntry::Type::DOUBLE, urgency_weight, error_msg, 199)) {
+      if (!parse_ulong_val(&dval, nullptr, ocs::CEntry::Type::DOUBLE, urgency_weight, error_msg)) {
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                 MSG_INVALID_CENTRY_PARSE_URGENCY_SS, attrname, error_msg);
+                                 MSG_INVALID_CENTRY_PARSE_URGENCY_SS, attrname, error_msg.c_str());
          ret = false;
       }
 

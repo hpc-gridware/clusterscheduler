@@ -615,7 +615,7 @@ jsv_handle_param_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::L
 
             // a time like qsub -c takes it and like it is sent to the JSV, not a date (CS-3218)
             if (value != nullptr) {
-               if (!parse_ulong_val(nullptr, &timeval, ocs::CEntry::Type::TIME, value, nullptr, 0)) {
+               if (!parse_ulong_val(nullptr, &timeval, ocs::CEntry::Type::TIME, value)) {
                   answer_list_add_sprintf(&local_answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
                                           MSG_JSV_PARSE_VAL_SS, param, value);
                   ret = false;
@@ -722,7 +722,7 @@ jsv_handle_param_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::L
             uint32_t shares = 0;
 
             if (value != nullptr) {
-               if (!parse_ulong_val(nullptr, &shares, ocs::CEntry::Type::INT, value, nullptr, 0)) {
+               if (!parse_ulong_val(nullptr, &shares, ocs::CEntry::Type::INT, value)) {
                   answer_list_add_sprintf(&local_answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
                                           MSG_JSV_PARSE_VAL_SS, param, value);
                   ret = false;
@@ -979,7 +979,7 @@ jsv_handle_param_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::L
          uint32_t min = 0;
 
          if (value != nullptr) {
-            if (!parse_ulong_val(nullptr, &min, ocs::CEntry::Type::INT, value, nullptr, 0)) {
+            if (!parse_ulong_val(nullptr, &min, ocs::CEntry::Type::INT, value)) {
                answer_list_add_sprintf(&local_answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JSV_PARSE_VAL_SS,
                                        param, value);
                ret = false;
@@ -1000,7 +1000,7 @@ jsv_handle_param_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::L
          uint32_t max = 0;
 
          if (value != nullptr) {
-            if (!parse_ulong_val(nullptr, &max, ocs::CEntry::Type::INT, value, nullptr, 0)) {
+            if (!parse_ulong_val(nullptr, &max, ocs::CEntry::Type::INT, value)) {
                answer_list_add_sprintf(&local_answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JSV_PARSE_VAL_SS,
                                        param, value);
                ret = false;
@@ -1024,7 +1024,7 @@ jsv_handle_param_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::L
       if (ret && strcmp("t_min", param) == 0) {
          if (value != nullptr) {
             uint32_t min;
-            if (!parse_ulong_val(nullptr, &min, ocs::CEntry::Type::INT, value, nullptr, 0)) {
+            if (!parse_ulong_val(nullptr, &min, ocs::CEntry::Type::INT, value)) {
                answer_list_add_sprintf(&local_answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
                                        "invalid t_min " SFQ " was passed by JSV", value);
                ret = false;
@@ -1043,7 +1043,7 @@ jsv_handle_param_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::L
       if (ret && strcmp("t_max", param) == 0) {
          if (value != nullptr) {
             uint32_t max;
-            if (!parse_ulong_val(nullptr, &max, ocs::CEntry::Type::INT, value, nullptr, 0)) {
+            if (!parse_ulong_val(nullptr, &max, ocs::CEntry::Type::INT, value)) {
                answer_list_add_sprintf(&local_answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JSV_PARSE_VAL_SS,
                                        param, value);
                ret = false;
@@ -1062,7 +1062,7 @@ jsv_handle_param_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::L
       if (ret && strcmp("t_step", param) == 0) {
          if (value != nullptr) {
             uint32_t step;
-            if (!parse_ulong_val(nullptr, &step, ocs::CEntry::Type::INT, value, nullptr, 0)) {
+            if (!parse_ulong_val(nullptr, &step, ocs::CEntry::Type::INT, value)) {
                answer_list_add_sprintf(&local_answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
                                        MSG_JSV_PARSE_VAL_SS, param, value);
                ret = false;

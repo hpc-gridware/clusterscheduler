@@ -839,8 +839,7 @@ int ocs::QStatModelBase::select_by_queue_state(const uint32_t queue_states,
                             ocs::tom::ConstList<ocs::tom::CE>(), load_adjustments, true)) {
             qinstance_state_set_alarm(qep, true);
          }
-         parse_ulong_val(nullptr, &interval, ocs::CEntry::Type::TIME, qep.get<QU_suspend_interval>(),
-                         nullptr, 0);
+         parse_ulong_val(nullptr, &interval, ocs::CEntry::Type::TIME, qep.get<QU_suspend_interval>());
          if (qep.get<QU_nsuspend>() != 0 && interval != 0 &&
              sge_load_alarm(nullptr, 0, qep, qep.get<QU_suspend_thresholds>(), exechost_list, centry_list,
                             ocs::tom::ConstList<ocs::tom::CE>(), load_adjustments, false)) {

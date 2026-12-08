@@ -1353,8 +1353,7 @@ load_report_interval(const ocs::tom::Element<ocs::tom::EH> hep) {
       const auto conf_entry = ocs_get_configuration_entry_by_name(host, "load_report_time");
 
       if (conf_entry != nullptr) {
-         if (parse_ulong_val(nullptr, &timeout, ocs::CEntry::Type::TIME, conf_entry->get<CF_value>(), nullptr,
-                             0) == 0) {
+         if (parse_ulong_val(nullptr, &timeout, ocs::CEntry::Type::TIME, conf_entry->get<CF_value>()) == 0) {
             ERROR(MSG_OBJ_LOADREPORTIVAL_SS, host, conf_entry->get<CF_value>());
             timeout = 120;
          }

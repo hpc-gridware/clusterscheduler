@@ -971,7 +971,7 @@ chg_conf_val(const ocs::tom::ConstList<ocs::tom::CF> lp_cfg, const char *name, s
             cpp->reset();
          }
       } else {
-         parse_ulong_val(nullptr, val, type, s, nullptr, 0);
+         parse_ulong_val(nullptr, val, type, s);
       }
    }
 

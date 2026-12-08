@@ -213,7 +213,7 @@ int get_rsrc(const char *name, bool queue, int *field, int *cqfld, int *valfld, 
 int centry_fill_and_check(const ocs::tom::Element<ocs::tom::CE> this_elem, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                           const bool allow_empty_boolean, const bool allow_neg_consumable) {
    DENTER(CENTRY_LAYER);
-   static char tmp[1000];
+   std::string tmp; // the reason a value does not parse, a std::string since CS-3424
    const char *name, *s;
    ocs::CEntry::Type type;
    double dval;
@@ -260,10 +260,10 @@ int centry_fill_and_check(const ocs::tom::Element<ocs::tom::CE> this_elem, ocs::
             }
          }
 
-         if (!extended_parse_ulong_val(&dval, nullptr, type, amount, tmp, sizeof(tmp)-1, allow_infinity, false)) {
+         if (!extended_parse_ulong_val(&dval, nullptr, type, amount, tmp, allow_infinity, false)) {
 /*             ERROR(MSG_CPLX_WRONGTYPE_SSS, name, s, tmp); */
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ATTRIB_XISNOTAY_SS,
-                                    name, tmp);
+                                    name, tmp.c_str());
             DRETURN(-1);
          }
          DPRINTF("   ===> centry_fill_and_check(%s, %s), dval = %f\n", name, s, dval);
@@ -290,9 +290,9 @@ int centry_fill_and_check(const ocs::tom::Element<ocs::tom::CE> this_elem, ocs::
 
          /* also the CE_defaultval must be parsable for numeric types */
          if ((s=this_elem.get<CE_defaultval>())
-            && !parse_ulong_val(&dval, nullptr, type, s, tmp, sizeof(tmp)-1)) {
+            && !parse_ulong_val(&dval, nullptr, type, s, tmp)) {
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_CPLX_WRONGTYPE_SSS,
-                                    name, s, tmp);
+                                    name, s, tmp.c_str());
             DRETURN(-1);
          }
 
@@ -657,7 +657,7 @@ void centry_list_init_double(const ocs::tom::List<ocs::tom::CE> this_list) {
    for (const auto centry : this_list) {
       double new_val = 0.0; // parse_ulong_val will not set it for all data types!
       parse_ulong_val(&new_val, nullptr, static_cast<ocs::CEntry::Type>(centry.get<CE_valtype>()),
-                      centry.get<CE_stringval>(), nullptr, 0);
+                      centry.get<CE_stringval>());
       centry.set<CE_doubleval>(new_val);
    }
    DRETURN_VOID;
@@ -837,7 +837,7 @@ ocs_centry_fill_default(const ocs::tom::Element<ocs::tom::CE> centry) {
    double dval = 0.0;
    const char *defaultval = centry.get<CE_defaultval>();
    const auto type = static_cast<ocs::CEntry::Type>(centry.get<CE_valtype>());
-   const bool parsed = defaultval != nullptr && parse_ulong_val(&dval, nullptr, type, defaultval, nullptr, 0) != 0;
+   const bool parsed = defaultval != nullptr && parse_ulong_val(&dval, nullptr, type, defaultval) != 0;
 
    centry.set<CE_default_doubleval>(parsed ? dval : 0.0);
 
@@ -1267,8 +1267,7 @@ bool centry_elem_validate(const ocs::tom::ConstElement<ocs::tom::CE> centry,
 
    {
       double dval;
-      char error_msg[200];
-      error_msg[0] = '\0';
+      std::string error_msg; // a std::string since CS-3424
 
       /* donot allow REQUESTABLE for "tmpdir" attribute, refer CR6650497 */
       if (!strcmp(attrname, "tmpdir") && centry.get<CE_requestable>() != REQU_NO) {
@@ -1287,9 +1286,9 @@ bool centry_elem_validate(const ocs::tom::ConstElement<ocs::tom::CE> centry,
          }
 
          if (centry.get<CE_requestable>() == REQU_NO) {
-            if (!parse_ulong_val(&dval, nullptr, type, centry.get<CE_defaultval>(), error_msg, 199)) {
+            if (!parse_ulong_val(&dval, nullptr, type, centry.get<CE_defaultval>(), error_msg)) {
                answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                       MSG_INVALID_CENTRY_PARSE_DEFAULT_SS, attrname, error_msg);
+                                       MSG_INVALID_CENTRY_PARSE_DEFAULT_SS, attrname, error_msg.c_str());
                ret = false;
             }
             if (dval == 0) {
@@ -1298,9 +1297,9 @@ bool centry_elem_validate(const ocs::tom::ConstElement<ocs::tom::CE> centry,
                ret = false;
             }
          } else if (centry.get<CE_requestable>() == REQU_FORCED) {
-            if (!parse_ulong_val(&dval, nullptr, type, centry.get<CE_defaultval>(), error_msg, 199)) {
+            if (!parse_ulong_val(&dval, nullptr, type, centry.get<CE_defaultval>(), error_msg)) {
                answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                       MSG_INVALID_CENTRY_PARSE_DEFAULT_SS, attrname, error_msg);
+                                       MSG_INVALID_CENTRY_PARSE_DEFAULT_SS, attrname, error_msg.c_str());
                ret = false;
             }
             if (dval != 0) {
@@ -1312,9 +1311,9 @@ bool centry_elem_validate(const ocs::tom::ConstElement<ocs::tom::CE> centry,
                     defaultval != nullptr && !rsmap_default_has_params) {
             /* CS-459: requestable YES - any amount is a valid default, 0 included, but it has to parse,
                as it has to for requestable NO and FORCED. Before, nothing checked it. */
-            if (!parse_ulong_val(&dval, nullptr, type, defaultval, error_msg, 199)) {
+            if (!parse_ulong_val(&dval, nullptr, type, defaultval, error_msg)) {
                answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                       MSG_INVALID_CENTRY_PARSE_DEFAULT_SS, attrname, error_msg);
+                                       MSG_INVALID_CENTRY_PARSE_DEFAULT_SS, attrname, error_msg.c_str());
                ret = false;
             }
          }
@@ -1328,9 +1327,9 @@ bool centry_elem_validate(const ocs::tom::ConstElement<ocs::tom::CE> centry,
             case ocs::CEntry::Type::BOOL:
             case ocs::CEntry::Type::DOUBLE:
 
-               if (!parse_ulong_val(&dval, nullptr, type, temp, error_msg, 199)) {
+               if (!parse_ulong_val(&dval, nullptr, type, temp, error_msg)) {
                   answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                          MSG_INVALID_CENTRY_PARSE_DEFAULT_SS, attrname, error_msg);
+                                          MSG_INVALID_CENTRY_PARSE_DEFAULT_SS, attrname, error_msg.c_str());
                   ret = false;
                }
 
@@ -1372,9 +1371,9 @@ bool centry_elem_validate(const ocs::tom::ConstElement<ocs::tom::CE> centry,
             case ocs::CEntry::Type::STR:
             case ocs::CEntry::Type::CSTR:
             case ocs::CEntry::Type::RESTR:
-               if (!parse_ulong_val(&dval, nullptr, ocs::CEntry::Type::DOUBLE, temp, error_msg, 199)) {
+               if (!parse_ulong_val(&dval, nullptr, ocs::CEntry::Type::DOUBLE, temp, error_msg)) {
                   answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                          MSG_INVALID_CENTRY_PARSE_URGENCY_SS, attrname, error_msg);
+                                          MSG_INVALID_CENTRY_PARSE_URGENCY_SS, attrname, error_msg.c_str());
                   ret = false;
                }
                break;
@@ -1487,7 +1486,7 @@ double centry_urgency_contribution(const int slots, const char *name, const doub
 
    if (!centry ||
        !(strval = centry.get<CE_urgency_weight>()) ||
-       !(parse_ulong_val(&weight, nullptr, ocs::CEntry::Type::INT, strval, nullptr, 0))) {
+       !(parse_ulong_val(&weight, nullptr, ocs::CEntry::Type::INT, strval))) {
       DPRINTF("no contribution for attribute\n");
       DRETURN(0);
    }

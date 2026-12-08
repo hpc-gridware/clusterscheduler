@@ -256,7 +256,7 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_cmdline(const uint32_t prog_number, co
                DRETURN(answer);
             }
 
-            if (!parse_ulong_val(&ar_id_d, nullptr, ocs::CEntry::Type::INT, *sp, nullptr, 0)) {
+            if (!parse_ulong_val(&ar_id_d, nullptr, ocs::CEntry::Type::INT, *sp)) {
                answer_list_add(&answer, MSG_PARSE_INVALID_AR_MUSTBEUINT,
                                 STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
                DRETURN(answer);
@@ -792,7 +792,6 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_cmdline(const uint32_t prog_number, co
       /* "-d time */
       if (!strcmp("-d", *sp)) {
          uint32_t timeval;
-         char tmp[1000];
 
          if (pcmdline->find_first<SPA_switch_val>(*sp)) {
             answer_list_add_sprintf(&answer, STATUS_EEXIST, ANSWER_QUALITY_WARNING,
@@ -809,7 +808,7 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_cmdline(const uint32_t prog_number, co
 
          DPRINTF("\"-d %s\"\n", *sp);
 
-         if (!parse_ulong_val(nullptr, &timeval, ocs::CEntry::Type::TIME, *sp, tmp, sizeof(tmp)-1)) {
+         if (!parse_ulong_val(nullptr, &timeval, ocs::CEntry::Type::TIME, *sp)) {
             answer_list_add_sprintf(&answer, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
                                     MSG_ANSWER_WRONGTIMEFORMATEXSPECIFIEDTODOPTION_S, *sp);
             DRETURN(answer);
@@ -1205,7 +1204,7 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_cmdline(const uint32_t prog_number, co
             DRETURN(answer);
          }
 
-         if (!parse_ulong_val(&jobshare_d, nullptr, ocs::CEntry::Type::INT, *sp, nullptr, 0)) {
+         if (!parse_ulong_val(&jobshare_d, nullptr, ocs::CEntry::Type::INT, *sp)) {
             answer_list_add(&answer, MSG_PARSE_INVALIDJOBSHAREMUSTBEUINT,
                              STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
             DRETURN(answer);
@@ -1511,7 +1510,7 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_cmdline(const uint32_t prog_number, co
              DRETURN(answer);
          }
 
-         if (!parse_ulong_val(&otickets_d, nullptr, ocs::CEntry::Type::INT, *sp, nullptr, 0)) {
+         if (!parse_ulong_val(&otickets_d, nullptr, ocs::CEntry::Type::INT, *sp)) {
             answer_list_add(&answer, MSG_PARSE_INVALIDOTICKETSMUSTBEUINT,
                              STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
             DRETURN(answer);
@@ -2410,7 +2409,7 @@ static int sge_parse_checkpoint_interval(
    uint32_t seconds;
 
    DPRINTF("--------time_string: %s\n", time_str);
-   if (!parse_ulong_val(nullptr, &seconds, ocs::CEntry::Type::TIME, time_str, nullptr, 0))
+   if (!parse_ulong_val(nullptr, &seconds, ocs::CEntry::Type::TIME, time_str))
       seconds = 0;
 
      DPRINTF("-------- seconds: %d\n", (int) seconds);

@@ -601,7 +601,7 @@ bool ulong_parse_from_string(uint32_t *this_ulong,
    bool ret = true;
       
    if (this_ulong != nullptr && string != nullptr) {
-      if (!parse_ulong_val(nullptr, this_ulong, ocs::CEntry::Type::INT, string, nullptr, 0)) {
+      if (!parse_ulong_val(nullptr, this_ulong, ocs::CEntry::Type::INT, string)) {
          answer_list_add(answer_list, MSG_PARSE_INVALID_ID_MUSTBEUINT,
                          STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
          ret = false;

@@ -2441,12 +2441,12 @@ load_check_alarm(char *reason, const size_t reason_size, const char *name, const
       case ocs::CEntry::Type::MEM:
       case ocs::CEntry::Type::BOOL:
       case ocs::CEntry::Type::DOUBLE:
-         if (!parse_ulong_val(&load, nullptr, type, load_value, nullptr, 0)) {
+         if (!parse_ulong_val(&load, nullptr, type, load_value)) {
             if (reason)
                snprintf(reason, reason_size, MSG_SCHEDD_WHYEXCEEDINVALIDLOAD_SS, load_value, name);
             DRETURN(1);
          }
-         if (!parse_ulong_val(&limit, nullptr, type, limit_value, nullptr, 0)) {
+         if (!parse_ulong_val(&limit, nullptr, type, limit_value)) {
             if (reason)
                snprintf(reason, reason_size, MSG_SCHEDD_WHYEXCEEDINVALIDTHRESHOLD_SS, name, limit_value);
             DRETURN(1);
@@ -2459,7 +2459,7 @@ load_check_alarm(char *reason, const size_t reason_size, const char *name, const
             double load_correction;
 
             load_correction_str = job_load.get<CE_stringval>();
-            if (!parse_ulong_val(&load_correction, nullptr, type, load_correction_str, nullptr, 0)) {
+            if (!parse_ulong_val(&load_correction, nullptr, type, load_correction_str)) {
                if (reason)
                   snprintf(reason, reason_size, MSG_SCHEDD_WHYEXCEEDINVALIDLOADADJUST_SS, name, load_correction_str);
                DRETURN(1);
@@ -5133,9 +5133,9 @@ parallel_max_host_slots(sge_assignment_t *a, const ocs::tom::ConstElement<ocs::t
             case ocs::CEntry::Type::BOOL:
             case ocs::CEntry::Type::DOUBLE:
 
-               if (!parse_ulong_val(&load, nullptr, type, load_value, nullptr, 0) ||
-                   !parse_ulong_val(&threshold, nullptr, type, limit_value, nullptr, 0) ||
-                   !parse_ulong_val(&adjustment, nullptr, type, adj_value, nullptr, 0)) {
+               if (!parse_ulong_val(&load, nullptr, type, load_value) ||
+                   !parse_ulong_val(&threshold, nullptr, type, limit_value) ||
+                   !parse_ulong_val(&adjustment, nullptr, type, adj_value)) {
                   continue;
                }
 
@@ -5932,11 +5932,11 @@ int sge_get_double_qattr(double *dvalp, const char *attrname, const ocs::tom::Co
        (type != ocs::CEntry::Type::CSTR) && (type != ocs::CEntry::Type::RESTR) && (type != ocs::CEntry::Type::HOST) ) {
 
          if ((ep->get<CE_pj_dominant>()&DOMINANT_TYPE_MASK)!=DOMINANT_TYPE_VALUE ) {
-            parse_ulong_val(&tmp_dval, nullptr, type, ep->get<CE_pj_stringval>(), nullptr, 0);
+            parse_ulong_val(&tmp_dval, nullptr, type, ep->get<CE_pj_stringval>());
             monitor_dominance(dom_str, ep->get<CE_pj_dominant>());
             *has_value_from_object = true;
          } else {
-            parse_ulong_val(&tmp_dval, nullptr, type, ep->get<CE_stringval>(), nullptr, 0);
+            parse_ulong_val(&tmp_dval, nullptr, type, ep->get<CE_stringval>());
             monitor_dominance(dom_str, ep->get<CE_dominant>());
             *has_value_from_object =
                ((ep->get<CE_dominant>() & DOMINANT_TYPE_MASK) == DOMINANT_TYPE_VALUE) ? false : true;

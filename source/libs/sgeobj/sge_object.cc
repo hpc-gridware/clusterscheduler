@@ -690,7 +690,7 @@ ocs_object_check_value_string(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, cons
    bool ret = true;
 
    if (string != nullptr) {
-      if (!parse_ulong_val(nullptr, nullptr, type, string, nullptr, 0)) {
+      if (!parse_ulong_val(nullptr, nullptr, type, string)) {
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ERRORPARSINGVALUEFORNM_S,
                                  string);
          ret = false;

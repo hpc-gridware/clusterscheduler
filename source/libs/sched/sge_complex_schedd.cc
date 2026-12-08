@@ -317,10 +317,9 @@ get_attribute(const char *attrname, const ocs::tom::ConstList<ocs::tom::CE> conf
                cplx_el->set<CE_stringval>(load_value);
                cplx_el->set<CE_dominant>(layer | DOMINANT_TYPE_LOAD);
             } else { /* working on numerical values */
-               char err_str[256];
                uint32_t dom_type = DOMINANT_TYPE_LOAD;
 
-               if (parse_ulong_val(&dval, nullptr, type, load_value, nullptr, 0)) {
+               if (parse_ulong_val(&dval, nullptr, type, load_value)) {
                   /* when nullptr is passed as load_adjustments, does it mean
                    * - we do not need to consider them
                    * - we always want to consider them and need to fetch them locally (old behaviour)
@@ -344,7 +343,7 @@ get_attribute(const char *attrname, const ocs::tom::ConstList<ocs::tom::CE> conf
                   double load_correction;
 
                   s = job_load.get<CE_stringval>();
-                  if (!parse_ulong_val(&load_correction, nullptr, type, s, err_str, 255)) {
+                  if (!parse_ulong_val(&load_correction, nullptr, type, s)) {
                      ERROR(MSG_SCHEDD_LOADADJUSTMENTSVALUEXNOTNUMERIC_S , attrname);
                   } else if (lc_factor) {
                      double old_dval;
@@ -466,7 +465,7 @@ static bool get_queue_resource(const ocs::tom::Element<ocs::tom::CE> queue_elem,
    case ocs::CEntry::Type::MEM:
    case ocs::CEntry::Type::DOUBLE:
       if ((value = queue.get<const char *>(field))) {
-         parse_ulong_val(&dval, nullptr, type, value, nullptr, 0);
+         parse_ulong_val(&dval, nullptr, type, value);
       } 
       break;
 
@@ -1309,7 +1308,7 @@ bool request_cq_rejected(const ocs::tom::ConstList<ocs::tom::CE> hard_resource_l
                // comes from a queue or host configuration value, still needs parsing
                double req_dl = req.get<CE_doubleval>();
                double off_dl;
-               if (!parse_ulong_val(&off_dl, nullptr, type, offer, nullptr, 0)) {
+               if (!parse_ulong_val(&off_dl, nullptr, type, offer)) {
                   DPRINTF("%s is not of type %s\n", offer, map_type2str(type));
                   match = 0;
                } else {

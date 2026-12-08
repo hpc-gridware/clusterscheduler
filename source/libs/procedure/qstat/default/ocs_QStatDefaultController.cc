@@ -1355,7 +1355,7 @@ ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::El
 
    char suspend_alarm_reason[MAX_STRING_SIZE] {};
    uint32_t interval;
-   parse_ulong_val(nullptr, &interval, CEntry::Type::TIME, queue.get<QU_suspend_interval>(), nullptr, 0);
+   parse_ulong_val(nullptr, &interval, CEntry::Type::TIME, queue.get<QU_suspend_interval>());
    if (queue.get<QU_nsuspend>() != 0 && interval != 0 &&
        sge_load_alarm(nullptr, 0, queue, queue.get<QU_suspend_thresholds>(), model.get_exechost_list(),
                       model.get_centry_list(), ocs::tom::ConstList<ocs::tom::CE>(), model.get_job_load_adjustments(),

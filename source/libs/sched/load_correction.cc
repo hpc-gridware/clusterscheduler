@@ -245,7 +245,7 @@ int correct_capacities(const ocs::tom::List<ocs::tom::EH> host_list,
             continue;
          }
         
-         if (!parse_ulong_val(&dval, nullptr, type, ep.get<HL_value>(), nullptr, 0))
+         if (!parse_ulong_val(&dval, nullptr, type, ep.get<HL_value>()))
             continue;
 
          /* do load scaling */
@@ -277,7 +277,7 @@ int correct_capacities(const ocs::tom::List<ocs::tom::EH> host_list,
             double lc_factor;
             const char *s = job_load.get<CE_stringval>();
 
-            if (parse_ulong_val(&load_correction, nullptr, type, s, nullptr, 0)) {
+            if (parse_ulong_val(&load_correction, nullptr, type, s)) {
                lc_factor = ((double)hep.get<EH_load_correction_factor>())/100.0;
                load_correction *= lc_factor;
                DPRINTF("%s:%s %s %8.3f %8.3f\n", host_name, attr_name, s, load_correction, lc_factor);

@@ -328,8 +328,7 @@ ocs::QHostViewBase::show_host_queues(OutputBuffer &out, const ocs::tom::ConstEle
                                model.get_job_load_adjustments(), true)) {
                qinstance_state_set_alarm(qep, true);
             }
-            parse_ulong_val(nullptr, &interval, CEntry::Type::TIME, qep.get<QU_suspend_interval>(), nullptr,
-                            0);
+            parse_ulong_val(nullptr, &interval, CEntry::Type::TIME, qep.get<QU_suspend_interval>());
             if (qep.get<QU_nsuspend>() != 0 && interval != 0
                 && sge_load_alarm(nullptr, 0, qep, suspend_thresholds, ehl, cl, ocs::tom::ConstList<ocs::tom::CE>(),
                                   model.get_job_load_adjustments(), false)) {
@@ -464,7 +463,7 @@ void ocs::QHostViewBase::reformat_double_string(char *new_string, const size_t r
    DENTER(TOP_LAYER);
 
    double dval;
-   if (parse_ulong_val(&dval, nullptr, CEntry::Type::MEM, old_string, nullptr, 0)) {
+   if (parse_ulong_val(&dval, nullptr, CEntry::Type::MEM, old_string)) {
       if (dval == DBL_MAX) {
          std::strcpy(new_string, INFINITY_STR);   // CS-2318: canonical uppercase token
       } else {

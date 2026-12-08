@@ -425,7 +425,7 @@ qinstance_modify_attribute(const ocs::tom::Element<ocs::tom::QU> this_elem,
                if (new_value != nullptr) {
                   uint32_t interval;
 
-                  parse_ulong_val(nullptr, &interval, ocs::CEntry::Type::TIME, new_value, nullptr, 0);
+                  parse_ulong_val(nullptr, &interval, ocs::CEntry::Type::TIME, new_value);
                   if (interval == 0) {
                      /*
                       * Suspend Threshold state will be reset later

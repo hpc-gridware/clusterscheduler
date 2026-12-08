@@ -668,7 +668,7 @@ sge_update_heard_from_timeout() {
       const auto entry = conf.find_first_in<CONF_entries, CF_name>("load_report_time");
       uint32_t load_report_time = 0;
       if (entry && parse_ulong_val(nullptr, &load_report_time, ocs::CEntry::Type::TIME,
-                                              entry.get<CF_value>(), nullptr, 0) != 0) {
+                                              entry.get<CF_value>()) != 0) {
          max_load_report_time = std::max(max_load_report_time, load_report_time);
       }
    }
@@ -938,14 +938,14 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
             const char *time_value = strchr(s, '=');
             if (strncasecmp(s, "AUTO_REMOVE_HOSTS_AFTER", strlen("AUTO_REMOVE_HOSTS_AFTER")) == 0 &&
                 time_value != nullptr) {
-               char err_str[MAX_STRING_SIZE];
+               std::string err_str; // a std::string since CS-3424
                uint32_t seconds = 0;
 
                time_value++;
                if (!extended_parse_ulong_val(nullptr, &seconds, ocs::CEntry::Type::TIME, time_value,
-                                             err_str, sizeof(err_str), 0, false)) {
+                                             err_str, 0, false)) {
                   answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
-                                          MSG_AUTOREMOVEHOSTS_TIME_SS, time_value, err_str);
+                                          MSG_AUTOREMOVEHOSTS_TIME_SS, time_value, err_str.c_str());
                   qp_valid = false;
                }
                continue;
@@ -1018,7 +1018,7 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
          }
       } else if (!strcmp(name, "auto_user_oticket") || !strcmp(name, "auto_user_fshare")) {
          uint32_t uval = 0;
-         if (!extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::INT, value, nullptr, 0, 0, true)) {
+         if (!extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::INT, value, 0, true)) {
             ERROR(MSG_CONF_FORMATERRORFORXINYCONFIG_SS, name, value ? value : "(nullptr)");
             answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
             DRETURN(STATUS_EEXIST);

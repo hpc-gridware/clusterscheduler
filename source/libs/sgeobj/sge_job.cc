@@ -2895,13 +2895,12 @@ bool job_get_wallclock_limit(uint64_t *limit, const ocs::tom::ConstElement<ocs::
    double d_ret = 0, d_tmp;
    const char *s;
    bool got_duration = false;
-   char error_str[1024];
+   std::string error_str; // a std::string since CS-3424
 
    const auto hard_resource_list = job_get_hard_resource_list(jep);
    if ((ep = hard_resource_list.find_first<CE_name>(SGE_ATTR_H_RT))) {
-      if (parse_ulong_val(&d_tmp, nullptr, ocs::CEntry::Type::TIME, (s=ep.get<CE_stringval>()), error_str,
-                          sizeof(error_str)-1)==0) {
-         ERROR(MSG_CPLX_WRONGTYPE_SSS, SGE_ATTR_H_RT, s, error_str);
+      if (parse_ulong_val(&d_tmp, nullptr, ocs::CEntry::Type::TIME, (s=ep.get<CE_stringval>()), error_str) == 0) {
+         ERROR(MSG_CPLX_WRONGTYPE_SSS, SGE_ATTR_H_RT, s, error_str.c_str());
          DRETURN(false);
       }
       d_ret = d_tmp;
@@ -2909,9 +2908,8 @@ bool job_get_wallclock_limit(uint64_t *limit, const ocs::tom::ConstElement<ocs::
    }
 
    if ((ep = hard_resource_list.find_first<CE_name>(SGE_ATTR_S_RT))) {
-      if (parse_ulong_val(&d_tmp, nullptr, ocs::CEntry::Type::TIME, (s=ep.get<CE_stringval>()), error_str,
-                          sizeof(error_str)-1)==0) {
-         ERROR(MSG_CPLX_WRONGTYPE_SSS, SGE_ATTR_H_RT, s, error_str);
+      if (parse_ulong_val(&d_tmp, nullptr, ocs::CEntry::Type::TIME, (s=ep.get<CE_stringval>()), error_str) == 0) {
+         ERROR(MSG_CPLX_WRONGTYPE_SSS, SGE_ATTR_H_RT, s, error_str.c_str());
          DRETURN(false);
       }
 

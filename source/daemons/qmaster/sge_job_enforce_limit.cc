@@ -553,7 +553,7 @@ sge_job_add_enforce_limit_trigger(const ocs::tom::Element<ocs::tom::JB> job,
                      const char *job_limit = cple.get<CE_stringval>();
 
                      if (job_limit != nullptr && strcasecmp(job_limit, INFINITY_STR) != 0) {
-                        parse_ulong_val(nullptr, &job_h_rt, ocs::CEntry::Type::TIME, job_limit, nullptr, 0);
+                        parse_ulong_val(nullptr, &job_h_rt, ocs::CEntry::Type::TIME, job_limit);
                         has_rt_limit = true;
                      }
                   }
@@ -573,7 +573,7 @@ sge_job_add_enforce_limit_trigger(const ocs::tom::Element<ocs::tom::JB> job,
                         const char *qi_limit = qi.get<QU_h_rt>();
 
                         if (qi_limit != nullptr && strcasecmp(qi_limit, INFINITY_STR) != 0) {
-                           parse_ulong_val(nullptr, &current_qi_h_rt, ocs::CEntry::Type::TIME, qi_limit, nullptr, 0);
+                           parse_ulong_val(nullptr, &current_qi_h_rt, ocs::CEntry::Type::TIME, qi_limit);
                            has_rt_limit = true;
                            qi_h_rt = std::min(current_qi_h_rt, qi_h_rt);
                         }

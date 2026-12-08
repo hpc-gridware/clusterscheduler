@@ -384,7 +384,7 @@ ocs::Bootstrap::set_communication_params(const char *new_communication_params) {
          }
       } else if (param_matches(param, "trust_client_hostname=", &str_value)) {
          uint32_t value;
-         parse_ulong_val(nullptr, &value, CEntry::Type::BOOL, str_value, nullptr, 0);
+         parse_ulong_val(nullptr, &value, CEntry::Type::BOOL, str_value);
          trust_client_hostname = value != 0;
       } else if (param_matches(param, "host_cache_life_time=", &str_value)) {
          parse_host_cache_time(param, str_value, host_cache_life_time);
@@ -499,6 +499,13 @@ ocs::Bootstrap::log_all_parameter() {
    DRETURN_VOID;
 }
 
+/**
+ * @brief Read the cell's `bootstrap` file into the class
+ *
+ * Runs once, from the first getter. Exits the process if the file cannot be found or a mandatory entry is
+ * missing. A numeric or boolean entry that does not parse keeps its default value; the entries are parsed
+ * with the parse_ulong_val() overload without a reason (CS-3424).
+ */
 void
 ocs::Bootstrap::init_from_file() {
    DENTER(TOP_LAYER);
@@ -553,7 +560,7 @@ ocs::Bootstrap::init_from_file() {
 
       set_admin_user(value[0]);
       set_default_domain(value[1]);
-      parse_ulong_val(nullptr, &val, CEntry::Type::BOOL, value[2], nullptr, 0);
+      parse_ulong_val(nullptr, &val, CEntry::Type::BOOL, value[2]);
       set_ignore_fqdn(val != 0);
       set_spooling_method(value[3]);
       set_spooling_lib(value[4]);
@@ -564,23 +571,23 @@ ocs::Bootstrap::init_from_file() {
       set_security_mode(value[8]);
       set_security_params(value[9]);
 
-      parse_ulong_val(nullptr, &val, CEntry::Type::INT, value[10], nullptr, 0);
+      parse_ulong_val(nullptr, &val, CEntry::Type::INT, value[10]);
       set_listener_thread_count((int) val);
-      parse_ulong_val(nullptr, &val, CEntry::Type::INT, value[11], nullptr, 0);
+      parse_ulong_val(nullptr, &val, CEntry::Type::INT, value[11]);
       set_worker_thread_count((int) val);
       // auto leaves the count at its default; get_reader_thread_count() derives it when the qmaster asks
       reader_thread_count_auto = strcasecmp(value[12], "auto") == 0;
       if (reader_thread_count_auto) {
          set_reader_thread_count(0);
       } else {
-         parse_ulong_val(nullptr, &val, CEntry::Type::INT, value[12], nullptr, 0);
+         parse_ulong_val(nullptr, &val, CEntry::Type::INT, value[12]);
          set_reader_thread_count((int) val);
       }
       // Note that an absent entry parses to 0 and therefore means "run no
       // scheduler", the same as an explicit 0. That is how it has always been,
       // and it does not surface in practice because the installation writes the
       // entry and the upgrade adds it.
-      parse_ulong_val(nullptr, &val, CEntry::Type::INT, value[13], nullptr, 0);
+      parse_ulong_val(nullptr, &val, CEntry::Type::INT, value[13]);
       set_scheduler_thread_count((int) val);
 
       set_communication_params(value[14]);

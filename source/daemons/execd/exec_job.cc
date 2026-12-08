@@ -383,7 +383,7 @@ ocs_execd_parse_queue_limit(const ocs::tom::ConstElement<ocs::tom::QU> queue, co
                             const bool warn) {
    DENTER(TOP_LAYER);
 
-   if (parse_ulong_val(dvalp, uvalp, type, limit_str, nullptr, 0) == 0) {
+   if (parse_ulong_val(dvalp, uvalp, type, limit_str) == 0) {
       if (warn) {
          WARNING(MSG_EXECD_INVALIDQUEUELIMIT_SSS, limit_name, queue.get<QU_full_name>(), limit_str);
       } else {
@@ -1597,8 +1597,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       if (!(jep.get<JB_checkpoint_attr>() & CHECKPOINT_AT_MINIMUM_INTERVAL)) {
          interval = 0;
       } else {
-         parse_ulong_val(nullptr, &interval, ocs::CEntry::Type::TIME, master_q.get<QU_min_cpu_interval>(),
-                         nullptr, 0);
+         parse_ulong_val(nullptr, &interval, ocs::CEntry::Type::TIME, master_q.get<QU_min_cpu_interval>());
          interval = MAX(interval, jep.get<JB_checkpoint_interval>());
       }
       fprintf(fp, "ckpt_interval=%d\n", (int) interval);
@@ -1901,7 +1900,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    {
       uint32_t notify = 0;
       if (jep.get<JB_notify>()) {
-         parse_ulong_val(nullptr, &notify, ocs::CEntry::Type::TIME, master_q.get<QU_notify>(), nullptr, 0);
+         parse_ulong_val(nullptr, &notify, ocs::CEntry::Type::TIME, master_q.get<QU_notify>());
       }
       fprintf(fp, "notify=" sge_u32 "\n", notify);
    }

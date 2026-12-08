@@ -35,6 +35,7 @@
 
 #include <cstdio>
 #include <cfloat>
+#include <string>
 
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
@@ -71,7 +72,7 @@ static int s_fail = 0;
 static bool parse(CEntry::Type type, const char *s, double &dval, uint32_t &uval) {
    dval = 0.0;
    uval = 0;
-   return parse_ulong_val(&dval, &uval, type, s, nullptr, 0) != 0;
+   return parse_ulong_val(&dval, &uval, type, s) != 0;
 }
 
 int main(int /*argc*/, char * /*argv*/[]) {
@@ -114,7 +115,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
             parse(CEntry::Type::MEM, "infinity", d, u) && d == DBL_MAX);
       // extended_parse_ulong_val with enable_infinity = 0 must reject it
       CHECK(id++, "MEM \"infinity\" rejected when infinity disabled",
-            extended_parse_ulong_val(&d, &u, CEntry::Type::MEM, "infinity", nullptr, 0, 0, false) == 0);
+            extended_parse_ulong_val(&d, &u, CEntry::Type::MEM, "infinity", 0, false) == 0);
    }
 
    printf("\n--- PARSE-NUM: loglevel (TYPE_LOG) ---\n");
@@ -126,9 +127,9 @@ int main(int /*argc*/, char * /*argv*/[]) {
    printf("\n--- PARSE-NUM: only-positive constraint ---\n");
    {
       CHECK(id++, "only_positive rejects \"-5\"",
-            extended_parse_ulong_val(&d, &u, CEntry::Type::INT, "-5", nullptr, 0, 1, true) == 0);
+            extended_parse_ulong_val(&d, &u, CEntry::Type::INT, "-5", 1, true) == 0);
       CHECK(id++, "only_positive accepts \"5\"",
-            extended_parse_ulong_val(&d, &u, CEntry::Type::INT, "5", nullptr, 0, 1, true) != 0 && d == 5.0);
+            extended_parse_ulong_val(&d, &u, CEntry::Type::INT, "5", 1, true) != 0 && d == 5.0);
    }
 
    printf("\n--- PARSE-NUM: invalid input rejected, not crashing (CS-2348) ---\n");
@@ -138,6 +139,22 @@ int main(int /*argc*/, char * /*argv*/[]) {
       CHECK(id++, "MEM NULL -> rejected, no crash", !parse(CEntry::Type::MEM, nullptr, d, u));
       // unsupported type falls through to the default branch -> rejected
       CHECK(id++, "STR type -> rejected (unsupported)", !parse(CEntry::Type::STR, "anything", d, u));
+   }
+
+   printf("\n--- PARSE-NUM: the reason of a failure in a std::string (CS-3424) ---\n");
+   {
+      std::string err;
+      CHECK(id++, "INT \"abc\" -> \"integer value\"",
+            parse_ulong_val(&d, &u, CEntry::Type::INT, "abc", err) == 0 && err == "integer value");
+      CHECK(id++, "TIME \"x\" -> \"time value\"",
+            parse_ulong_val(&d, &u, CEntry::Type::TIME, "x", err) == 0 && err == "time value");
+      CHECK(id++, "a value that parses clears the reason",
+            parse_ulong_val(&d, &u, CEntry::Type::INT, "7", err) != 0 && err.empty() && d == 7.0);
+      CHECK(id++, "only_positive rejects \"-5\" with a reason",
+            extended_parse_ulong_val(&d, &u, CEntry::Type::INT, "-5", err, 1, true) == 0 && !err.empty());
+      err.clear();
+      CHECK(id++, "infinity disabled rejects \"infinity\" with a reason",
+            extended_parse_ulong_val(&d, &u, CEntry::Type::MEM, "infinity", err, 0, false) == 0 && !err.empty());
    }
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);

@@ -662,7 +662,7 @@ uint32_t sconf_get_load_adjustment_decay_time() {
 
    time = get_load_adjustment_decay_time_str();
 
-   if (!extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, time, nullptr, 0, 0, true)) {
+   if (!extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, time, 0, true)) {
       uval = _DEFAULT_LOAD_ADJUSTMENTS_DECAY_TIME;
    }
 
@@ -827,7 +827,7 @@ uint32_t sconf_get_schedule_interval() {
    const ocs::uti::ScopedMutex guard("Sched_Conf_Lock", &pos.mutex);
 
    time = get_schedule_interval_str();
-   if (!extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, time, nullptr, 0, 0, true) ) {
+   if (!extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, time, 0, true) ) {
          uval = _SCHEDULE_TIME;
    }
 
@@ -870,7 +870,7 @@ uint32_t sconf_get_reprioritize_interval() {
 
    time = reprioritize_interval_str();
 
-   if (!extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME,time, nullptr, 0 , 0, true)) {
+   if (!extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME,time, 0, true)) {
       uval = REPRIORITIZE_INTERVAL_I;
    }
 
@@ -1986,7 +1986,8 @@ void sconf_reset_new_config() {
 bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
 
-   char tmp_buffer[1024], tmp_error[1024];
+   char tmp_buffer[1024];
+   std::string tmp_error; // a std::string since CS-3424
    uint32_t uval;
    const char *s;
    bool ret = true;
@@ -2067,25 +2068,23 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
 
    /* --- SC_schedule_interval */
    s = get_schedule_interval_str();
-   if (!s || !extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, s, tmp_error, sizeof(tmp_error), 0,
-                                       true)) {
+   if (!s || !extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, s, tmp_error, 0, true)) {
       if (!s)
          snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XNOTDEFINED_S, "schedule_interval");
       else
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XISNOTAY_SS , "schedule_interval", tmp_error);
+         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XISNOTAY_SS , "schedule_interval", tmp_error.c_str());
       answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
       ret =  false;
    }
 
    /* --- SC_load_adjustment_decay_time */
    s = get_load_adjustment_decay_time_str();
-   if (!s || !extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, s, tmp_error, sizeof(tmp_error), 0,
-                                       true)) {
+   if (!s || !extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, s, tmp_error, 0, true)) {
       if (!s) {
          snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XNOTDEFINED_S, "load_adjustment_decay_time");
       }
       else {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XISNOTAY_SS, "load_adjustment_decay_time", tmp_error);
+         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XISNOTAY_SS, "load_adjustment_decay_time", tmp_error.c_str());
       }
       answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
       ret = false;
@@ -2144,12 +2143,12 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    /* --- SC_reprioritize_interval */
    s = reprioritize_interval_str();
    if (s == nullptr || !extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, s, tmp_error,
-                                              sizeof(tmp_error), 0, true)) {
+                                              0, true)) {
       if (s == nullptr) {
          snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XNOTDEFINED_S, "reprioritize_interval");
       }
       else {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XISNOTAY_SS , "reprioritize_interval", tmp_error);
+         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XISNOTAY_SS , "reprioritize_interval", tmp_error.c_str());
       }
       answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
       ret = false;
@@ -2216,11 +2215,11 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
       const char *s = get_default_duration_str();
 
       if (s == nullptr || !extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, s, tmp_error,
-                                                 sizeof(tmp_error), 1, true) ) {
+                                                 1, true) ) {
          if (s == nullptr) {
             snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XNOTDEFINED_S, "default_duration");
          } else {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XISNOTAY_SS , "default_duration", tmp_error);
+            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XISNOTAY_SS , "default_duration", tmp_error.c_str());
          }
          answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
          ret =  false;
@@ -2634,7 +2633,7 @@ static bool sconf_eval_set_duration_offset([[maybe_unused]] const ocs::tom::List
    char *s;
 
    if (!(s=strchr((char *)param, '=')) ||
-       !extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, ++s, nullptr, 0, 0, true)) {
+       !extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, ++s, 0, true)) {
       pos.s_duration_offset = DEFAULT_DURATION_OFFSET;
       DRETURN(false);
    }

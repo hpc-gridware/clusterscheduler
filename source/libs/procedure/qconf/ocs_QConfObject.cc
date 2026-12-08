@@ -959,7 +959,7 @@ qconf_json_type_load_values(const ocs::tom::Element<ocs::tom::EH> host,
          case ocs::CEntry::Type::MEM:
          case ocs::CEntry::Type::DOUBLE:
          case ocs::CEntry::Type::BOOL:
-            if (s != nullptr && parse_ulong_val(&dval, nullptr, type, s, nullptr, 0)) {
+            if (s != nullptr && parse_ulong_val(&dval, nullptr, type, s)) {
                ce.set<CE_doubleval>(dval);
             }
             break;

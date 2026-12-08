@@ -1057,7 +1057,7 @@ update_reschedule_unknown_timeout(const ocs::tom::Element<ocs::tom::EH> host) {
       if (conf_entry) {
          const char *value = conf_entry->get<CF_value>();
 
-         if (parse_ulong_val(nullptr, &timeout, ocs::CEntry::Type::TIME, value, nullptr, 0) == 0) {
+         if (parse_ulong_val(nullptr, &timeout, ocs::CEntry::Type::TIME, value) == 0) {
             ERROR(MSG_OBJ_RESCHEDULEUNKN_SS, hostname, value);
             timeout = 0;
          }
@@ -1101,8 +1101,7 @@ reschedule_unknown_timeout(const ocs::tom::Element<ocs::tom::EH> hep) {
    /* cache reschedule_unknown parameter in execd host to prevent host name resolving */
    if (mconf_is_new_config() || not_init) {
       if (auto conf_entry = ocs_get_configuration_entry_by_name(host, "reschedule_unknown"); conf_entry) {
-         if (parse_ulong_val(nullptr, &timeout, ocs::CEntry::Type::TIME, conf_entry->get<CF_value>(), nullptr,
-                             0) == 0) {
+         if (parse_ulong_val(nullptr, &timeout, ocs::CEntry::Type::TIME, conf_entry->get<CF_value>()) == 0) {
             ERROR(MSG_OBJ_RESCHEDULEUNKN_SS, host, conf_entry->get<CF_value>());
             timeout = 0;
          }

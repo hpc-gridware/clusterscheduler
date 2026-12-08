@@ -1109,7 +1109,7 @@ sge_commit_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_jatep,
                   limit = queue.get<QU_h_rt>();
                   if (strcasecmp(limit, INFINITY_STR) != 0) {
                      uint32_t clock_val;
-                     parse_ulong_val(nullptr, &clock_val, ocs::CEntry::Type::TIME, limit, nullptr, 0);
+                     parse_ulong_val(nullptr, &clock_val, ocs::CEntry::Type::TIME, limit);
                      task_wallclock = std::min(task_wallclock, sge_gmt32_to_gmt64(clock_val));
                   } else {
                      task_wallclock = std::min(task_wallclock, std::numeric_limits<uint64_t>::max());
@@ -1118,7 +1118,7 @@ sge_commit_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_jatep,
                   limit = queue.get<QU_s_rt>();
                   if (strcasecmp(limit, INFINITY_STR) != 0) {
                      uint32_t clock_val;
-                     parse_ulong_val(nullptr, &clock_val, ocs::CEntry::Type::TIME, limit, nullptr, 0);
+                     parse_ulong_val(nullptr, &clock_val, ocs::CEntry::Type::TIME, limit);
                      task_wallclock = std::min(task_wallclock, sge_gmt32_to_gmt64(clock_val));
                   } else {
                      task_wallclock = std::min(task_wallclock, std::numeric_limits<uint64_t>::max());

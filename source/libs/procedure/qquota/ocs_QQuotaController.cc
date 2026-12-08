@@ -408,7 +408,7 @@ void ocs::QQuotaController::process_request(QQuotaParameter &parameter, QQuotaMo
                                  double dval = 0.0;
                                  if (const char *value_str = limit.get<RQRL_value>();
                                      value_str != nullptr &&
-                                     parse_ulong_val(&dval, nullptr, centry_type, value_str, nullptr, 0)) {
+                                     parse_ulong_val(&dval, nullptr, centry_type, value_str)) {
                                     limit_value = static_cast<uint64_t>(dval);
                                  }
                                  qquota_print_out_rule(out_, rqs, rule, limit_name,

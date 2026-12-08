@@ -528,7 +528,7 @@ count_queue_limits(const ocs::tom::ConstElement<ocs::tom::QU> queue, const ocs::
    double lim{};
    bool found_limit = false;
    // CS-3175: a limit that is missing or cannot be parsed is treated as infinity
-   if (parse_ulong_val(&lim, nullptr, type, queue.get<F>(), nullptr, 0) != 0 && lim != DBL_MAX) {
+   if (parse_ulong_val(&lim, nullptr, type, queue.get<F>()) != 0 && lim != DBL_MAX) {
       if (increase) {
          check_queue_limits++;
       } else {

@@ -939,15 +939,12 @@ calculate_reserved_memory(const ocs::tom::ConstElement<ocs::tom::QU> queue, cons
    if (queue) {
       double h_mem_lim = DBL_MAX;
       double s_mem_lim = DBL_MAX;
-      char err_str[128];
 
       // CS-3175: a limit that is missing or cannot be parsed is treated as infinity
-      if (parse_ulong_val(&h_mem_lim, nullptr, ocs::CEntry::Type::MEM, queue.get<const char *>(h_nm),
-                          err_str, sizeof(err_str) - 1) == 0) {
+      if (parse_ulong_val(&h_mem_lim, nullptr, ocs::CEntry::Type::MEM, queue.get<const char *>(h_nm)) == 0) {
          h_mem_lim = DBL_MAX;
       }
-      if (parse_ulong_val(&s_mem_lim, nullptr, ocs::CEntry::Type::MEM, queue.get<const char *>(s_nm),
-                          err_str, sizeof(err_str) - 1) == 0) {
+      if (parse_ulong_val(&s_mem_lim, nullptr, ocs::CEntry::Type::MEM, queue.get<const char *>(s_nm)) == 0) {
          s_mem_lim = DBL_MAX;
       }
 

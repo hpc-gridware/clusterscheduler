@@ -37,6 +37,8 @@
  * @brief Parsing of numbers, memory sizes and time values from configuration
  */
 
+#include <string>
+
 #include <sys/resource.h>
 
 #include "tom/ocs_Types.h"
@@ -48,11 +50,12 @@ typedef rlim_t sge_rlim_t;
 
 sge_rlim_t mul_infinity(sge_rlim_t rlim, sge_rlim_t muli);
 
-int parse_ulong_val(double *dvalp, uint32_t *uvalp, ocs::CEntry::Type type, const char *s, char *err_str, int err_len);
+int parse_ulong_val(double *dvalp, uint32_t *uvalp, ocs::CEntry::Type type, const char *s, std::string &err_str);
+int parse_ulong_val(double *dvalp, uint32_t *uvalp, ocs::CEntry::Type type, const char *s);
 
-
-int extended_parse_ulong_val(double *dvalp, uint32_t *uvalp, ocs::CEntry::Type type,
-                             const char *s, char *err_str, int err_len,
+int extended_parse_ulong_val(double *dvalp, uint32_t *uvalp, ocs::CEntry::Type type, const char *s,
+                             std::string &err_str, int enable_infinity, bool only_positive);
+int extended_parse_ulong_val(double *dvalp, uint32_t *uvalp, ocs::CEntry::Type type, const char *s,
                              int enable_infinity, bool only_positive);
 
 // Declared here but implemented in daemons/qmaster/sge_ckpt_qmaster.cc, and
