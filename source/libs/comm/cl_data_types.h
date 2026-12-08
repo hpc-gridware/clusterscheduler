@@ -437,10 +437,10 @@ typedef struct cl_com_handle {
    cl_thread_settings_t *write_thread;      ///< Writes to connections
    /** @} */
 
-   pthread_mutex_t *messages_ready_mutex;   ///< Guards #messages_ready_for_read
+   pthread_mutex_t messages_ready_mutex;    ///< Guards #messages_ready_for_read
    unsigned long messages_ready_for_read;   ///< How many received messages are waiting, so the application need not walk the lists to find out
 
-   pthread_mutex_t *connection_list_mutex;  ///< Guards #connection_list
+   pthread_mutex_t connection_list_mutex;   ///< Guards #connection_list
    cl_raw_list_t *connection_list;          ///< Every connection of this handle
    ocs::comm::StringList *allowed_host_list; ///< Host names allowed to connect; empty means no restriction
    ocs::comm::FdList *file_descriptor_list; ///< Application descriptors registered with #cl_com_fd_data_t

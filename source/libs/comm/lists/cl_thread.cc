@@ -86,7 +86,6 @@ static void ocs_cl_thread_unlock_condition_mutex(void *mutex) {
  */
 int cl_thread_create_thread_condition(cl_thread_condition_t **condition) {
    cl_thread_condition_t *new_condition = nullptr;
-   int ret_val;
    if (condition == nullptr) {
       /* no condition pointer pointer */
       return CL_RETVAL_PARAMS;
@@ -101,36 +100,17 @@ int cl_thread_create_thread_condition(cl_thread_condition_t **condition) {
       return CL_RETVAL_MALLOC;
    }
 
-   new_condition->thread_mutex_lock = (pthread_mutex_t *) sge_malloc(sizeof(pthread_mutex_t));
-   if (new_condition->thread_mutex_lock == nullptr) {
-      free(new_condition);
-      return CL_RETVAL_MALLOC;
-   }
-
    new_condition->trigger_count = 0;
    new_condition->broadcast_count = 0;
 
-   new_condition->thread_cond_var = (pthread_cond_t *) sge_malloc(sizeof(pthread_cond_t));
-   if (new_condition->thread_cond_var == nullptr) {
-      free(new_condition->thread_mutex_lock);
-      free(new_condition);
-      return CL_RETVAL_MALLOC;
-   }
-
-   if (pthread_mutex_init(new_condition->thread_mutex_lock, nullptr) != 0) {
-      free(new_condition->thread_mutex_lock);
-      free(new_condition->thread_cond_var);
+   // mutex and condition variable are members of the condition (CS-976)
+   if (pthread_mutex_init(&new_condition->thread_mutex_lock, nullptr) != 0) {
       free(new_condition);
       return CL_RETVAL_MUTEX_ERROR;
    }
 
-   if (ocs::uti::condition_initialize(new_condition->thread_cond_var) != 0) {
-      ret_val = pthread_mutex_destroy(new_condition->thread_mutex_lock);
-      if (ret_val == EBUSY) {
-         return CL_RETVAL_MUTEX_CLEANUP_ERROR;
-      }
-      free(new_condition->thread_mutex_lock);
-      free(new_condition->thread_cond_var);
+   if (ocs::uti::condition_initialize(&new_condition->thread_cond_var) != 0) {
+      pthread_mutex_destroy(&new_condition->thread_mutex_lock);
       free(new_condition);
       return CL_RETVAL_CONDITION_ERROR;
    }
@@ -152,26 +132,14 @@ int cl_thread_delete_thread_condition(cl_thread_condition_t **condition) {
       return CL_RETVAL_PARAMS;
    }
 
-   if ((*condition)->thread_mutex_lock != nullptr) {
-      ret_val = pthread_mutex_destroy((*condition)->thread_mutex_lock);
-      if (ret_val == EBUSY) {
-         return CL_RETVAL_MUTEX_CLEANUP_ERROR;
-      }
+   ret_val = pthread_mutex_destroy(&(*condition)->thread_mutex_lock);
+   if (ret_val == EBUSY) {
+      return CL_RETVAL_MUTEX_CLEANUP_ERROR;
    }
 
-   if ((*condition)->thread_cond_var != nullptr) {
-      ret_val = pthread_cond_destroy((*condition)->thread_cond_var);
-      if (ret_val == EBUSY) {
-         return CL_RETVAL_CONDITION_CLEANUP_ERROR;
-      }
-   }
-
-   if ((*condition)->thread_mutex_lock != nullptr) {
-      free((*condition)->thread_mutex_lock);
-   }
-
-   if ((*condition)->thread_cond_var != nullptr) {
-      free((*condition)->thread_cond_var);
+   ret_val = pthread_cond_destroy(&(*condition)->thread_cond_var);
+   if (ret_val == EBUSY) {
+      return CL_RETVAL_CONDITION_CLEANUP_ERROR;
    }
 
    free(*condition);
@@ -210,13 +178,13 @@ int cl_thread_wait_for_thread_condition(cl_thread_condition_t *condition, long s
 
    /* lock condition mutex: raw, the cond wait below needs it, a lock failure is a return code, and on a
     * cancellation in the wait the cleanup handler releases it, which a guard would do a second time */
-   if (pthread_mutex_lock(condition->thread_mutex_lock) != 0) { // OCS_RAW_LOCK: cond wait with cancel cleanup
+   if (pthread_mutex_lock(&condition->thread_mutex_lock) != 0) { // OCS_RAW_LOCK: cond wait with cancel cleanup
       return CL_RETVAL_MUTEX_LOCK_ERROR;
    }
    // push and pop open and close one block: no return in between, and the guard below ends at the pop;
    // the pop argument is declared before the push, on FreeBSD the pop macro closes the block before reading it
    constexpr int execute_cleanup = 0;
-   pthread_cleanup_push(ocs_cl_thread_unlock_condition_mutex, condition->thread_mutex_lock);
+   pthread_cleanup_push(ocs_cl_thread_unlock_condition_mutex, &condition->thread_mutex_lock);
 
    // the counters are guarded by the condition mutex, which the wait releases and takes again
 #if CL_DO_THREAD_DEBUG
@@ -234,13 +202,13 @@ int cl_thread_wait_for_thread_condition(cl_thread_condition_t *condition, long s
           condition->broadcast_count == broadcasts_at_start) {
       int retcode = 0;
       if (!timed) {
-         retcode = pthread_cond_wait(condition->thread_cond_var, condition->thread_mutex_lock);
+         retcode = pthread_cond_wait(&condition->thread_cond_var, &condition->thread_mutex_lock);
       } else {
          const auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(
                  deadline - std::chrono::steady_clock::now()).count();
          retcode = remaining <= 0 ? ETIMEDOUT
-                                  : ocs::uti::condition_timedwait(condition->thread_cond_var,
-                                                                  condition->thread_mutex_lock,
+                                  : ocs::uti::condition_timedwait(&condition->thread_cond_var,
+                                                                  &condition->thread_mutex_lock,
                                                                   remaining / 1000000, remaining % 1000000);
       }
       if (retcode == ETIMEDOUT) {
@@ -259,7 +227,7 @@ int cl_thread_wait_for_thread_condition(cl_thread_condition_t *condition, long s
    pthread_cleanup_pop(execute_cleanup);
 
    /* unlock condition mutex */
-   if (pthread_mutex_unlock(condition->thread_mutex_lock) != 0) {
+   if (pthread_mutex_unlock(&condition->thread_mutex_lock) != 0) {
       if (ret_val == CL_RETVAL_OK) {
          ret_val = CL_RETVAL_MUTEX_UNLOCK_ERROR;
       }
@@ -281,12 +249,12 @@ int cl_thread_clear_triggered_conditions(cl_thread_condition_t *condition) {
       return CL_RETVAL_PARAMS;
    }
    /* clear trigger count; raw, lock and unlock failures are return codes */
-   if (pthread_mutex_lock(condition->thread_mutex_lock) == 0) { // OCS_RAW_LOCK: failures are return codes
+   if (pthread_mutex_lock(&condition->thread_mutex_lock) == 0) { // OCS_RAW_LOCK: failures are return codes
       condition->trigger_count = 0;
 #if CL_DO_THREAD_DEBUG
       CL_LOG(CL_LOG_DEBUG,"cleared trigger count");
 #endif
-      if (pthread_mutex_unlock(condition->thread_mutex_lock) != 0) {
+      if (pthread_mutex_unlock(&condition->thread_mutex_lock) != 0) {
          CL_LOG(CL_LOG_ERROR, "could not unlock thread_mutex_lock");
          return CL_RETVAL_MUTEX_UNLOCK_ERROR;
       }
@@ -310,7 +278,7 @@ int cl_thread_trigger_thread_condition(cl_thread_condition_t *condition, int do_
    }
 
    /* first lock condition mutex: raw, lock and unlock failures are return codes */
-   if (pthread_mutex_lock(condition->thread_mutex_lock) != 0) { // OCS_RAW_LOCK: failures are return codes
+   if (pthread_mutex_lock(&condition->thread_mutex_lock) != 0) { // OCS_RAW_LOCK: failures are return codes
       return CL_RETVAL_MUTEX_LOCK_ERROR;
    }
 
@@ -322,18 +290,18 @@ int cl_thread_trigger_thread_condition(cl_thread_condition_t *condition, int do_
 
    if (do_broadcast != 0) {
       /* signal condition with broadcast */
-      if (pthread_cond_broadcast(condition->thread_cond_var) != 0) {
+      if (pthread_cond_broadcast(&condition->thread_cond_var) != 0) {
          ret_val = CL_RETVAL_CONDITION_SIGNAL_ERROR;
       }
    } else {
       /* signal condition with signal */
-      if (pthread_cond_signal(condition->thread_cond_var) != 0) {
+      if (pthread_cond_signal(&condition->thread_cond_var) != 0) {
          ret_val = CL_RETVAL_CONDITION_SIGNAL_ERROR;
       }
    }
 
    /* unlock condition mutex */
-   if (pthread_mutex_unlock(condition->thread_mutex_lock) != 0) {
+   if (pthread_mutex_unlock(&condition->thread_mutex_lock) != 0) {
       if (ret_val == CL_RETVAL_OK) {
          ret_val = CL_RETVAL_MUTEX_UNLOCK_ERROR;
       }

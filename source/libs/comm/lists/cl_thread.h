@@ -150,8 +150,8 @@ struct cl_thread_settings_type {
  * are pending rather than sleeping through them.
  */
 struct cl_thread_condition_type {
-   pthread_mutex_t *thread_mutex_lock;   ///< Guards the condition variable and both counters
-   pthread_cond_t *thread_cond_var;      ///< What a waiting thread sleeps on
+   pthread_mutex_t thread_mutex_lock;    ///< Guards the condition variable and both counters
+   pthread_cond_t thread_cond_var;       ///< What a waiting thread sleeps on
 
    // both counters are guarded by thread_mutex_lock since CS-3262 step 8i; before, the trigger count had a mutex
    // of its own and a clear could slip in between the check of a waiter and its wait

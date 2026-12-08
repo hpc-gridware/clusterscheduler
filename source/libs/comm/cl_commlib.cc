@@ -1397,8 +1397,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    }
 
    new_handle->messages_ready_for_read = 0;
-   new_handle->messages_ready_mutex = nullptr;
-   new_handle->connection_list_mutex = nullptr;
    new_handle->connection_list = nullptr;
    new_handle->received_message_queue = nullptr;
    new_handle->send_message_queue = nullptr;
@@ -1498,16 +1496,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    gettimeofday(&(new_handle->last_statistic_update_time), nullptr);
    gettimeofday(&(new_handle->last_trigger_work_time), nullptr);
 
-   new_handle->messages_ready_mutex = (pthread_mutex_t *) sge_malloc(sizeof(pthread_mutex_t));
-   new_handle->connection_list_mutex = (pthread_mutex_t *) sge_malloc(sizeof(pthread_mutex_t));
-
-
-   if (pthread_mutex_init(new_handle->messages_ready_mutex, nullptr) != 0) {
-      int mutex_ret_val = pthread_mutex_destroy(new_handle->messages_ready_mutex);
-      if (mutex_ret_val != EBUSY) {
-         sge_free(&(new_handle->messages_ready_mutex));
-      }
-      sge_free(&(new_handle->connection_list_mutex));
+   // members of the handle (CS-976); a mutex whose initialisation failed is not destroyed
+   if (pthread_mutex_init(&new_handle->messages_ready_mutex, nullptr) != 0) {
       cl_com_free_handle_statistic(&(new_handle->statistic));
       cl_com_free_ssl_contexts(new_handle);
       cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
@@ -1521,16 +1511,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       return nullptr;
    }
 
-   if (pthread_mutex_init(new_handle->connection_list_mutex, nullptr) != 0) {
-      int mutex_ret_val;
-      mutex_ret_val = pthread_mutex_destroy(new_handle->connection_list_mutex);
-      if (mutex_ret_val != EBUSY) {
-         sge_free(&(new_handle->connection_list_mutex));
-      }
-      mutex_ret_val = pthread_mutex_destroy(new_handle->messages_ready_mutex);
-      if (mutex_ret_val != EBUSY) {
-         sge_free(&(new_handle->messages_ready_mutex));
-      }
+   if (pthread_mutex_init(&new_handle->connection_list_mutex, nullptr) != 0) {
+      pthread_mutex_destroy(&new_handle->messages_ready_mutex);
       cl_com_free_handle_statistic(&(new_handle->statistic));
       cl_com_free_ssl_contexts(new_handle);
       cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
@@ -1546,15 +1528,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
    new_handle->local = cl_com_create_endpoint(local_hostname, component_name, component_id, &local_addr);
    if (new_handle->local == nullptr) {
-      int mutex_ret_val;
-      mutex_ret_val = pthread_mutex_destroy(new_handle->connection_list_mutex);
-      if (mutex_ret_val != EBUSY) {
-         sge_free(&(new_handle->connection_list_mutex));
-      }
-      mutex_ret_val = pthread_mutex_destroy(new_handle->messages_ready_mutex);
-      if (mutex_ret_val != EBUSY) {
-         sge_free(&(new_handle->messages_ready_mutex));
-      }
+      pthread_mutex_destroy(&new_handle->connection_list_mutex);
+      pthread_mutex_destroy(&new_handle->messages_ready_mutex);
       cl_com_free_handle_statistic(&(new_handle->statistic));
       cl_com_free_ssl_contexts(new_handle);
       cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
@@ -1573,21 +1548,14 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
    if ((return_value = cl_connection_list_setup(&(new_handle->connection_list), "connection list", 1, true)) !=
        CL_RETVAL_OK) {
-      int mutex_ret_val;
       delete new_handle->send_message_queue;
       new_handle->send_message_queue = nullptr;
       delete new_handle->received_message_queue;
       new_handle->received_message_queue = nullptr;
       cl_connection_list_cleanup(&(new_handle->connection_list));
       cl_com_free_endpoint(&(new_handle->local));
-      mutex_ret_val = pthread_mutex_destroy(new_handle->connection_list_mutex);
-      if (mutex_ret_val != EBUSY) {
-         sge_free(&(new_handle->connection_list_mutex));
-      }
-      mutex_ret_val = pthread_mutex_destroy(new_handle->messages_ready_mutex);
-      if (mutex_ret_val != EBUSY) {
-         sge_free(&(new_handle->messages_ready_mutex));
-      }
+      pthread_mutex_destroy(&new_handle->connection_list_mutex);
+      pthread_mutex_destroy(&new_handle->messages_ready_mutex);
       cl_com_free_handle_statistic(&(new_handle->statistic));
       cl_com_free_ssl_contexts(new_handle);
       cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
@@ -1614,7 +1582,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       return_value = cl_com_setup_connection(new_handle, &new_con);
 
       if (return_value != CL_RETVAL_OK) {
-         int mutex_ret_val;
          cl_com_close_connection(&new_con);
          delete new_handle->allowed_host_list;
          new_handle->allowed_host_list = nullptr;
@@ -1624,14 +1591,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          new_handle->received_message_queue = nullptr;
          cl_connection_list_cleanup(&(new_handle->connection_list));
          cl_com_free_endpoint(&(new_handle->local));
-         mutex_ret_val = pthread_mutex_destroy(new_handle->connection_list_mutex);
-         if (mutex_ret_val != EBUSY) {
-            sge_free(&(new_handle->connection_list_mutex));
-         }
-         mutex_ret_val = pthread_mutex_destroy(new_handle->messages_ready_mutex);
-         if (mutex_ret_val != EBUSY) {
-            sge_free(&(new_handle->messages_ready_mutex));
-         }
+         pthread_mutex_destroy(&new_handle->connection_list_mutex);
+         pthread_mutex_destroy(&new_handle->messages_ready_mutex);
          cl_com_free_handle_statistic(&(new_handle->statistic));
          cl_com_free_ssl_contexts(new_handle);
          cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
@@ -1651,7 +1612,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
       return_value = cl_com_connection_request_handler_setup(new_con, new_handle->local);
       if (return_value != CL_RETVAL_OK) {
-         int mutex_ret_val;
          cl_com_connection_request_handler_cleanup(new_con);
          cl_com_close_connection(&new_con);
          delete new_handle->allowed_host_list;
@@ -1662,14 +1622,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          new_handle->received_message_queue = nullptr;
          cl_connection_list_cleanup(&(new_handle->connection_list));
          cl_com_free_endpoint(&(new_handle->local));
-         mutex_ret_val = pthread_mutex_destroy(new_handle->connection_list_mutex);
-         if (mutex_ret_val != EBUSY) {
-            sge_free(&(new_handle->connection_list_mutex));
-         }
-         mutex_ret_val = pthread_mutex_destroy(new_handle->messages_ready_mutex);
-         if (mutex_ret_val != EBUSY) {
-            sge_free(&(new_handle->messages_ready_mutex));
-         }
+         pthread_mutex_destroy(&new_handle->connection_list_mutex);
+         pthread_mutex_destroy(&new_handle->messages_ready_mutex);
          cl_com_free_handle_statistic(&(new_handle->statistic));
 
          cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
@@ -1821,7 +1775,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
     * thread start up errors !
     */
    if (thread_start_error != 0) {
-      int mutex_ret_val;
       if (new_handle->service_handler != nullptr) {
          cl_com_connection_request_handler_cleanup(new_handle->service_handler);
          cl_com_close_connection(&(new_handle->service_handler));
@@ -1836,14 +1789,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       delete new_handle->file_descriptor_list;
       new_handle->file_descriptor_list = nullptr;
       cl_com_free_endpoint(&(new_handle->local));
-      mutex_ret_val = pthread_mutex_destroy(new_handle->connection_list_mutex);
-      if (mutex_ret_val != EBUSY) {
-         sge_free(&(new_handle->connection_list_mutex));
-      }
-      mutex_ret_val = pthread_mutex_destroy(new_handle->messages_ready_mutex);
-      if (mutex_ret_val != EBUSY) {
-         sge_free(&(new_handle->messages_ready_mutex));
-      }
+      pthread_mutex_destroy(&new_handle->connection_list_mutex);
+      pthread_mutex_destroy(&new_handle->messages_ready_mutex);
       cl_com_free_handle_statistic(&(new_handle->statistic));
       cl_com_free_ssl_contexts(new_handle);
       cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
@@ -2111,7 +2058,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
          /* still waiting for messages */
          switch (cl_com_create_threads) {
             case CL_NO_THREAD: {
-               ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
+               ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", &handle->messages_ready_mutex);
                if (handle->messages_ready_for_read != 0) {
                   messages_ready_lock.unlock();
                   /* return for messages */
@@ -2149,7 +2096,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
                   cl_thread_trigger_event(handle->write_thread);
                }
 
-               ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
+               ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", &handle->messages_ready_mutex);
                if (handle->messages_ready_for_read != 0) {
                   messages_ready_lock.unlock();
 
@@ -2336,16 +2283,8 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       delete handle->allowed_host_list;
       handle->allowed_host_list = nullptr;
 
-      if (handle->messages_ready_mutex != nullptr) {
-         if (pthread_mutex_destroy(handle->messages_ready_mutex) != EBUSY) {
-            sge_free(&(handle->messages_ready_mutex));
-         }
-      }
-      if (handle->connection_list_mutex != nullptr) {
-         if (pthread_mutex_destroy(handle->connection_list_mutex) != EBUSY) {
-            sge_free(&(handle->connection_list_mutex));
-         }
-      }
+      pthread_mutex_destroy(&handle->messages_ready_mutex);
+      pthread_mutex_destroy(&handle->connection_list_mutex);
       cl_com_free_handle_statistic(&(handle->statistic));
 
       cl_com_free_debug_client_setup(&(handle->debug_client_setup));
@@ -3195,7 +3134,7 @@ int cl_commlib_trigger(cl_com_handle_t *handle, int synchron) {
          case CL_RW_THREAD: {
             int ret_val = CL_RETVAL_OK;
             /* application has nothing to do, wait for next message */
-            ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
+            ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", &handle->messages_ready_mutex);
             if (handle->messages_ready_for_read == 0 && synchron == 1) {
                CL_LOG(CL_LOG_INFO, "NO MESSAGES to READ, WAITING ...");
                messages_ready_lock.unlock();
@@ -3749,7 +3688,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
             if (connection->handler != nullptr) {
                cl_com_handle_t *handle = connection->handler;
                /* increase counter for ready messages */
-               ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
+               ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", &handle->messages_ready_mutex);
                {
                   const ocs::comm::ReceivedMessageQueue::Lock received_queue_lock =
                      handle->received_message_queue->lock();
@@ -3773,7 +3712,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
 
       const bool has_handler = connection->handler != nullptr;
       ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex",
-                                                has_handler ? connection->handler->messages_ready_mutex : nullptr,
+                                                has_handler ? &connection->handler->messages_ready_mutex : nullptr,
                                                 has_handler);
       ocs::comm::ReceivedMessageQueue::Lock received_queue_lock =
          has_handler ? connection->handler->received_message_queue->lock() : ocs::comm::ReceivedMessageQueue::Lock{};
@@ -5659,7 +5598,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
        * message lists for application
        */
       // lock order: messages ready mutex, received message queue, received message list (see @ref commlib_lock_order)
-      ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
+      ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", &handle->messages_ready_mutex);
       if (handle->messages_ready_for_read != 0) {
          /* when accessing a connection from the received_message_queue it is
           * important to hold the messages_ready_mutex lock, because
@@ -6391,7 +6330,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
 
    /* lock handle mutex, because we don't want to allow more threads to create a new
       connection for the same receiver endpoint */
-   ocs::uti::ScopedMutex connection_list_mutex_lock("connection_list_mutex", handle->connection_list_mutex);
+   ocs::uti::ScopedMutex connection_list_mutex_lock("connection_list_mutex", &handle->connection_list_mutex);
 
    /* lock handle connection list */
    cl::RawListLock connection_list_lock(handle->connection_list);
@@ -6759,7 +6698,7 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
 
             // lock order (see @ref commlib_lock_order): the messages ready mutex and the received message queue
             // before the received message list, as in cl_commlib_receive_message() (CS-3425)
-            ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
+            ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", &handle->messages_ready_mutex);
             const ocs::comm::ReceivedMessageQueue::Lock received_queue_lock = handle->received_message_queue->lock();
             // a list that cannot be locked is looked at again in the next round
             cl::RawListLock received_list_lock(connection->received_message_list);
@@ -7588,7 +7527,7 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
       return CL_RETVAL_MALLOC;
    }
 
-   ocs::uti::ScopedMutex connection_list_mutex_lock("connection_list_mutex", handle->connection_list_mutex);
+   ocs::uti::ScopedMutex connection_list_mutex_lock("connection_list_mutex", &handle->connection_list_mutex);
    cl::RawListLock connection_list_lock(handle->connection_list);
    if (!connection_list_lock.ok()) {
       sge_free(&unique_hostname);
@@ -8536,7 +8475,7 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
       CL_LOG(CL_LOG_INFO, "checking application message queue for out-timed messages ...");
 
       // lock order: messages ready mutex, received message queue, received message list (see @ref commlib_lock_order)
-      ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
+      ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", &handle->messages_ready_mutex);
       if (handle->messages_ready_for_read != 0) {
          struct timeval now;
          long timeout_time = 0;

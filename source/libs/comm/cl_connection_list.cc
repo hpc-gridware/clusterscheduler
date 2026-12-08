@@ -518,7 +518,7 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
 
       {
          // lock order: messages ready mutex, received message queue, received message list (@ref commlib_lock_order)
-         ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
+         ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", &handle->messages_ready_mutex);
          ocs::comm::ReceivedMessageQueue::Lock received_queue_lock = handle->received_message_queue->lock();
          while ((elem = cl_connection_list_get_first_elem(delete_connections)) != nullptr) {
             /* get connection from elem */

@@ -176,7 +176,7 @@ extern int main(int argc, char **argv) {
          int test_client_connected = 0;
          cl_connection_list_elem_t *elem = nullptr;
          {
-            ocs::uti::ScopedMutex mutex_guard("connection_list_mutex", handle->connection_list_mutex);
+            ocs::uti::ScopedMutex mutex_guard("connection_list_mutex", &handle->connection_list_mutex);
             cl::RawListLock lock(handle->connection_list);
             if (!lock.ok()) {
                printf("could not lock connection list: %s\n", cl_get_error_text(lock.error()));

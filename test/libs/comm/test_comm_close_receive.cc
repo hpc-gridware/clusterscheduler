@@ -87,9 +87,9 @@ namespace {
     */
    unsigned long
    ocs_test_messages_ready() {
-      pthread_mutex_lock(server->messages_ready_mutex);
+      pthread_mutex_lock(&server->messages_ready_mutex);
       const unsigned long ready = server->messages_ready_for_read;
-      pthread_mutex_unlock(server->messages_ready_mutex);
+      pthread_mutex_unlock(&server->messages_ready_mutex);
       return ready;
    }
 

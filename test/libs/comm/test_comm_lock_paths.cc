@@ -244,9 +244,9 @@ namespace {
 
       int trylock = -1;
       if (ok) {
-         trylock = pthread_mutex_trylock(wait.condition->thread_mutex_lock);
+         trylock = pthread_mutex_trylock(&wait.condition->thread_mutex_lock);
          if (trylock == 0) {
-            pthread_mutex_unlock(wait.condition->thread_mutex_lock);
+            pthread_mutex_unlock(&wait.condition->thread_mutex_lock);
          }
       }
       snprintf(text, sizeof(text), "CANCEL: the mutex of the condition is free after the %s", label);

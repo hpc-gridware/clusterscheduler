@@ -330,9 +330,9 @@ namespace {
     */
    void
    fake_wakeup(cl_thread_condition_t *condition) {
-      pthread_mutex_lock(condition->thread_mutex_lock);
-      pthread_cond_broadcast(condition->thread_cond_var);
-      pthread_mutex_unlock(condition->thread_mutex_lock);
+      pthread_mutex_lock(&condition->thread_mutex_lock);
+      pthread_cond_broadcast(&condition->thread_cond_var);
+      pthread_mutex_unlock(&condition->thread_mutex_lock);
    }
 
    /** @brief The result of a wait in another thread, and how long it took */
@@ -440,7 +440,7 @@ namespace {
       cl_thread_trigger_thread_condition(condition, 0);
 
       std::atomic<bool> cleared{false};
-      pthread_mutex_lock(condition->thread_mutex_lock);
+      pthread_mutex_lock(&condition->thread_mutex_lock);
       std::thread clearer([condition, &cleared] {
          cl_thread_clear_triggered_conditions(condition);
          cleared = true;
@@ -448,7 +448,7 @@ namespace {
       std::this_thread::sleep_for(std::chrono::milliseconds(200));
       const bool cleared_while_held = cleared;
       const unsigned long count_while_held = condition->trigger_count;
-      pthread_mutex_unlock(condition->thread_mutex_lock);
+      pthread_mutex_unlock(&condition->thread_mutex_lock);
       clearer.join();
       CHECK(71, "clearing waits for the condition mutex", !cleared_while_held && count_while_held == 1);
       CHECK(72, "and then drops the pending trigger", cleared && condition->trigger_count == 0);
