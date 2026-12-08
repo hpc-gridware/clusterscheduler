@@ -41,6 +41,10 @@
 
 #if defined(LINUX)
 #include <pty.h>
+#else
+// struct winsize, which recv_message_t holds, on the other platforms
+#include <sys/ioctl.h>
+#include <termios.h>
 #endif
 
 #include <cstddef>
