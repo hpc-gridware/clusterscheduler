@@ -46,6 +46,7 @@
 #include <vector>
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge.h"
 #include "uti/sge_arch.h"
 #include "uti/sge_bootstrap_env.h"
@@ -114,6 +115,7 @@ static int has_to_use_gnu_load_sensor = 0;
  * Returns the pid which is stored in an element of
  * the type LS. If the corresponding loadsensor was
  * not started until now then -1 will be returned.
+ * The pid is parsed strictly (CS-3423); a text that is not one number counts as not started.
  *
  * @param this_ls the load sensor
  *
@@ -125,8 +127,8 @@ static pid_t sge_ls_get_pid(const ocs::tom::ConstElement<ocs::tom::LS> this_ls) 
    const char *pid_string;
 
    pid_string = this_ls.get<LS_pid>();
-   if (pid_string) {
-      sscanf(pid_string, pid_t_fmt, &pid);
+   if (pid_string != nullptr && !ocs::uti::parse_number(pid_string, pid)) {
+      pid = -1;
    }
    DRETURN(pid);
 }

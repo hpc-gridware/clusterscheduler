@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "uti/ocs_parse_number.h"
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/sge_answer.h"
@@ -97,6 +98,10 @@ namespace {
    }
 
    /** @brief Read one "path=shares" argument
+    *
+    * The shares are parsed strictly since CS-3423: "a=10x" or a value out of range is no "path=shares" argument
+    * (`%d` took the 10). qconf_action_stnode_failed() decides the same way.
+    *
     * @param arg the argument
     * @param path receives the path
     * @param shares receives the shares
@@ -109,7 +114,7 @@ namespace {
          return false;
       }
       path.assign(arg, eq - arg);
-      return sscanf(eq + 1, "%d", &shares) == 1;
+      return ocs::uti::parse_number(eq + 1, shares);
    }
 
    /** @brief Set the shares of the named nodes, adding missing ones for "-astnode"

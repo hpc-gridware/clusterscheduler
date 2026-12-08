@@ -29,6 +29,7 @@
 
 #include "uti/sge_log.h"
 #include "uti/ocs_Pattern.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_string.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_hgroup.h"
@@ -156,7 +157,7 @@ qconf_action_members_missing(const qconf_op &op, ocs::tom::ListPtr<ocs::tom::AN>
 /** @brief After a failed "-astnode"/"-mstnode": whether the usage follows the messages
  *
  * As before - when nothing was changed and a node argument is not of the form
- * "path=shares".
+ * "path=shares". The shares are parsed strictly, as parse_node_shares() of qmaster does (CS-3423).
  *
  * @param op the operation
  * @return true when the usage is to be printed
@@ -171,7 +172,7 @@ qconf_action_stnode_failed(const qconf_op &op) {
       const char *text = arg.get<ST_name>();
       const char *eq = (text != nullptr) ? strchr(text, '=') : nullptr;
       int shares;
-      if (eq == nullptr || eq == text || sscanf(eq + 1, "%d", &shares) != 1) {
+      if (eq == nullptr || eq == text || !ocs::uti::parse_number(eq + 1, shares)) {
          usage = true;
          break;
       }
