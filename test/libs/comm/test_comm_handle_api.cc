@@ -1,0 +1,393 @@
+/*___INFO__MARK_BEGIN_NEW__*/
+/***************************************************************************
+ *
+ *  Copyright 2026 HPC-Gridware GmbH
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ *
+ ***************************************************************************/
+/*___INFO__MARK_END_NEW__*/
+
+/** @file
+ * @brief Module test of the handle API around the endpoint and the external fd lists (CS-3262)
+ *
+ * Covers the commlib functions on top of ocs::comm::EndpointList and ocs::comm::FdList (steps 8g and 8h of the
+ * commlib redesign) through a server and a client handle in one process, without threads (CL_NO_THREAD):
+ *   - SEARCH-01 cl_commlib_search_endpoint() over the connections of a handle;
+ *   - SEARCH-02 cl_commlib_search_endpoint() over the known endpoints: name matching, order, duplicates;
+ *   - EXTFD-01 cl_com_external_fd_register(), _set_write_ready() and _unregister() and their codes;
+ *   - EXTFD-02 a registered descriptor that becomes readable gets its callback from cl_commlib_trigger().
+ */
+
+#include <cstdio>
+#include <csignal>
+#include <cstring>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <sys/time.h>
+#include <unistd.h>
+
+#include "comm/cl_commlib.h"
+#include "comm/cl_communication.h"
+#include "comm/lists/cl_log_list.h"
+#include "comm/lists/cl_raw_list_lock.h"
+#include "uti/ocs_ByteBuffer.h"
+
+#include "ocs_module_test.h"
+
+namespace {
+   constexpr unsigned long SERVER_ID = 1;   ///< component id of the server handle
+   constexpr unsigned long CLIENT_ID = 2;   ///< component id of the client handle, not the server's
+   constexpr unsigned long KNOWN_ID = 7;    ///< component id of the known endpoint that has no connection
+   constexpr unsigned long TEST_TAG = 4712; ///< tag of the test message
+   constexpr int RECEIVE_SECONDS = 20;      ///< how long a message or a callback may take
+
+   cl_com_handle_t *server = nullptr; ///< the receiving handle, listening on a free port
+   cl_com_handle_t *client = nullptr; ///< the sending handle
+
+   int callback_calls = 0;      ///< how often fd_callback() was called
+   int callback_fd = -1;        ///< the descriptor of its last call
+   bool callback_read = false;  ///< the read flag of its last call
+
+   /**
+    * @brief Drop the commlib log, printing errors
+    * @param entries the messages in the order they were logged
+    * @return CL_RETVAL_OK
+    */
+   int
+   log_flush(const std::vector<ocs::comm::LogEntry> &entries) {
+      for (const ocs::comm::LogEntry &entry : entries) {
+         if (entry.type == CL_LOG_ERROR && !entry.message.empty()) {
+            printf("   commlib error: %s %s\n", entry.message.c_str(), entry.parameter.c_str());
+         }
+      }
+      return CL_RETVAL_OK;
+   }
+
+   /**
+    * @brief Move both handles once
+    * @return nothing
+    */
+   void
+   trigger_all() {
+      cl_commlib_trigger(client, 0);
+      cl_commlib_trigger(server, 0);
+      cl_log_list_flush();
+   }
+
+   /**
+    * @brief Send one message from the client to the server and receive it, so that both have a connection
+    * @return true if the message arrived
+    */
+   bool
+   round_trip() {
+      ocs::ByteBuffer payload;
+      payload.resize(16);
+      memset(payload.data(), 'x', payload.size());
+      if (cl_commlib_send_message(client, server->local->comp_host, "server", SERVER_ID, CL_MIH_MAT_NAK,
+                                  std::move(payload), nullptr, 0, TEST_TAG, false) != CL_RETVAL_OK) {
+         return false;
+      }
+      struct timeval start{};
+      gettimeofday(&start, nullptr);
+      while (true) {
+         trigger_all();
+         cl_com_message_t *message = nullptr;
+         cl_com_endpoint_t *sender = nullptr;
+         const int ret = cl_commlib_receive_message(server, nullptr, nullptr, 0, false, 0, &message, &sender);
+         cl_com_free_endpoint(&sender);
+         const bool received = ret == CL_RETVAL_OK && message != nullptr;
+         if (message != nullptr) {
+            cl_com_free_message(&message);
+         }
+         if (received) {
+            return true;
+         }
+         struct timeval now{};
+         gettimeofday(&now, nullptr);
+         if (now.tv_sec - start.tv_sec > RECEIVE_SECONDS) {
+            return false;
+         }
+      }
+   }
+
+   /**
+    * @brief Callback of the external descriptor: notes the call and drains one byte
+    * @param fd the descriptor
+    * @param read_ready whether it is readable
+    * @param write_ready whether it is writable
+    * @param user_data unused
+    * @param err_val the poll() events of a broken descriptor, else 0
+    * @return CL_RETVAL_OK
+    */
+   int
+   fd_callback(const int fd, const bool read_ready, [[maybe_unused]] const bool write_ready,
+               [[maybe_unused]] void *user_data, [[maybe_unused]] const int err_val) {
+      ++callback_calls;
+      callback_fd = fd;
+      callback_read = read_ready;
+      if (read_ready) {
+         char byte = 0;
+         [[maybe_unused]] const ssize_t got = read(fd, &byte, 1);
+      }
+      return CL_RETVAL_OK;
+   }
+
+   /**
+    * @brief SEARCH-01: the connections of a handle
+    * @return nothing
+    */
+   void
+   test_search_connected() {
+      const bool connected = round_trip();
+      CHECK(1, "a round trip connects client and server", connected);
+
+      std::vector<ocs::comm::EndpointEntry> matches(3);
+      char name[] = "client";
+      int ret = cl_commlib_search_endpoint(server, nullptr, name, 0, true, matches);
+      CHECK(2, "the server finds the client connection by name, and the result is cleared first",
+            ret == CL_RETVAL_OK && matches.size() == 1 && matches[0].comp_name == "client" &&
+            matches[0].comp_id == CLIENT_ID);
+
+      char upper[] = "CLIENT";
+      ret = cl_commlib_search_endpoint(server, nullptr, upper, 0, true, matches);
+      CHECK(3, "a connection matches its name case-insensitively", ret == CL_RETVAL_OK && matches.size() == 1);
+
+      ret = cl_commlib_search_endpoint(server, nullptr, nullptr, CLIENT_ID, true, matches);
+      const bool by_id = ret == CL_RETVAL_OK && matches.size() == 1;
+      char nobody[] = "nobody";
+      ret = cl_commlib_search_endpoint(server, nullptr, nobody, 0, true, matches);
+      CHECK(4, "a connection is found by id; an unknown name finds nothing",
+            by_id && ret == CL_RETVAL_OK && matches.empty());
+
+      matches.resize(2);
+      CHECK(5, "a nullptr handle is CL_RETVAL_PARAMS and leaves the result empty",
+            cl_commlib_search_endpoint(nullptr, nullptr, name, 0, true, matches) == CL_RETVAL_PARAMS &&
+            matches.empty());
+   }
+
+   /**
+    * @brief SEARCH-02: known endpoints
+    * @return nothing
+    */
+   void
+   test_search_known() {
+      // relies on the connection SEARCH-01 made, which the frame runs first
+      char *host = server->local->comp_host;
+      const int defined = cl_com_append_known_endpoint_from_name(host, "known_comp", KNOWN_ID, 1234,
+                                                                 CL_CM_AC_ENABLED, true);
+      std::vector<ocs::comm::EndpointEntry> matches;
+      char known[] = "known_comp";
+      int ret = cl_commlib_search_endpoint(server, nullptr, known, 0, false, matches);
+      CHECK(11, "a known endpoint without a connection is found, with its port, autoclose mode and static flag",
+            defined == CL_RETVAL_OK && ret == CL_RETVAL_OK && matches.size() == 1 &&
+            matches[0].service_port == 1234 && matches[0].autoclose == CL_CM_AC_ENABLED && matches[0].is_static);
+
+      ret = cl_commlib_search_endpoint(server, nullptr, known, 0, true, matches);
+      const bool skipped = ret == CL_RETVAL_OK && matches.empty();
+      char known_upper[] = "KNOWN_COMP";
+      ret = cl_commlib_search_endpoint(server, nullptr, known_upper, 0, false, matches);
+      CHECK(12, "only_connected skips it, and a known endpoint matches its name case-sensitively",
+            skipped && ret == CL_RETVAL_OK && matches.empty());
+
+      // the endpoint of the client connection becomes a known endpoint too, with its own port
+      cl_com_endpoint_t *remote = nullptr;
+      {
+         cl::RawListLock lock(server->connection_list);
+         if (lock.ok()) {
+            if (const cl_connection_list_elem_t *elem = cl_connection_list_get_first_elem(server->connection_list)) {
+               remote = cl_com_dup_endpoint(elem->connection->remote);
+            }
+         }
+      }
+      const int appended = remote != nullptr ? cl_com_append_known_endpoint(remote, 4321, CL_CM_AC_DISABLED, false)
+                                             : CL_RETVAL_PARAMS;
+      char client_name[] = "client";
+      ret = cl_commlib_search_endpoint(server, nullptr, client_name, 0, false, matches);
+      CHECK(13, "an endpoint that is connected and known is reported once, with the data of the known endpoint",
+            appended == CL_RETVAL_OK && ret == CL_RETVAL_OK && matches.size() == 1 &&
+            matches[0].service_port == 4321);
+
+      // the connect of the client made the server a known endpoint too, before known_comp was defined
+      ret = cl_commlib_search_endpoint(server, host, nullptr, 0, false, matches);
+      const bool in_order = ret == CL_RETVAL_OK && matches.size() == 3 && matches[0].comp_name == "client" &&
+                            matches[1].comp_name == "server" && matches[2].comp_name == "known_comp";
+      CHECK(14, "by host, the connection comes first, the known endpoints follow in the order they were defined",
+            in_order);
+      if (!in_order) {
+         for (const ocs::comm::EndpointEntry &match : matches) {
+            printf("      match %s/%s/%lu port %d\n", match.comp_host.c_str(), match.comp_name.c_str(), match.comp_id,
+                   match.service_port);
+         }
+      }
+
+      const int removed = remote != nullptr ? cl_com_remove_known_endpoint(remote) : CL_RETVAL_PARAMS;
+      cl_com_free_endpoint(&remote);
+      CHECK(15, "a known endpoint is removed, a static one is not",
+            removed == CL_RETVAL_OK &&
+            cl_com_remove_known_endpoint_from_name(host, "known_comp", KNOWN_ID) == CL_RETVAL_UNKNOWN_ENDPOINT);
+   }
+
+   /**
+    * @brief EXTFD-01: register, write wish, unregister
+    * @return nothing
+    */
+   void
+   test_external_fd_codes() {
+      int fds[2] = {-1, -1};
+      if (pipe(fds) != 0) {
+         CHECK(21, "a pipe is created", false);
+         return;
+      }
+      int service_fd = -1;
+      cl_com_connection_get_fd(server->service_handler, &service_fd);
+
+      CHECK(21, "a descriptor is registered, and registering it again is accepted",
+            cl_com_external_fd_register(client, fds[0], fd_callback, CL_R_SELECT, nullptr) == CL_RETVAL_OK &&
+            cl_com_external_fd_register(client, fds[0], fd_callback, CL_R_SELECT, nullptr) == CL_RETVAL_OK);
+      CHECK(22, "a nullptr handle or callback and an invalid descriptor are CL_RETVAL_PARAMS",
+            cl_com_external_fd_register(nullptr, fds[0], fd_callback, CL_R_SELECT, nullptr) == CL_RETVAL_PARAMS &&
+            cl_com_external_fd_register(client, fds[0], nullptr, CL_R_SELECT, nullptr) == CL_RETVAL_PARAMS &&
+            cl_com_external_fd_register(client, -1, fd_callback, CL_R_SELECT, nullptr) == CL_RETVAL_PARAMS);
+      CHECK(23, "the service descriptor of the handle is CL_RETVAL_DUP_SOCKET_FD_ERROR",
+            service_fd >= 0 &&
+            cl_com_external_fd_register(server, service_fd, fd_callback, CL_R_SELECT, nullptr) ==
+            CL_RETVAL_DUP_SOCKET_FD_ERROR);
+      CHECK(24, "a write wish is taken for a registered descriptor only",
+            cl_com_external_fd_set_write_ready(client, fds[0]) == CL_RETVAL_OK &&
+            cl_com_external_fd_set_write_ready(client, fds[1]) == CL_RETVAL_PARAMS &&
+            cl_com_external_fd_set_write_ready(nullptr, fds[0]) == CL_RETVAL_PARAMS);
+      CHECK(25, "unregistering works once, then the descriptor is unknown: it was replaced, not duplicated",
+            cl_com_external_fd_unregister(client, fds[0]) == CL_RETVAL_OK &&
+            cl_com_external_fd_unregister(client, fds[0]) == CL_RETVAL_PARAMS &&
+            cl_com_external_fd_unregister(nullptr, fds[0]) == CL_RETVAL_PARAMS);
+      // whatever the checks found, the descriptor must not stay registered after its close
+      cl_com_external_fd_unregister(client, fds[0]);
+      close(fds[0]);
+      close(fds[1]);
+   }
+
+   /**
+    * @brief EXTFD-02: the callback of a readable descriptor
+    * @return nothing
+    */
+   void
+   test_external_fd_callback() {
+      int fds[2] = {-1, -1};
+      if (pipe(fds) != 0) {
+         CHECK(31, "a pipe is created", false);
+         return;
+      }
+      callback_calls = 0;
+      cl_com_external_fd_register(client, fds[0], fd_callback, CL_R_SELECT, nullptr);
+      trigger_all();
+      const bool quiet = callback_calls == 0;
+      const char byte = 'b';
+      const bool written = write(fds[1], &byte, 1) == 1;
+      struct timeval start{};
+      gettimeofday(&start, nullptr);
+      while (callback_calls == 0) {
+         trigger_all();
+         struct timeval now{};
+         gettimeofday(&now, nullptr);
+         if (now.tv_sec - start.tv_sec > RECEIVE_SECONDS) {
+            break;
+         }
+      }
+      CHECK(31, "a descriptor without data gets no call, a readable one gets its callback with the read flag",
+            quiet && written && callback_calls >= 1 && callback_fd == fds[0] && callback_read);
+      const int unregistered = cl_com_external_fd_unregister(client, fds[0]);
+      const int calls = callback_calls;
+      const bool rewritten = write(fds[1], &byte, 1) == 1;
+      for (int i = 0; i < 20; ++i) {
+         trigger_all();
+      }
+      CHECK(32, "an unregistered descriptor gets no call any more",
+            unregistered == CL_RETVAL_OK && rewritten && callback_calls == calls);
+      close(fds[0]);
+      close(fds[1]);
+   }
+
+} // namespace
+
+/**
+ * @brief Set up a server and a client handle without threads and run the scenarios over them
+ * @param argc number of arguments
+ * @param argv the arguments, see ocs::module_test::run()
+ * @return 0 if every check passed, else 1
+ */
+int
+main(int argc, char *argv[]) {
+   signal(SIGPIPE, SIG_IGN);
+   if (cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_WARNING, log_flush) != CL_RETVAL_OK) {
+      printf("cl_com_setup_commlib() failed\n");
+      return 1;
+   }
+   int error = CL_RETVAL_OK;
+   server = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, true, 0, CL_TCP_DEFAULT, "server", SERVER_ID,
+                                 0, 10000);
+   int port = 0;
+   if (server == nullptr || cl_com_get_service_port(server, &port) != CL_RETVAL_OK || port <= 0) {
+      printf("no server handle: %s\n", cl_get_error_text(error));
+      cl_com_cleanup_commlib();
+      return 1;
+   }
+   client = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, port, CL_TCP_DEFAULT, "client",
+                                 CLIENT_ID, 0, 10000);
+   if (client == nullptr) {
+      printf("no client handle: %s\n", cl_get_error_text(error));
+      cl_commlib_shutdown_handle(server, false);
+      cl_com_cleanup_commlib();
+      return 1;
+   }
+
+   const int ret = ocs::module_test::run(argc, argv, {
+      {"SEARCH-01", "searching the connections of a handle (CS-3262)",
+       "cl_commlib_search_endpoint() finds a connection by name, case-insensitively, or by id, and clears its result",
+       {"make a round trip from the client to the server", "search the server by name, upper-case name, id, "
+        "unknown name and with a nullptr handle"},
+       "one match each for the client, none for an unknown name, CL_RETVAL_PARAMS for nullptr",
+       {}, {1, 2, 3, 4, 5}, test_search_connected},
+      {"SEARCH-02", "searching known endpoints (CS-3262)",
+       "without only_connected the known endpoints follow the connections; a known endpoint matches its name "
+       "case-sensitively; an endpoint found twice is reported once with the known data",
+       {"define a static known endpoint", "search it with and without only_connected and upper-case",
+        "define the client connection as known with another port", "search by name and by host",
+        "remove both known endpoints"},
+       "the known endpoint is found with its data; the client once with the known port; by host the connection "
+       "first, then the server (known since the client's connect), then the known endpoint",
+       {}, {11, 12, 13, 14, 15}, test_search_known},
+      {"EXTFD-01", "external descriptor API codes (CS-3262)",
+       "cl_com_external_fd_register(), _set_write_ready() and _unregister() take and refuse what they did before "
+       "step 8h",
+       {"register a pipe twice", "register with bad arguments and the service descriptor",
+        "set a write wish", "unregister twice"},
+       "CL_RETVAL_OK for valid calls, CL_RETVAL_PARAMS or CL_RETVAL_DUP_SOCKET_FD_ERROR otherwise",
+       {}, {21, 22, 23, 24, 25}, test_external_fd_codes},
+      {"EXTFD-02", "external descriptor callback (CS-3262)",
+       "cl_commlib_trigger() calls the callback of a registered descriptor that became readable",
+       {"register a pipe", "trigger, write a byte, trigger", "unregister, write, trigger"},
+       "a call with the read flag only after the write, none after unregister",
+       {}, {31, 32}, test_external_fd_callback},
+   });
+
+   // without threads closing a connection waits for the peer's answer until the close timeout ends it
+   client->close_connection_timeout = 1;
+   server->close_connection_timeout = 1;
+   cl_commlib_shutdown_handle(client, false);
+   cl_commlib_shutdown_handle(server, false);
+   cl_com_cleanup_commlib();
+   return ret;
+}

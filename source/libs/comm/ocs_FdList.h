@@ -97,6 +97,10 @@ namespace ocs::comm {
 
       /**
        * @brief Call the callback of a broken descriptor and unregister it
+       *
+       * The callback runs under the list mutex; it must not call register_fd(), unregister_fd() or
+       * set_write_ready() of this list, that deadlocks.
+       *
        * @param fd the descriptor
        * @param revents the poll() events that reported it broken, passed to the callback
        * @return true if the descriptor was registered
@@ -108,7 +112,9 @@ namespace ocs::comm {
        *
        * A descriptor counts as ready when it is readable (unless `mode` is #CL_W_SELECT) or when it is writable
        * and the application has something to write (unless `mode` is #CL_R_SELECT). Writing resets the write wish.
-       * A descriptor whose callback does not return #CL_RETVAL_OK is unregistered.
+       * A descriptor whose callback does not return #CL_RETVAL_OK is unregistered. The callbacks run under the list
+       * mutex; they must not call register_fd(), unregister_fd() or set_write_ready() of this list, that
+       * deadlocks.
        *
        * @param mode which readiness counts
        * @param written set to true if a callback was called for writing

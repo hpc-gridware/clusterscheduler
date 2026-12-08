@@ -4751,6 +4751,12 @@ int cl_com_get_actual_statistic_data(cl_com_handle_t *handle, cl_com_handle_stat
  * The connection list is held by a scoped guard while it is searched; the file descriptor list, created with the
  * handle, replaces an entry for the same descriptor under its own mutex.
  *
+ * @warning The callback runs while the file descriptor list of the handle is locked. It must not register or
+ * unregister descriptors or set a write wish (cl_com_external_fd_register(), cl_com_external_fd_unregister(),
+ * cl_com_external_fd_set_write_ready()): the lock is not recursive, the call deadlocks (undefined behaviour of
+ * std::mutex). To drop its own descriptor, a callback returns a value other than #CL_RETVAL_OK; a broken
+ * descriptor is dropped whatever its callback returns.
+ *
  * @param handle the handle
  * @param fd the descriptor
  * @param callback called when it becomes ready

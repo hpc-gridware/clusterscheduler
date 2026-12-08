@@ -51,6 +51,12 @@ target_link_libraries(test_comm_lock_paths PRIVATE comm commlists uti ${SGE_LIBS
 add_test(NAME test_comm_lock_paths COMMAND test_comm_lock_paths)
 set_tests_properties(test_comm_lock_paths PROPERTIES TIMEOUT 120)
 
+add_executable(test_comm_handle_api test_comm_handle_api.cc)
+target_include_directories(test_comm_handle_api PRIVATE "./")
+target_link_libraries(test_comm_handle_api PRIVATE comm commlists uti ${SGE_LIBS})
+add_test(NAME test_comm_handle_api COMMAND test_comm_handle_api)
+set_tests_properties(test_comm_handle_api PROPERTIES TIMEOUT 120)
+
 add_executable(test_comm_fd_list test_comm_fd_list.cc)
 target_include_directories(test_comm_fd_list PRIVATE "./")
 target_link_libraries(test_comm_fd_list PRIVATE comm commlists uti ${SGE_LIBS})
@@ -89,7 +95,7 @@ endforeach ()
 if (INSTALL_SGE_TEST)
    install(TARGETS test_comm_xml_parse test_comm_host_list test_comm_compare_hosts test_comm_open_connection
            test_comm_endpoint_list test_comm_lock_paths test_comm_list_contract test_comm_loopback
-           test_comm_application_error_list test_comm_fd_list
+           test_comm_application_error_list test_comm_fd_list test_comm_handle_api
            test_cl_raw_list test_cl_log_list test_cl_parameter_list test_cl_util test_cl_thread test_cl_thread_list
            test_cl_hostalias_list
            DESTINATION testbin/${SGE_ARCH})

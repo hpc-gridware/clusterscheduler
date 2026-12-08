@@ -540,6 +540,12 @@ typedef struct cl_com_host_spec_type {
  * @return #CL_RETVAL_OK to keep the descriptor registered
  *
  * @warning Any other return value **removes the descriptor from the list**.
+ *
+ * @warning The callback runs while the file descriptor list of the handle is locked. It must not register or
+ * unregister descriptors or set a write wish (cl_com_external_fd_register(), cl_com_external_fd_unregister(),
+ * cl_com_external_fd_set_write_ready()): the lock is not recursive, the call deadlocks (undefined behaviour of
+ * std::mutex). To drop its own descriptor, a callback returns a value other than #CL_RETVAL_OK; a broken
+ * descriptor is dropped whatever its callback returns.
  */
 typedef int   (*cl_fd_func_t)(int fd, bool read_ready, bool write_ready, void *user_data, int err_val);
 
