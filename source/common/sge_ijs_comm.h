@@ -84,6 +84,9 @@
 #define RECONNECT_ACCEPT_MSG         18  ///< client→shepherd: token validated, take over the session
 #define RECONNECT_REJECT_MSG         19  ///< client→shepherd: token mismatch — shepherd must give up and kill the job
 #define NOECHO_CTRL_MSG              20  ///< client→shepherd: disable ECHO on the slave PTY (sent when the client's local stdin is not a tty, so the shepherd's forwarded input is not echoed back into the job's output)
+/** @brief Never sent: comm_recv_message() hands up a control message whose payload does not parse with this type,
+ *         the receivers ignore it as an unknown message (CS-3423) */
+#define IJS_MALFORMED_MSG            255
 
 #define COMM_RETVAL_OK                    0   ///< no error
 #define COMM_INVALID_PARAMETER            1   ///< invalid parameter

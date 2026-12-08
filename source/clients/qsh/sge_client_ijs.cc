@@ -60,6 +60,7 @@
 #endif
 
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_io.h"
 #include "uti/sge_pty.h"
 #include "uti/sge_rmon_macros.h"
@@ -1293,7 +1294,11 @@ void *commlib_to_tty(void *t_conf) {
                 * of the shell for qlogin/qrsh <no command>.
                 * If the job was signalled, the exit code is 128+signal.
                 */
-               sscanf(buf, "%d", &g_exit_status);
+               // strict (CS-3423): the shepherd sends the exit status as one number; a message that does not
+               // parse leaves the exit status unchanged, as before
+               if (!ocs::uti::parse_number(buf, g_exit_status)) {
+                  DPRINTF("commlib_to_tty: exit status \"%s\" is no number\n", buf);
+               }
                comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
                   (unsigned char*)" ", 1, UNREGISTER_RESPONSE_CTRL_MSG, &err_msg);
 

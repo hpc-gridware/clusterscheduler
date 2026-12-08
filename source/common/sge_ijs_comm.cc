@@ -42,6 +42,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <csignal>
+#include <string_view>
 #include <unistd.h>
 #include <termios.h>
 #include <fcntl.h>
@@ -54,6 +55,7 @@
 #include "uti/sge_arch.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
@@ -1055,7 +1057,6 @@ int comm_recv_message(COMM_HANDLE *handle, recv_message_t *recv_mess, dstring *e
 
    int  ret_val = COMM_RETVAL_OK;
    int  ret = 0;
-   char sub_type[10];
    cl_com_message_t  *message = nullptr;
    cl_com_endpoint_t *sender  = nullptr;
 
@@ -1153,19 +1154,23 @@ int comm_recv_message(COMM_HANDLE *handle, recv_message_t *recv_mess, dstring *e
                tmpbuf[std::min(99ul, message->message_length)] = 0;
                /* control message */
                recv_mess->type = tmpbuf[0];
-               /* scan subtype - cap the field width at sizeof(sub_type)-1 so an
-                * attacker-controlled token in the wire payload cannot overflow
-                * the 10-byte sub_type on the stack (CWE-121, CS-2344) */
-               sscanf((char*)&(tmpbuf[1]), "%9s", sub_type);
-               if (strcmp(sub_type, "WS") == 0) {
-                  int row, col, xpixel, ypixel;
-                  sscanf((char*)&(tmpbuf[4]),
-                     "%d%d%d%d",
-                     &row, &col, &xpixel, &ypixel);
-                  recv_mess->ws.ws_row    = row;
-                  recv_mess->ws.ws_col    = col;
-                  recv_mess->ws.ws_xpixel = xpixel;
-                  recv_mess->ws.ws_ypixel = ypixel;
+               {
+                  // Strict (CS-3423): exactly "WS <row> <col> <xpixel> <ypixel>" with values that fit the winsize
+                  // fields. sscanf() left the four numbers uninitialized when they did not parse and the
+                  // receiver set the pty to that size; such a message is handed up as an unknown type now.
+                  constexpr std::string_view ws_prefix = "WS ";
+                  const std::string_view text{&tmpbuf[1]};
+                  unsigned short row = 0, col = 0, xpixel = 0, ypixel = 0;
+                  if (text.starts_with(ws_prefix) &&
+                      ocs::uti::parse_numbers(text.substr(ws_prefix.size()), row, col, xpixel, ypixel)) {
+                     recv_mess->ws.ws_row    = row;
+                     recv_mess->ws.ws_col    = col;
+                     recv_mess->ws.ws_xpixel = xpixel;
+                     recv_mess->ws.ws_ypixel = ypixel;
+                  } else {
+                     DPRINTF("malformed window size message: %s\n", &tmpbuf[1]);
+                     recv_mess->type = IJS_MALFORMED_MSG;
+                  }
                }
                break;
          }

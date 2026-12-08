@@ -61,6 +61,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_signal.h"
 #include "uti/sge_sl.h"
 #include "uti/sge_stdio.h"
@@ -1318,9 +1319,21 @@ static int do_qrsh_reconnect(const char *job_id_str,
       const char *text = aep.get<AN_text>();
       uint32_t status = aep.get<AN_status>();
       if (status == STATUS_OK && text != nullptr && strncmp(text, "RECONNECT_OK ", 13) == 0) {
-         if (sscanf(text + 13, "%127s %255s %d", token, exec_host, &job_suspend_remote) == 3 &&
+         // strict (CS-3423): exactly three words, the last one a number; sscanf() ignored a fourth word and
+         // text behind the number, and cut a token or host name that was too long
+         ocs::uti::Tokenizer words(text + 13, nullptr);
+         const auto token_word = words.next();
+         const auto host_word = words.next();
+         const auto suspend_word = words.next();
+         if (token_word && host_word && suspend_word && !words.next() &&
+             token_word->size() < sizeof(token) && host_word->size() < sizeof(exec_host) &&
+             ocs::uti::parse_number(*suspend_word, job_suspend_remote) &&
              job_suspend_remote >= static_cast<int>(ocs::Ternary::No) &&
              job_suspend_remote <= static_cast<int>(ocs::Ternary::Unset)) {
+            token_word->copy(token, token_word->size());
+            token[token_word->size()] = '\0';
+            host_word->copy(exec_host, host_word->size());
+            exec_host[host_word->size()] = '\0';
             ok = true;
          }
       } else if (status != STATUS_OK && text != nullptr) {
@@ -1617,7 +1630,8 @@ int main(int argc, const char **argv) {
       if (inherit_job) {
          char *s_existing_job = getenv("JOB_ID");
          if (s_existing_job != nullptr) {
-            if (sscanf(s_existing_job, "%d", &existing_job) != 1) {
+            // strict (CS-3423), as the JOB_ID of qrsh -inherit in sge_qexec.cc: "123x" is no job id
+            if (!ocs::uti::parse_number(s_existing_job, existing_job)) {
                ERROR(MSG_QSH_INVALIDJOB_ID_SS, "JOB_ID", s_existing_job);
                sge_exit(1);
             }
