@@ -44,12 +44,15 @@
  * CS-3136: PARAM c_occasion set the checkpoint interval instead of the checkpoint occasion.
  *
  * CS-3218: the checkpoint interval was sent to the JSV as a time but parsed back as a date.
+ *
+ * CS-3142: CMDARG<n> was lost for a job without arguments or for n equal to the number of arguments.
  */
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <initializer_list>
 #include <string>
 
 #include <sys/wait.h>
@@ -405,6 +408,94 @@ test_checkpoint_params() {
 }
 
 /**
+ * @brief The arguments of the job as one string, "<none>" for a job without an argument list
+ * @param job the job
+ * @return the arguments separated by commas
+ */
+static std::string
+job_args(const lListElem *job) {
+   const lList *args = lGetList(job, JB_job_args);
+   if (args == nullptr) {
+      return "<none>";
+   }
+   std::string result;
+   bool first = true;
+   const lListElem *arg;
+   for_each_ep(arg, args) {
+      if (!first) {
+         result += ",";
+      }
+      first = false;
+      result += lGetString(arg, ST_name) != nullptr ? lGetString(arg, ST_name) : "";
+   }
+   return result;
+}
+
+/**
+ * @brief Create a job with the given arguments
+ * @param args the arguments
+ * @return the new job, to be freed by the caller
+ */
+static lListElem *
+job_with_args(std::initializer_list<const char *> args) {
+   lListElem *job = lCreateElem(JB_Type);
+   lList *list = nullptr;
+   for (const char *arg : args) {
+      lAddElemStr(&list, ST_name, arg, ST_Type);
+   }
+   lSetList(job, JB_job_args, list);
+   return job;
+}
+
+/**
+ * @brief PARAM CMDARGS and CMDARG<n> change the arguments of the job (CS-3142)
+ */
+static void
+test_cmdarg_params() {
+   printf("\n--- PARAM CMDARGS / CMDARG<n> ---\n");
+   bool accepted = false;
+
+   // a job without arguments gets the arguments of the JSV
+   lListElem *job = lCreateElem(JB_Type);
+   std::string text = communicate("PARAM CMDARGS 1\nPARAM CMDARG0 x\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   printf("      arguments: %s\n", job_args(job).c_str());
+   CHECK(37, "job without arguments: CMDARGS and CMDARG0 are applied", accepted && job_args(job) == "x");
+   lFreeElem(&job);
+
+   job = lCreateElem(JB_Type);
+   text = communicate("PARAM CMDARG1 y\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   printf("      arguments: %s\n", job_args(job).c_str());
+   CHECK(38, "job without arguments: CMDARG1 alone adds two arguments", accepted && job_args(job) == ",y");
+   lFreeElem(&job);
+
+   // n equal to the number of arguments appends one
+   job = job_with_args({"a", "b"});
+   text = communicate("PARAM CMDARG2 x\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   printf("      arguments: %s\n", job_args(job).c_str());
+   CHECK(39, "two arguments: CMDARG2 appends a third one", accepted && job_args(job) == "a,b,x");
+   lFreeElem(&job);
+
+   // n beyond the end fills the gap with empty arguments
+   job = job_with_args({"a"});
+   text = communicate("PARAM CMDARG3 x\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   printf("      arguments: %s\n", job_args(job).c_str());
+   CHECK(40, "one argument: CMDARG3 creates exactly four", accepted && job_args(job) == "a,,,x");
+   lFreeElem(&job);
+
+   // an existing argument is replaced, the count is unchanged
+   job = job_with_args({"a", "b"});
+   text = communicate("PARAM CMDARG0 x\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   CHECK(41, "two arguments: CMDARG0 replaces the first one", accepted && job_args(job) == "x,b");
+   lFreeElem(&job);
+
+   // CMDARGS shrinks the list
+   job = job_with_args({"a", "b", "c"});
+   text = communicate("PARAM CMDARGS 1\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   CHECK(42, "three arguments: CMDARGS 1 keeps the first one", accepted && job_args(job) == "a");
+   lFreeElem(&job);
+}
+
+/**
  * @brief The seconds since the epoch of a local date and time
  * @param year the year
  * @param month the month, 1 for January
@@ -532,6 +623,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_line_separation();
    test_incomplete_lines();
    test_checkpoint_params();
+   test_cmdarg_params();
    test_date_params();
    test_checkpoint_interval();
 

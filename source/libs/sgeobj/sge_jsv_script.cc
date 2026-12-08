@@ -320,7 +320,10 @@ jsv_handle_param_command(lListElem *jsv, lList **answer_list, const dstring *c, 
       /* CMDARG<id> */
       {         
          if (ret && strncmp("CMDARG", param, 6) == 0) {
+            // a job without arguments has no list: lAddElemStr() creates one, which is stored in the job
+            // below (CS-3142)
             lList *arg_list = lGetListRW(new_job, JB_job_args);
+            const bool had_arg_list = arg_list != nullptr;
             u_long32 id = 0;
             u_long32 length;
             if (const char *id_string = param + 6; !isdigit(id_string[0])) {
@@ -350,27 +353,28 @@ jsv_handle_param_command(lListElem *jsv, lList **answer_list, const dstring *c, 
                length = lGetNumberOfElem(arg_list);
                ret &= ulong_parse_from_string(&id, &local_answer_list, id_string);
 
-               if (id > length) {
-                  u_long32 to_create = 0;
-                  to_create = id - length + 1;
+               // CMDARG<n> with n equal to the number of arguments appends one (CS-3142)
+               if (ret && id >= length) {
+                  u_long32 to_create = id - length + 1;
                   while (to_create > 0) {
                      lAddElemStr(&arg_list, ST_name, "", ST_Type);
                      to_create--;
                   }
                }
 
-               length = lGetNumberOfElem(arg_list);
-               lListElem *elem = lFirstRW(arg_list);
-               u_long32 i;
-               for (i = 0; i <= length - 1; i++) {
+               // walk the elements, not up to length - 1, which wraps around for an empty list
+               u_long32 i = 0;
+               for (lListElem *elem = lFirstRW(arg_list); elem != nullptr; elem = lNextRW(elem), i++) {
                   if (i == id) {
                      lSetString(elem, ST_name, (value != nullptr) ? value : "");
                      break;
                   }
-                  elem = lNextRW(elem);
                }
             }
-         } 
+            if (!had_arg_list && arg_list != nullptr) {
+               lSetList(new_job, JB_job_args, arg_list);
+            }
+         }
       }
 
       /* -a */
