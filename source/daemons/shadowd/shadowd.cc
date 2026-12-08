@@ -514,7 +514,7 @@ compare_qmaster_names(const char *act_qmaster_file, const char *oldqmaster) {
    char newqmaster[SGE_PATH_MAX];
    int ret;
 
-   if (ocs::gdi::ClientBase::get_qm_name(newqmaster, act_qmaster_file, nullptr, 0)) {
+   if (ocs::gdi::ClientBase::get_qm_name(newqmaster, act_qmaster_file)) {
       WARNING(MSG_SHADOWD_CANTREADACTQMASTERFILEX_S, act_qmaster_file);
       DRETURN(-1);
    }
@@ -545,7 +545,7 @@ check_if_valid_shadow(char *binpath, char *oldqmaster, const char *act_qmaster_f
    }
 
    /* we can't read act_qmaster file */
-   if (ocs::gdi::ClientBase::get_qm_name(oldqmaster, act_qmaster_file, nullptr, 0)) {
+   if (ocs::gdi::ClientBase::get_qm_name(oldqmaster, act_qmaster_file)) {
       WARNING(MSG_SHADOWD_CANTREADACTQMASTERFILEX_S, act_qmaster_file);
       DRETURN(-1);
    }

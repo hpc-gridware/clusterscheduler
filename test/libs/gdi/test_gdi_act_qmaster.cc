@@ -63,9 +63,8 @@ write_file(const char *name, const std::string &content) {
 static std::string
 read_name(const std::string &file, std::string &err) {
    char host[CL_MAXHOSTNAMELEN + 1] = "";
-   char buffer[1024] = "";
-   const int ret = ClientBase::get_qm_name(host, file.c_str(), buffer, sizeof(buffer));
-   err = buffer;
+   err.clear();
+   const int ret = ClientBase::get_qm_name(host, file.c_str(), err);
    return ret == 0 ? host : "<error>";
 }
 
@@ -92,12 +91,12 @@ test_write() {
    std::string err;
    const std::string file = (dir / "act_qmaster").string();
    CHECK(10, "a new file is written",
-         ClientBase::write_qm_name("host1", file.c_str(), nullptr, 0) == 0 && read_name(file, err) == "host1");
+         ClientBase::write_qm_name("host1", file.c_str()) == 0 && read_name(file, err) == "host1");
 
    // an open file keeps the old content: the file is replaced, not truncated
    std::ifstream old(file);
    CHECK(11, "an existing file is replaced",
-         ClientBase::write_qm_name("host2", file.c_str(), nullptr, 0) == 0 && read_name(file, err) == "host2");
+         ClientBase::write_qm_name("host2", file.c_str()) == 0 && read_name(file, err) == "host2");
    std::string line;
    std::getline(old, line);
    CHECK(12, "a reader that has opened the file before still reads the old name", line == "host1");
@@ -105,13 +104,12 @@ test_write() {
    const std::filesystem::path link = dir / "link";
    std::filesystem::create_symlink(file, link);
    CHECK(13, "a symbolic link stays a link and its target gets the new name",
-         ClientBase::write_qm_name("host3", link.c_str(), nullptr, 0) == 0 &&
+         ClientBase::write_qm_name("host3", link.c_str()) == 0 &&
          std::filesystem::is_symlink(link) && read_name(file, err) == "host3");
 
-   char buffer[1024] = "";
+   std::string reason;
    CHECK(14, "a directory that does not exist is an error with a reason",
-         ClientBase::write_qm_name("host4", (dir / "no" / "file").c_str(), buffer, sizeof(buffer)) == -1 &&
-         strlen(buffer) > 0);
+         ClientBase::write_qm_name("host4", (dir / "no" / "file").c_str(), reason) == -1 && !reason.empty());
 
    bool leftover = false;
    for (const auto &entry : std::filesystem::directory_iterator(dir)) {

@@ -37,6 +37,7 @@
  * @brief Setting up and tearing down a GDI client connection
  */
 
+#include <string>
 #include "uti/sge_component.h"
 
 #include "tom/ocs_Types.h"
@@ -76,8 +77,10 @@ namespace ocs::gdi {
       static bool sge_get_com_error_flag(uint32_t progid, sge_gdi_stored_com_error_t error_type, bool reset_error_flag);
 
       // find qmaster
-      static int get_qm_name(char *master_host, const char *master_file, char *err_str, size_t err_str_size);
-      static int write_qm_name(const char *master_host, const char *master_file, char *err_str, size_t err_str_size);
+      static int get_qm_name(char *master_host, const char *master_file, std::string &err_str);
+      static int get_qm_name(char *master_host, const char *master_file);
+      static int write_qm_name(const char *master_host, const char *master_file, std::string &err_str);
+      static int write_qm_name(const char *master_host, const char *master_file);
       static const char *gdi_get_act_master_host(bool reread);
       static int gdi_is_alive(ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
 

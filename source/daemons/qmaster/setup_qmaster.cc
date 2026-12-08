@@ -240,7 +240,6 @@ int
 sge_setup_qmaster(char *anArgv[]) {
    DENTER(TOP_LAYER);
 
-   char err_str[1024];
    const char *qualified_hostname = component_get_qualified_hostname();
    const char *act_qmaster_file = bootstrap_get_act_qmaster_file();
 
@@ -252,8 +251,8 @@ sge_setup_qmaster(char *anArgv[]) {
 
    qmaster_unlock(QMASTER_LOCK_FILE);
 
-   if (ocs::gdi::ClientBase::write_qm_name(qualified_hostname, act_qmaster_file, err_str, sizeof(err_str))) {
-      ERROR("%s\n", err_str);
+   if (std::string err_str; ocs::gdi::ClientBase::write_qm_name(qualified_hostname, act_qmaster_file, err_str)) {
+      ERROR("%s\n", err_str.c_str());
       sge_exit(1);
    }
 

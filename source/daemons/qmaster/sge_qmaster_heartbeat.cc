@@ -104,7 +104,7 @@ void increment_heartbeat(te_event_t anEvent, monitoring_t *monitor) {
    int check_act_qmaster_file = 0;
    char act_qmaster_name[CL_MAXHOSTNAMELEN];
    char act_resolved_qmaster_name[CL_MAXHOSTNAMELEN];
-   char err_str[SGE_PATH_MAX+128];
+   std::string err_str; // a std::string since CS-3424
    const char *act_qmaster_file = bootstrap_get_act_qmaster_file();
    const char *qualified_hostname = component_get_qualified_hostname();
 
@@ -128,8 +128,8 @@ void increment_heartbeat(te_event_t anEvent, monitoring_t *monitor) {
    }
 
    if (check_act_qmaster_file == 1) {
-      strcpy(err_str,"");
-      if (ocs::gdi::ClientBase::get_qm_name(act_qmaster_name, act_qmaster_file, err_str, sizeof(err_str)) == 0) {
+      err_str.clear();
+      if (ocs::gdi::ClientBase::get_qm_name(act_qmaster_name, act_qmaster_file, err_str) == 0) {
          /* got qmaster name */
          if ( getuniquehostname(act_qmaster_name, act_resolved_qmaster_name, 0) == CL_RETVAL_OK &&
               sge_hostcmp(act_resolved_qmaster_name, qualified_hostname) != 0      ) {
@@ -146,7 +146,7 @@ void increment_heartbeat(te_event_t anEvent, monitoring_t *monitor) {
             DPRINTF("(heartbeat) - act_qmaster file contains hostname " SFQ "\n", act_qmaster_name);
          }
       } else {
-         WARNING(MSG_HEART_CANNOT_READ_FILE_S, err_str );
+         WARNING(MSG_HEART_CANNOT_READ_FILE_S, err_str.c_str());
       }
    }
 

@@ -848,21 +848,18 @@ int ocs::gdi::ClientBase::shutdown() {
  *
  * @param[out] master_host receives the host name
  * @param master_file path of the `act_qmaster` file
- * @param[out] err_str receives the reason on failure
- * @param err_str_size size of @p err_str
+ * @param[out] err_str receives the reason on failure; a std::string since CS-3424, it was a buffer and its size
  * @return 0 on success, -1 on error
  *
  * @note MT-NOTE: get_qm_name() is MT safe
  */
 int
-ocs::gdi::ClientBase::get_qm_name(char *master_host, const char *master_file, char *err_str, size_t err_str_size) {
+ocs::gdi::ClientBase::get_qm_name(char *const master_host, const char *const master_file, std::string &err_str) {
    DENTER(TOP_LAYER);
 
    if (!master_host || !master_file) {
-      if (err_str) {
-         if (master_host) {
-            snprintf(err_str, err_str_size, SFNMAX, MSG_GDI_NULLPOINTERPASSED);
-         }
+      if (master_host) {
+         err_str = MSG_GDI_NULLPOINTERPASSED;
       }
       DRETURN(-1);
    }
@@ -870,9 +867,7 @@ ocs::gdi::ClientBase::get_qm_name(char *master_host, const char *master_file, ch
    FILE *fp;
    if (!(fp = fopen(master_file, "r"))) {
       ERROR(MSG_GDI_FOPEN_FAILED, master_file, ocs_strerror(errno));
-      if (err_str) {
-         snprintf(err_str, err_str_size, MSG_GDI_OPENMASTERFILEFAILED_S, master_file);
-      }
+      err_str = ocs_sprintf(MSG_GDI_OPENMASTERFILEFAILED_S, master_file);
       DRETURN(-1);
    }
 
@@ -880,9 +875,7 @@ ocs::gdi::ClientBase::get_qm_name(char *master_host, const char *master_file, ch
    char buf[CL_MAXHOSTNAMELEN * 3 + 1], *cp, *first;
    size_t len;
    if (!(len = fread(buf, 1, CL_MAXHOSTNAMELEN * 3, fp))) {
-      if (err_str) {
-         snprintf(err_str, err_str_size, MSG_GDI_READMASTERHOSTNAMEFAILED_S, master_file);
-      }
+      err_str = ocs_sprintf(MSG_GDI_READMASTERHOSTNAMEFAILED_S, master_file);
    }
    buf[len] = '\0';
 
@@ -903,18 +896,14 @@ ocs::gdi::ClientBase::get_qm_name(char *master_host, const char *master_file, ch
 
    if (len == 0) {
       ERROR(MSG_GDI_MASTERHOSTNAMEHASZEROLENGTH_S, master_file);
-      if (err_str) {
-         snprintf(err_str, err_str_size, MSG_GDI_MASTERHOSTNAMEHASZEROLENGTH_S, master_file);
-      }
+      err_str = ocs_sprintf(MSG_GDI_MASTERHOSTNAMEHASZEROLENGTH_S, master_file);
       FCLOSE(fp);
       DRETURN(-1);
    }
 
    if (len > CL_MAXHOSTNAMELEN - 1) {
       ERROR(MSG_GDI_MASTERHOSTNAMEEXCEEDSCHARS_SI, master_file, CL_MAXHOSTNAMELEN - 1);
-      if (err_str) {
-         snprintf(err_str, err_str_size, MSG_GDI_MASTERHOSTNAMEEXCEEDSCHARS_SI, master_file, CL_MAXHOSTNAMELEN - 1);
-      }
+      err_str = ocs_sprintf(MSG_GDI_MASTERHOSTNAMEEXCEEDSCHARS_SI, master_file, CL_MAXHOSTNAMELEN - 1);
       FCLOSE(fp);
       DRETURN(-1);
    }
@@ -927,6 +916,23 @@ FCLOSE_ERROR:
 }
 
 /**
+ * @brief Read the active qmaster host out of the `act_qmaster` file, without the reason of a failure
+ *
+ * For callers that only need the logged reason (CS-3424; they passed a nullptr buffer before).
+ *
+ * @param[out] master_host receives the host name
+ * @param master_file path of the `act_qmaster` file
+ * @return 0 on success, -1 on error
+ *
+ * @note MT-NOTE: get_qm_name() is MT safe
+ */
+int
+ocs::gdi::ClientBase::get_qm_name(char *const master_host, const char *const master_file) {
+   std::string ignored;
+   return get_qm_name(master_host, master_file, ignored);
+}
+
+/**
  * @brief Write the active qmaster host into the `act_qmaster` file
  *
  * Writes a temporary file in the same directory and renames it, so that a reader sees either the old or the new
@@ -934,14 +940,15 @@ FCLOSE_ERROR:
  *
  * @param master_host the host to record
  * @param master_file path of the `act_qmaster` file
- * @param[out] err_str receives the reason on failure, may be nullptr
- * @param err_str_size size of @p err_str
+ * @param[out] err_str receives the reason on failure; a std::string since CS-3424, it was an optional buffer
+ *            and its size
  * @return 0 on success, -1 on error; the old file is unchanged then
  *
  * @note MT-NOTE: write_qm_name() is MT safe
  */
 int
-ocs::gdi::ClientBase::write_qm_name(const char *master_host, const char *master_file, char *err_str, size_t err_str_size) {
+ocs::gdi::ClientBase::write_qm_name(const char *const master_host, const char *const master_file,
+                                    std::string &err_str) {
    DENTER(TOP_LAYER);
 
    // realpath() fails if the file does not exist yet
@@ -951,9 +958,7 @@ ocs::gdi::ClientBase::write_qm_name(const char *master_host, const char *master_
 
    FILE *fp = fopen(tmp.c_str(), "w");
    if (fp == nullptr) {
-      if (err_str != nullptr) {
-         snprintf(err_str, err_str_size, MSG_GDI_OPENWRITEMASTERHOSTNAMEFAILED_SS, tmp.c_str(), ocs_strerror(errno));
-      }
+      err_str = ocs_sprintf(MSG_GDI_OPENWRITEMASTERHOSTNAMEFAILED_SS, tmp.c_str(), ocs_strerror(errno));
       DRETURN(-1);
    }
 
@@ -961,13 +966,28 @@ ocs::gdi::ClientBase::write_qm_name(const char *master_host, const char *master_
    bool ok = fprintf(fp, "%s\n", master_host) >= 0;
    ok = fclose(fp) == 0 && ok;
    if (!ok || rename(tmp.c_str(), target.c_str()) != 0) {
-      if (err_str != nullptr) {
-         snprintf(err_str, err_str_size, MSG_GDI_WRITEMASTERHOSTNAMEFAILED_S, master_file);
-      }
+      err_str = ocs_sprintf(MSG_GDI_WRITEMASTERHOSTNAMEFAILED_S, master_file);
       unlink(tmp.c_str());
       DRETURN(-1);
    }
    DRETURN(0);
+}
+
+/**
+ * @brief Write the active qmaster host into the `act_qmaster` file, without the reason of a failure
+ *
+ * For callers that do not report the reason (CS-3424; they passed a nullptr buffer before).
+ *
+ * @param master_host the host to record
+ * @param master_file path of the `act_qmaster` file
+ * @return 0 on success, -1 on error; the old file is unchanged then
+ *
+ * @note MT-NOTE: write_qm_name() is MT safe
+ */
+int
+ocs::gdi::ClientBase::write_qm_name(const char *const master_host, const char *const master_file) {
+   std::string ignored;
+   return write_qm_name(master_host, master_file, ignored);
 }
 
 /**
@@ -996,7 +1016,7 @@ ocs::gdi::ClientBase::gdi_get_act_master_host(bool reread) {
          gdi_data_set_timestamp_qmaster_file(now);
 
          // get_qm_name() logs the reason itself
-         if (ocs::gdi::ClientBase::get_qm_name(master_name, bootstrap_get_act_qmaster_file(), nullptr, 0) == -1) {
+         if (ocs::gdi::ClientBase::get_qm_name(master_name, bootstrap_get_act_qmaster_file()) == -1) {
             DRETURN(nullptr);
          }
          DPRINTF("(re-)read act_qmaster file. Old master host: " SFQ ". New master host " SFQ "\n",
