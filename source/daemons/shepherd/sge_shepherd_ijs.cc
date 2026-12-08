@@ -33,10 +33,12 @@
  ************************************************************************/
 /*___INFO__MARK_END__*/
 
+#include <atomic>
 #include <cstdio>
 #include <cerrno>
 #include <csignal>
 #include <cstring>
+#include <initializer_list>
 #include <unistd.h>
 
 #include <sys/time.h>
@@ -82,10 +84,14 @@
 static ijs_fds_t     *g_p_ijs_fds         = nullptr;
 static COMM_HANDLE   *g_comm_handle       = nullptr;
 static THREAD_HANDLE g_thread_main;
-static int           g_raised_event        = 0;
+/// Set by an I/O thread when it ends (2: pty_to_commlib, 3: commlib_to_pty); the other threads poll it
+static std::atomic_int g_raised_event{0};
 static int           g_job_pid             = 0;
 
 static char          *g_hostname           = nullptr;
+/// Guards `g_p_ijs_fds->pipe_to_child`: commlib_to_pty writes to it, pty_to_commlib closes it once the job runs
+/// (CS-3406). Held for the write, which is a few bytes the waiting child reads at once.
+static pthread_mutex_t g_pipe_to_child_mutex = PTHREAD_MUTEX_INITIALIZER;
 extern int           received_signal; /* defined in shepherd.c */
 
 /*
@@ -286,28 +292,53 @@ static int send_buf(char *pbuf, unsigned long buf_bytes, int message_type)
    return ret;
 }
 
-/****** pty_to_commlib() *******************************************************
-*  NAME
-*     pty_to_commlib() -- pty_to_commlib thread entry point and main loop
-*
-*  SYNOPSIS
-*     void* pty_to_commlib(void *t_conf)
-*
-*  FUNCTION
-*     Entry point and main loop of the pty_to_commlib thread.
-*     Reads data from the pty and writes it to the commlib.
-*
-*  INPUTS
-*     void *t_conf - pointer to cl_thread_settings_t struct of the thread
-*
-*  RESULT
-*     void* - always nullptr
-*
-*  NOTES
-*     MT-NOTE:
-*
-*  SEE ALSO
-*******************************************************************************/
+/**
+ * @brief Write to the pipe through which the child waits for the start of the job
+ *
+ * The write is done under #g_pipe_to_child_mutex, so pty_to_commlib cannot close the pipe meanwhile and the write
+ * cannot reach a descriptor that was given to another file (CS-3406).
+ *
+ * @param data the bytes to write
+ * @param len  number of bytes
+ * @return true if all bytes were written, false if not or if the pipe is already closed
+ */
+static bool write_to_child(const char *data, const size_t len) {
+   bool ret = false;
+   pthread_mutex_lock(&g_pipe_to_child_mutex);
+   if (g_p_ijs_fds->pipe_to_child == -1) {
+      shepherd_trace("write_to_child: the pipe to the child is already closed");
+   } else {
+      ret = write(g_p_ijs_fds->pipe_to_child, data, len) == static_cast<ssize_t>(len);
+   }
+   pthread_mutex_unlock(&g_pipe_to_child_mutex);
+   return ret;
+}
+
+/**
+ * @brief Close the pipe through which the child waited for the start of the job
+ *
+ * Called by pty_to_commlib once the job produced output, so the job runs. Closed under #g_pipe_to_child_mutex
+ * against a concurrent write_to_child() (CS-3406). Does nothing if the pipe is already closed.
+ */
+static void close_pipe_to_child() {
+   pthread_mutex_lock(&g_pipe_to_child_mutex);
+   if (g_p_ijs_fds->pipe_to_child != -1) {
+      shepherd_trace("pty_to_commlib: closing pipe to child");
+      close(g_p_ijs_fds->pipe_to_child);
+      g_p_ijs_fds->pipe_to_child = -1;
+   }
+   pthread_mutex_unlock(&g_pipe_to_child_mutex);
+}
+
+/**
+ * @brief Entry point and main loop of the pty_to_commlib thread
+ *
+ * Reads data from the pty and the job's pipes and writes it to the commlib. Once the job produced output, the pipe
+ * to the child is closed under #g_pipe_to_child_mutex, see close_pipe_to_child() (CS-3406).
+ *
+ * @param t_conf pointer to the cl_thread_settings_t struct of the thread
+ * @return always nullptr
+ */
 static void* pty_to_commlib(void *t_conf)
 {
    int                  do_exit = 0;
@@ -466,11 +497,7 @@ static void* pty_to_commlib(void *t_conf)
             shepherd_trace("pty_to_commlib: STDERR was closed. Our child seems to have exited -> exiting");
             do_exit = 1;
          } else if (ret > 0) {
-            if (g_p_ijs_fds->pipe_to_child != -1) {
-               shepherd_trace("pty_to_commlib: closing pipe to child");
-               close(g_p_ijs_fds->pipe_to_child);
-               g_p_ijs_fds->pipe_to_child = -1;
-            }
+            close_pipe_to_child();
          }
       } // At least one file handle was ready to read.
 
@@ -541,28 +568,16 @@ static void* pty_to_commlib(void *t_conf)
    return nullptr;
 }
 
-/****** commlib_to_pty() *******************************************************
-*  NAME
-*     commlib_to_pty() -- commlib_to_pty thread entry point and main loop
-*
-*  SYNOPSIS
-*     void* commlib_to_pty(void *t_conf)
-*
-*  FUNCTION
-*     Entry point and main loop of the commlib_to_pty thread.
-*     Reads data from the commlib and writes it to the pty.
-*
-*  INPUTS
-*     void *t_conf - pointer to cl_thread_settings_t struct of the thread
-*
-*  RESULT
-*     void* - always nullptr
-*
-*  NOTES
-*     MT-NOTE:
-*
-*  SEE ALSO
-*******************************************************************************/
+/**
+ * @brief Entry point and main loop of the commlib_to_pty thread
+ *
+ * Reads data from the commlib and writes it to the pty or the stdin pipe of the job, and forwards the settings to
+ * the waiting child through write_to_child() (CS-3406). On STDIN_CLOSE_MSG in pipe mode this thread closes the
+ * stdin pipe itself and marks it closed, so parent_loop() does not close it a second time (CS-3406).
+ *
+ * @param t_conf pointer to the cl_thread_settings_t struct of the thread
+ * @return always nullptr
+ */
 static void* commlib_to_pty(void *t_conf)
 {
    recv_message_t       recv_mess;
@@ -645,7 +660,7 @@ static void* commlib_to_pty(void *t_conf)
                    * "noshell" may be 0 or 1, everything else indicates an error.
                    */
                   if (!b_sent_to_child) {
-                     if (write(g_p_ijs_fds->pipe_to_child, "noshell = 9", 11) != 11) {
+                     if (!write_to_child("noshell = 9", 11)) {
                         shepherd_trace("commlib_to_pty: error in communicating with child -> exiting");
                      } else {
                         b_sent_to_child = true;
@@ -723,7 +738,10 @@ static void* commlib_to_pty(void *t_conf)
                               "length = %d", recv_mess.cl_message->message_length-1);
 #endif
 
-               if (sge_writenbytes(fd_write,
+               if (fd_write == -1) {
+                  shepherd_trace("commlib_to_pty: stdin of the job was closed, dropping %d bytes",
+                                 static_cast<int>(recv_mess.cl_message->message_length - 1));
+               } else if (sge_writenbytes(fd_write,
                           recv_mess.data,
                           (int)(recv_mess.cl_message->message_length-1))
                        != (int)(recv_mess.cl_message->message_length-1)) {
@@ -754,8 +772,12 @@ static void* commlib_to_pty(void *t_conf)
                      shepherd_trace("commlib_to_pty: failed to write EOT to pty master: %d, %s",
                                     errno, strerror(errno));
                   }
-               } else {
-                  SGE_CLOSE(fd_write);
+               } else if (fd_write != -1) {
+                  // CS-3406: this thread owns the pipe from here on and closes it; parent_loop() closes only what
+                  // is left after both I/O threads were joined, a second close could hit a reused descriptor
+                  close(fd_write);
+                  fd_write = -1;
+                  g_p_ijs_fds->pipe_in = -1;
                }
                b_was_connected = 1;
                break;
@@ -804,7 +826,9 @@ static void* commlib_to_pty(void *t_conf)
                /* control message, set size of pty */
                shepherd_trace("commlib_to_pty: received window size message, "
                   "changing window size");
-               ioctl(fd_write, TIOCSWINSZ, &(recv_mess.ws));
+               if (fd_write != -1) {
+                  ioctl(fd_write, TIOCSWINSZ, &(recv_mess.ws));
+               }
                b_was_connected = 1;
                break;
             case SETTINGS_CTRL_MSG: {
@@ -824,8 +848,7 @@ static void* commlib_to_pty(void *t_conf)
                                          ? recv_mess.cl_message->message_length - 1 : 0;
                shepherd_trace("commlib_to_pty: writing to child %zu bytes: %.*s",
                               settings_len, (int)settings_len, recv_mess.data);
-               if (write(g_p_ijs_fds->pipe_to_child, recv_mess.data,
-                         settings_len) != (ssize_t)settings_len) {
+               if (!write_to_child(recv_mess.data, settings_len)) {
                   shepherd_trace("commlib_to_pty: error in communicating "
                      "with child -> exiting");
                   do_exit = 1;
@@ -866,6 +889,24 @@ static void* commlib_to_pty(void *t_conf)
    shepherd_trace("commlib_to_pty: leaving commlib_to_pty thread");
 #endif
    return nullptr;
+}
+
+/**
+ * @brief Close the descriptors that connect the shepherd to an interactive job
+ *
+ * Called by parent_loop() after both I/O threads have ended, so no thread can use a descriptor while it is closed.
+ * A descriptor that a thread already closed itself is -1 and is skipped: commlib_to_pty closes pipe_in on
+ * STDIN_CLOSE_MSG, pty_to_commlib closes pipe_to_child once the job runs (CS-3406).
+ *
+ * @param fds the descriptors; each one is set to -1 after it was closed
+ */
+static void close_ijs_fds(ijs_fds_t *fds) {
+   for (int *fd : {&fds->pty_master, &fds->pipe_in, &fds->pipe_out, &fds->pipe_err, &fds->pipe_to_child}) {
+      if (*fd != -1) {
+         close(*fd);
+         *fd = -1;
+      }
+   }
 }
 
 int
@@ -1031,7 +1072,7 @@ parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_ckpt
    while (g_raised_event == 0) {
       ret = thread_wait_for_event(&g_thread_main, 0, 0);
    }
-   shepherd_trace("parent: received event %d, g_raised_event = %d", ret, g_raised_event);
+   shepherd_trace("parent: received event %d, g_raised_event = %d", ret, g_raised_event.load());
 
    /*
     * One of the worker threads sent an event, so shut down both threads now.
@@ -1061,17 +1102,14 @@ parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_ckpt
    shepherd_trace("parent: after cl_thread_trigger_thread_condition()");
 #endif
 
-   close(g_p_ijs_fds->pty_master);
-
-   close(g_p_ijs_fds->pipe_in);
-   close(g_p_ijs_fds->pipe_out);
-   close(g_p_ijs_fds->pipe_err);
-
    /*
-    * Wait until threads have shut down and call cleanup functions
+    * Wait until threads have shut down and call cleanup functions.
+    * CS-3406: the descriptors of the job are closed only after both I/O threads have ended. Closed before, a thread
+    * still in select(), read() or write() could use a descriptor that is closed or already given to a new file.
     */
    cl_thread_join(thread_pty_to_commlib);
    cl_thread_join(thread_commlib_to_pty);
+   close_ijs_fds(g_p_ijs_fds);
    // both threads were already removed from the thread list above, so they are freed here
    cl_thread_cleanup(thread_pty_to_commlib);
    cl_thread_cleanup(thread_commlib_to_pty);
