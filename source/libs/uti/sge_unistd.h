@@ -156,3 +156,7 @@ typedef enum {
 u_long32 sge_sysconf(sge_sysconf_t id);
 
 double sge_normalize_value(double value, double range_min, double range_max);
+
+bool ocs_pipe_cloexec(int fds[2]);
+
+ssize_t ocs_read_full(int fd, void *buf, size_t size);

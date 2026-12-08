@@ -122,7 +122,7 @@ int sge_afs_extend_token(const char *command, char *tokenbuf, const char *user,
    }
 
    command_pid = sge_peopen("/bin/sh", 0, cmdbuf, nullptr, nullptr, &fp_in, &fp_out, &fp_err, false);
-   if (command_pid == -1) {
+   if (command_pid <= 0) {
       if (err_str) {
          snprintf(err_str, err_str_size, MSG_TOKEN_NOSTART_S, cmdbuf);
       }

@@ -265,7 +265,7 @@ static int sge_ls_start_ls(const char *qualified_hostname, lListElem *this_ls)
    if (envp) {
       sge_free(&envp);
    }
-   if (pid == -1) {
+   if (pid <= 0) {
       // There is no load sensor process and therefore there are no streams. Whatever the
       // previous run of this sensor left in the refs has been closed by sge_ls_stop_ls().
       lSetRef(this_ls, LS_in, nullptr);

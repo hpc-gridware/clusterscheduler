@@ -194,7 +194,7 @@ int set_sec_cred(const char *sge_root, const char *mastername, lListElem *job, l
       
       command_pid = sge_peopen("/bin/sh", 0, binary, nullptr, nullptr, &fp_in, &fp_out, &fp_err, false);
 
-      if (command_pid == -1) {
+      if (command_pid <= 0) {
          answer_list_add_sprintf(alpp, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, 
                                  MSG_QSUB_CANTSTARTCOMMANDXTOGETTOKENQSUBFAILED_S, binary);
          DRETURN(-1);
@@ -228,7 +228,7 @@ int set_sec_cred(const char *sge_root, const char *mastername, lListElem *job, l
       
       command_pid = sge_peopen("/bin/sh", 0, cmd, nullptr, nullptr, &fp_in, &fp_out, &fp_err, false);
 
-      if (command_pid == -1) {
+      if (command_pid <= 0) {
          answer_list_add_sprintf(alpp, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, 
                                  MSG_QSUB_CANTSTARTCOMMANDXTOGETTOKENQSUBFAILED_S, binary);
          DRETURN(-1);
@@ -320,7 +320,7 @@ bool cache_sec_cred(const char* sge_root, lListElem *jep, const char *rhost)
 
          command_pid = sge_peopen("/bin/sh", 0, cmd, nullptr, env, &fp_in, &fp_out, &fp_err, false);
 
-         if (command_pid == -1) {
+         if (command_pid <= 0) {
             ERROR(MSG_SEC_NOSTARTCMD4GETCRED_SU, binary, lGetUlong(jep, JB_job_number));
          }
 
@@ -390,7 +390,7 @@ void delete_credentials(const char *sge_root, lListElem *jep)
 
          command_pid = sge_peopen("/bin/sh", 0, cmd, nullptr, env, &fp_in, &fp_out, &fp_err, false);
 
-         if (command_pid == -1) {
+         if (command_pid <= 0) {
             strcpy(tmpstr, SGE_EVENT);
             ERROR(MSG_SEC_STARTDELCREDCMD_SU, binary, lGetUlong(jep, JB_job_number));
             strcpy(SGE_EVENT, tmpstr);
@@ -464,7 +464,7 @@ int store_sec_cred(const char* sge_root, lListElem *jep, int do_authentication, 
 
          command_pid = sge_peopen("/bin/sh", 0, cmd, nullptr, env, &fp_in, &fp_out, &fp_err, false);
 
-         if (command_pid == -1) {
+         if (command_pid <= 0) {
             ERROR(MSG_SEC_NOSTARTCMD4GETCRED_SU, binary, lGetUlong(jep, JB_job_number));
          }
 
@@ -580,7 +580,7 @@ int store_sec_cred2(const char* sge_root, const char* unqualified_hostname, lLis
 
          command_pid = sge_peopen("/bin/sh", 0, cmd, nullptr, env, &fp_in, &fp_out, &fp_err, false);
 
-         if (command_pid == -1) {
+         if (command_pid <= 0) {
             ERROR(MSG_SEC_NOSTARTCMD4GETCRED_SU, binary, lGetUlong(jelem, JB_job_number));
          }
 

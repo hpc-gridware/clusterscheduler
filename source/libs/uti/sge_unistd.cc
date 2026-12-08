@@ -869,3 +869,64 @@ u_long32 sge_sysconf(sge_sysconf_t id) {
    }
    DRETURN(ret);
 }
+
+/**
+ * @brief Create a pipe whose two ends are closed on exec()
+ *
+ * Used as a status channel between a forked child and its parent: the child writes only when its
+ * exec() failed, a successful exec() closes the write end, so the parent reads end of file.
+ * On Linux and FreeBSD the flag is set atomically with pipe2(). Elsewhere it is set with fcntl()
+ * right after pipe(), so a fork() of another thread in between can inherit the ends without the
+ * flag; such a child holds the write end until it execs or exits, which delays the end of file.
+ *
+ * @param fds receives the read end in fds[0] and the write end in fds[1]
+ * @return true on success; false with errno set, then no descriptor is left open
+ */
+bool ocs_pipe_cloexec(int fds[2]) {
+#if defined(LINUX) || defined(FREEBSD)
+   return pipe2(fds, O_CLOEXEC) == 0;
+#else
+   if (pipe(fds) != 0) {
+      return false;
+   }
+   for (int i = 0; i < 2; i++) {
+      if (fcntl(fds[i], F_SETFD, FD_CLOEXEC) != 0) {
+         const int saved_errno = errno;
+         close(fds[0]);
+         close(fds[1]);
+         errno = saved_errno;
+         return false;
+      }
+   }
+   return true;
+#endif
+}
+
+/**
+ * @brief Read up to @p size bytes, until the buffer is full or end of file is reached
+ *
+ * A read interrupted by a signal is repeated.
+ *
+ * @param fd file descriptor to read from
+ * @param buf buffer of at least @p size bytes
+ * @param size number of bytes wanted
+ * @return number of bytes read, less than @p size only at end of file; -1 on error with errno set
+ */
+ssize_t ocs_read_full(const int fd, void *buf, const size_t size) {
+   auto *const bytes = static_cast<char *>(buf);
+   size_t done = 0;
+   while (done < size) {
+      const ssize_t n = read(fd, bytes + done, size - done);
+      if (n == 0) {
+         break;
+      }
+      if (n < 0) {
+         if (errno == EINTR) {
+            continue;
+         }
+         return -1;
+      }
+      done += static_cast<size_t>(n);
+   }
+   return static_cast<ssize_t>(done);
+}

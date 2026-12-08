@@ -32,10 +32,11 @@
  * the target user and verifies both the uid and the *primary* gid: before the
  * fix the gid check fails with gid 0, after the fix it passes.
  *
- * Regression tests for CS-2356, CS-2360 and CS-3130 need no privileges and always run:
- * a shell path longer than the fixed argv[0] buffer, the exec failure message
- * that used to be cut to sizeof(pointer) bytes, and the error message of the
- * child that used to be replaced by a newline.
+ * Regression tests for CS-2356 and CS-3286 need no privileges and always run: a shell
+ * path longer than the fixed argv[0] buffer, and the fork children of CS-3286: a shell
+ * that cannot be exec'ed or a user that does not exist makes the call return -1, in the
+ * calling process only. They replace the CS-2360 and CS-3130 checks of the child's error
+ * messages, which the parent now logs itself.
  *
  * CS-3343: a command started from a thread that blocks all signals gets no blocked or ignored signal.
  *
@@ -312,53 +313,119 @@ test_long_shell_path(int id, bool use_r) {
    CHECK(id + 1, label, spawned && out == "cs2356");
 }
 
-/** @brief CS-2360: the exec failure message reaches stderr in full.
+/** @brief Spawn through one peopen variant and check that it failed in the calling process only.
  *
- * sge_peopen() wrote sizeof(const char *) bytes of the message, so only its
- * first 8 characters arrived. A shell that does not exist makes the exec fail.
+ * Before CS-3286 a failed exec() made the child fall through into the parent's code path, so the
+ * call returned a second time, in the child. The returning process compares its pid with the one
+ * taken before the call; a child that returns from the call reports the failure and leaves at once.
  *
- * @param id  the id of the first check
+ * @param id     the id of the first check
+ * @param use_r  true for sge_peopen_r(), false for sge_peopen()
+ * @param shell  shell to exec
+ * @param user   user to run the command as, nullptr to stay the current one
+ * @param what   description of the failure for the labels
  * @return nothing; CHECK records the results
  */
 static void
-test_exec_failure_message(int id) {
+check_spawn_fails(const int id, const bool use_r, const char *shell, const char *user, const char *what) {
+   const char *tag = use_r ? "PEOPEN_R" : "PEOPEN";
    char label[256];
-   std::string out;
-   std::string err;
-   const std::string expected = MSG_SYSTEM_EXECBINSHFAILED;
+   FILE *fp_in = nullptr;
+   FILE *fp_out = nullptr;
+   FILE *fp_err = nullptr;
 
-   const bool spawned = spawn_and_read(false, "/nonexistent/cs2360/sh", "true", out, err);
-   CHECK(id, "PEOPEN: spawn with a shell that does not exist -> ok", spawned);
-   snprintf(label, sizeof(label), "PEOPEN: stderr -> got \"%s\", expected \"%s\"",
-            err.c_str(), expected.c_str());
-   CHECK(id + 1, label, spawned && err == expected);
+   const pid_t me = getpid();
+   const pid_t pid = use_r ? sge_peopen_r(shell, 0, "true", user, nullptr, &fp_in, &fp_out, &fp_err, false)
+                           : sge_peopen(shell, 0, "true", user, nullptr, &fp_in, &fp_out, &fp_err, false);
+   const pid_t returned_in = getpid();
+   snprintf(label, sizeof(label), "%s: %s -> the call returns in the calling process only (pid %ld, got %ld)",
+            tag, what, static_cast<long>(me), static_cast<long>(returned_in));
+   CHECK(id, label, returned_in == me);
+   if (returned_in != me) {
+      fflush(stdout);
+      _exit(1);
+   }
+   snprintf(label, sizeof(label), "%s: %s -> returns %ld, expected -1", tag, what, static_cast<long>(pid));
+   CHECK(id + 1, label, pid == -1);
+   if (pid > 0) {
+      sge_peclose(pid, fp_in, fp_out, fp_err, nullptr);
+   }
 }
 
-/** @brief CS-3130: an error message of the sge_peopen() child is not replaced by a newline.
+/** @brief CS-3286: sge_peopen() returns -1 when the shell cannot be exec'ed.
  *
- * The child formatted its error message and then overwrote it with "\n", so only an empty
- * line arrived on stderr. A user that does not exist makes the child fail before the user
- * switch, so the test needs no privileges.
+ * The exec failure reaches the parent through the status pipe; the parent reaps the child and
+ * returns -1 instead of a pid. (Before CS-3286 the child wrote a message to its stderr, whose
+ * length CS-2360 had fixed, and the parent returned the pid.)
  *
  * @param id  the id of the first check
  * @return nothing; CHECK records the results
  */
 static void
-test_child_error_message(int id) {
-   const char *user = "cs3130_no_such_user";
-   char label[512];
-   char expected[256];
-   std::string out;
-   std::string err;
+test_exec_failure(const int id) {
+   check_spawn_fails(id, false, "/nonexistent/cs3286/sh", nullptr, "shell that does not exist");
+}
 
-   // the reason at the end of the message depends on errno, compare up to it
-   snprintf(expected, sizeof(expected), MSG_SYSTEM_NOUSERFOUND_SS, user, "");
+/** @brief CS-3286: sge_peopen() looks the user up before fork() and returns -1 for an unknown user.
+ *
+ * Before CS-3286 the lookup ran in the child, which wrote the error to its stderr (CS-3130) and
+ * exited with 1, while the parent returned the pid.
+ *
+ * @param id  the id of the first check
+ * @return nothing; CHECK records the results
+ */
+static void
+test_unknown_user(const int id) {
+   check_spawn_fails(id, false, "/bin/sh", "cs3130_no_such_user", "user that does not exist");
+}
 
-   const bool spawned = spawn_and_read(false, "/bin/sh", "true", out, err, user);
-   CHECK(id, "PEOPEN: spawn for a user that does not exist -> ok", spawned);
-   snprintf(label, sizeof(label), "PEOPEN: stderr -> got \"%s\", expected it to start with \"%s\"",
-            err.c_str(), expected);
-   CHECK(id + 1, label, spawned && err.starts_with(expected));
+/** @brief CS-3286: sge_peopen_r() returns -1 when the shell cannot be exec'ed, in the parent only.
+ *
+ * Before the fix the child fell through after the failed execlp() and returned 0 from the call,
+ * which jsv_start() took for the pid of the JSV.
+ *
+ * @param id  the id of the first check
+ * @return nothing; CHECK records the results
+ */
+static void
+test_exec_failure_r(const int id) {
+   check_spawn_fails(id, true, "/nonexistent/cs3286/sh", nullptr, "shell that does not exist");
+}
+
+/** @brief CS-3286: sge_peopen_r() returns -1 for a user that does not exist, without a child.
+ *
+ * The user is looked up before fork(), so no child is started.
+ *
+ * @param id  the id of the first check
+ * @return nothing; CHECK records the results
+ */
+static void
+test_unknown_user_r(const int id) {
+   check_spawn_fails(id, true, "/bin/sh", "cs3286_no_such_user", "user that does not exist");
+}
+
+/** @brief CS-3286: a command started by sge_peopen_r() runs, and sge_peclose() gives its exit code.
+ *
+ * @param id  the id of the first check
+ * @return nothing; CHECK records the results
+ */
+static void
+test_exit_code_r(const int id) {
+   char label[128];
+   FILE *fp_in = nullptr;
+   FILE *fp_out = nullptr;
+   FILE *fp_err = nullptr;
+
+   const pid_t pid = sge_peopen_r("/bin/sh", 0, "exit 3", nullptr, nullptr, &fp_in, &fp_out, &fp_err, false);
+   snprintf(label, sizeof(label), "PEOPEN_R: spawn '/bin/sh -c \"exit 3\"' -> returns %ld, expected a pid",
+            static_cast<long>(pid));
+   CHECK(id, label, pid > 0);
+   int exit_code = -2;
+   if (pid > 0) {
+      exit_code = sge_peclose(pid, fp_in, fp_out, fp_err, nullptr);
+   }
+   snprintf(label, sizeof(label), "PEOPEN_R: sge_peclose() exit code -> got %d, expected 3", exit_code);
+   CHECK(id + 1, label, exit_code == 3);
 }
 
 /** @brief Read the signal state of a command started by one peopen variant from a thread that
@@ -499,11 +566,11 @@ test_peclose_timeout_kill(const int id) {
    CHECK(id + 2, label, spawned && elapsed_ms >= 1000 && elapsed_ms < 5000);
 }
 
-/** @brief Module test entry point for CS-2333, CS-2356, CS-2360, CS-3130, CS-3343 and CS-3417 (sge_peopen*).
+/** @brief Module test entry point for CS-2333, CS-2356, CS-3286, CS-3343 and CS-3417 (sge_peopen*).
  *
  * PEOPEN-01/02 require root to exercise the user-switch path; the first test
  * argument optionally names the target user. Without root or a suitable user
- * these two scenarios are unsupported. PEOPEN-03 to PEOPEN-08 need no privileges.
+ * these two scenarios are unsupported. PEOPEN-03 to PEOPEN-11 need no privileges.
  *
  * @param argc  argument count, see ocs_module_test.h for the frame's options
  * @param argv  argument vector
@@ -535,18 +602,18 @@ int main(int argc, char *argv[]) {
        {"spawn 'echo' under /bin/sh spelled with 300 leading slashes, through both variants"},
        "both spawns succeed and the command's output arrives",
        {}, {9, 10, 11, 12}, [] { test_long_shell_path(9, false); test_long_shell_path(11, true); }},
-      {"PEOPEN-04", "the exec failure message is written in full (CS-2360)",
-       "when the shell cannot be executed, sge_peopen() writes the whole error message to the "
-       "child's stderr, not just the first sizeof(pointer) bytes",
-       {"spawn through sge_peopen() with a shell that does not exist", "read the child's stderr"},
-       "stderr carries the complete message",
-       {}, {13, 14}, [] { test_exec_failure_message(13); }},
-      {"PEOPEN-05", "an error message of the child is not replaced by a newline (CS-3130)",
-       "when the child of sge_peopen() fails before the exec, for example because the user does "
-       "not exist, it writes its error message to stderr, not an empty line",
-       {"spawn through sge_peopen() for a user that does not exist", "read the child's stderr"},
-       "stderr carries the message naming the user",
-       {}, {15, 16}, [] { test_child_error_message(15); }},
+      {"PEOPEN-04", "sge_peopen() returns -1 if the shell cannot be exec'ed (CS-3286)",
+       "a failed exec() reaches the parent through the status pipe; the parent reaps the child and "
+       "returns -1, and the child does not return from the call (formerly the CS-2360 message check)",
+       {"spawn through sge_peopen() with a shell that does not exist"},
+       "the call returns -1, in the calling process only",
+       {}, {13, 14}, [] { test_exec_failure(13); }},
+      {"PEOPEN-05", "sge_peopen() returns -1 for a user that does not exist (CS-3286)",
+       "the user is looked up before fork(), so an unknown user is an error of the call and no child "
+       "is started (formerly the CS-3130 check of the child's message)",
+       {"spawn through sge_peopen() for a user that does not exist"},
+       "the call returns -1, in the calling process only",
+       {}, {15, 16}, [] { test_unknown_user(15); }},
       {"PEOPEN-06", "the command gets no blocked or ignored signal (CS-3343)",
        "a command started by sge_peopen() or sge_peopen_r() from a thread that blocks all signals, in a "
        "process that ignores a signal, starts with no signal blocked and none ignored",
@@ -565,6 +632,24 @@ int main(int argc, char *argv[]) {
        {"spawn 'exec sleep 30' through sge_peopen()", "close it with sge_peclose() and a 1 s timeout"},
        "sge_peclose() returns -1 after about one second",
        {}, {24, 25, 26}, [] { test_peclose_timeout_kill(24); }},
+      {"PEOPEN-09", "sge_peopen_r() returns -1 if the shell cannot be exec'ed (CS-3286)",
+       "after a failed execlp() the child of sge_peopen_r() leaves through _exit() and reports the "
+       "failure through the status pipe; it does not fall through into the parent's code and return 0",
+       {"take getpid()", "spawn through sge_peopen_r() with a shell that does not exist",
+        "compare getpid() in the returning process"},
+       "the call returns -1, and only the calling process returns from it",
+       {}, {27, 28}, [] { test_exec_failure_r(27); }},
+      {"PEOPEN-10", "sge_peopen_r() runs a command and sge_peclose() gives its exit code (CS-3286)",
+       "with the status pipe in place a successful exec() still returns the pid at once",
+       {"spawn '/bin/sh -c \"exit 3\"' through sge_peopen_r()", "close it with sge_peclose()"},
+       "the call returns a pid, sge_peclose() returns 3",
+       {}, {29, 30}, [] { test_exit_code_r(29); }},
+      {"PEOPEN-11", "sge_peopen_r() returns -1 for a user that does not exist (CS-3286)",
+       "the user is looked up before fork(), so an unknown user is an error of the call and no child "
+       "is started",
+       {"spawn through sge_peopen_r() for a user that does not exist"},
+       "the call returns -1, in the calling process only",
+       {}, {31, 32}, [] { test_unknown_user_r(31); }},
    });
    DRETURN(ret);
 }

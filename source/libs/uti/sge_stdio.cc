@@ -63,11 +63,6 @@
 #   include "sge_smf.h"
 #endif
 
-#ifdef NO_SGE_COMPILE_DEBUG
-#   undef SGE_EXIT
-#   define sge_exit(x)     exit(x)
-#endif
-
 static void addenv(const char *, const char *);
 
 static void addenv(const char *key, const char *value) {
@@ -91,14 +86,13 @@ static void addenv(const char *key, const char *value) {
  *
  * Appends a newline to the message in err_str and writes it to file descriptor 2. A message
  * which fills the whole buffer gets its last character replaced by the newline. Called in
- * the child after fork(), so nothing is allocated.
+ * the child after fork(), so it uses neither the allocator nor the logging and debug macros.
  *
  * @param err_str buffer holding the message, the newline is appended in place
  * @param size size of the buffer err_str
  */
 static void
-sge_peopen_child_error(char *err_str, size_t size) {
-   DENTER(TOP_LAYER);
+sge_peopen_child_error(char *err_str, const size_t size) {
    size_t len = strlen(err_str);
    if (len + 1 < size) {
       err_str[len++] = '\n';
@@ -109,21 +103,90 @@ sge_peopen_child_error(char *err_str, size_t size) {
    if (write(2, err_str, len) != static_cast<ssize_t>(len)) {
       // nothing we can do here - the child is about to exit anyway
    }
-   DRETURN_VOID;
 }
 
-/** @brief Start a command in a shell, with pipes to its standard streams
+/**
+ * @brief Report a failed exec() of the sge_peopen() child to the parent and terminate the child
+ *
+ * Writes errno of the failed exec() to the status pipe and leaves through _exit(127), the shell's
+ * code for a command that could not be run. Called in the child after fork(): only write() and
+ * _exit(), both async-signal-safe.
+ *
+ * @param status_fd write end of the status pipe
+ */
+[[noreturn]] static void
+ocs_peopen_child_exec_failed(const int status_fd) {
+   const int exec_errno = errno;
+   if (write(status_fd, &exec_errno, sizeof(exec_errno)) != static_cast<ssize_t>(sizeof(exec_errno))) {
+      // nothing we can do here - the parent then sees the exit code 127 in sge_peclose()
+   }
+   _exit(127);
+}
+
+/**
+ * @brief Wait in the parent until the sge_peopen() child has exec'ed the shell or failed to
+ *
+ * Closes the write end of the status pipe and reads from its read end. A successful exec() closes
+ * the child's write end (close-on-exec), so end of file means the shell runs - or that the child
+ * left before the exec() with _exit(1), which the caller sees as exit code in sge_peclose(). An
+ * errno value means the exec() failed: the child is reaped, all pipe ends are closed and the
+ * failure is logged.
+ *
+ * @param pid process id of the child
+ * @param status_fds the status pipe, both ends are closed on return
+ * @param pipefds the three stdin/stdout/stderr pipes, closed only if the exec() failed
+ * @param shell shell the child tried to exec, for the log message
+ * @param command command the shell should have run, for the log message
+ * @return true if the exec() did not fail, false if it failed and everything has been cleaned up
+ */
+static bool
+ocs_peopen_parent_exec_ok(const pid_t pid, int status_fds[2], int pipefds[3][2], const char *shell,
+                          const char *command) {
+   DENTER(TOP_LAYER);
+   close(status_fds[1]);
+   int exec_errno = 0;
+   const ssize_t got = ocs_read_full(status_fds[0], &exec_errno, sizeof(exec_errno));
+   close(status_fds[0]);
+   if (got != static_cast<ssize_t>(sizeof(exec_errno))) {
+      DRETURN(true);
+   }
+
+   for (int i = 0; i < 3; i++) {
+      close(pipefds[i][0]);
+      close(pipefds[i][1]);
+   }
+   // the child terminates right after it wrote the status. A process that ignores SIGCHLD or sets
+   // SA_NOCLDWAIT (qmaster) has its children reaped by the system, and POSIX allows waitpid() to block
+   // there until all children terminated, so it is not called then.
+   struct sigaction chld_action {};
+   const bool auto_reap = sigaction(SIGCHLD, nullptr, &chld_action) == 0 &&
+                          (chld_action.sa_handler == SIG_IGN || (chld_action.sa_flags & SA_NOCLDWAIT) != 0);
+   if (!auto_reap) {
+      while (waitpid(pid, nullptr, 0) == -1 && errno == EINTR) {
+      }
+   }
+   ERROR(MSG_SYSTEM_EXECFAILED_SSS, shell, command, strerror(exec_errno));
+   DRETURN(false);
+}
+
+/**
+ * @brief Start a command in a shell, with pipes to its standard streams
  *
  * Like `popen`, but gives the caller all three streams, lets the command run as
  * another user, and returns the pid so the caller can control the process.
  * Close it again with #sge_peclose.
  *
- * This function is DEPRECATED and should be removed with the next major
- * release. It can't be used in multi threaded environments because it might
- * cause a deadlock in the executing qmaster thread; use sge_peopen_r() there.
+ * The user is looked up before fork(). The child resets its signal state with
+ * ocs_reset_signals_in_child() (CS-3343), sets up its streams, switches the user and execs the shell;
+ * it leaves only through exec() or _exit(), never through exit(), which would run the atexit handlers
+ * and static destructors of the parent in the copy. A failed exec() is reported to the parent through
+ * a close-on-exec status pipe; the parent then reaps the child and returns -1.
+ * A failure before the exec() makes the child write a message to its stderr and _exit(1), which the
+ * caller sees as exit code 1 in #sge_peclose.
  *
- * The child resets its signal state with ocs_reset_signals_in_child() (CS-3343) before it sets up
- * its streams.
+ * @note MT-NOTE: sge_peopen() is not MT safe: the child calls initgroups() and, with @p user or
+ *       @p env, allocates memory, which are not async-signal-safe. Use #sge_peopen_r in
+ *       multi-threaded processes.
  *
  * @param shell shell to run the command in (argv[0] is built bounded into arg0[256])
  * @param login_shell start the shell as a login shell
@@ -134,7 +197,8 @@ sge_peopen_child_error(char *err_str, size_t size) {
  * @param[out] fp_out receives the pipe reading the child's stdout
  * @param[out] fp_err receives the pipe reading the child's stderr
  * @param null_stderr send the child's stderr to /dev/null instead of @p fp_err
- * @return pid of the child, or -1 on error
+ * @return pid of the child (> 0); -1 if the user is unknown, a pipe or fork() failed or the shell
+ *         could not be exec'ed. Exactly one process, the caller's, returns from the call.
  */
 pid_t sge_peopen(const char *shell, int login_shell, const char *command,
                  const char *user, char **env, FILE **fp_in, FILE **fp_out,
@@ -142,13 +206,26 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
    DENTER(TOP_LAYER);
    pid_t pid;
    int pipefds[3][2];
-   const char *could_not = MSG_SYSTEM_EXECBINSHFAILED;
+   int status_fds[2];
    const char *not_root = MSG_SYSTEM_NOROOTRIGHTSTOSWITCHUSER;
    int i;
    char arg0[256];
    char err_str[256];
    int res;
    uid_t myuid;
+
+   // look the user up before fork(): sge_getpwnam_r() is not async-signal-safe (CS-3286)
+   struct passwd *pw = nullptr;
+   struct passwd pw_struct{};
+   std::vector<char> pw_buffer;
+   if (user != nullptr) {
+      pw_buffer.resize(get_pw_buffer_size());
+      pw = sge_getpwnam_r(user, &pw_struct, pw_buffer.data(), pw_buffer.size());
+      if (pw == nullptr) {
+         ERROR(MSG_SYSTEM_NOUSERFOUND_SS, user, strerror(errno));
+         DRETURN(-1);
+      }
+   }
 
    /* open pipes - close on failure */
    for (i = 0; i < 3; i++) {
@@ -157,9 +234,17 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
             close(pipefds[i][0]);
             close(pipefds[i][1]);
          }
-         ERROR(SGE_EVENT, MSG_SYSTEM_FAILOPENPIPES_SS, command, strerror(errno));
+         ERROR(MSG_SYSTEM_FAILOPENPIPES_SS, command, strerror(errno));
          DRETURN(-1);
       }
+   }
+   if (!ocs_pipe_cloexec(status_fds)) {
+      ERROR(MSG_SYSTEM_FAILOPENPIPES_SS, command, strerror(errno));
+      for (i = 0; i < 3; i++) {
+         close(pipefds[i][0]);
+         close(pipefds[i][1]);
+      }
+      DRETURN(-1);
    }
 
 #if defined(SOLARIS)
@@ -172,14 +257,15 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
       // signal of the parent, see ocs_reset_signals_in_child()
       ocs_reset_signals_in_child();
 
-      int keep_open[6];
+      int keep_open[7];
       keep_open[0] = 0;
       keep_open[1] = 1;
       keep_open[2] = 2;
       keep_open[3] = pipefds[0][0];
       keep_open[4] = pipefds[1][1];
       keep_open[5] = pipefds[2][1];
-      sge_close_all_fds(keep_open, 6);
+      keep_open[6] = status_fds[1];
+      sge_close_all_fds(keep_open, 7);
       /* shall we redirect stderr to /dev/null? */
       if (null_stderr) {
          /* open /dev/null */
@@ -187,14 +273,14 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
          if (fd == -1) {
             snprintf(err_str, sizeof(err_str), MSG_ERROROPENINGFILEFORWRITING_SS, "/dev/null", strerror(errno));
             sge_peopen_child_error(err_str, sizeof(err_str));
-            sge_exit(1);
+            _exit(1);
          }
 
          /* set stderr to /dev/null */
          close(2);
          if (dup(fd) == -1) {
             /* we have a serious problem here - nothing we can do but exit */
-            sge_exit(1);
+            _exit(1);
          }
 
          /* we don't need the stderr the pipe - close it */
@@ -204,7 +290,7 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
          close(2);
          if (dup(pipefds[2][1]) == -1) {
             /* we have a serious problem here - nothing we can do but exit */
-            sge_exit(1);
+            _exit(1);
          }
       }
 
@@ -214,25 +300,10 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
       if (dup(pipefds[0][0]) == -1 ||
           dup(pipefds[1][1]) == -1) {
          /* we have a serious problem here - nothing we can do but exit */
-         sge_exit(1);
+         _exit(1);
       }
 
-      if (user) {
-         struct passwd *pw;
-         struct passwd pw_struct{};
-         char *buffer;
-         int size;
-
-         size = get_pw_buffer_size();
-         buffer = sge_malloc(size);
-         SGE_ASSERT(buffer != nullptr);
-         if (!(pw = sge_getpwnam_r(user, &pw_struct, buffer, size))) {
-            snprintf(err_str, sizeof(err_str), MSG_SYSTEM_NOUSERFOUND_SS, user, strerror(errno));
-            sge_peopen_child_error(err_str, sizeof(err_str));
-            sge_free(&buffer);
-            sge_exit(1);
-         }
-
+      if (pw != nullptr) {
          myuid = geteuid();
          if (myuid != pw->pw_uid) {
             /* Only change user if we differ from the wanted user */
@@ -243,8 +314,7 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
                if (write(2, not_root, not_root_len) != static_cast<ssize_t>(not_root_len)) {
                   /* nothing we can do here - we are anyway about to exit */
                }
-               sge_free(&buffer);
-               sge_exit(1);
+               _exit(1);
             }
             snprintf(err_str, sizeof(err_str), "%s %d\n", pw->pw_name, (int) pw->pw_gid);
             if (write(2, err_str, strlen(err_str)) != (ssize_t)strlen(err_str)) {
@@ -254,8 +324,7 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
             if (res) {
                snprintf(err_str, sizeof(err_str), MSG_SYSTEM_INITGROUPSFORUSERFAILED_ISS, res, user, strerror(errno));
                sge_peopen_child_error(err_str, sizeof(err_str));
-               sge_free(&buffer);
-               sge_exit(1);
+               _exit(1);
             }
 
             /* drop the primary group before the uid - initgroups() only sets the
@@ -265,15 +334,13 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
             if (setgid(pw->pw_gid)) {
                snprintf(err_str, sizeof(err_str), MSG_SYSTEM_SETGIDFAILED_g, pw->pw_gid);
                sge_peopen_child_error(err_str, sizeof(err_str));
-               sge_free(&buffer);
-               sge_exit(1);
+               _exit(1);
             }
 
             if (setuid(pw->pw_uid)) {
                snprintf(err_str, sizeof(err_str), MSG_SYSTEM_SWITCHTOUSERFAILED_SS, user, strerror(errno));
                sge_peopen_child_error(err_str, sizeof(err_str));
-               sge_free(&buffer);
-               sge_exit(1);
+               _exit(1);
             }
          }
 
@@ -282,8 +349,6 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
          addenv("USER", pw->pw_name);
          addenv("LOGNAME", pw->pw_name);
          addenv("PATH", SGE_DEFAULT_PATH);
-
-         sge_free(&buffer);
       }
 
       // bounded build of argv[0]; shell is conceptually a configurable path, so
@@ -298,14 +363,7 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
       }
 
       execlp(shell, arg0, "-c", command, nullptr);
-
-      // strlen, not sizeof(const char*) which is the 8-byte pointer size and
-      // truncates the message (CS-2360, CWE-467).
-      const size_t could_not_len = strlen(could_not);
-      if (write(2, could_not, could_not_len) != static_cast<ssize_t>(could_not_len)) {
-         /* nothing we can do here - we are anyway about to exit */
-      }
-      sge_exit(1);
+      ocs_peopen_child_exec_failed(status_fds[1]);
    } /* end child */
 
    if (pid < 0) {
@@ -313,6 +371,8 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
          close(pipefds[i][0]);
          close(pipefds[i][1]);
       }
+      close(status_fds[0]);
+      close(status_fds[1]);
 #if defined(SOLARIS)
       if (pid < -1 && err_str) {
           ERROR(MSG_SMF_FORK_FAILED_SS, "sge_peopen()", err_str);
@@ -320,6 +380,10 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
 #endif
       /* fork could have failed, report it */
       ERROR(MSG_SMF_FORK_FAILED_SS, "sge_peopen()", strerror(errno));
+      DRETURN(-1);
+   }
+
+   if (!ocs_peopen_parent_exec_ok(pid, status_fds, pipefds, shell, command)) {
       DRETURN(-1);
    }
 
@@ -354,9 +418,19 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
  * different user (root only), and returns the pipe streams. File descriptors
  * must be closed with sge_peclose().
  *
- * @note MT-NOTE: sge_peopen_r() is MT safe when @p env is nullptr.
- * @note DO NOT ADD ASYNC-SIGNAL-UNSAFE FUNCTIONS BETWEEN FORK AND EXEC: this is
- *       used in the multithreaded qmaster and could otherwise deadlock a thread.
+ * The child leaves only through exec() or _exit(), never through exit(), which would run the
+ * atexit handlers and static destructors of the multi-threaded parent in the copy. Between fork()
+ * and exec() it should call async-signal-safe functions only: the user, its groups and argv[0] are
+ * prepared before fork(), and the child redirects its streams, switches the credentials with plain
+ * system calls and execs. Known exception: sge_close_all_fds() reads the descriptor list from
+ * /proc, which allocates memory and runs the DENTER/DPRINTF debug macros. A failed exec() is
+ * reported to the parent through a close-on-exec status pipe; the parent then reaps the child,
+ * closes the pipes, logs the error and returns -1. A failure before the exec() makes the child
+ * _exit(1), which the caller sees as exit code 1 in
+ * sge_peclose().
+ *
+ * @note MT-NOTE: sge_peopen_r() is MT safe when @p env is nullptr. With @p env the child calls
+ *       putenv() and allocates memory, which are not async-signal-safe.
  *
  * @param[in]  shell       shell to exec (argv[0] is built bounded into arg0[256])
  * @param[in]  login_shell if true, prefix argv[0] with '-' to make it a login shell
@@ -367,7 +441,9 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
  * @param[out] fp_out      child stdout stream
  * @param[out] fp_err      child stderr stream
  * @param[in]  null_stderr if true, redirect the child's stderr to /dev/null
- * @return child process id on success, -1 on error
+ * @return child process id (> 0) on success; -2 if switching to @p user needs root rights the
+ *         process does not have; -1 on any other error, including a failed exec() of @p shell.
+ *         Exactly one process, the caller's, returns from the call.
  *
  * @see sge_peclose(), sge_peopen()
  */
@@ -376,6 +452,7 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
                    FILE **fp_err, bool null_stderr) {
    pid_t pid;
    int pipefds[3][2];
+   int status_fds[2];
    int i;
    char arg0[256];
 #if defined(SOLARIS)
@@ -405,6 +482,14 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
          ERROR(MSG_SYSTEM_FAILOPENPIPES_SS, command, strerror(errno));
          DRETURN(-1);
       }
+   }
+   if (!ocs_pipe_cloexec(status_fds)) {
+      ERROR(MSG_SYSTEM_FAILOPENPIPES_SS, command, strerror(errno));
+      for (i = 0; i < 3; i++) {
+         close(pipefds[i][0]);
+         close(pipefds[i][1]);
+      }
+      DRETURN(-1);
    }
 
    /*
@@ -444,6 +529,8 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
                close(pipefds[i][0]);
                close(pipefds[i][1]);
             }
+            close(status_fds[0]);
+            close(status_fds[1]);
             DRETURN(-1);
          }
       } else {
@@ -453,6 +540,8 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
             close(pipefds[i][0]);
             close(pipefds[i][1]);
          }
+         close(status_fds[0]);
+         close(status_fds[1]);
          DRETURN(-1);
       }
 
@@ -472,6 +561,8 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
                close(pipefds[i][0]);
                close(pipefds[i][1]);
             }
+            close(status_fds[0]);
+            close(status_fds[1]);
             DRETURN(-2);
          }
 
@@ -491,6 +582,8 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
                   close(pipefds[i][0]);
                   close(pipefds[i][1]);
                }
+               close(status_fds[0]);
+               close(status_fds[1]);
                DRETURN(-1);
             }
             groups.resize(ngroups);
@@ -530,14 +623,15 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
       /*
        * close all fd's except that ones mentioned in keep_open 
        */
-      int keep_open[6];
+      int keep_open[7];
       keep_open[0] = 0;
       keep_open[1] = 1;
       keep_open[2] = 2;
       keep_open[3] = pipefds[0][0];
       keep_open[4] = pipefds[1][1];
       keep_open[5] = pipefds[2][1];
-      sge_close_all_fds(keep_open, 6);
+      keep_open[6] = status_fds[1];
+      sge_close_all_fds(keep_open, 7);
 
       /* 
        * shall we redirect stderr to /dev/null? Then
@@ -553,16 +647,16 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
          if (fd != -1) {
             close(2);
             if (dup(fd) == -1) {
-               sge_exit(1);
+               _exit(1);
             }
             close(pipefds[2][1]);
          } else {
-            sge_exit(1);
+            _exit(1);
          }
       } else {
          close(2);
          if (dup(pipefds[2][1]) == -1) {
-            sge_exit(1);
+            _exit(1);
          }
       }
 
@@ -573,7 +667,7 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
       close(1);
       if (dup(pipefds[0][0]) == -1 ||
           dup(pipefds[1][1]) == -1) {
-         sge_exit(1);
+         _exit(1);
       }
 
       if (switch_user) {
@@ -582,16 +676,16 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
           * uid. Use the captured tgid and tuid, pw points into memory freed by now (CS-2333).
           * seteuid(), setgroups(), setgid() and setuid() are system calls, safe after fork(). */
          if (geteuid() != SGE_SUPERUSER_UID && seteuid(SGE_SUPERUSER_UID) != 0) {
-            sge_exit(1);
+            _exit(1);
          }
          if (setgroups(groups.size(), groups.data()) != 0) {
-            sge_exit(1);
+            _exit(1);
          }
          if (setgid(tgid)) {
-            sge_exit(1);
+            _exit(1);
          }
          if (setuid(tuid)) {
-            sge_exit(1);
+            _exit(1);
          }
       }
 
@@ -611,6 +705,7 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
          }
       }
       execlp(shell, arg0, "-c", command, nullptr);
+      ocs_peopen_child_exec_failed(status_fds[1]);
    }
 
    if (pid < 0) {
@@ -618,11 +713,17 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
          close(pipefds[i][0]);
          close(pipefds[i][1]);
       }
+      close(status_fds[0]);
+      close(status_fds[1]);
 #if defined(SOLARIS)
       if (pid < -1 && err_str) {
           ERROR(MSG_SMF_FORK_FAILED_SS, "sge_peopen()", err_str);
       }
 #endif
+      DRETURN(-1);
+   }
+
+   if (!ocs_peopen_parent_exec_ok(pid, status_fds, pipefds, shell, command)) {
       DRETURN(-1);
    }
 

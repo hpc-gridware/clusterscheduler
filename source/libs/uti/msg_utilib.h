@@ -67,7 +67,7 @@
 #define MSG_LOG_ZEROLENGTH                   _MESSAGE(49036, _("zero length"))
 #define MSG_POINTER_NULL                     _MESSAGE(49037, _("nullptr"))
 
-#define MSG_SYSTEM_EXECBINSHFAILED              _MESSAGE(49038, _("can't exec /bin/sh"))
+// 49038 (MSG_SYSTEM_EXECBINSHFAILED) was written by the sge_peopen() child, replaced by 49130 (CS-3286)
 #define MSG_SYSTEM_NOROOTRIGHTSTOSWITCHUSER     _MESSAGE(49039, _("you have to be root to become another user" ))
 #define MSG_SYSTEM_NOUSERFOUND_SS               _MESSAGE(49040, _("can't get user " SFN ": " SFN))
 #define MSG_SYSTEM_INITGROUPSFORUSERFAILED_ISS  _MESSAGE(49041, _("res = %d, can't initialize groups for user " SFN ": " SFN ""))
@@ -111,6 +111,7 @@
 // 49127 (MSG_FILE_MOVINGASIDE_SS) was replaced by 49129, which names the owner of the directory
 #define MSG_FILE_RENAMEFAILED_SSS               _MESSAGE(49128, _("rename(" PFNMAX ", " PFNMAX ") failed: " SFN))
 #define MSG_FILE_MOVINGASIDE_SSUU               _MESSAGE(49129, _("moving " PFNMAX " aside to " PFNMAX ": a directory of another user (uid " uid_t_fmt ", gid " gid_t_fmt ") in the place of one to be created"))
+#define MSG_SYSTEM_EXECFAILED_SSS               _MESSAGE(49130, _("can't exec " SFQ " to run " SFQ ": " SFN))
 
 #define MSG_MEMORY_MALLOCFAILED                 _MESSAGE(49072, _("malloc() failure"))
 #define MSG_MEMORY_REALLOCFAILED                _MESSAGE(49073, _("realloc() failure"))
