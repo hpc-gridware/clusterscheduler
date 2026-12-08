@@ -160,6 +160,54 @@ definitions. Some dependencies may be optional for a platform that can be enable
    
       Test binaries required by the automated test environment
    
+7. The *code checks* scan the source code for constructs that are allowed only where an allowlist permits them
+   (see *Code Checks* below). They run as a step of every build by default. To build without them use
+   ```
+   cmake ... -DWITH_CODE_CHECKS=OFF
+   ```
+
+## Code Checks
+
+The directory `test/code_checks` holds checks of the source code itself. Each one fails on a site that its
+allowlist does not cover and on an allowlist entry that covers no site any more:
+
+* `check_c_alloc_sites`: the C allocation functions (`malloc()`, `free()`, `strdup()`, `sge_free()`, ...) only in
+  the files of `c_alloc_allowlist.txt`.
+* `check_raw_locks`: manual lock calls (`sge_mutex_lock()`, `pthread_mutex_lock()`, `SGE_LOCK()`, ...) only in the
+  files of `raw_lock_allowlist.txt` or on a line with the marker `OCS_RAW_LOCK: <reason>`, and no guard declared
+  inside a `MONITOR_WAIT_TIME()` argument. See the chapter *Locking*.
+* `check_unsafe_calls`: libc calls that are not thread safe (`strtok()`, `strerror()`, `getpwnam()`, `rand()`,
+  `setenv()`, ...) only where `unsafe_call_allowlist.txt` allows them; each site is reported with its replacement.
+
+With *gcs-extensions* its own `test/code_checks` adds `check_c_alloc_sites_gcs_extensions` and
+`check_raw_locks_gcs_extensions` with the allowlists of that repository. The rules of a check and its known gaps
+are in the header of its script `test/code_checks/check_<check>.awk`.
+
+* *WITH_CODE_CHECKS*
+
+  When *ON* (the default), the target `code_checks` is part of every build. It runs a check again only when a
+  scanned source file, an allowlist or a script of the checks changed, so a build without changes costs nothing.
+  A violation fails the build and the messages name the file, the line and what to do instead. The same switch
+  covers the target `check_tom_api` of `test/libs/tom/core`, which keeps the internal headers and functions of
+  the typed object model out of product code.
+
+  Switch it *OFF* when the checks are in the way of a build that is not meant for a commit, for example while
+  experimenting with code that is converted later. The checks remain `ctest` tests in either case, and CI always
+  runs them (`ctest -R '^check_'` in `container/build_and_test.sh`), so a violation is found before a merge.
+
+The checks are POSIX `sh` and `awk` scripts and need nothing else. They also run without a build:
+
+```
+# all code checks of the build tree, with the tests of the checks on their fixtures
+ctest -R '^check_'
+
+# one check by hand, from the clusterscheduler directory
+sh test/code_checks/run_code_check.sh unsafe_calls . source,test test/code_checks/unsafe_call_allowlist.txt
+sh test/code_checks/run_code_check.sh raw_locks --enforce . source test/code_checks/raw_lock_allowlist.txt
+```
+
+The ctest tests `check_<check>_fixture` run each check on the files of `test/code_checks/fixtures/<check>` and
+compare its output with the expected output there. Extend the fixture when a rule of a check changes.
 
 ## Register the Testsuite as CTest Tests
 

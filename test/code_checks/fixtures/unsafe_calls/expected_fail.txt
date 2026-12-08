@@ -1,0 +1,77 @@
+calls that are not thread safe, in files that are not in allowlist.txt for them:
+   source/B.hpp:1: asctime() is not thread safe, use the _r variant (localtime_r(), gmtime_r(), ctime_r(), asctime_r()) or std::chrono
+      void upper() { asctime(t); }
+   source/a-b.cc:2: localtime() is not thread safe, use the _r variant (localtime_r(), gmtime_r(), ctime_r(), asctime_r()) or std::chrono
+      void crlf() { localtime(t); }
+   source/a.cc:5: strtok() is not thread safe, use ocs::uti::Tokenizer from uti/ocs_Tokenizer.h (CS-347)
+      char *t = strtok(s, " ");          // reported
+   source/a.cc:11: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      int d = ::rand();                  // reported
+   source/a.cc:12: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      int f = std::rand();               // reported
+   source/a.cc:13: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      int g = ::std::rand();             // reported
+   source/a.cc:14: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      int h = e ? 0:rand();              // after a single ':': reported
+   source/a.cc:15: srand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      srand(rand());                     // both reported
+   source/a.cc:15: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      srand(rand());                     // both reported
+   source/a.cc:17: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      char q = '\''; int i = rand();     // escaped quote in a character literal: rand reported
+   source/a.cc:18: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      int n = 1000; int k = rand();     // digit separator: rand reported
+   source/a.cc:19: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      char dq = '"'; int l = rand();     // the literal '"': rand reported
+   source/a.cc:20: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      const char *esc = "a\"b"; rand();  // escaped double quote: rand reported
+   source/a.cc:21: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      const char *bs = "a\\"; rand();    // escaped backslash: rand reported
+   source/a.cc:26: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      int r[2] = {0}; r[0] = rand(); s[0] = '\\'; // masked characters in the report
+   source/a.cc:27: gethostbyname2() is not thread safe, use getaddrinfo()/getnameinfo(), sge_gethostbyname() or sge_gethostbyaddr()
+      gethostbyname2("h", 0); gethostbyname("h"); readdir64(dir); readdir(dir);
+   source/a.cc:27: gethostbyname() is not thread safe, use getaddrinfo()/getnameinfo(), sge_gethostbyname() or sge_gethostbyaddr()
+      gethostbyname2("h", 0); gethostbyname("h"); readdir64(dir); readdir(dir);
+   source/a.cc:27: readdir64() is not thread safe, use a DIR stream of its own per thread, there add the file with that reason
+      gethostbyname2("h", 0); gethostbyname("h"); readdir64(dir); readdir(dir);
+   source/a.cc:27: readdir() is not thread safe, use a DIR stream of its own per thread, there add the file with that reason
+      gethostbyname2("h", 0); gethostbyname("h"); readdir64(dir); readdir(dir);
+   source/a.cc:28: sge_putenv() is not thread safe, use only before the threads start or in a child after fork(), there add the file with that reason
+      sge_putenv("A=B"); sge_setenv("A", "B"); sge_unsetenv("A");
+   source/a.cc:28: sge_setenv() is not thread safe, use only before the threads start or in a child after fork(), there add the file with that reason
+      sge_putenv("A=B"); sge_setenv("A", "B"); sge_unsetenv("A");
+   source/a.cc:28: sge_unsetenv() is not thread safe, use only before the threads start or in a child after fork(), there add the file with that reason
+      sge_putenv("A=B"); sge_setenv("A", "B"); sge_unsetenv("A");
+   source/a.cc:29: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      int s = rand ();                   // blank before '(': reported
+   source/a.cc:32: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      int rand();                           // known gap: a declaration is reported
+   source/a.cc:35: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      #define MY_RAND() rand()
+   source/a.cc:37: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      /* rand() in a comment */ int t = rand(); /* rand() */
+   source/a.cc:41: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      */ int w = rand();
+   source/a.cc:50: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      int x2 = rand();
+   source/a.cc:56: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      int x4 = rand();
+   source/a.cc:60: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      int x5 = rand();                      // known gap: '#if (0)' is no '#if 0'
+   source/a.h:2: gmtime() is not thread safe, use the _r variant (localtime_r(), gmtime_r(), ctime_r(), asctime_r()) or std::chrono
+      void f() { gmtime(t); }
+   source/a/x.cc:1: ctime() is not thread safe, use the _r variant (localtime_r(), gmtime_r(), ctime_r(), asctime_r()) or std::chrono
+      void last() { ctime(t); }
+   source/allowed.cc:5: rand() is not thread safe, use a <random> engine owned by the thread, or rand_r() with a seed of its own
+      rand();
+   source/lib/env.cc:2: putenv() is not thread safe, use only before the threads start or in a child after fork(), there add the file with that reason
+      void env() { setenv("A", "B", 1); putenv(s); }
+   test/t.cpp:1: getlogin() is not thread safe, use getlogin_r()
+      void in_test() { getlogin(); }
+35 calls that are not thread safe outside the allowlist. Replace them, or add '<file> <call>' with the reason to the allowlist if the call cannot race (environment set up before the threads start, a child after fork(), a single-threaded tool).
+allowlist entry without a site, remove it: source/allowed.cc getpwnam
+allowlist entry without a site, remove it: source/third/z.cc strtok
+allowlist entry without a site, remove it: outside/o.cc rand
+check_unsafe_calls failed
+exit=1

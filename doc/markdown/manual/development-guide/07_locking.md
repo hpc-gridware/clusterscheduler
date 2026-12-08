@@ -55,7 +55,7 @@ unlock failure.
 
 ### The build check
 
-The ctest `check_raw_locks` (`test/code_checks/check_raw_locks.cmake`) counts the places that take a lock by
+The code check `check_raw_locks` (`test/code_checks/check_raw_locks.awk`) counts the places that take a lock by
 hand: `sge_mutex_lock()`, `pthread_mutex_lock()`, `SGE_LOCK()`, `cl_raw_list_lock()` and the like. It also
 fails on a guard declared inside a `MONITOR_WAIT_TIME()` argument. The lock primitives the guards are built on
 are listed in `test/code_checks/raw_lock_allowlist.txt`, each with its reason. A single site that has to stay
@@ -64,8 +64,10 @@ Use the marker only when no guard fits, and say why.
 
 The check has run in enforce mode since the conversion was completed (CS-3261): every manual lock outside the
 allowlist and without a marker fails it, and so does an allowlist entry whose file no longer takes a lock by hand.
-Run it with `ctest -R check_raw_locks`; CI runs it with the other code checks after the build. Without
-`-DENFORCE=ON` the script prints the count per directory instead of failing on it.
+It runs in every build unless the build is configured with `-DWITH_CODE_CHECKS=OFF`, and as the ctest
+`check_raw_locks`; CI runs it with the other code checks after the build. See *Code Checks* in the chapter on the
+build configuration for running it by hand. Without `--enforce` the script prints the count per directory instead
+of failing on it.
 
 ### Debug builds
 

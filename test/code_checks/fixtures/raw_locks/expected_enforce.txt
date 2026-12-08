@@ -1,0 +1,33 @@
+   source/a/b/c/d/deep.cc:2: void deep() { pthread_rwlock_wrlock(l); }
+   source/covered/c.hh:3: guard declared inside MONITOR_WAIT_TIME(), the region runs unlocked
+   source/libs/uti/locks.cc:3: sge_mutex_lock("a", __func__, __LINE__, m);         // counted
+   source/libs/uti/locks.cc:4: ::pthread_mutex_lock(m);                            // counted
+   source/libs/uti/locks.cc:5: pthread_mutex_trylock (m);                          // counted, blank before '('
+   source/libs/uti/locks.cc:13: JAPI_LOCK_SESSION();                                // counted
+   source/libs/uti/locks.cc:14: LANGUAGE_LOCK();                                    // counted
+   source/libs/uti/locks.cc:15: for_each_sl_locked(elem, list) {}                   // counted
+   source/libs/uti/locks.cc:17: s[0] = '\\'; cl_raw_list_lock(list);                // counted, masked characters in the report
+   source/libs/uti/locks.cc:26: int after_macro = sge_lock(x);                         // counted
+   source/libs/uti/locks.cc:29: sge_try_lock(x);                                    // known gap: counted in an '#if 0' block
+   source/libs/uti/locks.cc:35: */ int after_comment = sge_sl_lock(l);                 // counted
+   source/libs/uti/locks.cc:38: guard declared inside MONITOR_WAIT_TIME(), the region runs unlocked
+   source/libs/uti/locks.cc:39: guard declared inside MONITOR_WAIT_TIME(), the region runs unlocked
+   source/libs/uti/locks.cc:40: guard declared inside MONITOR_WAIT_TIME(), the region runs unlocked
+   source/libs/uti/locks.cc:44: guard declared inside MONITOR_WAIT_TIME(), the region runs unlocked
+   source/libs/uti/locks.cc:47: guard declared inside MONITOR_WAIT_TIME(), the region runs unlocked
+   source/top.c:1: void top() { bdb_lock_info(i); }
+   source/x-y/f.cc:2: void xy() { SGE_TRY_LOCK(a, b); }
+   source/x_y/g.cc:1: void x_y() { sge_try_lock(x); }
+manual lock sites outside the guards, per directory:
+   1	source
+   1	source/a/b
+   10	source/libs/uti
+   2	source/x-y
+check_raw_locks: 14 manual lock sites, 2 marked OCS_RAW_LOCK
+allowlist entry without a lock site, remove it: source/prims/only_macro.h
+allowlist entry without a lock site, remove it: source/prims/none.cpp
+allowlist entry without a lock site, remove it: source/missing/
+Pass the monitor to the guard instead: ocs::uti::ScopedLock guard(type, mode, monitor). See the Development Guide, chapter Locking (doc/markdown/manual/development-guide/07_locking.md).
+Use a guard of uti/ocs_ScopedLock.h, or mark the line with "OCS_RAW_LOCK: <reason>". See the Development Guide, chapter Locking (doc/markdown/manual/development-guide/07_locking.md).
+check_raw_locks failed
+exit=1

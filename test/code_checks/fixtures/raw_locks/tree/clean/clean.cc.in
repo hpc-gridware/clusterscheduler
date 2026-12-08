@@ -1,0 +1,4 @@
+void clean() {
+   pthread_mutex_lock(m);   // OCS_RAW_LOCK: a clean directory
+   sge_mutex_lock("a", __func__, __LINE__, m);
+}

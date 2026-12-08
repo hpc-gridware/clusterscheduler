@@ -1,0 +1,2 @@
+// every call is allowed in this file ('*' entry); its sites are not counted
+void star() { rand(); strtok(s, d); }

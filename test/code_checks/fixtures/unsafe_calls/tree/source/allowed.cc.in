@@ -1,0 +1,6 @@
+// strtok is allowed in this file, rand is not, getpwnam has no site
+void allowed(char *s) {
+   strtok(s, " ");
+   strtok(nullptr, " ");
+   rand();
+}

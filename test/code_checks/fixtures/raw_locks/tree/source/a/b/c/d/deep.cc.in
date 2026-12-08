@@ -1,0 +1,2 @@
+// booked on source/a/b
+void deep() { pthread_rwlock_wrlock(l); }

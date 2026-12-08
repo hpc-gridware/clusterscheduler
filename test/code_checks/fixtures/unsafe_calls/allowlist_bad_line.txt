@@ -1,0 +1,2 @@
+source/a.cc  strtok  # fine
+source/a.cc # no call given

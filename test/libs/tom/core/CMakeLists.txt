@@ -122,7 +122,7 @@ add_test(NAME test_tom_core_perf COMMAND test_tom_core_perf)
 # CS-3103: the old function interface of the list library is gone; the internal headers of libs/tom stay
 # reserved to libs/tom, libs/sgeobj/tom and the tests (errors), and no product file calls a TOM internal
 # (errors). See check_tom_api.cmake.
-# Checked on every build (target check_tom_api) and by ctest (test check_tom_api).
+# Checked on every build (target check_tom_api, unless WITH_CODE_CHECKS is OFF) and by ctest (test check_tom_api).
 set(tom_api_extensions_dir "")
 if (NOT PROJECT_EXTENSIONS STREQUAL "None")
    get_filename_component(tom_api_extensions_dir "${PROJECT_EXTENSIONS}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
@@ -131,20 +131,22 @@ set(tom_api_roots "${CMAKE_SOURCE_DIR}/source" "${CMAKE_SOURCE_DIR}/test")
 if (tom_api_extensions_dir)
    list(APPEND tom_api_roots "${tom_api_extensions_dir}/source" "${tom_api_extensions_dir}/test")
 endif ()
-set(tom_api_scanned "")
-foreach (root IN LISTS tom_api_roots)
-   file(GLOB_RECURSE scanned CONFIGURE_DEPENDS
-        "${root}/*.h" "${root}/*.hh" "${root}/*.c" "${root}/*.cc" "${root}/*.cpp")
-   list(APPEND tom_api_scanned ${scanned})
-endforeach ()
-set(tom_api_stamp ${CMAKE_CURRENT_BINARY_DIR}/check_tom_api.stamp)
-add_custom_command(OUTPUT ${tom_api_stamp}
-        COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -DEXTENSIONS_DIR=${tom_api_extensions_dir}
-                -DSTAMP=${tom_api_stamp} -P ${CMAKE_CURRENT_SOURCE_DIR}/check_tom_api.cmake
-        DEPENDS ${tom_api_scanned} check_tom_api.cmake
-        COMMENT "Checking that the old interface of the list library is included only where allowed"
-        VERBATIM)
-add_custom_target(check_tom_api ALL DEPENDS ${tom_api_stamp})
+if (WITH_CODE_CHECKS)
+   set(tom_api_scanned "")
+   foreach (root IN LISTS tom_api_roots)
+      file(GLOB_RECURSE scanned CONFIGURE_DEPENDS
+           "${root}/*.h" "${root}/*.hh" "${root}/*.c" "${root}/*.cc" "${root}/*.cpp")
+      list(APPEND tom_api_scanned ${scanned})
+   endforeach ()
+   set(tom_api_stamp ${CMAKE_CURRENT_BINARY_DIR}/check_tom_api.stamp)
+   add_custom_command(OUTPUT ${tom_api_stamp}
+           COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -DEXTENSIONS_DIR=${tom_api_extensions_dir}
+                   -DSTAMP=${tom_api_stamp} -P ${CMAKE_CURRENT_SOURCE_DIR}/check_tom_api.cmake
+           DEPENDS ${tom_api_scanned} check_tom_api.cmake
+           COMMENT "Checking that the old interface of the list library is included only where allowed"
+           VERBATIM)
+   add_custom_target(check_tom_api ALL DEPENDS ${tom_api_stamp})
+endif ()
 add_test(NAME check_tom_api
          COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -DEXTENSIONS_DIR=${tom_api_extensions_dir}
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_tom_api.cmake)

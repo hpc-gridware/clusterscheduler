@@ -1,0 +1,1 @@
+void h2() { vasprintf(&s, "%d", ap); posix_memalign(&p, 8, 8); }

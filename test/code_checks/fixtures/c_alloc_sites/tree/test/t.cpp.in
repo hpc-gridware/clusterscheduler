@@ -1,0 +1,1 @@
+void t() { aligned_alloc(8, 8); }

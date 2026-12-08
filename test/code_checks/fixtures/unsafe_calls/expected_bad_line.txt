@@ -1,0 +1,2 @@
+check_unsafe_calls: allowlist line is not '<path> <call> # <reason>': source/a.cc
+exit=1

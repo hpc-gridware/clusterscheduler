@@ -1,0 +1,4 @@
+# <case> <scan dirs> <allowlist> [--enforce]: the output of the check is expected in expected_<case>.txt
+report source allowlist.txt
+enforce source allowlist.txt --enforce
+pass clean allowlist_pass.txt --enforce

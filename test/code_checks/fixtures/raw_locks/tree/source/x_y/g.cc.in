@@ -1,0 +1,1 @@
+void x_y() { sge_try_lock(x); }

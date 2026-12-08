@@ -1,0 +1,49 @@
+// fixture of check_raw_locks: lock calls that are counted and calls that are not
+void locks(pthread_mutex_t *m) {
+   sge_mutex_lock("a", __func__, __LINE__, m);         // counted
+   ::pthread_mutex_lock(m);                            // counted
+   pthread_mutex_trylock (m);                          // counted, blank before '('
+   obj.sge_lock(x);                                    // member call: not counted
+   ptr->sge_lock(x);                                   // member call: not counted
+   ns::sge_lock(x);                                    // namespace member: not counted
+   const char *s = "pthread_mutex_lock(m)";            // string literal: not counted
+   // pthread_mutex_lock(m) in a comment: not counted
+   SGE_LOCK(LOCK_GLOBAL, LOCK_READ);                   // OCS_RAW_LOCK: marked, not counted
+   pthread_rwlock_rdlock(l); /* OCS_RAW_LOCK: marked in a block comment */
+   JAPI_LOCK_SESSION();                                // counted
+   LANGUAGE_LOCK();                                    // counted
+   for_each_sl_locked(elem, list) {}                   // counted
+   sge_mutex_lock_x(m);                                // a longer name: not counted
+   s[0] = '\\'; cl_raw_list_lock(list);                // counted, masked characters in the report
+   pthread_mutex_lock
+      (m);                                             // known gap: name and '(' on different lines
+}
+
+#define MY_LOCK(m) sge_mutex_lock("a", __func__, __LINE__, m)
+#define MY_LOCK2(m) \
+   sge_mutex_lock("a", __func__, __LINE__, m); \
+   pthread_mutex_lock(m)
+int after_macro = sge_lock(x);                         // counted
+
+#if 0
+   sge_try_lock(x);                                    // known gap: counted in an '#if 0' block
+#endif
+
+/* a block comment
+   with pthread_mutex_lock(m) inside
+   #define IN_COMMENT \
+*/ int after_comment = sge_sl_lock(l);                 // counted
+
+void monitor() {
+   MONITOR_WAIT_TIME(ocs::uti::ScopedLock guard(LOCK_GLOBAL, LOCK_READ), m, 1);   // reported
+   MONITOR_WAIT_TIME(const auto &g = lock(), m, 1);                                  // reported
+   MONITOR_WAIT_TIME(std::lock_guard<std::mutex> g(mtx), m, 1);                      // reported
+   MONITOR_WAIT_TIME(do_work(), m, 1);                                               // not reported
+   MONITOR_WAIT_TIME(
+      // a comment line keeps the argument open
+      ScopedLock<Mode> g(x), m, 1);                                                  // reported
+   MONITOR_WAIT_TIME(
+      do_work(), m, 1);                                                              // not reported
+   MONITOR_WAIT_TIME(ScopedRead
+      guard(x), m, 1);                                                               // reported
+}

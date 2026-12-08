@@ -1,0 +1,3 @@
+source/a.cc  strtok  # first
+source/a.cc  rand
+source/a.cc   strtok   # twice

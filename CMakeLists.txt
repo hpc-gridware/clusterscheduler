@@ -97,6 +97,7 @@ option(WITH_BOOST "Enable Boost framework" OFF)
 option(WITH_MUNGE "Enable Munge authentication" ON)
 option(WITH_SYSTEMD "Enable systemd support" OFF)
 option(WITH_CURL "Enable code depending on libcurl" OFF)
+option(WITH_CODE_CHECKS "Run the checks of the source code itself (test/code_checks) in every build" ON)
 
 # private extensions
 set(PROJECT_EXTENSIONS "None" CACHE STRING "directory of private extensions")

@@ -1,0 +1,2 @@
+// CRLF line endings
+void crlf() { localtime(t); }  

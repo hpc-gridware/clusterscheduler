@@ -1,5 +1,5 @@
 # Files that may take a lock by hand: the lock primitives the guards of uti/ocs_ScopedLock.h are built on,
-# their tests, and code that cannot use the C++ guards. Checked by check_raw_locks.cmake (ctest
+# their tests, and code that cannot use the C++ guards. Checked by check_raw_locks.awk (ctest
 # check_raw_locks). One path per line, relative to the repository root, then '#' and the reason; a path
 # ending in '/' covers the directory. A single site elsewhere that has to stay manual carries the marker
 # "OCS_RAW_LOCK: <reason>" on its line instead. An entry without a site makes the check fail (CS-3261).

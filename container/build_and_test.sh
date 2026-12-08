@@ -135,8 +135,9 @@ if [ $DO_BUILD -ne 0 ]; then
       exit 1
    fi
 
-   # the checks of the source code itself (test/code_checks of both repositories, check_tom_api): cmake -P
-   # scripts, no cluster needed; --no-tests=error fails the job if renaming left no check_ test at all
+   # the checks of the source code itself (test/code_checks of both repositories with their fixtures,
+   # check_tom_api): sh/awk and cmake -P scripts, no cluster needed; they run here also when the build was
+   # configured with WITH_CODE_CHECKS=OFF; --no-tests=error fails the job if renaming left no check_ test at all
    if [ $DO_CODE_CHECKS -ne 0 ]; then
       echo "Running code checks"
       ctest -R '^check_' --no-tests=error --output-on-failure

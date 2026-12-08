@@ -1,0 +1,2 @@
+check_unsafe_calls: allowlist names a call that is not checked: source/a.cc  printf
+exit=1

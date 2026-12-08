@@ -1,0 +1,2 @@
+check_unsafe_calls: 1 allowed calls that are not thread safe, in the 1 allowlist entries
+exit=0

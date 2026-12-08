@@ -1,0 +1,66 @@
+// fixture of check_unsafe_calls: calls that are reported and calls that are not
+#include <cstring>
+
+void plain(char *s, int e) {
+   char *t = strtok(s, " ");          // reported
+   char *u = strtok_r(s, " ", &t);    // a longer name: not reported
+   char *v = sge_strtok(s, " ");      // a longer name: not reported
+   int a = obj.rand();                // member call: not reported
+   int b = ptr->rand();               // member call: not reported
+   int c = ocs::uti::rand();          // another namespace: not reported
+   int d = ::rand();                  // reported
+   int f = std::rand();               // reported
+   int g = ::std::rand();             // reported
+   int h = e ? 0:rand();              // after a single ':': reported
+   srand(rand());                     // both reported
+   const char *x = "strtok(s, d)";    // string literal: not reported
+   char q = '\''; int i = rand();     // escaped quote in a character literal: rand reported
+   int n = 1'000; int k = rand();     // digit separator: rand reported
+   char dq = '"'; int l = rand();     // the literal '"': rand reported
+   const char *esc = "a\"b"; rand();  // escaped double quote: rand reported
+   const char *bs = "a\\"; rand();    // escaped backslash: rand reported
+   int m = a>rand();                  // known gap: taken for a member call
+   int o = (strerror)(e);             // known gap: parenthesised name
+   int p = rand
+      ();                             // known gap: name and '(' on different lines
+   int r[2] = {0}; r[0] = rand(); s[0] = '\\'; // masked characters in the report
+   gethostbyname2("h", 0); gethostbyname("h"); readdir64(dir); readdir(dir);
+   sge_putenv("A=B"); sge_setenv("A", "B"); sge_unsetenv("A");
+   int s = rand ();                   // blank before '(': reported
+}
+
+int rand();                           // known gap: a declaration is reported
+
+#define strtok(s, d) my_strtok(s, d)
+#define MY_RAND() rand()
+
+/* rand() in a comment */ int t = rand(); /* rand() */
+/*
+ * strtok(s, d) in a block comment
+   rand() too
+ */ int w = rand();
+
+#if 0
+int x = rand();
+#ifdef FOO
+int y = rand();
+#endif
+int z = rand();
+#else
+int x2 = rand();
+#endif
+
+#if 0
+int x3 = rand();
+#elif 1
+int x4 = rand();
+#endif
+
+#if (0)
+int x5 = rand();                      // known gap: '#if (0)' is no '#if 0'
+#endif
+
+/* #if 0 inside a comment does not count */
+#if 0 /* a comment */
+int x6 = rand();
+#endif

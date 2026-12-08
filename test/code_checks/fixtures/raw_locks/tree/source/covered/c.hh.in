@@ -1,0 +1,3 @@
+// directory entry
+void cov() { pthread_mutex_lock(m); }
+void cov2() { MONITOR_WAIT_TIME(auto g = x, m, 1); }

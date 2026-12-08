@@ -1,0 +1,2 @@
+// a clean directory: the only site is allowed
+void clean() { char b[26]; ctime(&t); localtime_r(&t, &tm); }

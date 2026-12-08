@@ -1,0 +1,8 @@
+# fixture allowlist of check_unsafe_calls
+source/allowed.cc  strtok        # used
+source/allowed.cc  getpwnam      # no site: reported
+source/star.hh     *             # every call
+source/lib/        setenv        # directory entry for one call
+source/third/      *             # third-party code
+source/third/z.cc  strtok        # not seen in use: the file is skipped
+outside/o.cc       rand          # outside the scan directories: reported

@@ -1,0 +1,2 @@
+// a file entry with a site
+void prim() { pthread_rwlock_tryrdlock(l); pthread_rwlock_trywrlock(l); }

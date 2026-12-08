@@ -1,0 +1,6 @@
+# fixture allowlist of check_raw_locks
+source/covered/            # directory entry, used
+source/prims/prim.cc       # file entry, used
+source/prims/only_macro.h  # known gap: unused
+source/prims/none.cpp      # unused
+source/missing/            # unused directory entry

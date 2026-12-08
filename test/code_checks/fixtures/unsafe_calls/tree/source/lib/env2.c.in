@@ -1,0 +1,1 @@
+void env2() { setenv("A", "B", 1); }

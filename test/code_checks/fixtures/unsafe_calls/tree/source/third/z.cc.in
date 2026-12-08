@@ -1,0 +1,2 @@
+// not scanned: the '*' entry of source/third/ has its site already, so the entry for strtok here is unused
+void third_z(char *s) { strtok(s, " "); }

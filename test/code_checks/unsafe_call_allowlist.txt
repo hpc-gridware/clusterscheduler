@@ -1,4 +1,4 @@
-# Files that may call a libc function that is not thread safe, and which one. Checked by check_unsafe_calls.cmake
+# Files that may call a libc function that is not thread safe, and which one. Checked by check_unsafe_calls.awk
 # (ctest check_unsafe_calls, CS-3405). One entry per line: the path relative to the repository root, the call,
 # then '#' and the reason; a path ending in '/' covers the directory, the call '*' every call of the table. An
 # entry allows every site of its call in its file. An entry without a site makes the check fail: remove it when

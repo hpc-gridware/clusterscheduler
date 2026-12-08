@@ -1,0 +1,2 @@
+// no allocation at all
+void d3() {}

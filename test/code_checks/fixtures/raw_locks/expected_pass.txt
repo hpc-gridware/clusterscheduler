@@ -1,0 +1,2 @@
+check_raw_locks: 0 manual lock sites, 0 marked OCS_RAW_LOCK
+exit=0

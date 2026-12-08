@@ -1,0 +1,2 @@
+# the clean directory passes
+clean/clean.cc  ctime  # fixture

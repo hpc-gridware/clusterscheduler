@@ -1,0 +1,7 @@
+# fixture allowlist of check_c_alloc_sites
+source/files/allowed.c          # used
+source/files/comment_only.cc    # only a comment: unused
+source/files/comment_only.cc    # given twice: reported twice
+source/dir/                     # directory entry, used
+source/dir2/                    # directory entry without a site
+outside/o.cc                    # outside the scan directories: unused

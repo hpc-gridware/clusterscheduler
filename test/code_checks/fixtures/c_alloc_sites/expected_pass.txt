@@ -1,0 +1,2 @@
+check_c_alloc_sites: C allocation functions only in the 2 allowlist entries
+exit=0

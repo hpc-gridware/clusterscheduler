@@ -1,0 +1,27 @@
+// fixture of check_c_alloc_sites: calls that are reported and calls that are not
+void plain(char *s) {
+   char *p = (char *)malloc(10);       // reported
+   x.free(p);                          // member call: not reported
+   y->free(p);                         // member call: not reported
+   ns::free(p);                        // another namespace: not reported
+   std::free(p);                       // reported
+   ::free(p);                          // reported
+   std::unique_ptr<char, decltype(&std::free)> u(p, &std::free);   // reported
+   char *q = &free;                    // a plain &free: not reported
+   sge_free(&p);                       // reported
+   my_free(p);                         // a longer name: not reported
+   const char *t = "free(p)";          // string literal: not reported
+   // free(p) in a comment: not reported
+   /* free(p) */ int i = 0;            // closed comment: not reported
+   strdup (s);                         // reported, blank before '('
+   free
+      (p);                             // known gap: name and '(' on different lines
+   p[0] = '"'; free(p);                // reported, the literal '"' is masked
+   const char *e = "a\"free(p)";       // escaped quote in a string: not reported
+   q[1] = '\\'; free(q);               // reported, masked characters in the report
+}
+/*
+ * free(p) in a block comment line starting with '*': not reported
+   free(p) in a block comment line without '*': known gap, reported
+ */ free(p);
+   int end = 0; free(p) */ x();       // taken for the end of a comment: not reported

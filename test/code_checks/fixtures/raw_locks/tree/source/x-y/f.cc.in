@@ -1,0 +1,2 @@
+// booked on source/x-y, same key as source/x_y
+void xy() { SGE_TRY_LOCK(a, b); }

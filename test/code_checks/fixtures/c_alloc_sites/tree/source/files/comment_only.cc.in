@@ -1,0 +1,2 @@
+// allowed file whose only site is in a comment: free(p)
+void g() {}

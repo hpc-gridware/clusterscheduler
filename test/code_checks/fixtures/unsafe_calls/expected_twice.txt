@@ -1,0 +1,2 @@
+check_unsafe_calls: allowlist entry given twice: source/a.cc strtok
+exit=1

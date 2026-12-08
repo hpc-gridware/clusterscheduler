@@ -1,0 +1,2 @@
+// third-party code: '*' directory entry
+void third_a() { rand(); }

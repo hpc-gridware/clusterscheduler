@@ -1,0 +1,1 @@
+void h() { asprintf(&s, "%d", 1); }

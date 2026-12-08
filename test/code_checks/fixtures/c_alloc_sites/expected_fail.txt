@@ -1,0 +1,21 @@
+C allocation functions in files that are not in allowlist.txt:
+   source/a.hpp:1: void h() { asprintf(&s, "%d", 1); }
+   source/b.hh:1: void h2() { vasprintf(&s, "%d", ap); posix_memalign(&p, 8, 8); }
+   source/plain.cc:3: char *p = (char *)malloc(10);       // reported
+   source/plain.cc:7: std::free(p);                       // reported
+   source/plain.cc:8: ::free(p);                          // reported
+   source/plain.cc:9: std::unique_ptr<char, decltype(&std::free)> u(p, &std::free);   // reported
+   source/plain.cc:11: sge_free(&p);                       // reported
+   source/plain.cc:16: strdup (s);                         // reported, blank before '('
+   source/plain.cc:19: p[0] = '"'; free(p);                // reported, the literal '"' is masked
+   source/plain.cc:21: q[1] = '\\'; free(q);               // reported, masked characters in the report
+   source/plain.cc:25: free(p) in a block comment line without '*': known gap, reported
+   source/plain.cc:26: */ free(p);
+   test/t.cpp:1: void t() { aligned_alloc(8, 8); }
+Use new/delete, ocs::uti::create/destroy/c_alloc/c_ptr or an owning C++ type instead, or add the file with the reason to the allowlist if the memory belongs to C code.
+allowlist entry without a site, remove it: source/files/comment_only.cc
+allowlist entry without a site, remove it: source/files/comment_only.cc
+allowlist entry without a site, remove it: outside/o.cc
+allowlist entry without a site, remove it: source/dir2/
+check_c_alloc_sites failed
+exit=1

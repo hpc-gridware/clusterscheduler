@@ -1,5 +1,5 @@
 # Files that may call malloc, calloc, realloc, free, strdup, sge_malloc, sge_realloc, sge_strdup or sge_free.
-# Checked by check_c_alloc_sites.cmake (ctest check_c_alloc_sites). One path per line, relative to the
+# Checked by check_c_alloc_sites.awk (ctest check_c_alloc_sites). One path per line, relative to the
 # repository root, then '#' and the reason; a path ending in '/' covers the directory. Everything else uses
 # new/delete, the ocs::uti helpers (create, destroy, c_alloc, c_ptr) or owning C++ types (CS-3105).
 # An entry without a site makes the check fail: remove it when its last site is gone.

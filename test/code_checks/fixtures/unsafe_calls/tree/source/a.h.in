@@ -1,0 +1,2 @@
+// sorted between a-b.cc and a/x.cc
+void f() { gmtime(t); }

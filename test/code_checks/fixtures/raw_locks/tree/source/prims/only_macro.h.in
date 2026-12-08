@@ -1,0 +1,2 @@
+// known gap: the only lock call is in a macro definition, the entry counts as unused
+#define PRIM_LOCK(m) pthread_mutex_lock(m)

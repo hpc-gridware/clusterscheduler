@@ -1,0 +1,18 @@
+   source/covered/c.hh:3: guard declared inside MONITOR_WAIT_TIME(), the region runs unlocked
+   source/libs/uti/locks.cc:38: guard declared inside MONITOR_WAIT_TIME(), the region runs unlocked
+   source/libs/uti/locks.cc:39: guard declared inside MONITOR_WAIT_TIME(), the region runs unlocked
+   source/libs/uti/locks.cc:40: guard declared inside MONITOR_WAIT_TIME(), the region runs unlocked
+   source/libs/uti/locks.cc:44: guard declared inside MONITOR_WAIT_TIME(), the region runs unlocked
+   source/libs/uti/locks.cc:47: guard declared inside MONITOR_WAIT_TIME(), the region runs unlocked
+manual lock sites outside the guards, per directory:
+   1	source
+   1	source/a/b
+   10	source/libs/uti
+   2	source/x-y
+check_raw_locks: 14 manual lock sites, 2 marked OCS_RAW_LOCK
+allowlist entry without a lock site, remove it: source/prims/only_macro.h
+allowlist entry without a lock site, remove it: source/prims/none.cpp
+allowlist entry without a lock site, remove it: source/missing/
+Pass the monitor to the guard instead: ocs::uti::ScopedLock guard(type, mode, monitor). See the Development Guide, chapter Locking (doc/markdown/manual/development-guide/07_locking.md).
+check_raw_locks failed
+exit=1

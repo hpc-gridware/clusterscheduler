@@ -1,0 +1,1 @@
+clean/clean.cc   # the lock primitive of the clean directory
