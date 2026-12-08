@@ -54,6 +54,7 @@
 
 #include "uti/ocs_TerminationManager.h"
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_hostname.h"
@@ -186,6 +187,10 @@ static int sge_read_rusage(std::ifstream &acct_file_stream, sge_rusage_type *d, 
  *
  * Uses the globals fp, path, me and prognames.
  *
+ * The numbers of -g, -j, -d and -ar are parsed strictly since CS-3423 (`%u` took the leading digits): a -g or -j
+ * argument with text after the digits is a group name or a job name, a -d or -ar argument of that kind is an
+ * error.
+ *
  * @param argc number of command line arguments
  * @param argv the command line arguments
  * @return 0 if ok, -1 on an invalid command line, < -1 on other errors
@@ -276,7 +281,7 @@ int main(int argc, char **argv) {
                uint32_t gid;
                stringT buffer;
 
-               if (sscanf(argv[++ii], sge_u32, &gid) == 1) {
+               if (ocs::uti::parse_number(argv[++ii], gid)) {
                   if (sge_gid2group((gid_t)gid, buffer,
                                    MAX_STRING_SIZE, MAX_NIS_RETRIES) != 0) {
                      options.group = argv[ii];
@@ -340,7 +345,7 @@ int main(int argc, char **argv) {
          if (argv[ii+1]) {
             if (*(argv[ii+1])=='-') {
                options.jobflag = 1;
-            } else if (sscanf(argv[++ii], sge_u32, &options.job_number) != 1) {
+            } else if (!ocs::uti::parse_number(argv[++ii], options.job_number)) {
                options.job_number = 0;
                options.job_name = argv[ii];
             }
@@ -424,7 +429,7 @@ int main(int argc, char **argv) {
       */
       else if (!strcmp("-d", argv[ii])) {
          if (argv[ii+1]) {
-            if (sscanf(argv[++ii], sge_u32, &days) != 1) {
+            if (!ocs::uti::parse_number(argv[++ii], days)) {
                /*
                ** problem: insufficient error reporting
                */
@@ -492,7 +497,7 @@ int main(int argc, char **argv) {
             if (*(argv[ii+1])=='-') {
                options.arflag = 1;
             } else {
-               if (sscanf(argv[++ii], sge_u32, &options.ar_number) != 1) {
+               if (!ocs::uti::parse_number(argv[++ii], options.ar_number)) {
                   fprintf(stderr, "%s\n", MSG_PARSE_INVALID_AR_MUSTBEUINT);
                   qacct_usage(stderr);
                   DRETURN(1);
