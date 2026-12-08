@@ -39,7 +39,7 @@
  * Pins the number widths, the number parser and the hex conversion of cl_util.cc before step 8b of the commlib
  * redesign replaces the containers around them:
  *   - UTIL-01 the decimal widths of unsigned long, int and double at their boundaries;
- *   - UTIL-02 cl_util_get_ulong_value(), including the inputs sscanf("%lu") takes in its own way;
+ *   - UTIL-02 cl_util_get_ulong_value(), prefix parsing without sscanf() since CS-3423;
  *   - UTIL-03 the hex digit helpers in both directions;
  *   - UTIL-04 a byte buffer to hex text and back, with and without a separator, and the rejected inputs.
  */
@@ -90,8 +90,12 @@ namespace {
       CHECK(14, "text without a number is 0", cl_util_get_ulong_value("abc") == 0);
       CHECK(15, "the empty string is 0", cl_util_get_ulong_value("") == 0);
       CHECK(16, "leading blanks are skipped and trailing text is ignored", cl_util_get_ulong_value(" 42x") == 42);
-      // sscanf("%lu") negates a leading minus sign in unsigned arithmetic, as strtoul() does
-      CHECK(17, "\"-1\" is ULONG_MAX", cl_util_get_ulong_value("-1") == ULONG_MAX);
+      // CS-3423: sscanf("%lu") negated a leading minus sign in unsigned arithmetic, a sign is no number now
+      CHECK(17, "\"-1\" is 0", cl_util_get_ulong_value("-1") == 0);
+      // CS-3423: the XML parser hands in a field with the rest of the closing tag, e.g. <dl>123</dl>
+      CHECK(18, "a field with the rest of its closing tag gives the number", cl_util_get_ulong_value("123</d") == 123);
+      CHECK(19, "a number out of range is 0, sscanf() overflowed",
+            cl_util_get_ulong_value("99999999999999999999999") == 0);
    }
 
    /**
@@ -178,11 +182,12 @@ main(int argc, char *argv[]) {
        {"take the width of 0, 1000 and the type's extreme value", "take the width of two doubles"},
        "every width is the length of the decimal form, a sign included",
        {}, {1, 2, 3, 4, 5, 6, 7, 8, 9}, test_number_length},
-      {"UTIL-02", "parsing an unsigned number (CS-3262)",
-       "cl_util_get_ulong_value() parses with sscanf(\"%lu\") and returns 0 for text that does not parse",
-       {"parse numbers, nullptr, the empty string, text with blanks and trailing characters, and \"-1\""},
-       "the values are those of sscanf(\"%lu\"), 0 where it parses nothing",
-       {}, {11, 12, 13, 14, 15, 16, 17}, test_ulong_value},
+      {"UTIL-02", "parsing an unsigned number (CS-3262, CS-3423)",
+       "cl_util_get_ulong_value() parses the leading number and returns 0 for text that does not start with one",
+       {"parse numbers, nullptr, the empty string, text with blanks and trailing characters, and \"-1\"",
+        "parse a field with the rest of its closing tag and a number out of range"},
+       "the values are those of sscanf(\"%lu\"), 0 where it parses nothing; a sign or an overflow give 0",
+       {}, {11, 12, 13, 14, 15, 16, 17, 18, 19}, test_ulong_value},
       {"UTIL-03", "hex digits (CS-3262)",
        "cl_util_get_ascii_hex_char() and cl_util_get_hex_value() convert between nibble and hex digit",
        {"convert every nibble to its digit and back", "convert an out of range value and non-digits"},

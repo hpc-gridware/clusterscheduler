@@ -36,9 +36,11 @@
  * @brief Small helpers: number widths and hex conversion
  */
 
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <string_view>
 
 #include "uti/ocs_parse_number.h"
 #include "uti/sge_stdlib.h"
@@ -76,18 +78,29 @@ int cl_util_get_double_number_length(double id) {
    return (int) strlen(help);
 }
 
-/** @brief Parse an unsigned number out of a string
+/** @brief Parse an unsigned number at the start of a string
  *
- * Strict since CS-3423: the text must be one number with optional whitespace around it, as
- * ocs::uti::parse_number() takes it. Text after the number, a sign or a value out of range give 0;
- * before, `%lu` took the leading digits and wrapped a negative number around.
+ * Reads the leading number and ignores what follows (prefix, CS-3423): the XML parser of the commlib hands in
+ * fields that still carry a part of the closing tag, e.g. "123</d" for `<dl>123</dl>`. Leading whitespace is
+ * skipped as `%lu` did. Different from sscanf(), a sign or a value out of range give 0 (`%lu` wrapped "-1"
+ * around and overflowed silently).
  *
  * @param text the text to parse, a field of a commlib message or an environment variable; may be nullptr
- * @return the value, 0 when the text is nullptr or does not parse
+ * @return the value, 0 when the text is nullptr or does not start with a number
  */
 unsigned long cl_util_get_ulong_value(const char *text) {
    unsigned long value = 0;
-   if (text == nullptr || !ocs::uti::parse_number(text, value)) {
+   if (text == nullptr) {
+      return 0;
+   }
+   while (isspace(static_cast<unsigned char>(*text)) != 0) {
+      text++;
+   }
+   size_t length = 0;
+   while (isdigit(static_cast<unsigned char>(text[length])) != 0) {
+      length++;
+   }
+   if (length == 0 || !ocs::uti::parse_number(std::string_view{text, length}, value)) {
       return 0;
    }
    return value;
