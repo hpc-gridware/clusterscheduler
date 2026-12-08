@@ -51,14 +51,24 @@
  *
  * CS-3421: `ENV ADD` / `ENV MOD` with an empty value, which the JSV libraries send as `ENV ADD NAME `, was taken
  * for a line without a value and the job was rejected. The variable has to be set to the empty string.
+ *
+ * CS-3415: qmaster discards what a JSV wrote before START and the PARAM, ENV and RESULT lines before STARTED,
+ * and reads the answer of a job up to its RESULT line also after rejecting one of its lines. The answer is
+ * therefore written to a pipe only after START arrived, and starts with STARTED.
  */
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cerrno>
+#include <csignal>
 #include <ctime>
+#include <future>
 #include <initializer_list>
 #include <string>
+#include <thread>
+
+#include <fcntl.h>
 
 #include <sys/wait.h>
 #include <unistd.h>
@@ -116,16 +126,18 @@ make_stream(const char *text) {
 /**
  * @brief Run one JSV conversation and return the text of the first error answer
  *
- * The JSV's stdin goes to /dev/null, its stdout and stderr are temporary files with the given lines,
- * so jsv_do_communication() reads them as if a script had written them.
+ * The JSV's stdin and stdout are pipes served by two threads that stand in for a script: one reads what
+ * jsv_do_communication() sends, the other writes STARTED and the given lines once START has arrived, as a
+ * script does (CS-3415). Its stderr is a temporary file with the given lines.
  *
- * @param out the lines the "script" writes to stdout
+ * @param out the lines the "script" writes to stdout after STARTED; a leading STARTED line is not repeated
  * @param err the lines the "script" writes to stderr
  * @param accepted set to the JSV_accept state after the conversation
  * @param job the job the PARAM lines modify (JSV_new_job), nullptr for none
  * @param errors set to the number of error answers, if not nullptr
  * @param context the context of the JSV, JSV_CONTEXT_CLIENT or a qmaster thread name for a server JSV
- * @param old_job the job the STARTED line sends the parameters of (JSV_old_job), nullptr for none
+ * @param old_job the job the STARTED line sends the parameters of (JSV_old_job), nullptr for a job of
+ *                user "user" and group "group"
  * @param sent receives what was sent to the JSV, if not nullptr
  * @return the text of the first error answer, "<none>" if there was none
  */
@@ -138,18 +150,67 @@ communicate(const char *out, const char *err, bool *accepted, lListElem *job = n
    lSetString(jsv, JSV_command, "/no/such/jsv");
    lSetString(jsv, JSV_pid, "-1");
 
-   FILE *fp_in = sent != nullptr ? tmpfile() : fopen("/dev/null", "w");
-   FILE *fp_out = make_stream(out);
+   lListElem *default_old_job = lCreateElem(JB_Type);
+   lSetString(default_old_job, JB_owner, "user");
+   lSetString(default_old_job, JB_group, "group");
+
+   int in_fds[2];
+   int out_fds[2];
+   if (pipe(in_fds) != 0 || pipe(out_fds) != 0) {
+      printf("cannot create the pipes of the test JSV\n");
+      exit(1);
+   }
+   fcntl(out_fds[0], F_SETFL, O_NONBLOCK);
+   FILE *fp_in = fdopen(in_fds[1], "w");
+   FILE *fp_out = fdopen(out_fds[0], "r");
    FILE *fp_err = make_stream(err);
    if (fp_in == nullptr || fp_out == nullptr || fp_err == nullptr) {
       printf("cannot open the streams of the test JSV\n");
       exit(1);
    }
+
+   const std::string answer = strncmp(out, "STARTED\n", 8) == 0 ? std::string(out) : "STARTED\n" + std::string(out);
+   std::promise<void> start_seen;
+   std::future<void> start_arrived = start_seen.get_future();
+   std::string received;
+   std::thread reader([&received, &start_seen, fd = in_fds[0]] {
+      bool seen = false;
+      char buffer[4096];
+      ssize_t n;
+      while ((n = read(fd, buffer, sizeof(buffer))) > 0 || (n < 0 && errno == EINTR)) {
+         if (n > 0) {
+            received.append(buffer, n);
+         }
+         if (!seen && received.find("START\n") != std::string::npos) {
+            seen = true;
+            start_seen.set_value();
+         }
+      }
+      if (!seen) {
+         start_seen.set_value();
+      }
+      close(fd);
+   });
+   std::thread writer([&answer, &start_arrived, fd = out_fds[1]] {
+      start_arrived.wait();
+      size_t done = 0;
+      while (done < answer.size()) {
+         const ssize_t n = write(fd, answer.data() + done, answer.size() - done);
+         if (n > 0) {
+            done += n;
+         } else if (n < 0 && errno != EINTR) {
+            // the conversation ended before the whole answer was read
+            break;
+         }
+      }
+      close(fd);
+   });
+
    lSetRef(jsv, JSV_in, fp_in);
    lSetRef(jsv, JSV_out, fp_out);
    lSetRef(jsv, JSV_err, fp_err);
    lSetRef(jsv, JSV_new_job, job);
-   lSetRef(jsv, JSV_old_job, old_job);
+   lSetRef(jsv, JSV_old_job, old_job != nullptr ? old_job : default_old_job);
 
    lList *alp = nullptr;
    jsv_do_communication(jsv, &alp);
@@ -157,11 +218,11 @@ communicate(const char *out, const char *err, bool *accepted, lListElem *job = n
 
    std::string text = "<none>";
    int error_count = 0;
-   const lListElem *answer;
-   for_each_ep(answer, alp) {
-      if (lGetUlong(answer, AN_quality) == ANSWER_QUALITY_ERROR) {
+   const lListElem *answer_line;
+   for_each_ep(answer_line, alp) {
+      if (lGetUlong(answer_line, AN_quality) == ANSWER_QUALITY_ERROR) {
          if (error_count++ == 0) {
-            text = lGetString(answer, AN_text) != nullptr ? lGetString(answer, AN_text) : "";
+            text = lGetString(answer_line, AN_text) != nullptr ? lGetString(answer_line, AN_text) : "";
          }
       }
    }
@@ -176,18 +237,16 @@ communicate(const char *out, const char *err, bool *accepted, lListElem *job = n
    lSetRef(jsv, JSV_new_job, nullptr);
    lSetRef(jsv, JSV_old_job, nullptr);
    lFreeElem(&jsv);
-   if (sent != nullptr) {
-      sent->clear();
-      fflush(fp_in);
-      rewind(fp_in);
-      char buffer[1024];
-      while (fgets(buffer, sizeof(buffer), fp_in) != nullptr) {
-         *sent += buffer;
-      }
-   }
+   lFreeElem(&default_old_job);
+   // the reader ends with the end of the input, the writer at the latest when nobody reads any more
    fclose(fp_in);
+   reader.join();
    fclose(fp_out);
+   writer.join();
    fclose(fp_err);
+   if (sent != nullptr) {
+      *sent = received;
+   }
    return text;
 }
 
@@ -778,6 +837,8 @@ test_env_empty_value() {
  */
 int main(int /*argc*/, char * /*argv*/[]) {
    lInit(nmv);
+   // a conversation can end before the test JSV wrote its whole answer
+   signal(SIGPIPE, SIG_IGN);
    // the client context takes the timeout from the environment, not from the qmaster configuration
    setenv("SGE_JSV_TIMEOUT", "5", 1);
 

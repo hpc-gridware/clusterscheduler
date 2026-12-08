@@ -234,6 +234,7 @@ class JSV:
 
     def mod_env(self, name: str, value: str) -> None:
         self.envs[name] = value
+        self.all_envs.add(name)
         self.send(f"ENV MOD {name} {self._env_encode(value)}")
 
     def del_env(self, name: str) -> None:
@@ -276,7 +277,13 @@ class JSV:
     # ---------------------------
 
     def _handle_start(self) -> None:
+        """Handle START: forget the previous job, call on_start and answer STARTED.
+
+        CS-3415: the process serves many jobs, nothing of an earlier one may be seen.
+        """
         if self.state == "initialized":
+            self.clear_params()
+            self.clear_envs()
             if self.on_start:
                 self.on_start()
             self.send("STARTED")

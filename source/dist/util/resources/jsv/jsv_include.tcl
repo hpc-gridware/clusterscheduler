@@ -59,43 +59,76 @@ set jsv_all_params [concat $jsv_cli_params $jsv_mod_params $jsv_add_params]
 
 set jsv_all_envs {}
 
-set quit "false"
+# CS-3415: names of job parameters that are not in jsv_all_params (e.g. CMDNAME, CMDARG<i>
+# or the binding parameters), received or set for the current job. They are cleared with
+# the others, so that no value of a job is seen in the next one.
+set jsv_job_params {}
 
-proc jsv_clear_params {} {
-   global jsv_all_params
+## @brief Remember a job parameter for jsv_clear_params and jsv_show_params (CS-3415)
+#
+# @param suffix the name of the parameter
+# @return none
+proc jsv_remember_param {suffix} {
+   global jsv_all_params jsv_job_params
 
-   foreach suffix $jsv_all_params {
-      set name "jsv_param_$suffix"
-      set exists [llength [info globals $name]]
-      
-      if {$exists == 1} {
-         global $name
-         unset $name
-      }
+   if {[lsearch -exact $jsv_all_params $suffix] == -1 && [lsearch -exact $jsv_job_params $suffix] == -1} {
+      lappend jsv_job_params $suffix
    }
 }
 
+## @brief Remember a job environment variable for jsv_clear_envs and jsv_show_envs (CS-3415)
+#
+# @param suffix the name of the variable
+# @return none
+proc jsv_remember_env {suffix} {
+   global jsv_all_envs
+
+   if {[lsearch -exact $jsv_all_envs $suffix] == -1} {
+      lappend jsv_all_envs $suffix
+   }
+}
+
+set quit "false"
+
+## @brief Forget all parameters of the current job
+#
+# @return none
+proc jsv_clear_params {} {
+   global jsv_all_params jsv_job_params
+
+   foreach suffix [concat $jsv_all_params $jsv_job_params] {
+      set name "jsv_param_$suffix"
+      if {[info exists ::$name]} {
+         unset ::$name
+      }
+   }
+   set jsv_job_params {}
+}
+
+## @brief Forget all environment variables of the current job
+#
+# CS-3415: the list of names is emptied as well, it grew with every job before.
+#
+# @return none
 proc jsv_clear_envs {} {
    global jsv_all_envs
 
    foreach suffix $jsv_all_envs {
       set name "jsv_env_$suffix"
-      set exists [llength [info globals $name]]
-
-      if {$exists == 1} {
-         global $name
-         unset $name
+      if {[info exists ::$name]} {
+         unset ::$name
       }
    }
+   set jsv_all_envs {}
 }
 
 ## @brief Report all known job parameters as info messages
 #
 # @return none
 proc jsv_show_params {} {
-   global jsv_all_params
+   global jsv_all_params jsv_job_params
 
-   foreach suffix $jsv_all_params {
+   foreach suffix [concat $jsv_all_params $jsv_job_params] {
       set name "jsv_param_$suffix"
       set exists [llength [info globals $name]]
       
@@ -157,6 +190,11 @@ proc jsv_get_env {suffix} {
 set jsv_env_decode_map [list "\\\\" "\\" "\\n" "\n" "\\r" "\r" "\\t" "\t" "\\a" "\a" "\\b" "\b" "\\v" "\v"]
 set jsv_env_encode_map [list "\\" "\\\\" "\n" "\\n" "\r" "\\r" "\t" "\\t" "\a" "\\a" "\b" "\\b" "\v" "\\v"]
 
+## @brief Add an environment variable to the job
+#
+# @param suffix the name of the variable
+# @param value its value, sent escaped (CS-3315)
+# @return none
 proc jsv_add_env {suffix value} {
    set name "jsv_env_$suffix"
    set exists [llength [info globals $name]]
@@ -164,10 +202,16 @@ proc jsv_add_env {suffix value} {
 
    global $name
    set $name $value
+   jsv_remember_env $suffix
    global jsv_env_encode_map
    jsv_send_command "ENV ADD $suffix [string map $jsv_env_encode_map $value]"
 }
 
+## @brief Change an environment variable of the job
+#
+# @param suffix the name of the variable
+# @param value its new value, sent escaped (CS-3315)
+# @return none
 proc jsv_mod_env {suffix value} {
    set name "jsv_env_$suffix"
    set exists [llength [info globals $name]]
@@ -175,6 +219,7 @@ proc jsv_mod_env {suffix value} {
 
    global $name
    set $name $value
+   jsv_remember_env $suffix
    global jsv_env_encode_map
    jsv_send_command "ENV MOD $suffix [string map $jsv_env_encode_map $value]"
 }
@@ -215,10 +260,16 @@ proc jsv_get_param {suffix} {
    return $ret
 }
 
+## @brief Change a parameter of the job
+#
+# @param suffix the name of the parameter
+# @param value its new value
+# @return none
 proc jsv_set_param {suffix value} {
    set name "jsv_param_$suffix"
    global $name
    set $name $value
+   jsv_remember_param $suffix
    jsv_send_command "PARAM $suffix $value"
 }
 
@@ -416,10 +467,16 @@ proc jsv_sub_del_param {suffix sub_param} {
    jsv_send_command "PARAM $suffix $new_token_list"
 }
 
+## @brief Handle START: forget the previous job, call jsv_on_start and answer STARTED
+#
+# @return none
 proc jsv_handle_start_command {} {
    global state
 
    if {[string compare "initialized" $state] == 0} {
+      # CS-3415: the process serves many jobs, nothing of an earlier one may be seen
+      jsv_clear_params
+      jsv_clear_envs
       jsv_on_start
       jsv_send_command "STARTED"
       set state "started"
@@ -441,6 +498,11 @@ proc jsv_handle_begin_command {} {
    }
 }
 
+## @brief Handle a PARAM line of the client or qmaster: store the parameter of the job
+#
+# @param param the name of the parameter
+# @param value its value
+# @return none
 proc jsv_handle_param_command {param value} {
    global state
 
@@ -449,11 +511,18 @@ proc jsv_handle_param_command {param value} {
 
       global $variable 
       set $variable $value
+      jsv_remember_param $param
    } else {
       jsv_send_command "ERROR JSV script got PARAM command but is in state $state"
    }
 }
 
+## @brief Handle an ENV line of the client or qmaster: store the environment variable of the job
+#
+# @param action ADD; other actions are ignored
+# @param param the name of the variable
+# @param value its value, escaped (CS-3315)
+# @return none
 proc jsv_handle_env_command {action param value} {
    global jsv_all_envs
    global jsv_env_decode_map
@@ -463,9 +532,7 @@ proc jsv_handle_env_command {action param value} {
       if {[string compare "ADD" $action] == 0} {
          set variable jsv_env_$param
 
-         if {[lsearch -exact $jsv_all_envs $param] == -1} {
-            lappend jsv_all_envs $param
-         }
+         jsv_remember_env $param
          global $variable
          # CS-3315: the value arrives escaped, the JSV sees the real one
          set $variable [string map $jsv_env_decode_map $value]

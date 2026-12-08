@@ -416,4 +416,7 @@
 // CS-3319: a job context variable is shown and spooled line by line, a line break would break the line format
 #define MSG_JOB_CONTEXT_LINEBREAK_S            _MESSAGE(64604, _("the job context variable " SFQ " contains a line break, which is not allowed in a job context"))
 
+// CS-3415: output of a JSV that does not belong to the job being verified is discarded
+#define MSG_JSV_STALEOUTPUT_SS                 _MESSAGE(64605, _("discarding output of JSV " SFQ " that does not belong to the job being verified: " SFQ))
+
 // clang-format on
