@@ -251,12 +251,12 @@ Enter the additional JDBC URL parameters [none] >>
 ```
 Press `RETURN` if the connection needs no additional parameters.
 
-Otherwise enter the parameters as `name=value` pairs separated by `&`, and press `RETURN`. The
-installer appends them to the JDBC URL (`jdbc:postgresql://<host>:<port>/<database>?<parameters>`)
-and passes them to the JDBC driver as they are. Which parameters are available depends on the JDBC
-driver, e.g. settings for an encrypted connection or for TCP keepalive. The installer does not check
-the parameters; a wrong parameter makes the database connection test fail with the message of the
-JDBC driver.
+Otherwise enter the parameters as `name=value` pairs separated by an ampersand, and press
+`RETURN`. The installer appends them to the JDBC URL
+(`jdbc:postgresql://<host>:<port>/<database>?<parameters>`) and passes them to the JDBC driver as
+they are. Which parameters are available depends on the JDBC driver, e.g. settings for an encrypted
+connection or for TCP keepalive. The installer does not check the parameters; a wrong parameter
+makes the database connection test fail with the message of the JDBC driver.
 
 The parameters are stored as part of `DBWRITER_URL` in `$SGE_ROOT/$SGE_CELL/common/dbwriter.conf`. A
 reinstallation that uses the existing dbwriter configuration file keeps them.
@@ -559,7 +559,7 @@ Set every variable to a value that matches your environment. The installer abort
 | `DB_TYPE` | `postgresql`, `oracle`, or `mysql`. The installer derives the JDBC driver from this value. |
 | `DB_HOST` / `DB_PORT` / `DB_NAME` | Database server location and database name. The JDBC URL is built from these three values. |
 | `DB_PROTOCOL` | Oracle only: `tcp`, or `tcps` for a connection encrypted with TLS. |
-| `DB_URL_PARAMS` | Optional additional JDBC URL parameters, `name=value` pairs separated by `&`, appended to the JDBC URL. Empty for none. |
+| `DB_URL_PARAMS` | Optional additional JDBC URL parameters, `name=value` pairs separated by an ampersand, appended to the JDBC URL. Empty for none. |
 | `DB_USER` / `DB_PW` | Database user that owns the dbwriter tables and its password. |
 | `READ_USER` | Read-only database user used by reporting applications. Must differ from `DB_USER`. |
 | `READ_USER_PW` | Password for `READ_USER`. Required for Oracle (used to create synonyms), may be empty for PostgreSQL and MySQL. |
