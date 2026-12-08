@@ -73,6 +73,9 @@ qconf_info(std::ostream &os, const char *fmt, ...) __attribute__((format(printf,
  * The messages the operation has collected so far are printed first, so that
  * what the question is about stands above it (CS-2971).
  *
+ * The answer is the whole line read with ocs_read_raw_line() (CS-3409); before, only its first 15 characters
+ * were read and the rest was left in stdin for the next question.
+ *
  * @param prompt a MSG_* line to print, including its own "(y/n)" suffix
  * @param alpp   the answer list of the operation
  * @return true on an explicit yes; false on no, EOF or a non-tty stdin

@@ -26,7 +26,8 @@
  * count, and execd passed sizeof() of the array -- a byte size four times the
  * element count -- so a host with many shepherds could overflow the stack.
  * It now fills a std::vector without a bound. The test feeds it a ps output
- * with more entries than the old fixed array had.
+ * with more entries than the old fixed array had, and a line longer than the old line
+ * buffers (CS-3409).
  */
 
 #include <cstdio>
@@ -93,6 +94,21 @@ int main(int argc, char *argv[]) {
 
    n = sge_get_pids(pids, "nosuchprocess", pscommand);
    ret = check(n == 0 && pids.empty(), "no match yields 0 and an empty list") && ret;
+
+   // CS-3409: a line longer than the old buffers of 10000 (sge_get_pids()) and 1000 (sge_checkprog()) bytes is
+   // one line; before, its tail "777 sge_execd" was taken for a process of its own. A pid with text attached
+   // is no pid.
+   const char *long_line_ps = "echo '  PID CMD'; printf '4242 sge_execd%10050s777 sge_execd\\n' ''; "
+                              "echo '123abc sge_execd'";
+   n = sge_get_pids(pids, "sge_execd", long_line_ps);
+   ret = check(n == 1 && pids.size() == 1 && pids[0] == 4242,
+               "a line longer than 10000 bytes is one process, its tail is no process") && ret;
+   ret = check(sge_checkprog(4242, "sge_execd", long_line_ps) == 0,
+               "sge_checkprog() finds the process of a long line") && ret;
+   ret = check(sge_checkprog(777, "sge_execd", long_line_ps) == 1,
+               "sge_checkprog() finds no process in the tail of a long line") && ret;
+   ret = check(sge_checkprog(123, "sge_execd", long_line_ps) == 1,
+               "sge_checkprog() takes no pid with text attached") && ret;
 
    printf("\n%s\n", ret ? "PASS" : "FAIL");
    DRETURN(ret ? EXIT_SUCCESS : EXIT_FAILURE);

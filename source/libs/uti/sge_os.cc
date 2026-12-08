@@ -59,6 +59,11 @@
 #   include <sys/termios.h>
 #endif
 
+#include <string_view>
+
+#include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
+#include "uti/sge_io.h"
 #include "uti/sge_log.h"
 #include "uti/sge_os.h"
 #include "uti/sge_rmon_macros.h"
@@ -73,11 +78,56 @@
 static void sge_close_fd(int fd);
 
 /**
+ * @brief Split a line of the output of ps into the pid and the base name of the program
+ *
+ * The pid is the first word of the line, the program the last one, without its directory.
+ *
+ * @param line the line, without its newline
+ * @param pid receives the pid
+ * @param program receives the base name of the program, a view into @p line
+ * @return false for a line that does not start with a positive pid, e.g. the header line of ps
+ */
+static bool
+ocs_parse_ps_line(const std::string &line, pid_t &pid, std::string_view &program) {
+   ocs::uti::Tokenizer tok{line, nullptr};
+   const auto first = tok.next();
+   if (!first || !ocs::uti::parse_number(*first, pid) || pid <= 0) {
+      return false;
+   }
+   std::string_view last = *first;
+   while (const auto word = tok.next()) {
+      last = *word;
+   }
+   if (const std::size_t slash = last.rfind('/'); slash != std::string_view::npos) {
+      last.remove_prefix(slash + 1);
+   }
+   program = last;
+   return true;
+}
+
+/**
+ * @brief Whether a program has the given name; only the first 8 characters are significant
+ *
+ * @param program the base name of the program
+ * @param name the name to compare with
+ * @return true if the first 8 characters of both are the same (as strncmp(program, name, 8) == 0)
+ */
+static bool
+ocs_same_program(const std::string_view program, const char *const name) {
+   constexpr std::size_t significant = 8;
+   return program.substr(0, significant) == std::string_view{name}.substr(0, significant);
+}
+
+/**
  * @brief Return all "pids" of a running processes
  *
  * Return all "pids" of a running processes with given "name".
  * Only first 8 characters of "name" are significant.
  * Checks only basename of command after "/".
+ *
+ * The output of the ps command is read with ocs_read_line() (CS-3409), so a line can have any length;
+ * before, a line longer than 10000 bytes was split and its tail could be taken for a process. The pid must
+ * be the whole first word of a line now, atoi() accepted a word like `123abc` as 123.
  *
  * @param pids receives the pids that were found; cleared first and grown as
  *             needed, so the caller does not have to guess an upper bound. It
@@ -90,56 +140,27 @@ static void sge_close_fd(int fd);
  *
  * @note MT-NOTES: sge_get_pids() is not MT safe
  */
-int sge_get_pids(std::vector<pid_t> &pids, const char *name, const char *pscommand) {
+int sge_get_pids(std::vector<pid_t> &pids, const char *const name, const char *const pscommand) {
    DENTER(TOP_LAYER);
 
    FILE *fp_in, *fp_out, *fp_err;
-   char buf[10000], *ptr;
-   int last, len;
-   pid_t pid, command_pid;
 
    pids.clear();
 
-   command_pid = sge_peopen("/bin/sh", 0, pscommand, nullptr, nullptr,
-                            &fp_in, &fp_out, &fp_err, false);
+   const pid_t command_pid = sge_peopen("/bin/sh", 0, pscommand, nullptr, nullptr,
+                                        &fp_in, &fp_out, &fp_err, false);
 
    if (command_pid <= 0) {
       DRETURN(-1);
    }
 
-   while (!feof(fp_out)) {
-      if ((fgets(buf, sizeof(buf), fp_out))) {
-         if ((len = strlen(buf))) {
-
-            /* handles first line of ps command */
-            if ((pid = (pid_t) atoi(buf)) <= 0)
-               continue;
-
-            /* strip off trailing white spaces */
-            last = len - 1;
-            while (last >= 0 && isspace((int) buf[last])) {
-               buf[last] = '\0';
-               last--;
-            }
-
-            /* set pointer to first character of process name */
-            while (last >= 0 && !isspace((int) buf[last]))
-               last--;
-            last++;
-
-            /* DPRINTF("pid: %d - progname: >%s<\n", pid, &buf[last]); */
-
-            /* get basename of program */
-            ptr = strrchr(&buf[last], '/');
-            if (ptr)
-               ptr++;
-            else
-               ptr = &buf[last];
-
-            /* check if process has given name */
-            if (!strncmp(ptr, name, 8))
-               pids.push_back(pid);
-         }
+   std::string line;
+   while (ocs_read_line(fp_out, line)) {
+      // the header line of ps and every other line without a pid in front are skipped
+      pid_t pid;
+      std::string_view program;
+      if (ocs_parse_ps_line(line, pid, program) && ocs_same_program(program, name)) {
+         pids.push_back(pid);
       }
    }
 
@@ -170,6 +191,9 @@ bool sge_contains_pid(pid_t pid, const std::vector<pid_t> &pids) {
  * Only first 8 characters of "name" are significant.
  * Check only basename of command after "/".
  *
+ * The output of the ps command is read with ocs_read_line() (CS-3409), so a line can have any length;
+ * before, a line longer than 1000 bytes was split. The pid must be the whole first word of a line now.
+ *
  * @param pid process id
  * @param name process name
  * @param pscommand ps commandline
@@ -178,57 +202,28 @@ bool sge_contains_pid(pid_t pid, const std::vector<pid_t> &pids) {
  *
  * @note MT-NOTES: sge_checkprog() is not MT safe
  */
-int sge_checkprog(pid_t pid, const char *name, const char *pscommand) {
+int sge_checkprog(const pid_t pid, const char *const name, const char *const pscommand) {
    DENTER(TOP_LAYER);
 
    FILE *fp_in, *fp_out, *fp_err;
-   char buf[1000], *ptr;
-   pid_t command_pid, pidfound;
-   int len, last, notfound;
 
-   command_pid = sge_peopen("/bin/sh", 0, pscommand, nullptr, nullptr,
-                            &fp_in, &fp_out, &fp_err, false);
+   const pid_t command_pid = sge_peopen("/bin/sh", 0, pscommand, nullptr, nullptr,
+                                        &fp_in, &fp_out, &fp_err, false);
 
    if (command_pid <= 0) {
       DRETURN(-1);
    }
 
-   notfound = 1;
-   while (!feof(fp_out)) {
-      if ((fgets(buf, sizeof(buf), fp_out))) {
-         if ((len = strlen(buf))) {
-            pidfound = (pid_t) atoi(buf);
-
-            if (pidfound == pid) {
-               last = len - 1;
-               DPRINTF("last pos in line: %d\n", last);
-               while (last >= 0 && isspace((int) buf[last])) {
-                  buf[last] = '\0';
-                  last--;
-               }
-
-               /* DPRINTF("last pos in line now: %d\n", last); */
-
-               while (last >= 0 && !isspace((int) buf[last]))
-                  last--;
-               last++;
-
-               /* DPRINTF("pid: %d - progname: >%s<\n", pid, &buf[last]); */
-
-               /* get basename of program */
-               ptr = strrchr(&buf[last], '/');
-               if (ptr)
-                  ptr++;
-               else
-                  ptr = &buf[last];
-
-               if (!strncmp(ptr, name, 8)) {
-                  notfound = 0;
-                  break;
-               } else
-                  break;
-            }
+   int notfound = 1;
+   std::string line;
+   while (ocs_read_line(fp_out, line)) {
+      pid_t pidfound;
+      std::string_view program;
+      if (ocs_parse_ps_line(line, pidfound, program) && pidfound == pid) {
+         if (ocs_same_program(program, name)) {
+            notfound = 0;
          }
+         break;
       }
    }
 

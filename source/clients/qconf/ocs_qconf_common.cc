@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/sge_io.h"
 #include "uti/sge_log.h"
 #include "uti/msg_utilib.h"
 #include "uti/sge_stdio.h"
@@ -190,12 +191,13 @@ qconf_confirm(const char *prompt, ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
    qconf_answer_print(alpp);
    printf("%s", prompt);
    fflush(stdout);
-   char buf[16];
-   if (fgets(buf, sizeof(buf), stdin) == nullptr) {
+   // the whole line is the answer: a long answer no longer leaves its rest for the next question (CS-3409)
+   std::string answer;
+   if (!ocs_read_raw_line(stdin, answer)) {
       printf("\n");
       return false;
    }
-   return (buf[0] == 'y' || buf[0] == 'Y');
+   return !answer.empty() && (answer.front() == 'y' || answer.front() == 'Y');
 }
 
 /**

@@ -44,7 +44,12 @@
 #include <cstdlib>
 #include <cstring>
 
+#include <string>
+
+#include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_getloadavg.h"
+#include "uti/sge_io.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
@@ -574,28 +579,37 @@ double get_cpu_load() {
 
 #if defined(LINUX)
 
-static int get_load_avg(
-        double loadv[],
-        int nelem
-) {
-   char buffer[41];
-   int fd, count;
-
-   fd = open(LINUX_LOAD_SOURCE, O_RDONLY);
-   if (fd == -1) {
+/**
+ * @brief Read the load averages of the last 1, 5 and 15 minutes from /proc/loadavg
+ *
+ * The line is read with ocs_read_line() and the values are parsed strictly with ocs::uti::parse_number()
+ * (CS-3409); before, the first 40 bytes were read and scanned with sscanf(), a failing read() wrote in
+ * front of the buffer, and three values were written whatever the size of @p loadv.
+ *
+ * @param loadv receives the averages, as many as the line holds, at most @p nelem and at most 3
+ * @param nelem the size of @p loadv
+ * @return 0 if at least the first average was read, -1 otherwise
+ */
+static int get_load_avg(double loadv[], const int nelem) {
+   FILE *const fp = fopen(LINUX_LOAD_SOURCE, "r");
+   if (fp == nullptr) {
       return -1;
    }
-   count = read(fd, buffer, 40);
-   buffer[count] = '\0';
-   close(fd);
-   if (count <= 0) {
+   std::string line;
+   const bool read = ocs_read_line(fp, line);
+   fclose(fp);
+   if (!read) {
       return -1;
    }
-   count = sscanf(buffer, "%lf %lf %lf", &(loadv[0]), &loadv[1], &loadv[2]);
-   if (count < 1) {
-      return -1;
+   ocs::uti::Tokenizer tok{line, nullptr};
+   int count = 0;
+   for (; count < 3 && count < nelem; ++count) {
+      const auto value = tok.next();
+      if (!value || !ocs::uti::parse_number(*value, loadv[count])) {
+         break;
+      }
    }
-   return 0;
+   return count < 1 ? -1 : 0;
 }
 
 #endif

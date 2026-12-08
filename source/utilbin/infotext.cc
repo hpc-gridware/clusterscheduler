@@ -50,6 +50,7 @@
 #include <cstring>
 
 #include "uti/sge_dstring.h"
+#include "uti/sge_io.h"
 #include "uti/sge_language.h"
 #include "uti/sge_rmon_macros.h"
 
@@ -673,10 +674,18 @@ static void sge_infotext_usage() {
 }
 
 
-/*-------------------------------------------------------------------------*/
-/*-------------------------------------------------------------------------*/
-/*-------------------------------------------------------------------------*/
-int main( int argc, char* argv[] ) {
+/**
+ * @brief Print a localized message, or ask a question and wait for the answer
+ *
+ * With -ask or -wait the answer is read from stdin with ocs_read_raw_line() (CS-3409): it can have any
+ * length, and an empty line is the default answer as before. Before, an answer longer than 2046 characters
+ * was split, and its rest was taken for the next answer.
+ *
+ * @param argc argument count
+ * @param argv argument vector, see the usage
+ * @return 0 for the yes answer or when nothing was asked, 1 for the no answer, 2 at the end of stdin
+ */
+int main(int argc, char *argv[]) {
    DENTER_MAIN(TOP_LAYER, "sge_infotext");
 
    int no_options = 0;
@@ -1102,38 +1111,33 @@ int main( int argc, char* argv[] ) {
 
    ret_val = 0;
    if (do_ask == 1 || do_wait == 1 ) {
-      char input_buffer[2048];
-      char* help = nullptr;
+      // the answer as typed, any length; an empty line is the default answer (CS-3409)
+      std::string input_buffer;
       int done = 0;
       while (done == 0) {
          if (do_wait != 1) {
             sge_infotext_format_output(&sge_infotext_dash_buffer,&options,(char*)sge_dstring_get_string(&buffer));
          }
          if (do_auto == 0) {
-            if ( fgets(input_buffer, 2047, stdin) == nullptr) {
+            if (!ocs_read_raw_line(stdin, input_buffer)) {
                ret_val = 2;
                break;
-            } else {
-               help = strstr(input_buffer, "\n");
-               if (help != nullptr) {
-                  *help = 0;
-               }
             }
          } else {
-            strcpy(input_buffer,_SGE_GETTEXT__(options.def));
+            input_buffer = _SGE_GETTEXT__(options.def);
          }
-         if (strcmp(input_buffer,"") == 0) {
+         if (input_buffer.empty()) {
             if (do_wait == 1) {
                break;
             }
-            strcpy(input_buffer,_SGE_GETTEXT__(options.def));
+            input_buffer = _SGE_GETTEXT__(options.def);
          }
 
-         if (strcmp(_SGE_GETTEXT__(options.yes),input_buffer) == 0) {
+         if (input_buffer == _SGE_GETTEXT__(options.yes)) {
             ret_val = 0;
             done = 1;
          }
-         if (strcmp(_SGE_GETTEXT__(options.no),input_buffer) == 0) {
+         if (input_buffer == _SGE_GETTEXT__(options.no)) {
             ret_val = 1;
             done = 1;
          }
@@ -1141,7 +1145,7 @@ int main( int argc, char* argv[] ) {
                (strcmp(options.no ,"") == 0) ) {
             ret_val = 0;
             done = 1;
-            strcpy(input_buffer,"");
+            input_buffer.clear();
             /* no default values given, return empty string */
          } 
  

@@ -60,6 +60,7 @@
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_hostname.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_io.h"
 #include "uti/sge_log.h"
 #include "uti/sge_os.h"
@@ -241,20 +242,17 @@ main(int argc, char **argv) {
    sge_dstring_init(&ds, buffer, sizeof(buffer));
    /* initialize recovery control variables */
    {
-      char *s;
-      int val;
-      if ((s = getenv("SGE_CHECK_INTERVAL")) &&
-          sscanf(s, "%d", &val) == 1)
-         check_interval = val;
-      if ((s = getenv("SGE_GET_ACTIVE_INTERVAL")) &&
-          sscanf(s, "%d", &val) == 1)
-         get_active_interval = val;
-      if ((s = getenv("SGE_DELAY_TIME")) &&
-          sscanf(s, "%d", &val) == 1)
-         delay_time = val;
-      if ((s = getenv("SGE_TEST_HEARTBEAT_TIMEOUT")) &&
-          sscanf(s, "%d", &val) == 1)
-         sge_test_heartbeat = val;
+      // strict since CS-3409: a value with text after the number is ignored, sscanf() took the number
+      const auto from_env = [](const char *const variable, int &target) {
+         const char *const s = getenv(variable);
+         if (int val = 0; s != nullptr && ocs::uti::parse_number(s, val)) {
+            target = val;
+         }
+      };
+      from_env("SGE_CHECK_INTERVAL", check_interval);
+      from_env("SGE_GET_ACTIVE_INTERVAL", get_active_interval);
+      from_env("SGE_DELAY_TIME", delay_time);
+      from_env("SGE_TEST_HEARTBEAT_TIMEOUT", sge_test_heartbeat);
    }
 
    /* This needs a better solution */
@@ -591,6 +589,10 @@ check_if_valid_shadow(char *binpath, char *oldqmaster, const char *act_qmaster_f
  *
  * @param host the resolved host name to look for
  * @param file the file with host names, separated by blanks, tabs, commas or newlines
+ *
+ * The lines are read with ocs_read_line() (CS-3409), so they can have any length; before, a line longer
+ * than 511 bytes was split, and a host name at the split was cut into two names.
+ *
  * @return 0 if present, 1 if not, -1 if the file cannot be opened
  */
 static int
@@ -604,9 +606,9 @@ host_in_file(const char *host, const char *file) {
    }
 
    int ret = 1;
-   char buf[512];
+   std::string buf;
    std::string name; // the host name as C string, reused for every name
-   while (ret == 1 && fgets(buf, sizeof(buf), fp.get()) != nullptr) {
+   while (ret == 1 && ocs_read_line(fp.get(), buf)) {
       for (const std::string_view token : ocs::uti::Tokens(buf, " \t\n,")) {
          name.assign(token);
          char *raw_host = nullptr;

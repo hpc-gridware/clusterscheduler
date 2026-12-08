@@ -44,6 +44,8 @@
 #include <cstdio>
 #include <cerrno>
 #include <cstring>
+#include "uti/sge_io.h"
+#include <string>
 #include "uti/ocs_strerror.h"
 
 #if defined(DARWIN) || defined(FREEBSD) || defined(NETBSD)
@@ -65,13 +67,12 @@
 #include <nfs/nfs_clnt.h>
 #endif
 
-/** @brief Size of the buffer the mount table is read into */
-#define BUF_SIZE 8 * 1024
-
 /**
  * @brief Print the file system type of a directory
  *
- * On Linux an NFS mount is looked up in /etc/mtab to tell NFSv4 ("nfs4") from older versions ("nfs").
+ * On Linux an NFS mount is looked up in /etc/mtab to tell NFSv4 ("nfs4") from older versions ("nfs"). The
+ * mount table is read with ocs_read_line() (CS-3409), so a line can have any length; before, a line longer
+ * than 8 KiB was split.
  *
  * @param argc argument count
  * @param argv argument vector, argv[1] is the directory
@@ -89,7 +90,6 @@ int main(int argc, char *argv[]) {
 #if defined(LINUX)
    struct statfs buf;
    FILE *fd = nullptr;
-   char buffer[BUF_SIZE];
    ret = statfs(argv[1], &buf);
 #elif defined(DARWIN) || defined(FREEBSD) || (defined(NETBSD) && !defined(ST_RDONLY))
    struct statfs buf;
@@ -125,7 +125,8 @@ int main(int argc, char *argv[]) {
          sge_strip_slash_at_eol(argv[1]);
 
          const std::string_view path{argv[1]};
-         while (fgets(buffer, sizeof(buffer), fd) != nullptr) {
+         std::string buffer;
+         while (ocs_read_line(fd, buffer)) {
             ocs::uti::Tokenizer tok{buffer, " \t"};
             [[maybe_unused]] const auto exported = tok.next(); // where the file system is exported from
             const auto mountpoint = tok.next();                // where it is mounted to

@@ -81,6 +81,8 @@ int verydummyprocfs;
 #endif
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
+#include "uti/sge_io.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
@@ -259,14 +261,26 @@ static lnk_link_t *find_pid_in_jobs(pid_t pid, lnk_link_t *job_list) {
 }
 
 
-static void touch_time_stamp(const char *d_name, int time_stamp, lnk_link_t *job_list) {
+/**
+ * @brief Set the time stamp of the process of a `/proc` entry, if it belongs to a job
+ *
+ * The pid is parsed strictly with ocs::uti::parse_number() (CS-3409); an entry name that is no pid is
+ * ignored, before sscanf() left the pid undefined then.
+ *
+ * @param d_name the name of the `/proc` entry, the pid
+ * @param time_stamp the stamp of this walk
+ * @param job_list the jobs of this execd
+ */
+static void touch_time_stamp(const char *const d_name, const int time_stamp, lnk_link_t *const job_list) {
    DENTER(TOP_LAYER);
 
    pid_t pid;
    proc_elem_t *proc_elem;
    lnk_link_t *proc;
 
-   sscanf(d_name, pid_t_fmt, &pid);
+   if (!ocs::uti::parse_number(d_name, pid)) {
+      DRETURN_VOID;
+   }
    if ((proc = find_pid_in_jobs(pid, job_list))) {
       proc_elem = LNK_DATA(proc, proc_elem_t, link);
       proc_elem->proc.pd_tstamp = time_stamp;
@@ -512,6 +526,11 @@ static void pt_close_fd(int &fd) {
  * @param vsize returns the virtual memory size in bytes (field 23)
  * @param rss returns the resident set size in pages (field 24)
  * @param iow returns the aggregated block I/O delays in clock ticks (field 42)
+ *
+ * The fields are split with ocs::uti::Tokenizer and the values read are parsed strictly with
+ * ocs::uti::parse_number() (CS-3409); different from sscanf(), the fields that are skipped are not checked
+ * any more, and a value with text attached is an error.
+ *
  * @return true if all values could be parsed, false otherwise
  */
 bool pt_parse_proc_stat(const char *line, unsigned long &pid, unsigned long &utime,
@@ -521,20 +540,24 @@ bool pt_parse_proc_stat(const char *line, unsigned long &pid, unsigned long &uti
 
    bool ret = false;
    const char *comm_end = strrchr(line, ')');
-   if (comm_end != nullptr && sscanf(line, "%lu", &pid) == 1) {
-      // field 3 (state) is the first field after the command name
-      int parsed = sscanf(comm_end + 1, " %*c %*d %*d %*d %*d %*d %*u %*u "
-                                        "%*u %*u %*u %lu %lu %*d %*d %*d %*d %*d "
-                                        "%*d %*u %lu %ld %*u %*u %*u %*u %*u %*u "
-                                        "%*u %*u %*u %*u %*u %*u %*u %*d %*d "
-                                        "%*u %*u %llu",
-                          &utime, // 14 (clock ticks)
-                          &stime, // 15 (clock ticks)
-                          &vsize, // 23 (bytes)
-                          &rss,   // 24 (pages)
-                          &iow    // 42 (clock ticks)
-                          );
-      ret = parsed == 5;
+   if (comm_end != nullptr) {
+      // field 1 (pid) in front of the command name, field 3 (state) is the first field after it
+      ocs::uti::Tokenizer head{std::string_view{line, static_cast<std::size_t>(comm_end - line)}, " ("};
+      const auto pid_field = head.next();
+      ocs::uti::Tokenizer tail{comm_end + 1, " \t\n"};
+      std::optional<std::string_view> fields[43];
+      for (int field = 3; field <= 42; ++field) {
+         fields[field] = tail.next();
+      }
+      const auto parse = [&fields](const int field, auto &value) {
+         return fields[field] && ocs::uti::parse_number(*fields[field], value);
+      };
+      ret = pid_field && ocs::uti::parse_number(*pid_field, pid) &&
+            parse(14, utime) &&  // clock ticks
+            parse(15, stime) &&  // clock ticks
+            parse(23, vsize) &&  // bytes
+            parse(24, rss) &&    // pages
+            parse(42, iow);      // clock ticks
    }
 
    DRETURN(ret);
@@ -898,13 +921,12 @@ int pt_dispatch_proc_to_job(lnk_link_t *job_list, int time_stamp, time_t last_ti
          /*if (fst.st_mtime > last_time) {*/
             FILE *f;
             if ((f = fopen(procnam, "r"))) {
-               char buf[1024];
-
                /*
-                * Trying to parse /proc/<pid>/io
+                * Trying to parse /proc/<pid>/io, lines of any length (CS-3409)
                 */
 
-               while (fgets(buf, sizeof(buf), f)) {
+               std::string buf;
+               while (ocs_read_line(f, buf)) {
                  ocs::uti::Tokenizer tok{buf, " \t\n"};
                  const auto label = tok.next();
                  const auto token = tok.next();

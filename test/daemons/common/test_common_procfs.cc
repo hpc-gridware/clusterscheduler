@@ -108,6 +108,10 @@ test_invalid_lines() {
          parse_rejected("1234 (sleep) S 1 1234 1234 0 -1 4194304 100 0 0 0 7 3 0 0 20 0 1"));
    CHECK(14, "PSTAT: line without a pid is rejected",
          parse_rejected((std::string("(sleep)") + stat_tail).c_str()));
+   // CS-3409: the values are parsed strictly, sscanf() took 7 out of "7x"
+   std::string garbage = "1234 (sleep)" + stat_tail;
+   garbage.replace(garbage.find(" 7 3 "), 5, " 7x 3 ");
+   CHECK(15, "PSTAT: a usage value with text attached is rejected", parse_rejected(garbage.c_str()));
 }
 
 /** @brief Build the values of a "Groups:" line, as the kernel writes them
@@ -254,7 +258,7 @@ int main(int argc, char *argv[]) {
        "incomplete lines are not taken as usage of a process",
        {"parse empty, truncated and malformed stat lines"},
        "all lines are rejected",
-       {}, {11, 12, 13, 14}, test_invalid_lines},
+       {}, {11, 12, 13, 14, 15}, test_invalid_lines},
       {"GROUPS-01", "parse the group IDs of the \"Groups:\" line (CS-3204)",
        "all supplementary groups of a process are known, however many there are",
        {"parse lists of group IDs of different lengths", "parse invalid values"},
