@@ -43,7 +43,8 @@
  *   - PARAM-02 remove takes out the pair of a name and reports a missing name;
  *   - PARAM-03 the parameter string is "name=value" joined by ':', the empty string for an empty list;
  *   - PARAM-04 the cl_com_* functions on top of it: results, rejected arguments, and the list only existing
- *     between cl_com_setup_commlib() and cl_com_cleanup_commlib().
+ *     between cl_com_setup_commlib() and cl_com_cleanup_commlib();
+ *   - PARAM-05 cl_com_update_parameter_list() takes gdi_timeout, gdi_retries and cl_ping out of qmaster_params.
  */
 
 #include <cstdio>
@@ -213,6 +214,48 @@ namespace {
             cl_com_remove_parameter_list_value("param2") == CL_RETVAL_PARAMS);
    }
 
+   /**
+    * @brief PARAM-05: cl_com_update_parameter_list() takes the three commlib parameters out of a qmaster_params string
+    * @return nothing
+    */
+   void
+   test_update_parameter_list() {
+      if (cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr) != CL_RETVAL_OK) {
+         CHECK(41, "a nullptr string sets the defaults", false);
+         CHECK(42, "valid values are taken, separated by ',', ';' or blanks", false);
+         CHECK(43, "values that are no number or not true/false, and names without value, are ignored", false);
+         CHECK(44, "a name that only contains a known name is set under its own name", false);
+         cl_com_cleanup_commlib();
+         return;
+      }
+      int result = CL_RETVAL_UNKNOWN;
+      cl_com_set_parameter_list_value("gdi_timeout", "5");
+      const int ret_null = cl_com_update_parameter_list(nullptr);
+      CHECK(41, "a nullptr string sets the defaults",
+            ret_null == CL_RETVAL_OK && commlib_value("gdi_timeout", result) == "60" &&
+            commlib_value("gdi_retries", result) == "0" && commlib_value("cl_ping", result) == "false");
+
+      // arrays, not literals: the function took a char * before CS-347, the test runs against both versions
+      char valid[] = "other=1,gdi_timeout=30;gdi_retries=2 cl_ping=TRUE";
+      cl_com_update_parameter_list(valid);
+      CHECK(42, "valid values are taken, separated by ',', ';' or blanks",
+            commlib_value("gdi_timeout", result) == "30" && commlib_value("gdi_retries", result) == "2" &&
+            commlib_value("cl_ping", result) == "TRUE" && commlib_value("other", result) == "<nullptr>");
+
+      char invalid[] = "gdi_timeout=abc,gdi_retries,cl_ping=truex";
+      cl_com_update_parameter_list(invalid);
+      CHECK(43, "values that are no number or not true/false, and names without value, are ignored",
+            commlib_value("gdi_timeout", result) == "60" && commlib_value("gdi_retries", result) == "0" &&
+            commlib_value("cl_ping", result) == "false");
+
+      char containing[] = "my_gdi_timeout=7,gdi_retries=3=4";
+      cl_com_update_parameter_list(containing);
+      CHECK(44, "a name that only contains a known name is set under its own name, a second '=' ends the value",
+            commlib_value("my_gdi_timeout", result) == "7" && commlib_value("gdi_timeout", result) == "60" &&
+            commlib_value("gdi_retries", result) == "3");
+      cl_com_cleanup_commlib();
+   }
+
 } // namespace
 
 /** @brief Run the scenarios
@@ -248,5 +291,12 @@ main(int argc, char *argv[]) {
         "pass nullptr arguments and set output pointers", "clean up the commlib and call every function again"},
        "CL_RETVAL_PARAMS outside the setup and for bad arguments, the stored values and strings inside it",
        {}, {31, 32, 33, 34, 35, 36, 37}, test_commlib_api},
+      {"PARAM-05", "commlib parameters from qmaster_params (CS-347)",
+       "cl_com_update_parameter_list() resets gdi_timeout, gdi_retries and cl_ping and takes valid values of them "
+       "out of the string, as it did with sge_strtok_r() before the conversion to ocs::uti::Tokenizer",
+       {"update with nullptr", "update with valid values and other parameters", "update with invalid values",
+        "update with a name containing a known name and a value with a second '='"},
+       "defaults, then the valid values; invalid ones fall back to the defaults; the containing name is set as is",
+       {}, {41, 42, 43, 44}, test_update_parameter_list},
    });
 }

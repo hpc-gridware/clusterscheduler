@@ -45,11 +45,14 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <strings.h>
 #include <sys/time.h>
 #include <sys/resource.h>
 #include <cerrno>
 
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -437,52 +440,43 @@ int cl_com_remove_parameter_list_value(const char *parameter) {
 }
 
 /** @brief Apply a whole `name=value,...` parameter string at once
- * @param parameter the string
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ *
+ * Resets `gdi_timeout`, `gdi_retries` and `cl_ping` to their defaults, then takes the values of those three from
+ * the string, whose entries are separated by `,`, `;` or blanks. Other entries are ignored, as are values that are
+ * not a number (`gdi_timeout`, `gdi_retries`) or not `true`/`false` (`cl_ping`).
+ *
+ * @param parameter the string, e.g. qmaster_params; nullptr only resets the defaults
+ * @return #CL_RETVAL_OK
  */
-int cl_com_update_parameter_list(char *parameter) {
-   int retval = CL_RETVAL_OK;
-   const char *param_token = nullptr;
-   struct saved_vars_s *context = nullptr;
-
+int cl_com_update_parameter_list(const char *parameter) {
    cl_com_set_parameter_list_value("gdi_timeout", "60");
    cl_com_set_parameter_list_value("gdi_retries", "0");
    cl_com_set_parameter_list_value("cl_ping", "false");
 
-   /*begin to parse*/
-   param_token = sge_strtok_r(parameter, ",; ", &context);
-
-   /*overriding the default values with values found in qmaster_params*/
-   while (param_token != nullptr) {
-      if (strstr(param_token, "gdi_timeout") || strstr(param_token, "gdi_retries") || strstr(param_token, "cl_ping")) {
-         char *sub_token1 = nullptr;
-         char *sub_token2 = nullptr;
-         struct saved_vars_s *context2 = nullptr;
-         sub_token1 = sge_strtok_r(param_token, "=", &context2);
-         sub_token2 = sge_strtok_r(nullptr, "=", &context2);
-
-         if (sub_token2 != nullptr) {
-            if (strstr(sub_token1, "gdi_timeout") || strstr(sub_token1, "gdi_retries")) {
-               if (sge_str_is_number(sub_token2)) {
-                  cl_com_set_parameter_list_value((const char *) sub_token1, sub_token2);
-               }
-            } else {
-               if (strstr(sub_token1, "cl_ping")) {
-                  if ((strncasecmp(sub_token2, "true", sizeof("true") - 1) == 0 &&
-                       strlen(sub_token2) == sizeof("true") - 1) ||
-                      ((strncasecmp(sub_token2, "false", sizeof("false") - 1) == 0) &&
-                       strlen(sub_token2) == sizeof("false") - 1)) {
-                     cl_com_set_parameter_list_value((const char *) sub_token1, sub_token2);
-                  }
-               }
-            }
-         }
-         sge_free_saved_vars(context2);
+   // overriding the default values with values found in qmaster_params
+   for (const std::string_view param_token : ocs::uti::Tokens(parameter, ",; ")) {
+      if (param_token.find("gdi_timeout") == std::string_view::npos &&
+          param_token.find("gdi_retries") == std::string_view::npos &&
+          param_token.find("cl_ping") == std::string_view::npos) {
+         continue;
       }
-      param_token = sge_strtok_r(nullptr, ",; ", &context);
+      ocs::uti::Tokenizer sub_tokens{param_token, "="};
+      const std::optional<std::string> name = sub_tokens.next_string();
+      const std::optional<std::string> value = sub_tokens.next_string();
+      if (!name || !value) {
+         continue;
+      }
+      if (name->find("gdi_timeout") != std::string::npos || name->find("gdi_retries") != std::string::npos) {
+         if (sge_str_is_number(value->c_str())) {
+            cl_com_set_parameter_list_value(name->c_str(), value->c_str());
+         }
+      } else if (name->find("cl_ping") != std::string::npos) {
+         if (strcasecmp(value->c_str(), "true") == 0 || strcasecmp(value->c_str(), "false") == 0) {
+            cl_com_set_parameter_list_value(name->c_str(), value->c_str());
+         }
+      }
    }
-   sge_free_saved_vars(context);
-   return retval;
+   return CL_RETVAL_OK;
 }
 
 

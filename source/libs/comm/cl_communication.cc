@@ -44,6 +44,8 @@
 #include <cstring>
 #include <climits>
 #include <new>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -59,6 +61,7 @@
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
 #include "uti/ocs_FaultPoint.h"
+#include "uti/ocs_Tokenizer.h"
 
 #include "comm/lists/cl_raw_list_lock.h"
 #include "comm/lists/cl_util.h"
@@ -2681,11 +2684,11 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
    return CL_RETVAL_OK;
 }
 
-/* hostlist must be locked */
-/** @brief Read the host alias file into the cache
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
 /** @brief Read the host alias file into a host list
+ *
+ * Each line holds a main name and its aliases, separated by blanks, tabs, `,` or `;`; lines starting with `#`
+ * are comments. A main name that cannot be resolved skips its line. The caller holds the lock of the host list.
+ *
  * @param hostlist the list to fill
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
@@ -2728,9 +2731,6 @@ int cl_com_read_alias_file(cl_raw_list_t *hostlist) {
    CL_LOG_INT(CL_LOG_INFO, "max. supported line length:", max_line);
    while (fgets(alias_file_buffer, sizeof(alias_file_buffer), fp)) {
       char *help = nullptr;
-      char *lasts = nullptr;
-      char *main_name = nullptr;
-
 
       help = strrchr(alias_file_buffer, '\r');
       if (help != nullptr) {
@@ -2747,32 +2747,24 @@ int cl_com_read_alias_file(cl_raw_list_t *hostlist) {
       }
 
       CL_LOG_STR(CL_LOG_INFO, "line:", alias_file_buffer);
-      help = strtok_r(alias_file_buffer, alias_delemiters, &lasts);
-      if (help != nullptr) {
+      ocs::uti::Tokenizer tokens{alias_file_buffer, alias_delemiters};
+      if (std::optional<std::string> main_name = tokens.next_string()) {
          cl_com_hostent_t *he = nullptr;
-         if (cl_com_gethostbyname(help, &he, nullptr) == CL_RETVAL_OK) {
-            main_name = strdup(help); /* he->he->h_name */
+         if (cl_com_gethostbyname(main_name->c_str(), &he, nullptr) == CL_RETVAL_OK) {
             cl_com_free_hostent(&he);
-            if (main_name == nullptr) {
-               CL_LOG(CL_LOG_ERROR, "malloc() error");
-               /* Don't check close state, we already have a malloc() error */
-               fclose(fp);
-               return CL_RETVAL_MALLOC;
-            }
          } else {
-            CL_LOG_STR(CL_LOG_ERROR, "mainname in alias file is not resolvable:", help);
+            CL_LOG_STR(CL_LOG_ERROR, "mainname in alias file is not resolvable:", main_name->c_str());
             continue;
          }
-         while (cl_com_remove_host_alias(main_name) == CL_RETVAL_OK);
+         while (cl_com_remove_host_alias(main_name->data()) == CL_RETVAL_OK);
 
-         while ((help = strtok_r(nullptr, alias_delemiters, &lasts)) != nullptr) {
-            int retval = cl_com_append_host_alias(help, main_name);
+         while (std::optional<std::string> alias = tokens.next_string()) {
+            int retval = cl_com_append_host_alias(alias->data(), main_name->data());
             if (retval == CL_RETVAL_OK) {
-               snprintf(printbuf, sizeof(printbuf), "\"%s\" aliased to \"%s\"", help, main_name);
+               snprintf(printbuf, sizeof(printbuf), "\"%s\" aliased to \"%s\"", alias->c_str(), main_name->c_str());
                CL_LOG(CL_LOG_INFO, printbuf);
             }
          }
-         sge_free(&main_name);
       }
    }
    if (fclose(fp) != 0) {
@@ -4911,26 +4903,16 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
          // parse it into tokens and
          // set the parameter list values
          if (crm_message->params != nullptr && *crm_message->params != '\0') {
-            char *token = nullptr;
-            struct saved_vars_s *context = nullptr;
-
-            token = sge_strtok_r(crm_message->params, ":", &context);
-
-            while (token != nullptr) {
-               char *sub_token1 = nullptr;
-               char *sub_token2 = nullptr;
-               struct saved_vars_s *context2 = nullptr;
-
-               sub_token1 = sge_strtok_r(token, "=", &context2);
-               sub_token2 = sge_strtok_r(nullptr, "=", &context2);
-               CL_LOG_STR(CL_LOG_INFO, "setting parameter, got from CRM:", sub_token1);
-               CL_LOG_STR(CL_LOG_INFO, "setting value, got from CRM:", sub_token2);
-               cl_com_set_parameter_list_value(sub_token1, sub_token2);
-               sge_free_saved_vars(context2);
-
-               token = sge_strtok_r(nullptr, ":", &context);
+            for (const std::string_view token : ocs::uti::Tokens(crm_message->params, ":")) {
+               ocs::uti::Tokenizer sub_tokens{token, "="};
+               const std::optional<std::string> name = sub_tokens.next_string();
+               const std::optional<std::string> value = sub_tokens.next_string();
+               const char *const name_str = name ? name->c_str() : nullptr;
+               const char *const value_str = value ? value->c_str() : nullptr;
+               CL_LOG_STR(CL_LOG_INFO, "setting parameter, got from CRM:", name_str);
+               CL_LOG_STR(CL_LOG_INFO, "setting value, got from CRM:", value_str);
+               cl_com_set_parameter_list_value(name_str, value_str);
             }
-            sge_free_saved_vars(context);
          }
 
          // @todo Why are we setting gdi timeout here?

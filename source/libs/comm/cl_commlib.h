@@ -84,7 +84,7 @@ int cl_com_get_parameter_list_string(char **param_string);
 
 int cl_com_remove_parameter_list_value(const char *parameter);
 
-int cl_com_update_parameter_list(char *parameter);
+int cl_com_update_parameter_list(const char *parameter);
 
 /* application log functions */
 int cl_commlib_push_application_error(cl_log_t cl_err_type, int cl_error, const char *cl_info);

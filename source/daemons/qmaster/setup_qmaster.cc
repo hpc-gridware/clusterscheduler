@@ -619,8 +619,7 @@ communication_setup() {
    std::optional<std::string> qmaster_params = mconf_get_qmaster_params();
 
    /* updating the commlib parameterlist with new or changed parameters */
-   // commlib takes a char *, so hand it the writable buffer of the copy
-   cl_com_update_parameter_list(qmaster_params ? qmaster_params->data() : nullptr);
+   cl_com_update_parameter_list(qmaster_params ? qmaster_params->c_str() : nullptr);
    DPRINTF("received qmaster_params are: %s\n", ocs_conf_c_str(qmaster_params));
 
    /* now enable qmaster communication */
