@@ -215,6 +215,13 @@ Enter your database type ( o = Oracle, p = PostgreSQL, m = MySQL ) [] >>
 ```
 Select the database type, in this example we'll use `p` for PostgreSQL and press `RETURN`.
 
+For Oracle, the installer then asks for the protocol of the connection:
+```text
+Enter the protocol of the Oracle connection, tcp or tcps (TLS) [tcp] >>
+```
+Press `RETURN` for an unencrypted connection, or enter `tcps` for a connection encrypted with TLS.
+With `tcps`, the pre-selected port is 2484 instead of 1521.
+
 ### Specify the database host
 ```text
 Enter the name of your postgresql database host [] >>
@@ -234,6 +241,25 @@ If you have changed the port for your specific database installation to a port n
 Enter the name of your postgresql database [arco] >> 
 ```
 Enter the name of the database and press `RETURN`, or just press `RETURN` if you use the default database name.
+
+### Specify additional JDBC URL parameters
+```text
+Additional JDBC URL parameters are passed to the JDBC driver, e.g. for an
+encrypted connection. Enter them as name=value pairs separated by '&',
+e.g. sslmode=verify-full&sslrootcert=/path/to/root.crt, or none.
+Enter the additional JDBC URL parameters [none] >>
+```
+Press `RETURN` if the connection needs no additional parameters.
+
+Otherwise enter the parameters as `name=value` pairs separated by `&`, and press `RETURN`. The
+installer appends them to the JDBC URL (`jdbc:postgresql://<host>:<port>/<database>?<parameters>`)
+and passes them to the JDBC driver as they are. Which parameters are available depends on the JDBC
+driver, e.g. settings for an encrypted connection or for TCP keepalive. The installer does not check
+the parameters; a wrong parameter makes the database connection test fail with the message of the
+JDBC driver.
+
+The parameters are stored as part of `DBWRITER_URL` in `$SGE_ROOT/$SGE_CELL/common/dbwriter.conf`. A
+reinstallation that uses the existing dbwriter configuration file keeps them.
 
 ### Specify the name of the database user doing write operations
 ```text
@@ -532,6 +558,8 @@ Set every variable to a value that matches your environment. The installer abort
 | `JAVA_HOME` | Path to a Java 11 (or newer) installation. |
 | `DB_TYPE` | `postgresql`, `oracle`, or `mysql`. The installer derives the JDBC driver from this value. |
 | `DB_HOST` / `DB_PORT` / `DB_NAME` | Database server location and database name. The JDBC URL is built from these three values. |
+| `DB_PROTOCOL` | Oracle only: `tcp`, or `tcps` for a connection encrypted with TLS. |
+| `DB_URL_PARAMS` | Optional additional JDBC URL parameters, `name=value` pairs separated by `&`, appended to the JDBC URL. Empty for none. |
 | `DB_USER` / `DB_PW` | Database user that owns the dbwriter tables and its password. |
 | `READ_USER` | Read-only database user used by reporting applications. Must differ from `DB_USER`. |
 | `READ_USER_PW` | Password for `READ_USER`. Required for Oracle (used to create synonyms), may be empty for PostgreSQL and MySQL. |
