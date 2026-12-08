@@ -134,12 +134,12 @@ static int print_groups(const char *user) {
    ocs_grp_elem_t *grp_array = nullptr;
 
    if (user == nullptr) {
-      char error_str[MAX_STRING_SIZE];
-      if (ocs_get_groups(&amount, &grp_array, error_str, sizeof(error_str))) {
+      std::string error_str;
+      if (ocs_get_groups(&amount, &grp_array, error_str)) {
          ocs_id2dstring(&dstr, uid, user_buf, gid, group, amount, grp_array);
          printf("getgroups: %s", sge_dstring_get_string(&dstr));
       } else {
-         fprintf(stderr, "ocs_get_groups(1) failed: %s\n", error_str);
+         fprintf(stderr, "ocs_get_groups(1) failed: %s\n", error_str.c_str());
          ret = EXIT_FAILURE;
       }
       sge_free(&grp_array);
@@ -269,10 +269,10 @@ int main(int argc, char *argv[]) {
    int amount1 = 0;
    ocs_grp_elem_t *grp_array1 = nullptr;
    {
-      char error_str[MAX_STRING_SIZE];
+      std::string error_str;
       // T19: process-based group lookup must succeed
       CHECK(id, "ocs_get_groups(by-process) succeeds",
-            ocs_get_groups(&amount1, &grp_array1, error_str, sizeof(error_str))); id++;
+            ocs_get_groups(&amount1, &grp_array1, error_str) && error_str.empty()); id++;
    }
    // T20: every process belongs to at least one group
    CHECK(id, "group count >= 1", amount1 >= 1); id++;

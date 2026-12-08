@@ -1361,26 +1361,22 @@ sge_has_admin_user() {
  *
  * @param amount        of supplementary groups the user is part of
  * @param grp_array     containing elements with the grp id and name
- * @param err_str       variable where the function can store an error message
- * @param err_str_len   length of the error string buffer
+ * @param[out] err_str  receives the error message; a std::string since CS-3424, it was a buffer and its
+ *                      length (and a missing buffer made the function fail without a message)
  * @return              false in case on error or true in case of success
  *                      if true is returned the also amount and grp_array will be set.
  */
 bool
-ocs_get_groups(int *amount, ocs_grp_elem_t **grp_array, char *err_str, int err_str_len) {
+ocs_get_groups(int *const amount, ocs_grp_elem_t **const grp_array, std::string &err_str) {
    DENTER(TOP_LAYER);
 
    // check input parameter
-   if (err_str == nullptr || err_str_len <= 0) {
-      // nothing we can do here. caller should have specified the string.
-      DRETURN(false);
-   }
    if (amount == nullptr) {
-      snprintf(err_str, err_str_len, "invalid input parameter (amount).");
+      err_str = "invalid input parameter (amount).";
       DRETURN(false);
    }
    if (grp_array == nullptr) {
-      snprintf(err_str, err_str_len, "invalid input parameter (grp_array).");
+      err_str = "invalid input parameter (grp_array).";
       DRETURN(false);
    }
 
@@ -1388,7 +1384,7 @@ ocs_get_groups(int *amount, ocs_grp_elem_t **grp_array, char *err_str, int err_s
    // 0 would let getgroups() only count the groups without filling the empty buffer
    int max_groups = static_cast<int>(sge_sysconf(SGE_SYSCONF_NGROUPS_MAX));
    if (max_groups <= 0) {
-      snprintf(err_str, err_str_len, "sge_sysconf(SGE_SYSCONF_NGROUPS_MAX) failed.");
+      err_str = "sge_sysconf(SGE_SYSCONF_NGROUPS_MAX) failed.";
       DRETURN(false);
    }
 
@@ -1396,7 +1392,7 @@ ocs_get_groups(int *amount, ocs_grp_elem_t **grp_array, char *err_str, int err_s
    std::vector<gid_t> grp_id_list(max_groups);
    int grp_ids = getgroups(max_groups, grp_id_list.data());
    if (grp_ids == -1) {
-      snprintf(err_str, err_str_len, "getgroups() failed.");
+      err_str = "getgroups() failed.";
       DRETURN(false);
    }
    if (grp_ids == 0) {

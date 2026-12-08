@@ -379,18 +379,18 @@ static void component_ts0_init_user() {
  * @brief Initialize the thread shared data for supplemantary groups.
  *
  * The function is called on demand, when the data is first needed.
- * The caller needs to hold the component mutex.
+ * The caller needs to hold the component mutex. The error of ocs_get_groups() is a std::string since CS-3424.
  */
 static void component_ts0_init_supplementary_groups() {
    // assuming that we hold the component mutex
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
-   char err_str[MAX_STRING_SIZE];
+   std::string err_str;
    int amount_l = 0;
    ocs_grp_elem_t *grp_array_l = nullptr;
-   bool lret = ocs_get_groups(&amount_l, &grp_array_l, err_str, sizeof(err_str));
+   bool lret = ocs_get_groups(&amount_l, &grp_array_l, err_str);
    set_supplementray_groups(user, amount_l, grp_array_l);
    if (!lret) {
-      ERROR(SFNMAX, err_str);
+      ERROR(SFNMAX, err_str.c_str());
    }
    user->supplementary_grp_initialized = true;
 }

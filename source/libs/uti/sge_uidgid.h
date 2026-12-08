@@ -144,7 +144,7 @@ int
 get_pw_buffer_size();
 
 bool
-ocs_get_groups(int *amount, ocs_grp_elem_t **grp_array, char *err_str, int err_str_len);
+ocs_get_groups(int *amount, ocs_grp_elem_t **grp_array, std::string &err_str);
 bool
 ocs_get_groups(const char *user, gid_t gid, int *amount, ocs_grp_elem_t **grp_array, dstring *error_dstr);
 
