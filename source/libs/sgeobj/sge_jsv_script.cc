@@ -33,6 +33,7 @@
 /*___INFO__MARK_END__*/
 
 #include <algorithm>
+#include <cerrno>
 #include <ctime>
 #include <poll.h>
 #include <cctype>
@@ -142,6 +143,104 @@ jsv_split_token(const dstring *input, dstring *token, dstring *args) {
       if (end != nullptr && end[1] != '\0') {
          sge_dstring_append(args, end + 1);
       }
+   }
+   DRETURN(true);
+}
+
+/**
+ * @brief The number of arguments up to which a JSV may extend the arguments of a job
+ *
+ * PARAM CMDARGS <n> and PARAM CMDARG<n> grow the argument list of the job up to the count or the
+ * index they name, with empty arguments in between. Without a bound, a faulty JSV made qmaster
+ * (server JSV) or the client (client JSV) create billions of list elements (CS-3220). The bound is
+ * above what a job can be started with: on Linux the arguments and the environment of exec() share
+ * ARG_MAX, by default 2 MB, and every argument takes at least a pointer and its terminating byte.
+ * A JSV may still change every argument of a job that already has more.
+ */
+static constexpr u_long32 OCS_JSV_MAX_CMDARGS = 262144;
+
+/**
+ * @brief Apply PARAM CMDARGS <n> or PARAM CMDARG<n> <value> to the arguments of the new job
+ *
+ * CMDARGS sets the number of arguments, dropping arguments at the end or appending empty ones.
+ * CMDARG<n> sets the argument with the index n, appending empty arguments up to it when n is beyond
+ * the end (CS-3142). An index that is not a decimal number and a count or an index that would grow
+ * the list beyond #OCS_JSV_MAX_CMDARGS arguments are rejected, the arguments stay unchanged (CS-3220).
+ *
+ * @param new_job the job the JSV modifies (JB_Type)
+ * @param answer_list receives the error
+ * @param param the parameter name, starting with CMDARG
+ * @param value the parameter value, nullptr if the line has none
+ * @return true if the parameter was applied, false on an error
+ */
+static bool
+ocs_jsv_set_cmdarg_param(lListElem *new_job, lList **answer_list, const char *param, const char *value) {
+   DENTER(TOP_LAYER);
+
+   lList *arg_list = lGetListRW(new_job, JB_job_args);
+   const uint64_t length = lGetNumberOfElem(arg_list);
+   const char *id_string = param + 6;
+   const bool is_count = strcmp(id_string, "S") == 0;
+
+   // the number of arguments afterwards, and for CMDARG<n> the index n
+   uint64_t new_length = length;
+   uint64_t id = 0;
+   if (is_count) {
+      if (value == nullptr) {
+         // CMDARGS without a value leaves the arguments as they are
+         DRETURN(true);
+      }
+      u_long32 count = 0;
+      if (!ulong_parse_from_string(&count, answer_list, value)) {
+         DRETURN(false);
+      }
+      new_length = count;
+   } else {
+      // only decimal digits; before, CMDARG followed by anything else was taken for CMDARGS
+      bool valid = id_string[0] != '\0';
+      for (const char *cp = id_string; valid && *cp != '\0'; cp++) {
+         valid = isdigit(static_cast<unsigned char>(*cp)) != 0;
+      }
+      if (valid) {
+         errno = 0;
+         id = strtoull(id_string, nullptr, 10);
+         valid = errno != ERANGE && id < UINT32_MAX;
+      }
+      if (!valid) {
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JSV_PARSE_VAL_SS, param,
+                                 value != nullptr ? value : "");
+         DRETURN(false);
+      }
+      // CMDARG<n> with n equal to the number of arguments appends one (CS-3142)
+      new_length = std::max(length, id + 1);
+   }
+   if (new_length > length && new_length > OCS_JSV_MAX_CMDARGS) {
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JSV_PARSE_VAL_SS, param,
+                              value != nullptr ? value : "");
+      DRETURN(false);
+   }
+
+   // a job without arguments has no list: lAddElemStr() creates one, stored in the job below (CS-3142)
+   const bool had_arg_list = arg_list != nullptr;
+   for (uint64_t i = length; i < new_length; i++) {
+      lAddElemStr(&arg_list, ST_name, "", ST_Type);
+   }
+   for (uint64_t i = new_length; i < length; i++) {
+      lListElem *last = lLastRW(arg_list);
+      lRemoveElem(arg_list, &last);
+   }
+   if (!is_count) {
+      uint64_t i = 0;
+      for (lListElem *elem = lFirstRW(arg_list); elem != nullptr; elem = lNextRW(elem), i++) {
+         if (i == id) {
+            lSetString(elem, ST_name, value != nullptr ? value : "");
+            break;
+         }
+      }
+   }
+
+   if (!had_arg_list && arg_list != nullptr) {
+      lSetList(new_job, JB_job_args, arg_list);
    }
    DRETURN(true);
 }
@@ -317,64 +416,9 @@ jsv_handle_param_command(lListElem *jsv, lList **answer_list, const dstring *c, 
          }
       }
 
-      /* CMDARG<id> */
-      {         
-         if (ret && strncmp("CMDARG", param, 6) == 0) {
-            // a job without arguments has no list: lAddElemStr() creates one, which is stored in the job
-            // below (CS-3142)
-            lList *arg_list = lGetListRW(new_job, JB_job_args);
-            const bool had_arg_list = arg_list != nullptr;
-            u_long32 id = 0;
-            u_long32 length;
-            if (const char *id_string = param + 6; !isdigit(id_string[0])) {
-               if (value) {
-
-                  length = lGetNumberOfElem(arg_list);
-                  ret &= ulong_parse_from_string(&id, &local_answer_list, value);
-                  if (ret) {
-                     if (id > length) {
-                        u_long32 to_create = id - length;
-
-                        while (to_create > 0) {
-                           lAddElemStr(&arg_list, ST_name, "", ST_Type);
-                           to_create--;
-                        }
-                     } else {
-                        u_long32 to_remove = length - id;
-                        while (to_remove > 0) {
-                           lListElem *tmp = lLastRW(arg_list);
-                           lRemoveElem(arg_list, &tmp);
-                           to_remove--;
-                        }
-                     }
-                  }
-               }
-            } else {
-               length = lGetNumberOfElem(arg_list);
-               ret &= ulong_parse_from_string(&id, &local_answer_list, id_string);
-
-               // CMDARG<n> with n equal to the number of arguments appends one (CS-3142)
-               if (ret && id >= length) {
-                  u_long32 to_create = id - length + 1;
-                  while (to_create > 0) {
-                     lAddElemStr(&arg_list, ST_name, "", ST_Type);
-                     to_create--;
-                  }
-               }
-
-               // walk the elements, not up to length - 1, which wraps around for an empty list
-               u_long32 i = 0;
-               for (lListElem *elem = lFirstRW(arg_list); elem != nullptr; elem = lNextRW(elem), i++) {
-                  if (i == id) {
-                     lSetString(elem, ST_name, (value != nullptr) ? value : "");
-                     break;
-                  }
-               }
-            }
-            if (!had_arg_list && arg_list != nullptr) {
-               lSetList(new_job, JB_job_args, arg_list);
-            }
-         }
+      /* CMDARGS, CMDARG<id> */
+      if (ret && strncmp("CMDARG", param, 6) == 0) {
+         ret = ocs_jsv_set_cmdarg_param(new_job, &local_answer_list, param, value);
       }
 
       /* -a */

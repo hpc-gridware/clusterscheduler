@@ -46,6 +46,8 @@
  * CS-3218: the checkpoint interval was sent to the JSV as a time but parsed back as a date.
  *
  * CS-3142: CMDARG<n> was lost for a job without arguments or for n equal to the number of arguments.
+ *
+ * CS-3220: a CMDARG index without an upper bound made the receiver create billions of arguments.
  */
 
 #include <cstdio>
@@ -496,6 +498,59 @@ test_cmdarg_params() {
 }
 
 /**
+ * @brief A CMDARG index or a CMDARGS count beyond any sane number of arguments is rejected (CS-3220)
+ *
+ * Before the fix CMDARG4000000000 made the receiver create four billion empty arguments, CMDARG4294967295 on a
+ * job without arguments lost the value, and CMDARG followed by anything but digits was taken for CMDARGS.
+ */
+static void
+test_cmdarg_limits() {
+   printf("\n--- PARAM CMDARG<n> / CMDARGS out of range ---\n");
+   bool accepted = true;
+
+   lListElem *job = job_with_args({"a", "b"});
+   std::string text = communicate("PARAM CMDARG4000000000 x\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   printf("      answer: \"%s\", arguments: %s\n", text.c_str(), job_args(job).c_str());
+   CHECK(52, "CMDARG4000000000 is an error, the arguments are unchanged", text != "<none>" && job_args(job) == "a,b");
+   lFreeElem(&job);
+
+   job = lCreateElem(JB_Type);
+   text = communicate("PARAM CMDARG4294967295 x\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   printf("      answer: \"%s\", arguments: %s\n", text.c_str(), job_args(job).c_str());
+   CHECK(53, "CMDARG4294967295 on a job without arguments is an error, no arguments",
+         text != "<none>" && job_args(job) == "<none>");
+   lFreeElem(&job);
+
+   job = job_with_args({"a", "b"});
+   text = communicate("PARAM CMDARGx 1\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   printf("      answer: \"%s\", arguments: %s\n", text.c_str(), job_args(job).c_str());
+   CHECK(54, "CMDARGx is an error, not CMDARGS", text != "<none>" && job_args(job) == "a,b");
+   lFreeElem(&job);
+
+   job = job_with_args({"a", "b"});
+   text = communicate("PARAM CMDARG1y z\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   CHECK(55, "CMDARG1y is an error", text != "<none>" && job_args(job) == "a,b");
+   lFreeElem(&job);
+
+   job = job_with_args({"a", "b"});
+   text = communicate("PARAM CMDARGS 4000000000\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   printf("      answer: \"%s\", arguments: %s\n", text.c_str(), job_args(job).c_str());
+   CHECK(56, "CMDARGS 4000000000 is an error, the arguments are unchanged",
+         text != "<none>" && job_args(job) == "a,b");
+   lFreeElem(&job);
+
+   // the limit itself is still accepted
+   job = lCreateElem(JB_Type);
+   text = communicate("PARAM CMDARG262143 x\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   CHECK(57, "CMDARG262143 is accepted and creates 262144 arguments",
+         accepted && text == "<none>" && lGetNumberOfElem(lGetList(job, JB_job_args)) == 262144);
+   text = communicate("PARAM CMDARG262144 x\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   CHECK(58, "CMDARG262144 is an error",
+         text != "<none>" && lGetNumberOfElem(lGetList(job, JB_job_args)) == 262144);
+   lFreeElem(&job);
+}
+
+/**
  * @brief The seconds since the epoch of a local date and time
  * @param year the year
  * @param month the month, 1 for January
@@ -624,6 +679,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_incomplete_lines();
    test_checkpoint_params();
    test_cmdarg_params();
+   test_cmdarg_limits();
    test_date_params();
    test_checkpoint_interval();
 
