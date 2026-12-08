@@ -55,6 +55,7 @@
 
 #include "uti/ocs_TerminationManager.h"
 #include "uti/config_file.h"
+#include "uti/sge_io.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
 #include "uti/sge_stdio.h"
@@ -207,6 +208,11 @@ qrsh_trace (const char *format, ...) {
  * mechanism for qrsh, the ssh -X option can be used to enable
  * X11 forwarding.
  *
+ * The file is read with ocs_read_raw_line() (CS-3409); before, the line buffer was as large as the whole file,
+ * which was looked up with stat() first. Trailing control characters are removed from each line as before; a
+ * line that is empty then is skipped now, before it reached sge_putenv() (or the cleanup read in front of the
+ * buffer).
+ *
  * @param jobdir the jobs spool directory
  * @param wrapper receives the path and name of a wrapper script, no value if there is none
  *
@@ -218,8 +224,6 @@ static std::optional<std::string> setEnvironment(const char *jobdir, std::option
    char envFileName[SGE_PATH_MAX];
    FILE *envFile = nullptr;
    std::optional<std::string> command;
-   SGE_STRUCT_STAT statbuf;
-   int size;
    bool set_display = true;
 
    wrapper.reset();
@@ -231,18 +235,6 @@ static std::optional<std::string> setEnvironment(const char *jobdir, std::option
 
    snprintf(envFileName, SGE_PATH_MAX, "%s/environment", jobdir);
 
-   /* check if environment file exists and
-    * retrieve file size. We will take file size as maximum possible line length
-    */
-   if (SGE_STAT(envFileName, &statbuf) != 0) {
-      qrsh_error(MSG_QRSH_STARTER_CANNOTOPENFILE_SS, envFileName, ocs_strerror(errno));
-      return std::nullopt;
-   }
-
-   size = statbuf.st_size;
-   std::vector<char> line_buf(size + 1);
-   char *line = line_buf.data();
-
    /* open sge environment file */
    if ((envFile = fopen(envFileName, "r")) == nullptr) {
       qrsh_error(MSG_QRSH_STARTER_CANNOTOPENFILE_SS, envFileName, ocs_strerror(errno));
@@ -250,12 +242,17 @@ static std::optional<std::string> setEnvironment(const char *jobdir, std::option
    }
 
    /* set all environment variables, change to directory named by PWD */
-   while (fgets(line, size, envFile) != nullptr) {
-      /* clean trailing garbage (\n, \r, EOF ...) */
-      char *c = &line[strlen(line)];
-      while (iscntrl(*(--c))) {
-         *c = 0;
+   std::string line_buf;
+   while (ocs_read_raw_line(envFile, line_buf)) {
+      /* clean trailing garbage (\r, ...) */
+      while (!line_buf.empty() && iscntrl(static_cast<unsigned char>(line_buf.back()))) {
+         line_buf.pop_back();
       }
+      // a line of control characters only was read in front of the buffer before (CS-3409)
+      if (line_buf.empty()) {
+         continue;
+      }
+      const char *const line = line_buf.c_str();
 
       /* skip setting of display variable */
       if (strncmp(line, "DISPLAY=", 8) == 0 && !set_display) {

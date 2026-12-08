@@ -308,6 +308,16 @@ static int handle_io_file(const char *file, const char *owner, const bool rw) {
    return fd;
 }
 
+/**
+ * @brief In the child: wait until the parent shepherd has registered at the qrsh client (IJS)
+ *
+ * The parent writes "noshell = <n>" into the pipe; <n> is 0 or 1, any other value means that the parent
+ * could not register. Since CS-3409 the message is split with ocs::uti::Tokenizer and the number parsed
+ * strictly with ocs::uti::parse_number(); a number with text attached leaves g_noshell unchanged.
+ *
+ * @param fd_pipe_to_child the pipe from the parent, both ends are closed here
+ * @return the number of bytes read, or -1 if the pipe could not be read or the parent did not register
+ */
 static int wait_until_parent_has_registered_to_server(int fd_pipe_to_child[]) {
    int  ret;
    char tmpbuf[100];
@@ -334,7 +344,12 @@ static int wait_until_parent_has_registered_to_server(int fd_pipe_to_child[]) {
       close(fd_pipe_to_child[0]);
       fd_pipe_to_child[0] = -1;
       shepherd_trace("child: parent sent us '%s'", tmpbuf);
-      sscanf(tmpbuf, "noshell = %d", &g_noshell);
+      ocs::uti::Tokenizer tok{tmpbuf, " ="};
+      if (const auto key = tok.next(); key && *key == "noshell") {
+         if (const auto value = tok.next(); value && !ocs::uti::parse_number(*value, g_noshell)) {
+            shepherd_trace("child: no number in the message of the parent");
+         }
+      }
       if (g_noshell != 0 && g_noshell != 1) {
          shepherd_trace("child: parent didn't register to server. %d, %s", errno, ocs_strerror(errno));
          ret = -1;
@@ -1064,6 +1079,9 @@ int main(int argc, char **argv) {
  * @param timeout seconds the child may run, 0 for no limit
  * @param ckpt_type the checkpointing type bits of the job (CKPT_*)
  * @param is_interactive_job whether the job is an interactive one
+ * The configuration value "pty" is parsed strictly with ocs::uti::parse_number() (CS-3409): a value with
+ * text attached is taken as unset, sscanf() took its number.
+ *
  * @return the exit status of the child
  */
 static int start_child(
@@ -1103,8 +1121,9 @@ static int start_child(
    /* Try to read "pty" from config, if it is not there or set to "2", use default */
    {
       char *conf_val = get_conf_val("pty");
-      if (conf_val != nullptr) {
-         sscanf(conf_val, "%d", (int*)&use_pty);
+      // strict since CS-3409: a value with text attached is the default
+      if (int pty = 0; conf_val != nullptr && ocs::uti::parse_number(conf_val, pty)) {
+         use_pty = static_cast<ocs::Ternary>(pty);
       }
       if (use_pty == ocs::Ternary::Unset) {  /* use default */
          if (strcasecmp(script_file, JOB_TYPE_STR_QRSH) == 0) {
@@ -2498,8 +2517,11 @@ static int sr_pidfd_open(pid_t) {
  * CS-2226 defect of the old SIGTTIN + single "signal"-file relay).
  *
  * A partial trailing record (short read across a record boundary) is
- * carried in a static buffer to the next call; overlong garbage with no
- * newline is dropped to resync.
+ * carried in a static string to the next call; overlong garbage with no
+ * newline (more than 255 bytes) is dropped to resync. A record is split with
+ * ocs::uti::Tokenizer and its numbers are parsed strictly with
+ * ocs::uti::parse_number() (CS-3409): a record with text after the signal
+ * number is ignored, sscanf() took the numbers.
  *
  * @return number of signals enqueued into the ring buffer.
  *
@@ -2509,32 +2531,36 @@ static int sr_pidfd_open(pid_t) {
  *       the ring buffer differs.
  */
 static int sr_fifo_drain() {
-   static char carry[256];
-   static size_t clen = 0;
+   // the longest record kept; a longer one is garbage
+   constexpr std::size_t max_record = 255;
+   static std::string carry;
    int enq = 0;
    char rbuf[512];
    ssize_t n;
 
    while ((n = read(g_sr_fifo_fd, rbuf, sizeof(rbuf))) > 0) {
       for (size_t i = 0; i < (size_t)n; i++) {
-         if (clen < sizeof(carry) - 1) {
-            carry[clen++] = rbuf[i];
+         if (carry.size() < max_record) {
+            carry.push_back(rbuf[i]);
          }
          if (rbuf[i] == '\n') {
             unsigned long seq = 0;
             int sig = 0;
-            carry[clen] = '\0';
-            if (sscanf(carry, "%lu %d", &seq, &sig) == 2 && sig > 0) {
+            ocs::uti::Tokenizer tok{carry, " \t\n"};
+            const auto seq_field = tok.next();
+            const auto sig_field = tok.next();
+            if (seq_field && sig_field && !tok.next() && ocs::uti::parse_number(*seq_field, seq) &&
+                ocs::uti::parse_number(*sig_field, sig) && sig > 0) {
                if (add_signal(sig) == 0) {
                   enq++;
                } else {
                   shepherd_trace("add_signal(%d) failed (ring full)", sig);
                }
             }
-            clen = 0;
-         } else if (clen >= sizeof(carry) - 1) {
+            carry.clear();
+         } else if (carry.size() >= max_record) {
             /* overlong garbage with no newline - drop and resync */
-            clen = 0;
+            carry.clear();
          }
       }
    }
@@ -3333,6 +3359,10 @@ shepherd_signal_job(pid_t pid, int sig) {
  * shepherd on errors.
  *
  * @param exit_status the exit status of the job, written into the signal info file
+ *
+ * The pid of the tasker is parsed strictly with ocs::uti::parse_number() (CS-3409): text after it is an
+ * error now.
+ *
  * @return 0 if the tasker was notified or there is none, 1 on error
  */
 static int notify_tasker(uint32_t exit_status) {
@@ -3392,7 +3422,7 @@ static int notify_tasker(uint32_t exit_status) {
       return 0;
    }
 
-   if (sscanf(pvm_tasker_pid.c_str(), pid_t_fmt, &tasker_pid)!=1) {
+   if (!ocs::uti::parse_number(pvm_tasker_pid, tasker_pid)) {
       shepherd_error(1, "unable to parse pvm tasker pid from \"%s\"",
                      pvm_tasker_pid.c_str());
       return 1;
