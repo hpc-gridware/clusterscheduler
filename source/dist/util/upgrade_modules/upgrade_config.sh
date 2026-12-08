@@ -473,7 +473,9 @@ UpOrDowngradeTo901000() {
          RemoveLineWithMatch "${file}" 'load_values.*' ""
          RemoveLineWithMatch "${file}" 'processors.*' ""
 
-         # Add/Update complex_values attribute (slots=2147483647) will be reset to number of cores by execd at runtime
+         # Add slots=2147483647 to complex_values: 9.0.x had no slot limit on the host level.
+         # sge_qmaster sets slots to the number of cores only for a host without slots, so an
+         # upgraded host keeps this value until the administrator changes it.
          obj_name=$(basename "$file")
          if [ "$obj_name" != "global" ]; then
             complex_values=$(GetAttrValue "$file" 'complex_values')
