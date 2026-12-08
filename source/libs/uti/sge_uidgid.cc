@@ -181,13 +181,12 @@ sge_is_start_user_superuser() {
  * uid/gid. Ignore if current user is not root.
  *
  * @param user admin user name, or "none" to use the current uid/gid
- * @param err_str buffer receiving an error message
- * @param err_str_size size of @p err_str in bytes
+ * @param[out] err_str receives the error message; a std::string since CS-3424, it was a buffer and its size
  *
  * @return error state 0 - OK -1 - Username does not exist -2 - Admin user was already set
  */
 int
-sge_set_admin_username(const char *user, char *err_str, size_t err_str_size) {
+sge_set_admin_username(const char *const user, std::string &err_str) {
    DENTER(UIDGID_LAYER);
 
    // Do only if admin user is not already set!
@@ -197,9 +196,7 @@ sge_set_admin_username(const char *user, char *err_str, size_t err_str_size) {
       DRETURN(-2);
    }
    if (!user || user[0] == '\0') {
-      if (err_str) {
-         snprintf(err_str, err_str_size, SFNMAX, MSG_POINTER_SETADMINUSERNAMEFAILED);
-      }
+      err_str = MSG_POINTER_SETADMINUSERNAMEFAILED;
       DRETURN(-1);
    }
 
@@ -213,8 +210,7 @@ sge_set_admin_username(const char *user, char *err_str, size_t err_str_size) {
       if (admin) {
          set_admin_user(user, admin->pw_uid, admin->pw_gid);
       } else {
-         if (err_str)
-            snprintf(err_str, err_str_size, MSG_SYSTEM_ADMINUSERNOTEXIST_S, user);
+         err_str = ocs_sprintf(MSG_SYSTEM_ADMINUSERNOTEXIST_S, user);
          ret = -1;
       }
    }

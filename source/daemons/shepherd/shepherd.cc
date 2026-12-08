@@ -751,7 +751,6 @@ static void show_shepherd_version() {
  * @return the exit code of the shepherd
  */
 int main(int argc, char **argv) {
-   char err_str[2*SGE_PATH_MAX+128];
    char *admin_user;
    char *script_file;
    char *pe;
@@ -828,7 +827,8 @@ int main(int argc, char **argv) {
           geteuid() != SGE_SUPERUSER_UID) {
           char name[128];
           if (!sge_uid2user(geteuid(), name, sizeof(name), MAX_NIS_RETRIES)) {
-             sge_set_admin_username(name, nullptr, 0);
+             std::string ignored;
+             sge_set_admin_username(name, ignored);
              sge_switch2admin_user();
           }
       }
@@ -881,8 +881,8 @@ int main(int argc, char **argv) {
 
    /* init admin user stuff */
    admin_user = get_conf_val("admin_user");
-   if (sge_set_admin_username(admin_user, err_str, sizeof(err_str))) {
-      shepherd_error(1, err_str);
+   if (std::string admin_err; sge_set_admin_username(admin_user, admin_err)) {
+      shepherd_error(1, SFNMAX, admin_err.c_str());
    }
 
    if (sge_switch2admin_user()) {

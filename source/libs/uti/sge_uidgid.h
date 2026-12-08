@@ -68,7 +68,7 @@ bool
 sge_is_start_user_superuser();
 
 int
-sge_set_admin_username(const char *username, char *err_str, size_t err_str_size);
+sge_set_admin_username(const char *username, std::string &err_str);
 
 const char *
 get_admin_user_name();

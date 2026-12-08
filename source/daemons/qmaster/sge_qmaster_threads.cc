@@ -197,10 +197,8 @@ void
 sge_become_admin_user(const char *admin_user) {
    DENTER(TOP_LAYER);
 
-   char str[MAX_STRING_SIZE];
-
-   if (sge_set_admin_username(admin_user, str, sizeof(str)) == -1) {
-      CRITICAL(SFNMAX, str);
+   if (std::string str; sge_set_admin_username(admin_user, str) == -1) {
+      CRITICAL(SFNMAX, str.c_str());
       sge_exit(1);
    }
 

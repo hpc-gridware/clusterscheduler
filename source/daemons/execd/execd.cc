@@ -255,10 +255,9 @@ int main(int argc, char **argv) {
    parse_cmdline_execd(argv);
 
    // initialize the admin user
-   char err_str[MAX_STRING_SIZE];
    const char *admin_user = ocs::Bootstrap::get_admin_user();
-   if (sge_set_admin_username(admin_user, err_str, sizeof(err_str))) {
-      CRITICAL(SFNMAX, err_str);
+   if (std::string err_str; sge_set_admin_username(admin_user, err_str)) {
+      CRITICAL(SFNMAX, err_str.c_str());
       sge_exit(1);
    }
 

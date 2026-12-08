@@ -313,9 +313,8 @@ sge_qmaster_thread_init(ProgName prog_id, ThreadName thread_id, bool switch_to_a
    DEBUG("%s: qualified hostname \"%s\"\n", __func__, component_get_qualified_hostname());
    admin_user = ocs::Bootstrap::get_admin_user();
 
-   char str[MAX_STRING_SIZE];
-   if (sge_set_admin_username(admin_user, str, sizeof(str)) == -1) {
-      CRITICAL(SFNMAX, str);
+   if (std::string str; sge_set_admin_username(admin_user, str) == -1) {
+      CRITICAL(SFNMAX, str.c_str());
       sge_exit(1);
    }
 

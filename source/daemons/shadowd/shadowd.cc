@@ -216,7 +216,6 @@ main(int argc, char **argv) {
    int ret = 0;
    int delay = 0;
 /*    const char *cp; */
-   char err_str[MAX_STRING_SIZE];
    char shadowd_pidfile[SGE_PATH_MAX];
    dstring ds;
    char buffer[256];
@@ -334,8 +333,8 @@ main(int argc, char **argv) {
       sge_exit(1);
    }
 
-   if (sge_set_admin_username(ocs::Bootstrap::get_admin_user(), err_str, sizeof(err_str))) {
-      CRITICAL(SFNMAX, err_str);
+   if (std::string admin_err; sge_set_admin_username(ocs::Bootstrap::get_admin_user(), admin_err)) {
+      CRITICAL(SFNMAX, admin_err.c_str());
       sge_exit(1);
    }
 
