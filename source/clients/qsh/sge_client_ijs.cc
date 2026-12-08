@@ -46,6 +46,7 @@
 #include <csignal>
 #include <cstring>
 #include <cctype>
+#include <string>
 #include <vector>
 
 #include <termios.h>
@@ -347,10 +348,11 @@ static bool x11_get_cookie(const char *display, char *cookie_hex, size_t cookie_
       DRETURN(false);
    }
 
+   // any line length (CS-3409): with the former 512 byte buffer a long display name split a line in two
    bool found = false;
-   char line[512];
-   while (fgets(line, sizeof(line), fp)) {
-      const char *p = strstr(line, "MIT-MAGIC-COOKIE-1");
+   std::string line;
+   while (ocs_read_raw_line(fp, line)) {
+      const char *p = strstr(line.c_str(), "MIT-MAGIC-COOKIE-1");
       if (p != nullptr) {
          p += strlen("MIT-MAGIC-COOKIE-1");
          while (*p == ' ' || *p == '\t') {

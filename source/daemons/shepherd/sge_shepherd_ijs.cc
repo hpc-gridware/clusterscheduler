@@ -396,6 +396,10 @@ wait_for_send_queue_drained(dstring *err_msg) {
  * @param port        Output for parsed port number.
  * @param token       Output buffer for token.
  * @param token_size  Size of token buffer.
+ * Lines are read with ocs_read_raw_line() and can have any length (CS-3409); with the former 512 byte buffer
+ * the tail of a long line was read as a line of its own. The port is parsed strictly (CS-3423): atoi() took
+ * "6444x" as 6444 and an overflow was undefined.
+ *
  * @return 0 on success (all three fields parsed); -1 on missing field or I/O error.
  */
 static int parse_reconnect_info(const char *path,
@@ -410,13 +414,10 @@ static int parse_reconnect_info(const char *path,
    bool have_host = false;
    bool have_port = false;
    bool have_token = false;
-   char line[512];
+   std::string line_buffer;
 
-   while (fgets(line, sizeof(line), fp) != nullptr) {
-      char *nl = strchr(line, '\n');
-      if (nl != nullptr) {
-         *nl = '\0';
-      }
+   while (ocs_read_raw_line(fp, line_buffer)) {
+      const char *const line = line_buffer.c_str();
 
       if (strncmp(line, "host=", 5) == 0) {
          if (snprintf(host, host_size, "%s", line + 5) >= (int)host_size) {
@@ -426,8 +427,7 @@ static int parse_reconnect_info(const char *path,
          }
          have_host = (strlen(host) > 0);
       } else if (strncmp(line, "port=", 5) == 0) {
-         *port = atoi(line + 5);
-         have_port = (*port > 0);
+         have_port = ocs::uti::parse_number(line + 5, *port) && *port > 0;
       } else if (strncmp(line, "token=", 6) == 0) {
          if (snprintf(token, token_size, "%s", line + 6) >= (int)token_size) {
             shepherd_trace("parse_reconnect_info: token= value too long, file is malformed");
