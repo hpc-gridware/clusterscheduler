@@ -201,10 +201,12 @@ scale_memory_limit(sge_rlim_t limit, double factor) {
  *
  * Reads the `s_*` and `h_*` values out of the job's configuration, scales the
  * job-wide ones by the slots held on this host, raises anything below the
- * `LIMIT_*_MIN` floors, and calls `setrlimit()` for each. get_conf_val() normally ends the shepherd on a
- * missing entry; the nullptr checks only guard a nullptr return when no error function is set (CS-3225).
+ * `LIMIT_*_MIN` floors, caps the soft and the hard descriptor limit at `LIMIT_DESCR_MAX`, and calls
+ * `setrlimit()` for each. get_conf_val() normally ends the shepherd on a missing entry; the nullptr checks only
+ * guard a nullptr return when no error function is set (CS-3225).
  *
  * @param trace_rlimit write each limit to the shepherd's trace file as it is set
+ * @return nothing
  */
 void setrlimits(bool trace_rlimit) {
    sge_rlim_t s_cpu = RLIM_INFINITY;
@@ -314,7 +316,7 @@ void setrlimits(bool trace_rlimit) {
    }
    if (h_descriptors != (sge_rlim_t)RLIMIT_UNDEFINED) {
       h_descriptors = RL_MAX(h_descriptors, LIMIT_DESCR_MIN);
-      s_descriptors = RL_MIN(s_descriptors, LIMIT_DESCR_MAX);
+      h_descriptors = RL_MIN(h_descriptors, LIMIT_DESCR_MAX);
    }
    if (s_maxproc != (sge_rlim_t)RLIMIT_UNDEFINED) {
       s_maxproc = RL_MAX(s_maxproc, LIMIT_PROC_MIN);
