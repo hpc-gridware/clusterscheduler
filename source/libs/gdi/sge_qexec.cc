@@ -47,6 +47,7 @@
 #include "tom/ocs_Types.h"
 #include "tom/ocs_PackCore.h"
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
 #include "uti/sge_uidgid.h"
@@ -106,6 +107,8 @@ const char *qexec_last_err() {
  * The answer from the execution daemon on the execution host
  * contains a task id that is returned to the caller of the function.
  *
+ * JOB_ID and SGE_TASK_ID of the environment are parsed strictly (CS-3423): text after the number is an error.
+ *
  * @param hostname name of the host on which to start the task
  * @param queuename queue to start the task in, or nullptr to let qmaster choose
  * @param cwd working directory for the task, or nullptr for the job's
@@ -149,7 +152,7 @@ sge_qexecve(const char *hostname, const char *queuename, const char *cwd,
       DRETURN(nullptr);
    }
 
-   if (sscanf(s, sge_u32, &jobid) != 1) {
+   if (!ocs::uti::parse_number(s, jobid)) {
       snprintf(lasterror, sizeof(lasterror), MSG_GDI_STRINGISINVALID_SS, s, "JOB_ID");
       DRETURN(nullptr);
    }
@@ -158,7 +161,7 @@ sge_qexecve(const char *hostname, const char *queuename, const char *cwd,
       if (strcmp(s, "undefined") == 0) {
          jataskid = 1;
       } else {
-         if (sscanf(s, sge_u32, &jataskid) != 1) {
+         if (!ocs::uti::parse_number(s, jataskid)) {
             snprintf(lasterror, sizeof(lasterror), MSG_GDI_STRINGISINVALID_SS, s, env_var_name);
             DRETURN(nullptr);
          }

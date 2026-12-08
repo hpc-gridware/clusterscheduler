@@ -55,6 +55,7 @@
  */
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 #include <unistd.h>
 #include <cctype>
 #include <cerrno>
@@ -68,6 +69,7 @@
 #include <pwd.h>
 
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_time.h"
@@ -3103,12 +3105,52 @@ o   -V                                     export all environment variables
 }
 
 /**
+ * @brief Read a field of one or two decimal digits of a DRMAA time string
+ *
+ * Replaces the `%2d` of sscanf() (CS-3423). The field is read as a prefix, as before: the caller goes on after
+ * it. Different from `%2d`, a sign or whitespace in front of the digits is not taken.
+ *
+ * @param text where the field starts
+ * @param[out] value receives the number, is left as it is if there is no digit
+ * @return the character after the field, nullptr if @p text does not start with a digit
+ */
+static const char *drmaa_parse_two_digits(const char *text, int &value) {
+   if (!isdigit(static_cast<unsigned char>(text[0]))) {
+      return nullptr;
+   }
+   const size_t length = isdigit(static_cast<unsigned char>(text[1])) ? 2 : 1;
+   return ocs::uti::parse_number(std::string_view{text, length}, value) ? text + length : nullptr;
+}
+
+/**
+ * @brief Read `hh:mm` of a DRMAA time string, after optional whitespace
+ *
+ * @param text where the field starts
+ * @param[out] first receives the hours
+ * @param[out] second receives the minutes
+ * @return the character after the minutes, nullptr if @p text does not hold `hh:mm`
+ */
+static const char *drmaa_parse_hh_mm(const char *text, int &first, int &second) {
+   while (isspace(static_cast<unsigned char>(*text))) {
+      text++;
+   }
+   text = drmaa_parse_two_digits(text, first);
+   if (text == nullptr || *text != ':') {
+      return nullptr;
+   }
+   return drmaa_parse_two_digits(text + 1, second);
+}
+
+/**
  * @brief Convert DRMAA time strings to SGE time strings
  *
  * The DRMAA time string is converted into an SGE time string.  If the
  * resulting time string represents a time in the past, and any of the date
  * elements were not specified in the DRMAA time string, the least order
  * date element will be incremented.
+ *
+ * The hour, minute and time zone fields are read with drmaa_parse_hh_mm() since CS-3423, as prefix fields like
+ * before; the other fields are still read with atoi().
  *
  * @param drmaa_time the DRMAA time string
  * @param diag errors
@@ -3230,16 +3272,14 @@ static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, ds
       day = gmnow.tm_mday;
    }
 
-   /* Since hour and minute are required, we just use sscanf to read them.
-    * sscanf also provides the added bonus of dealing with the whitespace for
-    * us. */
-   if (sscanf(p1, "%2d:%2d", &hour, &minute) != 2) {
+   /* Hour and minute are required; leading whitespace is skipped. */
+   if (drmaa_parse_hh_mm(p1, hour, minute) == nullptr) {
       /* Hour and minute as hh:mm is required in DRMAA date strings. */
       sge_dstring_copy_string(diag, MSG_DRMAA_TIME_PARSE_ERROR);
       DRETURN(std::nullopt);
    }
 
-   /* Rather than trying to figure out how much whitespace the sscanf skipped
+   /* Rather than trying to figure out how much whitespace was skipped
     * before getting to the hour and minute, we just find the colon between the
     * hour and minute and add 2 to get past the minutes. */
    p2 = strchr(p1, ':');
@@ -3371,10 +3411,14 @@ static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, ds
    tz_diff_hours = herenow.tm_hour - gmnow.tm_hour;
    tz_diff_minutes = herenow.tm_min - gmnow.tm_min;
 
-   /* We use sscanf to deal with the timezone information because of the potential
-    * whitespace between the minute/second and the tz info and because the tz
-    * info is either all present or all not present. */
-   if (sscanf(p1, "%1s%2d:%2d", tz_sign, &tz_hours, &tz_minutes) == 3) {
+   /* The tz info may follow after whitespace and is either all present or all
+    * not present: a sign (any character, checked below) and hh:mm. */
+   while (isspace(static_cast<unsigned char>(*p1))) {
+      p1++;
+   }
+   if (*p1 != '\0' && drmaa_parse_hh_mm(p1 + 1, tz_hours, tz_minutes) != nullptr) {
+      tz_sign[0] = *p1;
+      tz_sign[1] = '\0';
       /* If we read all three fields, check the sign and adjust the hour and
        * minute accordingly. */
       if (tz_sign[0] == '+') {

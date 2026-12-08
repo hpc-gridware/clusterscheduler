@@ -80,10 +80,12 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_cond.h"
 #include "uti/sge_bootstrap_env.h"
 #include "uti/sge_hostname.h"
@@ -3195,6 +3197,8 @@ static std::tuple<int, ocs::tom::ListPtr<ocs::tom::JB>> japi_get_job(const uint3
  *
  * The string is parsed. Jobid and task id are returned, also
  * it is returned whether the id appears to be an array taskid.
+ * Strict since CS-3423: each id must be one unsigned number, "12abc" or
+ * "12.3x" are invalid (sscanf() took their leading numbers).
  *
  * @param job_id_str the jobid string
  * @param jp destination for jobid
@@ -3214,15 +3218,16 @@ static int japi_parse_jobid(const char *job_id_str, uint32_t *jp, uint32_t *tp,
    bool is_array_task;
 
    /* parse jobid/taskid */
-   if (strchr(job_id_str, '.')) {
-      if (sscanf(job_id_str, sge_u32"." sge_u32, &jobid, &taskid) != 2) {
+   if (const char *dot = strchr(job_id_str, '.'); dot != nullptr) {
+      if (!ocs::uti::parse_number(std::string_view{job_id_str, static_cast<size_t>(dot - job_id_str)}, jobid) ||
+          !ocs::uti::parse_number(dot + 1, taskid)) {
          sge_dstring_sprintf(diag, MSG_JAPI_BAD_BULK_JOB_ID_S, job_id_str);
          DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
       }
 /*       DPRINTF("parsing jobid.taskid: %ld.%ld\n", jobid, taskid); */
       is_array_task = true;
    } else {
-      if (sscanf(job_id_str, sge_u32, &jobid) != 1) {
+      if (!ocs::uti::parse_number(job_id_str, jobid)) {
          sge_dstring_sprintf(diag, MSG_JAPI_BAD_JOB_ID_S, job_id_str);
          DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
       }
