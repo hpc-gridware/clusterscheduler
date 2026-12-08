@@ -453,3 +453,36 @@ ocs_read_line(FILE *fp, std::string &line) {
    }
    DRETURN(ret);
 }
+
+/**
+ * @brief Read the next line of a stream exactly as it is, whatever its length
+ *
+ * Unlike ocs_read_line(), nothing is skipped: an empty line is returned as an empty string, and
+ * leading and trailing whitespace stay part of the line. Only the newline that ends the line is
+ * removed. A last line without a newline is returned as well. Used where an empty line means
+ * something, e.g. an empty answer to a question on stdin (the default answer).
+ *
+ * @param fp the stream to read from
+ * @param line receives the line without its newline; it is left unchanged at the end of the stream
+ * @return true if a line was read (also an empty one), false at the end of the stream or on a read error
+ *
+ * @note MT-NOTE: ocs_read_raw_line() is MT safe
+ */
+bool
+ocs_read_raw_line(FILE *fp, std::string &line) {
+   DENTER(TOP_LAYER);
+   char *raw = nullptr;
+   size_t size = 0;
+   const ssize_t length = getline(&raw, &size, fp);
+   // getline() allocates the buffer with malloc(), also when it fails
+   const ocs::uti::c_ptr<char> buffer{raw};
+   const bool ret = length >= 0;
+   if (ret) {
+      size_t used = static_cast<size_t>(length);
+      if (used > 0 && buffer.get()[used - 1] == '\n') {
+         --used;
+      }
+      line.assign(buffer.get(), used);
+   }
+   DRETURN(ret);
+}

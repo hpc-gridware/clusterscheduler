@@ -73,3 +73,5 @@ std::string sge_stream2string(FILE *fp);
 int sge_string2file(const char *str, int len, const char *fname, mode_t mode);
 
 bool ocs_read_line(FILE *fp, std::string &line);
+
+bool ocs_read_raw_line(FILE *fp, std::string &line);

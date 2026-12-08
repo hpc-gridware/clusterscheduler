@@ -1,0 +1,250 @@
+/*___INFO__MARK_BEGIN_NEW__*/
+/***************************************************************************
+ *
+ *  Copyright 2026 HPC-Gridware GmbH
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ *
+ ***************************************************************************/
+/*___INFO__MARK_END_NEW__*/
+
+/** @file
+ * @brief Module test of ocs::uti::parse_number(), ocs_read_number(), ocs_read_line() and ocs_read_raw_line(), and of
+ *        the readers of libs/uti that were moved from fixed-size buffers to them (CS-3409)
+ */
+
+#include <climits>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <string_view>
+
+#include "uti/ocs_parse_number.h"
+#include "uti/sge_io.h"
+
+#include "ocs_module_test.h"
+
+namespace {
+
+   /** @brief Longer than every fixed-size line buffer the readers had (the largest was 4 * LINE_MAX) */
+   constexpr size_t LONG_LINE = 100000;
+
+   /**
+    * @brief A temporary file with the given content, positioned at its start
+    * @param content the content
+    * @return the file, nullptr if it could not be created; the caller closes it
+    */
+   FILE *
+   file_with(const std::string_view content) {
+      FILE *fp = tmpfile();
+      if (fp != nullptr) {
+         if (fwrite(content.data(), 1, content.size(), fp) != content.size()) {
+            fclose(fp);
+            return nullptr;
+         }
+         rewind(fp);
+      }
+      return fp;
+   }
+
+   /**
+    * @brief Parse a text as int, starting from a marker value
+    * @param text the text
+    * @param value receives the result, or keeps the marker -7 if parsing failed
+    * @return what parse_number() returned
+    */
+   bool
+   parse_int(const std::string_view text, int &value) {
+      value = -7;
+      return ocs::uti::parse_number(text, value);
+   }
+
+   /** @brief Integers: accepted forms, rejected forms, the value is untouched on an error */
+   void
+   test_integers() {
+      int value = 0;
+      CHECK(1, "\"42\" is 42", parse_int("42", value) && value == 42);
+      CHECK(2, "\"  42 \\n\" is 42 (whitespace on both ends)", parse_int("  42 \n", value) && value == 42);
+      CHECK(3, "\"+42\" is 42", parse_int("+42", value) && value == 42);
+      CHECK(4, "\"-42\" is -42", parse_int("-42", value) && value == -42);
+      CHECK(5, "\"12abc\" is rejected, the value stays", !parse_int("12abc", value) && value == -7);
+      CHECK(6, "\"\" is rejected", !parse_int("", value) && value == -7);
+      CHECK(7, "\"   \" is rejected", !parse_int("   ", value) && value == -7);
+      CHECK(8, "\"+-5\", \"++5\", \"+ 5\", \"+\" are rejected",
+            !parse_int("+-5", value) && !parse_int("++5", value) && !parse_int("+ 5", value) &&
+            !parse_int("+", value));
+      CHECK(9, "\"4 2\" is rejected", !parse_int("4 2", value));
+      CHECK(10, "\"0x10\" is rejected", !parse_int("0x10", value));
+      CHECK(11, "INT_MAX is accepted", parse_int(std::to_string(INT_MAX), value) && value == INT_MAX);
+      CHECK(12, "INT_MAX + 1 is rejected as out of range",
+            !parse_int(std::to_string(static_cast<long long>(INT_MAX) + 1), value) && value == -7);
+      CHECK(13, "INT_MIN is accepted", parse_int(std::to_string(INT_MIN), value) && value == INT_MIN);
+   }
+
+   /** @brief Unsigned and 64 bit types: a sign is no wrap-around, the limits are kept */
+   void
+   test_unsigned() {
+      uint32_t u32 = 5;
+      CHECK(20, "\"-1\" is rejected for an unsigned type", !ocs::uti::parse_number("-1", u32) && u32 == 5);
+      CHECK(21, "4294967295 fits uint32_t", ocs::uti::parse_number("4294967295", u32) && u32 == UINT32_MAX);
+      CHECK(22, "4294967296 is rejected for uint32_t", !ocs::uti::parse_number("4294967296", u32));
+      uint64_t u64 = 0;
+      CHECK(23, "18446744073709551615 fits uint64_t",
+            ocs::uti::parse_number("18446744073709551615\n", u64) && u64 == UINT64_MAX);
+      long long ll = 0;
+      CHECK(24, "-9223372036854775808 fits long long",
+            ocs::uti::parse_number(" -9223372036854775808", ll) && ll == LLONG_MIN);
+   }
+
+   /** @brief Floating point numbers */
+   void
+   test_double() {
+      double d = 0.0;
+      CHECK(30, "\"1.5\" is 1.5", ocs::uti::parse_number("1.5", d) && d == 1.5);
+      CHECK(31, "\" 0.25 \\n\" is 0.25", ocs::uti::parse_number(" 0.25 \n", d) && d == 0.25);
+      CHECK(32, "\"1e3\" is 1000", ocs::uti::parse_number("1e3", d) && d == 1000.0);
+      CHECK(33, "\"+2.5\" is 2.5", ocs::uti::parse_number("+2.5", d) && d == 2.5);
+      d = 9.0;
+      CHECK(34, "\"1.5x\" is rejected, the value stays", !ocs::uti::parse_number("1.5x", d) && d == 9.0);
+      CHECK(35, "\"1e99999\" is rejected as out of range", !ocs::uti::parse_number("1e99999", d) && d == 9.0);
+      CHECK(36, "\"+ 1\" and \"\" are rejected", !ocs::uti::parse_number("+ 1", d) && !ocs::uti::parse_number("", d));
+   }
+
+   /** @brief ocs_read_number(): empty lines in front are skipped, the line can be long, trailing text is an error */
+   void
+   test_read_number() {
+      int value = 0;
+      FILE *fp = file_with("\n\n   123\n456\n");
+      CHECK(40, "empty lines and blanks in front of the number are skipped",
+            fp != nullptr && ocs_read_number(fp, value) && value == 123);
+      if (fp != nullptr) {
+         fclose(fp);
+      }
+
+      fp = file_with("77" + std::string(LONG_LINE, ' ') + "\n");
+      value = 0;
+      CHECK(41, "a number followed by a line longer than any old buffer is read",
+            fp != nullptr && ocs_read_number(fp, value) && value == 77);
+      if (fp != nullptr) {
+         fclose(fp);
+      }
+
+      fp = file_with("123 456\n");
+      value = 5;
+      CHECK(42, "text after the number is an error (fscanf(\"%d\") ignored it)",
+            fp != nullptr && !ocs_read_number(fp, value) && value == 5);
+      if (fp != nullptr) {
+         fclose(fp);
+      }
+
+      fp = file_with("");
+      CHECK(43, "an empty file has no number", fp != nullptr && !ocs_read_number(fp, value) && value == 5);
+      if (fp != nullptr) {
+         fclose(fp);
+      }
+
+      uint32_t u32 = 0;
+      fp = file_with("4294967295");
+      CHECK(44, "a number without a newline at the end of the file is read",
+            fp != nullptr && ocs_read_number(fp, u32) && u32 == UINT32_MAX);
+      if (fp != nullptr) {
+         fclose(fp);
+      }
+   }
+
+   /** @brief ocs_read_line() and ocs_read_raw_line() over the same content */
+   void
+   test_read_lines() {
+      const std::string long_line(LONG_LINE, 'x');
+      const std::string content = "first\n\n  indented  \n" + long_line + "\nlast";
+
+      FILE *fp = file_with(content);
+      std::string line;
+      bool ok = fp != nullptr;
+      ok = ok && ocs_read_raw_line(fp, line) && line == "first";
+      ok = ok && ocs_read_raw_line(fp, line) && line.empty();
+      CHECK(50, "ocs_read_raw_line() returns an empty line as an empty string", ok);
+      ok = ok && ocs_read_raw_line(fp, line) && line == "  indented  ";
+      CHECK(51, "ocs_read_raw_line() keeps leading and trailing blanks", ok);
+      ok = ok && ocs_read_raw_line(fp, line) && line == long_line;
+      CHECK(52, "ocs_read_raw_line() reads a line of 100000 characters in one piece", ok);
+      ok = ok && ocs_read_raw_line(fp, line) && line == "last";
+      CHECK(53, "ocs_read_raw_line() returns the last line without a newline", ok);
+      ok = ok && !ocs_read_raw_line(fp, line) && line == "last";
+      CHECK(54, "ocs_read_raw_line() returns false at the end, the line is unchanged", ok);
+      if (fp != nullptr) {
+         fclose(fp);
+      }
+
+      fp = file_with(content);
+      ok = fp != nullptr;
+      ok = ok && ocs_read_line(fp, line) && line == "first";
+      ok = ok && ocs_read_line(fp, line) && line == "indented  ";
+      CHECK(55, "ocs_read_line() skips the empty line and the leading blanks", ok);
+      ok = ok && ocs_read_line(fp, line) && line == long_line;
+      CHECK(56, "ocs_read_line() reads a line of 100000 characters in one piece", ok);
+      ok = ok && ocs_read_line(fp, line) && line == "last" && !ocs_read_line(fp, line);
+      CHECK(57, "ocs_read_line() returns the last line, then false", ok);
+      if (fp != nullptr) {
+         fclose(fp);
+      }
+
+      fp = file_with("");
+      line = "unchanged";
+      CHECK(58, "both readers return false on an empty stream",
+            fp != nullptr && !ocs_read_raw_line(fp, line) && !ocs_read_line(fp, line) && line == "unchanged");
+      if (fp != nullptr) {
+         fclose(fp);
+      }
+   }
+
+}
+
+/**
+ * @brief Module-test entry point; runs the scenarios through the shared frame
+ * @param argc argument count, see ocs_module_test.h for the frame's options
+ * @param argv argument vector
+ * @return 0 if all checks pass, 1 otherwise, 2 on a usage error
+ */
+int main(int argc, char *argv[]) {
+   return ocs::module_test::run(argc, argv, {
+      {"PNUM-01", "integers (CS-3409)",
+       "parse_number() accepts exactly one integer with optional whitespace and '+', and nothing else",
+       {"parse valid and invalid texts as int", "parse the limits of int and one past them"},
+       "valid texts give their value, every other text is rejected and leaves the value unchanged",
+       {}, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}, test_integers},
+      {"PNUM-02", "unsigned and 64 bit integers (CS-3409)",
+       "a '-' is rejected for an unsigned type, the limits of 32 and 64 bit types are kept",
+       {"parse -1, UINT32_MAX and UINT32_MAX + 1 as uint32_t", "parse UINT64_MAX and LLONG_MIN"},
+       "-1 and the overflow are rejected, the limits are read exactly",
+       {}, {20, 21, 22, 23, 24}, test_unsigned},
+      {"PNUM-03", "floating point numbers (CS-3409)",
+       "parse_number() reads a double strictly",
+       {"parse valid doubles", "parse a double with trailing text, an overflow, an empty text"},
+       "valid texts give their value, the others are rejected and leave the value unchanged",
+       {}, {30, 31, 32, 33, 34, 35, 36}, test_double},
+      {"PNUM-04", "one-value files (CS-3409)",
+       "ocs_read_number() reads the number of the first non-empty line, of any length, strictly",
+       {"read a file with empty lines in front", "read a number followed by 100000 blanks",
+        "read a line with two numbers", "read an empty file", "read a number without a newline"},
+       "the number is read in the good cases, the other cases are errors that leave the value unchanged",
+       {}, {40, 41, 42, 43, 44}, test_read_number},
+      {"PNUM-05", "line readers (CS-3409)",
+       "ocs_read_raw_line() returns every line unchanged, ocs_read_line() skips empty lines and leading blanks, "
+       "both read lines of any length",
+       {"read a file with an empty line, an indented line, a line of 100000 characters and a last line "
+        "without a newline, with both readers"},
+       "each reader returns the lines its contract promises and false at the end",
+       {}, {50, 51, 52, 53, 54, 55, 56, 57, 58}, test_read_lines},
+   });
+}
