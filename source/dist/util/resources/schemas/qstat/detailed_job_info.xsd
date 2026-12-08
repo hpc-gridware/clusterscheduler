@@ -34,430 +34,1607 @@
  *
  ************************************************************************/
 ___INFO__MARK_END__-->
-<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
-           targetNamespace="https://github.com/hpc-gridware/clusterscheduler/raw/master/source/dist/util/resources/schemas/qstat/detailed_job_info.xsd"
-           xmlns="https://github.com/hpc-gridware/clusterscheduler/raw/master/source/dist/util/resources/schemas/qstat/detailed_job_info.xsd"
-           elementFormDefault="qualified">
+<!--
+    Schema of the output of qstat -j <job_list> -xml.
+
+    qstat writes the job objects as they are (CULL XML dump): every attribute qstat requests
+    from sge_qmaster is written as an element named like the attribute, in the order of the
+    request. Lists that are empty and strings that are not set are left out. A list writes
+    each entry as an element named like the CULL list, which depends on where the list was
+    created; "element" is written for a list without a name. The entries of one attribute can
+    therefore have different names depending on how the job was submitted or modified, e.g.
+    JB_stdout_path_list writes path_list for a job submitted with qsub, stdout_path_list for
+    qrsh and element after qalter -o. The schema allows the names known for each list.
+
+    The elements of the output are in no namespace.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
     <xs:element name="detailed_job_info">
+        <xs:annotation>
+            <xs:documentation>qstat -j job_list -xml output</xs:documentation>
+        </xs:annotation>
         <xs:complexType>
-            <xs:annotation>
-                <xs:documentation>qstat -j number output</xs:documentation>
-            </xs:annotation>
             <xs:sequence>
                 <xs:element name="djob_info" type="djob_info_t"/>
-                <xs:element name="messages" type="message_t"/>
+                <xs:element name="messages" type="messages_t"/>
             </xs:sequence>
         </xs:complexType>
     </xs:element>
 
     <xs:complexType name="djob_info_t">
-        <xs:sequence minOccurs="0" maxOccurs="unbounded">
-            <xs:element name="qmaster_response" type="qmaster_response_t"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <xs:complexType name="qmaster_response_t">
         <xs:sequence>
-            <xs:element name="JB_job_number" type="xs:unsignedInt"/>
-            <xs:element name="JB_ar" type="xs:unsignedInt"/>
-            <xs:element name="JB_exec_file" type="xs:string"/>
-            <xs:element name="JB_submission_time" type="xs:dateTime" minOccurs="0"/>
-            <xs:element name="JB_owner" type="xs:string"/>
-            <xs:element name="JB_uid" type="xs:unsignedInt"/>
-            <xs:element name="JB_group" type="xs:string"/>
-            <xs:element name="JB_gid" type="xs:unsignedInt"/>
-            <xs:element name="JB_account" type="xs:string"/>
-            <xs:element name="JB_merge_stderr" type="xs:boolean"/>
-            <xs:element name="JB_mail_list" type="JB_mail_t"/>
-            <xs:element name="JB_project" type="xs:string"/>
-            <xs:element name="JB_department" type="xs:string"/>
-            <xs:element name="JB_notify" type="xs:boolean"/>
-            <xs:element name="JB_job_name" type="xs:string"/>
-            <xs:element name="JB_stdout_path_list" type="JB_stdout_path_list_t"/>
-            <xs:element name="JB_jobshare" type="xs:float"/>
-            <xs:element name="JB_request_set_list" type="JB_request_set_list_t" minOccurs="0"/>
-            <xs:element name="JB_shell_list" type="JB_shell_list_t"/>
-            <xs:element name="JB_env_list" type="JB_env_list_t"/>
-            <xs:element name="JB_job_args" type="JB_job_args_t"/>
-            <xs:element name="JB_script_file" type="xs:string"/>
-            <xs:element name="JB_ja_tasks" type="JB_ja_task_t"/>
-            <xs:element name="JB_context" type="JB_context_t"/>
-            <xs:element name="JB_cwd" type="xs:string"/>
-            <xs:element name="JB_stderr_path_list" type="JB_stderr_path_list_t"/>
-            <xs:element name="JB_jid_predecessor_list" type="JB_jid_predecessor_list_t"/>
-            <xs:element name="JB_jid_successor_list" type="JB_jid_successor_list_t"/>
-            <xs:element name="JB_deadline" type="xs:dateTime"/>
-            <xs:element name="JB_execution_time" type="xs:unsignedInt"/>
-            <xs:element name="JB_checkpoint_name" type="xs:string"/>
-            <xs:element name="JB_checkpoint_attr" type="xs:unsignedInt"/>
-            <xs:element name="JB_checkpoint_interval" type="xs:unsignedInt"/>
-            <xs:element name="JB_directive_prefix" type="xs:string"/>
-            <xs:element name="JB_reserve" type="xs:boolean"/>
-            <xs:element name="JB_mail_options" type="xs:unsignedInt"/>
-            <xs:element name="JB_stdin_path_list" type="JB_stdin_path_list_t"/>
-            <xs:element name="JB_priority" type="xs:unsignedInt"/>
-            <xs:element name="JB_restart" type="xs:unsignedInt"/>
-            <xs:element name="JB_verify" type="xs:unsignedInt"/>
-            <xs:element name="JB_script_size" type="xs:unsignedInt"/>
-            <xs:element name="JB_pe" type="xs:string"/>
-            <xs:element name="JB_pe_range" type="JB_pe_range_t"/>
-            <xs:element name="JB_jid_request_list" type="JB_jid_request_list_t"/>
-            <xs:element name="JB_verify_suitable_queues" type="xs:unsignedInt"/>
-            <xs:element name="JB_soft_wallclock_gmt" type="xs:unsignedInt"/>
-            <xs:element name="JB_hard_wallclock_gmt" type="xs:unsignedInt"/>
-            <xs:element name="JB_override_tickets" type="xs:unsignedInt"/>
-            <xs:element name="JB_version" type="xs:unsignedInt"/>
-            <xs:element name="JB_ja_structure" type="JB_ja_structure_t"/>
-            <xs:element name="JB_type" type="xs:unsignedInt"/>
-            <xs:element name="JB_sync_options" type="xs:unsignedInt"/>
-            <xs:element name="JB_binding" type="JB_binding_t" minOccurs="0"/>
+            <xs:element name="element" type="JB_qstat_j_t" minOccurs="0" maxOccurs="unbounded"/>
         </xs:sequence>
     </xs:complexType>
 
-    <!-- =========== Data Types ============ -->
-
-    <!-- JB_request_set_list_t
-  Matches:
-
-  <JB_request_set_list>
-    <ulong_sublist> ... </ulong_sublist>
-    <ulong_sublist> ... </ulong_sublist>
-    ...
-  </JB_request_set_list>
--->
-    <xs:complexType name="JB_request_set_list_t">
+    <xs:complexType name="messages_t">
         <xs:sequence>
-            <xs:element name="ulong_sublist" type="JB_request_set_sublist_t"
-                        minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="element" type="SME_t" minOccurs="0" maxOccurs="unbounded"/>
         </xs:sequence>
     </xs:complexType>
 
-    <!-- One request-set entry (per scope) -->
-    <xs:complexType name="JB_request_set_sublist_t">
+    <!-- a time stamp: ISO 8601 date and time, 0 if not set, or seconds since the epoch if
+         SGE_QSTAT_SGE_COMPATIBILITY is set in the environment of qstat -->
+    <xs:simpleType name="time_t">
+        <xs:union memberTypes="xs:dateTime xs:unsignedLong"/>
+    </xs:simpleType>
+
+    <!-- an object that is not part of the output; written as an empty element -->
+    <xs:complexType name="opaque_object_t">
         <xs:sequence>
-            <xs:element name="JRS_scope" type="xs:unsignedInt"/>
-
-            <xs:element name="JRS_hard_resource_list" type="JRS_resource_list_t" minOccurs="0"/>
-            <xs:element name="JRS_soft_resource_list" type="JRS_resource_list_t" minOccurs="0"/>
-
-            <xs:element name="JRS_hard_queue_list" type="JRS_queue_list_t" minOccurs="0"/>
-            <xs:element name="JRS_soft_queue_list" type="JRS_queue_list_t" minOccurs="0"/>
-
-            <xs:element name="JRS_ignore_slave_requests_on_master_host" type="xs:boolean" minOccurs="0"/>
+            <xs:any processContents="skip" minOccurs="0" maxOccurs="unbounded"/>
         </xs:sequence>
     </xs:complexType>
 
-    <!-- Resource list wrapper:
-         <JRS_hard_resource_list>
-           <qstat_l_requests> ... </qstat_l_requests>
-           <qstat_l_requests> ... </qstat_l_requests>
-         </JRS_hard_resource_list>
-    -->
-    <xs:complexType name="JRS_resource_list_t">
+    <xs:complexType name="JB_qstat_j_t">
         <xs:sequence>
-            <xs:element name="qstat_l_requests" type="qstat_l_requests_t"
-                        minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="JB_job_number" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Unique Job Number</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_job_name" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Job Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_version" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Job Version Number</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_jid_request_list" type="JB_jid_request_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Job Requested Dependencies</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_jid_predecessor_list" type="JB_jid_predecessor_list_t"
+                        minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Predecessor Jobs</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_jid_successor_list" type="JB_jid_successor_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Successor Jobs</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_ja_ad_request_list" type="JB_ja_ad_request_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Job Requested Array Dependencies</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_ja_ad_predecessor_list" type="JB_ja_ad_predecessor_list_t"
+                        minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Job Array Predecessor Jobs</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_ja_ad_successor_list" type="JB_ja_ad_successor_list_t"
+                        minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Job Array Successor Jobs</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_project" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Project Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_department" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Department Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_directive_prefix" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Command Prefix for Job Script</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_exec_file" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Executed File</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_script_file" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Script File Path</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_script_size" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Script Size</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_submission_time" type="time_t">
+                <xs:annotation>
+                    <xs:documentation>Submission Time</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_execution_time" type="time_t">
+                <xs:annotation>
+                    <xs:documentation>Earliest Execution Time</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_deadline" type="xs:unsignedLong">
+                <xs:annotation>
+                    <xs:documentation>Deadline Time</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_owner" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Job Owner</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_uid" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>User Id</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_group" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Job Owner Group Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_gid" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Job Owner Group Id</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_account" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Account String</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_cwd" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Current Working Directory</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_notify" type="xs:boolean">
+                <xs:annotation>
+                    <xs:documentation>Notify Job</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_type" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Job Type</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_reserve" type="xs:boolean">
+                <xs:annotation>
+                    <xs:documentation>Reserve Resources</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_priority" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Priority</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_jobshare" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>SGEE Job Share</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_shell_list" type="JB_shell_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Shell List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_verify" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Verify</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_env_list" type="JB_env_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Environment List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_context" type="JB_context_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Job Context</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_job_args" type="JB_job_args_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Job Arguments</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_checkpoint_attr" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Checkpoint Attributes</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_checkpoint_name" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Checkpoint Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_checkpoint_interval" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Checkpoint Interval</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_restart" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Rerunnable</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_stdout_path_list" type="JB_stdout_path_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>stdout Path List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_stderr_path_list" type="JB_stderr_path_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>stderr Path List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_stdin_path_list" type="JB_stdin_path_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>stdin Path List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_merge_stderr" type="xs:boolean">
+                <xs:annotation>
+                    <xs:documentation>Merge stderr</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_request_set_list" type="JB_request_set_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Request Set List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_mail_options" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Mail options</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_mail_list" type="JB_mail_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Mail list</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_pe" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Requested Parallel Environment</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_pe_range" type="JB_pe_range_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>
+                        Requested Slot Range for Parallel Environment
+                    </xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_ja_structure" type="JB_ja_structure_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Array Job Structure</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_ja_n_h_ids" type="JB_ja_n_h_ids_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Array Task IDs without Hold</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_ja_u_h_ids" type="JB_ja_u_h_ids_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Array Task IDs with User Hold</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_ja_s_h_ids" type="JB_ja_s_h_ids_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Array Task IDs with System Hold</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_ja_o_h_ids" type="JB_ja_o_h_ids_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Array Task IDs with Operator Hold</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_ja_a_h_ids" type="JB_ja_a_h_ids_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Array Task IDs with Array Hold</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_ja_tasks" type="JB_ja_tasks_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>List of Array Tasks</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_verify_suitable_queues" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Verify Suitable Queues</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_soft_wallclock_gmt" type="xs:unsignedLong">
+                <xs:annotation>
+                    <xs:documentation>Soft Wallclock GMT</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_hard_wallclock_gmt" type="xs:unsignedLong">
+                <xs:annotation>
+                    <xs:documentation>Hard Wallclock GMT</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_override_tickets" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Override Tickets</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_path_aliases" type="JB_path_aliases_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Path Aliases List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_ar" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Advance Reservation ID</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_pty" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Pty</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_suspend_remote" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Suspend Remote</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_ja_task_concurrency" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Array Task Concurrency</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_binding" type="BN_t_object" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Binding Strategy</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_submission_command_line" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Submission Command Line</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_grp_list" type="JB_grp_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Supplementary Group List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_sync_options" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>sync options</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JB_category_id" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Category ID (CAT_id)</xs:documentation>
+                </xs:annotation>
+            </xs:element>
         </xs:sequence>
     </xs:complexType>
 
-    <!-- One -l request (as shown inside qstat_l_requests) -->
-    <xs:complexType name="qstat_l_requests_t">
+    <xs:complexType name="SME_t">
         <xs:sequence>
-            <xs:element name="CE_name" type="xs:string"/>
-            <xs:element name="CE_valtype" type="xs:unsignedInt"/>
-            <xs:element name="CE_stringval" type="xs:string"/>
-            <xs:element name="CE_doubleval" type="xs:double"/>
-            <xs:element name="CE_relop" type="xs:unsignedInt"/>
-            <xs:element name="CE_consumable" type="xs:unsignedInt"/>
-            <xs:element name="CE_dominant" type="xs:unsignedInt"/>
-            <xs:element name="CE_pj_doubleval" type="xs:double"/>
-            <xs:element name="CE_pj_dominant" type="xs:unsignedInt"/>
-            <xs:element name="CE_requestable" type="xs:unsignedInt"/>
-            <xs:element name="CE_tagged" type="xs:unsignedInt"/>
+            <xs:element name="SME_message_list" type="SME_message_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Message List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="SME_global_message_list" type="SME_global_message_list_t"
+                        minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Global Message List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
         </xs:sequence>
     </xs:complexType>
 
-    <!-- Queue list wrapper:
-         <JRS_hard_queue_list>
-           <destin_ident_list><QR_name>...</QR_name></destin_ident_list>
-           ...
-         </JRS_hard_queue_list>
-    -->
-    <xs:complexType name="JRS_queue_list_t">
+    <xs:complexType name="JRE_t">
         <xs:sequence>
-            <xs:element name="destin_ident_list" type="destin_ident_list_t"
-                        minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="JRE_job_number" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Job Number</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JRE_job_name" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Job Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
         </xs:sequence>
     </xs:complexType>
 
-    <xs:complexType name="destin_ident_list_t">
+    <xs:complexType name="JB_jid_request_list_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="element" type="JRE_t"/>
+            <xs:element name="requested_jid_list" type="JRE_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="JRE_qstat_j_t">
         <xs:sequence>
-            <xs:element name="QR_name" type="xs:string"/>
+            <xs:element name="JRE_job_number" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Job Number</xs:documentation>
+                </xs:annotation>
+            </xs:element>
         </xs:sequence>
     </xs:complexType>
 
-    <!-- JB_mail_t -->
-    <xs:complexType name="JB_mail_t">
+    <xs:complexType name="JB_jid_predecessor_list_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="job_predecessors" type="JRE_qstat_j_t"/>
+            <xs:element name="element" type="JRE_qstat_j_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="JB_jid_successor_list_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="ulong_sublist" type="JRE_qstat_j_t"/>
+            <xs:element name="element" type="JRE_qstat_j_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="JB_ja_ad_request_list_t">
         <xs:sequence>
-            <xs:element name="element" type="JB_mail_element_t"/>
+            <xs:element name="element" type="JRE_t" maxOccurs="unbounded"/>
         </xs:sequence>
     </xs:complexType>
 
-    <xs:complexType name="JB_mail_element_t">
+    <xs:complexType name="JB_ja_ad_predecessor_list_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="job_predecessors_ad" type="JRE_t"/>
+            <xs:element name="element" type="JRE_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="JB_ja_ad_successor_list_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="ulong_sublist" type="JRE_t"/>
+            <xs:element name="element" type="JRE_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="PN_t">
         <xs:sequence>
-            <xs:element name="MR_user" type="xs:string"/>
-            <xs:element name="MR_host" type="xs:string"/>
+            <xs:element name="PN_path" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Path</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PN_host" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation>Host Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PN_file_host" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation>File Host</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PN_file_staging" type="xs:boolean">
+                <xs:annotation>
+                    <xs:documentation>Do File Staging</xs:documentation>
+                </xs:annotation>
+            </xs:element>
         </xs:sequence>
     </xs:complexType>
 
-    <!-- JB_stdout_path_list_t -->
-    <xs:complexType name="JB_stdout_path_list_t">
-        <xs:sequence>
-            <xs:element name="path_list" type="JB_stdout_path_list_element_t"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <xs:complexType name="JB_stdout_path_list_element_t">
-        <xs:sequence>
-            <xs:element name="PN_path" type="xs:string"/>
-            <xs:element name="PN_host" type="xs:string"/>
-            <xs:element name="PN_file_host" type="xs:string" minOccurs="0"/>
-            <xs:element name="PN_file_staging" type="xs:boolean"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <!-- JB_shell_list_t -->
     <xs:complexType name="JB_shell_list_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="path_list" type="PN_t"/>
+            <xs:element name="element" type="PN_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="VA_t">
         <xs:sequence>
-            <xs:element name="path_list" type="JB_shell_list_element_t"/>
+            <xs:element name="VA_variable" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Variable Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="VA_value" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Variable Value</xs:documentation>
+                </xs:annotation>
+            </xs:element>
         </xs:sequence>
     </xs:complexType>
 
-    <xs:complexType name="JB_shell_list_element_t">
-        <xs:sequence>
-            <xs:element name="PN_path" type="xs:string"/>
-            <xs:element name="PN_host" type="xs:string"/>
-            <xs:element name="PN_file_host" type="xs:string"/>
-            <xs:element name="PN_file_staging" type="xs:boolean"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <!-- JB_env_list_t -->
     <xs:complexType name="JB_env_list_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="job_sublist" type="VA_t"/>
+            <xs:element name="element" type="VA_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="JB_context_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="context_list" type="VA_t"/>
+            <xs:element name="context" type="VA_t"/>
+            <xs:element name="element" type="VA_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="ST_t">
         <xs:sequence>
-            <xs:element name="element" type="JB_env_element_t"/>
+            <xs:element name="ST_name" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>String Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="ST_id" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>String ID</xs:documentation>
+                </xs:annotation>
+            </xs:element>
         </xs:sequence>
     </xs:complexType>
 
-    <xs:complexType name="JB_env_element_t">
-        <xs:sequence>
-            <xs:element name="VA_variable" type="xs:string"/>
-            <xs:element name="VA_value" type="xs:string"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <!-- JB_job_args_t -->
     <xs:complexType name="JB_job_args_t">
         <xs:sequence>
-            <xs:element name="element" type="JB_job_args_element_t"/>
+            <xs:element name="element" type="ST_t" maxOccurs="unbounded"/>
         </xs:sequence>
     </xs:complexType>
 
-    <xs:complexType name="JB_job_args_element_t">
+    <xs:complexType name="JB_stdout_path_list_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="path_list" type="PN_t"/>
+            <xs:element name="stdout_path_list" type="PN_t"/>
+            <xs:element name="element" type="PN_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="JB_stderr_path_list_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="path_list" type="PN_t"/>
+            <xs:element name="stderr_path_list" type="PN_t"/>
+            <xs:element name="element" type="PN_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="JB_stdin_path_list_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="path_list" type="PN_t"/>
+            <xs:element name="element" type="PN_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="JRS_t">
         <xs:sequence>
-            <xs:element name="ST_name" type="xs:string"/>
+            <xs:element name="JRS_scope" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Scope</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JRS_hard_resource_list" type="JRS_hard_resource_list_t"
+                        minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Hard Resource List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JRS_soft_resource_list" type="JRS_soft_resource_list_t"
+                        minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Soft Resource List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JRS_hard_queue_list" type="JRS_hard_queue_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Hard Queue List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JRS_soft_queue_list" type="JRS_soft_queue_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Soft Queue List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JRS_allocation_rule" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Allocation Rule</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JRS_ignore_slave_requests_on_master_host" type="xs:boolean">
+                <xs:annotation>
+                    <xs:documentation>Ignore Slave Requests on Master Host</xs:documentation>
+                </xs:annotation>
+            </xs:element>
         </xs:sequence>
     </xs:complexType>
 
-    <!-- JB_ja_task_t -->
-    <xs:complexType name="JB_ja_task_t">
+    <xs:complexType name="JB_request_set_list_t">
         <xs:sequence>
-            <xs:element name="ulong_sublist" type="JB_ja_task_element_t"/>
+            <xs:element name="ulong_sublist" type="JRS_t" maxOccurs="unbounded"/>
         </xs:sequence>
     </xs:complexType>
 
-    <xs:complexType name="JB_ja_task_element_t">
+    <xs:complexType name="MR_t">
         <xs:sequence>
-            <xs:element name="JAT_status" type="xs:unsignedInt"/>
-            <xs:element name="JAT_task_number" type="xs:unsignedInt"/>
-            <xs:element name="JAT_scaled_usage_list" type="JAT_scaled_usage_list_t" minOccurs="0"/>
+            <xs:element name="MR_user" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>User Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="MR_host" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Host Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JB_mail_list_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="element" type="MR_t"/>
+            <xs:element name="mail_list" type="MR_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="RN_t">
+        <xs:sequence>
+            <xs:element name="RN_min" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Lower Bound</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="RN_max" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Upper Bound</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="RN_step" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Step Size</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JB_pe_range_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="ranges" type="RN_t"/>
+            <xs:element name="element" type="RN_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="JB_ja_structure_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="task_id_range" type="RN_t"/>
+            <xs:element name="element" type="RN_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="JB_ja_n_h_ids_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="task_id_range" type="RN_t"/>
+            <xs:element name="element" type="RN_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="JB_ja_u_h_ids_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="task_id_range" type="RN_t"/>
+            <xs:element name="element" type="RN_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="JB_ja_s_h_ids_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="task_id_range" type="RN_t"/>
+            <xs:element name="element" type="RN_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="JB_ja_o_h_ids_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="task_id_range" type="RN_t"/>
+            <xs:element name="element" type="RN_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="JB_ja_a_h_ids_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="task_id_range" type="RN_t"/>
+            <xs:element name="element" type="RN_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="JAT_qstat_j_t">
+        <xs:sequence>
+            <xs:element name="JAT_task_number" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Task Number</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JAT_status" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Status</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JAT_start_time" type="time_t">
+                <xs:annotation>
+                    <xs:documentation>Start Time</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JAT_end_time" type="time_t">
+                <xs:annotation>
+                    <xs:documentation>End Time</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JAT_hold" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Hold</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JAT_job_restarted" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Job Restarted</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JAT_granted_destin_identifier_list"
+                        type="JAT_granted_destin_identifier_list_t"
+                        minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Granted Destination Identifier List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JAT_granted_resources_list" type="JAT_granted_resources_list_t"
+                        minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Granted Resources</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JAT_state" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>State</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JAT_scaled_usage_list" type="JAT_scaled_usage_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Scaled Usage List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JAT_task_list" type="JAT_task_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Task List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JAT_message_list" type="JAT_message_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Message List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JB_ja_tasks_t">
+        <xs:sequence>
+            <xs:element name="element" type="JAT_qstat_j_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="PA_t">
+        <xs:sequence>
+            <xs:element name="PA_origin" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Original Path</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PA_submit_host" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation>Submit Host</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PA_exec_host" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation>Exec Host</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PA_translation" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Translation</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JB_path_aliases_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="PathAliases" type="PA_t"/>
+            <xs:element name="element" type="PA_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="BN_t_object">
+        <xs:sequence minOccurs="0">
+            <xs:element name="BN_new_type" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>type of binding</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="BN_instance" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Instance that applies the binding</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="BN_amount" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Amount of units</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="BN_unit" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Unit type that should be bound</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="BN_filter" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>
+                        Mask that defines which parts of a topology should not be bound
+                    </xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="BN_sort" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Sort order of binding</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="BN_start" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Start position</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="BN_stop" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Stop position</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="BN_strategy" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Binding strategy ...</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="BN_specific_hostname" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation>
+                        hostname of where the attributes specific_binding is valid for
+                    </xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="BN_specific_binding" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>
+                        A specific binding decision for a job on a host
+                    </xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="BN_specific_binding_list" type="BN_specific_binding_list_t"
+                        minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>
+                        Sublist of individual task specific bindings.
+                    </xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="BN_joker" type="BN_joker_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Joker</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JB_grp_list_t">
+        <xs:sequence>
+            <xs:element name="element" type="ST_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="MES_t">
+        <xs:sequence>
+            <xs:element name="MES_job_number_list" type="MES_job_number_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Job Number List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="MES_message_number" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Message Number</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="MES_message" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Message</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="SME_message_list_t">
+        <xs:sequence>
+            <xs:element name="element" type="MES_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="SME_global_message_list_t">
+        <xs:sequence>
+            <xs:element name="element" type="MES_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="CE_t">
+        <xs:sequence>
+            <xs:element name="CE_name" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Full Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="CE_shortcut" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Shortcut Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="CE_valtype" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Variable Type</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="CE_stringval" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>String Value</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="CE_doubleval" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Double Value</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="CE_relop" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Relational Operator</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="CE_consumable" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Consumable Flag</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="CE_defaultval" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Default Value</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="CE_dominant" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Monitoring Facility</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="CE_pj_stringval" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Per Job String Value</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="CE_pj_doubleval" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Per Job Double Value</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="CE_pj_dominant" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Per Job Monitoring Facility</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="CE_requestable" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Requestable</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="CE_tagged" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Variable Is Tagged</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="CE_urgency_weight" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Urgency Weighting Factor</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="CE_resource_map_list" type="CE_resource_map_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Resource Map List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="CE_default_doubleval" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Parsed Default Value</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JRS_hard_resource_list_t">
+        <xs:sequence>
+            <xs:element name="qstat_l_requests" type="CE_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JRS_soft_resource_list_t">
+        <xs:sequence>
+            <xs:element name="qstat_l_requests" type="CE_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="QR_t">
+        <xs:sequence>
+            <xs:element name="QR_name" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Queue Instance Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JRS_hard_queue_list_t">
+        <xs:sequence>
+            <xs:element name="destin_ident_list" type="QR_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JRS_soft_queue_list_t">
+        <xs:sequence>
+            <xs:element name="destin_ident_list" type="QR_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JG_t">
+        <xs:sequence>
+            <xs:element name="JG_qname" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Queue Instance Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JG_qversion" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Queue Version</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JG_qhostname" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation>Qualified Hostname</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JG_slots" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Number of Slots</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JG_queue" type="opaque_object_t">
+                <xs:annotation>
+                    <xs:documentation>Queue Object</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JG_tag_slave_job" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Tag for Slave Job Delivery</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JG_tickets" type="JTIX_t_object">
+                <xs:annotation>
+                    <xs:documentation>Granted Queue Instance Tickets</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JG_jcoticket" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Job Class Override Tickets</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JG_jcfticket" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Job Class Functional Tickets</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JG_processors" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Processor Set</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JG_binding_to_use" type="JG_binding_to_use_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Binding that should be used</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JG_granted_rsmaps" type="JG_granted_rsmaps_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Granted RSMAP IDs</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JAT_granted_destin_identifier_list_t">
+        <xs:sequence>
+            <xs:element name="element" type="JG_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="GRU_t">
+        <xs:sequence>
+            <xs:element name="GRU_type" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Type</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="GRU_name" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="GRU_amount" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Granted Amount</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="GRU_resource_map_list" type="GRU_resource_map_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Resource Map List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="GRU_binding_inuse" type="GRU_binding_inuse_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Grant Binding In Use</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="GRU_host" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation>Host</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JAT_granted_resources_list_t">
+        <xs:sequence>
+            <xs:element name="element" type="GRU_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="UA_t">
+        <xs:sequence>
+            <xs:element name="UA_name" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="UA_value" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Value</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="UA_svalue" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>String Value</xs:documentation>
+                </xs:annotation>
+            </xs:element>
         </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="JAT_scaled_usage_list_t">
-        <xs:sequence>
-            <xs:element name="element" type="JAT_scaled_usage_list_element_t"/>
-        </xs:sequence>
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="Events" type="UA_t"/>
+            <xs:element name="element" type="UA_t"/>
+        </xs:choice>
     </xs:complexType>
 
-    <xs:complexType name="JAT_scaled_usage_list_element_t">
+    <xs:complexType name="PET_t">
         <xs:sequence>
-            <xs:element name="UA_name" type="xs:string"/>
-            <xs:element name="UA_value" type="xs:float"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <!-- JB_context_t -->
-    <xs:complexType name="JB_context_t">
-        <xs:sequence>
-            <xs:element name="context_list" type="JB_context_element_t"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <xs:complexType name="JB_context_element_t">
-        <xs:sequence>
-            <xs:element name="VA_variable" type="xs:string"/>
-            <xs:element name="VA_value" type="xs:string"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <!-- JB_stderr_path_list_t -->
-    <xs:complexType name="JB_stderr_path_list_t">
-        <xs:sequence>
-            <xs:element name="path_list" type="JB_stderr_path_list_element_t"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <xs:complexType name="JB_stderr_path_list_element_t">
-        <xs:sequence>
-            <xs:element name="PN_path" type="xs:string"/>
-            <xs:element name="PN_host" type="xs:string"/>
-            <xs:element name="PN_file_host" type="xs:string" minOccurs="0"/>
-            <xs:element name="PN_file_staging" type="xs:boolean"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <!-- JB_jid_predecessor_list_t -->
-    <xs:complexType name="JB_jid_predecessor_list_t">
-        <xs:sequence>
-            <xs:element name="job_predecessors" type="JB_jid_predecessor_list_element_t"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <xs:complexType name="JB_jid_predecessor_list_element_t">
-        <xs:sequence>
-            <xs:element name="JRE_job_number" type="xs:unsignedInt"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <!-- JB_jid_successor_list_t -->
-    <xs:complexType name="JB_jid_successor_list_t">
-        <xs:sequence>
-            <xs:element name="ulong_sublist" type="JB_jid_successor_list_element_t"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <xs:complexType name="JB_jid_successor_list_element_t">
-        <xs:sequence>
-            <xs:element name="JRE_job_number" type="xs:unsignedInt"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <!-- JB_stdin_path_list_t -->
-    <xs:complexType name="JB_stdin_path_list_t">
-        <xs:sequence>
-            <xs:element name="path_list" type="JB_stdin_path_list_element_t"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <xs:complexType name="JB_stdin_path_list_element_t">
-        <xs:sequence>
-            <xs:element name="PN_path" type="xs:string"/>
-            <xs:element name="PN_host" type="xs:string"/>
-            <xs:element name="PN_file_host" type="xs:string" minOccurs="0"/>
-            <xs:element name="PN_file_staging" type="xs:boolean"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <!-- JB_pe_range_t -->
-    <xs:complexType name="JB_pe_range_t">
-        <xs:sequence>
-            <xs:element name="ranges" type="JB_pe_range_element_t"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <xs:complexType name="JB_pe_range_element_t">
-        <xs:sequence>
-            <xs:element name="RN_min" type="xs:unsignedInt"/>
-            <xs:element name="RN_max" type="xs:unsignedInt"/>
-            <xs:element name="RN_step" type="xs:unsignedInt"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <!-- JB_jid_request_list_t -->
-    <xs:complexType name="JB_jid_request_list_t">
-        <xs:sequence>
-            <xs:element name="element" type="JB_jid_request_list_element_t"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <xs:complexType name="JB_jid_request_list_element_t">
-        <xs:sequence>
-            <xs:element name="JRE_job_number" type="xs:unsignedInt"/>
-            <xs:element name="JRE_job_name" type="xs:string"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <!-- JB_ja_structure_t -->
-    <xs:complexType name="JB_ja_structure_t">
-        <xs:sequence>
-            <xs:element name="task_id_range" type="JB_ja_structure_element_t"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <xs:complexType name="JB_ja_structure_element_t">
-        <xs:sequence>
-            <xs:element name="RN_min" type="xs:unsignedInt"/>
-            <xs:element name="RN_max" type="xs:unsignedInt"/>
-            <xs:element name="RN_step" type="xs:unsignedInt"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <!-- JB_binding -->
-    <xs:complexType name="JB_binding_t">
-        <xs:sequence>
-            <xs:element name="BN_type" type="xs:unsignedInt"/>
-            <xs:element name="BN_instance" type="xs:string"/>
-            <xs:element name="BN_amount" type="xs:unsignedInt"/>
-            <xs:element name="BN_unit" type="xs:unsignedInt"/>
-            <xs:element name="BN_filter" type="xs:string"/>
-            <xs:element name="BN_sort" type="xs:string"/>
-            <xs:element name="BN_start" type="xs:unsignedInt"/>
-            <xs:element name="BN_stop" type="xs:unsignedInt"/>
-            <xs:element name="BN_strategy" type="xs:unsignedInt"/>
-            <xs:element name="BN_specific_hostname" type="xs:unsignedInt"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <!-- message_t -->
-    <xs:complexType name="message_t">
-        <xs:annotation>
-            <xs:documentation>qstat -j output</xs:documentation>
-        </xs:annotation>
-        <xs:sequence>
-            <xs:element name="qmaster_response">
-                <xs:complexType>
-                    <xs:sequence>
-                        <xs:element name="SME_global_message_list" type="gmessage_list_t" minOccurs="0" maxOccurs="1"/>
-                    </xs:sequence>
-                </xs:complexType>
+            <xs:element name="PET_id" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>PE Task Id</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_name" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Task Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_status" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Status</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_granted_destin_identifier_list"
+                        type="PET_granted_destin_identifier_list_t"
+                        minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Granted Destination Identifier List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_pid" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Process Id</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_osjobid" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>OS JobId</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_systemd_scope" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Systemd Scope</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_usage_collection" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Usage Collection Mode</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_usage" type="PET_usage_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Usage</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_scaled_usage" type="PET_scaled_usage_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Scaled Usage</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_reported_usage" type="PET_reported_usage_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Reported Usage</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_previous_usage" type="PET_previous_usage_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Previous Usage</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_submission_time" type="time_t">
+                <xs:annotation>
+                    <xs:documentation>Submission Time</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_start_time" type="time_t">
+                <xs:annotation>
+                    <xs:documentation>Start Time</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_end_time" type="time_t">
+                <xs:annotation>
+                    <xs:documentation>End Time</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_cwd" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Current Working Directory</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_path_aliases" type="PET_path_aliases_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Path Aliases</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_environment" type="PET_environment_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Environment</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_do_contact" type="xs:boolean">
+                <xs:annotation>
+                    <xs:documentation>Do Contact</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_cred" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>TLS Credentials</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="PET_joker" type="PET_joker_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Joker</xs:documentation>
+                </xs:annotation>
             </xs:element>
         </xs:sequence>
     </xs:complexType>
 
-    <!-- ======================================= -->
-    <!-- qstat -j                                -->
+    <xs:complexType name="JAT_task_list_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="task_list" type="PET_t"/>
+            <xs:element name="element" type="PET_t"/>
+        </xs:choice>
+    </xs:complexType>
 
-    <xs:complexType name="gmessage_list_t">
+    <xs:complexType name="QIM_t">
         <xs:sequence>
-            <xs:element name="element" minOccurs="0" maxOccurs="unbounded">
-                <xs:complexType>
-                    <xs:sequence>
-                        <xs:element name="MES_message_number" type="xs:positiveInteger"/>
-                        <xs:element name="MES_message" type="xs:string"/>
-                    </xs:sequence>
-                </xs:complexType>
+            <xs:element name="QIM_type" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Message Type</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="QIM_message" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Message</xs:documentation>
+                </xs:annotation>
             </xs:element>
         </xs:sequence>
     </xs:complexType>
+
+    <xs:complexType name="JAT_message_list_t">
+        <xs:sequence>
+            <xs:element name="element" type="QIM_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="BN_specific_binding_list_t">
+        <xs:sequence>
+            <xs:element name="element" type="ST_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="BN_joker_t">
+        <xs:sequence>
+            <xs:element name="element" type="VA_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="ULNG_t">
+        <xs:sequence>
+            <xs:element name="ULNG_value" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Value</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="MES_job_number_list_t">
+        <xs:sequence>
+            <xs:element name="element" type="ULNG_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="RESL_t">
+        <xs:sequence>
+            <xs:element name="RESL_value" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Value</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="RESL_id_instance" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>ID Instance</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="RESL_pe_task_id" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>PE Task ID</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="RESL_amount" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Resource Amount</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="RESL_properties" type="RESL_properties_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Resource Properties</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="CE_resource_map_list_t">
+        <xs:sequence>
+            <xs:element name="element" type="RESL_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JTIX_t_object">
+        <xs:sequence minOccurs="0">
+            <xs:element name="JTIX_tix" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Tickets</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JTIX_oticket" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Override Tickets</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JTIX_fticket" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Functional Tickets</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JTIX_sticket" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Sharetree Tickets</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JTIX_share" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Share</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JTIX_prio" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Priority</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JTIX_ntix" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Normalized Tickets</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JTIX_qname" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Queue Instance Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JTIX_queues" type="JTIX_queues_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Granted Queue Instance Tickets</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JG_binding_to_use_t">
+        <xs:sequence>
+            <xs:element name="element" type="ST_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JG_granted_rsmaps_t">
+        <xs:sequence>
+            <xs:element name="element" type="RESL_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="GRU_resource_map_list_t">
+        <xs:sequence>
+            <xs:element name="granted_rsmap_ids" type="RESL_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="GRU_binding_inuse_t">
+        <xs:sequence>
+            <xs:element name="element" type="ST_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="PET_granted_destin_identifier_list_t">
+        <xs:sequence>
+            <xs:element name="element" type="JG_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="PET_usage_t">
+        <xs:sequence>
+            <xs:element name="element" type="UA_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="PET_scaled_usage_t">
+        <xs:sequence>
+            <xs:element name="element" type="UA_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="PET_reported_usage_t">
+        <xs:sequence>
+            <xs:element name="element" type="UA_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="PET_previous_usage_t">
+        <xs:sequence>
+            <xs:element name="element" type="UA_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="PET_path_aliases_t">
+        <xs:sequence>
+            <xs:element name="element" type="PA_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="PET_environment_t">
+        <xs:sequence>
+            <xs:element name="element" type="VA_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="PET_joker_t">
+        <xs:sequence>
+            <xs:element name="element" type="VA_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="RESL_properties_t">
+        <xs:sequence>
+            <xs:element name="granted_properties" type="CE_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JTIX_t">
+        <xs:sequence>
+            <xs:element name="JTIX_tix" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Tickets</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JTIX_oticket" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Override Tickets</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JTIX_fticket" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Functional Tickets</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JTIX_sticket" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Sharetree Tickets</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JTIX_share" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Share</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JTIX_prio" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Priority</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JTIX_ntix" type="xs:double">
+                <xs:annotation>
+                    <xs:documentation>Normalized Tickets</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JTIX_qname" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Queue Instance Name</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="JTIX_queues" type="JTIX_queues_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Granted Queue Instance Tickets</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="JTIX_queues_t">
+        <xs:sequence>
+            <xs:element name="element" type="JTIX_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
 </xs:schema>

@@ -172,6 +172,12 @@ This option can be used with all other options and changes the output to XML. Th
 XML output. The output is printed to stdout. For more detailed information, the schemas for the `qstat` command can be 
 found in $SGE_ROOT/util/resources/schemas/qstat.
 
+In the output of `qstat -j -xml` the entries of a list attribute are written as elements whose name
+depends on how the list was created. The entries of *JB_stdout_path_list*, for example, are named
+*path_list* for a job submitted with `qsub`, *stdout_path_list* for a job submitted with `qrsh` and
+*element* after `qalter -o`. The schema detailed_job_info.xsd lists the names that can occur for
+each list.
+
 # OUTPUT FORMATS
 
 Depending on the presence or absence of the `-explain`, `-f`, `-F`, or `-qs` and `-r` and `-t` option three 

@@ -570,6 +570,8 @@ jsv_handle_param_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::L
             ocs::tom::ListPtr<ocs::tom::VA> context_list;
 
             if (value != nullptr) {
+               // named like the list qsub creates: the name is the element name in XML output
+               context_list = ocs::tom::ListPtr<ocs::tom::VA>::create("context_list");
                const int local_ret = var_list_parse_from_string(context_list, value, 0);
                if (local_ret != 0) {
                   answer_list_add_sprintf(&local_answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
