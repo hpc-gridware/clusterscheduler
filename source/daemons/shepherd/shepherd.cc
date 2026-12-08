@@ -3104,7 +3104,6 @@ static void handle_job_pid(int ckpt_type, int pid, int *ckpt_pid) {
  */
 static int start_async_command(const char *descr, char *cmd) {
    int pid;
-   char err_str[512];
    char *cwd;
 
    {
@@ -3157,9 +3156,10 @@ static int start_async_command(const char *descr, char *cmd) {
       if (tmp_str && strcmp(tmp_str, "yes")) {
          skip_silently = true;
       }
+      std::string err_str;
       if (sge_set_uid_gid_addgrp(get_conf_val("job_owner"), nullptr, 0, 0, 0,
-                                 err_str, sizeof(err_str), use_qsub_gid, gid, skip_silently) > 0) {
-         shepherd_trace(err_str);
+                                 err_str, use_qsub_gid, gid, skip_silently) > 0) {
+         shepherd_trace(SFNMAX, err_str.c_str());
          exit(1);
       }
 

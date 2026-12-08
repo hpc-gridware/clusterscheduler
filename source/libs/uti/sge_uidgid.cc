@@ -888,17 +888,20 @@ get_group_buffer_size() {
  *
  * Set uid and gid of calling process. This can be done only by root.
  *
- * @param user ???
- * @param intermediate_user ???
- * @param min_gid ???
- * @param min_uid ???
- * @param add_grp ???
- * @param err_str ???
- * @param use_qsub_gid ???
- * @param qsub_gid ???
+ * @param user the user to become
+ * @param intermediate_user if not nullptr, the user to switch to first
+ * @param min_gid lowest acceptable group id
+ * @param min_uid lowest acceptable user id
+ * @param add_grp supplementary group to add, 0 for none
+ * @param[out] err_str receives the error message; a std::string since CS-3424, it was a buffer and its size
+ * @param use_qsub_gid use @p qsub_gid instead of the group id of the user
+ * @param qsub_gid group id to use when @p use_qsub_gid is set
+ * @param buffer buffer for the password entry lookup
+ * @param size size of @p buffer in bytes
  * @param skip_silently skip silently when add_grp could not be added due to NGROUP_MAX limit
  *
- * @return error state 0 - OK -1 - we can't switch to user since we are not root 1 - we can't switch to user or we can't set add_grp 4 - switch to user failed, likely wrong password for this user
+ * @return error state: 0 - OK, -1 - we can't switch to user since we are not root, 1 - we can't switch to user
+ *         or we can't set add_grp, 4 - switch to user failed, likely wrong password for this user
  *
  * @note MT-NOTE: sge_set_uid_gid_addgrp() is MT safe
  *
@@ -911,7 +914,8 @@ get_group_buffer_size() {
  */
 static int
 _sge_set_uid_gid_addgrp(const char *user, const char *intermediate_user, gid_t min_gid, uid_t min_uid, gid_t add_grp,
-                        char *err_str, size_t err_str_size, int use_qsub_gid, gid_t qsub_gid, char *buffer, int size, bool skip_silently) {
+                        std::string &err_str, int use_qsub_gid, gid_t qsub_gid, char *buffer, int size,
+                        bool skip_silently) {
    int status;
    struct passwd *pw;
    struct passwd pw_struct;
@@ -920,7 +924,7 @@ _sge_set_uid_gid_addgrp(const char *user, const char *intermediate_user, gid_t m
    sge_switch2start_user();
 
    if (!sge_is_start_user_superuser()) {
-      snprintf(err_str, err_str_size, SFNMAX, MSG_SYSTEM_CHANGEUIDORGIDFAILED);
+      err_str = MSG_SYSTEM_CHANGEUIDORGIDFAILED;
       return -1;
    }
 
@@ -932,10 +936,10 @@ _sge_set_uid_gid_addgrp(const char *user, const char *intermediate_user, gid_t m
    pw = sge_getpwnam_r(user, &pw_struct, buffer, size, &lookup_error);
    if (pw == nullptr) {
       if (lookup_error != 0) {
-         snprintf(err_str, err_str_size, MSG_UIDGID_GETPWNAMFAILED_SS, user,
-                  ocs_strerror(lookup_error));
+         err_str = ocs_sprintf(MSG_UIDGID_GETPWNAMFAILED_SS, user,
+                               ocs_strerror(lookup_error));
       } else {
-         snprintf(err_str, err_str_size, MSG_SYSTEM_USERDOESNOTEXIST_S, user);
+         err_str = ocs_sprintf(MSG_SYSTEM_USERDOESNOTEXIST_S, user);
       }
       return 1;
    }
@@ -960,16 +964,16 @@ _sge_set_uid_gid_addgrp(const char *user, const char *intermediate_user, gid_t m
        *  as root
        */
       if (pw->pw_gid < min_gid) {
-         snprintf(err_str, err_str_size, MSG_SYSTEM_GIDLESSTHANMINIMUM_Sgg, user, pw->pw_gid, min_gid);
+         err_str = ocs_sprintf(MSG_SYSTEM_GIDLESSTHANMINIMUM_Sgg, user, pw->pw_gid, min_gid);
          return 1;
       }
       if (setgid(pw->pw_gid)) {
-         snprintf(err_str, err_str_size, MSG_SYSTEM_SETGIDFAILED_g, pw->pw_gid);
+         err_str = ocs_sprintf(MSG_SYSTEM_SETGIDFAILED_g, pw->pw_gid);
          return 1;
       }
    } else {
       if (setegid(pw->pw_gid)) {
-         snprintf(err_str, err_str_size, MSG_SYSTEM_SETEGIDFAILED_g, pw->pw_gid);
+         err_str = ocs_sprintf(MSG_SYSTEM_SETEGIDFAILED_g, pw->pw_gid);
          return 1;
       }
    }
@@ -989,14 +993,14 @@ _sge_set_uid_gid_addgrp(const char *user, const char *intermediate_user, gid_t m
     */
 
    if (status) {
-      snprintf(err_str, err_str_size, MSG_SYSTEM_INITGROUPSFAILED_I, status);
+      err_str = ocs_sprintf(MSG_SYSTEM_INITGROUPSFAILED_I, status);
       return 1;
    }
 
 #if defined(SOLARIS) || defined(LINUX) || defined(FREEBSD) || defined(DARWIN)
    /* add Additional group id to current list of groups */
    if (add_grp != 0) {
-      if (sge_add_group(add_grp, err_str, err_str_size, skip_silently) == -1) {
+      if (sge_add_group(add_grp, err_str, skip_silently) == -1) {
          return 5;
       }
    }
@@ -1004,30 +1008,30 @@ _sge_set_uid_gid_addgrp(const char *user, const char *intermediate_user, gid_t m
 
    if (!intermediate_user) {
       if (pw->pw_uid < min_uid) {
-         snprintf(err_str, err_str_size, MSG_SYSTEM_UIDLESSTHANMINIMUM_Suu, user, pw->pw_uid, min_uid);
+         err_str = ocs_sprintf(MSG_SYSTEM_UIDLESSTHANMINIMUM_Suu, user, pw->pw_uid, min_uid);
          return 1;
       }
 
       if (use_qsub_gid) {
          if (setgid(pw->pw_gid)) {
-            snprintf(err_str, err_str_size, MSG_SYSTEM_SETGIDFAILED_g, pw->pw_gid);
+            err_str = ocs_sprintf(MSG_SYSTEM_SETGIDFAILED_g, pw->pw_gid);
             return 1;
          }
       }
       if (setuid(pw->pw_uid)) {
-         snprintf(err_str, err_str_size, MSG_SYSTEM_SETUIDFAILED_u, pw->pw_uid);
+         err_str = ocs_sprintf(MSG_SYSTEM_SETUIDFAILED_u, pw->pw_uid);
          return 1;
       }
    } else {
       if (use_qsub_gid) {
          if (setgid(pw->pw_gid)) {
-            snprintf(err_str, err_str_size, MSG_SYSTEM_SETGIDFAILED_g, pw->pw_gid);
+            err_str = ocs_sprintf(MSG_SYSTEM_SETGIDFAILED_g, pw->pw_gid);
             return 1;
          }
       }
 
       if (seteuid(pw->pw_uid)) {
-         snprintf(err_str, err_str_size, MSG_SYSTEM_SETEUIDFAILED_u, pw->pw_uid);
+         err_str = ocs_sprintf(MSG_SYSTEM_SETEUIDFAILED_u, pw->pw_uid);
          return 1;
       }
    }
@@ -1046,8 +1050,7 @@ _sge_set_uid_gid_addgrp(const char *user, const char *intermediate_user, gid_t m
  * @param min_gid lowest acceptable group id; smaller ones are rejected
  * @param min_uid lowest acceptable user id; smaller ones are rejected
  * @param add_grp supplementary group to add, 0 for none
- * @param err_str buffer receiving an error message
- * @param err_str_size size of @p err_str in bytes
+ * @param[out] err_str receives the error message; a std::string since CS-3424, it was a buffer and its size
  * @param use_qsub_gid use the group id configured for qsub instead of the
  *                     user's own
  * @param qsub_gid group id to use when @p use_qsub_gid is set
@@ -1059,10 +1062,10 @@ _sge_set_uid_gid_addgrp(const char *user, const char *intermediate_user, gid_t m
  * @note MT-NOTE: sge_set_uid_gid_addgrp() is not MT safe
  */
 int sge_set_uid_gid_addgrp(const char *user, const char *intermediate_user,
-                           int min_gid, int min_uid, int add_grp, char *err_str, size_t err_str_size,
+                           int min_gid, int min_uid, int add_grp, std::string &err_str,
                            int use_qsub_gid, gid_t qsub_gid, bool skip_silently) {
    std::vector<char> buffer(get_pw_buffer_size());
-   return _sge_set_uid_gid_addgrp(user, intermediate_user, min_gid, min_uid, add_grp, err_str, err_str_size,
+   return _sge_set_uid_gid_addgrp(user, intermediate_user, min_gid, min_uid, add_grp, err_str,
                                   use_qsub_gid, qsub_gid, buffer.data(), static_cast<int>(buffer.size()),
                                   skip_silently);
 }
@@ -1077,8 +1080,8 @@ int sge_set_uid_gid_addgrp(const char *user, const char *intermediate_user,
  * err_str.
  *
  * @param add_grp_id new gid; 0 means do nothing and succeed
- * @param err_str if not nullptr, an error description is written here
- * @param err_str_size size of @p err_str in bytes
+ * @param[out] err_str receives the error description, empty on success; a std::string since CS-3424, it was
+ *            an optional buffer and its size
  * @param skip_silently skip silently if setting the group is skipped because this would exceed the NGROUPS_MAX limit.
  *
  * @return error state 0 - Success -1 - Error
@@ -1086,10 +1089,8 @@ int sge_set_uid_gid_addgrp(const char *user, const char *intermediate_user,
  * @note MT-NOTE: sge_add_group() is MT safe
  */
 int
-sge_add_group(const gid_t add_grp_id, char *err_str, const size_t err_str_size, const bool skip_silently) {
-   if (err_str != nullptr) {
-      err_str[0] = 0;
-   }
+sge_add_group(const gid_t add_grp_id, std::string &err_str, const bool skip_silently) {
+   err_str.clear();
 
    if (add_grp_id == 0) {
       return 0;
@@ -1097,10 +1098,8 @@ sge_add_group(const gid_t add_grp_id, char *err_str, const size_t err_str_size, 
 
    const uint32_t max_groups = sge_sysconf(SGE_SYSCONF_NGROUPS_MAX);
    if (max_groups <= 0) {
-      if (err_str != nullptr) {
-         snprintf(err_str, err_str_size, MSG_SYSTEM_ADDGROUPIDFORSGEFAILED_uuS, getuid(), geteuid(),
-                  MSG_SYSTEM_INVALID_NGROUPS_MAX);
-      }
+      err_str = ocs_sprintf(MSG_SYSTEM_ADDGROUPIDFORSGEFAILED_uuS, getuid(), geteuid(),
+                            MSG_SYSTEM_INVALID_NGROUPS_MAX);
       return -1;
    }
 
@@ -1116,11 +1115,9 @@ sge_add_group(const gid_t add_grp_id, char *err_str, const size_t err_str_size, 
 
    int groups = getgroups(static_cast<int>(max_groups), list.data());
    if (groups == -1) {
-      if (err_str != nullptr) {
-         int error = errno;
-         snprintf(err_str, err_str_size, MSG_SYSTEM_ADDGROUPIDFORSGEFAILED_uuS, getuid(), geteuid(),
-                  ocs_strerror(error));
-      }
+      int error = errno;
+      err_str = ocs_sprintf(MSG_SYSTEM_ADDGROUPIDFORSGEFAILED_uuS, getuid(), geteuid(),
+                            ocs_strerror(error));
       return -1;
    }
 
@@ -1129,18 +1126,14 @@ sge_add_group(const gid_t add_grp_id, char *err_str, const size_t err_str_size, 
       groups++;
       groups = setgroups(groups, list.data());
       if (groups == -1) {
-         if (err_str != nullptr) {
-            int error = errno;
-            snprintf(err_str, err_str_size, MSG_SYSTEM_ADDGROUPIDFORSGEFAILED_uuS, getuid(), geteuid(),
-                     ocs_strerror(error));
-         }
+         int error = errno;
+         err_str = ocs_sprintf(MSG_SYSTEM_ADDGROUPIDFORSGEFAILED_uuS, getuid(), geteuid(),
+                               ocs_strerror(error));
          return -1;
       }
    } else if (!skip_silently) {
-      if (err_str != nullptr) {
-         snprintf(err_str, err_str_size, MSG_SYSTEM_ADDGROUPIDFORSGEFAILED_uuS, getuid(), geteuid(),
-                  MSG_SYSTEM_USER_HAS_TOO_MANY_GIDS);
-      }
+      err_str = ocs_sprintf(MSG_SYSTEM_ADDGROUPIDFORSGEFAILED_uuS, getuid(), geteuid(),
+                            MSG_SYSTEM_USER_HAS_TOO_MANY_GIDS);
       return -1;
    }
    return 0;

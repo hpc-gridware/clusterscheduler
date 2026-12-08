@@ -187,7 +187,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
    char  fs_stdin_path[SGE_PATH_MAX] = "\"\"";
    char  fs_stdout_path[SGE_PATH_MAX] = "\"\"";
    char  fs_stderr_path[SGE_PATH_MAX] = "\"\"";
-   char  err_str[MAX_STRING_SIZE];
+   std::string err_str; // a std::string since CS-3424
    const char  *shell_start_mode;
    char  *cp, *shell_basename, argv0[256];
    char  str_title[512]="";
@@ -423,7 +423,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
        * kill subprocesses.
        */
       ret = sge_set_uid_gid_addgrp(target_user, intermediate_user,
-               0, 0, 0, err_str, sizeof(err_str), use_qsub_gid, gid, skip_silently);
+               0, 0, 0, err_str, use_qsub_gid, gid, skip_silently);
    } else { /* if (!is_qlogin_starter || g_new_interactive_job_support is true) */
       /*
        * In not-interactive jobs and in the new IJS we must set the
@@ -431,11 +431,11 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
        * do this for us.
        */
       ret = sge_set_uid_gid_addgrp(target_user, intermediate_user,
-               min_gid, min_uid, add_grp_id, err_str, sizeof(err_str), use_qsub_gid, gid, skip_silently);
+               min_gid, min_uid, add_grp_id, err_str, use_qsub_gid, gid, skip_silently);
    }
 
    if (ret < 0) {
-      shepherd_trace(err_str);
+      shepherd_trace(SFNMAX, err_str.c_str());
       shepherd_trace("try running further with uid=%d", (int)getuid());
    } else if (ret > 0) {
       if (ret == 5) {
@@ -443,7 +443,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
       }
 
       // violation of min_gid or min_uid
-      shepherd_error(1, err_str);
+      shepherd_error(1, SFNMAX, err_str.c_str());
    }
 
    shell_start_mode = get_conf_val("shell_start_mode");
@@ -832,16 +832,16 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
    if (intermediate_user) {
       if (is_qlogin_starter) {
          ret = sge_set_uid_gid_addgrp(target_user, nullptr, 0, 0, 0,
-                                      err_str, sizeof(err_str), use_qsub_gid, gid, skip_silently);
+                                      err_str, use_qsub_gid, gid, skip_silently);
       } else {
          ret = sge_set_uid_gid_addgrp(target_user, nullptr, min_gid, min_uid,
-                                      add_grp_id, err_str, sizeof(err_str), use_qsub_gid, gid, skip_silently);
+                                      add_grp_id, err_str, use_qsub_gid, gid, skip_silently);
       }
       if (ret < 0) {
-         shepherd_trace(err_str);
+         shepherd_trace(SFNMAX, err_str.c_str());
          shepherd_trace("try running further with uid=%d", (int)getuid());
       } else if (ret > 0) {
-         shepherd_error(1, err_str);
+         shepherd_error(1, SFNMAX, err_str.c_str());
       }
    }
    shepherd_trace("now running with uid=" uid_t_fmt ", euid=" uid_t_fmt,

@@ -107,11 +107,11 @@ int
 sge_gid2group(gid_t gid, gid_t *last_gid, std::optional<std::string> &group_name, int retries);
 
 int
-sge_add_group(gid_t newgid, char *err_str, size_t err_str_size, bool skip_silently);
+sge_add_group(gid_t newgid, std::string &err_str, bool skip_silently);
 
 int
 sge_set_uid_gid_addgrp(const char *user, const char *intermediate_user, int min_gid, int min_uid, int add_grp,
-                       char *err_str, size_t err_str_size, int use_qsub_gid, gid_t qsub_gid, bool skip_silently);
+                       std::string &err_str, int use_qsub_gid, gid_t qsub_gid, bool skip_silently);
 
 struct passwd *
 sge_getpwnam_r(const char *name, struct passwd *pw, char *buffer, size_t bufsize,
