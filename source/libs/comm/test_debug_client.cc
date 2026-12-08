@@ -45,8 +45,11 @@
  */
 
 
+#include <charconv>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
+#include <vector>
 #include <sys/time.h>
 #include <cstdlib>
 #include <csignal>
@@ -54,6 +57,7 @@
 
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_commlib.h"
+#include "uti/ocs_Tokenizer.h"
 #include <cinttypes>
 
 /** @brief Note the signal so the client loop can leave
@@ -142,31 +146,39 @@ void printf_fill_up(const char *name, int length, char c, int before) {
 
 }
 
-/** @brief Render a timestamp the way the debug stream carries it
- * @param buffer the timestamp as received
- * @param dest receives the formatted time
+/** @brief Render a `<seconds>.<fraction>` timestamp of the debug stream as local time
+ * @param buffer the timestamp as received, may be empty
+ * @param[out] dest receives the formatted time, `N.A.` for a timestamp localtime_r() cannot convert
+ * @param dest_size the size of @p dest
+ * @return nothing
  */
-void convert_time(char *buffer, char *dest) {
-   time_t i;
-   char *help;
-   char *help2;
+void convert_time(const char *buffer, char *dest, const size_t dest_size) {
+   ocs::uti::Tokenizer tok{buffer, "."};
+   const std::string_view help = tok.next().value_or("0");
+   const std::string_view help2 = tok.next().value_or("");
+   time_t i = 0;
+   if (std::from_chars(help.data(), help.data() + help.size(), i).ec != std::errc{}) {
+      i = 0;
+   }
    struct tm tm_buffer{};
-   struct tm *tm;
-   help = strtok(buffer, ".");
-   help2 = strtok(nullptr, ".");
-   i = atoi(help);
-   tm = (struct tm *) localtime_r(&i, &tm_buffer);
+   const struct tm *tm = localtime_r(&i, &tm_buffer);
+   if (tm == nullptr) {
+      snprintf(dest, dest_size, "N.A.");
+      return;
+   }
 
 #if 0
    sprintf(dest, "%04d%02d%02d%02d%02d.%02d",
            tm->tm_year+1900, tm->tm_mon + 1, tm->tm_mday,
            tm->tm_hour, tm->tm_min, tm->tm_sec);
 #endif
-   sprintf(dest, "%02d:%02d:%02d.%s", tm->tm_hour, tm->tm_min, tm->tm_sec, help2);
+   snprintf(dest, dest_size, "%02d:%02d:%02d.%.*s", tm->tm_hour, tm->tm_min, tm->tm_sec,
+            static_cast<int>(help2.size()), help2.data());
 }
 
 /** @brief Print one line of the debug stream as columns
- * @param buffer the raw line
+ * @param buffer the raw line; the columns are cut out of it in place
+ * @return nothing
  */
 void print_line(char *buffer) {
    int i = 0;
@@ -182,15 +194,28 @@ void print_line(char *buffer) {
    }
 
 
-   i = 0;
-   cl_values[i++] = strtok(buffer, "\t");
-   while ((cl_values[i++] = strtok(nullptr, "\t\n")));
+   // the first column ends at a tab, every other one at a tab or a newline; the columns are terminated in the
+   // line after all of them were found, a missing column is empty
+   static char no_column[] = "";
+   std::vector<std::string_view> columns;
+   ocs::uti::Tokenizer tok{buffer, "\t"};
+   for (auto column = tok.next(); column && columns.size() < ARGUMENT_COUNT; column = tok.next("\t\n")) {
+      columns.push_back(*column);
+   }
+   for (i = 0; i < ARGUMENT_COUNT; i++) {
+      if (static_cast<size_t>(i) < columns.size()) {
+         char *const begin = buffer + (columns[i].data() - buffer);
+         begin[columns[i].size()] = '\0';
+         cl_values[i] = begin;
+      } else {
+         cl_values[i] = no_column;
+      }
+   }
 
+   convert_time(cl_values[0], time, sizeof(time));
+   cl_values[0] = time;
 
-   convert_time(cl_values[0], time);
-   cl_values[0] = msg_time;
-
-   convert_time(cl_values[10], msg_time);
+   convert_time(cl_values[10], msg_time, sizeof(msg_time));
    cl_values[10] = msg_time;
 
 

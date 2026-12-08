@@ -69,9 +69,6 @@ test/libs/uti/test_uti_rmon.cc  unsetenv                         # single-thread
 test/misc/openssl/test_openssl.cc  gethostbyname                 # single-threaded test program, starts no thread
 test/misc/systemd/bus_teardown.c  strerror                       # standalone single-threaded C test program
 
-# --- strtok(): ocs::uti::Tokenizer or strtok_r() (CS-347) ---
-source/libs/comm/test_debug_client.cc  strtok                    # CS-347 strtok conversion pending
-
 # --- pending conversion (CS-3405) ---
 source/clients/qsh/ocs_qsh.cc  rand                              # CS-3405 pending
 source/clients/qsh/ocs_qsh.cc  srand                             # CS-3405 pending
