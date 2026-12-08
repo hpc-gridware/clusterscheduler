@@ -77,6 +77,7 @@ namespace ocs::comm {
    class FdList;                 ///< The application file descriptors of a handle, see `ocs_FdList.h`
    class SendMessageQueue;       ///< The send queue of a handle, see `ocs_AppMessageQueue.h`
    class ReceivedMessageQueue;   ///< The received queue of a handle, see `ocs_AppMessageQueue.h`
+   class MessageList;            ///< The messages of one direction of a connection, see `ocs_MessageList.h`
 }
 
 /** @brief What a line in the debug client stream describes */
@@ -632,7 +633,7 @@ struct cl_com_connection_type {
    unsigned long last_send_message_id;       ///< Id given to the last message sent
    unsigned long last_received_message_id;   ///< Id of the last message received
 
-   cl_raw_list_t *received_message_list;   ///< Messages read off this connection
+   ocs::comm::MessageList *received_message_list;   ///< Messages read off this connection
    cl_raw_list_t *send_message_list;       ///< Messages queued for this connection
 
    cl_com_handle_t *handler;   ///< The handle this connection belongs to

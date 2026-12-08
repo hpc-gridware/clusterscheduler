@@ -65,6 +65,7 @@
 #include "comm/ocs_HandleList.h"
 #include "comm/cl_connection_list.h"
 #include "comm/ocs_AppMessageQueue.h"
+#include "comm/ocs_MessageList.h"
 #include "comm/cl_message_list.h"
 #include "comm/ocs_HostList.h"
 #include "comm/ocs_EndpointList.h"
@@ -285,9 +286,13 @@ static int cl_message_list_append_send(cl_com_connection_t *c, cl_com_message_t 
 
 static int cl_message_list_remove_send(cl_com_connection_t *c, cl_com_message_t *m, int l);
 
-static int cl_message_list_append_receive(cl_com_connection_t *c, cl_com_message_t *m, int l);
+static void cl_message_list_append_receive(cl_com_connection_t *connection,
+                                           const ocs::comm::MessageList::Lock &received_list_lock,
+                                           cl_com_message_t *message);
 
-static int cl_message_list_remove_receive(cl_com_connection_t *c, cl_com_message_t *m, int l);
+static int cl_message_list_remove_receive(cl_com_connection_t *connection,
+                                          const ocs::comm::MessageList::Lock &received_list_lock,
+                                          cl_com_message_t *message);
 
 /*
  * Prevent these functions made inline by compiler. This is
@@ -297,20 +302,44 @@ static int cl_message_list_remove_receive(cl_com_connection_t *c, cl_com_message
 #pragma no_inline(cl_message_list_append_send, cl_message_list_remove_send, cl_message_list_append_receive, cl_message_list_remove_receive)
 #endif
 
+/** @brief Add a message to the received message list of its connection
+ *
+ * Kept as a function of its own for the dtrace probes in `source/scripts/dtrace/monitor.d`.
+ *
+ * @param connection the connection
+ * @param received_list_lock the token of the connection's received message list lock
+ * @param message the message, not nullptr; the list does not take it over
+ * @return nothing
+ * @throw std::bad_alloc if no list node can be had
+ */
+static void cl_message_list_append_receive(cl_com_connection_t *connection,
+                                           const ocs::comm::MessageList::Lock &received_list_lock,
+                                           cl_com_message_t *message) {
+   connection->received_message_list->append(received_list_lock, message);
+}
+
+/** @brief Take a message out of the received message list of its connection
+ *
+ * Kept as a function of its own for the dtrace probes in `source/scripts/dtrace/monitor.d`.
+ *
+ * @param connection the connection
+ * @param received_list_lock the token of the connection's received message list lock
+ * @param message the message
+ * @return #CL_RETVAL_OK, or #CL_RETVAL_CONNECTION_NOT_FOUND if the message is not in the list
+ */
+static int cl_message_list_remove_receive(cl_com_connection_t *connection,
+                                          const ocs::comm::MessageList::Lock &received_list_lock,
+                                          cl_com_message_t *message) {
+   return connection->received_message_list->remove(received_list_lock, message) ? CL_RETVAL_OK
+                                                                                 : CL_RETVAL_CONNECTION_NOT_FOUND;
+}
+
 static int cl_message_list_append_send(cl_com_connection_t *c, cl_com_message_t *m, int l) {
    return cl_message_list_append_message(c->send_message_list, m, l);
 }
 
 static int cl_message_list_remove_send(cl_com_connection_t *c, cl_com_message_t *m, int l) {
    return cl_message_list_remove_message(c->send_message_list, m, l);
-}
-
-static int cl_message_list_append_receive(cl_com_connection_t *c, cl_com_message_t *m, int l) {
-   return cl_message_list_append_message(c->received_message_list, m, l);
-}
-
-static int cl_message_list_remove_receive(cl_com_connection_t *c, cl_com_message_t *m, int l) {
-   return cl_message_list_remove_message(c->received_message_list, m, l);
 }
 
 /** @brief The host name cache
@@ -3517,7 +3546,6 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
  */
 static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
    cl_com_message_t *message = nullptr;
-   cl_message_list_elem_t *message_list_element = nullptr;
    unsigned long size = 0;
    int return_value = CL_RETVAL_OK;
    int connect_port = 0;
@@ -3680,27 +3708,26 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
             return CL_RETVAL_MALLOC;
          }
          memcpy(message->payload.data(), connection->data_read_buffer, size);
-         return_value = cl_message_list_append_receive(connection, message, 1);
-         if (return_value != CL_RETVAL_OK) {
-            // not queued: the message is still ours (it leaked before CS-3262)
-            cl_com_free_message(&message);
-         } else {
-            if (connection->handler != nullptr) {
-               cl_com_handle_t *handle = connection->handler;
-               /* increase counter for ready messages */
-               ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", &handle->messages_ready_mutex);
-               {
-                  const ocs::comm::ReceivedMessageQueue::Lock received_queue_lock =
-                     handle->received_message_queue->lock();
-                  handle->received_message_queue->push(received_queue_lock, connection);
-               }
-               // counted after the entry is queued, so that a failing push leaves the counter right
-               handle->messages_ready_for_read = handle->messages_ready_for_read + 1;
-               messages_ready_lock.unlock();
-
-               cl_thread_trigger_thread_condition(handle->app_condition, 1);
-
+         {
+            const ocs::comm::MessageList::Lock received_list_lock = connection->received_message_list->lock();
+            cl_message_list_append_receive(connection, received_list_lock, message);
+         }
+         return_value = CL_RETVAL_OK;
+         if (connection->handler != nullptr) {
+            cl_com_handle_t *handle = connection->handler;
+            /* increase counter for ready messages */
+            ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", &handle->messages_ready_mutex);
+            {
+               const ocs::comm::ReceivedMessageQueue::Lock received_queue_lock =
+                  handle->received_message_queue->lock();
+               handle->received_message_queue->push(received_queue_lock, connection);
             }
+            // counted after the entry is queued, so that a failing push leaves the counter right
+            handle->messages_ready_for_read = handle->messages_ready_for_read + 1;
+            messages_ready_lock.unlock();
+
+            cl_thread_trigger_thread_condition(handle->app_condition, 1);
+
          }
          connection->statistic->bytes_received = connection->statistic->bytes_received + size;
          connection->statistic->real_bytes_received = connection->statistic->real_bytes_received + size;
@@ -3716,20 +3743,13 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                                                 has_handler);
       ocs::comm::ReceivedMessageQueue::Lock received_queue_lock =
          has_handler ? connection->handler->received_message_queue->lock() : ocs::comm::ReceivedMessageQueue::Lock{};
-      cl::RawListLock received_list_lock(connection->received_message_list);
-      if (!received_list_lock.ok()) {
-         // nothing is read; the caller closes the connection on this error
-         return received_list_lock.error();
-      }
+      ocs::comm::MessageList::Lock received_list_lock = connection->received_message_list->lock();
 
-      message = nullptr;
       /* try to find actual message */
-      message_list_element = cl_message_list_get_least_elem(connection->received_message_list);
-      if (message_list_element != nullptr) {
-         message = message_list_element->message;
-         if (message->message_state == CL_MS_READY || message->message_state == CL_MS_PROTOCOL) {
-            message = nullptr; /* already read, create new message */
-         }
+      message = connection->received_message_list->last(received_list_lock);
+      if (message != nullptr &&
+          (message->message_state == CL_MS_READY || message->message_state == CL_MS_PROTOCOL)) {
+         message = nullptr; /* already read, create new message */
       }
 
       if (message == nullptr) {
@@ -3745,16 +3765,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
             return return_value;
          }
          message->message_state = CL_MS_INIT_RCV;
-         return_value = cl_message_list_append_receive(connection, message, 0);
-         if (return_value != CL_RETVAL_OK) {
-            received_list_lock.unlock();
-            if (has_handler) {
-               received_queue_lock.unlock();
-               messages_ready_lock.unlock();
-            }
-            CL_LOG(CL_LOG_ERROR, "error appending new empty read message");
-            return return_value;
-         }
+         cl_message_list_append_receive(connection, received_list_lock, message);
       } else {
          CL_LOG(CL_LOG_INFO, "continue previous read for message ...");
       }
@@ -3985,7 +3996,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
 
          switch (message->message_df) {
             case CL_MIH_DF_SIM: {
-               return_value = cl_message_list_remove_receive(connection, message, 0);
+               return_value = cl_message_list_remove_receive(connection, received_list_lock, message);
                received_list_lock.unlock();
                if (has_handler) {
                   received_queue_lock.unlock();
@@ -4040,7 +4051,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                return CL_RETVAL_OK;
             }
             case CL_MIH_DF_SIRM: {
-               return_value = cl_message_list_remove_receive(connection, message, 0);
+               return_value = cl_message_list_remove_receive(connection, received_list_lock, message);
                received_list_lock.unlock();
                if (has_handler) {
                   received_queue_lock.unlock();
@@ -4090,7 +4101,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                return CL_RETVAL_OK;
             }
             case CL_MIH_DF_AM: {
-               return_value = cl_message_list_remove_receive(connection, message, 0);
+               return_value = cl_message_list_remove_receive(connection, received_list_lock, message);
                received_list_lock.unlock();
                if (has_handler) {
                   received_queue_lock.unlock();
@@ -4141,7 +4152,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                return CL_RETVAL_OK;
             }
             case CL_MIH_DF_CCM: {
-               return_value = cl_message_list_remove_receive(connection, message, 0);
+               return_value = cl_message_list_remove_receive(connection, received_list_lock, message);
                received_list_lock.unlock();
                if (has_handler) {
                   received_queue_lock.unlock();
@@ -4196,7 +4207,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                return CL_RETVAL_OK;
             }
             case CL_MIH_DF_CCRM: {
-               return_value = cl_message_list_remove_receive(connection, message, 0);
+               return_value = cl_message_list_remove_receive(connection, received_list_lock, message);
                received_list_lock.unlock();
                if (has_handler) {
                   received_queue_lock.unlock();
@@ -4235,7 +4246,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
             }
             default: {
                CL_LOG(CL_LOG_ERROR, "received unsupported protocol message");
-               return_value = cl_message_list_remove_receive(connection, message, 0);
+               return_value = cl_message_list_remove_receive(connection, received_list_lock, message);
                if (return_value == CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                }
@@ -5018,7 +5029,7 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_up
          handle->statistic->unsend_message_count = handle->statistic->unsend_message_count +
                                                    cl_raw_list_get_elem_count(elem->connection->send_message_list);
          handle->statistic->unread_message_count = handle->statistic->unread_message_count +
-                                                   cl_raw_list_get_elem_count(elem->connection->received_message_list);
+                                                   elem->connection->received_message_list->size();
       }
       elem = cl_connection_list_get_next_elem(elem);
    }
@@ -5564,7 +5575,6 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                                cl_com_message_t **message,
                                cl_com_endpoint_t **sender) {
    cl_com_connection_t *connection = nullptr;
-   cl_message_list_elem_t *message_elem = nullptr;
 
 
    long my_timeout = 0;
@@ -5617,22 +5627,16 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
             /* TODO: filter messages for endpoint, if specified and open connection if necessary  (use cl_commlib_open_connection()) */
 
             /* try to find complete received message in received message list of this connection */
-            cl::RawListLock received_list_lock(connection->received_message_list);
-            if (!received_list_lock.ok()) {
-               // the messages of this connection are looked at again in the next round
-               CL_LOG_STR(CL_LOG_ERROR, "cannot lock received message list:",
-                          cl_get_error_text(received_list_lock.error()));
-               continue;
-            }
-            message_elem = cl_message_list_get_first_elem(connection->received_message_list);
-            while (message_elem) {
-               if (message_elem->message->message_state == CL_MS_READY) {
+            ocs::comm::MessageList::Lock received_list_lock = connection->received_message_list->lock();
+            // the walk ends with the removal of a message (it returns), so the list is not changed under it
+            for (cl_com_message_t *candidate : connection->received_message_list->messages(received_list_lock)) {
+               if (candidate->message_state == CL_MS_READY) {
                   message_match = 1;  /* always match the message */
 
                   /* try to find response for mid */
                   /* TODO: Just return a matching response_mid !!!  0 = match all else match response_id */
                   if (response_mid != 0) {
-                     if (message_elem->message->message_response_id != response_mid) {
+                     if (candidate->message_response_id != response_mid) {
                         /* if the response_mid parameter is set we can't return this message because
                            the response id is not the same. -> We have to wait for the correct message */
                         if (response_mid > connection->last_send_message_id || connection->last_send_message_id == 0) {
@@ -5640,7 +5644,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                            return CL_RETVAL_PROTOCOL_ERROR;
                         }
 
-                        if (response_mid > message_elem->message->message_response_id) {
+                        if (response_mid > candidate->message_response_id) {
                            CL_LOG(CL_LOG_INFO, "protocol error: There is still a lower message id than requested");
                         }
 
@@ -5650,25 +5654,25 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                      }
                   } else {
                      /* never return a message with response id  when response_mid is 0 */
-                     if (message_elem->message->message_response_id != 0) {
+                     if (candidate->message_response_id != 0) {
                         if (handle->do_shutdown != 2) {
                            CL_LOG_INT(CL_LOG_INFO, "message response id is set for this message:",
-                                      (int) message_elem->message->message_response_id);
+                                      (int) candidate->message_response_id);
                            message_match = 0;
                         } else {
                            /* this is handle shutdown mode without returning any message to application */
                            /* cl_commlib_shutdown_handle() has to delete this message */
                            CL_LOG_INT(CL_LOG_WARNING, "returning response message without request:",
-                                      (int) message_elem->message->message_response_id);
+                                      (int) candidate->message_response_id);
                         }
                      }
                   }
 
                   if (message_match == 1) {
                      /* remove message from received message list*/
-                     *message = message_elem->message;
+                     *message = candidate;
                      CL_LOG(CL_LOG_INFO, "fetched message from received message queue");
-                     cl_message_list_remove_receive(connection, *message, 0);
+                     cl_message_list_remove_receive(connection, received_list_lock, *message);
 
                      /* release the message list */
                      received_list_lock.unlock();
@@ -5713,8 +5717,6 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                      return CL_RETVAL_OK;
                   }
                }
-               /* get next message */
-               message_elem = cl_message_list_get_next_elem(message_elem);
             }
             /* unlock message list */
             received_list_lock.unlock();
@@ -6690,9 +6692,6 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
 
          elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
          if (elem != nullptr) {
-            cl_message_list_elem_t *message_elem = nullptr;
-            cl_message_list_elem_t *current_message_elem = nullptr;
-
             connection = elem->connection;
             connection_removed = false;
 
@@ -6700,39 +6699,29 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
             // before the received message list, as in cl_commlib_receive_message() (CS-3425)
             ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", &handle->messages_ready_mutex);
             const ocs::comm::ReceivedMessageQueue::Lock received_queue_lock = handle->received_message_queue->lock();
-            // a list that cannot be locked is looked at again in the next round
-            cl::RawListLock received_list_lock(connection->received_message_list);
-            if (received_list_lock.ok() && cl_raw_list_get_elem_count(connection->received_message_list) > 0) {
-               message_elem = cl_message_list_get_first_elem(connection->received_message_list);
-               while (message_elem) {
-                  /* set current message element */
-                  current_message_elem = message_elem;
-
-                  /* get next message */
-                  message_elem = cl_message_list_get_next_elem(message_elem);
-
-                  if (current_message_elem->message->message_state == CL_MS_READY) {
-                     /* there are messages in ready to deliver state for this connection */
-                     if (return_for_messages) {
-                        do_return_after_trigger = true;
-                        break;
-                     } else {
-                        cl_com_message_t *message = nullptr;
-
-                        /* remove message from received message list*/
-                        message = current_message_elem->message;
-                        cl_message_list_remove_receive(connection, message, 0);
-
-                        /* decrease counter for ready messages */
-                        handle->messages_ready_for_read = handle->messages_ready_for_read - 1;
-                        handle->received_message_queue->remove_first(received_queue_lock, connection);
-
-                        /* delete message */
-                        cl_com_free_message(&message);
-                     }
+            const ocs::comm::MessageList::Lock received_list_lock = connection->received_message_list->lock();
+            const ocs::comm::MessageList::Messages &received =
+               connection->received_message_list->messages(received_list_lock);
+            // the iterator moves on before its message is removed; removing a message leaves the others in place
+            for (auto it = received.begin(); it != received.end();) {
+               cl_com_message_t *message = *it;
+               ++it;
+               if (message->message_state == CL_MS_READY) {
+                  /* there are messages in ready to deliver state for this connection */
+                  if (return_for_messages) {
+                     do_return_after_trigger = true;
+                     break;
                   }
-               }
+                  /* remove message from received message list*/
+                  cl_message_list_remove_receive(connection, received_list_lock, message);
 
+                  /* decrease counter for ready messages */
+                  handle->messages_ready_for_read = handle->messages_ready_for_read - 1;
+                  handle->received_message_queue->remove_first(received_queue_lock, connection);
+
+                  /* delete message */
+                  cl_com_free_message(&message);
+               }
             }
          }
          connection_list_lock.unlock();
@@ -8086,14 +8075,14 @@ static int cl_com_handle_ccm_process(cl_com_connection_t *connection) {
    }
    if (connection->connection_state == CL_CONNECTED && connection->connection_sub_state == CL_COM_RECEIVED_CCM) {
       if (cl_raw_list_get_elem_count(connection->send_message_list) == 0 &&
-          cl_raw_list_get_elem_count(connection->received_message_list) == 0) {
+          connection->received_message_list->size() == 0) {
          CL_LOG(CL_LOG_INFO, "message lists are empty - sending ccrm ...");
          connection->connection_sub_state = CL_COM_SENDING_CCRM;
          return cl_commlib_send_ccrm_message(connection);
       } else {
          CL_LOG(CL_LOG_INFO, "waiting for empty message buffers before sending CCRM message ...");
          CL_LOG_INT(CL_LOG_INFO, "receive buffer:",
-                    (int) cl_raw_list_get_elem_count(connection->received_message_list));
+                    (int) connection->received_message_list->size());
          CL_LOG_INT(CL_LOG_INFO, "send buffer   :", (int) cl_raw_list_get_elem_count(connection->send_message_list));
          return CL_RETVAL_LIST_NOT_EMPTY;
       }
@@ -8488,30 +8477,21 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
          // a copy: entries are removed on the way, also ones of a connection that comes again later; a connection
          // seen twice has no timed out message left the second time
          for (cl_com_connection_t *queued : handle->received_message_queue->snapshot(received_queue_lock)) {
-            cl_message_list_elem_t *message_elem = nullptr;
-            cl_message_list_elem_t *next_message_elem = nullptr;
-
             connection = queued;
 
-            cl::RawListLock received_list_lock(connection->received_message_list);
-            if (!received_list_lock.ok()) {
-               // the timed out messages of this connection are removed in a later round
-               CL_LOG_STR(CL_LOG_ERROR, "cannot lock received message list:",
-                          cl_get_error_text(received_list_lock.error()));
-               continue;
-            }
-            next_message_elem = cl_message_list_get_first_elem(connection->received_message_list);
-            while (next_message_elem) {
-               cl_com_message_t *message = nullptr;
-               message_elem = next_message_elem;
-               next_message_elem = cl_message_list_get_next_elem(message_elem);
-               message = message_elem->message;
+            const ocs::comm::MessageList::Lock received_list_lock = connection->received_message_list->lock();
+            const ocs::comm::MessageList::Messages &received =
+               connection->received_message_list->messages(received_list_lock);
+            // the iterator moves on before its message is removed; removing a message leaves the others in place
+            for (auto it = received.begin(); it != received.end();) {
+               cl_com_message_t *message = *it;
+               ++it;
                if (message != nullptr && message->message_state == CL_MS_READY) {
                   timeout_time = message->message_receive_time.tv_sec + handle->message_timeout;
                   if (timeout_time <= now.tv_sec) {
                      CL_LOG(CL_LOG_WARNING, "removing message because of message_timeout");
 
-                     cl_message_list_remove_receive(connection, message, 0);
+                     cl_message_list_remove_receive(connection, received_list_lock, message);
                      handle->messages_ready_for_read = handle->messages_ready_for_read - 1;
                      handle->received_message_queue->remove_first(received_queue_lock, connection);
                      cl_com_free_message(&message);
