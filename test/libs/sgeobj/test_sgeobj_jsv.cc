@@ -46,6 +46,9 @@
  * CS-3220: a CMDARG index without an upper bound made the receiver create billions of arguments.
  *
  * CS-2194: -suspend_remote is a job attribute that is sent to the JSV and can be changed by it.
+ *
+ * CS-3421: `ENV ADD` / `ENV MOD` with an empty value, which the JSV libraries send as `ENV ADD NAME `, was taken
+ * for a line without a value and the job was rejected. The variable has to be set to the empty string.
  */
 
 #include <cstdio>
@@ -728,6 +731,106 @@ test_suspend_remote() {
 }
 
 /**
+ * @brief The value of an environment variable of a job, "<unset>" if the job has no such variable
+ * @param job the job
+ * @param name the name of the variable
+ * @return the value, "<null>" for a variable without a value
+ */
+static std::string
+job_env(const ocs::tom::ConstElement<ocs::tom::JB> job, const char *name) {
+   const auto env_list = job.get<JB_env_list>();
+   if (!env_list) {
+      return "<unset>";
+   }
+   const auto var = env_list.find_first<VA_variable>(name);
+   if (!var) {
+      return "<unset>";
+   }
+   return var.get<VA_value>() != nullptr ? var.get<VA_value>() : "<null>";
+}
+
+/**
+ * @brief Create a job with one environment variable
+ * @param name the name of the variable
+ * @param value its value
+ * @return the job
+ */
+static ocs::tom::ElementPtr<ocs::tom::JB>
+job_with_env(const char *name, const char *value) {
+   auto job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
+   job->emplace_back_in<JB_env_list, VA_variable>(name).set<VA_value>(value);
+   return job;
+}
+
+/**
+ * @brief ENV ADD and ENV MOD with an empty value set the variable to the empty string (CS-3421)
+ *
+ * The JSV libraries send an empty value as "ENV ADD NAME " with a trailing blank; a raw JSV may leave out the
+ * blank. Both were rejected as a line without a value. ENV DEL still takes no value, a nonempty value is
+ * still set as it is.
+ */
+static void
+test_env_empty_value() {
+   printf("\n--- ENV ADD / MOD with an empty value ---\n");
+   const auto server = "worker";
+   bool accepted = false;
+
+   for (const char *context : {JSV_CONTEXT_CLIENT, server}) {
+      const std::string where = std::string(" (") + context + ")";
+      const bool is_client = strcmp(context, JSV_CONTEXT_CLIENT) == 0;
+      const int id = is_client ? 71 : 79;
+
+      auto job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
+      std::string text = communicate("ENV ADD FOO \nRESULT STATE ACCEPT\n", "", &accepted, job.get().raw(), nullptr,
+                                     context);
+      printf("      answer: \"%s\", FOO: \"%s\"\n", text.c_str(), job_env(*job, "FOO").c_str());
+      CHECK(id, ("\"ENV ADD FOO \" sets FOO to the empty string" + where).c_str(),
+            accepted && text == "<none>" && job_env(*job, "FOO").empty());
+
+      job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
+      text = communicate("ENV ADD FOO\nRESULT STATE ACCEPT\n", "", &accepted, job.get().raw(), nullptr, context);
+      CHECK(id + 1, ("\"ENV ADD FOO\" without the blank sets FOO to the empty string" + where).c_str(),
+            accepted && text == "<none>" && job_env(*job, "FOO").empty());
+
+      job = job_with_env("FOO", "bar");
+      text = communicate("ENV MOD FOO \nRESULT STATE ACCEPT\n", "", &accepted, job.get().raw(), nullptr, context);
+      printf("      answer: \"%s\", FOO: \"%s\"\n", text.c_str(), job_env(*job, "FOO").c_str());
+      CHECK(id + 2, ("\"ENV MOD FOO \" sets an existing FOO to the empty string" + where).c_str(),
+            accepted && text == "<none>" && job_env(*job, "FOO").empty());
+
+      job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
+      text = communicate("ENV MOD FOO\nRESULT STATE ACCEPT\n", "", &accepted, job.get().raw(), nullptr, context);
+      CHECK(id + 3, ("\"ENV MOD FOO\" adds a missing FOO with the empty value" + where).c_str(),
+            accepted && text == "<none>" && job_env(*job, "FOO").empty());
+
+      job = job_with_env("FOO", "bar");
+      text = communicate("ENV DEL FOO\nRESULT STATE ACCEPT\n", "", &accepted, job.get().raw(), nullptr, context);
+      CHECK(id + 4, ("\"ENV DEL FOO\" removes FOO" + where).c_str(),
+            accepted && text == "<none>" && job_env(*job, "FOO") == "<unset>");
+
+      job = job_with_env("FOO", "bar");
+      text = communicate("ENV DEL FOO x\nRESULT STATE ACCEPT\n", "", &accepted, job.get().raw(), nullptr, context);
+      printf("      answer: \"%s\"\n", text.c_str());
+      CHECK(id + 5, ("\"ENV DEL FOO x\" with a value is still invalid and keeps FOO" + where).c_str(),
+            text == "\"ENV DEL FOO x\" is invalid\n" && job_env(*job, "FOO") == "bar");
+
+      job = job_with_env("FOO", "bar");
+      text = communicate("ENV ADD BAR a b\nENV MOD FOO c\nRESULT STATE ACCEPT\n", "", &accepted, job.get().raw(),
+                         nullptr, context);
+      CHECK(id + 6, ("a nonempty value is set as it is" + where).c_str(),
+            accepted && text == "<none>" && job_env(*job, "BAR") == "a b" && job_env(*job, "FOO") == "c");
+
+      // the test mode of the JSV expects the empty ADD to be accepted
+      job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
+      text = communicate("ENV ADD __JSV_TEST_RESULT 11\nENV ADD FOO \nENV MOD FOO\nRESULT STATE ACCEPT\n", "",
+                         &accepted, job.get().raw(), nullptr, context);
+      printf("      answer: \"%s\"\n", text.c_str());
+      CHECK(id + 7, ("test mode: the empty ADD and MOD are expected to be accepted" + where).c_str(),
+            accepted && text == "<none>" && job_env(*job, "FOO").empty());
+   }
+}
+
+/**
  * @brief Entry point
  * @return 0 when every check passed, 1 otherwise
  */
@@ -748,6 +851,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_checkpoint_interval();
    test_number_params();
    test_suspend_remote();
+   test_env_empty_value();
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;

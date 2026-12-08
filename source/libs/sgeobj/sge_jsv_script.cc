@@ -2136,7 +2136,9 @@ jsv_env_value_decode(const char *value) {
  * @brief Handle an ENV line of a JSV script, which adds, modifies or deletes an environment variable of the job
  *
  * A line without the modification or the variable name is answered as invalid, like one with an
- * unknown modification (CS-3139).
+ * unknown modification (CS-3139). ADD and MOD without a value set the variable to the empty string, like
+ * qsub -v NAME=; the JSV libraries send an empty value that way, as "ENV ADD NAME " (CS-3421). DEL takes no
+ * value.
  *
  * @param jsv the JSV, holding the new job
  * @param answer_list receives an error message
@@ -2174,9 +2176,9 @@ jsv_handle_env_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::Lis
    }
 
    if (skip_check != true) {
+      // CS-3421: a missing value of ADD or MOD is the empty value, only DEL must come without one
       if (mod != nullptr && var != nullptr &&
-          (((strcmp(mod, "MOD") == 0 || strcmp(mod, "ADD") == 0) && val != nullptr) ||
-           (strcmp(mod, "DEL") == 0 && val == nullptr))) {
+          (strcmp(mod, "MOD") == 0 || strcmp(mod, "ADD") == 0 || (strcmp(mod, "DEL") == 0 && val == nullptr))) {
          const auto env_list = new_job.get<JB_env_list>();
          ocs::tom::Element<ocs::tom::VA> env_variable;
 
@@ -2188,6 +2190,7 @@ jsv_handle_env_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::Lis
                env_variable = new_job.emplace_back_in<JB_env_list, VA_variable>(var);
             }
             // CS-3315: the value comes escaped like the values sent to the JSV
+            // CS-3421: jsv_env_value_decode() returns the empty string for a missing value
             env_variable.set<VA_value>(jsv_env_value_decode(val).c_str());
          } else if (strcmp("DEL", mod) == 0) {
             if (env_variable) {
