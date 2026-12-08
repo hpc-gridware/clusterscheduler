@@ -45,6 +45,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <memory>
+#include <string>
 #include <unistd.h>
 
 #include <vector>
@@ -139,6 +140,14 @@ static int              g_x11_next_conn_id               = 0;    ///< round-robi
 static uint16_t         g_x11_client_gen[X11_MAX_CONNS]  = {};   ///< per-conn_id generation of the open channel, see
                                                                  ///< #X11_CHANNEL_HEADER_SIZE (CS-3406)
 static uint16_t         g_x11_next_gen                   = 0;    ///< generation given to the next channel
+/// Most bytes from the real X server that the shepherd keeps for one job X client which does not read them; a
+/// client that falls further behind loses its connection (CS-3406)
+static constexpr size_t X11_MAX_PENDING = 4 * 1024 * 1024;
+static std::string      g_x11_pending[X11_MAX_CONNS];    ///< per-conn_id bytes not yet written to the job's X client;
+                                                         ///< pty_to_commlib writes them when the socket can take them
+/// commlib_to_pty writes a byte to wake pty_to_commlib's select() when it queued data for a job X client; non-blocking
+/// at both ends, created and closed by parent_loop() (CS-3406)
+static int              g_x11_wakeup_pipe[2]             = {-1, -1};
 static char             g_x11_socket_path[108]           = "";   ///< path to /tmp/.X11-unix/XN (for cleanup); 108 = sizeof(sockaddr_un.sun_path), not a general path buffer
 static char             g_x11_xauth_path[SGE_PATH_MAX]   = "";   ///< path to ~/.Xauthority (for cleanup)
 static uint8_t          g_x11_cookie[16]                 = {};   ///< this session's cookie -- identifies our own Xau record
@@ -886,6 +895,110 @@ static void cleanup_x11_xauth_entry() {
    }
 }
 
+#ifdef MSG_NOSIGNAL
+/// send() flags for an X11 socket: never block, report a closed peer as EPIPE instead of SIGPIPE
+static constexpr int X11_SEND_FLAGS = MSG_DONTWAIT | MSG_NOSIGNAL;
+#else
+/// send() flags for an X11 socket: never block; the shepherd handles SIGPIPE, a closed peer is EPIPE as well
+static constexpr int X11_SEND_FLAGS = MSG_DONTWAIT;
+#endif
+
+/**
+ * @brief Write to the X11 socket of a job's X client without blocking
+ *
+ * @param fd   the socket
+ * @param data the bytes to write
+ * @param len  number of bytes
+ * @return number of bytes written, 0 if the socket takes no data now, -1 if the connection is broken
+ */
+static ssize_t x11_try_send(const int fd, const char *data, const size_t len) {
+   ssize_t n = send(fd, data, len, X11_SEND_FLAGS);
+   if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+      n = 0;
+   }
+   return n;
+}
+
+/**
+ * @brief Hand data from the real X server to a job's X client without blocking the receive thread
+ *
+ * commlib_to_pty receives the stdin of the job, the control messages and the X11 data of all channels. A blocking
+ * write to a job X client that does not read would stop all of them (CS-3406). So the data is written as far as the
+ * socket takes it, the rest is queued in #g_x11_pending and written by pty_to_commlib once the socket can take it.
+ * Data queued before is written first, the stream keeps its order. A client with more than #X11_MAX_PENDING bytes
+ * queued is too slow: its connection is shut down, pty_to_commlib then reads its end, closes it and tells the qrsh
+ * client with X11_CLOSE_MSG.
+ *
+ * @param conn_id the channel; its connection must be open and not closing
+ * @param data    the bytes for the job's X client
+ * @param len     number of bytes
+ * @return true if data was queued into an empty queue and pty_to_commlib must be woken up
+ * @note MT-NOTE: to be called with #g_x11_mutex held
+ */
+static bool x11_queue_for_job(const int conn_id, const char *data, size_t len) {
+   std::string &pending = g_x11_pending[conn_id];
+   const int fd = g_x11_client_fds[conn_id];
+   if (pending.empty()) {
+      const ssize_t sent = x11_try_send(fd, data, len);
+      if (sent < 0) {
+         // the job's X client is gone; pty_to_commlib reads the end of the connection and closes it
+         return false;
+      }
+      data += sent;
+      len -= static_cast<size_t>(sent);
+   }
+   if (len == 0) {
+      return false;
+   }
+   if (pending.size() + len > X11_MAX_PENDING) {
+      shepherd_trace("commlib_to_pty: X11 conn %d: the job's X client does not read, %zu bytes are queued, shutting "
+                     "the connection down", conn_id, pending.size());
+      shutdown(fd, SHUT_RDWR);
+      pending.clear();
+      pending.shrink_to_fit();
+      return false;
+   }
+   const bool wake = pending.empty();
+   pending.append(data, len);
+   return wake;
+}
+
+/**
+ * @brief Write queued data to a job's X client as far as its socket takes it
+ *
+ * Called by pty_to_commlib when select() reports the socket writable, see x11_queue_for_job().
+ *
+ * @param conn_id the channel
+ * @note MT-NOTE: to be called with #g_x11_mutex held
+ */
+static void x11_flush_to_job(const int conn_id) {
+   std::string &pending = g_x11_pending[conn_id];
+   if (pending.empty() || g_x11_client_fds[conn_id] < 0) {
+      return;
+   }
+   const ssize_t sent = x11_try_send(g_x11_client_fds[conn_id], pending.data(), pending.size());
+   if (sent < 0) {
+      // broken connection, the read side ends it
+      pending.clear();
+   } else {
+      pending.erase(0, static_cast<size_t>(sent));
+   }
+   if (pending.empty()) {
+      pending.shrink_to_fit();
+   }
+}
+
+/**
+ * @brief Wake pty_to_commlib's select() up, see x11_queue_for_job()
+ */
+static void x11_wakeup_pty_to_commlib() {
+   if (g_x11_wakeup_pipe[1] != -1) {
+      const char byte = 'x';
+      // a full pipe already holds a wakeup, the result does not matter
+      [[maybe_unused]] const ssize_t ret = write(g_x11_wakeup_pipe[1], &byte, 1);
+   }
+}
+
 /**
  * @brief Write to the pipe through which the child waits for the start of the job
  *
@@ -924,7 +1037,8 @@ static void close_pipe_to_child() {
  * @brief Entry point and main loop of the pty_to_commlib thread
  *
  * Reads data from the pty and the job's pipes and writes it to the commlib; accepts X11 connections of the job
- * and relays their data to the client. This thread alone closes the X11 connections of the job, because it has
+ * and relays their data to the client, and writes the data that commlib_to_pty queued for a job X client once its
+ * socket can take it (CS-3406). This thread alone closes the X11 connections of the job, because it has
  * them in its select() (CS-3404); commlib_to_pty only shuts one down when the client closed its side. It reaches
  * the client only through send_buf(), send_to_client(), messages_in_send_queue() and
  * wait_for_send_queue_drained(), which use the connection under #g_comm_mutex, because commlib_to_pty swaps it
@@ -938,6 +1052,7 @@ static void *pty_to_commlib(void *t_conf) {
    int                  fd_max = 0;
    int                  ret;
    fd_set               read_fds;
+   fd_set               write_fds;
    struct timeval       timeout;
    // The working buffers (BUFSIZE = 64k) are static: the main thread cancels this thread in
    // thread_testcancel() below, a heap buffer would never be freed then. There is only one
@@ -956,6 +1071,7 @@ static void *pty_to_commlib(void *t_conf) {
    while (do_exit == 0) {
       /* Fill fd_set for select */
       FD_ZERO(&read_fds);
+      FD_ZERO(&write_fds);
 
       if (g_p_ijs_fds->pty_master != -1) {
          FD_SET(g_p_ijs_fds->pty_master, &read_fds);
@@ -971,11 +1087,20 @@ static void *pty_to_commlib(void *t_conf) {
 
       // Add X11 listen socket and any active X11 client connection fds
       int local_x11_client_fds[X11_MAX_CONNS];
+      bool local_x11_pending[X11_MAX_CONNS];
       int x11_listen;
       {
          ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
          x11_listen = g_x11_listen_fd;
          memcpy(local_x11_client_fds, g_x11_client_fds, sizeof(local_x11_client_fds));
+         for (int xi = 0; xi < X11_MAX_CONNS; xi++) {
+            local_x11_pending[xi] = !g_x11_pending[xi].empty();
+         }
+      }
+      // CS-3406: commlib_to_pty wakes this select() up when it queued data for a job X client
+      if (g_x11_wakeup_pipe[0] != -1) {
+         FD_SET(g_x11_wakeup_pipe[0], &read_fds);
+         fd_max = std::max(fd_max, g_x11_wakeup_pipe[0]);
       }
       if (x11_listen >= 0) {
          FD_SET(x11_listen, &read_fds);
@@ -986,6 +1111,9 @@ static void *pty_to_commlib(void *t_conf) {
       for (int xi = 0; xi < X11_MAX_CONNS; xi++) {
          if (local_x11_client_fds[xi] >= 0) {
             FD_SET(local_x11_client_fds[xi], &read_fds);
+            if (local_x11_pending[xi]) {
+               FD_SET(local_x11_client_fds[xi], &write_fds);
+            }
             if (local_x11_client_fds[xi] > fd_max) {
                fd_max = local_x11_client_fds[xi];
             }
@@ -1028,7 +1156,7 @@ static void *pty_to_commlib(void *t_conf) {
 #endif
       /* Wait blocking for data from pty or pipe */
       errno = 0;
-      ret = select(fd_max+1, &read_fds, nullptr, nullptr, &timeout);
+      ret = select(fd_max+1, &read_fds, &write_fds, nullptr, &timeout);
       thread_testcancel(t_conf);
 /* This is a workaround for Darwin, where thread_testcancel() doesn't work.
  * TODO: Find the reason why it doesn't work and remove the workaround
@@ -1153,6 +1281,21 @@ static void *pty_to_commlib(void *t_conf) {
             }
          }
 
+         // CS-3406: drain the wakeup pipe, then write queued data to the job's X clients that can take it
+         if (g_x11_wakeup_pipe[0] != -1 && FD_ISSET(g_x11_wakeup_pipe[0], &read_fds)) {
+            char drain[64];
+            while (read(g_x11_wakeup_pipe[0], drain, sizeof(drain)) > 0) {
+            }
+         }
+         for (int xi = 0; xi < X11_MAX_CONNS; xi++) {
+            if (local_x11_client_fds[xi] >= 0 && FD_ISSET(local_x11_client_fds[xi], &write_fds)) {
+               ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
+               if (g_x11_client_fds[xi] == local_x11_client_fds[xi]) {
+                  x11_flush_to_job(xi);
+               }
+            }
+         }
+
          // Relay data from X11 job clients to the qrsh client (→ real X server)
          static char x11_buf[X11_CHANNEL_HEADER_SIZE + BUFSIZE];
          for (int xi = 0; xi < X11_MAX_CONNS; xi++) {
@@ -1171,6 +1314,8 @@ static void *pty_to_commlib(void *t_conf) {
                         close(g_x11_client_fds[xi]);
                         g_x11_client_fds[xi] = -1;
                         g_x11_client_closing[xi] = false;
+                        g_x11_pending[xi].clear();
+                        g_x11_pending[xi].shrink_to_fit();
                      }
                   }
                   if (closed_by_client) {
@@ -1288,6 +1433,8 @@ static void *pty_to_commlib(void *t_conf) {
             g_x11_client_fds[xi] = -1;
          }
          g_x11_client_closing[xi] = false;
+         g_x11_pending[xi].clear();
+         g_x11_pending[xi].shrink_to_fit();
       }
    }
    if (x11_was_listening) {
@@ -1508,7 +1655,8 @@ static bool attempt_reconnect_grace_period() {
  * WINDOW_SIZE_CTRL_MSG), handles X11 forwarding: X11_AUTH_MSG triggers
  * setup_x11_forwarding() to create the proxy display before the child is unblocked;
  * X11_DATA_MSG relays X protocol bytes from the client's X server to the job's X
- * client socket; X11_CLOSE_MSG shuts an X11 channel down, pty_to_commlib then closes it (CS-3404).
+ * client socket without blocking, see x11_queue_for_job() (CS-3406); X11_CLOSE_MSG shuts an X11 channel down,
+ * pty_to_commlib then closes it (CS-3404).
  *
  * Reconnect (CS-2143/CS-2144): the receive loop is wrapped in an outer loop so that
  * on disconnect the function can enter attempt_reconnect_grace_period() and, on
@@ -1843,26 +1991,19 @@ static void *commlib_to_pty(void *t_conf) {
                   shepherd_trace("commlib_to_pty: X11_DATA_MSG conn_id %d out of range", conn_id);
                   break;
                }
-               // CS-3404: written to a duplicate, pty_to_commlib may close the fd meanwhile and the number be
-               // taken again; the mutex is not held for the write, the job's X client may be slow to read
-               int x11_cfd = -1;
+               // CS-3406: written without blocking under the mutex, the rest is queued for pty_to_commlib; a job X
+               // client that does not read must not stop the stdin and the control messages of the job
+               bool wake = false;
                {
                   ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
                   // CS-3406: data of an earlier connection with this id is dropped
                   if (g_x11_client_fds[conn_id] >= 0 && !g_x11_client_closing[conn_id]
                       && g_x11_client_gen[conn_id] == generation) {
-                     x11_cfd = dup(g_x11_client_fds[conn_id]);
-                     if (x11_cfd < 0) {
-                        // the stream would have a hole; end the connection, the job's X client sees its end
-                        shepherd_trace("commlib_to_pty: X11_DATA_MSG conn_id %d: dup() failed: %s, shutting the "
-                                       "connection down", conn_id, ocs_strerror(errno));
-                        shutdown(g_x11_client_fds[conn_id], SHUT_RDWR);
-                     }
+                     wake = x11_queue_for_job(conn_id, recv_mess.data + X11_CHANNEL_HEADER_SIZE, payload_len);
                   }
                }
-               if (x11_cfd >= 0) {
-                  sge_writenbytes(x11_cfd, recv_mess.data + X11_CHANNEL_HEADER_SIZE, static_cast<int>(payload_len));
-                  close(x11_cfd);
+               if (wake) {
+                  x11_wakeup_pty_to_commlib();
                }
                b_was_connected = 1;
                break;
@@ -2036,6 +2177,16 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
       g_x11_client_fds[xi] = -1;
       g_x11_client_closing[xi] = false;
       g_x11_client_gen[xi] = 0;
+      g_x11_pending[xi].clear();
+   }
+   if (pipe(g_x11_wakeup_pipe) != 0) {
+      shepherd_trace("parent: can't create the X11 wakeup pipe: %s", ocs_strerror(errno));
+      g_x11_wakeup_pipe[0] = g_x11_wakeup_pipe[1] = -1;
+   } else {
+      for (const int fd : g_x11_wakeup_pipe) {
+         fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+         fcntl(fd, F_SETFD, FD_CLOEXEC);
+      }
    }
 
    /*
@@ -2218,6 +2369,12 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    cl_thread_join(thread_pty_to_commlib);
    cl_thread_join(thread_commlib_to_pty);
    close_ijs_fds(g_p_ijs_fds);
+   for (int &fd : g_x11_wakeup_pipe) {
+      if (fd != -1) {
+         close(fd);
+         fd = -1;
+      }
+   }
    // both threads were removed from the thread list above, so they are freed here
    cl_thread_cleanup(thread_pty_to_commlib);
    cl_thread_cleanup(thread_commlib_to_pty);
