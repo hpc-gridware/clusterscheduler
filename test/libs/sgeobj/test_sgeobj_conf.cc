@@ -31,6 +31,8 @@
 #include "sgeobj/cull/sge_all_listsL.h"
 
 #include "uti/sge.h"
+#include "uti/sge_component.h"
+#include "uti/sge_stdlib.h"
 
 #include "basis_types.h"
 
@@ -122,6 +124,134 @@ check_usage_patterns(const char *test, const char *value, bool expected_valid,
    }
    lFreeList(&answer_list);
 
+   return ret;
+}
+
+/**
+ * @brief Merge a global configuration with the given qmaster_params and execd_params
+ * @param qmaster_params the value of qmaster_params
+ * @param execd_params the value of execd_params
+ * @return true if merge_configuration() succeeded
+ */
+static bool
+merge_params(const char *qmaster_params, const char *execd_params) {
+   lListElem *conf = lCreateElem(CONF_Type);
+   lSetHost(conf, CONF_name, SGE_GLOBAL_NAME);
+   lListElem *ep = lAddSubStr(conf, CF_name, "qmaster_params", CONF_entries, CF_Type);
+   lSetString(ep, CF_value, qmaster_params);
+   ep = lAddSubStr(conf, CF_name, "execd_params", CONF_entries, CF_Type);
+   lSetString(ep, CF_value, execd_params);
+
+   lList *answer_list = nullptr;
+   lList *merged = nullptr;
+   const bool ok = merge_configuration(&answer_list, QMASTER, "/tmp", conf, nullptr, &merged) == 0;
+   lFreeList(&merged);
+   lFreeList(&answer_list);
+   lFreeElem(&conf);
+   return ok;
+}
+
+/**
+ * @brief Return a resource limit of execd_params as text
+ * @param get the getter of the limit, it returns a copy that the caller frees
+ * @return the text of the limit
+ */
+static std::string
+get_limit(void (*get)(char **)) {
+   char *value = nullptr;
+   get(&value);
+   std::string ret = value != nullptr ? value : "<null>";
+   sge_free(&value);
+   return ret;
+}
+
+/**
+ * @brief The 14 prefix keys of qmaster_params and execd_params match as whole words only (CS-3408)
+ *
+ * For every key: a value is taken, the bare key and the key with an empty value give the empty value, and a
+ * longer key with the same prefix that follows does not overwrite the value.
+ *
+ * @return the number of errors found
+ */
+static int
+test_prefix_keys() {
+   int ret = 0;
+   const auto check = [&ret](const char *test, const bool ok) {
+      if (!ok) {
+         printf("FAILED: %s\n", test);
+         ret++;
+      }
+   };
+
+   // integer keys: the value, then the bare key and the empty value, which give 0
+   struct IntKey {
+      const char *key;
+      long (*get)();
+   };
+   const IntKey int_keys[] = {
+      {"MAX_DYN_EC", [] { return static_cast<long>(mconf_get_max_dynamic_event_clients()); }},
+      {"SCHEDULER_TIMEOUT", [] { return static_cast<long>(mconf_get_scheduler_timeout()); }},
+      {"PTF_MAX_PRIORITY", mconf_get_ptf_max_priority},
+      {"PTF_MIN_PRIORITY", mconf_get_ptf_min_priority},
+   };
+   for (const auto &[key, get] : int_keys) {
+      const bool qmaster = strncmp(key, "PTF_", 4) != 0;
+      const std::string set = std::string(key) + "=7," + key + "X=9";
+      const std::string bare = key;
+      // a longer token first, so a bare key reading past its end would find its remains
+      const std::string bare_after_long = bare + "_WITH_A_LONG_SUFFIX=9999," + bare;
+      const std::string empty = std::string(key) + "=";
+      const auto merge = [qmaster](const std::string &params) {
+         return qmaster ? merge_params(params.c_str(), "") : merge_params("", params.c_str());
+      };
+      check((bare + " value, a longer key does not overwrite it").c_str(), merge(set) && get() == 7);
+      check((bare + " bare key is 0").c_str(), merge(bare_after_long) && get() == 0);
+      check((bare + " empty value is 0").c_str(), merge(empty) && get() == 0);
+   }
+
+   check("KEEP_ACTIVE value, a longer key does not overwrite it",
+         merge_params("", "KEEP_ACTIVE=true,KEEP_ACTIVEX=error") && mconf_get_keep_active() == KEEP_ACTIVE_TRUE);
+   check("KEEP_ACTIVE bare key is false", merge_params("", "KEEP_ACTIVE_WITH_A_LONG_SUFFIX=true,KEEP_ACTIVE") &&
+                                          mconf_get_keep_active() == KEEP_ACTIVE_FALSE);
+   check("KEEP_ACTIVE empty value is false",
+         merge_params("", "KEEP_ACTIVE=") && mconf_get_keep_active() == KEEP_ACTIVE_FALSE);
+
+   check("USAGE_COLLECTION value, a longer key does not overwrite it",
+         merge_params("", "USAGE_COLLECTION=PDC,USAGE_COLLECTIONX=HYBRID") &&
+         mconf_get_usage_collection() == USAGE_COLLECTION_PDC);
+   check("USAGE_COLLECTION bare key is none",
+         merge_params("", "USAGE_COLLECTION_WITH_A_LONG_SUFFIX=PDC,USAGE_COLLECTION") &&
+         mconf_get_usage_collection() == USAGE_COLLECTION_NONE);
+   check("USAGE_COLLECTION empty value is none",
+         merge_params("", "USAGE_COLLECTION=") && mconf_get_usage_collection() == USAGE_COLLECTION_NONE);
+
+   // resource limit keys: the value as text, the bare key and the empty value give an empty text
+   struct LimitKey {
+      const char *key;
+      void (*get)(char **);
+   };
+   const LimitKey limit_keys[] = {
+      {"S_DESCRIPTORS", mconf_get_s_descriptors}, {"H_DESCRIPTORS", mconf_get_h_descriptors},
+      {"S_MAXPROC", mconf_get_s_maxproc}, {"H_MAXPROC", mconf_get_h_maxproc},
+      {"S_MEMORYLOCKED", mconf_get_s_memorylocked}, {"H_MEMORYLOCKED", mconf_get_h_memorylocked},
+      {"S_LOCKS", mconf_get_s_locks}, {"H_LOCKS", mconf_get_h_locks},
+   };
+   for (const auto &[key, get] : limit_keys) {
+      const std::string bare = key;
+      const std::string set = bare + "=1k," + bare + "X=2k";
+      check((bare + " value, a longer key does not overwrite it").c_str(),
+            merge_params("", set.c_str()) && get_limit(get) == "1k");
+      // a longer token first, so a bare key reading past its end would find its remains
+      const std::string bare_after_long = bare + "_WITH_A_LONG_SUFFIX=garbage," + bare;
+      check((bare + " bare key is empty").c_str(),
+            merge_params("", bare_after_long.c_str()) && get_limit(get).empty());
+      check((bare + " empty value is empty").c_str(),
+            merge_params("", (bare + "=").c_str()) && get_limit(get).empty());
+      check((bare + " is UNDEFINED when not set").c_str(),
+            merge_params("", "") && get_limit(get) == "UNDEFINED");
+   }
+
+   merge_params("", "");
    return ret;
 }
 
@@ -222,6 +352,9 @@ main(int argc, char *argv[]) {
    // usage_patterns: entries which are not name:expression are rejected
    ret += check_usage_patterns("usage_patterns syntax", "gpu;:nvidia*;gpu:;agent:agent_*", false,
                                "agent:agent_*", 3);
+
+   // CS-3408: prefix keys of qmaster_params and execd_params
+   ret += test_prefix_keys();
 
    if (ret == 0) {
       printf("PASS: test solved!\n");

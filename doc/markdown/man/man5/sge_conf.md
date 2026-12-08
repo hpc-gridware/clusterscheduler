@@ -802,7 +802,7 @@ till the update is performed.
 ***MAX_DYN_EC***
 
 Sets the max number of dynamic event clients (as used by qsub -sync y and by xxQS_NAMExx DRMAA API library 
-sessions). The default is set to 1000.
+sessions). The default is set to 1000. *MAX_DYN_EC* given without a value counts as *MAX_DYN_EC=0*.
 
 Every event client occupies one file descriptor of the `sge_qmaster` process. Those descriptors are shared with
 the connections to all exec hosts and with the files `sge_qmaster` holds open itself, so the configured value is
@@ -1052,6 +1052,9 @@ hosts. To get rid of all kept spool directories, the administrator can set the p
 the deletion of all previously kept spool directories within the first minute after an execution daemon has received 
 the new setting.
 
+Different from the boolean parameters, which count as *true* when given without a value, *KEEP_ACTIVE* given
+without a value counts as *false*.
+
 ***PTF_MIN_PRIORITY, PTF_MAX_PRIORITY***
 
 The maximum/minimum priority which xxQS_NAMExx will assign to a job. Typically, this is a negative/positive value in 
@@ -1059,7 +1062,8 @@ the range of -20 (maximum) to 19 (minimum) for systems which allow setting of pr
 call. Other systems may provide different ranges.  
 The default priority range (varies from system to system) is installed either by removing the parameters or by 
 setting a value of -999. See the "messages" file of the execution daemon for the predefined default value on your 
-hosts. The values are logged during the startup of the execution daemon.
+hosts. The values are logged during the startup of the execution daemon. A parameter given without a value counts as 0,
+not as the default.
 
 ***PROF_EXECD***
 
@@ -1121,7 +1125,8 @@ can be created by the job user on this execution host *S_MEMORYLOCKED* and *H_ME
 number of bytes of virtual memory that may be locked into RAM.  
 *S_LOCKS* and *H_LOCKS* specify the maximum number of file locks any process of a job may establish.  
 All of these values can be specified using the multiplier letters k, K, m, M, g and G, see xxqs_name_sxx_types(1) 
-for details.
+for details. A parameter given without a value, or with an empty value, sets the limit to infinity
+(*S_DESCRIPTORS* and *H_DESCRIPTORS* to their maximum of 65535).
 
 ***INHERIT_ENV***
 
@@ -1256,6 +1261,8 @@ This parameter controls how xxqs_name_sxx_execd collects the online usage inform
 - *PDC* : Online usage information is collected by the PDC (Portable Data Collector) mode, even if Systemd is available.
 - *HYBRID* : Hybrid mode, where online usage information is both gathered via Systemd (if available) and the PDC. Use this mode, when your jobs are controlled by systemd, but you also want to collect usage information for jobs that is not available via Systemd, e.g., vmem, maxvmem, io, ioops, and iow.
 - *TRUE* : This is the default mode. Online usage information is collected via Systemd if the host supports Systemd and *ENABLE_SYSTEMD* is set to *TRUE* (which is the default). It is collected by the PDC (Portable Data Collector) if the host does not support Systemd or if *ENABLE_SYSTEMD* is set to *FALSE*. Where Systemd is used, the values it does not deliver - *vmem*, *maxvmem*, *io*, *ioops* and *iow* - stay empty; use *HYBRID* if they are needed. Without *vmem* the execution daemon cannot compare the combined virtual memory of a job against *s_vmem* and *h_vmem*; on a systemd host those two limits then act as a per process limit and as the *MemoryHigh* and *MemoryMax* of the job's scope, which bound resident memory rather than address space (see xxqs_name_sxx_queue_conf(5)).
+
+*USAGE_COLLECTION* given without a value, or with a value not listed above, counts as *FALSE*.
 
 ***ENABLE_MEM_DETAILS***
 

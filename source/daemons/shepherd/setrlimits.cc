@@ -139,6 +139,16 @@ scale_memory_limit(sge_rlim_t limit, double factor) {
 }
 #endif
 
+/**
+ * @brief Set the resource limits of the job from the shepherd configuration
+ *
+ * Reads the soft and hard limits of the queue and the execd_params limits from the configuration, applies the
+ * `LIMIT_*_MIN` floors, caps the soft and the hard descriptor limit at `LIMIT_DESCR_MAX` (CS-3408), and calls
+ * `setrlimit()` for each.
+ *
+ * @param trace_rlimit true to write the limits that are set to the shepherd trace file
+ * @return nothing
+ */
 void setrlimits(bool trace_rlimit) {
    sge_rlim_t s_cpu;
    sge_rlim_t h_cpu;
@@ -246,7 +256,7 @@ void setrlimits(bool trace_rlimit) {
    }
    if (h_descriptors != (sge_rlim_t)RLIMIT_UNDEFINED) {
       h_descriptors = RL_MAX(h_descriptors, LIMIT_DESCR_MIN);
-      s_descriptors = RL_MIN(s_descriptors, LIMIT_DESCR_MAX);
+      h_descriptors = RL_MIN(h_descriptors, LIMIT_DESCR_MAX);
    }
    if (s_maxproc != (sge_rlim_t)RLIMIT_UNDEFINED) {
       s_maxproc = RL_MAX(s_maxproc, LIMIT_PROC_MIN);
