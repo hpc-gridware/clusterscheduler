@@ -25,8 +25,10 @@
 #include <vector>
 #include <tuple>
 #include <cctype>
+#include <string_view>
 
 #include "tom/ocs_Types.h"
+#include "../uti/ocs_parse_number.h"
 #include "../uti/sge_log.h"
 #include "../uti/sge_rmon_macros.h"
 #include "sge_answer.h"
@@ -208,12 +210,18 @@ ocs::Version::get_version_token() {
    int minor = 0;
    int patch = 0;
    std::string suffix;
+   // strict (CS-3423): each part must be a number; a version string that does not parse gives 0.0.0 instead of
+   // an exception (std::stoi() threw on an empty part, e.g. "9..1")
    if (pos1 != std::string::npos && pos2 != std::string::npos) {
-      major = std::stoi(version.substr(0, pos1));
-      minor = std::stoi(version.substr(pos1 + 1, pos2 - pos1 - 1));
-      patch = std::stoi(version.substr(pos2 + 1, pos3 - pos2 - 1));
-      if (pos3 != std::string::npos) {
-         suffix = version.substr(pos3);
+      const std::string_view view{version};
+      if (ocs::uti::parse_number(view.substr(0, pos1), major) &&
+          ocs::uti::parse_number(view.substr(pos1 + 1, pos2 - pos1 - 1), minor) &&
+          ocs::uti::parse_number(view.substr(pos2 + 1, pos3 - pos2 - 1), patch)) {
+         if (pos3 != std::string::npos) {
+            suffix = version.substr(pos3);
+         }
+      } else {
+         major = minor = patch = 0;
       }
    }
 

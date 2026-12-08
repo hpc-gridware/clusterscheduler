@@ -33,6 +33,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 #include "uti/sge_parse_num_par.h"
+#include "uti/ocs_parse_number.h"
 
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_centry.h"
@@ -163,12 +164,9 @@ void ocs::QStatModelBase::calc_longest_queue_length(QStatParameter &parameter) c
    }
 
    // parse env value
-   int queue_length;
-   try {
-      queue_length = std::stoi(env);
-   } catch (std::invalid_argument &e) {
-      queue_length = 30;
-   } catch (std::out_of_range &e) {
+   // strict (CS-3423): a value that is no number gives the default of 30; std::stoi() took "40x" as 40
+   int queue_length = 30;
+   if (!ocs::uti::parse_number(env, queue_length)) {
       queue_length = 30;
    }
 

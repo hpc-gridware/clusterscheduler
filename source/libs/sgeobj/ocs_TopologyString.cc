@@ -38,6 +38,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_log.h"
 #include "uti/sge.h"
+#include "uti/ocs_parse_number.h"
 
 #include "ocs_BindingStop.h"
 #include "ocs_BindingStart.h"
@@ -370,7 +371,10 @@ void ocs::TopologyString::parse_to_tree(const std::string& topology) {
             value.erase(0, value.find_first_not_of(" \t"));
             value.erase(value.find_last_not_of(" \t") + 1);
 
-            result[name] = std::stol(value);
+            // strict (CS-3423): a characteristic whose value is no number is left out, std::stol() threw
+            if (long number = 0; ocs::uti::parse_number(value, number)) {
+               result[name] = number;
+            }
          }
       }
 
