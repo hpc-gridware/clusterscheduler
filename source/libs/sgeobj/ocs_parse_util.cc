@@ -53,6 +53,7 @@
 
 #include "tom/ocs_Types.h"
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_string.h"
@@ -121,7 +122,8 @@ static bool ocs_parse_is_num_type(const std::optional<ocs::tom::FieldType> type)
  * @param[out] pplist receives the list on success, is left as it is otherwise
  * @return 0 on success; -1 for a nullptr argument, -2 for an empty rule, -3 if the list cannot be created,
  *         -4 or -5 if an element cannot be created, -7, -8, -9 or -11 for a word that is no double, unsigned,
- *         long or int, -12 for a field of another type than these, a string, a host or a list, or one
+ *         long or int (strict since CS-3423: text after the number or a value out of range is no number),
+ *         -12 for a field of another type than these, a string, a host or a list, or one
  *         @p descr does not hold, -13 if the words do not fill the last element
  *
  * @note MT-NOTE: ocs_parse_string_list() is MT safe
@@ -187,14 +189,11 @@ int ocs_parse_string_list(char **pstrlist, const char *listname, const ocs::tom:
       // FieldException; setting a string or a host copies it and throws OutOfMemory if that fails (not caught)
       const std::optional<ocs::tom::FieldType> type = ocs_parse_field_type(descr, *rule);
       switch (type.value_or(ocs::tom::FieldType::Ref)) {
-         /*
-         ** the format specifiers were copied from the old list library
-         ** where similar things happen
-         */
+         // CS-3423: strict, a word must be one number; sscanf() took the leading number of "7x" and overflowed
          case ocs::tom::FieldType::Double: {
             double dd;
 
-            if (sscanf(*pstrlist, "%99lg", &dd) != 1) {
+            if (!ocs::uti::parse_number(*pstrlist, dd)) {
                DPRINTF("ocs_parse_string_list: error interpreting double: %s\n", *pstrlist);
                DRETURN(-7);
             }
@@ -204,7 +203,7 @@ int ocs_parse_string_list(char **pstrlist, const char *listname, const ocs::tom:
          case ocs::tom::FieldType::Uint32: {
             std::uint32_t ul;
 
-            if (sscanf(*pstrlist, sge_u32, &ul) != 1) {
+            if (!ocs::uti::parse_number(*pstrlist, ul)) {
                DPRINTF("ocs_parse_string_list: error interpreting ulong: %s\n", *pstrlist);
                DRETURN(-8);
             }
@@ -212,19 +211,19 @@ int ocs_parse_string_list(char **pstrlist, const char *listname, const ocs::tom:
          } break;
 
          case ocs::tom::FieldType::Int64: {
-            long l;
+            std::int64_t l;
 
-            if (sscanf(*pstrlist, "%ld", &l) != 1) {
+            if (!ocs::uti::parse_number(*pstrlist, l)) {
                DPRINTF("ocs_parse_string_list: error interpreting long: %s\n", *pstrlist);
                DRETURN(-9);
             }
-            ep.set(*rule, static_cast<std::int64_t>(l));
+            ep.set(*rule, l);
          } break;
 
          case ocs::tom::FieldType::Int32: {
             std::int32_t i;
 
-            if (sscanf(*pstrlist, "%d", &i) != 1) {
+            if (!ocs::uti::parse_number(*pstrlist, i)) {
                DPRINTF("ocs_parse_string_list: error interpreting int: %s\n", *pstrlist);
                DRETURN(-11);
             }

@@ -1237,6 +1237,28 @@ static void test_object_list_add_unique_layouts() {
  * @param argv unused
  * @return 0 if every check passed, 1 otherwise
  */
+/**
+ * @brief The int, long and double parsers take one number only (CS-3423) [T133-T135]
+ *
+ * `%d`, `%ld` and `%lf` took the leading number of "12abc" and overflowed silently; the parsers are strict now,
+ * like the unsigned ones.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void test_object_parse_numbers_strict() {
+   printf("\n--- ocs_object_parse_int32/int64/double: strict (CS-3423) ---\n");
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+   const bool int_ok = ocs_object_parse_int32(&alp, " -12 ") == -12 && !ocs_object_parse_int32(&alp, "12abc") &&
+                       !ocs_object_parse_int32(&alp, "2147483648") && !ocs_object_parse_int32(&alp, "");
+   CHECK(133, "int: a number is parsed, trailing text, overflow and an empty text are errors", int_ok);
+   const bool long_ok = ocs_object_parse_int64(&alp, "-9223372036854775808") == INT64_MIN &&
+                        !ocs_object_parse_int64(&alp, "5 6") && !ocs_object_parse_int64(&alp, "9223372036854775808");
+   CHECK(134, "long: a number is parsed, trailing text and overflow are errors", long_ok);
+   const bool double_ok = ocs_object_parse_double(&alp, "1.5") == 1.5 && !ocs_object_parse_double(&alp, "1.5x") &&
+                          !ocs_object_parse_double(&alp, "1e99999");
+   CHECK(135, "double: a number is parsed, trailing text and overflow are errors", double_ok);
+}
+
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_sgeobj_object");
 
@@ -1278,6 +1300,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_object_unpack_elem_verify(*fresh_queue);
    test_object_find_repeated_keys();
    test_object_list_add_unique_layouts();
+   test_object_parse_numbers_strict();
 
    queue.reset();
    st_list.reset();

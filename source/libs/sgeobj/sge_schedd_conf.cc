@@ -62,6 +62,7 @@
 #include "tom/ocs_Types.h"
 
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -1973,6 +1974,9 @@ void sconf_reset_new_config() {
  *
  * validates the current config and updates the caches.
  *
+ * The values of halflife_decay_list are parsed strictly since CS-3423: a value with text after the number or out
+ * of range makes the whole setting invalid and it is ignored (`%lf` took "1x" as 1).
+ *
  * @param answer_list error messages
  *
  * @return false for invalid scheduler configuration
@@ -2158,13 +2162,15 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
          ocs::tom::ListPtr<ocs::tom::UA> halflife_decay_list;
          double value;
          std::string name;
-         std::string value_str;
+         bool bad_value = false;
          for (const std::string_view entry : ocs::uti::Tokens(s, ":")) {
             ocs::uti::Tokenizer entry_tok{entry, "="};
             const auto name_token = entry_tok.next();
             // no name means no value: a tokenizer that found nothing stays at the end
             const auto value_token = entry_tok.next();
-            if (value_token && sscanf(value_str.assign(*value_token).c_str(), "%lf", &value) == 1) {
+            if (value_token && !ocs::uti::parse_number(*value_token, value)) {
+               bad_value = true;
+            } else if (value_token) {
                if (!halflife_decay_list) {
                   halflife_decay_list = ocs::tom::ListPtr<ocs::tom::UA>::create("");
                }
@@ -2173,6 +2179,9 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
             }
          }
 
+         if (bad_value) {
+            halflife_decay_list.reset();
+         }
          if (halflife_decay_list.get().empty()) {
             answer_list_add(answer_list, MSG_GDI_INVALIDHALFLIFE_DECAY, STATUS_ESYNTAX,
                             ANSWER_QUALITY_ERROR);

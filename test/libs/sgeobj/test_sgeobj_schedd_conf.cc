@@ -159,6 +159,12 @@ static conf_settings_t halflife_settings[] = {
     true,  "halflife_decay_list: four metrics are valid"},
    {"cpu=",
     false, "halflife_decay_list: key without value (cpu=) is rejected"},
+   {"cpu=1x",
+    false, "halflife_decay_list: a value with trailing text is rejected (CS-3423)"},
+   {"cpu=1:mem=0.5x",
+    false, "halflife_decay_list: one value with trailing text rejects the whole list (CS-3423)"},
+   {"cpu=1e99999",
+    false, "halflife_decay_list: a value out of range is rejected (CS-3423)"},
    {nullptr, false, nullptr}
 };
 

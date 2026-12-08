@@ -52,6 +52,7 @@
 #include <vector>
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
@@ -804,6 +805,9 @@ ocs_object_parse_uint64(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char
 /**
  * @brief Parse an int
  *
+ * Strict since CS-3423, like the unsigned parsers: the text must be one number, see ocs::uti::parse_number();
+ * text after it or a value out of range is an error (`%d` took "12abc" as 12 and overflowed silently).
+ *
  * @param[out] answer_list receives the parse error
  * @param string the text to parse; nullptr is an error
  * @return the value, std::nullopt on an error
@@ -815,9 +819,9 @@ ocs_object_parse_int32(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char 
    std::optional<std::int32_t> ret;
 
    if (string != nullptr) {
-      int value;
+      std::int32_t value;
 
-      if (sscanf(string, "%d", &value) == 1) {
+      if (ocs::uti::parse_number(string, value)) {
          ret = value;
       } else {
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_INT_INCORRECTSTRING, string);
@@ -831,6 +835,8 @@ ocs_object_parse_int32(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char 
 /**
  * @brief Parse a long
  *
+ * Strict since CS-3423, see ocs_object_parse_int32().
+ *
  * @param[out] answer_list receives the parse error
  * @param string the text to parse; nullptr is an error
  * @return the value, std::nullopt on an error
@@ -842,9 +848,9 @@ ocs_object_parse_int64(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char 
    std::optional<std::int64_t> ret;
 
    if (string != nullptr) {
-      long value;
+      std::int64_t value;
 
-      if (sscanf(string, "%ld", &value) == 1) {
+      if (ocs::uti::parse_number(string, value)) {
          ret = value;
       } else {
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_LONG_INCORRECTSTRING, string);
@@ -857,6 +863,8 @@ ocs_object_parse_int64(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char 
 
 /**
  * @brief Parse a double
+ *
+ * Strict since CS-3423, see ocs_object_parse_int32().
  *
  * @param[out] answer_list receives the parse error
  * @param string the text to parse; nullptr is an error
@@ -871,7 +879,7 @@ ocs_object_parse_double(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char
    if (string != nullptr) {
       double value;
 
-      if (sscanf(string, "%lf", &value) == 1) {
+      if (ocs::uti::parse_number(string, value)) {
          ret = value;
       } else {
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_DOUBLE_INCORRECTSTRING,

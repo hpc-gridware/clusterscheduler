@@ -228,6 +228,27 @@ static void test_parse_string_list() {
             ulong_bad && double_bad && long_bad && int_bad && lp == nullptr);
    }
    {
+      // CS-3423: strict, sscanf() took the leading number of these words
+      ocs::tom::ListData *lp = nullptr;
+      const bool ulong_bad = parse_words({"-x", "7x", "1.5", "-3", "-4"}, ocs::tom::SPA::descriptor.e, spa_rule,
+                                         &lp) == -8;
+      const bool double_bad = parse_words({"-x", "7", "1.5.2", "-3", "-4"}, ocs::tom::SPA::descriptor.e, spa_rule,
+                                          &lp) == -7;
+      const bool long_bad = parse_words({"-x", "7", "1.5", "-3 4", "-4"}, ocs::tom::SPA::descriptor.e, spa_rule,
+                                        &lp) == -9;
+      const bool int_bad = parse_words({"-x", "7", "1.5", "-3", "-4k"}, ocs::tom::SPA::descriptor.e, spa_rule,
+                                       &lp) == -11;
+      const bool ulong_over = parse_words({"-x", "4294967296", "1.5", "-3", "-4"}, ocs::tom::SPA::descriptor.e,
+                                          spa_rule, &lp) == -8;
+      const bool ulong_neg = parse_words({"-x", "-1", "1.5", "-3", "-4"}, ocs::tom::SPA::descriptor.e, spa_rule,
+                                         &lp) == -8;
+      const bool int_over = parse_words({"-x", "7", "1.5", "-3", "2147483648"}, ocs::tom::SPA::descriptor.e,
+                                        spa_rule, &lp) == -11;
+      CHECK(46, "a number with trailing text, out of range or negative for an unsigned gives an error and no list",
+            ulong_bad && double_bad && long_bad && int_bad && ulong_over && ulong_neg && int_over &&
+               lp == nullptr);
+   }
+   {
       ocs::tom::ListData *lp = nullptr;
       CHECK(5, "words that do not fill the last element give -13",
             parse_words({"-x", "7"}, ocs::tom::SPA::descriptor.e, spa_rule, &lp) == -13 && lp == nullptr);
@@ -817,10 +838,11 @@ int main(int argc, char *argv[]) {
        "give the former return codes for every error",
        {"parse typed words into one and into two elements", "parse NONE for a string and a host",
         "parse words of a wrong form, too few words, no words",
+        "parse numbers with trailing text, out of range and negative for an unsigned (CS-3423)",
         "parse into fields of an unsupported type, of another type and into a list field",
         "parse a definition list and NONE"},
        "the lists hold the parsed values, the errors give -1, -2, -7, -8, -9, -11, -12 and -13 and no list",
-       {}, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, test_parse_string_list},
+       {}, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 46}, test_parse_string_list},
       {"PARSE-02", "collapsing repeated keys of a definition list",
        "ocs_compress_definition_list() keeps the last element of a key for string, unsigned and host keys, with "
        "single and double keys",

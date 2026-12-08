@@ -54,6 +54,7 @@
 
 #include "uti/ocs_FaultPoint.h"
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -195,6 +196,8 @@ jsv_create(const char *name, const char *context, ocs::tom::ListPtr<ocs::tom::AN
 /**
  * @brief The process id of a JSV script
  *
+ * The id is parsed strictly (CS-3423); the text is the one jsv_set_pid() wrote, anything else counts as not running.
+ *
  * @param jsv the JSV
  * @return the process id, or -1 if the script is not running
  */
@@ -206,8 +209,8 @@ jsv_get_pid(const ocs::tom::ConstElement<ocs::tom::JSV> jsv) {
    const char *pid_string = nullptr;
 
    pid_string = jsv.get<JSV_pid>();
-   if (pid_string != nullptr) {
-      sscanf(pid_string, pid_t_fmt, &pid);
+   if (pid_string != nullptr && !ocs::uti::parse_number(pid_string, pid)) {
+      pid = -1;
    }
    DRETURN(pid);
 }
