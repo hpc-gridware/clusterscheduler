@@ -657,34 +657,28 @@ static void test_strtok() {
 }
 
 /**
- * @brief Tests for sge_jobname().
- *
- * sge_jobname() re-tokenizes a pointer that aliases sge_strtok()'s internal
- * static buffer (first on ';', then on ' '), which is the overlapping-copy path
- * fixed under CS-347 / CS-2362. These cases exercise that aliasing path and pin
- * the documented behaviour; they also turn into a real overlap detector if the
- * suite is ever run under ASAN/UBSan.
+ * @brief Tests for ocs_jobname(): the first word before the first ';', without its directories
  */
 static void test_jobname() {
-   printf("\n--- sge_jobname ---\n");
+   printf("\n--- ocs_jobname ---\n");
 
-   // T75-T78: ';' then ' ' splitting (each exercises the aliasing re-tokenize)
-   CHECK(75, "'cd /home/me/5five; hostname' → 'cd'",
-         strcmp(sge_jobname("cd /home/me/5five; hostname"), "cd") == 0);
-   CHECK(76, "'cat /tmp/5five' → 'cat'",
-         strcmp(sge_jobname("cat /tmp/5five"), "cat") == 0);
-   CHECK(77, "'bla;blub' → 'bla'",
-         strcmp(sge_jobname("bla;blub"), "bla") == 0);
-   CHECK(78, "'a b' → 'a'",
-         strcmp(sge_jobname("a b"), "a") == 0);
+   // T75-T78: ';' then ' ' splitting
+   CHECK(75, "'cd /home/me/5five; hostname' → 'cd'", ocs_jobname("cd /home/me/5five; hostname") == "cd");
+   CHECK(76, "'cat /tmp/5five' → 'cat'", ocs_jobname("cat /tmp/5five") == "cat");
+   CHECK(77, "'bla;blub' → 'bla'", ocs_jobname("bla;blub") == "bla");
+   CHECK(78, "'a b' → 'a'", ocs_jobname("a b") == "a");
 
    // T79: no ';'/' ' — basename of the whole string
-   CHECK(79, "'/home/me/4Ujob' → '4Ujob'",
-         strcmp(sge_jobname("/home/me/4Ujob"), "4Ujob") == 0);
+   CHECK(79, "'/home/me/4Ujob' → '4Ujob'", ocs_jobname("/home/me/4Ujob") == "4Ujob");
 
-   // T80/T81: nullptr / empty → nullptr
-   CHECK(80, "nullptr → nullptr", sge_jobname(nullptr) == nullptr);
-   CHECK(81, "empty string → nullptr", sge_jobname("") == nullptr);
+   // T80/T81: nullptr / empty → no value
+   CHECK(80, "nullptr → no value", !ocs_jobname(nullptr).has_value());
+   CHECK(81, "empty string → no value", !ocs_jobname("").has_value());
+
+   // T101-T103: leading separators are skipped, a word ending with '/' and a command without a word give none
+   CHECK(101, "';; /bin/sleep 5;x' → 'sleep'", ocs_jobname(";; /bin/sleep 5;x") == "sleep");
+   CHECK(102, "'/usr/bin/ arg' → no value", !ocs_jobname("/usr/bin/ arg").has_value());
+   CHECK(103, "';;;' and '  ;x' → no value", !ocs_jobname(";;;").has_value() && !ocs_jobname("  ;x").has_value());
 }
 
 // ---------------------------------------------------------------------------

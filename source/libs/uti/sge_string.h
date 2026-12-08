@@ -72,8 +72,6 @@ struct saved_vars_s;
 
 const char *sge_basename(const char *name, int delim);
 
-const char *sge_jobname(const char *name);
-
 size_t sge_strlen(const char *str);
 
 char *sge_strtok(const char *str, const char *delimitor);
@@ -137,6 +135,8 @@ int sge_is_valid_filename(const char *fname);
 #include <vector>
 
 std::optional<std::string> sge_dirname(const char *name, int delim);
+
+std::optional<std::string> ocs_jobname(const char *name);
 
 std::vector<std::string> stra_from_str(const char *source_str, const char *delim);
 

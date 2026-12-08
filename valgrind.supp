@@ -146,15 +146,6 @@
 }
 
 {
-   @todo CS-347 overlapping buffers in sge_strok call
-   Memcheck:Overlap
-   fun:strcpy
-   fun:_Z10sge_strtokPKcS0_
-   fun:_Z11sge_jobnamePKc
-   fun:main
-}
-
-{
    @todo thread local storage (TLS) is not cleaned up properly (BDB)
    Memcheck:Leak
    match-leak-kinds: definite

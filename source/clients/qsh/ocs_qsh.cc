@@ -1635,9 +1635,8 @@ int main(int argc, const char **argv) {
             job->set<JB_script_file>(ep.get<SPA_argval_lStringT>());
             const auto moved = opts_qrsh->push_back(opts_cmdline->extract(ep));
 
-            const char *new_name = sge_jobname(moved.get<SPA_argval_lStringT>());
-            if (new_name != nullptr) {
-               sge_strlcpy(name, new_name, MAX_JOB_NAME);
+            if (const auto new_name = ocs_jobname(moved.get<SPA_argval_lStringT>())) {
+               sge_strlcpy(name, new_name->c_str(), MAX_JOB_NAME);
             }
 
             while ((ep = opts_cmdline->find_first<SPA_switch_val>("jobarg"))) {

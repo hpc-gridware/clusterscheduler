@@ -48,6 +48,7 @@
 #include <vector>
 
 #include "uti/msg_utilib.h"
+#include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
@@ -111,34 +112,45 @@ const char *sge_basename(const char *name, int delim) {
 }
 
 /**
- * @brief Determine the jobname of a command-line string.
+ * @brief Determine the job name of a command line
  *
- * The jobname is everything up to the first ';', then up to the first
- * whitespace, then the basename. Examples:
- *   "cd /home/me/5five; hostname" -> "cd"; "cat /tmp/5five" -> "cat";
- *   "bla;blub" -> "bla"; "a b" -> "a".
- * MT-NOTE: not MT safe (uses sge_strtok()).
+ * The job name is the first word (split at ' ') of the part of @p name up to the first ';', without the
+ * directories in front of it (the part after the last '/'). Leading ';' and ' ' are skipped.
  *
- * @param[in] name command-line input string
- * @return pointer to the jobname, or nullptr if @p name is nullptr or empty
+ * @code
+ * ocs_jobname("cd /home/me/5five; hostname"); // "cd"
+ * ocs_jobname("cat /tmp/5five");              // "cat"
+ * ocs_jobname("bla;blub");                    // "bla"
+ * ocs_jobname("a b");                         // "a"
+ * ocs_jobname("/home/me/4Ujob");              // "4Ujob"
+ * @endcode
  *
- * @see sge_basename(), sge_strtok()
+ * @param name the command line, may be nullptr
+ * @return the job name; no value if @p name is nullptr or empty, if it has no word before its first ';',
+ *         or if that word ends with '/'
+ *
+ * @note MT-NOTE: ocs_jobname() is MT safe
  */
-const char *sge_jobname(const char *name) {
-   DENTER(BASIS_LAYER);
-
-   const char *cp = nullptr;
-
-   if (name && name[0] != '\0') {
-      cp = sge_strtok(name, ";");
-      // cp aliases sge_strtok()'s internal static buffer; re-tokenizing it is
-      // safe because sge_strtok() copies with memmove() (resolves CS-347,
-      // CS-2362).
-      cp = sge_strtok(cp, " ");
-      cp = sge_basename(cp, '/');
+std::optional<std::string>
+ocs_jobname(const char *const name) {
+   ocs::uti::Tokenizer commands{name, ";"};
+   const auto first_command = commands.next();
+   if (!first_command) {
+      return std::nullopt;
    }
-
-   DRETURN(cp);
+   ocs::uti::Tokenizer words{*first_command, " "};
+   const auto first_word = words.next();
+   if (!first_word) {
+      return std::nullopt;
+   }
+   const auto slash = first_word->rfind('/');
+   if (slash == std::string_view::npos) {
+      return std::string{*first_word};
+   }
+   if (slash + 1 == first_word->size()) {
+      return std::nullopt;
+   }
+   return std::string{first_word->substr(slash + 1)};
 }
 
 /**
@@ -759,11 +771,6 @@ stra_from_str(const char *source_str, const char *delim) {
    std::vector<std::string> ret;
 
    if (source_str != nullptr && delim != nullptr) {
-      struct saved_vars_s *context1;
-      struct saved_vars_s *context2;
-      const char *token_1 = nullptr;
-      const char *token_2 = nullptr;
-
       /*
        * Support of comment lines and multiple options per line
        * in qstat profiles requires two level parsing. First
@@ -772,25 +779,17 @@ stra_from_str(const char *source_str, const char *delim) {
        *
        * The result of this process is passed to second
        * level parsing which scans for options and parameters
-       * per line. Delimiters are ' ', '\n' and '\t'.
+       * per line. Delimiters are ' ' and '\t'.
        *
        * No valid options/parameters give an empty vector.
        */
-      context1 = nullptr;
-      token_1 = sge_strtok_r(source_str, "\n", &context1);
-      while (token_1 != nullptr) {
-         if (token_1[0] != '#') {
-            context2 = nullptr;
-            token_2 = sge_strtok_r(token_1, " \t", &context2);
-            while (token_2 != nullptr) {
-               ret.emplace_back(token_2);
-               token_2 = sge_strtok_r(nullptr, " \t", &context2);
+      for (const std::string_view line : ocs::uti::Tokens(source_str, "\n")) {
+         if (line.front() != '#') {
+            for (const std::string_view word : ocs::uti::Tokens(line, " \t")) {
+               ret.emplace_back(word);
             }
-            sge_free_saved_vars(context2);
          }
-         token_1 = sge_strtok_r(nullptr, "\n", &context1);
       }
-      sge_free_saved_vars(context1);
    }
    return ret;
 }
