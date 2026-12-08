@@ -69,6 +69,12 @@ target_link_libraries(test_comm_handle_list PRIVATE comm commlists uti ${SGE_LIB
 add_test(NAME test_comm_handle_list COMMAND test_comm_handle_list)
 set_tests_properties(test_comm_handle_list PROPERTIES TIMEOUT 60)
 
+add_executable(test_comm_app_message_queue test_comm_app_message_queue.cc)
+target_include_directories(test_comm_app_message_queue PRIVATE "./")
+target_link_libraries(test_comm_app_message_queue PRIVATE comm commlists uti ${SGE_LIBS})
+add_test(NAME test_comm_app_message_queue COMMAND test_comm_app_message_queue)
+set_tests_properties(test_comm_app_message_queue PROPERTIES TIMEOUT 60)
+
 add_executable(test_comm_application_error_list test_comm_application_error_list.cc)
 target_include_directories(test_comm_application_error_list PRIVATE "./")
 target_link_libraries(test_comm_application_error_list PRIVATE comm commlists uti ${SGE_LIBS})
@@ -101,7 +107,8 @@ endforeach ()
 if (INSTALL_SGE_TEST)
    install(TARGETS test_comm_xml_parse test_comm_host_list test_comm_compare_hosts test_comm_open_connection
            test_comm_endpoint_list test_comm_lock_paths test_comm_list_contract test_comm_loopback
-           test_comm_application_error_list test_comm_fd_list test_comm_handle_list test_comm_handle_api
+           test_comm_application_error_list test_comm_fd_list test_comm_handle_list test_comm_app_message_queue
+           test_comm_handle_api
            test_cl_raw_list test_cl_log_list test_cl_parameter_list test_cl_util test_cl_thread test_cl_thread_list
            test_cl_hostalias_list
            DESTINATION testbin/${SGE_ARCH})

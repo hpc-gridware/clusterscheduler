@@ -21,7 +21,6 @@
 # source/libs/comm
 set(LIBRARY_NAME comm)
 set(LIBRARY_SOURCES
-        cl_app_message_queue.cc
         cl_commlib.cc
         cl_communication.cc
         cl_connection_list.cc
@@ -33,7 +32,8 @@ set(LIBRARY_SOURCES
         ocs_EndpointList.cc
         ocs_FdList.cc
         ocs_HandleList.cc
-        ocs_HostList.cc)
+        ocs_HostList.cc
+        ocs_AppMessageQueue.cc)
 set(LIBRARY_INCLUDES "./")
 
 add_compile_options(-Wno-deprecated-declarations)

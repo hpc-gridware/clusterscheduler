@@ -74,7 +74,9 @@
 #include "uti/ocs_OpenSSL.h"
 
 namespace ocs::comm {
-   class FdList;   ///< The application file descriptors of a handle, see `ocs_FdList.h`
+   class FdList;                 ///< The application file descriptors of a handle, see `ocs_FdList.h`
+   class SendMessageQueue;       ///< The send queue of a handle, see `ocs_AppMessageQueue.h`
+   class ReceivedMessageQueue;   ///< The received queue of a handle, see `ocs_AppMessageQueue.h`
 }
 
 /** @brief What a line in the debug client stream describes */
@@ -444,8 +446,12 @@ typedef struct cl_com_handle {
    ocs::comm::FdList *file_descriptor_list; ///< Application descriptors registered with #cl_com_fd_data_t
    unsigned long next_free_client_id;       ///< Id handed to the next accepted client
 
-   cl_raw_list_t *send_message_queue;       ///< Messages handed over by `cl_commlib_send_message()`, not yet on a connection
-   cl_raw_list_t *received_message_queue;   ///< Messages ready for `cl_commlib_receive_message()`. @warning Entries reference connections and must be cleaned up when one is destroyed - the service thread does this periodically
+   /** @brief Messages handed over by `cl_commlib_send_message()`, not yet on a connection */
+   ocs::comm::SendMessageQueue *send_message_queue;
+   /** @brief Messages ready for `cl_commlib_receive_message()`
+    * @warning Entries reference connections and must be cleaned up when one is destroyed - the service thread does
+    *          this periodically */
+   ocs::comm::ReceivedMessageQueue *received_message_queue;
 
    /** @name Limits
     * @{ */
