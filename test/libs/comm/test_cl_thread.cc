@@ -456,8 +456,11 @@ namespace {
       // many triggers and clears against one waiter: every wait ends, nothing deadlocks
       std::atomic<bool> stop{false};
       std::atomic<int> waits_triggered{0};
+      // the waiter ends only after a wait that a trigger ended: the trigger thread may be done before the waiter
+      // waits at all, or while the waiter is between a timed out wait and the next one; the trigger after stop is
+      // still pending then, so the wait after stop ends at once
       std::thread waiter([condition, &stop, &waits_triggered] {
-         while (!stop) {
+         while (!stop || waits_triggered == 0) {
             if (cl_thread_wait_for_thread_condition(condition, 0, 20000) == CL_RETVAL_OK) {
                ++waits_triggered;
             }
