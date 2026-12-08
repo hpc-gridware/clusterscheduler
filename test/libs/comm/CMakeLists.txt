@@ -45,7 +45,14 @@ target_include_directories(test_comm_endpoint_list PRIVATE "./")
 target_link_libraries(test_comm_endpoint_list PRIVATE comm commlists uti ${SGE_LIBS})
 add_test(NAME test_comm_endpoint_list COMMAND test_comm_endpoint_list)
 
+# CS-3425: closing a connection while another thread receives on the same handle must not deadlock
+add_executable(test_comm_close_receive test_comm_close_receive.cc)
+target_include_directories(test_comm_close_receive PRIVATE "./")
+target_link_libraries(test_comm_close_receive PRIVATE comm commlists uti ${SGE_LIBS})
+add_test(NAME test_comm_close_receive COMMAND test_comm_close_receive)
+set_tests_properties(test_comm_close_receive PROPERTIES TIMEOUT 300)
+
 if (INSTALL_SGE_TEST)
    install(TARGETS test_comm_xml_parse test_comm_host_list test_comm_compare_hosts test_comm_open_connection
-           test_comm_endpoint_list DESTINATION testbin/${SGE_ARCH})
+           test_comm_endpoint_list test_comm_close_receive DESTINATION testbin/${SGE_ARCH})
 endif ()

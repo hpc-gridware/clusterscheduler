@@ -6303,6 +6303,21 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    return ret_val;
 }
 
+/** @brief Close the connection to a peer
+ *
+ * While the function looks at the unread messages of the connection it holds the connection list, the messages
+ * ready mutex, the received message queue and the received message list of the connection, taken in this order,
+ * as cl_commlib_receive_message() and cl_commlib_handle_connection_read() take the last three (CS-3425). None of
+ * them is held while the function waits for the removal of the connection.
+ *
+ * @param handle the handle
+ * @param un_resolved_hostname host of the peer, as written by the caller
+ * @param component_name name of the peer component, e.g. `"qmaster"`
+ * @param component_id id of the peer component
+ * @param return_for_messages refuse to close while messages are unread
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_MESSAGE_IN_BUFFER if unread messages are left and
+ *         @p return_for_messages is set, else a `CL_RETVAL_*` code
+ */
 int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostname, const char *component_name,
                                 unsigned long component_id, bool return_for_messages) {
    int closed = 0;
@@ -6430,6 +6445,10 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
             connection = elem->connection;
             connection_removed = false;
 
+            // lock order: the messages ready mutex and the received message queue before the received message
+            // list, as in cl_commlib_receive_message() and cl_commlib_handle_connection_read() (CS-3425)
+            pthread_mutex_lock(handle->messages_ready_mutex);
+            cl_raw_list_lock(handle->received_message_queue);
             cl_raw_list_lock(connection->received_message_list);
             if (cl_raw_list_get_elem_count(connection->received_message_list) > 0) {
                message_elem = cl_message_list_get_first_elem(connection->received_message_list);
@@ -6452,11 +6471,9 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
                         message = current_message_elem->message;
                         cl_message_list_remove_receive(connection, message, 0);
 
-                        /* decrease counter for ready messages */
-                        pthread_mutex_lock(handle->messages_ready_mutex);
+                        /* decrease counter for ready messages, the queue is locked above */
                         handle->messages_ready_for_read = handle->messages_ready_for_read - 1;
-                        cl_app_message_queue_remove(handle->received_message_queue, connection, 1, false);
-                        pthread_mutex_unlock(handle->messages_ready_mutex);
+                        cl_app_message_queue_remove(handle->received_message_queue, connection, 0, false);
 
                         /* delete message */
                         cl_com_free_message(&message);
@@ -6466,6 +6483,8 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
 
             }
             cl_raw_list_unlock(connection->received_message_list);
+            cl_raw_list_unlock(handle->received_message_queue);
+            pthread_mutex_unlock(handle->messages_ready_mutex);
          }
          cl_raw_list_unlock(handle->connection_list);
 
