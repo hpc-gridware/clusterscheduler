@@ -1794,7 +1794,7 @@ static void *commlib_to_pty(void *t_conf) {
                      if (x11_cfd < 0) {
                         // the stream would have a hole; end the connection, the job's X client sees its end
                         shepherd_trace("commlib_to_pty: X11_DATA_MSG conn_id %d: dup() failed: %s, shutting the "
-                                       "connection down", conn_id, strerror(errno));
+                                       "connection down", conn_id, ocs_strerror(errno));
                         shutdown(g_x11_client_fds[conn_id], SHUT_RDWR);
                      }
                   }

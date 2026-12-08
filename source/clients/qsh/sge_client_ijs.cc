@@ -1163,7 +1163,7 @@ void *commlib_to_tty(void *t_conf) {
                      if (fd < 0) {
                         // the stream would have a hole; end the connection, tty_to_commlib reads its end
                         DPRINTF("commlib_to_tty: X11_DATA_MSG conn_id %d: dup() failed: %s\n", conn_id,
-                                strerror(errno));
+                                ocs_strerror(errno));
                         shutdown(g_x11_fds[conn_id], SHUT_RDWR);
                      }
                   }
