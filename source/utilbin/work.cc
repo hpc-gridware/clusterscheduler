@@ -88,8 +88,8 @@ int do_daemonize = 0;    ///< Detach from the controlling terminal, for the same
 
 /* options */
 
-/** @brief Produce the requested load
- * @param mmp which load profile to run: `cpu`, `io` or `mem`
+/** @brief Produce load until SIGALRM ends the run: compute, touch memory and copy file bytes
+ * @param mmp the memory to touch (malloc_mb MiB), nullptr for none
  */
 void work(char *mmp);
 static void reserve_stack_mem_mb(int n);
@@ -418,17 +418,13 @@ void work(char *mmp) {
       }
       if (in >= 0) {
          if (read(in, buffer, 1) == -1) {
-            dstring ds = DSTRING_INIT;
-            fprintf(stderr, "error reading from file: %s\n", sge_strerror(errno, &ds));
-            sge_dstring_free(&ds);
+            fprintf(stderr, "error reading from file: %s\n", ocs_strerror(errno));
             close(in); in = -1;
          }
       }
       if (out >= 0) {
          if (write(out, buffer, 1) != 1) {
-            dstring ds = DSTRING_INIT;
-            fprintf(stderr, "error writing to file: %s\n", sge_strerror(errno, &ds));
-            sge_dstring_free(&ds);
+            fprintf(stderr, "error writing to file: %s\n", ocs_strerror(errno));
             close(out); out = -1;
          }
       }

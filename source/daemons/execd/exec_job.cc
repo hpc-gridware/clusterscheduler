@@ -813,9 +813,8 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    if (pw == nullptr) {
       if (lookup_error != 0) {
          // the name service failed, e.g. NIS or LDAP not reachable: reschedule the job
-         DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
          snprintf(err_str, err_length, MSG_UIDGID_GETPWNAMFAILED_SS, jep.get<JB_owner>(),
-                  sge_strerror(lookup_error, &dstr_error));
+                  ocs_strerror(lookup_error));
          DRETURN(-1);
       }
       snprintf(err_str, err_length, MSG_SYSTEM_USERDOESNOTEXIST_S, jep.get<JB_owner>());

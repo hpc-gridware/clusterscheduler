@@ -2746,8 +2746,7 @@ int fd_std_err             /* fd of stderr. -1 if not set */
       }
 
       if (npid == -1) {
-         DSTRING_STATIC(dstr, MAX_STRING_SIZE);
-         shepherd_trace("wait3 returned -1, errno = %d: %s", errno, sge_strerror(errno, &dstr));
+         shepherd_trace("wait3 returned -1, errno = %d: %s", errno, ocs_strerror(errno));
          if (errno == ECHILD) {
             shepherd_trace("all childs have exited, quit wait3() loop.");
             break;
@@ -3278,9 +3277,8 @@ shepherd_signal_job(pid_t pid, int sig) {
       * caller can retry instead of silently dropping the signal. */
      delivered = (kill_ret == 0);
      if (!delivered) {
-        DSTRING_STATIC(dstr, MAX_STRING_SIZE);
         shepherd_trace("kill(" pid_t_fmt ", %s) failed: %s", pid,
-                       sge_sys_sig2str(sig), sge_strerror(kill_errno, &dstr));
+                       sge_sys_sig2str(sig), ocs_strerror(kill_errno));
      }
 
 #if defined(SOLARIS) || defined(LINUX) || defined(FREEBSD) || defined(DARWIN)
@@ -3424,10 +3422,8 @@ static int notify_tasker(uint32_t exit_status) {
          shepherd_error_user_lookup(job_owner, lookup_error);
       }
       if (chown(sig_info_file.c_str(), pw->pw_uid, -1) != 0) {
-         dstring ds = DSTRING_INIT;
          shepherd_error(1, "can't chown sig_info_file %s to user %s: %s",
-                        sig_info_file.c_str(), job_owner, sge_strerror(errno, &ds));
-         /* no sge_dstring_free needed - shepherd_error exited */
+                        sig_info_file.c_str(), job_owner, ocs_strerror(errno));
       }
    }
 

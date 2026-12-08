@@ -42,6 +42,7 @@
 
 #include <sys/time.h>
 
+#include "uti/ocs_strerror.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
@@ -167,7 +168,7 @@ const char *sge_ctime64(uint64_t timestamp, dstring *dstr, bool is_xml, bool wit
    struct tm tm{};
 
    if (localtime_r(&t, &tm) == nullptr) {
-      ret = sge_strerror(errno, dstr);
+      ret = sge_dstring_copy_string(dstr, ocs_strerror(errno));
    } else {
       // we could call the 32bit version of append_time here
       if (is_xml) {
@@ -233,7 +234,7 @@ const char *sge_ctime64_date_time(uint64_t timestamp, dstring *dstr) {
    struct tm tm{};
 
    if (localtime_r(&t, &tm) == nullptr) {
-      ret = sge_strerror(errno, dstr);
+      ret = sge_dstring_copy_string(dstr, ocs_strerror(errno));
    } else {
       ret = sge_dstring_sprintf(dstr, "%04d%02d%02d%02d%02d.%02d",
                                 1900 + tm.tm_year, tm.tm_mon + 1, tm.tm_mday,

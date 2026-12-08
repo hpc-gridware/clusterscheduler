@@ -253,9 +253,7 @@ sge_daemonize_finalize() {
    /* The response id has 4 byte, send it to father process */
    snprintf(tmp_buffer, 4, "%3d", SGE_DAEMONIZE_OK);
    if (write(fd_pipe[1], tmp_buffer, 4) != 4) {
-      dstring ds = DSTRING_INIT;
-      CRITICAL(MSG_FILE_CANNOT_WRITE_SS, "fd_pipe[1]", sge_strerror(errno, &ds));
-      sge_dstring_free(&ds);
+      CRITICAL(MSG_FILE_CANNOT_WRITE_SS, "fd_pipe[1]", ocs_strerror(errno));
    }
 
    sleep(2); /* give father time to read the status */

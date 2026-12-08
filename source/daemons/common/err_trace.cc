@@ -403,9 +403,8 @@ void shepherd_error(int do_exit, const char *format, ...) {
 void shepherd_error_user_lookup(const char *user, int lookup_error) {
    const char *name = user != nullptr ? user : "<nullptr>";
    if (lookup_error != 0) {
-      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
       shepherd_error(1, "can't get password entry for user \"%s\": %s", name,
-                     sge_strerror(lookup_error, &dstr_error));
+                     ocs_strerror(lookup_error));
    } else {
       shepherd_error(1, "user \"%s\" does not exist", name);
    }

@@ -42,6 +42,7 @@
 #include <sys/wait.h>
 
 #include "uti/msg_utilib.h"
+#include "uti/ocs_strerror.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_signal.h"
@@ -88,9 +89,7 @@ int sge_edit(const char *fname, uid_t myuid, gid_t mygid) {
    }
 
    if (chown(fname, myuid, mygid) != 0) {
-      dstring ds = DSTRING_INIT;
-      ERROR(MSG_FILE_NOCHOWN_SS, fname, sge_strerror(errno, &ds));
-      sge_dstring_free(&ds);
+      ERROR(MSG_FILE_NOCHOWN_SS, fname, ocs_strerror(errno));
       DRETURN(-1);
    }
 

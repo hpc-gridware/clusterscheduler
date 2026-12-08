@@ -45,6 +45,7 @@
 
 #include "uti/msg_utilib.h"
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_strerror.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
@@ -140,12 +141,12 @@ sge_do_log(uint32_t prog_number, const char *prog_or_thread_name, int thread_id,
       // write is outside the lock; O_APPEND makes individual write() calls atomic
       if (fd >= 0) {
          if (write(fd, msg_str, len) != len) {
-            fprintf(stderr, "can't log to file %s: %s\n", log_state_get_log_file(), sge_strerror(errno, &msg_dstr));
+            fprintf(stderr, "can't log to file %s: %s\n", log_state_get_log_file(), ocs_strerror(errno));
          }
          close(fd);
       } else if (log_fd >= 0) {
          // the message file is open but the descriptor could not be duplicated
-         fprintf(stderr, "can't log to file %s: %s\n", log_state_get_log_file(), sge_strerror(errno, &msg_dstr));
+         fprintf(stderr, "can't log to file %s: %s\n", log_state_get_log_file(), ocs_strerror(errno));
       }
    }
 }

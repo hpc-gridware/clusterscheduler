@@ -59,6 +59,7 @@
 #include <string>
 #include <utility>
 
+#include "uti/ocs_strerror.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
@@ -1908,14 +1909,11 @@ spool_berkeleydb_clear_log(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bdb_inf
 
          for (file = list; *file != nullptr; file++) {
             if (remove(*file) != 0) {
-               dstring error_dstring = DSTRING_INIT;
-
                answer_list_add_sprintf(answer_list, STATUS_EDISK, 
                                        ANSWER_QUALITY_ERROR, 
                                        MSG_ERRORDELETINGFILE_SS,
                                        *file,
-                                       sge_strerror(errno, &error_dstring));
-               sge_dstring_free(&error_dstring);
+                                       ocs_strerror(errno));
                ret = false;
                break;
             }

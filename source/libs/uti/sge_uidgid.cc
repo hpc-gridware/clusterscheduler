@@ -442,8 +442,7 @@ sge_user2uid(const char *user, uid_t *puid, gid_t *pgid, const int retries) {
    }, &buffer, retries, &pw);
 
    if (rc != 0) {
-      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-      ERROR(MSG_UIDGID_GETPWNAMFAILED_SS, user, sge_strerror(rc, &dstr_error));
+      ERROR(MSG_UIDGID_GETPWNAMFAILED_SS, user, ocs_strerror(rc));
       DRETURN(2);
    }
    if (pw == nullptr) {
@@ -482,8 +481,7 @@ sge_group2gid(const char *gname, gid_t *gidp, const int retries) {
    }, &buffer, retries, &gr);
 
    if (rc != 0) {
-      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-      ERROR(MSG_UIDGID_GETGRNAMFAILED_SS, gname, sge_strerror(rc, &dstr_error));
+      ERROR(MSG_UIDGID_GETGRNAMFAILED_SS, gname, ocs_strerror(rc));
       DRETURN(2);
    }
    if (gr == nullptr) {
@@ -596,8 +594,7 @@ sge_uid2user(const uid_t uid, char *dst, const size_t sz, const int retries) {
    int lookup_error = 0;
    const struct passwd *pw = ocs_getpwuid_r(uid, &pw_entry, buffer, retries, &lookup_error);
    if (lookup_error != 0) {
-      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-      ERROR(MSG_UIDGID_GETPWUIDFAILED_uS, uid, sge_strerror(lookup_error, &dstr_error));
+      ERROR(MSG_UIDGID_GETPWUIDFAILED_uS, uid, ocs_strerror(lookup_error));
       DRETURN(2);
    }
    if (pw == nullptr) {
@@ -677,8 +674,7 @@ sge_gid2group(const gid_t gid, gid_t *last_gid, std::optional<std::string> &grou
       int lookup_error = 0;
       const struct group *gr = ocs_getgrgid_r(gid, &gr_entry, buf, retries, &lookup_error);
       if (lookup_error != 0) {
-         DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-         ERROR(MSG_UIDGID_GETGRGIDFAILED_gS, gid, sge_strerror(lookup_error, &dstr_error));
+         ERROR(MSG_UIDGID_GETGRGIDFAILED_gS, gid, ocs_strerror(lookup_error));
          DRETURN(2);
       }
       if (gr == nullptr) {
@@ -837,9 +833,8 @@ _sge_set_uid_gid_addgrp(const char *user, const char *intermediate_user, gid_t m
    pw = sge_getpwnam_r(user, &pw_struct, buffer, size, &lookup_error);
    if (pw == nullptr) {
       if (lookup_error != 0) {
-         DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
          snprintf(err_str, err_str_size, MSG_UIDGID_GETPWNAMFAILED_SS, user,
-                  sge_strerror(lookup_error, &dstr_error));
+                  ocs_strerror(lookup_error));
       } else {
          snprintf(err_str, err_str_size, MSG_SYSTEM_USERDOESNOTEXIST_S, user);
       }
@@ -1084,8 +1079,7 @@ sge_getpwnam_r(const char *name, struct passwd *pw, char *buffer, const size_t b
    }
 
    if (rc != 0) {
-      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-      ERROR(MSG_UIDGID_GETPWNAMFAILED_SS, name, sge_strerror(rc, &dstr_error));
+      ERROR(MSG_UIDGID_GETPWNAMFAILED_SS, name, ocs_strerror(rc));
    }
 
    /* sometime on failure struct is non nullptr but name is empty */
@@ -1130,8 +1124,7 @@ sge_getgrgid_r(const gid_t gid, struct group *pg, std::vector<char> &buffer, con
    }, &buffer, retries, &res);
 
    if (rc != 0) {
-      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-      ERROR(MSG_UIDGID_GETGRGIDFAILED_gS, gid, sge_strerror(rc, &dstr_error));
+      ERROR(MSG_UIDGID_GETGRGIDFAILED_gS, gid, ocs_strerror(rc));
    }
 
    // Check the result (pointer and empty string)

@@ -51,6 +51,7 @@
 #include "uti/sge_hostname.h"
 #include "uti/ocs_FaultPoint.h"
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_strerror.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -961,9 +962,8 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
              sge_getpwnam_r(value, &pw_struct, buffer.data(), buffer.size(), &lookup_error) ==
              nullptr) {
             if (lookup_error != 0) {
-               DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
                ERROR(MSG_CONF_CANTVERIFYADMINUSER_SS, value,
-                     sge_strerror(lookup_error, &dstr_error));
+                     ocs_strerror(lookup_error));
             } else {
                ERROR(MSG_CONF_GOTINVALIDVALUEXASADMINUSER_S, value);
             }

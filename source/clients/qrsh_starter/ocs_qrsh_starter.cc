@@ -96,7 +96,8 @@ static pid_t child_pid = 0;
  * Separate error files are written for jobs and tasks (started by
  * qrsh -inherit).
  *
- * @param fmt format string ...             - arguments to be formatted using the format string
+ * @param fmt format string of the message
+ * @param ... arguments to be formatted using @p fmt
  */
 static void qrsh_error(const char *fmt, ...) {
    char *tmpdir = nullptr;
@@ -106,12 +107,11 @@ static void qrsh_error(const char *fmt, ...) {
    va_list ap;
    char message[MAX_STRING_SIZE];
 
-   va_start(ap, fmt);
-
    if (fmt == nullptr || *fmt == '\0') {
       return;
    }
 
+   va_start(ap, fmt);
    vsnprintf(message, MAX_STRING_SIZE, fmt, ap);
    va_end(ap);
 
@@ -138,9 +138,7 @@ static void qrsh_error(const char *fmt, ...) {
    }
 
    if ((size_t)write(file, message, strlen(message)) != strlen(message)) {
-      dstring ds = DSTRING_INIT;
-      fprintf(stderr, MSG_FILE_CANNOT_WRITE_SS, fileName, sge_strerror(errno, &ds));
-      sge_dstring_free(&ds);
+      fprintf(stderr, MSG_FILE_CANNOT_WRITE_SS, fileName, ocs_strerror(errno));
    }
 
    close(file);
@@ -376,7 +374,8 @@ static int changeDirectory() {
  *
  * @param pid the pid to write
  *
- * @return 1, if all actions could be performed 0, if an error occurred. Possible error situations are: - the environement variable TMPDIR cannot be read - the file cannot be opened ***************************************************************************
+ * @return 1 if all actions could be performed, 0 if an error occurred: the environment variable TMPDIR
+ *         cannot be read, or the file cannot be opened or written
  */
 static int write_pid_file(pid_t pid) {
    char *pid_file_name = nullptr;
@@ -389,18 +388,14 @@ static int write_pid_file(pid_t pid) {
    }
 
    if((pid_file = SGE_OPEN3(pid_file_name, O_WRONLY | O_APPEND | O_CREAT, 00744)) == -1) {
-      dstring ds = DSTRING_INIT;
-      qrsh_error(MSG_QRSH_STARTER_CANNOTWRITEPID_SS, pid_file_name, sge_strerror(errno, &ds));
-      sge_dstring_free(&ds);
+      qrsh_error(MSG_QRSH_STARTER_CANNOTWRITEPID_SS, pid_file_name, ocs_strerror(errno));
       return 0;
    }
 
    snprintf(pid_str, 20, pid_t_fmt, pid);
 
    if ((size_t)write(pid_file, pid_str, strlen(pid_str)) != strlen(pid_str)) {
-      dstring ds = DSTRING_INIT;
-      qrsh_error(MSG_FILE_CANNOT_WRITE_SS, pid_file_name, sge_strerror(errno, &ds));
-      sge_dstring_free(&ds);
+      qrsh_error(MSG_FILE_CANNOT_WRITE_SS, pid_file_name, ocs_strerror(errno));
    }
 
    SGE_CLOSE(pid_file);
@@ -752,7 +747,8 @@ static int startJob(char *command, char *wrapper, int noshell) {
  * @param myExitCode status of qrsh_starter
  * @param programExitCode status of the child process
  *
- * @return EXIT_SUCCESS, if all actions could be performed, EXIT_FAILURE, if one of the following errors occurred: - the environment variable TMPDIR cannot be read - the file $TMPDIR/qrsh_exit_code cannot be written ***************************************************************************
+ * @return EXIT_SUCCESS if all actions could be performed, EXIT_FAILURE if the environment variable TMPDIR
+ *         cannot be read or the file $TMPDIR/qrsh_exit_code cannot be written
  */
 static int writeExitCode(int myExitCode, int programExitCode) {
    int exitCode;
@@ -782,17 +778,13 @@ static int writeExitCode(int myExitCode, int programExitCode) {
    }
 
    if((file = SGE_OPEN3(fileName, O_WRONLY | O_APPEND | O_CREAT, 00744)) == -1) {
-      dstring ds = DSTRING_INIT;
-      qrsh_error(MSG_QRSH_STARTER_CANNOTOPENFILE_SS, fileName, sge_strerror(errno, &ds));
-      sge_dstring_free(&ds);
+      qrsh_error(MSG_QRSH_STARTER_CANNOTOPENFILE_SS, fileName, ocs_strerror(errno));
       return EXIT_FAILURE;
    }
 
    snprintf(exitCode_str, 20, "%d", exitCode);
    if ((size_t)write(file, exitCode_str, strlen(exitCode_str)) != strlen(exitCode_str)) {
-      dstring ds = DSTRING_INIT;
-      qrsh_error(MSG_FILE_CANNOT_WRITE_SS, fileName, sge_strerror(errno, &ds));
-      sge_dstring_free(&ds);
+      qrsh_error(MSG_FILE_CANNOT_WRITE_SS, fileName, ocs_strerror(errno));
    }
    SGE_CLOSE(file);
 

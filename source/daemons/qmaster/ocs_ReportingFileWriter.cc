@@ -29,6 +29,7 @@
 #include <unistd.h>
 
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_strerror.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
@@ -812,8 +813,7 @@ namespace ocs {
 
          FILE *fp = fopen(filename.c_str(), "a");
          if (fp == nullptr) {
-            DSTRING_STATIC(error_dstring, MAX_STRING_SIZE);
-            ERROR(MSG_ERROROPENINGFILEFORWRITING_SS, filename.c_str(), sge_strerror(errno, &error_dstring));
+            ERROR(MSG_ERROROPENINGFILEFORWRITING_SS, filename.c_str(), ocs_strerror(errno));
             ret = false;
          }
 
@@ -822,8 +822,7 @@ namespace ocs {
             DSTRING_STATIC(version_dstring, MAX_STRING_SIZE);
             const char *version_string = feature_get_product_name(FS_VERSION, &version_dstring);
             if (sge_spoolmsg_write(fp, COMMENT_CHAR, version_string) != 0) {
-               DSTRING_STATIC(error_dstring, MAX_STRING_SIZE);
-               ERROR(MSG_ERRORWRITINGFILE_SS, filename.c_str(), sge_strerror(errno, &error_dstring));
+               ERROR(MSG_ERRORWRITINGFILE_SS, filename.c_str(), ocs_strerror(errno));
                ret = false;
             }
          }
@@ -831,16 +830,14 @@ namespace ocs {
          /* write data */
          if (ret) {
             if (fwrite(buffer.data(), 1, size, fp) != size) {
-               DSTRING_STATIC(error_dstring, MAX_STRING_SIZE);
-               ERROR(MSG_ERRORWRITINGFILE_SS, filename.c_str(), sge_strerror(errno, &error_dstring));
+               ERROR(MSG_ERRORWRITINGFILE_SS, filename.c_str(), ocs_strerror(errno));
                ret = false;
             }
          }
 
          /* push stdio buffers to the kernel before we optionally fsync */
          if (ret && fflush(fp) != 0) {
-            DSTRING_STATIC(error_dstring, MAX_STRING_SIZE);
-            ERROR(MSG_ERRORFLUSHINGFILE_SS, filename.c_str(), sge_strerror(errno, &error_dstring));
+            ERROR(MSG_ERRORFLUSHINGFILE_SS, filename.c_str(), ocs_strerror(errno));
             ret = false;
          }
 
@@ -849,15 +846,13 @@ namespace ocs {
           * and our close. See CS-2411.
           */
          if (ret && do_sync && fsync(fileno(fp)) != 0) {
-            DSTRING_STATIC(error_dstring, MAX_STRING_SIZE);
-            ERROR(MSG_ERRORFSYNCINGFILE_SS, filename.c_str(), sge_strerror(errno, &error_dstring));
+            ERROR(MSG_ERRORFSYNCINGFILE_SS, filename.c_str(), ocs_strerror(errno));
             ret = false;
          }
 
          /* close file even on error, to avoid fd leaks */
          if (fp != nullptr && fclose(fp) != 0) {
-            DSTRING_STATIC(error_dstring, MAX_STRING_SIZE);
-            ERROR(MSG_ERRORCLOSINGFILE_SS, filename.c_str(), sge_strerror(errno, &error_dstring));
+            ERROR(MSG_ERRORCLOSINGFILE_SS, filename.c_str(), ocs_strerror(errno));
             ret = false;
          }
 
