@@ -43,6 +43,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <sys/socket.h>
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
