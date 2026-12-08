@@ -1114,9 +1114,10 @@ void *commlib_to_tty(void *t_conf) {
    thread_func_startup(t_conf);
 
    while (do_exit == 0) {
-      /*
-       * wait blocking for a message from commlib
-       */
+      // Wait for a message. The wait is not unbounded: comm_open_connection() sets the synchronous receive
+      // timeout of the handle to 1 s, so the call returns at least once per second and the checks below -
+      // g_escape_disconnect after ~. or a keepalive timeout of tty_to_commlib, a terminating signal - are reached
+      // also while the peer is silent with the connection open (CS-3237).
       recv_mess.cl_message = nullptr;
       recv_mess.data = nullptr;
 
