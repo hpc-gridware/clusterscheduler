@@ -97,6 +97,11 @@ static ocs::tom::ElementPtr<ocs::tom::JB> job_create_from_file(uint32_t job_id, 
 static int job_has_to_spool_one_file(ocs::tom::ConstElement<ocs::tom::JB> job,
                                      ocs::tom::ConstList<ocs::tom::PE> pe_list, sge_spool_flags_t flags);
 
+static int job_is_spooled_as_one_file(ocs::tom::ConstElement<ocs::tom::JB> job, uint32_t job_id,
+                                      uint32_t ja_task_id,
+                                      ocs::tom::ConstList<ocs::tom::PE> pe_list,
+                                      sge_spool_flags_t flags);
+
 static ocs::tom::ElementPtr<ocs::tom::PET> pe_task_create_from_file(uint32_t job_id, uint32_t ja_task_id,
                                                                     const char *pe_task_id, sge_spool_flags_t flags);
 
@@ -356,7 +361,8 @@ int job_write_spool_file(const ocs::tom::Element<ocs::tom::JB> job, const uint32
    }
 
    const auto master_pe_list = ocs::DataStore::master_list<SGE_TYPE_PE>();
-   if (job_has_to_spool_one_file(job, master_pe_list, flags)) {
+   const uint32_t job_id = job.get<JB_job_number>();
+   if (job_is_spooled_as_one_file(job, job_id, ja_taskid, master_pe_list, flags)) {
       ret = job_write_as_single_file(job, ja_taskid, flags);
    } else {
       if (!(flags & SPOOL_ONLY_JATASK) && !(flags & SPOOL_ONLY_PETASK)) {
@@ -408,6 +414,43 @@ static int job_has_to_spool_one_file(const ocs::tom::ConstElement<ocs::tom::JB> 
    DRETURN(1);
 }
 
+/** @brief Checks whether a job is spooled as one file or as a directory
+ *
+ * A job keeps the layout it was spooled with: when its spool file or directory exists, the layout
+ * on disk is used. Otherwise job_has_to_spool_one_file() decides from the job and its parallel
+ * environment. Whether a job might be tightly integrated changes with qalter -pe or with
+ * control_slaves of its parallel environment, and a write or remove in the other layout fails.
+ *
+ * @param job        the job, may be empty if the job no longer exists
+ * @param job_id     the job id
+ * @param ja_task_id the array task id, used for the spool path only
+ * @param pe_list    the parallel environment list
+ * @param flags      the spooling flags
+ * @return 1 if the job is spooled as one file, 0 if as a directory
+ */
+static int job_is_spooled_as_one_file(const ocs::tom::ConstElement<ocs::tom::JB> job,
+                                      const uint32_t job_id, const uint32_t ja_task_id,
+                                      const ocs::tom::ConstList<ocs::tom::PE> pe_list,
+                                      const sge_spool_flags_t flags) {
+   DENTER(TOP_LAYER);
+
+   if ((flags & SPOOL_WITHIN_EXECD) != 0) {
+      DRETURN(1);
+   }
+
+   char spool_path[SGE_PATH_MAX];
+   sge_get_file_path(spool_path, sizeof(spool_path), JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id,
+                     ja_task_id, nullptr);
+   if (sge_is_directory(spool_path) != 0) {
+      DRETURN(0);
+   }
+   if (sge_is_file(spool_path) != 0) {
+      DRETURN(1);
+   }
+
+   DRETURN(job_has_to_spool_one_file(job, pe_list, flags));
+}
+
 /**
  * @brief Write a job with all its array tasks into one file
  *
@@ -440,6 +483,10 @@ static int job_write_as_single_file(const ocs::tom::ConstElement<ocs::tom::JB> j
    ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::JB>(job, tmp_spool_file, nullptr, "job");
    if (!ret && (rename(tmp_spool_file, spool_file) == -1)) {
       ret = 1;
+   }
+   if (ret != 0) {
+      // do not leave the temporary file behind
+      unlink(tmp_spool_file);
    }
    DRETURN(ret);
 }
@@ -523,6 +570,10 @@ int job_write_common_part(const ocs::tom::Element<ocs::tom::JB> job, const uint3
    if (!ret && (rename(tmp_spoolpath_common, spoolpath_common) == -1)) {
       DTRACE;
       ret = 1;
+   }
+   if (ret != 0) {
+      // do not leave the temporary file behind
+      unlink(tmp_spoolpath_common);
    }
 
    DRETURN(ret);
@@ -697,7 +748,7 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
    sge_dstring_init(&error_msg, error_msg_buffer, sizeof(error_msg_buffer));
 
    const auto master_pe_list = ocs::DataStore::master_list<SGE_TYPE_PE>();
-   one_file = job_has_to_spool_one_file(job, master_pe_list, flags);
+   one_file = job_is_spooled_as_one_file(job, jobid, ja_taskid, master_pe_list, flags);
    if (ja_taskid != 0 && pe_task_id != nullptr && !one_file) {
        char pe_task_spool_file[SGE_PATH_MAX];
 
