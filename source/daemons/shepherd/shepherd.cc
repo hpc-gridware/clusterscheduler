@@ -234,102 +234,74 @@ static int do_epilog(int timeout, int ckpt_type, bool is_interactive_job);
 static int do_pe_start(int timeout, int ckpt_type, pid_t *pe_pid, bool is_interactive_job);
 static int do_pe_stop(int timeout, int ckpt_type, pid_t *pe_pid, bool is_interactive_job);
 
-/****** shepherd/handle_io_file() ********************************************
-*  NAME
-*     handle_io_file() -- opens the given file as the given user
-*
-*  SYNOPSIS
-*     static int handle_io_file(const char* file, const char* owner, bool rw)
-*
-*  FUNCTION
-*
-*  Opens the given file as the given user. Therefore the euid and the egid
-*  will be change temporarily to those of the given user.
-*
-*  INPUTS
-*     const char* file      - file which should be opened
-*     const char* owner     - username which should become the owner
-*     bool rw               - if true, file will be opened/created with
-*                             write permissions.
-*
-* RESULT
-*     int -  : fd of the created file
-*          -1: file could not be created
-*
-* NOTE
-*
-* The caller has to have SGE_SUPERUSER_UID as user-id.
-*
-*******************************************************************************/
-static int handle_io_file(const char* file, const char* owner, bool rw) {
-   int fd;
-   uid_t jobuser_id;
-   gid_t jobuser_gid;
-   int old_euid = SGE_SUPERUSER_UID;
-   int old_egid;
-
+/**
+ * @brief Open a file with the effective user and group id of the job owner
+ *
+ * Used for the output files of a `qsub -pty` job. The effective ids are switched to those of the job
+ * owner for the open() and switched back afterwards, also when the open fails. The switches go through
+ * ocs_seteuid() and ocs_setegid(), so they apply to the calling thread only where the shepherd switches
+ * ids per thread.
+ *
+ * @param file  path of the file to open
+ * @param owner name of the job owner
+ * @param rw    true to open or create the file for appending, false to open it read-only
+ * @return the file descriptor, or -1 if the file could not be opened or the ids could not be switched
+ *
+ * @note The caller has to have SGE_SUPERUSER_UID as real user id.
+ */
+static int handle_io_file(const char *file, const char *owner, const bool rw) {
    if (file == nullptr) {
       shepherd_trace("Invalid output-file!");
       return -1;
    }
 
-   /* obtain user-id and group-id of job-owner */
+   uid_t jobuser_id;
+   gid_t jobuser_gid;
    if (sge_user2uid(owner, &jobuser_id, &jobuser_gid, 1) != 0) {
       shepherd_trace("Cannot get user-id of %s", owner);
       return -1;
    }
 
-   /* store current effective user-id */
-   old_euid = geteuid();
+   const uid_t old_euid = geteuid();
+   const gid_t old_egid = getegid();
 
-   /* set effective user-id to root, because only root is allowed to change
-    * the euid to any other than current the user-id.
-    */
-   if (seteuid(SGE_SUPERUSER_UID) != 0) {
+   // only root may switch the effective ids to an arbitrary user
+   if (ocs_seteuid(SGE_SUPERUSER_UID) != 0) {
       shepherd_trace("Cannot become root due to %s", ocs_strerror(errno));
       return -1;
    }
 
-   /* store current effective group-id */
-   old_egid = getegid();
-   /* set effective group-id to the group-id of job-owner */
-   if (setegid(jobuser_gid) != 0) {
+   int fd = -1;
+   if (ocs_setegid(jobuser_gid) != 0) {
       shepherd_trace("Cannot change egid due to %s", ocs_strerror(errno));
-      return -1;
-   }
-
-   /* set effective user-id to the user-id of job-owner */
-   if (seteuid(jobuser_id) != 0) {
+   } else if (ocs_seteuid(jobuser_id) != 0) {
       shepherd_trace("Cannot become %s due to %s", owner, ocs_strerror(errno));
-      return -1;
-   }
-
-   if (rw) {
-      /* create the given file with the credentials of the job-owner */
+   } else if (rw) {
+      // create the file with the credentials of the job owner
       fd = SGE_OPEN3(file, O_WRONLY | O_CREAT | O_APPEND, 0644);
       if (fd == -1) {
          shepherd_trace("Cannot open %s due to %s", file, ocs_strerror(errno));
-         return -1;
       }
    } else {
-      /* open file as job-owner */
       fd = SGE_OPEN2(file, O_RDONLY);
       if (fd == -1) {
          shepherd_trace("Cannot open %s.", file);
-         return -1;
       }
    }
 
-   /* reset egid and euid to the stored values */
-   if (seteuid(old_euid) != 0) {
-      shepherd_trace("Cannot reset euid due to %s", ocs_strerror(errno));
-      SGE_CLOSE(fd);
-      return -1;
-   }
-   if (setegid(old_egid) != 0) {
+   // back to root first, which may set any effective group id, then to the ids we came with
+   bool restored = ocs_seteuid(SGE_SUPERUSER_UID) == 0;
+   if (restored && ocs_setegid(old_egid) != 0) {
       shepherd_trace("Cannot reset egid due to %s", ocs_strerror(errno));
+      restored = false;
+   }
+   if (restored && ocs_seteuid(old_euid) != 0) {
+      shepherd_trace("Cannot reset euid due to %s", ocs_strerror(errno));
+      restored = false;
+   }
+   if (!restored && fd != -1) {
       SGE_CLOSE(fd);
-      return -1;
+      fd = -1;
    }
 
    return fd;
@@ -774,7 +746,14 @@ int main(int argc, char **argv) {
          return 0;
       }
    }
+   // The shepherd runs threads (interactive jobs, commlib) while it switches between root and the admin
+   // user, e.g. to signal the job or to talk to systemd. Each switch must only change the ids of the thread
+   // that makes it (CS-3410).
+   const bool thread_scope_ids = ocs_uidgid_set_thread_scope(true);
    shepherd_trace_init();
+   if (!thread_scope_ids) {
+      shepherd_trace("effective user id switches apply to all threads on this platform");
+   }
 
    shepherd_trace("shepherd called with uid = " uid_t_fmt ", euid = " uid_t_fmt,
                   getuid(), geteuid());

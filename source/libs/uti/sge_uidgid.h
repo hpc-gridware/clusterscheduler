@@ -80,6 +80,15 @@ int
 sge_switch2start_user();
 
 bool
+ocs_uidgid_set_thread_scope(bool enable);
+
+int
+ocs_seteuid(uid_t uid);
+
+int
+ocs_setegid(gid_t gid);
+
+bool
 sge_has_admin_user();
 
 int

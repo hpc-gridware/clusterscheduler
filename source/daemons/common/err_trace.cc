@@ -570,7 +570,8 @@ static int set_cloexec(int fd) {
  * @brief Write one line to a shepherd file and flush it
  *
  * The line is header_str followed by str; either may be nullptr. As root the write is done
- * with euid root and the effective uid is switched back afterwards. A failed write or flush
+ * with euid root and the effective uid is switched back afterwards, see shepherd_seteuid() for
+ * why this switch does not affect the other threads of the shepherd. A failed write or flush
  * is reported with shepherd_panic().
  *
  * @param header_str text written first, or nullptr
@@ -804,16 +805,20 @@ FCLOSE_ERROR:
 }
 
 /**
- * @brief Wrap seteuid() and log a failure to the shepherd panic file
+ * @brief Switch the effective user id and log a failure to the shepherd panic file
  *
- * The process is not left silently at the wrong privilege level.
+ * The process is not left silently at the wrong privilege level. The switch is made with ocs_seteuid(),
+ * which in the shepherd changes the effective user id of the calling thread only: the trace, error and
+ * exit_status files are written by every thread of the shepherd, and a process-wide switch around a
+ * write would change the identity of another thread that is just signalling the job or talking to
+ * systemd as root (CS-3410).
  *
  * @param uid the effective user id to switch to
  * @param op  name of the operation, written into the panic message
- * @return true if seteuid() succeeded, false otherwise
+ * @return true if the switch succeeded, false otherwise
  */
-static bool shepherd_seteuid(uid_t uid, const char *op) {
-   if (seteuid(uid) != 0) {
+static bool shepherd_seteuid(const uid_t uid, const char *op) {
+   if (ocs_seteuid(uid) != 0) {
       char buffer[256];
 
       snprintf(buffer, sizeof(buffer), "seteuid(" uid_t_fmt ") failed (%s): %s",

@@ -69,6 +69,7 @@
 #include "uti/sge_dstring.h"
 #include "uti/sge_pty.h"
 #include "uti/sge_io.h"
+#include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_signal.h"
 #include "uti/config_file.h"
@@ -233,34 +234,15 @@ static int trace_buf(const char *buffer, int length, const char *format, ...) {
 }
 #endif
 
-/****** append_to_buf() ******************************************************
-*  NAME
-*     append_to_buf() -- copies data from pty (or pipe) to a buffer
-*
-*  SYNOPSIS
-*     int append_to_buf(int fd, char *pbuf, int *buf_bytes)
-*
-*  FUNCTION
-*     Reads data from the pty or pipe and appends it to the given buffer.
-*
-*  INPUTS
-*     int  fd          - file descriptor to read from
-*     char *pbuf       - working buffer, must be of size BUFSIZE
-*     int  *buf_bytes  - number of bytes already in the buffer
-*
-*  OUTPUTS
-*     int *buf_bytes   - number of bytes in the buffer
-*
-*  RESULT
-*     int - >0: OK, number of bytes read from the fd
-*           =0: EINTR or EAGAIN occurred, just call select() and read again
-*           -1: error occcured, connection was closed
-*
-*  NOTES
-*     MT-NOTE:
-*
-*  SEE ALSO
-*******************************************************************************/
+/**
+ * @brief Read data from the pty or pipe and append it to a buffer
+ *
+ * @param fd        file descriptor to read from; nothing is read if it is negative
+ * @param pbuf      working buffer of size BUFSIZE
+ * @param buf_bytes number of bytes already in the buffer, increased by the number of bytes read
+ * @return >0 number of bytes read, 0 if nothing was read (EINTR or EAGAIN, or fd negative) and the
+ *         caller should poll and read again, -1 on error or when the connection was closed
+ */
 static int append_to_buf(int fd, char *pbuf, int *buf_bytes) {
    int nread = 0;
 
@@ -667,12 +649,13 @@ static bool setup_x11_forwarding(const char *cookie_hex) {
  * carrying the job owner's effective uid into that would be the wrong state to
  * do it in. A failure must not abort the cleanup, which is the whole point of
  * CS-2498, so it is traced and nothing more -- the same reaction the switch
- * down already has.
+ * down already has. Like the switch down, it changes the calling thread only
+ * (ocs_seteuid(), CS-3410).
  *
  * @param prev_euid the effective uid to return to
  */
-static void restore_euid_after_xauth(uid_t prev_euid) {
-   if (seteuid(prev_euid) != 0) {
+static void restore_euid_after_xauth(const uid_t prev_euid) {
+   if (ocs_seteuid(prev_euid) != 0) {
       shepherd_trace("cleanup_x11_xauth_entry: cannot switch back to uid %d: %s",
                      (int)prev_euid, ocs_strerror(errno));
    }
@@ -728,7 +711,8 @@ static void cleanup_x11_xauth_entry() {
    uid_t prev_euid = geteuid();
    bool euid_switched = false;
    if (owner_uid != (uid_t)-1 && prev_euid != owner_uid) {
-      if (seteuid(owner_uid) == 0) {
+      // ocs_seteuid(): only this thread acts as the owner, the main thread may be signalling the job as root
+      if (ocs_seteuid(owner_uid) == 0) {
          euid_switched = true;
       } else {
          shepherd_trace("cleanup_x11_xauth_entry: cannot switch to uid %d: %s -- trying as uid %d",

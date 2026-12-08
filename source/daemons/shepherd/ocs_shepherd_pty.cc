@@ -304,7 +304,7 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
    uid_t old_euid = geteuid();
    bool changed_uid = false;
    if (old_euid != SGE_SUPERUSER_UID) {
-      if (seteuid(SGE_SUPERUSER_UID) < 0) {
+      if (ocs_seteuid(SGE_SUPERUSER_UID) < 0) {
          sge_dstring_sprintf(err_msg, "seteuid(root) error: %d, %s", errno, ocs_strerror(errno));
          return -1;
       }
@@ -313,17 +313,23 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
 #if defined(FREEBSD) || defined(NETBSD)
    if (openpty(&fdm, &fds, pts_name, nullptr, nullptr) < 0) {
       sge_dstring_sprintf(err_msg, "can't open master and slave pty: %d, %s", errno, ocs_strerror(errno));
+      if (changed_uid) {
+         ocs_seteuid(old_euid);
+      }
       return -1;
    }
 #else
    if ((fdm = ptym_open(pts_name, old_euid)) < 0) {
       sge_dstring_sprintf(err_msg, "can't open master pty \"%s\": %d, %s", pts_name, errno, ocs_strerror(errno));
+      if (changed_uid) {
+         ocs_seteuid(old_euid);
+      }
       return -1;
    }
    shepherd_trace("created pty with slave device %s", pts_name);
 #endif
    if (changed_uid) {
-      if (seteuid(old_euid) < 0) {
+      if (ocs_seteuid(old_euid) < 0) {
          sge_dstring_sprintf(err_msg, "seteuid(%d) error: %d, %s", (int) old_euid, errno, ocs_strerror(errno));
          close(fdm);
          return -1;

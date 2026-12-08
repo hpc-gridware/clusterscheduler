@@ -45,6 +45,7 @@
 
 #include "uti/sge_uidgid.h"
 
+#include <atomic>
 #include <cassert>
 #include <cstdio>
 #include <cerrno>
@@ -52,6 +53,11 @@
 #include <pwd.h>
 #include <grp.h>
 #include <pthread.h>
+#include <unistd.h>
+
+#if defined(LINUX)
+#  include <sys/syscall.h>
+#endif
 
 #ifndef __has_feature
 #  define __has_feature(x) 0
@@ -101,6 +107,10 @@ static admin_user_t admin_user = {PTHREAD_MUTEX_INITIALIZER, nullptr, (uid_t) -1
 static void set_admin_user(const char *user_name, uid_t, gid_t);
 
 static int get_admin_user(uid_t *, gid_t *);
+
+/// Whether ocs_seteuid() and ocs_setegid() change the ids of the calling thread only, see
+/// ocs_uidgid_set_thread_scope()
+static std::atomic_bool thread_scope_ids{false};
 
 #ifdef OCS_SANITIZER_RESTORE_START_USER
 /**
@@ -210,6 +220,95 @@ sge_set_admin_username(const char *user, char *err_str, size_t err_str_size) {
 } /* sge_set_admin_username() */
 
 /**
+ * @brief Make the effective id switches of this process apply to the calling thread only
+ *
+ * On Linux the kernel keeps the credentials per thread, but seteuid() and setegid() of the C library
+ * change them in every thread of the process. A switch made by one thread then changes the identity
+ * under which all other threads act, e.g. a write of a trace file that switches to root and back
+ * resets the euid of a thread that has just switched to root to signal a job or to talk to systemd.
+ * With the thread scope enabled, ocs_seteuid(), ocs_setegid(), sge_switch2admin_user() and
+ * sge_switch2start_user() change the ids of the calling thread only.
+ *
+ * Every id switch of the process has to go through those functions once the thread scope is enabled.
+ * A seteuid() or setegid() of the C library still applies to all threads and overrides the ids each
+ * thread set for itself.
+ *
+ * @param enable true to switch the ids of the calling thread only, false for the process-wide switch
+ * @return true if the requested scope is in effect, false if the platform cannot switch the ids of a
+ *         single thread (only Linux can); the switches then stay process-wide
+ *
+ * @note MT-NOTE: ocs_uidgid_set_thread_scope() is MT safe, but should be called before threads are
+ *       started.
+ */
+bool
+ocs_uidgid_set_thread_scope(const bool enable) {
+#if defined(LINUX)
+   thread_scope_ids = enable;
+   return true;
+#else
+   return !enable;
+#endif
+}
+
+#if defined(LINUX)
+#  if defined(SYS_setresuid32)
+/// the setresuid system call with 32 bit ids on platforms which still have the 16 bit one
+static constexpr long OCS_SYS_SETRESUID = SYS_setresuid32;
+/// the setresgid system call with 32 bit ids on platforms which still have the 16 bit one
+static constexpr long OCS_SYS_SETRESGID = SYS_setresgid32;
+#  else
+/// the setresuid system call
+static constexpr long OCS_SYS_SETRESUID = SYS_setresuid;
+/// the setresgid system call
+static constexpr long OCS_SYS_SETRESGID = SYS_setresgid;
+#  endif
+#endif
+
+/**
+ * @brief Set the effective user id, process-wide or for the calling thread only
+ *
+ * Calls seteuid(), unless ocs_uidgid_set_thread_scope(true) was called. Then, on Linux, the setresuid
+ * system call is made directly instead of through the C library, which changes the effective user id
+ * of the calling thread only. The permission rules are the same as for seteuid().
+ *
+ * @param uid the new effective user id
+ * @return 0 on success, -1 on error with errno set
+ *
+ * @note MT-NOTE: ocs_seteuid() is MT safe
+ */
+int
+ocs_seteuid(const uid_t uid) {
+#if defined(LINUX)
+   if (thread_scope_ids) {
+      constexpr long keep = -1;
+      return static_cast<int>(syscall(OCS_SYS_SETRESUID, keep, static_cast<long>(uid), keep));
+   }
+#endif
+   return seteuid(uid);
+}
+
+/**
+ * @brief Set the effective group id, process-wide or for the calling thread only
+ *
+ * The group id counterpart of ocs_seteuid().
+ *
+ * @param gid the new effective group id
+ * @return 0 on success, -1 on error with errno set
+ *
+ * @note MT-NOTE: ocs_setegid() is MT safe
+ */
+int
+ocs_setegid(const gid_t gid) {
+#if defined(LINUX)
+   if (thread_scope_ids) {
+      constexpr long keep = -1;
+      return static_cast<int>(syscall(OCS_SYS_SETRESGID, keep, static_cast<long>(gid), keep));
+   }
+#endif
+   return setegid(gid);
+}
+
+/**
  * @brief Set euid/egid to admin uid/gid
  *
  * Set euid/egid to admin uid/gid. Silently ignore if our uid
@@ -219,7 +318,8 @@ sge_set_admin_username(const char *user, char *err_str, size_t err_str_size) {
  *
  * @return error state 0 - OK -1 - setegid()/seteuid() fails
  *
- * @note MT-NOTE: sge_switch2admin_user() is MT safe.
+ * @note MT-NOTE: sge_switch2admin_user() is MT safe. The switch applies to the whole process, or to the
+ *       calling thread only after ocs_uidgid_set_thread_scope(true).
  *
  * @see #sge_switch2admin_user, #sge_set_admin_username, #sge_switch2start_user, `sge_run_as_user()`
  */
@@ -251,7 +351,7 @@ sge_switch2admin_user() {
       goto exit;
    } else {
       if (getegid() != gid) {
-         if (setegid(gid) == -1) {
+         if (ocs_setegid(gid) == -1) {
             DTRACE;
             ret = -1;
             goto exit;
@@ -259,7 +359,7 @@ sge_switch2admin_user() {
       }
 
       if (geteuid() != uid) {
-         if (seteuid(uid) == -1) {
+         if (ocs_seteuid(uid) == -1) {
             DTRACE;
             ret = -1;
             goto exit;
@@ -288,7 +388,8 @@ DPRINTF("uid=%ld; gid=%ld; euid=%ld; egid=%ld auid=%ld; agid=%ld\n", (long) getu
  *
  * @return error state 0 - OK -1 - setegid()/seteuid() fails
  *
- * @note MT-NOTE: sge_switch2start_user() is MT safe.
+ * @note MT-NOTE: sge_switch2start_user() is MT safe. The switch applies to the whole process, or to the
+ *       calling thread only after ocs_uidgid_set_thread_scope(true).
  *
  * @see #sge_switch2admin_user, #sge_set_admin_username, #sge_switch2start_user, `sge_run_as_user()`
  */
@@ -324,14 +425,14 @@ sge_switch2start_user() {
       goto exit;
    } else {
       if (start_gid != getegid()) {
-         if (setegid(start_gid) == -1) {
+         if (ocs_setegid(start_gid) == -1) {
             DTRACE;
             ret = -1;
             goto exit;
          }
       }
       if (start_uid != geteuid()) {
-         if (seteuid(start_uid) == -1) {
+         if (ocs_seteuid(start_uid) == -1) {
             DTRACE;
             ret = -1;
             goto exit;
