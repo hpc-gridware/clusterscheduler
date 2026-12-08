@@ -875,13 +875,16 @@ static int sge_start_jobs() {
  * @param jep the job
  * @param jatep the array task
  * @param petep the PE task, or an empty handle for the array task itself
+ *
+ * The reason of a failed start is a std::string since CS-3409; before, sge_exec_job() wrote at most 255
+ * characters of it.
+ *
  * @return 1 if the task was started, 0 if it was not idle or could not be started
  */
 static int exec_job_or_task(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Element<ocs::tom::JAT> jatep,
                             const ocs::tom::Element<ocs::tom::PET> petep) {
    DENTER(TOP_LAYER);
 
-   char err_str[10000];
    int pid;
    uint64_t now;
    uint32_t job_id, ja_task_id;
@@ -961,21 +964,23 @@ static int exec_job_or_task(const ocs::tom::Element<ocs::tom::JB> jep, const ocs
 #endif
    }
 
-   pid = sge_exec_job(jep, jatep, petep, err_str, 256);
+   // the reason of a failure, any length (CS-3409; the buffer of 10000 bytes was passed on as one of 256)
+   std::string err_str;
+   pid = sge_exec_job(jep, jatep, petep, err_str);
 
    if (pid < 0) {
       switch (pid) {
          case -1:
-            execd_job_start_failure(jep, jatep, petep, err_str, GFSTATE_NO_HALT);
+            execd_job_start_failure(jep, jatep, petep, err_str.c_str(), GFSTATE_NO_HALT);
             break;
          case -2:
-            execd_job_start_failure(jep, jatep, petep, err_str, GFSTATE_QUEUE);
+            execd_job_start_failure(jep, jatep, petep, err_str.c_str(), GFSTATE_QUEUE);
             break;
          case -3:
-            execd_job_start_failure(jep, jatep, petep, err_str, GFSTATE_JOB);
+            execd_job_start_failure(jep, jatep, petep, err_str.c_str(), GFSTATE_JOB);
             break;
          default:
-            execd_job_start_failure(jep, jatep, petep, err_str, GFSTATE_HOST);
+            execd_job_start_failure(jep, jatep, petep, err_str.c_str(), GFSTATE_HOST);
             break;
       }
       DRETURN(0);

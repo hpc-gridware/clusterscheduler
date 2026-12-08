@@ -37,6 +37,7 @@
  * @brief Writing a job's configuration to disk and forking its shepherd
  */
 
+#include <string>
 #include "sgeobj/sge_daemonize.h"
 #include "sgeobj/tom/ocs_tom_JAT.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
@@ -45,7 +46,7 @@
 #include "tom/ocs_Element.h"
 
 int sge_exec_job(ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::Element<ocs::tom::JAT> jatep,
-                 ocs::tom::Element<ocs::tom::PET> petep, char *err_str, int err_length);
+                 ocs::tom::Element<ocs::tom::PET> petep, std::string &err_str);
 ocs::tom::ConstElement<ocs::tom::QU>
 responsible_queue(ocs::tom::ConstElement<ocs::tom::JB> jep, ocs::tom::ConstElement<ocs::tom::JAT> jatep,
                   ocs::tom::ConstElement<ocs::tom::PET> petep);

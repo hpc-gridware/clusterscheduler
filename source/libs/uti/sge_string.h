@@ -121,6 +121,8 @@ int sge_is_valid_filename(const char *fname);
 
 std::optional<std::string> sge_dirname(const char *name, int delim);
 
+std::string ocs_sprintf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
 std::optional<std::string> ocs_jobname(const char *name);
 
 std::vector<std::string> stra_from_str(const char *source_str, const char *delim);

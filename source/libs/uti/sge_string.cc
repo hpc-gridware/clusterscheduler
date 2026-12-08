@@ -35,6 +35,7 @@
 /** @file
  * @brief Implementation of the string helpers
  */
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -1017,4 +1018,36 @@ ocs_env_file_decode_value(const char *value) {
       }
    }
    return decoded;
+}
+
+/**
+ * @brief Format a printf() format string into a std::string of any length
+ *
+ * The replacement for snprintf() into a fixed-size error or message buffer (CS-3409): the text is never
+ * cut off.
+ *
+ * @param fmt the printf() format, e.g. a MSG_* catalog string
+ * @param ... the arguments of @p fmt
+ * @return the formatted text, empty if @p fmt is nullptr or the formatting failed
+ *
+ * @note MT-NOTE: ocs_sprintf() is MT safe
+ */
+std::string
+ocs_sprintf(const char *const fmt, ...) {
+   std::string ret;
+   if (fmt == nullptr) {
+      return ret;
+   }
+   va_list ap;
+   va_start(ap, fmt);
+   va_list ap_copy;
+   va_copy(ap_copy, ap);
+   const int length = vsnprintf(nullptr, 0, fmt, ap);
+   va_end(ap);
+   if (length > 0) {
+      ret.resize(static_cast<std::size_t>(length));
+      vsnprintf(ret.data(), ret.size() + 1, fmt, ap_copy);
+   }
+   va_end(ap_copy);
+   return ret;
 }

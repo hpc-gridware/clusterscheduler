@@ -774,6 +774,22 @@ static void test_file2string() {
    }
 }
 
+/**
+ * @brief ocs_sprintf() formats into a std::string of any length (CS-3409)
+ */
+static void test_ocs_sprintf() {
+   printf("\n--- ocs_sprintf ---\n");
+
+   CHECK(101, "plain format", ocs_sprintf("job %d of %s", 42, "user") == "job 42 of user");
+   CHECK(102, "empty result", ocs_sprintf("%s", "").empty());
+
+   // longer than any of the replaced error buffers (10000, 20480 bytes)
+   const std::string long_arg(30000, 'x');
+   const std::string formatted = ocs_sprintf("<%s>", long_arg.c_str());
+   CHECK(104, "a text of 30002 characters is not cut off",
+         formatted.size() == 30002 && formatted.front() == '<' && formatted.back() == '>');
+}
+
 int main(int /*argc*/, char * /*argv*/[]) {
    test_strlcpy();
    test_strlcat();
@@ -800,6 +816,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_parse_args();
    test_stra_from_str();
    test_file2string();
+   test_ocs_sprintf();
 
    printf("\n%s — %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;

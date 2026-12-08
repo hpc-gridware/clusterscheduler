@@ -660,13 +660,13 @@ exec_job_errno_name(int err) {
  * @param jep the job
  * @param jatep the array task
  * @param petep the PE task, or an empty handle
- * @param[out] err_str receives the reason on failure
- * @param err_length size of that buffer
+ * @param[out] err_str receives the reason on failure; a std::string since CS-3409, the reason is never cut off
+ *            (the caller passed a buffer of 256 bytes before)
  * @return the pid of the shepherd (in the parent) on success; on failure -1 (error), -2 (general
  *         error, halt the queue) or -3 (general error, halt the job), with err_str set to the reason
  */
 int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Element<ocs::tom::JAT> jatep,
-                 const ocs::tom::Element<ocs::tom::PET> petep, char *err_str, const int err_length) {
+                 const ocs::tom::Element<ocs::tom::PET> petep, std::string &err_str) {
    DENTER(TOP_LAYER);
 
    int i;
@@ -798,7 +798,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
    // for debugging: fail the start once its slot is counted, like a start which fails here
    if (getenv("FAILURE_BEFORE_EXEC") != nullptr) {
-      snprintf(err_str, err_length, "FAILURE_BEFORE_EXEC");
+      err_str = "FAILURE_BEFORE_EXEC";
       DRETURN(-1);
    }
 
@@ -810,11 +810,11 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    if (pw == nullptr) {
       if (lookup_error != 0) {
          // the name service failed, e.g. NIS or LDAP not reachable: reschedule the job
-         snprintf(err_str, err_length, MSG_UIDGID_GETPWNAMFAILED_SS, jep.get<JB_owner>(),
+         err_str = ocs_sprintf(MSG_UIDGID_GETPWNAMFAILED_SS, jep.get<JB_owner>(),
                   ocs_strerror(lookup_error));
          DRETURN(-1);
       }
-      snprintf(err_str, err_length, MSG_SYSTEM_USERDOESNOTEXIST_S, jep.get<JB_owner>());
+      err_str = ocs_sprintf(MSG_SYSTEM_USERDOESNOTEXIST_S, jep.get<JB_owner>());
       DRETURN(-3); /* error only relevant for this user */
    }
 
@@ -827,14 +827,14 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       bool planted = false;
       if (!(sge_make_tmpdir(master_q, job_id, ja_task_id,
                             pw->pw_uid, pw->pw_gid, tmpdir, SGE_PATH_MAX, planted))) {
-         snprintf(err_str, err_length, SFNMAX, MSG_SYSTEM_CANTMAKETMPDIR);
+         err_str = MSG_SYSTEM_CANTMAKETMPDIR;
          // a path occupied by a user fails only the job (CS-3203), anything else halts the queue as before
          DRETURN(planted ? -3 : -2);
       }
    } else {
       SGE_STRUCT_STAT statbuf;
       if (!(sge_get_tmpdir(master_q, job_id, ja_task_id, tmpdir, SGE_PATH_MAX))) {
-         snprintf(err_str, err_length, SFNMAX, MSG_SYSTEM_CANTGETTMPDIR);
+         err_str = MSG_SYSTEM_CANTGETTMPDIR;
          DRETURN(-2);
       }
 
@@ -845,7 +845,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
          bool planted = false;
          if (!(sge_make_tmpdir(master_q, job_id, ja_task_id,
                                pw->pw_uid, pw->pw_gid, tmpdir, SGE_PATH_MAX, planted))) {
-            snprintf(err_str, err_length, MSG_SYSTEM_CANTOPENTMPDIR_S, tmpdir);
+            err_str = ocs_sprintf(MSG_SYSTEM_CANTOPENTMPDIR_S, tmpdir);
             DRETURN(planted ? -3 : -2);
          }
       }
@@ -890,7 +890,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
                                              PE_HOSTFILE);
       fp = fopen(str_hostfilename, "w");
       if (!fp) {
-         snprintf(err_str, err_length, MSG_FILE_NOOPEN_SS, str_hostfilename, ocs_strerror(errno));
+         err_str = ocs_sprintf(MSG_FILE_NOOPEN_SS, str_hostfilename, ocs_strerror(errno));
          DRETURN(-2);
       }
 
@@ -949,7 +949,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    str_fname = sge_dstring_sprintf(&dstr_fname, "%s/%s/environment", execd_spool_dir, active_dir_buffer);
    fp = fopen(str_fname, "w");
    if (!fp) {
-      snprintf(err_str, err_length, MSG_FILE_NOOPEN_SS, str_fname, ocs_strerror(errno));
+      err_str = ocs_sprintf(MSG_FILE_NOOPEN_SS, str_fname, ocs_strerror(errno));
       DRETURN(-2);
    }
 
@@ -1388,7 +1388,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    fp = fopen(str_fname, "w");
    if (!fp) {
       environmentList.reset();
-      snprintf(err_str, err_length, MSG_FILE_NOOPEN_SS, str_fname, ocs_strerror(errno));
+      err_str = ocs_sprintf(MSG_FILE_NOOPEN_SS, str_fname, ocs_strerror(errno));
       DRETURN(-2);
    }
 
@@ -1404,7 +1404,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 #if defined(LINUX)
    if (!sup_groups_in_proc()) {
       environmentList.reset();
-      snprintf(err_str, err_length, SFNMAX, MSG_EXECD_NOSGID);
+      err_str = MSG_EXECD_NOSGID;
       FCLOSE(fp);
       DRETURN(-2);
    }
@@ -1437,7 +1437,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
                                       0, 0, INF_NOT_ALLOWED);
       }
       if (!rlp) {
-         snprintf(err_str, err_length, SFNMAX, MSG_EXECD_NOPARSEGIDRANGE);
+         err_str = MSG_EXECD_NOPARSEGIDRANGE;
          environmentList.reset();
          FCLOSE(fp);
          DRETURN(-2);
@@ -1449,7 +1449,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       while (addgrpid_already_in_use(last_addgrpid)) {
          last_addgrpid = get_next_addgrpid(*rlp, last_addgrpid);
          if (temp_id == last_addgrpid) {
-            snprintf(err_str, err_length, SFNMAX, MSG_EXECD_NOADDGID);
+            err_str = MSG_EXECD_NOADDGID;
             environmentList.reset();
             FCLOSE(fp);
             DRETURN(-1);
@@ -1930,7 +1930,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
             fprintf(fp, "exec_file=%s\n", xterm->c_str());
             DPRINTF("exec_file=%s\n", xterm->c_str());
          } else {
-            snprintf(err_str, err_length, SFNMAX, MSG_EXECD_NOXTERM);
+            err_str = MSG_EXECD_NOXTERM;
             FCLOSE(fp);
             environmentList.reset();
             DRETURN(-2);
@@ -1999,7 +1999,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
              */
             const char *error_string = ocs::tom::ConstList<ocs::tom::AN>(answer_list).front().get<AN_text>();
             if (error_string != nullptr) {
-               snprintf(err_str, err_length, SFNMAX, error_string);
+               err_str = error_string;
             }
             answer_list.reset();
             environmentList.reset();
@@ -2154,7 +2154,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
                                                             active_dir_buffer, "cert.pem");
          // the certificate is public, sge_shepherd reads it, also when it cannot read as root
          if (sge_string2file(cert, 0, str_certfilename, 0644) != 0) {
-            snprintf(err_str, err_length, MSG_EXECD_UNABLETOCREATECERTFILE_S, str_certfilename);
+            err_str = ocs_sprintf(MSG_EXECD_UNABLETOCREATECERTFILE_S, str_certfilename);
             DRETURN(-2);
          }
       }
@@ -2170,7 +2170,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       JOB_TYPE_CLEAR_IMMEDIATE(jb_now);            /* batch jobs can also be immediate */
       if (jb_now == 0) {                          /* it is a batch job */
          if (SGE_STAT(str_script_file, &buf)) {
-            snprintf(err_str, err_length, MSG_EXECD_UNABLETOFINDSCRIPTFILE_SS,
+            err_str = ocs_sprintf(MSG_EXECD_UNABLETOFINDSCRIPTFILE_SS,
                      str_script_file, ocs_strerror(errno));
             DRETURN(-2);
          }
@@ -2184,7 +2184,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       /* second chance: without architecture */
       snprintf(shepherd_path, sizeof(shepherd_path), "%s/%s", binary_path, shepherd_name);
       if (SGE_STAT(shepherd_path, &buf)) {
-         snprintf(err_str, err_length, MSG_EXECD_NOSHEPHERD_SSS, arch, shepherd_path, ocs_strerror(errno));
+         err_str = ocs_sprintf(MSG_EXECD_NOSHEPHERD_SSS, arch, shepherd_path, ocs_strerror(errno));
          DRETURN(-2);
       }
    }
@@ -2197,7 +2197,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    if (shepherd_cmd && !shepherd_cmd->empty() &&
        strcasecmp(shepherd_cmd->c_str(), "none")) {
       if (SGE_STAT(shepherd_cmd->c_str(), &buf)) {
-         snprintf(err_str, err_length, MSG_EXECD_NOSHEPHERDWRAP_SS, shepherd_cmd->c_str(), ocs_strerror(errno));
+         err_str = ocs_sprintf(MSG_EXECD_NOSHEPHERDWRAP_SS, shepherd_cmd->c_str(), ocs_strerror(errno));
          DRETURN(-2);
       }
       exec_path = *shepherd_cmd;
@@ -2253,7 +2253,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    /* Change to jobs directory. Father changes back to cwd. We do this to
       ensure chdir() works before forking. */
    if (chdir(active_dir_buffer)) {
-      snprintf(err_str, err_length, MSG_FILE_CHDIR_SS, active_dir_buffer, ocs_strerror(errno));
+      err_str = ocs_sprintf(MSG_FILE_CHDIR_SS, active_dir_buffer, ocs_strerror(errno));
       DRETURN(-2);
    }
 
@@ -2293,7 +2293,10 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       i = -1;
    } else {
 #if defined(SOLARIS)
-      i = sge_smf_contract_fork(err_str, err_length);
+      // sge_smf_contract_fork() still fills a C buffer
+      char smf_err_str[MAX_STRING_SIZE] = "";
+      i = sge_smf_contract_fork(smf_err_str, sizeof(smf_err_str));
+      err_str = smf_err_str;
       if (i == -4) {
           /* Could not load libcontract or libscf */
           sge_exit(1);
@@ -2320,9 +2323,9 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
          ERROR(MSG_FILE_CHDIR_SS, execd_spool_dir, ocs_strerror(errno));
       if (i == -1) {
          if (getenv("SGE_FAILURE_BEFORE_FORK")) {
-            snprintf(err_str, err_length, "FAILURE_BEFORE_FORK");
+            err_str = "FAILURE_BEFORE_FORK";
          } else {
-            snprintf(err_str, err_length, MSG_EXECD_NOFORK_S, ocs_strerror(errno));
+            err_str = ocs_sprintf(MSG_EXECD_NOFORK_S, ocs_strerror(errno));
          }
       }
 

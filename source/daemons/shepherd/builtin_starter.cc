@@ -968,6 +968,10 @@ ocs_shepherd_read_env_line(FILE *fp, std::string &line) {
  *
  * @param scrub_loader_vars skip the variables of dangerous_env_vars[], for a child which
  *                          does not run as the job owner
+ *
+ * An error closing the file is traced since CS-3409; before, its message was written into a buffer of
+ * 10000 bytes that was never read.
+ *
  * @return 0 on success, 1 on error
  *
  * @note MT-NOTE: sge_set_environment() is not MT safe
@@ -976,7 +980,6 @@ int sge_set_environment(bool scrub_loader_vars) {
    const char *const filename = "environment";
    FILE *fp;
    std::string buf;
-   char err_str[10000];
    int line=0;
 
    setup_environment();
@@ -1013,7 +1016,8 @@ int sge_set_environment(bool scrub_loader_vars) {
    FCLOSE(fp);
    return 0;
 FCLOSE_ERROR:
-   snprintf(err_str, sizeof(err_str), MSG_FILE_ERRORCLOSEINGXY_SS, filename, ocs_strerror(errno));
+   // the message was written into a buffer of 10000 bytes that nobody read; it is traced since CS-3409
+   shepherd_trace(MSG_FILE_ERRORCLOSEINGXY_SS, filename, ocs_strerror(errno));
    return 1;
 }
 
@@ -1252,16 +1256,17 @@ static char **read_job_args(char **preargs, int extra_args) {
  * @param is_rlogin whether the job came from `qrlogin`
  * @param str_title the window title for an interactive job
  * @param use_starter_method whether @p shell_path holds the starter method
+ *
+ * The trace line of the execvp() call and the error messages are std::strings since CS-3409: every argument
+ * is traced, before the line was cut with " ..." at 2048 bytes.
  */
 void start_command(const char *childname, char *shell_path, char *script_file, char *argv0,
                    const char *shell_start_mode, int is_interactive, int is_qlogin, int is_rsh, int is_rlogin,
                    const char *str_title, int use_starter_method) {
    char **args;
    char **pstr;
-   char *pc;
    char *pre_args[10];
    char **pre_args_ptr;
-   char err_str[2048];
 
    bool is_the_job = strcmp(childname, "job") == 0;
 
@@ -1400,10 +1405,10 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
       }
       pre_args_ptr[1] = get_conf_val(conf_name);
 
-      if (check_configured_method(pre_args_ptr[1], conf_name, err_str, sizeof(err_str)) != 0
+      if (std::string err_str; check_configured_method(pre_args_ptr[1], conf_name, err_str) != 0
           && !g_new_interactive_job_support) {
          shepherd_state = SSTATE_CHECK_DAEMON_CONFIG;
-         shepherd_error(1, err_str);
+         shepherd_error(1, SFNMAX, err_str.c_str());
       }
 
       pre_args_ptr[2] = (char *)"-d";
@@ -1484,28 +1489,13 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
          filename = script_file;
       }
 
-      /* build trace string */
-      pc = err_str;
-      snprintf(pc, sizeof(err_str), "execvp(%s,", filename);
-      pc += strlen(pc);
+      /* build trace string: every argument, it is no longer cut off with " ..." at 2048 bytes (CS-3409) */
+      std::string err_str = std::string{"execvp("} + filename + ",";
       for (pstr = args; pstr && *pstr; pstr++) {
-
-         /* calculate rest length in string - 15 is just lazyness for blanks,
-          * "..." string, etc.
-          */
-         if (strlen(*pstr) < ((sizeof(err_str)  - (pc - err_str) - 15))) {
-            snprintf(pc, sizeof(err_str) - (pc - err_str)," \"%s\"", *pstr);
-            pc += strlen(pc);
-         }
-         else {
-            snprintf(pc, sizeof(err_str) - (pc - err_str), " ...");
-            pc += strlen(pc);
-            break;
-         }
+         err_str.append(" \"").append(*pstr).append("\"");
       }
-
-      snprintf(pc, sizeof(err_str) - (pc - err_str), ")");
-      shepherd_trace(err_str);
+      err_str += ")";
+      shepherd_trace(SFNMAX, err_str.c_str());
 
       /* Bugfix: Issuezilla 1300
        * Because this fix could break pre-existing installations, it was made
@@ -1528,8 +1518,7 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
 
          // execvp() failed
          {
-            char failed_str[2048+128];
-            snprintf(failed_str, sizeof(failed_str), "%s failed: %s", err_str, ocs_strerror(errno));
+            const std::string failed_str = ocs_sprintf("%s failed: %s", err_str.c_str(), ocs_strerror(errno));
 
             if (strcmp(childname, "prolog") == 0) {
                shepherd_state = SSTATE_PROLOG_FAILED;
@@ -1545,7 +1534,7 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
             }
 
             /* EXIT HERE IN CASE IF FAILURE */
-            shepherd_error(1, failed_str);
+            shepherd_error(1, SFNMAX, failed_str.c_str());
          }
       }
    }
@@ -1558,12 +1547,12 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
  *
  * @param method the configured command line
  * @param name what it is, for the message: `prolog`, `epilog`, …
- * @param[out] err_str receives the reason when the check fails
- * @param err_str_size size of that buffer
+ * @param[out] err_str receives the reason when the check fails; a std::string since CS-3409, so a long
+ *            command is no longer cut off at 2048 bytes
  * @return 0 when the method is usable, non-zero otherwise
  */
 int
-check_configured_method(const char *method, const char *name, char *err_str, size_t err_str_size) {
+check_configured_method(const char *const method, const char *const name, std::string &err_str) {
    SGE_STRUCT_STAT     statbuf;
    unsigned int        file_perm = S_IXOTH;
    int                 ret = 0;
@@ -1580,11 +1569,11 @@ check_configured_method(const char *method, const char *name, char *err_str, siz
    const char *const command = command_buffer.c_str();
 
    if (strncmp(command, "/", 1) != 0) {
-      snprintf(err_str, err_str_size, "%s \"%s\" is not an absolute path", name, command);
+      err_str = ocs_sprintf("%s \"%s\" is not an absolute path", name, command);
       ret = -1;
    } else {
       if (SGE_STAT(command, &statbuf) != 0) {
-         snprintf(err_str, err_str_size, "%s \"%s\" can't be read: %s (%d)", name, command, ocs_strerror(errno), errno);
+         err_str = ocs_sprintf("%s \"%s\" can't be read: %s (%d)", name, command, ocs_strerror(errno), errno);
          ret = -1;
       } else {
          if (getuid() == statbuf.st_uid) {
@@ -1594,7 +1583,7 @@ check_configured_method(const char *method, const char *name, char *err_str, siz
             file_perm = file_perm | S_IXGRP;
          }
          if ((statbuf.st_mode & file_perm) == 0) {
-            snprintf(err_str, err_str_size, "%s \"%s\" is not executable", name, command);
+            err_str = ocs_sprintf("%s \"%s\" is not executable", name, command);
             ret = -1;
          }
       }
@@ -1614,6 +1603,10 @@ check_configured_method(const char *method, const char *name, char *err_str, siz
  * path freely (CS-3281).
  *
  * @param type which file: standard output, standard error or standard input
+ *
+ * The error text for a path that cannot be stat()ed is a std::string since CS-3409; it was a buffer of
+ * SGE_PATH_MAX + 128 bytes, so a long path cut off the user and group ids after it.
+ *
  * @return the path; empty when @p type is not one of the known files
  */
 std::string
@@ -1623,7 +1616,6 @@ build_path(int type) {
    const char *job_id, *job_name, *ja_task_id;
    const char *name;
    const char *postfix;
-   char err_str[SGE_PATH_MAX+128];
 
    switch (type) {
    case SGE_PAR_STDOUT:
@@ -1656,21 +1648,18 @@ build_path(int type) {
    if (SGE_STAT(base, &statbuf)) {
       /* An error occurred */
       if (errno != ENOENT) {
-         char *t;
-         snprintf(err_str, sizeof(err_str), "can't stat() \"%s\" as %s: %s", base, name, ocs_strerror(errno));
-         snprintf(err_str + strlen(err_str), sizeof(err_str) - strlen(err_str), " KRB5CCNAME=%s uid=" uid_t_fmt " gid=" uid_t_fmt " ",
-                 (t=getenv("KRB5CCNAME"))?t:"none", getuid(), getgid());
-         {
-            gid_t groups[10];
-            int i, ngid;
-            ngid = getgroups(10, groups);
-            for(i=0; i<ngid; i++) {
-               size_t fill_size = strlen(err_str);
-               snprintf(err_str + fill_size, sizeof(err_str) - fill_size, uid_t_fmt " ", groups[i]);
-            }
+         // a std::string since CS-3409, a long path no longer cuts off the ids
+         const char *const krb5ccname = getenv("KRB5CCNAME");
+         std::string err_str = ocs_sprintf("can't stat() \"%s\" as %s: %s", base, name, ocs_strerror(errno));
+         err_str += ocs_sprintf(" KRB5CCNAME=%s uid=" uid_t_fmt " gid=" uid_t_fmt " ",
+                                krb5ccname != nullptr ? krb5ccname : "none", getuid(), getgid());
+         gid_t groups[10];
+         const int ngid = getgroups(10, groups);
+         for (int i = 0; i < ngid; i++) {
+            err_str += ocs_sprintf(uid_t_fmt " ", groups[i]);
          }
          shepherd_state = SSTATE_OPEN_OUTPUT; /* job's failure */
-         shepherd_error(1, err_str);
+         shepherd_error(1, SFNMAX, err_str.c_str());
       }
       return base; /* does not exist - must be path of file to be created */
    }
