@@ -127,6 +127,8 @@ static bool             g_x11_closing[X11_MAX_CONNS];  ///< per-conn_id: the she
                                                        ///< down and waits for tty_to_commlib to close it
 static std::vector<int> g_x11_retired_fds;             ///< shut down fds whose conn_id was opened again, closed by
                                                        ///< tty_to_commlib before its next select()
+static uint16_t         g_x11_gen[X11_MAX_CONNS];      ///< per-conn_id generation the shepherd gave the channel with
+                                                       ///< X11_OPEN_MSG, see #X11_CHANNEL_HEADER_SIZE (CS-3406)
 static pthread_mutex_t  g_x11_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 /**
@@ -860,18 +862,20 @@ void *tty_to_commlib(void *t_conf) {
 
          // relay data from X11 connections (real X server) back to shepherd
          if (g_forward_x11) {
-            static char x11_buf[2 + BUFSIZE];
+            static char x11_buf[X11_CHANNEL_HEADER_SIZE + BUFSIZE];
             for (int xi = 0; xi < X11_MAX_CONNS && !do_exit; xi++) {
                if (local_x11_fds[xi] >= 0 && FD_ISSET(local_x11_fds[xi], &read_fds)) {
-                  int nread = read(local_x11_fds[xi], x11_buf + 2, BUFSIZE - 1);
+                  int nread = read(local_x11_fds[xi], x11_buf + X11_CHANNEL_HEADER_SIZE, BUFSIZE - 1);
                   if (nread <= 0) {
                      // CS-3404: this thread alone closes the fd, it has it in its select(); commlib_to_tty only
                      // shuts it down when the shepherd closed its side, and then the shepherd needs no X11_CLOSE_MSG
                      bool closed_by_shepherd = true;
+                     uint16_t generation = 0;
                      {
                         ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
                         if (g_x11_fds[xi] == local_x11_fds[xi]) {
                            closed_by_shepherd = g_x11_closing[xi];
+                           generation = g_x11_gen[xi];
                            close(g_x11_fds[xi]);
                            g_x11_fds[xi] = -1;
                            g_x11_closing[xi] = false;
@@ -880,28 +884,30 @@ void *tty_to_commlib(void *t_conf) {
                      if (!closed_by_shepherd) {
                         // X server closed this connection
                         DPRINTF("tty_to_commlib: X11 conn %d closed by X server\n", xi);
-                        x11_buf[0] = static_cast<char>((xi >> 8) & 0xFF);
-                        x11_buf[1] = static_cast<char>(xi & 0xFF);
+                        ocs_ijs_x11_put_channel(x11_buf, xi, generation);
                         comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
-                                           (unsigned char *)x11_buf, 2, X11_CLOSE_MSG, &err_msg);
+                                           (unsigned char *)x11_buf, X11_CHANNEL_HEADER_SIZE, X11_CLOSE_MSG,
+                                           &err_msg);
                      }
                   } else {
                      // CS-3404: data still buffered after the shepherd closed its side is dropped, the shepherd
                      // no longer knows the conn_id and may give it to a new connection; so is data of a retired fd
                      bool closing;
+                     uint16_t generation;
                      {
                         ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
                         closing = g_x11_closing[xi] || g_x11_fds[xi] != local_x11_fds[xi];
+                        generation = g_x11_gen[xi];
                      }
                      if (closing) {
                         continue;
                      }
                      // relay X11 data to shepherd
-                     x11_buf[0] = static_cast<char>((xi >> 8) & 0xFF);
-                     x11_buf[1] = static_cast<char>(xi & 0xFF);
+                     ocs_ijs_x11_put_channel(x11_buf, xi, generation);
                      DPRINTF("tty_to_commlib: relaying %d bytes from X11 conn %d\n", nread, xi);
                      comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
-                                        (unsigned char *)x11_buf, static_cast<unsigned long>(nread + 2),
+                                        (unsigned char *)x11_buf,
+                                        static_cast<unsigned long>(nread) + X11_CHANNEL_HEADER_SIZE,
                                         X11_DATA_MSG, &err_msg);
                   }
                }
@@ -1105,13 +1111,14 @@ void *commlib_to_tty(void *t_conf) {
             case X11_OPEN_MSG: {
                // Shepherd accepted a new X11 connection from the job; open a matching
                // connection to the real X server and record it under the given conn_id.
-               if (recv_mess.cl_message->message_length < 3) {
+               int conn_id;
+               uint16_t generation;
+               size_t payload_len;
+               if (!ocs_ijs_x11_get_channel(&recv_mess, &conn_id, &generation, &payload_len)) {
                   DPRINTF("commlib_to_tty: X11_OPEN_MSG too short\n");
                   break;
                }
-               int conn_id = (static_cast<unsigned char>(recv_mess.data[0]) << 8)
-                           | static_cast<unsigned char>(recv_mess.data[1]);
-               if (conn_id < 0 || conn_id >= X11_MAX_CONNS) {
+               if (conn_id >= X11_MAX_CONNS) {
                   DPRINTF("commlib_to_tty: X11_OPEN_MSG conn_id %d out of range\n", conn_id);
                   break;
                }
@@ -1120,11 +1127,10 @@ void *commlib_to_tty(void *t_conf) {
                if (x11_fd < 0) {
                   // Cannot reach real X server — tell shepherd to close xterm's connection.
                   DPRINTF("commlib_to_tty: X11_OPEN_MSG: cannot connect to X server, sending CLOSE\n");
-                  char close_buf[2];
-                  close_buf[0] = static_cast<char>((conn_id >> 8) & 0xFF);
-                  close_buf[1] = static_cast<char>(conn_id & 0xFF);
+                  char close_buf[X11_CHANNEL_HEADER_SIZE];
+                  ocs_ijs_x11_put_channel(close_buf, conn_id, generation);
                   comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
-                                     (unsigned char *)close_buf, 2, X11_CLOSE_MSG, &err_msg);
+                                     (unsigned char *)close_buf, X11_CHANNEL_HEADER_SIZE, X11_CLOSE_MSG, &err_msg);
                   break;
                }
                {
@@ -1136,6 +1142,7 @@ void *commlib_to_tty(void *t_conf) {
                   }
                   g_x11_fds[conn_id] = x11_fd;
                   g_x11_closing[conn_id] = false;
+                  g_x11_gen[conn_id] = generation;
                }
                // Wake up tty_to_commlib so it picks up the new fd in its select loop.
                wakeup_tty_to_commlib_thread("commlib_to_tty X11_OPEN");
@@ -1143,13 +1150,14 @@ void *commlib_to_tty(void *t_conf) {
             }
             case X11_DATA_MSG: {
                // Data from shepherd's X11 relay (job → real X server direction).
-               if (recv_mess.cl_message->message_length < 3) {
+               int conn_id;
+               uint16_t generation;
+               size_t payload_len;
+               if (!ocs_ijs_x11_get_channel(&recv_mess, &conn_id, &generation, &payload_len)) {
                   DPRINTF("commlib_to_tty: X11_DATA_MSG too short\n");
                   break;
                }
-               int conn_id = (static_cast<unsigned char>(recv_mess.data[0]) << 8)
-                           | static_cast<unsigned char>(recv_mess.data[1]);
-               if (conn_id < 0 || conn_id >= X11_MAX_CONNS) {
+               if (conn_id >= X11_MAX_CONNS) {
                   DPRINTF("commlib_to_tty: X11_DATA_MSG conn_id %d out of range\n", conn_id);
                   break;
                }
@@ -1158,7 +1166,8 @@ void *commlib_to_tty(void *t_conf) {
                int fd = -1;
                {
                   ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
-                  if (g_x11_fds[conn_id] >= 0 && !g_x11_closing[conn_id]) {
+                  // CS-3406: data of an earlier connection with this id is dropped
+                  if (g_x11_fds[conn_id] >= 0 && !g_x11_closing[conn_id] && g_x11_gen[conn_id] == generation) {
                      fd = dup(g_x11_fds[conn_id]);
                      if (fd < 0) {
                         // the stream would have a hole; end the connection, tty_to_commlib reads its end
@@ -1169,22 +1178,23 @@ void *commlib_to_tty(void *t_conf) {
                   }
                }
                if (fd >= 0) {
-                  int data_len = static_cast<int>(recv_mess.cl_message->message_length) - 3;
+                  const int data_len = static_cast<int>(payload_len);
                   DPRINTF("commlib_to_tty: X11_DATA_MSG conn_id %d, %d bytes\n", conn_id, data_len);
-                  sge_writenbytes(fd, recv_mess.data + 2, data_len);
+                  sge_writenbytes(fd, recv_mess.data + X11_CHANNEL_HEADER_SIZE, data_len);
                   close(fd);
                }
                break;
             }
             case X11_CLOSE_MSG: {
                // Shepherd closed an X11 connection (job side closed).
-               if (recv_mess.cl_message->message_length < 3) {
+               int conn_id;
+               uint16_t generation;
+               size_t payload_len;
+               if (!ocs_ijs_x11_get_channel(&recv_mess, &conn_id, &generation, &payload_len)) {
                   DPRINTF("commlib_to_tty: X11_CLOSE_MSG too short\n");
                   break;
                }
-               int conn_id = (static_cast<unsigned char>(recv_mess.data[0]) << 8)
-                           | static_cast<unsigned char>(recv_mess.data[1]);
-               if (conn_id < 0 || conn_id >= X11_MAX_CONNS) {
+               if (conn_id >= X11_MAX_CONNS) {
                   DPRINTF("commlib_to_tty: X11_CLOSE_MSG conn_id %d out of range\n", conn_id);
                   break;
                }
@@ -1192,8 +1202,9 @@ void *commlib_to_tty(void *t_conf) {
                {
                   // CS-3404: tty_to_commlib has the fd in its select(); shut it down, select() reports it readable
                   // and tty_to_commlib reads the end of file and closes it
+                  // CS-3406: a close of an earlier connection with this id is ignored
                   ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
-                  if (g_x11_fds[conn_id] >= 0 && !g_x11_closing[conn_id]) {
+                  if (g_x11_fds[conn_id] >= 0 && !g_x11_closing[conn_id] && g_x11_gen[conn_id] == generation) {
                      shutdown(g_x11_fds[conn_id], SHUT_RDWR);
                      g_x11_closing[conn_id] = true;
                   }
@@ -1377,6 +1388,7 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    for (int i = 0; i < X11_MAX_CONNS; i++) {
       g_x11_fds[i] = -1;
       g_x11_closing[i] = false;
+      g_x11_gen[i] = 0;
    }
    g_x11_retired_fds.clear();
    if (forward_x11) {

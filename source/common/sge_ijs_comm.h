@@ -43,6 +43,8 @@
 #include <pty.h>
 #endif
 
+#include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -69,9 +71,9 @@
 #define UNSUSPEND_CTRL_MSG           9   ///< client→shepherd: resume forwarding
 #define STDIN_CLOSE_MSG              10   ///< client→shepherd: the user's stdin reached end of file
 #define X11_AUTH_MSG                 11  ///< client→shepherd: real MIT-MAGIC-COOKIE-1 hex string
-#define X11_OPEN_MSG                 12  ///< shepherd→client: 2-byte big-endian conn_id (new X11 connection)
-#define X11_DATA_MSG                 13  ///< bidirectional: 2-byte big-endian conn_id followed by X11 data
-#define X11_CLOSE_MSG                14  ///< bidirectional: 2-byte big-endian conn_id (connection closed)
+#define X11_OPEN_MSG                 12  ///< shepherd→client: channel header (new X11 connection)
+#define X11_DATA_MSG                 13  ///< bidirectional: channel header followed by X11 data
+#define X11_CLOSE_MSG                14  ///< bidirectional: channel header (connection closed)
 #define KEEPALIVE_MSG                15  ///< client→shepherd: keepalive probe (are you there?)
 #define KEEPALIVE_ACK_MSG            16  ///< shepherd→client: keepalive acknowledgement (yes, I'm here)
 #define RECONNECT_REQUEST_MSG        17  ///< shepherd→client (reconnect): identity proof carrying the one-time token
@@ -121,6 +123,73 @@ typedef struct recv_message_s {
    cl_com_message_t *cl_message;   ///< the commlib message the two above point into
 } recv_message_t;
 
+
+/**
+ * @brief Size of the channel header in front of the payload of X11_OPEN_MSG, X11_DATA_MSG and X11_CLOSE_MSG
+ *
+ * The header is the connection id and the generation of the channel, each 16 bit big-endian. The shepherd gives
+ * every new X11 connection a new generation and sends it with X11_OPEN_MSG; both sides send it back with every
+ * X11_DATA_MSG and X11_CLOSE_MSG of the channel and drop a message whose generation is not the one of the channel.
+ * So a message of a closed connection cannot reach the next connection that gets the same id, e.g. a late
+ * X11_CLOSE_MSG (CS-3406).
+ */
+constexpr std::size_t X11_CHANNEL_HEADER_SIZE = 4;
+
+/**
+ * @brief Write the channel header of an X11 message
+ *
+ * @param buf        the message buffer, at least #X11_CHANNEL_HEADER_SIZE bytes
+ * @param conn_id    the connection id
+ * @param generation the generation of the channel
+ */
+inline void
+ocs_ijs_x11_put_channel(char *buf, const int conn_id, const std::uint16_t generation) {
+   buf[0] = static_cast<char>((conn_id >> 8) & 0xFF);
+   buf[1] = static_cast<char>(conn_id & 0xFF);
+   buf[2] = static_cast<char>((generation >> 8) & 0xFF);
+   buf[3] = static_cast<char>(generation & 0xFF);
+}
+
+/**
+ * @brief Read the channel header of the data of an X11 message
+ *
+ * @param data             the data of the message, behind the type byte
+ * @param data_len         number of bytes of data
+ * @param[out] conn_id     the connection id
+ * @param[out] generation  the generation of the channel
+ * @param[out] payload_len number of payload bytes after the header
+ * @return false if the data is too short to carry a channel header
+ */
+inline bool
+ocs_ijs_x11_get_channel(const char *data, const std::size_t data_len, int *conn_id, std::uint16_t *generation,
+                        std::size_t *payload_len) {
+   if (data == nullptr || data_len < X11_CHANNEL_HEADER_SIZE) {
+      return false;
+   }
+   const auto *bytes = reinterpret_cast<const unsigned char *>(data);
+   *conn_id = (bytes[0] << 8) | bytes[1];
+   *generation = static_cast<std::uint16_t>((bytes[2] << 8) | bytes[3]);
+   *payload_len = data_len - X11_CHANNEL_HEADER_SIZE;
+   return true;
+}
+
+/**
+ * @brief Read the channel header of a received X11 message
+ *
+ * @param recv_mess        the received message
+ * @param[out] conn_id     the connection id
+ * @param[out] generation  the generation of the channel
+ * @param[out] payload_len number of payload bytes after the header
+ * @return false if the message is too short to carry a channel header
+ */
+inline bool
+ocs_ijs_x11_get_channel(const recv_message_t *recv_mess, int *conn_id, std::uint16_t *generation,
+                        std::size_t *payload_len) {
+   // message_length counts the type byte in front of the data
+   const std::size_t data_len = recv_mess->cl_message->message_length > 0
+                              ? recv_mess->cl_message->message_length - 1 : 0;
+   return ocs_ijs_x11_get_channel(recv_mess->data, data_len, conn_id, generation, payload_len);
+}
 
 int comm_init_lib(dstring *err_msg, cl_log_func_t commlib_log_func = nullptr);
 int comm_cleanup_lib(dstring *err_msg);

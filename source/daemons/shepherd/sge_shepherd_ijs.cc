@@ -136,6 +136,9 @@ static bool             g_x11_client_closing[X11_MAX_CONNS]; ///< per-conn_id: t
                                                              ///< shut down and waits for pty_to_commlib to close it
 static int              g_x11_display_num                = -1;   ///< display number N for :N.0
 static int              g_x11_next_conn_id               = 0;    ///< round-robin conn_id allocator
+static uint16_t         g_x11_client_gen[X11_MAX_CONNS]  = {};   ///< per-conn_id generation of the open channel, see
+                                                                 ///< #X11_CHANNEL_HEADER_SIZE (CS-3406)
+static uint16_t         g_x11_next_gen                   = 0;    ///< generation given to the next channel
 static char             g_x11_socket_path[108]           = "";   ///< path to /tmp/.X11-unix/XN (for cleanup); 108 = sizeof(sockaddr_un.sun_path), not a general path buffer
 static char             g_x11_xauth_path[SGE_PATH_MAX]   = "";   ///< path to ~/.Xauthority (for cleanup)
 static uint8_t          g_x11_cookie[16]                 = {};   ///< this session's cookie -- identifies our own Xau record
@@ -1119,6 +1122,7 @@ static void *pty_to_commlib(void *t_conf) {
             if (new_fd >= 0) {
                // Find an unused conn_id (round-robin search)
                int conn_id = -1;
+               uint16_t generation = 0;
                {
                   ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
                   for (int attempt = 0; attempt < X11_MAX_CONNS; attempt++) {
@@ -1126,20 +1130,22 @@ static void *pty_to_commlib(void *t_conf) {
                      if (g_x11_client_fds[cid] < 0) {
                         g_x11_client_fds[cid] = new_fd;
                         g_x11_client_closing[cid] = false;
+                        g_x11_client_gen[cid] = ++g_x11_next_gen;
                         g_x11_next_conn_id = (cid + 1) % X11_MAX_CONNS;
                         conn_id = cid;
+                        generation = g_x11_client_gen[cid];
                         break;
                      }
                   }
                }
                if (conn_id >= 0) {
                   // Tell client about the new connection so it can connect to the real X server
-                  char open_msg[2];
-                  open_msg[0] = static_cast<char>((conn_id >> 8) & 0xFF);
-                  open_msg[1] = static_cast<char>(conn_id & 0xFF);
+                  char open_msg[X11_CHANNEL_HEADER_SIZE];
+                  ocs_ijs_x11_put_channel(open_msg, conn_id, generation);
                   DSTRING_STATIC(x11_err, MAX_STRING_SIZE);
-                  send_to_client((unsigned char *)open_msg, 2, X11_OPEN_MSG, &x11_err);
-                  shepherd_trace("pty_to_commlib: X11 connection accepted, conn_id %d fd %d", conn_id, new_fd);
+                  send_to_client((unsigned char *)open_msg, X11_CHANNEL_HEADER_SIZE, X11_OPEN_MSG, &x11_err);
+                  shepherd_trace("pty_to_commlib: X11 connection accepted, conn_id %d generation %d fd %d", conn_id,
+                                 generation, new_fd);
                } else {
                   shepherd_trace("pty_to_commlib: X11_MAX_CONNS reached, refusing X11 connection");
                   close(new_fd);
@@ -1148,18 +1154,20 @@ static void *pty_to_commlib(void *t_conf) {
          }
 
          // Relay data from X11 job clients to the qrsh client (→ real X server)
-         static char x11_buf[2 + BUFSIZE];
+         static char x11_buf[X11_CHANNEL_HEADER_SIZE + BUFSIZE];
          for (int xi = 0; xi < X11_MAX_CONNS; xi++) {
             if (local_x11_client_fds[xi] >= 0 && FD_ISSET(local_x11_client_fds[xi], &read_fds)) {
-               int nread = read(local_x11_client_fds[xi], x11_buf + 2, BUFSIZE - 1);
+               int nread = read(local_x11_client_fds[xi], x11_buf + X11_CHANNEL_HEADER_SIZE, BUFSIZE - 1);
                if (nread <= 0) {
                   // CS-3404: this thread alone closes the fd, it has it in its select(); commlib_to_pty only shuts
                   // it down when the client closed its side, and then the client needs no X11_CLOSE_MSG
                   bool closed_by_client = false;
+                  uint16_t generation = 0;
                   {
                      ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
                      if (g_x11_client_fds[xi] == local_x11_client_fds[xi]) {
                         closed_by_client = g_x11_client_closing[xi];
+                        generation = g_x11_client_gen[xi];
                         close(g_x11_client_fds[xi]);
                         g_x11_client_fds[xi] = -1;
                         g_x11_client_closing[xi] = false;
@@ -1169,24 +1177,25 @@ static void *pty_to_commlib(void *t_conf) {
                      shepherd_trace("pty_to_commlib: X11 client conn %d closed after the client closed it", xi);
                   } else {
                      shepherd_trace("pty_to_commlib: X11 client conn %d closed by job", xi);
-                     x11_buf[0] = static_cast<char>((xi >> 8) & 0xFF);
-                     x11_buf[1] = static_cast<char>(xi & 0xFF);
+                     ocs_ijs_x11_put_channel(x11_buf, xi, generation);
                      DSTRING_STATIC(x11_err, MAX_STRING_SIZE);
-                     send_to_client((unsigned char *)x11_buf, 2, X11_CLOSE_MSG, &x11_err);
+                     send_to_client((unsigned char *)x11_buf, X11_CHANNEL_HEADER_SIZE, X11_CLOSE_MSG, &x11_err);
                   }
                } else {
                   // CS-3404: data still buffered after the client closed its side is dropped, the client no longer
                   // knows the conn_id, and it may be given to a new connection
                   bool closing;
+                  uint16_t generation;
                   {
                      ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
                      closing = g_x11_client_closing[xi];
+                     generation = g_x11_client_gen[xi];
                   }
                   if (!closing) {
-                     x11_buf[0] = static_cast<char>((xi >> 8) & 0xFF);
-                     x11_buf[1] = static_cast<char>(xi & 0xFF);
+                     ocs_ijs_x11_put_channel(x11_buf, xi, generation);
                      DSTRING_STATIC(x11_err, MAX_STRING_SIZE);
-                     send_to_client((unsigned char *)x11_buf, static_cast<unsigned long>(nread + 2), X11_DATA_MSG,
+                     send_to_client((unsigned char *)x11_buf,
+                                    static_cast<unsigned long>(nread) + X11_CHANNEL_HEADER_SIZE, X11_DATA_MSG,
                                     &x11_err);
                   }
                }
@@ -1304,6 +1313,25 @@ static void *pty_to_commlib(void *t_conf) {
 }
 
 /**
+ * @brief End the X11 channels of the job after a reconnect
+ *
+ * The connections to the real X server ended with the old client, the new client knows none of the channels. Each
+ * open channel is shut down and marked closing, so pty_to_commlib reads its end, closes it and sends no X11_CLOSE_MSG
+ * to the new client; the job's X client sees the end of its connection. A message of the old client that still
+ * names such a channel carries a generation that no channel has any more and is dropped (CS-3406).
+ */
+static void retire_x11_channels() {
+   ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
+   for (int xi = 0; xi < X11_MAX_CONNS; xi++) {
+      if (g_x11_client_fds[xi] >= 0 && !g_x11_client_closing[xi]) {
+         shepherd_trace("commlib_to_pty: reconnect ends X11 conn %d generation %d", xi, g_x11_client_gen[xi]);
+         shutdown(g_x11_client_fds[xi], SHUT_RDWR);
+         g_x11_client_closing[xi] = true;
+      }
+   }
+}
+
+/**
  * @brief Run the IJS reconnect grace period: SIGSTOP the job, poll for reconnect.info,
  * attempt the handshake when it appears, swap g_comm_handle on success.
  *
@@ -1317,6 +1345,7 @@ static void *pty_to_commlib(void *t_conf) {
  *   - g_comm_handle and g_hostname are swapped to the new client under g_comm_mutex
  *   - then the old handle is shut down (it has been dead since the disconnect); no other
  *     thread can still use it, they use the pair only under g_comm_mutex (CS-3404)
+ *   - the X11 channels of the old client are ended, see retire_x11_channels() (CS-3406)
  *   - the job is SIGCONT'd (also thaws the cgroup that SIGSTOP froze)
  *   - returns true; the caller re-enters the inner receive loop on the new handle.
  *
@@ -1441,6 +1470,7 @@ static bool attempt_reconnect_grace_period() {
       }
       DSTRING_STATIC(old_err, MAX_STRING_SIZE);
       comm_shutdown_connection(old_handle, COMM_SERVER, old_hostname, &old_err);
+      retire_x11_channels();
       sge_free(&old_hostname);
       cl_com_set_synchron_receive_timeout(g_comm_handle, 1);
 
@@ -1802,13 +1832,14 @@ static void *commlib_to_pty(void *t_conf) {
             }
             case X11_DATA_MSG: {
                // Data from client's real X server toward the job's X client connection.
-               if (recv_mess.cl_message->message_length < 3) {
+               int conn_id;
+               uint16_t generation;
+               size_t payload_len;
+               if (!ocs_ijs_x11_get_channel(&recv_mess, &conn_id, &generation, &payload_len)) {
                   shepherd_trace("commlib_to_pty: X11_DATA_MSG too short");
                   break;
                }
-               int conn_id = (static_cast<unsigned char>(recv_mess.data[0]) << 8)
-                           | static_cast<unsigned char>(recv_mess.data[1]);
-               if (conn_id < 0 || conn_id >= X11_MAX_CONNS) {
+               if (conn_id >= X11_MAX_CONNS) {
                   shepherd_trace("commlib_to_pty: X11_DATA_MSG conn_id %d out of range", conn_id);
                   break;
                }
@@ -1817,7 +1848,9 @@ static void *commlib_to_pty(void *t_conf) {
                int x11_cfd = -1;
                {
                   ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
-                  if (g_x11_client_fds[conn_id] >= 0 && !g_x11_client_closing[conn_id]) {
+                  // CS-3406: data of an earlier connection with this id is dropped
+                  if (g_x11_client_fds[conn_id] >= 0 && !g_x11_client_closing[conn_id]
+                      && g_x11_client_gen[conn_id] == generation) {
                      x11_cfd = dup(g_x11_client_fds[conn_id]);
                      if (x11_cfd < 0) {
                         // the stream would have a hole; end the connection, the job's X client sees its end
@@ -1828,8 +1861,7 @@ static void *commlib_to_pty(void *t_conf) {
                   }
                }
                if (x11_cfd >= 0) {
-                  int data_len = static_cast<int>(recv_mess.cl_message->message_length) - 3;
-                  sge_writenbytes(x11_cfd, recv_mess.data + 2, data_len);
+                  sge_writenbytes(x11_cfd, recv_mess.data + X11_CHANNEL_HEADER_SIZE, static_cast<int>(payload_len));
                   close(x11_cfd);
                }
                b_was_connected = 1;
@@ -1837,23 +1869,28 @@ static void *commlib_to_pty(void *t_conf) {
             }
             case X11_CLOSE_MSG: {
                // Client closed its connection to the real X server for this conn_id.
-               if (recv_mess.cl_message->message_length < 3) {
+               int conn_id;
+               uint16_t generation;
+               size_t payload_len;
+               if (!ocs_ijs_x11_get_channel(&recv_mess, &conn_id, &generation, &payload_len)) {
                   shepherd_trace("commlib_to_pty: X11_CLOSE_MSG too short");
                   break;
                }
-               int conn_id = (static_cast<unsigned char>(recv_mess.data[0]) << 8)
-                           | static_cast<unsigned char>(recv_mess.data[1]);
-               if (conn_id < 0 || conn_id >= X11_MAX_CONNS) {
+               if (conn_id >= X11_MAX_CONNS) {
                   shepherd_trace("commlib_to_pty: X11_CLOSE_MSG conn_id %d out of range", conn_id);
                   break;
                }
-               shepherd_trace("commlib_to_pty: X11_CLOSE_MSG conn_id %d", conn_id);
                {
                   // CS-3404: pty_to_commlib has the fd in its select(); closing it here made select() fail with
                   // EBADF and ended the thread. Shut it down instead: select() reports it readable, and
                   // pty_to_commlib reads the end of file and closes it.
+                  // CS-3406: a close of an earlier connection with this id, e.g. sent before a reconnect, is ignored
                   ocs::uti::ScopedMutex x11_guard("x11_mutex", &g_x11_mutex);
-                  if (g_x11_client_fds[conn_id] >= 0 && !g_x11_client_closing[conn_id]) {
+                  if (g_x11_client_gen[conn_id] != generation) {
+                     shepherd_trace("commlib_to_pty: X11_CLOSE_MSG conn_id %d generation %d ignored, the channel has "
+                                    "generation %d", conn_id, generation, g_x11_client_gen[conn_id]);
+                  } else if (g_x11_client_fds[conn_id] >= 0 && !g_x11_client_closing[conn_id]) {
+                     shepherd_trace("commlib_to_pty: X11_CLOSE_MSG conn_id %d generation %d", conn_id, generation);
                      shutdown(g_x11_client_fds[conn_id], SHUT_RDWR);
                      g_x11_client_closing[conn_id] = true;
                   }
@@ -1992,11 +2029,13 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    g_x11_listen_fd   = -1;
    g_x11_display_num = -1;
    g_x11_next_conn_id = 0;
+   g_x11_next_gen = 0;
    g_x11_socket_path[0] = '\0';
    g_x11_xauth_path[0]  = '\0';
    for (int xi = 0; xi < X11_MAX_CONNS; xi++) {
       g_x11_client_fds[xi] = -1;
       g_x11_client_closing[xi] = false;
+      g_x11_client_gen[xi] = 0;
    }
 
    /*

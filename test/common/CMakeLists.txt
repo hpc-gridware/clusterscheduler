@@ -28,3 +28,13 @@ add_test(NAME test_common_execution_states COMMAND test_common_execution_states)
 if (INSTALL_SGE_TEST)
    install(TARGETS test_common_execution_states DESTINATION testbin/${SGE_ARCH})
 endif ()
+
+# the channel header of the X11 messages of the interactive job support (CS-3406); header-only, no sources linked
+add_executable(test_common_ijs_x11_channel test_common_ijs_x11_channel.cc)
+target_include_directories(test_common_ijs_x11_channel PRIVATE "./" ${SGE_INCLUDES})
+target_link_libraries(test_common_ijs_x11_channel PRIVATE ${SGE_LIBS})
+add_test(NAME test_common_ijs_x11_channel COMMAND test_common_ijs_x11_channel)
+
+if (INSTALL_SGE_TEST)
+   install(TARGETS test_common_ijs_x11_channel DESTINATION testbin/${SGE_ARCH})
+endif ()
