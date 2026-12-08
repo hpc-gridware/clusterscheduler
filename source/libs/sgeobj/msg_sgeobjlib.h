@@ -452,4 +452,7 @@
 #define MSG_JOB_CONTEXT_LINEBREAK_S            _MESSAGE(64609, _("the job context variable " SFQ " contains a line break, which is not allowed in a job context"))
 #define MSG_EVENT_INVALIDFILTER_U              _MESSAGE(64610, _("invalid filter or field selection in the event client subscription of event " sge_u32))
 
+// CS-3415: output of a JSV that does not belong to the job being verified is discarded
+#define MSG_JSV_STALEOUTPUT_SS                 _MESSAGE(64611, _("discarding output of JSV " SFQ " that does not belong to the job being verified: " SFQ))
+
 // clang-format on

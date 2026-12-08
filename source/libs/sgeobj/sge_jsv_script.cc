@@ -2341,6 +2341,30 @@ jsv_wait_for_output(const ocs::tom::ConstElement<ocs::tom::JSV> jsv, const uint6
 }
 
 /**
+ * @brief Discard what a JSV process wrote to its stdout before the verification of a job starts
+ *
+ * Between two jobs a JSV has nothing to say: its answer for a job ends with the RESULT line. Lines it
+ * wrote after that line, or a line it did not finish, would be read as the answer for the next job,
+ * which may be the job of another user (CS-3415). They are read without waiting, logged as a warning
+ * and dropped, also the incomplete line kept in JSV_out_pending.
+ *
+ * @param jsv the JSV, started
+ */
+static void
+ocs_jsv_discard_stale_output(const ocs::tom::Element<ocs::tom::JSV> jsv) {
+   DENTER(TOP_LAYER);
+   std::string line;
+   while (jsv_read_line<JSV_out_pending>(jsv, static_cast<FILE *>(jsv.get<JSV_out>()), line)) {
+      WARNING(MSG_JSV_STALEOUTPUT_SS, jsv.get<JSV_command>(), line.c_str());
+   }
+   if (const char *pending = jsv.get<JSV_out_pending>(); pending != nullptr && *pending != '\0') {
+      WARNING(MSG_JSV_STALEOUTPUT_SS, jsv.get<JSV_command>(), pending);
+      jsv.set<JSV_out_pending>("");
+   }
+   DRETURN_VOID;
+}
+
+/**
  * @brief Starts communicating with a JSV script
  *
  * Start a communication cycle to verify one job. The job to
@@ -2348,6 +2372,14 @@ jsv_wait_for_output(const ocs::tom::ConstElement<ocs::tom::JSV> jsv, const uint6
  * Depending on the response of the JSV instance certain attributes
  * in the 'jsv' will be changes (JSV_restart, JSV_soft_shutdown,
  * JSV_done, JSV_new_job)
+ *
+ * The protocol stays in step with the JSV process, which serves the next job as well (CS-3415):
+ * - output left over from an earlier job is discarded before START is sent;
+ * - PARAM, ENV and RESULT lines that arrive before STARTED cannot belong to this job and are discarded;
+ * - when a handler rejects a line of the answer, the job is rejected, the further lines of the answer are
+ *   read and discarded up to the RESULT line, and the process stays in use. Only a failed STARTED
+ *   handler, which leaves the JSV without BEGIN, or a failed write of START restart the process, as do an
+ *   unknown command (ERROR included), output on stderr and a timeout.
  *
  * @param jsv JSV instance
  * @param answer_list AN list
@@ -2371,9 +2403,19 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
       answer_list_add(answer_list, SGE_EVENT, STATUS_DENIED, ANSWER_QUALITY_ERROR);
       ret = false;
    }
+   // STARTED of this job has arrived
+   bool started = false;
+   // a line of the answer was rejected: the job is rejected, the answer is read up to RESULT
+   bool rejected = false;
    if (ret) {
+      ocs_jsv_discard_stale_output(jsv);
       DPRINTF("JSV - START will be sent\n");
       ret &= jsv_send_command(jsv, answer_list, "START");
+      if (!ret) {
+         // the process does not take input any more
+         jsv.set<JSV_restart>(true);
+         jsv.set<JSV_soft_shutdown>(false);
+      }
    }
    if (ret) {
       uint64_t start_time = sge_get_gmt64();
@@ -2419,6 +2461,8 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
                   while (jsv_read_line<JSV_err_pending>(jsv, static_cast<FILE *>(jsv.get<JSV_err>()), input)) {
                      ERROR(MSG_JSV_LOGMSG_S, input.c_str());
                   }
+                  // the new process starts the protocol for this job from the beginning
+                  started = false;
                   ret &= jsv_send_command(jsv, answer_list, "START");
                }
                if (!ret) {
@@ -2487,11 +2531,53 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
                      command_str = "";
                   }
 
-                  while(commands[++i].command != nullptr) {
+                  const bool is_result = strcmp(command_str, "RESULT") == 0;
+                  const bool is_started = strcmp(command_str, "STARTED") == 0;
+                  const bool is_job_data = is_result || strcmp(command_str, "PARAM") == 0 ||
+                                           strcmp(command_str, "ENV") == 0;
+                  if (!started && is_job_data) {
+                     // CS-3415: before STARTED the JSV knows nothing of this job, the line belongs to an
+                     // earlier one (e.g. written after its RESULT line) and must not change this job
+                     WARNING(MSG_JSV_STALEOUTPUT_SS, jsv.get<JSV_command>(), input.c_str());
+                     handled = true;
+                  } else if (rejected && !is_result && !is_started && strcmp(command_str, "LOG") != 0) {
+                     // CS-3415: the job is rejected already, the rest of its answer is read and dropped
+                     DPRINTF("JSV - line of a rejected job is discarded\n");
+                     handled = true;
+                  } else if (rejected && is_result) {
+                     // CS-3415: the answer of the rejected job is complete, the process serves the next job
+                     DPRINTF("JSV - RESULT of a rejected job is discarded\n");
+                     jsv.set<JSV_accept>(false);
+                     jsv.set<JSV_send_env>(false);
+                     jsv.set<JSV_done>(true);
+                     handled = true;
+                  }
+
+                  while (!handled && commands[++i].command != nullptr) {
                      if (strcmp(command_str, commands[i].command) == 0) {
                         handled = true;
-                        ret &= commands[i].func(jsv, answer_list, &command, &sub_command, &args);
+                        const bool line_ok = commands[i].func(jsv, answer_list, &command, &sub_command, &args);
+                        if (is_started) {
+                           started = true;
+                        }
 
+                        if (!line_ok && is_started) {
+                           // the parameters could not all be sent, the JSV did not get BEGIN and holds a
+                           // part of this job; it cannot answer, so it is replaced
+                           ret = false;
+                           jsv.set<JSV_accept>(false);
+                           jsv.set<JSV_restart>(true);
+                        } else if (!line_ok && !is_result) {
+                           // CS-3415: the job is rejected, but the JSV is still writing its answer; it is
+                           // read up to the RESULT line so that none of it is taken for the next job
+                           rejected = true;
+                           jsv.set<JSV_accept>(false);
+                        } else if (!line_ok) {
+                           // a RESULT line that cannot be understood ends the answer of this job
+                           rejected = true;
+                           jsv.set<JSV_accept>(false);
+                           jsv.set<JSV_done>(true);
+                        }
                         if (!ret || jsv.get<JSV_restart>() || jsv.get<JSV_accept>()) {
                            jsv.set<JSV_done>(true);
                         }
@@ -2540,6 +2626,9 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
             }
          }
       }
+   }
+   if (rejected) {
+      ret = false;
    }
    DRETURN(ret);
 }

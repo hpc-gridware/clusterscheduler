@@ -120,8 +120,16 @@ sub jsv_on_verify {
    }
 }
 
+## @brief Handle START: forget the previous job, call the on_start handler and answer STARTED
+#
+# CS-3415: the process serves many jobs, nothing of an earlier one may be seen.
+#
+# @return nothing
 sub handle_command_start {
    if ($state eq 'initialized') {
+      %env = ();
+      %param = ();
+      %sub_order = ();
       $handler{on_start}->();
       jsv_send_command('STARTED');
       $state = 'started';

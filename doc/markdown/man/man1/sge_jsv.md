@@ -197,6 +197,12 @@ submitted by the end user. All *param_commands* and *env_commands* which might h
 after all modifications sent via *param_commands* and *env_commands* are applied to the job. *REJECT* and 
 *REJECT_WAIT* cause the client or qmaster instance to reject the job.
 
+If the client or qmaster cannot accept a *param_command* or *env_command* of the answer, for example because of an
+invalid value, it rejects the job. It still reads the rest of the answer up to the *result_command* and ignores it;
+the JSV instance is not restarted and verifies the next job. A JSV instance must not write anything after its
+*result_command*: such lines, and *param_commands*, *env_commands* or *result_commands* that arrive before the
+*started_command* of a job, are ignored and logged as a warning, they never change the next job.
+
     send_data_command := 'SEND' data_name ;  
     data_name := 'ENV'; 
 

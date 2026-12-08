@@ -103,6 +103,11 @@ __jsv_all_params="$__jsv_add_params $__jsv_cli_params $__jsv_mod_params"
 # will built up during runtime, when this script receives the job env.
 __jsv_all_envs=""
 
+# CS-3415: names of job parameters that are not in __jsv_all_params (e.g. CMDNAME,
+# CMDARG<i> or the binding parameters), received or set for the current job. They are
+# cleared with the others, so that no value of a job is seen in the next one.
+__jsv_job_params=""
+
 __jsv_undef="variable_is_undefined"
 __jsv_quit="false"
 __jsv_saved_ifs="$IFS"
@@ -172,6 +177,33 @@ __jsv_set_var()
    fi
 }
 
+# private function
+# Remembers the job parameter $1 for jsv_clear_params() and jsv_show_params() if it is
+# not one of the parameters every job may have (CS-3415).
+__jsv_remember_param()
+{
+   case " $__jsv_all_params $__jsv_job_params " in
+      *" $1 "*)
+         ;;
+      *)
+         __jsv_job_params="$__jsv_job_params $1"
+         ;;
+   esac
+}
+
+# private function
+# Remembers the job environment variable $1 for jsv_clear_envs() and jsv_show_envs() (CS-3415).
+__jsv_remember_env()
+{
+   case " $__jsv_all_envs " in
+      *" $1 "*)
+         ;;
+      *)
+         __jsv_all_envs="$__jsv_all_envs $1"
+         ;;
+   esac
+}
+
 ###### jsv/jsv_clear_params() ##################################################
 #  NAME
 #     jsv_clear_params() -- Clears all received job parameters.
@@ -195,7 +227,7 @@ __jsv_set_var()
 ################################################################################
 jsv_clear_params()
 {
-   for __jsv_i in $__jsv_all_params; do
+   for __jsv_i in $__jsv_all_params $__jsv_job_params; do
       __jsv_name="jsv_param_${__jsv_i}"
       __jsv_isdef=`__jsv_value_of "$__jsv_name"`
       if [ "$__jsv_isdef" != "$__jsv_undef" ]; then
@@ -205,6 +237,7 @@ jsv_clear_params()
       unset __jsv_command
       unset __jsv_isdef
    done
+   __jsv_job_params=""
 }
 
 ###### jsv/jsv_clear_envs() ##################################################
@@ -269,7 +302,7 @@ jsv_clear_envs()
 ################################################################################
 jsv_show_params()
 {
-   for __jsv_i in $__jsv_all_params; do
+   for __jsv_i in $__jsv_all_params $__jsv_job_params; do
       __jsv_name="jsv_param_$__jsv_i"
       __jsv_isdef=`__jsv_value_of "$__jsv_name"`
       if [ "$__jsv_isdef" != "$__jsv_undef" ]; then
@@ -449,6 +482,7 @@ jsv_add_env()
 {
    __jsv_name="jsv_env_$1"
    __jsv_set_var "$__jsv_name" "$2"
+   __jsv_is_name "$1" && __jsv_remember_env "$1"
    # CS-3315: the value goes out escaped, the JSV keeps the real one
    jsv_send_command ENV ADD "$1" "`__jsv_env_encode "$2"`"
    unset __jsv_name
@@ -497,6 +531,7 @@ jsv_mod_env()
 {
    __jsv_name="jsv_env_$1"
    __jsv_set_var "$__jsv_name" "$2"
+   __jsv_is_name "$1" && __jsv_remember_env "$1"
    # CS-3315: the value goes out escaped, the JSV keeps the real one
    jsv_send_command ENV MOD "$1" "`__jsv_env_encode "$2"`"
    unset __jsv_name
@@ -723,6 +758,7 @@ jsv_set_param()
 {
    __jsv_name="jsv_param_$1"
    __jsv_set_var "$__jsv_name" "$2"
+   __jsv_is_name "$1" && __jsv_remember_param "$1"
    jsv_send_command PARAM "$1" "$2"
    unset __jsv_name
 }
@@ -1570,6 +1606,9 @@ jsv_log_error()
 jsv_handle_start_command()
 {
    if [ "$__jsv_state" = "initialized" ]; then
+      # CS-3415: the process serves many jobs, nothing of an earlier one may be seen
+      jsv_clear_params
+      jsv_clear_envs
       jsv_on_start
       jsv_send_command "STARTED"
       __jsv_state="started"
@@ -1602,6 +1641,7 @@ jsv_handle_param_command()
       # reach eval
       if __jsv_is_name "$__jsv_param"; then
          eval "jsv_param_$__jsv_param=\"\${__jsv_value}\""
+         __jsv_remember_param "$__jsv_param"
       else
          jsv_script_log "ignoring PARAM with invalid name \"$__jsv_param\""
       fi
@@ -1624,7 +1664,7 @@ jsv_handle_env_command()
          # submitting user and must never reach eval unless it is a valid shell
          # name; other variables stay in the job but are not visible to the JSV
          if __jsv_is_name "$__jsv_name"; then
-            __jsv_all_envs="$__jsv_all_envs $__jsv_name"
+            __jsv_remember_env "$__jsv_name"
             # CS-3315: the value arrives escaped, the JSV sees the real one
             __jsv_data=`__jsv_env_decode "$__jsv_data"; printf x`
             __jsv_data="${__jsv_data%x}"
