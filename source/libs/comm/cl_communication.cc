@@ -2175,6 +2175,18 @@ int cl_com_compare_hosts(const char *host1, const char *host2) {
    return retval;
 }
 
+/**
+ * @brief Whether a host name is an IPv4 address in dotted decimal form
+ *
+ * Uses inet_pton() since CS-3423: exactly four decimal octets. inet_addr() also took the short and the hex and
+ * octal forms ("127.1", "0x7f.0.0.1", "010.0.0.1" as 8.0.0.1), and could not tell 255.255.255.255 from an error,
+ * which a sscanf() of the four numbers had to sort out; it took "255.255.255.255x" as well. A name in one of the
+ * other forms is now resolved as a host name.
+ *
+ * @param resolve_hostname the name
+ * @param[out] addr receives the address if the name is one
+ * @return true if @p resolve_hostname is an IPv4 address
+ */
 static bool cl_com_is_ip_address_string(const char *resolve_hostname, struct in_addr *addr) {
 
    if (resolve_hostname == nullptr || addr == nullptr) {
@@ -2182,24 +2194,11 @@ static bool cl_com_is_ip_address_string(const char *resolve_hostname, struct in_
       return false;
    }
 
-   addr->s_addr = inet_addr(resolve_hostname);
-
-   if (addr->s_addr == (in_addr_t)-1) {
-      int v1 = 0;
-      int v2 = 0;
-      int v3 = 0;
-      int v4 = 0;
-
-      /* check if it is not the host address 255.255.255.255 */
-      sscanf(resolve_hostname, "%d.%d.%d.%d", &v1, &v2, &v3, &v4);
-      if (v1 == 255 &&
-          v2 == 255 &&
-          v3 == 255 &&
-          v4 == 255) {
-         CL_LOG(CL_LOG_WARNING, "got ip address 255.255.255.255 as host name!");
-         return true;
-      }
+   if (inet_pton(AF_INET, resolve_hostname, addr) != 1) {
       return false;
+   }
+   if (addr->s_addr == INADDR_BROADCAST) {
+      CL_LOG(CL_LOG_WARNING, "got ip address 255.255.255.255 as host name!");
    }
    return true;
 }
