@@ -42,6 +42,8 @@
  * back unchanged keep the job's timestamps.
  *
  * CS-3136: PARAM c_occasion set the checkpoint interval instead of the checkpoint occasion.
+ *
+ * CS-3218: the checkpoint interval was sent to the JSV as a time but parsed back as a date.
  */
 
 #include <cstdio>
@@ -467,6 +469,55 @@ test_date_params() {
 }
 
 /**
+ * @brief The checkpoint interval is sent as a time and read back as one (CS-3218)
+ *
+ * Before the fix c_interval was parsed as a date, so the value the JSV was sent was rejected when it came back.
+ */
+static void
+test_checkpoint_interval() {
+   printf("\n--- PARAM c_interval ---\n");
+   lListElem *old_job = lCreateElem(JB_Type);
+   lSetString(old_job, JB_owner, "user");
+   lSetString(old_job, JB_group, "group");
+   lSetUlong(old_job, JB_checkpoint_interval, 3725);
+
+   bool accepted = false;
+   std::string sent;
+   std::string text = communicate("STARTED\nRESULT STATE ACCEPT\n", "", &accepted, nullptr, nullptr,
+                                  JSV_CONTEXT_CLIENT, old_job, &sent);
+   const bool sent_ok = sent.find("PARAM c_interval 01:02:05\n") != std::string::npos;
+   if (!sent_ok) {
+      printf("      sent:\n%s", sent.c_str());
+   }
+   CHECK(59, "the checkpoint interval is sent as hh:mm:ss", sent_ok);
+   lFreeElem(&old_job);
+
+   lListElem *job = lCreateElem(JB_Type);
+   text = communicate("PARAM c_interval 01:02:05\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   printf("      answer: \"%s\", interval: " sge_u32 "\n", text.c_str(), lGetUlong(job, JB_checkpoint_interval));
+   CHECK(60, "the interval passed back unchanged is the one sent",
+         accepted && text == "<none>" && lGetUlong(job, JB_checkpoint_interval) == 3725);
+   lFreeElem(&job);
+
+   job = lCreateElem(JB_Type);
+   text = communicate("PARAM c_interval 00:05:00\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   CHECK(61, "c_interval 00:05:00 is 300 seconds",
+         accepted && text == "<none>" && lGetUlong(job, JB_checkpoint_interval) == 300);
+   lFreeElem(&job);
+
+   job = lCreateElem(JB_Type);
+   text = communicate("PARAM c_interval 600\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   CHECK(62, "c_interval 600 is 600 seconds, as with qsub -c",
+         accepted && text == "<none>" && lGetUlong(job, JB_checkpoint_interval) == 600);
+   lFreeElem(&job);
+
+   job = lCreateElem(JB_Type);
+   text = communicate("PARAM c_interval 5x\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   CHECK(63, "c_interval 5x is an error", text != "<none>" && lGetUlong(job, JB_checkpoint_interval) == 0);
+   lFreeElem(&job);
+}
+
+/**
  * @brief Entry point
  * @return 0 when every check passed, 1 otherwise
  */
@@ -482,6 +533,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_incomplete_lines();
    test_checkpoint_params();
    test_date_params();
+   test_checkpoint_interval();
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;
