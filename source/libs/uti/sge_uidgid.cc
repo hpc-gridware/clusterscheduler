@@ -108,9 +108,11 @@ static void set_admin_user(const char *user_name, uid_t, gid_t);
 
 static int get_admin_user(uid_t *, gid_t *);
 
+#if defined(LINUX)
 /// Whether ocs_seteuid() and ocs_setegid() change the ids of the calling thread only, see
-/// ocs_uidgid_set_thread_scope()
+/// ocs_uidgid_set_thread_scope(); only Linux can switch the ids of a single thread
 static std::atomic_bool thread_scope_ids{false};
+#endif
 
 #ifdef OCS_SANITIZER_RESTORE_START_USER
 /**
