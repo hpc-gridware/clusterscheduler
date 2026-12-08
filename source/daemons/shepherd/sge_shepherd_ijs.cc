@@ -121,6 +121,9 @@ static char          *g_hostname           = nullptr; ///< host of the qrsh clie
 /// reads the pair without the mutex. The mutex is held across at most one commlib wait of up to one second (see
 /// wait_for_send_queue_drained()) and never together with #g_x11_mutex.
 static pthread_mutex_t g_comm_mutex       = PTHREAD_MUTEX_INITIALIZER;
+/// Guards `g_p_ijs_fds->pipe_to_child`: commlib_to_pty writes to it, pty_to_commlib closes it once the job runs
+/// (CS-3406). Held for the write, which is a few bytes the waiting child reads at once.
+static pthread_mutex_t g_pipe_to_child_mutex = PTHREAD_MUTEX_INITIALIZER;
 extern int           received_signal; /* defined in shepherd.c */
 
 /* X11 forwarding state (set by commlib_to_pty on X11_AUTH_MSG, read by pty_to_commlib) */
@@ -881,6 +884,40 @@ static void cleanup_x11_xauth_entry() {
 }
 
 /**
+ * @brief Write to the pipe through which the child waits for the start of the job
+ *
+ * The write is done under #g_pipe_to_child_mutex, so pty_to_commlib cannot close the pipe meanwhile and the write
+ * cannot reach a descriptor that was given to another file (CS-3406).
+ *
+ * @param data the bytes to write
+ * @param len  number of bytes
+ * @return true if all bytes were written, false if not or if the pipe is already closed
+ */
+static bool write_to_child(const char *data, const size_t len) {
+   ocs::uti::ScopedMutex guard("pipe_to_child_mutex", &g_pipe_to_child_mutex);
+   if (g_p_ijs_fds->pipe_to_child == -1) {
+      shepherd_trace("write_to_child: the pipe to the child is already closed");
+      return false;
+   }
+   return write(g_p_ijs_fds->pipe_to_child, data, len) == static_cast<ssize_t>(len);
+}
+
+/**
+ * @brief Close the pipe through which the child waited for the start of the job
+ *
+ * Called by pty_to_commlib once the job produced output, so the job runs. Closed under #g_pipe_to_child_mutex
+ * against a concurrent write_to_child() (CS-3406). Does nothing if the pipe is already closed.
+ */
+static void close_pipe_to_child() {
+   ocs::uti::ScopedMutex guard("pipe_to_child_mutex", &g_pipe_to_child_mutex);
+   if (g_p_ijs_fds->pipe_to_child != -1) {
+      shepherd_trace("pty_to_commlib: closing pipe to child");
+      close(g_p_ijs_fds->pipe_to_child);
+      g_p_ijs_fds->pipe_to_child = -1;
+   }
+}
+
+/**
  * @brief Entry point and main loop of the pty_to_commlib thread
  *
  * Reads data from the pty and the job's pipes and writes it to the commlib; accepts X11 connections of the job
@@ -1073,11 +1110,7 @@ static void *pty_to_commlib(void *t_conf) {
             shepherd_trace("pty_to_commlib: STDERR was closed. Our child seems to have exited -> exiting");
             do_exit = 1;
          } else if (ret > 0) {
-            if (g_p_ijs_fds->pipe_to_child != -1) {
-               shepherd_trace("pty_to_commlib: closing pipe to child");
-               close(g_p_ijs_fds->pipe_to_child);
-               g_p_ijs_fds->pipe_to_child = -1;
-            }
+            close_pipe_to_child();
          }
 
          // Handle new X11 connections from the job (accept on listen socket)
@@ -1543,7 +1576,7 @@ static void *commlib_to_pty(void *t_conf) {
                    * "noshell" may be 0 or 1, everything else indicates an error.
                    */
                   if (!b_sent_to_child) {
-                     if (write(g_p_ijs_fds->pipe_to_child, "noshell = 9", 11) != 11) {
+                     if (!write_to_child("noshell = 9", 11)) {
                         shepherd_trace("commlib_to_pty: error in communicating with child -> exiting");
                      } else {
                         b_sent_to_child = true;
@@ -1737,8 +1770,7 @@ static void *commlib_to_pty(void *t_conf) {
                                          ? recv_mess.cl_message->message_length - 1 : 0;
                shepherd_trace("commlib_to_pty: writing to child %zu bytes: %.*s",
                               settings_len, (int)settings_len, recv_mess.data);
-               if (write(g_p_ijs_fds->pipe_to_child, recv_mess.data,
-                         settings_len) != (ssize_t)settings_len) {
+               if (!write_to_child(recv_mess.data, settings_len)) {
                   shepherd_trace("commlib_to_pty: error in communicating "
                      "with child -> exiting");
                   do_exit = 1;
