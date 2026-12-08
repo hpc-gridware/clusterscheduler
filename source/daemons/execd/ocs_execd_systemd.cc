@@ -27,6 +27,7 @@
 #include <iterator>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 #include <unistd.h>
@@ -52,6 +53,7 @@
 
 #include "uti/msg_utilib.h"
 #include "uti/ocs_Systemd.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
@@ -451,18 +453,15 @@ namespace ocs::execd {
 
          // the ids between prefix and suffix, a sequential job has no ja_task id
          std::string ids = name.substr(prefix.size(), name.size() - prefix.size() - suffix.size());
+         // strict (CS-3423): "<job_id>" or "<job_id>.<ja_task_id>"; std::stoul() also took blanks, a sign and
+         // text behind the task id, and a value beyond 32 bit was truncated
          uint32_t job_id = 0;
          uint32_t ja_task_id = 1;
-         try {
-            size_t pos = 0;
-            job_id = static_cast<uint32_t>(std::stoul(ids, &pos));
-            if (pos < ids.size()) {
-               if (ids[pos] != '.') {
-                  continue;      // not a name we built
-               }
-               ja_task_id = static_cast<uint32_t>(std::stoul(ids.substr(pos + 1)));
-            }
-         } catch (const std::exception &) {
+         const std::string_view ids_view{ids};
+         const size_t dot = ids_view.find('.');
+         if (!ocs::uti::parse_number(ids_view.substr(0, dot), job_id) ||
+             (dot != std::string_view::npos && !ocs::uti::parse_number(ids_view.substr(dot + 1), ja_task_id)) ||
+             ids_view.find_first_of(" \t\n+") != std::string_view::npos) {
             continue;            // not a name we built
          }
 

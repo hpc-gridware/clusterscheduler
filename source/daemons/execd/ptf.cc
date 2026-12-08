@@ -71,6 +71,7 @@
 #include "comm/commlib.h"
 
 #include "uti/ocs_Systemd.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_language.h"
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
@@ -1228,8 +1229,10 @@ ptf_process_job_ticket_list(const ocs::tom::List<ocs::tom::JB> job_ticket_list) 
       if (execd_get_job_ja_task(job_id, ja_task_id, &job, &ja_task, false)) {
          osjobid_t osjobid{};
          const char *osjobid_str = ja_task.get<JAT_osjobid>();
-         if (osjobid_str != nullptr) {
-            osjobid = static_cast<osjobid_t>(std::stoi(osjobid_str));
+         // strict (CS-3423): the osjobid was written by the execd itself; one that is no number stays 0,
+         // std::stoi() threw and terminated the execd
+         if (int id = 0; osjobid_str != nullptr && ocs::uti::parse_number(osjobid_str, id)) {
+            osjobid = static_cast<osjobid_t>(id);
          }
          const auto ptf_job = ptf_process_job(osjobid, nullptr,
             jte, ja_task_id, ja_task.get<JAT_systemd_scope>(),

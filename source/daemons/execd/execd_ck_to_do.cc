@@ -1066,7 +1066,13 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
    } else {
       addgrpid_str = ja_task.get<JAT_osjobid>();
    }
-   addgrpid = static_cast<gid_t>(std::stoul(addgrpid_str));
+   // strict (CS-3423): the id was spooled by the execd itself; a missing or damaged one is an error of this task
+   // instead of an exception that terminated the execd (std::stoul() threw, a nullptr crashed it)
+   if (addgrpid_str == nullptr || !ocs::uti::parse_number(addgrpid_str, addgrpid)) {
+      ERROR(MSG_JOB_NOREGISTERPTF_SS, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring),
+            "invalid additional group id");
+      DRETURN(1);
+   }
 #else
    // We need to read the addgrpid file.
    FILE *fp;
@@ -1165,7 +1171,12 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
    } else {
       osjobid_str = ocs::tom::get<JAT_osjobid>(ja_task);
    }
-   osjobid = static_cast<gid_t>(std::stoul(osjobid_str));
+   // strict (CS-3423), as the additional group id above
+   if (osjobid_str == nullptr || !ocs::uti::parse_number(osjobid_str, osjobid)) {
+      ERROR(MSG_JOB_NOREGISTERPTF_SS, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring),
+            "invalid os job id");
+      DRETURN(1);
+   }
 #else
    if (!(fp=fopen(sge_dstring_get_string(&osjobid_path), "r"))) {
       ERROR(MSG_EXECD_NOOSJOBIDOPEN_SSS, sge_dstring_get_string(&osjobid_path), job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), ocs_strerror(errno));
