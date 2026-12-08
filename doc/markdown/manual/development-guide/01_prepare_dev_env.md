@@ -69,7 +69,16 @@ Certain tests of the automated test environment require:
 * mailx
 * perl 
 * python3
+* xmllint (from libxml2), for the checks of the XML output of the clients against the XML schemas
+* ajv (JSON Schema validator) with ajv-formats, for the checks of the JSON output against the JSON schemas
 * ...
+
+The package names of xmllint are listed per platform below; on macOS it is part of the system.
+ajv is installed with npm (Node.js) on the master host of the test cluster, where the JSON checks run it:
+
+```
+npm install -g ajv-cli ajv-formats
+```
 
 Building the optional Python binding (the `bridge` module consumed by
 `gcs-python-api` and `gcs-qmon`) has its own prerequisites — a Python 3 interpreter
@@ -89,7 +98,7 @@ yum install -y centos-release-scl
 yum install -y devtoolset-11 git autoconf automake flex bison patchelf
 yum install -y numactl-devel ncurses-devel libXpm-devel pam-devel pciutils-devel systemd-devel
 yum install -y epel-release
-yum install -y tcsh expect
+yum install -y tcsh expect libxml2
 yum install -y libdb libdb-devel hwloc hwloc-devel
 yum install -y postgresql-devel
 ```
@@ -107,7 +116,7 @@ yum install -y java-1.8.0-openjdk java-1.8.0-openjdk-devel rh-maven35
 apt-get install -y binutils cmake autoconf automake libudev-dev libsystemd-dev
 apt-get install -y build-essential manpages-dev git
 apt-get install -y doxygen graphviz
-apt-get install -y expect tcl tdom tcllib gnuplot vim
+apt-get install -y expect tcl tdom tcllib gnuplot vim libxml2-utils
 apt-get install -y tcsh xterm expect gnuplot
 apt-get install -y libssl-dev
 apt-get install -y libpq-dev
@@ -122,7 +131,7 @@ apt-get install y openjdk-17-jdk maven
 
 ```
 apt-get install -y git binutils autoconf automake gettext build-essential manpages-dev patchelf 
-apt-get install -y expect tcl tdom tcllib gnuplot xterm
+apt-get install -y expect tcl tdom tcllib gnuplot xterm libxml2-utils
 apt-get install -y doxygen graphviz pandoc 
 apt-get install -y rapidjson-dev libdb5.3 libdb5.3-dev
 apt-get install -y libjemalloc2 libjemalloc-dev hwloc libhwloc-dev
@@ -141,7 +150,7 @@ apt-get install -y openjdk-21-jdk maven
 
 ```
 pkg install cmake git autoconf automake gettext bash libudev-devd
-pkg install expect xterm gnuplot vim mailx tcllib
+pkg install expect xterm gnuplot vim mailx tcllib libxml2
 pkg install hs-pandoc texlive-full tex-xetex munge
 pkg install postgresql17-client
 ```
@@ -239,7 +248,7 @@ dnf install -y --setopt=strict=0 gcc gcc-c++ make binutils
 dnf install -y --setopt=strict=0 systemd-devel libtirpc-devel openssl-devel
 dnf install -y --setopt=strict=0 munge-devel hwloc-devel
 dnf install -y --setopt=strict=0 libpq-devel
-dnf install -y --setopt=strict=0 expect tcl tcllib xterm perl-Env tcsh vim-enhanced
+dnf install -y --setopt=strict=0 expect tcl tcllib xterm perl-Env tcsh vim-enhanced libxml2
 dnf install -y --setopt=strict=0 doxygen graphviz
 ```
 
@@ -259,7 +268,7 @@ dnf install -y java-1.8.0-openjdk java-1.8.0-openjdk-devel maven
 
 ```
 apt-get install git autoconf automake gcc g++ patchelf libntirpc-dev libudev-dev
-apt-get install expect xterm gnuplot tdom
+apt-get install expect xterm gnuplot tdom libxml2-utils
 ```
 
 `cmake` needs to be (compiled and) installed manually because the default `cmake` package just provides version 3.18.
@@ -275,7 +284,7 @@ and only for lx-amd64
 ```
 dnf install -y automake autoconf cmake git libtirpc-devel systemd-devel patchelf munge
 dnf install -y gcc-toolset-15 gcc-toolset-15-libasan-devel gcc-toolset-15-libubsan-devel
-dnf install -y expect tcl tcllib gnuplot xterm libcgroup-tools perl-Env tcsh
+dnf install -y expect tcl tcllib gnuplot xterm libcgroup-tools perl-Env tcsh libxml2
 dnf config-manager --set-enabled powertools
 dnf --enablerepo=devel install -y doxygen graphviz pandoc
 dnf install -y texlive*
@@ -295,7 +304,7 @@ dnf install -y java-1.8.0-openjdk java-1.8.0-openjdk-devel maven
 ```
 dnf install -y automake autoconf cmake git systemd-devel
 dnf install -y gcc-toolset-15 gcc-toolset-15-libasan-devel gcc-toolset-15-libubsan-devel munge
-dnf install -y expect tcl xterm perl-Env tcsh graphviz
+dnf install -y expect tcl xterm perl-Env tcsh graphviz libxml2
 dnf install epel-release    (or on RHEL 10: dnf install https://dl.fedoraproject.org/pub/epel/epel-release-latest-9.noarch.rpm)
 dnf install -y pandoc 
 dnf install -y texlive*
@@ -315,6 +324,7 @@ pkg install pkg:/developer/debug/gdb
 pkg install pkg:/terminal/xterm
 pkg install pkg:/library/security/openssl
 pkg install pkg:/shell/expect
+pkg install pkg:/library/libxml2
 pkg install pkg:/developer/documentation-tool/doxygen
 pkg install pkg:/image/graphviz
 pkg install pkg:/image/gnuplot
@@ -344,6 +354,7 @@ pkg install pkg:/developer/build/cmake
 pkg install pkg:/developer/build/gnu-make
 pkg install pkg:/terminal/xterm
 pkg install pkg:/shell/expect
+pkg install pkg:/library/libxml2
 pkg install pkg:/developer/documentation-tool/doxygen
 pkg install pkg:/image/graphviz
 pkg install pkg:/image/gnuplot
@@ -367,7 +378,7 @@ zypper install -y --type pattern devel_C_C++
 zypper install -y gdb cmake git patchelf 
 zypper install -y openssl libtirpc-devel systemd-devel
 zypper install -y doxygen graphviz
-zypper install -y tcl expect vim xterm mailx perl gnuplot
+zypper install -y tcl expect vim xterm mailx perl gnuplot libxml2-tools
 zypper install -y texlive pandoc
 zypper install -y libopenssl-devel
 ```
@@ -381,7 +392,7 @@ zypper install -y java-1_8_0-openjdk java-1_8_0-openjdk-devel maven
 
 ```
 apt-get install -y git autoconf automake build-essential manpages-dev patchelf 
-apt-get install -y expect tcl tdom tcllib gnuplot xterm
+apt-get install -y expect tcl tdom tcllib gnuplot xterm libxml2-utils
 apt-get install -y doxygen graphviz pandoc 
 apt-get install -y rapidjson-dev libdb5.3 libdb5.3-dev
 apt-get install -y libjemalloc2 libjemalloc-dev hwloc libhwloc-dev ocl-icd-opencl-dev
