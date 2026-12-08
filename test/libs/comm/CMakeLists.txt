@@ -93,6 +93,13 @@ target_link_libraries(test_comm_loopback PRIVATE comm commlists uti ${SGE_LIBS})
 add_test(NAME test_comm_loopback COMMAND test_comm_loopback)
 set_tests_properties(test_comm_loopback PROPERTIES TIMEOUT 120)
 
+# CS-3425: closing a connection while another thread receives on the same handle must not deadlock
+add_executable(test_comm_close_receive test_comm_close_receive.cc)
+target_include_directories(test_comm_close_receive PRIVATE "./")
+target_link_libraries(test_comm_close_receive PRIVATE comm commlists uti ${SGE_LIBS})
+add_test(NAME test_comm_close_receive COMMAND test_comm_close_receive)
+set_tests_properties(test_comm_close_receive PROPERTIES TIMEOUT 300)
+
 # the list programs of libs/comm and libs/comm/lists, module tests since CS-3262 step 8a: they pin the lists before the
 # containers are replaced
 foreach (list_test test_cl_raw_list test_cl_log_list test_cl_parameter_list test_cl_util test_cl_thread
@@ -108,7 +115,7 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_comm_xml_parse test_comm_host_list test_comm_compare_hosts test_comm_open_connection
            test_comm_endpoint_list test_comm_lock_paths test_comm_list_contract test_comm_loopback
            test_comm_application_error_list test_comm_fd_list test_comm_handle_list test_comm_app_message_queue
-           test_comm_handle_api
+           test_comm_handle_api test_comm_close_receive
            test_cl_raw_list test_cl_log_list test_cl_parameter_list test_cl_util test_cl_thread test_cl_thread_list
            test_cl_hostalias_list
            DESTINATION testbin/${SGE_ARCH})

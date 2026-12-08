@@ -54,6 +54,32 @@
  * @see @ref cl_data_types.h for the handle, connection and message types
  */
 
+/** @page commlib_lock_order Commlib lock order
+ *
+ * A thread that holds more than one of the following locks must have taken them in this order, outermost
+ * first, and releases them in reverse. Any subset may be taken, but never one that comes earlier in the list
+ * while one that comes later is held:
+ *
+ * 1. `cl_com_handle_list_mutex`, then the lock of the handle list itself
+ * 2. `handle->send_message_queue`
+ * 3. `handle->connection_list_mutex`
+ * 4. `handle->connection_list`
+ * 5. `handle->messages_ready_mutex`
+ * 6. `handle->received_message_queue`
+ * 7. `connection->received_message_list`
+ * 8. `connection->send_message_list`
+ *
+ * The send message queue comes before the connection list because flushing it appends the messages to the
+ * connections, opening a connection where needed. The messages ready mutex and the received message queue come
+ * before the received message list of a connection because #cl_commlib_receive_message and the timeout sweep of
+ * the commlib's own thread walk the queue and lock the list of each queued connection without holding the
+ * connection list (CS-3425). The send message list is innermost: an acknowledge is queued while the received
+ * message list is held.
+ *
+ * The host list (with its alias list inside), the endpoint list, the parameter list, the log list and the
+ * application error list may be taken while any of the locks above is held, but never take one of them.
+ */
+
 #include <cinttypes>
 #include <vector>
 

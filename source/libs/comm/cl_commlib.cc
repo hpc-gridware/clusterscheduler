@@ -3764,17 +3764,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
       }
    } else if (connection->data_flow_type == CL_CM_CT_MESSAGE) {
 
-      /*
-         lock order:
-            1) handle->messages_ready_mutex
-            2) handle->received_message_queue
-            3) connection->received_message_list
-
-         unlock order:
-            1) connection->received_message_list
-            2) handle->received_message_queue
-            3) handle->messages_ready_mutex
-      */
+      // lock order: messages ready mutex, received message queue, received message list (see @ref commlib_lock_order)
 
       const bool has_handler = connection->handler != nullptr;
       ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex",
@@ -5663,6 +5653,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
       /* If messages_ready_for_read is > 0 there are messages with state CL_MS_READY in receive
        * message lists for application
        */
+      // lock order: messages ready mutex, received message queue, received message list (see @ref commlib_lock_order)
       ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
       if (handle->messages_ready_for_read != 0) {
          /* when accessing a connection from the received_message_queue it is
@@ -6629,9 +6620,10 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
 
 /** @brief Close the connection to a peer
  *
- * The send message queue, the connection list, the received message list of the connection and the messages ready
- * mutex are held by scoped guards only around the regions that use them; none of them is held while the function
- * waits for the removal of the connection.
+ * The send message queue, the connection list, the messages ready mutex, the received message queue and the
+ * received message list of the connection are held by scoped guards only around the regions that use them, taken
+ * in the order of @ref commlib_lock_order; none of them is held while the function waits for the removal of the
+ * connection.
  *
  * @param handle the handle
  * @param un_resolved_hostname host of the peer, as written by the caller
@@ -6760,6 +6752,10 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
             connection = elem->connection;
             connection_removed = false;
 
+            // lock order (see @ref commlib_lock_order): the messages ready mutex and the received message queue
+            // before the received message list, as in cl_commlib_receive_message() (CS-3425)
+            ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
+            const ocs::comm::ReceivedMessageQueue::Lock received_queue_lock = handle->received_message_queue->lock();
             // a list that cannot be locked is looked at again in the next round
             cl::RawListLock received_list_lock(connection->received_message_list);
             if (received_list_lock.ok() && cl_raw_list_get_elem_count(connection->received_message_list) > 0) {
@@ -6784,14 +6780,8 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
                         cl_message_list_remove_receive(connection, message, 0);
 
                         /* decrease counter for ready messages */
-                        ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
                         handle->messages_ready_for_read = handle->messages_ready_for_read - 1;
-                        {
-                           const ocs::comm::ReceivedMessageQueue::Lock received_queue_lock =
-                              handle->received_message_queue->lock();
-                           handle->received_message_queue->remove_first(received_queue_lock, connection);
-                        }
-                        messages_ready_lock.unlock();
+                        handle->received_message_queue->remove_first(received_queue_lock, connection);
 
                         /* delete message */
                         cl_com_free_message(&message);
@@ -8540,6 +8530,7 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
 
       CL_LOG(CL_LOG_INFO, "checking application message queue for out-timed messages ...");
 
+      // lock order: messages ready mutex, received message queue, received message list (see @ref commlib_lock_order)
       ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", handle->messages_ready_mutex);
       if (handle->messages_ready_for_read != 0) {
          struct timeval now;
