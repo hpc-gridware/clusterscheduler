@@ -54,6 +54,7 @@
 
 namespace ocs::comm {
    class EndpointList;   ///< The known endpoints, see `ocs_EndpointList.h`
+   class HostList;       ///< The host name cache, see `ocs_HostList.h`
 }
 
 /** @name Default timeouts, in seconds
@@ -123,7 +124,7 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
 int cl_com_gethostname(char **unique_hostname, struct in_addr *copy_addr, struct hostent **he_copy,
                        int *system_error_value);
 
-int cl_com_host_list_refresh(cl_raw_list_t *host_list);
+int cl_com_host_list_refresh(ocs::comm::HostList *host_list);
 
 int cl_com_host_list_forget_host(const char *hostname, int *removed);
 

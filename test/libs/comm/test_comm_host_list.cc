@@ -29,11 +29,11 @@
  *
  * CS-3347: cl_com_cached_gethostbyname() looks a name up in the cache, unlocks the cache to resolve the name and
  * locks it again to add the result. Two threads resolving the same name could both miss it and both add it: the
- * cache held the name twice, and sge_htable_store() replaced the hash entry of the first entry silently. HCACHE-04
- * puts a second resolution of "localhost" into that gap: the commlib log goes to a flush function of the test,
- * which arms a hook in gettimeofday() (ocs_test_time_hook.h) when the first resolution logs that the name is not
- * in the cache; the first resolution reads the clock after it resolved the name, and the hook resolves the name
- * in a second thread there.
+ * cache held the name twice, and the hash entry of the first one was replaced silently (since CS-3262 the name
+ * index of ocs::comm::HostList). HCACHE-04 puts a second resolution of "localhost" into that gap: the commlib log
+ * goes to a flush function of the test, which arms a hook in gettimeofday() (ocs_test_time_hook.h) when the first
+ * resolution logs that the name is not in the cache; the first resolution reads the clock after it resolved the
+ * name, and the hook resolves the name in a second thread there.
  *
  * CS-3347: cl_com_host_list_refresh() unlocks the cache while it resolves a copy of the expired entries, and
  * replaced all entries of the cache by those of the copy when it locked it again: an entry another thread added in
@@ -62,7 +62,7 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
-#include "comm/cl_host_list.h"
+#include "comm/ocs_HostList.h"
 #include "comm/lists/cl_log_list.h"
 
 #include "ocs_module_test.h"
@@ -106,7 +106,10 @@ add_entry(const char *unresolved_name, const char *resolved_name, const char *ad
    spec->resolve_error = CL_RETVAL_OK;
    spec->creation_time = time(nullptr);
    spec->last_resolve_time = spec->creation_time;
-   return cl_host_list_append_host(cl_com_get_host_list(), spec, 1) == CL_RETVAL_OK;
+   ocs::comm::HostList *list = cl_com_get_host_list();
+   const ocs::comm::HostList::Lock lock = list->lock();
+   list->append(lock, ocs::comm::HostSpecPtr(spec));
+   return true;
 }
 
 /** @brief Count the entries of the host name cache
@@ -114,15 +117,9 @@ add_entry(const char *unresolved_name, const char *resolved_name, const char *ad
  */
 static int
 count_entries() {
-   cl_raw_list_t *list = cl_com_get_host_list();
-   cl_raw_list_lock(list);
-   int count = 0;
-   for (cl_host_list_elem_t *elem = cl_host_list_get_first_elem(list); elem != nullptr;
-        elem = cl_host_list_get_next_elem(elem)) {
-      count++;
-   }
-   cl_raw_list_unlock(list);
-   return count;
+   ocs::comm::HostList *list = cl_com_get_host_list();
+   const ocs::comm::HostList::Lock lock = list->lock();
+   return static_cast<int>(list->size(lock));
 }
 
 /** @brief Count the entries of the host name cache which resolved to a name
@@ -131,49 +128,36 @@ count_entries() {
  */
 static int
 count_resolved(const char *resolved_name) {
-   cl_raw_list_t *list = cl_com_get_host_list();
-   cl_raw_list_lock(list);
+   ocs::comm::HostList *list = cl_com_get_host_list();
+   const ocs::comm::HostList::Lock lock = list->lock();
    int count = 0;
-   for (cl_host_list_elem_t *elem = cl_host_list_get_first_elem(list); elem != nullptr;
-        elem = cl_host_list_get_next_elem(elem)) {
-      if (elem->host_spec->resolved_name != nullptr &&
-          strcmp(elem->host_spec->resolved_name, resolved_name) == 0) {
+   for (const ocs::comm::HostSpecPtr &spec : list->entries(lock)) {
+      if (spec->resolved_name != nullptr && strcmp(spec->resolved_name, resolved_name) == 0) {
          count++;
       }
    }
-   cl_raw_list_unlock(list);
    return count;
 }
 
 /** @brief Tell whether the cache has an entry looked up by a name
  * @param unresolved_name the name
- * @return true if the hash table of the cache finds the entry
+ * @return true if the name index of the cache finds the entry
  */
 static bool
 has_name_entry(const char *unresolved_name) {
-   cl_raw_list_t *list = cl_com_get_host_list();
-   cl_raw_list_lock(list);
-   bool found = cl_host_list_get_elem_host(list, unresolved_name) != nullptr;
-   cl_raw_list_unlock(list);
-   return found;
+   ocs::comm::HostList *list = cl_com_get_host_list();
+   const ocs::comm::HostList::Lock lock = list->lock();
+   return list->find(lock, unresolved_name) != nullptr;
 }
 
 /** @brief Remove all entries from the host name cache */
 static void
 clear_entries() {
-   cl_raw_list_t *list = cl_com_get_host_list();
-   cl_host_list_data_t *ldata = cl_host_list_get_data(list);
-   cl_raw_list_lock(list);
-   cl_host_list_elem_t *elem;
-   while ((elem = cl_host_list_get_first_elem(list)) != nullptr) {
-      if (elem->host_spec->unresolved_name != nullptr && ldata->ht != nullptr) {
-         sge_htable_delete(ldata->ht, elem->host_spec->unresolved_name);
-      }
-      cl_raw_list_remove_elem(list, elem->raw_elem);
-      cl_com_free_hostspec(&elem->host_spec);
-      sge_free(&elem);
-   }
-   cl_raw_list_unlock(list);
+   ocs::comm::HostList *list = cl_com_get_host_list();
+   const ocs::comm::HostList::Lock lock = list->lock();
+   list->remove_if(lock, [](const cl_com_host_spec_t &) {
+      return true;
+   });
 }
 
 /**
@@ -358,17 +342,14 @@ log_flush(const std::vector<ocs::comm::LogEntry> &entries) {
  */
 static int
 count_unresolved(const char *unresolved_name) {
-   cl_raw_list_t *list = cl_com_get_host_list();
-   cl_raw_list_lock(list);
+   ocs::comm::HostList *list = cl_com_get_host_list();
+   const ocs::comm::HostList::Lock lock = list->lock();
    int count = 0;
-   for (cl_host_list_elem_t *elem = cl_host_list_get_first_elem(list); elem != nullptr;
-        elem = cl_host_list_get_next_elem(elem)) {
-      if (elem->host_spec->unresolved_name != nullptr &&
-          strcmp(elem->host_spec->unresolved_name, unresolved_name) == 0) {
+   for (const ocs::comm::HostSpecPtr &spec : list->entries(lock)) {
+      if (spec->unresolved_name != nullptr && strcmp(spec->unresolved_name, unresolved_name) == 0) {
          count++;
       }
    }
-   cl_raw_list_unlock(list);
    return count;
 }
 
@@ -393,11 +374,11 @@ test_resolve_race() {
    }
 
    const int count = count_unresolved(RACE_HOST);
-   cl_raw_list_t *list = cl_com_get_host_list();
-   cl_raw_list_lock(list);
-   const cl_host_list_elem_t *hashed = cl_host_list_get_elem_host(list, RACE_HOST);
-   const cl_host_list_elem_t *first = cl_host_list_get_first_elem(list);
-   cl_raw_list_unlock(list);
+   ocs::comm::HostList *list = cl_com_get_host_list();
+   ocs::comm::HostList::Lock lock = list->lock();
+   const cl_com_host_spec_t *hashed = list->find(lock, RACE_HOST);
+   const cl_com_host_spec_t *first = list->entries(lock).empty() ? nullptr : list->entries(lock).front().get();
+   lock.unlock();
    printf("   first resolution: %s (%s), second resolution: %s (%s), entries for %s: %d\n",
           cl_get_error_text(ret), name != nullptr ? name : "no name", cl_get_error_text(race_result),
           race_done_in_time ? "while the first one waited" : "after the first one", RACE_HOST, count);
@@ -406,7 +387,7 @@ test_resolve_race() {
          ocs::test::time_hook_fired.load());
    CHECK(32, "HCACHE: both resolutions return the same result", ret == race_result);
    CHECK(33, "HCACHE: the cache holds the name once", count == 1);
-   CHECK(34, "HCACHE: the hash table finds the entry of the cache", hashed != nullptr && hashed == first);
+   CHECK(34, "HCACHE: the name index finds the entry of the cache", hashed != nullptr && hashed == first);
 
    sge_free(&name);
    clear_entries();
@@ -418,16 +399,15 @@ test_resolve_race() {
  */
 static bool
 make_due(const char *unresolved_name) {
-   cl_raw_list_t *list = cl_com_get_host_list();
-   cl_host_list_data_t *ldata = cl_host_list_get_data(list);
-   cl_raw_list_lock(list);
-   cl_host_list_elem_t *elem = cl_host_list_get_elem_host(list, unresolved_name);
-   if (elem != nullptr) {
-      elem->host_spec->last_resolve_time = time(nullptr) - static_cast<long>(ldata->entry_update_time) - 10;
-      ldata->last_refresh_time = 0;
+   ocs::comm::HostList *list = cl_com_get_host_list();
+   const ocs::comm::HostList::Lock lock = list->lock();
+   ocs::comm::HostListConfig &config = list->config(lock);
+   cl_com_host_spec_t *spec = list->find(lock, unresolved_name);
+   if (spec != nullptr) {
+      spec->last_resolve_time = time(nullptr) - static_cast<long>(config.entry_update_time) - 10;
+      config.last_refresh_time = 0;
    }
-   cl_raw_list_unlock(list);
-   return elem != nullptr;
+   return spec != nullptr;
 }
 
 /** @brief Tell when the entry of a name was resolved last
@@ -436,12 +416,10 @@ make_due(const char *unresolved_name) {
  */
 static long
 resolve_time(const char *unresolved_name) {
-   cl_raw_list_t *list = cl_com_get_host_list();
-   cl_raw_list_lock(list);
-   const cl_host_list_elem_t *elem = cl_host_list_get_elem_host(list, unresolved_name);
-   const long when = elem != nullptr ? elem->host_spec->last_resolve_time : 0;
-   cl_raw_list_unlock(list);
-   return when;
+   ocs::comm::HostList *list = cl_com_get_host_list();
+   const ocs::comm::HostList::Lock lock = list->lock();
+   const cl_com_host_spec_t *spec = list->find(lock, unresolved_name);
+   return spec != nullptr ? spec->last_resolve_time : 0;
 }
 
 /**
@@ -466,7 +444,7 @@ test_refresh_keeps_added() {
    CHECK(42, "HCACHE: an entry was added while the refresh resolved its copy", refresh_added);
    CHECK(43, "HCACHE: the refresh succeeds and resolved the due entry again",
          ret == CL_RETVAL_OK && resolve_time(RACE_HOST) >= before);
-   CHECK(44, "HCACHE: the entry added during the refresh is in the cache and its hash table",
+   CHECK(44, "HCACHE: the entry added during the refresh is in the cache and its name index",
          has_name_entry(REFRESH_ADDED_HOST) && count_unresolved(REFRESH_ADDED_HOST) == 1 &&
          count_unresolved(RACE_HOST) == 1 && count_entries() == 2);
 
@@ -525,9 +503,14 @@ test_addr_mismatch_returns_nothing() {
  */
 static bool
 times_are(unsigned long life_time, unsigned long update_time, unsigned long reresolve_time) {
-   const cl_host_list_data_t *ldata = cl_host_list_get_data(cl_com_get_host_list());
-   return ldata != nullptr && ldata->entry_life_time == life_time &&
-          ldata->entry_update_time == update_time && ldata->entry_reresolve_time == reresolve_time;
+   ocs::comm::HostList *list = cl_com_get_host_list();
+   if (list == nullptr) {
+      return false;
+   }
+   const ocs::comm::HostList::Lock lock = list->lock();
+   const ocs::comm::HostListConfig &config = list->config(lock);
+   return config.entry_life_time == life_time && config.entry_update_time == update_time &&
+          config.entry_reresolve_time == reresolve_time;
 }
 
 /**
@@ -600,14 +583,14 @@ int main(int argc, char *argv[]) {
        "and takes the entry another thread added in the meantime instead of adding the name a second time",
        {"resolve localhost through the empty cache; after the name was resolved and before the cache is locked "
         "again, resolve localhost in a second thread and wait up to 5 seconds for it"},
-       "both resolutions return the same result, the cache holds localhost once and its hash table finds that entry",
+       "both resolutions return the same result, the cache holds localhost once and its name index finds that entry",
        {}, {31, 32, 33, 34}, test_resolve_race},
       {"HCACHE-05", "an entry is added while the cache is refreshed (CS-3347)",
        "cl_com_host_list_refresh() puts the resolved copy back by replacing the copied entries, and keeps an entry "
        "another thread added while the copy was resolved",
        {"put an entry for localhost into the cache that is due for a new resolution",
         "refresh the cache; when it logs that it resolves localhost in its copy, add another entry"},
-       "the refresh succeeds and resolved localhost again; the added entry is in the cache and its hash table",
+       "the refresh succeeds and resolved localhost again; the added entry is in the cache and its name index",
        {}, {41, 42, 43, 44}, test_refresh_keeps_added},
       {"HCACHE-06", "an address whose name resolves to another host (CS-3347)",
        "cl_com_cached_gethostbyaddr() returns no copy of the resolver result with the error it returns when the "

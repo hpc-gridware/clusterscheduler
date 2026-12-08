@@ -56,7 +56,7 @@
 #include <netinet/in.h>
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_host_list.h"
+#include "comm/ocs_HostList.h"
 
 #include "uti/sge_stdlib.h"
 

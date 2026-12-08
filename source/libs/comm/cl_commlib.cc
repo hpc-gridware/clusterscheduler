@@ -66,7 +66,7 @@
 #include "comm/cl_connection_list.h"
 #include "comm/cl_app_message_queue.h"
 #include "comm/cl_message_list.h"
-#include "comm/cl_host_list.h"
+#include "comm/ocs_HostList.h"
 #include "comm/ocs_EndpointList.h"
 #include "comm/ocs_ApplicationErrorList.h"
 #include "comm/ocs_FdList.h"
@@ -187,7 +187,7 @@ static char *cl_commlib_env_address_from_hostname = nullptr;
  * Each entry in this list is a cached cl_get_hostbyname()
    or cl_gethostbyaddr() call */
 static pthread_mutex_t cl_com_host_list_mutex = PTHREAD_MUTEX_INITIALIZER;
-static cl_raw_list_t *cl_com_host_list = nullptr;
+static ocs::comm::HostList *cl_com_host_list = nullptr;
 
 /* cl_com_endpoint_list
  * ====================
@@ -313,10 +313,10 @@ static int cl_message_list_remove_receive(cl_com_connection_t *c, cl_com_message
 }
 
 /** @brief The host name cache
- * @return the list of #cl_com_host_spec_t, or nullptr before setup
+ * @return the cache, or nullptr before setup
  */
-cl_raw_list_t *cl_com_get_host_list() {
-   cl_raw_list_t *host_list = nullptr;
+ocs::comm::HostList *cl_com_get_host_list() {
+   ocs::comm::HostList *host_list = nullptr;
    ocs::uti::ScopedMutex host_list_mutex_lock("cl_com_host_list_mutex", &cl_com_host_list_mutex);
    host_list = cl_com_host_list;
    return host_list;
@@ -784,7 +784,7 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
    /* setup global host list */
    ocs::uti::ScopedMutex host_list_mutex_lock("cl_com_host_list_mutex", &cl_com_host_list_mutex);
    if (cl_com_host_list == nullptr) {
-      ret_val = cl_host_list_setup(&cl_com_host_list, "global_host_cache", CL_SHORT, nullptr, nullptr, 0, 0, 0, true);
+      ret_val = ocs::comm::HostList::create(&cl_com_host_list, CL_SHORT, nullptr, nullptr, 0, 0, 0);
       if (cl_com_host_list == nullptr) {
          host_list_mutex_lock.unlock();
          cl_com_cleanup_commlib();
@@ -945,7 +945,8 @@ int cl_com_cleanup_commlib() {
 
    CL_LOG(CL_LOG_INFO, "cleanup host list ...");
    ocs::uti::ScopedMutex host_list_mutex_lock("cl_com_host_list_mutex", &cl_com_host_list_mutex);
-   cl_host_list_cleanup(&cl_com_host_list);
+   delete cl_com_host_list;
+   cl_com_host_list = nullptr;
    host_list_mutex_lock.unlock();
 
    CL_LOG(CL_LOG_INFO, "cleanup parameter list ...");
@@ -2595,16 +2596,46 @@ int cl_com_set_alias_file(const char *alias_file) {
       return CL_RETVAL_PARAMS;
    }
 
-   if (cl_com_host_list != nullptr) {
-      ret_val = cl_host_list_set_alias_file(cl_com_get_host_list(), alias_file);
+   if (ocs::comm::HostList *host_list = cl_com_get_host_list(); host_list != nullptr) {
+      ocs::comm::HostList::Lock host_list_lock = host_list->lock();
+      host_list->config(host_list_lock).host_alias_file = alias_file;
+      host_list->set_alias_file_changed(true);
+      CL_LOG_STR(CL_LOG_INFO, "using host alias file:", alias_file);
+      ret_val = CL_RETVAL_OK;
    }
 
    return ret_val;
 }
 
+/** @brief Pick the value of one cache time for cl_com_set_host_list_times()
+ *
+ * The environment variable of the daemon takes precedence: it is the way to change the time for
+ * one daemon only. Without it, the requested value is used, or the current one if none was
+ * requested.
+ *
+ * @param env_name  name of the environment variable for this time
+ * @param requested the requested time in seconds, 0 for none
+ * @param current   the time the list uses now
+ * @return the time the list is to use
+ */
+static unsigned long ocs_host_list_pick_time(const char *env_name, const unsigned long requested,
+                                            const unsigned long current) {
+   if (cl_util_get_ulong_value(getenv(env_name)) > 0) {
+      return current;
+   }
+   if (requested > 0) {
+      return requested;
+   }
+   return current;
+}
+
 /** @brief Set the times of the host name cache of the commlib
  *
- * See cl_host_list_set_times() for the rules. A time of 0 keeps the current one.
+ * The times are taken over together, and only if they fit together: each one is at most its
+ * maximum (CL_HOST_LIST_MAX_*), and the life time is longer than the update time, which is longer
+ * than the reresolve time. Otherwise the list keeps the times it has. A time whose environment
+ * variable (SGE_COMMLIB_HOST_LIST_*) is set for the daemon keeps the value of the variable.
+ * A time of 0 keeps the current one.
  *
  * @param entry_life_time      life time of an entry in seconds
  * @param entry_update_time    time after which an entry is resolved again, in seconds
@@ -2617,9 +2648,30 @@ int cl_com_set_host_list_times(unsigned long entry_life_time, unsigned long entr
                                unsigned long entry_reresolve_time) {
    int ret_val = CL_RETVAL_NO_FRAMEWORK_INIT;
 
-   if (cl_com_host_list != nullptr) {
-      ret_val = cl_host_list_set_times(cl_com_get_host_list(), entry_life_time, entry_update_time,
-                                       entry_reresolve_time);
+   if (ocs::comm::HostList *host_list = cl_com_get_host_list(); host_list != nullptr) {
+      ocs::comm::HostList::Lock host_list_lock = host_list->lock();
+      ocs::comm::HostListConfig &config = host_list->config(host_list_lock);
+      const unsigned long life_time = ocs_host_list_pick_time("SGE_COMMLIB_HOST_LIST_LIFE_TIME",
+                                                             entry_life_time, config.entry_life_time);
+      const unsigned long update_time = ocs_host_list_pick_time("SGE_COMMLIB_HOST_LIST_UPDATE_TIME",
+                                                               entry_update_time, config.entry_update_time);
+      const unsigned long reresolve_time = ocs_host_list_pick_time("SGE_COMMLIB_HOST_LIST_RERESOLVE_TIME",
+                                                                  entry_reresolve_time, config.entry_reresolve_time);
+      if (life_time > CL_HOST_LIST_MAX_LIFE_TIME || update_time > CL_HOST_LIST_MAX_UPDATE_TIME ||
+          reresolve_time > CL_HOST_LIST_MAX_RERESOLVE_TIME ||
+          life_time <= update_time || update_time <= reresolve_time) {
+         host_list_lock.unlock();
+         CL_LOG(CL_LOG_ERROR, "host list times do not fit together, keeping the current ones");
+         return CL_RETVAL_PARAMS;
+      }
+      config.entry_life_time = life_time;
+      config.entry_update_time = update_time;
+      config.entry_reresolve_time = reresolve_time;
+      host_list_lock.unlock();
+      CL_LOG_INT(CL_LOG_INFO, "entry_life_time is", static_cast<int>(life_time));
+      CL_LOG_INT(CL_LOG_INFO, "entry_update_time is", static_cast<int>(update_time));
+      CL_LOG_INT(CL_LOG_INFO, "entry_reresolve_time is", static_cast<int>(reresolve_time));
+      ret_val = CL_RETVAL_OK;
    }
 
    return ret_val;
@@ -2638,8 +2690,9 @@ int cl_com_set_host_list_times(unsigned long entry_life_time, unsigned long entr
 int cl_com_set_alias_file_dirty() {
    int ret_val = CL_RETVAL_NO_FRAMEWORK_INIT;
 
-   if (cl_com_host_list != nullptr) {
-      ret_val = cl_host_list_set_alias_file_dirty(cl_com_get_host_list());
+   if (ocs::comm::HostList *host_list = cl_com_get_host_list(); host_list != nullptr) {
+      host_list->set_alias_file_changed(true);
+      ret_val = CL_RETVAL_OK;
    }
 
    return ret_val;
@@ -2653,17 +2706,17 @@ int cl_com_set_alias_file_dirty() {
  */
 int cl_com_append_host_alias(char *local_resolved_name, char *alias_name) {
    int ret_val = CL_RETVAL_OK;
-   cl_host_list_data_t *ldata = nullptr;
 
    if (local_resolved_name == nullptr || alias_name == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   ldata = cl_host_list_get_data(cl_com_get_host_list());
-   if (ldata == nullptr) {
+   ocs::comm::HostList *host_list = cl_com_get_host_list();
+   if (host_list == nullptr) {
+      CL_LOG(CL_LOG_WARNING, "no global hostlist");
       return CL_RETVAL_NO_FRAMEWORK_INIT;
    }
-   if (!ldata->host_alias_list->add(local_resolved_name, alias_name)) {
+   if (!host_list->aliases().add(local_resolved_name, alias_name)) {
       CL_LOG_STR(CL_LOG_ERROR, "alias for host exists already:", local_resolved_name);
       ret_val = CL_RETVAL_ALIAS_EXISTS;
    }
@@ -2683,17 +2736,17 @@ int cl_com_append_host_alias(char *local_resolved_name, char *alias_name) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_remove_host_alias(char *alias_name) {
-   cl_host_list_data_t *ldata = nullptr;
    if (alias_name == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   ldata = cl_host_list_get_data(cl_com_get_host_list());
-   if (ldata == nullptr) {
+   ocs::comm::HostList *host_list = cl_com_get_host_list();
+   if (host_list == nullptr) {
+      CL_LOG(CL_LOG_WARNING, "no global hostlist");
       return CL_RETVAL_NO_FRAMEWORK_INIT;
    }
 
-   const std::optional<ocs::comm::HostAlias> removed = ldata->host_alias_list->remove_alias(alias_name);
+   const std::optional<ocs::comm::HostAlias> removed = host_list->aliases().remove_alias(alias_name);
    if (!removed) {
       return CL_RETVAL_UNKNOWN;
    }

@@ -42,8 +42,8 @@
  *   - HALIAS-02 remove_alias takes out the first entry with exactly this alias;
  *   - HALIAS-03 threads adding an alias for the same name at the same time: exactly one wins, the check and the
  *     insert are one step;
- *   - HALIAS-04 the cl_com_* functions on top of it: an alias replaces the resolved name, the host list copy keeps
- *     it, removing it gives the resolved name back.
+ *   - HALIAS-04 the cl_com_* functions on top of it: an alias replaces the resolved name, the alias table of the
+ *     host list holds it, removing it gives the resolved name back.
  */
 
 #include <atomic>
@@ -55,7 +55,7 @@
 #include "uti/sge_stdlib.h"
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_host_list.h"
+#include "comm/ocs_HostList.h"
 #include "comm/ocs_HostAliasList.h"
 
 #include "ocs_module_test.h"
@@ -174,7 +174,7 @@ namespace {
       if (resolved.empty()) {
          CHECK(31, "an added alias replaces the resolved name", false);
          CHECK(32, "a second alias for the name is refused with CL_RETVAL_ALIAS_EXISTS", false);
-         CHECK(33, "a copy of the host list has the alias", false);
+         CHECK(33, "the alias table of the host list has the alias", false);
          CHECK(34, "the alias is removed, a second removal reports CL_RETVAL_UNKNOWN", false);
          CHECK(35, "without the alias the resolved name comes back", false);
          return;
@@ -186,15 +186,10 @@ namespace {
             cl_com_append_host_alias(const_cast<char *>(resolved.c_str()), const_cast<char *>("other-alias")) ==
             CL_RETVAL_ALIAS_EXISTS);
 
-      cl_raw_list_t *copy = nullptr;
-      bool copied = cl_host_list_copy(&copy, cl_com_get_host_list(), false) == CL_RETVAL_OK;
-      if (copied) {
-         const cl_host_list_data_t *data = cl_host_list_get_data(copy);
-         copied = data != nullptr && data->host_alias_list->alias_of(resolved) == std::string(TEST_ALIAS) &&
-                  data->host_alias_list->size() == 1;
-         cl_host_list_cleanup(&copy);
-      }
-      CHECK(33, "a copy of the host list has the alias", copied);
+      ocs::comm::HostList *host_list = cl_com_get_host_list();
+      CHECK(33, "the alias table of the host list has the alias",
+            host_list != nullptr && host_list->aliases().alias_of(resolved) == std::string(TEST_ALIAS) &&
+            host_list->aliases().size() == 1);
 
       CHECK(34, "the alias is removed, a second removal reports CL_RETVAL_UNKNOWN",
             cl_com_remove_host_alias(const_cast<char *>(TEST_ALIAS)) == CL_RETVAL_OK &&
@@ -233,9 +228,9 @@ main(int argc, char *argv[]) {
        {}, {21, 22}, test_concurrent_add},
       {"HALIAS-04", "commlib host aliases (CS-3262)",
        "cl_com_append_host_alias() and cl_com_remove_host_alias() change what cl_com_cached_gethostbyname() returns",
-       {"resolve localhost", "alias its resolved name and resolve again", "copy the host list",
+       {"resolve localhost", "alias its resolved name and resolve again", "look at the alias table of the host list",
         "remove the alias and resolve again"},
-       "the alias replaces the name while it exists, the copy has it, removing it gives the name back",
+       "the alias replaces the name while it exists, the table has it, removing it gives the name back",
        {}, {31, 32, 33, 34, 35}, test_commlib_api},
    });
    cl_com_cleanup_commlib();
