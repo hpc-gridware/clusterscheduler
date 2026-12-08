@@ -40,6 +40,8 @@
  * CS-3137: the start time (`a`) and the deadline (`dl`) were sent to the JSV with `tm_mon`, which counts the
  * months from 0, so the JSV saw the previous month. The tests check the text sent and that the values passed
  * back unchanged keep the job's timestamps.
+ *
+ * CS-3136: PARAM c_occasion set the checkpoint interval instead of the checkpoint occasion.
  */
 
 #include <cstdio>
@@ -54,6 +56,7 @@
 #include "cull/cull.h"
 #include "sgeobj/cull/sge_all_listsL.h"
 #include "sgeobj/sge_answer.h"
+#include "sgeobj/sge_ckpt.h"
 #include "sgeobj/sge_jsv.h"
 #include "sgeobj/sge_jsv_script.h"
 #include "sgeobj/msg_sgeobjlib.h"
@@ -377,6 +380,29 @@ test_incomplete_lines() {
 }
 
 /**
+ * @brief PARAM c_occasion sets the checkpoint occasion, not the interval (CS-3136)
+ */
+static void
+test_checkpoint_params() {
+   printf("\n--- PARAM c_occasion ---\n");
+   bool accepted = false;
+
+   lListElem *job = lCreateElem(JB_Type);
+   std::string text = communicate("PARAM c_occasion sx\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   CHECK(33, "c_occasion: the job is accepted without an error", accepted && text == "<none>");
+   CHECK(34, "c_occasion: the occasion is set",
+         lGetUlong(job, JB_checkpoint_attr) == static_cast<u_long32>(sge_parse_checkpoint_attr("sx")));
+   CHECK(35, "c_occasion: the interval is not touched", lGetUlong(job, JB_checkpoint_interval) == 0);
+   lFreeElem(&job);
+
+   job = lCreateElem(JB_Type);
+   text = communicate("PARAM c_occasion sq\nRESULT STATE ACCEPT\n", "", &accepted, job);
+   CHECK(36, "c_occasion with an unknown letter is an error and sets nothing",
+         text != "<none>" && lGetUlong(job, JB_checkpoint_attr) == 0 && lGetUlong(job, JB_checkpoint_interval) == 0);
+   lFreeElem(&job);
+}
+
+/**
  * @brief The seconds since the epoch of a local date and time
  * @param year the year
  * @param month the month, 1 for January
@@ -454,6 +480,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_long_lines();
    test_line_separation();
    test_incomplete_lines();
+   test_checkpoint_params();
    test_date_params();
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
