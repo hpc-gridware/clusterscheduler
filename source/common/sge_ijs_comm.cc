@@ -649,14 +649,16 @@ int comm_open_connection(bool b_server,
 /**
  * @brief Gracefully shuts down a connection
  *
- * All connections get closed and then the communication handle gets freed.
+ * All connections get closed and then the communication handle gets freed. A connection that is already gone
+ * counts as closed. If closing fails, the handle is shut down without waiting for close responses. The
+ * process-wide timeout setting of the communication library is not changed, other handles are not affected.
  *
  * @param handle Handle of the connection to be shut down.
  * @param component_name Name of the remote component of the connection to be shut down.
  * @param remote_host Name of the server we are connected to. Ignored if we are a server.
  * @param err_msg Gets the error reason in case of error.
  *
- * @return COMM_RETVAL_OK: Connection was successfully opened. COMM_CANT_CLOSE_CONNECTION: err_msg contains the reason. COMM_CANT_SHUTDOOWN_HANDLE: err_msg contains the reason.
+ * @return COMM_RETVAL_OK: Connection was successfully shut down. COMM_CANT_CLOSE_CONNECTION: err_msg contains the reason. COMM_CANT_SHUTDOWN_HANDLE: err_msg contains the reason.
  *
  * @note MT-NOTE: comm_shutdown_connection() is not MT safe
  *
@@ -676,12 +678,19 @@ int comm_shutdown_connection(COMM_HANDLE *handle, const char *component_name,
    ret = cl_com_set_error_func(nullptr);
    ret = cl_commlib_close_connection(handle, remote_host,
                                      (char*)component_name, 1, false);
-   if (ret != CL_RETVAL_OK && ret != CL_RETVAL_UNKNOWN_ENDPOINT) {
+   // A connection that is already gone needs no closing (CS-3194): the peer is unknown or the handle has no
+   // connection to it any more, as after a lost IJS connection.
+   if (ret != CL_RETVAL_OK && ret != CL_RETVAL_UNKNOWN_ENDPOINT && ret != CL_RETVAL_CONNECTION_NOT_FOUND) {
       /* shutting down the endpoint returned commlib error */
       sge_dstring_sprintf(err_msg, "comm_shutdown_connection(): cl_commlib_close_connection() failed: %s", cl_get_error_text(ret));
       DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
       ret_val = COMM_CANT_CLOSE_CONNECTION;
-      cl_com_ignore_timeouts(true);
+      // Do not wait for the close response of this handle's connections. Only this handle is shortened:
+      // cl_com_ignore_timeouts() would switch every timeout of the process off for good, and other handles,
+      // like the one replacing this handle after an IJS reconnect, would then lose their connections on any
+      // partial read or write (CS-3194).
+      handle->acknowledge_timeout = 0;
+      handle->close_connection_timeout = 0;
       cl_commlib_shutdown_handle(handle, false);
    } else {
       ret = cl_commlib_shutdown_handle(handle, false);
