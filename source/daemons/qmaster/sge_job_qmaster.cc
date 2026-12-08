@@ -1376,7 +1376,30 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, lListElem 
             DRETURN(STATUS_EDISK);
          }
 
+         /* all job modifications to be saved on disk must be made in new_job */
+         dstring buffer = DSTRING_INIT;
+         bool dbret = spool_write_object(&answer_list, spool_get_default_context(), new_job,
+                                         job_get_key(jobid, 0, nullptr, &buffer), SGE_TYPE_JOB, true);
+         answer_list_output(&answer_list);
+         if (!dbret) {
+            // roll back the spooling transaction
+            spool_transaction(&answer_list, spool_get_default_context(), STC_rollback);
+            answer_list_output(&answer_list);
+
+            ERROR(MSG_JOB_NOALTERNOWRITE_U, jobid);
+            answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
+            sge_dstring_free(&buffer);
+            lFreeList(&tmp_alp);
+            lFreeElem(&new_job);
+            lFreeWhere(&job_where);
+            sge_free(&job_mod_name);
+            DRETURN(STATUS_EDISK);
+         }
+         sge_dstring_free(&buffer);
+
          // if the job changed then check if also the category changed and trigger required events
+         // only now that the job is spooled: the job in the master job list is replaced by new_job
+         // below, a failed write would leave it referring to a category it was detached from
          if ((trigger & (PRIO_EVENT | MOD_EVENT)) > 0) {
             // build the category string
             const lList *master_userset_list = *ocs::DataStore::get_master_list(SGE_TYPE_USERSET);
@@ -1406,27 +1429,6 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, lListElem 
 
             sge_dstring_free(&category_str);
          }
-
-         /* all job modifications to be saved on disk must be made in new_job */
-         dstring buffer = DSTRING_INIT;
-         bool dbret = spool_write_object(&answer_list, spool_get_default_context(), new_job,
-                                         job_get_key(jobid, 0, nullptr, &buffer), SGE_TYPE_JOB, true);
-         answer_list_output(&answer_list);
-         if (!dbret) {
-            // roll back the spooling transaction
-            spool_transaction(&answer_list, spool_get_default_context(), STC_rollback);
-            answer_list_output(&answer_list);
-
-            ERROR(MSG_JOB_NOALTERNOWRITE_U, jobid);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
-            sge_dstring_free(&buffer);
-            lFreeList(&tmp_alp);
-            lFreeElem(&new_job);
-            lFreeWhere(&job_where);
-            sge_free(&job_mod_name);
-            DRETURN(STATUS_EDISK);
-         }
-         sge_dstring_free(&buffer);
 
          /* all elems in tmp_alp need to be appended to alpp */
          if (!*alpp) {
