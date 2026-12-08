@@ -71,7 +71,6 @@ test/misc/systemd/bus_teardown.c  strerror                       # standalone si
 
 # --- strtok(): ocs::uti::Tokenizer or strtok_r() (CS-347) ---
 source/libs/comm/test_debug_client.cc  strtok                    # CS-347 strtok conversion pending
-source/utilbin/qping.cc  strtok                                  # CS-347 strtok conversion pending
 
 # --- pending conversion (CS-3405) ---
 source/clients/qsh/ocs_qsh.cc  rand                              # CS-3405 pending
