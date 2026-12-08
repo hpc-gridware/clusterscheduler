@@ -62,7 +62,7 @@
 #include "uti/sge_stdlib.h"
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_handle_list.h"
+#include "comm/ocs_HandleList.h"
 #include "comm/cl_connection_list.h"
 #include "comm/cl_app_message_queue.h"
 #include "comm/cl_message_list.h"
@@ -162,7 +162,7 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
  *
  * Each entry in this list is a service handler connection */
 static pthread_mutex_t cl_com_handle_list_mutex = PTHREAD_MUTEX_INITIALIZER;
-static cl_raw_list_t *cl_com_handle_list = nullptr;
+static ocs::comm::HandleList *cl_com_handle_list = nullptr;
 
 
 /* cl_com_log_list
@@ -732,7 +732,7 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
    if (cl_com_log_list != nullptr) {
       duplicate_call = true;
       if (cl_com_handle_list != nullptr) {
-         if (cl_raw_list_get_elem_count(cl_com_handle_list) > 0) {
+         if (cl_com_handle_list->size() > 0) {
             if (cl_com_create_threads != t_mode) {
                different_thread_mode = true;
             }
@@ -777,12 +777,7 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
    /* setup global cl_com_handle_list */
    ocs::uti::ScopedMutex handle_list_mutex_lock("cl_com_handle_list_mutex", &cl_com_handle_list_mutex);
    if (cl_com_handle_list == nullptr) {
-      ret_val = cl_handle_list_setup(&cl_com_handle_list, "handle list");
-      if (cl_com_handle_list == nullptr) {
-         handle_list_mutex_lock.unlock();
-         cl_com_cleanup_commlib();
-         return ret_val;
-      }
+      cl_com_handle_list = new ocs::comm::HandleList();
    }
    handle_list_mutex_lock.unlock();
 
@@ -863,7 +858,6 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
 int cl_com_cleanup_commlib() {
    int ret_val = CL_RETVAL_OK;
    cl_thread_settings_t *thread_p = nullptr;
-   cl_handle_list_elem_t *elem = nullptr;
 
    /* lock handle list mutex */
    ocs::uti::ScopedMutex handle_list_mutex_lock("cl_com_handle_list_mutex", &cl_com_handle_list_mutex);
@@ -879,12 +873,10 @@ int cl_com_cleanup_commlib() {
    cl_commlib_check_callback_functions(); /* flush all callbacks to application */
 
    /* shutdown all connection handle objects (and threads) */
-   while ((elem = cl_handle_list_get_first_elem(cl_com_handle_list)) != nullptr) {
-      const cl_com_handle_t *handle = elem->handle;
-      const int shutdown_result = cl_commlib_shutdown_handle(elem->handle, false);
+   while (cl_com_handle_t *handle = cl_com_handle_list->first()) {
+      const int shutdown_result = cl_commlib_shutdown_handle(handle, false);
       // a handle that could not be shut down stays first in the list: stop instead of trying it forever
-      if (shutdown_result != CL_RETVAL_OK && (elem = cl_handle_list_get_first_elem(cl_com_handle_list)) != nullptr &&
-          elem->handle == handle) {
+      if (shutdown_result != CL_RETVAL_OK && cl_com_handle_list->first() == handle) {
          CL_LOG_STR(CL_LOG_ERROR, "cannot shut down handle, stopping commlib cleanup of the handles:",
                     cl_get_error_text(shutdown_result));
          break;
@@ -933,7 +925,15 @@ int cl_com_cleanup_commlib() {
    CL_LOG(CL_LOG_INFO, "cleanup handle list ...");
 
    /* cleanup global cl_com_handle_list */
-   cl_handle_list_cleanup(&cl_com_handle_list);
+   // a handle that could not be shut down may still be used by another thread: keep the list, as the old
+   // cl_raw_list_cleanup() did with a list that was not empty
+   if (cl_com_handle_list->size() == 0) {
+      delete cl_com_handle_list;
+      cl_com_handle_list = nullptr;
+   } else {
+      CL_LOG_INT(CL_LOG_ERROR, "handle list is not empty, keeping it, handles left:",
+                 static_cast<int>(cl_com_handle_list->size()));
+   }
    handle_list_mutex_lock.unlock();
 
 
@@ -1215,7 +1215,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    char help_buffer[80];
    char *local_hostname = nullptr;
    struct in_addr local_addr;
-   cl_handle_list_elem_t *elem = nullptr;
    struct rlimit application_rlimits;
 
    cl_commlib_check_callback_functions();
@@ -1248,18 +1247,12 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    }
 
    /* first lock handle list */
-   cl::RawListLock handle_list_lock(cl_com_handle_list);
-   if (!handle_list_lock.ok()) {
-      cl_commlib_push_application_error(CL_LOG_ERROR, handle_list_lock.error(), nullptr);
-      if (commlib_error) {
-         *commlib_error = handle_list_lock.error();
-      }
-      return nullptr;
-   }
+   ocs::comm::HandleList::Lock handle_list_lock = cl_com_handle_list->lock();
+   // room for the new handle before its threads start, so that appending it at the end cannot fail
+   cl_com_handle_list->reserve_one_more(handle_list_lock);
 
-   elem = cl_handle_list_get_first_elem(cl_com_handle_list);
-   while (elem != nullptr) {
-      cl_com_endpoint_t *local_endpoint = elem->handle->local;
+   for (const cl_com_handle_t *handle : cl_com_handle_list->handles(handle_list_lock)) {
+      const cl_com_endpoint_t *local_endpoint = handle->local;
 
       if (local_endpoint->comp_id == component_id) {
          if (strcmp(local_endpoint->comp_name, component_name) == 0) {
@@ -1273,7 +1266,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             return nullptr;
          }
       }
-      elem = cl_handle_list_get_next_elem(elem);
    }
 
    return_value = cl_com_gethostname(&local_hostname, &local_addr, nullptr, nullptr);
@@ -1899,7 +1891,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       cl_commlib_push_application_error(CL_LOG_ERROR, return_value, nullptr);
       return nullptr;
    }
-   cl_handle_list_append_handle(cl_com_handle_list, new_handle, 0);
+   cl_com_handle_list->append(handle_list_lock, new_handle);
    handle_list_lock.unlock();
    CL_LOG(CL_LOG_INFO, "new handle created");
    if (commlib_error) {
@@ -2034,8 +2026,8 @@ static bool debug_commlib_shutdown = getenv("SGE_DEBUG_COMMLIB_SHUTDOWN") != nul
  *
  * The handle list is locked by a scoped guard until the handle is removed from it; the connection list, the send
  * message queue and the messages ready mutex are held by guards only around the regions that use them, and
- * none of them is held when the lists of the handle are freed. If the handle list or the send message queue
- * cannot be locked, nothing is shut down and the lock error is returned. If the connection list cannot be locked,
+ * none of them is held when the lists of the handle are freed. If the send message queue cannot be locked,
+ * nothing is shut down and the lock error is returned. If the connection list cannot be locked,
  * the function stops waiting for the connections, as after the shutdown timeout, and goes on with the shutdown.
  *
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
@@ -2059,11 +2051,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       return CL_RETVAL_PARAMS;
    }
 
-   cl::RawListLock handle_list_lock(cl_com_handle_list);
-   if (!handle_list_lock.ok()) {
-      // nothing is changed yet, the handle stays usable
-      return handle_list_lock.error();
-   }
+   ocs::comm::HandleList::Lock handle_list_lock = cl_com_handle_list->lock();
 
    CL_LOG(CL_LOG_INFO, "shutting down handle ...");
    if (handle->do_shutdown == 0) {
@@ -2292,7 +2280,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
    }
    connection_list_lock.unlock();
 
-   ret_val = cl_handle_list_remove_handle(cl_com_handle_list, handle, 0);
+   ret_val = cl_com_handle_list->remove(handle_list_lock, handle) ? CL_RETVAL_OK : CL_RETVAL_HANDLE_NOT_FOUND;
    handle_list_lock.unlock();
 
 
@@ -2540,14 +2528,13 @@ int cl_com_get_max_connections(cl_com_handle_t *handle, unsigned long *value) {
 
 /** @brief Find an existing handle by the name it was created under
  *
- * The handle list is locked by a scoped guard while it is searched; an unlock error gives nullptr.
+ * The handle list is locked by a scoped guard while it is searched.
  *
  * @param component_name the name
  * @param component_id the id; 0 matches the first handle of that name
  * @return the handle, or nullptr
  */
 cl_com_handle_t *cl_com_get_handle(const char *component_name, unsigned long component_id) {
-   cl_handle_list_elem_t *elem = nullptr;
    cl_com_handle_t *ret_handle = nullptr;
 
    if (cl_com_handle_list == nullptr) {
@@ -2560,11 +2547,7 @@ cl_com_handle_t *cl_com_get_handle(const char *component_name, unsigned long com
    }
 
    /* lock list */
-   cl::RawListLock handle_list_lock(cl_com_handle_list);
-   if (!handle_list_lock.ok()) {
-      CL_LOG(CL_LOG_WARNING, "cl_com_get_handle() - lock error");
-      return nullptr;
-   }
+   ocs::comm::HandleList::Lock handle_list_lock = cl_com_handle_list->lock();
 
    CL_LOG_STR(CL_LOG_INFO, "try to find handle for", component_name);
    if (component_id != 0) {
@@ -2572,10 +2555,7 @@ cl_com_handle_t *cl_com_get_handle(const char *component_name, unsigned long com
    } else {
       CL_LOG(CL_LOG_INFO, "ignoring component_id");
    }
-   elem = cl_handle_list_get_first_elem(cl_com_handle_list);
-   while (elem != nullptr) {
-      cl_com_handle_t *handle = elem->handle;
-
+   for (cl_com_handle_t *handle : cl_com_handle_list->handles(handle_list_lock)) {
       /* if component id is zero, we just search for the name */
       if (handle->local->comp_id == component_id || component_id == 0) {
          if (strcmp(handle->local->comp_name, component_name) == 0) {
@@ -2586,14 +2566,10 @@ cl_com_handle_t *cl_com_get_handle(const char *component_name, unsigned long com
             }
          }
       }
-      elem = cl_handle_list_get_next_elem(elem);
    }
 
    /* unlock list */
-   if (handle_list_lock.unlock() != CL_RETVAL_OK) {
-      CL_LOG(CL_LOG_WARNING, "cl_com_get_handle() - unlock error");
-      return nullptr;
-   }
+   handle_list_lock.unlock();
 
    if (ret_handle == nullptr) {
       CL_LOG(CL_LOG_INFO, "cl_com_get_handle() - handle not found");
@@ -2998,10 +2974,7 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, int **fdArrayBack, unsigned l
    }
 
    /* first lock handle list */
-   cl::RawListLock handle_list_lock(cl_com_handle_list);
-   if (!handle_list_lock.ok()) {
-      return handle_list_lock.error();
-   }
+   ocs::comm::HandleList::Lock handle_list_lock = cl_com_handle_list->lock();
 
    if (handle->service_handler != nullptr) {
       if (cl_com_connection_get_fd(handle->service_handler, &handle_fd) == CL_RETVAL_OK) {
