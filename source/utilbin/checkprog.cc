@@ -46,6 +46,7 @@
 #include <cinttypes>
 #include "msg_utilbin.h"
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_os.h"
 #include "uti/sge_smf.h"
 
@@ -95,7 +96,15 @@ void usage_getprogs() {
 }
 
 
-/*----------------------------------------------------------------------*/
+/**
+ * @brief checkprog and getprogs: check whether a pid runs a program, or list the pids of a program
+ *
+ * The pid is parsed strictly since CS-3438: a pid that is not a whole number other than 0 is a usage error.
+ *
+ * @param argc argument count
+ * @param argv `checkprog pid processname`, `checkprog -ppid` or `getprogs processname`
+ * @return 0 if the process was found, 1 if not, 2 on a usage error or if ps could not be started
+ */
 int main(int argc, char *argv[]) {
    int res;
    pid_t pid = 0;
@@ -129,7 +138,8 @@ int main(int argc, char *argv[]) {
 
    if (checkit ) {
 	   if( argc == 3 )		
-		  if( atoi(argv[1]) == 0) {
+		  // strict (CS-3438): the pid must be a whole number, atoi() took "12x" as 12
+		  if (pid_t parsed = 0; !ocs::uti::parse_number(argv[1], parsed) || parsed == 0) {
             usage_checkprog();
 		  }
    }
@@ -151,8 +161,7 @@ int main(int argc, char *argv[]) {
 				}
 				break;
 			case 3:
-			   pid = atoi(argv[1]);
-			   if(pid == 0) {
+			   if (!ocs::uti::parse_number(argv[1], pid) || pid == 0) {
 				   usage_checkprog();
 			   }
 			   process_name = argv[2];

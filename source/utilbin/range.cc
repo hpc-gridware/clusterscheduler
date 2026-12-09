@@ -38,12 +38,20 @@
 #include <cstdio>
 #include <cstdlib>
 #include "msg_utilbin.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_language.h"
 
 void usage() {
    fprintf(stderr, "%s range lower upper\n",MSG_UTILBIN_USAGE);
 }
 
+/**
+ * @brief Print the numbers from lower to upper, one per line
+ *
+ * @param argc argument count
+ * @param argv `range lower upper`; both must be numbers (strict since CS-3438)
+ * @return 0 on success, -1 on a usage error
+ */
 int main(int argc, char *argv[]) {
    int i, min, max;
 
@@ -63,8 +71,11 @@ int main(int argc, char *argv[]) {
       return -1;
    }
 
-   min = atoi(argv[1]);   
-   max = atoi(argv[2]);   
+   // strict (CS-3438): both bounds must be numbers, atoi() made "x" 0
+   if (!ocs::uti::parse_number(argv[1], min) || !ocs::uti::parse_number(argv[2], max)) {
+      usage();
+      return -1;
+   }
 
    for (i=min; i<=max; i++) 
       printf("%d\n", i);

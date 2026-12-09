@@ -50,6 +50,7 @@
 #include <string_view>
 #include <vector>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_Bootstrap.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_component.h"
@@ -145,6 +146,13 @@ static void sighandler_ping(int sig) {
    do_shutdown = 1;
 }
 
+/**
+ * @brief Apply one `-dump` output option: hide (h), show (s) or set the width (w) of a column, host name format
+ *
+ * A column or width that is no number (strict since CS-3438) is ignored.
+ *
+ * @param option_string the option, e.g. "h:3", "s:5", "w:3:20", "hn:short"; it is modified
+ */
 static void qping_set_output_option(char* option_string) {
    char* option = nullptr;
    char* value1 = nullptr;
@@ -180,9 +188,10 @@ static void qping_set_output_option(char* option_string) {
       switch(opt) {
          case 1: {
             /* h */
+            // strict (CS-3438): a column that is no number is ignored, as "x" was
             int column = -1;
-            if (value1) {
-               column = atoi(value1);
+            if (value1 && !ocs::uti::parse_number(value1, column)) {
+               column = -1;
             }
             column--;
             if (column>=0 && column <ARGUMENT_COUNT) {
@@ -192,9 +201,10 @@ static void qping_set_output_option(char* option_string) {
          }
          case 4: {
             /* s */
+            // strict (CS-3438): a column that is no number is ignored, as "x" was
             int column = -1;
-            if (value1) {
-               column = atoi(value1);
+            if (value1 && !ocs::uti::parse_number(value1, column)) {
+               column = -1;
             }
             column--;
             if (column>=0 && column <ARGUMENT_COUNT) {
@@ -218,11 +228,12 @@ static void qping_set_output_option(char* option_string) {
             /* w */
             int column = -1;
             int width = -1;
-            if(value1) {
-               column = atoi(value1);
+            // strict (CS-3438): a column or width that is no number is ignored, as "x" was
+            if (value1 && !ocs::uti::parse_number(value1, column)) {
+               column = -1;
             }
-            if(value2) {
-               width = atoi(value2);
+            if (value2 && !ocs::uti::parse_number(value2, width)) {
+               width = -1;
             }
             column--;
             if (column>=0 && column <ARGUMENT_COUNT) {
@@ -377,8 +388,11 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
       cl_values[i] = nullptr;
    }
 
-   i = atoi(cl_values[0]);
    /* check if this message version has tag info (qping after 60u3 release) */
+   // strict (CS-3438): only a whole number is a tag, the time column of an older format is none
+   if (!ocs::uti::parse_number(cl_values[0], i)) {
+      i = -1;
+   }
    if (i >= CL_DMT_MESSAGE &&i < CL_DMT_MAX_TYPE) {
       debug_tag = (cl_com_debug_message_tag_t)i;
       for (i=0;i<ARGUMENT_COUNT;i++) {
@@ -1049,8 +1063,8 @@ int main(int argc, char *argv[]) {
              parameter_start = parameter_start + 2;
              i++;
              if ( argv[i] != nullptr) {
-                interval = atoi(argv[i]);
-                if (interval < 1) {
+                // strict (CS-3438): "5x" is no interval any more
+                if (!ocs::uti::parse_number(argv[i], interval) || interval < 1) {
                    fprintf(stderr, "interval parameter must be larger than 0\n");
                    exit(1);
                 }
@@ -1184,11 +1198,16 @@ int main(int argc, char *argv[]) {
 
    comp_host = argv[parameter_start];
    if (argv[parameter_start + 1] != nullptr) {
-      comp_port = atoi(argv[parameter_start + 1]);
+      // strict (CS-3438): a port or id that is no number is reported below, atoi() took "6444x" as 6444
+      if (!ocs::uti::parse_number(argv[parameter_start + 1], comp_port)) {
+         comp_port = -1;
+      }
    }
    comp_name = argv[parameter_start + 2];
    if (argv[parameter_start + 3] != nullptr) {
-      comp_id   = atoi(argv[parameter_start + 3]);
+      if (!ocs::uti::parse_number(argv[parameter_start + 3], comp_id)) {
+         comp_id = 0;
+      }
    }
 
    if (comp_host == nullptr) {

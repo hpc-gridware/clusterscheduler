@@ -45,6 +45,8 @@
 #include "msg_utilbin.h"
 #include <cinttypes>
 
+#include "uti/ocs_parse_number.h"
+
 #include "sgeobj/ocs_Version.h"
 
 void usage() {
@@ -54,7 +56,16 @@ void usage() {
    exit(1);
 }
 
-/*-------------------------------------------------------*/
+/**
+ * @brief Print the port of a tcp service, or the service of a port with `-check`
+ *
+ * The port of `-check` is parsed strictly since CS-3438: a value that is no port number is reported as a port
+ * that is not in use.
+ *
+ * @param argc argument count
+ * @param argv `[-help|-number] service` or `-check port_number`
+ * @return does not return, exits with 0 on success and 1 on an error
+ */
 int main(int argc, char *argv[]) {
    int retry = 5;
    int number_only = 0;
@@ -75,7 +86,14 @@ int main(int argc, char *argv[]) {
       usage();
 
    if (check_port) {
-      while (retry-- && !((se = getservbyport(htons(atoi(argv[1 + check_port])), "tcp"))));
+      // strict (CS-3438): a port that is no number from 0 to 65535 is not in use, atoi() took "6444x" as 6444
+      int port = -1;
+      if (!ocs::uti::parse_number(argv[1 + check_port], port) || port < 0 || port > 65535) {
+         fprintf(stderr, MSG_SYSTEM_PORTNOTINUSE_S, argv[1 + check_port]);
+         fprintf(stderr, "\n");
+         exit(1);
+      }
+      while (retry-- && !((se = getservbyport(htons(port), "tcp"))));
       if (!se) {
          fprintf(stderr, MSG_SYSTEM_PORTNOTINUSE_S, argv[1 + check_port]);
          fprintf(stderr, "\n");

@@ -49,6 +49,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_io.h"
 #include "uti/sge_language.h"
@@ -254,6 +255,16 @@ static char* sge_infotext_get_next_word(dstring* buf, char* text) {
    return p1;
 }
 
+/**
+ * @brief Print a text wrapped at the maximum column, with the indentation and dashes of the options
+ *
+ * The maximum column comes from `SGE_INFOTEXT_MAX_COLUMN`, 79 if it is not set or no number (strict since
+ * CS-3438).
+ *
+ * @param dash_buf the dashes printed in front of a continued line
+ * @param options the output options; the new-line option is used and reset
+ * @param text the text to print
+ */
 static void  sge_infotext_format_output(dstring* dash_buf,sge_infotext_options* options, char* text) {
    DENTER(TOP_LAYER);
 
@@ -276,9 +287,10 @@ static void  sge_infotext_format_output(dstring* dash_buf,sge_infotext_options* 
    options->n = 0;
 
    column_var = getenv("SGE_INFOTEXT_MAX_COLUMN");
-   if (column_var != nullptr) {
-      max_column = atoi(column_var);
-   } 
+   // strict (CS-3438): a value that is no number keeps the default width, atoi() made it 0
+   if (column_var != nullptr && !ocs::uti::parse_number(column_var, max_column)) {
+      DPRINTF("SGE_INFOTEXT_MAX_COLUMN \"%s\" is no number, the default is used\n", column_var);
+   }
 
    tp = text;
    DPRINTF("do strcpy");
@@ -795,9 +807,11 @@ int main(int argc, char *argv[]) {
                   continue;
                } 
 
-               if (atoi(argv[i]) == 0) {
+               // strict (CS-3438): only a number other than 0 keeps auto mode, any other word switches it off as
+               // before; "1x" was 1
+               if (int value = 0; !ocs::uti::parse_number(argv[i], value) || value == 0) {
                   do_auto = 0;
-                  continue; 
+                  continue;
                }
             } else {
                printf("no complete -auto option argument\n");
@@ -860,7 +874,11 @@ int main(int argc, char *argv[]) {
             if ( option[h] == 'S' ) {
                if ( (i+1) < argc) {
                   i++;
-                  options.S = atoi(argv[i]);
+                  // strict (CS-3438): the argument must be a number, atoi() made "x" 0
+                  if (!ocs::uti::parse_number(argv[i], options.S)) {
+                     printf("-S option argument \"%s\" is no number\n", argv[i]);
+                     args_ok = 0;
+                  }
                } else {
                   printf("no -S option argument\n");
                   args_ok = 0;
