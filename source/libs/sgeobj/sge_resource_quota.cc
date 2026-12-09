@@ -83,6 +83,7 @@
 #include "sgeobj/tom/ocs_tom_ST.h"
 #include "sgeobj/tom/ocs_tom_US.h"
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge.h"
 
 /**
@@ -550,9 +551,9 @@ bool rqs_verify_attributes(const ocs::tom::Element<ocs::tom::RQS> rqs, ocs::tom:
  *
  * This function searches a rule list for a specific rule. The search criteria
  * is the name or the index of the rule.
- * The index is used if the name was successfully converted to an integer by
- * the atoi() function. If atoi() was not able to convert the name the rule is
- * searched by a sting compare.
+ * The index is used if the name is a number (parsed strictly since CS-3438,
+ * "2abc" is a name and no longer the index 2). Otherwise the rule is searched
+ * by a string compare.
  *
  * @param lp list to be searched in (RQR), may be an empty handle
  * @param name rule name of interest
@@ -568,7 +569,10 @@ ocs::tom::Element<ocs::tom::RQR> rqs_rule_locate(const ocs::tom::List<ocs::tom::
       DRETURN(nullptr);
    }
 
-   const int get_pos = atoi(name);
+   int get_pos = -1;
+   if (!ocs::uti::parse_number(name, get_pos)) {
+      get_pos = -1;
+   }
    int act_pos = 1;
 
    for (const auto ep : lp) {

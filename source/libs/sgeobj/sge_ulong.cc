@@ -42,6 +42,8 @@
  * @see sge_ulong.h
  */
 
+#include <algorithm>
+#include <charconv>
 #include <math.h>
 #include <cfloat>
 #include <ctime>
@@ -310,14 +312,11 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
    int year_fieldlen=2;
    const char *seconds;
    const char *non_seconds;
-   stringT tmp_str;
    stringT inp_date_str;
 
    time_t gmt_secs;
    struct tm res;
    struct tm *tmp_timeptr,timeptr;
-
-   memset(tmp_str, 0, sizeof(tmp_str));
 
    if (!string || string[0] == '\0') {
       snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_PARSE_NODATE);
@@ -388,6 +387,22 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
       DRETURN(false);
    }
 
+   /**
+    * @brief A field of fixed width, strict since CS-3438: atoi() took "1a" or " 1" as 1 and "ab" as 0
+    * @param text the start of the field
+    * @param width the number of characters of the field
+    * @return the number, -1 if the field is not digits only, which the range checks below reject
+    */
+   const auto field = [](const char *text, const size_t width) {
+      const char *const end = text + width;
+      int value = 0;
+      if (!std::all_of(text, end, [](const char c) { return isdigit(static_cast<unsigned char>(c)) != 0; }) ||
+          std::from_chars(text, end, value).ec != std::errc{}) {
+         return -1;
+      }
+      return value;
+   };
+
    memset((char *)&timeptr, 0, sizeof(timeptr));
 
    if (i==12) {
@@ -395,9 +410,17 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
    }
 
    if (i>=10) {
-      memset(tmp_str, 0, sizeof(tmp_str));
-      memcpy(tmp_str, non_seconds, year_fieldlen);
-      timeptr.tm_year=atoi(tmp_str);
+      timeptr.tm_year = field(non_seconds, year_fieldlen);
+      if (timeptr.tm_year < 0) {
+         snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_PARSE_NODATEFROMINPUT);
+         if (answer_list) {
+            answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         } else {
+            fprintf(stderr, "\n%s\n", SGE_EVENT);
+         }
+         *this_ulong = -1;
+         DRETURN(false);
+      }
       if (i==12) {
          timeptr.tm_year -= 1900;
       }
@@ -415,9 +438,7 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
       timeptr.tm_year=tmp_timeptr->tm_year;
    }
 
-   memset(tmp_str, 0, sizeof(tmp_str));
-   memcpy(tmp_str, non_seconds, 2);
-   timeptr.tm_mon=atoi(tmp_str)-1;/* 00==Jan, we don't like that do we */
+   timeptr.tm_mon = field(non_seconds, 2) - 1; /* 00==Jan, we don't like that do we */
    if ((timeptr.tm_mon>11)||(timeptr.tm_mon<0)) {
       snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_PARSE_INVALIDMONTH);
       if (answer_list) {
@@ -432,9 +453,7 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
 
    non_seconds+=2;
 
-   memset(tmp_str, 0, sizeof(tmp_str));
-   memcpy(tmp_str, non_seconds, 2);
-   timeptr.tm_mday=atoi(tmp_str);
+   timeptr.tm_mday = field(non_seconds, 2);
    non_seconds+=2;
 
    /* yea, we should do it by mon ths */
@@ -451,9 +470,7 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
       DRETURN(false);
    }
 
-   memset(tmp_str, 0, sizeof(tmp_str));
-   memcpy(tmp_str, non_seconds, 2);
-   timeptr.tm_hour=atoi(tmp_str);
+   timeptr.tm_hour = field(non_seconds, 2);
    non_seconds+=2;
 
    if ((timeptr.tm_hour > 23) || (timeptr.tm_hour < 0)) {
@@ -468,9 +485,7 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
       DRETURN(false);
    }
 
-   memset(tmp_str, 0, sizeof(tmp_str));
-   memcpy(tmp_str, non_seconds, 2);
-   timeptr.tm_min=atoi(tmp_str);
+   timeptr.tm_min = field(non_seconds, 2);
 
    if ((timeptr.tm_min > 59)||(timeptr.tm_min < 0)) {
       snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_PARSE_INVALIDMINUTE);
@@ -484,8 +499,8 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
       DRETURN(false);
    }
 
-   if (seconds) {
-      timeptr.tm_sec=atoi(seconds);
+   if (seconds != nullptr && seconds[0] != '\0') {
+      timeptr.tm_sec = field(seconds, 2);
    }
    if ((timeptr.tm_sec>59)||(timeptr.tm_sec<0)) {
       snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_PARSE_INVALIDSECOND);

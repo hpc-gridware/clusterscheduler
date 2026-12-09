@@ -39,7 +39,9 @@
  */
 
 #include <cstring>
+#include <climits>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "sgeobj/sge_host.h"
@@ -88,7 +90,10 @@ load_list_get_nproc(const ocs::tom::ConstList<ocs::tom::HL> load_list) {
    if (ep_nproc != nullptr) {
       const char *cp = ep_nproc.get<HL_value>();
       if (cp != nullptr) {
-         nproc = std::max(1, atoi(cp));
+         // strict (CS-3438): a value that is no number counts as 1; parsed as double, a load sensor may report "4.0"
+         if (double value = 0.0; ocs::uti::parse_number(cp, value) && value >= 1.0 && value <= INT_MAX) {
+            nproc = static_cast<int>(value);
+         }
       }
    }
 

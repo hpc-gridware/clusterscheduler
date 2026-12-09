@@ -49,6 +49,7 @@
 
 #include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "tom/ocs_Types.h"
@@ -285,9 +286,8 @@ bool cqueue_verify_priority(const ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
       const char *priority_string = attr_elem.get<ASTR_value>();
 
       if (priority_string != nullptr) {
-         const int priority = atoi(priority_string);
-
-         if (priority == 0 && priority_string[0] != '0') {
+         // strict (CS-3438): the whole value must be the number, atoi() accepted "5x" as 5
+         if (int priority = 0; !ocs::uti::parse_number(priority_string, priority)) {
             answer_list_add(answer_list, MSG_CQUEUE_WRONGCHARINPRIO, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
             ret = false;
          } else if (priority < -20 || priority > 20 ) {

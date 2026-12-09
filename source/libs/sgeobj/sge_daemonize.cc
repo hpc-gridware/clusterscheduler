@@ -61,6 +61,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_strerror.h"
 
 #include "sge_daemonize.h"
@@ -170,7 +171,10 @@ bool sge_daemonize_prepare() {
 
       if (line_p >= 4) {
          line[3] = 0;
-         exit_status = atoi(line);
+         // strict (CS-3438): the child writes "%3d"; a garbled status counts as a dead child, atoi() made it OK
+         if (!ocs::uti::parse_number(line, exit_status)) {
+            exit_status = SGE_DAEMONIZE_DEAD_CHILD;
+         }
          DPRINTF("received: \"%d\"\n", exit_status);
       }
 

@@ -47,6 +47,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge.h"
 
 #include "tom/ocs_Types.h"
@@ -278,7 +279,7 @@ int pe_validate(const ocs::tom::Element<ocs::tom::PE> pep, ocs::tom::ListPtr<ocs
 
 
 /**
- * @brief Ensure urgency slot setting is valid
+ * @brief Ensure the slots setting is valid
  *
  * Validates the slots setting against #OCS_MAX_SLOTS (CS-3146). A parallel environment read from the spool
  * at startup may hold more, as the limit was not enforced between CS-173 and CS-3146: it is reported as a
@@ -315,6 +316,21 @@ int pe_validate_slots(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const uint32_t slot
 
    DRETURN(STATUS_OK);
 }
+
+/**
+ * @brief Is an urgency_slots setting a slot number?
+ *
+ * Strict since CS-3438: the setting must start with a digit and be exactly one int; "4x" was taken as 4.
+ *
+ * @param setting the urgency_slots setting
+ * @return true if @p setting is a number of slots
+ */
+static bool
+is_urgency_slots_number(const char *const setting) {
+   int slots = 0;
+   return isdigit(static_cast<unsigned char>(setting[0])) != 0 && ocs::uti::parse_number(setting, slots);
+}
+
 /**
  * @brief Ensure urgency slot setting is valid
  *
@@ -333,7 +349,7 @@ int pe_validate_urgency_slots(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, cons
    if (strcasecmp(s, SGE_ATTRVAL_MIN) &&
        strcasecmp(s, SGE_ATTRVAL_MAX) &&
        strcasecmp(s, SGE_ATTRVAL_AVG) &&
-       !isdigit(s[0])) {
+       !is_urgency_slots_number(s)) {
       if (answer_list == nullptr) {
          ERROR("rejecting invalid urgency_slots setting \"%s\"\n", s);
       } else {
@@ -375,9 +391,9 @@ pe_validate_allocation_rule(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
    } else {
       // can be a number or one of the placeholders $pe_slots, $fill_up, $round_robin
       if (isdigit(allocation_rule[0])) {
-         // check the fixed allocation rules
-         int rule = atoi(allocation_rule);
-         if (rule <= 0) {
+         // check the fixed allocation rules; strict (CS-3438), a number out of the int range is rejected
+         int rule = 0;
+         if (!ocs::uti::parse_number(allocation_rule, rule) || rule <= 0) {
             // negative and 0 are not allowed
             ret = false;
          } else {
@@ -484,8 +500,8 @@ int pe_urgency_slots(const ocs::tom::ConstElement<ocs::tom::PE> pe, const char *
        * slot number as upper bound when determining the average
        */
       n = range_list_get_average(range_list, pe.get<PE_slots>());
-   } else if (isdigit(urgency_slot_setting[0])) {
-      n = atoi(urgency_slot_setting);
+   } else if (is_urgency_slots_number(urgency_slot_setting)) {
+      std::ignore = ocs::uti::parse_number(urgency_slot_setting, n);
    } else {
       CRITICAL(MSG_PE_UNKNOWN_URGENCY_SLOT_SS, urgency_slot_setting, pe.get<PE_name>());
       n = 1;

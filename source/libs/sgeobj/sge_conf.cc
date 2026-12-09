@@ -78,6 +78,7 @@
 #include "uti/sge_component.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_rmon_macros.h"
@@ -357,6 +358,8 @@ static jsv_params_t jsv_conf;
 
 /// Default `MAX_DS_DEVIATION`: milliseconds before an update of the secondary data store is enforced
 #define DEFAULT_DS_DEVIATION (1000)
+/// Default `MAX_DYN_EC`: dynamic event clients, also used when the value is no number
+#define DEFAULT_MAX_DYN_EC (1000)
 
 /* upper bound for the ids an RSMAP may create implicitly from a bare amount,
    see MAX_RSMAP_IDS in qmaster_params. 0 switches the implicit ids off, which
@@ -471,7 +474,7 @@ struct qmaster_params_t {
    /// `ENABLE_MTRACE` -- switch on the glibc allocation trace
    bool enable_mtrace = false;
    /// `MAX_DYN_EC` -- how many dynamic event clients may register
-   int max_dynamic_event_clients = 1000;
+   int max_dynamic_event_clients = DEFAULT_MAX_DYN_EC;
    /// `MAX_RSMAP_IDS` -- how many RSMAP ids will in max be created for bare RSMAP specification
    int max_rsmap_ids = DEFAULT_MAX_RSMAP_IDS;
    /// `SIMULATE_EXECDS` -- pretend that execution daemons are there
@@ -1180,6 +1183,31 @@ match_param_key(const char *const token, const std::string_view key) {
 }
 
 /**
+ * @brief Parse the value of a numeric `KEY=value` entry of qmaster_params or execd_params strictly
+ *
+ * Replaces atoi() (CS-3438), which took "12x" as 12 and "x" as 0. An empty value, also the bare key, stays 0 as
+ * before (CS-3408). Any other value that is not exactly one int is reported as a warning and @p default_value is
+ * used instead.
+ *
+ * @param answer_list receives the warning
+ * @param conf_name the configuration attribute, "qmaster_params" or "execd_params"
+ * @param key the parameter name
+ * @param value the text after the `=`
+ * @param default_value the value used when @p value is no number
+ * @return the number, or @p default_value
+ */
+static int
+parse_param_number(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *const conf_name, const char *const key,
+                   const char *const value, const int default_value) {
+   if (int number = 0; *value == '\0' || ocs::uti::parse_number(value, number)) {
+      return number;
+   }
+   answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_WARNING, MSG_CONF_INVALIDPARAM_SSI, conf_name,
+                           key, default_value);
+   return default_value;
+}
+
+/**
  * @brief merge global and local configuration
  *
  * @details
@@ -1393,7 +1421,8 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
             continue;
          }
          if (const char *const value = match_param_key(s, "MAX_DYN_EC"); value != nullptr) {
-            qmaster_conf.max_dynamic_event_clients = atoi(value);
+            qmaster_conf.max_dynamic_event_clients =
+                  parse_param_number(answer_list, "qmaster_params", "MAX_DYN_EC", value, DEFAULT_MAX_DYN_EC);
             continue;
          }
          if (parse_bool_param(s, "DISABLE_AUTO_RESCHEDULING", &qmaster_conf.disable_reschedule)) {
@@ -1435,7 +1464,8 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
             continue;
          }
          if (const char *const value = match_param_key(s, "SCHEDULER_TIMEOUT"); value != nullptr) {
-            qmaster_conf.scheduler_timeout = atoi(value);
+            qmaster_conf.scheduler_timeout =
+                  parse_param_number(answer_list, "qmaster_params", "SCHEDULER_TIMEOUT", value, 0);
             continue;
          }
          if (parse_int_param(s, "max_job_deletion_time", &qmaster_conf.max_job_deletion_time, ocs::CEntry::Type::TIME)) {
@@ -1503,17 +1533,18 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
          {
             std::string kv;
             if (parse_string_param(s, "ijs_keepalive_interval", kv)) {
-               int v = atoi(kv.c_str());
+               const int v =
+                     parse_param_number(answer_list, "qmaster_params", "ijs_keepalive_interval", kv.c_str(), 60);
                qmaster_conf.s_ijs_keepalive_interval = (v >= 0) ? v : 60;
                continue;
             }
             if (parse_string_param(s, "ijs_keepalive_count", kv)) {
-               int v = atoi(kv.c_str());
+               const int v = parse_param_number(answer_list, "qmaster_params", "ijs_keepalive_count", kv.c_str(), 3);
                qmaster_conf.s_ijs_keepalive_count = (v > 0) ? v : 3;
                continue;
             }
             if (parse_string_param(s, "ijs_reconnect_timeout", kv)) {
-               int v = atoi(kv.c_str());
+               const int v = parse_param_number(answer_list, "qmaster_params", "ijs_reconnect_timeout", kv.c_str(), 0);
                qmaster_conf.s_ijs_reconnect_timeout = (v >= 0) ? v : 0;
                continue;
             }
@@ -1664,11 +1695,13 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
             continue;
          }
          if (const char *const value = match_param_key(s, "PTF_MAX_PRIORITY"); value != nullptr) {
-            execd_conf.ptf_max_priority = atoi(value);
+            execd_conf.ptf_max_priority =
+                  parse_param_number(answer_list, "execd_params", "PTF_MAX_PRIORITY", value, -999);
             continue;
          }
          if (const char *const value = match_param_key(s, "PTF_MIN_PRIORITY"); value != nullptr) {
-            execd_conf.ptf_min_priority = atoi(value);
+            execd_conf.ptf_min_priority =
+                  parse_param_number(answer_list, "execd_params", "PTF_MIN_PRIORITY", value, -999);
             continue;
          }
          if (parse_bool_param(s, "SET_LIB_PATH", &execd_conf.set_lib_path)) {

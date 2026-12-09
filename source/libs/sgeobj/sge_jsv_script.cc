@@ -61,6 +61,7 @@
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
 #include "uti/sge_stdlib.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge.h"
 
 #include "sgeobj/ocs_BindingInstance.h"
@@ -2425,8 +2426,11 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
       uint64_t jsv_timeout;
       if (strcmp(jsv.get<JSV_context>(), JSV_CONTEXT_CLIENT) == 0) {
          jsv_timeout = sge_gmt32_to_gmt64(JSV_TIMEOUT_DEFAULT);
-         if (const char *env_timeout = getenv("SGE_JSV_TIMEOUT"); env_timeout != nullptr && atoi(env_timeout) > 0) {
-            jsv_timeout = sge_gmt32_to_gmt64(atoi(env_timeout));
+         // strict (CS-3438): a value that is not one positive number keeps the default, atoi() took "30s" as 30
+         uint32_t env_value = 0;
+         if (const char *env_timeout = getenv("SGE_JSV_TIMEOUT");
+             env_timeout != nullptr && ocs::uti::parse_number(env_timeout, env_value) && env_value > 0) {
+            jsv_timeout = sge_gmt32_to_gmt64(env_value);
             DPRINTF("JSV_TIMEOUT value of " sge_u64 " µs being used from environment variable\n", jsv_timeout);
          }
       } else {
