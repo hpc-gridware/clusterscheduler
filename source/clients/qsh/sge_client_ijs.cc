@@ -95,6 +95,9 @@ static char g_escape_char = '~';                  ///< configurable IJS escape c
 static int g_keepalive_interval = 60;             ///< seconds between KEEPALIVE_MSGs; 0 = disabled
 static int g_keepalive_count    = 3;              ///< max consecutive unanswered keepalives before disconnect
 static std::atomic<int> g_keepalive_missed{0};    ///< consecutive unanswered keepalives (written from two threads)
+static std::atomic<bool> g_keepalive_timeout{false}; ///< set by tty_to_commlib when the keepalive gave up (CS-3237)
+/// Exit status of the client after a keepalive timeout, as ssh on a lost connection; `~.` keeps 0 (CS-3237)
+static constexpr int IJS_KEEPALIVE_TIMEOUT_EXIT_STATUS = 255;
 
 static const char *g_expected_reconnect_token = nullptr; ///< CS-2144: when non-null, commlib_to_tty
                                                           ///< expects RECONNECT_REQUEST_MSG (not REGISTER_CTRL_MSG)
@@ -736,6 +739,8 @@ static bool client_may_read_stdin() {
  * writes the data that commlib_to_tty queued for an X server once its socket
  * can take it (CS-3432). This thread alone closes the X11 connections, because
  * it has them in its select() (CS-3404); commlib_to_tty only shuts one down.
+ * When the keepalive gives up, it restores the terminal, sets g_keepalive_timeout
+ * and ends the session like a `~.` disconnect (CS-3237).
  *
  * @param t_conf Pointer to cl_thread_settings_t struct of the thread.
  * @return Always nullptr.
@@ -874,6 +879,8 @@ void *tty_to_commlib(void *t_conf) {
                   "\r\n[session timed out: no keepalive response from remote host]\r\n";
                sge_writenbytes(STDOUT_FILENO, dead_msg, sizeof(dead_msg) - 1);
                terminal_leave_raw_mode();
+               // the client then exits with IJS_KEEPALIVE_TIMEOUT_EXIT_STATUS, a ~. with 0 (CS-3237)
+               g_keepalive_timeout = true;
                // Signal commlib_to_tty to exit so run_ijs_server can unblock its join.
                g_escape_disconnect = true;
                do_exit = true;
@@ -1469,7 +1476,8 @@ void *commlib_to_tty(void *t_conf) {
  *                       `~` by default, so that `~.` disconnects the session
  *                       without ending the job.
  * @param[out] p_exit_status Exit status of the remote command (128+signal if
- *                           killed by a signal).
+ *                           killed by a signal); 255 when the session ended on
+ *                           a keepalive timeout, 0 after a `~.` disconnect (CS-3237).
  * @param[out] p_err_msg     Error description on failure.
  * @return 0 on success; non-zero error code otherwise:
  *         1 invalid parameter, 2 log list not initialized,
@@ -1507,6 +1515,7 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    g_is_rsh = is_rsh;
    g_escape_char        = escape_char;
    g_escape_disconnect  = false;
+   g_keepalive_timeout  = false;
    g_keepalive_interval = mconf_get_ijs_keepalive_interval();
    g_keepalive_count    = mconf_get_ijs_keepalive_count();
    g_keepalive_missed   = 0;
@@ -1647,7 +1656,8 @@ cleanup:
       ret_val = 7;
    }
 
-   *p_exit_status = g_exit_status;
+   // a session lost to the keepalive has no exit status of the remote command (CS-3237)
+   *p_exit_status = g_keepalive_timeout ? IJS_KEEPALIVE_TIMEOUT_EXIT_STATUS : g_exit_status;
 
    // Close any still-open X11 server connections.
    if (g_forward_x11) {

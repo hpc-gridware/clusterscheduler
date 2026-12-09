@@ -377,7 +377,8 @@ keepalive that runs on a much shorter scale.
 When enabled, the qrsh client sends a keepalive probe to the shepherd after `ijs_keepalive_interval`
 seconds of idle time on the data channel. The shepherd replies with an ACK; the client counts
 consecutive missed ACKs and gives up after `ijs_keepalive_count` of them, prints a message to the
-user's terminal, and tears down the local end. The shepherd then sees the connection close and follows
+user's terminal, restores it, and tears down the local end; qrsh and qlogin then exit with status 255, as
+ssh does on a lost connection (a manual `~.` exits with 0). The shepherd then sees the connection close and follows
 the unexpected-disconnect path — which either kills the job or enters the reconnect grace window
 depending on `ijs_reconnect_timeout` (see *Reconnect / grace period* below).
 

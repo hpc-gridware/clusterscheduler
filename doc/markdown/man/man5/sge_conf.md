@@ -1013,12 +1013,13 @@ Example: `ijs_escape_char=|` makes `|.` (pipe-dot at line start) the disconnect 
 ***ijs_keepalive_interval***
 
 Sets the idle interval in seconds between keepalive probes sent by the builtin IJS client during
-interactive sessions started with qlogin(1) or qrsh(1) without a command. When the session has
+interactive sessions started with qlogin(1) or qrsh(1), with or without a command. When the session has
 carried no user input for this many seconds, the client sends a lightweight probe to the shepherd;
 the shepherd replies immediately. If the reply does not arrive before the next probe is due
 (see *ijs_keepalive_count*), the miss is counted. Once the miss count exceeds *ijs_keepalive_count*
 the client prints a timeout message, restores the terminal, and exits — equivalent to a manual
-`~.` disconnect.
+`~.` disconnect, except that the client exits with status 255, as ssh(1) does on a lost connection,
+while a manual `~.` exits with status 0.
 
 A value of `0` disables keepalive probing entirely. The default is `60`.
 

@@ -304,6 +304,10 @@ configured `port_range`, so firewall rules established for the initial session c
 The grace period uses systemd cgroup freeze when the systemd integration is active — the job is paused
 without losing any in-memory state, and resumes seamlessly on reconnect.
 
+When the IJS keepalive (`ijs_keepalive_interval`, `ijs_keepalive_count`) declares the connection dead, qrsh(1)
+and qlogin(1) restore the terminal and exit with status 255, as ssh(1) does on a lost connection; a manual `~.`
+disconnect exits with status 0.
+
 (Available in Open and Gridware Cluster Scheduler.)
 
 ### -suspend_remote Is a Job Attribute
