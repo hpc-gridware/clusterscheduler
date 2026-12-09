@@ -3104,6 +3104,19 @@ mod_job_attributes(const ocs::gdi::Packet *packet, lListElem *new_job, lListElem
       DRETURN(STATUS_EEXIST);
    }
 
+   // the advance reservation of the job is checked like at submission, after all modifications:
+   // a changed reservation, h_rt limit or start time has to fit
+   if (lGetPosViaElem(jep, JB_ar, SGE_NO_ABORT) >= 0 ||
+       lGetPosViaElem(jep, JB_request_set_list, SGE_NO_ABORT) >= 0 ||
+       lGetPosViaElem(jep, JB_execution_time, SGE_NO_ABORT) >= 0) {
+      int ar_ret = job_verify_ar(new_job, alpp);
+      if (ar_ret != STATUS_OK) {
+         // nothing was modified: drop the messages about the single modifications
+         answer_list_remove_quality(*alpp, ANSWER_QUALITY_INFO);
+         DRETURN(ar_ret);
+      }
+   }
+
    DRETURN(STATUS_OK);
 }
 
