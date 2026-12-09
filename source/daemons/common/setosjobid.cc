@@ -71,11 +71,11 @@ void setosjobid(pid_t sid, gid_t *add_grp_id_ptr, struct passwd *pw) {
 #  if defined(SOLARIS) || defined(LINUX) || defined(FREEBSD) || defined(DARWIN)
       /* Read SgeId from config-File and create Addgrpid-File */
       {
-         char *cp = search_conf_val("add_grp_id");
-         if (cp != nullptr) {
-            *add_grp_id_ptr = atol(cp);
-         } else {
-            *add_grp_id_ptr = 0;
+         // strict (CS-3438): execd writes the id; a broken one ends the job, atol() made it 0 (no group)
+         *add_grp_id_ptr = 0;
+         const char *cp = search_conf_val("add_grp_id");
+         if (cp != nullptr && !ocs::uti::parse_number(cp, *add_grp_id_ptr)) {
+            shepherd_error(1, "add_grp_id \"%s\" in the configuration is no group id", cp);
          }
       }
       fp = fopen(ADDGRPID, "w");

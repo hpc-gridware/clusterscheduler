@@ -427,7 +427,7 @@ int comm_init_lib(dstring *err_msg, cl_log_func_t commlib_log_func) {
          char *default_domain = nullptr;
 
          /* setup the resolve method */
-         if (atoi(get_conf_val("ignore_fqdn")) == 0) {
+         if (get_conf_number<int>("ignore_fqdn") == 0) {
             resolve_method = CL_LONG;
          }
          if ((help = get_conf_val("default_domain")) != nullptr) {

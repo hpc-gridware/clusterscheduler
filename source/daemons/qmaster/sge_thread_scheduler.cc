@@ -47,6 +47,7 @@
 
 #include "comm/cl_commlib.h"
 
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_DebugParam.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_cond.h"
@@ -393,9 +394,11 @@ sge_scheduler_initialize(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
 
    /* initialize debugging instrumentation */
    {
-      char *debug = getenv("SGE_TEST_DELAY_SCHEDULING");
-      if (debug != nullptr) {
-         SGE_TEST_DELAY_SCHEDULING = atoi(debug);
+      // strict (CS-3438): a value that is no number is ignored with a warning, atoi() made it 0
+      const char *debug = getenv("SGE_TEST_DELAY_SCHEDULING");
+      if (debug != nullptr && !ocs::uti::parse_number(debug, SGE_TEST_DELAY_SCHEDULING)) {
+         WARNING("SGE_TEST_DELAY_SCHEDULING \"%s\" is no number, it is ignored", debug);
+         SGE_TEST_DELAY_SCHEDULING = 0;
       }
    }
 

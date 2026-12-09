@@ -961,8 +961,10 @@ job_list_filter(const ocs::tom::ConstList<ocs::tom::ST> user_list, const char *j
 
    if (jobid != nullptr) {
       DPRINTF("Add jid %s to filter\n", jobid);
-      auto new_where = isdigit(jobid[0])
-                       ? ocs::tom::field<JB_job_number>() == static_cast<uint32_t>(atol(jobid))
+      // strict (CS-3438): only a whole number is a job id, "12abc" is a name pattern and no longer job 12
+      uint32_t job_number = 0;
+      auto new_where = isdigit(static_cast<unsigned char>(jobid[0])) && ocs::uti::parse_number(jobid, job_number)
+                       ? ocs::tom::field<JB_job_number>() == job_number
                        : ocs::tom::field<JB_job_name>().like(jobid);
       job_filter &= std::move(new_where);
    }
@@ -3302,20 +3304,23 @@ int job_verify_predecessors(const ocs::tom::Element<ocs::tom::JB> job, ocs::tom:
       const char *pre_ident = pre.get<JRE_job_name>();
 
       if (isdigit(pre_ident[0])) {
-         if (strchr(pre_ident, '.')) {
+         // strict (CS-3438): a predecessor that starts with a digit must be a job id, "12abc" was job 12;
+         // the check for a task id ("12.3") stays first for its own message
+         uint32_t pre_number = 0;
+         if (strchr(pre_ident, '.') || !ocs::uti::parse_number(pre_ident, pre_number)) {
             DPRINTF("a job cannot wait for a task to finish\n");
             ERROR(MSG_JOB_MOD_UNKNOWNJOBTOWAITFOR_S, pre_ident);
             answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
             DRETURN(STATUS_EUNKNOWN);
          }
-         if (SGE_STRTOU_LONG32(pre_ident) == jobid) {
+         if (pre_number == jobid) {
             DPRINTF("got my own jobid in JRE_job_name\n");
             ERROR(MSG_JOB_MOD_GOTOWNJOBIDINHOLDJIDOPTION_U, jobid);
             answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
             DRETURN(STATUS_EUNKNOWN);
          }
          auto pre_temp = ocs::tom::ElementPtr<ocs::tom::JRE>::create();
-         pre_temp->set<JRE_job_number>(atoi(pre_ident));
+         pre_temp->set<JRE_job_number>(pre_number);
          predecessors_id->push_back(std::move(pre_temp));
 
       } else {
@@ -3388,20 +3393,23 @@ int job_verify_predecessors_ad(const ocs::tom::Element<ocs::tom::JB> job, ocs::t
    for (const auto pre : predecessors_req) {
       const char *pre_ident = pre.get<JRE_job_name>();
       if (isdigit(pre_ident[0])) {
-         if (strchr(pre_ident, '.')) {
+         // strict (CS-3438): a predecessor that starts with a digit must be a job id, "12abc" was job 12;
+         // the check for a task id ("12.3") stays first for its own message
+         uint32_t pre_number = 0;
+         if (strchr(pre_ident, '.') || !ocs::uti::parse_number(pre_ident, pre_number)) {
             DPRINTF("a job cannot wait for a task to finish\n");
             ERROR(MSG_JOB_MOD_UNKNOWNJOBTOWAITFOR_S, pre_ident);
             answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
             DRETURN(STATUS_EUNKNOWN);
          }
-         if (SGE_STRTOU_LONG32(pre_ident) == jobid) {
+         if (pre_number == jobid) {
             DPRINTF("got my own jobid in JRE_job_name\n");
             ERROR(MSG_JOB_MOD_GOTOWNJOBIDINHOLDJIDOPTION_U, jobid);
             answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
             DRETURN(STATUS_EUNKNOWN);
          }
          auto pre_temp = ocs::tom::ElementPtr<ocs::tom::JRE>::create();
-         pre_temp->set<JRE_job_number>(atoi(pre_ident));
+         pre_temp->set<JRE_job_number>(pre_number);
          predecessors_id->push_back(std::move(pre_temp));
       } else {
          const char *owner = job.get<JB_owner>();

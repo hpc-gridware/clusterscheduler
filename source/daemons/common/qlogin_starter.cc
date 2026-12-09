@@ -138,9 +138,14 @@ int write_to_qrsh(const char *data) {
       return 2;
    }
   
+   // strict (CS-3438): atoi() made a broken port 0 and the connect failed later without saying why
+   if (!ocs::uti::parse_number(c + 1, port) || port <= 0 || port > 65535) {
+      shepherd_trace("illegal port in qrsh_control_port: \"%s\". Should be host:port", address);
+      return 2;
+   }
+
    *c = 0;
    host = address;
-   port = atoi(c + 1);
   
    shepherd_trace("write_to_qrsh - host = %s, port = %d", host, port);
 

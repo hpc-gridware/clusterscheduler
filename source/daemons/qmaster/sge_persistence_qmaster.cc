@@ -36,6 +36,8 @@
  * @brief Spooling an object and announcing the change as one operation
  */
 
+#include "uti/ocs_parse_number.h"
+#include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_component.h"
 #include "uti/sge_time.h"
@@ -78,8 +80,12 @@ sge_initialize_persistence(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    const char *spooling_params = ocs::Bootstrap::get_spooling_params();
 
 
-   if (getenv("SGE_TEST_SPOOLING_WAIT_TIME") != nullptr) {
-      spooling_wait_time = atoi(getenv("SGE_TEST_SPOOLING_WAIT_TIME"));
+   // test hook; strict (CS-3438): a value that is no number is ignored with a warning, atoi() made it 0
+   if (const char *wait_time = getenv("SGE_TEST_SPOOLING_WAIT_TIME"); wait_time != nullptr) {
+      if (!ocs::uti::parse_number(wait_time, spooling_wait_time)) {
+         WARNING("SGE_TEST_SPOOLING_WAIT_TIME \"%s\" is no number, it is ignored", wait_time);
+         spooling_wait_time = 0;
+      }
    }
 
    /* create spooling context; the spooling loader creates it as SPC */

@@ -52,6 +52,7 @@
 #include <string_view>
 #include <vector>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_Systemd.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_arch.h"
@@ -284,6 +285,21 @@ static long get_next_addgrpid(const ocs::tom::ConstList<ocs::tom::RN> rlp, long 
 }
 
 /**
+ * @brief Whether an osjobid is a given additional group id
+ *
+ * Strict since CS-3438: an osjobid that is no number is no group id, atol() took "12x" as 12.
+ *
+ * @param osjobid the osjobid of an array task or a PE task, may be nullptr
+ * @param add_grp_id the additional group id
+ * @return true if @p osjobid is the number @p add_grp_id
+ */
+static bool
+osjobid_is(const char *const osjobid, const long add_grp_id) {
+   long id = 0;
+   return osjobid != nullptr && ocs::uti::parse_number(osjobid, id) && id == add_grp_id;
+}
+
+/**
  * @brief Whether an array task or a PE task of the execd's job list uses an additional group id
  *
  * @param add_grp_id the additional group id
@@ -295,13 +311,13 @@ static int addgrpid_already_in_use(const long add_grp_id) {
    for (const auto job : ocs::DataStore::master_list<SGE_TYPE_JOB>()) {
       for (const auto ja_task : job.get<JB_ja_tasks>()) {
          const char *id = ja_task.get<JAT_osjobid>();
-         if (id != nullptr && atol(id) == add_grp_id) {
+         if (osjobid_is(id, add_grp_id)) {
             DRETURN(1);
          }
 
          for (const auto pe_task : ja_task.get<JAT_task_list>()) {
             id = pe_task.get<PET_osjobid>();
-            if (id != nullptr && atol(id) == add_grp_id) {
+            if (osjobid_is(id, add_grp_id)) {
                DRETURN(1);
             }
          }

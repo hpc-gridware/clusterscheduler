@@ -43,6 +43,7 @@
 #include <ctime>
 #include <signal.h>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_bootstrap_env.h"
@@ -779,7 +780,7 @@ sge_job_resend_event_handler_sim_job_end(const uint32_t jobid, const uint32_t ja
  * @param now the current time
  * @param job the job
  * @param ja_task the array task
- * @return the remaining runtime in seconds, 3 if the job has no argument
+ * @return the remaining runtime in seconds, 3 if the job has no argument or the first one is no number
  */
 static int
 sge_job_resend_event_handler_sim_job_runtime(const uint64_t now, const ocs::tom::ConstElement<ocs::tom::JB> job,
@@ -788,8 +789,12 @@ sge_job_resend_event_handler_sim_job_runtime(const uint64_t now, const ocs::tom:
 
    int runtime = 3;
 
+   // strict (CS-3438): an argument that is no number keeps the 3 seconds, atoi() made it 0
    if (const auto argv1 = job.get<JB_job_args>().front(); argv1) {
-      runtime = atoi(argv1.get<ST_name>());
+      if (const char *arg = argv1.get<ST_name>(); arg == nullptr || !ocs::uti::parse_number(arg, runtime)) {
+         DPRINTF("simulated job " sge_u32 ": argument is no runtime, 3 seconds are used\n", job.get<JB_job_number>());
+         runtime = 3;
+      }
    }
 
    // We might get here due to a restart of sge_qmaster.

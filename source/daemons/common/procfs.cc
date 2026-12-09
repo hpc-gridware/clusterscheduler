@@ -345,7 +345,9 @@ void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_tr
       if (!strcmp(dent->d_name, "..") || !strcmp(dent->d_name, "."))
          continue;
 
-      if (atoi(dent->d_name) == 0)
+      // strict (CS-3438): only a directory named by a whole pid is a process
+      pid_t dir_pid = 0;
+      if (!ocs::uti::parse_number(dent->d_name, dir_pid) || dir_pid <= 0)
          continue;
 
 #if defined(SOLARIS)
@@ -400,7 +402,7 @@ void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_tr
          ocs::uti::Tokenizer tok{line, " \t\n"};
          if (const auto label = tok.next()) {
             /**
-             * @brief The leading number of a token, 0 if there is none (what atol() gave)
+             * @brief The leading number of a token, 0 if there is none (a prefix parse, as before)
              * @param token the token
              * @return the number
              */
@@ -440,8 +442,7 @@ void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_tr
       /* send each process a signal which belongs to add_grg_id */
       for (i = 0; i < groups; i++) {
          if (list[i] == add_grp_id) {
-            pid_t pid;
-            pid = (pid_t) atol(dent->d_name);
+            const pid_t pid = dir_pid;
 
 #if defined(LINUX)
             /* if UID, GID, EUID and EGID == 0
@@ -467,7 +468,7 @@ void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_tr
                if (shepherd_trace) {
                   char err_str[256];
 
-                  sprintf(err_str, MSG_SGE_DONOTKILLROOTPROCESSXY_PI, static_cast<pid_t>(atol(dent->d_name)), groups);
+                  sprintf(err_str, MSG_SGE_DONOTKILLROOTPROCESSXY_PI, dir_pid, groups);
                   shepherd_trace(err_str);
                }
             }
@@ -654,14 +655,15 @@ int pt_dispatch_proc_to_job(lnk_link_t *job_list, int time_stamp, time_t last_ti
          pidname = dent->d_name;
       }
 
-      // skip entries which are not numeric (e.g. "self", "thread-self")
-      if (atoi(pidname) == 0) {
+      // skip entries which are not numeric (e.g. "self", "thread-self"); strict (CS-3438), "12x" is no pid
+      pid_t dir_pid = 0;
+      if (!ocs::uti::parse_number(pidname, dir_pid) || dir_pid <= 0) {
          continue;
       }
 
 #if defined(LINUX)
       // check only processes that belong to a job
-      if ((pr = get_pr(atoi(pidname)))) {
+      if ((pr = get_pr(dir_pid))) {
          /* set process as still running */
          pr.set<PRO_run>(true);
          if (pr.get<PRO_rel>() != true) {

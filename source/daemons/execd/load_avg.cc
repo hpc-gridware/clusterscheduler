@@ -41,8 +41,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <cfloat>
+#include <climits>
 #include <utility>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_arch.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
@@ -552,7 +554,11 @@ sge_build_load_report(const char *qualified_hostname, const char *binary_path) {
 
       if (sge_hostcmp(ep.get<LR_host>(), qualified_hostname) == 0) {
          if (value) {
-            nprocs = std::max(1, atoi(value));
+            // strict (CS-3438): a value that is no number counts as 1; parsed as double, a load sensor may
+            // report "4.0"
+            if (double parsed = 0.0; ocs::uti::parse_number(value, parsed) && parsed >= 1.0 && parsed <= INT_MAX) {
+               nprocs = static_cast<int>(parsed);
+            }
          }
          break;
       }
