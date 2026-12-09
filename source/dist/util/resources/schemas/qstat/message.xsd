@@ -31,48 +31,94 @@
  *
  *  Portions of this code are Copyright 2011 Univa Corporation.
  *
- *  Portions of this software are Copyright (c) 2024 HPC-Gridware GmbH
+ *  Portions of this software are Copyright (c) 2024-2026 HPC-Gridware GmbH
  *
  ************************************************************************/
 ___INFO__MARK_END__-->
 
-<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
-            targetNamespace="https://github.com/hpc-gridware/clusterscheduler/raw/master/source/dist/util/resources/schemas/qstat/message.xsd"
-            xmlns="https://github.com/hpc-gridware/clusterscheduler/raw/master/source/dist/util/resources/schemas/qstat/message.xsd">
-   <xs:element name="message">
-      <xs:complexType>
-         <xs:annotation>
-            <xs:documentation>qstat -j output</xs:documentation>
-         </xs:annotation>
-         <xs:sequence>
-            <xs:element name="qmaster_response">
-               <xs:complexType>
-                  <xs:sequence>
-                     <xs:element name="SME_global_message_list" type="gmessage_list_t" minOccurs="0" maxOccurs="1"/>
-                  </xs:sequence>
-               </xs:complexType>
+<!--
+    Schema of the output of qstat -j -xml without a job list: the scheduler messages.
+
+    The messages are written as they are (CULL XML dump). A list writes each entry as an
+    element named like the CULL list, which depends on where the list was created; "element"
+    is written for a list without a name. The schema allows the names known for each list.
+
+    The elements of the output are in no namespace.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="message">
+        <xs:annotation>
+            <xs:documentation>qstat -j -xml output</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="element" type="SME_t" minOccurs="0"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:complexType name="SME_t">
+        <xs:sequence>
+            <xs:element name="SME_message_list" type="SME_message_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Message List</xs:documentation>
+                </xs:annotation>
             </xs:element>
-         </xs:sequence>
-      </xs:complexType>
-   </xs:element>
-
-<!-- ======================================= -->
-<!-- qstat -j                                -->
-
-   <xs:complexType name="gmessage_list_t">
-         <xs:annotation>
-            <xs:documentation></xs:documentation>
-         </xs:annotation>
-         <xs:sequence>
-            <xs:element name="element" minOccurs="0" maxOccurs="unbounded">
-               <xs:complexType>
-                  <xs:sequence>
-                     <xs:element name="MES_message_number" type="xs:positiveInteger"/>
-                     <xs:element name="MES_message" type="xs:string"/>
-                  </xs:sequence>
-               </xs:complexType>
+            <xs:element name="SME_global_message_list" type="SME_global_message_list_t"
+                        minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Global Message List</xs:documentation>
+                </xs:annotation>
             </xs:element>
-         </xs:sequence>
-      </xs:complexType>
+        </xs:sequence>
+    </xs:complexType>
 
+    <xs:complexType name="SME_message_list_t">
+        <xs:sequence>
+            <xs:element name="element" type="MES_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="SME_global_message_list_t">
+        <xs:sequence>
+            <xs:element name="element" type="MES_t" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="MES_t">
+        <xs:sequence>
+            <xs:element name="MES_job_number_list" type="MES_job_number_list_t" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Job Number List</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="MES_message_number" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Message Number</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="MES_message" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>Message</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="MES_job_number_list_t">
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="element" type="ULNG_t"/>
+            <xs:element name="ulong_sublist" type="ULNG_t"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <xs:complexType name="ULNG_t">
+        <xs:sequence>
+            <xs:element name="ULNG_value" type="xs:unsignedInt">
+                <xs:annotation>
+                    <xs:documentation>Value</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
 </xs:schema>

@@ -1412,9 +1412,10 @@ ___INFO__MARK_END__-->
     </xs:complexType>
 
     <xs:complexType name="MES_job_number_list_t">
-        <xs:sequence>
-            <xs:element name="element" type="ULNG_t" maxOccurs="unbounded"/>
-        </xs:sequence>
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="element" type="ULNG_t"/>
+            <xs:element name="ulong_sublist" type="ULNG_t"/>
+        </xs:choice>
     </xs:complexType>
 
     <xs:complexType name="RESL_t">
