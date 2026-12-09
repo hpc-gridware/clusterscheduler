@@ -1060,4 +1060,6 @@
 #define MSG_GDI_USAGE_when_OPT              "[-when now|on_reschedule]"
 #define MSG_GDI_UTEXT_when_OPT              _MESSAGE(60724, _("apply modification immediately or on job rescheduling"))
 
+#define MSG_SHEPHERD_INTERPRETER_CR_S       _MESSAGE(60799, _("the interpreter " SFQ " was not found, the first line of the script ends with a carriage return (DOS line endings)"))
+
 // clang-format on
