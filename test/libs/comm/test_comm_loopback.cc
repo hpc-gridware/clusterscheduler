@@ -460,6 +460,86 @@ test_peer_sized_connect() {
 }
 
 /**
+ * @brief Send a payload from the client to the server that the server has to acknowledge
+ * @param seed the seed of the payload
+ * @param mid receives the id of the message
+ * @return what cl_commlib_send_message() returns
+ */
+static int
+ocs_test_send_acknowledged(const unsigned seed, unsigned long &mid) {
+   return cl_commlib_send_message(client, server->local->comp_host, "server", SERVER_ID, CL_MIH_MAT_ACK,
+                                  ocs_test_payload(32, seed), &mid, 0, TEST_TAG, false);
+}
+
+/**
+ * @brief Trigger both handles until the server's acknowledgement of a message has reached the client
+ *
+ * The server sends the acknowledgement when its application takes the message, so every received message is taken
+ * and freed on the way. The wait does not block, as a synchronous send would: both handles live in this thread.
+ *
+ * @param mid the id of the message
+ * @return true if cl_commlib_check_for_ack() reported the acknowledgement within RECEIVE_SECONDS
+ */
+static bool
+ocs_test_wait_for_ack(const unsigned long mid) {
+   struct timeval start{};
+   gettimeofday(&start, nullptr);
+   while (true) {
+      ocs_test_trigger_all();
+      cl_com_message_t *message = nullptr;
+      cl_com_endpoint_t *sender = nullptr;
+      cl_commlib_receive_message(server, nullptr, nullptr, 0, false, 0, &message, &sender);
+      cl_com_free_endpoint(&sender);
+      if (message != nullptr) {
+         cl_com_free_message(&message);
+      }
+      const int ret = cl_commlib_check_for_ack(client, server->local->comp_host, "server", SERVER_ID, mid, false);
+      if (ret == CL_RETVAL_OK) {
+         return true;
+      }
+      if (ret != CL_RETVAL_MESSAGE_WAIT_FOR_ACK) {
+         printf("   acknowledgement of message %lu: %s\n", mid, cl_get_error_text(ret));
+         return false;
+      }
+      struct timeval now{};
+      gettimeofday(&now, nullptr);
+      if (now.tv_sec - start.tv_sec > RECEIVE_SECONDS) {
+         printf("   acknowledgement of message %lu did not arrive\n", mid);
+         return false;
+      }
+   }
+}
+
+/**
+ * @brief A message sent with CL_MIH_MAT_ACK is acknowledged, also with an id of several digits and with several
+ *        messages waiting for their acknowledgement at once
+ *
+ * The AM parser cut off the last digit of the id until CS-3445; the ACK was still given to the last message of the
+ * send list, which hid it. Once an ACK reached only the message it names, qrsh -inherit hung in its synchronous
+ * send to the execd.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_acknowledged() {
+   unsigned long mid = 0;
+   const int sent = ocs_test_send_acknowledged(50, mid);
+   CHECK(50, "a message sent with CL_MIH_MAT_ACK is acknowledged", sent == CL_RETVAL_OK && ocs_test_wait_for_ack(mid));
+
+   unsigned long mids[3] = {0, 0, 0};
+   bool all_sent = true;
+   for (unsigned i = 0; i < 3; ++i) {
+      all_sent = ocs_test_send_acknowledged(51 + i, mids[i]) == CL_RETVAL_OK && all_sent;
+   }
+   bool all_acknowledged = all_sent;
+   for (int i = 2; i >= 0 && all_acknowledged; --i) {
+      all_acknowledged = ocs_test_wait_for_ack(mids[i]);
+   }
+   CHECK(51, "three messages waiting at once are each acknowledged, the newest first", all_acknowledged);
+   CHECK(52, "the acknowledged ids have more than one digit, so a cut digit would show", mids[0] >= 10);
+}
+
+/**
  * @brief Set up a server and a client handle without threads and run the scenarios over them
  * @param argc number of arguments
  * @param argv the arguments, see ocs::module_test::run()
@@ -512,6 +592,13 @@ int main(int argc, char *argv[]) {
        "the source is unchanged after the copy and the buffer is not moved from by either refusal; the codes are "
        "HANDLE_NOT_FOUND, UNKNOWN_ENDPOINT and PARAMS; the payload sent to the unknown host is taken over",
        {}, {20, 21, 22, 23, 24}, test_ownership},
+      {"LOOPBACK-06", "acknowledged messages (CS-3445)",
+       "a message sent with CL_MIH_MAT_ACK is acknowledged by the receiving application and the acknowledgement "
+       "reaches exactly that message, also with ids of several digits and several messages waiting at once",
+       {"send one message with CL_MIH_MAT_ACK and trigger until cl_commlib_check_for_ack() reports it",
+        "send three more without waiting, then wait for each acknowledgement, the newest first"},
+       "every acknowledgement arrives within the receive time and the ids have more than one digit",
+       {}, {50, 51, 52}, test_acknowledged},
       {"LOOPBACK-04", "peer-sized payload allocation fails softly",
        "a received payload whose memory cannot be had is refused with CL_RETVAL_MALLOC, its connection is closed, "
        "and the server handle receives again afterwards (debug builds only)",

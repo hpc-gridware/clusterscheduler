@@ -121,6 +121,38 @@ test_version_at_buffer_end() {
 }
 
 /**
+ * @brief Parse an acknowledgement as the commlib writes it
+ * @param mid the id of the acknowledged message
+ * @return the id the parser reads back, or 0 if it parsed nothing
+ */
+static unsigned long
+ocs_test_am_round_trip(const unsigned long mid) {
+   char buffer[128];
+   const int length = snprintf(buffer, sizeof(buffer), CL_AM_MESSAGE, CL_AM_MESSAGE_VERSION, mid);
+   cl_com_AM_t *am = nullptr;
+   const int ret = cl_xml_parse_AM(reinterpret_cast<unsigned char *>(buffer), static_cast<unsigned long>(length), &am);
+   const unsigned long parsed = ret == CL_RETVAL_OK && am != nullptr ? am->mid : 0;
+   cl_com_free_am_message(&am);
+   return parsed;
+}
+
+/**
+ * @brief The id of an acknowledgement is read back with all its digits [T04-T07]
+ *
+ * Until CS-3445 the parser cut off the last digit: the ACK for message 1 named message 0, the one for message 47
+ * named message 4.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_am_mid() {
+   CHECK(4, "COMM-XML: the ACK of message 1 names message 1", ocs_test_am_round_trip(1) == 1);
+   CHECK(5, "COMM-XML: the ACK of message 47 names message 47", ocs_test_am_round_trip(47) == 47);
+   CHECK(6, "COMM-XML: the ACK of message 4711 names message 4711", ocs_test_am_round_trip(4711) == 4711);
+   CHECK(7, "COMM-XML: the ACK of message 4294967295 names it", ocs_test_am_round_trip(4294967295UL) == 4294967295UL);
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -142,6 +174,11 @@ int main(int argc, char *argv[]) {
         "parse it"},
        "the parser returns CL_RETVAL_UNKNOWN without a crash and yields no version",
        {}, {2, 3}, test_version_at_buffer_end},
+      {"XML-03", "id of an acknowledgement (CS-3445)",
+       "cl_xml_parse_AM() reads back the id of the acknowledged message with all its digits",
+       {"format AMs for the ids 1, 47, 4711 and 4294967295 as the commlib sends them", "parse them"},
+       "every parsed id equals the id that was formatted",
+       {}, {4, 5, 6, 7}, test_am_mid},
    });
 
    cl_com_cleanup_commlib();
