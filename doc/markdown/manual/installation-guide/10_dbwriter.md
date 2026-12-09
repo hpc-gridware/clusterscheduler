@@ -261,6 +261,8 @@ makes the database connection test fail with the message of the JDBC driver.
 The parameters are stored as part of `DBWRITER_URL` in `$SGE_ROOT/$SGE_CELL/common/dbwriter.conf`. A
 reinstallation that uses the existing dbwriter configuration file keeps them.
 
+For the parameters of an encrypted connection, see the section **Encrypt the Database Connection**.
+
 ### Specify the name of the database user doing write operations
 ```text
 Enter the name of the database user [arco_write] >> 
@@ -599,6 +601,138 @@ Once the installation has succeeded, remove the template file - it still contain
 rm /tmp/dbwriter_auto.conf
 ```
 
+## Encrypt the Database Connection
+
+Without additional settings, the JDBC drivers do not protect the connection between DBWriter and the
+database server against an attacker in the network:
+
+* The PostgreSQL driver (`sslmode=prefer`) and the MySQL driver (`sslMode=PREFERRED`) use TLS
+  only if the server offers it, and they do not verify the server certificate.
+* The Oracle driver uses an unencrypted connection unless the protocol is `tcps`.
+
+If the database server is not in a trusted network, e.g. a database service of a cloud provider,
+configure the driver to require TLS and to verify the server certificate. The settings are JDBC URL
+parameters; the following sections list them for each database type.
+
+The settings refer to files on the DBWriter host, e.g. the certificate of the certificate authority
+(CA) that issued the server certificate. Note the following:
+
+* Specify the files with absolute paths.
+* The files must be readable by `root`, who runs the installer and its database connection test,
+  and by the admin user of the xxQS_NAMExx installation, who runs DBWriter.
+* Only `root` may be allowed to modify the files. Whoever can replace the CA certificate can
+  redirect DBWriter to a different database server.
+* The host name in the JDBC URL must be a name that is contained in the server certificate. A
+  connection to an IP address or to an alias of the host fails if the certificate does not
+  contain it.
+
+### PostgreSQL
+
+```text
+sslmode=verify-full&sslrootcert=/etc/ocs/dbwriter/db-ca.crt
+```
+
+* `sslmode=verify-full` requires TLS and verifies that the server certificate is issued by the CA in
+  `sslrootcert` and contains the host name of the JDBC URL.
+* `sslrootcert` is a PEM file with the CA certificate. Cloud providers publish the CA certificates
+  of their database services for download. If the parameter is missing, the driver reads
+  `.postgresql/root.crt` in the home directory of the user running the driver, which differs between
+  the installer and DBWriter.
+
+### MySQL
+
+```text
+sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreUrl=file:/etc/ocs/dbwriter/db-truststore.p12&trustCertificateKeyStorePassword=<password>
+```
+
+* `sslMode=VERIFY_IDENTITY` requires TLS and verifies that the server certificate is issued by a CA
+  in the trust store and contains the host name of the JDBC URL.
+* `trustCertificateKeyStoreUrl` is a Java trust store (PKCS12 or JKS) with the CA certificate.
+  Create it with the `keytool` command of the Java installation:
+
+  ```bash
+  keytool -importcert -noprompt -alias db-ca -file db-ca.pem \
+          -keystore /etc/ocs/dbwriter/db-truststore.p12 -storepass <password>
+  ```
+
+* `trustCertificateKeyStorePassword` is the password of the trust store. The trust store contains
+  public certificates only; the password protects its integrity, not a secret. Some versions of
+  the MySQL driver cannot open a trust store without the password.
+
+The certificates that a MySQL server generates on its first start do not contain the host name,
+and `VERIFY_IDENTITY` fails with them. Configure the MySQL server with a certificate that contains
+the host name (server parameters `ssl_ca`, `ssl_cert` and `ssl_key`). `sslMode=VERIFY_CA` verifies
+the CA only, but not the host name, and is the weaker alternative.
+
+### Oracle
+
+Use the protocol `tcps` (installer question for the protocol, or `DB_PROTOCOL="tcps"` in the
+template) and the following parameters:
+
+```text
+wallet_location=/etc/ocs/dbwriter/wallet&ssl_server_dn_match=true
+```
+
+* `wallet_location` is a directory with an auto-login Oracle wallet (`cwallet.sso`) that contains
+  the CA certificate. An auto-login wallet needs no password. Create it with the `orapki` command
+  of an Oracle client installation:
+
+  ```bash
+  orapki wallet create -wallet /etc/ocs/dbwriter/wallet -auto_login_only
+  orapki wallet add -wallet /etc/ocs/dbwriter/wallet -trusted_cert -cert db-ca.pem -auto_login_only
+  ```
+
+* `ssl_server_dn_match=true` verifies that the server certificate contains the host name of the
+  JDBC URL.
+* Reading an Oracle wallet requires the Oracle PKI library. Copy `oraclepki.jar` into
+  `$SGE_ROOT/dbwriter/lib`, next to the JDBC driver. JDBC drivers older than version 23 also need
+  `osdt_core.jar` and `osdt_cert.jar`. The files are part of the Oracle JDBC driver package and
+  of an Oracle installation (directory `$ORACLE_HOME/jlib`); use the files of the same version as
+  the JDBC driver.
+* Parameters in the JDBC URL require version 19 or newer of the Oracle JDBC driver.
+
+### Apply the Settings
+
+For a new installation, enter the parameters at the installer question for additional JDBC URL
+parameters, or set `DB_URL_PARAMS` in the template of the automatic installation. The database
+connection test of the installer fails if the server certificate cannot be verified.
+
+For an existing installation:
+
+1. Append the parameters to `DBWRITER_URL` in `$SGE_ROOT/$SGE_CELL/common/dbwriter.conf`, separated
+   from the URL by `?`, or by an ampersand if the URL already contains parameters. For Oracle, also
+   change the URL to the form `jdbc:oracle:thin:@tcps://<host>:<port>/<service>`.
+2. Restart DBWriter, e.g. with `systemctl restart ocs<port>-dbwriter.service`, or with
+   `$SGE_ROOT/$SGE_CELL/common/sgedbwriter stop` and `start`.
+3. Check the DBWriter log file `$SGE_ROOT/$SGE_CELL/spool/dbwriter/dbwriter.log`. If the
+   connection fails, it contains the message of the JDBC driver.
+
+A reinstallation that uses the existing dbwriter configuration file keeps the parameters.
+
+`dbwriter.conf` contains the database password and, for MySQL, the trust store password. The
+installer creates it readable by the admin user only; keep these permissions. When the installer
+and DBWriter show the JDBC URL, in their output and in the log file, they replace the values of
+the parameters whose name contains `password` with `*****`.
+
+To check on the database server that the DBWriter connection is encrypted, list the TLS version of
+the sessions as an administrative user.
+
+PostgreSQL:
+
+```sql
+SELECT a.usename, s.ssl, s.version
+  FROM pg_stat_ssl s JOIN pg_stat_activity a USING (pid);
+```
+
+MySQL:
+
+```sql
+SELECT t.processlist_user, s.variable_value AS ssl_version
+  FROM performance_schema.threads t
+  JOIN performance_schema.status_by_thread s USING (thread_id)
+ WHERE s.variable_name = 'Ssl_version';
+```
+
 ## Enable reporting in your Cluster Scheduler installation
 
 DBWriter will read the reporting file written by `sge_qmaster` and write the data to the database. The `reporting` file is located in `$SGE_ROOT/$SGE_CELL/common/reporting.jsonl`.
@@ -795,6 +929,15 @@ committing changes
 Version GCS-9.1.2 (id=11) successfully installed
 OK
 ```
+
+## Add JDBC URL Parameters
+
+`updatedb.sh` keeps the database connection settings of `dbwriter.conf` and does not ask for
+additional JDBC URL parameters. To add parameters with the update, e.g. for an encrypted
+connection, append them to `DBWRITER_URL` in `$SGE_ROOT/$SGE_CELL/common/dbwriter.conf` before
+restarting DBWriter, as described for an existing installation in the section
+**Encrypt the Database Connection**. After the restart, check the DBWriter log file
+`$SGE_ROOT/$SGE_CELL/spool/dbwriter/dbwriter.log` for the database connection.
 
 ## Restart DBWriter
 

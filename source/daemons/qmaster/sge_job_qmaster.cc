@@ -3214,6 +3214,17 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       DRETURN(STATUS_ESYNTAX);
    }
 
+   // the advance reservation of the job is checked like at submission, after all modifications:
+   // a changed reservation, h_rt limit or start time has to fit
+   if (jep.has<JB_ar>() || jep.has<JB_request_set_list>() || jep.has<JB_execution_time>()) {
+      const int ar_ret = job_verify_ar(new_job, alpp);
+      if (ar_ret != STATUS_OK) {
+         // nothing was modified: drop the messages about the single modifications
+         answer_list_remove_quality(*alpp, ANSWER_QUALITY_INFO);
+         DRETURN(ar_ret);
+      }
+   }
+
    DRETURN(STATUS_OK);
 }
 

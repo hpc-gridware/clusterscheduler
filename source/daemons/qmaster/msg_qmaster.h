@@ -664,7 +664,7 @@
 #define MSG_AR_MAXARSPERCLUSTER_U                  _MESSAGE(33932, _("rejected: only " sge_u32 " advance reservations are allowed per cluster"))
 #define MSG_JOB_JOBARSET_SSUU                      _MESSAGE(33934, _(SFN "@" SFN " sets job advance reservation of job " sge_u32 " to " sge_u32))
 #define MSG_JOB_CHANGEJOBAR                        _MESSAGE(33935, _("changed job advance reservation"))
-#define MSG_JOB_NOAREXISTS_U                       _MESSAGE(33936, _("the advance reservation id " sge_u32 " is invalid"))
+#define MSG_JOB_NOAREXISTS_U                       _MESSAGE(33936, _("the advance reservation " sge_u32 " does not exist"))
 #define MSG_JOB_HRTLIMITTOOLONG_U                  _MESSAGE(33938, _("the job duration is longer than duration of the advance reservation id " sge_u32))
 #define MSG_JOB_HRTLIMITOVEREND_U                  _MESSAGE(33939, _("the job duration exceeds the end time of the advance reservation id " sge_u32))
 #define MSG_AR_RESERVEDQUEUEHASERROR_SS            _MESSAGE(33940, _("reserved queue " SFN " is " SFN))
