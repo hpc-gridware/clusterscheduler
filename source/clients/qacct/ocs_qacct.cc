@@ -2022,7 +2022,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_wallclock = atof(pc);
+   if (!ocs::uti::parse_number(pc, d->ru_wallclock)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_utime
@@ -2031,7 +2033,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_utime = atof(pc);
+   if (!ocs::uti::parse_number(pc, d->ru_utime)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_stime
@@ -2040,7 +2044,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_stime = atof(pc);
+   if (!ocs::uti::parse_number(pc, d->ru_stime)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_maxrss
@@ -2241,9 +2247,16 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
       }
    }
 
-   d->cpu = ((pc = next_field(fields.number))) ? atof(pc) : 0;
-   d->mem = ((pc = next_field(fields.number))) ? atof(pc) : 0;
-   d->io = ((pc = next_field(fields.number))) ? atof(pc) : 0;
+   // strict (CS-3438): a field that is no number makes the record invalid, atof() made it 0; a missing
+   // field of an older accounting file is still 0
+   d->cpu = 0;
+   d->mem = 0;
+   d->io = 0;
+   if (((pc = next_field(fields.number)) && !ocs::uti::parse_number(pc, d->cpu)) ||
+       ((pc = next_field(fields.number)) && !ocs::uti::parse_number(pc, d->mem)) ||
+       ((pc = next_field(fields.number)) && !ocs::uti::parse_number(pc, d->io))) {
+      DRETURN(-1);
+   }
 
    /* skip job category */
    [[maybe_unused]] const auto category = tok.next();
@@ -2260,12 +2273,18 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
       ;
    }
 #endif
-   d->iow = ((pc = next_field(fields.number))) ? atof(pc) : 0;
+   d->iow = 0;
+   if ((pc = next_field(fields.number)) && !ocs::uti::parse_number(pc, d->iow)) {
+      DRETURN(-1);
+   }
 
    /* skip pe_taskid */
    [[maybe_unused]] const auto pe_taskid = tok.next();
 
-   d->maxvmem = ((pc = next_field(fields.number))) ? atof(pc) : 0;
+   d->maxvmem = 0;
+   if ((pc = next_field(fields.number)) && !ocs::uti::parse_number(pc, d->maxvmem)) {
+      DRETURN(-1);
+   }
    d->ar = ((pc = next_field(fields.number))) ? SGE_STRTOU_LONG32(pc) : 0;
    if ((options->ar_number > 0) && (options->ar_number != d->ar)) {
       DRETURN(-2);

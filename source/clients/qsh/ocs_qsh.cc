@@ -525,7 +525,10 @@ static int get_remote_exit_code(int sock) {
             *message = 0;
          }
          VERBOSE_LOG((stderr, "%s\n", s_ret));
-         DRETURN(atoi(s_ret));
+         // strict (CS-3438): an exit code that is no number is an error reading it, atoi() made it 0 (success)
+         if (int exit_code = 0; ocs::uti::parse_number(s_ret, exit_code)) {
+            DRETURN(exit_code);
+         }
       }
    }
 

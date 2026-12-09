@@ -33,6 +33,7 @@
 #include <vector>
 #include <unistd.h>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -297,9 +298,17 @@ qconf_modify_attribute(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const qconf_op &op
       auto add_qp = ep.clone();
       // every name field of the attribute table is a String or a Host; a field the element lacks ends in default
       switch (name_pos < 0 ? ocs::tom::FieldType::Ref : ocs::tom::field_type_of(descr[name_pos].mt)) {
-         case ocs::tom::FieldType::Uint32:
-            add_qp->set(info_entry->nm_name, static_cast<std::uint32_t>(atol(object)));
+         case ocs::tom::FieldType::Uint32: {
+            // strict (CS-3438): a name that is no number is an error, atol() made it 0
+            std::uint32_t number = 0;
+            if (!ocs::uti::parse_number(object, number)) {
+               answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_QCONF_INTERNALFAILURE_S,
+                                       "qconf");
+               DRETURN(1);
+            }
+            add_qp->set(info_entry->nm_name, number);
             break;
+         }
          case ocs::tom::FieldType::String:
             add_qp->set(info_entry->nm_name, object);
             break;

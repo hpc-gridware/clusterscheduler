@@ -47,6 +47,7 @@
 #include <cstring>
 #include <cctype>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <termios.h>
@@ -477,6 +478,24 @@ static bool x11_get_cookie(const char *display, char *cookie_hex, size_t cookie_
 }
 
 /**
+ * @brief The display number of an X11 display string, after the colon
+ *
+ * The number is followed by an optional `.screen`. Strict since CS-3438: atoi() took "1x" as 1 and "x" as
+ * display 0; the number is read as a prefix up to the dot and must be a whole number now.
+ *
+ * @param text the text after the colon, e.g. "0", "10.0"
+ * @return the display number, -1 if there is none
+ */
+static int x11_display_number(const char *const text) {
+   const std::string_view display{text};
+   int number = -1;
+   if (!ocs::uti::parse_number(display.substr(0, display.find('.')), number) || number < 0) {
+      return -1;
+   }
+   return number;
+}
+
+/**
  * @brief Connect to the real X server identified by a display string.
  *
  * Supports both Unix-domain displays (":N[.S]" → /tmp/.X11-unix/XN) and
@@ -494,7 +513,10 @@ static int x11_connect_to_server(const char *display) {
    int fd = -1;
    if (display[0] == ':') {
       // Unix domain socket: /tmp/.X11-unix/XN
-      int display_num = atoi(display + 1);
+      const int display_num = x11_display_number(display + 1);
+      if (display_num < 0) {
+         DRETURN(-1);
+      }
       struct sockaddr_un addr{};
       memset(&addr, 0, sizeof(addr));
       addr.sun_family = AF_UNIX;
@@ -516,7 +538,10 @@ static int x11_connect_to_server(const char *display) {
          } else {
             snprintf(host, sizeof(host), "localhost");
          }
-         int display_num = atoi(colon + 1);
+         const int display_num = x11_display_number(colon + 1);
+         if (display_num < 0) {
+            DRETURN(-1);
+         }
          char port_str[16];
          snprintf(port_str, sizeof(port_str), "%d", 6000 + display_num);
          struct addrinfo hints, *res = nullptr;

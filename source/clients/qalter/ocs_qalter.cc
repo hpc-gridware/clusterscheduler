@@ -42,6 +42,7 @@
 #include <string>
 #include <vector>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_component.h"
@@ -981,7 +982,11 @@ static ocs::tom::ListPtr<ocs::tom::AN> qalter_parse_job_parameter(const uint32_t
       // built once for the life of the process
       const auto task_layout = ocs::tom::layout<JAT_task_number, JAT_hold>();
 
-      jobid = atol(jid.get<ID_str>());
+      // strict (CS-3438): only a whole number is a job id, anything else is 0 as "all" or "dummy" was; atol() took
+      // "12x" as job 12
+      if (!ocs::uti::parse_number(jid.get<ID_str>(), jobid)) {
+         jobid = 0;
+      }
       if (((all_or_jidlist == NOTINIT) || (all_or_jidlist == JOB)) /* && 
                   jobid != 0*/) { 
          all_or_jidlist = JOB;
