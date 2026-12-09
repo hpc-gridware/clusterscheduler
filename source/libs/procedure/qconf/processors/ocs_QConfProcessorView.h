@@ -24,6 +24,7 @@
  */
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <format>
@@ -35,6 +36,7 @@
 #include "sgeobj/tom/ocs_tom_EH.h"
 #include "sgeobj/tom/ocs_tom_HL.h"
 #include "tom/ocs_Element.h"
+#include "uti/ocs_parse_number.h"
 #include "tom/ocs_List.h"
 
 #include "../msg_qconf.h"
@@ -208,7 +210,8 @@ namespace ocs {
        * @param out buffer to write to
        * @param host the execution host
        * @param name the load value to look up
-       * @return the value as a number, or 0 when it is missing
+       * @return the value as a number, or 0 when it is missing or no number (strict since CS-3438, atol() took
+       *         "4x" as 4; parsed as double, so that "4.0" of a load sensor is 4)
        */
       static uint32_t write_load_value(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::EH> host,
                                        const char *name) {
@@ -219,7 +222,11 @@ namespace ocs {
          }
          const char *value = elem.get<HL_value>();
          out.format("{:>6.5}", (value != nullptr) ? value : "");
-         return (value != nullptr) ? static_cast<uint32_t>(atol(value)) : 0;
+         if (double number = 0.0; value != nullptr && ocs::uti::parse_number(value, number) && number >= 0.0 &&
+                                  number <= static_cast<double>(UINT32_MAX)) {
+            return static_cast<uint32_t>(number);
+         }
+         return 0;
       }
 
       /** @brief Write a total, or `-` when nothing contributed to it
