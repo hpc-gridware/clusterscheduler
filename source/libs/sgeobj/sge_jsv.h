@@ -68,6 +68,9 @@ jsv_do_verify(const char *context, ocs::tom::ElementPtr<ocs::tom::JB> &job,
 uint64_t
 jsv_last_relock_ns();
 
+uint64_t
+jsv_last_update_ns();
+
 bool
 jsv_stop(ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bool try_soft_quit);
 

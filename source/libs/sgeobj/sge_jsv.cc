@@ -94,10 +94,16 @@ static pthread_mutex_t jsv_mutex = PTHREAD_MUTEX_INITIALIZER;
 static ocs::tom::ListData *jsv_list = nullptr;   /* JSV; process lifetime, read through checked handles */
 
 /*
- * Time the calling thread spent taking the global lock back after the last
- * communication with a server JSV (CS-3368), read by jsv_last_relock_ns().
+ * Time the calling thread spent taking the global lock back at the end of its
+ * last jsv_do_verify() for a server JSV (CS-3368, CS-3422), read by jsv_last_relock_ns().
  */
 static thread_local uint64_t jsv_relock_ns = 0;
+
+/*
+ * Time the calling thread spent updating its JSV list in its last jsv_do_verify(),
+ * including stopping replaced processes (CS-3422), read by jsv_last_update_ns().
+ */
+static thread_local uint64_t jsv_update_ns = 0;
 
 /**
  * @brief Read the monotonic clock
@@ -116,8 +122,8 @@ jsv_monotonic_ns() {
 /**
  * @brief The time the calling thread spent taking the global lock back in its last jsv_do_verify()
  *
- * jsv_do_verify() gives the global write lock up while it talks to a server
- * JSV and takes it back afterwards. The wait for it is part of the time of
+ * jsv_do_verify() gives the global write lock up while it updates, starts, talks
+ * to and stops a server JSV and takes it back at its end (CS-3422). The wait for it is part of the time of
  * jsv_do_verify(); the caller uses this value to book it apart (CS-3368).
  *
  * @return the time in ns, 0 if jsv_do_verify() did not give the lock up
@@ -127,6 +133,23 @@ jsv_monotonic_ns() {
 uint64_t
 jsv_last_relock_ns() {
    return jsv_relock_ns;
+}
+
+/**
+ * @brief The time the calling thread spent updating its JSV list in its last jsv_do_verify()
+ *
+ * Updating the list stops the processes of a JSV whose configuration or script changed, and a process that
+ * does not end on QUIT is waited for up to JSV_QUIT_TIMEOUT. Before CS-3422 qmaster did this in
+ * jsv_is_enabled(), with the global lock held; now jsv_do_verify() does it without the lock. It is not part of
+ * the runtime of the JSV for the job, which the caller compares with the threshold of jsv_params.
+ *
+ * @return the time in ns
+ *
+ * @note MT-NOTE: jsv_last_update_ns() is MT safe, the value is thread-local
+ */
+uint64_t
+jsv_last_update_ns() {
+   return jsv_update_ns;
 }
 
 /**
@@ -695,9 +718,12 @@ bool jsv_list_remove(const char *name, const char *context) {
 /**
  * @brief Is JSV enabled in the given context
  *
- * Returns if there are active JSV instances which have to be triggered.
- * As a side effect the function updates the JSV (restart) if the
- * configuration setting changed in master.
+ * Returns if a job has to go through jsv_do_verify(): a JSV is configured, or the context still has a JSV
+ * element whose process jsv_do_verify() has to stop because the configuration changed to none.
+ *
+ * CS-3422: the function does not start or stop a JSV process any more. qmaster calls it with the global lock
+ * held, and stopping a process waits up to JSV_QUIT_TIMEOUT for it; jsv_do_verify() updates the JSV list
+ * without the global lock.
  *
  * @param context the context to ask about, e.g. #JSV_CONTEXT_CLIENT
  *
@@ -709,16 +735,18 @@ bool
 jsv_is_enabled(const char *context) {
    DENTER(TOP_LAYER);
 
-   bool ret = true;
+   // the configuration has a lock of its own (LOCK_MASTER_CONF), the global lock is not needed for it
+   const std::optional<std::string> jsv_url = mconf_get_jsv_url();
+   const char *url = ocs_conf_c_str(jsv_url);
+   bool ret = url != nullptr && strcasecmp(url, "none") != 0;
 
-   {
-      const std::optional<std::string> jsv_url = mconf_get_jsv_url();
-      jsv_list_update("jsv", context, nullptr, ocs_conf_c_str(jsv_url));
-   }
    ocs::uti::ScopedMutex jsv_lock("jsv_list", &jsv_mutex);
    // reached by every job submission; in qmaster the caller holds LOCK_GLOBAL for writing as well
    OCS_FAULT_POINT("jsv_enabled");
-   ret = !ocs::tom::List<ocs::tom::JSV>(jsv_list).empty();
+   if (!ret && context != nullptr) {
+      const auto jsvs = ocs::tom::List<ocs::tom::JSV>(jsv_list).find_all<JSV_context>(context);
+      ret = jsvs.begin() != jsvs.end();
+   }
    jsv_lock.unlock();
    DRETURN(ret);
 }
@@ -770,6 +798,11 @@ bool jsv_list_remove_all() {
  * @param answer_list AN answer list
  * @param jsv_url JSV URL string
  *
+ * CS-3422: the processes are stopped after jsv_mutex is released. Stopping one waits up to JSV_QUIT_TIMEOUT
+ * for it, and qmaster threads that hold the global lock take jsv_mutex as well (jsv_is_enabled()). The
+ * elements of a context belong to the thread of that context, no other thread changes or removes them
+ * in the meantime; an element of a JSV that is switched off is removed after its process was stopped.
+ *
  * @return error state true  - success false - error
  *
  * @note MT-NOTE: jsv_list_update() is not MT safe
@@ -791,6 +824,9 @@ bool jsv_list_update(const char *name, const char *context,
        * restarted before the next job verification is done. If the setting
        * is changed to none then stop the process and remove data structures.
        */
+      // CS-3422: the JSVs to stop, and of them the ones to remove afterwards
+      std::vector<ocs::tom::Element<ocs::tom::JSV>> to_stop;
+      std::vector<ocs::tom::Element<ocs::tom::JSV>> to_remove;
       {
          bool not_parsed = true;
          bool use_old_url = (jsv_url == nullptr) ? true : false;
@@ -841,10 +877,10 @@ bool jsv_list_update(const char *name, const char *context,
                   jsv.set<JSV_command>(sge_dstring_get_string(&path));
                   jsv.set<JSV_url>(jsv_url);
                   INFO(MSG_JSV_SETTING_S, context);
-                  jsv_stop(jsv, answer_list, true);
+                  to_stop.push_back(jsv);
                } else {
-                  jsv_stop(jsv, answer_list, true);
-                  list.erase(jsv);
+                  to_stop.push_back(jsv);
+                  to_remove.push_back(jsv);
                   INFO(MSG_JSV_STOP_S, context);
                }
             } else {
@@ -855,7 +891,7 @@ bool jsv_list_update(const char *name, const char *context,
                if (SGE_STAT(jsv.get<JSV_command>(), &st) == 0 && 
                    jsv.get<JSV_last_mod>() != (uint32_t)st.st_mtime) {
                   INFO(MSG_JSV_TIME_S, context);
-                  jsv_stop(jsv, answer_list, true);    
+                  to_stop.push_back(jsv);
                }
             }
 
@@ -874,6 +910,17 @@ bool jsv_list_update(const char *name, const char *context,
          }
 
          jsv_lock.unlock();
+      }
+
+      for (const auto jsv : to_stop) {
+         jsv_stop(jsv, answer_list, true);
+      }
+      if (!to_remove.empty()) {
+         ocs::uti::ScopedMutex jsv_lock("jsv_list", &jsv_mutex);
+         ocs::tom::List<ocs::tom::JSV> list(jsv_list);
+         for (const auto jsv : to_remove) {
+            list.erase(jsv);
+         }
       }
 
       /*
@@ -906,7 +953,8 @@ bool jsv_list_update(const char *name, const char *context,
  * element in a list when the function is called.
  * 'holding_lock' notifies the function that the calling function
  * is holding the global lock. In that case the global lock will be
- * released during the verification process. After that the global
+ * released during the whole verification process, including starting
+ * and stopping JSV processes (CS-3422). After that the global
  * lock will be aquired again.
  * This function will return 'true' if the verification process
  * was successful. In that case 'job' contains the job specification
@@ -934,8 +982,20 @@ bool jsv_do_verify(const char *context, ocs::tom::ElementPtr<ocs::tom::JB> &job,
 
    bool ret = true;
    jsv_relock_ns = 0;
+   jsv_update_ns = 0;
 
    if (context != nullptr) {
+      // CS-3422: the caller's GLOBAL write lock is given up for everything a server JSV needs: updating the
+      // JSV list, which may stop a process and wait up to JSV_QUIT_TIMEOUT for it, starting the process, the
+      // communication and the restart. None of it uses data the global lock protects: the JSV elements of a
+      // worker thread are its own, the JSV list has jsv_mutex, the configuration LOCK_MASTER_CONF, the job and
+      // the answer list belong to the request. The lock is taken back at the end, also when something throws.
+      std::optional<ocs::uti::ScopedUnlock> global_unlock;
+      if (holding_lock) {
+         DPRINTF("JSV releases global lock for verification process\n");
+         global_unlock.emplace(LOCK_GLOBAL, LOCK_WRITE, nullptr, std::source_location::current());
+      }
+
       // the configured jsv_url in the server context, no value in the client context
       std::optional<std::string> jsv_url;
 
@@ -957,7 +1017,9 @@ bool jsv_do_verify(const char *context, ocs::tom::ElementPtr<ocs::tom::JB> &job,
       /*
        * update the list of JSV scripts for the current thread
        */
+      const uint64_t update_start_ns = jsv_monotonic_ns();
       jsv_list_update("jsv", context, answer_list, ocs_conf_c_str(jsv_url));
+      jsv_update_ns = jsv_monotonic_ns() - update_start_ns;
       DPRINTF("JSV list for current thread updated\n");
 
       ocs::uti::ScopedMutex jsv_lock("jsv_list", &jsv_mutex);
@@ -1016,30 +1078,14 @@ bool jsv_do_verify(const char *context, ocs::tom::ElementPtr<ocs::tom::JB> &job,
              *      which executes a JSV, is responsible to stop and remove a JSV. Only exception
              *      is the shutdown phase were this is done during shutdown but during shutdown
              *      phase this is only done when the worker threads have finished all requests.
-             *    - unlock the global lock. So some other thread can have it. 
-             *    - do the verify (communication with JSV instance)
-             *    - acquire the global lock again to finish the GDI JOB ADD request when
-             *      this function returns.
+             *    - do the verify (communication with JSV instance); the global lock was given
+             *      up at the start of this function (CS-3422) and is taken back at its end.
              */
             if (holding_lock) {
-               DPRINTF("JSV releases global lock for verification process\n");
                jsv_lock.unlock();
-               // CS-3368: the time to take the global lock back is told to the caller's timing
-               uint64_t relock_start_ns = 0;
-               {
-                  // the caller's GLOBAL write lock is given up for the communication and taken back
-                  // when the block ends, also when the communication throws
-                  ocs::uti::ScopedUnlock global_unlock(LOCK_GLOBAL, LOCK_WRITE);
-                  DPRINTF("Client/master will start communication with JSV\n");
-                  ret &= jsv_do_communication(jsv, answer_list);
-                  DPRINTF("JSV acquires global lock which was hold before communication with JSV\n");
-                  relock_start_ns = jsv_monotonic_ns();
-               }
-               jsv_relock_ns += jsv_monotonic_ns() - relock_start_ns;
-            } else {
-               DPRINTF("Client/master will start communication with JSV\n");
-               ret &= jsv_do_communication(jsv, answer_list);
             }
+            DPRINTF("Client/master will start communication with JSV\n");
+            ret &= jsv_do_communication(jsv, answer_list);
 
             jsv.set<JSV_old_job>(nullptr);
             jsv.set<JSV_new_job>(nullptr);
@@ -1074,6 +1120,13 @@ bool jsv_do_verify(const char *context, ocs::tom::ElementPtr<ocs::tom::JB> &job,
       }
       if (jsv_lock.owns_lock()) {
          jsv_lock.unlock();
+      }
+      if (global_unlock) {
+         // CS-3368: the time to take the global lock back is told to the caller's timing
+         DPRINTF("JSV acquires global lock which was hold before the verification\n");
+         const uint64_t relock_start_ns = jsv_monotonic_ns();
+         global_unlock->relock();
+         jsv_relock_ns = jsv_monotonic_ns() - relock_start_ns;
       }
    }
    DRETURN(ret);

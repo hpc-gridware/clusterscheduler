@@ -37,6 +37,7 @@
 /** @file
  * @brief Submitting, modifying and deleting jobs
  */
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <cerrno>
@@ -324,8 +325,11 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
                                    jsv_last_relock_ns());
       gettimeofday(&end_time, nullptr);
       int jsv_threshold = mconf_get_jsv_threshold();
-      const auto jsv_millis =
-              (end_time.tv_sec - start_time.tv_sec) * 1000 + (end_time.tv_usec - start_time.tv_usec) / 1000;
+      // CS-3422: stopping replaced JSV processes is not part of the runtime of the JSV for this job
+      const long jsv_millis =
+              std::max(0L, static_cast<long>((end_time.tv_sec - start_time.tv_sec) * 1000 +
+                                             (end_time.tv_usec - start_time.tv_usec) / 1000) -
+                           static_cast<long>(jsv_last_update_ns() / 1000000));
       if (jsv_millis > jsv_threshold || jsv_threshold == 0) {
          INFO(MSG_JSV_THRESHOLD_UU, jep->get<JB_job_number>(), static_cast<uint32_t>(jsv_millis));
       }
