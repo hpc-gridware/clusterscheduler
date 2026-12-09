@@ -82,6 +82,7 @@
 
 #include <cinttypes>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "comm/lists/cl_lists.h"
@@ -235,9 +236,9 @@ int cl_com_application_debug(cl_com_handle_t *handle, const char *message);
 int cl_com_set_application_debug_client_callback_func(cl_app_debug_client_func_t);
 
 
-char *cl_com_get_resolvable_hosts();
+const std::string &cl_com_get_resolvable_hosts();
 
-char *cl_com_get_unresolvable_hosts();
+const std::string &cl_com_get_unresolvable_hosts();
 
 unsigned long cl_com_messages_in_send_queue(cl_com_handle_t *handle);
 

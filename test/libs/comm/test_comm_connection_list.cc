@@ -21,7 +21,7 @@
 /** @file
  * @brief Module test of ocs::comm::ConnectionList, the connection list of a handle (CS-3262)
  *
- * Pins what the commlib will rely on once `handle->connection_list` is converted: the order, lookup by endpoint
+ * Pins what the commlib relies on since `handle->connection_list` is one: the order, lookup by endpoint
  * through the index and along the list, the uniqueness of an endpoint key, late indexing of an accepted
  * connection, removal during a walk and in one sweep, rotation, the validity marks the fix of CS-3439 will use,
  * and a list that several threads change, walk and sweep under its lock.

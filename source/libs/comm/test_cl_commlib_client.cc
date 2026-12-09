@@ -49,8 +49,7 @@
 #include <sys/time.h>
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_connection_list.h"
-#include "comm/lists/cl_raw_list_lock.h"
+#include "comm/ocs_ConnectionList.h"
 
 #include "uti/sge_profiling.h"
 
@@ -376,8 +375,6 @@ extern int main(int argc, char **argv) {
       gettimeofday(&now, nullptr);
       end_time = now.tv_sec;
       if (end_time - start_time >= 2) {
-         cl_com_connection_t *con = nullptr;
-         cl_connection_list_elem_t *elem = nullptr;
 /*        printf("Kbit/s sent: %.2f   ", ((total_bytes_sent * 8.0)/1024.0) /  (double)(end_time - start_time));
         printf("Kbit/s read: %.2f   ", ((total_bytes_received * 8.0)/1024.0) /  (double)(end_time - start_time)); */
          printf("KBit/s     : %.2f   ",
@@ -385,15 +382,11 @@ extern int main(int argc, char **argv) {
          printf("connections/s: %.2f ", (double) total_connections / (double) (end_time - start_time));
          printf("avg. connections/s: %.2f", (double) total_connection_sum / (double) (end_time - appl_start_time));
          {
-            // the connection info is only printed; a list that cannot be locked is reported and skipped
-            cl::RawListLock lock(handle->connection_list);
-            if (!lock.ok()) {
-               printf("could not lock connection list: %s", cl_get_error_text(lock.error()));
-            }
-            elem = lock.ok() ? cl_connection_list_get_first_elem(handle->connection_list) : nullptr;
-            if (elem != nullptr) {
-               con = elem->connection;
-               if (elem->connection->local) {
+            const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
+            const ocs::comm::ConnectionList::Connections &connections = handle->connection_list->connections(lock);
+            if (!connections.empty()) {
+               const cl_com_connection_t *con = connections.front();
+               if (con->local) {
                   printf("[for comp host, comp name, comp id: \"%s\", \"%s\", \"%ld\"]    \n", con->local->comp_host,
                          con->local->comp_name, con->local->comp_id);
                }

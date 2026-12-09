@@ -62,8 +62,8 @@
 #include "comm/cl_communication.h"
 #include "comm/cl_commlib.h"
 #include "comm/cl_connection_list.h"
+#include "comm/ocs_ConnectionList.h"
 #include "comm/ocs_FdList.h"
-#include "comm/lists/cl_raw_list_lock.h"
 #include "comm/msg_commlib.h"
 
 #include "uti/sge_stdlib.h"
@@ -1567,9 +1567,11 @@ static cl_com_tcp_private_t *cl_com_tcp_get_private(cl_com_connection_t *connect
  * the handle, waits, and sets the ready flags (`data_read_flag`, `fd_ready_for_write`). Connections with a socket
  * error are set to CL_CLOSING.
  *
- * Locks the connection list itself, the caller must not hold its lock. The list is not locked during `poll()`.
- * When the connection list cannot be locked again after `poll()`, no flag is changed and the lock error is
- * returned; when the list of external descriptors cannot be locked, they are skipped for this round.
+ * Locks the connection list itself, the caller must not hold its lock. The list is not locked during `poll()`:
+ * the connections polled stay in `poll_con` of @p poll_handle across the unlock, and they are marked with
+ * `is_read_selected` or `is_write_selected` until the list is locked again, so that
+ * cl_connection_list_destroy_connections_to_close() does not free them meanwhile. When the list of external
+ * descriptors cannot be locked, they are skipped for this round.
  *
  * @param poll_handle the `poll()` arrays, reused between calls
  * @param handle the handle the connections belong to
@@ -1586,11 +1588,11 @@ static cl_com_tcp_private_t *cl_com_tcp_get_private(cl_com_connection_t *connect
  * @see `cl_com_open_connection_request_handler()`
  */
 int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_com_handle_t *handle,
-                                               cl_raw_list_t *connection_list, cl_com_connection_t *service_connection,
+                                               ocs::comm::ConnectionList &connection_list,
+                                               cl_com_connection_t *service_connection,
                                                int timeout_val_sec, int timeout_val_usec,
                                                cl_select_method_t select_mode) {
    int select_back;
-   cl_connection_list_elem_t *con_elem = nullptr;
    cl_com_connection_t *connection = nullptr;
    cl_com_tcp_private_t *con_private = nullptr;
 
@@ -1601,7 +1603,6 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
    int do_write_select = 0;
    int my_errno = 0;
    int nr_of_descriptors = 0;
-   cl_connection_list_data_t *ldata = nullptr;
    int socket_error = 0;
    int get_sock_opt_error = 0;
    socklen_t socklen = sizeof(socket_error);
@@ -1620,11 +1621,6 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
 
    if (handle == nullptr) {
       CL_LOG(CL_LOG_ERROR, "handle == nullptr");
-      return CL_RETVAL_PARAMS;
-   }
-
-   if (connection_list == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "no connection list");
       return CL_RETVAL_PARAMS;
    }
 
@@ -1647,17 +1643,9 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
    }
 
    /* lock list */
-   cl::RawListLock connection_list_lock(connection_list);
-   if (!connection_list_lock.ok()) {
-      CL_LOG(CL_LOG_ERROR, "could not lock connection list");
-      return CL_RETVAL_LOCK_ERROR;
-   }
-
-   if (connection_list->list_data == nullptr) {
-      return CL_RETVAL_NO_FRAMEWORK_INIT;
-   } else {
-      ldata = (cl_connection_list_data_t *) connection_list->list_data;
-   }
+   ocs::comm::ConnectionList::Lock connection_list_lock = connection_list.lock();
+   // used only while the list is locked
+   ocs::comm::ConnectionList::PollState &poll_state = connection_list.poll_state(connection_list_lock);
 
    /* first check if we have a poll_array of the correct size*/
    // one snapshot of the external descriptors sizes the poll array and fills it, so a descriptor registered
@@ -1675,9 +1663,9 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
    }
 
    /* check poll_array size */
-   if (poll_handle->poll_fd_count < cl_raw_list_get_elem_count(connection_list) + fd_offset) {
+   if (poll_handle->poll_fd_count < connection_list.size(connection_list_lock) + fd_offset) {
       /* This should not happen, but we want to be on the save side */
-      int poll_return = cl_com_malloc_poll_array(poll_handle, cl_raw_list_get_elem_count(connection_list) + fd_offset);
+      int poll_return = cl_com_malloc_poll_array(poll_handle, connection_list.size(connection_list_lock) + fd_offset);
       CL_LOG(CL_LOG_WARNING, "max_open_connection count < current connection size - this must NOT happen!");
       if (poll_return != CL_RETVAL_OK) {
          return poll_return;
@@ -1734,9 +1722,8 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
    }
 
    /* reset connection data_read flags */
-   con_elem = cl_connection_list_get_first_elem(connection_list);
-   while (con_elem) {
-      connection = con_elem->connection;
+   for (cl_com_connection_t *const listed : connection_list.connections(connection_list_lock)) {
+      connection = listed;
 
       if ((con_private = cl_com_tcp_get_private(connection)) == nullptr) {
          connection_list_lock.unlock();
@@ -1922,7 +1909,6 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
             }
          }
       }
-      con_elem = cl_connection_list_get_next_elem(con_elem);
    }
 
    /* add the external file descriptors to the FD_SETS */
@@ -1973,14 +1959,15 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
           *    we have a handler of the connection list, try to find out if 
           *    this is the first call without guilty file descriptors 
           */
-         if (ldata->select_not_called_count < 3) {
-            CL_LOG_INT(CL_LOG_INFO, "no usable file descriptor for select() call nr.:", ldata->select_not_called_count);
-            ldata->select_not_called_count += 1;
+         if (poll_state.select_not_called_count < 3) {
+            CL_LOG_INT(CL_LOG_INFO, "no usable file descriptor for select() call nr.:",
+                       poll_state.select_not_called_count);
+            poll_state.select_not_called_count += 1;
             connection_list_lock.unlock();
             return CL_RETVAL_NO_SELECT_DESCRIPTORS;
          } else {
             CL_LOG(CL_LOG_WARNING, "no usable file descriptors (repeated!) - select() will be used for wait");
-            ldata->select_not_called_count = 0;
+            poll_state.select_not_called_count = 0;
             CL_LOG(CL_LOG_INFO, "no select descriptors");
             connection_list_lock.unlock();
             sge_sleep(timeout.tv_sec, timeout.tv_usec);
@@ -1994,20 +1981,20 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
     *       find a way to wake up select when a new connection was added by another thread
     *       (perhaps with dummy read file descriptor)
     */
-   if (nr_of_descriptors != ldata->last_nr_of_descriptors &&
+   if (nr_of_descriptors != poll_state.last_nr_of_descriptors &&
        nr_of_descriptors == 1 && service_connection != nullptr && do_read_select != 0) {
       /* This is to return as fast as possible if this connection has a service and
           a client was disconnected */
 
       /* a connection is done, and no more connections (beside service connection itself) is alive,
          return to application as fast as possible, don't wait for a new connect */
-      ldata->last_nr_of_descriptors = nr_of_descriptors;
+      poll_state.last_nr_of_descriptors = nr_of_descriptors;
       connection_list_lock.unlock();
       CL_LOG(CL_LOG_INFO, "last connection closed");
       retval = CL_RETVAL_NO_SELECT_DESCRIPTORS;
    } else {
 
-      ldata->last_nr_of_descriptors = nr_of_descriptors;
+      poll_state.last_nr_of_descriptors = nr_of_descriptors;
 
       connection_list_lock.unlock();
 
@@ -2042,14 +2029,9 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                   CL_LOG(CL_LOG_WARNING, "errno=EINVAL, checking file descriptors");
                }
                /* now check all file descriptors and close those which errors */
-               if (connection_list_lock.lock() != CL_RETVAL_OK) {
-                  // the connections are not checked in this round
-                  CL_LOG(CL_LOG_ERROR, "could not lock connection list");
-               }
-               con_elem =
-                  connection_list_lock.owns_lock() ? cl_connection_list_get_first_elem(connection_list) : nullptr;
-               while (con_elem) {
-                  connection = con_elem->connection;
+               connection_list_lock.lock();
+               for (cl_com_connection_t *const listed : connection_list.connections(connection_list_lock)) {
+                  connection = listed;
                   con_private = cl_com_tcp_get_private(connection);
                   socket_error = 0;
 #if defined(SOLARIS) && !defined(SOLARIS64)
@@ -2082,8 +2064,7 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                         cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR, tmp_string);
                      }
                   }
-                  con_elem = cl_connection_list_get_next_elem(con_elem);
-               } /* while */
+               }
                connection_list_lock.unlock();
                /* look for a broken external file descriptor call its callback function and remove it afterwards */
                if (handle->file_descriptor_list != nullptr) {
@@ -2107,11 +2088,7 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
             break;
          default:
          {
-            if (connection_list_lock.lock() != CL_RETVAL_OK) {
-               // without the lock no flag of a connection may be changed
-               CL_LOG(CL_LOG_ERROR, "could not lock connection list");
-               return connection_list_lock.error();
-            }
+            connection_list_lock.lock();
             /* now set the read flags for connections where data is available */
             for (fd_index = 0; fd_index < ufds_index; fd_index++) {
                connection = ufds_con[fd_index];
@@ -2193,11 +2170,7 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
    /* 
     * reset all is_XXXXX_selected flags for the connection
     */
-   if (connection_list_lock.lock() != CL_RETVAL_OK) {
-      // without the lock no flag of a connection may be changed
-      CL_LOG(CL_LOG_ERROR, "could not lock connection list");
-      return connection_list_lock.error();
-   }
+   connection_list_lock.lock();
    for (fd_index = 0; fd_index < ufds_index; fd_index++) {
       connection = ufds_con[fd_index];
       if (connection != nullptr) {

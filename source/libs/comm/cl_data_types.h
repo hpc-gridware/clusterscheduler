@@ -78,6 +78,7 @@ namespace ocs::comm {
    class SendMessageQueue;       ///< The send queue of a handle, see `ocs_AppMessageQueue.h`
    class ReceivedMessageQueue;   ///< The received queue of a handle, see `ocs_AppMessageQueue.h`
    class MessageList;            ///< The messages of one direction of a connection, see `ocs_MessageList.h`
+   class ConnectionList;         ///< The connections of a handle, see `ocs_ConnectionList.h`
 }
 
 /** @brief What a line in the debug client stream describes */
@@ -441,8 +442,8 @@ typedef struct cl_com_handle {
    pthread_mutex_t messages_ready_mutex;    ///< Guards #messages_ready_for_read
    unsigned long messages_ready_for_read;   ///< How many received messages are waiting, so the application need not walk the lists to find out
 
-   pthread_mutex_t connection_list_mutex;   ///< Guards #connection_list
-   cl_raw_list_t *connection_list;          ///< Every connection of this handle
+   pthread_mutex_t connection_list_mutex;   ///< Serializes opening a connection, so no peer gets two
+   ocs::comm::ConnectionList *connection_list; ///< Every connection of this handle
    ocs::comm::StringList *allowed_host_list; ///< Host names allowed to connect; empty means no restriction
    ocs::comm::FdList *file_descriptor_list; ///< Application descriptors registered with #cl_com_fd_data_t
    unsigned long next_free_client_id;       ///< Id handed to the next accepted client

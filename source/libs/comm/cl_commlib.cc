@@ -65,6 +65,7 @@
 #include "comm/cl_commlib.h"
 #include "comm/ocs_HandleList.h"
 #include "comm/cl_connection_list.h"
+#include "comm/ocs_ConnectionList.h"
 #include "comm/ocs_AppMessageQueue.h"
 #include "comm/ocs_MessageList.h"
 #include "comm/ocs_HostList.h"
@@ -74,7 +75,6 @@
 #include "comm/cl_communication.h"
 #include "comm/cl_tcp_framework.h"
 #include "comm/lists/ocs_ParameterList.h"
-#include "comm/lists/cl_raw_list_lock.h"
 #include "comm/lists/cl_util.h"
 
 #include "comm/msg_commlib.h"
@@ -105,11 +105,13 @@ static int cl_commlib_check_callback_functions();
 
 static int cl_commlib_check_connection_count(cl_com_handle_t *handle);
 
-static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_update, bool lock_list);
+static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_update,
+                                          const ocs::comm::ConnectionList::Lock *held_lock);
 
-static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_list);
+static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle);
 
-static int cl_commlib_handle_connection_read(cl_com_connection_t *connection);
+static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
+                                             const ocs::comm::ConnectionList::Lock &connection_list_lock);
 
 static int cl_commlib_handle_connection_write(cl_com_connection_t *connection);
 
@@ -175,8 +177,11 @@ static ocs::comm::HandleList *cl_com_handle_list = nullptr;
  */
 static pthread_mutex_t cl_com_log_list_mutex = PTHREAD_MUTEX_INITIALIZER;
 static ocs::comm::LogList *cl_com_log_list = nullptr;
-static char *cl_commlib_debug_resolvable_hosts = nullptr;
-static char *cl_commlib_debug_unresolvable_hosts = nullptr;
+// SGE_COMMLIB_DEBUG_RESOLVE and SGE_COMMLIB_DEBUG_NO_RESOLVE: set by the first cl_com_setup_commlib() that finds
+// them and never changed or freed afterwards, so a thread resolving a host name while another one cleans the commlib
+// up never reads freed memory
+static std::string cl_commlib_debug_resolvable_hosts;
+static std::string cl_commlib_debug_unresolvable_hosts;
 
 /* SGE_ADDRESS_FROM_HOSTNAME overrides what the bootstrap file asked for. It exists so
    the conversion can be exercised by a client that never reads a bootstrap file. */
@@ -757,25 +762,24 @@ bool cl_com_setup_commlib_complete() {
    return setup_complete;
 }
 
-/* the cl_com_get_(un)resolvable_hosts functions don't need a mutex,
- * because the memory is malloced in cl_com_setup_commlib()
- * and freed in cl_com_cleanup_commlib()
+/** @brief The host names that resolve to themselves without a lookup, from SGE_COMMLIB_DEBUG_RESOLVE
+ *
+ * Needs no mutex: the value is set by the first cl_com_setup_commlib() that finds the variable, before any
+ * thread of the commlib resolves a name, and is not changed or freed until the process exits.
+ *
+ * @return the names, separated by blanks or commas; empty if the variable was not set. The commlib owns it.
  */
-/** @brief The hosts the cache resolved successfully
- * @return a printable list; the caller frees it
- */
-char *cl_com_get_resolvable_hosts() {
+const std::string &cl_com_get_resolvable_hosts() {
    return cl_commlib_debug_resolvable_hosts;
 }
 
-/** @brief The hosts the cache failed to resolve
+/** @brief The host names that fail to resolve without a lookup, from SGE_COMMLIB_DEBUG_NO_RESOLVE
  *
- * Failures are cached too, so that a host which does not resolve is not
- * looked up again on every attempt - this is how to see them.
+ * Needs no mutex, see cl_com_get_resolvable_hosts().
  *
- * @return a printable list; the caller frees it
+ * @return the names, separated by blanks or commas; empty if the variable was not set. The commlib owns it.
  */
-char *cl_com_get_unresolvable_hosts() {
+const std::string &cl_com_get_unresolvable_hosts() {
    return cl_commlib_debug_unresolvable_hosts;
 }
 
@@ -809,17 +813,14 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
 
    /* setup global log list */
    ocs::uti::ScopedMutex log_list_mutex_lock("cl_com_log_list_mutex", &cl_com_log_list_mutex);
+   // set once, see cl_com_get_resolvable_hosts()
    help = getenv("SGE_COMMLIB_DEBUG_RESOLVE");
-   if (help != nullptr) {
-      if (cl_commlib_debug_resolvable_hosts == nullptr) {
-         cl_commlib_debug_resolvable_hosts = strdup(help);
-      }
+   if (help != nullptr && cl_commlib_debug_resolvable_hosts.empty()) {
+      cl_commlib_debug_resolvable_hosts = help;
    }
    help = getenv("SGE_COMMLIB_DEBUG_NO_RESOLVE");
-   if (help != nullptr) {
-      if (cl_commlib_debug_unresolvable_hosts == nullptr) {
-         cl_commlib_debug_unresolvable_hosts = strdup(help);
-      }
+   if (help != nullptr && cl_commlib_debug_unresolvable_hosts.empty()) {
+      cl_commlib_debug_unresolvable_hosts = help;
    }
    help = getenv("SGE_ADDRESS_FROM_HOSTNAME");
    if (help != nullptr) {
@@ -1069,14 +1070,9 @@ int cl_com_cleanup_commlib() {
    CL_LOG(CL_LOG_INFO, "cleanup log list ...");
    /* cleanup global cl_com_log_list */
    ocs::uti::ScopedMutex log_list_mutex_lock("cl_com_log_list_mutex", &cl_com_log_list_mutex);
-   if (cl_commlib_debug_resolvable_hosts != nullptr) {
-      sge_free(&cl_commlib_debug_resolvable_hosts);
-   }
+   // the debug host lists stay until the process exits, see cl_com_get_resolvable_hosts()
    if (cl_commlib_env_address_from_hostname != nullptr) {
       sge_free(&cl_commlib_env_address_from_hostname);
-   }
-   if (cl_commlib_debug_unresolvable_hosts != nullptr) {
-      sge_free(&cl_commlib_debug_unresolvable_hosts);
    }
    cl_log_list_cleanup(&cl_com_log_list);
 
@@ -1646,28 +1642,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    new_handle->send_message_queue = new ocs::comm::SendMessageQueue();
    new_handle->received_message_queue = new ocs::comm::ReceivedMessageQueue();
 
-   if ((return_value = cl_connection_list_setup(&(new_handle->connection_list), "connection list", 1, true)) !=
-       CL_RETVAL_OK) {
-      delete new_handle->send_message_queue;
-      new_handle->send_message_queue = nullptr;
-      delete new_handle->received_message_queue;
-      new_handle->received_message_queue = nullptr;
-      cl_connection_list_cleanup(&(new_handle->connection_list));
-      cl_com_free_endpoint(&(new_handle->local));
-      pthread_mutex_destroy(&new_handle->connection_list_mutex);
-      pthread_mutex_destroy(&new_handle->messages_ready_mutex);
-      cl_com_free_handle_statistic(&(new_handle->statistic));
-      cl_com_free_ssl_contexts(new_handle);
-      cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
-      sge_free(&new_handle);
-      sge_free(&local_hostname);
-      handle_list_lock.unlock();
-      if (commlib_error) {
-         *commlib_error = return_value;
-      }
-      cl_commlib_push_application_error(CL_LOG_ERROR, return_value, nullptr);
-      return nullptr;
-   }
+   new_handle->connection_list = new ocs::comm::ConnectionList();
 
    new_handle->allowed_host_list = new ocs::comm::StringList();
 
@@ -1689,7 +1664,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          new_handle->send_message_queue = nullptr;
          delete new_handle->received_message_queue;
          new_handle->received_message_queue = nullptr;
-         cl_connection_list_cleanup(&(new_handle->connection_list));
+         delete new_handle->connection_list;
+         new_handle->connection_list = nullptr;
          cl_com_free_endpoint(&(new_handle->local));
          pthread_mutex_destroy(&new_handle->connection_list_mutex);
          pthread_mutex_destroy(&new_handle->messages_ready_mutex);
@@ -1720,7 +1696,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          new_handle->send_message_queue = nullptr;
          delete new_handle->received_message_queue;
          new_handle->received_message_queue = nullptr;
-         cl_connection_list_cleanup(&(new_handle->connection_list));
+         delete new_handle->connection_list;
+         new_handle->connection_list = nullptr;
          cl_com_free_endpoint(&(new_handle->local));
          pthread_mutex_destroy(&new_handle->connection_list_mutex);
          pthread_mutex_destroy(&new_handle->messages_ready_mutex);
@@ -1879,7 +1856,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          cl_com_connection_request_handler_cleanup(new_handle->service_handler);
          cl_com_close_connection(&(new_handle->service_handler));
       }
-      cl_connection_list_cleanup(&(new_handle->connection_list));
+      delete new_handle->connection_list;
+      new_handle->connection_list = nullptr;
       delete new_handle->send_message_queue;
       new_handle->send_message_queue = nullptr;
       delete new_handle->received_message_queue;
@@ -2066,9 +2044,7 @@ static bool debug_commlib_shutdown = getenv("SGE_DEBUG_COMMLIB_SHUTDOWN") != nul
  *
  * The handle list is locked by a scoped guard until the handle is removed from it; the connection list, the send
  * message queue and the messages ready mutex are held by guards only around the regions that use them, and
- * none of them is held when the lists of the handle are freed. If the send message queue cannot be locked,
- * nothing is shut down and the lock error is returned. If the connection list cannot be locked,
- * the function stops waiting for the connections, as after the shutdown timeout, and goes on with the shutdown.
+ * none of them is held when the lists of the handle are freed.
  *
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
@@ -2116,34 +2092,26 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       connection_list_empty = true;
       trigger_write = false;
 
-      cl::RawListLock connection_list_lock(handle->connection_list);
-      if (!connection_list_lock.ok()) {
-         // the connections cannot be watched: stop waiting for them, as after the shutdown timeout
-         CL_LOG_STR(CL_LOG_ERROR, "cannot lock connection list, not waiting for the connections to close:",
-                    cl_get_error_text(connection_list_lock.error()));
-         break;
-      }
-      cl_connection_list_elem_t *elem = cl_connection_list_get_first_elem(handle->connection_list);
-      while (elem != nullptr) {
+      ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
+      for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
          connection_list_empty = false;
-         if (elem->connection->data_flow_type == CL_CM_CT_MESSAGE) {
+         if (connection->data_flow_type == CL_CM_CT_MESSAGE) {
             have_message_connections = true;
             /*
              * Send connection close message to connection
              */
-            if (elem->connection->connection_state == CL_CONNECTED &&
-                elem->connection->connection_sub_state == CL_COM_WORK) {
-               cl_commlib_send_ccm_message(elem->connection);
+            if (connection->connection_state == CL_CONNECTED &&
+                connection->connection_sub_state == CL_COM_WORK) {
+               cl_commlib_send_ccm_message(connection);
                trigger_write = true;
-               elem->connection->connection_sub_state = CL_COM_SENDING_CCM;
+               connection->connection_sub_state = CL_COM_SENDING_CCM;
             }
 
             CL_LOG_STR(CL_LOG_INFO, "wait for connection removal, current state is",
-                       cl_com_get_connection_state(elem->connection));
+                       cl_com_get_connection_state(connection));
             CL_LOG_STR(CL_LOG_INFO, "wait for connection removal, current sub state is",
-                       cl_com_get_connection_sub_state(elem->connection));
+                       cl_com_get_connection_sub_state(connection));
          }
-         elem = cl_connection_list_get_next_elem(elem);
       }
       connection_list_lock.unlock();
 
@@ -2238,15 +2206,10 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
          }
 
          /* shutdown stream connections when there are no more message connections */
-         if (connection_list_lock.lock() != CL_RETVAL_OK) {
-            CL_LOG_STR(CL_LOG_ERROR, "cannot lock connection list, not waiting for the connections to close:",
-                       cl_get_error_text(connection_list_lock.error()));
-            break;
-         }
-         elem = cl_connection_list_get_first_elem(handle->connection_list);
-         while (elem) {
+         connection_list_lock.lock();
+         for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
             connection_list_empty = false;
-            if (elem->connection->data_flow_type == CL_CM_CT_STREAM) {
+            if (connection->data_flow_type == CL_CM_CT_STREAM) {
                if (!have_message_connections) {
                   /* close stream connections after message connections */
 
@@ -2256,21 +2219,20 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
 
                      if (handle->debug_client_setup->dc_debug_list != nullptr &&
                          handle->debug_client_setup->dc_debug_list->empty()) {
-                        elem->connection->connection_state = CL_CLOSING;
-                        elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                        connection->connection_state = CL_CLOSING;
+                        connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
                   } else {
                      /* debug clients are not connected, just close stream connections */
-                     elem->connection->connection_state = CL_CLOSING;
-                     elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                     connection->connection_state = CL_CLOSING;
+                     connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                   }
                }
             }
-            elem = cl_connection_list_get_next_elem(elem);
          }
          connection_list_lock.unlock();
 
-         cl_commlib_handle_debug_clients(handle, true);
+         cl_commlib_handle_debug_clients(handle);
       }
 
       /*
@@ -2287,13 +2249,8 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
    CL_LOG(CL_LOG_INFO, "shutdown of handle");
 
    /* remove handle from list */
-   cl::RawListLock connection_list_lock(handle->connection_list);
-   if (!connection_list_lock.ok()) {
-      CL_LOG_STR(CL_LOG_ERROR, "cannot lock connection list:", cl_get_error_text(connection_list_lock.error()));
-   }
-   cl_connection_list_elem_t *elem =
-      connection_list_lock.ok() ? cl_connection_list_get_first_elem(handle->connection_list) : nullptr;
-   if (elem != nullptr) {
+   ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
+   if (!handle->connection_list->empty(connection_list_lock)) {
       CL_LOG(CL_LOG_WARNING, "######### connection list is not empty ##########");
       CL_LOG(CL_LOG_WARNING, "This means some clients are not correctly shutdown");
    }
@@ -2350,18 +2307,12 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       }
 
       /* cleanup all connection list entries */
-      if (connection_list_lock.lock() != CL_RETVAL_OK) {
-         // the connections are not closed: the cleanup of the list below refuses a non-empty list and leaks it
-         CL_LOG_STR(CL_LOG_ERROR, "cannot lock connection list, connections are not closed:",
-                    cl_get_error_text(connection_list_lock.error()));
-      }
+      connection_list_lock.lock();
 
       /* mark each connection to close */
-      elem = connection_list_lock.owns_lock() ? cl_connection_list_get_first_elem(handle->connection_list) : nullptr;
-      while (elem) {
-         elem->connection->connection_state = CL_CLOSING;
-         elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
-         elem = cl_connection_list_get_next_elem(elem);
+      for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+         connection->connection_state = CL_CLOSING;
+         connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
       }
       connection_list_lock.unlock();
 
@@ -2377,7 +2328,8 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       handle->send_message_queue = nullptr;
       delete handle->received_message_queue;
       handle->received_message_queue = nullptr;
-      cl_connection_list_cleanup(&(handle->connection_list));
+      delete handle->connection_list;
+      handle->connection_list = nullptr;
       cl_com_free_endpoint(&(handle->local));
 
       delete handle->allowed_host_list;
@@ -2515,11 +2467,7 @@ int cl_com_set_max_connections(cl_com_handle_t *handle, unsigned long value) {
       return CL_RETVAL_PARAMS;
    }
 
-   cl::RawListLock connection_list_lock(handle->connection_list);
-   if (!connection_list_lock.ok()) {
-      CL_LOG(CL_LOG_ERROR, "could not lock connection list");
-      return CL_RETVAL_LOCK_ERROR;
-   }
+   ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
    CL_LOG_INT(CL_LOG_INFO, "setting max. connection count to ", (int) value);
    handle->max_open_connections = value;
    return CL_RETVAL_OK;
@@ -3020,8 +2968,6 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, int **fdArrayBack, unsigned l
    int *fd_array = nullptr;
    unsigned long fdArrayIndex = 0;
    int ret_val = CL_RETVAL_UNKNOWN;
-   cl_connection_list_elem_t *elem = nullptr;
-   cl_com_connection_t *connection = nullptr;
 
    if (handle == nullptr || fdArrayBack == nullptr || fdCountBack == nullptr || *fdArrayBack != nullptr) {
       return CL_RETVAL_PARAMS;
@@ -3049,12 +2995,9 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, int **fdArrayBack, unsigned l
       }
    }
 
-   cl::RawListLock connection_list_lock(handle->connection_list);
-   if (!connection_list_lock.ok()) {
-      return connection_list_lock.error();
-   }
+   ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
 
-   fd_count += cl_raw_list_get_elem_count(handle->connection_list);
+   fd_count += handle->connection_list->size(connection_list_lock);
    if (fd_count > 0) {
       fd_array = (int *) sge_malloc(sizeof(int) * fd_count);   // terminates on out of memory (CS-3105)
    }
@@ -3067,9 +3010,7 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, int **fdArrayBack, unsigned l
       }
    }
 
-   elem = cl_connection_list_get_first_elem(handle->connection_list);
-   while (elem) {
-      connection = elem->connection;
+   for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
       if (cl_com_connection_get_fd(connection, &fd) == CL_RETVAL_OK) {
          if (fdArrayIndex < fd_count) {
             CL_LOG_INT(CL_LOG_INFO, "adding fd for connection: ", fd);
@@ -3078,7 +3019,6 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, int **fdArrayBack, unsigned l
          }
          ret_val = CL_RETVAL_OK;
       }
-      elem = cl_connection_list_get_next_elem(elem);
    }
    connection_list_lock.unlock();
    handle_list_lock.unlock();
@@ -3289,8 +3229,6 @@ static bool cl_com_trigger_external_fds(cl_com_handle_t *handle, cl_select_metho
  *         locked, else the result of the poll
  */
 static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
-   cl_connection_list_elem_t *elem = nullptr;
-
    struct timeval now;
    int retval = CL_RETVAL_OK;
    char tmp_string[1024];
@@ -3321,8 +3259,8 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
    if (handle->last_trigger_work_time.tv_sec != now.tv_sec) {
       handle->last_trigger_work_time.tv_sec = now.tv_sec;
       handle->last_trigger_work_time.tv_usec = now.tv_usec;
-      cl_commlib_calculate_statistic(handle, false, 1); /* do not force update */
-      cl_commlib_handle_debug_clients(handle, true);
+      cl_commlib_calculate_statistic(handle, false, nullptr); /* do not force update */
+      cl_commlib_handle_debug_clients(handle);
       cl_commlib_app_message_queue_cleanup(handle); /* do message queue cleanup only every second */
    }
 
@@ -3341,105 +3279,101 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
    ignore_timeouts = cl_com_get_ignore_timeouts_flag();
 
    /* read / write messages */
-   cl::RawListLock connection_list_lock(handle->connection_list);
-   if (!connection_list_lock.ok()) {
-      // no connection is read or written in this round
-      return connection_list_lock.error();
-   }
+   ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
 
-   elem = cl_connection_list_get_first_elem(handle->connection_list);
-   while (elem) {
+   for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
 
-      if (elem->connection->connection_state == CL_DISCONNECTED) {
+      if (connection->connection_state == CL_DISCONNECTED) {
          /* open connection if there are messages to send */
-         if (elem->connection->send_message_list->size() > 0) {
+         if (connection->send_message_list->size() > 0) {
             CL_LOG(CL_LOG_INFO, "setting connection state to CL_OPENING");
-            elem->connection->connection_state = CL_OPENING;
+            connection->connection_state = CL_OPENING;
          }
       }
 
-      if (elem->connection->connection_state == CL_OPENING) {
+      if (connection->connection_state == CL_OPENING) {
          int return_value;
          /* trigger connect */
 
-         if (elem->connection->data_read_flag == CL_COM_DATA_READY ||
-             (elem->connection->fd_ready_for_write == CL_COM_DATA_READY &&
-              elem->connection->data_write_flag == CL_COM_DATA_READY)) {
+         if (connection->data_read_flag == CL_COM_DATA_READY ||
+             (connection->fd_ready_for_write == CL_COM_DATA_READY &&
+              connection->data_write_flag == CL_COM_DATA_READY)) {
 
-            return_value = cl_com_open_connection(elem->connection, handle->open_connection_timeout, nullptr, nullptr);
+            return_value = cl_com_open_connection(connection, handle->open_connection_timeout, nullptr, nullptr);
 
             if (return_value != CL_RETVAL_OK) {
                if (ignore_timeouts || return_value != CL_RETVAL_UNCOMPLETE_WRITE) {
                   CL_LOG_STR(CL_LOG_ERROR, "could not open connection:", cl_get_error_text(return_value));
-                  elem->connection->connection_state = CL_CLOSING;
-                  elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                  connection->connection_state = CL_CLOSING;
+                  connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                }
             }
          } else {
             /* check timeouts */
-            if (elem->connection->read_buffer_timeout_time != 0) {
-               if (now.tv_sec >= elem->connection->read_buffer_timeout_time || ignore_timeouts) {
+            if (connection->read_buffer_timeout_time != 0) {
+               if (now.tv_sec >= connection->read_buffer_timeout_time || ignore_timeouts) {
                   CL_LOG(CL_LOG_ERROR, "read timeout for connection opening");
-                  elem->connection->connection_state = CL_CLOSING;
-                  elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                  connection->connection_state = CL_CLOSING;
+                  connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                }
             }
-            if (elem->connection->write_buffer_timeout_time != 0) {
-               if (now.tv_sec >= elem->connection->write_buffer_timeout_time || ignore_timeouts) {
+            if (connection->write_buffer_timeout_time != 0) {
+               if (now.tv_sec >= connection->write_buffer_timeout_time || ignore_timeouts) {
                   CL_LOG(CL_LOG_ERROR, "write timeout for connection opening");
-                  elem->connection->connection_state = CL_CLOSING;
-                  elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                  connection->connection_state = CL_CLOSING;
+                  connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                }
             }
          }
       }
 
-      if (elem->connection->connection_state == CL_ACCEPTING) {
+      if (connection->connection_state == CL_ACCEPTING) {
          int return_value;
-         if (elem->connection->data_read_flag == CL_COM_DATA_READY ||
-             (elem->connection->fd_ready_for_write == CL_COM_DATA_READY &&
-              elem->connection->data_write_flag == CL_COM_DATA_READY)) {
+         if (connection->data_read_flag == CL_COM_DATA_READY ||
+             (connection->fd_ready_for_write == CL_COM_DATA_READY &&
+              connection->data_write_flag == CL_COM_DATA_READY)) {
 
-            return_value = cl_com_connection_complete_accept(elem->connection, handle->open_connection_timeout);
+            return_value = cl_com_connection_complete_accept(connection, handle->open_connection_timeout);
             if (return_value != CL_RETVAL_OK) {
                if (ignore_timeouts ||
                    (return_value != CL_RETVAL_UNCOMPLETE_READ &&
                     return_value != CL_RETVAL_UNCOMPLETE_WRITE &&
                     return_value != CL_RETVAL_SELECT_ERROR)) {
                   CL_LOG_STR(CL_LOG_ERROR, "connection accept error:", cl_get_error_text(return_value));
-                  elem->connection->connection_state = CL_CLOSING;
-                  elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                  connection->connection_state = CL_CLOSING;
+                  connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                }
             } else {
-               elem->connection->connection_state = CL_CONNECTING;
-               elem->connection->connection_sub_state = CL_COM_READ_INIT;
-               elem->connection->data_read_flag = CL_COM_DATA_NOT_READY;
+               connection->connection_state = CL_CONNECTING;
+               connection->connection_sub_state = CL_COM_READ_INIT;
+               connection->data_read_flag = CL_COM_DATA_NOT_READY;
             }
          } else {
             /* check timeouts */
-            if (elem->connection->read_buffer_timeout_time != 0) {
-               if (now.tv_sec >= elem->connection->read_buffer_timeout_time) {
+            if (connection->read_buffer_timeout_time != 0) {
+               if (now.tv_sec >= connection->read_buffer_timeout_time) {
                   CL_LOG(CL_LOG_ERROR, "accept timeout for connection");
-                  elem->connection->connection_state = CL_CLOSING;
-                  elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                  connection->connection_state = CL_CLOSING;
+                  connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                }
             }
-            if (elem->connection->write_buffer_timeout_time != 0) {
-               if (now.tv_sec >= elem->connection->write_buffer_timeout_time) {
+            if (connection->write_buffer_timeout_time != 0) {
+               if (now.tv_sec >= connection->write_buffer_timeout_time) {
                   CL_LOG(CL_LOG_ERROR, "accept timeout for connection");
-                  elem->connection->connection_state = CL_CLOSING;
-                  elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                  connection->connection_state = CL_CLOSING;
+                  connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                }
             }
          }
       }
 
-      if (elem->connection->connection_state == CL_CONNECTING) {
+      if (connection->connection_state == CL_CONNECTING) {
          int return_value;
-         if (elem->connection->data_read_flag == CL_COM_DATA_READY ||
-             (elem->connection->fd_ready_for_write == CL_COM_DATA_READY &&
-              elem->connection->data_write_flag == CL_COM_DATA_READY)) {
-            return_value = cl_com_connection_complete_request(handle->connection_list, elem,
+         if (connection->data_read_flag == CL_COM_DATA_READY ||
+             (connection->fd_ready_for_write == CL_COM_DATA_READY &&
+              connection->data_write_flag == CL_COM_DATA_READY)) {
+            return_value = cl_com_connection_complete_request(*handle->connection_list,
+                                                              connection_list_lock, connection,
                                                               handle->open_connection_timeout, CL_RW_SELECT);
             if (return_value != CL_RETVAL_OK) {
                if (ignore_timeouts ||
@@ -3447,127 +3381,122 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
                     return_value != CL_RETVAL_UNCOMPLETE_WRITE &&
                     return_value != CL_RETVAL_SELECT_ERROR)) {
                   CL_LOG_STR(CL_LOG_ERROR, "connection establish error:", cl_get_error_text(return_value));
-                  elem->connection->connection_state = CL_CLOSING;
-                  elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                  connection->connection_state = CL_CLOSING;
+                  connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                }
             }
-            if (elem->connection->connection_state == CL_CONNECTED) {
-               cl_commlib_finish_request_completeness(elem->connection);
+            if (connection->connection_state == CL_CONNECTED) {
+               cl_commlib_finish_request_completeness(connection);
                /* connection is now in connect state, do select before next reading */
-               elem->connection->data_read_flag = CL_COM_DATA_NOT_READY;
+               connection->data_read_flag = CL_COM_DATA_NOT_READY;
             }
          } else {
             /* check timeouts */
-            if (elem->connection->read_buffer_timeout_time != 0) {
-               if (now.tv_sec >= elem->connection->read_buffer_timeout_time ||
+            if (connection->read_buffer_timeout_time != 0) {
+               if (now.tv_sec >= connection->read_buffer_timeout_time ||
                    ignore_timeouts) {
                   CL_LOG(CL_LOG_ERROR, "read timeout for connection completion");
-                  elem->connection->connection_state = CL_CLOSING;
-                  elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                  connection->connection_state = CL_CLOSING;
+                  connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                }
             }
-            if (elem->connection->write_buffer_timeout_time != 0) {
-               if (now.tv_sec >= elem->connection->write_buffer_timeout_time ||
+            if (connection->write_buffer_timeout_time != 0) {
+               if (now.tv_sec >= connection->write_buffer_timeout_time ||
                    ignore_timeouts) {
                   CL_LOG(CL_LOG_ERROR, "write timeout for connection completion");
-                  elem->connection->connection_state = CL_CLOSING;
-                  elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                  connection->connection_state = CL_CLOSING;
+                  connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                }
             }
          }
       }
 
-      if (elem->connection->connection_state == CL_CONNECTED) {
+      if (connection->connection_state == CL_CONNECTED) {
          /* check ack timeouts */
-         int return_value = cl_commlib_handle_connection_ack_timeouts(elem->connection);
+         int return_value = cl_commlib_handle_connection_ack_timeouts(connection);
 
-         if (elem->connection->data_read_flag == CL_COM_DATA_READY &&
-             elem->connection->connection_sub_state != CL_COM_DONE) {
-            return_value = cl_commlib_handle_connection_read(elem->connection);
+         if (connection->data_read_flag == CL_COM_DATA_READY &&
+             connection->connection_sub_state != CL_COM_DONE) {
+            return_value = cl_commlib_handle_connection_read(connection, connection_list_lock);
             if (return_value != CL_RETVAL_OK) {
                if (ignore_timeouts ||
                    (return_value != CL_RETVAL_UNCOMPLETE_READ &&
                     return_value != CL_RETVAL_SELECT_ERROR)) {
-                  elem->connection->connection_state = CL_CLOSING;
-                  elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                  connection->connection_state = CL_CLOSING;
+                  connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                   CL_LOG_STR(CL_LOG_ERROR, "read from connection: setting close flag! Reason:",
                              cl_get_error_text(return_value));
                   snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                           elem->connection->remote->comp_host,
-                           elem->connection->remote->comp_name,
-                           elem->connection->remote->comp_id);
+                           connection->remote->comp_host,
+                           connection->remote->comp_name,
+                           connection->remote->comp_id);
                   cl_commlib_push_application_error(CL_LOG_ERROR, return_value, tmp_string);
                }
             }
          } else {
             /* check timeouts */
-            if (elem->connection->read_buffer_timeout_time != 0) {
-               if (now.tv_sec >= elem->connection->read_buffer_timeout_time) {
+            if (connection->read_buffer_timeout_time != 0) {
+               if (now.tv_sec >= connection->read_buffer_timeout_time) {
                   CL_LOG(CL_LOG_ERROR, "connection read timeout");
-                  elem->connection->connection_state = CL_CLOSING;
-                  elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                  connection->connection_state = CL_CLOSING;
+                  connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                }
             }
-            if (elem->connection->connection_sub_state == CL_COM_DONE &&
-                elem->connection->data_read_flag == CL_COM_DATA_READY) {
+            if (connection->connection_sub_state == CL_COM_DONE &&
+                connection->data_read_flag == CL_COM_DATA_READY) {
                CL_LOG_STR_STR_INT(CL_LOG_INFO,
                                   "connection_sub_state is CL_COM_DONE - will not read from:",
-                                  elem->connection->remote->comp_host,
-                                  elem->connection->remote->comp_name,
-                                  (int) elem->connection->remote->comp_id);
+                                  connection->remote->comp_host,
+                                  connection->remote->comp_name,
+                                  (int) connection->remote->comp_id);
             }
          }
-         cl_com_handle_ccm_process(elem->connection);
+         cl_com_handle_ccm_process(connection);
       }
 
-      if (elem->connection->connection_state == CL_CONNECTED) {
+      if (connection->connection_state == CL_CONNECTED) {
          int return_value = CL_RETVAL_OK;
-         if (elem->connection->fd_ready_for_write == CL_COM_DATA_READY &&
-             elem->connection->data_write_flag == CL_COM_DATA_READY &&
-             elem->connection->connection_sub_state != CL_COM_DONE) {
-            return_value = cl_commlib_handle_connection_write(elem->connection);
+         if (connection->fd_ready_for_write == CL_COM_DATA_READY &&
+             connection->data_write_flag == CL_COM_DATA_READY &&
+             connection->connection_sub_state != CL_COM_DONE) {
+            return_value = cl_commlib_handle_connection_write(connection);
             if (return_value != CL_RETVAL_OK) {
                if (ignore_timeouts ||
                    (return_value != CL_RETVAL_UNCOMPLETE_WRITE &&
                     return_value != CL_RETVAL_SELECT_ERROR)) {
-                  elem->connection->connection_state = CL_CLOSING;
-                  elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                  connection->connection_state = CL_CLOSING;
+                  connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                   CL_LOG_STR(CL_LOG_ERROR, "write to connection: setting close flag! Reason:",
                              cl_get_error_text(return_value));
                   snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                           elem->connection->remote->comp_host,
-                           elem->connection->remote->comp_name,
-                           elem->connection->remote->comp_id);
+                           connection->remote->comp_host,
+                           connection->remote->comp_name,
+                           connection->remote->comp_id);
                   cl_commlib_push_application_error(CL_LOG_ERROR, return_value, tmp_string);
                }
             }
          } else {
             /* check timeouts */
-            if (elem->connection->write_buffer_timeout_time != 0) {
-               if (now.tv_sec >= elem->connection->write_buffer_timeout_time) {
+            if (connection->write_buffer_timeout_time != 0) {
+               if (now.tv_sec >= connection->write_buffer_timeout_time) {
                   CL_LOG(CL_LOG_ERROR, "write timeout for connected endpoint");
                   snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                           elem->connection->remote->comp_host,
-                           elem->connection->remote->comp_name,
-                           elem->connection->remote->comp_id);
+                           connection->remote->comp_host,
+                           connection->remote->comp_name,
+                           connection->remote->comp_id);
                   cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SEND_TIMEOUT, tmp_string);
-                  elem->connection->connection_state = CL_CLOSING;
-                  elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                  connection->connection_state = CL_CLOSING;
+                  connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                }
             }
          }
-         cl_com_handle_ccm_process(elem->connection);
+         cl_com_handle_ccm_process(connection);
       }
-      elem = cl_connection_list_get_next_elem(elem);
    }
 
    /* now take list entry and add it at the end if there are more connections */
    /* this must be done in order to NOT prefer the first connection in list */
-   if (cl_raw_list_get_elem_count(handle->connection_list) > 1) {
-      elem = cl_connection_list_get_first_elem(handle->connection_list);
-      cl_raw_list_dechain_elem(handle->connection_list, elem->raw_elem);
-      cl_raw_list_append_dechained_elem(handle->connection_list, elem->raw_elem);
-   }
+   handle->connection_list->rotate(connection_list_lock);
 
    connection_list_lock.unlock();
 
@@ -3587,8 +3516,10 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
          new_con->handler = handle->service_handler->handler;
          CL_LOG(CL_LOG_INFO, "adding new client");
          new_con->read_buffer_timeout_time = now.tv_sec + handle->open_connection_timeout;
-         if (const int append_ret = cl_connection_list_append_connection(handle->connection_list, new_con, 1);
-             append_ret != CL_RETVAL_OK) {
+         connection_list_lock.lock();
+         const int append_ret = handle->connection_list->append(connection_list_lock, new_con);
+         connection_list_lock.unlock();
+         if (append_ret != CL_RETVAL_OK) {
             // not in the list, so nothing else closes the accepted connection (CS-3347)
             CL_LOG_STR(CL_LOG_ERROR, "can't add new client connection into connection list:",
                        cl_get_error_text(append_ret));
@@ -3611,11 +3542,13 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
  * messages (SIM, SIRM, AM, CCM, CCRM) are handled after the guards released their locks.
  *
  * @param connection the connection to read from
+ * @param connection_list_lock the caller's guard of the connection list of the handler, which holds it
  * @return CL_RETVAL_OK, CL_RETVAL_UNCOMPLETE_READ if the message is not complete yet, CL_RETVAL_MALLOC if the
  *         payload is empty or its memory cannot be had (the caller closes the connection), else a `CL_RETVAL_*`
  *         code
  */
-static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
+static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
+                                             const ocs::comm::ConnectionList::Lock &connection_list_lock) {
    cl_com_message_t *message = nullptr;
    unsigned long size = 0;
    int return_value = CL_RETVAL_OK;
@@ -4093,7 +4026,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                   /* we force a statistic update for qping client */
                   if (connection->remote != nullptr && connection->remote->comp_name != nullptr) {
                      if (strcmp(connection->remote->comp_name, "qping") == 0) {
-                        cl_commlib_calculate_statistic(handle, true, 0);
+                        cl_commlib_calculate_statistic(handle, true, &connection_list_lock);
                         if (handle->statistic->application_info != nullptr) {
                            application_info = handle->statistic->application_info;
                         }
@@ -4439,11 +4372,9 @@ static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connec
  * connection list is locked by a scoped guard during the check.
  *
  * @param handle the handle
- * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a handle, the lock error if the connection list cannot be locked
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a handle
  */
 static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
-   cl_connection_list_elem_t *elem = nullptr;
-
    if (handle == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -4452,14 +4383,10 @@ static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
    if (handle->max_con_close_mode != CL_ON_MAX_COUNT_OFF) {
 
       /* first lock the connection list */
-      cl::RawListLock connection_list_lock(handle->connection_list);
-      if (!connection_list_lock.ok()) {
-         // the count is checked again in the next round
-         return connection_list_lock.error();
-      }
+      ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
 
       /* check if we exceed the max. connection count */
-      if (cl_raw_list_get_elem_count(handle->connection_list) >= handle->max_open_connections) {
+      if (handle->connection_list->size(connection_list_lock) >= handle->max_open_connections) {
 
          /* we have reached max connection count, set flag */
          if (!handle->max_connection_count_reached) {
@@ -4473,34 +4400,32 @@ static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
 
             if (handle->max_con_close_mode == CL_ON_MAX_COUNT_CLOSE_AUTOCLOSE_CLIENTS) {
                /* try to find the oldest connected connection of type CL_CM_CT_MESSAGE */
-               elem = cl_connection_list_get_first_elem(handle->connection_list);
-               while (elem) {
-                  if (elem->connection->data_flow_type == CL_CM_CT_MESSAGE &&
-                      elem->connection->connection_state == CL_CONNECTED &&
-                      elem->connection->connection_sub_state == CL_COM_WORK &&
-                      elem->connection->auto_close_type == CL_CM_AC_ENABLED &&
-                      elem->connection != handle->last_receive_message_connection) {
+               for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+                  if (connection->data_flow_type == CL_CM_CT_MESSAGE &&
+                      connection->connection_state == CL_CONNECTED &&
+                      connection->connection_sub_state == CL_COM_WORK &&
+                      connection->auto_close_type == CL_CM_AC_ENABLED &&
+                      connection != handle->last_receive_message_connection) {
 
                      /* we haven't selected an elem till now, take the first one */
                      if (oldest_connection == nullptr) {
-                        oldest_connection = elem->connection;
+                        oldest_connection = connection;
                      } else {
                         /* check if the actual elem is older than oldest_connection */
-                        if (elem->connection->last_transfer_time.tv_sec <
+                        if (connection->last_transfer_time.tv_sec <
                             oldest_connection->last_transfer_time.tv_sec) {
-                           oldest_connection = elem->connection;
+                           oldest_connection = connection;
                         } else {
-                           if (elem->connection->last_transfer_time.tv_sec ==
+                           if (connection->last_transfer_time.tv_sec ==
                                oldest_connection->last_transfer_time.tv_sec) {
-                              if (elem->connection->last_transfer_time.tv_usec <
+                              if (connection->last_transfer_time.tv_usec <
                                   oldest_connection->last_transfer_time.tv_usec) {
-                                 oldest_connection = elem->connection;
+                                 oldest_connection = connection;
                               }
                            }
                         }
                      }
                   }
-                  elem = cl_connection_list_get_next_elem(elem);
                }
             }
 
@@ -4521,19 +4446,17 @@ static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
          /* we have found a connection to close, check if closing is still in progress */
          if (handle->max_connection_count_found_connection_to_close) {
             int is_still_in_list = 0;
-            elem = cl_connection_list_get_first_elem(handle->connection_list);
-            while (elem) {
-               if (elem->connection->data_flow_type == CL_CM_CT_MESSAGE &&
-                   elem->connection->connection_state == CL_CONNECTED &&
-                   elem->connection->connection_sub_state != CL_COM_WORK) {
+            for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+               if (connection->data_flow_type == CL_CM_CT_MESSAGE &&
+                   connection->connection_state == CL_CONNECTED &&
+                   connection->connection_sub_state != CL_COM_WORK) {
                   CL_LOG_STR(CL_LOG_WARNING, "processing close of connection to host:",
-                             elem->connection->remote->comp_host);
-                  CL_LOG_STR(CL_LOG_WARNING, "component name:            ", elem->connection->remote->comp_name);
-                  CL_LOG_INT(CL_LOG_WARNING, "component id:              ", (int) elem->connection->remote->comp_id);
+                             connection->remote->comp_host);
+                  CL_LOG_STR(CL_LOG_WARNING, "component name:            ", connection->remote->comp_name);
+                  CL_LOG_INT(CL_LOG_WARNING, "component id:              ", (int) connection->remote->comp_id);
                   is_still_in_list = 1;
                   break;
                }
-               elem = cl_connection_list_get_next_elem(elem);
             }
             if (is_still_in_list == 0) {
                handle->max_connection_count_found_connection_to_close = false;
@@ -4556,19 +4479,15 @@ static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
 /**
  * @brief Send the queued debug messages to the connected debug clients (`qping -dump`)
  *
- * The connection list is locked by a scoped guard if @p lock_list is set; the send message lists are held by
+ * The connection list is locked by a scoped guard; the send message lists are held by
  * guards only around the regions that use them. The queued lines are taken out of the debug message list in
  * batches, until it stays empty, so that lines appended meanwhile go out in the same call. Without a connected
  * debug client the debug message creation is turned off.
  *
  * @param handle the handle
- * @param lock_list whether to lock the connection list; false if the caller holds its lock
- * @return CL_RETVAL_OK, CL_RETVAL_PARAMS, CL_RETVAL_DEBUG_CLIENTS_NOT_ENABLED, CL_RETVAL_UNKNOWN, or the lock error
- *         if the connection list cannot be locked
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS, CL_RETVAL_DEBUG_CLIENTS_NOT_ENABLED or CL_RETVAL_UNKNOWN
  */
-static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_list) {
-
-   cl_connection_list_elem_t *elem = nullptr;
+static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle) {
    bool flushed_client = false;
    bool had_data_to_flush = false;
 
@@ -4588,10 +4507,7 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_li
       return CL_RETVAL_UNKNOWN;
    }
 
-   cl::RawListLock connection_list_lock(handle->connection_list, lock_list);
-   if (!connection_list_lock.ok()) {
-      return connection_list_lock.error();
-   }
+   ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
 
    ocs::comm::StringList *debug_list = handle->debug_client_setup->dc_debug_list;
    CL_LOG_INT(CL_LOG_INFO, "elements to flush:", static_cast<int>(debug_list->size()));
@@ -4599,9 +4515,7 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_li
    for (std::vector<std::string> batch = debug_list->take_all(); !batch.empty(); batch = debug_list->take_all()) {
       had_data_to_flush = true;
       for (const std::string &line : batch) {
-         elem = cl_connection_list_get_first_elem(handle->connection_list);
-         while (elem) {
-            cl_com_connection_t *connection = elem->connection;
+         for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
             if (connection->data_flow_type == CL_CM_CT_STREAM && connection->connection_state == CL_CONNECTED) {
                if (strcmp(connection->remote->comp_name, CL_COM_DEBUG_CLIENT_NAME) == 0) {
                   cl_com_message_t *message = nullptr;
@@ -4620,7 +4534,6 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_li
                   flushed_client = true;
                }
             }
-            elem = cl_connection_list_get_next_elem(elem);
          }
       }
    }
@@ -4636,9 +4549,7 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_li
       }
    }
 
-   if (lock_list) {
-      connection_list_lock.unlock();
-   }
+   connection_list_lock.unlock();
 
    if (flushed_client) {
       switch (cl_com_create_threads) {
@@ -4671,12 +4582,8 @@ int cl_com_get_actual_statistic_data(cl_com_handle_t *handle, cl_com_handle_stat
    // terminates on out of memory (CS-3105)
    *statistics = (cl_com_handle_statistic_t *) sge_malloc(sizeof(cl_com_handle_statistic_t));
 
-   cl::RawListLock connection_list_lock(handle->connection_list);
-   if (!connection_list_lock.ok()) {
-      sge_free(statistics);
-      return connection_list_lock.error();
-   }
-   if ((ret_val = cl_commlib_calculate_statistic(handle, true, 0)) == CL_RETVAL_OK) {
+   ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
+   if ((ret_val = cl_commlib_calculate_statistic(handle, true, &connection_list_lock)) == CL_RETVAL_OK) {
       memcpy(*statistics, handle->statistic, sizeof(cl_com_handle_statistic_t));
       (*statistics)->application_info = nullptr;
       if (handle->statistic->application_info != nullptr) {
@@ -4727,7 +4634,6 @@ int cl_com_external_fd_register(cl_com_handle_t *handle,
                                 cl_select_method_t mode,
                                 void *user_data) {
    int con_fd = -1;
-   cl_connection_list_elem_t *con_elem = nullptr;
 
    if (handle == nullptr || !cl_com_is_valid_fd(fd) || callback == nullptr) {
       return CL_RETVAL_PARAMS;
@@ -4740,17 +4646,12 @@ int cl_com_external_fd_register(cl_com_handle_t *handle,
       return CL_RETVAL_DUP_SOCKET_FD_ERROR;
    }
 
-   cl::RawListLock connection_list_lock(handle->connection_list);
-   if (!connection_list_lock.ok()) {
-      return connection_list_lock.error();
-   }
-   con_elem = cl_connection_list_get_first_elem(handle->connection_list);
-   while (con_elem) {
-      cl_com_connection_get_fd(con_elem->connection, &con_fd);
+   ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
+   for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+      cl_com_connection_get_fd(connection, &con_fd);
       if (fd == con_fd) {
          return CL_RETVAL_DUP_SOCKET_FD_ERROR;
       }
-      con_elem = cl_connection_list_get_next_elem(con_elem);
    }
    connection_list_lock.unlock();
 
@@ -4913,11 +4814,9 @@ int cl_commlib_check_refresh_server_context(cl_com_handle_t *handle, bool &was_r
 
    // We lock the connection list.
    // This should ensure that the openssl context will not be accessed (when creating new connections).
-   cl::RawListLock connection_list_lock(handle != nullptr ? handle->connection_list : nullptr, handle != nullptr);
-   if (!connection_list_lock.ok()) {
-      sge_dstring_sprintf(error_dstr, "cl_commlib_check_refresh_server_context: cannot lock connection list: %s",
-                          cl_get_error_text(connection_list_lock.error()));
-      DRETURN(connection_list_lock.error());
+   std::optional<ocs::comm::ConnectionList::Lock> connection_list_lock;
+   if (handle != nullptr) {
+      connection_list_lock.emplace(handle->connection_list->lock());
    }
 
    if (handle != nullptr && handle->ssl_server_context != nullptr) {
@@ -4948,7 +4847,7 @@ int cl_commlib_check_refresh_server_context(cl_com_handle_t *handle, bool &was_r
    }
 
    // Now the handle can be used again to work on connections.
-   connection_list_lock.unlock();
+   connection_list_lock.reset();
 
    DRETURN(ret_val);
 }
@@ -4957,16 +4856,16 @@ int cl_commlib_check_refresh_server_context(cl_com_handle_t *handle, bool &was_r
 /**
  * @brief Update the statistics of a handle, at most once a second unless forced
  *
- * The connection list is locked by a scoped guard if @p lock_list is set, cl_com_application_mutex while the
+ * The connection list is locked by a scoped guard unless the caller holds it, cl_com_application_mutex while the
  * status function of the application is called.
  *
  * @param handle the handle
  * @param force_update update even if the last update is less than a second ago
- * @param lock_list whether to lock the connection list; false if the caller holds its lock
- * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a handle, the lock error if the connection list cannot be locked
+ * @param held_lock the caller's guard of the connection list if it holds the list, else nullptr
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a handle
  */
-static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_update, bool lock_list) {
-   cl_connection_list_elem_t *elem = nullptr;
+static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, const bool force_update,
+                                          const ocs::comm::ConnectionList::Lock *held_lock) {
    struct timeval now;
    double handle_time_last = 0.0;
    double handle_time_now = 0.0;
@@ -4998,10 +4897,11 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_up
       }
    }
 
-   cl::RawListLock connection_list_lock(handle->connection_list, lock_list);
-   if (!connection_list_lock.ok()) {
-      return connection_list_lock.error();
+   auto own_lock = handle->connection_list->lock(std::defer_lock);
+   if (held_lock == nullptr) {
+      own_lock.lock();
    }
+   const ocs::comm::ConnectionList::Lock &connection_list_lock = held_lock != nullptr ? *held_lock : own_lock;
    gettimeofday(&now, nullptr);  /* right after getting the lock */
 
    handle->last_statistic_update_time.tv_sec = now.tv_sec;
@@ -5031,11 +4931,9 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_up
    handle->statistic->new_connections = 0;
    handle->statistic->unsend_message_count = 0;
    handle->statistic->unread_message_count = 0;
-   handle->statistic->nr_of_connections = cl_raw_list_get_elem_count(handle->connection_list);
-   elem = cl_connection_list_get_first_elem(handle->connection_list);
-   while (elem) {
-      /* elem->connection */
-      con_stat = elem->connection->statistic;
+   handle->statistic->nr_of_connections = handle->connection_list->size(connection_list_lock);
+   for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+      con_stat = connection->statistic;
       if (con_stat) {
          handle->statistic->bytes_sent = handle->statistic->bytes_sent + con_stat->bytes_sent;
          handle->statistic->real_bytes_sent = handle->statistic->real_bytes_sent + con_stat->real_bytes_sent;
@@ -5048,11 +4946,10 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_up
          con_stat->real_bytes_received = 0;
 
          handle->statistic->unsend_message_count = handle->statistic->unsend_message_count +
-                                                   elem->connection->send_message_list->size();
+                                                   connection->send_message_list->size();
          handle->statistic->unread_message_count = handle->statistic->unread_message_count +
-                                                   elem->connection->received_message_list->size();
+                                                   connection->received_message_list->size();
       }
-      elem = cl_connection_list_get_next_elem(elem);
    }
    if (handle_time_range > 0.0) {
       kbits_sent = ((handle->statistic->bytes_sent / 1024.0) * 8.0) / handle_time_range;
@@ -5125,9 +5022,6 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_up
    handle->statistic->real_bytes_sent = 0;
    handle->statistic->real_bytes_received = 0;
 
-   if (lock_list) {
-      connection_list_lock.unlock();
-   }
    return CL_RETVAL_OK;
 }
 
@@ -5749,11 +5643,8 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
          if (!handle->service_provider) {
             ocs::comm::SendMessageQueue::Lock send_queue_lock = handle->send_message_queue->lock();
             if (handle->send_message_queue->empty(send_queue_lock)) {
-               cl::RawListLock connection_list_lock(handle->connection_list);
-               if (!connection_list_lock.ok()) {
-                  return connection_list_lock.error();
-               }
-               if (cl_connection_list_get_first_elem(handle->connection_list) == nullptr) {
+               ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
+               if (handle->connection_list->empty(connection_list_lock)) {
                   leave_reason = CL_RETVAL_CONNECTION_NOT_FOUND;
                }
             }
@@ -5859,16 +5750,8 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
    gettimeofday(&now, nullptr);
    ocs::comm::EndpointList found;
 
-   cl::RawListLock connection_list_lock(handle->connection_list);
-   if (!connection_list_lock.ok()) {
-      sge_free(&resolved_hostname);
-      return connection_list_lock.error();
-   }
-   cl_connection_list_elem_t *elem = cl_connection_list_get_first_elem(handle->connection_list);
-   while (elem) {
-      const cl_com_connection_t *connection = elem->connection;
-      elem = cl_connection_list_get_next_elem(elem);
-
+   ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
+   for (const cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
       const cl_com_endpoint_t *remote = connection->remote;
       if (remote != nullptr) {
          const bool matching = (component_id > 0 && remote->comp_id == component_id) ||
@@ -6112,7 +5995,7 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
                              unsigned long component_id, unsigned long mid, bool do_block) {
    int found_message = 0;
    int message_added = 0;
-   cl_connection_list_elem_t *elem = nullptr;
+   cl_com_connection_t *found = nullptr;
    cl_com_connection_t *connection = nullptr;
    cl_com_endpoint_t receiver;
    cl_com_message_t *message = nullptr;
@@ -6152,17 +6035,12 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
    while (do_stop == 0) {
       found_message = 0;
       /* lock handle connection list */
-      cl::RawListLock connection_list_lock(handle->connection_list);
-      if (!connection_list_lock.ok()) {
-         sge_free(&unique_hostname);
-         sge_free(&(receiver.hash_id));
-         return connection_list_lock.error();
-      }
+      ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
 
       connection = nullptr;
-      elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
-      if (elem != nullptr) {
-         connection = elem->connection;
+      found = handle->connection_list->find(connection_list_lock, &receiver);
+      if (found != nullptr) {
+         connection = found;
 
          /* check for message acknowledge */
          ocs::comm::MessageList::Lock send_list_lock = connection->send_message_list->lock();
@@ -6265,7 +6143,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    char *unique_hostname = nullptr;
    struct in_addr in_addr;
    cl_com_endpoint_t receiver;
-   cl_connection_list_elem_t *elem = nullptr;
+   cl_com_connection_t *found = nullptr;
    cl_com_connection_t *connection = nullptr;
    cl_com_connection_t *new_con = nullptr;
    cl_com_endpoint_t *remote_endpoint = nullptr;
@@ -6312,15 +6190,10 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    ocs::uti::ScopedMutex connection_list_mutex_lock("connection_list_mutex", &handle->connection_list_mutex);
 
    /* lock handle connection list */
-   cl::RawListLock connection_list_lock(handle->connection_list);
-   if (!connection_list_lock.ok()) {
-      sge_free(&unique_hostname);
-      sge_free(&(receiver.hash_id));
-      return connection_list_lock.error();
-   }
+   ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
    connection = nullptr;
-   elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
-   if (elem != nullptr) {
+   found = handle->connection_list->find(connection_list_lock, &receiver);
+   if (found != nullptr) {
       bool is_open = false;
 
       /*
@@ -6328,7 +6201,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
        * have to check if the connection is in a state where we can send messages to
        * the connected endpoint or if the connection is going down.
        */
-      connection = elem->connection;
+      connection = found;
 
       /*
        * Normally once a connection was openend with cl_com_open_connection() the connection
@@ -6468,22 +6341,14 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
 
 
    /* lock connection list */
-   if (connection_list_lock.lock() != CL_RETVAL_OK) {
-      // not in the list, so nothing else frees the connection
-      CL_LOG_STR(CL_LOG_ERROR, "cannot lock connection list:", cl_get_error_text(connection_list_lock.error()));
-      cl_com_close_connection(&new_con);
-      sge_free(&unique_hostname);
-      sge_free(&(receiver.hash_id));
-      receiver.comp_host = nullptr;
-      return connection_list_lock.error();
-   }
+   connection_list_lock.lock();
 
    /* Check if this connection is unique */
-   elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
+   found = handle->connection_list->find(connection_list_lock, &receiver);
 
-   if (elem == nullptr) {
+   if (found == nullptr) {
       /* endpoint is unique, add it to connection list */
-      ret_val = cl_connection_list_append_connection(handle->connection_list, new_con, 0);
+      ret_val = handle->connection_list->append(connection_list_lock, new_con);
       connection_list_lock.unlock();
       if (ret_val != CL_RETVAL_OK) {
          // not in the list, so nothing else frees the connection (CS-3347)
@@ -6496,7 +6361,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
          return ret_val;
       }
    } else {
-      if (elem->connection->connection_state != CL_CLOSING) {
+      if (found->connection_state != CL_CLOSING) {
          CL_LOG(CL_LOG_INFO, "try to open connection to already connected endpoint");
 
          connection_list_lock.unlock();
@@ -6563,7 +6428,7 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
    char *unique_hostname = nullptr;
    struct in_addr in_addr;
    cl_com_endpoint_t receiver;
-   cl_connection_list_elem_t *elem = nullptr;
+   cl_com_connection_t *found = nullptr;
    cl_com_connection_t *connection = nullptr;
 
    cl_commlib_check_callback_functions();
@@ -6601,17 +6466,12 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
 
 
    /* lock handle connection list */
-   cl::RawListLock connection_list_lock(handle->connection_list);
-   if (!connection_list_lock.ok()) {
-      sge_free(&unique_hostname);
-      sge_free(&(receiver.hash_id));
-      return connection_list_lock.error();
-   }
+   ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
 
    connection = nullptr;
-   elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
-   if (elem != nullptr) {
-      connection = elem->connection;
+   found = handle->connection_list->find(connection_list_lock, &receiver);
+   if (found != nullptr) {
+      connection = found;
       if (connection->data_flow_type == CL_CM_CT_MESSAGE) {
          if (connection->connection_state == CL_CONNECTED &&
              connection->connection_sub_state == CL_COM_WORK) {
@@ -6660,16 +6520,11 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
          connection_removed = true;
 
          /* is connection still in list ??? */
-         if (connection_list_lock.lock() != CL_RETVAL_OK) {
-            // the connection is closing already, only the wait for its removal ends here
-            sge_free(&unique_hostname);
-            sge_free(&(receiver.hash_id));
-            return connection_list_lock.error();
-         }
+         connection_list_lock.lock();
 
-         elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
-         if (elem != nullptr) {
-            connection = elem->connection;
+         found = handle->connection_list->find(connection_list_lock, &receiver);
+         if (found != nullptr) {
+            connection = found;
             connection_removed = false;
 
             // lock order (see @ref commlib_lock_order): the messages ready mutex and the received message queue
@@ -6748,7 +6603,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
                                    const char *component_name, unsigned long component_id,
                                    cl_com_SIRM_t **status) {
    cl_com_connection_t *connection = nullptr;
-   cl_connection_list_elem_t *elem = nullptr;
+   cl_com_connection_t *found = nullptr;
    int new_message_added = 0;
    unsigned long my_mid = 0;
    int return_value = CL_RETVAL_OK;
@@ -6824,16 +6679,11 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
    while (do_stop == 0) {
       found_message = 0;
       /* lock handle connection list */
-      cl::RawListLock connection_list_lock(handle->connection_list);
-      if (!connection_list_lock.ok()) {
-         sge_free(&unique_hostname);
-         sge_free(&(receiver.hash_id));
-         return connection_list_lock.error();
-      }
+      ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
 
-      elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
-      if (elem != nullptr) {
-         connection = elem->connection;
+      found = handle->connection_list->find(connection_list_lock, &receiver);
+      if (found != nullptr) {
+         connection = found;
          /* check for message acknowledge */
          ocs::comm::MessageList::Lock send_list_lock = connection->send_message_list->lock();
          const ocs::comm::MessageList::Messages &sent = connection->send_message_list->messages(send_list_lock);
@@ -6955,7 +6805,7 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                                                    unsigned long *mid) {
 
    cl_com_connection_t *connection = nullptr;
-   cl_connection_list_elem_t *elem = nullptr;
+   cl_com_connection_t *found = nullptr;
    cl_com_message_t *message = nullptr;
    int return_value = CL_RETVAL_OK;
    int message_type = 0; /* 0 = standard message , 1 = SIM message */
@@ -6995,13 +6845,9 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
       return CL_RETVAL_HANDLE_SHUTDOWN_IN_PROGRESS;
    }
 
-   cl::RawListLock connection_list_lock(handle->connection_list);
-   if (!connection_list_lock.ok()) {
-      // the message is not added, the caller keeps it
-      return connection_list_lock.error();
-   }
-   elem = cl_connection_list_get_elem_endpoint(handle->connection_list, endpoint);
-   if (elem == nullptr) {
+   ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
+   found = handle->connection_list->find(connection_list_lock, endpoint);
+   if (found == nullptr) {
       /*
        * This code only is executed when the message
        * was NOT added to the connection
@@ -7020,13 +6866,10 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
          return return_value;
       }
 
-      if (connection_list_lock.lock() != CL_RETVAL_OK) {
-         // the message is not added, the caller keeps it
-         return connection_list_lock.error();
-      }
-      elem = cl_connection_list_get_elem_endpoint(handle->connection_list, endpoint);
+      connection_list_lock.lock();
+      found = handle->connection_list->find(connection_list_lock, endpoint);
       /* we cannot send the message */
-      if (elem == nullptr) {
+      if (found == nullptr) {
          /* we can not open the connection, return send error */
          connection_list_lock.unlock();
          CL_LOG_STR_STR_INT(CL_LOG_ERROR, "cannot get connection pointer for:",
@@ -7035,7 +6878,7 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
       }
    }
 
-   connection = elem->connection;
+   connection = found;
 
    /*
     * If message shall be sent to a client without access, don't send a message to it
@@ -7448,7 +7291,7 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
    int return_value = CL_RETVAL_UNKNOWN;
    cl_com_endpoint_t receiver;
    cl_com_connection_t *connection = nullptr;
-   cl_connection_list_elem_t *elem = nullptr;
+   cl_com_connection_t *found = nullptr;
 
    if (handle == nullptr || un_resolved_hostname == nullptr || component_name == nullptr || connect_time == nullptr) {
       return CL_RETVAL_PARAMS;
@@ -7480,16 +7323,11 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
    }
 
    ocs::uti::ScopedMutex connection_list_mutex_lock("connection_list_mutex", &handle->connection_list_mutex);
-   cl::RawListLock connection_list_lock(handle->connection_list);
-   if (!connection_list_lock.ok()) {
-      sge_free(&unique_hostname);
-      sge_free(&(receiver.hash_id));
-      return connection_list_lock.error();
-   }
+   ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
    connection = nullptr;
-   elem = cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
-   if (elem != nullptr) {
-      connection = elem->connection;
+   found = handle->connection_list->find(connection_list_lock, &receiver);
+   if (found != nullptr) {
+      connection = found;
       if (connection->connection_state == CL_CONNECTED &&
           connection->connection_sub_state == CL_COM_WORK) {
          *connect_time = (unsigned long) (connection->connection_connect_time).tv_sec;
@@ -7612,9 +7450,9 @@ static void *cl_com_handle_service_thread(void *t_conf) {
 #endif /* CL_DO_COMMLIB_DEBUG */
 
       /* we don't want to force statistics update every one second */
-      cl_commlib_calculate_statistic(handle, false, 1);
+      cl_commlib_calculate_statistic(handle, false, nullptr);
       /* ceck for debug clients */
-      cl_commlib_handle_debug_clients(handle, true);
+      cl_commlib_handle_debug_clients(handle);
       /* do received message queue cleanup every second */
 
       /* check for message timeouts in application message queue */
@@ -7680,7 +7518,6 @@ static void *cl_com_handle_read_thread(void *t_conf) {
    int wait_for_events = 1;
    int message_received = 0;
    int trigger_write_thread = 0;
-   cl_connection_list_elem_t *elem = nullptr;
    char tmp_string[1024];
    struct timeval now;
    cl_com_handle_t *handle = nullptr;
@@ -7750,57 +7587,51 @@ static void *cl_com_handle_read_thread(void *t_conf) {
       }
 
 
-      cl::RawListLock connection_list_lock(handle->connection_list);
-      if (!connection_list_lock.ok()) {
-         // no connection is read in this round
-         CL_LOG_STR(CL_LOG_ERROR, "cannot lock connection list:", cl_get_error_text(connection_list_lock.error()));
-      }
+      ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
       /* read messages */
-      elem = connection_list_lock.ok() ? cl_connection_list_get_first_elem(handle->connection_list) : nullptr;
       gettimeofday(&now, nullptr);
-
-      while (elem) {
-         switch (elem->connection->connection_state) {
+      for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+         switch (connection->connection_state) {
 
             case CL_DISCONNECTED: {
                /* open connection if there are messages to send */
-               if (elem->connection->send_message_list->size() > 0) {
+               if (connection->send_message_list->size() > 0) {
                   CL_LOG(CL_LOG_INFO, "setting connection state to CL_OPENING");
-                  elem->connection->connection_state = CL_OPENING;
+                  connection->connection_state = CL_OPENING;
                }
                break;
             }
 
             case CL_OPENING: {
                /* trigger connect */
-               if (elem->connection->data_read_flag == CL_COM_DATA_READY) {
-                  return_value = cl_com_open_connection(elem->connection, handle->open_connection_timeout, nullptr, nullptr);
+               if (connection->data_read_flag == CL_COM_DATA_READY) {
+                  return_value = cl_com_open_connection(connection, handle->open_connection_timeout, nullptr, nullptr);
                   if (return_value != CL_RETVAL_OK && return_value != CL_RETVAL_UNCOMPLETE_WRITE) {
                      CL_LOG_STR(CL_LOG_ERROR, "could not open connection:", cl_get_error_text(return_value));
-                     elem->connection->connection_state = CL_CLOSING;
-                     elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                     connection->connection_state = CL_CLOSING;
+                     connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                   }
                   if (return_value != CL_RETVAL_OK && cl_com_get_ignore_timeouts_flag()) {
                      CL_LOG(CL_LOG_WARNING, "setting connection state to closing");
-                     elem->connection->connection_state = CL_CLOSING;
-                     elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                     connection->connection_state = CL_CLOSING;
+                     connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                   }
                } else {
                   /* check timeouts */
-                  if (elem->connection->read_buffer_timeout_time != 0) {
-                     if (now.tv_sec >= elem->connection->read_buffer_timeout_time ||
+                  if (connection->read_buffer_timeout_time != 0) {
+                     if (now.tv_sec >= connection->read_buffer_timeout_time ||
                          cl_com_get_ignore_timeouts_flag()) {
                         CL_LOG(CL_LOG_ERROR, "read timeout for connection opening");
-                        elem->connection->connection_state = CL_CLOSING;
-                        elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                        connection->connection_state = CL_CLOSING;
+                        connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
                   }
-                  if (elem->connection->write_buffer_timeout_time != 0) {
-                     if (now.tv_sec >= elem->connection->write_buffer_timeout_time ||
+                  if (connection->write_buffer_timeout_time != 0) {
+                     if (now.tv_sec >= connection->write_buffer_timeout_time ||
                          cl_com_get_ignore_timeouts_flag()) {
                         CL_LOG(CL_LOG_ERROR, "write timeout for connection opening");
-                        elem->connection->connection_state = CL_CLOSING;
-                        elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                        connection->connection_state = CL_CLOSING;
+                        connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
                   }
                }
@@ -7809,38 +7640,38 @@ static void *cl_com_handle_read_thread(void *t_conf) {
 
             case CL_ACCEPTING: {
                int return_value;
-               if (elem->connection->data_read_flag == CL_COM_DATA_READY) {
-                  return_value = cl_com_connection_complete_accept(elem->connection, handle->open_connection_timeout);
+               if (connection->data_read_flag == CL_COM_DATA_READY) {
+                  return_value = cl_com_connection_complete_accept(connection, handle->open_connection_timeout);
                   if (return_value != CL_RETVAL_OK) {
                      if (return_value != CL_RETVAL_UNCOMPLETE_READ &&
                          return_value != CL_RETVAL_UNCOMPLETE_WRITE &&
                          return_value != CL_RETVAL_SELECT_ERROR) {
                         CL_LOG_STR(CL_LOG_ERROR, "connection accept error:", cl_get_error_text(return_value));
-                        elem->connection->connection_state = CL_CLOSING;
-                        elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                        connection->connection_state = CL_CLOSING;
+                        connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      } else if (cl_com_get_ignore_timeouts_flag()) {
-                        elem->connection->connection_state = CL_CLOSING;
-                        elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                        connection->connection_state = CL_CLOSING;
+                        connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
                   } else {
-                     elem->connection->connection_state = CL_CONNECTING;
-                     elem->connection->connection_sub_state = CL_COM_READ_INIT;
-                     elem->connection->data_read_flag = CL_COM_DATA_NOT_READY;
+                     connection->connection_state = CL_CONNECTING;
+                     connection->connection_sub_state = CL_COM_READ_INIT;
+                     connection->data_read_flag = CL_COM_DATA_NOT_READY;
                   }
                } else {
                   /* check timeouts */
-                  if (elem->connection->read_buffer_timeout_time != 0) {
-                     if (now.tv_sec >= elem->connection->read_buffer_timeout_time) {
+                  if (connection->read_buffer_timeout_time != 0) {
+                     if (now.tv_sec >= connection->read_buffer_timeout_time) {
                         CL_LOG(CL_LOG_ERROR, "accept timeout for connection");
-                        elem->connection->connection_state = CL_CLOSING;
-                        elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                        connection->connection_state = CL_CLOSING;
+                        connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
                   }
-                  if (elem->connection->write_buffer_timeout_time != 0) {
-                     if (now.tv_sec >= elem->connection->write_buffer_timeout_time) {
+                  if (connection->write_buffer_timeout_time != 0) {
+                     if (now.tv_sec >= connection->write_buffer_timeout_time) {
                         CL_LOG(CL_LOG_ERROR, "accept timeout for connection");
-                        elem->connection->connection_state = CL_CLOSING;
-                        elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                        connection->connection_state = CL_CLOSING;
+                        connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
                   }
                }
@@ -7848,8 +7679,9 @@ static void *cl_com_handle_read_thread(void *t_conf) {
             }
 
             case CL_CONNECTING: {
-               if (elem->connection->data_read_flag == CL_COM_DATA_READY) {
-                  return_value = cl_com_connection_complete_request(handle->connection_list, elem,
+               if (connection->data_read_flag == CL_COM_DATA_READY) {
+                  return_value = cl_com_connection_complete_request(*handle->connection_list,
+                                                                    connection_list_lock, connection,
                                                                     handle->open_connection_timeout, CL_R_SELECT);
 
                   if (return_value != CL_RETVAL_OK) {
@@ -7857,34 +7689,34 @@ static void *cl_com_handle_read_thread(void *t_conf) {
                          return_value != CL_RETVAL_UNCOMPLETE_WRITE &&
                          return_value != CL_RETVAL_SELECT_ERROR) {
                         CL_LOG_STR(CL_LOG_ERROR, "connection establish error:", cl_get_error_text(return_value));
-                        elem->connection->connection_state = CL_CLOSING;
-                        elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                        connection->connection_state = CL_CLOSING;
+                        connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      } else if (cl_com_get_ignore_timeouts_flag()) {
-                        elem->connection->connection_state = CL_CLOSING;
-                        elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                        connection->connection_state = CL_CLOSING;
+                        connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
                   }
-                  if (elem->connection->connection_state == CL_CONNECTED) {
-                     cl_commlib_finish_request_completeness(elem->connection);
+                  if (connection->connection_state == CL_CONNECTED) {
+                     cl_commlib_finish_request_completeness(connection);
                      /* connection is now in connect state, do select before next reading */
-                     elem->connection->data_read_flag = CL_COM_DATA_NOT_READY;
+                     connection->data_read_flag = CL_COM_DATA_NOT_READY;
                   }
                } else {
                   /* check timeouts */
-                  if (elem->connection->read_buffer_timeout_time != 0) {
-                     if (now.tv_sec >= elem->connection->read_buffer_timeout_time ||
+                  if (connection->read_buffer_timeout_time != 0) {
+                     if (now.tv_sec >= connection->read_buffer_timeout_time ||
                          cl_com_get_ignore_timeouts_flag()) {
                         CL_LOG(CL_LOG_ERROR, "read timeout for connection completion");
-                        elem->connection->connection_state = CL_CLOSING;
-                        elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                        connection->connection_state = CL_CLOSING;
+                        connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
                   }
-                  if (elem->connection->write_buffer_timeout_time != 0) {
-                     if (now.tv_sec >= elem->connection->write_buffer_timeout_time ||
+                  if (connection->write_buffer_timeout_time != 0) {
+                     if (now.tv_sec >= connection->write_buffer_timeout_time ||
                          cl_com_get_ignore_timeouts_flag()) {
                         CL_LOG(CL_LOG_ERROR, "write timeout for connection completion");
-                        elem->connection->connection_state = CL_CLOSING;
-                        elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                        connection->connection_state = CL_CLOSING;
+                        connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
                   }
                }
@@ -7894,48 +7726,48 @@ static void *cl_com_handle_read_thread(void *t_conf) {
             case CL_CONNECTED: {
 
                /* check ack timeouts */
-               return_value = cl_commlib_handle_connection_ack_timeouts(elem->connection);
+               return_value = cl_commlib_handle_connection_ack_timeouts(connection);
 
-               if (elem->connection->data_read_flag == CL_COM_DATA_READY &&
-                   elem->connection->connection_sub_state != CL_COM_DONE) {
-                  return_value = cl_commlib_handle_connection_read(elem->connection);
+               if (connection->data_read_flag == CL_COM_DATA_READY &&
+                   connection->connection_sub_state != CL_COM_DONE) {
+                  return_value = cl_commlib_handle_connection_read(connection, connection_list_lock);
                   if (return_value != CL_RETVAL_OK) {
                      if (return_value != CL_RETVAL_UNCOMPLETE_READ &&
                          return_value != CL_RETVAL_SELECT_ERROR) {
-                        elem->connection->connection_state = CL_CLOSING;
-                        elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                        connection->connection_state = CL_CLOSING;
+                        connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                         CL_LOG_STR(CL_LOG_ERROR, "read from connection: setting close flag! Reason:",
                                    cl_get_error_text(return_value));
                         snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                                 elem->connection->remote->comp_host,
-                                 elem->connection->remote->comp_name,
-                                 elem->connection->remote->comp_id);
+                                 connection->remote->comp_host,
+                                 connection->remote->comp_name,
+                                 connection->remote->comp_id);
                         cl_commlib_push_application_error(CL_LOG_ERROR, return_value, tmp_string);
                      } else if (cl_com_get_ignore_timeouts_flag()) {
-                        elem->connection->connection_state = CL_CLOSING;
-                        elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                        connection->connection_state = CL_CLOSING;
+                        connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
                   }
                   message_received = 1;
                } else {
                   /* check timeouts */
-                  if (elem->connection->read_buffer_timeout_time != 0) {
-                     if (now.tv_sec >= elem->connection->read_buffer_timeout_time) {
+                  if (connection->read_buffer_timeout_time != 0) {
+                     if (now.tv_sec >= connection->read_buffer_timeout_time) {
                         CL_LOG(CL_LOG_ERROR, "connection read timeout");
-                        elem->connection->connection_state = CL_CLOSING;
-                        elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                        connection->connection_state = CL_CLOSING;
+                        connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
                   }
-                  if (elem->connection->connection_sub_state == CL_COM_DONE &&
-                      elem->connection->data_read_flag == CL_COM_DATA_READY) {
+                  if (connection->connection_sub_state == CL_COM_DONE &&
+                      connection->data_read_flag == CL_COM_DATA_READY) {
                      CL_LOG_STR_STR_INT(CL_LOG_INFO,
                                         "connection_sub_state is CL_COM_DONE - will not read from:",
-                                        elem->connection->remote->comp_host,
-                                        elem->connection->remote->comp_name,
-                                        (int) elem->connection->remote->comp_id);
+                                        connection->remote->comp_host,
+                                        connection->remote->comp_name,
+                                        (int) connection->remote->comp_id);
                   }
                }
-               cl_com_handle_ccm_process(elem->connection);
+               cl_com_handle_ccm_process(connection);
                break;
             }
             case CL_CLOSING: {
@@ -7945,12 +7777,11 @@ static void *cl_com_handle_read_thread(void *t_conf) {
             }
          } /* end of switch */
 
-         if (elem->connection->data_write_flag == CL_COM_DATA_READY) {
+         if (connection->data_write_flag == CL_COM_DATA_READY) {
             /* there is data to write, trigger write thread */
             trigger_write_thread = 1;
          }
 
-         elem = cl_connection_list_get_next_elem(elem);
       }
       connection_list_lock.unlock();
 
@@ -7973,8 +7804,10 @@ static void *cl_com_handle_read_thread(void *t_conf) {
             CL_LOG(CL_LOG_INFO, "adding new client");
             gettimeofday(&now, nullptr);
             new_con->read_buffer_timeout_time = now.tv_sec + handle->open_connection_timeout;
-            if (const int append_ret = cl_connection_list_append_connection(handle->connection_list, new_con, 1);
-                append_ret != CL_RETVAL_OK) {
+            connection_list_lock.lock();
+            const int append_ret = handle->connection_list->append(connection_list_lock, new_con);
+            connection_list_lock.unlock();
+            if (append_ret != CL_RETVAL_OK) {
                // not in the list, so nothing else closes the accepted connection (CS-3347)
                CL_LOG_STR(CL_LOG_ERROR, "can't add new client connection into connection list:",
                           cl_get_error_text(append_ret));
@@ -8067,7 +7900,6 @@ static void *cl_com_handle_write_thread(void *t_conf) {
    int ret_val = CL_RETVAL_OK;
    int do_exit = 0;
    int wait_for_events = 1;
-   cl_connection_list_elem_t *elem = nullptr;
    struct timeval now;
    cl_com_handle_t *handle = nullptr;
    int trigger_read_thread = 0;
@@ -8110,7 +7942,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
       ret_val = cl_com_open_connection_request_handler(poll_handle, handle, handle->select_sec_timeout,
                                                        handle->select_usec_timeout, CL_W_SELECT);
       // locked only in the case CL_RETVAL_OK, declared here because a guard cannot be declared in an unbraced case
-      cl::RawListLock connection_list_lock(handle->connection_list, false);
+      auto connection_list_lock = handle->connection_list->lock(std::defer_lock);
       switch (ret_val) {
          case CL_RETVAL_SELECT_TIMEOUT:
             CL_LOG(CL_LOG_INFO, "write select timeout");
@@ -8126,50 +7958,44 @@ static void *cl_com_handle_write_thread(void *t_conf) {
             break;
          case CL_RETVAL_OK:
             wait_for_events = 1;
-            if (connection_list_lock.lock() != CL_RETVAL_OK) {
-               // no connection is written in this round
-               CL_LOG_STR(CL_LOG_ERROR, "cannot lock connection list:",
-                          cl_get_error_text(connection_list_lock.error()));
-            }
+            connection_list_lock.lock();
             /* read messages */
-            elem = connection_list_lock.owns_lock() ? cl_connection_list_get_first_elem(handle->connection_list)
-                                                    : nullptr;
             gettimeofday(&now, nullptr);
-            while (elem) {
-               switch (elem->connection->connection_state) {
+            for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+               switch (connection->connection_state) {
                   case CL_OPENING: {
                      /* trigger connect */
-                     if (elem->connection->fd_ready_for_write == CL_COM_DATA_READY &&
-                         elem->connection->data_write_flag == CL_COM_DATA_READY) {
-                        return_value = cl_com_open_connection(elem->connection, handle->open_connection_timeout, nullptr,
+                     if (connection->fd_ready_for_write == CL_COM_DATA_READY &&
+                         connection->data_write_flag == CL_COM_DATA_READY) {
+                        return_value = cl_com_open_connection(connection, handle->open_connection_timeout, nullptr,
                                                               nullptr);
                         if (return_value != CL_RETVAL_OK) {
                            if (return_value != CL_RETVAL_UNCOMPLETE_WRITE) {
                               CL_LOG_STR(CL_LOG_ERROR, "could not open connection:", cl_get_error_text(return_value));
-                              elem->connection->connection_state = CL_CLOSING;
-                              elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                              connection->connection_state = CL_CLOSING;
+                              connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            } else if (cl_com_get_ignore_timeouts_flag()) {
                               CL_LOG(CL_LOG_WARNING, "setting connection state to closing");
-                              elem->connection->connection_state = CL_CLOSING;
-                              elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                              connection->connection_state = CL_CLOSING;
+                              connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            }
                         }
                      } else {
                         /* check timeouts */
-                        if (elem->connection->read_buffer_timeout_time != 0) {
-                           if (now.tv_sec >= elem->connection->read_buffer_timeout_time ||
+                        if (connection->read_buffer_timeout_time != 0) {
+                           if (now.tv_sec >= connection->read_buffer_timeout_time ||
                                cl_com_get_ignore_timeouts_flag()) {
                               CL_LOG(CL_LOG_ERROR, "read timeout for connection opening");
-                              elem->connection->connection_state = CL_CLOSING;
-                              elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                              connection->connection_state = CL_CLOSING;
+                              connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            }
                         }
-                        if (elem->connection->write_buffer_timeout_time != 0) {
-                           if (now.tv_sec >= elem->connection->write_buffer_timeout_time ||
+                        if (connection->write_buffer_timeout_time != 0) {
+                           if (now.tv_sec >= connection->write_buffer_timeout_time ||
                                cl_com_get_ignore_timeouts_flag()) {
                               CL_LOG(CL_LOG_ERROR, "write timeout for connection opening");
-                              elem->connection->connection_state = CL_CLOSING;
-                              elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                              connection->connection_state = CL_CLOSING;
+                              connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            }
                         }
                      }
@@ -8178,40 +8004,40 @@ static void *cl_com_handle_write_thread(void *t_conf) {
 
                   case CL_ACCEPTING: {
                      int return_value;
-                     if (elem->connection->fd_ready_for_write == CL_COM_DATA_READY &&
-                         elem->connection->data_write_flag == CL_COM_DATA_READY) {
-                        return_value = cl_com_connection_complete_accept(elem->connection,
+                     if (connection->fd_ready_for_write == CL_COM_DATA_READY &&
+                         connection->data_write_flag == CL_COM_DATA_READY) {
+                        return_value = cl_com_connection_complete_accept(connection,
                                                                          handle->open_connection_timeout);
                         if (return_value != CL_RETVAL_OK) {
                            if (return_value != CL_RETVAL_UNCOMPLETE_READ &&
                                return_value != CL_RETVAL_UNCOMPLETE_WRITE &&
                                return_value != CL_RETVAL_SELECT_ERROR) {
                               CL_LOG_STR(CL_LOG_ERROR, "connection accept error:", cl_get_error_text(return_value));
-                              elem->connection->connection_state = CL_CLOSING;
-                              elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                              connection->connection_state = CL_CLOSING;
+                              connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            } else if (cl_com_get_ignore_timeouts_flag()) {
-                              elem->connection->connection_state = CL_CLOSING;
-                              elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                              connection->connection_state = CL_CLOSING;
+                              connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            }
                         } else {
-                           elem->connection->connection_state = CL_CONNECTING;
-                           elem->connection->connection_sub_state = CL_COM_READ_INIT;
-                           elem->connection->data_read_flag = CL_COM_DATA_NOT_READY;
+                           connection->connection_state = CL_CONNECTING;
+                           connection->connection_sub_state = CL_COM_READ_INIT;
+                           connection->data_read_flag = CL_COM_DATA_NOT_READY;
                         }
                      } else {
                         /* check timeouts */
-                        if (elem->connection->read_buffer_timeout_time != 0) {
-                           if (now.tv_sec >= elem->connection->read_buffer_timeout_time) {
+                        if (connection->read_buffer_timeout_time != 0) {
+                           if (now.tv_sec >= connection->read_buffer_timeout_time) {
                               CL_LOG(CL_LOG_ERROR, "accept timeout for connection");
-                              elem->connection->connection_state = CL_CLOSING;
-                              elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                              connection->connection_state = CL_CLOSING;
+                              connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            }
                         }
-                        if (elem->connection->write_buffer_timeout_time != 0) {
-                           if (now.tv_sec >= elem->connection->write_buffer_timeout_time) {
+                        if (connection->write_buffer_timeout_time != 0) {
+                           if (now.tv_sec >= connection->write_buffer_timeout_time) {
                               CL_LOG(CL_LOG_ERROR, "accept timeout for connection");
-                              elem->connection->connection_state = CL_CLOSING;
-                              elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                              connection->connection_state = CL_CLOSING;
+                              connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            }
                         }
                      }
@@ -8219,43 +8045,44 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                   }
 
                   case CL_CONNECTING: {
-                     if (elem->connection->fd_ready_for_write == CL_COM_DATA_READY &&
-                         elem->connection->data_write_flag == CL_COM_DATA_READY) {
-                        return_value = cl_com_connection_complete_request(handle->connection_list, elem,
+                     if (connection->fd_ready_for_write == CL_COM_DATA_READY &&
+                         connection->data_write_flag == CL_COM_DATA_READY) {
+                        return_value = cl_com_connection_complete_request(*handle->connection_list,
+                                                                          connection_list_lock, connection,
                                                                           handle->open_connection_timeout, CL_W_SELECT);
                         if (return_value != CL_RETVAL_OK) {
                            if (return_value != CL_RETVAL_UNCOMPLETE_READ &&
                                return_value != CL_RETVAL_UNCOMPLETE_WRITE &&
                                return_value != CL_RETVAL_SELECT_ERROR) {
                               CL_LOG_STR(CL_LOG_ERROR, "connection establish error:", cl_get_error_text(return_value));
-                              elem->connection->connection_state = CL_CLOSING;
-                              elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                              connection->connection_state = CL_CLOSING;
+                              connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            } else if (cl_com_get_ignore_timeouts_flag()) {
-                              elem->connection->connection_state = CL_CLOSING;
-                              elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                              connection->connection_state = CL_CLOSING;
+                              connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            }
                         }
-                        if (elem->connection->connection_state == CL_CONNECTED) {
-                           cl_commlib_finish_request_completeness(elem->connection);
+                        if (connection->connection_state == CL_CONNECTED) {
+                           cl_commlib_finish_request_completeness(connection);
                            /* connection is now in connect state, do select before next reading */
-                           elem->connection->fd_ready_for_write = CL_COM_DATA_NOT_READY;
+                           connection->fd_ready_for_write = CL_COM_DATA_NOT_READY;
                         }
                      } else {
                         /* check timeouts */
-                        if (elem->connection->read_buffer_timeout_time != 0) {
-                           if (now.tv_sec >= elem->connection->read_buffer_timeout_time ||
+                        if (connection->read_buffer_timeout_time != 0) {
+                           if (now.tv_sec >= connection->read_buffer_timeout_time ||
                                cl_com_get_ignore_timeouts_flag()) {
                               CL_LOG(CL_LOG_ERROR, "read timeout for connection completion");
-                              elem->connection->connection_state = CL_CLOSING;
-                              elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                              connection->connection_state = CL_CLOSING;
+                              connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            }
                         }
-                        if (elem->connection->write_buffer_timeout_time != 0) {
-                           if (now.tv_sec >= elem->connection->write_buffer_timeout_time ||
+                        if (connection->write_buffer_timeout_time != 0) {
+                           if (now.tv_sec >= connection->write_buffer_timeout_time ||
                                cl_com_get_ignore_timeouts_flag()) {
                               CL_LOG(CL_LOG_ERROR, "write timeout for connection completion");
-                              elem->connection->connection_state = CL_CLOSING;
-                              elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                              connection->connection_state = CL_CLOSING;
+                              connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            }
                         }
                      }
@@ -8263,39 +8090,39 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                   }
 
                   case CL_CONNECTED: {
-                     if (elem->connection->fd_ready_for_write == CL_COM_DATA_READY &&
-                         elem->connection->data_write_flag == CL_COM_DATA_READY &&
-                         elem->connection->connection_sub_state != CL_COM_DONE) {
-                        return_value = cl_commlib_handle_connection_write(elem->connection);
+                     if (connection->fd_ready_for_write == CL_COM_DATA_READY &&
+                         connection->data_write_flag == CL_COM_DATA_READY &&
+                         connection->connection_sub_state != CL_COM_DONE) {
+                        return_value = cl_commlib_handle_connection_write(connection);
                         if (return_value != CL_RETVAL_OK) {
                            if (return_value != CL_RETVAL_UNCOMPLETE_WRITE &&
                                return_value != CL_RETVAL_SELECT_ERROR) {
-                              elem->connection->connection_state = CL_CLOSING;
-                              elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                              connection->connection_state = CL_CLOSING;
+                              connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                               CL_LOG_STR(CL_LOG_ERROR, "write to connection: setting close flag! Reason:",
                                          cl_get_error_text(return_value));
                               snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                                       elem->connection->remote->comp_host,
-                                       elem->connection->remote->comp_name,
-                                       elem->connection->remote->comp_id);
+                                       connection->remote->comp_host,
+                                       connection->remote->comp_name,
+                                       connection->remote->comp_id);
                               cl_commlib_push_application_error(CL_LOG_ERROR, return_value, tmp_string);
                            } else if (cl_com_get_ignore_timeouts_flag()) {
-                              elem->connection->connection_state = CL_CLOSING;
-                              elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                              connection->connection_state = CL_CLOSING;
+                              connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            }
                         }
                      } else {
                         /* check timeouts */
-                        if (elem->connection->write_buffer_timeout_time != 0) {
-                           if (now.tv_sec >= elem->connection->write_buffer_timeout_time) {
+                        if (connection->write_buffer_timeout_time != 0) {
+                           if (now.tv_sec >= connection->write_buffer_timeout_time) {
                               CL_LOG(CL_LOG_ERROR, "write timeout for connected endpoint");
                               snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                                       elem->connection->remote->comp_host,
-                                       elem->connection->remote->comp_name,
-                                       elem->connection->remote->comp_id);
+                                       connection->remote->comp_host,
+                                       connection->remote->comp_name,
+                                       connection->remote->comp_id);
                               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SEND_TIMEOUT, tmp_string);
-                              elem->connection->connection_state = CL_CLOSING;
-                              elem->connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+                              connection->connection_state = CL_CLOSING;
+                              connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            }
                         }
                      }
@@ -8306,26 +8133,21 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                   }
                } /* end of switch */
 
-               cl_com_handle_ccm_process(elem->connection);
+               cl_com_handle_ccm_process(connection);
 
-               if (elem->connection->connection_sub_state == CL_COM_DONE) {
+               if (connection->connection_sub_state == CL_COM_DONE) {
                   /* wake up read thread when a connection should be removed */
                   trigger_read_thread = 1;
                }
-               if (elem->connection->data_write_flag == CL_COM_DATA_READY) {
+               if (connection->data_write_flag == CL_COM_DATA_READY) {
                   /* still data to write, do not wait for events */
                   wait_for_events = 0;
                }
-               elem = cl_connection_list_get_next_elem(elem);
             }
 
             /* now take list entry and add it at least if there are more connections */
             /* this must be done in order to NOT prefer the first connection in list */
-            if (connection_list_lock.owns_lock() && cl_raw_list_get_elem_count(handle->connection_list) > 1) {
-               elem = cl_connection_list_get_first_elem(handle->connection_list);
-               cl_raw_list_dechain_elem(handle->connection_list, elem->raw_elem);
-               cl_raw_list_append_dechained_elem(handle->connection_list, elem->raw_elem);
-            }
+            handle->connection_list->rotate(connection_list_lock);
 
             connection_list_lock.unlock();
             if (trigger_read_thread != 0) {
@@ -8486,17 +8308,15 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
  *       What if we have multiple connections?
  */
 unsigned long cl_com_messages_in_send_queue(cl_com_handle_t *handle) {
-   cl_connection_list_elem_t *con_elem = nullptr;
    unsigned long elems = 0;
 
    if (handle != nullptr) {
       if (handle->connection_list != nullptr) {
-         // a list that cannot be locked counts as empty
-         cl::RawListLock connection_list_lock(handle->connection_list);
-         con_elem = connection_list_lock.ok() ? cl_connection_list_get_first_elem(handle->connection_list) : nullptr;
-
-         if (con_elem != nullptr) {
-            elems = con_elem->connection->send_message_list->size();
+         ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
+         const ocs::comm::ConnectionList::Connections &connections =
+            handle->connection_list->connections(connection_list_lock);
+         if (!connections.empty()) {
+            elems = connections.front()->send_message_list->size();
          }
       }
    }

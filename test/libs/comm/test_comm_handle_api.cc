@@ -42,7 +42,7 @@
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
 #include "comm/lists/cl_log_list.h"
-#include "comm/lists/cl_raw_list_lock.h"
+#include "comm/ocs_ConnectionList.h"
 #include "uti/ocs_ByteBuffer.h"
 
 #include "ocs_module_test.h"
@@ -205,11 +205,10 @@ namespace {
       // the endpoint of the client connection becomes a known endpoint too, with its own port
       cl_com_endpoint_t *remote = nullptr;
       {
-         cl::RawListLock lock(server->connection_list);
-         if (lock.ok()) {
-            if (const cl_connection_list_elem_t *elem = cl_connection_list_get_first_elem(server->connection_list)) {
-               remote = cl_com_dup_endpoint(elem->connection->remote);
-            }
+         const ocs::comm::ConnectionList::Lock lock = server->connection_list->lock();
+         const ocs::comm::ConnectionList::Connections &connections = server->connection_list->connections(lock);
+         if (!connections.empty()) {
+            remote = cl_com_dup_endpoint(connections.front()->remote);
          }
       }
       const int appended = remote != nullptr ? cl_com_append_known_endpoint(remote, 4321, CL_CM_AC_DISABLED, false)

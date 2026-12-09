@@ -149,11 +149,11 @@ namespace {
    /**
     * @brief The number of connections of a handle
     * @param handle the handle
-    * @return the number of elements of its connection list
+    * @return the number of its connections
     */
    [[maybe_unused]] unsigned long
    ocs_test_connections(cl_com_handle_t *handle) {
-      return cl_raw_list_get_elem_count(handle->connection_list);
+      return handle->connection_list->size();
    }
 
    /**

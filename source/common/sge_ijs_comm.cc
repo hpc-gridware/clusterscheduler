@@ -66,7 +66,7 @@
 
 #include "comm/cl_data_types.h"
 #include "comm/cl_commlib.h"
-#include "comm/lists/cl_raw_list_lock.h"
+#include "comm/ocs_ConnectionList.h"
 #include "comm/lists/msg_commlistslib.h"
 
 #include "sge_ijs_comm.h"
@@ -876,40 +876,15 @@ int comm_wait_for_connection(COMM_HANDLE *handle,
  * Retrieves the current number of connections.
  *
  * @param handle Handle of the connection.
- * @param err_msg Gets the error reason in case of error.
+ * @param err_msg not used: counting cannot fail since the connection list is an ocs::comm::ConnectionList (CS-3262)
  *
- * @return Number of connections. <0 in case of error: -COMM_CANT_LOCK_CONNECTION_LIST: err_msg contains the reason. -COMM_CANT_UNLOCK_CONNECTION_LIST: err_msg contains the reason.
+ * @return Number of connections, a snapshot that may be stale by the time it is used
  *
- * @note MT-NOTE: comm_get_connection_count() is not MT safe
+ * @note MT-NOTE: comm_get_connection_count() is MT safe
  */
-int comm_get_connection_count(const COMM_HANDLE *handle, dstring *err_msg) {
+int comm_get_connection_count(const COMM_HANDLE *handle, [[maybe_unused]] dstring *err_msg) {
    DENTER(TOP_LAYER);
-
-   int                        ret;
-   int                        ret_val = 1;
-   cl_connection_list_elem_t* elem    = nullptr;
-
-   cl::RawListLock lock(handle->connection_list);
-   if (!lock.ok()) {
-      ret = lock.error();
-      sge_dstring_sprintf(err_msg, "comm_get_connection_count(): can't lock connection_list: %s",
-                          cl_get_error_text(ret));
-      DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
-      ret_val = -COMM_CANT_LOCK_CONNECTION_LIST;
-   } else {
-      elem = cl_connection_list_get_first_elem(handle->connection_list);
-      if (elem == nullptr) {
-         ret_val = 0;
-      }
-      ret = lock.unlock();
-      if (ret != CL_RETVAL_OK) {
-         sge_dstring_sprintf(err_msg, "comm_get_connection_count(): can't unlock connection_list: %s",
-                             cl_get_error_text(ret));
-         DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
-         ret_val = -COMM_CANT_UNLOCK_CONNECTION_LIST;
-      }
-   }
-
+   const int ret_val = static_cast<int>(handle->connection_list->size());
    DRETURN(ret_val);
 }
 

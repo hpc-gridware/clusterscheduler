@@ -52,7 +52,7 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/lists/cl_log_list.h"
-#include "comm/lists/cl_raw_list_lock.h"
+#include "comm/ocs_ConnectionList.h"
 
 #include "uti/sge_profiling.h"
 #include "uti/sge_stdlib.h"
@@ -265,15 +265,10 @@ extern int main(int argc, char **argv) {
          int ret_val;
 
          if (actual_issue == 1400) {
-            cl::RawListLock lock(handle->connection_list);
-            if (!lock.ok()) {
-               printf("could not lock connection list: %s\n", cl_get_error_text(lock.error()));
-               main_return = 1;
-               break;
-            }
-            printf("actual connection count     = %lu\n", cl_raw_list_get_elem_count(handle->connection_list));
+            const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
+            printf("actual connection count     = %zu\n", handle->connection_list->size(lock));
             printf("actual max connection count = %lu\n", handle->max_open_connections);
-            if (cl_raw_list_get_elem_count(handle->connection_list) > handle->max_open_connections) {
+            if (handle->connection_list->size(lock) > handle->max_open_connections) {
                printf("issue 1400 error found\n");
                main_return = 1;
             }

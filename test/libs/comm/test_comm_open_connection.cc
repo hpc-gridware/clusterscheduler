@@ -19,7 +19,7 @@
 /*___INFO__MARK_END_NEW__*/
 
 /*
- * Module test of cl_commlib_open_connection() (CS-3342, CS-3347):
+ * Module test of cl_commlib_open_connection() and the connection list of a handle (CS-3342, CS-3347, CS-3262):
  *
  * When the connection list holds a connection to the endpoint in state CL_CLOSING at the moment the
  * newly opened connection is to be added, the function returns CL_RETVAL_ENDPOINT_NOT_UNIQUE. That
@@ -35,39 +35,20 @@
  *
  * CS-3347: when the opened connection cannot be added to the connection list (memory shortage), the
  * function must close it again and must not log it as created; it leaked the connection with its socket
- * and logged "new connection created". The test makes adding fail without a seam in the library: at
- * "open new connection" the flush function takes the connection list from the handle, so the second
- * search finds nothing and cl_connection_list_append_connection() returns CL_RETVAL_PARAMS. The flush
- * function gives the list back as soon as "new connection created" is logged (only without the fix),
- * otherwise the test gives it back after the call.
+ * and logged "new connection created". The callers that accept a new client connection ignored the error
+ * and leaked the connection with its socket as well. Since the connection list is an
+ * ocs::comm::ConnectionList (CS-3262), adding fails only for want of memory, and locking or unlocking the
+ * list cannot fail at all; the tests make adding fail with the fault point `comm_connection_list_append`
+ * of debug builds, armed by the flush function when the commlib logs that it is about to add the
+ * connection (OPENCON-02 for an opened, OPENCON-03 for an accepted connection).
  *
- * CS-3347, cl_connection_list_append_connection() with do_lock=1: when locking the list fails, the
- * function leaked its new list element, and the callers that accept a new client connection ignored the
- * error and leaked the connection with its socket. When unlocking the list fails after the connection was
- * added, it returned the error although list and hash table reference the connection, so a caller that
- * closes the connection on an error left a dangling entry. The tests make the list mutex fail without a
- * seam in the library: OPENCON-03 replaces the list's mutex, when "adding new client" is logged, by an
- * error-checking mutex the test thread holds already, so that locking it fails with EDEADLK; OPENCON-04
- * replaces the list's hash table by one whose key copy function replaces the list's mutex, after the list
- * was locked, by an error-checking mutex nobody holds, so that unlocking it fails with EPERM. The leaked list
- * element of OPENCON-03 shows only under valgrind or LeakSanitizer.
- *
- * CS-3347, cl_connection_list_remove_connection() with do_lock=1: when unlocking the list failed after the
- * connection was taken out of the list and the hash table and its list element was freed, the function
- * returned the error, so a caller could not tell that the list no longer references the connection.
- * OPENCON-05 makes the unlock fail the way OPENCON-04 does, through the key release function of the hash
- * table, which sge_htable_delete() calls while the list is locked.
- *
- * CS-3347, hash table of the connection list: sge_htable_store() replaces an entry with the same key without
- * a word. The key of an endpoint concatenated address, name and id without a separator, so different
- * endpoints could share it ("execd1" with id 2 and "execd" with id 12 on one host); then the second
- * connection replaced the first one's entry, and lookups returned the wrong connection (OPENCON-06). Adding
- * a second connection to an endpoint that is in the hash table already replaced the entry as well
- * (OPENCON-07). Removing a connection that is not in the hash table, but whose endpoint is, removed the other
- * connection's list element and freed it (OPENCON-08), and cl_connection_list_destroy_connections_to_close()
- * deleted the other connection's hash entry when it closed such a connection (OPENCON-09). Without the fix,
- * OPENCON-06 to OPENCON-08 leave elements in their lists, which cl_connection_list_cleanup() does not free,
- * so a failing run leaks them.
+ * CS-3347, index of the connection list: the key of an endpoint concatenated address, name and id without a
+ * separator, so different endpoints could share it ("execd1" with id 2 and "execd" with id 12 on one host);
+ * then the second connection replaced the first one's entry, and lookups returned the wrong connection
+ * (OPENCON-06). Adding a second connection to an endpoint that is indexed already replaced the entry as well
+ * (OPENCON-07). Removing a connection that is not indexed, but whose endpoint is, removed the other
+ * connection (OPENCON-08), and cl_connection_list_destroy_connections_to_close() deleted the other
+ * connection's index entry when it closed such a connection (OPENCON-09).
  */
 
 #include <cstdio>
@@ -77,7 +58,6 @@
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
-#include <pthread.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -85,11 +65,15 @@
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
 #include "comm/cl_connection_list.h"
+#include "comm/ocs_ConnectionList.h"
 #include "comm/lists/cl_log_list.h"
-#include "uti/sge_htable.h"
+#include "uti/ocs_FaultPoint.h"
 #include "uti/sge_stdlib.h"
 
 #include "ocs_module_test.h"
+
+/** @brief The fault point that makes ocs::comm::ConnectionList::append() fail (debug builds) */
+static constexpr const char *APPEND_FAULT = "comm_connection_list_append";
 
 /** @brief The handle the closing connection is added to, set while the scenario runs */
 static cl_com_handle_t *inject_handle = nullptr;
@@ -103,11 +87,11 @@ static bool injected = false;
 /** @brief Log message of cl_commlib_open_connection() between the two searches of the connection list */
 static const char *const INJECT_AFTER_MESSAGE = "open new connection";
 
-/** @brief The handle whose connection list the flush function takes away, set while OPENCON-02 runs */
-static cl_com_handle_t *hide_handle = nullptr;
+/** @brief Whether the flush function arms the append fault point for an opened connection (OPENCON-02) */
+static bool open_fault_wanted = false;
 
-/** @brief The connection list the flush function took from hide_handle, nullptr when it took none */
-static cl_raw_list_t *hidden_list = nullptr;
+/** @brief Whether the flush function armed the append fault point (OPENCON-02 and OPENCON-03) */
+static bool append_fault_armed = false;
 
 /** @brief Whether "new connection created" was logged while OPENCON-02 runs */
 static bool created_logged = false;
@@ -127,117 +111,27 @@ static const char *const ADD_CLIENT_MESSAGE = "adding new client";
 /** @brief Log message of cl_com_trigger() when the accepted connection cannot be added (CS-3347) */
 static const char *const ADD_CLIENT_ERROR_MESSAGE = "can't add new client connection into connection list:";
 
-/** @brief Log message of cl_connection_list_append_connection() when unlocking fails after the add (CS-3347) */
-static const char *const UNLOCK_ERROR_MESSAGE = "added connection, but could not unlock the connection list";
-
-/** @brief The connection list whose mutex the flush function replaces, set while OPENCON-03 runs */
-static cl_raw_list_t *lock_fault_list = nullptr;
-
-/** @brief The original mutex of lock_fault_list while the flush function replaced it, else nullptr */
-static pthread_mutex_t *lock_fault_saved = nullptr;
-
-/** @brief Error-checking mutex the test thread holds while OPENCON-03 runs, so that locking it fails */
-static pthread_mutex_t lock_fault_mutex;
+/** @brief Whether the flush function arms the append fault point for an accepted connection (OPENCON-03) */
+static bool accept_fault_wanted = false;
 
 /** @brief Whether the error of an accepted connection that could not be added was logged in OPENCON-03 */
 static bool add_client_error_logged = false;
 
-/** @brief The connection list whose mutex the key copy function replaces, set while OPENCON-04 runs */
-static cl_raw_list_t *unlock_fault_list = nullptr;
-
-/** @brief The original mutex of unlock_fault_list while the key copy function replaced it, else nullptr */
-static pthread_mutex_t *unlock_fault_saved = nullptr;
-
-/** @brief Error-checking mutex nobody holds, so that unlocking it fails, used in OPENCON-04 */
-static pthread_mutex_t unlock_fault_mutex;
-
-/** @brief Whether the unlock error of cl_connection_list_append_connection() was logged in OPENCON-04 */
-static bool unlock_error_logged = false;
-
-/** @brief Log message of cl_connection_list_remove_connection() when unlocking fails after the remove (CS-3347) */
-static const char *const REMOVE_UNLOCK_ERROR_MESSAGE = "removed connection, but could not unlock the connection list";
-
-/** @brief Whether the unlock error of cl_connection_list_remove_connection() was logged in OPENCON-05 */
-static bool remove_unlock_error_logged = false;
-
-/** @brief Initialise an error-checking mutex
- * @param mutex the mutex
- * @return true on success
- */
-static bool
-ocs_test_init_errorcheck_mutex(pthread_mutex_t *mutex) {
-   pthread_mutexattr_t attr;
-   if (pthread_mutexattr_init(&attr) != 0) {
-      return false;
-   }
-   const bool ok = pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_ERRORCHECK) == 0 &&
-                   pthread_mutex_init(mutex, &attr) == 0;
-   pthread_mutexattr_destroy(&attr);
-   return ok;
-}
-
-/** @brief Give the connection list of OPENCON-03 its own mutex back
+/** @brief Arm the append fault point, in debug builds
  * @return nothing
  */
 static void
-ocs_test_restore_lock_fault() {
-   if (lock_fault_list != nullptr && lock_fault_saved != nullptr) {
-      lock_fault_list->list_mutex = lock_fault_saved;
-      lock_fault_saved = nullptr;
-   }
-}
-
-/** @brief Key copy function of the hash table of OPENCON-04: copies the key and replaces the list's mutex
- *
- * sge_htable_store() calls it while cl_connection_list_append_connection() holds the list lock, so the
- * following unlock goes to a mutex nobody holds and fails.
- *
- * @param key the key, a string
- * @return the copy of the key
- */
-static const void *
-ocs_test_dup_and_replace_mutex(const void *key) {
-   if (unlock_fault_list != nullptr && unlock_fault_saved == nullptr) {
-      unlock_fault_saved = unlock_fault_list->list_mutex;
-      unlock_fault_list->list_mutex = &unlock_fault_mutex;
-   }
-   return dup_func_string(key);
-}
-
-/** @brief Key release function of the hash table of OPENCON-05: replaces the list's mutex and releases the key
- *
- * sge_htable_delete() calls it while cl_connection_list_remove_connection() holds the list lock, so the
- * following unlock goes to a mutex nobody holds and fails.
- *
- * @param key the table's copy of the key, a string
- * @return nothing
- */
-static void
-ocs_test_replace_mutex_and_release(const void *key) {
-   if (unlock_fault_list != nullptr && unlock_fault_saved == nullptr) {
-      unlock_fault_saved = unlock_fault_list->list_mutex;
-      unlock_fault_list->list_mutex = &unlock_fault_mutex;
-   }
-   ocs_htable_release_string(key);
-}
-
-/** @brief Give the connection list the flush function took back to its handle
- * @return nothing
- */
-static void
-ocs_test_restore_list() {
-   if (hide_handle != nullptr && hidden_list != nullptr) {
-      hide_handle->connection_list = hidden_list;
-      hidden_list = nullptr;
-   }
+ocs_test_arm_append_fault() {
+   ocs::uti::fault_point_arm(APPEND_FAULT);
+   append_fault_armed = true;
 }
 
 /** @brief Flush function of the commlib log: prints errors, drops the messages and injects the scenarios' faults
  *
- * Called right after the commlib queued a message (CL_LOG_IMMEDIATE), without the log list lock; a message logged
- * in here is only queued until the next flush. For OPENCON-01 it adds the closing
- * connection, for OPENCON-02 it takes the connection list from the handle and gives it back, for OPENCON-03 it
- * replaces the mutex of the server's connection list.
+ * Called right after the commlib queued a message (CL_LOG_IMMEDIATE), without the log list lock and without the
+ * connection list lock; a message logged in here is only queued until the next flush. For OPENCON-01 it adds the
+ * closing connection, for OPENCON-02 and OPENCON-03 it arms the append fault point right before the connection is
+ * added and disarms it once the add failed or succeeded.
  *
  * @param entries the messages in the order they were logged
  * @return CL_RETVAL_OK
@@ -248,31 +142,24 @@ ocs_test_log_flush(const std::vector<ocs::comm::LogEntry> &entries) {
    for (const ocs::comm::LogEntry &entry : entries) {
       if (entry.message == INJECT_AFTER_MESSAGE) {
          inject = true;
-         if (hide_handle != nullptr && hidden_list == nullptr && hide_handle->connection_list != nullptr) {
-            hidden_list = hide_handle->connection_list;
-            hide_handle->connection_list = nullptr;
+         if (open_fault_wanted && !append_fault_armed) {
+            ocs_test_arm_append_fault();
          }
       }
-      if (lock_fault_list != nullptr && lock_fault_saved == nullptr && entry.message == ADD_CLIENT_MESSAGE) {
-         lock_fault_saved = lock_fault_list->list_mutex;
-         lock_fault_list->list_mutex = &lock_fault_mutex;
+      if (accept_fault_wanted && !append_fault_armed && entry.message == ADD_CLIENT_MESSAGE) {
+         ocs_test_arm_append_fault();
       }
-      if (lock_fault_list != nullptr && entry.message == ADD_CLIENT_ERROR_MESSAGE) {
+      if (accept_fault_wanted && entry.message == ADD_CLIENT_ERROR_MESSAGE) {
          add_client_error_logged = true;
+         ocs::uti::fault_point_arm("");
       }
-      if (unlock_fault_list != nullptr && entry.message == UNLOCK_ERROR_MESSAGE) {
-         unlock_error_logged = true;
-      }
-      if (unlock_fault_list != nullptr && entry.message == REMOVE_UNLOCK_ERROR_MESSAGE) {
-         remove_unlock_error_logged = true;
-      }
-      if (hide_handle != nullptr && !entry.message.empty()) {
+      if (open_fault_wanted) {
          if (entry.message == CREATED_MESSAGE) {
-            // without the fix the function goes on to trigger the handle, which needs its list
             created_logged = true;
-            ocs_test_restore_list();
+            ocs::uti::fault_point_arm("");
          } else if (entry.message == APPEND_ERROR_MESSAGE) {
             append_error_logged = true;
+            ocs::uti::fault_point_arm("");
          }
       }
       if (entry.type == CL_LOG_ERROR && !entry.message.empty()) {
@@ -281,8 +168,8 @@ ocs_test_log_flush(const std::vector<ocs::comm::LogEntry> &entries) {
    }
 
    if (inject && !injected && inject_handle != nullptr && inject_connection != nullptr) {
-      injected = cl_connection_list_append_connection(inject_handle->connection_list, inject_connection, 1) ==
-                 CL_RETVAL_OK;
+      const ocs::comm::ConnectionList::Lock lock = inject_handle->connection_list->lock();
+      injected = inject_handle->connection_list->append(lock, inject_connection) == CL_RETVAL_OK;
    }
    return CL_RETVAL_OK;
 }
@@ -346,7 +233,8 @@ test_open_while_closing() {
          // already; leaking it in this failing case is better than freeing it twice
          closing = nullptr;
       } else if (injected) {
-         cl_connection_list_remove_connection(client->connection_list, closing, 1);
+         const ocs::comm::ConnectionList::Lock lock = client->connection_list->lock();
+         client->connection_list->remove(lock, closing);
       }
    }
    if (closing != nullptr) {
@@ -377,6 +265,9 @@ ocs_test_count_fds() {
  */
 static void
 test_open_append_fails() {
+#if !defined(ENABLE_DEBUG_CHECKS)
+   ocs::module_test::unsupported("debug only: the fault point comm_connection_list_append exists in debug builds only");
+#else
    printf("\n--- OPENCON: the opened connection cannot be added to the connection list ---\n");
 
    int error = CL_RETVAL_OK;
@@ -408,24 +299,25 @@ test_open_append_fails() {
 
    const unsigned long created_before = client->statistic->new_connections;
    const int fds_before = ocs_test_count_fds();
-   hide_handle = client;
-   hidden_list = nullptr;
+   open_fault_wanted = true;
+   append_fault_armed = false;
    created_logged = false;
    append_error_logged = false;
 
    const int ret = cl_commlib_open_connection(client, server->local->comp_host, "server", 1);
 
-   const bool list_taken = hidden_list != nullptr || created_logged;
-   ocs_test_restore_list();
-   hide_handle = nullptr;
+   ocs::uti::fault_point_arm("");
+   open_fault_wanted = false;
+   const bool armed = append_fault_armed;
+   append_fault_armed = false;
    const int fds_after = ocs_test_count_fds();
    const unsigned long created_after = client->statistic->new_connections;
    printf("   cl_commlib_open_connection() returned %s, descriptors %d before and %d after, "
           "\"%s\" %slogged\n", cl_get_error_text(ret), fds_before, fds_after, CREATED_MESSAGE,
           created_logged ? "" : "not ");
 
-   CHECK(13, "OPENCON: the connection list was taken from the handle after the first search", list_taken);
-   CHECK(14, "OPENCON: the open returns the error of adding the connection", ret == CL_RETVAL_PARAMS);
+   CHECK(13, "OPENCON: the append fault point was armed after the first search", armed);
+   CHECK(14, "OPENCON: the open returns the error of adding the connection", ret == CL_RETVAL_MALLOC);
    CHECK(15, "OPENCON: the error is logged", append_error_logged);
    CHECK(16, "OPENCON: the connection is not logged as created", !created_logged);
    CHECK(17, "OPENCON: the connection is not counted as created", created_after == created_before);
@@ -433,16 +325,19 @@ test_open_append_fails() {
 
    CHECK(19, "OPENCON: the client handle shuts down", cl_commlib_shutdown_handle(client, false) == CL_RETVAL_OK);
    CHECK(20, "OPENCON: the server handle shuts down", cl_commlib_shutdown_handle(server, false) == CL_RETVAL_OK);
+#endif
 }
 
 /**
- * @brief An accepted connection that cannot be added because locking the connection list fails is closed
- *        (CS-3347)
+ * @brief An accepted connection that cannot be added to the connection list is closed (CS-3347)
  * @return nothing; CHECK records the results
  */
 static void
-test_accept_lock_fails() {
-   printf("\n--- OPENCON: locking the connection list fails while an accepted connection is added ---\n");
+test_accept_append_fails() {
+#if !defined(ENABLE_DEBUG_CHECKS)
+   ocs::module_test::unsupported("debug only: the fault point comm_connection_list_append exists in debug builds only");
+#else
+   printf("\n--- OPENCON: an accepted connection cannot be added to the connection list ---\n");
 
    int error = CL_RETVAL_OK;
    cl_com_handle_t *server = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, true, 0, CL_TCP_DEFAULT,
@@ -457,10 +352,6 @@ test_accept_lock_fails() {
       return;
    }
 
-   const bool mutex_initialized = ocs_test_init_errorcheck_mutex(&lock_fault_mutex);
-   const bool have_mutex = mutex_initialized && pthread_mutex_lock(&lock_fault_mutex) == 0;
-   CHECK(22, "OPENCON: an error-checking mutex held by the test thread is prepared", have_mutex);
-
    // a plain client socket: the kernel completes the connection, the server accepts it in cl_commlib_trigger()
    const int client_fd = socket(AF_INET, SOCK_STREAM, 0);
    struct sockaddr_in addr{};
@@ -471,32 +362,31 @@ test_accept_lock_fails() {
                                                     sizeof(addr)) == 0;
    CHECK(23, "OPENCON: a client socket connects to the server", connected);
 
-   if (have_mutex && connected) {
+   if (connected) {
       const unsigned long accepted_before = server->statistic->new_connections;
       const int fds_before = ocs_test_count_fds();
-      lock_fault_list = server->connection_list;
-      lock_fault_saved = nullptr;
+      accept_fault_wanted = true;
+      append_fault_armed = false;
       add_client_error_logged = false;
 
-      bool replaced = false;
       for (int i = 0; i < 50 && server->statistic->new_connections == accepted_before; i++) {
          cl_commlib_trigger(server, 0);
-         replaced = replaced || lock_fault_saved != nullptr;
          if (server->statistic->new_connections == accepted_before) {
             usleep(100000);
          }
       }
-      replaced = replaced || lock_fault_saved != nullptr;
-      ocs_test_restore_lock_fault();
-      lock_fault_list = nullptr;
+      ocs::uti::fault_point_arm("");
+      accept_fault_wanted = false;
+      const bool armed = append_fault_armed;
+      append_fault_armed = false;
 
       const int fds_after = ocs_test_count_fds();
-      const unsigned long in_list = cl_raw_list_get_elem_count(server->connection_list);
-      printf("   descriptors %d before and %d after, %lu connections in the list, error %slogged\n",
+      const std::size_t in_list = server->connection_list->size();
+      printf("   descriptors %d before and %d after, %zu connections in the list, error %slogged\n",
              fds_before, fds_after, in_list, add_client_error_logged ? "" : "not ");
 
       CHECK(24, "OPENCON: the server accepted the connection", server->statistic->new_connections != accepted_before);
-      CHECK(25, "OPENCON: the mutex of the connection list was replaced before the connection was added", replaced);
+      CHECK(25, "OPENCON: the append fault point was armed before the connection was added", armed);
       CHECK(26, "OPENCON: the error of adding the accepted connection is logged", add_client_error_logged);
       CHECK(27, "OPENCON: the accepted connection is not in the connection list", in_list == 0);
       CHECK(28, "OPENCON: the socket of the accepted connection is closed", fds_after == fds_before);
@@ -505,171 +395,8 @@ test_accept_lock_fails() {
    if (client_fd >= 0) {
       close(client_fd);
    }
-   if (have_mutex) {
-      pthread_mutex_unlock(&lock_fault_mutex);
-   }
-   if (mutex_initialized) {
-      pthread_mutex_destroy(&lock_fault_mutex);
-   }
    CHECK(29, "OPENCON: the server handle shuts down", cl_commlib_shutdown_handle(server, false) == CL_RETVAL_OK);
-}
-
-/**
- * @brief A connection that was added although unlocking the connection list failed is reported as added
- *        (CS-3347)
- * @return nothing; CHECK records the results
- */
-static void
-test_append_unlock_fails() {
-   printf("\n--- OPENCON: unlocking the connection list fails after a connection was added ---\n");
-
-   cl_raw_list_t *list = nullptr;
-   bool prepared = cl_connection_list_setup(&list, "test connection list", 1, true) == CL_RETVAL_OK;
-   if (prepared) {
-      // a hash table whose key copy function replaces the list's mutex while the list is locked
-      auto *ldata = static_cast<cl_connection_list_data_t *>(list->list_data);
-      sge_htable_destroy(ldata->r_ht);
-      ldata->r_ht = sge_htable_create(4, ocs_test_dup_and_replace_mutex, ocs_htable_release_string,
-                                      hash_func_string, hash_compare_string);
-      prepared = ldata->r_ht != nullptr;
-   }
-   const bool mutex_initialized = ocs_test_init_errorcheck_mutex(&unlock_fault_mutex);
-   prepared = prepared && mutex_initialized;
-
-   // append reads only the remote endpoint of the connection
-   auto *connection = static_cast<cl_com_connection_t *>(calloc(1, sizeof(cl_com_connection_t)));
-   struct in_addr in_addr{};
-   in_addr.s_addr = htonl(INADDR_LOOPBACK);
-   if (connection != nullptr) {
-      connection->remote = cl_com_create_endpoint("localhost", "server", 1, &in_addr);
-   }
-   prepared = prepared && connection != nullptr && connection->remote != nullptr;
-   CHECK(31, "OPENCON: a connection list with a mutex replacing hash table and a connection are prepared",
-         prepared);
-
-   if (prepared) {
-      unlock_fault_list = list;
-      unlock_fault_saved = nullptr;
-      unlock_error_logged = false;
-
-      const int ret = cl_connection_list_append_connection(list, connection, 1);
-
-      pthread_mutex_t *saved = unlock_fault_saved;
-      unlock_fault_list = nullptr;
-      unlock_fault_saved = nullptr;
-      if (saved != nullptr) {
-         // the failed unlock left the list's own mutex locked
-         list->list_mutex = saved;
-         pthread_mutex_unlock(saved);
-      }
-
-      const cl_connection_list_elem_t *first = cl_connection_list_get_first_elem(list);
-      const bool in_list = first != nullptr && first->connection == connection;
-      const void *found = nullptr;
-      const auto *ldata = static_cast<cl_connection_list_data_t *>(list->list_data);
-      const bool in_hash = sge_htable_lookup(ldata->r_ht, connection->remote->hash_id, &found) == True &&
-                           found == first;
-      printf("   cl_connection_list_append_connection() returned %s, in list: %s, in hash: %s\n",
-             cl_get_error_text(ret), in_list ? "yes" : "no", in_hash ? "yes" : "no");
-
-      CHECK(32, "OPENCON: the mutex of the list was replaced while the list was locked", saved != nullptr);
-      CHECK(33, "OPENCON: the connection is in the list", in_list);
-      CHECK(34, "OPENCON: the connection is in the hash table", in_hash);
-      CHECK(35, "OPENCON: the add returns CL_RETVAL_OK, so that the caller does not free the connection",
-            ret == CL_RETVAL_OK);
-      CHECK(36, "OPENCON: the failed unlock is logged", unlock_error_logged);
-
-      if (in_list) {
-         cl_connection_list_remove_connection(list, connection, 1);
-      }
-   }
-
-   if (mutex_initialized) {
-      pthread_mutex_destroy(&unlock_fault_mutex);
-   }
-   if (connection != nullptr) {
-      cl_com_free_endpoint(&connection->remote);
-      free(connection);
-   }
-   if (list != nullptr) {
-      cl_connection_list_cleanup(&list);
-   }
-}
-
-/**
- * @brief A connection that was removed although unlocking the connection list failed is reported as removed
- *        (CS-3347)
- * @return nothing; CHECK records the results
- */
-static void
-test_remove_unlock_fails() {
-   printf("\n--- OPENCON: unlocking the connection list fails after a connection was removed ---\n");
-
-   cl_raw_list_t *list = nullptr;
-   bool prepared = cl_connection_list_setup(&list, "test connection list", 1, true) == CL_RETVAL_OK;
-   if (prepared) {
-      // a hash table whose key release function replaces the list's mutex while the list is locked
-      auto *ldata = static_cast<cl_connection_list_data_t *>(list->list_data);
-      sge_htable_destroy(ldata->r_ht);
-      ldata->r_ht = sge_htable_create(4, dup_func_string, ocs_test_replace_mutex_and_release, hash_func_string,
-                                      hash_compare_string);
-      prepared = ldata->r_ht != nullptr;
-   }
-   const bool mutex_initialized = ocs_test_init_errorcheck_mutex(&unlock_fault_mutex);
-   prepared = prepared && mutex_initialized;
-
-   // the list functions read only the remote endpoint of the connection
-   auto *connection = static_cast<cl_com_connection_t *>(calloc(1, sizeof(cl_com_connection_t)));
-   struct in_addr in_addr{};
-   in_addr.s_addr = htonl(INADDR_LOOPBACK);
-   if (connection != nullptr) {
-      connection->remote = cl_com_create_endpoint("localhost", "server", 1, &in_addr);
-   }
-   prepared = prepared && connection != nullptr && connection->remote != nullptr &&
-              cl_connection_list_append_connection(list, connection, 1) == CL_RETVAL_OK;
-   CHECK(41, "OPENCON: a connection is in a connection list with a mutex replacing hash table", prepared);
-
-   if (prepared) {
-      unlock_fault_list = list;
-      unlock_fault_saved = nullptr;
-      remove_unlock_error_logged = false;
-
-      const int ret = cl_connection_list_remove_connection(list, connection, 1);
-
-      pthread_mutex_t *saved = unlock_fault_saved;
-      unlock_fault_list = nullptr;
-      unlock_fault_saved = nullptr;
-      if (saved != nullptr) {
-         // the failed unlock left the list's own mutex locked
-         list->list_mutex = saved;
-         pthread_mutex_unlock(saved);
-      }
-
-      const unsigned long in_list = cl_raw_list_get_elem_count(list);
-      const void *found = nullptr;
-      const auto *ldata = static_cast<cl_connection_list_data_t *>(list->list_data);
-      const bool in_hash = sge_htable_lookup(ldata->r_ht, connection->remote->hash_id, &found) == True;
-      printf("   cl_connection_list_remove_connection() returned %s, %lu connections in the list, in hash: %s\n",
-             cl_get_error_text(ret), in_list, in_hash ? "yes" : "no");
-
-      CHECK(42, "OPENCON: the mutex of the list was replaced while the list was locked", saved != nullptr);
-      CHECK(43, "OPENCON: the connection is no longer in the list", in_list == 0);
-      CHECK(44, "OPENCON: the connection is no longer in the hash table", !in_hash);
-      CHECK(45, "OPENCON: the remove returns CL_RETVAL_OK, so that the caller knows the list released the connection",
-            ret == CL_RETVAL_OK);
-      CHECK(46, "OPENCON: the failed unlock is logged", remove_unlock_error_logged);
-   }
-
-   if (mutex_initialized) {
-      pthread_mutex_destroy(&unlock_fault_mutex);
-   }
-   if (connection != nullptr) {
-      cl_com_free_endpoint(&connection->remote);
-      free(connection);
-   }
-   if (list != nullptr) {
-      cl_connection_list_cleanup(&list);
-   }
+#endif
 }
 
 /** @brief Create a connection object that holds only a remote endpoint, which is all the list functions read
@@ -707,39 +434,8 @@ ocs_test_free_bare_connection(cl_com_connection_t **connection) {
    }
 }
 
-/** @brief The list element the hash table of a connection list holds for an endpoint
- * @param list the connection list
- * @param endpoint the endpoint
- * @return the element, or nullptr if the hash table has no entry for the endpoint's key
- */
-static const cl_connection_list_elem_t *
-ocs_test_hashed_elem(cl_raw_list_t *list, const cl_com_endpoint_t *endpoint) {
-   const auto *ldata = static_cast<cl_connection_list_data_t *>(list->list_data);
-   const void *found = nullptr;
-   if (sge_htable_lookup(ldata->r_ht, endpoint->hash_id, &found) != True) {
-      return nullptr;
-   }
-   return static_cast<const cl_connection_list_elem_t *>(found);
-}
-
-/** @brief The list element of a connection, searched without the hash table
- * @param list the connection list
- * @param connection the connection
- * @return the element, or nullptr if the connection is not in the list
- */
-static cl_connection_list_elem_t *
-ocs_test_list_elem(cl_raw_list_t *list, const cl_com_connection_t *connection) {
-   for (auto *elem = cl_connection_list_get_first_elem(list); elem != nullptr;
-        elem = cl_connection_list_get_next_elem(elem)) {
-      if (elem->connection == connection) {
-         return elem;
-      }
-   }
-   return nullptr;
-}
-
 /**
- * @brief Different endpoints get different hash keys, and the connection list finds each connection (CS-3347)
+ * @brief Different endpoints get different keys, and the connection list finds each connection (CS-3347)
  * @return nothing; CHECK records the results
  */
 static void
@@ -752,10 +448,8 @@ test_hash_key_unique() {
    cl_com_connection_t *second = ocs_test_create_bare_connection("execd", 12, loopback);
    cl_com_connection_t *third = ocs_test_create_bare_connection("3x", 4, 12);
    cl_com_connection_t *fourth = ocs_test_create_bare_connection("23x", 4, 1);
-   cl_raw_list_t *list = nullptr;
-   const bool prepared = first != nullptr && second != nullptr && third != nullptr && fourth != nullptr &&
-                         cl_connection_list_setup(&list, "test connection list", 1, true) == CL_RETVAL_OK;
-   CHECK(51, "OPENCON: four connections and a connection list with a hash table are prepared", prepared);
+   const bool prepared = first != nullptr && second != nullptr && third != nullptr && fourth != nullptr;
+   CHECK(51, "OPENCON: four connections are prepared", prepared);
 
    if (prepared) {
       printf("   keys: \"%s\" \"%s\" \"%s\" \"%s\"\n", first->remote->hash_id, second->remote->hash_id,
@@ -765,30 +459,19 @@ test_hash_key_unique() {
       CHECK(53, "OPENCON: 3x/4 on address 12 and 23x/4 on address 1 get different keys",
             strcmp(third->remote->hash_id, fourth->remote->hash_id) != 0);
 
-      const int ret_first = cl_connection_list_append_connection(list, first, 1);
-      const int ret_second = cl_connection_list_append_connection(list, second, 1);
-      const cl_connection_list_elem_t *found_first = cl_connection_list_get_elem_endpoint(list, first->remote);
-      const cl_connection_list_elem_t *found_second = cl_connection_list_get_elem_endpoint(list, second->remote);
+      ocs::comm::ConnectionList list;
+      const ocs::comm::ConnectionList::Lock lock = list.lock();
+      const int ret_first = list.append(lock, first);
+      const int ret_second = list.append(lock, second);
+      const cl_com_connection_t *found_first = list.find(lock, first->remote);
+      const cl_com_connection_t *found_second = list.find(lock, second->remote);
       printf("   adds returned %s and %s\n", cl_get_error_text(ret_first), cl_get_error_text(ret_second));
 
       CHECK(54, "OPENCON: both connections are added", ret_first == CL_RETVAL_OK && ret_second == CL_RETVAL_OK);
-      CHECK(55, "OPENCON: the lookup of execd1/2 finds its own connection",
-            found_first != nullptr && found_first->connection == first);
-      CHECK(56, "OPENCON: the lookup of execd/12 finds its own connection",
-            found_second != nullptr && found_second->connection == second);
-
-      // remove by pointer: an element the list still holds after the remove is released by the list cleanup
-      if (ret_first == CL_RETVAL_OK) {
-         cl_connection_list_remove_connection(list, first, 1);
-      }
-      if (ret_second == CL_RETVAL_OK) {
-         cl_connection_list_remove_connection(list, second, 1);
-      }
+      CHECK(55, "OPENCON: the lookup of execd1/2 finds its own connection", found_first == first);
+      CHECK(56, "OPENCON: the lookup of execd/12 finds its own connection", found_second == second);
    }
 
-   if (list != nullptr) {
-      cl_connection_list_cleanup(&list);
-   }
    ocs_test_free_bare_connection(&first);
    ocs_test_free_bare_connection(&second);
    ocs_test_free_bare_connection(&third);
@@ -796,109 +479,83 @@ test_hash_key_unique() {
 }
 
 /**
- * @brief A second connection to an endpoint in the hash table is not added, the first stays found (CS-3347)
+ * @brief A second connection to an indexed endpoint is not added, the first stays found (CS-3347)
  * @return nothing; CHECK records the results
  */
 static void
 test_hash_store_duplicate() {
-   printf("\n--- OPENCON: a second connection to an endpoint that is in the hash table already ---\n");
+   printf("\n--- OPENCON: a second connection to an endpoint that is indexed already ---\n");
 
    const in_addr_t loopback = htonl(INADDR_LOOPBACK);
    cl_com_connection_t *first = ocs_test_create_bare_connection("server", 1, loopback);
    cl_com_connection_t *second = ocs_test_create_bare_connection("server", 1, loopback);
-   cl_raw_list_t *list = nullptr;
-   bool prepared = first != nullptr && second != nullptr &&
-                   cl_connection_list_setup(&list, "test connection list", 1, true) == CL_RETVAL_OK;
-   prepared = prepared && cl_connection_list_append_connection(list, first, 1) == CL_RETVAL_OK;
-   CHECK(61, "OPENCON: a connection is in a connection list with a hash table", prepared);
+   ocs::comm::ConnectionList list;
+   const ocs::comm::ConnectionList::Lock lock = list.lock();
+   const bool prepared = first != nullptr && second != nullptr && list.append(lock, first) == CL_RETVAL_OK;
+   CHECK(61, "OPENCON: a connection is in a connection list", prepared);
 
    if (prepared) {
-      const int ret = cl_connection_list_append_connection(list, second, 1);
-      const unsigned long in_list = cl_raw_list_get_elem_count(list);
-      const cl_connection_list_elem_t *hashed = ocs_test_hashed_elem(list, first->remote);
-      printf("   the second add returned %s, %lu connections in the list\n", cl_get_error_text(ret), in_list);
+      const int ret = list.append(lock, second);
+      printf("   the second add returned %s, %zu connections in the list\n", cl_get_error_text(ret), list.size(lock));
 
       CHECK(62, "OPENCON: the second add returns CL_RETVAL_ENDPOINT_NOT_UNIQUE", ret == CL_RETVAL_ENDPOINT_NOT_UNIQUE);
-      CHECK(63, "OPENCON: the second connection is not in the list", ocs_test_list_elem(list, second) == nullptr);
-      CHECK(64, "OPENCON: the list holds one connection", in_list == 1);
-      CHECK(65, "OPENCON: the hash table still finds the first connection",
-            hashed != nullptr && hashed->connection == first);
-
-      cl_connection_list_remove_connection(list, first, 1);
-      if (ret == CL_RETVAL_OK) {
-         cl_connection_list_remove_connection(list, second, 1);
-      }
+      CHECK(63, "OPENCON: the second connection is not in the list", !list.contains(lock, second));
+      CHECK(64, "OPENCON: the list holds one connection", list.size(lock) == 1);
+      CHECK(65, "OPENCON: the index still finds the first connection", list.find(lock, first->remote) == first);
    }
 
-   if (list != nullptr) {
-      cl_connection_list_cleanup(&list);
-   }
    ocs_test_free_bare_connection(&first);
    ocs_test_free_bare_connection(&second);
 }
 
 /**
- * @brief Removing a connection that is not in the hash table leaves the connection that is (CS-3347)
+ * @brief Removing a connection that is not indexed leaves the connection that is (CS-3347)
  * @return nothing; CHECK records the results
  */
 static void
 test_remove_unhashed() {
-   printf("\n--- OPENCON: remove a connection whose endpoint the hash table holds for another connection ---\n");
+   printf("\n--- OPENCON: remove a connection whose endpoint the index holds for another connection ---\n");
 
    const in_addr_t loopback = htonl(INADDR_LOOPBACK);
    cl_com_connection_t *hashed_con = ocs_test_create_bare_connection("server", 1, loopback);
    cl_com_connection_t *unhashed_con = ocs_test_create_bare_connection("server", 1, loopback);
-   cl_raw_list_t *list = nullptr;
-   bool prepared = hashed_con != nullptr && unhashed_con != nullptr &&
-                   cl_connection_list_setup(&list, "test connection list", 1, true) == CL_RETVAL_OK;
-   prepared = prepared && cl_connection_list_append_connection(list, hashed_con, 1) == CL_RETVAL_OK;
+   ocs::comm::ConnectionList list;
+   const ocs::comm::ConnectionList::Lock lock = list.lock();
+   bool prepared = hashed_con != nullptr && unhashed_con != nullptr && list.append(lock, hashed_con) == CL_RETVAL_OK;
    if (prepared) {
-      // an accepted connection is added before its endpoint is known; this one stays out of the hash table
+      // an accepted connection is added before its endpoint is known; this one stays out of the index
       cl_com_endpoint_t *remote = unhashed_con->remote;
       unhashed_con->remote = nullptr;
-      prepared = cl_connection_list_append_connection(list, unhashed_con, 1) == CL_RETVAL_OK;
+      prepared = list.append(lock, unhashed_con) == CL_RETVAL_OK;
       unhashed_con->remote = remote;
    }
-   CHECK(71, "OPENCON: a hashed and an unhashed connection to one endpoint are in a connection list", prepared);
+   CHECK(71, "OPENCON: an indexed and an unindexed connection to one endpoint are in a connection list", prepared);
 
    if (prepared) {
-      const cl_connection_list_elem_t *hashed_elem = ocs_test_list_elem(list, hashed_con);
-      const int ret = cl_connection_list_remove_connection(list, unhashed_con, 1);
-      const cl_connection_list_elem_t *hashed = ocs_test_hashed_elem(list, hashed_con->remote);
-      const bool hashed_in_list = ocs_test_list_elem(list, hashed_con) == hashed_elem && hashed_elem != nullptr;
-      const bool unhashed_in_list = ocs_test_list_elem(list, unhashed_con) != nullptr;
-      printf("   the remove returned %s, hashed connection in list: %s, unhashed connection in list: %s\n",
-             cl_get_error_text(ret), hashed_in_list ? "yes" : "no", unhashed_in_list ? "yes" : "no");
+      const bool removed = list.remove(lock, unhashed_con);
+      const bool hashed_in_list = list.contains(lock, hashed_con);
+      const bool unhashed_in_list = list.contains(lock, unhashed_con);
+      printf("   the remove returned %s, indexed connection in list: %s, unindexed connection in list: %s\n",
+             removed ? "true" : "false", hashed_in_list ? "yes" : "no", unhashed_in_list ? "yes" : "no");
 
-      CHECK(72, "OPENCON: the remove returns CL_RETVAL_OK", ret == CL_RETVAL_OK);
-      CHECK(73, "OPENCON: the unhashed connection is no longer in the list", !unhashed_in_list);
-      CHECK(74, "OPENCON: the hashed connection keeps its list element", hashed_in_list);
-      CHECK(75, "OPENCON: the hash table still finds the hashed connection",
-            hashed != nullptr && hashed == hashed_elem);
-
-      if (hashed_in_list) {
-         cl_connection_list_remove_connection(list, hashed_con, 1);
-      }
-      if (unhashed_in_list) {
-         cl_connection_list_remove_connection(list, unhashed_con, 1);
-      }
+      CHECK(72, "OPENCON: the remove succeeds", removed);
+      CHECK(73, "OPENCON: the unindexed connection is no longer in the list", !unhashed_in_list);
+      CHECK(74, "OPENCON: the indexed connection stays in the list", hashed_in_list);
+      CHECK(75, "OPENCON: the index still finds the indexed connection",
+            list.find(lock, hashed_con->remote) == hashed_con);
    }
 
-   if (list != nullptr) {
-      cl_connection_list_cleanup(&list);
-   }
    ocs_test_free_bare_connection(&hashed_con);
    ocs_test_free_bare_connection(&unhashed_con);
 }
 
 /**
- * @brief Destroying a closed connection that is not in the hash table keeps the other connection's hash entry
- *        (CS-3347)
+ * @brief Destroying a closed connection that is not indexed keeps the other connection's index entry (CS-3347)
  * @return nothing; CHECK records the results
  */
 static void
 test_destroy_unhashed() {
-   printf("\n--- OPENCON: destroy a closed connection whose endpoint the hash table holds for another one ---\n");
+   printf("\n--- OPENCON: destroy a closed connection whose endpoint the index holds for another one ---\n");
 
    int error = CL_RETVAL_OK;
    cl_com_handle_t *handle = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, true, 0, CL_TCP_DEFAULT,
@@ -921,12 +578,13 @@ test_destroy_unhashed() {
       alive->connection_sub_state = CL_COM_WORK;
       gettimeofday(&alive->last_transfer_time, nullptr);
       alive->handler = handle;
-      prepared = alive->remote != nullptr &&
-                 cl_connection_list_append_connection(handle->connection_list, alive, 1) == CL_RETVAL_OK;
+      const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
+      prepared = alive->remote != nullptr && handle->connection_list->append(lock, alive) == CL_RETVAL_OK;
    }
    if (prepared) {
-      // an accepted connection that was refused before it got into the hash table, its shutdown done
-      prepared = cl_connection_list_append_connection(handle->connection_list, closed, 1) == CL_RETVAL_OK;
+      // an accepted connection that was refused before it got into the index, its shutdown done
+      const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
+      prepared = handle->connection_list->append(lock, closed) == CL_RETVAL_OK;
       if (prepared) {
          closed->remote = cl_com_create_endpoint("localhost", "client", 1, &in_addr);
          closed->connection_state = CL_CLOSING;
@@ -935,26 +593,34 @@ test_destroy_unhashed() {
          closed = nullptr; // the list owns it now
       }
    }
-   CHECK(82, "OPENCON: a working hashed and a closed unhashed connection to one endpoint are in the list", prepared);
+   CHECK(82, "OPENCON: a working indexed and a closed unindexed connection to one endpoint are in the list",
+         prepared);
 
    if (prepared) {
       cl_connection_list_destroy_connections_to_close(handle);
 
-      const unsigned long in_list = cl_raw_list_get_elem_count(handle->connection_list);
-      const cl_connection_list_elem_t *alive_elem = ocs_test_list_elem(handle->connection_list, alive);
-      const cl_connection_list_elem_t *hashed = ocs_test_hashed_elem(handle->connection_list, alive->remote);
-      printf("   %lu connections in the list, hash entry of the endpoint: %s\n", in_list,
-             hashed == nullptr ? "none" : (hashed == alive_elem ? "the working connection" : "another element"));
+      bool alive_in_list = false;
+      std::size_t in_list = 0;
+      const cl_com_connection_t *found = nullptr;
+      {
+         const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
+         in_list = handle->connection_list->size(lock);
+         alive_in_list = handle->connection_list->contains(lock, alive);
+         found = handle->connection_list->find(lock, alive->remote);
+      }
+      printf("   %zu connections in the list, index entry of the endpoint: %s\n", in_list,
+             found == nullptr ? "none" : (found == alive ? "the working connection" : "another connection"));
 
       CHECK(83, "OPENCON: the closed connection was destroyed, the working one is left", in_list == 1 &&
-            alive_elem != nullptr);
-      CHECK(84, "OPENCON: the hash table still finds the working connection",
-            hashed != nullptr && hashed == alive_elem);
-      CHECK(85, "OPENCON: the lookup of the endpoint finds the working connection",
-            cl_connection_list_get_elem_endpoint(handle->connection_list, alive->remote) == alive_elem);
+            alive_in_list);
+      CHECK(84, "OPENCON: the lookup of the endpoint finds the working connection", found == alive);
 
-      if (alive_elem != nullptr && cl_connection_list_remove_connection(handle->connection_list, alive, 1) ==
-                                   CL_RETVAL_OK) {
+      bool removed = false;
+      if (alive_in_list) {
+         const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
+         removed = handle->connection_list->remove(lock, alive);
+      }
+      if (removed) {
          cl_com_close_connection(&alive);
       }
       alive = nullptr; // else the handle shutdown closes it
@@ -994,66 +660,46 @@ int main(int argc, char *argv[]) {
        "cl_commlib_open_connection() closes a new connection it cannot add to the connection list, returns "
        "the error and does not log or count the connection as created",
        {"start a server and a client handle on the local host",
-        "open a connection from the client to the server; while it is opened, take the connection list "
-        "from the client handle, so that adding the connection fails"},
-       "the open returns CL_RETVAL_PARAMS and logs the error, the connection is neither logged nor counted as "
-       "created, and its socket is closed",
+        "open a connection from the client to the server; after the first search of the connection list, arm "
+        "the fault point comm_connection_list_append, so that adding the connection fails"},
+       "the open returns CL_RETVAL_MALLOC and logs the error, the connection is neither logged nor counted as "
+       "created, and its socket is closed; debug builds only",
        {}, {11, 12, 13, 14, 15, 16, 17, 18, 19, 20}, test_open_append_fails},
-      {"OPENCON-03", "locking the connection list fails while an accepted connection is added (CS-3347)",
-       "cl_connection_list_append_connection() frees its list element when locking the list fails, and "
+      {"OPENCON-03", "an accepted connection cannot be added to the connection list (CS-3347)",
        "cl_com_trigger() closes an accepted connection it cannot add to the connection list",
        {"start a server handle and connect a plain socket to it",
-        "trigger the server; when it logs \"adding new client\", replace the mutex of its connection list by "
-        "an error-checking mutex the test thread holds, so that locking the list fails"},
+        "trigger the server; when it logs \"adding new client\", arm the fault point comm_connection_list_append, "
+        "so that adding the connection fails"},
        "the error is logged, the connection list is empty and the socket of the accepted connection is closed; "
-       "under valgrind or LeakSanitizer no list element is lost",
-       {}, {21, 22, 23, 24, 25, 26, 27, 28, 29}, test_accept_lock_fails},
-      {"OPENCON-04", "unlocking the connection list fails after a connection was added (CS-3347)",
-       "cl_connection_list_append_connection() returns CL_RETVAL_OK and logs the error when unlocking the list "
-       "fails after the connection is in the list and the hash table, so that no caller frees a connection "
-       "the list references",
-       {"create a connection list whose hash table key copy function replaces the list's mutex by an "
-        "error-checking mutex nobody holds",
-        "add a connection with a remote endpoint with do_lock=1"},
-       "the add returns CL_RETVAL_OK, logs the unlock error, and the connection is in the list and the hash table",
-       {}, {31, 32, 33, 34, 35, 36}, test_append_unlock_fails},
-      {"OPENCON-05", "unlocking the connection list fails after a connection was removed (CS-3347)",
-       "cl_connection_list_remove_connection() returns CL_RETVAL_OK and logs the error when unlocking the list "
-       "fails after the connection was taken out of the list and the hash table, so that the caller knows the "
-       "list no longer references it",
-       {"create a connection list whose hash table key release function replaces the list's mutex by an "
-        "error-checking mutex nobody holds, and add a connection with a remote endpoint",
-        "remove the connection with do_lock=1"},
-       "the remove returns CL_RETVAL_OK, logs the unlock error, and the connection is neither in the list nor in "
-       "the hash table",
-       {}, {41, 42, 43, 44, 45, 46}, test_remove_unlock_fails},
-      {"OPENCON-06", "different endpoints get different hash keys (CS-3347)",
+       "debug builds only",
+       {}, {21, 23, 24, 25, 26, 27, 28, 29}, test_accept_append_fails},
+      {"OPENCON-06", "different endpoints get different keys (CS-3347)",
        "cl_create_endpoint_string() separates address, name and id, so that endpoints whose parts concatenate to "
-       "the same text do not share a key of the connection list's hash table",
+       "the same text do not share a key of the connection list's index",
        {"create endpoints execd1/2 and execd/12 on one host, and 3x/4 on address 12 and 23x/4 on address 1",
-        "add the first pair to a connection list with a hash table and look both up"},
+        "add the first pair to a connection list and look both up"},
        "the keys differ, both adds succeed and each lookup finds its own connection",
        {}, {51, 52, 53, 54, 55, 56}, test_hash_key_unique},
-      {"OPENCON-07", "a second connection to an endpoint in the hash table is not added (CS-3347)",
-       "cl_connection_list_append_connection() refuses a connection whose endpoint key the hash table holds for "
+      {"OPENCON-07", "a second connection to an indexed endpoint is not added (CS-3347)",
+       "ocs::comm::ConnectionList::append() refuses a connection whose endpoint key the index holds for "
        "another connection instead of replacing that entry",
-       {"add a connection to a connection list with a hash table", "add a second connection to the same endpoint"},
-       "the second add returns CL_RETVAL_ENDPOINT_NOT_UNIQUE and changes nothing, the hash table finds the first",
+       {"add a connection to a connection list", "add a second connection to the same endpoint"},
+       "the second add returns CL_RETVAL_ENDPOINT_NOT_UNIQUE and changes nothing, the index finds the first",
        {}, {61, 62, 63, 64, 65}, test_hash_store_duplicate},
-      {"OPENCON-08", "removing a connection that is not in the hash table (CS-3347)",
-       "cl_connection_list_remove_connection() removes the given connection, also when the hash table holds its "
-       "endpoint for another connection, and leaves that connection and its hash entry alone",
-       {"add a connection with a hashed endpoint and a second one to the same endpoint that is not hashed",
+      {"OPENCON-08", "removing a connection that is not indexed (CS-3347)",
+       "ocs::comm::ConnectionList::remove() removes the given connection, also when the index holds its "
+       "endpoint for another connection, and leaves that connection and its index entry alone",
+       {"add a connection with an indexed endpoint and a second one to the same endpoint that is not indexed",
         "remove the second connection"},
-       "the remove returns CL_RETVAL_OK, the second connection is gone, the first is in list and hash table",
+       "the remove succeeds, the second connection is gone, the first is in list and index",
        {}, {71, 72, 73, 74, 75}, test_remove_unhashed},
-      {"OPENCON-09", "destroying a closed connection that is not in the hash table (CS-3347)",
-       "cl_connection_list_destroy_connections_to_close() deletes the hash entry of a destroyed connection only "
+      {"OPENCON-09", "destroying a closed connection that is not indexed (CS-3347)",
+       "cl_connection_list_destroy_connections_to_close() deletes the index entry of a destroyed connection only "
        "if the entry is that connection's",
-       {"put a working hashed connection and a closed unhashed connection to the same endpoint into the "
+       {"put a working indexed connection and a closed unindexed connection to the same endpoint into the "
         "connection list of a handle", "destroy the connections to close"},
-       "the closed connection is gone, the hash table and the lookup still find the working connection",
-       {}, {81, 82, 83, 84, 85, 86}, test_destroy_unhashed},
+       "the closed connection is gone, the lookup still finds the working connection",
+       {}, {81, 82, 83, 84, 86}, test_destroy_unhashed},
    });
 
    cl_com_cleanup_commlib();

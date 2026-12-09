@@ -233,7 +233,7 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
    }
 
    if (handle->connection_list != nullptr) {
-      nr_of_connections = cl_raw_list_get_elem_count(handle->connection_list);
+      nr_of_connections = handle->connection_list->size();
    }
 
    if (message == nullptr) {
@@ -2292,6 +2292,29 @@ static char *cl_com_hostname_from_address(const struct in_addr *addr, const char
    return name;
 }
 
+/**
+ * @brief Whether a debug host list names a host
+ *
+ * The lists of SGE_COMMLIB_DEBUG_RESOLVE and SGE_COMMLIB_DEBUG_NO_RESOLVE hold host names separated by blanks or
+ * commas. A host must match one of them as a whole: a substring match took "node1" for a name in "node10".
+ *
+ * @param host_list the list, see cl_com_get_resolvable_hosts()
+ * @param host the host name
+ * @return true if one of the names in the list is @p host
+ */
+static bool ocs_debug_host_list_contains(const std::string &host_list, const char *const host) {
+   if (host_list.empty() || host == nullptr || host[0] == '\0') {
+      return false;
+   }
+   const std::string_view wanted(host);
+   for (const std::string_view name : ocs::uti::Tokens(std::string_view(host_list), " \t,")) {
+      if (name == wanted) {
+         return true;
+      }
+   }
+   return false;
+}
+
 /** @brief Resolve a host name, through the cache
  *
  * Resolution is on the path of every connection, so both successes and
@@ -2326,33 +2349,29 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
    }
 
    /* If the host name is set in SGE_COMMLIB_DEBUG_NO_RESOLVE, fail. */
-   if ((help = cl_com_get_unresolvable_hosts()) != nullptr) {
-      if (strstr(help, unresolved_host) != nullptr) {
-         CL_LOG_STR(CL_LOG_WARNING, "host is in not resolvable host list:", unresolved_host);
-         return CL_RETVAL_GETHOSTNAME_ERROR;
-      }
+   if (ocs_debug_host_list_contains(cl_com_get_unresolvable_hosts(), unresolved_host)) {
+      CL_LOG_STR(CL_LOG_WARNING, "host is in not resolvable host list:", unresolved_host);
+      return CL_RETVAL_GETHOSTNAME_ERROR;
    }
 
    /* If the host name is set in SGE_COMMLIB_DEBUG_RESOLVE, use the hostname as
     * the unique hostname and return success. */
-   if ((help = cl_com_get_resolvable_hosts()) != nullptr) {
-      if (strstr(help, unresolved_host) != nullptr) {
-         CL_LOG_STR(CL_LOG_WARNING, "host is in only resolvable host list:", unresolved_host);
+   if (ocs_debug_host_list_contains(cl_com_get_resolvable_hosts(), unresolved_host)) {
+      CL_LOG_STR(CL_LOG_WARNING, "host is in only resolvable host list:", unresolved_host);
 
-         *unique_hostname = strdup(unresolved_host);
-         if (*unique_hostname == nullptr) {
-            return CL_RETVAL_MALLOC;
-         }
-
-         /* Problem:
-          *
-          * copy_addr and he_copy will NOT contain any information
-          * ======================================================
-          *
-          * Reason: Can't assume any IP addr or alias names
-          */
-         return CL_RETVAL_OK;
+      *unique_hostname = strdup(unresolved_host);
+      if (*unique_hostname == nullptr) {
+         return CL_RETVAL_MALLOC;
       }
+
+      /* Problem:
+       *
+       * copy_addr and he_copy will NOT contain any information
+       * ======================================================
+       *
+       * Reason: Can't assume any IP addr or alias names
+       */
+      return CL_RETVAL_OK;
    }
 
    /* A client whose name carries its address does not need to be looked up, which is
@@ -3346,7 +3365,7 @@ int cl_com_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_com_ha
       switch (handle->framework) {
          case CL_CT_TCP:
          case CL_CT_SSL_TLS: {
-            return cl_com_tcp_open_connection_request_handler(poll_handle, handle, handle->connection_list,
+            return cl_com_tcp_open_connection_request_handler(poll_handle, handle, *handle->connection_list,
                                                               service_connection,
                                                               sec_param, usec_rest, select_mode);
          }
@@ -3423,12 +3442,13 @@ int cl_com_malloc_poll_array(cl_com_poll_t *poll_handle, unsigned long nr_of_mal
 /** @brief Carry an accepted connection through its connect handshake
  *
  * Follows #cl_com_connection_complete_accept: reads the GMSH and the CM of the client, resolves and checks the
- * client's endpoint, enters a unique endpoint into the hash table of the connection list and sends the CRM.
+ * client's endpoint, enters a unique endpoint into the index of the connection list and sends the CRM.
  * With a timeout of 0 the function returns after one read try, and the caller calls it again. The caller holds
  * the lock of the connection list.
  *
  * @param connection_list the handle's connections
- * @param elem the connection being completed
+ * @param connection_list_lock the caller's guard of @p connection_list, which holds it
+ * @param connection the connection being completed, a member of @p connection_list
  * @param timeout when to give up
  * @param select_mode what the connection was polled for
  * @return #CL_RETVAL_OK when the connection is connected, #CL_RETVAL_UNCOMPLETE_READ while waiting for client data,
@@ -3436,8 +3456,9 @@ int cl_com_malloc_poll_array(cl_com_poll_t *poll_handle, unsigned long nr_of_mal
  *         message for the debug clients cannot be allocated (the caller closes the connection), else a `CL_RETVAL_*`
  *         code
  */
-int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connection_list_elem_t *elem, long timeout,
-                                       cl_select_method_t select_mode) {
+int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_list,
+                                       const ocs::comm::ConnectionList::Lock &connection_list_lock,
+                                       cl_com_connection_t *connection, long timeout, cl_select_method_t select_mode) {
    struct timeval now;
    int retval = CL_RETVAL_OK;
    cl_com_CM_t *cm_message = nullptr;
@@ -3447,8 +3468,6 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
    int do_read_select = 0;
    int do_write_select = 0;
    char tmp_buffer[MAX_STRING_SIZE];
-   cl_com_connection_t *connection = nullptr;
-   cl_connection_list_data_t *ldata = nullptr;
 
    unsigned long data_read = 0;
    unsigned long data_to_read;
@@ -3456,12 +3475,6 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
    int connect_port = -1;
 
 
-   if (elem == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "no connection elem");
-      return CL_RETVAL_PARAMS;
-   } else {
-      connection = elem->connection;
-   }
    if (connection == nullptr) {
       CL_LOG(CL_LOG_ERROR, "no connection");
       return CL_RETVAL_PARAMS;
@@ -3470,25 +3483,11 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
       CL_LOG(CL_LOG_ERROR, "connection state is not connecting");
       return CL_RETVAL_ALLREADY_CONNECTED;
    }
-   if (connection_list == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "no connection list");
-      return CL_RETVAL_PARAMS;
-   }
-   if (connection_list->list_data == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "no connection data struct");
-      return CL_RETVAL_PARAMS;
-   } else {
-      ldata = (cl_connection_list_data_t *)connection_list->list_data;
-   }
-   if (ldata->r_ht == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "no hash table availabe");
-      return CL_RETVAL_NO_FRAMEWORK_INIT;
-   }
 
    // A previous SSL_write might have reported SSL_ERROR_WANT_WRITE or SSL_ERROR_WANT_READ.
    // In this case we have to repeate the SSL_write call, even if the socket is ready to read.
 #if defined(OCS_WITH_OPENSSL)
-   if (cl_com_tcp_write_repeat_required(elem->connection)) {
+   if (cl_com_tcp_write_repeat_required(connection)) {
       // need to repeat an earlier write operation
       select_mode = CL_W_SELECT;
    }
@@ -3900,8 +3899,7 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
                if (connection->remote->hash_id == nullptr) {
                   return CL_RETVAL_MALLOC;
                }
-               /* This is not working for disabled hash */
-               while (cl_connection_list_get_elem_endpoint(connection_list, connection->remote) != nullptr) {
+               while (connection_list.find(connection_list_lock, connection->remote) != nullptr) {
 
                   /* break in case of to many connections */
                   if (counter > CL_DEFINE_MAX_MESSAGE_ID) {
@@ -3998,16 +3996,13 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
          if (connection->crm_state == CL_CRM_CS_CONNECTED) {
             cl_com_handle_t *handler = connection->handler;
             if (handler != nullptr) {
-               cl_connection_list_elem_t *tmp_elem = nullptr;
                /************************************
                * check duplicate endpoint entries  *
                ************************************/
                /* connection list is locked by calling function , so we do not need to lock the connection list */
-               /* This is not working for disabled hash */
-
-               if ((tmp_elem = cl_connection_list_get_elem_endpoint(connection_list, connection->remote)) != nullptr) {
+               if (cl_com_connection_t *tmp_con = connection_list.find(connection_list_lock, connection->remote);
+                   tmp_con != nullptr) {
                   /* endpoint is not unique, check already connected endpoint */
-                  cl_com_connection_t *tmp_con = tmp_elem->connection;
                   tmp_con->check_endpoint_flag = true;
                   /*
                    * delete the hash_id of the connection, otherwise the
@@ -4041,18 +4036,15 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
                   }
                   CL_LOG(CL_LOG_ERROR, connection_status_text);
                } else {
-                  CL_LOG(CL_LOG_INFO, "new client is unique, add it to hash");
+                  CL_LOG(CL_LOG_INFO, "new client is unique, add it to the index");
 
                   /*
-                   * insert into hash
-                   *
-                   * Incoming (accepted) connections are added to the hash when the
-                   * client endpoint name is resovled. Here the client is unique and
-                   * we can create a hash key for the endpoint. The lookup above ran under
-                   * the same list lock, so the store cannot meet another connection's entry;
+                   * Incoming (accepted) connections are indexed when the client endpoint name is
+                   * resolved. Here the client is unique and its endpoint has a key. The lookup above
+                   * ran under the same list lock, so the index cannot meet another connection's entry;
                    * if it did, it logs, leaves that entry and refuses this client (CS-3347).
                    */
-                  if (!ocs_connection_list_hash_store(connection_list, elem)) {
+                  if (!connection_list.index(connection_list_lock, connection)) {
                      connection->crm_state = CL_CRM_CS_ENDPOINT_NOT_UNIQUE;
                      connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_UNIQUE;
                      connection_status_text = MSG_CL_TCP_FW_CONNECTION_STATUS_TEXT_ENDPOINT_NOT_UNIQUE_ERROR;

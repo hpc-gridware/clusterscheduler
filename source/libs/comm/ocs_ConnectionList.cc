@@ -31,6 +31,7 @@
 #include "comm/lists/cl_log_list.h"
 #include "comm/cl_communication.h"
 #include "comm/ocs_ConnectionList.h"
+#include "uti/ocs_FaultPoint.h"
 
 namespace ocs::comm {
 
@@ -71,6 +72,7 @@ namespace ocs::comm {
       unindex(found->second);
       const Connections::iterator next = connections_.erase(found->second.position);
       entries_.erase(found);
+      count_.store(connections_.size(), std::memory_order_relaxed);
       return next;
    }
 
@@ -91,13 +93,19 @@ namespace ocs::comm {
          return CL_RETVAL_PARAMS;
       }
       const char *key = endpoint_key(connection);
-      if (key != nullptr && index_.contains(std::string_view(key))) {
+      if (key != nullptr && index_.contains(LookupKey(key))) {
          CL_LOG_STR(CL_LOG_ERROR, "connection list index holds the endpoint for another connection:", key);
          return CL_RETVAL_ENDPOINT_NOT_UNIQUE;
       }
 
       // every step that can throw comes before the next one is done, and the ones done are undone on the way out
       try {
+#if defined(ENABLE_DEBUG_CHECKS)
+         // the test hook of the callers' failure paths, see the Doxygen of append()
+         if (ocs::uti::fault_point_is_armed("comm_connection_list_append")) {
+            throw std::bad_alloc();
+         }
+#endif
          connections_.push_back(connection);
       } catch (const std::bad_alloc &) {
          return CL_RETVAL_MALLOC;
@@ -118,6 +126,7 @@ namespace ocs::comm {
          connections_.pop_back();
          return CL_RETVAL_MALLOC;
       }
+      count_.store(connections_.size(), std::memory_order_relaxed);
       return CL_RETVAL_OK;
    }
 
@@ -158,7 +167,7 @@ namespace ocs::comm {
       if (entry.key == key) {
          return true;
       }
-      if (index_.contains(std::string_view(key))) {
+      if (index_.contains(LookupKey(key))) {
          CL_LOG_STR(CL_LOG_ERROR, "connection list index holds the endpoint for another connection:", key);
          return false;
       }
@@ -182,7 +191,7 @@ namespace ocs::comm {
       }
       // the same test as endpoint_key(): an empty key is no key
       if (endpoint->hash_id != nullptr && endpoint->hash_id[0] != '\0') {
-         const auto found = index_.find(std::string_view(endpoint->hash_id));
+         const auto found = index_.find(LookupKey(endpoint->hash_id));
          return found == index_.end() ? nullptr : found->second;
       }
       // cl_com_compare_endpoints() takes non-const pointers, but only reads the endpoints
@@ -234,9 +243,8 @@ namespace ocs::comm {
    }
 
    std::size_t
-   ConnectionList::size() const {
-      std::lock_guard<std::mutex> guard(mutex_);
-      return connections_.size();
+   ConnectionList::size() const noexcept {
+      return count_.load(std::memory_order_relaxed);
    }
 
    std::size_t

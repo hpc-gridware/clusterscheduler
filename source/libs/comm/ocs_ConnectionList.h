@@ -38,6 +38,7 @@
 #include <type_traits>
 #include <unordered_map>
 #include <vector>
+#include <version>
 
 #include "comm/cl_data_types.h"
 
@@ -77,7 +78,8 @@ namespace ocs::comm {
     *
     * <b>Locking.</b> The commlib holds the list lock over whole regions and nests it with other locks, so the
     * lock is handed out with lock() and the functions that need it take the guard as a token; a token of
-    * another mutex, or one that does not hold its mutex, aborts the process. size() and mark() need no token.
+    * another mutex, or one that does not hold its mutex, aborts the process. size() and mark() need no token;
+    * size() then reads a snapshot without the lock.
     * The mutex is not recursive, as the raw list mutex was not, and locking it cannot fail, so the error paths
     * of a failed list lock disappear with the conversion. In @ref commlib_lock_order the list is entry 4:
     * after `handle->connection_list_mutex`, before `handle->messages_ready_mutex`, the received message queue
@@ -110,8 +112,78 @@ namespace ocs::comm {
     */
    class ConnectionList {
    public:
-      /** @brief A guard of the list mutex, the token the locked member functions require */
-      using Lock = std::unique_lock<std::mutex>;
+      /**
+       * @brief A guard of the list mutex, the token the locked member functions require
+       *
+       * Unlike std::unique_lock, lock() on a held guard and unlock() on a released one do nothing, as with the
+       * cl::RawListLock the commlib used for the connection list before: its functions release and take the list
+       * again on many paths, some of them early returns, and a second unlock must not end the process.
+       */
+      class Lock {
+         std::unique_lock<std::mutex> guard_;   ///< the guard of the list mutex
+
+         friend class ConnectionList;
+
+         /**
+          * @brief Take a mutex
+          * @param mutex the mutex of the list
+          */
+         explicit Lock(std::mutex &mutex) : guard_(mutex) {
+         }
+
+         /**
+          * @brief Guard a mutex without taking it yet
+          * @param mutex the mutex of the list
+          * @param defer std::defer_lock
+          */
+         Lock(std::mutex &mutex, const std::defer_lock_t defer) : guard_(mutex, defer) {
+         }
+
+      public:
+         /** @brief Take the guard of another token over, which then holds nothing */
+         Lock(Lock &&) noexcept = default;
+         /**
+          * @brief Not assignable: a token stays bound to its list
+          * @return nothing, deleted
+          */
+         Lock &operator=(Lock &&) = delete;
+
+         /**
+          * @brief Take the list, if the guard does not hold it already
+          * @return nothing
+          */
+         void lock() {
+            if (!guard_.owns_lock()) {
+               guard_.lock();
+            }
+         }
+
+         /**
+          * @brief Release the list, if the guard holds it
+          * @return nothing
+          */
+         void unlock() {
+            if (guard_.owns_lock()) {
+               guard_.unlock();
+            }
+         }
+
+         /**
+          * @brief Whether the guard holds the list now
+          * @return true if it does
+          */
+         [[nodiscard]] bool owns_lock() const noexcept {
+            return guard_.owns_lock();
+         }
+
+         /**
+          * @brief The mutex the guard belongs to
+          * @return the mutex
+          */
+         [[nodiscard]] const std::mutex *mutex() const noexcept {
+            return guard_.mutex();
+         }
+      };
       /** @brief The connections, in their order */
       using Connections = std::list<cl_com_connection_t *>;
       /** @brief A value of the serial counter, see mark() */
@@ -138,6 +210,14 @@ namespace ocs::comm {
          }
       };
 
+#if defined(__cpp_lib_generic_unordered_lookup)
+      /** @brief A key to look up: a view where the library looks up without a std::string (C++20) */
+      using LookupKey = std::string_view;
+#else
+      /** @brief A key to look up: a library without heterogeneous unordered lookup gets a std::string made */
+      using LookupKey = std::string;
+#endif
+
       /** @brief What the list knows about one of its connections */
       struct Entry {
          Connections::iterator position;   ///< where the connection stands in connections_
@@ -151,6 +231,7 @@ namespace ocs::comm {
       std::unordered_map<std::string, cl_com_connection_t *, KeyHash, std::equal_to<>> index_;   ///< key to connection
       PollState poll_state_;                                            ///< the poll bookkeeping
       std::atomic<Mark> last_serial_{0};                                ///< the serial drawn last
+      std::atomic<std::size_t> count_{0};                               ///< connections_.size(), readable unlocked
 
       /**
        * @brief Abort if a token does not hold the mutex of this list
@@ -221,6 +302,9 @@ namespace ocs::comm {
        *
        * Either adds the connection completely or changes nothing. On success the list references the connection
        * until it is taken out again; the caller must not free it before.
+       *
+       * Debug builds have a test hook for the callers' failure paths: while the fault point
+       * `comm_connection_list_append` is armed, the add fails with #CL_RETVAL_MALLOC.
        *
        * @param lock the token of lock()
        * @param connection the connection, not nullptr and not in the list yet
@@ -345,10 +429,14 @@ namespace ocs::comm {
       [[nodiscard]] PollState &poll_state(const Lock &lock);
 
       /**
-       * @brief Number of connections, under a lock of its own
-       * @return the number of connections in the list
+       * @brief Number of connections, read without the lock
+       *
+       * A snapshot for statistics and logging: it may be stale by the time it is used. It needs no token, so a
+       * caller may read it whether or not it holds the list (the debug message path runs both ways).
+       *
+       * @return the number of connections in the list at some moment during the call
        */
-      [[nodiscard]] std::size_t size() const;
+      [[nodiscard]] std::size_t size() const noexcept;
 
       /**
        * @brief Number of connections, for a caller that holds the lock

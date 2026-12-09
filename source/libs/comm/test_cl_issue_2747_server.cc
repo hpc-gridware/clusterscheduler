@@ -49,7 +49,7 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/lists/cl_log_list.h"
-#include "comm/lists/cl_raw_list_lock.h"
+#include "comm/ocs_ConnectionList.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_profiling.h"
 
@@ -174,24 +174,16 @@ extern int main(int argc, char **argv) {
 
       if (message_counter > 10) {
          int test_client_connected = 0;
-         cl_connection_list_elem_t *elem = nullptr;
          {
             ocs::uti::ScopedMutex mutex_guard("connection_list_mutex", &handle->connection_list_mutex);
-            cl::RawListLock lock(handle->connection_list);
-            if (!lock.ok()) {
-               printf("could not lock connection list: %s\n", cl_get_error_text(lock.error()));
-               exit(1);
-            }
-            elem = cl_connection_list_get_first_elem(handle->connection_list);
-            while (elem) {
-               if (elem->connection->remote != nullptr &&
-                   elem->connection->remote->comp_name != nullptr) {
-                  if (strcmp(elem->connection->remote->comp_name, "client") == 0) {
+            const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
+            for (const cl_com_connection_t *connection : handle->connection_list->connections(lock)) {
+               if (connection->remote != nullptr && connection->remote->comp_name != nullptr) {
+                  if (strcmp(connection->remote->comp_name, "client") == 0) {
                      test_client_connected = 1;
                      break;
                   }
                }
-               elem = cl_connection_list_get_next_elem(elem);
             }
          }
          if (test_client_connected == 0) {

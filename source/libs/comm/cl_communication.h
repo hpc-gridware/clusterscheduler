@@ -51,6 +51,7 @@
 #include "comm/cl_data_types.h"
 #include "comm/cl_xml_parsing.h"
 #include "comm/cl_connection_list.h"
+#include "comm/ocs_ConnectionList.h"
 
 namespace ocs::comm {
    class EndpointList;   ///< The known endpoints, see `ocs_EndpointList.h`
@@ -284,6 +285,7 @@ int cl_com_free_poll_array(cl_com_poll_t *poll_handle);
 
 int cl_com_malloc_poll_array(cl_com_poll_t *poll_handle, unsigned long nr_of_malloced_connections);
 
-int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connection_list_elem_t *elem, long timeout,
-                                       cl_select_method_t select_mode);
+int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_list,
+                                       const ocs::comm::ConnectionList::Lock &connection_list_lock,
+                                       cl_com_connection_t *connection, long timeout, cl_select_method_t select_mode);
 /** @} */

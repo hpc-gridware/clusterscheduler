@@ -617,6 +617,40 @@ test_list_outlives_cleanup() {
    CHECK(64, "every resolution during the cleanups succeeded", cleanup_race_failures.load() == 0);
 }
 
+/** @brief The names main() gives SGE_COMMLIB_DEBUG_RESOLVE, read by HCACHE-08 */
+static constexpr const char *DEBUG_RESOLVE_HOSTS = "hcache-debug-a,hcache-debug-b";
+/** @brief The names main() gives SGE_COMMLIB_DEBUG_NO_RESOLVE, read by HCACHE-08 */
+static constexpr const char *DEBUG_NO_RESOLVE_HOSTS = "hcache-debug-none localhost-not";
+
+/** @brief HCACHE-08: the debug host lists match whole names and outlive the commlib cleanup
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_debug_host_lists() {
+   char *name = nullptr;
+   const int resolve_ret = cl_com_cached_gethostbyname("hcache-debug-b", &name, nullptr, nullptr, nullptr);
+   const bool resolved_as_is = resolve_ret == CL_RETVAL_OK && name != nullptr && strcmp(name, "hcache-debug-b") == 0;
+   sge_free(&name);
+   CHECK(71, "a name of SGE_COMMLIB_DEBUG_RESOLVE resolves to itself", resolved_as_is);
+
+   const int refused_ret = cl_com_cached_gethostbyname("hcache-debug-none", &name, nullptr, nullptr, nullptr);
+   sge_free(&name);
+   CHECK(72, "a name of SGE_COMMLIB_DEBUG_NO_RESOLVE fails to resolve", refused_ret == CL_RETVAL_GETHOSTNAME_ERROR);
+
+   // "localhost" is part of "localhost-not": a substring match refused it
+   const int partial_ret = cl_com_cached_gethostbyname("localhost", &name, nullptr, nullptr, nullptr);
+   sge_free(&name);
+   CHECK(73, "a name that is only part of a name of SGE_COMMLIB_DEBUG_NO_RESOLVE resolves",
+         partial_ret == CL_RETVAL_OK);
+
+   cl_com_cleanup_commlib();
+   const bool kept = cl_com_get_resolvable_hosts() == DEBUG_RESOLVE_HOSTS &&
+                     cl_com_get_unresolvable_hosts() == DEBUG_NO_RESOLVE_HOSTS;
+   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_INFO, log_flush);
+   CHECK(74, "the debug host lists outlive the commlib cleanup", kept);
+}
+
 /**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
@@ -627,9 +661,10 @@ int main(int argc, char *argv[]) {
    unsetenv("SGE_COMMLIB_HOST_LIST_LIFE_TIME");
    unsetenv("SGE_COMMLIB_HOST_LIST_UPDATE_TIME");
    unsetenv("SGE_COMMLIB_HOST_LIST_RERESOLVE_TIME");
-   // their values are read without the cleanup excluding the reader; HCACHE-07 cleans up while threads resolve
-   unsetenv("SGE_COMMLIB_DEBUG_RESOLVE");
-   unsetenv("SGE_COMMLIB_DEBUG_NO_RESOLVE");
+   // read once by the first setup below and kept until the process exits; HCACHE-07 resolves while the commlib
+   // is cleaned up, HCACHE-08 checks the names
+   setenv("SGE_COMMLIB_DEBUG_RESOLVE", DEBUG_RESOLVE_HOSTS, 1);
+   setenv("SGE_COMMLIB_DEBUG_NO_RESOLVE", DEBUG_NO_RESOLVE_HOSTS, 1);
    unsetenv("SGE_ADDRESS_FROM_HOSTNAME");
    cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_INFO, log_flush);
 
@@ -684,6 +719,14 @@ int main(int argc, char *argv[]) {
        "the getter returns no cache after the cleanup, the cache taken before still finds the entry; every "
        "resolution succeeds and nothing crashes (a freed cache would be used without the sharing)",
        {}, {61, 62, 63, 64}, test_list_outlives_cleanup},
+      {"HCACHE-08", "the debug host lists match whole names and outlive the cleanup",
+       "SGE_COMMLIB_DEBUG_RESOLVE and SGE_COMMLIB_DEBUG_NO_RESOLVE are read by the first cl_com_setup_commlib() "
+       "and kept until the process exits; cl_com_cached_gethostbyname() compares whole names with them",
+       {"resolve a name of each list", "resolve localhost while SGE_COMMLIB_DEBUG_NO_RESOLVE holds localhost-not",
+        "clean the commlib up and read both lists"},
+       "the listed names resolve to themselves or fail; localhost resolves; the lists are unchanged after the "
+       "cleanup",
+       {}, {71, 72, 73, 74}, test_debug_host_lists},
    });
 
    cl_com_cleanup_commlib();
