@@ -930,6 +930,15 @@ Version GCS-9.1.2 (id=11) successfully installed
 OK
 ```
 
+## Add JDBC URL Parameters
+
+`updatedb.sh` keeps the database connection settings of `dbwriter.conf` and does not ask for
+additional JDBC URL parameters. To add parameters with the update, e.g. for an encrypted
+connection, append them to `DBWRITER_URL` in `$SGE_ROOT/$SGE_CELL/common/dbwriter.conf` before
+restarting DBWriter, as described for an existing installation in the section
+**Encrypt the Database Connection**. After the restart, check the DBWriter log file
+`$SGE_ROOT/$SGE_CELL/spool/dbwriter/dbwriter.log` for the database connection.
+
 ## Restart DBWriter
 
 You need to be user `root` to start DBWriter.
