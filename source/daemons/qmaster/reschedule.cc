@@ -36,6 +36,7 @@
  * @brief Rescheduling the jobs of a host that stopped answering
  */
 #include <cstring>
+#include <string>
 
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_bitfield.h"
@@ -226,7 +227,8 @@ void reschedule_unknown_event(te_event_t anEvent, monitoring_t *monitor) {
  * The signature stays raw: @p ep is of one of two types, and the caller outside this module passes raw
  * elements.
  *
- * @param ep host or queue (EH or QU)
+ * @param ep host or queue (EH or QU); a queue instance which is orphaned can be deleted while its jobs are
+ *           rescheduled, the function does not read @p ep after the first job
  * @param force force the rescheduling of certain jobs (boolean)
  * @param answer answer list (AN)
  * @param is_manual indicator for manual (e.g. 'qmod -rj') or automatic (e.g. execd goes down) rescheduling.
@@ -259,12 +261,34 @@ reschedule_jobs(ocs::tom::ElementData *ep, uint32_t force, ocs::tom::ListPtr<ocs
        * buries the job synchronously (CS-1239 consolidation), which removes
        * the current jep from this very list. A plain range-for would
        * dereference next through the freed element.
+       *
+       * An orphaned queue instance is deleted with the exit of its last task (job_exit.cc), so a queue
+       * instance may be gone after a job was rescheduled. Only its name is kept, and the instance is looked
+       * up again before each job. When it is gone, no task runs in it any more (CS-3441).
        */
+      std::string queue_name;
+      const bool is_queue = object_has_type(ep, ocs::tom::QU::descriptor.e);
+      if (is_queue) {
+         queue_name = ocs::tom::Element<ocs::tom::QU>::from_typed(ep).get<QU_full_name>();
+      }
+
       auto next_jep = ocs::DataStore::master_list_rw<SGE_TYPE_JOB>().front();
       while (next_jep) {
          const auto jep = next_jep;
          next_jep = jep.next();
-         reschedule_job(jep, nullptr, ep, force, answer, monitor, is_manual, caller_user, caller_host, gdi_session);
+
+         ocs::tom::ElementData *this_ep = ep;
+         if (is_queue) {
+            const auto qep = cqueue_list_locate_qinstance(ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>(),
+                                                          queue_name.c_str());
+            if (!qep) {
+               DPRINTF("queue instance %s is gone, no more jobs to reschedule in it\n", queue_name.c_str());
+               break;
+            }
+            this_ep = qep.raw();
+         }
+         reschedule_job(jep, nullptr, this_ep, force, answer, monitor, is_manual, caller_user, caller_host,
+                        gdi_session);
       }
       ret = 0;
    }
@@ -294,6 +318,9 @@ reschedule_jobs(ocs::tom::ElementData *ep, uint32_t force, ocs::tom::ListPtr<ocs
  * It is possible to force the rescheduling of jobs/tasks not fulfilling
  * condition (2), (4) and (5) if the force parameter is 1.
  *
+ * A task whose host was deleted from the exec host list while it ran is rescheduled at once, without an
+ * entry in the reschedule unknown list of its host (CS-3441).
+ *
  * The signature stays raw: @p ep is of one of two types, and the caller outside this module passes raw
  * elements.
  *
@@ -318,7 +345,6 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
    // the callers pass a job and array task of the master job list, checked here once
    const ocs::tom::Element<ocs::tom::JB> jep(raw_jep);
    const ocs::tom::Element<ocs::tom::JAT> jatep(raw_jatep);
-   ocs::tom::Element<ocs::tom::QU> qep;
    ocs::tom::Element<ocs::tom::EH> hep;
    ocs::tom::Element<ocs::tom::JAT> next_jatep;
    char mail_ids[256];
@@ -329,6 +355,29 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
    int ret = 0;
 
    job_number = jep.get<JB_job_number>();
+
+   /*
+    * if ep is of type EH than we will reschedule all tasks
+    * running on that host. if it is of type QU than we will
+    * only reschedule the tasks for that queue. if it is nullptr than we will
+    * reschedule all tasks of that job
+    *
+    * Of a queue instance only the names are kept: an orphaned queue instance is deleted with the exit of its
+    * last task (job_exit.cc), which sge_job_exit() below can be (CS-3441). The host of the queue instance
+    * may be deleted already, then hep stays an empty handle.
+    */
+   std::string queue_name;
+   std::string queue_host_name;
+   const bool by_queue = ep && object_has_type(ep, ocs::tom::QU::descriptor.e);
+   if (ep && object_has_type(ep, ocs::tom::EH::descriptor.e)) {
+      hep = ocs::tom::Element<ocs::tom::EH>::from_typed(ep);   // object_has_type() checked it
+   } else if (by_queue) {
+      const auto qep = ocs::tom::Element<ocs::tom::QU>::from_typed(ep);   // object_has_type() checked it
+      queue_name = qep.get<QU_full_name>();
+      queue_host_name = qep.get<QU_qhostname>().c_str();
+      hep = ocs::tom::Element<ocs::tom::EH>(
+         host_list_locate(ocs::DataStore::master_list_rw<SGE_TYPE_EXECHOST>(), queue_host_name.c_str()));
+   }
 
    /*
     * if jatep is nullptr then reschedule all tasks of this job
@@ -371,24 +420,11 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
          sge_strlcpy(mail_type, MSG_RU_TYPEJOB, sizeof(mail_type));
       }
 
-      /*
-       * if ep is of type EH than we will reschedule all tasks
-       * running on that host. if it is of type QU than we will
-       * only reschedule the tasks for that queue. if it is nullptr than we will
-       * reschedule all tasks of that job
-       */
-      if (ep && object_has_type(ep, ocs::tom::EH::descriptor.e)) {
-         hep = ocs::tom::Element<ocs::tom::EH>::from_typed(ep);   // object_has_type() checked it
-         qep = nullptr;
+      if (by_queue) {
+         hostname = queue_host_name.c_str();
+      } else if (hep) {
          hostname = hep.get<EH_name>();
-      } else if (ep && object_has_type(ep, ocs::tom::QU::descriptor.e)) {
-         qep = ocs::tom::Element<ocs::tom::QU>::from_typed(ep);   // object_has_type() checked it
-         hostname = qep.get<QU_qhostname>();
-         hep = ocs::tom::Element<ocs::tom::EH>(
-            host_list_locate(ocs::DataStore::master_list_rw<SGE_TYPE_EXECHOST>(), hostname));
       } else {
-         qep = nullptr;
-         hep = nullptr;
          hostname = nullptr;
       }
 
@@ -399,8 +435,8 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
        *    - PE job where none of the tasks is running in queue/host (RESCHEDULE_SLAVE is true)
        */
       {
-         const char *the_queuename = (qep ? qep.get<QU_full_name>() : nullptr);
-         const char *the_hostname = (hep ? static_cast<const char *>(hep.get<EH_name>()) : nullptr);
+         const char *the_queuename = by_queue ? queue_name.c_str() : nullptr;
+         const char *the_hostname = hep ? static_cast<const char *>(hep.get<EH_name>()) : nullptr;
 
          /*
           * If RESCHEDULE_SLAVE is set then
@@ -413,8 +449,8 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
             bool one_matched = false;
 
             for (const auto granted_q : granted_qs) {
-               if ((qep && strcmp(granted_q.get<JG_qname>(), the_queuename) == 0) ||
-                   (hep && sge_hostcmp(granted_q.get<JG_qhostname>(), the_hostname) == 0)) {
+               if ((the_queuename && strcmp(granted_q.get<JG_qname>(), the_queuename) == 0) ||
+                   (the_hostname && sge_hostcmp(granted_q.get<JG_qhostname>(), the_hostname) == 0)) {
                   one_matched = true;
                   break;
                }
@@ -423,8 +459,8 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
                continue;
             }
          } else {
-            if ((qep && strcmp(first_granted_queue.get<JG_qname>(), the_queuename)) ||
-                (hep && sge_hostcmp(first_granted_queue.get<JG_qhostname>(), the_hostname))) {
+            if ((the_queuename && strcmp(first_granted_queue.get<JG_qname>(), the_queuename)) ||
+                (the_hostname && sge_hostcmp(first_granted_queue.get<JG_qhostname>(), the_hostname))) {
                continue;
             }
          }
@@ -500,15 +536,8 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
        * we have to check the queue default (exception: forced flag)
        */
       if (!force && jep.get<JB_restart>() == 0) {
-         ocs::tom::ConstElement<ocs::tom::QU> queue;
-
-         if (qep && !strcmp(first_granted_queue.get<JG_qname>(), qep.get<QU_full_name>())) {
-            queue = qep;
-         } else {
-            queue = cqueue_list_locate_qinstance(
-                    ocs::DataStore::master_list<SGE_TYPE_CQUEUE>(),
-                    first_granted_queue.get<JG_qname>());
-         }
+         const ocs::tom::ConstElement<ocs::tom::QU> queue = cqueue_list_locate_qinstance(
+            ocs::DataStore::master_list<SGE_TYPE_CQUEUE>(), first_granted_queue.get<JG_qname>());
          if (!queue || !queue.get<QU_rerun>()) {
             if (mconf_get_enable_reschedule_kill()) {
                INFO(MSG_RU_REAPING_NOT_RESTARTABLE_SS, mail_type, mail_ids);
@@ -527,6 +556,10 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
       /*
        * Is this task already contained in the list?
        * Append it if necessary
+       *
+       * The list is part of the exec host object. The host of the job is not in the exec host list any more
+       * if it was deleted while the job ran on it (qconf -de), then the task is rescheduled without an
+       * entry: host stays an empty handle, nothing is found and nothing is added (CS-3441).
        */
       if (hep && !sge_hostcmp(first_granted_queue.get<JG_qhostname>(), hep.get<EH_name>())) {
          host = hep;
@@ -565,7 +598,8 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
 
             ocs::tom::ConstList<ocs::tom::MR> mail_users = jep.get<JB_mail_list>();
             snprintf(mail_subject, sizeof(mail_subject), MSG_RU_MAILSUB_SS, mail_type, mail_ids);
-            snprintf(mail_body, sizeof(mail_body), MSG_RU_MAILBODY_SSSS, mail_type, mail_ids, hostname, mail_action, mail_type);
+            snprintf(mail_body, sizeof(mail_body), MSG_RU_MAILBODY_SSSS, mail_type, mail_ids, hostname, mail_action,
+                     mail_type);
             mail_to_users(QMASTER, mail_users, mail_subject, mail_body, MSG_RU_MAILTYPE);
          }
 
@@ -673,21 +707,24 @@ add_to_reschedule_unknown_list(const ocs::tom::Element<ocs::tom::EH> host, const
 }
 
 /**
- * @brief Find an entry in a sublist
+ * @brief Find an entry in the reschedule unknown list of a host
  *
- * This function tries to find an entry in the reschedule_unknown_list
- * of a host.
+ * A host which is not in the exec host list any more, e.g. after qconf -de of a host with running jobs,
+ * has no reschedule unknown list (CS-3441).
  *
- * @param host host (EH)
+ * @param host host (EH), may be an empty handle
  * @param job_number job id
  * @param task_number task id
  *
- * @return the entry, or an empty handle
+ * @return the entry, or an empty handle if there is none or no host
  */
 static ocs::tom::Element<ocs::tom::RU>
 get_from_reschedule_unknown_list(const ocs::tom::Element<ocs::tom::EH> host, const uint32_t job_number,
                                  const uint32_t task_number) {
    DENTER(TOP_LAYER);
+   if (!host) {
+      DRETURN(nullptr);
+   }
    for (const auto ruep : host.get<EH_reschedule_unknown_list>()) {
       if (job_number == ruep.get<RU_job_number>()
           && task_number == ruep.get<RU_task_number>()) {
@@ -707,7 +744,7 @@ get_from_reschedule_unknown_list(const ocs::tom::Element<ocs::tom::EH> host, con
  *   A message with only the reports which the execd flushed after job events does not, removing
  *   the entry then would lose the kill of the old run of a rescheduled job (CS-3076).
  *
- * @param host host (EH)
+ * @param host host (EH), an empty handle is ignored
  * @param all_jobs_reported true if the message contained a complete job report
  * @param gdi_session the session the change belongs to
  */
@@ -715,6 +752,10 @@ void
 delete_from_reschedule_unknown_list(const ocs::tom::Element<ocs::tom::EH> host, const bool all_jobs_reported,
                                     const uint64_t gdi_session) {
    DENTER(TOP_LAYER);
+
+   if (!host) {
+      DRETURN_VOID;
+   }
 
    bool changed = false;
    ocs::tom::List<ocs::tom::RU> rulp = host.get<EH_reschedule_unknown_list>();
@@ -934,12 +975,13 @@ update_reschedule_unknown_list(const ocs::tom::Element<ocs::tom::EH> host, const
  * => kill the old instance of job A
  * => make sure that no old stuff remains
  *
- * @param host host (EH)
+ * @param host host (EH), an empty handle has no entries
  * @param job_report job report (JR)
  * @param job_number job id
  * @param task_number array task id
  *
- * @return what should we do? 0 => process the job report >0 => skip the job report 2 -> try to kill the job 3 -> send an ack to execd (job will be removed from filesystem)
+ * @return what to do with the job report: 0 process it, 1 skip it, 2 skip it and try to kill the job,
+ *         3 skip it and send an ack to the execd (the job is removed from the file system)
  */
 uint32_t
 skip_restarted_job(const ocs::tom::Element<ocs::tom::EH> host, const ocs::tom::ConstElement<ocs::tom::JR> job_report,
@@ -947,6 +989,9 @@ skip_restarted_job(const ocs::tom::Element<ocs::tom::EH> host, const ocs::tom::C
    DENTER(TOP_LAYER);
 
    uint32_t ret = 0;
+   if (!host) {
+      DRETURN(ret);
+   }
    for (const auto ruep : host.get<EH_reschedule_unknown_list>()) {
       if (ruep.get<RU_job_number>() == job_number
           && ruep.get<RU_task_number>() == task_number) {
