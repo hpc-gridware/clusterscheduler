@@ -56,6 +56,7 @@
 #include <netdb.h>
 #include <sys/poll.h>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_io.h"
 #include "uti/sge_string.h"
@@ -4635,8 +4636,10 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
             char *gdi_timeout = nullptr;
             cl_com_get_parameter_list_value("gdi_timeout", &gdi_timeout);
             if (gdi_timeout != nullptr) {
-               int timeout = atoi(gdi_timeout);
-               cl_com_set_synchron_receive_timeout(connection->handler, timeout);
+               // strict (CS-3438), the code is disabled: a value that is no number keeps the timeout
+               if (int timeout = 0; ocs::uti::parse_number(gdi_timeout, timeout)) {
+                  cl_com_set_synchron_receive_timeout(connection->handler, timeout);
+               }
                sge_free(&gdi_timeout);
             }
          }

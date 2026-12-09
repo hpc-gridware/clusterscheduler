@@ -51,6 +51,7 @@
 #include <utility>
 #include <vector>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_Pattern.h"
 #include "uti/sge.h"
 #include "uti/sge_bitfield.h"
@@ -2566,7 +2567,11 @@ load_np_value_adjustment(const char *name, const ocs::tom::ConstElement<ocs::tom
       if (ep_nproc) {
          const char *cp = ep_nproc.get<HL_value>();
          if (cp) {
-            nproc = atoi(cp);
+            // strict (CS-3438): a value that is no number counts as 1; parsed as double, a load sensor may
+            // report "4.0"
+            if (double value = 0.0; ocs::uti::parse_number(cp, value) && value >= 1.0 && value <= INT_MAX) {
+               nproc = static_cast<int>(value);
+            }
 
             if (nproc > 1) {
                *load_correction /= nproc;

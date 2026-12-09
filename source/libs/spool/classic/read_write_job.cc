@@ -44,6 +44,7 @@
 #include <tuple>
 #include <utility>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
@@ -206,8 +207,9 @@ ja_task_list_create_from_file(const uint32_t job_id, const uint32_t ja_task_id, 
                char spool_dir_pe_tasks[SGE_PATH_MAX];
                ocs::tom::ElementPtr<ocs::tom::JAT> ja_task;
 
-               const uint32_t ja_task_id = atol(ja_task_string);
-               if (ja_task_id == 0) {
+               // strict (CS-3438): a task directory is named by a whole task id, "12x" is an error as "x" was
+               uint32_t ja_task_id = 0;
+               if (!ocs::uti::parse_number(ja_task_string, ja_task_id) || ja_task_id == 0) {
                   DTRACE;
                   DRETURN(nullptr);
                }

@@ -974,12 +974,13 @@ component_get_auth_info() {
 #if defined (ENABLE_DEBUG_CHECKS)
       // for testing purposes we want to be able to fake the user information
       const char *fake_uid = sge_getenv("SGE_DEBUG_FAKE_UID");
-      if (fake_uid != nullptr) {
-         uid = atoi(fake_uid);
+      // strict (CS-3438): a value that is no number is ignored; signed, so that -1 fakes the largest id as before
+      if (long fake = 0; fake_uid != nullptr && ocs::uti::parse_number(fake_uid, fake)) {
+         uid = static_cast<uid_t>(fake);
       }
       const char *fake_gid = sge_getenv("SGE_DEBUG_FAKE_GID");
-      if (fake_gid != nullptr) {
-         gid = atoi(fake_gid);
+      if (long fake = 0; fake_gid != nullptr && ocs::uti::parse_number(fake_gid, fake)) {
+         gid = static_cast<gid_t>(fake);
       }
       const char *fake_username = sge_getenv("SGE_DEBUG_FAKE_USERNAME");
       if (fake_username != nullptr) {

@@ -53,6 +53,7 @@
 #endif
 
 #include "uti/msg_utilib.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
@@ -116,6 +117,29 @@ static struct servent *sge_getservbyname_r(struct servent *se_result, const char
 #define SGE_PORT_CACHE_TIMEOUT 60*10   /* 10 Min. */
 
 /**
+ * @brief The port number of an environment variable, parsed strictly (CS-3438)
+ *
+ * atoi() took "6444x" as 6444. A value that is not one number from 1 to 65535 gives -1, so that the port is
+ * looked up in the services database, as 0 did before; a value that is not empty is reported as a warning.
+ *
+ * @param name the name of the variable, for the message
+ * @param value the value of the variable
+ * @return the port, -1 if @p value is no port number
+ */
+static int
+parse_env_port(const char *const name, const char *const value) {
+   DENTER(GDI_LAYER);
+   int port = -1;
+   if (!ocs::uti::parse_number(value, port) || port <= 0 || port > 65535) {
+      if (*value != '\0') {
+         WARNING(MSG_UTI_ENV_NOT_A_PORT_SS, name, value);
+      }
+      port = -1;
+   }
+   DRETURN(port);
+}
+
+/**
  * @brief TCP port qmaster listens on
  *
  * Taken from the environment variable `SGE_QMASTER_PORT` when set, otherwise from the entry "sge_qmaster" of the
@@ -160,7 +184,7 @@ int sge_get_qmaster_port(bool *from_services) {
    /* get port from environment variable SGE_QMASTER_PORT */
    port = getenv("SGE_QMASTER_PORT");
    if (port != nullptr) {
-      int_port = atoi(port);
+      int_port = parse_env_port("SGE_QMASTER_PORT", port);
       is_port_from_services_file = false;
    }
 
@@ -242,7 +266,7 @@ int sge_get_execd_port() {
 
    port = getenv("SGE_EXECD_PORT");
    if (port != nullptr) {
-      int_port = atoi(port);
+      int_port = parse_env_port("SGE_EXECD_PORT", port);
    }
 
    /* get port from services file */

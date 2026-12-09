@@ -27,6 +27,7 @@
 #include <cinttypes>
 #include <memory>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_cond.h"
 #include "uti/sge_log.h"
@@ -93,14 +94,19 @@ static bool get_cl_ping_value() {
 /**
  * @brief The number of GDI retries configured with the commlib parameter `gdi_retries`
  *
- * @return the number of retries, 0 when the parameter is not set
+ * @return the number of retries, 0 when the parameter is not set or no number
  */
 static int get_gdi_retries_value() {
+   DENTER(GDI_LAYER);
    int retries = 0;
    if (const ocs::uti::c_ptr<char> gdi_retries = ocs_get_cl_parameter("gdi_retries"); gdi_retries != nullptr) {
-      retries = atoi(gdi_retries.get());
+      // strict (CS-3438): a value that is no number means no retries, as atoi() gave for "x"; "3x" was 3
+      if (!ocs::uti::parse_number(gdi_retries.get(), retries)) {
+         DPRINTF("gdi_retries \"%s\" is no number, no retries\n", gdi_retries.get());
+         retries = 0;
+      }
    }
-   return retries;
+   DRETURN(retries);
 }
 
 static bool
@@ -446,8 +452,12 @@ bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_
          if (handle != nullptr) {
             if (const ocs::uti::c_ptr<char> gdi_timeout_str = ocs_get_cl_parameter("gdi_timeout");
                 gdi_timeout_str != nullptr) {
-               const int gdi_timeout = atoi(gdi_timeout_str.get());
-               cl_com_set_synchron_receive_timeout(handle, gdi_timeout);
+               // strict (CS-3438): a value that is no number keeps the timeout, atoi() set it to 0
+               if (int gdi_timeout = 0; ocs::uti::parse_number(gdi_timeout_str.get(), gdi_timeout)) {
+                  cl_com_set_synchron_receive_timeout(handle, gdi_timeout);
+               } else {
+                  DPRINTF("gdi_timeout \"%s\" is no number, the timeout is kept\n", gdi_timeout_str.get());
+               }
             }
          }
 

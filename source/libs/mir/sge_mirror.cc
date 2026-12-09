@@ -50,6 +50,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_rmon_macros.h"
@@ -223,6 +224,13 @@ typedef struct {
 static pthread_key_t   mir_state_key;
 static pthread_once_t  mir_once_control = PTHREAD_ONCE_INIT;
 
+/**
+ * @brief Initialize the mirror state of a thread
+ *
+ * Also reads the test hook `SGE_PRODUCE_MIRROR_CALLBACK_ERROR`, strictly since CS-3438.
+ *
+ * @param state the state to initialize
+ */
 static void mir_state_init(mir_state_t *state) {
    int i;
    /*
@@ -258,7 +266,10 @@ static void mir_state_init(mir_state_t *state) {
    state->produce_callback_failures = 0;
    const char *produce_callback_failures = getenv("SGE_PRODUCE_MIRROR_CALLBACK_ERROR");
    if (produce_callback_failures != nullptr) {
-      state->produce_callback_failures = atoi(produce_callback_failures);
+      // strict (CS-3438): "3x" is no positive number any more and fails the threshold, as "x" did
+      if (!ocs::uti::parse_number(produce_callback_failures, state->produce_callback_failures)) {
+         state->produce_callback_failures = 0;
+      }
       if (state->produce_callback_failures == 0) {
          state->produce_callback_failures = MIR_RESYNC_FAILURE_THRESHOLD * 2;
       }

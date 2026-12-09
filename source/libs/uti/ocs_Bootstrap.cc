@@ -54,6 +54,7 @@
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
 #include "uti/msg_utilib.h"
+#include "uti/ocs_parse_number.h"
 
 #include "sge.h"
 
@@ -258,7 +259,8 @@ ocs::Bootstrap::set_security_mode(const char *new_security_mode) {
 /** @brief Set the security parameters from the `security_params` entry
  *
  * The entry is a comma separated list of `certificate_lifetime=<seconds>` and
- * `certificate_start_offset=<seconds>`; a value out of range is clamped, an unknown parameter is ignored.
+ * `certificate_start_offset=<seconds>`; a value out of range is clamped, an unknown parameter and a value that
+ * is no number (strict since CS-3438) are ignored.
  *
  * @param new_security_params the value of the entry, may be nullptr
  */
@@ -272,8 +274,10 @@ ocs::Bootstrap::set_security_params(const char *new_security_params) {
       const char *const param = param_buffer.c_str();
       if (strncasecmp(param, "certificate_lifetime=", strlen("certificate_lifetime=")) == 0) {
          const char *str_value = std::strchr(param, '=');
-         if (str_value != nullptr) {
-            int value = atoi(str_value + 1);
+         // strict (CS-3438): a value that is no number is ignored like an unknown parameter, atoi() made it 0
+         if (int value = 0; str_value != nullptr && !ocs::uti::parse_number(str_value + 1, value)) {
+            DPRINTF("invalid security parameter %s\n", param);
+         } else if (str_value != nullptr) {
             if (value < MIN_CERTIFICATE_LIFETIME) {
                value = MIN_CERTIFICATE_LIFETIME;
             }
@@ -284,8 +288,10 @@ ocs::Bootstrap::set_security_params(const char *new_security_params) {
          }
       } else if (strncasecmp(param, "certificate_start_offset=", strlen("certificate_start_offset=")) == 0) {
          const char *str_value = std::strchr(param, '=');
-         if (str_value != nullptr) {
-            int value = atoi(str_value + 1);
+         // strict (CS-3438): a value that is no number is ignored like an unknown parameter, atoi() made it 0
+         if (int value = 0; str_value != nullptr && !ocs::uti::parse_number(str_value + 1, value)) {
+            DPRINTF("invalid security parameter %s\n", param);
+         } else if (str_value != nullptr) {
             if (value < MIN_CERTIFICATE_START_OFFSET) {
                value = MIN_CERTIFICATE_START_OFFSET;
             }

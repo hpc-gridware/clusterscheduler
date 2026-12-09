@@ -44,6 +44,7 @@
 #include <unistd.h>
 #include <pthread.h>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_arch.h"
 #include "uti/sge_htable.h"
@@ -296,7 +297,10 @@ int sge_init_languagefunc(char *package, char *localeDir) {
    if (sge_enable_msg_id_string != nullptr) {
       int env_value = 0;
       DPRINTF_("SGE_ENABLE_MSG_ID is set to \"%s\"\n", sge_enable_msg_id_string);
-      env_value = atoi(sge_enable_msg_id_string);
+      // strict (CS-3438): a value that is no number switches the ids off, as atoi() did for "x"; "2x" was 2
+      if (!ocs::uti::parse_number(sge_enable_msg_id_string, env_value)) {
+         env_value = 0;
+      }
       if (env_value == 0) {
          sge_enable_msg_id = 0;
       } else {

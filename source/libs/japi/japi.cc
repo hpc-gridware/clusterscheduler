@@ -1428,7 +1428,11 @@ int japi_run_job(dstring *job_id, ocs::tom::ElementPtr<ocs::tom::JB> &sge_job_te
    /* this is just a dirty hook for testing purposes
       need this to enforce certain error conditions */
    if ((s=getenv("SGE_DELAY_AFTER_SUBMIT"))) {
-      int seconds = atoi(s);
+      // strict (CS-3438): a value that is no number does not delay, as atoi() gave for "x"
+      int seconds = 0;
+      if (!ocs::uti::parse_number(s, seconds)) {
+         seconds = 0;
+      }
       DPRINTF("sleeping %d seconds\n", seconds);
       sleep(seconds);
       DPRINTF("slept %d seconds\n", seconds);
@@ -3767,8 +3771,8 @@ static bool ocs_japi_ec_setup(sge_evc_class_t *&evc, ocs::tom::ListPtr<ocs::tom:
 
    /* JAPI parameters passed through environment */
    if (const char *s = getenv("SGE_JAPI_EDTIME"); s != nullptr) {
-      const int parameter = atoi(s);
-      if (parameter > 0) {
+      // strict (CS-3438): a value that is not one positive number keeps the default, "30s" was 30
+      if (int parameter = 0; ocs::uti::parse_number(s, parameter) && parameter > 0) {
          *ed_time = parameter;
       }
    }

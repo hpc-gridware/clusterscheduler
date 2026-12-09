@@ -285,5 +285,6 @@
 #define MSG_OPENSSL_EMPTY_CERT_PATH                _MESSAGE(59311, _("certificate path is empty in configuration of client context"))
 #define MSG_OPENSSL_CANNOT_CREATE_CERT_SSS         _MESSAGE(59327, _("cannot create the certificate for host " SFQ ", " SFN " failed: " SFN4))
 #define MSG_OPENSSL_CERT_WITHOUT_HOSTNAME_SS       _MESSAGE(59328, _("certificate " PFQMAX " does not carry the host name " SFQ ", creating a new one"))
+#define MSG_UTI_ENV_NOT_A_PORT_SS                  _MESSAGE(59329, _("environment variable " SFN " is no port number: " SFQ))
 
 // clang-format on

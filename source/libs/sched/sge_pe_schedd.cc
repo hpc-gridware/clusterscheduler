@@ -40,6 +40,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 
@@ -85,10 +86,11 @@ pe_allocation_rule_slots(const char *allocation_rule, int slots, bool strict_fix
 
    // Allocation rule is a number
    if (isdigit(allocation_rule[0])) {
-      const int alloc_rule_value = atoi(allocation_rule);
+      // strict (CS-3438): the whole rule must be the number, atoi() took "4x" as 4
+      int alloc_rule_value = 0;
 
       // check if the allocation rule is valid
-      if (alloc_rule_value == 0) {
+      if (!ocs::uti::parse_number(allocation_rule, alloc_rule_value) || alloc_rule_value <= 0) {
          ERROR(MSG_PE_XFAILEDPARSINGALLOCATIONRULEY_S, allocation_rule);
          DRETURN(0);
       }

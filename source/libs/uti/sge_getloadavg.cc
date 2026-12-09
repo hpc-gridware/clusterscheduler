@@ -722,6 +722,15 @@ static long percentages(int cnt, double *out, long *new_value, long *old_value, 
 #endif
 
 #ifdef TEST
+/**
+ * @brief Test program: print the load averages in a loop
+ *
+ * @param argc argument count
+ * @param argv argument vector; the optional first argument is the pause between two outputs in seconds and
+ *        must be a number (strict since CS-3438)
+ * @param envp environment, not used
+ * @return 1 if the pause is no number; does not return otherwise
+ */
 int main(
 int argc,
 char *argv[],
@@ -729,8 +738,10 @@ char *envp[]
 ) {
    int naptime = -1;
 
-   if (argc > 1)
-      naptime = atoi(argv[1]);
+   if (argc > 1 && !ocs::uti::parse_number(argv[1], naptime)) {
+      fprintf(stderr, "naptime \"%s\" is no number\n", argv[1]);
+      return 1;
+   }
 
    while (1) {
       double avg[3];

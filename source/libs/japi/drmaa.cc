@@ -3123,6 +3123,27 @@ static const char *drmaa_parse_two_digits(const char *text, int &value) {
 }
 
 /**
+ * @brief Read a field of exactly @p width decimal digits of a DRMAA time string
+ *
+ * Replaces atoi() on a copy of the field (CS-3438), which took "1a" as 1 and "ab" as 0. A sign or whitespace
+ * is no digit.
+ *
+ * @param text where the field starts
+ * @param width the number of digits
+ * @param[out] value receives the number, is left as it is if the field is not @p width digits
+ * @return true if the field is @p width digits
+ */
+static bool drmaa_parse_fixed_digits(const char *text, const size_t width, int &value) {
+   for (size_t i = 0; i < width; i++) {
+      // stops at the terminator, which is no digit
+      if (!isdigit(static_cast<unsigned char>(text[i]))) {
+         return false;
+      }
+   }
+   return ocs::uti::parse_number(std::string_view{text, width}, value);
+}
+
+/**
  * @brief Read `hh:mm` of a DRMAA time string, after optional whitespace
  *
  * @param text where the field starts
@@ -3150,7 +3171,8 @@ static const char *drmaa_parse_hh_mm(const char *text, int &first, int &second) 
  * date element will be incremented.
  *
  * The hour, minute and time zone fields are read with drmaa_parse_hh_mm() since CS-3423, as prefix fields like
- * before; the other fields are still read with atoi().
+ * before; the year, month, day and second fields with drmaa_parse_fixed_digits() since CS-3438: each must be
+ * exactly its digits, a month or day that is not two digits is an error now.
  *
  * @param drmaa_time the DRMAA time string
  * @param diag errors
@@ -3168,7 +3190,7 @@ static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, ds
    int century_set = 0, year_set = 0, month_set = 0, day_set = 0;
    int tz_diff_hours, tz_diff_minutes;
    const char *p1, *p2;
-   char tz_sign[2], tmp[128], sge_time[68]; /* We will always build a string 15 + 1 long (yet printf used below does *not* truncate numbers! */
+   char tz_sign[2], sge_time[68]; /* We will always build a string 15 + 1 long (yet printf used below does *not* truncate numbers! */
    time_t now;
    struct tm gmnow;
    struct tm herenow;
@@ -3197,18 +3219,20 @@ static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, ds
       /* If we found a /, we know we have either a month or year */
       if ((p2 - p1)/sizeof(char) == 4) {
          /* 4 digit year given */
-         strncpy(tmp, p1, 4);
-         tmp[4] = '\0';
-         year = atoi(tmp);
+         if (!drmaa_parse_fixed_digits(p1, 4, year)) {
+            sge_dstring_copy_string(diag, MSG_DRMAA_TIME_PARSE_ERROR);
+            DRETURN(std::nullopt);
+         }
          century_set = 1;
          year_set = 1;
          p1 = p2 + 1;
       }
       else if ((p2 - p1)/sizeof(char) == 2) {
          /* 2 digit year or month given.  We'll sort it out later. */
-         strncpy(tmp, p1, 2);
-         tmp[2] = '\0';
-         year = atoi(tmp);
+         if (!drmaa_parse_fixed_digits(p1, 2, year)) {
+            sge_dstring_copy_string(diag, MSG_DRMAA_TIME_PARSE_ERROR);
+            DRETURN(std::nullopt);
+         }
          year_set = 1;
          p1 = p2 + 1;
       }
@@ -3232,9 +3256,10 @@ static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, ds
     * specified. */
    if (p2 != nullptr) {
       /* 2 digit month given.  Set the month now and worry about the day later. */
-      strncpy(tmp, p1, 2);
-      tmp[2] = '\0';
-      month = atoi(tmp);
+      if (p2 - p1 != 2 || !drmaa_parse_fixed_digits(p1, 2, month)) {
+         sge_dstring_copy_string(diag, MSG_DRMAA_TIME_PARSE_ERROR);
+         DRETURN(std::nullopt);
+      }
       month_set = 1;
       p1 = p2 + 1;
    }
@@ -3261,9 +3286,10 @@ static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, ds
     * the day. */
    if ((p2 != nullptr) && ((p2 - p1)/sizeof(char) == 2)) {
       /* 2 digit day given. */
-      strncpy(tmp, p1, 2);
-      tmp[2] = '\0';
-      day = atoi(tmp);
+      if (!drmaa_parse_fixed_digits(p1, 2, day)) {
+         sge_dstring_copy_string(diag, MSG_DRMAA_TIME_PARSE_ERROR);
+         DRETURN(std::nullopt);
+      }
       day_set = 1;
       p1 = p2 + 1;
    }
@@ -3289,9 +3315,10 @@ static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, ds
    /* If the character after the minutes is a :, we've found the seconds. */
    if (*p2 == ':') {
       /* 2 digit seconds given */
-      strncpy(tmp, p2 + 1, 2);
-      tmp[2] = '\0';
-      second = atoi(tmp);
+      if (!drmaa_parse_fixed_digits(p2 + 1, 2, second)) {
+         sge_dstring_copy_string(diag, MSG_DRMAA_TIME_PARSE_ERROR);
+         DRETURN(std::nullopt);
+      }
       /* Set our pointer to the end of the minutes plus 1 for the colon plus 2
        * for the seconds. */
       p1 = p2 + 3;
