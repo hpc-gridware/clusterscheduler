@@ -32,15 +32,22 @@
  * handle goes on working. Debug builds force the failure through the fault point `comm_peer_sized_alloc`; in other
  * builds those scenarios are skipped.
  *
- * Both handles live in this process without threads (CL_NO_THREAD); the test drives them with
- * cl_commlib_trigger(). The server listens on a free port, so the test runs next to a cluster.
+ * Every scenario runs twice, once per thread mode of the commlib, with a full cl_com_setup_commlib() /
+ * cl_com_cleanup_commlib() cycle between the two rounds; the scenario ids carry the mode (`LOOPBACK-06/no`,
+ * `LOOPBACK-06/rw`). Without threads (CL_NO_THREAD) both handles live in the test thread, which drives them with
+ * cl_commlib_trigger(). With threads (CL_RW_THREAD, the mode of qmaster) every handle has its read, write and
+ * service threads, which take the connection list, message and queue locks concurrently with the test thread; the
+ * test thread then waits for messages and acknowledgements with the blocking calls and the select timeout of the
+ * handles instead of polling. The server listens on a free port, so the test runs next to a cluster.
  */
 
+#include <atomic>
 #include <cstddef>
 #include <cstdio>
 #include <csignal>
 #include <cstring>
 #include <string>
+#include <iterator>
 #include <utility>
 #include <vector>
 
@@ -69,8 +76,22 @@ namespace {
    cl_com_handle_t *server = nullptr;  ///< the receiving handle, listening on a free port
    cl_com_handle_t *client = nullptr;  ///< the sending handle
    cl_com_handle_t *client2 = nullptr; ///< a second sending handle, for a connect that fails; nullptr until needed
-   int peer_alloc_failures = 0;        ///< how often the commlib logged PEER_ALLOC_LOG
-   int malloc_errors = 0;              ///< how often the commlib reported CL_RETVAL_MALLOC to the application
+   /// the thread mode the commlib is set up in, valid while commlib_up is set
+   cl_thread_mode_t thread_mode = CL_NO_THREAD;
+   bool commlib_up = false;            ///< whether the commlib is set up and server and client exist
+   /// how often the commlib logged PEER_ALLOC_LOG; the log may be flushed by a commlib thread
+   std::atomic<int> peer_alloc_failures{0};
+   /// how often the commlib reported CL_RETVAL_MALLOC to the application, possibly from a commlib thread
+   std::atomic<int> malloc_errors{0};
+
+   /**
+    * @brief Whether the commlib runs its own threads in the current round
+    * @return true for CL_RW_THREAD
+    */
+   bool
+   ocs_test_threaded() {
+      return thread_mode == CL_RW_THREAD;
+   }
 
    /**
     * @brief Drop the commlib log, printing errors
@@ -103,16 +124,25 @@ namespace {
    }
 
    /**
-    * @brief Move every handle of the test once
+    * @brief Move every handle of the test once, or, with commlib threads, wait a little for the server
+    *
+    * Without threads every handle is triggered once and does not wait. With threads the handles move by
+    * themselves; the server is triggered synchronously, which waits on its application condition at most for its
+    * select timeout unless a message is ready, so a loop around this function does not spin.
+    *
     * @return nothing
     */
    void
    ocs_test_trigger_all() {
-      cl_commlib_trigger(client, 0);
-      if (client2 != nullptr) {
-         cl_commlib_trigger(client2, 0);
+      if (ocs_test_threaded()) {
+         cl_commlib_trigger(server, 1);
+      } else {
+         cl_commlib_trigger(client, 0);
+         if (client2 != nullptr) {
+            cl_commlib_trigger(client2, 0);
+         }
+         cl_commlib_trigger(server, 0);
       }
-      cl_commlib_trigger(server, 0);
       cl_log_list_flush();
    }
 
@@ -196,11 +226,30 @@ namespace {
    }
 
    /**
-    * @brief Receive the next message at the server, triggering both handles until it is there
+    * @brief Receive the next message at the server
+    *
+    * Without threads both handles are triggered until the message is there. With threads the receive blocks, up
+    * to the synchronous receive timeout of the server (RECEIVE_SECONDS).
+    *
     * @return the message, nullptr if none arrived within RECEIVE_SECONDS; free it with cl_com_free_message()
     */
    cl_com_message_t *
    ocs_test_receive() {
+      if (ocs_test_threaded()) {
+         cl_com_message_t *message = nullptr;
+         cl_com_endpoint_t *sender = nullptr;
+         const int ret = cl_commlib_receive_message(server, nullptr, nullptr, 0, true, 0, &message, &sender);
+         cl_com_free_endpoint(&sender);
+         cl_log_list_flush();
+         if (ret == CL_RETVAL_OK && message != nullptr) {
+            return message;
+         }
+         printf("   synchronous receive returned %s\n", cl_get_error_text(ret));
+         if (message != nullptr) {
+            cl_com_free_message(&message);
+         }
+         return nullptr;
+      }
       struct timeval start{};
       gettimeofday(&start, nullptr);
       while (true) {
@@ -378,7 +427,8 @@ ocs_test_wait_for_failed_connection(cl_com_handle_t *sender, const int failures_
       gettimeofday(&now, nullptr);
       if (now.tv_sec - start.tv_sec > CLOSE_SECONDS) {
          printf("   failures %d -> %d, server connections %lu (want %lu), sender connections %lu\n", failures_before,
-                peer_alloc_failures, ocs_test_connections(server), server_connections, ocs_test_connections(sender));
+                peer_alloc_failures.load(), ocs_test_connections(server), server_connections,
+                ocs_test_connections(sender));
          return false;
       }
    }
@@ -472,16 +522,26 @@ ocs_test_send_acknowledged(const unsigned seed, unsigned long &mid) {
 }
 
 /**
- * @brief Trigger both handles until the server's acknowledgement of a message has reached the client
+ * @brief Wait until the server's acknowledgement of a message has reached the client
  *
- * The server sends the acknowledgement when its application takes the message, so every received message is taken
- * and freed on the way. The wait does not block, as a synchronous send would: both handles live in this thread.
+ * The server sends the acknowledgement when its application takes the message. Without threads both handles are
+ * triggered until the acknowledgement is there, and every received message is taken and freed on the way; the wait
+ * cannot block, as a synchronous send would, because both handles live in this thread. With threads the check
+ * blocks, as the synchronous send of qrsh -inherit does; the caller has taken the message at the server before.
  *
  * @param mid the id of the message
  * @return true if cl_commlib_check_for_ack() reported the acknowledgement within RECEIVE_SECONDS
  */
 static bool
 ocs_test_wait_for_ack(const unsigned long mid) {
+   if (ocs_test_threaded()) {
+      const int ret = cl_commlib_check_for_ack(client, server->local->comp_host, "server", SERVER_ID, mid, true);
+      cl_log_list_flush();
+      if (ret != CL_RETVAL_OK) {
+         printf("   acknowledgement of message %lu: %s\n", mid, cl_get_error_text(ret));
+      }
+      return ret == CL_RETVAL_OK;
+   }
    struct timeval start{};
    gettimeofday(&start, nullptr);
    while (true) {
@@ -511,6 +571,24 @@ ocs_test_wait_for_ack(const unsigned long mid) {
 }
 
 /**
+ * @brief Take messages at the server, as its application does, which makes the server acknowledge them
+ * @param count how many
+ * @return true if all of them arrived
+ */
+static bool
+ocs_test_take(const unsigned count) {
+   bool all = true;
+   for (unsigned i = 0; i < count && all; ++i) {
+      cl_com_message_t *message = ocs_test_receive();
+      all = message != nullptr;
+      if (message != nullptr) {
+         cl_com_free_message(&message);
+      }
+   }
+   return all;
+}
+
+/**
  * @brief A message sent with CL_MIH_MAT_ACK is acknowledged, also with an id of several digits and with several
  *        messages waiting for their acknowledgement at once
  *
@@ -524,14 +602,15 @@ static void
 test_acknowledged() {
    unsigned long mid = 0;
    const int sent = ocs_test_send_acknowledged(50, mid);
-   CHECK(50, "a message sent with CL_MIH_MAT_ACK is acknowledged", sent == CL_RETVAL_OK && ocs_test_wait_for_ack(mid));
+   const bool taken = sent == CL_RETVAL_OK && ocs_test_take(1);
+   CHECK(50, "a message sent with CL_MIH_MAT_ACK is acknowledged", taken && ocs_test_wait_for_ack(mid));
 
    unsigned long mids[3] = {0, 0, 0};
    bool all_sent = true;
    for (unsigned i = 0; i < 3; ++i) {
       all_sent = ocs_test_send_acknowledged(51 + i, mids[i]) == CL_RETVAL_OK && all_sent;
    }
-   bool all_acknowledged = all_sent;
+   bool all_acknowledged = all_sent && ocs_test_take(3);
    for (int i = 2; i >= 0 && all_acknowledged; --i) {
       all_acknowledged = ocs_test_wait_for_ack(mids[i]);
    }
@@ -540,17 +619,47 @@ test_acknowledged() {
 }
 
 /**
- * @brief Set up a server and a client handle without threads and run the scenarios over them
- * @param argc number of arguments
- * @param argv the arguments, see ocs::module_test::run()
- * @return 0 if every check passed and the connection closed cleanly, else 1
+ * @brief Shut the handles of the test down and clean the commlib up, if it is set up
+ *
+ * Without threads a handle only moves when it is triggered, and closing a connection blocks until the peer answers
+ * the close message -- which the peer, living in this same thread, never does. The close timeout ends the wait, so
+ * it is cut from a minute to a second here; with threads it does not matter.
+ *
+ * @return nothing
  */
-int main(int argc, char *argv[]) {
-   // a writer whose peer went away gets EPIPE instead of being killed, as in the daemons
-   signal(SIGPIPE, SIG_IGN);
-   if (cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_WARNING, ocs_test_log_flush) != CL_RETVAL_OK) {
+static void
+ocs_test_commlib_down() {
+   if (!commlib_up) {
+      return;
+   }
+   client->close_connection_timeout = 1;
+   server->close_connection_timeout = 1;
+   cl_commlib_shutdown_handle(client, false);
+   if (client2 != nullptr) {
+      cl_commlib_shutdown_handle(client2, false);
+   }
+   cl_commlib_shutdown_handle(server, false);
+   cl_com_cleanup_commlib();
+   client = nullptr;
+   client2 = nullptr;
+   server = nullptr;
+   commlib_up = false;
+}
+
+/**
+ * @brief Set the commlib up in a thread mode, with a server and a client handle, unless it runs in it already
+ * @param mode CL_NO_THREAD or CL_RW_THREAD
+ * @return true if the commlib runs in @p mode with both handles
+ */
+static bool
+ocs_test_commlib_up(const cl_thread_mode_t mode) {
+   if (commlib_up && thread_mode == mode) {
+      return true;
+   }
+   ocs_test_commlib_down();
+   if (cl_com_setup_commlib(mode, CL_LOG_WARNING, ocs_test_log_flush) != CL_RETVAL_OK) {
       printf("cl_com_setup_commlib() failed\n");
-      return 1;
+      return false;
    }
    cl_com_set_error_func(ocs_test_error);
    int error = CL_RETVAL_OK;
@@ -559,19 +668,40 @@ int main(int argc, char *argv[]) {
    int port = 0;
    if (server == nullptr || cl_com_get_service_port(server, &port) != CL_RETVAL_OK || port <= 0) {
       printf("no server handle: %s\n", cl_get_error_text(error));
+      if (server != nullptr) {
+         cl_commlib_shutdown_handle(server, false);
+         server = nullptr;
+      }
       cl_com_cleanup_commlib();
-      return 1;
+      return false;
    }
    client = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, port, CL_TCP_DEFAULT, "client", 1, 0,
                                  10000);
    if (client == nullptr) {
       printf("no client handle: %s\n", cl_get_error_text(error));
       cl_commlib_shutdown_handle(server, false);
+      server = nullptr;
       cl_com_cleanup_commlib();
-      return 1;
+      return false;
    }
+   // the blocking receive of the threaded round waits as long as the polling one of the other round
+   cl_com_set_synchron_receive_timeout(server, RECEIVE_SECONDS);
+   thread_mode = mode;
+   commlib_up = true;
+   return true;
+}
 
-   const int ret = ocs::module_test::run(argc, argv, {
+/**
+ * @brief The scenarios of one thread mode
+ * @param mode CL_NO_THREAD or CL_RW_THREAD
+ * @return the scenarios; their ids carry the mode, their bodies set the commlib up in it first
+ */
+static std::vector<ocs::module_test::Scenario>
+ocs_test_scenarios(const cl_thread_mode_t mode) {
+   const std::string suffix = mode == CL_RW_THREAD ? "/rw" : "/no";
+   const std::string mode_text = mode == CL_RW_THREAD ? " (commlib threads, CL_RW_THREAD)"
+                                                      : " (no commlib threads, CL_NO_THREAD)";
+   std::vector<ocs::module_test::Scenario> scenarios = {
       {"LOOPBACK-01", "payload sizes",
        "a payload of any size arrives byte for byte with its length and tag, and commlib takes it over",
        {"send payloads of 1, 1000, 1 MiB and 8 MiB + 1 bytes from the client to the server",
@@ -616,18 +746,37 @@ int main(int argc, char *argv[]) {
        "the failure is logged, no message arrives, the server keeps its other connections, and both clients reach "
        "the server afterwards",
        {}, {40, 41, 42, 43}, test_peer_sized_connect},
-   });
-
-   // Without threads a handle only moves when it is triggered, and closing a connection blocks
-   // until the peer answers the close message -- which the peer, living in this same thread,
-   // never does. The close timeout ends the wait, so it is cut from a minute to a second here.
-   client->close_connection_timeout = 1;
-   server->close_connection_timeout = 1;
-   cl_commlib_shutdown_handle(client, false);
-   if (client2 != nullptr) {
-      cl_commlib_shutdown_handle(client2, false);
+   };
+   for (ocs::module_test::Scenario &scenario : scenarios) {
+      scenario.id += suffix;
+      scenario.title += mode_text;
+      scenario.body = [mode, body = std::move(scenario.body)]() {
+         if (!ocs_test_commlib_up(mode)) {
+            ocs::module_test::error("setup", "the commlib with a server and a client handle cannot be set up");
+            return;
+         }
+         body();
+      };
    }
-   cl_commlib_shutdown_handle(server, false);
-   cl_com_cleanup_commlib();
+   return scenarios;
+}
+
+/**
+ * @brief Run the scenarios over a server and a client handle, first without and then with commlib threads
+ * @param argc number of arguments
+ * @param argv the arguments, see ocs::module_test::run()
+ * @return 0 if every check passed, else 1
+ */
+int main(int argc, char *argv[]) {
+   // a writer whose peer went away gets EPIPE instead of being killed, as in the daemons
+   signal(SIGPIPE, SIG_IGN);
+
+   std::vector<ocs::module_test::Scenario> scenarios = ocs_test_scenarios(CL_NO_THREAD);
+   std::vector<ocs::module_test::Scenario> threaded = ocs_test_scenarios(CL_RW_THREAD);
+   scenarios.insert(scenarios.end(), std::make_move_iterator(threaded.begin()),
+                    std::make_move_iterator(threaded.end()));
+   const int ret = ocs::module_test::run(argc, argv, scenarios);
+
+   ocs_test_commlib_down();
    return ret;
 }
