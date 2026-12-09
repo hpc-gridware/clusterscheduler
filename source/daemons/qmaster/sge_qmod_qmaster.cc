@@ -34,6 +34,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <climits>
+#include <string>
 #include <fnmatch.h>
 
 #include "uti/sge_bitfield.h"
@@ -382,10 +383,34 @@ sge_gdi_qmod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monit
    DRETURN_VOID;
 }
 
+/**
+ * @brief Apply a qmod action to a queue instance
+ *
+ * Checks the permissions of the caller, performs the action and triggers the slotwise subordination and the
+ * orphan cleanup that follow from it.
+ *
+ * Rescheduling the jobs of an orphaned queue instance deletes the instance with the exit of its last task, so
+ * @p qep is not read after QI_DO_RESCHEDULE; the orphan cleanup uses the names kept before (CS-3441).
+ *
+ * @param packet the client request
+ * @param task the GDI task being answered
+ * @param qep the queue instance (QU_Type), may be nullptr
+ * @param action the action to apply (QI_DO_*)
+ * @param force force the action
+ * @param answer answer list (AN_Type)
+ * @param monitor monitoring structure
+ *
+ * @return 0 on success, -1 on error
+ */
 static int
 sge_change_queue_state(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lListElem *qep, u_long32 action,
                        u_long32 force, lList **answer, monitoring_t *monitor) {
    DENTER(TOP_LAYER);
+
+   if (qep == nullptr) {
+      ERROR(MSG_NULLELEMENTPASSEDTO_S, __func__);
+      DRETURN(-1);
+   }
 
    int result = 0;
    const lList *master_manager_list = *ocs::DataStore::get_master_list(SGE_TYPE_MANAGER);
@@ -410,10 +435,8 @@ sge_change_queue_state(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lListElem
       }
    }
 
-   if (qep == nullptr) {
-      ERROR(MSG_NULLELEMENTPASSEDTO_S, __func__);
-      DRETURN(-1);
-   }
+   const std::string qname = lGetString(qep, QU_qname);
+   const std::string qhostname = lGetHost(qep, QU_qhostname);
 
    switch (action) {
       case QI_DO_CLEARERROR:
@@ -430,8 +453,9 @@ sge_change_queue_state(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lListElem
          case QI_DO_SETAMBIGUOUS:
          case QI_DO_CLEARAMBIGUOUS:
 #endif
-         result = qinstance_change_state_on_command(qep, answer, action, force ? true : false, packet->user, packet->host,
-                                                    isoperator, isowner, monitor, packet->gdi_session) ? 0 : -1;
+         result = qinstance_change_state_on_command(qep, answer, action, force ? true : false, packet->user,
+                                                    packet->host, isoperator, isowner, monitor,
+                                                    packet->gdi_session) ? 0 : -1;
          break;
       case QI_DO_CLEAN:
          result = qmod_queue_clean(packet, qep, force, answer, isoperator, isowner, monitor);
@@ -465,8 +489,8 @@ sge_change_queue_state(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lListElem
       case QI_DO_RESCHEDULE:
          {
             lList *master_cqueue_list = *ocs::DataStore::get_master_list_rw(SGE_TYPE_CQUEUE);
-            cqueue_list_del_all_orphaned(master_cqueue_list, answer, lGetString(qep, QU_qname),
-                                         lGetHost(qep, QU_qhostname), packet->gdi_session);
+            cqueue_list_del_all_orphaned(master_cqueue_list, answer, qname.c_str(), qhostname.c_str(),
+                                         packet->gdi_session);
          }
          break;
       default:

@@ -32,6 +32,7 @@
  ************************************************************************/
 /*___INFO__MARK_END__*/
 #include <cstring>
+#include <string>
 
 #include "uti/sge_bitfield.h"
 #include "uti/sge_component.h"
@@ -201,33 +202,29 @@ void reschedule_unknown_event(te_event_t anEvent, monitoring_t *monitor) {
    DRETURN_VOID;
 }
 
-/****** qmaster/reschedule/reschedule_jobs() **********************************
-*  NAME
-*     reschedule_jobs() -- reschedule jobs junning in host/queue
-*
-*  SYNOPSIS
-*     int reschedule_jobs(lListElem *ep, u_long32 force, lList **answer, bool is_manual)
-*
-*  FUNCTION
-*     The function is able to reschedule jobs running on a certain host
-*     or in a specific queue. Please note that not all jobs will be
-*     rescheduled. reschedule_job() containes more information which
-*     jobs are applied.
-*
-*  INPUTS
-*     lListElem *ep  - host or queue (EH_Type or QU_Type)
-*     u_long32 force - force the rescheduling of certain jobs (boolean)
-*     lList **answer - answer list (AN_Type)
-*     bool is_manual - indicator for manual (e.g. 'qmod -rj') or automatic
-*                      (e.g. execd goes down) rescheduling.
-*
-*  RESULT
-*     int - 0 on success; 1 if one of the parameters was invalid
-*******************************************************************************/
+/**
+ * @brief Reschedule the jobs running on a host or in a queue instance
+ *
+ * Not all jobs are rescheduled, reschedule_job() describes which ones are.
+ *
+ * An orphaned queue instance is deleted with the exit of its last task (job_exit.cc), so a queue instance may be
+ * gone after a job was rescheduled. Only its name is kept, and the instance is looked up again before each job.
+ * When it is gone, no task runs in it any more (CS-3441).
+ *
+ * @param ep host or queue instance (EH_Type or QU_Type); a queue instance is not read after the first job
+ * @param force force the rescheduling of certain jobs (boolean)
+ * @param answer answer list (AN_Type)
+ * @param monitor monitoring structure
+ * @param is_manual indicator for manual (e.g. 'qmod -rj') or automatic (e.g. execd goes down) rescheduling
+ * @param caller_user user who triggered a manual rescheduling, nullptr for an automatic one
+ * @param caller_host host from which a manual rescheduling was triggered, nullptr for an automatic one
+ * @param gdi_session the GDI session
+ *
+ * @return 0 on success; 1 if one of the parameters was invalid
+ */
 int
 reschedule_jobs(lListElem *ep, u_long32 force, lList **answer, monitoring_t *monitor,
                 bool is_manual, const char *caller_user, const char *caller_host, u_long64 gdi_session) {
-   lListElem *jep;               /* JB_Type */
    int ret = 1;
 
    DENTER(TOP_LAYER);
@@ -237,13 +234,33 @@ reschedule_jobs(lListElem *ep, u_long32 force, lList **answer, monitoring_t *mon
     * running on that host. if it is of type QU_Type than we will
     * only reschedule the jobs for that queue
     */
-   if (object_has_type(ep, EH_Type) || object_has_type(ep, QU_Type)) {
+   const bool is_queue = object_has_type(ep, QU_Type);
+   if (object_has_type(ep, EH_Type) || is_queue) {
+      std::string queue_name;
+      if (is_queue) {
+         queue_name = lGetString(ep, QU_full_name);
+      }
+
       /*
        * Find all jobs currently running on the host/queue
        * append the jobids/taskids into a sublist of the exechost object
        */
-      for_each_rw(jep, *(ocs::DataStore::get_master_list_rw(SGE_TYPE_JOB))) {
-         reschedule_job(jep, nullptr, ep, force, answer, monitor, is_manual, caller_user, caller_host, gdi_session);
+      lListElem *next_jep = lFirstRW(*ocs::DataStore::get_master_list_rw(SGE_TYPE_JOB));
+      while (next_jep != nullptr) {
+         lListElem *jep = next_jep;
+         next_jep = lNextRW(jep);
+
+         lListElem *this_ep = ep;
+         if (is_queue) {
+            this_ep = cqueue_list_locate_qinstance(*ocs::DataStore::get_master_list_rw(SGE_TYPE_CQUEUE),
+                                                   queue_name.c_str());
+            if (this_ep == nullptr) {
+               DPRINTF("queue instance %s is gone, no more jobs to reschedule in it\n", queue_name.c_str());
+               break;
+            }
+         }
+         reschedule_job(jep, nullptr, this_ep, force, answer, monitor, is_manual, caller_user, caller_host,
+                        gdi_session);
       }
       ret = 0;
    }
@@ -251,51 +268,46 @@ reschedule_jobs(lListElem *ep, u_long32 force, lList **answer, monitoring_t *mon
    DRETURN(ret);
 }
 
-/****** qmaster/reschedule/reschedule_job() ***********************************
-*  NAME
-*     reschedule_job() -- reschedule array tasks or jobs
-*
-*  SYNOPSIS
-*     int reschedule_job(lListElem *jep, lListElem *jatep, lListElem *ep,
-*                        u_long32 force, lList **answer, bool is_manual)
-*
-*  FUNCTION
-*     This function is able to reschedule:
-*        (a) a job with all its array tasks running anywhere
-*           (jatep == nullptr && ep == nullptr)
-*        (b) one array task running anywhere
-*           (jatep != nullptr && ep == nullptr)
-*        (c) all tasks of a job running on a certain host/queue
-*           (jatep == nullptr && ep != nullptr)
-*        (d) one array task running on a certain host/queue
-*           (jatep != nullptr && ep != nullptr)
-*     Additionally to the conditions above jobs/tasks will only be
-*     rescheduled if they fulfill following requirements:
-*        (1) not pending
-*        (2) restartable ("rerun" of the queue is "true" or "qsub -r y")
-*        (3) not interactive (qsh, qlogin, qrsh)
-*        (4) ckpt job and "when" of ckpt-obj containes "r" flag
-*        (5) was not deleted previously (qdel)
-*     It is possible to force the rescheduling of jobs/tasks not fulfilling
-*     condition (2), (4) and (5) if the force parameter is 1.
-*
-*  INPUTS
-*     lListElem *jep   - job (JB_Type)
-*     lListElem *jatep - array task (JAT_Type or nullptr)
-*     lListElem *ep    - host or queue (EH_Type or QU_Type or nullptr)
-*     u_long32 force   - force rescheduling (boolean)
-*     lList **answer   - answer list (AN_Type)
-*     bool is_manual   - indicator for manual (e.g. 'qmod -rj') or automatic
-*                        (e.g. execd goes down) rescheduling
-*
-*  RESULT
-*     int - 0 on success
-*******************************************************************************/
+/**
+ * @brief Reschedule array tasks or jobs
+ *
+ * This function is able to reschedule:
+ *   (a) a job with all its array tasks running anywhere (jatep == nullptr && ep == nullptr)
+ *   (b) one array task running anywhere (jatep != nullptr && ep == nullptr)
+ *   (c) all tasks of a job running on a certain host/queue (jatep == nullptr && ep != nullptr)
+ *   (d) one array task running on a certain host/queue (jatep != nullptr && ep != nullptr)
+ *
+ * Additionally to the conditions above jobs/tasks will only be rescheduled if they fulfill the following
+ * requirements:
+ *   (1) not pending
+ *   (2) restartable ("rerun" of the queue is "true" or "qsub -r y")
+ *   (3) not interactive (qsh, qlogin, qrsh)
+ *   (4) ckpt job and "when" of ckpt-obj contains "r" flag
+ *   (5) was not deleted previously (qdel)
+ * It is possible to force the rescheduling of jobs/tasks not fulfilling condition (2), (4) and (5) if the force
+ * parameter is 1.
+ *
+ * Of a queue instance only the names are kept: an orphaned queue instance is deleted with the exit of its last
+ * task (job_exit.cc), which sge_job_exit() below can be. @p ep is therefore not read after the first task was
+ * rescheduled (CS-3441).
+ *
+ * @param jep job (JB_Type)
+ * @param jatep array task (JAT_Type or nullptr)
+ * @param ep host or queue instance (EH_Type or QU_Type or nullptr)
+ * @param force force rescheduling (boolean)
+ * @param answer answer list (AN_Type)
+ * @param monitor monitoring structure
+ * @param is_manual indicator for manual (e.g. 'qmod -rj') or automatic (e.g. execd goes down) rescheduling
+ * @param caller_user user who triggered a manual rescheduling, nullptr for an automatic one
+ * @param caller_host host from which a manual rescheduling was triggered, nullptr for an automatic one
+ * @param gdi_session the GDI session
+ *
+ * @return 0 on success
+ */
 int reschedule_job(lListElem *jep, lListElem *jatep, lListElem *ep,
                    u_long32 force, lList **answer, monitoring_t *monitor, bool is_manual,
                    const char *caller_user, const char *caller_host, u_long64 gdi_session) {
-   lListElem *qep;               /* QU_Type */
-   lListElem *hep;               /* EH_Type */
+   lListElem *hep = nullptr;     /* EH_Type */
    lListElem *this_jatep;        /* JAT_Type */
    lListElem *next_jatep;        /* JAT_Type */
    char mail_ids[256];
@@ -308,6 +320,26 @@ int reschedule_job(lListElem *jep, lListElem *jatep, lListElem *ep,
    DENTER(TOP_LAYER);
 
    job_number = lGetUlong(jep, JB_job_number);
+
+   /*
+    * if ep is of type EH_Type than we will reschedule all tasks
+    * running on that host. if it is of type QU_Type than we will
+    * only reschedule the tasks for that queue. if it is nullptr than we will
+    * reschedule all tasks of that job
+    *
+    * Of a queue instance only the names are kept, sge_job_exit() below may delete an orphaned queue
+    * instance (CS-3441).
+    */
+   std::string queue_name;
+   std::string queue_host_name;
+   const bool by_queue = ep != nullptr && object_has_type(ep, QU_Type);
+   if (ep != nullptr && object_has_type(ep, EH_Type)) {
+      hep = ep;
+   } else if (by_queue) {
+      queue_name = lGetString(ep, QU_full_name);
+      queue_host_name = lGetHost(ep, QU_qhostname);
+      hep = host_list_locate(*ocs::DataStore::get_master_list_rw(SGE_TYPE_EXECHOST), queue_host_name.c_str());
+   }
 
    /*
     * if jatep is nullptr then reschedule all tasks of this job
@@ -351,23 +383,11 @@ int reschedule_job(lListElem *jep, lListElem *jatep, lListElem *ep,
          sge_strlcpy(mail_type, MSG_RU_TYPEJOB, sizeof(mail_type));
       }
 
-      /*
-       * if ep is of type EH_Type than we will reschedule all tasks
-       * running on that host. if it is of type QU_Type than we will
-       * only reschedule the tasks for that queue. if it is nullptr than we will
-       * reschedule all tasks of that job
-       */
-      if (ep && object_has_type(ep, EH_Type)) {
-         hep = ep;
-         qep = nullptr;
-         hostname = lGetHost(ep, EH_name);
-      } else if (ep && object_has_type(ep, QU_Type)) {
-         qep = ep;
-         hostname = lGetHost(qep, QU_qhostname);
-         hep = host_list_locate(*ocs::DataStore::get_master_list_rw(SGE_TYPE_EXECHOST), hostname);
+      if (by_queue) {
+         hostname = queue_host_name.c_str();
+      } else if (hep != nullptr) {
+         hostname = lGetHost(hep, EH_name);
       } else {
-         qep = nullptr;
-         hep = nullptr;
          hostname = nullptr;
       }
 
@@ -378,8 +398,8 @@ int reschedule_job(lListElem *jep, lListElem *jatep, lListElem *ep,
        *    - PE job where none of the tasks is running in queue/host (RESCHEDULE_SLAVE is true)
        */
       {
-         const char *the_queuename = (qep != nullptr ? lGetString(qep, QU_full_name) : nullptr);
-         const char *the_hostname = (hep != nullptr ? lGetHost(hep, EH_name) : nullptr);
+         const char *the_queuename = by_queue ? queue_name.c_str() : nullptr;
+         const char *the_hostname = hep != nullptr ? lGetHost(hep, EH_name) : nullptr;
 
          /*
           * If RESCHEDULE_SLAVE is set then
@@ -393,8 +413,8 @@ int reschedule_job(lListElem *jep, lListElem *jatep, lListElem *ep,
             bool one_matched = false;
 
             for_each_ep(granted_q, granted_qs) {
-               if ((qep != nullptr && strcmp(lGetString(granted_q, JG_qname), the_queuename) == 0) ||
-                   (hep != nullptr && sge_hostcmp(lGetHost(granted_q, JG_qhostname), the_hostname) == 0)) {
+               if ((the_queuename != nullptr && strcmp(lGetString(granted_q, JG_qname), the_queuename) == 0) ||
+                   (the_hostname != nullptr && sge_hostcmp(lGetHost(granted_q, JG_qhostname), the_hostname) == 0)) {
                   one_matched = true;
                   break;
                }
@@ -403,8 +423,8 @@ int reschedule_job(lListElem *jep, lListElem *jatep, lListElem *ep,
                continue;
             }
          } else {
-            if ((qep != nullptr && strcmp(lGetString(first_granted_queue, JG_qname), the_queuename)) ||
-                (hep != nullptr && sge_hostcmp(lGetHost(first_granted_queue, JG_qhostname), the_hostname))) {
+            if ((the_queuename != nullptr && strcmp(lGetString(first_granted_queue, JG_qname), the_queuename)) ||
+                (the_hostname != nullptr && sge_hostcmp(lGetHost(first_granted_queue, JG_qhostname), the_hostname))) {
                continue;
             }
          }
@@ -480,15 +500,8 @@ int reschedule_job(lListElem *jep, lListElem *jatep, lListElem *ep,
        * we have to check the queue default (exception: forced flag)
        */
       if (!force && lGetUlong(jep, JB_restart) == 0) {
-         const lListElem *queue; /* QU_Type */
-
-         if (qep && !strcmp(lGetString(first_granted_queue, JG_qname), lGetString(qep, QU_full_name))) {
-            queue = qep;
-         } else {
-            queue = cqueue_list_locate_qinstance(
-                    *(ocs::DataStore::get_master_list(SGE_TYPE_CQUEUE)),
-                    lGetString(first_granted_queue, JG_qname));
-         }
+         const lListElem *queue = cqueue_list_locate_qinstance(*ocs::DataStore::get_master_list(SGE_TYPE_CQUEUE),
+                                                               lGetString(first_granted_queue, JG_qname));
          if (queue == nullptr || !lGetBool(queue, QU_rerun)) {
             if (mconf_get_enable_reschedule_kill()) {
                INFO(MSG_RU_REAPING_NOT_RESTARTABLE_SS, mail_type, mail_ids);
@@ -497,7 +510,8 @@ int reschedule_job(lListElem *jep, lListElem *jatep, lListElem *ep,
                continue;
 
             } else {
-               INFO(MSG_RU_NORERUNQUEUE_SSS, mail_type, mail_ids, queue ? "none" : lGetString(queue, QU_full_name));
+               INFO(MSG_RU_NORERUNQUEUE_SSS, mail_type, mail_ids,
+                    queue != nullptr ? lGetString(queue, QU_full_name) : "none");
                answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
                continue;
             }
@@ -663,33 +677,25 @@ add_to_reschedule_unknown_list(lListElem *host, u_long32 job_number, u_long32 ta
    DRETURN(ruep);
 }
 
-/****** qmaster/reschedule/get_from_reschedule_unknown_list() *****************
-*  NAME
-*     get_from_reschedule_unknown_list() --  find an entry in a sublist
-*
-*  SYNOPSIS
-*     lListElem* get_from_reschedule_unknown_list(lListElem *host,
-*                                                 u_long32 job_number,
-*                                                 u_long32 task_number)
-*
-*  FUNCTION
-*     This function tries to find an entry in the reschedule_unknown_list
-*     of a host.
-*
-*
-*  INPUTS
-*     lListElem *host      - host (EH_Type)
-*     u_long32 job_number  - job id
-*     u_long32 task_number - task id
-*
-*  RESULT
-*     lListElem* - nullptr or valid pointer
-*******************************************************************************/
+/**
+ * @brief Find an entry in the reschedule unknown list of a host
+ *
+ * A host which is not in the exec host list has no reschedule unknown list (CS-3441).
+ *
+ * @param host host (EH_Type), may be nullptr
+ * @param job_number job id
+ * @param task_number task id
+ *
+ * @return the entry (RU_Type), or nullptr if there is none or no host
+ */
 static lListElem *
 get_from_reschedule_unknown_list(const lListElem *host, u_long32 job_number, u_long32 task_number) {
    lListElem *ruep = nullptr;
 
    DENTER(TOP_LAYER);
+   if (host == nullptr) {
+      DRETURN(nullptr);
+   }
    for_each_rw(ruep, lGetList(host, EH_reschedule_unknown_list)) {
       if (job_number == lGetUlong(ruep, RU_job_number)
           && task_number == lGetUlong(ruep, RU_task_number)) {
