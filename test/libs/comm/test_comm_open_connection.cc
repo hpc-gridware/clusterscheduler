@@ -245,7 +245,11 @@ test_open_while_closing() {
    CHECK(7, "OPENCON: the server handle shuts down", cl_commlib_shutdown_handle(server, false) == CL_RETVAL_OK);
 }
 
+#if defined(ENABLE_DEBUG_CHECKS)
 /** @brief Count the open file descriptors of the process
+ *
+ * Used only by the scenarios that need the fault points of a debug build.
+ *
  * @return the number of open descriptors below 1024
  */
 static int
@@ -258,6 +262,7 @@ ocs_test_count_fds() {
    }
    return count;
 }
+#endif
 
 /**
  * @brief A connection that cannot be added to the connection list is closed and not logged as created (CS-3347)
