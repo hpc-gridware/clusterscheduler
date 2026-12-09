@@ -22,7 +22,7 @@
 /** @file
  * @brief The thread list of the commlib and of its users (CS-3262 step 8i)
  *
- * Replaces the thread list on cl_raw_list. The list owns the settings of its threads; a pointer to them stays
+ * Replaces the thread list on the raw list. The list owns the settings of its threads; a pointer to them stays
  * valid as long as the thread is in the list, which is why the entries are held by std::unique_ptr in a std::list
  * (Q4 of the commlib redesign).
  */

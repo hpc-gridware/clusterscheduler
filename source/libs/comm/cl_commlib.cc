@@ -64,7 +64,6 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/ocs_HandleList.h"
-#include "comm/cl_connection_list.h"
 #include "comm/ocs_ConnectionList.h"
 #include "comm/ocs_AppMessageQueue.h"
 #include "comm/ocs_MessageList.h"
@@ -1032,7 +1031,7 @@ int cl_com_cleanup_commlib() {
 
    /* cleanup global cl_com_handle_list */
    // a handle that could not be shut down may still be used by another thread: keep the list, as the old
-   // cl_raw_list_cleanup() did with a list that was not empty
+   // raw list cleanup did with a list that was not empty
    if (cl_com_handle_list->size() == 0) {
       delete cl_com_handle_list;
       cl_com_handle_list = nullptr;

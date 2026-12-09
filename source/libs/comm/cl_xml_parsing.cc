@@ -36,6 +36,7 @@
  * @brief The commlib's wire protocol: nine XML messages and their parsers
  */
 
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -1931,6 +1932,25 @@ cl_com_endpoint_t *cl_com_dup_endpoint(cl_com_endpoint_t *endpoint) {
       return nullptr;
    }
    return cl_com_create_endpoint(endpoint->comp_host, endpoint->comp_name, endpoint->comp_id, &endpoint->addr);
+}
+
+/** @brief Render an endpoint as `addr:name:id`, the key of the endpoint in the commlib endpoint indexes
+ *
+ * The parts are separated, so that different endpoints get different keys (CS-3347): the address and the id
+ * are numbers without a `:`, so the first and the last `:` delimit the name, whatever it contains. Without a
+ * separator "execd1" with id 2 and "execd" with id 12 on one host got the same key.
+ *
+ * @param endpoint the endpoint
+ * @return the text, which the caller frees, or nullptr
+ */
+char *cl_create_endpoint_string(cl_com_endpoint_t *endpoint) {
+   char help[2048]; /* max length of endpoint name is 256 */
+   if (endpoint == nullptr) {
+      return nullptr;
+   }
+   snprintf(help, sizeof(help), "%lu:%s:%lu", (unsigned long) endpoint->addr.s_addr, endpoint->comp_name,
+            endpoint->comp_id);
+   return strdup(help);
 }
 
 /** @brief Build an endpoint from its three parts

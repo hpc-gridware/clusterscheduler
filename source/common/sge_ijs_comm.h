@@ -56,7 +56,6 @@
 
 #include "comm/cl_data_types.h"
 #include "comm/cl_commlib.h"
-#include "comm/cl_connection_list.h"
 
 /** @brief Size of the read and write buffers of the interactive job transport */
 #define BUFSIZE              64*1024

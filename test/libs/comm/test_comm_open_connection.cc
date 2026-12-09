@@ -64,7 +64,6 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
-#include "comm/cl_connection_list.h"
 #include "comm/ocs_ConnectionList.h"
 #include "comm/lists/cl_log_list.h"
 #include "uti/ocs_FaultPoint.h"

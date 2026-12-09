@@ -34,7 +34,7 @@ namespace ocs::comm {
    /**
     * @brief A list of strings guarded by its own mutex
     *
-    * Replaces the commlib string list on top of cl_raw_list: the allowed host list of a handle and the queue of
+    * Replaces the commlib string list on top of the raw list: the allowed host list of a handle and the queue of
     * lines for a debug client. Strings are kept as copies in append order, a string can be held more than once,
     * and every member function takes the list's mutex for its whole duration, so no caller ever holds an element
     * across calls. Walking is done on a snapshot, draining with take_all().

@@ -43,7 +43,6 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/lists/cl_lists.h"
-#include "comm/lists/cl_raw_list_lock.h"
 
 #include "ocs_module_test.h"
 #include "uti/ocs_strerror.h"

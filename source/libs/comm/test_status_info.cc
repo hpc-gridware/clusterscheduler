@@ -51,7 +51,6 @@
 #include <sys/time.h>
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_connection_list.h"
 
 
 #define CL_DO_SLOW 1   ///< Insert sleeps between the steps, so the exchange can be followed by eye

@@ -23,7 +23,6 @@ set(LIBRARY_NAME comm)
 set(LIBRARY_SOURCES
         cl_commlib.cc
         cl_communication.cc
-        cl_connection_list.cc
         cl_tcp_framework.cc
         cl_xml_parsing.cc
         ocs_ApplicationErrorList.cc
@@ -84,10 +83,6 @@ add_executable(test_debug_client test_debug_client.cc)
 target_include_directories(test_debug_client PRIVATE "./")
 target_link_libraries(test_debug_client PRIVATE comm commlists uti ${SGE_LIBS})
 
-#add_executable(test_dummy test_dummy.c)
-#target_include_directories(test_dummy PRIVATE "./")
-#target_link_libraries(test_dummy PRIVATE comm commlists uti)
-
 add_executable(test_general test_general.cc)
 target_include_directories(test_general PRIVATE "./")
 target_link_libraries(test_general PRIVATE comm commlists uti)
@@ -135,7 +130,6 @@ if (INSTALL_SGE_TEST)
    #    install(TARGETS test_cl_tcp_framework DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_commlib_issue DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_debug_client DESTINATION testbin/${SGE_ARCH})
-   #    install(TARGETS test_dummy DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_general DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_issues DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_multithread_io DESTINATION testbin/${SGE_ARCH})

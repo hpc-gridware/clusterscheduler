@@ -34,17 +34,9 @@
 /*___INFO__MARK_END__*/
 
 /** @file
- * @brief The list types the commlib is built out of
+ * @brief Types shared by the commlib lists: the log levels, the application error entry and the application hooks
  *
- * Everything the commlib keeps a collection of - threads, log messages,
- * connections, endpoints, host aliases - is a #cl_raw_list_t. The raw list
- * provides the double linked chain, the element count and the mutex; each
- * user of it defines its own element struct that holds a
- * #cl_raw_list_elem_t back pointer plus whatever it needs, and its own
- * `*_data_t` for list wide state.
- *
- * That is why the element structs below all look alike and all carry a
- * `raw_elem` member: it is how an element finds its place in the chain.
+ * The lists themselves are classes in namespace ocs::comm since CS-3262, each in its own header.
  */
 
 #include <sys/time.h>
@@ -54,59 +46,8 @@
 #include <string>
 #include <vector>
 
-/** @name The list types that need special handling
- *
- * Stored in #cl_raw_list_t::list_type. Only the thread list is distinguished;
- * every other list leaves the field at zero.
- * @{
- */
-#define CL_THREAD_LIST 1   ///< A list of threads
-/** @} */
-
 typedef struct cl_thread_settings_type cl_thread_settings_t;      ///< Forward declaration, see `cl_thread.h`
 typedef struct cl_thread_condition_type cl_thread_condition_t;    ///< Forward declaration, see `cl_thread.h`
-/***********************************************************************/
-/* RAW_LIST */
-/***********************************************************************/
-typedef struct cl_raw_list_elem_type cl_raw_list_elem_t;   ///< One link in a #cl_raw_list_t
-
-/** @brief One link in a #cl_raw_list_t
- *
- * `data` points at the caller's own element struct, which in turn points
- * back here through its `raw_elem` member.
- */
-struct cl_raw_list_elem_type {
-   void *data;                 ///< The caller's element
-   cl_raw_list_elem_t *next;   ///< The next link, or nullptr at the end
-   cl_raw_list_elem_t *last;   ///< The previous link, or nullptr at the start
-};
-
-
-/** @brief The double linked, mutex guarded list every commlib list is made of
- *
- * A caller never walks `first_elem` directly without holding the lock -
- * `cl_raw_list_lock()` and `cl_raw_list_unlock()` are part of the interface,
- * not an implementation detail, because the commlib is multi threaded
- * throughout.
- */
-typedef struct cl_raw_list_type {
-   char *list_name;                ///< Name of the list, used in log messages
-   int list_type;                  ///< #CL_THREAD_LIST, or 0 for anything else
-   pthread_mutex_t *list_mutex;    ///< Guards every member below
-   unsigned long elem_count;       ///< Number of entries
-   void *list_data;                ///< The user's list wide data; no list uses it since CS-3262
-
-#ifdef CL_DO_COMMLIB_DEBUG
-   char* last_locker;              ///< Name of the function that took the lock last
-   unsigned long         lock_count;     ///< How often the list was locked
-   unsigned long         unlock_count;   ///< How often it was unlocked; a difference means a leaked lock
-#endif
-   cl_raw_list_elem_t *first_elem;   ///< Head of the chain
-   cl_raw_list_elem_t *last_elem;    ///< Tail of the chain
-} cl_raw_list_t;
-
-/***********************************************************************/
-
 
 /* THREAD_LIST: ocs::comm::ThreadList since CS-3262 step 8i, see ocs_ThreadList.h */
 

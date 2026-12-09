@@ -50,7 +50,6 @@
 #include "comm/lists/cl_list_types.h"
 #include "comm/cl_data_types.h"
 #include "comm/cl_xml_parsing.h"
-#include "comm/cl_connection_list.h"
 #include "comm/ocs_ConnectionList.h"
 
 namespace ocs::comm {
@@ -234,6 +233,8 @@ int cl_com_open_connection(cl_com_connection_t *connection,
                            cl_com_endpoint_t *local_endpoint);    /* CR check */
 
 int cl_com_close_connection(cl_com_connection_t **connection);  /* CR check */
+
+int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle);
 
 int cl_com_read_GMSH(cl_com_connection_t *connection, unsigned long *only_one_read);
 

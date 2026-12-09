@@ -102,7 +102,7 @@ namespace ocs::comm {
    /**
     * @brief The host name cache
     *
-    * Replaces the host list on top of cl_raw_list. The list owns its entries; a pointer to an entry stays valid
+    * Replaces the host list on top of the raw list. The list owns its entries; a pointer to an entry stays valid
     * while the entry is in the list, which is why they are held in a std::list. Entries looked up by a name are
     * found through a hash index on that name; address entries (no unresolved name) are searched linearly.
     *

@@ -44,7 +44,6 @@
 #include "comm/lists/cl_errors.h"
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
-#include "comm/cl_connection_list.h"
 #include "comm/cl_xml_parsing.h"
 #include "comm/ocs_ConnectionList.h"
 

@@ -496,6 +496,8 @@ cl_com_endpoint_t *cl_com_dup_endpoint(cl_com_endpoint_t *endpoint);
 
 int cl_com_free_endpoint(cl_com_endpoint_t **endpoint);
 
+char *cl_create_endpoint_string(cl_com_endpoint_t *endpoint);
+
 
 /* message functions */
 int cl_com_free_gmsh_header(cl_com_GMSH_t **header);

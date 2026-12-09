@@ -36,7 +36,7 @@ namespace ocs::comm {
    /**
     * @brief The messages of one direction of a connection
     *
-    * Replaces the message lists on top of cl_raw_list. The list does not own the messages: whoever takes a
+    * Replaces the message lists on top of the raw list. The list does not own the messages: whoever takes a
     * message out frees it, the list only keeps the order. A std::list is used because messages leave from the
     * middle (a matching response, a timed out message) while the walk over the list goes on, and because
     * an iterator to another message stays valid when one is removed.

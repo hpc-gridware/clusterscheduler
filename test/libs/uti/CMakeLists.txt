@@ -64,7 +64,7 @@ add_test(NAME test_uti_lock_held COMMAND test_uti_lock_held)
 
 add_executable(test_uti_scoped_lock test_uti_scoped_lock.cc)
 target_include_directories(test_uti_scoped_lock PRIVATE "./")
-target_link_libraries(test_uti_scoped_lock PRIVATE uti commlists ${SGE_LIBS})
+target_link_libraries(test_uti_scoped_lock PRIVATE uti ${SGE_LIBS})
 add_test(NAME test_uti_scoped_lock COMMAND test_uti_scoped_lock)
 
 add_executable(test_uti_cpus test_uti_cpus.cc)

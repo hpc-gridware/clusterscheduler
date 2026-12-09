@@ -16,9 +16,6 @@ source/libs/uti/sge_mtutil.cc                             # sge_mutex_lock()/sge
 source/libs/uti/sge_mtutil.h                              # their declarations
 source/libs/uti/sge_sl.cc                                 # sge_sl_lock()/sge_sl_unlock() of the simple list
 source/libs/uti/sge_sl.h                                  # their declarations
-source/libs/comm/lists/cl_raw_list.cc                     # cl_raw_list_lock()/cl_raw_list_unlock()
-source/libs/comm/lists/cl_raw_list.h                      # their declarations
-source/libs/comm/lists/cl_raw_list_lock.h                 # cl::RawListLock, the guard over them
 source/libs/spool/berkeleydb/sge_bdb_types.cc             # bdb_lock_info()/bdb_unlock_info()
 source/libs/spool/berkeleydb/sge_bdb_types.h              # their declarations
 

@@ -45,7 +45,7 @@ namespace ocs::comm {
    /**
     * @brief The host alias table of a host list
     *
-    * Replaces the host alias list on top of cl_raw_list. The table is small (one entry per line of the alias file)
+    * Replaces the host alias list on top of the raw list. The table is small (one entry per line of the alias file)
     * and is searched linearly in the order the aliases were added, as before. Names are compared ignoring case,
     * except when an alias is removed, which compares exactly, as before. Every member function takes the table's
     * mutex for its whole duration and hands out copies only, so the mutex is a leaf lock: no other lock is taken

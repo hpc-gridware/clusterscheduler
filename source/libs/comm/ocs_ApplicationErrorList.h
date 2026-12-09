@@ -40,7 +40,7 @@ namespace ocs::comm {
    /**
     * @brief The errors the commlib queues for the application, and the recently reported ones
     *
-    * Replaces the application error list on top of cl_raw_list and its "already logged" list. The commlib cannot
+    * Replaces the application error list on top of the raw list and its "already logged" list. The commlib cannot
     * write to the application's log, so it queues errors here and hands them to the application's error function
     * in the application's context. An error whose code and text were queued within the last
     * `CL_DEFINE_MESSAGE_DUP_LOG_TIMEOUT` seconds is queued as well, but marked `cl_already_logged`, which is what

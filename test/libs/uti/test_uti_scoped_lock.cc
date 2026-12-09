@@ -33,7 +33,6 @@
 #include <thread>
 #include <utility>
 
-#include "comm/lists/cl_raw_list_lock.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_monitor.h"
@@ -372,45 +371,6 @@ test_cancellation() {
 #endif
 }
 
-/** @brief cl::RawListLock keeps the commlib error-code idiom and unlocks on every way out */
-static void
-test_raw_list_lock() {
-   cl_raw_list_t *list = nullptr;
-   cl_raw_list_setup(&list, "test_list", 1);
-   bool held_inside = false;
-   bool ok_inside = false;
-   {
-      const cl::RawListLock guard(list);
-      ok_inside = guard.ok() && guard.error() == CL_RETVAL_OK;
-      held_inside = guard.owns_lock() && !mutex_free_for_other_thread(list->list_mutex);
-   }
-   CHECK(18, "the list lock is held inside the scope and free after it",
-         ok_inside && held_inside && mutex_free_for_other_thread(list->list_mutex));
-
-   bool caught = false;
-   try {
-      const cl::RawListLock guard(list);
-      throw std::runtime_error("inside the locked region");
-   } catch (const std::runtime_error &) {
-      caught = true;
-   }
-   int unlocked = -1;
-   int unlocked_twice = -1;
-   {
-      cl::RawListLock guard(list);
-      unlocked = guard.unlock();
-      unlocked_twice = guard.unlock();
-   }
-   CHECK(19, "an exception leaves the list free, unlock() returns the commlib result once",
-         caught && unlocked == CL_RETVAL_OK && unlocked_twice == CL_RETVAL_OK &&
-         mutex_free_for_other_thread(list->list_mutex));
-   cl_raw_list_cleanup(&list);
-
-   const cl::RawListLock no_list(nullptr);
-   CHECK(20, "a guard on no list holds nothing and reports CL_RETVAL_PARAMS",
-         !no_list.ok() && !no_list.owns_lock() && no_list.error() == CL_RETVAL_PARAMS);
-}
-
 /**
  * @brief Runs the scenarios of the scoped lock guards
  *
@@ -464,10 +424,5 @@ main(int argc, char *argv[]) {
        {"a thread holds a guard and waits on a condition", "cancel and join it"},
        "on glibc the destructor ran and the mutex is free; elsewhere the result is printed",
        {}, {17}, test_cancellation},
-      {"SCOPEDLOCK-09", "cl::RawListLock",
-       "the commlib list guard records the lock result, returns the unlock result and unlocks on every way out",
-       {"lock a list with a guard and leave the scope", "throw inside", "unlock() twice", "guard on nullptr"},
-       "the list is free afterwards, the results are CL_RETVAL_OK, and nullptr gives CL_RETVAL_PARAMS",
-       {}, {18, 19, 20}, test_raw_list_lock},
    });
 }

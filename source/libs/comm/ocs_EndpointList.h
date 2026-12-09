@@ -59,7 +59,7 @@ namespace ocs::comm {
    /**
     * @brief The known endpoints of the commlib, or the matches of a search
     *
-    * Replaces the endpoint list on top of cl_raw_list and its `sge_htable`: the entries are kept in a std::list in
+    * Replaces the endpoint list on top of the raw list and its `sge_htable`: the entries are kept in a std::list in
     * the order they were defined, and an std::unordered_map from the key (address, component name and id, as
     * cl_create_endpoint_string() builds it) to the entry finds them. An endpoint without a key is searched
     * sequentially with cl_com_compare_endpoints() semantics, as before.

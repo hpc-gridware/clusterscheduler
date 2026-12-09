@@ -47,7 +47,7 @@ namespace ocs::comm {
    /**
     * @brief The connections of one handle, the replacement of `handle->connection_list`
     *
-    * Replaces the connection list on top of cl_raw_list. It keeps the connections in their order, finds a
+    * Replaces the connection list on top of the raw list. It keeps the connections in their order, finds a
     * connection by the endpoint of its peer through an index, and carries the poll bookkeeping of the TCP
     * framework. The list does not own the connections: whoever takes a connection out closes and frees it, the
     * list only references it.
@@ -74,7 +74,7 @@ namespace ocs::comm {
     * list once under the lock, lets a predicate drive the state of each connection and decide whether it can
     * go, and takes the ones it accepts out of list and index in one step. The caller releases the list lock and
     * then closes them under the messages ready mutex and the received message queue lock, as
-    * cl_connection_list_destroy_connections_to_close() does today.
+    * cl_connection_list_destroy_connections_to_close() does.
     *
     * <b>Locking.</b> The commlib holds the list lock over whole regions and nests it with other locks, so the
     * lock is handed out with lock() and the functions that need it take the guard as a token; a token of
@@ -116,7 +116,7 @@ namespace ocs::comm {
        * @brief A guard of the list mutex, the token the locked member functions require
        *
        * Unlike std::unique_lock, lock() on a held guard and unlock() on a released one do nothing, as with the
-       * cl::RawListLock the commlib used for the connection list before: its functions release and take the list
+       * raw list guard the commlib used for the connection list before: its functions release and take the list
        * again on many paths, some of them early returns, and a second unlock must not end the process.
        */
       class Lock {

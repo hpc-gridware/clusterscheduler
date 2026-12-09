@@ -52,7 +52,7 @@ namespace ocs::comm {
    /**
     * @brief The commlib log list: a queue of log entries and the function that writes them out
     *
-    * Replaces the log list on top of cl_raw_list. Two mutexes:
+    * Replaces the log list on top of the raw list. Two mutexes:
     *   - the list mutex guards the entries only. Appending holds it for one push_back, a flush holds it only to
     *     swap the entries out, so a slow flush function never slows down a thread that logs;
     *   - the flush mutex is held around taking the entries out and calling the flush function. It serialises

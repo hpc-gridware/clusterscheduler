@@ -42,7 +42,7 @@ namespace ocs::comm {
    /**
     * @brief The application file descriptors of a handle
     *
-    * Replaces the external file descriptor list on top of cl_raw_list. The descriptors live in a std::vector in the
+    * Replaces the external file descriptor list on top of the raw list. The descriptors live in a std::vector in the
     * order they were registered, one entry per descriptor. Every member function takes the list's mutex for its
     * whole duration.
     *

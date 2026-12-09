@@ -34,7 +34,7 @@ namespace ocs::comm {
    /**
     * @brief An ordered list of name/value pairs, at most one pair per name
     *
-    * Replaces the commlib parameter list on top of cl_raw_list. Pairs are kept as copies in the order their names
+    * Replaces the commlib parameter list on top of the raw list. Pairs are kept as copies in the order their names
     * were first set; setting a name that is held already replaces its value. The list has no lock of its own: the
     * one instance in the commlib is reached only under `cl_com_parameter_list_mutex`, which also guards its
     * creation and deletion.

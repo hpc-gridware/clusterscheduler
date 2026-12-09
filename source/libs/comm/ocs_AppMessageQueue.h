@@ -76,7 +76,7 @@ namespace ocs::comm {
    /**
     * @brief The send queue of a handle: messages cl_commlib_send_message() queued for the write thread
     *
-    * Replaces the send half of the application message queue on top of cl_raw_list; first in, first out. The
+    * Replaces the send half of the application message queue on top of the raw list; first in, first out. The
     * commlib drains the queue under its lock, so that two threads draining it cannot reorder the messages; the
     * lock is handed out with lock() and the members take the guard as a token. The mutex is not recursive.
     */
@@ -134,7 +134,7 @@ namespace ocs::comm {
    /**
     * @brief The received queue of a handle: one entry per message ready for cl_commlib_receive_message()
     *
-    * Replaces the receive half of the application message queue on top of cl_raw_list; first in, first out.
+    * Replaces the receive half of the application message queue on top of the raw list; first in, first out.
     * An entry names the connection the message arrived on. The connection stays valid as long as the caller
     * holds the messages ready mutex of the handle, because cl_connection_list_destroy_connections_to_close()
     * takes it to remove the entries of a connection before it frees the connection. The lock is handed out

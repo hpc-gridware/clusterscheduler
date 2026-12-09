@@ -61,7 +61,6 @@
 #include "comm/cl_tcp_framework.h"
 #include "comm/cl_communication.h"
 #include "comm/cl_commlib.h"
-#include "comm/cl_connection_list.h"
 #include "comm/ocs_ConnectionList.h"
 #include "comm/ocs_FdList.h"
 #include "comm/msg_commlib.h"

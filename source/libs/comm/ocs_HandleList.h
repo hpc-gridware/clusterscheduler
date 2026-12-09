@@ -36,7 +36,7 @@ namespace ocs::comm {
    /**
     * @brief The handles of the process
     *
-    * Replaces the handle list on top of cl_raw_list. The list does not own the handles: cl_com_create_handle()
+    * Replaces the handle list on top of the raw list. The list does not own the handles: cl_com_create_handle()
     * makes them and cl_commlib_shutdown_handle() frees them after taking them out of the list. A pointer to a
     * handle therefore stays valid while the handle is in the list, whatever happens to the vector.
     *
