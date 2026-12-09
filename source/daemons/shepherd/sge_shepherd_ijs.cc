@@ -2161,16 +2161,19 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    // Grace period before SIGKILL on unexpected client disconnect.  When > 0 the shepherd
    // SIGSTOPs the job and polls for a reconnect.info file written by execd up to this
    // many seconds before killing.
-   {
-      const char *v = get_conf_val("ijs_reconnect_timeout");
-      g_ijs_reconnect_timeout = (v != nullptr) ? atoi(v) : 0;
-   }
+   g_ijs_reconnect_timeout = get_conf_number<int>("ijs_reconnect_timeout");
 
    // CS-2194: execd writes suspend_remote=0|1 for the master task of an interactive job; a task of
    // qrsh -inherit has no entry and keeps obeying the client.
    {
+      // strict (CS-3438): a broken value is traced and keeps obeying the client, as a missing one
       const char *v = search_conf_val("suspend_remote");
-      g_suspend_remote_allowed = v == nullptr || atoi(v) != 0;
+      int suspend_remote = 1;
+      if (v != nullptr && !ocs::uti::parse_number(v, suspend_remote)) {
+         shepherd_trace("suspend_remote \"%s\" is no number, the client is obeyed", v);
+         suspend_remote = 1;
+      }
+      g_suspend_remote_allowed = suspend_remote != 0;
    }
 
    // Initialize X11 forwarding state; setup happens lazily when X11_AUTH_MSG arrives.

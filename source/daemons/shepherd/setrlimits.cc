@@ -355,8 +355,10 @@ void setrlimits(bool trace_rlimit) {
    // get_conf_val() normally ends the shepherd on a missing entry; this only guards a nullptr return when no
    // error function is set: the nice value is then left as it is (CS-3225)
    s = get_conf_val("priority");
-   if (s != nullptr) {
-      priority = atoi(s);
+   if (s != nullptr && !ocs::uti::parse_number(s, priority)) {
+      // strict (CS-3438): atoi() made a broken value nice 0; it is treated like a missing one now
+      shepherd_trace("priority \"%s\" is no number, the nice value is left as it is", s);
+   } else if (s != nullptr) {
       // We might need root privileges to set the nice value, depending on the soft RLIMIT_NICE,
       // see man page setpriority.2:
       //    Traditionally, only a privileged process could lower the nice value (i.e., set a higher priority).
@@ -369,9 +371,14 @@ void setrlimits(bool trace_rlimit) {
       shepherd_trace("no priority in the configuration, the nice value is left as it is");
    }
 
-   /* how many slots do we have at this host */
-   if (!(s=search_nonone_conf_val("host_slots")) || !(host_slots=atoi(s)))
+   // how many slots do we have at this host; strict (CS-3438): a broken value is traced and counts as 1, as 0 does
+   if ((s = search_nonone_conf_val("host_slots")) != nullptr && !ocs::uti::parse_number(s, host_slots)) {
+      shepherd_trace("host_slots \"%s\" is no number, 1 is used", s);
       host_slots = 1;
+   }
+   if (s == nullptr || host_slots == 0) {
+      host_slots = 1;
+   }
 
    // the limits which are not queue limits apply to each slot of the job on this host
    if (s_descriptors != (sge_rlim_t)RLIMIT_UNDEFINED) {
@@ -507,8 +514,10 @@ void setrlimits(bool trace_rlimit) {
       // 0 means no MemoryMax / MemoryHigh at all.
       double factor = 1.0;
       const char *factor_str = search_conf_val("memory_max_factor");
-      if (factor_str != nullptr) {
-         factor = atof(factor_str);
+      // strict (CS-3438): a broken value keeps the default 1.0, atof() made it 0 (no MemoryMax at all);
+      // execd writes it with "%f"; both daemons keep the C numeric locale (only LC_MESSAGES is set)
+      if (factor_str != nullptr && !ocs::uti::parse_number(factor_str, factor)) {
+         shepherd_trace("memory_max_factor \"%s\" is no number, 1.0 is used", factor_str);
       }
       shepherd_trace("SYSTEMD memory_max_factor = %f", factor);
       h_memory = scale_memory_limit(h_memory, factor);

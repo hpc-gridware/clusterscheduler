@@ -158,5 +158,6 @@
 #define MSG_TLS_CERT_RENEWAL_FAILED_S           _MESSAGE(27106, _("TLS server certificate renewal failed: " SFN2))
 #define MSG_TLS_CERT_LIFETIME_D                 _MESSAGE(27107, _("TLS certificate lifetime: %ds"))
 #define MSG_ALIAS_FIELDTOOLONG_SI               _MESSAGE(27108, _("a field of path alias file " PFQMAX " exceeds %d characters"))
+#define MSG_CONF_NONUMBERCONFVALUE_SS         _MESSAGE(27109, _("configuration value for " SFQ " is no number: " SFQ))
 
 // clang-format on

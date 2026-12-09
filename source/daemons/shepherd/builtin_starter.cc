@@ -59,6 +59,7 @@
 #include "uti/sge_unistd.h"
 #include "uti/sge_arch.h"
 #include "uti/config_file.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_time.h"
 #include "uti/sge_uidgid.h"
 #include "uti/ocs_strerror.h"
@@ -343,7 +344,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
 
    if (is_the_job) {
       char *write_osjob_id = get_conf_val("write_osjob_id");
-      if(write_osjob_id != nullptr && atoi(write_osjob_id) != 0) {
+      if (write_osjob_id != nullptr && get_conf_number<int>("write_osjob_id") != 0) {
          setosjobid(newpgrp, &add_grp_id, pw);
       }
    }
@@ -393,8 +394,11 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
    if (min_gid_str == nullptr || min_uid_str == nullptr) {
       shepherd_error(1, "no value for %s in the configuration", min_gid_str == nullptr ? "min_gid" : "min_uid");
    }
-   min_gid = atoi(min_gid_str);
-   min_uid = atoi(min_uid_str);
+   // strict (CS-3438): atoi() made a broken bound 0, which lets every id pass
+   if (!ocs::uti::parse_number(min_gid_str, min_gid) || !ocs::uti::parse_number(min_uid_str, min_uid)) {
+      shepherd_error(1, "min_gid \"%s\" or min_uid \"%s\" in the configuration is no number", min_gid_str,
+                     min_uid_str);
+   }
 
    /**
     ** Set uid and gid and
@@ -403,7 +407,10 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
    tmp_str = search_conf_val("qsub_gid");
    if (tmp_str != nullptr && strcmp(tmp_str, "no") != 0) {
       use_qsub_gid = 1;
-      gid = atol(tmp_str);
+      // strict (CS-3438): atol() made a broken value 0, the group of root
+      if (!ocs::uti::parse_number(tmp_str, gid)) {
+         shepherd_error(1, "qsub_gid \"%s\" in the configuration is no group id", tmp_str);
+      }
    } else {
       use_qsub_gid = 0;
       gid = 0;
@@ -465,7 +472,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
       int keep_open[6];
       unsigned long nr_of_keep_open = get_shepherd_trace_fds(keep_open);
 
-      pty = atoi(get_conf_val("pty"));
+      pty = get_conf_number<int>("pty");
 
       /* For batch jobs with not pty, also close stdin, stdout and stderr.
        * For new interactive jobs or batch jobs with pty, keep stdin,
@@ -496,10 +503,10 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
 
    tmpdir = get_conf_val("tmpdir");
 
-   merge_stderr = atoi(get_conf_val("merge_stderr"));
-   fs_stdin  = atoi(get_conf_val("fs_stdin_file_staging"));
-   fs_stdout = atoi(get_conf_val("fs_stdout_file_staging"));
-   fs_stderr = atoi(get_conf_val("fs_stderr_file_staging"));
+   merge_stderr = get_conf_number<int>("merge_stderr");
+   fs_stdin  = get_conf_number<int>("fs_stdin_file_staging");
+   fs_stdout = get_conf_number<int>("fs_stdout_file_staging");
+   fs_stderr = get_conf_number<int>("fs_stderr_file_staging");
 
    if (strcmp(childname, "pe_start") == 0
        || strcmp(childname, "pe_stop") == 0
@@ -543,7 +550,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
       } else {
          shell_path = get_conf_val("shell_path");
       }
-      use_login_shell = atoi(get_conf_val("use_login_shell"));
+      use_login_shell = get_conf_number<int>("use_login_shell");
 
       stdin_path = build_path(SGE_STDIN);
       stdin_path_for_fs = stdin_path;
@@ -852,7 +859,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
    ** "start_as_command" the result is an error report
    ** saying that the script exited with 1
    */
-   if (!is_qlogin && !atoi(get_conf_val("handle_as_binary"))) {
+   if (!is_qlogin && get_conf_number<int>("handle_as_binary") == 0) {
       if (strcasecmp(shell_start_mode, "raw_exec")) {
          SGE_STRUCT_STAT sbuf;
          char file[SGE_PATH_MAX+1];
@@ -1192,7 +1199,17 @@ static char **disassemble_proc_args(const char *script_file, char **preargs, int
    return args;
 }
 
-
+/**
+ * @brief Build the argument vector of the job from the pre-arguments and the job arguments of the configuration
+ *
+ * The number of job arguments is the configuration value `njob_args`, the arguments are `job_arg1`, ... . A
+ * missing or broken `njob_args` ends the shepherd through get_conf_number() (strict since CS-3438).
+ *
+ * @param preargs the arguments in front of the job arguments, terminated by nullptr; may be nullptr
+ * @param extra_args the number of additional free slots at the end of the vector
+ * @return the vector, terminated by nullptr and allocated with sge_malloc(); nullptr if it would be empty or
+ *         the allocation failed
+ */
 static char **read_job_args(char **preargs, int extra_args) {
    int n_preargs = 0;
    int n_job_args = 0;
@@ -1207,7 +1224,10 @@ static char **read_job_args(char **preargs, int extra_args) {
       n_preargs++;
 
    /* get number of job args */
-   n_job_args = atoi(get_conf_val("njob_args"));
+   n_job_args = get_conf_number<int>("njob_args");
+   if (n_job_args < 0) {
+      shepherd_error(1, "njob_args %d in the configuration is negative", n_job_args);
+   }
 
    if (!(n_preargs + n_job_args))
       return nullptr;
@@ -1288,8 +1308,8 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
    /*
    ** prepare job arguments
    */
-   if ((atoi(get_conf_val("handle_as_binary")) == 1) &&
-       (atoi(get_conf_val("no_shell")) == 0) &&
+   if (get_conf_number<int>("handle_as_binary") == 1 &&
+       get_conf_number<int>("no_shell") == 0 &&
        !is_rsh && !is_qlogin && is_the_job && use_starter_method != 1 ) {
       int arg_id = 0;
       dstring arguments = DSTRING_INIT;
@@ -1302,7 +1322,7 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
 #endif
 
       pre_args_ptr[arg_id++] = argv0;
-      n_job_args = atoi(get_conf_val("njob_args"));
+      n_job_args = get_conf_number<int>("njob_args");
       pre_args_ptr[arg_id++] = (char*)"-c";
       sge_dstring_append(&arguments, script_file);
 
@@ -1344,7 +1364,7 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
       args = read_job_args(pre_args, 0);
    /* Binary, noshell jobs have to make it to the else */
    } else if ( (!strcasecmp("posix_compliant", shell_start_mode) &&
-              (atoi(get_conf_val("handle_as_binary")) == 0)) || (use_starter_method == 1)) {
+              get_conf_number<int>("handle_as_binary") == 0) || (use_starter_method == 1)) {
 
 #if 0
       shepherd_trace("Case 3: posix_compliant, no binary or starter_method!=none" );
@@ -1383,7 +1403,7 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
       pre_args_ptr[4] = (char *)str_title;
       pre_args_ptr[5] = nullptr;
       args = read_job_args(pre_args, 2);
-      njob_args = atoi(get_conf_val("njob_args"));
+      njob_args = get_conf_number<int>("njob_args");
       args[njob_args + 5] = (char *)"-e";
       args[njob_args + 6] = get_conf_val("shell_path");
       args[njob_args + 7] = nullptr;
@@ -1683,7 +1703,7 @@ build_path(int type) {
          path += '.';
          path += postfix;
          path += job_id;
-         if (atoi(ja_task_id)) {
+         if (get_conf_number<uint32_t>("ja_task_id") != 0) {
             path += '.';
             path += ja_task_id;
          }

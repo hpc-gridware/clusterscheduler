@@ -119,10 +119,11 @@ int shepconf_has_notify_signal(const char *notify_name, int *signal) {
    sge_dstring_sprintf(&param_name, "%s%s", notify_name, "_type");
    conf_type = search_conf_val(sge_dstring_get_string(&param_name));
    sge_dstring_free(&param_name);
-   if (conf_type != nullptr) {
-      conf_id = atol(conf_type);
-   } else {
-      conf_id = 1;   /* Default signal should be used */
+   conf_id = 1;   /* Default signal should be used */
+   // strict (CS-3438): a broken type keeps the default signal, atol() made it 0, a user defined signal
+   if (conf_type != nullptr && !ocs::uti::parse_number(conf_type, conf_id)) {
+      shepherd_trace("%s_type \"%s\" is no number, the default signal is used", notify_name, conf_type);
+      conf_id = 1;
    }
 
    if (conf_id == 0) {
@@ -154,7 +155,7 @@ int shepconf_has_notify_signal(const char *notify_name, int *signal) {
  * @return true when a delay is configured
  */
 int shepconf_has_to_notify_before_signal(int *seconds) {
-   *seconds = atoi(get_conf_val("notify"));
+   *seconds = get_conf_number<int>("notify");
 
    return (*seconds > 0);
 }

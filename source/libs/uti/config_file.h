@@ -43,6 +43,8 @@
 #include <string>
 #include <cinttypes>
 
+#include "uti/ocs_parse_number.h"
+
 #include <sgeobj/ocs_CEntry.h>
 
 /**
@@ -61,6 +63,34 @@ char *get_conf_val(const char *name);
 char *search_conf_val(const char *name);
 
 char *search_nonone_conf_val(const char *name);
+
+void config_report_no_number(const char *name, const char *value);
+
+/**
+ * @brief Look up a configuration value that must be a number, reporting a miss or a wrong value as an error
+ *
+ * The strict counterpart of `atoi(get_conf_val(name))` (CS-3438): a missing entry and a value that is not
+ * exactly one number of type @p T (see ocs::uti::parse_number()) are passed to #config_errfunc. In the
+ * shepherd that ends the job, because execd wrote the value and a broken one is a corrupted configuration.
+ *
+ * @tparam T an arithmetic type
+ * @param name the entry name
+ * @param fallback returned when the entry is missing or no number of type @p T
+ * @return the number, or @p fallback
+ */
+template<typename T>
+[[nodiscard]] T
+get_conf_number(const char *name, const T fallback = T{}) {
+   const char *const text = get_conf_val(name);
+   if (text == nullptr) {
+      return fallback;
+   }
+   if (T value{}; ocs::uti::parse_number(text, value)) {
+      return value;
+   }
+   config_report_no_number(name, text);
+   return fallback;
+}
 
 int replace_params(const char *src, std::string *dst, const char **allowed);
 

@@ -23,6 +23,7 @@
  *        and of read_config() (CS-347)
  */
 
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -205,6 +206,40 @@ test_read_config() {
 }
 
 /**
+ * @brief get_conf_number() parses strictly and reports a missing entry and a value that is no number
+ */
+static void
+test_get_conf_number() {
+   delete_config();
+   add_config_entry("njob_args", "3");
+   add_config_entry("notify", " 60\n");
+   add_config_entry("pty", "1x");
+   add_config_entry("min_gid", "-1");
+   add_config_entry("empty", "");
+   config_errfunc = count_error;
+
+   reported_errors = 0;
+   CHECK(50, "a number is returned", get_conf_number<int>("njob_args") == 3 && reported_errors == 0);
+   CHECK(51, "whitespace around the number is accepted", get_conf_number<int>("notify") == 60 && reported_errors == 0);
+   CHECK(52, "a number with text attached gives the fallback and is reported",
+         get_conf_number<int>("pty", 2) == 2 && reported_errors == 1);
+   reported_errors = 0;
+   CHECK(53, "a negative number is accepted for a signed type",
+         get_conf_number<int>("min_gid") == -1 && reported_errors == 0);
+   CHECK(54, "a negative number gives the fallback for an unsigned type and is reported",
+         get_conf_number<uint32_t>("min_gid", 7U) == 7U && reported_errors == 1);
+   reported_errors = 0;
+   CHECK(55, "an empty value gives the fallback and is reported",
+         get_conf_number<int>("empty", 5) == 5 && reported_errors == 1);
+   reported_errors = 0;
+   CHECK(56, "a missing entry gives the fallback and is reported once",
+         get_conf_number<int>("missing", 9) == 9 && reported_errors == 1);
+
+   config_errfunc = nullptr;
+   delete_config();
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -240,5 +275,11 @@ int main(int argc, char *argv[]) {
         "a line of 150005 characters and a last line without newline", "read it", "read a missing file"},
        "every entry is there with its value, the long line is one entry, a missing file gives 1",
        {}, {40, 41, 42, 43, 44, 45, 46, 47, 48}, test_read_config},
+      {"CONFIG-06", "get_conf_number() parses strictly (CS-3438)",
+       "a configuration value read as a number must be exactly one number of the type",
+       {"configure a number, a number with whitespace, a number with text attached, a negative number and an "
+        "empty value", "read each of them and a missing entry"},
+       "numbers are returned, every other case gives the fallback and is reported through config_errfunc once",
+       {}, {50, 51, 52, 53, 54, 55, 56}, test_get_conf_number},
    });
 }

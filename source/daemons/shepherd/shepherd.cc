@@ -936,8 +936,8 @@ int main(int argc, char **argv) {
                      "unknown interface requested");
    }
 
-   script_timeout = atoi(get_conf_val("script_timeout"));
-   notify = atoi(get_conf_val("notify"));
+   script_timeout = get_conf_number<int>("script_timeout");
+   notify = get_conf_number<int>("notify");
 
    ocs::shepherd_systemd_init();
 
@@ -1008,13 +1008,13 @@ int main(int argc, char **argv) {
 
                   switch( exit_status ) {
                      case RESCHEDULE_EXIT_STATUS:
-                        if( !atoi(get_conf_val("forbid_reschedule"))) {
+                        if (get_conf_number<int>("forbid_reschedule") == 0) {
                            shepherd_state = SSTATE_AGAIN;
                            call_error_impl = true;
                         }
                         break;
                      case APPERROR_EXIT_STATUS:
-                        if( !atoi(get_conf_val("forbid_apperror"))) {
+                        if (get_conf_number<int>("forbid_apperror") == 0) {
                            shepherd_state = SSTATE_APPERROR;
                            call_error_impl = true;
                         }
@@ -1495,9 +1495,16 @@ static int get_remote_host_and_port_from_config(std::string &hostname, int *port
       return 3;
    }
 
+   // strict (CS-3438): atoi() made a broken port 0 and the connect failed later without saying why
+   int parsed_port = 0;
+   if (!ocs::uti::parse_number(separator + 1, parsed_port) || parsed_port <= 0 || parsed_port > 65535) {
+      sge_dstring_sprintf(dstr_error, "illegal port in qrsh_control_port: \"%s\". Should be host:port", address);
+      return 3;
+   }
+
    // copy the host part, independently of the configuration buffer
    hostname.assign(address, separator - address);
-   *port = atoi(separator + 1);
+   *port = parsed_port;
 
    return 0;
 }
@@ -2126,22 +2133,25 @@ static void change_shepherd_signal_mask() {
    sigprocmask(SIG_SETMASK, &mask, nullptr);
 }
 
-/*------------------------------------------------------------------------
- * check_ckpttype
- * currently only check if it's Hibernator checkpointing
- * Return:   -1 error,
- *           0 no checkpointing
- *           Bitmask of checkpointing type
- *------------------------------------------------------------------------*/
+/**
+ * @brief Determine the checkpointing type of the job from its configuration
+ *
+ * A checkpointing job needs the complete set of `ckpt_*` entries; `ckpt_restarted` must be a number
+ * (strict since CS-3438, atoi() took a broken value as 0, i.e. as a job that was never restarted).
+ *
+ * @return -1 on an incomplete or invalid specification, 0 for no checkpointing, otherwise the bitmask of the
+ *         checkpointing type
+ */
 static int check_ckpttype() {
    char *ckpt_job, *ckpt_interface, *ckpt_restarted, *ckpt_migr_command,
         *ckpt_rest_command, *ckpt_command, *ckpt_pid, *ckpt_osjobid,
         *ckpt_clean_command, *ckpt_dir, *ckpt_signal_str;
    int ckpt_type, ckpt;
+   int restarted = 0;
 
    ckpt_type = 0;
 
-   if ((ckpt_job = get_conf_val("ckpt_job")) && (atoi(ckpt_job) > 0))
+   if ((ckpt_job = get_conf_val("ckpt_job")) && get_conf_number<int>("ckpt_job") > 0)
       ckpt = 1;
    else
       ckpt = 0;
@@ -2164,6 +2174,10 @@ static int check_ckpttype() {
        ckpt_command && ckpt_migr_command && ckpt_rest_command &&
        ckpt_clean_command && ckpt_pid && ckpt_osjobid && ckpt_dir && ckpt_signal_str ))
       ckpt_type = -1;
+   else if (!ocs::uti::parse_number(ckpt_restarted, restarted)) {
+      shepherd_trace("ckpt_restarted \"%s\" is no number", ckpt_restarted);
+      ckpt_type = -1;
+   }
    else if (!strcasecmp(ckpt_interface, "hibernator") ||
             !strcasecmp(ckpt_interface, "cpr") ||
             !strcasecmp(ckpt_interface, "cray-ckpt") ||
@@ -2180,10 +2194,10 @@ static int check_ckpttype() {
       else if (!strcasecmp(ckpt_interface, "application-level"))
          ckpt_type |= CKPT_APPLICATION;
 
-      if (atoi(ckpt_restarted) > 1)
+      if (restarted > 1)
          ckpt_type |= CKPT_REST;
 
-      if ((atoi(ckpt_restarted) > 1) && !(ckpt_type & CKPT_APPLICATION))
+      if ((restarted > 1) && !(ckpt_type & CKPT_APPLICATION))
          ckpt_type |= CKPT_REST_KERNEL;
 
       /* special hack to avoid restart from restart command if resart = "none" */
@@ -2199,7 +2213,7 @@ static int check_ckpttype() {
    else if (!strcasecmp(ckpt_interface, "transparent")) {
       ckpt_type = CKPT | CKPT_TRANS;
 
-      if (atoi(ckpt_restarted) > 1)
+      if (restarted > 1)
          ckpt_type |= CKPT_REST;
 
       if (!strcasecmp(ckpt_signal_str, "none"))
@@ -2213,7 +2227,7 @@ static int check_ckpttype() {
    else if (!strcasecmp(ckpt_interface, "userdefined")) {
       ckpt_type = CKPT | CKPT_USER;
 
-      if (atoi(ckpt_restarted) > 1)
+      if (restarted > 1)
          ckpt_type |= CKPT_REST;
       if (strcasecmp(ckpt_signal_str, "none")) {
          ckpt_signal = sge_sys_str2signal(ckpt_signal_str);
@@ -3021,7 +3035,7 @@ static void set_ckpt_params(int ckpt_type, std::string &ckpt_command, std::strin
          *ckpt_interval = 0;
       else
 #endif
-         *ckpt_interval = atoi(get_conf_val("ckpt_interval"));
+         *ckpt_interval = get_conf_number<int>("ckpt_interval");
    } else {
       *ckpt_interval = 0;
    }
@@ -3076,7 +3090,7 @@ static void handle_job_pid(int ckpt_type, int pid, int *ckpt_pid) {
     */
    if (ckpt_type & CKPT_REST_KERNEL) {
       snprintf(pidbuf, sizeof(pidbuf), "%s", get_conf_val("ckpt_pid"));
-      *ckpt_pid = atoi(get_conf_val("ckpt_pid"));
+      *ckpt_pid = get_conf_number<int>("ckpt_pid");
    } else {
       snprintf(pidbuf, sizeof(pidbuf), "%d", pid);
       add_config_entry("job_pid", pidbuf);
@@ -3151,7 +3165,10 @@ static int start_async_command(const char *descr, char *cmd) {
       tmp_str = search_conf_val("qsub_gid");
       if (tmp_str && strcmp(tmp_str, "no")) {
          use_qsub_gid = 1;
-         gid = atol(tmp_str);
+         // strict (CS-3438): atol() made a broken value 0, the group of root
+         if (!ocs::uti::parse_number(tmp_str, gid)) {
+            shepherd_error(1, "qsub_gid \"%s\" in the configuration is no group id", tmp_str);
+         }
       } else {
          use_qsub_gid = 0;
          gid = 0;
@@ -3320,13 +3337,12 @@ shepherd_signal_job(pid_t pid, int sig) {
             }
         } else {
 #  ifdef COMPILE_DC
-           if (atoi(get_conf_val("enable_addgrp_kill")) == 1) {
-              gid_t add_grp_id;
-              char *cp = search_conf_val("add_grp_id");
-              if (cp != nullptr) {
-                 add_grp_id = atol(cp);
-              } else {
-                 add_grp_id = 0;
+           if (get_conf_number<int>("enable_addgrp_kill") == 1) {
+              gid_t add_grp_id = 0;
+              // strict (CS-3438): a broken value is traced and skips the kill, as a missing one does
+              const char *cp = search_conf_val("add_grp_id");
+              if (cp != nullptr && !ocs::uti::parse_number(cp, add_grp_id)) {
+                 shepherd_trace("add_grp_id \"%s\" is no group id", cp);
               }
               if (add_grp_id == 0) {
                  shepherd_trace("add_grp_id is 0, not calling pdc_kill_addgrpid");

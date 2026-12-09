@@ -339,6 +339,22 @@ void set_conf_val(const char *name, const char *value) {
 }
 
 /**
+ * @brief Report a configuration value that should be a number but is none
+ *
+ * The text goes to #config_errfunc, like a missing entry in #get_conf_val. Used by #get_conf_number.
+ *
+ * @param name the entry name
+ * @param value the value that is no number
+ */
+void config_report_no_number(const char *name, const char *value) {
+   char err_str[MAX_STRING_SIZE];
+   snprintf(err_str, sizeof(err_str), MSG_CONF_NONUMBERCONFVALUE_SS, name, value);
+   if (config_errfunc) {
+      config_errfunc(err_str);
+   }
+}
+
+/**
  * @brief Look up a configuration value without reporting a miss
  *
  * @param name the entry name
