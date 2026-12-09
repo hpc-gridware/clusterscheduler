@@ -634,7 +634,7 @@ struct cl_com_connection_type {
    unsigned long last_received_message_id;   ///< Id of the last message received
 
    ocs::comm::MessageList *received_message_list;   ///< Messages read off this connection
-   cl_raw_list_t *send_message_list;       ///< Messages queued for this connection
+   ocs::comm::MessageList *send_message_list;       ///< Messages queued for this connection
 
    cl_com_handle_t *handler;   ///< The handle this connection belongs to
 

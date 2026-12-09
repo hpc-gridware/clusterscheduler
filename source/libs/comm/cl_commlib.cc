@@ -36,6 +36,7 @@
  * @brief The commlib's public interface
  */
 
+#include <algorithm>
 #include <array>
 #include <cstdarg>
 #include <cstdio>
@@ -66,7 +67,6 @@
 #include "comm/cl_connection_list.h"
 #include "comm/ocs_AppMessageQueue.h"
 #include "comm/ocs_MessageList.h"
-#include "comm/cl_message_list.h"
 #include "comm/ocs_HostList.h"
 #include "comm/ocs_EndpointList.h"
 #include "comm/ocs_ApplicationErrorList.h"
@@ -282,9 +282,15 @@ typedef struct cl_com_thread_data_def {
 static pthread_mutex_t cl_com_global_settings_mutex = PTHREAD_MUTEX_INITIALIZER;
 static cl_com_global_settings_t cl_com_global_settings = {false, false, nullptr};
 
-static int cl_message_list_append_send(cl_com_connection_t *c, cl_com_message_t *m, int l);
+static void cl_message_list_append_send(cl_com_connection_t *connection,
+                                        const ocs::comm::MessageList::Lock &send_list_lock,
+                                        cl_com_message_t *message);
 
-static int cl_message_list_remove_send(cl_com_connection_t *c, cl_com_message_t *m, int l);
+static int cl_message_list_remove_send(cl_com_connection_t *connection,
+                                       const ocs::comm::MessageList::Lock &send_list_lock,
+                                       cl_com_message_t *message);
+
+static void cl_message_list_append_send_locking(cl_com_connection_t *connection, cl_com_message_t *message);
 
 static void cl_message_list_append_receive(cl_com_connection_t *connection,
                                            const ocs::comm::MessageList::Lock &received_list_lock,
@@ -334,12 +340,77 @@ static int cl_message_list_remove_receive(cl_com_connection_t *connection,
                                                                                  : CL_RETVAL_CONNECTION_NOT_FOUND;
 }
 
-static int cl_message_list_append_send(cl_com_connection_t *c, cl_com_message_t *m, int l) {
-   return cl_message_list_append_message(c->send_message_list, m, l);
+/** @brief Add a message to the send message list of its connection
+ *
+ * Kept as a function of its own for the dtrace probes in `source/scripts/dtrace/monitor.d`.
+ *
+ * @param connection the connection
+ * @param send_list_lock the token of the connection's send message list lock
+ * @param message the message, not nullptr; the list does not take it over
+ * @return nothing
+ * @throw std::bad_alloc if no list node can be had
+ */
+static void cl_message_list_append_send(cl_com_connection_t *connection,
+                                        const ocs::comm::MessageList::Lock &send_list_lock,
+                                        cl_com_message_t *message) {
+   connection->send_message_list->append(send_list_lock, message);
 }
 
-static int cl_message_list_remove_send(cl_com_connection_t *c, cl_com_message_t *m, int l) {
-   return cl_message_list_remove_message(c->send_message_list, m, l);
+/** @brief Add a message to the send message list of its connection, under a lock of its own
+ * @param connection the connection
+ * @param message the message, not nullptr; the list does not take it over
+ * @return nothing
+ * @throw std::bad_alloc if no list node can be had
+ */
+static void cl_message_list_append_send_locking(cl_com_connection_t *connection, cl_com_message_t *message) {
+   const ocs::comm::MessageList::Lock send_list_lock = connection->send_message_list->lock();
+   cl_message_list_append_send(connection, send_list_lock, message);
+}
+
+/** @brief Take a message out of the send message list of its connection
+ *
+ * Kept as a function of its own for the dtrace probes in `source/scripts/dtrace/monitor.d`.
+ *
+ * @param connection the connection
+ * @param send_list_lock the token of the connection's send message list lock
+ * @param message the message
+ * @return #CL_RETVAL_OK, or #CL_RETVAL_CONNECTION_NOT_FOUND if the message is not in the list
+ */
+static int cl_message_list_remove_send(cl_com_connection_t *connection,
+                                       const ocs::comm::MessageList::Lock &send_list_lock,
+                                       cl_com_message_t *message) {
+   return connection->send_message_list->remove(send_list_lock, message) ? CL_RETVAL_OK
+                                                                         : CL_RETVAL_CONNECTION_NOT_FOUND;
+}
+
+/** @brief Find the sent message a SIRM or an ACK answers
+ * @param connection the connection
+ * @param send_list_lock the token of the connection's send message list lock
+ * @param mid the id of the sent message
+ * @return the message waiting for its answer (state #CL_MS_PROTOCOL) with that id, or nullptr
+ */
+static cl_com_message_t *ocs_commlib_find_sent_message(cl_com_connection_t *connection,
+                                                       const ocs::comm::MessageList::Lock &send_list_lock,
+                                                       unsigned long mid) {
+   for (cl_com_message_t *sent : connection->send_message_list->messages(send_list_lock)) {
+      if (sent->message_state == CL_MS_PROTOCOL && sent->message_id == mid) {
+         return sent;
+      }
+   }
+   return nullptr;
+}
+
+/** @brief Find the next message of a connection that still has to be written
+ * @param messages the send message list of the connection
+ * @param from where to start looking
+ * @return the first message from @p from on that is neither waiting for an answer nor sent, or `messages.end()`
+ */
+static ocs::comm::MessageList::Messages::const_iterator
+ocs_commlib_find_unsent(const ocs::comm::MessageList::Messages &messages,
+                        ocs::comm::MessageList::Messages::const_iterator from) {
+   return std::find_if(from, messages.end(), [](const cl_com_message_t *message) {
+      return message->message_state != CL_MS_PROTOCOL && message->message_state != CL_MS_READY;
+   });
 }
 
 /** @brief The host name cache
@@ -3281,7 +3352,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
 
       if (elem->connection->connection_state == CL_DISCONNECTED) {
          /* open connection if there are messages to send */
-         if (cl_raw_list_get_elem_count(elem->connection->send_message_list) > 0) {
+         if (elem->connection->send_message_list->size() > 0) {
             CL_LOG(CL_LOG_INFO, "setting connection state to CL_OPENING");
             elem->connection->connection_state = CL_OPENING;
          }
@@ -3991,7 +4062,6 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
          cl_com_CCM_t *ccm_message = nullptr;
          cl_com_CCRM_t *ccrm_message = nullptr;
          cl_com_message_t *sent_message = nullptr;
-         cl_message_list_elem_t *message_list_elem = nullptr;
          unsigned long run_time = 0;
 
          switch (message->message_df) {
@@ -4071,23 +4141,9 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                CL_LOG_INT(CL_LOG_INFO, "received SIRM message for sent SIM message with id:", (int) sirm_message->mid);
 
                /* set sirm flag for sent SIM message with ack id from sirm */
-               cl::RawListLock send_list_lock(connection->send_message_list);
-               if (!send_list_lock.ok()) {
-                  // handled like a SIRM for an unknown message: dropped, the SIM runs into its ack timeout
-                  CL_LOG_STR(CL_LOG_ERROR, "cannot lock send message list:", cl_get_error_text(send_list_lock.error()));
-               }
-               message_list_elem =
-                  send_list_lock.ok() ? cl_message_list_get_first_elem(connection->send_message_list) : nullptr;
-               sent_message = nullptr;
-               while (message_list_elem != nullptr) {
-                  sent_message = message_list_elem->message;
-                  if (sent_message->message_state == CL_MS_PROTOCOL) {
-                     if (sent_message->message_id == sirm_message->mid) {
-                        break;
-                     }
-                  }
-                  message_list_elem = cl_message_list_get_next_elem(message_list_elem);
-               }
+               ocs::comm::MessageList::Lock send_list_lock = connection->send_message_list->lock();
+               // only the message the SIRM answers; before CS-3262 an unknown id hit the last message of the list
+               sent_message = ocs_commlib_find_sent_message(connection, send_list_lock, sirm_message->mid);
                if (sent_message == nullptr) {
                   CL_LOG_INT(CL_LOG_ERROR, "got SIRM message for unexpected message id", (int) sirm_message->mid);
                   cl_com_free_sirm_message(&sirm_message);
@@ -4121,23 +4177,9 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
                CL_LOG_INT(CL_LOG_INFO, "received ACK message. Id of ACK message:", (int) message->message_id);
 
                /* set ack flag for sent message with ack id from send_message_list */
-               cl::RawListLock send_list_lock(connection->send_message_list);
-               if (!send_list_lock.ok()) {
-                  // handled like an ACK for an unknown message: the sent message runs into its ack timeout
-                  CL_LOG_STR(CL_LOG_ERROR, "cannot lock send message list:", cl_get_error_text(send_list_lock.error()));
-               }
-               message_list_elem =
-                  send_list_lock.ok() ? cl_message_list_get_first_elem(connection->send_message_list) : nullptr;
-               sent_message = nullptr;
-               while (message_list_elem != nullptr) {
-                  sent_message = message_list_elem->message;
-                  if (sent_message->message_state == CL_MS_PROTOCOL) {
-                     if (sent_message->message_id == ack_message->mid) {
-                        break;
-                     }
-                  }
-                  message_list_elem = cl_message_list_get_next_elem(message_list_elem);
-               }
+               ocs::comm::MessageList::Lock send_list_lock = connection->send_message_list->lock();
+               // only the message the ACK answers; before CS-3262 an unknown id hit the last message of the list
+               sent_message = ocs_commlib_find_sent_message(connection, send_list_lock, ack_message->mid);
                if (sent_message == nullptr) {
                   CL_LOG_INT(CL_LOG_ERROR, "got ACK message for unexpected message id", (int) ack_message->mid);
                } else {
@@ -4285,13 +4327,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection) {
  * a scoped guard while it is walked.
  *
  * @param connection the connection
- * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a connection, the lock error if the send message list cannot be
- *         locked
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a connection
  */
 static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connection) {
    cl_com_message_t *message = nullptr;
-   cl_message_list_elem_t *message_list_elem = nullptr;
-   cl_message_list_elem_t *next_message_list_elem = nullptr;
 
    int return_value = CL_RETVAL_OK;
    struct timeval now;
@@ -4329,20 +4368,17 @@ static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connec
       CL_LOG(CL_LOG_INFO,"checking timeouts for ack messages");
 #endif
       /* lock received messages list */
-      cl::RawListLock send_list_lock(connection->send_message_list);
-      if (!send_list_lock.ok()) {
-         // the timeouts are checked again in the next round
-         return send_list_lock.error();
-      }
+      ocs::comm::MessageList::Lock send_list_lock = connection->send_message_list->lock();
 
       /* get current timeout time */
       gettimeofday(&now, nullptr);
       ignore_timeouts = cl_com_get_ignore_timeouts_flag();
 
-      message_list_elem = cl_message_list_get_first_elem(connection->send_message_list);
-      while (message_list_elem != nullptr) {
-         message = message_list_elem->message;
-         next_message_list_elem = cl_message_list_get_next_elem(message_list_elem);
+      const ocs::comm::MessageList::Messages &sent = connection->send_message_list->messages(send_list_lock);
+      // the iterator moves on before its message is removed; removing a message leaves the others in place
+      for (auto it = sent.begin(); it != sent.end();) {
+         message = *it;
+         ++it;
          if (message->message_state == CL_MS_PROTOCOL) {
 
             /*
@@ -4352,7 +4388,7 @@ static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connec
             if (message->message_id == connection->check_endpoint_mid && connection->check_endpoint_mid != 0) {
                if (message->message_sirm != nullptr) {
                   CL_LOG(CL_LOG_INFO, "got sirm from checked connection");
-                  cl_message_list_remove_send(connection, message, 0);
+                  cl_message_list_remove_send(connection, send_list_lock, message);
                   CL_LOG_INT(CL_LOG_INFO, "endpoint runtime:", (int) message->message_sirm->runtime);
                   if (message->message_sirm->info != nullptr) {
                      CL_LOG_STR(CL_LOG_INFO, "endpoint info:   ", message->message_sirm->info);
@@ -4360,7 +4396,6 @@ static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connec
                   cl_com_free_message(&message);
                   connection->check_endpoint_mid = 0;
                   connection->check_endpoint_flag = false; /* now the next check can be done */
-                  message_list_elem = next_message_list_elem;
                   continue;
                }
             }
@@ -4371,7 +4406,7 @@ static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connec
                   connection->check_endpoint_mid = 0;
                   connection->check_endpoint_flag = false; /* now the next check can be done */
                }
-               cl_message_list_remove_send(connection, message, 0);
+               cl_message_list_remove_send(connection, send_list_lock, message);
                cl_com_free_message(&message);
             } else if (ignore_timeouts) {
                if (connection->connection_state == CL_CONNECTED &&
@@ -4385,14 +4420,13 @@ static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connec
                      connection->check_endpoint_mid = 0;
                      connection->check_endpoint_flag = false; /* now the next check can be done */
                   }
-                  cl_message_list_remove_send(connection, message, 0);
+                  cl_message_list_remove_send(connection, send_list_lock, message);
                   cl_com_free_message(&message);
                }
             }
          }
-         message_list_elem = next_message_list_elem;
       }
-      /* unlock received messages list */
+      /* unlock send messages list */
       send_list_lock.unlock();
    }
    return return_value;
@@ -4578,24 +4612,11 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle, bool lock_li
                                      connection->remote->comp_name,
                                      (int) connection->remote->comp_id);
 
-                  cl::RawListLock send_list_lock(connection->send_message_list);
-                  if (!send_list_lock.ok()) {
-                     // this debug client misses the message, but it is still connected: the debug mode stays on
-                     CL_LOG_STR(CL_LOG_ERROR, "cannot lock send message list:",
-                                cl_get_error_text(send_list_lock.error()));
-                     flushed_client = true;
-                     elem = cl_connection_list_get_next_elem(elem);
-                     continue;
-                  }
-
                   if (cl_com_setup_message(&message, connection,
                                            ocs::ByteBuffer::copy_of(line.data(), line.size()),
-                                           CL_MIH_MAT_NAK, 0, 0) == CL_RETVAL_OK &&
-                      cl_message_list_append_send(connection, message, 0) != CL_RETVAL_OK) {
-                     // not queued: the message is still ours (it leaked before CS-3262)
-                     cl_com_free_message(&message);
+                                           CL_MIH_MAT_NAK, 0, 0) == CL_RETVAL_OK) {
+                     cl_message_list_append_send_locking(connection, message);
                   }
-                  send_list_lock.unlock();
                   flushed_client = true;
                }
             }
@@ -5027,7 +5048,7 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_up
          con_stat->real_bytes_received = 0;
 
          handle->statistic->unsend_message_count = handle->statistic->unsend_message_count +
-                                                   cl_raw_list_get_elem_count(elem->connection->send_message_list);
+                                                   elem->connection->send_message_list->size();
          handle->statistic->unread_message_count = handle->statistic->unread_message_count +
                                                    elem->connection->received_message_list->size();
       }
@@ -5152,13 +5173,11 @@ static int cl_commlib_finish_request_completeness(cl_com_connection_t *connectio
  * message is written; on an incomplete write the lock is released before the write timeout is recalculated.
  *
  * @param connection the connection to write to
- * @return CL_RETVAL_OK, CL_RETVAL_SEND_ERROR if the message could not be sent completely, the lock error if the
- *         send message list cannot be locked, else the error of the write or another `CL_RETVAL_*` code
+ * @return CL_RETVAL_OK, CL_RETVAL_SEND_ERROR if the message could not be sent completely, else the error of the
+ *         write or another `CL_RETVAL_*` code
  */
 static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
    cl_com_message_t *message = nullptr;
-   cl_message_list_elem_t *message_list_elem = nullptr;
-   cl_message_list_elem_t *next_message_list_elem = nullptr;
    int return_value = CL_RETVAL_OK;
    struct timeval now;
    int connect_port = 0;
@@ -5169,14 +5188,11 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
 
    if (connection->data_flow_type == CL_CM_CT_STREAM) {
 
-      cl::RawListLock send_list_lock(connection->send_message_list);
-      if (!send_list_lock.ok()) {
-         return send_list_lock.error();
-      }
+      ocs::comm::MessageList::Lock send_list_lock = connection->send_message_list->lock();
+      const ocs::comm::MessageList::Messages &queued = connection->send_message_list->messages(send_list_lock);
 
-      message_list_elem = cl_message_list_get_first_elem(connection->send_message_list);
-      if (message_list_elem != nullptr) {
-         message = message_list_elem->message;
+      if (!queued.empty()) {
+         message = queued.front();
       } else {
          connection->data_write_flag = CL_COM_DATA_NOT_READY;
          return CL_RETVAL_OK;
@@ -5211,11 +5227,11 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
          connection->write_buffer_timeout_time = 0;
          connection->statistic->bytes_sent = connection->statistic->bytes_sent + message->message_length;
          connection->statistic->real_bytes_sent = connection->statistic->real_bytes_sent + message->message_length;
-         if (cl_message_list_remove_send(connection, message, 0) == CL_RETVAL_OK) {
+         if (cl_message_list_remove_send(connection, send_list_lock, message) == CL_RETVAL_OK) {
             cl_com_free_message(&message);
          }
 
-         if (cl_message_list_get_first_elem(connection->send_message_list) == nullptr) {
+         if (queued.empty()) {
             connection->data_write_flag = CL_COM_DATA_NOT_READY;
          } else {
             connection->data_write_flag = CL_COM_DATA_READY;
@@ -5233,33 +5249,20 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
       }
    } else if (connection->data_flow_type == CL_CM_CT_MESSAGE) {
 
-      cl::RawListLock send_list_lock(connection->send_message_list);
-      if (!send_list_lock.ok()) {
-         return send_list_lock.error();
-      }
-      message = nullptr;
+      ocs::comm::MessageList::Lock send_list_lock = connection->send_message_list->lock();
+      const ocs::comm::MessageList::Messages &queued = connection->send_message_list->messages(send_list_lock);
 #ifdef CL_DO_COMMLIB_DEBUG
-      CL_LOG_INT(CL_LOG_INFO,"number of messages in send list:",(int)cl_raw_list_get_elem_count(connection->send_message_list));
+      CL_LOG_INT(CL_LOG_INFO,"number of messages in send list:",(int)queued.size());
 #endif
 
-      message = nullptr;
-      message_list_elem = cl_message_list_get_first_elem(connection->send_message_list);
-      while (message_list_elem != nullptr) {
-         if (message_list_elem->message->message_state == CL_MS_PROTOCOL ||
-             message_list_elem->message->message_state == CL_MS_READY) {
-            message_list_elem = cl_message_list_get_next_elem(message_list_elem);
-            continue;
-         }
-         message = message_list_elem->message;
-         break;
-      }
-
-      if (message == nullptr) {
+      const auto to_send = ocs_commlib_find_unsent(queued, queued.begin());
+      if (to_send == queued.end()) {
          connection->data_write_flag = CL_COM_DATA_NOT_READY;
          return CL_RETVAL_OK;
       }
-
-      next_message_list_elem = cl_message_list_get_next_elem(message_list_elem);
+      message = *to_send;
+      // stays valid when the message is removed below; the list is not unlocked before it is used
+      const auto after_to_send = std::next(to_send);
 
       if (message->message_state == CL_MS_INIT_SND) {
          unsigned long gmsh_message_size = 0;
@@ -5508,7 +5511,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
                /* remove messages which don't want an acknoledge */
             default:
                if (message->message_mat == CL_MIH_MAT_NAK) {
-                  if (cl_message_list_remove_send(connection, message, 0) == CL_RETVAL_OK) {
+                  if (cl_message_list_remove_send(connection, send_list_lock, message) == CL_RETVAL_OK) {
                      cl_com_free_message(&message);
 #ifdef CL_DO_COMMLIB_DEBUG
                      CL_LOG(CL_LOG_DEBUG,"last sent message removed from send_message_list");
@@ -5520,20 +5523,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
          } /* switch */
 
          /* try to find out if there are more messages to send */
-         message = nullptr;
-         message_list_elem = next_message_list_elem;
-         while (message_list_elem != nullptr) {
-            if (message_list_elem->message->message_state == CL_MS_PROTOCOL ||
-                message_list_elem->message->message_state == CL_MS_READY) {
-               message_list_elem = cl_message_list_get_next_elem(message_list_elem);
-               continue;
-            }
-            message = message_list_elem->message;
-            break;
-         }
-
-
-         if (message == nullptr) {
+         if (ocs_commlib_find_unsent(queued, after_to_send) == queued.end()) {
             /* no messages to send, data is not ready */
             connection->data_write_flag = CL_COM_DATA_NOT_READY;
          }
@@ -5956,12 +5946,8 @@ static int cl_commlib_send_protocol_message(cl_com_connection_t *connection, ocs
    if (mid != nullptr) {
       *mid = protocol_message->message_id;
    }
-   ret_val = cl_message_list_append_send(connection, protocol_message, 1);
-   if (ret_val != CL_RETVAL_OK) {
-      // not queued: the message is still ours (it leaked before CS-3262)
-      cl_com_free_message(&protocol_message);
-   }
-   return ret_val;
+   cl_message_list_append_send_locking(connection, protocol_message);
+   return CL_RETVAL_OK;
 }
 
 /**
@@ -6129,8 +6115,6 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
    cl_connection_list_elem_t *elem = nullptr;
    cl_com_connection_t *connection = nullptr;
    cl_com_endpoint_t receiver;
-   cl_message_list_elem_t *message_list_elem = nullptr;
-   cl_message_list_elem_t *next_message_list_elem = nullptr;
    cl_com_message_t *message = nullptr;
    int return_value = CL_RETVAL_OK;
    char *unique_hostname = nullptr;
@@ -6181,22 +6165,16 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
          connection = elem->connection;
 
          /* check for message acknowledge */
-         cl::RawListLock send_list_lock(connection->send_message_list);
-         if (!send_list_lock.ok()) {
-            sge_free(&unique_hostname);
-            sge_free(&(receiver.hash_id));
-            return send_list_lock.error();
-         }
-
-         message_list_elem = cl_message_list_get_first_elem(connection->send_message_list);
-         while (message_list_elem != nullptr && found_message == 0) {
-            message = message_list_elem->message;
-            next_message_list_elem = cl_message_list_get_next_elem(message_list_elem);
+         ocs::comm::MessageList::Lock send_list_lock = connection->send_message_list->lock();
+         const ocs::comm::MessageList::Messages &sent = connection->send_message_list->messages(send_list_lock);
+         // the walk ends with the removal of a message (it returns), so the list is not changed under it
+         for (auto it = sent.begin(); it != sent.end() && found_message == 0; ++it) {
+            message = *it;
             if (message->message_id == mid) {
                /* found message */
                found_message = 1;
                if (message->message_ack_flag == 1) {
-                  cl_message_list_remove_send(connection, message, 0);
+                  cl_message_list_remove_send(connection, send_list_lock, message);
                   cl_com_free_message(&message);
                   send_list_lock.unlock();
 
@@ -6227,7 +6205,6 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
                   CL_LOG_INT(CL_LOG_INFO, "message is not acknowledged:", (int) mid);
                }
             }
-            message_list_elem = next_message_list_elem;
          }
       } else {
          CL_LOG_STR(CL_LOG_ERROR, "can't find connection to:", receiver.comp_host);
@@ -6780,8 +6757,6 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
    struct in_addr in_addr;
    int found_message = 0;
    int do_stop = 0;
-   cl_message_list_elem_t *message_list_elem = nullptr;
-   cl_message_list_elem_t *next_message_list_elem = nullptr;
 
    cl_com_message_t *message = nullptr;
 
@@ -6860,22 +6835,16 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
       if (elem != nullptr) {
          connection = elem->connection;
          /* check for message acknowledge */
-         cl::RawListLock send_list_lock(connection->send_message_list);
-         if (!send_list_lock.ok()) {
-            sge_free(&unique_hostname);
-            sge_free(&(receiver.hash_id));
-            return send_list_lock.error();
-         }
-
-         message_list_elem = cl_message_list_get_first_elem(connection->send_message_list);
-         while (message_list_elem != nullptr && found_message == 0) {
-            message = message_list_elem->message;
-            next_message_list_elem = cl_message_list_get_next_elem(message_list_elem);
+         ocs::comm::MessageList::Lock send_list_lock = connection->send_message_list->lock();
+         const ocs::comm::MessageList::Messages &sent = connection->send_message_list->messages(send_list_lock);
+         // the walk ends with the removal of a message (it returns), so the list is not changed under it
+         for (auto it = sent.begin(); it != sent.end() && found_message == 0; ++it) {
+            message = *it;
             if (message->message_id == my_mid) {
                /* found message */
                found_message = 1;
                if (message->message_sirm != nullptr) {
-                  cl_message_list_remove_send(connection, message, 0);
+                  cl_message_list_remove_send(connection, send_list_lock, message);
                   *status = message->message_sirm;
                   message->message_sirm = nullptr;
                   cl_com_free_message(&message);
@@ -6924,7 +6893,6 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
                   }
                }
             }
-            message_list_elem = next_message_list_elem;
          }
       } else {
          CL_LOG(CL_LOG_ERROR, "no connection FOUND");
@@ -7197,18 +7165,13 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
          return return_value;
       }
 
-      /* Add message obj to message send list of connection */
-      return_value = cl_message_list_append_send(connection, message, 1);
-      if (return_value != CL_RETVAL_OK) {
-         // not queued: the message and the payload it took over are freed here
-         cl_com_free_message(&message);
-         return return_value;
-      }
-
-      /* If caller is interested in message id set it! */
+      /* If caller is interested in message id set it! Read before the message is queued and may be sent */
       if (mid != nullptr) {
          *mid = message->message_id;
       }
+
+      /* Add message obj to message send list of connection */
+      cl_message_list_append_send_locking(connection, message);
    } else if (message_type == 1) {
       /*
         * Adding SIM message
@@ -7801,7 +7764,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
 
             case CL_DISCONNECTED: {
                /* open connection if there are messages to send */
-               if (cl_raw_list_get_elem_count(elem->connection->send_message_list) > 0) {
+               if (elem->connection->send_message_list->size() > 0) {
                   CL_LOG(CL_LOG_INFO, "setting connection state to CL_OPENING");
                   elem->connection->connection_state = CL_OPENING;
                }
@@ -8074,7 +8037,7 @@ static int cl_com_handle_ccm_process(cl_com_connection_t *connection) {
       return CL_RETVAL_PARAMS;
    }
    if (connection->connection_state == CL_CONNECTED && connection->connection_sub_state == CL_COM_RECEIVED_CCM) {
-      if (cl_raw_list_get_elem_count(connection->send_message_list) == 0 &&
+      if (connection->send_message_list->size() == 0 &&
           connection->received_message_list->size() == 0) {
          CL_LOG(CL_LOG_INFO, "message lists are empty - sending ccrm ...");
          connection->connection_sub_state = CL_COM_SENDING_CCRM;
@@ -8083,7 +8046,7 @@ static int cl_com_handle_ccm_process(cl_com_connection_t *connection) {
          CL_LOG(CL_LOG_INFO, "waiting for empty message buffers before sending CCRM message ...");
          CL_LOG_INT(CL_LOG_INFO, "receive buffer:",
                     (int) connection->received_message_list->size());
-         CL_LOG_INT(CL_LOG_INFO, "send buffer   :", (int) cl_raw_list_get_elem_count(connection->send_message_list));
+         CL_LOG_INT(CL_LOG_INFO, "send buffer   :", (int) connection->send_message_list->size());
          return CL_RETVAL_LIST_NOT_EMPTY;
       }
    }
@@ -8511,8 +8474,8 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
  * using the cl_commlib_send_message() function but were not
  * immediately sent.
  *
- * The connection list and the send message list of the first connection are locked by scoped guards while the
- * messages are counted.
+ * The connection list is locked by a scoped guard while the send message list of its first connection counts
+ * its messages under its own lock.
  *
  * @param handle Handle of the commlib instance.
  *
@@ -8533,8 +8496,7 @@ unsigned long cl_com_messages_in_send_queue(cl_com_handle_t *handle) {
          con_elem = connection_list_lock.ok() ? cl_connection_list_get_first_elem(handle->connection_list) : nullptr;
 
          if (con_elem != nullptr) {
-            cl::RawListLock send_list_lock(con_elem->connection->send_message_list);
-            elems = send_list_lock.ok() ? cl_raw_list_get_elem_count(con_elem->connection->send_message_list) : 0;
+            elems = con_elem->connection->send_message_list->size();
          }
       }
    }

@@ -48,7 +48,6 @@
 #include "comm/cl_connection_list.h"
 #include "comm/ocs_AppMessageQueue.h"
 #include "comm/ocs_MessageList.h"
-#include "comm/cl_message_list.h"
 #include "comm/cl_communication.h"
 #include "comm/lists/cl_raw_list_lock.h"
 
@@ -327,9 +326,8 @@ int cl_connection_list_remove_connection(cl_raw_list_t *list_p, cl_com_connectio
  *
  * A connection is taken out of the list and the hash table while the list is locked and is closed after the
  * list is unlocked. When unlocking fails, the failure is logged and the taken connections are closed anyway,
- * because nothing references them any longer (CS-3347). The received message list is an ocs::comm::MessageList,
- * whose lock cannot fail; when the send message list of a connection cannot be locked, the connection is logged
- * and leaked instead of freed, because messages it holds may still be in use.
+ * because nothing references them any longer (CS-3347). The message lists of a connection are
+ * ocs::comm::MessageList objects, whose lock cannot fail.
  *
  * @param handle the handle
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code; when connections were taken out, the result of
@@ -379,7 +377,7 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
             }
 
             if (connection->received_message_list->size() == 0 &&
-                cl_raw_list_get_elem_count(connection->send_message_list) == 0 &&
+                connection->send_message_list->size() == 0 &&
                 connection->connection_sub_state == CL_COM_DONE) {
                connection->connection_state = CL_CLOSING;
                connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
@@ -516,7 +514,6 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
    /* ATTENTION: This code is executed without having the connection list lock !!! */
    if (delete_connections != nullptr) {
       cl_com_message_t *message = nullptr;
-      cl_message_list_elem_t *message_list_elem = nullptr;
 
       {
          // lock order: messages ready mutex, received message queue, received message list (@ref commlib_lock_order)
@@ -551,20 +548,9 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
             received_list_lock.unlock();
 
             /* remove all messages from send_message_list */
-            cl::RawListLock send_list_lock(connection->send_message_list);
-            if (!send_list_lock.ok()) {
-               // the messages it may still hold cannot be removed safely: leak the connection instead of freeing it
-               CL_LOG_STR(CL_LOG_ERROR, "cannot lock send message list, connection is not freed:",
-                          cl_get_error_text(send_list_lock.error()));
-               cl_raw_list_remove_elem(delete_connections, elem->raw_elem);
-               sge_free(&elem);
-               continue;
-            }
-            while ((message_list_elem = cl_message_list_get_first_elem(connection->send_message_list)) != nullptr) {
-               message = message_list_elem->message;
+            ocs::comm::MessageList::Lock send_list_lock = connection->send_message_list->lock();
+            while ((message = connection->send_message_list->take_first(send_list_lock)) != nullptr) {
                CL_LOG(CL_LOG_ERROR, "deleting unsend message for connection");
-               cl_raw_list_remove_elem(connection->send_message_list, message_list_elem->raw_elem);
-               sge_free(&message_list_elem);
                cl_com_free_message(&message);
             }
             send_list_lock.unlock();

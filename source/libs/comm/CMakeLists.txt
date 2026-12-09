@@ -24,7 +24,6 @@ set(LIBRARY_SOURCES
         cl_commlib.cc
         cl_communication.cc
         cl_connection_list.cc
-        cl_message_list.cc
         cl_tcp_framework.cc
         cl_xml_parsing.cc
         ocs_ApplicationErrorList.cc

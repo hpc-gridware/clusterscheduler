@@ -69,7 +69,6 @@
 #include "comm/cl_commlib.h"
 #include "comm/cl_data_types.h"
 #include "comm/cl_tcp_framework.h"
-#include "comm/cl_message_list.h"
 #include "comm/ocs_HostList.h"
 #include "comm/cl_connection_list.h"
 #include "comm/cl_communication.h"
@@ -687,8 +686,6 @@ int cl_com_create_message(cl_com_message_t **message) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_create_connection(cl_com_connection_t **connection) {
-   int ret_val;
-
    if (connection == nullptr || *connection != nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -754,10 +751,7 @@ int cl_com_create_connection(cl_com_connection_t **connection) {
 
    (*connection)->received_message_list = new ocs::comm::MessageList();
 
-   if ((ret_val = cl_message_list_setup(&((*connection)->send_message_list), "snd messages")) != CL_RETVAL_OK) {
-      cl_com_close_connection(connection);
-      return ret_val;
-   }
+   (*connection)->send_message_list = new ocs::comm::MessageList();
 
    /* set application callback function pionters */
    cl_com_setup_callback_functions(*connection);
@@ -779,7 +773,7 @@ static void  cl_dump_connection(cl_com_connection_t* connection) {   /* CR check
       }
 #if CL_DO_COMMUNICATION_DEBUG
       CL_LOG_INT(CL_LOG_DEBUG,"elements in received_message_list:", (int)connection->received_message_list->size());
-      CL_LOG_INT(CL_LOG_DEBUG,"elements in send_message_list:", (int)cl_raw_list_get_elem_count(connection->send_message_list));
+      CL_LOG_INT(CL_LOG_DEBUG,"elements in send_message_list:", (int)connection->send_message_list->size());
 #endif
       if (connection->handler == nullptr) {
          CL_LOG(CL_LOG_DEBUG,"no handler pointer is set");
@@ -1332,9 +1326,8 @@ int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_
  * the memory for the connection->com_private pointer.
  *
  * The received and the send message list of the connection are emptied, each under its own list lock (held by a
- * scoped guard and released before the list is freed). The received message list is an ocs::comm::MessageList,
- * whose lock cannot fail; a send message list that cannot be locked is logged and left as it is, its cleanup then
- * refuses it and leaks it instead of freeing messages another thread may use.
+ * scoped guard and released before the list is freed). Both are ocs::comm::MessageList objects, whose lock
+ * cannot fail.
  *
  * @param connection pointer to a cl_com_connection_t structure
  *
@@ -1349,8 +1342,6 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
       return CL_RETVAL_PARAMS;
    }
    if (*connection != nullptr) {
-      cl_message_list_elem_t *elem = nullptr;
-      cl_message_list_elem_t *elem2 = nullptr;
       cl_com_message_t *message = nullptr;
 
       CL_LOG(CL_LOG_INFO, "CLOSING CONNECTION");
@@ -1378,27 +1369,20 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
       }
 
       /* snd messages list */
-      cl::RawListLock send_list_lock((*connection)->send_message_list);
-      if (!send_list_lock.ok()) {
-         // the list is not emptied: its cleanup below refuses a non-empty list and leaks it
-         CL_LOG_STR(CL_LOG_ERROR, "cannot lock send message list:", cl_get_error_text(send_list_lock.error()));
-      }
-      elem = send_list_lock.ok() ? cl_message_list_get_first_elem((*connection)->send_message_list) : nullptr;
-      while (elem != nullptr) {
-         elem2 = elem;
-         elem = cl_message_list_get_next_elem(elem);
-         message = elem2->message;
-         CL_LOG(CL_LOG_ERROR, "unsent message for this connection in send message list");
-         CL_LOG_INT(CL_LOG_WARNING, "message state:", message->message_state);
+      if ((*connection)->send_message_list != nullptr) {
+         ocs::comm::MessageList::Lock send_list_lock = (*connection)->send_message_list->lock();
+         while ((message = (*connection)->send_message_list->take_first(send_list_lock)) != nullptr) {
+            CL_LOG(CL_LOG_ERROR, "unsent message for this connection in send message list");
+            CL_LOG_INT(CL_LOG_WARNING, "message state:", message->message_state);
 
-         /* delete elem */
-         CL_LOG(CL_LOG_ERROR, "deleting message");
-         cl_raw_list_remove_elem((*connection)->send_message_list, elem2->raw_elem);
-         sge_free(&elem2);
-         cl_com_free_message(&message);
+            /* delete elem */
+            CL_LOG(CL_LOG_ERROR, "deleting message");
+            cl_com_free_message(&message);
+         }
+         send_list_lock.unlock();
+         delete (*connection)->send_message_list;
+         (*connection)->send_message_list = nullptr;
       }
-      send_list_lock.unlock();
-      cl_message_list_cleanup(&((*connection)->send_message_list));
 
       cl_com_free_endpoint(&((*connection)->remote));
       cl_com_free_endpoint(&((*connection)->local));
@@ -4386,7 +4370,7 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
             }
          }
 
-         if (cl_raw_list_get_elem_count(connection->send_message_list) == 0) {
+         if (connection->send_message_list->size() == 0) {
             connection->data_write_flag = CL_COM_DATA_NOT_READY;
          } else {
             connection->data_write_flag = CL_COM_DATA_READY;
@@ -4574,7 +4558,7 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
             return retval;
          }
 
-         if (cl_raw_list_get_elem_count(connection->send_message_list) == 0) {
+         if (connection->send_message_list->size() == 0) {
             connection->data_write_flag = CL_COM_DATA_NOT_READY;
          } else {
             connection->data_write_flag = CL_COM_DATA_READY;
