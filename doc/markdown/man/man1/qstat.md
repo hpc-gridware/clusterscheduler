@@ -202,12 +202,13 @@ Displays additional information for each job related to the job urgency policy s
 ## -xml  
 This option can be used with all other options and changes the output to XML. The used schemas are referenced in the 
 XML output. The output is printed to stdout. For more detailed information, the schemas for the `qstat` command can be 
-found in $SGE_ROOT/util/resources/schemas/qstat.
+found in $SGE_ROOT/util/resources/schemas/qstat. The schema qstat.xsd describes the output of
+`qstat -xml` without `-j`, detailed_job_info.xsd the output of `qstat -j job_list -xml` and
+message.xsd the output of `qstat -j -xml` without a job list, the scheduler messages.
 
 If the `-xml` parameter is combined with `-ncb` then the XML output does not contain tags with information about 
-job to core binding. You can also find schema files with the suffix "\_ncb" in the directory
-$SGE_ROOT/util/resources/schemas/qstat that describe that changes. The schema
-detailed_job_info.xsd for the output of `qstat -j -xml` covers the output with and without `-ncb`.
+job to core binding. The schema qstat\_ncb.xsd describes the output of `qstat -ncb -xml` without `-j`.
+The schemas qstat.xsd and detailed_job_info.xsd cover the output with and without `-ncb`.
 
 In the output of `qstat -j -xml` the entries of a list attribute are written as elements whose name
 depends on how the list was created. The entries of *JB_stdout_path_list*, for example, are named
