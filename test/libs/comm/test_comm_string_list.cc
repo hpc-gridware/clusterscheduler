@@ -36,14 +36,12 @@
 /** @file
  * @brief Module test of the commlib string list (CS-3262)
  *
- * The program pinned the behaviour of the commlib raw list while the commlib redesign replaced its users by
- * std:: containers. The raw list is gone since CS-3262 step 3 of the connection list, and with it scenarios
- * RAW-01 to RAW-05 and RAW-07. What is left is the scenario of ocs::comm::StringList, which replaced the string
- * list on top of the raw list in step 8b:
- *   - RAW-06 copies, duplicates, removal of the first match, the result for a missing string, draining, and two
+ * Until CS-3262 step 3 of the connection list this program was test_cl_raw_list and pinned the behaviour of the
+ * commlib raw list while the commlib redesign replaced its users by std:: containers. With the raw list its
+ * scenarios RAW-01 to RAW-05 and RAW-07 are gone; the remaining one, the former RAW-06, is STR-01 and covers
+ * ocs::comm::StringList, which replaced the string list on top of the raw list in step 8b:
+ *   - STR-01 copies, duplicates, removal of the first match, the result for a missing string, draining, and two
  *     threads appending at once.
- *
- * The program keeps its name, so that the module test list of the testsuite still finds it.
  */
 
 #include <cstdio>
@@ -58,7 +56,7 @@
 namespace {
 
    /**
-    * @brief RAW-06: the string list, an ocs::comm::StringList since CS-3262 step 8b
+    * @brief STR-01: the string list, an ocs::comm::StringList since CS-3262 step 8b
     *
     * Keeps the behaviour the former commlib string list had: copies in append order, duplicates
     * held, removal of the first match only, a missing string reported.
@@ -132,7 +130,7 @@ namespace {
 int
 main(int argc, char *argv[]) {
    return ocs::module_test::run(argc, argv, {
-      {"RAW-06", "string list (CS-3262)",
+      {"STR-01", "string list (CS-3262)",
        "ocs::comm::StringList keeps copies in append order, holds duplicates, removes the first match, hands "
        "everything out with take_all() and is safe for concurrent appends",
        {"append three strings, one twice", "change the caller's string", "look up and remove strings, a missing "

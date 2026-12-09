@@ -109,7 +109,7 @@ set_tests_properties(test_comm_close_receive PROPERTIES TIMEOUT 300)
 
 # the list programs of libs/comm and libs/comm/lists, module tests since CS-3262 step 8a: they pin the lists before the
 # containers are replaced
-foreach (list_test test_cl_raw_list test_cl_log_list test_cl_parameter_list test_cl_util test_cl_thread
+foreach (list_test test_comm_string_list test_cl_log_list test_cl_parameter_list test_cl_util test_cl_thread
          test_cl_thread_list test_cl_hostalias_list)
    add_executable(${list_test} ${list_test}.cc)
    target_include_directories(${list_test} PRIVATE "./")
@@ -123,7 +123,7 @@ if (INSTALL_SGE_TEST)
            test_comm_endpoint_list test_comm_lock_paths test_comm_loopback
            test_comm_application_error_list test_comm_fd_list test_comm_handle_list test_comm_app_message_queue
            test_comm_handle_api test_comm_close_receive test_comm_message_list test_comm_connection_list
-           test_cl_raw_list test_cl_log_list test_cl_parameter_list test_cl_util test_cl_thread test_cl_thread_list
+           test_comm_string_list test_cl_log_list test_cl_parameter_list test_cl_util test_cl_thread test_cl_thread_list
            test_cl_hostalias_list
            DESTINATION testbin/${SGE_ARCH})
 endif ()
