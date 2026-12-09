@@ -88,31 +88,37 @@
 
 static bool read_SC_queue_sort_method(ocs::tom::Element<ocs::tom::SC> sc, const char *buffer,
                                       ocs::tom::ListPtr<ocs::tom::AN> *alp);
-static bool write_SC_queue_sort_method(ocs::tom::ConstElement<ocs::tom::SC> sc, dstring *buffer,
-                                       ocs::tom::ListPtr<ocs::tom::AN> *alp);
+static ocs_spool_write_result
+write_SC_queue_sort_method(ocs::tom::ConstElement<ocs::tom::SC> sc, dstring *buffer,
+                           ocs::tom::ListPtr<ocs::tom::AN> *alp);
 static bool read_CF_value(ocs::tom::Element<ocs::tom::CF> cf, const char *buf, ocs::tom::ListPtr<ocs::tom::AN> *alp);
 template <auto F>
 static bool read_CQ_attr_list(ocs::tom::Element<ocs::tom::CQ> cq, const char *buffer,
                               ocs::tom::ListPtr<ocs::tom::AN> *alp);
 template <auto F>
-static bool write_CQ_attr_list(ocs::tom::ConstElement<ocs::tom::CQ> cq, dstring *buffer,
-                               ocs::tom::ListPtr<ocs::tom::AN> *alp);
+static ocs_spool_write_result
+write_CQ_attr_list(ocs::tom::ConstElement<ocs::tom::CQ> cq, dstring *buffer,
+                   ocs::tom::ListPtr<ocs::tom::AN> *alp);
 static bool read_CQ_hostlist(ocs::tom::Element<ocs::tom::CQ> cq, const char *buffer,
                              ocs::tom::ListPtr<ocs::tom::AN> *alp);
-static bool write_CQ_hostlist(ocs::tom::ConstElement<ocs::tom::CQ> cq, dstring *buffer,
-                              ocs::tom::ListPtr<ocs::tom::AN> *alp);
-static bool write_CE_stringval(ocs::tom::ConstElement<ocs::tom::CE> centry, dstring *buffer,
-                               ocs::tom::ListPtr<ocs::tom::AN> *alp);
+static ocs_spool_write_result
+write_CQ_hostlist(ocs::tom::ConstElement<ocs::tom::CQ> cq, dstring *buffer,
+                  ocs::tom::ListPtr<ocs::tom::AN> *alp);
+static ocs_spool_write_result
+write_CE_stringval(ocs::tom::ConstElement<ocs::tom::CE> centry, dstring *buffer,
+                   ocs::tom::ListPtr<ocs::tom::AN> *alp);
 template <auto F>
 static bool read_RQR_obj(ocs::tom::Element<ocs::tom::RQR> rule, const char *buffer,
                          ocs::tom::ListPtr<ocs::tom::AN> *alp);
 template <auto F>
-static bool write_RQR_obj(ocs::tom::ConstElement<ocs::tom::RQR> rule, dstring *buffer,
-                          ocs::tom::ListPtr<ocs::tom::AN> *alp);
+static ocs_spool_write_result
+write_RQR_obj(ocs::tom::ConstElement<ocs::tom::RQR> rule, dstring *buffer,
+              ocs::tom::ListPtr<ocs::tom::AN> *alp);
 static bool read_SC_load_formula(ocs::tom::Element<ocs::tom::SC> sc, const char *buffer,
                                  ocs::tom::ListPtr<ocs::tom::AN> *alp);
-static bool write_EH_auto_added_time(ocs::tom::ConstElement<ocs::tom::EH> host, dstring *buffer,
-                                     ocs::tom::ListPtr<ocs::tom::AN> *alp);
+static ocs_spool_write_result
+write_EH_auto_added_time(ocs::tom::ConstElement<ocs::tom::EH> host, dstring *buffer,
+                         ocs::tom::ListPtr<ocs::tom::AN> *alp);
 
 /** @name The variant bits of the builders
  *
@@ -981,17 +987,18 @@ static bool read_SC_load_formula(const ocs::tom::Element<ocs::tom::SC> sc, const
  * @param sc the scheduler configuration
  * @param buffer receives `seqno` or `load`
  * @param alp receives messages for the caller, unused here
- * @return true
+ * @return #OCS_SPOOL_WRITE_DONE, the field always has a text
  */
-static bool write_SC_queue_sort_method(const ocs::tom::ConstElement<ocs::tom::SC> sc, dstring *buffer,
-                                       [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+static ocs_spool_write_result
+write_SC_queue_sort_method(const ocs::tom::ConstElement<ocs::tom::SC> sc, dstring *buffer,
+                           [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
    if (sc.get<SC_queue_sort_method>() == QSM_SEQNUM) {
       sge_dstring_append(buffer, "seqno");
    } else {
       sge_dstring_append(buffer, "load");
    }
 
-   return true;
+   return OCS_SPOOL_WRITE_DONE;
 }
 
 /**
@@ -1181,14 +1188,15 @@ static bool read_CQ_attr_list(const ocs::tom::Element<ocs::tom::CQ> cq, const ch
  * @param cq the cluster queue
  * @param buffer receives the text, appended
  * @param alp unused
- * @return true
+ * @return #OCS_SPOOL_WRITE_DONE, the field always has a text
  */
 template <auto F>
-static bool write_CQ_attr_list(const ocs::tom::ConstElement<ocs::tom::CQ> cq, dstring *buffer,
-                               [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+static ocs_spool_write_result
+write_CQ_attr_list(const ocs::tom::ConstElement<ocs::tom::CQ> cq, dstring *buffer,
+                   [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
    ocs_attr_list_append_to_dstring(cq.get<F>(), buffer);
 
-   return true;
+   return OCS_SPOOL_WRITE_DONE;
 }
 
 /**
@@ -1225,10 +1233,11 @@ static bool read_CQ_hostlist(const ocs::tom::Element<ocs::tom::CQ> cq, const cha
  * @param cq the cluster queue
  * @param buffer receives the host list, or `none`
  * @param alp receives messages for the caller, unused here
- * @return true
+ * @return #OCS_SPOOL_WRITE_DONE, the field always has a text
  */
-static bool write_CQ_hostlist(const ocs::tom::ConstElement<ocs::tom::CQ> cq, dstring *buffer,
-                              [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+static ocs_spool_write_result
+write_CQ_hostlist(const ocs::tom::ConstElement<ocs::tom::CQ> cq, dstring *buffer,
+                  [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
    const auto lp = cq.get<CQ_hostlist>();
 
    if (lp) {
@@ -1237,7 +1246,7 @@ static bool write_CQ_hostlist(const ocs::tom::ConstElement<ocs::tom::CQ> cq, dst
       sge_dstring_append(buffer, NONE_STR);
    }
 
-   return true;
+   return OCS_SPOOL_WRITE_DONE;
 }
 
 /** @brief Writes the time at which an execution host added itself as a date and time
@@ -1248,10 +1257,11 @@ static bool write_CQ_hostlist(const ocs::tom::ConstElement<ocs::tom::CQ> cq, dst
  * @param host the execution host
  * @param buffer receives the formatted value
  * @param alp receives messages for the caller, unused here
- * @return true
+ * @return #OCS_SPOOL_WRITE_DONE, the field always has a text
  */
-static bool write_EH_auto_added_time(const ocs::tom::ConstElement<ocs::tom::EH> host, dstring *buffer,
-                                     [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+static ocs_spool_write_result
+write_EH_auto_added_time(const ocs::tom::ConstElement<ocs::tom::EH> host, dstring *buffer,
+                         [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
    const uint64_t auto_added_time = host.get<EH_auto_added_time>();
 
    if (auto_added_time == 0) {
@@ -1261,7 +1271,7 @@ static bool write_EH_auto_added_time(const ocs::tom::ConstElement<ocs::tom::EH> 
       sge_dstring_append(buffer, sge_ctime64_short(auto_added_time, &dstr));
    }
 
-   return true;
+   return OCS_SPOOL_WRITE_DONE;
 }
 
 /**
@@ -1272,10 +1282,11 @@ static bool write_EH_auto_added_time(const ocs::tom::ConstElement<ocs::tom::EH> 
  * @param centry the complex entry
  * @param buffer receives the value
  * @param alp receives messages for the caller, unused here
- * @return true
+ * @return #OCS_SPOOL_WRITE_DONE, the field always has a text
  */
-static bool write_CE_stringval(const ocs::tom::ConstElement<ocs::tom::CE> centry, dstring *buffer,
-                               [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+static ocs_spool_write_result
+write_CE_stringval(const ocs::tom::ConstElement<ocs::tom::CE> centry, dstring *buffer,
+                   [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
    const char *s;
 
    if ((s = centry.get<CE_stringval>()) != nullptr) {
@@ -1284,7 +1295,7 @@ static bool write_CE_stringval(const ocs::tom::ConstElement<ocs::tom::CE> centry
       sge_dstring_sprintf_append(buffer, "%f", centry.get<CE_doubleval>());
    }
 
-   return true;
+   return OCS_SPOOL_WRITE_DONE;
 }
 
 /**
@@ -1324,14 +1335,17 @@ static bool read_RQR_obj(const ocs::tom::Element<ocs::tom::RQR> rule, const char
  * @param rule the rule holding the filter
  * @param buffer receives the filter
  * @param alp Answer List
- * @return true on success, false on error
+ * @return #OCS_SPOOL_WRITE_DONE, #OCS_SPOOL_WRITE_EMPTY for a filter without a scope
  *
  * @note MT-NOTE: write_RQR_obj() is MT safe
  */
 template <auto F>
-static bool write_RQR_obj(const ocs::tom::ConstElement<ocs::tom::RQR> rule, dstring *buffer,
-                          ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+static ocs_spool_write_result
+write_RQR_obj(const ocs::tom::ConstElement<ocs::tom::RQR> rule, dstring *buffer,
+              ocs::tom::ListPtr<ocs::tom::AN> *alp) {
    DENTER(TOP_LAYER);
-   const bool ret = rqs_append_filter_to_dstring(rule.get<F>(), buffer, alp);
+   // false is a filter without a scope, an empty field, not an error
+   const ocs_spool_write_result ret =
+      rqs_append_filter_to_dstring(rule.get<F>(), buffer, alp) ? OCS_SPOOL_WRITE_DONE : OCS_SPOOL_WRITE_EMPTY;
    DRETURN(ret);
 }

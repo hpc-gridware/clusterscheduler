@@ -132,7 +132,7 @@ ocs::QConfHGroupStructureView::show_resolved(OutputBuffer &out, const ocs::tom::
                                              const ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list) {
    DENTER(TOP_LAYER);
 
-   ocs::tom::ListPtr<ocs::tom::AN> answer_list;   // as in show_object(): a view has none to report into
+   ocs::tom::ListPtr<ocs::tom::AN> answer_list;   // its errors are kept for the caller, see keep_errors()
    ocs::tom::ListPtr<ocs::tom::HR> sub_host_list;
    ocs::tom::ListPtr<ocs::tom::HR> sub_hgroup_list;
    ocs::tom::ListPtr<ocs::tom::HR> sub_matcher_list;
@@ -156,7 +156,7 @@ ocs::QConfHGroupStructureView::show_resolved(OutputBuffer &out, const ocs::tom::
    }
 
    sge_dstring_free(&string);
-   answer_list.reset();
+   keep_errors(answer_list);   // CS-3229
 
    DRETURN_VOID;
 }

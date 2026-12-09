@@ -81,7 +81,7 @@ namespace ocs {
             const char *text = sge_dstring_get_string(&json);
             out.append((text != nullptr) ? text : "");
             sge_dstring_free(&json);
-            alp.reset();
+            keep_errors(alp);   // CS-3229
             return;
          }
 

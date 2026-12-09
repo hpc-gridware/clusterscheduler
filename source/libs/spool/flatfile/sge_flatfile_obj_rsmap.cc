@@ -405,9 +405,9 @@ store_range(std::string &str_out, long &range_start, long &range_last, uint32_t 
  * @param centry    the complex entry representing a complex_value
  * @param buffer    string buffer we fill in with the data
  * @param alp       for returning errors, unused
- * @return          true
+ * @return          #OCS_SPOOL_WRITE_DONE, the field always has a text
  */
-bool
+ocs_spool_write_result
 write_CE_stringval_host(const ocs::tom::ConstElement<ocs::tom::CE> centry, dstring *buffer,
                         [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
    DENTER(TOP_LAYER);
@@ -532,6 +532,6 @@ write_CE_stringval_host(const ocs::tom::ConstElement<ocs::tom::CE> centry, dstri
       }
    }
 
-   DRETURN(true);
+   DRETURN(OCS_SPOOL_WRITE_DONE);
 }
 

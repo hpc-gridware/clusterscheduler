@@ -29,10 +29,9 @@
 
 /** @brief Write the queues, instances or template the model resolved
  *
- * The answer list the view fills is a local one and is dropped: a write error
- * has already been reported into it, and process_request() has no answer list of
- * its own to pass it on through - which is why every error a caller has to see
- * is raised in make_snapshot() instead.
+ * process_request() has no answer list of its own, so the errors the view reports
+ * are kept in the view, and the caller of the controller passes them on (CS-3229,
+ * see QConfViewBase::keep_errors()); before, they were dropped here.
  *
  * @param parameter the invocation; unused, everything needed is in the model
  * @param model     the snapshot, holding the resolved groups
@@ -46,7 +45,7 @@ ocs::QConfCQueueShowController::process_request([[maybe_unused]] QConfParameter 
 
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
    view.show_queues(out_, &answer_list, model);
-   answer_list.reset();
+   view.keep_errors(answer_list);   // CS-3229: passed on to the client by the caller of the controller
 
    DRETURN_VOID;
 }

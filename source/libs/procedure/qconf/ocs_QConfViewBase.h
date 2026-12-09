@@ -45,6 +45,14 @@ namespace ocs {
     * @ingroup libprocedure
     */
    class QConfViewBase : public ProcedureView {
+   private:
+      /** @brief The errors of the rendering, taken by the caller with take_answer_list() (CS-3229)
+       *
+       * A view is handed no answer list: the writers it calls report into this one, and the caller of the
+       * controller passes it on to the client, where `qconf` shows it.
+       */
+      ocs::tom::ListPtr<ocs::tom::AN> answer_list_;
+
    protected:
       /** @brief The format this call renders in
        *
@@ -104,5 +112,23 @@ namespace ocs {
        * @return none
        */
       void show_object_list(OutputBuffer &out, ocs::tom::ConstRawList list, const qconf_object_desc &desc);
+
+      /** @brief Keep the messages of a writer call if it failed (CS-3229)
+       *
+       * Called with the answer list a writer reported into. When it holds an error, all its messages are moved
+       * into the view's answer list, so the reason given with the error is not lost; the warnings of a write
+       * that succeeded are dropped, as they always were.
+       *
+       * @param answer_list the writer's answer list; empty afterwards
+       * @return none
+       */
+      void keep_errors(ocs::tom::ListPtr<ocs::tom::AN> &answer_list);
+
+      /** @brief Take the errors of the rendering
+       * @return the messages of the writer calls that failed, an empty handle if none failed
+       */
+      [[nodiscard]] ocs::tom::ListPtr<ocs::tom::AN> take_answer_list() {
+         return std::move(answer_list_);
+      }
    };
 }

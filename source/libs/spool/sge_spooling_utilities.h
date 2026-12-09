@@ -158,6 +158,17 @@ struct ocs_spool_field_ops {
  * ocs_spool_field_ops_of() or ocs_spool_type_ops_of(), so every entry but the
  * terminating one has `ops`.
  */
+/** @brief What a field writer (#spooling_field::write_func) did with its field (CS-3229)
+ *
+ * "Nothing written" and "failed" were one return value before: a field that could not be written was left out
+ * as an empty one, and the writer of the object reported success.
+ */
+enum ocs_spool_write_result : int {
+   OCS_SPOOL_WRITE_FAILED = -1,   ///< the field could not be written; the writer added the reason to the answer list
+   OCS_SPOOL_WRITE_EMPTY = 0,     ///< the field has no value, nothing was written
+   OCS_SPOOL_WRITE_DONE = 1       ///< the value was written
+};
+
 typedef struct spooling_field {
    int nm;                    ///< The field number, `NoName` in the terminating entry
    int width;                 ///< Field width for formatted output, 0 for unformatted
@@ -168,8 +179,9 @@ typedef struct spooling_field {
    const void *clientdata;    ///< Free for the backend; the flatfile writer keeps its format info here
    /// Backend hook parsing this attribute out of `buffer`, instead of the default conversion
    int (*read_func) (ocs::tom::ElementData *ep, int nm, const char *buffer, ocs::tom::ListPtr<ocs::tom::AN> *alp);
+   /// Backend hook rendering this attribute into `buffer`, returns an #ocs_spool_write_result
    int (*write_func) (const ocs::tom::ElementData *ep, int nm, dstring *buffer,
-                      ocs::tom::ListPtr<ocs::tom::AN> *alp);   ///< Backend hook rendering this attribute into `buffer`
+                      ocs::tom::ListPtr<ocs::tom::AN> *alp);
    /// The spooling record of the field, nullptr only in the terminating entry
    const ocs_spool_field_ops *ops;
 } spooling_field;

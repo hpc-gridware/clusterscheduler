@@ -28,6 +28,7 @@
 #include "sgeobj/sge_answer.h"
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
+#include "spool/sge_spooling_utilities.h"
 
 /** @name The grammar of an RSMAP characteristics block
  *
@@ -54,5 +55,6 @@
 bool read_CE_stringval_host(ocs::tom::Element<ocs::tom::CE> centry, const char *buf,
                             ocs::tom::ListPtr<ocs::tom::AN> *alpp);
 
-bool write_CE_stringval_host(ocs::tom::ConstElement<ocs::tom::CE> centry, dstring *buffer,
-                             ocs::tom::ListPtr<ocs::tom::AN> *alp);
+ocs_spool_write_result
+write_CE_stringval_host(ocs::tom::ConstElement<ocs::tom::CE> centry, dstring *buffer,
+                        ocs::tom::ListPtr<ocs::tom::AN> *alp);

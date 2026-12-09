@@ -98,7 +98,7 @@ ocs::QConfViewBase::show_object_list(OutputBuffer &out, const ocs::tom::ConstRaw
                                      false, desc.json_type_name, &out, line_breaks_);
       }
    }
-   alp.reset();
+   keep_errors(alp);
 
    DRETURN_VOID;
 }
@@ -154,7 +154,21 @@ ocs::QConfViewBase::show_object(OutputBuffer &out, const ocs::tom::ConstRawEleme
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    spool_flatfile_write_object(&alp, ep, desc.is_root, fields, desc.sfi, SP_DEST_STREAM, format, nullptr, false,
                                desc.json_type_name, &out, line_breaks_);
-   alp.reset();
+   keep_errors(alp);
 
    DRETURN_VOID;
+}
+
+/**
+ * @brief Keep the messages of a writer call if it failed (CS-3229)
+ *
+ * @param answer_list the writer's answer list; empty afterwards
+ * @return none
+ */
+void
+ocs::QConfViewBase::keep_errors(ocs::tom::ListPtr<ocs::tom::AN> &answer_list) {
+   if (answer_list_has_error(&answer_list)) {
+      answer_list_append_list(&answer_list_, &answer_list);
+   }
+   answer_list.reset();
 }

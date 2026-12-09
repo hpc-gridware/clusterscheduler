@@ -98,8 +98,9 @@ struct OcsSpoolField {
    using type = typename ocs::tom::FieldTraits<F>::Type;
    /// a callback parsing the field's value, returns false if the value is rejected
    using read_fn = bool (*)(ocs::tom::Element<type>, const char *, ocs::tom::ListPtr<ocs::tom::AN> *);
-   /// a callback rendering the field's value, returns false if nothing was rendered
-   using write_fn = bool (*)(ocs::tom::ConstElement<type>, dstring *, ocs::tom::ListPtr<ocs::tom::AN> *);
+   /// a callback rendering the field's value; whether it wrote a value, none, or failed (CS-3229)
+   using write_fn = ocs_spool_write_result (*)(ocs::tom::ConstElement<type>, dstring *,
+                                               ocs::tom::ListPtr<ocs::tom::AN> *);
 
    /// the field
    static constexpr auto field = F;
@@ -147,13 +148,13 @@ int ocs_spool_read_thunk(ocs::tom::ElementData *ep, [[maybe_unused]] const int n
  * @param nm the field, unused
  * @param buffer receives the text, appended
  * @param answer_list receives the messages
- * @return 1 if something was rendered, 0 otherwise
+ * @return the #ocs_spool_write_result of the callback
  */
 template <typename T, auto Cb>
 int ocs_spool_write_thunk(const ocs::tom::ElementData *ep, [[maybe_unused]] const int nm, dstring *buffer,
                           ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    // the walkers call a row's callback only for an element holding the row's field; checked as the old callbacks were
-   return Cb(ocs::tom::ConstElement<T>(ep), buffer, answer_list) ? 1 : 0;
+   return Cb(ocs::tom::ConstElement<T>(ep), buffer, answer_list);
 }
 
 /**

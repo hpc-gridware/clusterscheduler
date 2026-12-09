@@ -34,9 +34,8 @@
 /**
  * @brief Write every complex entry as an aligned table
  *
- * A view is handed no answer list, so the one the two spool calls want is local
- * and dropped, exactly as QConfViewBase::show_object() does it. Anything that can
- * fail meaningfully is checked in the model.
+ * The errors of the spool calls are kept for the caller, as QConfViewBase::show_object()
+ * keeps them (CS-3229, see QConfViewBase::keep_errors()).
  *
  * @param out buffer to write to
  * @param list the complex entries
@@ -86,7 +85,7 @@ ocs::QConfTableView::show_table(OutputBuffer &out, const ocs::tom::ListData *lis
       spool_flatfile_write_list(&alp, list, fields, desc.read.list_sfi, SP_DEST_STREAM, format, nullptr, false, &out,
                                 line_breaks_);
    }
-   alp.reset();
+   keep_errors(alp);
 
    DRETURN_VOID;
 }

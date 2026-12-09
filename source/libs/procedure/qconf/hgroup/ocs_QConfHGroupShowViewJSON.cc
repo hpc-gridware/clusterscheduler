@@ -43,10 +43,8 @@
  * without matchers is rendered by the generic path, so nothing changes for an
  * installation that does not use them.
  *
- * Errors are dropped the same way QConfViewBase::show_object() drops them: a
- * view is handed no answer list, because by the time one is chosen the framework
- * has no way left to report. Anything that can fail meaningfully is checked in
- * the model.
+ * The errors of the writer are kept for the caller, as QConfViewBase::show_object()
+ * keeps them (CS-3229, see QConfViewBase::keep_errors()).
  *
  * The parameter stays untyped: this overrides the generic show_object(), whose
  * element type is only known at run time; it is taken into a host group handle
@@ -95,7 +93,7 @@ ocs::QConfHGroupShowViewJSON::show_object(OutputBuffer &out, const ocs::tom::Con
       }
    }
    sge_dstring_free(&document);
-   alp.reset();
+   keep_errors(alp);
 
    DRETURN_VOID;
 }

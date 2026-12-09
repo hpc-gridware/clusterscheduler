@@ -844,6 +844,13 @@ namespace {
       Controller controller(out);
       controller.process_request(parameter, model, *view);
 
+      /* CS-3229: what the writers of a qconf view reported when they failed; the view has no answer list of
+       * its own to report into, so it is taken here and goes to the client with the rendered text. */
+      if constexpr (requires { view->take_answer_list(); }) {
+         auto view_errors = view->take_answer_list();
+         answer_list_append_list(&(task->answer_list), &view_errors);
+      }
+
       /* CS-2826: an export renders one text per object and keeps them, because
        * the output stream has no way to say where one file ends and the next
        * begins. Taken from the controller the way a write result is read off

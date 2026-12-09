@@ -1482,7 +1482,8 @@ spool_flatfile_write_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const vo
  * value's format, the list of a list field - come from the record of a
  * row (see ocs_spool_row_is_list() and its siblings), read with the checked
  * accessors. A field the element lacks is skipped with a warning, a field without a text form (an object or a
- * reference field) is skipped without a message.
+ * reference field) is skipped without a message. A field writer that fails, or a sublist that cannot be written,
+ * ends the walk with an error that names the field (CS-3229); the text written so far is incomplete then.
  *
  * @param answer_list receives the messages
  * @param object the object to write
@@ -1493,7 +1494,8 @@ spool_flatfile_write_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const vo
  *                field delimiter, also the first
  * @param root the object is the root of a share tree, so the field
  *             #recursion_info::supress_field is written
- * @return true, also if fields were skipped; false if a pointer argument is nullptr
+ * @return true, also if fields were skipped; false if a pointer argument is nullptr or a field could not be
+ *         written
  */
 static bool
 spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ConstRawElement object,
@@ -1504,6 +1506,7 @@ spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
    DENTER(FLATFILE_LAYER);
 
    int i;
+   bool ret = true;
    bool first_field = true;
    dstring field_name = DSTRING_INIT;
    dstring field_buffer = DSTRING_INIT;
@@ -1585,8 +1588,16 @@ spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
 
       /* output value */
       if (fields[i].write_func != nullptr) {
-         if (fields[i].write_func(object.raw(), nm, &field_buffer, answer_list) == 0
-             && !show_empty_fields) {
+         const int written = fields[i].write_func(object.raw(), nm, &field_buffer, answer_list);
+         if (written == OCS_SPOOL_WRITE_FAILED) {
+            // CS-3229: an error, not an empty field; the writer gave the reason, this names the field
+            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                    MSG_FLATFILE_CANNOTWRITEFIELD_S,
+                                    (name != nullptr) ? name : ocs::tom::field_name(nm));
+            ret = false;
+            break;
+         }
+         if (written == OCS_SPOOL_WRITE_EMPTY && !show_empty_fields) {
             continue;
          }
       } else if (ocs_spool_row_is_list(fields[i])) {
@@ -1637,8 +1648,13 @@ spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                                                     &field_buffer, sub_instr,
                                                     sub_fields,
                                                     recurse_field, sge_dstring_get_string(&field_name))) {
-               /* error handling has been done in spool_flatfile_write_list_fields */
-               continue;
+               // CS-3229: the messages are in the answer list; the sublist was left out before and the object
+               // written without it
+               answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                       MSG_FLATFILE_CANNOTWRITEFIELD_S,
+                                       (name != nullptr) ? name : ocs::tom::field_name(nm));
+               ret = false;
+               break;
             }
          }
       } else {
@@ -1675,7 +1691,7 @@ spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
    sge_dstring_free(&field_name);
    sge_dstring_free(&field_buffer);
 
-   DRETURN(true);
+   DRETURN(ret);
 }
 
 /**
@@ -1768,6 +1784,8 @@ spool_flatfile_write_list_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, c
                                               instr, my_fields, false, false)) {
          sge_dstring_free(buffer); 
          ret = false;
+         // CS-3229: the rest of the list was appended to the freed buffer before
+         break;
       } else if (record_end) {
          /* if record_end, output record end, else record_delimiter */
          sge_dstring_append_char(buffer, instr->record_end);

@@ -68,7 +68,7 @@ ocs::QConfViewJSON::show_name_list(OutputBuffer &out, const ocs::tom::ConstRawLi
       out.append(text);
    }
    sge_dstring_free(&json);
-   alp.reset();
+   keep_errors(alp);   // CS-3229
 
    DRETURN_VOID;
 }

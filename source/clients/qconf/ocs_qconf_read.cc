@@ -454,6 +454,23 @@ qconf_export_singleton(std::ostream &os, ocs::QConfParameterClient &param,
    DRETURN(ret);
 }
 
+/**
+ * @brief Pass the errors a view reported while rendering on to the caller (CS-3229)
+ *
+ * The client context mirror of what the qmaster does after the controller ran: a view has no answer list of its
+ * own, the messages of a writer call that failed are kept in the view and end up in the caller's answer list,
+ * where `qconf` shows them and the exit status sees the error.
+ *
+ * @param view the view that rendered
+ * @param alpp the caller's answer list
+ * @return none
+ */
+static void
+qconf_take_view_errors(ocs::QConfViewBase &view, ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
+   auto view_errors = view.take_answer_list();
+   answer_list_append_list(alpp, &view_errors);
+}
+
 bool
 qconf_dispatch_procedure(std::ostream &os, ocs::QConfParameterClient &param, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
                          uint32_t *reduction) {
@@ -509,51 +526,63 @@ qconf_dispatch_procedure(std::ostream &os, ocs::QConfParameterClient &param, ocs
                ocs::QConfHGroupStructureView view(param);
                ocs::QConfHGroupTreeController controller(rendered);
                controller.process_request(param, model, view);
+               qconf_take_view_errors(view, alpp);
             } else if (sub == ocs::QConfParameter::HGROUP_RESOLVED) {
                ocs::QConfHGroupStructureView view(param);
                ocs::QConfHGroupResolvedController controller(rendered);
                controller.process_request(param, model, view);
+               qconf_take_view_errors(view, alpp);
             } else if (sub == ocs::QConfParameter::HGROUP_WHY) {
                ocs::QConfHGroupWhyView view(param);
                ocs::QConfHGroupWhyController controller(rendered);
                controller.process_request(param, model, view);
+               qconf_take_view_errors(view, alpp);
             } else if (sub == ocs::QConfParameter::CENTRY_LIST ||
                        sub == ocs::QConfParameter::CATEGORY_LIST) {
                ocs::QConfTableView view(param);
                ocs::QConfTableController controller(rendered);
                controller.process_request(param, model, view);
+               qconf_take_view_errors(view, alpp);
             } else if (sub == ocs::QConfParameter::QUEUE_SICK) {
                ocs::QConfSickView view(param);
                ocs::QConfSickController controller(rendered);
                controller.process_request(param, model, view);
+               qconf_take_view_errors(view, alpp);
             } else if (sub == ocs::QConfParameter::EVENT_CLIENT_LIST) {
                ocs::QConfEventClientView view(param);
                ocs::QConfEventClientController controller(rendered);
                controller.process_request(param, model, view);
+               qconf_take_view_errors(view, alpp);
             } else if (sub == ocs::QConfParameter::PROCESSOR_LIST) {
                ocs::QConfProcessorView view(param);
                ocs::QConfProcessorController controller(rendered);
                controller.process_request(param, model, view);
+               qconf_take_view_errors(view, alpp);
             } else if (sub == ocs::QConfParameter::THREAD_POOL_LIST) {
                ocs::QConfThreadPoolView view(param);
                ocs::QConfThreadPoolController controller(rendered);
                controller.process_request(param, model, view);
+               qconf_take_view_errors(view, alpp);
             } else if (sub == ocs::QConfParameter::SHARETREE_TREE) {
                ocs::QConfShareTreeView view(param);
                ocs::QConfShareTreeTreeController controller(rendered);
                controller.process_request(param, model, view);
+               qconf_take_view_errors(view, alpp);
             } else if (sub == ocs::QConfParameter::SHARETREE_NODES) {
                ocs::QConfShareTreeView view(param);
                ocs::QConfShareTreeNodesController controller(rendered);
                controller.process_request(param, model, view);
+               qconf_take_view_errors(view, alpp);
             } else if (sub == ocs::QConfParameter::OBJECT_FILTER) {
                ocs::QConfObjectFilterView view(param);
                ocs::QConfObjectFilterController controller(rendered);
                controller.process_request(param, model, view);
+               qconf_take_view_errors(view, alpp);
             } else if (sub == ocs::QConfParameter::CQUEUE_SHOW) {
                ocs::QConfCQueueShowView view(param);
                ocs::QConfCQueueShowController controller(rendered);
                controller.process_request(param, model, view);
+               qconf_take_view_errors(view, alpp);
             } else {
                std::unique_ptr<ocs::QConfViewBase> view;
                if (param.get_output_format() == ocs::ProcedureParameter::OutputFormat::JSON) {
@@ -573,6 +602,7 @@ qconf_dispatch_procedure(std::ostream &os, ocs::QConfParameterClient &param, ocs
                   ocs::QConfController controller(rendered);
                   controller.process_request(param, model, *view);
                }
+               qconf_take_view_errors(*view, alpp);
             }
             /* CS-2957: a snapshot may succeed and still report a problem - a list
              * read shows the names it found and reports the ones it did not. The
