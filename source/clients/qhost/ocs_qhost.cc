@@ -348,7 +348,7 @@ static int xml_report_job_double_value(qhost_report_handler_t* handler, const ch
    
    sge_dstring_clear((dstring*)handler->ctx);
    escape_string(name, (dstring*)handler->ctx);      
-   printf(" name='%s'>'%f'</jobvalue>\n", sge_dstring_get_string((dstring*)handler->ctx), value);
+   printf(" name='%s'>%f</jobvalue>\n", sge_dstring_get_string((dstring*)handler->ctx), value);
    
    DRETURN(QHOST_SUCCESS);
 }

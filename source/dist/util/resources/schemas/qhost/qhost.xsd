@@ -30,70 +30,134 @@
  *
  *  Portions of this code are Copyright 2011 Univa Inc.
  *
- *  Portions of this software are Copyright (c) 2024 HPC-Gridware GmbH
+ *  Portions of this software are Copyright (c) 2024-2026 HPC-Gridware GmbH
  *
  ************************************************************************/
 ___INFO__MARK_END__-->
-<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
-   targetNamespace="https://github.com/hpc-gridware/clusterscheduler/raw/master/source/dist/util/resources/schemas/qhost/qhost.xsd"
-            xmlns="https://github.com/hpc-gridware/clusterscheduler/raw/master/source/dist/util/resources/schemas/qhost/qhost.xsd"
-            elementFormDefault="qualified">
+<!--
+    Schema of the output of qhost -xml.
 
-    <xsd:element name="qhost" type="QHostType"/>
+    The root element contains one host element per host, the first one is the global host.
+    A host element contains the load values of the host (hostvalue), with -F its resources
+    (resourcevalue), then with -q one queue element per queue instance on the host, each
+    followed by the jobs running in it, with -j the job elements. With -j and without -q only
+    the job elements are written.
 
-    <xsd:complexType name="QHostType">
-        <xsd:sequence>
-            <xsd:element name="host" type="HostType" minOccurs="0" maxOccurs="unbounded"/>
-        </xsd:sequence>
-    </xsd:complexType>
+    The values are written as text, as qhost prints them, with the unit suffix of memory values
+    (for example 3.8G); a value that is not available is written as "-".
 
-    <xsd:complexType name="HostType">
-        <xsd:sequence>
-            <xsd:element name="hostvalue" type="NamedValueType" minOccurs="0" maxOccurs="unbounded"/>
-            <xsd:element name="resourcevalue" type="ResourceValueType" minOccurs="0" maxOccurs="unbounded"/>
-            <xsd:element name="queuevalue" type="NamedValueType" minOccurs="0" maxOccurs="unbounded"/>
-        </xsd:sequence>
-        <xsd:attribute name="name" type="xsd:string" use="required"/>
-    </xsd:complexType>
+    The elements of the output are in no namespace.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
 
-    <xsd:complexType name="NamedValueType">
-        <xsd:simpleContent>
-            <xsd:extension base="xsd:string">
-                <xsd:attribute name="name" type="xsd:string" use="required"/>
-            </xsd:extension>
-        </xsd:simpleContent>
-    </xsd:complexType>
+    <xs:element name="qhost" type="QHostType"/>
 
-    <xsd:complexType name="ResourceValueType">
-        <xsd:complexContent>
-            <xsd:extension base="NamedValueType">
-                <xsd:attribute name="dominance" type="DominanceType" use="required"/>
-            </xsd:extension>
-        </xsd:complexContent>
-    </xsd:complexType>
+    <xs:complexType name="QHostType">
+        <xs:sequence>
+            <xs:element name="host" type="HostType" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="HostType">
+        <xs:sequence>
+            <!--
+                arch_string, num_proc, m_socket, m_core, m_thread, load_avg, mem_total,
+                mem_used, swap_total, swap_used; m_socket, m_core and m_thread not with -ncb
+            -->
+            <xs:element name="hostvalue" type="NamedValueType" minOccurs="0"
+                        maxOccurs="unbounded"/>
+            <!-- -F: the resources of the host, or the ones given with -F -->
+            <xs:element name="resourcevalue" type="ResourceValueType" minOccurs="0"
+                        maxOccurs="unbounded"/>
+            <!-- -q: the queue instances on the host, -j: the jobs running in them -->
+            <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="queue" type="QueueType"/>
+                <xs:element name="job" type="JobType"/>
+            </xs:choice>
+        </xs:sequence>
+        <!-- the host name, global for the global host -->
+        <xs:attribute name="name" type="xs:string" use="required"/>
+    </xs:complexType>
+
+    <xs:complexType name="QueueType">
+        <xs:sequence>
+            <!-- qtype_string, slots_used, slots, slots_resv, state_string -->
+            <xs:element name="queuevalue" type="QueueValueType" minOccurs="0"
+                        maxOccurs="unbounded"/>
+        </xs:sequence>
+        <!-- the cluster queue name -->
+        <xs:attribute name="name" type="xs:string" use="required"/>
+    </xs:complexType>
+
+    <xs:complexType name="JobType">
+        <xs:sequence>
+            <!--
+                priority, qinstance_name, job_name, job_owner, job_state, start_time or
+                submit_time (microseconds since the epoch), queue_name (without -q), pe_master
+                (MASTER or SLAVE), taskid (array jobs)
+            -->
+            <xs:element name="jobvalue" type="JobValueType" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+        <!-- the job id; a job with several tasks or slots on the host has one job element each -->
+        <xs:attribute name="name" type="xs:string" use="required"/>
+    </xs:complexType>
+
+    <xs:complexType name="NamedValueType">
+        <xs:simpleContent>
+            <xs:extension base="xs:string">
+                <xs:attribute name="name" type="xs:string" use="required"/>
+            </xs:extension>
+        </xs:simpleContent>
+    </xs:complexType>
+
+    <xs:complexType name="QueueValueType">
+        <xs:simpleContent>
+            <xs:extension base="NamedValueType">
+                <!-- the cluster queue name -->
+                <xs:attribute name="qname" type="xs:string" use="required"/>
+            </xs:extension>
+        </xs:simpleContent>
+    </xs:complexType>
+
+    <xs:complexType name="JobValueType">
+        <xs:simpleContent>
+            <xs:extension base="NamedValueType">
+                <!-- the job id -->
+                <xs:attribute name="jobid" type="xs:string" use="required"/>
+            </xs:extension>
+        </xs:simpleContent>
+    </xs:complexType>
+
+    <xs:complexType name="ResourceValueType">
+        <xs:simpleContent>
+            <xs:extension base="NamedValueType">
+                <xs:attribute name="dominance" type="DominanceType" use="required"/>
+            </xs:extension>
+        </xs:simpleContent>
+    </xs:complexType>
 
     <!--
-       The DominanceType reflect the dominance of a resource value. This string
-       contains always two charaters.
+       The DominanceType reflects the dominance of a resource value. This string
+       always contains two characters.
 
        The first character specifies the dominance layer
           g = global
           h = host
-          q = queue,
+          q = queue
           ? = unknown
 
-       The second character specifies domninance type
+       The second character specifies the dominance type
           v = value from complex template
           f = fixed value from object configuration
           l = load value
           L = corrected load value
-          c = consumable,
+          c = consumable
           ? = unknown dominance type
     -->
-    <xsd:simpleType name="DominanceType">
-        <xsd:restriction base="xsd:string">
-            <xsd:pattern value="[ghq?][vflLc?]"/>
-        </xsd:restriction>
-    </xsd:simpleType>
+    <xs:simpleType name="DominanceType">
+        <xs:restriction base="xs:string">
+            <xs:pattern value="[ghq?][vflLc?]"/>
+        </xs:restriction>
+    </xs:simpleType>
 
-</xsd:schema>
+</xs:schema>
