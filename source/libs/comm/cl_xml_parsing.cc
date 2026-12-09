@@ -1470,6 +1470,17 @@ int cl_xml_parse_SIRM(unsigned char *buffer, unsigned long buffer_length, cl_com
    return CL_RETVAL_OK;
 }
 
+/** @brief Parse an acknowledgement out of a buffer
+ *
+ * The id of the acknowledged message is the text between `<mid>` and `</mid>`. Until CS-3445 the parser cut off
+ * its last digit, which went mostly unnoticed because an ACK with an unknown id was given to the last message of
+ * the send list.
+ *
+ * @param buffer the received bytes
+ * @param buffer_length how many
+ * @param message receives the parsed message
+ * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ */
 int cl_xml_parse_AM(unsigned char *buffer, unsigned long buffer_length, cl_com_AM_t **message) {
    unsigned long buf_pointer = 0;
    int in_tag = 0;
@@ -1523,7 +1534,8 @@ int cl_xml_parse_AM(unsigned char *buffer, unsigned long buffer_length, cl_com_A
                   if (!closing_tag) {
                      mid_begin = tag_end + 2;
                   } else {
-                     mid_end = tag_begin - 2;
+                     // the '<' of "</mid>", where the id ends; "- 2" cut off its last digit (CS-3445)
+                     mid_end = tag_begin - 1;
                   }
                }
             }
