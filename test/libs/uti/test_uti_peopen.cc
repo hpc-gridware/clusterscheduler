@@ -42,6 +42,9 @@
  *
  * CS-3417: sge_peclose() with a timeout reaps a child that exits at once without the former
  * 1 s pause, and still kills a child that outlives the timeout.
+ *
+ * CS-3433: with a user and an environment, the child of sge_peopen_r() set HOME, SHELL, USER and LOGNAME
+ * from a passwd entry whose buffer was freed before fork(). Found by AddressSanitizer or valgrind.
  */
 
 #include <chrono>
@@ -566,11 +569,58 @@ test_peclose_timeout_kill(const int id) {
    CHECK(id + 2, label, spawned && elapsed_ms >= 1000 && elapsed_ms < 5000);
 }
 
-/** @brief Module test entry point for CS-2333, CS-2356, CS-3286, CS-3343 and CS-3417 (sge_peopen*).
+/** @brief CS-3433: sge_peopen_r() with a user and an environment gives the child the user's HOME, SHELL,
+ *         USER and LOGNAME.
+ *
+ * The user is the effective user of the test, so no privileges are needed and no switch is made. The values
+ * reached the child from a freed passwd buffer before the fix; the check compares them, the proof of the
+ * use-after-free is a run under AddressSanitizer or valgrind.
+ *
+ * @param id  the id of the first check
+ * @return nothing; CHECK records the results
+ */
+static void
+test_user_env_r(const int id) {
+   char label[512];
+   const struct passwd *self = getpwuid(geteuid());
+   std::string expected;
+   std::string name;
+   if (self != nullptr) {
+      name = self->pw_name;
+      expected = std::string(self->pw_dir) + ":" + self->pw_shell + ":" + self->pw_name + ":" + self->pw_name + "\n";
+   }
+   char env_entry[] = "CS3433_MARK=1";
+   char *env[] = {env_entry, nullptr};
+   FILE *fp_in = nullptr;
+   FILE *fp_out = nullptr;
+   FILE *fp_err = nullptr;
+   const pid_t pid = sge_peopen_r("/bin/sh", 0, "echo \"$HOME:$SHELL:$USER:$LOGNAME\"", name.c_str(), env,
+                                  &fp_in, &fp_out, &fp_err, false);
+   snprintf(label, sizeof(label), "PEOPEN_R: spawn with user %s and an environment -> returns %ld, expected a pid",
+            name.c_str(), static_cast<long>(pid));
+   CHECK(id, label, self != nullptr && pid > 0);
+   std::string output;
+   int exit_code = -2;
+   if (pid > 0) {
+      char line[1024];
+      while (fp_out != nullptr && fgets(line, sizeof(line), fp_out) != nullptr) {
+         output += line;
+      }
+      exit_code = sge_peclose(pid, fp_in, fp_out, fp_err, nullptr);
+   }
+   snprintf(label, sizeof(label),
+            "PEOPEN_R: HOME:SHELL:USER:LOGNAME of the child -> got \"%.100s\", expected \"%.100s\"",
+            output.c_str(), expected.c_str());
+   CHECK(id + 1, label, !expected.empty() && output == expected);
+   snprintf(label, sizeof(label), "PEOPEN_R: sge_peclose() exit code -> got %d, expected 0", exit_code);
+   CHECK(id + 2, label, exit_code == 0);
+}
+
+/** @brief Module test entry point for CS-2333, CS-2356, CS-3286, CS-3343, CS-3417 and CS-3433 (sge_peopen*).
  *
  * PEOPEN-01/02 require root to exercise the user-switch path; the first test
  * argument optionally names the target user. Without root or a suitable user
- * these two scenarios are unsupported. PEOPEN-03 to PEOPEN-11 need no privileges.
+ * these two scenarios are unsupported. PEOPEN-03 to PEOPEN-12 need no privileges.
  *
  * @param argc  argument count, see ocs_module_test.h for the frame's options
  * @param argv  argument vector
@@ -650,6 +700,13 @@ int main(int argc, char *argv[]) {
        {"spawn through sge_peopen_r() for a user that does not exist"},
        "the call returns -1, in the calling process only",
        {}, {31, 32}, [] { test_unknown_user_r(31); }},
+      {"PEOPEN-12", "sge_peopen_r() with a user and an environment sets the user's variables (CS-3433)",
+       "the child sets HOME, SHELL, USER and LOGNAME from copies of the passwd entry, not from its buffer, "
+       "which is freed before fork()",
+       {"spawn 'echo $HOME:$SHELL:$USER:$LOGNAME' through sge_peopen_r() for the effective user, with an "
+        "environment", "close it with sge_peclose()"},
+       "the output matches the passwd entry of the user, the exit code is 0; clean under AddressSanitizer",
+       {}, {33, 34, 35}, [] { test_user_env_r(33); }},
    });
    DRETURN(ret);
 }

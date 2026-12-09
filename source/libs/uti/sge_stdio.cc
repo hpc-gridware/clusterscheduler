@@ -41,6 +41,7 @@
 #include <algorithm>
 #include <chrono>
 #include <thread>
+#include <string>
 #include <vector>
 #include <pwd.h>
 #include <csignal>
@@ -465,6 +466,12 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
    // switching to root here made every thread of qmaster run as root until the switch back.
    bool switch_user = false;
    std::vector<gid_t> groups;
+   // CS-3433: the passwd entry lives in a buffer freed before fork(); the child sets HOME, SHELL, USER and
+   // LOGNAME from these copies, made while the entry is valid
+   bool have_user_env = false;
+   std::string user_home;
+   std::string user_shell;
+   std::string user_name;
 
    DENTER(TOP_LAYER);
 
@@ -596,6 +603,14 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
          tuid = pw->pw_uid;
          tgid = pw->pw_gid;
          DPRINTF("target uid = %d\n", (int) tuid);
+         if (env != nullptr) {
+            have_user_env = true;
+            user_home = pw->pw_dir != nullptr ? pw->pw_dir : "";
+            user_shell = pw->pw_shell != nullptr ? pw->pw_shell : "";
+            user_name = pw->pw_name != nullptr ? pw->pw_name : "";
+         }
+         // pw points into pw_struct and buffer, which end here
+         pw = nullptr;
       }
 
       sge_free(&buffer);
@@ -693,11 +708,11 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
        * set the environment if we got one as argument
        */
       if (env != nullptr) {
-         if (pw != nullptr) {
-            addenv("HOME", pw->pw_dir);
-            addenv("SHELL", pw->pw_shell);
-            addenv("USER", pw->pw_name);
-            addenv("LOGNAME", pw->pw_name);
+         if (have_user_env) {
+            addenv("HOME", user_home.c_str());
+            addenv("SHELL", user_shell.c_str());
+            addenv("USER", user_name.c_str());
+            addenv("LOGNAME", user_name.c_str());
          }
          addenv("PATH", SGE_DEFAULT_PATH);
          for (; *env; env++) {
