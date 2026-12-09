@@ -28,7 +28,7 @@
  *
  *  All Rights Reserved.
  *
- *  Portions of this software are Copyright (c) 2024-2025 HPC-Gridware GmbH
+ *  Portions of this software are Copyright (c) 2024-2026 HPC-Gridware GmbH
  *
  ************************************************************************/
 /*___INFO__MARK_END__*/
@@ -49,3 +49,6 @@ sge_job_verify_adjust(ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListPtr<ocs
 bool
 job_verify_adjust_request_set(ocs::tom::ListPtr<ocs::tom::AN> *alpp, ocs::tom::ConstElement<ocs::tom::JB> jep,
                               ocs::tom::ConstList<ocs::tom::CE> master_centry_list);
+
+int
+job_verify_ar(ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::ListPtr<ocs::tom::AN> *alpp);

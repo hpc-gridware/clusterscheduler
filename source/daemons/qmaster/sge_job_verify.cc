@@ -38,6 +38,7 @@
  * @brief Verifying a submitted job before it is accepted
  */
 
+#include <algorithm>
 #include <cerrno>
 #include <optional>
 #include <string>
@@ -78,6 +79,7 @@
 #include "sge_userset_qmaster.h"
 #include "sge_job_qmaster.h"
 #include "ocs_JobScriptPrewrite.h"
+#include "sge_job_verify.h"
 #include "symbols.h"
 #include "msg_common.h"
 #include "sgeobj/msg_sgeobjlib.h"
@@ -515,7 +517,6 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
    const auto master_pe_list = ocs::DataStore::master_list<SGE_TYPE_PE>();
    const auto master_ckpt_list = ocs::DataStore::master_list<SGE_TYPE_CKPT>();
    const auto master_user_list = ocs::DataStore::master_list<SGE_TYPE_USER>();
-   const auto master_ar_list = ocs::DataStore::master_list<SGE_TYPE_AR>();
    const auto master_suser_list = ocs::DataStore::master_list_rw<SGE_TYPE_SUSER>();
 
    if (!jep) {
@@ -980,62 +981,11 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
       }
    }
 
-   /* Verify existence of ar, if ar exists */
+   // verify the advance reservation, if one is requested
    {
-      uint32_t ar_id = jep.get<JB_ar>();
-
-      if (ar_id != 0) {
-         uint64_t ar_start_time, ar_end_time, job_duration;
-         uint64_t now_time, job_execution_time;
-
-         DPRINTF("job -ar " sge_u32"\n", ar_id);
-
-         const auto ar = master_ar_list.find_first<AR_id>(ar_id);
-         if (!ar) {
-            ERROR(MSG_JOB_NOAREXISTS_U, ar_id);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-            DRETURN(STATUS_EEXIST);
-         } else if ((ar.get<AR_state>() == AR_DELETED) ||
-                    (ar.get<AR_state>() == AR_EXITED)) {
-            ERROR(MSG_JOB_ARNOLONGERAVAILABE_U, ar_id);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-            DRETURN(STATUS_EEXIST);
-         }
-         /* fill the job and ar values */
-         ar_start_time = ar.get<AR_start_time>();
-         ar_end_time = ar.get<AR_end_time>();
-         now_time = sge_get_gmt64();
-         job_execution_time = jep.get<JB_execution_time>();
-
-         /* execution before now is set to at least now */
-         if (job_execution_time < now_time) {
-            job_execution_time = now_time;
-         }
-
-         /* to be sure the execution time is NOT before AR start time */
-         if (job_execution_time < ar_start_time) {
-            job_execution_time = ar_start_time;
-         }
-
-         /* hard_resources h_rt limit */
-         if (job_get_wallclock_limit(&job_duration, jep)) {
-            DPRINTF("job -ar " sge_u64", ar_start_time " sge_u64", ar_end_time " sge_u64
-                    ", job_execution_time " sge_u64", job duration " sge_u64" \n",
-                    ar_id, ar_start_time, ar_end_time,
-                    job_execution_time, job_duration);
-
-            /* fit the timeframe */
-            if (job_duration > (ar_end_time - ar_start_time)) {
-               ERROR(MSG_JOB_HRTLIMITTOOLONG_U, ar_id);
-               answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-               DRETURN(STATUS_DENIED);
-            }
-            if ((job_execution_time + job_duration) > ar_end_time) {
-               ERROR(MSG_JOB_HRTLIMITOVEREND_U, ar_id);
-               answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-               DRETURN(STATUS_DENIED);
-            }
-         }
+      int ar_ret = job_verify_ar(jep, alpp);
+      if (ar_ret != STATUS_OK) {
+         DRETURN(ar_ret);
       }
    }
 
@@ -1081,4 +1031,65 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
    // runs twice with JSV and may still fail afterwards (CS-3276)
 
    DRETURN(ret);
+}
+
+/** @brief Verifies the advance reservation a job requests
+ *
+ * The advance reservation must exist, must not be deleted or ended, and the h_rt limit of the job
+ * must fit into it, from the execution time of the job (at least now, at least the start of the
+ * reservation) to the end of the reservation. qsub -ar and qalter use the same checks.
+ *
+ * @param job  the job; nothing is checked if it does not request an advance reservation
+ * @param alpp answer list for the error message
+ * @return STATUS_OK if the job may use the advance reservation, the error status otherwise
+ */
+int
+job_verify_ar(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
+   DENTER(TOP_LAYER);
+
+   const uint32_t ar_id = job.get<JB_ar>();
+   if (ar_id == 0) {
+      DRETURN(STATUS_OK);
+   }
+   DPRINTF("job -ar " sge_u32 "\n", ar_id);
+
+   const auto ar = ocs::DataStore::master_list<SGE_TYPE_AR>().find_first<AR_id>(ar_id);
+   if (!ar) {
+      ERROR(MSG_JOB_NOAREXISTS_U, ar_id);
+      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      DRETURN(STATUS_EEXIST);
+   }
+   const uint32_t ar_state = ar.get<AR_state>();
+   if (ar_state == AR_DELETED || ar_state == AR_EXITED) {
+      ERROR(MSG_JOB_ARNOLONGERAVAILABE_U, ar_id);
+      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      DRETURN(STATUS_EEXIST);
+   }
+
+   // the job starts at its execution time, but not before now and not before the reservation
+   const uint64_t ar_start_time = ar.get<AR_start_time>();
+   const uint64_t ar_end_time = ar.get<AR_end_time>();
+   uint64_t job_execution_time = job.get<JB_execution_time>();
+   job_execution_time = std::max(job_execution_time, sge_get_gmt64());
+   job_execution_time = std::max(job_execution_time, ar_start_time);
+
+   // the h_rt limit of the job has to fit into the reservation
+   uint64_t job_duration;
+   if (job_get_wallclock_limit(&job_duration, job)) {
+      DPRINTF("job -ar " sge_u32 ", ar_start_time " sge_u64 ", ar_end_time " sge_u64
+              ", job_execution_time " sge_u64 ", job duration " sge_u64 "\n",
+              ar_id, ar_start_time, ar_end_time, job_execution_time, job_duration);
+      if (job_duration > ar_end_time - ar_start_time) {
+         ERROR(MSG_JOB_HRTLIMITTOOLONG_U, ar_id);
+         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         DRETURN(STATUS_DENIED);
+      }
+      if (job_execution_time + job_duration > ar_end_time) {
+         ERROR(MSG_JOB_HRTLIMITOVEREND_U, ar_id);
+         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         DRETURN(STATUS_DENIED);
+      }
+   }
+
+   DRETURN(STATUS_OK);
 }
