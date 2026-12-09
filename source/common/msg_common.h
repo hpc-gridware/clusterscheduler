@@ -1125,4 +1125,6 @@
 #define MSG_GDI_UTEXT_q_qrsub_OPT         _MESSAGE(60797, _("reserve slots in the given queue(s)"))
 #define MSG_GDI_UTEXT_u_qrsub_OPT         _MESSAGE(60798, _("users who may submit jobs into the AR"))
 
+#define MSG_SHEPHERD_INTERPRETER_CR_S     _MESSAGE(60799, _("the interpreter " SFQ " was not found, the first line of the script ends with a carriage return (DOS line endings)"))
+
 // clang-format on
