@@ -163,6 +163,54 @@ static void
 sge_bury_job(const char *sge_root, ocs::tom::Element<ocs::tom::JB> jep, uint32_t jid,
              ocs::tom::Element<ocs::tom::JAT> ja_task, int spool_job, int no_events, uint64_t gdi_session);
 
+namespace {
+   /// The give-up path of the job resend handler that the test hook `SGE_TEST_JOB_RESEND_GIVE_UP` forces (CS-3379)
+   enum class ResendTestGiveUp {
+      NONE,  ///< the hook is not set: deliveries and resends work as without it
+      GDIL,  ///< the task is treated as if its granted destination list were invalid
+      QUEUE, ///< the task is treated as if its master queue instance were gone
+      HOST   ///< the task is treated as if its execution host were gone
+   };
+
+   /// Seconds between two resends of a job while the test hook `SGE_TEST_JOB_RESEND_GIVE_UP` is set (CS-3379)
+   constexpr uint32_t RESEND_TEST_INTERVAL = 5;
+}
+
+/**
+ * @brief The give-up path the test hook `SGE_TEST_JOB_RESEND_GIVE_UP` forces (CS-3379)
+ *
+ * Test instrumentation in the sense of `SGE_TEST_DELAY_SCHEDULING`, not a supported setting. The give-up paths of
+ * the job resend handler are reached only when the delivery of a job to its execution host keeps failing, and
+ * each attempt takes at least #MAX_JOB_DELIVER_TIME seconds. With `SGE_TEST_JOB_RESEND_GIVE_UP` set in the
+ * environment of sge_qmaster to `gdil`, `queue` or `host`, a delivery to an execution host is not sent, as if it
+ * had been lost, the resend comes after #RESEND_TEST_INTERVAL seconds, and the resend handler gives the task up on
+ * the named path. Any other value, or the variable not being set, leaves everything as without the hook.
+ *
+ * The environment is read once, at the first call.
+ *
+ * @return the forced path, ResendTestGiveUp::NONE if the hook is not set
+ */
+static ResendTestGiveUp
+ocs_job_resend_test_give_up() {
+   static const ResendTestGiveUp path = [] {
+      const char *value = getenv("SGE_TEST_JOB_RESEND_GIVE_UP");
+      if (value == nullptr) {
+         return ResendTestGiveUp::NONE;
+      }
+      if (strcmp(value, "gdil") == 0) {
+         return ResendTestGiveUp::GDIL;
+      }
+      if (strcmp(value, "queue") == 0) {
+         return ResendTestGiveUp::QUEUE;
+      }
+      if (strcmp(value, "host") == 0) {
+         return ResendTestGiveUp::HOST;
+      }
+      return ResendTestGiveUp::NONE;
+   }();
+   return path;
+}
+
 static void
 sge_job_finish_event(ocs::tom::ConstElement<ocs::tom::JB> jep, ocs::tom::Element<ocs::tom::JAT> jatep,
                      ocs::tom::Element<ocs::tom::JR> jr, int commit_flags, const char *diagnosis,
@@ -253,6 +301,9 @@ ocs_delivery_queue_copy(const ocs::tom::ConstElement<ocs::tom::QU> queue, const 
  * @param jatep the array task
  * @param master_qep the master queue instance
  * @param hep the execution host
+ * While the test hook `SGE_TEST_JOB_RESEND_GIVE_UP` is set, nothing is sent, as if the delivery had been lost;
+ * see ocs_job_resend_test_give_up() (CS-3379).
+ *
  * @param monitor for monitoring qmaster threads
  * @param gdi_session the session the change belongs to
  * @return 0 on success
@@ -268,6 +319,12 @@ sge_give_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Element<
 
    const char *rhost = master_qep.get<QU_qhostname>();
    DPRINTF("execd host: %s\n", rhost);
+
+   if (ocs_job_resend_test_give_up() != ResendTestGiveUp::NONE) {
+      DPRINTF("test hook SGE_TEST_JOB_RESEND_GIVE_UP is set, job " sge_u32 "." sge_u32 " is not sent to %s\n",
+              jep.get<JB_job_number>(), jatep.get<JAT_task_number>(), rhost);
+      DRETURN(0);
+   }
 
    switch (send_slave_jobs(jep, jatep, monitor, gdi_session)) {
       case -1:
@@ -775,7 +832,9 @@ ocs_job_resend_give_up(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom
 
 /** @brief Redeliver a job whose execution host never confirmed it
  *
- * The handler for #TYPE_JOB_RESEND_EVENT.
+ * The handler for #TYPE_JOB_RESEND_EVENT. A task whose granted destination list, master queue instance or
+ * execution host is gone is given up, see ocs_job_resend_give_up(). The test hook `SGE_TEST_JOB_RESEND_GIVE_UP`
+ * takes one of these paths on demand, see ocs_job_resend_test_give_up() (CS-3379).
  *
  * @param anEvent the timed event that fired
  * @param monitor for monitoring qmaster threads
@@ -832,10 +891,12 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
 
    /* check whether a slave execd allowance has to be retransmitted */
    if (jatep.get<JAT_status>() == JTRANSFERING) {
+      const ResendTestGiveUp test_give_up = ocs_job_resend_test_give_up();
 
       const auto ep = jatep.get<JAT_granted_destin_identifier_list>().front();
 
-      if (!ep || !(qnm = ep.get<JG_qname>()) || !(hnm = ep.get<JG_qhostname>())) {
+      if (!ep || !(qnm = ep.get<JG_qname>()) || !(hnm = ep.get<JG_qhostname>()) ||
+          test_give_up == ResendTestGiveUp::GDIL) {
          ERROR(MSG_JOB_UNKNOWNGDIL4TJ_UU, jobid, jataskid);
          ocs_job_resend_give_up(jep, jatep, monitor);
          global_lock.unlock();
@@ -844,7 +905,7 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
 
       const auto mqep = cqueue_list_locate_qinstance(master_cqueue_list, qnm);
 
-      if (!mqep) {
+      if (!mqep || test_give_up == ResendTestGiveUp::QUEUE) {
          ERROR(MSG_JOB_NOQUEUE4TJ_SUU, qnm, jobid, jataskid);
          ocs_job_resend_give_up(jep, jatep, monitor);
          global_lock.unlock();
@@ -852,7 +913,8 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
       }
 
       if (!(hnm = mqep.get<QU_qhostname>()) ||
-          !(hep = ocs::tom::Element<ocs::tom::EH>(host_list_locate(master_ehost_list, hnm)))) {
+          !(hep = ocs::tom::Element<ocs::tom::EH>(host_list_locate(master_ehost_list, hnm))) ||
+          test_give_up == ResendTestGiveUp::HOST) {
          ERROR(MSG_JOB_NOHOST4TJ_SUU, hnm, jobid, jataskid);
          ocs_job_resend_give_up(jep, jatep, monitor);
          global_lock.unlock();
@@ -915,7 +977,9 @@ cancel_job_resend(uint32_t jid, uint32_t ja_task_id) {
  * @param hep the execution host, or nullptr when it is not known yet
  * @param jid the job
  * @param ja_task_id the array task
- * @param delta seconds to wait before the next attempt
+ * @param delta seconds to wait before the next attempt; used with simulated execution hosts only, otherwise the
+ *              wait is the load report interval of the host, at least #MAX_JOB_DELIVER_TIME, or
+ *              #RESEND_TEST_INTERVAL while the test hook `SGE_TEST_JOB_RESEND_GIVE_UP` is set (CS-3379)
  */
 void
 trigger_job_resend(uint64_t now, ocs::tom::ElementData *hep, uint32_t jid, uint32_t ja_task_id, int delta) {
@@ -928,6 +992,9 @@ trigger_job_resend(uint64_t now, ocs::tom::ElementData *hep, uint32_t jid, uint3
       seconds = delta;
    } else {
       seconds = hep ? MAX(load_report_interval(ocs::tom::Element<ocs::tom::EH>(hep)), MAX_JOB_DELIVER_TIME) : 0;
+      if (hep && ocs_job_resend_test_give_up() != ResendTestGiveUp::NONE) {
+         seconds = RESEND_TEST_INTERVAL;
+      }
    }
    DPRINTF("TRIGGER JOB RESEND " sge_u32 "/" sge_u32 " in %d seconds\n", jid, ja_task_id, seconds);
 
