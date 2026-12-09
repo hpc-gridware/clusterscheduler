@@ -1193,4 +1193,6 @@
 #define MSG_ROLE_PERMLIST_EMPTYFIELD_SI _MESSAGE(60761, _("denied: perm_list rule " SFQ " has empty field %d"))
 #define MSG_ROLE_PERMLIST_NOTARRAY      _MESSAGE(60793, _("denied: perm_list must be a JSON array of rule objects"))
 
+#define MSG_SHEPHERD_INTERPRETER_CR_S     _MESSAGE(60799, _("the interpreter " SFQ " was not found, the first line of the script ends with a carriage return (DOS line endings)"))
+
 // clang-format on

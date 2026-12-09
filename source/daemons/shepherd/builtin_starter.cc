@@ -1238,6 +1238,38 @@ static char **read_job_args(char **preargs, int extra_args) {
    return args;
 }
 
+/** @brief Explains a failed exec of a script whose interpreter line ends with a carriage return
+ *
+ * The first line of a script with DOS (CRLF) line endings is e.g. "#!/bin/sh\r". The kernel
+ * looks for the interpreter "/bin/sh\r", which does not exist, and exec fails with ENOENT,
+ * which reads as if the script itself was missing.
+ *
+ * @param[in] filename the script that could not be executed
+ * @return the explanation if the first line of the script is an interpreter line ending with a
+ *         carriage return, an empty string otherwise
+ */
+static std::string
+script_interpreter_cr_explanation(const char *filename) {
+   std::string ret;
+   FILE *fp = fopen(filename, "r");
+   if (fp != nullptr) {
+      char line[1024];
+      if (fgets(line, sizeof(line), fp) != nullptr && strncmp(line, "#!", 2) == 0) {
+         char *end = strchr(line, '\n');
+         if (end != nullptr && end > line + 2 && end[-1] == '\r') {
+            end[-1] = '\0';
+            // the interpreter is the first word after #!
+            char *interpreter = line + 2;
+            interpreter += strspn(interpreter, " \t");
+            interpreter[strcspn(interpreter, " \t")] = '\0';
+            ret = ocs_sprintf(MSG_SHEPHERD_INTERPRETER_CR_S, interpreter);
+         }
+      }
+      fclose(fp);
+   }
+   return ret;
+}
+
 /** @brief Exec the job, through a shell or directly
  *
  * Does not return: the job replaces this process. Which of the several ways
@@ -1518,7 +1550,17 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
 
          // execvp() failed
          {
-            const std::string failed_str = ocs_sprintf("%s failed: %s", err_str.c_str(), ocs_strerror(errno));
+            const int exec_errno = errno;
+            std::string failed_str = ocs_sprintf("%s failed: %s", err_str.c_str(),
+                                                 ocs_strerror(exec_errno));
+
+            // a script with CRLF line endings: the interpreter "/bin/sh\r" does not exist
+            if (exec_errno == ENOENT && filename == script_file) {
+               const std::string cr_str = script_interpreter_cr_explanation(filename);
+               if (!cr_str.empty()) {
+                  failed_str += ": " + cr_str;
+               }
+            }
 
             if (strcmp(childname, "prolog") == 0) {
                shepherd_state = SSTATE_PROLOG_FAILED;
