@@ -889,18 +889,21 @@ FCLOSE_ERROR:
 }
 
 /**
- * @brief Wrap seteuid() and report a failure to the shepherd panic file.
+ * @brief Switch the effective user id and report a failure to the shepherd panic file
  *
- * A failed seteuid() used to be ignored, leaving the shepherd at the wrong
- * privilege level without any trace (CS-2434).
+ * A failed switch used to be ignored, leaving the shepherd at the wrong privilege level without any trace
+ * (CS-2434). The switch is made with ocs_seteuid(), which in the shepherd changes the effective user id of the
+ * calling thread only: the trace, error and exit_status files are written by every thread of the shepherd, and a
+ * process-wide switch around a write would change the identity of another thread that is just signalling the job
+ * or talking to systemd as root (CS-3410).
  *
  * @param uid the effective user id to switch to
  * @param op  short description of the caller, written into the panic message
- * @return true on success, false if seteuid() failed
+ * @return true on success, false if the switch failed
  */
-static bool shepherd_seteuid(uid_t uid, const char *op)
+static bool shepherd_seteuid(const uid_t uid, const char *op)
 {
-   if (seteuid(uid) != 0) {
+   if (ocs_seteuid(uid) != 0) {
       char buffer[256];
 
       snprintf(buffer, sizeof(buffer), "seteuid(" uid_t_fmt ") failed (%s): %s",

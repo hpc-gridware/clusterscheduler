@@ -274,7 +274,9 @@ ptys_open(int fdm, char *pts_name) {
  *
  * The pty is opened as root when the shepherd runs with another effective
  * user; a failure to switch the effective user id is reported as an error
- * (CS-2434).
+ * (CS-2434). The switch is made with ocs_seteuid(), so it applies to the calling
+ * thread only once the shepherd enabled the thread scope of the id switches, and
+ * the effective user id is restored on every error path (CS-3410).
  *
  * @param ptrfdm      receives the file descriptor of the master side of the pty
  * @param fd_pipe_err an int[2] array that receives the file descriptors of a
@@ -301,7 +303,7 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
    uid_t old_euid = geteuid();
    bool changed_uid = false;
    if (old_euid != SGE_SUPERUSER_UID) {
-      if (seteuid(SGE_SUPERUSER_UID) < 0) {
+      if (ocs_seteuid(SGE_SUPERUSER_UID) < 0) {
          sge_dstring_sprintf(err_msg, "seteuid(root) error: %d, %s", errno, strerror(errno));
          return -1;
       }
@@ -310,17 +312,23 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
 #if defined(FREEBSD) || defined(NETBSD)
    if (openpty(&fdm, &fds, pts_name, nullptr, nullptr) < 0) {
       sge_dstring_sprintf(err_msg, "can't open master and slave pty: %d, %s", errno, strerror(errno));
+      if (changed_uid) {
+         ocs_seteuid(old_euid);
+      }
       return -1;
    }
 #else
    if ((fdm = ptym_open(pts_name, old_euid)) < 0) {
       sge_dstring_sprintf(err_msg, "can't open master pty \"%s\": %d, %s", pts_name, errno, strerror(errno));
+      if (changed_uid) {
+         ocs_seteuid(old_euid);
+      }
       return -1;
    }
    shepherd_trace("created pty with slave device %s", pts_name);
 #endif
    if (changed_uid) {
-      if (seteuid(old_euid) < 0) {
+      if (ocs_seteuid(old_euid) < 0) {
          sge_dstring_sprintf(err_msg, "seteuid(%d) error: %d, %s", (int) old_euid, errno, strerror(errno));
          close(fdm);
          return -1;
