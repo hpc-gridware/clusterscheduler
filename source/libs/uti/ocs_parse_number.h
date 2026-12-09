@@ -26,11 +26,13 @@
  * the whole text must be the number: leading and trailing whitespace (including the newline) and one
  * optional `+` are accepted, anything else after the number is an error ("12abc" is not 12), an
  * out-of-range value is an error instead of undefined behaviour, and a `-` is an error for an unsigned
- * type instead of a wrapped value.
+ * type instead of a wrapped value. For floating point types `nan` and `inf` are errors unless the caller
+ * allows them (CS-3438), an underflow is 0.
  */
 
 #include <cctype>
 #include <cerrno>
+#include <cfloat>
 #include <charconv>
 #include <cstdio>
 #include <cmath>
@@ -46,6 +48,13 @@
 
 namespace ocs::uti {
 
+   /** @brief Which non-finite floating point values parse_number() accepts (CS-3438) */
+   enum class NonFinite {
+      Reject,          ///< only finite numbers (default)
+      AllowInfinity,   ///< also "inf"/"infinity", with sign
+      AllowAll         ///< also "nan"
+   };
+
    /** @brief Remove the whitespace on both ends of a view
     *
     * @param text the view
@@ -55,23 +64,30 @@ namespace ocs::uti {
 
    /** @brief Parse a text that consists of exactly one number
     *
-    * Integers are parsed in base 10 with std::from_chars(), floating point numbers with strtod() (which
-    * follows the decimal point of the current locale, as `%lf` did).
+    * Integers are parsed in base 10 with std::from_chars(), floating point numbers with strtold() (which
+    * follows the decimal point of the current locale, as `%lf` did, and also reads hexadecimal floating point
+    * like `0x1p3`).
     *
     * Accepted: leading and trailing whitespace (also a trailing newline) and one `+` in front of the
     * number. Rejected: an empty text, a text of only whitespace, any character after the number other
     * than whitespace, a value out of the range of @p T, a `-` for an unsigned @p T, two signs.
     *
+    * For a floating point @p T (CS-3438): `nan`, `inf` and `infinity` (any case, with sign) are rejected unless
+    * @p non_finite allows them; a finite value beyond the range of @p T (`1e999`) stays an error; an underflow
+    * (`1e-5000`) is accepted and gives 0, as sscanf() and atof() did.
+    *
     * @tparam T an arithmetic type
     * @param text the text
     * @param value receives the number; it is left unchanged if the text is not a number of type @p T
+    * @param non_finite which non-finite values a floating point @p T accepts; an integer @p T ignores it
     * @return true if the text is a number of type @p T
     *
     * @note MT-NOTE: parse_number() is MT safe
     */
    template<typename T>
    [[nodiscard]] bool
-   parse_number(const std::string_view text, T &value) {
+   parse_number(const std::string_view text, T &value,
+                [[maybe_unused]] const NonFinite non_finite = NonFinite::Reject) {
       static_assert(std::is_arithmetic_v<T> && !std::is_same_v<T, bool>, "parse_number() needs a number type");
 
       std::string_view number = trim_whitespace(text);
@@ -93,11 +109,35 @@ namespace ocs::uti {
          char *end = nullptr;
          errno = 0;
          const long double parsed = strtold(copy.c_str(), &end);
-         if (end != copy.c_str() + copy.size() || errno == ERANGE) {
+         const bool range_error = errno == ERANGE;
+         if (end != copy.c_str() + copy.size()) {
             return false;
          }
+         if (std::isnan(parsed)) {
+            if (non_finite != NonFinite::AllowAll) {
+               return false;
+            }
+            value = std::numeric_limits<T>::quiet_NaN();
+            return true;
+         }
+         if (std::isinf(parsed)) {
+            // an overflow gives HUGE_VALL with ERANGE, "inf" gives it without
+            if (range_error || non_finite == NonFinite::Reject) {
+               return false;
+            }
+            value = parsed > 0 ? std::numeric_limits<T>::infinity() : -std::numeric_limits<T>::infinity();
+            return true;
+         }
+         if (range_error) {
+            // an underflow gives 0 or a denormal number with ERANGE: it is 0 (CS-3438), an overflow is an error
+            if (std::fabs(parsed) > LDBL_MIN) {
+               return false;
+            }
+            value = T{0};
+            return true;
+         }
          // strtold() has a wider range than double and float: "1e999" is finite as long double (CS-3423)
-         if (std::isfinite(parsed) && std::fabs(parsed) > static_cast<long double>(std::numeric_limits<T>::max())) {
+         if (std::fabs(parsed) > static_cast<long double>(std::numeric_limits<T>::max())) {
             return false;
          }
          value = static_cast<T>(parsed);
@@ -119,13 +159,14 @@ namespace ocs::uti {
     * @tparam T an arithmetic type
     * @param text the text; on success the word and the whitespace in front of it are removed
     * @param value receives the number; it is left unchanged if the word is not a number of type @p T
+    * @param non_finite which non-finite values a floating point @p T accepts, see parse_number()
     * @return true if there was a word and it is a number of type @p T
     *
     * @note MT-NOTE: parse_next_number() is MT safe
     */
    template<typename T>
    [[nodiscard]] bool
-   parse_next_number(std::string_view &text, T &value) {
+   parse_next_number(std::string_view &text, T &value, const NonFinite non_finite = NonFinite::Reject) {
       const auto is_space = [](const char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; };
       std::string_view rest = text;
       while (!rest.empty() && is_space(rest.front())) {
@@ -135,7 +176,7 @@ namespace ocs::uti {
       while (length < rest.size() && !is_space(rest[length])) {
          length++;
       }
-      if (length == 0 || !parse_number(rest.substr(0, length), value)) {
+      if (length == 0 || !parse_number(rest.substr(0, length), value, non_finite)) {
          return false;
       }
       text = rest.substr(length);
@@ -149,22 +190,42 @@ namespace ocs::uti {
     *
     * @tparam T the arithmetic types of the values
     * @param text the text
+    * @param non_finite which non-finite values the floating point values accept, see parse_number(); it
+    *        stands in front of the values because a parameter pack must be last
     * @param values receive the numbers; all of them are left unchanged if the text does not parse
     * @return true if the text is exactly one number of the matching type for each value
     *
     * @note MT-NOTE: parse_numbers() is MT safe
     */
    template<typename... T>
+   requires (!(std::is_same_v<T, NonFinite> || ...))
    [[nodiscard]] bool
-   parse_numbers(std::string_view text, T &...values) {
+   parse_numbers(std::string_view text, const NonFinite non_finite, T &...values) {
       std::tuple<T...> parsed{values...};
-      const bool ok = std::apply([&text](auto &...value) { return (parse_next_number(text, value) && ...); },
-                                 parsed);
+      const bool ok = std::apply(
+            [&text, non_finite](auto &...value) { return (parse_next_number(text, value, non_finite) && ...); },
+            parsed);
       if (!ok || !trim_whitespace(text).empty()) {
          return false;
       }
       std::tie(values...) = parsed;
       return true;
+   }
+
+   /** @brief parse_numbers() with the default NonFinite::Reject: nan and inf are errors
+    *
+    * @tparam T the arithmetic types of the values
+    * @param text the text
+    * @param values receive the numbers; all of them are left unchanged if the text does not parse
+    * @return true if the text is exactly one number of the matching type for each value
+    *
+    * @note MT-NOTE: parse_numbers() is MT safe
+    */
+   template<typename... T>
+   requires (!(std::is_same_v<T, NonFinite> || ...))
+   [[nodiscard]] bool
+   parse_numbers(std::string_view text, T &...values) {
+      return parse_numbers(text, NonFinite::Reject, values...);
    }
 
 }
@@ -178,13 +239,14 @@ namespace ocs::uti {
  * @tparam T an arithmetic type
  * @param fp the file, positioned at the start of the number's line
  * @param value receives the number; it is left unchanged if there is none
+ * @param non_finite which non-finite values a floating point @p T accepts, see ocs::uti::parse_number()
  * @return true if a number of type @p T was read
  *
  * @note MT-NOTE: ocs_read_number() is MT safe
  */
 template<typename T>
 [[nodiscard]] bool
-ocs_read_number(FILE *const fp, T &value) {
+ocs_read_number(FILE *const fp, T &value, const ocs::uti::NonFinite non_finite = ocs::uti::NonFinite::Reject) {
    std::string line;
-   return ocs_read_line(fp, line) && ocs::uti::parse_number(line, value);
+   return ocs_read_line(fp, line) && ocs::uti::parse_number(line, value, non_finite);
 }

@@ -24,12 +24,14 @@
  */
 
 #include <climits>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <unistd.h>
 
 #include "uti/ocs_parse_number.h"
@@ -127,6 +129,111 @@ namespace {
       float f = 1.0f;
       CHECK(38, "\"1e39\" is rejected for a float, \"1e38\" is read",
             !ocs::uti::parse_number("1e39", f) && f == 1.0f && ocs::uti::parse_number("1e38", f) && f > 9e37f);
+   }
+
+   /** @brief What parse_number() should give for one text and one NonFinite value */
+   enum class Expect {
+      Rejected,   ///< false, the value stays
+      Nan,        ///< true, a nan
+      PlusInf,    ///< true, +inf
+      MinusInf,   ///< true, -inf
+      Number      ///< true, the expected finite number
+   };
+
+   /**
+    * @brief Parse one text with each NonFinite value and compare with the expectations (CS-3438)
+    *
+    * @tparam T double or float
+    * @param text the text
+    * @param reject the expectation with NonFinite::Reject
+    * @param allow_infinity the expectation with NonFinite::AllowInfinity
+    * @param allow_all the expectation with NonFinite::AllowAll
+    * @param number the value expected for Expect::Number
+    * @return true if all three results are as expected
+    */
+   template<typename T>
+   bool
+   non_finite_case(const char *text, const Expect reject, const Expect allow_infinity, const Expect allow_all,
+                   const T number = T{0}) {
+      const std::pair<ocs::uti::NonFinite, Expect> cases[] = {{ocs::uti::NonFinite::Reject, reject},
+                                                              {ocs::uti::NonFinite::AllowInfinity, allow_infinity},
+                                                              {ocs::uti::NonFinite::AllowAll, allow_all}};
+      bool ok = true;
+      for (const auto &[non_finite, expect] : cases) {
+         constexpr T untouched = T{42};
+         T value = untouched;
+         const bool parsed = ocs::uti::parse_number(text, value, non_finite);
+         switch (expect) {
+            case Expect::Rejected:
+               ok = ok && !parsed && value == untouched;
+               break;
+            case Expect::Nan:
+               ok = ok && parsed && std::isnan(value);
+               break;
+            case Expect::PlusInf:
+               ok = ok && parsed && std::isinf(value) && value > 0;
+               break;
+            case Expect::MinusInf:
+               ok = ok && parsed && std::isinf(value) && value < 0;
+               break;
+            case Expect::Number:
+               ok = ok && parsed && value == number;
+               break;
+         }
+      }
+      return ok;
+   }
+
+   /**
+    * @brief nan, inf, overflow and underflow for one floating point type with every NonFinite value (CS-3438)
+    *
+    * @tparam T double or float
+    * @param first the number of the first CHECK; ten numbers are used
+    * @param type the name of the type for the messages
+    */
+   template<typename T>
+   void
+   test_non_finite_of(const int first, const std::string &type) {
+      using E = Expect;
+      const auto msg = [&type](const char *text) { return std::string(text) + " for " + type; };
+      CHECK(first, msg("\"nan\" only with AllowAll").c_str(),
+            non_finite_case<T>("nan", E::Rejected, E::Rejected, E::Nan));
+      CHECK(first + 1, msg("\"NaN\" only with AllowAll").c_str(),
+            non_finite_case<T>("NaN", E::Rejected, E::Rejected, E::Nan));
+      CHECK(first + 2, msg("\"inf\" with AllowInfinity and AllowAll").c_str(),
+            non_finite_case<T>("inf", E::Rejected, E::PlusInf, E::PlusInf));
+      CHECK(first + 3, msg("\"-inf\" with AllowInfinity and AllowAll").c_str(),
+            non_finite_case<T>("-inf", E::Rejected, E::MinusInf, E::MinusInf));
+      CHECK(first + 4, msg("\"infinity\" with AllowInfinity and AllowAll").c_str(),
+            non_finite_case<T>("infinity", E::Rejected, E::PlusInf, E::PlusInf));
+      CHECK(first + 5, msg("\"1e999\" is beyond the range, always rejected").c_str(),
+            non_finite_case<T>("1e999", E::Rejected, E::Rejected, E::Rejected));
+      CHECK(first + 6, msg("\"-1e999\" is beyond the range, always rejected").c_str(),
+            non_finite_case<T>("-1e999", E::Rejected, E::Rejected, E::Rejected));
+      CHECK(first + 7, msg("\"1e-5000\" underflows to 0, always accepted").c_str(),
+            non_finite_case<T>("1e-5000", E::Number, E::Number, E::Number, T{0}));
+      if constexpr (std::is_same_v<T, float>) {
+         CHECK(first + 8, msg("\"1e308\" is beyond the range of float, always rejected").c_str(),
+               non_finite_case<T>("1e308", E::Rejected, E::Rejected, E::Rejected));
+      } else {
+         CHECK(first + 8, msg("\"1e308\" is read").c_str(),
+               non_finite_case<T>("1e308", E::Number, E::Number, E::Number, static_cast<T>(1e308)));
+      }
+      CHECK(first + 9, msg("\"0x1p3\" is hexadecimal floating point 8, always accepted").c_str(),
+            non_finite_case<T>("0x1p3", E::Number, E::Number, E::Number, T{8}));
+   }
+
+   /** @brief nan, inf, overflow and underflow for double and float (CS-3438) */
+   void
+   test_non_finite() {
+      test_non_finite_of<double>(80, "double");
+      test_non_finite_of<float>(90, "float");
+      // the default of parse_numbers() and ocs_read_number() is Reject as well
+      double a = 1.0;
+      double b = 2.0;
+      CHECK(100, "parse_numbers() rejects \"inf\" by default and takes it with AllowInfinity",
+            !ocs::uti::parse_numbers("1 inf", a, b) && b == 2.0 &&
+            ocs::uti::parse_numbers("1 inf", ocs::uti::NonFinite::AllowInfinity, a, b) && std::isinf(b));
    }
 
    /** @brief parse_numbers(): a fixed count of whitespace-separated numbers, each one strict (CS-3423) */
@@ -379,5 +486,12 @@ int main(int argc, char *argv[]) {
        {"parse two numbers, one, three, with trailing text, with an overflow", "take the first word of a text"},
        "the good case gives both values, every other case is an error that changes no value",
        {}, {70, 71, 72, 73, 74, 75, 76}, test_numbers},
+      {"PNUM-08", "nan, inf, overflow and underflow (CS-3438)",
+       "a floating point parse rejects nan and inf unless NonFinite allows them, an underflow gives 0, a value "
+       "beyond the range of the type is rejected",
+       {"parse nan, NaN, inf, -inf, infinity, 1e999, -1e999, 1e-5000, 1e308 and 0x1p3 as double and as float "
+        "with Reject, AllowInfinity and AllowAll", "parse two numbers with inf with and without AllowInfinity"},
+       "nan only with AllowAll, inf with AllowInfinity and AllowAll, 1e-5000 is 0, out of range is rejected",
+       {}, {80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100}, test_non_finite},
    });
 }
