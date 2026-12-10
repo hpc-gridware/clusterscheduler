@@ -94,8 +94,6 @@ static int cl_com_gethostbyname(const char *hostname, cl_com_hostent_t **hostent
 
 static int cl_com_gethostbyaddr(struct in_addr *addr, cl_com_hostent_t **hostent, int *system_error_retval);
 
-static int cl_com_dup_host(char **host_dest, const char *source, cl_host_resolve_method_t method, const char *domain);
-
 static bool cl_ingore_timeout = false;
 
 static bool cl_com_is_ip_address_string(const char *hostname, struct in_addr *addr);
@@ -1969,106 +1967,93 @@ static int cl_com_gethostbyaddr(struct in_addr *addr, cl_com_hostent_t **hostent
    return CL_RETVAL_OK;
 }
 
-static int cl_com_dup_host(char **host_dest, const char *source, cl_host_resolve_method_t method, const char *domain) {
+/** @brief A host name in the form host names are compared in
+ *
+ * The form is the name followed by an optional suffix, a dot and the default domain; two forms are compared
+ * without building a string of either.
+ */
+struct OcsHostCompareForm {
+   std::string_view name;     ///< the name, or its part up to the first dot
+   std::string_view domain;   ///< the default domain to append after a dot, empty for none
+};
 
-   int retval = CL_RETVAL_OK;
-   bool is_static_buffer = false;
-   char *the_dot = nullptr;
-
-   if (host_dest == nullptr || source == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   if (*host_dest != nullptr) {
-      is_static_buffer = true;
-   }
-
+/** @brief The compare form of a host name
+ *
+ * #CL_SHORT cuts the name at its first dot; #CL_LONG appends the default domain to a name without a dot. The form
+ * views @p host and @p domain, so it must not outlive them.
+ *
+ * @param host the name
+ * @param method short or fully qualified comparison
+ * @param domain the default domain, empty for none
+ * @param[out] form receives the compare form
+ * @return #CL_RETVAL_OK, or #CL_RETVAL_UNKNOWN for an unknown method
+ */
+static int ocs_host_compare_form(const std::string_view host, const cl_host_resolve_method_t method,
+                                 const std::string_view domain, OcsHostCompareForm &form) {
    switch (method) {
       case CL_SHORT:
-         if ((the_dot = strchr((char *)source, '.')) != nullptr) {
-            int size = the_dot - source;
-            if (!is_static_buffer) {
-               *host_dest = sge_malloc(sizeof(char) * (size + 1));
-            }
-            sge_strlcpy(*host_dest, source, size + 1);
+         form = {host.substr(0, host.find('.')), {}};
+         return CL_RETVAL_OK;
+      case CL_LONG:
+         if (host.find('.') != std::string_view::npos) {
+            // a long name stays as it is
+            form = {host, {}};
+         } else if (domain.empty()) {
+            CL_LOG(CL_LOG_ERROR, "can't dup host with domain name without default domain");
+            form = {host, {}};
          } else {
-            if (!is_static_buffer) {
-               *host_dest = strdup(source);
-            } else {
-               *host_dest = strcpy(*host_dest, source);
-            }
+            form = {host, domain};
          }
-         retval = CL_RETVAL_OK;
-         break;
-      case CL_LONG: {
-         unsigned long hostlen = strlen(source);
-         the_dot = strchr((char *)source, '.');
-
-         if (the_dot == nullptr) {
-            if (domain == nullptr) {
-               CL_LOG(CL_LOG_ERROR, "can't dup host with domain name without default domain");
-               /* error copy host without domain name , host is short */
-               if (!is_static_buffer) {
-                  *host_dest = (char *) sge_malloc(sizeof(char) * (hostlen + 1));
-               }
-
-               sge_strlcpy(*host_dest, source, hostlen + 1);
-            } else {
-               /* length = hostlength + domainlength + '.' */
-               unsigned long length = hostlen + strlen(domain) + 1;
-               unsigned long domain_counter = 0;
-               unsigned long counter = 0;
-               /* we have a short hostname, add the default domain */
-               if (!is_static_buffer) {
-                  *host_dest = (char *) sge_malloc(sizeof(char) * (length + 1));
-               }
-               for (counter = 0; counter < hostlen; counter++) {
-                  (*host_dest)[counter] = source[counter];
-               }
-               (*host_dest)[hostlen] = '.';
-               for (counter = hostlen + 1; counter < length; counter++) {
-                  (*host_dest)[counter] = domain[domain_counter++];
-               }
-               (*host_dest)[length] = 0;
-            }
-         } else {
-            /* we have a long hostname, return original name */
-            if (!is_static_buffer) {
-               *host_dest = (char *) sge_malloc(sizeof(char) * (hostlen + 1));
-            }
-
-            sge_strlcpy(*host_dest, source, hostlen + 1);
-         }
-         retval = CL_RETVAL_OK;
-      }
-         break;
+         return CL_RETVAL_OK;
       default:
          CL_LOG(CL_LOG_ERROR, "unexpected hostname resolve method");
-         retval = CL_RETVAL_UNKNOWN;
-         break;
+         return CL_RETVAL_UNKNOWN;
    }
-   return retval;
+}
+
+/** @brief Whether two compare forms denote the same name, ignoring case as strcasecmp() does
+ * @param one a form
+ * @param other the other form
+ * @return true if the names are equal
+ */
+static bool ocs_host_compare_forms_equal(const OcsHostCompareForm &one, const OcsHostCompareForm &other) {
+   const auto length = [](const OcsHostCompareForm &form) {
+      return form.name.size() + (form.domain.empty() ? 0 : form.domain.size() + 1);
+   };
+   const auto at = [](const OcsHostCompareForm &form, const std::size_t pos) {
+      if (pos < form.name.size()) {
+         return form.name[pos];
+      }
+      return pos == form.name.size() ? '.' : form.domain[pos - form.name.size() - 1];
+   };
+   const std::size_t size = length(one);
+   if (size != length(other)) {
+      return false;
+   }
+   for (std::size_t pos = 0; pos < size; pos++) {
+      if (tolower(static_cast<unsigned char>(at(one, pos))) != tolower(static_cast<unsigned char>(at(other, pos)))) {
+         return false;
+      }
+   }
+   return true;
 }
 
 /** @brief Tell whether a cached host name is the host being forgotten
  *
  * @param name      a name of a cache entry, empty for none
- * @param wanted    the name of the host being forgotten, already in the compare form
+ * @param wanted    the compare form of the name of the host being forgotten
  * @param method    the resolve method of the host list
- * @param domain    the default domain of the host list, may be nullptr
+ * @param domain    the default domain of the host list, empty for none
  * @return true if the names denote the same host
  */
-static bool cl_com_host_list_name_matches(const std::string &name, const char *wanted,
-                                          cl_host_resolve_method_t method, const char *domain) {
+static bool cl_com_host_list_name_matches(const std::string &name, const OcsHostCompareForm &wanted,
+                                          const cl_host_resolve_method_t method, const std::string_view domain) {
    if (name.empty()) {
       return false;
    }
-   char *compare_name = nullptr;
-   if (cl_com_dup_host(&compare_name, name.c_str(), method, domain) != CL_RETVAL_OK) {
-      return false;
-   }
-   bool matches = compare_name != nullptr && strcasecmp(compare_name, wanted) == 0;
-   sge_free(&compare_name);
-   return matches;
+   OcsHostCompareForm form;
+   return ocs_host_compare_form(name, method, domain, form) == CL_RETVAL_OK &&
+          ocs_host_compare_forms_equal(form, wanted);
 }
 
 /** @brief Remove a host from the host name cache of the commlib
@@ -2091,7 +2076,7 @@ static bool cl_com_host_list_name_matches(const std::string &name, const char *w
  *
  * @param hostname the name of the host
  * @param removed  if not nullptr, set to the number of removed entries
- * @return CL_RETVAL_OK, CL_RETVAL_PARAMS or CL_RETVAL_MALLOC
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS, or CL_RETVAL_UNKNOWN for an unknown resolve method
  */
 int cl_com_host_list_forget_host(const char *hostname, int *removed) {
    if (removed != nullptr) {
@@ -2110,14 +2095,16 @@ int cl_com_host_list_forget_host(const char *hostname, int *removed) {
    ocs::comm::HostList::Lock host_list_lock = host_list->lock();
    const ocs::comm::HostListConfig &config = host_list->config(host_list_lock);
 
-   char *wanted = nullptr;
-   const int ret_val = cl_com_dup_host(&wanted, hostname, config.resolve_method, config.domain());
-   if (ret_val != CL_RETVAL_OK || wanted == nullptr) {
-      return ret_val != CL_RETVAL_OK ? ret_val : CL_RETVAL_MALLOC;
+   OcsHostCompareForm wanted;
+   if (const int ret_val = ocs_host_compare_form(hostname, config.resolve_method, config.local_domain_name, wanted);
+       ret_val != CL_RETVAL_OK) {
+      return ret_val;
    }
-   const auto matches = [&config, wanted](const cl_com_host_spec_t &spec) {
-      return cl_com_host_list_name_matches(spec.unresolved_name, wanted, config.resolve_method, config.domain()) ||
-             cl_com_host_list_name_matches(spec.resolved_name, wanted, config.resolve_method, config.domain());
+   const auto matches = [&config, &wanted](const cl_com_host_spec_t &spec) {
+      return cl_com_host_list_name_matches(spec.unresolved_name, wanted, config.resolve_method,
+                                           config.local_domain_name) ||
+             cl_com_host_list_name_matches(spec.resolved_name, wanted, config.resolve_method,
+                                           config.local_domain_name);
    };
 
    // first the entries of the name, and the addresses they hold
@@ -2145,7 +2132,6 @@ int cl_com_host_list_forget_host(const char *hostname, int *removed) {
       return forget;
    });
    host_list_lock.unlock();
-   sge_free(&wanted);
 
    if (removed != nullptr) {
       *removed = static_cast<int>(count);
@@ -2197,134 +2183,54 @@ int cl_com_set_resolve_method(cl_host_resolve_method_t method, char *local_domai
    return CL_RETVAL_OK;
 }
 
-/** @def CL_COM_COMPARE_HOSTS_STATIC_BUFFER_SIZE
- * @brief Stack buffer #cl_com_compare_hosts uses before it allocates
- *
- * Host name comparison is on the path of every connection, so the common case
- * is kept off the heap; longer names fall back to an allocation.
- *
- * @note Defined inside the body of #cl_com_compare_hosts, hence the file
- *       scope block.
- */
-
 /** @brief Are these the same host?
  *
  * Compares according to the configured resolve method - short names up to the
  * first dot, or fully qualified. This is why two spellings of one host do not
  * produce two endpoints.
  *
+ * Host name comparison is on the path of every connection; the names are compared in place, only the default
+ * domain is copied.
+ *
  * The host list is locked by a scoped guard only while the resolve method and the domain are copied.
  *
  * @param host1 one name
  * @param host2 the other
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK if they are the same host, #CL_RETVAL_UNKNOWN if not or for an unknown resolve method,
+ *         #CL_RETVAL_PARAMS for a nullptr name
  */
 int cl_com_compare_hosts(const char *host1, const char *host2) {
-#define CL_COM_COMPARE_HOSTS_STATIC_BUFFER_SIZE 512
-
-   int retval = CL_RETVAL_UNKNOWN;
-   char *malloc_hostbuf1 = nullptr;
-   char *malloc_hostbuf2 = nullptr;
-   char *hostbuf1 = nullptr;
-   char *hostbuf2 = nullptr;
-   std::shared_ptr<ocs::comm::HostList> host_list;
-   cl_host_resolve_method_t resolve_method;
-   char *local_domain_name = nullptr;
-   int domain_length = 0;
-   char fixed_host_buffer1[CL_COM_COMPARE_HOSTS_STATIC_BUFFER_SIZE];
-   char fixed_host_buffer2[CL_COM_COMPARE_HOSTS_STATIC_BUFFER_SIZE];
-
    if (host1 == nullptr || host2 == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   host_list = cl_com_get_host_list();
+   const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list();
    if (host_list == nullptr) {
       CL_LOG(CL_LOG_WARNING, "communication library setup error, just do strcasecmp()");
-      if (strcasecmp(host1, host2) == 0) {
-         return CL_RETVAL_OK;
-      } else {
-         return CL_RETVAL_UNKNOWN;
-      }
+      return strcasecmp(host1, host2) == 0 ? CL_RETVAL_OK : CL_RETVAL_UNKNOWN;
    }
    ocs::comm::HostList::Lock host_list_lock = host_list->lock();
    const ocs::comm::HostListConfig &config = host_list->config(host_list_lock);
-   resolve_method = config.resolve_method;
-   if (config.domain() != nullptr) {
-      local_domain_name = strdup(config.domain());
-      if (local_domain_name == nullptr) {
-         return CL_RETVAL_MALLOC;
-      }
-      domain_length = strlen(local_domain_name);
-   }
+   const cl_host_resolve_method_t resolve_method = config.resolve_method;
+   const std::string local_domain_name = config.local_domain_name;
    host_list_lock.unlock();
 
-   if (domain_length + strlen(host1) + 2 < CL_COM_COMPARE_HOSTS_STATIC_BUFFER_SIZE) {
-      malloc_hostbuf1 = fixed_host_buffer1;
-      if ((retval = cl_com_dup_host(&malloc_hostbuf1, host1, resolve_method, local_domain_name)) != CL_RETVAL_OK) {
-         sge_free(&local_domain_name);
-         return retval;
-      }
-      malloc_hostbuf1 = nullptr;
-      hostbuf1 = fixed_host_buffer1;
-   } else {
-      if ((retval = cl_com_dup_host(&malloc_hostbuf1, host1, resolve_method, local_domain_name)) != CL_RETVAL_OK) {
-         sge_free(&local_domain_name);
-         return retval;
-      }
-      hostbuf1 = malloc_hostbuf1;
+   OcsHostCompareForm form1;
+   OcsHostCompareForm form2;
+   if (const int retval = ocs_host_compare_form(host1, resolve_method, local_domain_name, form1);
+       retval != CL_RETVAL_OK) {
+      return retval;
    }
-
-
-   if (domain_length + strlen(host2) + 2 < CL_COM_COMPARE_HOSTS_STATIC_BUFFER_SIZE) {
-      malloc_hostbuf2 = fixed_host_buffer2;
-      if ((retval = cl_com_dup_host(&malloc_hostbuf2, host2, resolve_method, local_domain_name)) != CL_RETVAL_OK) {
-         if (malloc_hostbuf1) {
-            sge_free(&malloc_hostbuf1);
-         }
-         sge_free(&local_domain_name);
-         return retval;
-      }
-      malloc_hostbuf2 = nullptr;
-      hostbuf2 = fixed_host_buffer2;
-   } else {
-      if ((retval = cl_com_dup_host(&malloc_hostbuf2, host2, resolve_method, local_domain_name)) != CL_RETVAL_OK) {
-         if (malloc_hostbuf1) {
-            sge_free(&malloc_hostbuf1);
-         }
-         sge_free(&local_domain_name);
-         return retval;
-      }
-      hostbuf2 = malloc_hostbuf2;
-   }
-
-   if (local_domain_name) {
-      sge_free(&local_domain_name);
+   if (const int retval = ocs_host_compare_form(host2, resolve_method, local_domain_name, form2);
+       retval != CL_RETVAL_OK) {
+      return retval;
    }
 
 #if CL_DO_COMMUNICATION_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"compareing host 1:", hostbuf1);
-   CL_LOG_STR(CL_LOG_DEBUG,"compareing host 2:", hostbuf2);
+   CL_LOG_STR(CL_LOG_DEBUG,"compareing host 1:", host1);
+   CL_LOG_STR(CL_LOG_DEBUG,"compareing host 2:", host2);
 #endif
-   if (strcasecmp(hostbuf1, hostbuf2) == 0) {   /* hostname compare OK */
-#if CL_DO_COMMUNICATION_DEBUG
-      CL_LOG(CL_LOG_DEBUG,"hosts are equal");
-#endif
-      retval = CL_RETVAL_OK;
-   } else {
-#if CL_DO_COMMUNICATION_DEBUG
-      CL_LOG(CL_LOG_DEBUG,"hosts are NOT equal");
-#endif
-      retval = CL_RETVAL_UNKNOWN;
-   }
-
-   if (malloc_hostbuf1) {
-      sge_free(&malloc_hostbuf1);
-   }
-   if (malloc_hostbuf2) {
-      sge_free(&malloc_hostbuf2);
-   }
-   return retval;
+   return ocs_host_compare_forms_equal(form1, form2) ? CL_RETVAL_OK : CL_RETVAL_UNKNOWN;
 }
 
 /**

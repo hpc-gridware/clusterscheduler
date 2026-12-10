@@ -100,6 +100,12 @@ test_long_domain() {
          !same_host("node1", "node1.other.org"));
    CHECK(25, "HCOMP: node1.example.com and node2.example.com are different hosts",
          !same_host("node1.example.com", "node2.example.com"));
+   CHECK(26, "HCOMP: NODE1 and node1.EXAMPLE.com are the same host, the default domain ignoring case too",
+         same_host("NODE1", "node1.EXAMPLE.com"));
+   CHECK(27, "HCOMP: node1 and node1.example.co are different hosts",
+         !same_host("node1", "node1.example.co"));
+   CHECK(28, "HCOMP: node1 and node1example.com are different hosts, the dot belongs to the domain suffix",
+         !same_host("node1", "node1example.com"));
 
    cl_com_set_resolve_method(CL_SHORT, nullptr);
 }
@@ -150,8 +156,8 @@ int main(int argc, char *argv[]) {
        {"set the resolve method CL_LONG with the default domain example.com",
         "compare host names"},
        "names which differ only in their last character are different hosts, a short name is "
-       "the host in the default domain",
-       {}, {21, 22, 23, 24, 25}, test_long_domain},
+       "the host in the default domain, also in another case; a name is the default domain's host only with the dot",
+       {}, {21, 22, 23, 24, 25, 26, 27, 28}, test_long_domain},
       {"HCOMP-04", "compare host names longer than the static buffers (CS-3287)",
        "names which do not fit into the static buffers of cl_com_compare_hosts() are compared "
        "completely as well",
