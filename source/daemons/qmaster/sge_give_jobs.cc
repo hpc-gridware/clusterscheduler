@@ -1857,21 +1857,33 @@ reduce_queue_limits(const lList *master_centry_list, const lListElem *gdil_ep, l
    reduce_queue_limit(master_centry_list, qep, job, is_pe_job, is_first_gdil_entry, only_master_task, QU_h_rt, "h_rt");
 }
 
-/*-------------------------------------------------------------------------*/
-/* unlink/rename the job specific files on disk, send event to scheduler   */
-/*-------------------------------------------------------------------------*/
+/**
+ * @brief Remove an array task, or the job with its last task, from the master job list
+ *
+ * The job specific files are deleted from the spool and the scheduler gets an event.
+ * A job without any task left is removed as a whole, it can no longer be found by a task (CS-3449).
+ *
+ * @param sge_root the cluster root
+ * @param job the job, or nullptr to look it up by @p job_id
+ * @param job_id the job id
+ * @param ja_task the array task, or nullptr to remove the job
+ * @param spool_job whether the job has to be spooled after a not enrolled task was removed
+ * @param no_events whether to skip announcing the change
+ * @param gdi_session the session the change belongs to
+ * @return always true
+ */
 static int
 sge_bury_job(const char *sge_root, lListElem *job, u_long32 job_id, lListElem *ja_task, int spool_job, int no_events, u_long64 gdi_session) {
+   DENTER(TOP_LAYER);
+
    u_long32 ja_task_id = lGetUlong(ja_task, JAT_task_number);
-   int remove_job = (!ja_task || job_get_ja_tasks(job) == 1);
    const lList *master_suser_list = *ocs::DataStore::get_master_list(SGE_TYPE_SUSER);
    lList *master_job_list = *ocs::DataStore::get_master_list_rw(SGE_TYPE_JOB);
-
-   DENTER(TOP_LAYER);
 
    if (job == nullptr) {
       job = lGetElemUlongRW(master_job_list, JB_job_number, job_id);
    }
+   int remove_job = (ja_task == nullptr || job_get_ja_tasks(job) <= 1);
    te_delete_one_time_event(TYPE_SIGNAL_RESEND_EVENT, job_id, ja_task_id, nullptr);
 
    /*
