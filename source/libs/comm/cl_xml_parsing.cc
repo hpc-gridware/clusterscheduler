@@ -1071,9 +1071,11 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
    CL_LOG_INT(CL_LOG_DEBUG,"cs_condition:", (int)(*message)->cs_condition);
    CL_LOG_STR(CL_LOG_DEBUG,"cs_text:     ", (*message)->cs_text);
    CL_LOG_STR(CL_LOG_DEBUG,"formats:     ", (*message)->formats);
-   CL_LOG_STR(CL_LOG_DEBUG,"rdata->host: ", (*message)->rdata->comp_host);
-   CL_LOG_STR(CL_LOG_DEBUG,"rdata->comp: ", (*message)->rdata->comp_name);
-   CL_LOG_INT(CL_LOG_DEBUG,"rdata->id:   ", (int)(*message)->rdata->comp_id);
+   if ((*message)->rdata != nullptr) {
+      CL_LOG_STR(CL_LOG_DEBUG,"rdata->host: ", (*message)->rdata->comp_host);
+      CL_LOG_STR(CL_LOG_DEBUG,"rdata->comp: ", (*message)->rdata->comp_name);
+      CL_LOG_INT(CL_LOG_DEBUG,"rdata->id:   ", (int)(*message)->rdata->comp_id);
+   }
    CL_LOG_STR(CL_LOG_DEBUG,"params:      ", (*message)->params);
 #endif
 

@@ -25,6 +25,12 @@ target_include_directories(test_comm_xml_parse PRIVATE "./")
 target_link_libraries(test_comm_xml_parse PRIVATE comm commlists uti ${SGE_LIBS})
 add_test(NAME test_comm_xml_parse COMMAND test_comm_xml_parse)
 
+add_executable(test_comm_crm_rdata test_comm_crm_rdata.cc)
+target_include_directories(test_comm_crm_rdata PRIVATE "./")
+target_link_libraries(test_comm_crm_rdata PRIVATE comm commlists uti ${SGE_LIBS})
+add_test(NAME test_comm_crm_rdata COMMAND test_comm_crm_rdata)
+set_tests_properties(test_comm_crm_rdata PROPERTIES TIMEOUT 60)
+
 add_executable(test_comm_host_list test_comm_host_list.cc)
 target_include_directories(test_comm_host_list PRIVATE "./")
 target_link_libraries(test_comm_host_list PRIVATE comm commlists uti ${SGE_LIBS})
@@ -53,6 +59,6 @@ add_test(NAME test_comm_close_receive COMMAND test_comm_close_receive)
 set_tests_properties(test_comm_close_receive PROPERTIES TIMEOUT 300)
 
 if (INSTALL_SGE_TEST)
-   install(TARGETS test_comm_xml_parse test_comm_host_list test_comm_compare_hosts test_comm_open_connection
-           test_comm_endpoint_list test_comm_close_receive DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_comm_xml_parse test_comm_crm_rdata test_comm_host_list test_comm_compare_hosts
+           test_comm_open_connection test_comm_endpoint_list test_comm_close_receive DESTINATION testbin/${SGE_ARCH})
 endif ()
