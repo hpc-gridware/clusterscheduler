@@ -106,9 +106,9 @@ ocs::comm::EndpointList *cl_com_get_endpoint_list();
 
 int cl_com_set_parameter_list_value(const char *parameter, const char *value);
 
-int cl_com_get_parameter_list_value(const char *parameter, char **value);
+int cl_com_get_parameter_list_value(const char *parameter, std::string *value);
 
-int cl_com_get_parameter_list_string(char **param_string);
+int cl_com_get_parameter_list_string(std::string *param_string);
 
 int cl_com_remove_parameter_list_value(const char *parameter);
 
@@ -150,7 +150,7 @@ int cl_commlib_check_refresh_server_context(cl_com_handle_t *handle, bool &was_r
 /* commlib parameter functions */
 int cl_com_set_synchron_receive_timeout(cl_com_handle_t *handle, int timeout);
 
-int cl_com_set_handle_fds(cl_com_handle_t *handle, int **fd_array, unsigned long *fd_count_back);
+int cl_com_set_handle_fds(cl_com_handle_t *handle, std::vector<int> *fds);
 
 int cl_com_get_service_port(cl_com_handle_t *handle, int *port);
 

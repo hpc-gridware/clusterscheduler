@@ -40,10 +40,11 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "uti/ocs_parse_number.h"
-#include "uti/sge_stdlib.h"
 
 #include "comm/lists/cl_util.h"
 #include "comm/lists/cl_errors.h"
@@ -112,99 +113,60 @@ unsigned long cl_util_get_ulong_value(const char *text) {
  *
  * @param buffer the bytes
  * @param buf_len how many
- * @param ascii_buffer receives the text, which the caller frees
+ * @param ascii_buffer receives the text, replacing what it held; untouched on an error
  * @param separator put between two bytes, may be nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if buffer or ascii_buffer is nullptr
  */
-int cl_util_get_ascii_hex_buffer(unsigned char *buffer, unsigned long buf_len, char **ascii_buffer, char *separator) {
-   char *asc_buffer = nullptr;
-   unsigned long asc_buffer_size = 0;
-   unsigned long asc_buffer_index = 0;
-   unsigned long buffer_index = 0;
-   int sep_length = 0;
-
+int cl_util_get_ascii_hex_buffer(const unsigned char *buffer, unsigned long buf_len, std::string *ascii_buffer,
+                                 const char *separator) {
    if (buffer == nullptr || ascii_buffer == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   if (*ascii_buffer != nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
+   const std::string_view sep = separator != nullptr ? std::string_view{separator} : std::string_view{};
 
-   if (separator == nullptr) {
-      sep_length = 0;
-   } else {
-      sep_length = strlen(separator);
-   }
-   asc_buffer_size = buf_len * (2 + sep_length) + 1;
-
-   asc_buffer = sge_malloc(sizeof(char) * asc_buffer_size);
-   if (asc_buffer == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
-
-   asc_buffer_index = 0;
-   for (buffer_index = 0; buffer_index < buf_len; buffer_index++) {
-      asc_buffer[asc_buffer_index++] = cl_util_get_ascii_hex_char((buffer[buffer_index] & 0xf0) >> 4);
-      asc_buffer[asc_buffer_index++] = cl_util_get_ascii_hex_char((buffer[buffer_index] & 0x0f));
-      if (separator != nullptr && (buffer_index + 1) < buf_len) {
-         strncpy(&asc_buffer[asc_buffer_index], separator, sep_length);
-         asc_buffer_index += sep_length;
+   std::string text;
+   text.reserve(buf_len * (2 + sep.size()));
+   for (unsigned long buffer_index = 0; buffer_index < buf_len; buffer_index++) {
+      text.push_back(cl_util_get_ascii_hex_char((buffer[buffer_index] & 0xf0) >> 4));
+      text.push_back(cl_util_get_ascii_hex_char((buffer[buffer_index] & 0x0f)));
+      if ((buffer_index + 1) < buf_len) {
+         text.append(sep);
       }
    }
-   asc_buffer[asc_buffer_index] = '\0';
-
-   *ascii_buffer = asc_buffer;
+   *ascii_buffer = std::move(text);
 
    return CL_RETVAL_OK;
 }
 
 /** @brief Turn hex text back into bytes
  * @param hex_buffer the text
- * @param buffer receives the bytes, which the caller frees
- * @param buffer_lenght receives how many
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param buffer receives the bytes, replacing what it held; untouched on an error
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for a missing argument or text of odd length,
+ *         #CL_RETVAL_UNEXPECTED_CHARACTERS for a character that is no hex digit
  */
-int cl_util_get_binary_buffer(char *hex_buffer, unsigned char **buffer, unsigned long *buffer_lenght) {
-   unsigned char *bin_buffer = nullptr;
-   unsigned long bin_buffer_len = 0;
-   unsigned long bin_buffer_index = 0;
-   unsigned long hex_buffer_index = 0;
-   unsigned long hex_buffer_len = 0;
-   int hi = 0;
-   int lo = 0;
-
-   if (hex_buffer == nullptr || buffer == nullptr || buffer_lenght == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   if (*buffer != nullptr) {
+int cl_util_get_binary_buffer(const char *hex_buffer, std::vector<unsigned char> *buffer) {
+   if (hex_buffer == nullptr || buffer == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   hex_buffer_len = strlen(hex_buffer);
+   const unsigned long hex_buffer_len = strlen(hex_buffer);
 
    if (hex_buffer_len % 2 != 0) {
       return CL_RETVAL_PARAMS;
    }
-   bin_buffer_len = hex_buffer_len / 2;
-   bin_buffer = (unsigned char *) sge_malloc(sizeof(char) * bin_buffer_len);
-   if (bin_buffer == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
 
-   while (bin_buffer_index < bin_buffer_len) {
-      hi = cl_util_get_hex_value(hex_buffer[hex_buffer_index++]);
-      lo = cl_util_get_hex_value(hex_buffer[hex_buffer_index++]);
-      if (hi != -1 && lo != -1) {
-         bin_buffer[bin_buffer_index++] = (hi << 4) + lo;
-      } else {
-         free(bin_buffer);
+   std::vector<unsigned char> bytes;
+   bytes.reserve(hex_buffer_len / 2);
+   for (unsigned long hex_buffer_index = 0; hex_buffer_index < hex_buffer_len; hex_buffer_index += 2) {
+      const int hi = cl_util_get_hex_value(hex_buffer[hex_buffer_index]);
+      const int lo = cl_util_get_hex_value(hex_buffer[hex_buffer_index + 1]);
+      if (hi == -1 || lo == -1) {
          return CL_RETVAL_UNEXPECTED_CHARACTERS;
       }
+      bytes.push_back(static_cast<unsigned char>((hi << 4) + lo));
    }
-
-   *buffer_lenght = bin_buffer_len;
-   *buffer = bin_buffer;
+   *buffer = std::move(bytes);
 
    return CL_RETVAL_OK;
 }

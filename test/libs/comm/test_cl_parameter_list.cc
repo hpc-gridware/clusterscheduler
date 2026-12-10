@@ -130,29 +130,25 @@ namespace {
     * @brief Read one parameter through the commlib
     * @param name the name
     * @param result receives the result code of cl_com_get_parameter_list_value()
-    * @return the value, "<nullptr>" if none was handed out
+    * @return the value, or "<nullptr>" when the call left the output untouched
     */
    std::string
    commlib_value(const char *name, int &result) {
-      char *value = nullptr;
+      std::string value = "<nullptr>";
       result = cl_com_get_parameter_list_value(name, &value);
-      std::string copy = value != nullptr ? value : "<nullptr>";
-      sge_free(&value);
-      return copy;
+      return value;
    }
 
    /**
     * @brief The parameter string of the commlib
     * @param result receives the result code of cl_com_get_parameter_list_string()
-    * @return the string, "<nullptr>" if none was handed out
+    * @return the string, or "<nullptr>" when the call left the output untouched
     */
    std::string
    commlib_string(int &result) {
-      char *text = nullptr;
+      std::string text = "<nullptr>";
       result = cl_com_get_parameter_list_string(&text);
-      std::string copy = text != nullptr ? text : "<nullptr>";
-      sge_free(&text);
-      return copy;
+      return text;
    }
 
    /**
@@ -173,7 +169,7 @@ namespace {
          CHECK(33, "a name that is not set is CL_RETVAL_UNKNOWN_PARAMETER", false);
          CHECK(34, "the parameter string of the commlib", false);
          CHECK(35, "remove a parameter", false);
-         CHECK(36, "nullptr arguments and a set output pointer are CL_RETVAL_PARAMS", false);
+         CHECK(36, "nullptr arguments are CL_RETVAL_PARAMS, a filled output string is replaced", false);
          CHECK(37, "after cl_com_cleanup_commlib() every function is CL_RETVAL_PARAMS again", false);
          cl_com_cleanup_commlib();
          return;
@@ -193,18 +189,19 @@ namespace {
             cl_com_remove_parameter_list_value("param1") == CL_RETVAL_OK &&
             commlib_string(result) == "param2=val2" && result == CL_RETVAL_OK);
 
-      char preset[] = "preset";
-      char *out = preset;
-      CHECK(36, "nullptr arguments and a set output pointer are CL_RETVAL_PARAMS",
-            cl_com_set_parameter_list_value(nullptr, "v") == CL_RETVAL_PARAMS &&
-            cl_com_set_parameter_list_value("p", nullptr) == CL_RETVAL_PARAMS &&
-            cl_com_get_parameter_list_value(nullptr, &out) == CL_RETVAL_PARAMS &&
-            cl_com_get_parameter_list_value("param2", nullptr) == CL_RETVAL_PARAMS &&
-            cl_com_get_parameter_list_value("param2", &out) == CL_RETVAL_PARAMS && out == preset &&
-            cl_com_get_parameter_list_string(nullptr) == CL_RETVAL_PARAMS &&
-            cl_com_get_parameter_list_string(&out) == CL_RETVAL_PARAMS && out == preset &&
-            cl_com_remove_parameter_list_value(nullptr) == CL_RETVAL_PARAMS &&
-            commlib_string(result) == "param2=val2");
+      std::string out = "preset";
+      const bool bad_arguments = cl_com_set_parameter_list_value(nullptr, "v") == CL_RETVAL_PARAMS &&
+                                 cl_com_set_parameter_list_value("p", nullptr) == CL_RETVAL_PARAMS &&
+                                 cl_com_get_parameter_list_value(nullptr, &out) == CL_RETVAL_PARAMS &&
+                                 out == "preset" &&
+                                 cl_com_get_parameter_list_value("param2", nullptr) == CL_RETVAL_PARAMS &&
+                                 cl_com_get_parameter_list_string(nullptr) == CL_RETVAL_PARAMS &&
+                                 cl_com_remove_parameter_list_value(nullptr) == CL_RETVAL_PARAMS;
+      const bool value_replaced = cl_com_get_parameter_list_value("param2", &out) == CL_RETVAL_OK && out == "val2";
+      out = "preset";
+      const bool string_replaced = cl_com_get_parameter_list_string(&out) == CL_RETVAL_OK && out == "param2=val2";
+      CHECK(36, "nullptr arguments are CL_RETVAL_PARAMS, a filled output string is replaced",
+            bad_arguments && value_replaced && string_replaced && commlib_string(result) == "param2=val2");
 
       cl_com_cleanup_commlib();
       CHECK(37, "after cl_com_cleanup_commlib() every function is CL_RETVAL_PARAMS again",
@@ -288,7 +285,8 @@ main(int argc, char *argv[]) {
        "cl_com_set/get/remove_parameter_list_value() and cl_com_get_parameter_list_string() work on the list "
        "between cl_com_setup_commlib() and cl_com_cleanup_commlib() and refuse bad arguments",
        {"call every function before the setup", "set up the commlib, set, replace, read and remove parameters",
-        "pass nullptr arguments and set output pointers", "clean up the commlib and call every function again"},
+        "pass nullptr arguments and read into filled output strings",
+        "clean up the commlib and call every function again"},
        "CL_RETVAL_PARAMS outside the setup and for bad arguments, the stored values and strings inside it",
        {}, {31, 32, 33, 34, 35, 36, 37}, test_commlib_api},
       {"PARAM-05", "commlib parameters from qmaster_params (CS-347)",

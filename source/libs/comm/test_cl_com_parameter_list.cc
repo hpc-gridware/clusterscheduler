@@ -43,10 +43,10 @@
 #include <cstring>
 #include <sys/time.h>
 #include <cstdlib>
+#include <string>
 
 #include "comm/cl_commlib.h"
 
-#include "uti/sge_stdlib.h"
 
 /** @brief Run the test
  * @return 0 on success, 1 on failure
@@ -57,7 +57,7 @@ extern int main() {
    const char *param3 = "param3";
    const char *val2 = "val2";
    const char *val3 = "val3";
-   char *ret_char = nullptr;
+   std::string ret_char;
 
    printf("commlib setup ...\n");
    retval = cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_INFO, nullptr);
@@ -92,9 +92,7 @@ extern int main() {
 
    printf("Print element got from commlib:\n");
    printf("parameter: %s\n", param3);
-   printf("value: %s\n", ret_char);
-
-   sge_free(&ret_char);
+   printf("value: %s\n", ret_char.c_str());
 
    printf("\nappend parameter ...\n");
    retval = cl_com_set_parameter_list_value(param2, val2);
@@ -116,9 +114,7 @@ extern int main() {
       exit(1);
    }
    printf("Print string got from commlib:\n");
-   printf("Parameter string: %s\n", ret_char);
-
-   sge_free(&ret_char);
+   printf("Parameter string: %s\n", ret_char.c_str());
 
    printf("commlib cleanup ...\n");
    retval = cl_com_cleanup_commlib();

@@ -490,7 +490,7 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
    
       if (nonewline != 0 && cl_show[11]) {
          if ( strstr( cl_values[4] , "bin") != nullptr ) {
-            unsigned char* binary_buffer = nullptr;
+            std::vector<unsigned char> binary_buffer;
             const char* bin_start = "--- BINARY block start ";
             const char* bin_end   = "--- BINARY block end ";
             int counter = 0;
@@ -569,8 +569,10 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
    
             /* try to unpack gdi data */
             if (strstr( cl_values[6] , "TAG_GDI_REQUEST") != nullptr) {
-               unsigned long buffer_length = 0;
-               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer , &buffer_length) == CL_RETVAL_OK) {
+               // hex text that holds no byte is skipped, as before
+               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer) == CL_RETVAL_OK &&
+                   !binary_buffer.empty()) {
+                  const unsigned long buffer_length = binary_buffer.size();
                   sge_pack_buffer buf;
 
                   // unpack the message content
@@ -578,8 +580,8 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
                   // a certificate only once, and it needs to be decoded in the message receiver as well.
                   // we do not output the parsed auth_info anyway, so we skip decoding and just output the raw auth_info
                   // string.
-                  if (ocs::tom::try_init_buffer_from(&buf, (char*)binary_buffer, buffer_length, false) ==
-                      PACK_SUCCESS) {
+                  if (ocs::tom::try_init_buffer_from(
+                         &buf, ocs::ByteBuffer::copy_of(binary_buffer.data(), buffer_length), false) == PACK_SUCCESS) {
                      ocs::gdi::Packet packet;
                
                      if (packet.unpack(nullptr, &buf)) {
@@ -643,12 +645,14 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
    
             }
             if (strstr(cl_values[6], "TAG_REPORT_REQUEST") != nullptr) {
-               unsigned long buffer_length = 0;
-               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer , &buffer_length) == CL_RETVAL_OK) {
+               // hex text that holds no byte is skipped, as before
+               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer) == CL_RETVAL_OK &&
+                   !binary_buffer.empty()) {
+                  const unsigned long buffer_length = binary_buffer.size();
                   sge_pack_buffer buf;
    
-                  if (ocs::tom::try_init_buffer_from(&buf, (char*)binary_buffer, buffer_length, false) ==
-                      PACK_SUCCESS) {
+                  if (ocs::tom::try_init_buffer_from(
+                         &buf, ocs::ByteBuffer::copy_of(binary_buffer.data(), buffer_length), false) == PACK_SUCCESS) {
                      ocs::tom::RawListPtr rep;
                      bool unpacked = true;
                      try {
@@ -670,12 +674,14 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
             }
    
             if (strstr( cl_values[6] , "TAG_EVENT_CLIENT_EXIT") != nullptr) {
-               unsigned long buffer_length = 0;
-               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer , &buffer_length) == CL_RETVAL_OK) {
+               // hex text that holds no byte is skipped, as before
+               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer) == CL_RETVAL_OK &&
+                   !binary_buffer.empty()) {
+                  const unsigned long buffer_length = binary_buffer.size();
                   sge_pack_buffer buf;
    
-                  if (ocs::tom::try_init_buffer_from(&buf, (char*)binary_buffer, buffer_length, false) ==
-                      PACK_SUCCESS) {
+                  if (ocs::tom::try_init_buffer_from(
+                         &buf, ocs::ByteBuffer::copy_of(binary_buffer.data(), buffer_length), false) == PACK_SUCCESS) {
                      uint32_t client_id = 0;
                      if (ocs::tom::try_get_uint32(&buf, &client_id) == PACK_SUCCESS) {
                         printf("      unpacked event client exit (binary buffer length %lu):\n", buffer_length );
@@ -687,12 +693,14 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
             }
    
             if (strstr( cl_values[6] , "TAG_ACK_REQUEST") != nullptr ) {
-               unsigned long buffer_length = 0;
-               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer, &buffer_length) == CL_RETVAL_OK) {
+               // hex text that holds no byte is skipped, as before
+               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer) == CL_RETVAL_OK &&
+                   !binary_buffer.empty()) {
+                  const unsigned long buffer_length = binary_buffer.size();
                   sge_pack_buffer buf;
    
-                  if (ocs::tom::try_init_buffer_from(&buf, (char*)binary_buffer, buffer_length, false) ==
-                      PACK_SUCCESS) {
+                  if (ocs::tom::try_init_buffer_from(
+                         &buf, ocs::ByteBuffer::copy_of(binary_buffer.data(), buffer_length), false) == PACK_SUCCESS) {
                      while (ocs::tom::buffer_has_unread(&buf)) {
                         ocs::tom::RawElementPtr ack;
                         try {
@@ -714,12 +722,14 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
    
             if (strstr(cl_values[6] , "TAG_JOB_EXECUTION") != nullptr ||
                 strstr(cl_values[6] , "TAG_SLAVE_ALLOW") != nullptr) {
-               unsigned long buffer_length = 0;
-               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer, &buffer_length) == CL_RETVAL_OK) {
+               // hex text that holds no byte is skipped, as before
+               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer) == CL_RETVAL_OK &&
+                   !binary_buffer.empty()) {
+                  const unsigned long buffer_length = binary_buffer.size();
                   sge_pack_buffer buf;
    
-                  if (ocs::tom::try_init_buffer_from(&buf, (char*)binary_buffer, buffer_length, false) ==
-                      PACK_SUCCESS) {
+                  if (ocs::tom::try_init_buffer_from(
+                         &buf, ocs::ByteBuffer::copy_of(binary_buffer.data(), buffer_length), false) == PACK_SUCCESS) {
                      if (strcmp(sender_comp_name, "qmaster") == 0) {
                         ocs::tom::RawElementPtr job;
                         try {
@@ -751,12 +761,14 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
             }
    
             if (strstr(cl_values[6] , "TAG_SIGJOB") != nullptr) {
-               unsigned long buffer_length = 0;
-               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer , &buffer_length) == CL_RETVAL_OK) {
+               // hex text that holds no byte is skipped, as before
+               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer) == CL_RETVAL_OK &&
+                   !binary_buffer.empty()) {
+                  const unsigned long buffer_length = binary_buffer.size();
                   sge_pack_buffer buf;
    
-                  if (ocs::tom::try_init_buffer_from(&buf, (char*)binary_buffer, buffer_length, false) ==
-                      PACK_SUCCESS) {
+                  if (ocs::tom::try_init_buffer_from(
+                         &buf, ocs::ByteBuffer::copy_of(binary_buffer.data(), buffer_length), false) == PACK_SUCCESS) {
                      uint32_t jobid    = 0;
                      uint32_t job_signal   = 0;
                      uint32_t jataskid = 0;
@@ -791,14 +803,16 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
             
    
             if (strstr(cl_values[6], "TAG_SIGQUEUE") != nullptr) {
-               unsigned long buffer_length = 0;
-               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer , &buffer_length) == CL_RETVAL_OK) {
+               // hex text that holds no byte is skipped, as before
+               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer) == CL_RETVAL_OK &&
+                   !binary_buffer.empty()) {
+                  const unsigned long buffer_length = binary_buffer.size();
                   sge_pack_buffer buf;
    
                   printf("binary buffer length is %lu\n",buffer_length);  
    
-                  if (ocs::tom::try_init_buffer_from(&buf, (char*)binary_buffer, buffer_length, false) ==
-                      PACK_SUCCESS) {
+                  if (ocs::tom::try_init_buffer_from(
+                         &buf, ocs::ByteBuffer::copy_of(binary_buffer.data(), buffer_length), false) == PACK_SUCCESS) {
                      uint32_t jobid    = 0;
                      uint32_t queue_signal   = 0;
                      uint32_t jataskid = 0;

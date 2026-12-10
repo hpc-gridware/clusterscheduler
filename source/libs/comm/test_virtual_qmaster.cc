@@ -104,9 +104,9 @@ void *my_event_thread(void *t_conf);
  * @param info_message receives the status text
  * @return the numeric status
  */
-unsigned long my_application_status(char **info_message) {
+unsigned long my_application_status(std::string *info_message) {
    if (info_message != nullptr) {
-      *info_message = strdup("not specified (state 1)");
+      *info_message = "not specified (state 1)";
    }
    return (unsigned long) 1;
 }

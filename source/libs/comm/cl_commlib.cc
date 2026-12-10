@@ -188,7 +188,8 @@ static std::string cl_commlib_debug_unresolvable_hosts;
 
 /* SGE_ADDRESS_FROM_HOSTNAME overrides what the bootstrap file asked for. It exists so
    the conversion can be exercised by a client that never reads a bootstrap file. */
-static char *cl_commlib_env_address_from_hostname = nullptr;
+// Set once by cl_com_setup_commlib() and cleared by cl_com_cleanup_commlib(); empty when the variable is not set
+static std::string cl_commlib_env_address_from_hostname;
 
 /* cl_com_host_list
  * ================
@@ -277,8 +278,8 @@ typedef struct cl_com_global_settings_def {
    bool trust_client_hostname; ///< Accept the host name a client announces, without checking it against its address
 
    /** Format the address of a client is derived from, instead of resolving its host
-       name; nullptr while names are resolved as usual */
-   char *address_from_hostname;
+       name; empty while names are resolved as usual */
+   std::string address_from_hostname;
 } cl_com_global_settings_t;
 
 /** @brief What the read and write threads are handed at startup */
@@ -288,7 +289,7 @@ typedef struct cl_com_thread_data_def {
 } cl_com_thread_data_t;
 
 static pthread_mutex_t cl_com_global_settings_mutex = PTHREAD_MUTEX_INITIALIZER;
-static cl_com_global_settings_t cl_com_global_settings = {false, false, nullptr};
+static cl_com_global_settings_t cl_com_global_settings = {false, false, {}};
 
 static void cl_message_list_append_send(cl_com_connection_t *connection,
                                         const ocs::comm::MessageList::Lock &send_list_lock,
@@ -465,14 +466,12 @@ int cl_com_set_status_func(cl_app_status_func_t status_func) {
 
 /** @brief Read one commlib parameter
  * @param parameter the name
- * @param value receives a copy of the value, a C heap block the caller frees with sge_free(); must point at a
- *              nullptr
+ * @param value receives a copy of the value; left untouched when the name is not set or on an error
  * @return #CL_RETVAL_OK on success, #CL_RETVAL_UNKNOWN_PARAMETER for a name that is not set,
- *         #CL_RETVAL_PARAMS for a bad argument or before cl_com_setup_commlib(), #CL_RETVAL_MALLOC if the copy
- *         cannot be had
+ *         #CL_RETVAL_PARAMS for a bad argument or before cl_com_setup_commlib()
  */
-int cl_com_get_parameter_list_value(const char *parameter, char **value) {
-   if (parameter == nullptr || value == nullptr || *value != nullptr) {
+int cl_com_get_parameter_list_value(const char *parameter, std::string *value) {
+   if (parameter == nullptr || value == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
@@ -480,23 +479,21 @@ int cl_com_get_parameter_list_value(const char *parameter, char **value) {
    if (cl_com_parameter_list == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-   const std::optional<std::string> found = cl_com_parameter_list->get(parameter);
+   std::optional<std::string> found = cl_com_parameter_list->get(parameter);
    if (!found) {
       return CL_RETVAL_UNKNOWN_PARAMETER;
    }
-   // handed out as a C heap copy the caller frees
-   *value = strdup(found->c_str());
-   return *value == nullptr ? CL_RETVAL_MALLOC : CL_RETVAL_OK;
+   *value = std::move(*found);
+   return CL_RETVAL_OK;
 }
 
 /** @brief All parameters as one `name=value:name=value` string
  * @param param_string receives the string in the order the names were first set, the empty string if no
- *                     parameter is set; a C heap block the caller frees with sge_free(); must point at a nullptr
- * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for a bad argument or before cl_com_setup_commlib(),
- *         #CL_RETVAL_MALLOC if the string cannot be had
+ *                     parameter is set; left untouched on an error
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for a bad argument or before cl_com_setup_commlib()
  */
-int cl_com_get_parameter_list_string(char **param_string) {
-   if (param_string == nullptr || *param_string != nullptr) {
+int cl_com_get_parameter_list_string(std::string *param_string) {
+   if (param_string == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
@@ -504,9 +501,8 @@ int cl_com_get_parameter_list_string(char **param_string) {
    if (cl_com_parameter_list == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-   // the caller frees the string with sge_free(), so it is handed out as a C heap copy
-   *param_string = strdup(cl_com_parameter_list->to_string().c_str());
-   return *param_string == nullptr ? CL_RETVAL_MALLOC : CL_RETVAL_OK;
+   *param_string = cl_com_parameter_list->to_string();
+   return CL_RETVAL_OK;
 }
 
 /** @brief Set one commlib parameter; the value of a name that is set already is replaced
@@ -831,8 +827,8 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
          here as well and not only where the bootstrap file is read */
       if (!sge_hostname_format_valid(help)) {
          CL_LOG_STR(CL_LOG_ERROR, "SGE_ADDRESS_FROM_HOSTNAME is not a usable format:", help);
-      } else if (cl_commlib_env_address_from_hostname == nullptr) {
-         cl_commlib_env_address_from_hostname = strdup(help);
+      } else if (cl_commlib_env_address_from_hostname.empty()) {
+         cl_commlib_env_address_from_hostname = help;
       }
    }
 
@@ -1074,9 +1070,7 @@ int cl_com_cleanup_commlib() {
    /* cleanup global cl_com_log_list */
    ocs::uti::ScopedMutex log_list_mutex_lock("cl_com_log_list_mutex", &cl_com_log_list_mutex);
    // the debug host lists stay until the process exits, see cl_com_get_resolvable_hosts()
-   if (cl_commlib_env_address_from_hostname != nullptr) {
-      sge_free(&cl_commlib_env_address_from_hostname);
-   }
+   cl_commlib_env_address_from_hostname.clear();
    cl_log_list_cleanup(&cl_com_log_list);
 
    return CL_RETVAL_OK;
@@ -1180,9 +1174,10 @@ bool cl_commlib_get_global_param(cl_global_settings_params_t parameter) {
  */
 int cl_commlib_set_address_from_hostname(const char *format) {
    ocs::uti::ScopedMutex global_settings_lock("cl_com_global_settings_mutex", &cl_com_global_settings_mutex);
-   sge_free(&(cl_com_global_settings.address_from_hostname));
-   if (format != nullptr && *format != '\0') {
-      cl_com_global_settings.address_from_hostname = strdup(format);
+   if (format != nullptr) {
+      cl_com_global_settings.address_from_hostname = format;
+   } else {
+      cl_com_global_settings.address_from_hostname.clear();
    }
    return CL_RETVAL_OK;
 }
@@ -1197,13 +1192,13 @@ int cl_commlib_set_address_from_hostname(const char *format) {
  * @return the format in effect, or nullptr when host names are resolved as usual
  */
 const char *cl_commlib_get_address_from_hostname() {
-   if (cl_commlib_env_address_from_hostname != nullptr) {
-      return cl_commlib_env_address_from_hostname;
+   if (!cl_commlib_env_address_from_hostname.empty()) {
+      return cl_commlib_env_address_from_hostname.c_str();
    }
 
    ocs::uti::ScopedMutex global_settings_lock("cl_com_global_settings_mutex", &cl_com_global_settings_mutex);
-   const char *retval = cl_com_global_settings.address_from_hostname;
-   return retval;
+   const std::string &format = cl_com_global_settings.address_from_hostname;
+   return format.empty() ? nullptr : format.c_str();
 }
 
 /** @brief Install the process wide SSL configuration
@@ -2878,23 +2873,20 @@ int cl_com_get_known_endpoint_port_from_name(const char *unresolved_comp_host, c
  * descriptors are collected.
  *
  * @param handle the handle
- * @param fdArrayBack receives the array; the caller frees it
- * @param fdCountBack receives how many
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param fds receives the descriptors, replacing what it held; empty when there are none
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_UNKNOWN when the handle uses no descriptor, else a `CL_RETVAL_*`
+ *         code
  */
-int cl_com_set_handle_fds(cl_com_handle_t *handle, int **fdArrayBack, unsigned long *fdCountBack) {
+int cl_com_set_handle_fds(cl_com_handle_t *handle, std::vector<int> *fds) {
    int fd = -1;
    int handle_fd = -1;
-   unsigned long fd_count = 0;
-   int *fd_array = nullptr;
-   unsigned long fdArrayIndex = 0;
    int ret_val = CL_RETVAL_UNKNOWN;
 
-   if (handle == nullptr || fdArrayBack == nullptr || fdCountBack == nullptr || *fdArrayBack != nullptr) {
+   if (handle == nullptr || fds == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   *fdCountBack = 0;
+   fds->clear();
 
    /* lock handle list mutex */
    ocs::uti::ScopedMutex handle_list_mutex_lock("cl_com_handle_list_mutex", &cl_com_handle_list_mutex);
@@ -2908,36 +2900,29 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, int **fdArrayBack, unsigned l
    /* first lock handle list */
    ocs::comm::HandleList::Lock handle_list_lock = cl_com_handle_list->lock();
 
+   // the framework writes the descriptor even when it reports an error, so only a successful call counts
+   bool have_service_fd = false;
    if (handle->service_handler != nullptr) {
       if (cl_com_connection_get_fd(handle->service_handler, &handle_fd) == CL_RETVAL_OK) {
          CL_LOG_INT(CL_LOG_INFO, "service handle port: ", handle_fd);
-         fd_count++;
+         have_service_fd = true;
          ret_val = CL_RETVAL_OK;
       }
    }
 
    ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
 
-   fd_count += handle->connection_list->size(connection_list_lock);
-   if (fd_count > 0) {
-      fd_array = (int *) sge_malloc(sizeof(int) * fd_count);   // terminates on out of memory (CS-3105)
-   }
+   fds->reserve((have_service_fd ? 1 : 0) + handle->connection_list->size(connection_list_lock));
 
-   if (handle_fd != -1) {
-      if (fdArrayIndex < fd_count) {
-         CL_LOG_INT(CL_LOG_INFO, "adding service handle port fd: ", handle_fd);
-         fd_array[fdArrayIndex] = handle_fd;
-         fdArrayIndex++;
-      }
+   if (have_service_fd) {
+      CL_LOG_INT(CL_LOG_INFO, "adding service handle port fd: ", handle_fd);
+      fds->push_back(handle_fd);
    }
 
    for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
       if (cl_com_connection_get_fd(connection, &fd) == CL_RETVAL_OK) {
-         if (fdArrayIndex < fd_count) {
-            CL_LOG_INT(CL_LOG_INFO, "adding fd for connection: ", fd);
-            fd_array[fdArrayIndex] = fd;
-            fdArrayIndex++;
-         }
+         CL_LOG_INT(CL_LOG_INFO, "adding fd for connection: ", fd);
+         fds->push_back(fd);
          ret_val = CL_RETVAL_OK;
       }
    }
@@ -2945,15 +2930,9 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, int **fdArrayBack, unsigned l
    handle_list_lock.unlock();
    handle_list_mutex_lock.unlock();
 
-   if (fdArrayIndex == 0) {
-      if (fd_array != nullptr) {
-         sge_free(&fd_array);
-      }
+   if (fds->empty()) {
       ret_val = CL_RETVAL_UNKNOWN;
    }
-
-   *fdCountBack = fdArrayIndex;
-   *fdArrayBack = fd_array;
 
    return ret_val;
 }
@@ -4637,7 +4616,6 @@ int cl_com_application_debug(cl_com_handle_t *handle, const char *message) {
 #define CL_DEBUG_DMT_APP_MESSAGE_FORMAT_STRING "%lu\t%.6f\t%s\n"
    int ret_val = CL_RETVAL_OK;
    double time_now = 0.0;
-   char *dm_buffer = nullptr;
    unsigned long dm_buffer_len = 0;
    cl_com_debug_message_tag_t debug_message_tag = CL_DMT_APP_MESSAGE;
    struct timeval now;
@@ -4665,10 +4643,11 @@ int cl_com_application_debug(cl_com_handle_t *handle, const char *message) {
    dm_buffer_len += strlen(CL_DEBUG_DMT_APP_MESSAGE_FORMAT_STRING);
    dm_buffer_len += 1;
 
-   dm_buffer = sge_malloc(sizeof(char) * dm_buffer_len);   // terminates on out of memory (CS-3105)
+   // zero filled, so the scan below finds no newline behind the terminating NUL
+   std::vector<char> dm_buffer(dm_buffer_len);
    unsigned long i;
    int found_last = 0;
-   snprintf(dm_buffer, dm_buffer_len, CL_DEBUG_DMT_APP_MESSAGE_FORMAT_STRING,
+   snprintf(dm_buffer.data(), dm_buffer_len, CL_DEBUG_DMT_APP_MESSAGE_FORMAT_STRING,
             (unsigned long) debug_message_tag,
             time_now,
             message);
@@ -4685,8 +4664,7 @@ int cl_com_application_debug(cl_com_handle_t *handle, const char *message) {
          found_last = 1;
       }
    }
-   handle->debug_client_setup->dc_debug_list.append(dm_buffer);
-   sge_free(&dm_buffer);
+   handle->debug_client_setup->dc_debug_list.append(dm_buffer.data());
 
    return ret_val;
 }
@@ -4817,11 +4795,9 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, const bool fo
    ocs::uti::ScopedMutex application_mutex_lock("cl_com_application_mutex", &cl_com_application_mutex);
    handle->statistic->application_status = 99999;
    if (cl_com_application_status_func != nullptr) {
-      // the application hands its text over in a malloc()ed C string
-      char *info = nullptr;
+      std::string info;
       handle->statistic->application_status = cl_com_application_status_func(&info);
-      handle->statistic->application_info = info != nullptr ? info : "";
-      sge_free(&info);
+      handle->statistic->application_info = std::move(info);
    }
    application_mutex_lock.unlock();
 
@@ -5888,7 +5864,7 @@ static int cl_commlib_send_sirm_message(cl_com_connection_t *connection,
                                         const unsigned long connection_count,
                                         const unsigned long application_status,
                                         const char *infotext) {
-   char *xml_infotext = nullptr;
+   std::string xml_infotext;
 
    if (connection == nullptr || message == nullptr || infotext == nullptr) {
       return CL_RETVAL_PARAMS;
@@ -5907,7 +5883,7 @@ static int cl_commlib_send_sirm_message(cl_com_connection_t *connection,
    sirm_message_size += cl_util_get_ulong_number_length(buffered_write_messages);
    sirm_message_size += cl_util_get_ulong_number_length(connection_count);
    sirm_message_size += cl_util_get_ulong_number_length(application_status);
-   sirm_message_size += strlen(xml_infotext);
+   sirm_message_size += xml_infotext.size();
 
    auto payload = cl_commlib_format_payload(sirm_message_size, CL_SIRM_MESSAGE,
                                             CL_SIRM_MESSAGE_VERSION,
@@ -5918,8 +5894,7 @@ static int cl_commlib_send_sirm_message(cl_com_connection_t *connection,
                                             buffered_write_messages,
                                             connection_count,
                                             application_status,
-                                            xml_infotext);
-   sge_free(&xml_infotext);
+                                            xml_infotext.c_str());
 
    CL_LOG_INT(CL_LOG_INFO, "sending SIRM for message=", (int) message->message_id);
    return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_SIRM, nullptr);

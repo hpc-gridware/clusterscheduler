@@ -175,9 +175,8 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
    cl_com_handle_t *handle = nullptr;
    int ret_val = CL_RETVAL_OK;
    struct timeval now;
-   char *dm_buffer = nullptr;
    unsigned long dm_buffer_len = 0;
-   char *xml_msg_buffer = nullptr;
+   std::string xml_msg_buffer;
    cl_com_debug_message_tag_t debug_message_tag = CL_DMT_MESSAGE;
 
    char sender[256];
@@ -286,22 +285,18 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
             break;
 
          case CL_MIH_DF_BIN: {
-            cl_util_get_ascii_hex_buffer(reinterpret_cast<unsigned char *>(ms->payload.data()), ms->payload.size(),
-                                         &xml_msg_buffer, nullptr);
-            if (xml_msg_buffer != nullptr) {
-               xml_data = xml_msg_buffer;
+            if (cl_util_get_ascii_hex_buffer(reinterpret_cast<unsigned char *>(ms->payload.data()),
+                                             ms->payload.size(), &xml_msg_buffer, nullptr) == CL_RETVAL_OK) {
+               xml_data = xml_msg_buffer.c_str();
             }
          }
             break;
          default: {
-            xml_msg_buffer = sge_malloc((ms->payload.size() + 1) * sizeof(char));
-            if (xml_msg_buffer != nullptr) {
-               if (!ms->payload.empty()) {
-                  memcpy(xml_msg_buffer, ms->payload.data(), ms->payload.size());
-               }
-               xml_msg_buffer[ms->payload.size()] = 0;
-               xml_data = xml_msg_buffer;
+            // the text ends at the first NUL byte of the payload, as it is printed with %s
+            if (!ms->payload.empty()) {
+               xml_msg_buffer.assign(ms->payload.data(), ms->payload.size());
             }
+            xml_data = xml_msg_buffer.c_str();
          }
       }
    }
@@ -330,8 +325,8 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
    dm_buffer_len += strlen(CL_DEBUG_MESSAGE_FORMAT_STRING);
    dm_buffer_len += 1;
 
-   dm_buffer = sge_malloc(sizeof(char) * dm_buffer_len);   // terminates on out of memory (CS-3105)
-   snprintf(dm_buffer, dm_buffer_len, CL_DEBUG_MESSAGE_FORMAT_STRING,
+   std::vector<char> dm_buffer(dm_buffer_len);
+   snprintf(dm_buffer.data(), dm_buffer_len, CL_DEBUG_MESSAGE_FORMAT_STRING,
             (unsigned long) debug_message_tag,
             time_now,
             sender,
@@ -349,12 +344,7 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
             commlib_time,
             nr_of_connections);
 
-   handle->debug_client_setup->dc_debug_list.append(dm_buffer);
-
-   sge_free(&dm_buffer);
-   if (xml_msg_buffer != nullptr) {
-      sge_free(&xml_msg_buffer);
-   }
+   handle->debug_client_setup->dc_debug_list.append(dm_buffer.data());
 
    return ret_val;
 }
@@ -3813,7 +3803,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
       }
 
       if (connection->connection_sub_state == CL_COM_READ_INIT_CRM) {
-         char *params = nullptr;
+         std::string params;
          const char *connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK;
          const char *connection_status_text = MSG_CL_TCP_FW_CONNECTION_STATUS_TEXT_OK;
          unsigned long connect_response_message_size = 0;
@@ -4078,14 +4068,12 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
 #endif
          {
-            char *tmp_str = nullptr;
-            int tmp_retval;
-            tmp_retval = cl_com_get_parameter_list_string(&tmp_str);
+            std::string tmp_str;
+            const int tmp_retval = cl_com_get_parameter_list_string(&tmp_str);
             if (tmp_retval != CL_RETVAL_OK) {
                return tmp_retval;
             }
-            cl_com_transformString2XML(tmp_str, &params);
-            sge_free(&tmp_str);
+            cl_com_transformString2XML(tmp_str.c_str(), &params);
          }
 
          connect_response_message_size = CL_CONNECT_RESPONSE_MESSAGE_SIZE;
@@ -4096,16 +4084,11 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          connect_response_message_size += connection->remote->comp_name.size();
          connect_response_message_size += cl_util_get_ulong_number_length(connection->remote->comp_id);
 
-         if (params != nullptr) {
-            connect_response_message_size += strlen(params);
-         }
+         connect_response_message_size += params.size();
 
          gmsh_message_size = CL_GMSH_MESSAGE_SIZE + cl_util_get_ulong_number_length(connect_response_message_size);
 
          if (connection->data_buffer_size < (gmsh_message_size + connect_response_message_size + 1)) {
-            if (params != nullptr) {
-               sge_free(&params);
-            }
             return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
          }
 
@@ -4118,7 +4101,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                  connection->remote->comp_host.c_str(),
                  connection->remote->comp_name.c_str(),
                  connection->remote->comp_id,
-                 params ? params : "");
+                 params.c_str());
          connection->data_write_buffer_pos = 0;
          connection->data_write_buffer_processed = 0;
          connection->data_write_buffer_to_send = gmsh_message_size + connect_response_message_size;
@@ -4126,9 +4109,6 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          connection->write_buffer_timeout_time = now.tv_sec + timeout;
          connection->data_write_flag = CL_COM_DATA_READY;
          connection->connection_sub_state = CL_COM_READ_SEND_CRM;
-         if (params != nullptr) {
-            sge_free(&params);
-         }
       }
    }
 
@@ -4468,14 +4448,12 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          //       code disabled.
 #if 0
          {
-            char *gdi_timeout = nullptr;
-            cl_com_get_parameter_list_value("gdi_timeout", &gdi_timeout);
-            if (gdi_timeout != nullptr) {
+            std::string gdi_timeout;
+            if (cl_com_get_parameter_list_value("gdi_timeout", &gdi_timeout) == CL_RETVAL_OK) {
                // strict (CS-3438), the code is disabled: a value that is no number keeps the timeout
                if (int timeout = 0; ocs::uti::parse_number(gdi_timeout, timeout)) {
                   cl_com_set_synchron_receive_timeout(connection->handler, timeout);
                }
-               sge_free(&gdi_timeout);
             }
          }
 #endif

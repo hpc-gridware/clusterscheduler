@@ -37,10 +37,12 @@
  * @brief sge_qmaster - the cluster's master daemon
  */
 
+#include <string>
+
 #include "sgeobj/sge_daemonize.h"
 
 int 
 main(int argc, char* argv[]);
 
 unsigned long 
-sge_qmaster_application_status(char** info_message);
+sge_qmaster_application_status(std::string *info_message);

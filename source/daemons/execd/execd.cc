@@ -153,13 +153,13 @@ uint64_t get_last_qmaster_register_time() {
  *  status 2:  dispatcher has reached error timeout
  *  status 3:  dispatcher alive timeout struct not initalized
  *
- * @param info_message pointer to an char* inside commlib. info message must be malloced, commlib will free this memory.
+ * @param info_message receives the status text for commlib
  *
  * @return status of application
  *
  * @note This function is MT save
  */
-unsigned long sge_execd_application_status(char **info_message) {
+unsigned long sge_execd_application_status(std::string *info_message) {
    return sge_monitor_status(info_message, 0);
 }
 

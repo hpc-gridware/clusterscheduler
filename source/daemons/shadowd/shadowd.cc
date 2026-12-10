@@ -50,6 +50,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <cstdlib>
 #include <sys/stat.h>
 #include <ctime>
@@ -361,14 +362,10 @@ main(int argc, char **argv) {
    log_state_set_log_file(shadow_err_file);
 
    {
-      int *tmp_fd_array = nullptr;
-      unsigned long tmp_fd_count = 0;
+      std::vector<int> fds;
 
-      if (cl_com_set_handle_fds(cl_com_get_handle(to_cstr(SHADOWD), 0), &tmp_fd_array, &tmp_fd_count) ==
-          CL_RETVAL_OK) {
-         // commlib allocates the array with malloc(), it is released with free()
-         const ocs::uti::c_ptr<int> fd_array{tmp_fd_array};
-         sge_daemonize(fd_array.get(), tmp_fd_count);
+      if (cl_com_set_handle_fds(cl_com_get_handle(to_cstr(SHADOWD), 0), &fds) == CL_RETVAL_OK) {
+         sge_daemonize(fds.data(), fds.size());
       } else {
          sge_daemonize(nullptr, 0);
       }

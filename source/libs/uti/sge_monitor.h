@@ -41,6 +41,7 @@
 #include <rapidjson/writer.h>
 
 #include <cinttypes>
+#include <string>
 #include <string_view>
 #include "uti/sge_dstring.h"
 
@@ -206,7 +207,7 @@ void sge_monitor_init(monitoring_t *monitor, const char *thread_name, extension_
 
 void sge_monitor_free(monitoring_t *monitor);
 
-uint32_t sge_monitor_status(char **info_message, uint32_t monitor_time, std::string_view appendix = {});
+uint32_t sge_monitor_status(std::string *info_message, uint32_t monitor_time, std::string_view appendix = {});
 
 void sge_set_last_wait_time(monitoring_t *monitor, struct timeval after);
 

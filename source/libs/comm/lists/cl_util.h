@@ -40,6 +40,8 @@
 /*  #define std::numeric_limits<uint32_t>::max() 4294967295UL */
 
 #include <cinttypes>
+#include <string>
+#include <vector>
 
 /* This functions return the string length of the parameter */
 int cl_util_get_ulong_number_length(unsigned long id);
@@ -52,9 +54,10 @@ int cl_util_get_double_number_length(double id);
 /* This functions convert ascii text into number variables */
 unsigned long cl_util_get_ulong_value(const char *text);
 
-int cl_util_get_ascii_hex_buffer(unsigned char *buffer, unsigned long buf_len, char **ascii_buffer, char *separator);
+int cl_util_get_ascii_hex_buffer(const unsigned char *buffer, unsigned long buf_len, std::string *ascii_buffer,
+                                 const char *separator);
 
-int cl_util_get_binary_buffer(char *hex_buffer, unsigned char **buffer, unsigned long *buffer_lenght);
+int cl_util_get_binary_buffer(const char *hex_buffer, std::vector<unsigned char> *buffer);
 
 char cl_util_get_ascii_hex_char(unsigned char value);
 

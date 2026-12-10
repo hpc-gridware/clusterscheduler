@@ -105,7 +105,8 @@ typedef enum cl_log_list_flush_method_type {
  */
 /// Write out a batch of log messages; called without the log list lock, see ocs::comm::LogList
 typedef int (*cl_log_func_t)(const std::vector<ocs::comm::LogEntry> &entries);
-typedef unsigned long     (*cl_app_status_func_t)(char **info_message);   ///< Report the application's state, answered to a `qping -info`
+/// Report the application's state into `info_message`, answered to a `qping -info`
+typedef unsigned long     (*cl_app_status_func_t)(std::string *info_message);
 typedef void              (*cl_error_func_t)(const cl_application_error_list_elem_t *commlib_error);   ///< Take one queued commlib error
 typedef const char *(*cl_tag_name_func_t)(unsigned long tag);   ///< Turn a numeric message tag into a name, for readable traces
 typedef void              (*cl_app_debug_client_func_t)(int cl_connected, int debug_level);   ///< Told when a debug client attaches or detaches, and at which level

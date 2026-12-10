@@ -47,9 +47,6 @@
 #include "comm/lists/cl_util.h"
 #include "comm/cl_xml_parsing.h"
 
-#include "uti/sge_string.h"
-#include "uti/sge_stdlib.h"
-
 /** @def CL_DO_XML_DEBUG
  * @brief Log every parse step of every message
  *
@@ -151,50 +148,42 @@ static const char *ocs_xml_text(const std::optional<std::string> &value) {
  *          the wrong character, and anything else reading it sees a carriage
  *          return where a newline was meant.
  *
- * @param input xml sequence string
- * @param output pointer to empty string pointer. The function will malloc() memory for the output string and return the input string with xml escape sequences converted to standard string characters.
+ * An `&` that starts none of the sequences is dropped, the characters after it are kept.
  *
- * @return CL_RETVAL_OK     - no errors CL_RETVAL_PARAMS - input or output are not correctly initialized CL_RETVAL_MALLOC - can't malloc() memory for output string
+ * @param input xml sequence string
+ * @param output receives the input with the xml escape sequences converted to standard string characters,
+ *        replacing what it held
+ *
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if input or output is nullptr
  *
  * @note MT-NOTE: cl_com_transformXML2String() is MT safe
  *
  * @see #cl_com_transformString2XML
  */
-int cl_com_transformXML2String(const char *input, char **output) {
-   int i, pos, s;
-   int input_length = 0;
-   int output_length = 0;
-   int seq_count;
-   int matched;
-
-   if (input == nullptr || output == nullptr || *output != nullptr) {
+int cl_com_transformXML2String(const char *input, std::string *output) {
+   if (input == nullptr || output == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   input_length = strlen(input);
+   const int input_length = strlen(input);
 
+   output->clear();
    /* since output is shorter than input we don't calculate the output length */
-   output_length = input_length;
-   *output = sge_malloc((sizeof(char) * (1 + output_length)));
-   if (*output == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
+   output->reserve(input_length);
 
-   pos = 0;
-   seq_count = 0;
-   for (i = 0; i < input_length; i++) {
+   for (int i = 0; i < input_length; i++) {
       if (input[i] == '&') {
          /* found possible escape sequence */
-         for (s = 0; s < CL_XML_SEQUENCE_ARRAY_SIZE; s++) {
-            matched = 0;
-            for (seq_count = 0;
+         for (int s = 0; s < CL_XML_SEQUENCE_ARRAY_SIZE; s++) {
+            int matched = 0;
+            for (int seq_count = 0;
                  i + seq_count < input_length && seq_count < cl_com_sequence_array[s].sequence_length; seq_count++) {
                if (input[i + seq_count] != cl_com_sequence_array[s].sequence[seq_count]) {
                   break;
                }
                if (seq_count + 1 == cl_com_sequence_array[s].sequence_length) {
                   /* match */
-                  (*output)[pos++] = cl_com_sequence_array[s].character;
+                  output->push_back(cl_com_sequence_array[s].character);
                   i += cl_com_sequence_array[s].sequence_length - 1;
                   matched = 1;
                   break;
@@ -206,9 +195,8 @@ int cl_com_transformXML2String(const char *input, char **output) {
          }
          continue;
       }
-      (*output)[pos++] = input[i];
+      output->push_back(input[i]);
    }
-   (*output)[pos] = '\0';
    return CL_RETVAL_OK;
 }
 
@@ -216,8 +204,7 @@ int cl_com_transformXML2String(const char *input, char **output) {
  * @brief Convert special chars to escape sequences
  *
  * This function will parse the input char string and replace the character
- * by escape sequences in the output string. The user has to sge_free() the
- * output string.
+ * by escape sequences in the output string.
  *
  * @param input input string without xml escape sequences
  * The mapping it applies:
@@ -243,54 +230,39 @@ int cl_com_transformXML2String(const char *input, char **output) {
  *          the wrong character, and anything else reading it sees a carriage
  *          return where a newline was meant.
  *
- * @param output pointer to an empty string pointer; the function allocates the
- *        output string, which the caller frees
+ * @param output receives the escaped string, replacing what it held
  *
- * @return CL_RETVAL_OK     - no errors CL_RETVAL_PARAMS - input or output are not correctly initialized CL_RETVAL_MALLOC - can't malloc() memory for output string
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if input or output is nullptr
  *
  * @note MT-NOTE: cl_com_transformString2XML() is MT safe
  *
  * @see #cl_com_transformXML2String
  */
-int cl_com_transformString2XML(const char *input, char **output) {
-   int input_length, i, s;
-   int used = 0;
-   int malloced_size;
-
-   if (input == nullptr || output == nullptr || *output != nullptr) {
+int cl_com_transformString2XML(const char *input, std::string *output) {
+   if (input == nullptr || output == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   input_length = strlen(input);
+   const int input_length = strlen(input);
 
-   /* we malloc the double size of the original string and hope that we don't need to realloc */
-   malloced_size = input_length * 2;
-   *output = sge_malloc((sizeof(char) * (malloced_size + 1)));
-   for (i = 0; i < input_length; i++) {
-      bool found = false;
-      int add_length = 1;
-      for (s = 0; s < CL_XML_SEQUENCE_ARRAY_SIZE; s++) {
-         if (input[i] == cl_com_sequence_array[s].character) {
-            found = true;
-            add_length = cl_com_sequence_array[s].sequence_length;
+   output->clear();
+   /* reserve the double size of the original string and hope that it does not have to grow */
+   output->reserve(input_length * 2);
+   for (int i = 0; i < input_length; i++) {
+      const char *sequence = nullptr;
+      for (const cl_xml_sequence_t &entry : cl_com_sequence_array) {
+         if (input[i] == entry.character) {
+            sequence = entry.sequence;
             break;
          }
       }
 
-      if (used + add_length >= malloced_size) {
-         /* worst case, need to realloc */
-         malloced_size += malloced_size;
-         *output = (char *)realloc(*output, malloced_size + 1);
-      }
-
-      if (found) {
-         sge_strlcpy((char *) &(*output)[used], cl_com_sequence_array[s].sequence, add_length + 1);
+      if (sequence != nullptr) {
+         output->append(sequence);
       } else {
-         (*output)[used] = input[i];
+         output->push_back(input[i]);
       }
-      used += add_length;
    }
-   (*output)[used] = '\0';
    return CL_RETVAL_OK;
 }
 
@@ -340,18 +312,6 @@ const char *cl_com_get_mih_df_string(cl_xml_mih_data_format_t df) {
          return "undefined";
    }
    return "undefined";
-}
-
-/** @brief Release the length prefix
- * @param header the message, set to nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_free_gmsh_header(cl_com_GMSH_t **header) {
-   if (header == nullptr || *header == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   sge_free(header);
-   return CL_RETVAL_OK;
 }
 
 /** @brief Parse the length prefix out of a buffer
@@ -1336,12 +1296,9 @@ int cl_xml_parse_SIRM(unsigned char *buffer, unsigned long buffer_length, std::u
    /* get info */
    if (info_begin > 0 && info_end >= info_begin) {
       buffer[info_end] = '\0';
-      char *info = nullptr;
+      std::string info;
       cl_com_transformXML2String((char *) &(buffer[info_begin]), &info);
-      // a failed conversion (no memory) leaves the info unset, as before
-      if (const ocs::uti::c_ptr<char> owned_info(info); owned_info != nullptr) {
-         message->info = owned_info.get();
-      }
+      message->info = std::move(info);
    }
 
    /* get mid */

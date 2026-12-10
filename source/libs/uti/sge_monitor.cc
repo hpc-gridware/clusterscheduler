@@ -376,7 +376,7 @@ sge_monitor_init(monitoring_t *monitor, const char *thread_name, extension_t ext
  * This method creates the health monitoring output and returns the monitoring
  * info to the commlib.
  *
- * @param info_message info_message pointer, has to point to a nullptr string
+ * @param info_message receives the status text, replacing what it held
  * @param monitor_time the configured monitoring interval
  * @param appendix text the caller adds after the thread lines when monitoring is on,
  *        e.g. the phase timing of the stored procedures of qmaster (CS-3331)
@@ -385,7 +385,7 @@ sge_monitor_init(monitoring_t *monitor, const char *thread_name, extension_t ext
  *
  * @note MT-NOTE: sge_monitor_status() is MT safe
  */
-uint32_t sge_monitor_status(char **info_message, uint32_t monitor_time, const std::string_view appendix) {
+uint32_t sge_monitor_status(std::string *info_message, uint32_t monitor_time, const std::string_view appendix) {
    DENTER(GDI_LAYER);
 
    uint32_t ret = 0;
@@ -484,7 +484,7 @@ uint32_t sge_monitor_status(char **info_message, uint32_t monitor_time, const st
       sge_dstring_append(&Info_Line, "\n");
    }
 
-   *info_message = strdup(sge_dstring_get_string(&Info_Line));
+   *info_message = sge_dstring_get_string(&Info_Line);
 
    global_guard.unlock();
    DRETURN(ret);

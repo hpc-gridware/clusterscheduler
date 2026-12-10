@@ -6,8 +6,6 @@
 
 # --- whole directories ---
 source/3rdparty/                                          # third-party code
-source/libs/comm/                                         # commlib, converted separately (CS-3262)
-test/libs/comm/                                           # commlib tests hand C memory to commlib, converted with it (CS-3262)
 
 # --- the helpers themselves ---
 source/libs/uti/ocs_ByteBuffer.cc                         # the C heap block of ocs::ByteBuffer (pack buffer, commlib)
@@ -25,7 +23,6 @@ source/libs/uti/sge_parse_args.cc                         # argv array the qsh c
 source/libs/uti/sge_stdio.cc                              # addenv() string kept by putenv(), child getpwnam_r() buffer
 
 # --- memory owned by commlib or the pack buffer ---
-source/libs/uti/sge_monitor.cc                            # status text for qping, commlib frees it
 source/libs/uti/sge_hostname.cc                           # hostent deep copies, sge_copy_hostent()/sge_free_hostent()
 source/libs/tom/ocs_DumpCore.cc                           # bytes read from disk become the pack buffer
 source/libs/tom/ocs_PackCore.cc                           # strings, auth info, hex_to_bytes() result

@@ -128,14 +128,14 @@ static void init_sig_action_and_mask();
  *  of the job submissions (CS-3368) is appended to the info message; it only
  *  reads atomic counters.
  *
- * @param info_message pointer to an char* inside commlib. info message must be malloced, commlib will free this memory.
+ * @param info_message receives the status text for commlib
  *
  * @return status of application
  *
  * @note This function is MT save
  */
 unsigned long
-sge_qmaster_application_status(char **info_message) {
+sge_qmaster_application_status(std::string *info_message) {
    const uint32_t monitor_time = mconf_get_monitor_time();
    // CS-3331: with monitoring on, the phase timing of the stored procedures follows the thread lines
    // CS-3368: and the phase timing of the job submissions

@@ -26,6 +26,8 @@
 
 #include <cinttypes>
 #include <memory>
+#include <optional>
+#include <string>
 
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_ScopedLock.h"
@@ -67,12 +69,13 @@ sge_tq_queue_t *ReaderWaitingRequestQueue = nullptr;
  * @brief Fetch a value from the commlib parameter list
  *
  * @param name name of the parameter
- * @return the value, or an empty pointer when the parameter is not set; malloc() memory made by commlib
+ * @return the value, or no value when the parameter is not set
  */
-static ocs::uti::c_ptr<char> ocs_get_cl_parameter(const char *name) {
-   char *value = nullptr;
-   cl_com_get_parameter_list_value(name, &value);
-   return ocs::uti::c_ptr<char>{value};
+static std::optional<std::string> ocs_get_cl_parameter(const char *name) {
+   if (std::string value; cl_com_get_parameter_list_value(name, &value) == CL_RETVAL_OK) {
+      return value;
+   }
+   return std::nullopt;
 }
 
 /**
@@ -83,8 +86,8 @@ static ocs::uti::c_ptr<char> ocs_get_cl_parameter(const char *name) {
 static bool get_cl_ping_value() {
    bool do_ping = false;
 
-   if (const ocs::uti::c_ptr<char> cl_ping = ocs_get_cl_parameter("cl_ping"); cl_ping != nullptr) {
-      if (strcasecmp(cl_ping.get(), "true") == 0) {
+   if (const auto cl_ping = ocs_get_cl_parameter("cl_ping"); cl_ping) {
+      if (strcasecmp(cl_ping->c_str(), "true") == 0) {
          do_ping = true;
       }
    }
@@ -99,10 +102,10 @@ static bool get_cl_ping_value() {
 static int get_gdi_retries_value() {
    DENTER(GDI_LAYER);
    int retries = 0;
-   if (const ocs::uti::c_ptr<char> gdi_retries = ocs_get_cl_parameter("gdi_retries"); gdi_retries != nullptr) {
+   if (const auto gdi_retries = ocs_get_cl_parameter("gdi_retries"); gdi_retries) {
       // strict (CS-3438): a value that is no number means no retries, as atoi() gave for "x"; "3x" was 3
-      if (!ocs::uti::parse_number(gdi_retries.get(), retries)) {
-         DPRINTF("gdi_retries \"%s\" is no number, no retries\n", gdi_retries.get());
+      if (!ocs::uti::parse_number(*gdi_retries, retries)) {
+         DPRINTF("gdi_retries \"%s\" is no number, no retries\n", gdi_retries->c_str());
          retries = 0;
       }
    }
@@ -450,13 +453,12 @@ bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_
          // If GDI parameter (like gdi_timeout) changed then we will update the handle within this loop
          cl_com_handle_t *handle = cl_com_get_handle(component_get_component_name(), 0);
          if (handle != nullptr) {
-            if (const ocs::uti::c_ptr<char> gdi_timeout_str = ocs_get_cl_parameter("gdi_timeout");
-                gdi_timeout_str != nullptr) {
+            if (const auto gdi_timeout_str = ocs_get_cl_parameter("gdi_timeout"); gdi_timeout_str) {
                // strict (CS-3438): a value that is no number keeps the timeout, atoi() set it to 0
-               if (int gdi_timeout = 0; ocs::uti::parse_number(gdi_timeout_str.get(), gdi_timeout)) {
+               if (int gdi_timeout = 0; ocs::uti::parse_number(*gdi_timeout_str, gdi_timeout)) {
                   cl_com_set_synchron_receive_timeout(handle, gdi_timeout);
                } else {
-                  DPRINTF("gdi_timeout \"%s\" is no number, the timeout is kept\n", gdi_timeout_str.get());
+                  DPRINTF("gdi_timeout \"%s\" is no number, the timeout is kept\n", gdi_timeout_str->c_str());
                }
             }
          }

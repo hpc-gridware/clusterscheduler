@@ -609,10 +609,6 @@ int cl_com_free_endpoint(cl_com_endpoint_t **endpoint);
 std::string cl_create_endpoint_string(const cl_com_endpoint_t &endpoint);
 
 
-/* message functions */
-int cl_com_free_gmsh_header(cl_com_GMSH_t **header);
-
-
 /* xml parsing functions */
 int cl_xml_parse_GMSH(unsigned char *buffer, unsigned long buffer_length, cl_com_GMSH_t *header,
                       unsigned long *used_buffer_length);
@@ -633,6 +629,6 @@ int cl_xml_parse_CCM(unsigned char *buffer, unsigned long buffer_length, std::un
 
 int cl_xml_parse_CCRM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CCRM_t> &message);
 
-int cl_com_transformString2XML(const char *input, char **output);
+int cl_com_transformString2XML(const char *input, std::string *output);
 
-int cl_com_transformXML2String(const char *input, char **output);
+int cl_com_transformXML2String(const char *input, std::string *output);

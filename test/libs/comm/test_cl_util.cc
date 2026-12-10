@@ -48,8 +48,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
-
-#include "uti/sge_stdlib.h"
+#include <vector>
 
 #include "comm/lists/cl_errors.h"
 #include "comm/lists/cl_util.h"
@@ -126,44 +125,37 @@ namespace {
       unsigned char bytes[] = {0x00, 0x01, 0x7f, 0x80, 0xab, 0xff};
       constexpr unsigned long n_bytes = sizeof(bytes);
 
-      char *plain = nullptr;
+      std::string plain;
       int ret = cl_util_get_ascii_hex_buffer(bytes, n_bytes, &plain, nullptr);
       CHECK(31, "without a separator the bytes become \"00017f80abff\"",
-            ret == CL_RETVAL_OK && plain != nullptr && strcmp(plain, "00017f80abff") == 0);
+            ret == CL_RETVAL_OK && plain == "00017f80abff");
 
-      char separator[] = ":";
-      char *separated = nullptr;
-      ret = cl_util_get_ascii_hex_buffer(bytes, n_bytes, &separated, separator);
+      std::string separated;
+      ret = cl_util_get_ascii_hex_buffer(bytes, n_bytes, &separated, ":");
       CHECK(32, "the separator goes between two bytes only, \"00:01:7f:80:ab:ff\"",
-            ret == CL_RETVAL_OK && separated != nullptr && strcmp(separated, "00:01:7f:80:ab:ff") == 0);
+            ret == CL_RETVAL_OK && separated == "00:01:7f:80:ab:ff");
 
-      unsigned char *back = nullptr;
-      unsigned long back_len = 0;
-      ret = cl_util_get_binary_buffer(plain, &back, &back_len);
+      std::vector<unsigned char> back;
+      ret = cl_util_get_binary_buffer(plain.c_str(), &back);
       CHECK(33, "the hex text gives back the same bytes",
-            ret == CL_RETVAL_OK && back != nullptr && back_len == n_bytes && memcmp(back, bytes, n_bytes) == 0);
-      sge_free(&back);
+            ret == CL_RETVAL_OK && back.size() == n_bytes && memcmp(back.data(), bytes, n_bytes) == 0);
 
-      char upper[] = "00017F80ABFF";
-      ret = cl_util_get_binary_buffer(upper, &back, &back_len);
+      back.clear();
+      ret = cl_util_get_binary_buffer("00017F80ABFF", &back);
       CHECK(34, "upper case hex text gives the same bytes",
-            ret == CL_RETVAL_OK && back != nullptr && back_len == n_bytes && memcmp(back, bytes, n_bytes) == 0);
-      sge_free(&back);
+            ret == CL_RETVAL_OK && back.size() == n_bytes && memcmp(back.data(), bytes, n_bytes) == 0);
 
-      char odd[] = "abc";
-      CHECK(35, "hex text of odd length is CL_RETVAL_PARAMS",
-            cl_util_get_binary_buffer(odd, &back, &back_len) == CL_RETVAL_PARAMS && back == nullptr);
-      char bad[] = "0g";
-      CHECK(36, "a character that is no hex digit is CL_RETVAL_UNEXPECTED_CHARACTERS",
-            cl_util_get_binary_buffer(bad, &back, &back_len) == CL_RETVAL_UNEXPECTED_CHARACTERS && back == nullptr);
-      CHECK(37, "an output pointer that is already set is CL_RETVAL_PARAMS",
-            cl_util_get_ascii_hex_buffer(bytes, n_bytes, &plain, nullptr) == CL_RETVAL_PARAMS);
+      CHECK(35, "hex text of odd length is CL_RETVAL_PARAMS and leaves the output untouched",
+            cl_util_get_binary_buffer("abc", &back) == CL_RETVAL_PARAMS && back.size() == n_bytes);
+      CHECK(36, "a character that is no hex digit is CL_RETVAL_UNEXPECTED_CHARACTERS and leaves the output untouched",
+            cl_util_get_binary_buffer("0g", &back) == CL_RETVAL_UNEXPECTED_CHARACTERS && back.size() == n_bytes);
+      CHECK(37, "a filled output string is replaced",
+            cl_util_get_ascii_hex_buffer(bytes, 2, &plain, nullptr) == CL_RETVAL_OK && plain == "0001");
       CHECK(38, "a missing buffer is CL_RETVAL_PARAMS",
             cl_util_get_ascii_hex_buffer(nullptr, n_bytes, &separated, nullptr) == CL_RETVAL_PARAMS &&
-            cl_util_get_binary_buffer(nullptr, &back, &back_len) == CL_RETVAL_PARAMS);
-
-      sge_free(&plain);
-      sge_free(&separated);
+            cl_util_get_ascii_hex_buffer(bytes, n_bytes, nullptr, nullptr) == CL_RETVAL_PARAMS &&
+            cl_util_get_binary_buffer(nullptr, &back) == CL_RETVAL_PARAMS &&
+            cl_util_get_binary_buffer(plain.c_str(), nullptr) == CL_RETVAL_PARAMS);
    }
 
 } // namespace
@@ -197,8 +189,8 @@ main(int argc, char *argv[]) {
        "cl_util_get_ascii_hex_buffer() renders bytes as hex text with an optional separator between them, and "
        "cl_util_get_binary_buffer() turns hex text back into the same bytes",
        {"render six bytes without and with a separator", "turn the text back, also in upper case",
-        "pass text of odd length, a non-digit, an output pointer already set and a missing buffer"},
-       "the texts are exact, the bytes come back unchanged, the bad inputs are rejected and allocate nothing",
+        "pass text of odd length, a non-digit, a filled output string and a missing buffer"},
+       "the texts are exact, the bytes come back unchanged, the bad inputs are rejected and leave the output as it was",
        {}, {31, 32, 33, 34, 35, 36, 37, 38}, test_hex_buffer},
    });
 }
