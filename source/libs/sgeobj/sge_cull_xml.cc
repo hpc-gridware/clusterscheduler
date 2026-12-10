@@ -29,11 +29,12 @@
  * 
  * Portions of this code are Copyright 2011 Univa Corporation.
  * 
- *  Portions of this software are Copyright (c) 2023-2025 HPC-Gridware GmbH
+ *  Portions of this software are Copyright (c) 2023-2026 HPC-Gridware GmbH
  *
  ************************************************************************/
 /*___INFO__MARK_END__*/
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -55,6 +56,34 @@ static void lWriteListXML_(const lList *lp, int nesting_level, FILE *fp, int ign
 static bool lAttributesToString_(const lList *attr_list, dstring *attr);
 static void lWriteXMLHead_(const lListElem *ep, int nesting_level, FILE *fp, int ignore_cull_name);
 static lListElem *append_Attr_S(lList *attributeList, const char *name, const char *value);
+
+/**
+ * @brief Check whether a list name can be written as XML element name
+ *
+ * A name is accepted if it starts with a letter or an underscore and contains only letters,
+ * digits, underscores, hyphens and dots. Names with a colon are not accepted as they would
+ * name a namespace prefix.
+ *
+ * @param name the list name, may be nullptr
+ * @return true if the name is a valid XML element name, false otherwise
+ */
+static bool
+xml_is_element_name(const char *name) {
+   DENTER(CULL_LAYER);
+
+   if (name == nullptr || name[0] == '\0') {
+      DRETURN(false);
+   }
+   if (!isalpha(static_cast<unsigned char>(name[0])) && name[0] != '_') {
+      DRETURN(false);
+   }
+   for (const char *c = name + 1; *c != '\0'; c++) {
+      if (!isalnum(static_cast<unsigned char>(*c)) && *c != '_' && *c != '-' && *c != '.') {
+         DRETURN(false);
+      }
+   }
+   DRETURN(true);
+}
 
 lListElem* xml_getHead(const char *name, lList *list, lList *attributes) {
    lListElem *xml_head = nullptr;
@@ -215,8 +244,10 @@ static void lWriteListXML_(const lList *lp, int nesting_level, FILE *fp, int ign
          }
       }
       else {
+         // a list without a name ("No list name specified"), or with one that is no XML name
+         // (empty or with blanks, e.g. "job ids"), is written as element
          const char* listName = lGetListName(lp);
-         if (strcmp (listName, "No list name specified") == 0){
+         if (!xml_is_element_name(listName)) {
             listName = "element";
          }
          if (!fp){
