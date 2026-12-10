@@ -174,9 +174,9 @@ struct queue_summary_str {
    std::string state;
    
    const char* load_avg_str;
-   bool has_load_value;
-   bool has_load_value_from_object;
-   double load_avg;
+   bool has_load_value;               //< the queue has a value of the load attribute
+   bool has_load_value_from_object;   //< the value comes from a host or queue, not the complex
+   double load_avg;                   //< the value, valid only if has_load_value
 
    bool has_access;                 //< qstat user has access to the queue that should be displayed
 };

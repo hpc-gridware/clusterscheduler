@@ -1450,9 +1450,9 @@ static int handle_queue(lListElem *q, qstat_env_t *qstat_env, qstat_handler_t *h
 
    /* compute the load and check for alarm states */
 
-   summary.has_load_value = sge_get_double_qattr(&(summary.load_avg), load_avg_str, q, 
-                                                 qstat_env->exechost_list, qstat_env->centry_list, 
-                                                 &(summary.has_load_value_from_object)) ? true : false;
+   summary.has_load_value = sge_get_double_qattr(&(summary.load_avg), load_avg_str, q,
+                                                 qstat_env->exechost_list, qstat_env->centry_list,
+                                                 &(summary.has_load_value_from_object)) == 0;
 
    if (sge_load_alarm(nullptr, 0, q, lGetList(q, QU_load_thresholds), qstat_env->exechost_list, qstat_env->centry_list, nullptr, true)) {
       qinstance_state_set_alarm(q, true);

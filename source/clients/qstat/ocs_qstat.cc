@@ -1761,7 +1761,7 @@ static int qstat_stdout_queue_summary(qstat_handler_t* handler, const char* qnam
 
    /* load avg */
    dstring load_avg = DSTRING_INIT;
-   if (!summary->has_load_value) {
+   if (summary->has_load_value) {
       if (summary->has_load_value_from_object) {
          if (hide_data) {
             sge_dstring_sprintf_append(&load_avg,"%s ", "*");
