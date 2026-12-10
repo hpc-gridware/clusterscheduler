@@ -63,6 +63,7 @@
  * #cl_message_state_t, which tracks how far one message has got through the
  * GMSH/MIH/payload sequence.
  */
+#include <poll.h>
 #include <sys/param.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -84,19 +85,48 @@ namespace ocs::comm {
    class MessageList;            ///< The messages of one direction of a connection, see `ocs_MessageList.h`
    class ConnectionList;         ///< The connections of a handle, see `ocs_ConnectionList.h`
 
-   /** @brief Deleter of an owning MessageList pointer, defined where MessageList is complete (ocs_MessageList.cc), so
-    *         that code which sees only the forward declaration can create and destroy a connection (CS-3262) */
-   struct MessageListDeleter {
+   /** @brief Deleter of the owning pointers to the classes above
+    *
+    * Each operator is defined in the source file of its class, where the class is complete, so that code which sees
+    * only the forward declarations here can create and destroy handles and connections (CS-3262). */
+   struct ForwardDeleter {
+      /**
+       * @brief Delete a file descriptor list
+       * @param list the list
+       * @return nothing
+       */
+      void operator()(FdList *list) const;
+      /**
+       * @brief Delete a send queue
+       * @param queue the queue
+       * @return nothing
+       */
+      void operator()(SendMessageQueue *queue) const;
+      /**
+       * @brief Delete a received queue
+       * @param queue the queue
+       * @return nothing
+       */
+      void operator()(ReceivedMessageQueue *queue) const;
       /**
        * @brief Delete a message list
-       * @param list the list, not nullptr
+       * @param list the list
        * @return nothing
        */
       void operator()(MessageList *list) const;
+      /**
+       * @brief Delete a connection list
+       * @param list the list
+       * @return nothing
+       */
+      void operator()(ConnectionList *list) const;
    };
 
-   /// An owning pointer to a message list
-   using MessageListPtr = std::unique_ptr<MessageList, MessageListDeleter>;
+   using FdListPtr = std::unique_ptr<FdList, ForwardDeleter>;                             ///< Owns a list
+   using SendMessageQueuePtr = std::unique_ptr<SendMessageQueue, ForwardDeleter>;         ///< Owns a queue
+   using ReceivedMessageQueuePtr = std::unique_ptr<ReceivedMessageQueue, ForwardDeleter>; ///< Owns a queue
+   using MessageListPtr = std::unique_ptr<MessageList, ForwardDeleter>;                   ///< Owns a list
+   using ConnectionListPtr = std::unique_ptr<ConnectionList, ForwardDeleter>;             ///< Owns a list
 }
 
 /** @brief What a line in the debug client stream describes */
@@ -452,8 +482,8 @@ typedef struct cl_com_handle {
    int connect_port;   ///< Port we connect to. @warning Exactly one of this and #service_port is non-zero
    int service_port;   ///< Port we listen on. @warning Exactly one of this and #connect_port is non-zero
 
-   cl_com_endpoint_t *local;               ///< Who we are: component name, id and host
-   cl_com_handle_statistic_t *statistic;   ///< What `qping -info` reports
+   std::unique_ptr<cl_com_endpoint_t> local;               ///< Who we are: component name, id and host
+   std::unique_ptr<cl_com_handle_statistic_t> statistic;   ///< What `qping -info` reports
 
    /** @name Only used in #CL_RW_THREAD mode
     * @{ */
@@ -469,17 +499,17 @@ typedef struct cl_com_handle {
    unsigned long messages_ready_for_read;   ///< How many received messages are waiting, so the application need not walk the lists to find out
 
    pthread_mutex_t connection_list_mutex;   ///< Serializes opening a connection, so no peer gets two
-   ocs::comm::ConnectionList *connection_list; ///< Every connection of this handle
-   ocs::comm::StringList *allowed_host_list; ///< Host names allowed to connect; empty means no restriction
-   ocs::comm::FdList *file_descriptor_list; ///< Application descriptors registered with #cl_com_fd_data_t
+   ocs::comm::ConnectionListPtr connection_list;               ///< Every connection of this handle
+   std::unique_ptr<ocs::comm::StringList> allowed_host_list;   ///< Host names allowed to connect; empty: no restriction
+   ocs::comm::FdListPtr file_descriptor_list;                  ///< Application descriptors, see #cl_com_fd_data_t
    unsigned long next_free_client_id;       ///< Id handed to the next accepted client
 
    /** @brief Messages handed over by `cl_commlib_send_message()`, not yet on a connection */
-   ocs::comm::SendMessageQueue *send_message_queue;
+   ocs::comm::SendMessageQueuePtr send_message_queue;
    /** @brief Messages ready for `cl_commlib_receive_message()`
     * @warning Entries reference connections and must be cleaned up when one is destroyed - the service thread does
     *          this periodically */
-   ocs::comm::ReceivedMessageQueue *received_message_queue;
+   ocs::comm::ReceivedMessageQueuePtr received_message_queue;
 
    /** @name Limits
     * @{ */
@@ -530,13 +560,13 @@ typedef struct cl_com_handle {
  *
  * Two parallel arrays: `poll_array[i]` is the descriptor and `poll_con[i]`
  * the connection it belongs to, so the result of `poll()` maps straight back
- * without a search. They are grown rather than rebuilt, which is what
- * `poll_fd_count` remembers.
+ * without a search. They are reallocated only when the needed size changes, which is what `poll_fd_count`
+ * remembers; the contents are not kept.
  */
 typedef struct cl_com_poll {
-   struct pollfd *poll_array;        ///< The descriptors handed to `poll()`
-   cl_com_connection_t **poll_con;   ///< The connection each entry belongs to
-   unsigned long poll_fd_count;      ///< How many entries are allocated in both arrays
+   std::unique_ptr<struct pollfd[]> poll_array;        ///< The descriptors handed to `poll()`
+   std::unique_ptr<cl_com_connection_t *[]> poll_con;  ///< The connection each entry belongs to
+   unsigned long poll_fd_count{};                      ///< How many entries are allocated in both arrays
 } cl_com_poll_t;
 
 /** @brief The part of a resolver result the commlib uses

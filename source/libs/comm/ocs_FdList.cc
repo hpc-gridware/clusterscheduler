@@ -196,4 +196,8 @@ namespace ocs::comm {
       return entries_.size();
    }
 
+   void
+   ForwardDeleter::operator()(FdList *list) const {
+      delete list;
+   }
 } // namespace ocs::comm

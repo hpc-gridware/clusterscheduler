@@ -3400,54 +3400,30 @@ int cl_com_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_com_ha
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_free_poll_array(cl_com_poll_t *poll_handle) {
-   /*
-    * This procedure releases the memory malloc()ed inside
-    * the specified cl_com_poll_t structure.
-    */
    if (poll_handle == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-   if (poll_handle->poll_array != nullptr) {
-      sge_free(&(poll_handle->poll_array));
-   }
-   if (poll_handle->poll_con != nullptr) {
-      sge_free(&(poll_handle->poll_con));
-   }
-   poll_handle->poll_array = nullptr;
-   poll_handle->poll_con = nullptr;
+   poll_handle->poll_array.reset();
+   poll_handle->poll_con.reset();
    poll_handle->poll_fd_count = 0;
    CL_LOG(CL_LOG_INFO, "Freed poll_handle");
    return CL_RETVAL_OK;
 }
 
-/** @brief Grow the `poll()` arrays to hold this many connections
+/** @brief (Re)allocate the `poll()` arrays for this many entries, the contents are not kept
  * @param poll_handle the arrays
  * @param nr_of_malloced_connections how many entries are needed
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_malloc_poll_array(cl_com_poll_t *poll_handle, unsigned long nr_of_malloced_connections) {
-
-   /*
-    * Free and re-malloc() the buffers of the specified poll_handle to the
-    * so that nr_of_malloced_connections fit into the buffers.
-    */
    if (poll_handle == nullptr) {
       return CL_RETVAL_PARAMS;
    }
    cl_com_free_poll_array(poll_handle);
 
-   poll_handle->poll_array = (struct pollfd *) sge_malloc(nr_of_malloced_connections * sizeof(struct pollfd));
-   if (poll_handle->poll_array == nullptr) {
-      cl_com_free_poll_array(poll_handle);
-      return CL_RETVAL_MALLOC;
-   }
-
-   poll_handle->poll_con = (cl_com_connection_t **) sge_malloc(
-           nr_of_malloced_connections * sizeof(cl_com_connection_t *));
-   if (poll_handle->poll_con == nullptr) {
-      cl_com_free_poll_array(poll_handle);
-      return CL_RETVAL_MALLOC;
-   }
+   // not initialised, as before; out of memory terminates the process (CS-3105)
+   poll_handle->poll_array = std::make_unique_for_overwrite<struct pollfd[]>(nr_of_malloced_connections);
+   poll_handle->poll_con = std::make_unique_for_overwrite<cl_com_connection_t *[]>(nr_of_malloced_connections);
 
    poll_handle->poll_fd_count = nr_of_malloced_connections;
    CL_LOG_INT(CL_LOG_INFO, "nr of file descriptors fitting into the poll_array: ", (int) poll_handle->poll_fd_count);

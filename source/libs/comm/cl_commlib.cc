@@ -283,8 +283,8 @@ typedef struct cl_com_global_settings_def {
 
 /** @brief What the read and write threads are handed at startup */
 typedef struct cl_com_thread_data_def {
-   cl_com_handle_t *handle;      ///< The handle the thread works for
-   cl_com_poll_t *poll_handle;   ///< The `poll()` arrays, when polling is enabled
+   cl_com_handle_t *handle{};    ///< The handle the thread works for, not owned
+   cl_com_poll_t poll_handle{};  ///< The `poll()` arrays of the thread
 } cl_com_thread_data_t;
 
 static pthread_mutex_t cl_com_global_settings_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -1335,7 +1335,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    cl_com_handle_list->reserve_one_more(handle_list_lock);
 
    for (const cl_com_handle_t *handle : cl_com_handle_list->handles(handle_list_lock)) {
-      const cl_com_endpoint_t *local_endpoint = handle->local;
+      const cl_com_endpoint_t *local_endpoint = handle->local.get();
 
       if (local_endpoint->comp_id == component_id) {
          if (local_endpoint->comp_name == component_name) {
@@ -1368,9 +1368,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    // ocs::uti::destroy() on the error paths below and in cl_commlib_shutdown_handle(). Out of memory terminates the
    // process (CS-3105), here and below
    new_handle = ocs::uti::create<cl_com_handle_t>();
-
-   // created right before the handle threads start, which read the pointer without a lock
-   new_handle->file_descriptor_list = nullptr;
 
    /* setup SSL configuration */
    switch (framework) {
@@ -1451,7 +1448,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
 
 
-   new_handle->local = nullptr;
    new_handle->tcp_connect_mode = tcp_connect_mode;
 
    cl_debug_client_setup_t *debug_client_setup = nullptr;
@@ -1470,9 +1466,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    new_handle->debug_client_setup.reset(debug_client_setup);
 
    new_handle->messages_ready_for_read = 0;
-   new_handle->connection_list = nullptr;
-   new_handle->received_message_queue = nullptr;
-   new_handle->send_message_queue = nullptr;
    new_handle->next_free_client_id = 1;
    new_handle->service_handler = nullptr;
    new_handle->framework = framework;
@@ -1506,7 +1499,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    new_handle->do_shutdown = 0;  /* no shutdown till now */
    new_handle->max_connection_count_reached = false;
    new_handle->max_connection_count_found_connection_to_close = false;
-   new_handle->allowed_host_list = nullptr;
 
    new_handle->auto_close_mode = CL_CM_AC_DISABLED;
 
@@ -1557,7 +1549,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    new_handle->write_thread = nullptr;
 
 
-   new_handle->statistic = ocs::uti::create<cl_com_handle_statistic_t>();
+   new_handle->statistic = std::make_unique<cl_com_handle_statistic_t>();
 
    /* init time structures with current system time */
    gettimeofday(&(new_handle->statistic->last_update), nullptr);
@@ -1568,7 +1560,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
    // members of the handle (CS-976); a mutex whose initialisation failed is not destroyed
    if (pthread_mutex_init(&new_handle->messages_ready_mutex, nullptr) != 0) {
-      cl_com_free_handle_statistic(&(new_handle->statistic));
       ocs::uti::destroy(new_handle);
       sge_free(&local_hostname);
       handle_list_lock.unlock();
@@ -1581,7 +1572,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
    if (pthread_mutex_init(&new_handle->connection_list_mutex, nullptr) != 0) {
       pthread_mutex_destroy(&new_handle->messages_ready_mutex);
-      cl_com_free_handle_statistic(&(new_handle->statistic));
       ocs::uti::destroy(new_handle);
       sge_free(&local_hostname);
       handle_list_lock.unlock();
@@ -1592,11 +1582,10 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       return nullptr;
    }
 
-   new_handle->local = cl_com_create_endpoint(local_hostname, component_name, component_id, &local_addr);
+   new_handle->local.reset(cl_com_create_endpoint(local_hostname, component_name, component_id, &local_addr));
    if (new_handle->local == nullptr) {
       pthread_mutex_destroy(&new_handle->connection_list_mutex);
       pthread_mutex_destroy(&new_handle->messages_ready_mutex);
-      cl_com_free_handle_statistic(&(new_handle->statistic));
       ocs::uti::destroy(new_handle);
       sge_free(&local_hostname);
       handle_list_lock.unlock();
@@ -1608,12 +1597,10 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       return nullptr;
    }
 
-   new_handle->send_message_queue = new ocs::comm::SendMessageQueue();
-   new_handle->received_message_queue = new ocs::comm::ReceivedMessageQueue();
-
-   new_handle->connection_list = new ocs::comm::ConnectionList();
-
-   new_handle->allowed_host_list = new ocs::comm::StringList();
+   new_handle->send_message_queue.reset(ocs::uti::create<ocs::comm::SendMessageQueue>());
+   new_handle->received_message_queue.reset(ocs::uti::create<ocs::comm::ReceivedMessageQueue>());
+   new_handle->connection_list.reset(ocs::uti::create<ocs::comm::ConnectionList>());
+   new_handle->allowed_host_list = std::make_unique<ocs::comm::StringList>();
 
    /* local host name not needed anymore */
    sge_free(&local_hostname);
@@ -1627,18 +1614,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
       if (return_value != CL_RETVAL_OK) {
          cl_com_close_connection(&new_con);
-         delete new_handle->allowed_host_list;
-         new_handle->allowed_host_list = nullptr;
-         delete new_handle->send_message_queue;
-         new_handle->send_message_queue = nullptr;
-         delete new_handle->received_message_queue;
-         new_handle->received_message_queue = nullptr;
-         delete new_handle->connection_list;
-         new_handle->connection_list = nullptr;
-         cl_com_free_endpoint(&(new_handle->local));
          pthread_mutex_destroy(&new_handle->connection_list_mutex);
          pthread_mutex_destroy(&new_handle->messages_ready_mutex);
-         cl_com_free_handle_statistic(&(new_handle->statistic));
          ocs::uti::destroy(new_handle);
          handle_list_lock.unlock();
          if (commlib_error) {
@@ -1653,22 +1630,12 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       new_con->auto_close_type = CL_CM_AC_UNDEFINED;
       new_con->handler = new_handle;
 
-      return_value = cl_com_connection_request_handler_setup(new_con, new_handle->local);
+      return_value = cl_com_connection_request_handler_setup(new_con, new_handle->local.get());
       if (return_value != CL_RETVAL_OK) {
          cl_com_connection_request_handler_cleanup(new_con);
          cl_com_close_connection(&new_con);
-         delete new_handle->allowed_host_list;
-         new_handle->allowed_host_list = nullptr;
-         delete new_handle->send_message_queue;
-         new_handle->send_message_queue = nullptr;
-         delete new_handle->received_message_queue;
-         new_handle->received_message_queue = nullptr;
-         delete new_handle->connection_list;
-         new_handle->connection_list = nullptr;
-         cl_com_free_endpoint(&(new_handle->local));
          pthread_mutex_destroy(&new_handle->connection_list_mutex);
          pthread_mutex_destroy(&new_handle->messages_ready_mutex);
-         cl_com_free_handle_statistic(&(new_handle->statistic));
 
          ocs::uti::destroy(new_handle);
          handle_list_lock.unlock();
@@ -1691,8 +1658,9 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       }
    }
 
-   // the file descriptor list lives as long as the handle, so the pointer never changes while threads read it
-   new_handle->file_descriptor_list = new ocs::comm::FdList();
+   // the file descriptor list lives as long as the handle and is made before the handle threads start, which read
+   // the pointer without a lock
+   new_handle->file_descriptor_list.reset(ocs::uti::create<ocs::comm::FdList>());
 
    /* create handle thread */
    thread_start_error = 0;
@@ -1759,10 +1727,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          {
             sigset_t old_sigmask;
             // out of memory terminates the process (CS-3105)
-            auto *thread_data = (cl_com_thread_data_t *) sge_malloc(sizeof(cl_com_thread_data_t));
-            auto *poll_handle = (cl_com_poll_t *) sge_malloc(sizeof(cl_com_poll_t));
-            memset(poll_handle, 0, sizeof(cl_com_poll_t));
-            thread_data->poll_handle = poll_handle;
+            auto *thread_data = ocs::uti::create<cl_com_thread_data_t>();
             thread_data->handle = new_handle;
 
             sge_thread_block_all_signals(&old_sigmask);
@@ -1786,10 +1751,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          {
             sigset_t old_sigmask;
             // out of memory terminates the process (CS-3105)
-            auto *thread_data = (cl_com_thread_data_t *) sge_malloc(sizeof(cl_com_thread_data_t));
-            auto *poll_handle = (cl_com_poll_t *) sge_malloc(sizeof(cl_com_poll_t));
-            memset(poll_handle, 0, sizeof(cl_com_poll_t));
-            thread_data->poll_handle = poll_handle;
+            auto *thread_data = ocs::uti::create<cl_com_thread_data_t>();
             thread_data->handle = new_handle;
 
             sge_thread_block_all_signals(&old_sigmask);
@@ -1818,20 +1780,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          cl_com_connection_request_handler_cleanup(new_handle->service_handler);
          cl_com_close_connection(&(new_handle->service_handler));
       }
-      delete new_handle->connection_list;
-      new_handle->connection_list = nullptr;
-      delete new_handle->send_message_queue;
-      new_handle->send_message_queue = nullptr;
-      delete new_handle->received_message_queue;
-      new_handle->received_message_queue = nullptr;
-      delete new_handle->allowed_host_list;
-      new_handle->allowed_host_list = nullptr;
-      delete new_handle->file_descriptor_list;
-      new_handle->file_descriptor_list = nullptr;
-      cl_com_free_endpoint(&(new_handle->local));
       pthread_mutex_destroy(&new_handle->connection_list_mutex);
       pthread_mutex_destroy(&new_handle->messages_ready_mutex);
-      cl_com_free_handle_statistic(&(new_handle->statistic));
       ocs::uti::destroy(new_handle);
       handle_list_lock.unlock();
       if (commlib_error) {
@@ -2286,27 +2236,22 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
          cl_com_close_connection(&(handle->service_handler));
       }
 
-      delete handle->send_message_queue;
-      handle->send_message_queue = nullptr;
-      delete handle->received_message_queue;
-      handle->received_message_queue = nullptr;
-      delete handle->connection_list;
-      handle->connection_list = nullptr;
-      cl_com_free_endpoint(&(handle->local));
-
-      delete handle->allowed_host_list;
-      handle->allowed_host_list = nullptr;
+      // released in the order they always were; destroy() below would release them only after the mutexes
+      handle->send_message_queue.reset();
+      handle->received_message_queue.reset();
+      handle->connection_list.reset();
+      handle->local.reset();
+      handle->allowed_host_list.reset();
 
       pthread_mutex_destroy(&handle->messages_ready_mutex);
       pthread_mutex_destroy(&handle->connection_list_mutex);
-      cl_com_free_handle_statistic(&(handle->statistic));
+      handle->statistic.reset();
 
       if (handle->file_descriptor_list != nullptr && handle->file_descriptor_list->size() > 0) {
          CL_LOG(CL_LOG_WARNING,
                 "The list was NOT empty. Unregister all external file descriptors before cleanup next time, please");
       }
-      delete handle->file_descriptor_list;
-      handle->file_descriptor_list = nullptr;
+      handle->file_descriptor_list.reset();
 
       ocs::uti::destroy(handle);
 
@@ -3228,8 +3173,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
    int retval = CL_RETVAL_OK;
    char tmp_string[1024];
    bool ignore_timeouts = false;
-   cl_com_poll_t poll_handle;
-   memset(&poll_handle, 0, sizeof(cl_com_poll_t));
+   cl_com_poll_t poll_handle{};
 
    if (handle == nullptr) {
       CL_LOG(CL_LOG_ERROR, "no handle specified");
@@ -6342,7 +6286,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    }
 
    /* now open connection to the endpoint */
-   local_endpoint = cl_com_dup_endpoint(handle->local);
+   local_endpoint = cl_com_dup_endpoint(handle->local.get());
    remote_endpoint = cl_com_create_endpoint(unique_hostname, component_name, component_id, &in_addr);
 
    ret_val = cl_com_open_connection(new_con,
@@ -7452,21 +7396,19 @@ static void *cl_com_handle_service_thread(void *t_conf) {
    return (nullptr);
 }
 
+/**
+ * @brief Release the thread data of a read or write thread of a handle, with its `poll()` arrays
+ * @param thread_config the settings of the thread; its user data is a #cl_com_thread_data_t made by
+ *                      cl_com_create_handle(), or nullptr once released
+ * @return nothing
+ */
 static void cl_thread_read_write_thread_cleanup_function(cl_thread_settings_t *thread_config) {
    if (thread_config != nullptr) {
-      /*
-       *  If we used the poll() implementation the poll array struct has
-       *  to be freed.
-       */
-      cl_com_thread_data_t *thread_data = nullptr;
       if (thread_config->thread_user_data != nullptr) {
-         cl_com_poll_t *poll_handle = nullptr;
-         thread_data = (cl_com_thread_data_t *) thread_config->thread_user_data;
-         poll_handle = thread_data->poll_handle;
-         cl_com_free_poll_array(poll_handle);
-         sge_free(&poll_handle);
-         /* no need to free thread_data->handle, it's freed when handle goes down */
-         sge_free(&thread_data);
+         auto *thread_data = static_cast<cl_com_thread_data_t *>(thread_config->thread_user_data);
+         cl_com_free_poll_array(&thread_data->poll_handle);
+         // the handle is not owned, it is freed when the handle goes down
+         ocs::uti::destroy(thread_data);
          thread_config->thread_user_data = nullptr;
       }
       CL_LOG(CL_LOG_INFO, "thread user data cleanup done");
@@ -7501,7 +7443,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
    /* get handle from thread_config */
    thread_data = (cl_com_thread_data_t *) thread_config->thread_user_data;
    handle = thread_data->handle;
-   poll_handle = thread_data->poll_handle;
+   poll_handle = &thread_data->poll_handle;
 
    /* thread init */
    if (cl_thread_func_startup(thread_config) != CL_RETVAL_OK) {
@@ -7884,7 +7826,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
    /* get handle from thread_config */
    thread_data = (cl_com_thread_data_t *) thread_config->thread_user_data;
    handle = thread_data->handle;
-   poll_handle = thread_data->poll_handle;
+   poll_handle = &thread_data->poll_handle;
 
    /* thread init */
    if (cl_thread_func_startup(thread_config) != CL_RETVAL_OK) {

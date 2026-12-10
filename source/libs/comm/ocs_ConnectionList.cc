@@ -255,4 +255,8 @@ namespace ocs::comm {
       return connections_.empty();
    }
 
+   void
+   ForwardDeleter::operator()(ConnectionList *list) const {
+      delete list;
+   }
 } // namespace ocs::comm

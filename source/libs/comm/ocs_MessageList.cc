@@ -100,7 +100,7 @@ namespace ocs::comm {
    }
 
    void
-   MessageListDeleter::operator()(MessageList *list) const {
+   ForwardDeleter::operator()(MessageList *list) const {
       delete list;
    }
 } // namespace ocs::comm

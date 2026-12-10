@@ -131,4 +131,13 @@ namespace ocs::comm {
       return entries_.size();
    }
 
+   void
+   ForwardDeleter::operator()(SendMessageQueue *queue) const {
+      delete queue;
+   }
+
+   void
+   ForwardDeleter::operator()(ReceivedMessageQueue *queue) const {
+      delete queue;
+   }
 } // namespace ocs::comm

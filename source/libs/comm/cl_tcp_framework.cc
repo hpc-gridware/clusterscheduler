@@ -1657,8 +1657,8 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
    }
 
    /* init poll_array data */
-   ufds = poll_handle->poll_array;
-   ufds_con = poll_handle->poll_con;
+   ufds = poll_handle->poll_array.get();
+   ufds_con = poll_handle->poll_con.get();
 
    /* cleanup first arrays */
    ufds_con[ufds_index] = nullptr;
