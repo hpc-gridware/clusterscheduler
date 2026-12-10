@@ -147,18 +147,24 @@ int cl_com_set_resolve_method(cl_host_resolve_method_t method, char *local_domai
 
 int cl_com_free_handle_statistic(cl_com_handle_statistic_t **statistic);
 
-int cl_com_free_hostent(cl_com_hostent_t **hostent_p);                    /* CR check */
+/** @brief Take the part of a resolver result the commlib uses
+ *
+ * @param he the resolver result
+ * @return the name, the aliases and the addresses of @p he
+ */
+cl_com_hostent_t ocs_commlib_hostent_value(const struct hostent &he);
+
 int cl_com_free_hostspec(cl_com_host_spec_t **hostspec);
 
 /** @brief Write a resolver result to the log
  *
  * @param hostent_p the result
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for nullptr or a result without address
  *
  * @note Like #cl_com_dump_endpoint, defined only behind
  *       `CL_DO_COMMUNICATION_DEBUG`.
  */
-int cl_com_print_host_info(cl_com_hostent_t *hostent_p);
+int cl_com_print_host_info(const cl_com_hostent_t *hostent_p);
 
 
 int cl_com_create_debug_client_setup(cl_debug_client_setup_t **new_setup,

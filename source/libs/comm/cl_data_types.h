@@ -70,6 +70,7 @@
 #include <cinttypes>
 #include <optional>
 #include <string>
+#include <vector>
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_xml_parsing.h"
 #include "uti/ocs_ByteBuffer.h"
@@ -520,14 +521,17 @@ typedef struct cl_com_poll {
    unsigned long poll_fd_count;      ///< How many entries are allocated in both arrays
 } cl_com_poll_t;
 
-/** @brief A `struct hostent` the commlib owns and frees itself
+/** @brief The part of a resolver result the commlib uses
  *
- * A wrapper so that a resolver result can be put in a list and released like
- * anything else; `struct hostent` from `netdb.h` has no owner of its own.
+ * The commlib reads the official name, the aliases and the addresses of a
+ * `struct hostent`; this holds exactly that, by value. The addresses are IPv4
+ * addresses in network byte order, as `h_addr_list` holds them. A result made
+ * from a successful lookup has at least one address.
  */
 typedef struct cl_com_hostent {
-   struct hostent *he;   ///< The resolver result
-
+   std::string name;                      ///< The official name of the host
+   std::vector<std::string> aliases;      ///< The alias names, in the order the resolver returned them
+   std::vector<struct in_addr> addresses; ///< The addresses, in the order the resolver returned them
 } cl_com_hostent_t;
 
 /** @brief One entry of the host name cache
@@ -536,11 +540,14 @@ typedef struct cl_com_hostent {
  * including the failures, which is what `resolve_error` is for: a host that
  * does not resolve must not be looked up again on every attempt.
  *
- * Made with `new` and released with cl_com_free_hostspec().
+ * Made with `new` and released with cl_com_free_hostspec(). The entry holds
+ * the address and the resolver result by value; an entry copies like a value.
  */
 typedef struct cl_com_host_spec_type {
-   cl_com_hostent_t *hostent{nullptr};   ///< The resolver result, if the lookup succeeded
-   struct in_addr *in_addr{nullptr};     ///< The address
+   /// The resolver result, set only if the lookup succeeded
+   std::optional<cl_com_hostent_t> hostent;
+   /// The address, set once it is known
+   std::optional<struct in_addr> address;
    std::string unresolved_name;          ///< The name as the caller gave it, empty for an entry looked up by address
    std::string resolved_name;            ///< The name the resolver returned, empty while it does not resolve
    int resolve_error{0};                 ///< The `CL_RETVAL_*` code from `cl_com_gethostbyname()`

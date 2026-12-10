@@ -25,11 +25,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
-#include <new>
 #include <unordered_map>
-
-#include "uti/sge_hostname.h"
-#include "uti/sge_stdlib.h"
 
 #include "comm/lists/cl_log_list.h"
 #include "comm/lists/cl_util.h"
@@ -84,27 +80,8 @@ namespace ocs::comm {
 
    HostSpecPtr
    copy_host_spec(const cl_com_host_spec_t &spec) {
-      HostSpecPtr copy(new cl_com_host_spec_t{});
-      copy->resolve_error = spec.resolve_error;
-      copy->last_resolve_time = spec.last_resolve_time;
-      copy->creation_time = spec.creation_time;
-      copy->resolved_name = spec.resolved_name;
-      copy->unresolved_name = spec.unresolved_name;
-      if (spec.in_addr != nullptr) {
-         copy->in_addr = reinterpret_cast<struct in_addr *>(sge_malloc(sizeof(struct in_addr)));
-         *copy->in_addr = *spec.in_addr;
-      }
-      if (spec.hostent != nullptr) {
-         copy->hostent = reinterpret_cast<cl_com_hostent_t *>(sge_malloc(sizeof(cl_com_hostent_t)));
-         copy->hostent->he = nullptr;
-         if (spec.hostent->he != nullptr) {
-            copy->hostent->he = sge_copy_hostent(spec.hostent->he);
-            if (copy->hostent->he == nullptr) {
-               throw std::bad_alloc();
-            }
-         }
-      }
-      return copy;
+      // the entry holds everything by value, so its copy constructor makes a deep copy
+      return HostSpecPtr(new cl_com_host_spec_t(spec));
    }
 
    int
@@ -232,7 +209,7 @@ namespace ocs::comm {
    HostList::find_address(const Lock &lock, const in_addr &addr) const {
       check_held(lock);
       const auto found = std::find_if(entries_.begin(), entries_.end(), [&addr](const HostSpecPtr &spec) {
-         return spec->in_addr != nullptr && memcmp(spec->in_addr, &addr, sizeof(in_addr)) == 0;
+         return spec->address && memcmp(&*spec->address, &addr, sizeof(in_addr)) == 0;
       });
       return found != entries_.end() ? found->get() : nullptr;
    }
@@ -294,8 +271,8 @@ namespace ocs::comm {
          const cl_com_host_spec_t &spec = **it;
          if (!spec.unresolved_name.empty()) {
             by_name.emplace(spec.unresolved_name, it);
-         } else if (spec.in_addr != nullptr) {
-            by_addr.emplace(spec.in_addr->s_addr, it);
+         } else if (spec.address) {
+            by_addr.emplace(spec.address->s_addr, it);
          }
       }
 
@@ -309,8 +286,8 @@ namespace ocs::comm {
                original = found->second;
                by_name.erase(found);
             }
-         } else if (copy->in_addr != nullptr) {
-            if (const auto found = by_addr.find(copy->in_addr->s_addr); found != by_addr.end()) {
+         } else if (copy->address) {
+            if (const auto found = by_addr.find(copy->address->s_addr); found != by_addr.end()) {
                original = found->second;
                by_addr.erase(found);
             }

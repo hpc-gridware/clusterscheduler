@@ -83,22 +83,14 @@ add_entry(const char *unresolved_name, const char *resolved_name, const char *ad
    auto *spec = new cl_com_host_spec_t{};
    spec->unresolved_name = unresolved_name != nullptr ? unresolved_name : "";
    spec->resolved_name = resolved_name;
-   spec->in_addr = reinterpret_cast<struct in_addr *>(sge_malloc(sizeof(struct in_addr)));
-   if (spec->in_addr == nullptr || inet_pton(AF_INET, address, spec->in_addr) != 1) {
+   struct in_addr in{};
+   if (inet_pton(AF_INET, address, &in) != 1) {
       cl_com_free_hostspec(&spec);
       return false;
    }
+   spec->address = in;
    if (he != nullptr) {
-      spec->hostent = reinterpret_cast<cl_com_hostent_t *>(sge_malloc(sizeof(cl_com_hostent_t)));
-      if (spec->hostent == nullptr) {
-         cl_com_free_hostspec(&spec);
-         return false;
-      }
-      spec->hostent->he = sge_copy_hostent(he);
-      if (spec->hostent->he == nullptr) {
-         cl_com_free_hostspec(&spec);
-         return false;
-      }
+      spec->hostent = ocs_commlib_hostent_value(*he);
    }
    spec->resolve_error = CL_RETVAL_OK;
    spec->creation_time = time(nullptr);
@@ -667,6 +659,79 @@ test_empty_name() {
    clear_entries();
 }
 
+/** @brief Tell whether a hostent handed out by the cache holds the resolver result HCACHE-10 put into it
+ * @param he the hostent, may be nullptr
+ * @param name the expected official name
+ * @return true if name, aliases, address type, address length and addresses match, in this order
+ */
+static bool
+hostent_matches(const struct hostent *he, const char *name) {
+   if (he == nullptr || he->h_name == nullptr || strcmp(he->h_name, name) != 0 || he->h_addrtype != AF_INET ||
+       he->h_length != static_cast<int>(sizeof(struct in_addr)) || he->h_aliases == nullptr ||
+       he->h_addr_list == nullptr) {
+      return false;
+   }
+   const char *const aliases[] = {"alias-one", "alias-two"};
+   const char *const addresses[] = {"192.0.2.21", "198.51.100.22"};
+   for (int i = 0; i < 2; ++i) {
+      struct in_addr expected{};
+      if (he->h_aliases[i] == nullptr || strcmp(he->h_aliases[i], aliases[i]) != 0 || he->h_addr_list[i] == nullptr ||
+          inet_pton(AF_INET, addresses[i], &expected) != 1 ||
+          memcmp(he->h_addr_list[i], &expected, sizeof(expected)) != 0) {
+         return false;
+      }
+   }
+   return he->h_aliases[2] == nullptr && he->h_addr_list[2] == nullptr;
+}
+
+/** @brief HCACHE-10: the cache hands out the resolver result it holds unchanged
+ *
+ * An entry holds the name, the aliases and the addresses of the resolver result; the hostent the cache hands out
+ * is made from them and must hold them in the order and byte order the resolver returned them.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_hostent_round_trip() {
+   clear_entries();
+   char alias_one[] = "alias-one";
+   char alias_two[] = "alias-two";
+   char *aliases[] = {alias_one, alias_two, nullptr};
+   struct in_addr first{};
+   struct in_addr second{};
+   const bool parsed =
+         inet_pton(AF_INET, "192.0.2.21", &first) == 1 && inet_pton(AF_INET, "198.51.100.22", &second) == 1;
+   char *addr_list[] = {reinterpret_cast<char *>(&first), reinterpret_cast<char *>(&second), nullptr};
+   char host_name[] = "round-trip-host.invalid";
+   struct hostent he{};
+   he.h_name = host_name;
+   he.h_aliases = aliases;
+   he.h_addrtype = AF_INET;
+   he.h_length = sizeof(struct in_addr);
+   he.h_addr_list = addr_list;
+
+   const bool added = parsed && add_entry(host_name, host_name, "192.0.2.21", &he) &&
+                      add_entry(nullptr, host_name, "198.51.100.22", &he);
+   CHECK(91, "the cache holds an entry by name and one by address", added && count_entries() == 2);
+
+   char *name = nullptr;
+   struct in_addr addr{};
+   struct hostent *copy = nullptr;
+   int ret = cl_com_cached_gethostbyname(host_name, &name, &addr, &copy, nullptr);
+   CHECK(92, "resolving the name returns the name, the first address and the resolver result",
+         ret == CL_RETVAL_OK && name != nullptr && strcmp(name, host_name) == 0 && addr.s_addr == first.s_addr &&
+         hostent_matches(copy, host_name));
+   sge_free(&name);
+   sge_free_hostent(&copy);
+
+   ret = cl_com_cached_gethostbyaddr(&second, &name, &copy, nullptr);
+   CHECK(93, "resolving the address returns the name and the resolver result",
+         ret == CL_RETVAL_OK && name != nullptr && strcmp(name, host_name) == 0 && hostent_matches(copy, host_name));
+   sge_free(&name);
+   sge_free_hostent(&copy);
+   clear_entries();
+}
+
 /**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
@@ -749,6 +814,14 @@ int main(int argc, char *argv[]) {
        {"resolve the empty name"},
        "the resolution fails with CL_RETVAL_GETHOSTNAME_ERROR and the cache holds no entry for it",
        {}, {81, 82}, test_empty_name},
+      {"HCACHE-10", "the cache hands out the resolver result it holds unchanged",
+       "an entry holds the name, the aliases and the addresses of the resolver result by value; the hostent "
+       "cl_com_cached_gethostbyname() and cl_com_cached_gethostbyaddr() hand out is made from them",
+       {"put an entry by name and one by address into the cache, both holding a result with two aliases and two "
+        "addresses", "resolve the name and the second address through the cache"},
+       "both return the name and a hostent with the aliases and addresses in their order and byte order; the "
+       "name also returns the first address",
+       {}, {91, 92, 93}, test_hostent_round_trip},
    });
 
    cl_com_cleanup_commlib();
