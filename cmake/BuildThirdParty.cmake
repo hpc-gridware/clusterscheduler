@@ -216,8 +216,11 @@ function(build_third_party 3rdparty_build_path)
                         INSTALL_DIR ${3rdparty_install_path}
                         GIT_REPOSITORY https://github.com/jemalloc/jemalloc.git
                         GIT_TAG ${PROJECT_3RDPARTY_JEMALLOC_VERSION}
+                        # --disable-cxx: only jemalloc's C interface is used. Without it the static library carries
+                        # jemalloc's own operator new/delete, and the 9.2 line, which shares the same 3rd_party
+                        # install path and replaces operator new in a module test, fails to link against it.
                         CONFIGURE_COMMAND ./autogen.sh --prefix ${3rdparty_install_path}
-                        --disable-shared --disable-initial-exec-tls
+                        --disable-shared --disable-initial-exec-tls --disable-cxx
                         BUILD_IN_SOURCE TRUE
                         BUILD_ALWAYS FALSE
                         BUILD_COMMAND make)
