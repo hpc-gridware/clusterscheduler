@@ -150,9 +150,9 @@ extern int main(int argc, char **argv) {
 
    cl_com_get_service_port(handle, &i),
            printf("server running on host \"%s\", port %d, component name is \"%s\", id is %ld\n",
-                  handle->local->comp_host,
+                  handle->local->comp_host.c_str(),
                   i,
-                  handle->local->comp_name,
+                  handle->local->comp_name.c_str(),
                   handle->local->comp_id);
 
    if (getenv("CL_RUNS") != nullptr) {
@@ -178,8 +178,8 @@ extern int main(int argc, char **argv) {
             ocs::uti::ScopedMutex mutex_guard("connection_list_mutex", &handle->connection_list_mutex);
             const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
             for (const cl_com_connection_t *connection : handle->connection_list->connections(lock)) {
-               if (connection->remote != nullptr && connection->remote->comp_name != nullptr) {
-                  if (strcmp(connection->remote->comp_name, "client") == 0) {
+               if (connection->remote != nullptr) {
+                  if (connection->remote->comp_name == "client") {
                      test_client_connected = 1;
                      break;
                   }
@@ -204,9 +204,10 @@ extern int main(int argc, char **argv) {
             runs--;
          }
 
-         printf("received message from \"%s/%s/%ld\"\n", sender->comp_host, sender->comp_name, sender->comp_id);
+         printf("received message from \"%s/%s/%ld\"\n", sender->comp_host.c_str(), sender->comp_name.c_str(),
+                sender->comp_id);
          ret_val = cl_commlib_send_message(handle,
-                                           sender->comp_host, sender->comp_name, sender->comp_id,
+                                           sender->comp_host.c_str(), sender->comp_name.c_str(), sender->comp_id,
                                            CL_MIH_MAT_NAK,
                                            std::move(message->payload),
                                            nullptr, message->message_id, 0,
@@ -237,7 +238,7 @@ extern int main(int argc, char **argv) {
       cl_commlib_receive_message(handle, nullptr, nullptr, 0, false, 0, &message, &sender);
 
       if (message != nullptr) {
-         printf("ignoring message from \"%s\"\n", sender->comp_host);
+         printf("ignoring message from \"%s\"\n", sender->comp_host.c_str());
          cl_com_free_message(&message);
          cl_com_free_endpoint(&sender);
          message = nullptr;

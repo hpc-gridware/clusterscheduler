@@ -96,7 +96,7 @@ namespace {
       ocs::ByteBuffer payload;
       payload.resize(16);
       memset(payload.data(), 'x', payload.size());
-      if (cl_commlib_send_message(client, server->local->comp_host, "server", SERVER_ID, CL_MIH_MAT_NAK,
+      if (cl_commlib_send_message(client, server->local->comp_host.c_str(), "server", SERVER_ID, CL_MIH_MAT_NAK,
                                   std::move(payload), nullptr, 0, TEST_TAG, false) != CL_RETVAL_OK) {
          return false;
       }
@@ -185,7 +185,7 @@ namespace {
    void
    test_search_known() {
       // relies on the connection SEARCH-01 made, which the frame runs first
-      char *host = server->local->comp_host;
+      const char *host = server->local->comp_host.c_str();
       const int defined = cl_com_append_known_endpoint_from_name(host, "known_comp", KNOWN_ID, 1234,
                                                                  CL_CM_AC_ENABLED, true);
       std::vector<ocs::comm::EndpointEntry> matches;

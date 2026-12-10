@@ -232,11 +232,10 @@ namespace {
       list.define(*a, 1, CL_CM_AC_UNDEFINED, false, 1000);
 
       cl_com_endpoint_t keyless{};
-      keyless.comp_host = const_cast<char *>("localhost");
+      keyless.comp_host = "localhost";
       keyless.comp_name = "execd";
       keyless.comp_id = 1;
       keyless.addr = a->addr;
-      keyless.hash_id = nullptr;
       const std::optional<ocs::comm::EndpointEntry> found = list.find(keyless);
       CHECK(41, "an endpoint without a key is found by host, name and id", found && found->service_port == 1);
       keyless.comp_id = 2;
@@ -248,7 +247,7 @@ namespace {
             list.size() == 1 && updated && updated->service_port == 5);
 
       // a host name that does not compare equal, but the same address, name and id: the key of the entry
-      keyless.comp_host = const_cast<char *>("ocs-no-such-host.invalid");
+      keyless.comp_host = "ocs-no-such-host.invalid";
       list.define(keyless, 6, CL_CM_AC_UNDEFINED, false, 1002);
       const std::optional<ocs::comm::EndpointEntry> by_key = list.find(keyless);
       CHECK(44, "an endpoint without a key and another host name is found under the key, by find() and define()",
@@ -274,8 +273,8 @@ namespace {
       cl_com_endpoint_t *endpoint = cl_com_create_endpoint("localhost", "execd", 6, nullptr);
       CHECK(51, "EPLIST: the endpoint is created", endpoint != nullptr);
       CHECK(52, "EPLIST: its address is 0 and its other parts are taken over",
-            endpoint != nullptr && endpoint->addr.s_addr == 0 && strcmp(endpoint->comp_host, "localhost") == 0 &&
-            strcmp(endpoint->comp_name, "execd") == 0 && endpoint->comp_id == 6 && endpoint->hash_id != nullptr);
+            endpoint != nullptr && endpoint->addr.s_addr == 0 && endpoint->comp_host == "localhost" &&
+            endpoint->comp_name == "execd" && endpoint->comp_id == 6 && !endpoint->hash_id.empty());
       cl_com_free_endpoint(&endpoint);
    }
 

@@ -160,7 +160,7 @@ namespace {
       for (int i = 0; i < BURST && ok; ++i) {
          ocs::ByteBuffer payload;
          payload.resize(64);
-         const int ret = cl_commlib_send_message(client, server->local->comp_host, "server", SERVER_ID,
+         const int ret = cl_commlib_send_message(client, server->local->comp_host.c_str(), "server", SERVER_ID,
                                                  ack_type, std::move(payload), nullptr, 0, TEST_TAG, false);
          if (ret != CL_RETVAL_OK) {
             printf("   send returned %s\n", cl_get_error_text(ret));
@@ -215,7 +215,7 @@ namespace {
    bool
    ocs_test_quiesce() {
       ocs_test_drain_server();
-      cl_commlib_close_connection(client, server->local->comp_host, "server", SERVER_ID, false);
+      cl_commlib_close_connection(client, server->local->comp_host.c_str(), "server", SERVER_ID, false);
       const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(WAIT_SECONDS);
       while (std::chrono::steady_clock::now() < end) {
          ocs_test_drain_server();
@@ -263,8 +263,10 @@ ocs_test_close_rounds(const int rounds, const cl_xml_ack_type_t ack_type, const 
          ++closed_with_unread;
       }
       const int ret = close_at_client
-                         ? cl_commlib_close_connection(client, server->local->comp_host, "server", SERVER_ID, false)
-                         : cl_commlib_close_connection(server, client->local->comp_host, "client", CLIENT_ID, false);
+                         ? cl_commlib_close_connection(client, server->local->comp_host.c_str(), "server", SERVER_ID,
+                                                       false)
+                         : cl_commlib_close_connection(server, client->local->comp_host.c_str(), "client", CLIENT_ID,
+                                                       false);
       if (ret != CL_RETVAL_OK && ret != CL_RETVAL_CONNECTION_NOT_FOUND) {
          printf("   round %d: close returned %s\n", round, cl_get_error_text(ret));
          close_codes_ok = false;
@@ -401,7 +403,8 @@ namespace {
    ocs_test_send_ack_message(unsigned long *mid) {
       ocs::ByteBuffer payload;
       payload.resize(64);
-      const int ret = cl_commlib_send_message(client, server->local->comp_host, "server", SERVER_ID, CL_MIH_MAT_ACK,
+      const int ret = cl_commlib_send_message(client, server->local->comp_host.c_str(), "server", SERVER_ID,
+                                              CL_MIH_MAT_ACK,
                                               std::move(payload), mid, 0, TEST_TAG, false);
       if (ret != CL_RETVAL_OK) {
          printf("   send returned %s\n", cl_get_error_text(ret));
@@ -439,7 +442,7 @@ namespace {
    ocs_test_wait_ack(const unsigned long mid) {
       const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(WAIT_SECONDS);
       while (std::chrono::steady_clock::now() < end) {
-         if (cl_commlib_check_for_ack(client, server->local->comp_host, "server", SERVER_ID, mid, false) ==
+         if (cl_commlib_check_for_ack(client, server->local->comp_host.c_str(), "server", SERVER_ID, mid, false) ==
              CL_RETVAL_OK) {
             return true;
          }
@@ -503,7 +506,7 @@ test_close_in_acknowledge_window() {
       }
       if (round_ok) {
          // the peer closes while the receiving thread is in the window; wait until the server dropped the connection
-         cl_commlib_close_connection(client, server->local->comp_host, "server", SERVER_ID, false);
+         cl_commlib_close_connection(client, server->local->comp_host.c_str(), "server", SERVER_ID, false);
          round_ok = ocs_test_wait_connection_list([old_connection](const ocs::comm::ConnectionList &list,
                                                                    const ocs::comm::ConnectionList::Lock &lock) {
             return !list.contains(lock, old_connection);

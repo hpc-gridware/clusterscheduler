@@ -167,13 +167,14 @@ main(int argc, char **argv) {
       }
 
       if (touches) {
-         printf("touch endpoint %s/%s/%ld:\n", last_endpoint->comp_host, last_endpoint->comp_name,
+         printf("touch endpoint %s/%s/%ld:\n", last_endpoint->comp_host.c_str(), last_endpoint->comp_name.c_str(),
                 last_endpoint->comp_id);
          endpoint_list->define(*last_endpoint, 1024 + arg, CL_CM_AC_DISABLED, false, time(nullptr));
          printf("%s\n\n", cl_get_error_text(CL_RETVAL_OK));
       }
 
-      printf("try to get port for endpoint %s/%s/%ld:\n", last_endpoint->comp_host, last_endpoint->comp_name,
+      printf("try to get port for endpoint %s/%s/%ld:\n", last_endpoint->comp_host.c_str(),
+             last_endpoint->comp_name.c_str(),
              last_endpoint->comp_id);
       retval = get_service_port(*endpoint_list, *last_endpoint, &service_port);
       printf("%s\n", cl_get_error_text(retval));
@@ -182,7 +183,8 @@ main(int argc, char **argv) {
       cl_com_endpoint_list_refresh(endpoint_list);
    }
 
-   printf("touch endpoint %s/%s/%ld:\n", last_endpoint->comp_host, last_endpoint->comp_name, last_endpoint->comp_id);
+   printf("touch endpoint %s/%s/%ld:\n", last_endpoint->comp_host.c_str(), last_endpoint->comp_name.c_str(),
+          last_endpoint->comp_id);
    retval = get_service_port(*endpoint_list, *last_endpoint, &service_port);
 
    if (retval == CL_RETVAL_OK) {
@@ -192,7 +194,8 @@ main(int argc, char **argv) {
       printf("%s (hint: last action must have produced an error)\n\n", cl_get_error_text(retval));
    }
 
-   printf("try to get port for endpoint %s/%s/%ld:\n", last_endpoint->comp_host, last_endpoint->comp_name,
+   printf("try to get port for endpoint %s/%s/%ld:\n", last_endpoint->comp_host.c_str(),
+          last_endpoint->comp_name.c_str(),
           last_endpoint->comp_id);
    retval = get_service_port(*endpoint_list, *last_endpoint, &service_port);
    if (retval == CL_RETVAL_OK) {

@@ -189,8 +189,8 @@ extern int main(int argc, char **argv) {
       exit(1);
    }
 
-   printf("local hostname is \"%s\"\n", handle->local->comp_host);
-   printf("local component is \"%s\"\n", handle->local->comp_name);
+   printf("local hostname is \"%s\"\n", handle->local->comp_host.c_str());
+   printf("local component is \"%s\"\n", handle->local->comp_name.c_str());
    printf("local component id is \"%ld\"\n", handle->local->comp_id);
 
 #ifdef CREATE_SERVICE
@@ -332,7 +332,7 @@ extern int main(int argc, char **argv) {
          }
          if (message != nullptr) {
 
-            /*   printf("received message from \"%s\"\n", sender->comp_host); */
+            /*   printf("received message from \"%s\"\n", sender->comp_host.c_str()); */
             CL_LOG_INT(CL_LOG_INFO, "bytes received:", (int) message->message_length);
             if (strcmp(message->payload.data(), welcome_text) != 0) {
                printf("------------------------> message transfer error\n");
@@ -387,8 +387,9 @@ extern int main(int argc, char **argv) {
             if (!connections.empty()) {
                const cl_com_connection_t *con = connections.front();
                if (con->local) {
-                  printf("[for comp host, comp name, comp id: \"%s\", \"%s\", \"%ld\"]    \n", con->local->comp_host,
-                         con->local->comp_name, con->local->comp_id);
+                  printf("[for comp host, comp name, comp id: \"%s\", \"%s\", \"%ld\"]    \n",
+                         con->local->comp_host.c_str(),
+                         con->local->comp_name.c_str(), con->local->comp_id);
                }
             } else {
                printf("     \n");

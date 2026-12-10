@@ -130,9 +130,9 @@ extern int main(int argc, char **argv) {
 
    cl_com_get_service_port(handle, &i),
            printf("server running on host \"%s\", port %d, component name is \"%s\", id is %ld\n",
-                  handle->local->comp_host,
+                  handle->local->comp_host.c_str(),
                   i,
-                  handle->local->comp_name,
+                  handle->local->comp_name.c_str(),
                   handle->local->comp_id);
 
    cl_com_set_max_connections(handle, atoi(argv[3]));
@@ -155,8 +155,8 @@ extern int main(int argc, char **argv) {
       ret_val = cl_commlib_receive_message(handle, nullptr, nullptr, 0, false, 0, &message, &sender);
       if (message != nullptr) {
          ret_val = cl_commlib_send_message(handle,
-                                           sender->comp_host,
-                                           sender->comp_name,
+                                           sender->comp_host.c_str(),
+                                           sender->comp_name.c_str(),
                                            sender->comp_id, CL_MIH_MAT_NAK,
                                            std::move(message->payload),
                                            &mid, message->message_id, 0,
@@ -168,7 +168,8 @@ extern int main(int argc, char **argv) {
          }
 
 
-/*        printf("received message from \"%s\": size of message: %ld\n", sender->comp_host, message->message_length); */
+/*        printf("received message from \"%s\": size of message: %ld\n", sender->comp_host.c_str(),
+                 message->message_length); */
 
          cl_com_free_message(&message);
          cl_com_free_endpoint(&sender);
@@ -194,7 +195,8 @@ extern int main(int argc, char **argv) {
       cl_commlib_receive_message(handle, nullptr, nullptr, 0, false, 0, &message, &sender);
 
       if (message != nullptr) {
-         printf("ignoring message from \"%s\": size of message: %ld\n", sender->comp_host, message->message_length);
+         printf("ignoring message from \"%s\": size of message: %ld\n", sender->comp_host.c_str(),
+                message->message_length);
          cl_com_free_message(&message);
          cl_com_free_endpoint(&sender);
          message = nullptr;

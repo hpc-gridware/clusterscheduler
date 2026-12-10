@@ -135,8 +135,8 @@ extern int main(int argc, char **argv) {
       exit(1);
    }
 
-   printf("local hostname is \"%s\"\n", handle->local->comp_host);
-   printf("local component is \"%s\"\n", handle->local->comp_name);
+   printf("local hostname is \"%s\"\n", handle->local->comp_host.c_str());
+   printf("local component is \"%s\"\n", handle->local->comp_name.c_str());
    printf("local component id is \"%ld\"\n", handle->local->comp_id);
 
    cl_com_get_connect_port(handle, &i);
@@ -183,7 +183,8 @@ extern int main(int argc, char **argv) {
          }
       } else {
 #if 0
-         printf("received message from %s/%s/%ld: \"%s\" (%ld bytes)\n", sender->comp_host, sender->comp_name,
+         printf("received message from %s/%s/%ld: \"%s\" (%ld bytes)\n", sender->comp_host.c_str(),
+                sender->comp_name.c_str(),
                 sender->comp_id, message->payload.data(), message->message_length);
 #endif
          gettimeofday(&now, nullptr);

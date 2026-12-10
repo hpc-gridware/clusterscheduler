@@ -156,7 +156,7 @@ int cl_com_get_service_port(cl_com_handle_t *handle, int *port);
 
 int cl_com_get_connect_port(cl_com_handle_t *handle, int *port);
 
-int cl_com_add_allowed_host(cl_com_handle_t *handle, char *hostname);
+int cl_com_add_allowed_host(cl_com_handle_t *handle, const char *hostname);
 
 int cl_com_remove_allowed_host(cl_com_handle_t *handle, char *hostname);
 
@@ -174,7 +174,8 @@ int cl_com_remove_host_alias(char *alias_name);
 int cl_com_specify_ssl_configuration(cl_ssl_setup_t *new_config);
 int cl_com_update_ssl_configuration(cl_ssl_setup_t *new_config);
 
-int cl_com_append_known_endpoint_from_name(char *unresolved_comp_host, const char *comp_name, unsigned long comp_id,
+int cl_com_append_known_endpoint_from_name(const char *unresolved_comp_host, const char *comp_name,
+                                           unsigned long comp_id,
                                            int service_port, cl_xml_connection_autoclose_t autoclose, bool is_static);
 
 int
@@ -264,7 +265,9 @@ int cl_commlib_trigger(cl_com_handle_t *handle, int synchron);
 
 
 int cl_commlib_close_connection(cl_com_handle_t *handle,
-                                char *un_resolved_hostname, const char *component_name, unsigned long component_id,
+                                const char *un_resolved_hostname,
+                                const char *component_name,
+                                unsigned long component_id,
                                 bool return_for_messages);
 
 int cl_commlib_open_connection(cl_com_handle_t *handle,
@@ -311,7 +314,7 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
                             bool wait_for_ack);
 
 int cl_commlib_check_for_ack(cl_com_handle_t *handle,
-                             char *un_resolved_hostname, const char *component_name, unsigned long component_id,
+                             const char *un_resolved_hostname, const char *component_name, unsigned long component_id,
                              unsigned long mid,
                              bool do_block);
 
@@ -320,7 +323,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle,
                                    cl_com_SIRM_t **status);
 
 int cl_commlib_search_endpoint(cl_com_handle_t *handle,
-                               char *un_resolved_hostname, char *component_name, unsigned long component_id,
+                               const char *un_resolved_hostname, const char *component_name, unsigned long component_id,
                                bool only_connected,
                                std::vector<ocs::comm::EndpointEntry> &matches);
 

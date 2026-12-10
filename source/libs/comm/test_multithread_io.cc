@@ -153,7 +153,7 @@ extern int main() {
       } else {
          if (message != nullptr) {
             CL_LOG_STR(CL_LOG_INFO, "received message:", message->payload.data());
-            printf("received message from \"%s\": \"%s\"\n", sender->comp_host, message->payload.data());
+            printf("received message from \"%s\": \"%s\"\n", sender->comp_host.c_str(), message->payload.data());
          }
          cl_com_free_endpoint(&sender);
          cl_com_free_message(&message);
@@ -284,7 +284,7 @@ void *my_multi_read_thread(void *t_conf) {
          if (message != nullptr) {
             CL_LOG_STR(CL_LOG_INFO, "received message:", message->payload.data());
 /*
-           printf("received message from \"%s\": \"%s\"\n", sender->comp_host, message->payload.data());
+           printf("received message from \"%s\": \"%s\"\n", sender->comp_host.c_str(), message->payload.data());
 */
          }
          cl_com_free_endpoint(&sender);

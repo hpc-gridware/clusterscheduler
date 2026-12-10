@@ -251,9 +251,9 @@ extern int main(int argc, char **argv) {
 
    cl_com_get_service_port(handle, &i),
            printf("running on host \"%s\", port %d, component name is \"%s\", id is %ld\n",
-                  handle->local->comp_host,
+                  handle->local->comp_host.c_str(),
                   i,
-                  handle->local->comp_name,
+                  handle->local->comp_name.c_str(),
                   handle->local->comp_id);
 
    if (server_mode) {
@@ -279,7 +279,7 @@ extern int main(int argc, char **argv) {
          ret_val = cl_commlib_receive_message(handle, nullptr, nullptr, 0, false, 0, &message, &sender);
          if (message != nullptr) {
             int do_reply = 1;
-            CL_LOG_STR(CL_LOG_INFO, "received message from", sender->comp_host);
+            CL_LOG_STR(CL_LOG_INFO, "received message from", sender->comp_host.c_str());
             if (strstr(message->payload.data(), "#1400i") && actual_issue != 1400) {
                printf("switching to test #1400\n");
                do_reply = 0;
@@ -302,8 +302,8 @@ extern int main(int argc, char **argv) {
 
             if (do_reply == 1) {
                ret_val = cl_commlib_send_message(handle,
-                                                 sender->comp_host,
-                                                 sender->comp_name,
+                                                 sender->comp_host.c_str(),
+                                                 sender->comp_name.c_str(),
                                                  sender->comp_id, CL_MIH_MAT_NAK,
                                                  std::move(message->payload),
                                                  nullptr, 0, 0,
@@ -367,7 +367,8 @@ extern int main(int argc, char **argv) {
                break;
             }
             if (message != nullptr) {
-               printf("received response message from %s with size %lu\n", sender->comp_host, message->message_length);
+               printf("received response message from %s with size %lu\n", sender->comp_host.c_str(),
+                      message->message_length);
                cl_com_free_message(&message);
                cl_com_free_endpoint(&sender);
                break;

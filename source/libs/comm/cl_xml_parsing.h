@@ -50,6 +50,7 @@
 
 #include <array>
 #include <cstddef>
+#include <string>
 #include <string_view>
 
 #include <arpa/inet.h>
@@ -325,13 +326,17 @@
  * an endpoint unique in a cluster - two components of the same name and id on
  * the same host are the same endpoint, and a service refuses the second with
  * #CL_CRM_CS_ENDPOINT_NOT_UNIQUE.
+ *
+ * An endpoint owns its names. It is made with cl_com_create_endpoint() or cl_com_dup_endpoint() (or `new`) and
+ * freed with cl_com_free_endpoint(). A lookup does not need one: the lists take an ocs::comm::EndpointKey, which
+ * only views the names.
  */
 typedef struct cl_com_endpoint {
-   char *comp_host;          ///< Host the component runs on
-   const char *comp_name;    ///< Component name, e.g. `"qmaster"`
-   unsigned long comp_id;    ///< Component id
-   struct in_addr addr;      ///< Resolved address of `comp_host`
-   char *hash_id;            ///< The triple as one string, used as the hash key
+   std::string comp_host;     ///< Host the component runs on
+   std::string comp_name;     ///< Component name, e.g. `"qmaster"`
+   unsigned long comp_id{0};  ///< Component id
+   struct in_addr addr{};     ///< Resolved address of `comp_host`
+   std::string hash_id;       ///< Address, name and id as one string, the key of the endpoint indexes; empty: no key
 } cl_com_endpoint_t;
 
 namespace ocs::comm {
@@ -398,9 +403,8 @@ namespace ocs::comm {
        * @param endpoint the endpoint; it must outlive the key
        */
       EndpointKey(const cl_com_endpoint_t &endpoint) noexcept   // NOLINT(google-explicit-constructor)
-         : comp_host(endpoint.comp_host != nullptr ? endpoint.comp_host : ""),
-           comp_name(endpoint.comp_name != nullptr ? endpoint.comp_name : ""), comp_id(endpoint.comp_id),
-           addr(endpoint.addr), hash_id(endpoint.hash_id != nullptr ? endpoint.hash_id : "") {
+         : comp_host(endpoint.comp_host), comp_name(endpoint.comp_name), comp_id(endpoint.comp_id),
+           addr(endpoint.addr), hash_id(endpoint.hash_id) {
       }
    };
 
@@ -568,11 +572,11 @@ cl_com_endpoint_t *cl_com_create_endpoint(const char *comp_host,
                                           unsigned long comp_id,
                                           const struct in_addr *in_addr);
 
-cl_com_endpoint_t *cl_com_dup_endpoint(cl_com_endpoint_t *endpoint);
+cl_com_endpoint_t *cl_com_dup_endpoint(const cl_com_endpoint_t *endpoint);
 
 int cl_com_free_endpoint(cl_com_endpoint_t **endpoint);
 
-char *cl_create_endpoint_string(cl_com_endpoint_t *endpoint);
+std::string cl_create_endpoint_string(const cl_com_endpoint_t &endpoint);
 
 
 /* message functions */

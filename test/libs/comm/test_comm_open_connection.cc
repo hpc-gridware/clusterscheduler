@@ -207,7 +207,7 @@ test_open_while_closing() {
    cl_com_connection_t *closing = nullptr;
    bool prepared = cl_com_setup_connection(client, &closing) == CL_RETVAL_OK;
    if (prepared) {
-      closing->remote = cl_com_create_endpoint(server->local->comp_host, "server", 1, &server->local->addr);
+      closing->remote = cl_com_create_endpoint(server->local->comp_host.c_str(), "server", 1, &server->local->addr);
       closing->connection_state = CL_CLOSING;
       prepared = closing->remote != nullptr;
    }
@@ -217,7 +217,7 @@ test_open_while_closing() {
       inject_connection = closing;
       injected = false;
 
-      const int ret = cl_commlib_open_connection(client, server->local->comp_host, "server", 1);
+      const int ret = cl_commlib_open_connection(client, server->local->comp_host.c_str(), "server", 1);
 
       CHECK(4, "OPENCON: the closing connection was added after the first search of the connection list", injected);
       CHECK(5, "OPENCON: the open returns CL_RETVAL_ENDPOINT_NOT_UNIQUE", ret == CL_RETVAL_ENDPOINT_NOT_UNIQUE);
@@ -297,7 +297,8 @@ test_open_append_fails() {
 
    // resolve the host once, so that the descriptor count below sees only the connection's socket
    char *resolved = nullptr;
-   if (cl_com_cached_gethostbyname(server->local->comp_host, &resolved, nullptr, nullptr, nullptr) == CL_RETVAL_OK) {
+   if (cl_com_cached_gethostbyname(server->local->comp_host.c_str(), &resolved, nullptr, nullptr,
+                                   nullptr) == CL_RETVAL_OK) {
       sge_free(&resolved);
    }
 
@@ -308,7 +309,7 @@ test_open_append_fails() {
    created_logged = false;
    append_error_logged = false;
 
-   const int ret = cl_commlib_open_connection(client, server->local->comp_host, "server", 1);
+   const int ret = cl_commlib_open_connection(client, server->local->comp_host.c_str(), "server", 1);
 
    ocs::uti::fault_point_arm("");
    open_fault_wanted = false;
@@ -456,12 +457,12 @@ test_hash_key_unique() {
    CHECK(51, "OPENCON: four connections are prepared", prepared);
 
    if (prepared) {
-      printf("   keys: \"%s\" \"%s\" \"%s\" \"%s\"\n", first->remote->hash_id, second->remote->hash_id,
-             third->remote->hash_id, fourth->remote->hash_id);
+      printf("   keys: \"%s\" \"%s\" \"%s\" \"%s\"\n", first->remote->hash_id.c_str(),
+             second->remote->hash_id.c_str(), third->remote->hash_id.c_str(), fourth->remote->hash_id.c_str());
       CHECK(52, "OPENCON: execd1/2 and execd/12 on one host get different keys",
-            strcmp(first->remote->hash_id, second->remote->hash_id) != 0);
+            first->remote->hash_id != second->remote->hash_id);
       CHECK(53, "OPENCON: 3x/4 on address 12 and 23x/4 on address 1 get different keys",
-            strcmp(third->remote->hash_id, fourth->remote->hash_id) != 0);
+            third->remote->hash_id != fourth->remote->hash_id);
 
       ocs::comm::ConnectionList list;
       const ocs::comm::ConnectionList::Lock lock = list.lock();

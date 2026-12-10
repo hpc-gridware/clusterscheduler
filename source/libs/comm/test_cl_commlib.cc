@@ -224,19 +224,19 @@ extern int main(int argc, char **argv) {
 
 
            printf("server running on host \"%s\", port %d, component name is \"%s\", id is %ld\n",
-                  handle->local->comp_host,
+                  handle->local->comp_host.c_str(),
                   i,
-                  handle->local->comp_name,
+                  handle->local->comp_name.c_str(),
                   handle->local->comp_id);
 
-   cl_com_add_allowed_host(handle, handle->local->comp_host);
+   cl_com_add_allowed_host(handle, handle->local->comp_host.c_str());
 
    cl_com_get_max_connections(handle, &max_connections);
    printf("max open connections is set to %lu\n", max_connections);
    cl_com_set_max_connection_close_mode(handle, CL_ON_MAX_COUNT_CLOSE_AUTOCLOSE_CLIENTS);
 
 
-   cl_com_append_known_endpoint_from_name(handle->local->comp_host, "server", 1, 5000, CL_CM_AC_ENABLED, false);
+   cl_com_append_known_endpoint_from_name(handle->local->comp_host.c_str(), "server", 1, 5000, CL_CM_AC_ENABLED, false);
 
    if (getenv("CL_RUNS")) {
       runs = atoi(getenv("CL_RUNS"));
@@ -320,21 +320,23 @@ extern int main(int argc, char **argv) {
       CL_LOG_STR(CL_LOG_INFO, "cl_commlib_receive_message() returned", cl_get_error_text(ret_val));
 
       if (message != nullptr) {
-         CL_LOG_STR(CL_LOG_INFO, "received message from", sender->comp_host);
+         CL_LOG_STR(CL_LOG_INFO, "received message from", sender->comp_host.c_str());
 
-/*        printf("received message from \"%s/%s/%ld\"\n", sender->comp_host, sender->comp_name, sender->comp_id); */
+/*        printf("received message from \"%s/%s/%ld\"\n", sender->comp_host.c_str(), sender->comp_name.c_str(),
+                 sender->comp_id); */
 
 
 
          if (strstr(message->payload.data(), "exit") != nullptr) {
             printf("received \"exit\" message from host %s, component %s, id %ld\n",
-                   sender->comp_host, sender->comp_name, sender->comp_id);
-            cl_commlib_close_connection(handle, sender->comp_host, sender->comp_name, sender->comp_id, false);
+                   sender->comp_host.c_str(), sender->comp_name.c_str(), sender->comp_id);
+            cl_commlib_close_connection(handle, sender->comp_host.c_str(), sender->comp_name.c_str(), sender->comp_id,
+                                        false);
 
          } else {
             ret_val = cl_commlib_send_message(handle,
-                                              sender->comp_host,
-                                              sender->comp_name,
+                                              sender->comp_host.c_str(),
+                                              sender->comp_name.c_str(),
                                               sender->comp_id, CL_MIH_MAT_NAK,
                                               std::move(message->payload),
                                               nullptr, message->message_id, 0,
@@ -372,7 +374,7 @@ extern int main(int argc, char **argv) {
       cl_commlib_receive_message(handle, nullptr, nullptr, 0, false, 0, &message, &sender);
 
       if (message != nullptr) {
-         printf("ignoring message from \"%s\"\n", sender->comp_host);
+         printf("ignoring message from \"%s\"\n", sender->comp_host.c_str());
          cl_com_free_message(&message);
          cl_com_free_endpoint(&sender);
          message = nullptr;

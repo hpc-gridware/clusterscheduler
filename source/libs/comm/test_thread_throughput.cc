@@ -106,7 +106,7 @@ void my_cleanup_func(cl_thread_settings_t *thread_config) {
    printf("my thread cleanup called: thread state is: %s\n", cl_thread_get_state(thread_config));
    handle = (cl_com_handle_t *) thread_config->thread_user_data;
    if (handle != nullptr) {
-      printf("shutting down handle %s/%s/%ld ...\n", handle->local->comp_host, handle->local->comp_name,
+      printf("shutting down handle %s/%s/%ld ...\n", handle->local->comp_host.c_str(), handle->local->comp_name.c_str(),
              handle->local->comp_id);
       cl_commlib_shutdown_handle(handle, false);
    }
@@ -268,16 +268,17 @@ extern int main(int argc, char **argv) {
          cl_com_endpoint_t *client = nullptr;
 
          if (strcmp(message->payload.data(), "announce") == 0) {
-            printf("server: received announce message from %s/%s/%ld\n", sender->comp_host, sender->comp_name,
+            printf("server: received announce message from %s/%s/%ld\n", sender->comp_host.c_str(),
+                   sender->comp_name.c_str(),
                    sender->comp_id);
             receiver_list[endpoint_index] = sender;
             sender = nullptr;
             endpoint_index++;
             is_route_message = 0;
          }
-         if ((sender != nullptr) && strcmp((char *) sender->comp_name, "client") == 0) {
+         if ((sender != nullptr) && sender->comp_name == "client") {
             client = sender;
-            cl_commlib_send_message(handle, client->comp_host, client->comp_name, client->comp_id,
+            cl_commlib_send_message(handle, client->comp_host.c_str(), client->comp_name.c_str(), client->comp_id,
                                     CL_MIH_MAT_NAK,
                                     ocs::ByteBuffer::copy_of(message->payload.data(), message->payload.size()),
                                     nullptr, message->message_id, 0,
@@ -292,22 +293,22 @@ extern int main(int argc, char **argv) {
                message_counter++;
                total_routed += 4;
 
-               cl_commlib_send_message(handle, client->comp_host, client->comp_name, client->comp_id,
+               cl_commlib_send_message(handle, client->comp_host.c_str(), client->comp_name.c_str(), client->comp_id,
                                        CL_MIH_MAT_NAK,
                                        ocs::ByteBuffer::copy_of(message->payload.data(), message->payload.size()),
                                        nullptr, 0, 0,
                                        false);
-               cl_commlib_send_message(handle, client->comp_host, client->comp_name, client->comp_id,
+               cl_commlib_send_message(handle, client->comp_host.c_str(), client->comp_name.c_str(), client->comp_id,
                                        CL_MIH_MAT_NAK,
                                        ocs::ByteBuffer::copy_of(message->payload.data(), message->payload.size()),
                                        nullptr, 0, 0,
                                        false);
-               cl_commlib_send_message(handle, client->comp_host, client->comp_name, client->comp_id,
+               cl_commlib_send_message(handle, client->comp_host.c_str(), client->comp_name.c_str(), client->comp_id,
                                        CL_MIH_MAT_NAK,
                                        ocs::ByteBuffer::copy_of(message->payload.data(), message->payload.size()),
                                        nullptr, 0, 0,
                                        false);
-               cl_commlib_send_message(handle, client->comp_host, client->comp_name, client->comp_id,
+               cl_commlib_send_message(handle, client->comp_host.c_str(), client->comp_name.c_str(), client->comp_id,
                                        CL_MIH_MAT_NAK,
                                        ocs::ByteBuffer::copy_of(message->payload.data(), message->payload.size()),
                                        nullptr, 0, 0,

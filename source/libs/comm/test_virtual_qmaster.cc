@@ -172,9 +172,9 @@ extern int main(int argc, char **argv) {
 
    cl_com_get_service_port(handle, &i),
            printf("server running on host \"%s\", port %d, component name is \"%s\", id is %ld\n",
-                  handle->local->comp_host,
+                  handle->local->comp_host.c_str(),
                   i,
-                  handle->local->comp_name,
+                  handle->local->comp_name.c_str(),
                   handle->local->comp_id);
 
    printf("create application threads ...\n");
@@ -319,7 +319,8 @@ void *my_message_thread(void *t_conf) {
             }
          } else {
             /* no event client, just return message to sender */
-            ret_val = cl_commlib_send_message(handle, sender->comp_host, sender->comp_name, sender->comp_id,
+            ret_val = cl_commlib_send_message(handle, sender->comp_host.c_str(), sender->comp_name.c_str(),
+                                              sender->comp_id,
                                               CL_MIH_MAT_NAK,
                                               std::move(message->payload),
                                               nullptr, 0, 0, false);
@@ -380,10 +381,11 @@ void *my_event_thread(void *t_conf) {
                }
                sprintf(help, "event nr.: %d", event_nr);
 #if 0
-               printf(" \"%s\" -> sending event to %s/%s/%ld\n", thread_config->thread_name, 
-                                                                 client->comp_host, client->comp_name, client->comp_id  );
+               printf(" \"%s\" -> sending event to %s/%s/%ld\n", thread_config->thread_name,
+                      client->comp_host.c_str(), client->comp_name.c_str(), client->comp_id);
 #endif
-               ret_val = cl_commlib_send_message(handle, client->comp_host, client->comp_name, client->comp_id,
+               ret_val = cl_commlib_send_message(handle, client->comp_host.c_str(), client->comp_name.c_str(),
+                                                 client->comp_id,
                                                  CL_MIH_MAT_NAK, ocs::ByteBuffer::copy_of(help, DATA_SIZE),
                                                  nullptr, 0, 0, false);
 

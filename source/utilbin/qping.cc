@@ -1496,7 +1496,8 @@ int main(int argc, char *argv[]) {
             for (i=0; i < message->message_length; i++) {
                sge_dstring_append_char(&line_buffer, message->payload.data()[i]);
                if (message->payload.data()[i] == '\n') {
-                  qping_print_line(sge_dstring_get_string(&line_buffer), option_nonewline, dump_tag, sender->comp_name);
+                  qping_print_line(sge_dstring_get_string(&line_buffer), option_nonewline, dump_tag,
+                                   sender->comp_name.c_str());
                   sge_dstring_free(&line_buffer);
                }
             }

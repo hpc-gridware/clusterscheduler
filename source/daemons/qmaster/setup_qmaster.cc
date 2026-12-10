@@ -594,7 +594,7 @@ communication_setup() {
       cl_com_get_max_connections(com_handle, &max_connections);
 
       /* add local host to allowed host list */
-      cl_com_add_allowed_host(com_handle, com_handle->local->comp_host);
+      cl_com_add_allowed_host(com_handle, com_handle->local->comp_host.c_str());
 
       /* check dynamic event client count */
       mconf_set_max_dynamic_event_clients(sge_set_max_dynamic_event_clients(mconf_get_max_dynamic_event_clients()));

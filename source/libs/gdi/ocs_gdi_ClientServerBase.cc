@@ -97,8 +97,8 @@ ocs_gdi_sender_names_fit(const cl_com_endpoint_t *sender) {
    DENTER(GDI_LAYER);
    bool ret = true;
    if (sender != nullptr) {
-      const size_t host_len = sender->comp_host != nullptr ? strlen(sender->comp_host) : 0;
-      const size_t name_len = sender->comp_name != nullptr ? strlen(sender->comp_name) : 0;
+      const size_t host_len = sender->comp_host.size();
+      const size_t name_len = sender->comp_name.size();
       if (host_len >= CL_MAXHOSTNAMELEN || name_len >= CL_MAXHOSTNAMELEN) {
          ERROR(MSG_GDI_SENDERNAMETOOLONG_UUUU, static_cast<uint32_t>(sender->comp_id),
                static_cast<uint32_t>(host_len), static_cast<uint32_t>(name_len),
@@ -405,12 +405,12 @@ ocs::gdi::ClientServerBase::gdi_receive_message(char *fromcommproc, u_short *fro
       }
 
       if (sender != nullptr) {
-         DEBUG("received from: %s,%lu\n", sender->comp_host, sender->comp_id);
+         DEBUG("received from: %s,%lu\n", sender->comp_host.c_str(), sender->comp_id);
          if (fromcommproc != nullptr && fromcommproc[0] == '\0') {
-            sge_strlcpy(fromcommproc, sender->comp_name, CL_MAXHOSTNAMELEN); // fits, checked above
+            sge_strlcpy(fromcommproc, sender->comp_name.c_str(), CL_MAXHOSTNAMELEN); // fits, checked above
          }
          if (fromhost != nullptr) {
-            sge_strlcpy(fromhost, sender->comp_host, CL_MAXHOSTNAMELEN);
+            sge_strlcpy(fromhost, sender->comp_host.c_str(), CL_MAXHOSTNAMELEN);
          }
          if (fromid != nullptr) {
             *fromid = (u_short) sender->comp_id;
@@ -612,7 +612,7 @@ ocs::gdi::ClientServerBase::sge_gdi_get_any_request(char *rhost, char *commproc,
          // nothing is handed over: the callers clear pb only on success (CS-3230)
          ocs::tom::clear_buffer(pb);
          ERROR(MSG_GDI_ERRORUNPACKINGGDIREQUEST_SSUS,
-               sender != nullptr ? sender->comp_host : "", sender != nullptr ? sender->comp_name : "",
+               sender != nullptr ? sender->comp_host.c_str() : "", sender != nullptr ? sender->comp_name.c_str() : "",
                sender != nullptr ? static_cast<uint32_t>(sender->comp_id) : 0U, ocs::tom::pack_error_text(i));
          PROF_STOP_MEASUREMENT(SGE_PROF_GDI);
          DRETURN(CL_RETVAL_READ_ERROR);
@@ -620,13 +620,13 @@ ocs::gdi::ClientServerBase::sge_gdi_get_any_request(char *rhost, char *commproc,
 
       /* TODO: there are two cases for any and addressed communication partner, two functions are needed */
       if (sender != nullptr) {
-         DEBUG("received from: %s,%ld\n", sender->comp_host, sender->comp_id);
+         DEBUG("received from: %s,%ld\n", sender->comp_host.c_str(), sender->comp_id);
          if (rhost[0] == '\0') {
             // if we receive from anybody return the sender; the name fits, checked above (CS-3224)
-            sge_strlcpy(rhost, sender->comp_host, CL_MAXHOSTNAMELEN);
+            sge_strlcpy(rhost, sender->comp_host.c_str(), CL_MAXHOSTNAMELEN);
          }
          if (commproc[0] == '\0') {
-            sge_strlcpy(commproc, sender->comp_name, CL_MAXHOSTNAMELEN);
+            sge_strlcpy(commproc, sender->comp_name.c_str(), CL_MAXHOSTNAMELEN);
          }
          if (rip != nullptr) {
             /* this is the address which the host name of the sender resolves to - the commlib

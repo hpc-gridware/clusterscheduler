@@ -125,14 +125,12 @@ void cl_com_dump_endpoint(cl_com_endpoint_t* endpoint, const char* text) {
       CL_LOG(CL_LOG_DEBUG,"endpoint is nullptr");
       return;
    }
-   if (endpoint->comp_host == nullptr || endpoint->comp_name == nullptr ) {
-      CL_LOG(CL_LOG_DEBUG,"endpoint data is nullptr");
-      return;
-   }
    if (text != nullptr) {
-      CL_LOG_STR_STR_INT(CL_LOG_DEBUG, text, endpoint->comp_host, endpoint->comp_name, (int)endpoint->comp_id );
+      CL_LOG_STR_STR_INT(CL_LOG_DEBUG, text, endpoint->comp_host.c_str(), endpoint->comp_name.c_str(),
+                         (int)endpoint->comp_id );
    } else {
-      CL_LOG_STR_STR_INT(CL_LOG_DEBUG, "", endpoint->comp_host, endpoint->comp_name, (int)endpoint->comp_id );
+      CL_LOG_STR_STR_INT(CL_LOG_DEBUG, "", endpoint->comp_host.c_str(), endpoint->comp_name.c_str(),
+                         (int)endpoint->comp_id );
    }
 }
 #endif
@@ -268,21 +266,13 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
       direction = "->";
    }
    if (connection->local != nullptr) {
-      if (connection->local->comp_host != nullptr) {
-         snd_host = connection->local->comp_host;
-      }
-      if (connection->local->comp_name != nullptr) {
-         snd_comp = connection->local->comp_name;
-      }
+      snd_host = connection->local->comp_host.c_str();
+      snd_comp = connection->local->comp_name.c_str();
       snd_id = connection->local->comp_id;
    }
    if (connection->remote != nullptr) {
-      if (connection->remote->comp_host != nullptr) {
-         rcv_host = connection->remote->comp_host;
-      }
-      if (connection->remote->comp_name != nullptr) {
-         rcv_comp = connection->remote->comp_name;
-      }
+      rcv_host = connection->remote->comp_host.c_str();
+      rcv_comp = connection->remote->comp_name.c_str();
       rcv_id = connection->remote->comp_id;
    }
 
@@ -1212,14 +1202,6 @@ int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_
       connection->remote = cl_com_dup_endpoint(remote_endpoint);
       connection->local = cl_com_dup_endpoint(local_endpoint);
 
-      /* check new endpoints */
-      if (connection->remote == nullptr || connection->local == nullptr) {
-         cl_com_free_endpoint(&(connection->remote));
-         cl_com_free_endpoint(&(connection->local));
-         CL_LOG(CL_LOG_ERROR, "malloc() error");
-         return CL_RETVAL_MALLOC;
-      }
-
       /* check comp ids */
       if (connection->remote->comp_id == 0) {
          cl_com_free_endpoint(&(connection->remote));
@@ -1489,8 +1471,8 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
                         CL_LOG(CL_LOG_WARNING, "client connection ignores connection transfer timeout");
                      } else {
                         CL_LOG_STR_STR_INT(CL_LOG_WARNING, "connection timeout! Shutdown connection to:",
-                                           connection->remote->comp_host,
-                                           connection->remote->comp_name,
+                                           connection->remote->comp_host.c_str(),
+                                           connection->remote->comp_name.c_str(),
                                            (int) connection->remote->comp_id);
                         connection->connection_state = CL_CLOSING;
                         connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
@@ -1505,8 +1487,8 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
                case CL_CM_CT_STREAM: {
                   CL_LOG(CL_LOG_INFO, "ignore connection transfer timeout for stream connection");
                   if (connection->remote != nullptr) {
-                     CL_LOG_STR(CL_LOG_INFO, "component host:", connection->remote->comp_host);
-                     CL_LOG_STR(CL_LOG_INFO, "component name:", connection->remote->comp_name);
+                     CL_LOG_STR(CL_LOG_INFO, "component host:", connection->remote->comp_host.c_str());
+                     CL_LOG_STR(CL_LOG_INFO, "component name:", connection->remote->comp_name.c_str());
                      CL_LOG_INT(CL_LOG_INFO, "component id:  ", (int) connection->remote->comp_id);
                   }
                }
@@ -1514,12 +1496,9 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
                case CL_CM_CT_UNDEFINED: {
                   CL_LOG(CL_LOG_WARNING, "got connection transfer timeout for undefined connection type");
                   if (connection->local != nullptr) {
-                     if (connection->local->comp_host != nullptr) {
-                        CL_LOG_STR(CL_LOG_WARNING, "closing local connection object", connection->local->comp_host);
-                     }
-                     if (connection->local->comp_name != nullptr) {
-                        CL_LOG_STR(CL_LOG_WARNING, "component name:", connection->local->comp_name);
-                     }
+                     CL_LOG_STR(CL_LOG_WARNING, "closing local connection object",
+                                connection->local->comp_host.c_str());
+                     CL_LOG_STR(CL_LOG_WARNING, "component name:", connection->local->comp_name.c_str());
                      CL_LOG_INT(CL_LOG_WARNING, "component id:  ", (int) connection->local->comp_id);
                   } else {
                      CL_LOG(CL_LOG_WARNING, "removing undefined connection object");
@@ -3807,29 +3786,26 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          /* resolve hostnames */
          connection->crm_state = CL_CRM_CS_UNDEFINED;
 
-         if ((retval = cl_com_cached_gethostbyname(cm_message->dst->comp_host, &unique_host, &tmp_addr, nullptr, nullptr)) !=
+         if ((retval = cl_com_cached_gethostbyname(cm_message->dst->comp_host.c_str(), &unique_host, &tmp_addr, nullptr,
+                                                   nullptr)) !=
              CL_RETVAL_OK) {
-            if (cm_message->dst->comp_host != nullptr) {
-               snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_CANT_RESOLVE_DESTINATION_HOST_S,
-                        cm_message->dst->comp_host);
-            } else {
-               snprintf(tmp_buffer, sizeof(tmp_buffer), SFNMAX, MSG_CL_TCP_FW_EMPTY_DESTINATION_HOST);
-            }
+            snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_CANT_RESOLVE_DESTINATION_HOST_S,
+                     cm_message->dst->comp_host.c_str());
             cl_commlib_push_application_error(CL_LOG_ERROR, retval, tmp_buffer);
             unique_host = strdup("(HOST_NOT_RESOLVABLE)");
          }
 
          if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
-             cl_com_compare_hosts(cm_message->dst->comp_host, unique_host) != CL_RETVAL_OK) {
+             cl_com_compare_hosts(cm_message->dst->comp_host.c_str(), unique_host) != CL_RETVAL_OK) {
             int string_size = 1;
 
             CL_LOG(CL_LOG_ERROR, "hostname resolve error (destination):");
-            CL_LOG_STR(CL_LOG_ERROR, "remote host name from connect message:", cm_message->dst->comp_host);
+            CL_LOG_STR(CL_LOG_ERROR, "remote host name from connect message:", cm_message->dst->comp_host.c_str());
             CL_LOG_STR(CL_LOG_ERROR, "local resolving of remote host name  :", unique_host);
 
-            if (cm_message->dst->comp_host != nullptr && unique_host != nullptr) {
+            if (unique_host != nullptr) {
                snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_REMOTE_DESTINATION_HOSTNAME_X_NOT_Y_SS,
-                        cm_message->dst->comp_host, unique_host);
+                        cm_message->dst->comp_host.c_str(), unique_host);
             } else {
                snprintf(tmp_buffer, sizeof(tmp_buffer), SFNMAX, MSG_CL_TCP_FW_EMPTY_DESTINATION_HOST);
             }
@@ -3846,9 +3822,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
             /* calculate string size */
             string_size += strlen(MSG_CL_CRM_ERROR_MESSAGE2_SS);
-            if (cm_message->dst->comp_host != nullptr) {
-               string_size += strlen(cm_message->dst->comp_host);
-            }
+            string_size += cm_message->dst->comp_host.size();
             if (unique_host != nullptr) {
                string_size += strlen(unique_host);
             }
@@ -3858,46 +3832,43 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
             /* copy error message into connection->crm_state_error */
             if (connection->crm_state_error != nullptr) {
-               if (cm_message->dst->comp_host != nullptr && unique_host != nullptr) {
+               if (unique_host != nullptr) {
                   snprintf(connection->crm_state_error, string_size, MSG_CL_CRM_ERROR_MESSAGE2_SS,
-                           cm_message->dst->comp_host, unique_host);
+                           cm_message->dst->comp_host.c_str(), unique_host);
                } else {
                   snprintf(connection->crm_state_error, string_size, MSG_CL_CRM_ERROR_MESSAGE2_SS, "", "");
                }
             }
          }
-         connection->client_dst = cl_com_create_endpoint(unique_host, cm_message->dst->comp_name,
+         connection->client_dst = cl_com_create_endpoint(unique_host, cm_message->dst->comp_name.c_str(),
                                                          cm_message->dst->comp_id, &tmp_addr);
          sge_free(&unique_host);
 
          if (cm_message->rdata != nullptr) {
-            if ((retval = cl_com_cached_gethostbyname(cm_message->rdata->comp_host, &unique_host, &tmp_addr, nullptr,
+            if ((retval = cl_com_cached_gethostbyname(cm_message->rdata->comp_host.c_str(), &unique_host, &tmp_addr,
+                                                      nullptr,
                                                       nullptr)) != CL_RETVAL_OK) {
-               if (cm_message->rdata->comp_host != nullptr) {
-                  snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_CANT_RESOLVE_RDATA_HOST_S,
-                           cm_message->rdata->comp_host);
-               } else {
-                  snprintf(tmp_buffer, sizeof(tmp_buffer), SFNMAX, MSG_CL_TCP_FW_EMPTY_RDATA_HOST);
-               }
+               snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_CANT_RESOLVE_RDATA_HOST_S,
+                        cm_message->rdata->comp_host.c_str());
                cl_commlib_push_application_error(CL_LOG_ERROR, retval, tmp_buffer);
                unique_host = strdup("(HOST_NOT_RESOLVABLE)");
             }
             connection->remote = cl_com_create_endpoint(unique_host,
-                                                        cm_message->rdata->comp_name,
+                                                        cm_message->rdata->comp_name.c_str(),
                                                         cm_message->rdata->comp_id,
                                                         &tmp_addr);
 
             if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
-                cl_com_compare_hosts(cm_message->rdata->comp_host, unique_host) != CL_RETVAL_OK) {
+                cl_com_compare_hosts(cm_message->rdata->comp_host.c_str(), unique_host) != CL_RETVAL_OK) {
                int string_size = 1;
 
                CL_LOG(CL_LOG_ERROR, "hostname resolve error (rdata):");
-               CL_LOG_STR(CL_LOG_ERROR, "remote host name from connect message:", cm_message->rdata->comp_host);
+               CL_LOG_STR(CL_LOG_ERROR, "remote host name from connect message:", cm_message->rdata->comp_host.c_str());
                CL_LOG_STR(CL_LOG_ERROR, "local resolving of remote host name  :", unique_host);
 
-               if (cm_message->rdata->comp_host != nullptr && unique_host != nullptr) {
+               if (unique_host != nullptr) {
                   snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_REMOTE_RDATA_HOSTNAME_X_NOT_Y_SS,
-                           cm_message->rdata->comp_host, unique_host);
+                           cm_message->rdata->comp_host.c_str(), unique_host);
                } else {
                   snprintf(tmp_buffer, sizeof(tmp_buffer), SFNMAX, MSG_CL_TCP_FW_EMPTY_RDATA_HOST);
                }
@@ -3914,9 +3885,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
                /* calculate string size */
                string_size += strlen(MSG_CL_CRM_ERROR_MESSAGE3_SS);
-               if (cm_message->rdata->comp_host != nullptr) {
-                  string_size += strlen(cm_message->rdata->comp_host);
-               }
+               string_size += cm_message->rdata->comp_host.size();
                if (unique_host != nullptr) {
                   string_size += strlen(unique_host);
                }
@@ -3926,9 +3895,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
                /* copy error message into connection->crm_state_error */
                if (connection->crm_state_error != nullptr) {
-                  if (cm_message->rdata->comp_host != nullptr && unique_host != nullptr) {
+                  if (unique_host != nullptr) {
                      snprintf(connection->crm_state_error, string_size, MSG_CL_CRM_ERROR_MESSAGE3_SS,
-                              cm_message->rdata->comp_host, unique_host);
+                              cm_message->rdata->comp_host.c_str(), unique_host);
                   } else {
                      snprintf(connection->crm_state_error, string_size, MSG_CL_CRM_ERROR_MESSAGE3_SS, "", "");
                   }
@@ -4023,16 +3992,18 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
           * about where the connection came from. */
          if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
              !cl_commlib_get_global_param(CL_COMMLIB_TRUST_CLIENT_HOSTNAME) &&
-             cl_com_compare_hosts(connection->remote->comp_host, connection->client_host_name) != CL_RETVAL_OK) {
+             cl_com_compare_hosts(connection->remote->comp_host.c_str(),
+                                  connection->client_host_name) != CL_RETVAL_OK) {
             int string_size = 1;
             CL_LOG(CL_LOG_ERROR, "hostname address resolving error (IP based)");
             CL_LOG_STR(CL_LOG_ERROR, "hostname from address resolving:", connection->client_host_name);
-            CL_LOG_STR(CL_LOG_ERROR, "resolved hostname from client:", connection->remote->comp_host);
+            CL_LOG_STR(CL_LOG_ERROR, "resolved hostname from client:", connection->remote->comp_host.c_str());
 
-            if (connection->client_host_name != nullptr && connection->remote->comp_host != nullptr) {
+            if (connection->client_host_name != nullptr) {
                DSTRING_STATIC(dstr, INET_ADDRSTRLEN);
                snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_IP_ADDRESS_RESOLVING_X_NOT_Y_SSS,
-                        connection->client_host_name, cl_com_connection_get_ip(connection, &dstr), connection->remote->comp_host);
+                        connection->client_host_name, cl_com_connection_get_ip(connection, &dstr),
+                        connection->remote->comp_host.c_str());
             } else {
                if (connection->client_host_name == nullptr) {
                   DSTRING_STATIC(dstr, INET_ADDRSTRLEN);
@@ -4057,9 +4028,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             /* calculate string size */
             string_size += strlen(MSG_CL_CRM_ERROR_MESSAGE4_SSS);
             string_size += INET_ADDRSTRLEN;
-            if (connection->remote->comp_host != nullptr) {
-               string_size += strlen(connection->remote->comp_host);
-            }
+            string_size += connection->remote->comp_host.size();
             if (connection->client_host_name != nullptr) {
                string_size += strlen(connection->client_host_name);
             }
@@ -4070,10 +4039,10 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             /* copy error message into connection->crm_state_error */
             if (connection->crm_state_error != nullptr) {
                DSTRING_STATIC(dstr, INET_ADDRSTRLEN);
-               if (connection->client_host_name != nullptr && connection->remote->comp_host != nullptr) {
+               if (connection->client_host_name != nullptr) {
                   snprintf(connection->crm_state_error, string_size, MSG_CL_CRM_ERROR_MESSAGE4_SSS,
                            cl_com_connection_get_ip(connection, &dstr),
-                           connection->client_host_name, connection->remote->comp_host);
+                           connection->client_host_name, connection->remote->comp_host.c_str());
                } else {
                   snprintf(connection->crm_state_error, string_size, MSG_CL_CRM_ERROR_MESSAGE4_SSS,
                            cl_com_connection_get_ip(connection, &dstr), "", "");
@@ -4093,11 +4062,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                ************************************/
                /* connection list is locked by calling function , so we do not need to lock the connection list */
                connection->remote->comp_id = handle->next_free_client_id;
-               sge_free(&(connection->remote->hash_id));
-               connection->remote->hash_id = cl_create_endpoint_string(connection->remote);
-               if (connection->remote->hash_id == nullptr) {
-                  return CL_RETVAL_MALLOC;
-               }
+               connection->remote->hash_id = cl_create_endpoint_string(*connection->remote);
                while (connection_list.find(connection_list_lock, *connection->remote) != nullptr) {
 
                   /* break in case of to many connections */
@@ -4112,11 +4077,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                      handle->next_free_client_id++;
                   }
                   connection->remote->comp_id = handle->next_free_client_id;
-                  sge_free(&(connection->remote->hash_id));
-                  connection->remote->hash_id = cl_create_endpoint_string(connection->remote);
-                  if (connection->remote->hash_id == nullptr) {
-                     return CL_RETVAL_MALLOC;
-                  }
+                  connection->remote->hash_id = cl_create_endpoint_string(*connection->remote);
                   counter++;
                }
                CL_LOG_INT(CL_LOG_INFO, "client got auto client id:", (int) connection->remote->comp_id);
@@ -4161,16 +4122,16 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          if (connection->crm_state == CL_CRM_CS_UNDEFINED) {
             connection->crm_state = CL_CRM_CS_CONNECTED;  /* if is ok, this is ok */
 
-            if (strcmp(connection->local->comp_name, connection->client_dst->comp_name) != 0 ||
+            if (connection->local->comp_name != connection->client_dst->comp_name ||
                 connection->local->comp_id != connection->client_dst->comp_id) {
 
                snprintf(tmp_buffer, sizeof(tmp_buffer),
                         MSG_CL_TCP_FW_ENDPOINT_X_DOESNT_MATCH_Y_SSUSSU,
-                        connection->local->comp_host,
-                        connection->local->comp_name,
+                        connection->local->comp_host.c_str(),
+                        connection->local->comp_name.c_str(),
                         static_cast<uint32_t>(connection->local->comp_id),
-                        connection->client_dst->comp_host,
-                        connection->client_dst->comp_name,
+                        connection->client_dst->comp_host.c_str(),
+                        connection->client_dst->comp_name.c_str(),
                         static_cast<uint32_t>(connection->client_dst->comp_id));
 
                cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ACCESS_DENIED, tmp_buffer);
@@ -4207,13 +4168,13 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                    * delete the hash_id of the connection, otherwise the
                    * current one would not have a hash key anymore
                    */
-                  if (connection->remote != nullptr && connection->remote->hash_id != nullptr) {
-                     sge_free(&(connection->remote->hash_id));
+                  if (connection->remote != nullptr) {
+                     connection->remote->hash_id.clear();
                   }
                   snprintf(tmp_buffer, sizeof(tmp_buffer),
                            MSG_CL_TCP_FW_ENDPOINT_X_ALREADY_CONNECTED_SSU,
-                           connection->remote->comp_host,
-                           connection->remote->comp_name,
+                           connection->remote->comp_host.c_str(),
+                           connection->remote->comp_name.c_str(),
                            static_cast<uint32_t>(connection->remote->comp_id));
 
                   cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ENDPOINT_NOT_UNIQUE, tmp_buffer);
@@ -4260,7 +4221,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             *************************************/
             if (connection->data_flow_type == CL_CM_CT_STREAM) {
                CL_LOG(CL_LOG_ERROR, "new STREAM connection");
-               if (strcmp(connection->remote->comp_name, CL_COM_DEBUG_CLIENT_NAME) == 0) {
+               if (connection->remote->comp_name == CL_COM_DEBUG_CLIENT_NAME) {
                   int in_port = 0;
                   int ret = 0;
                   bool client_ok = true;
@@ -4275,8 +4236,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                      client_ok = false;
                      snprintf(tmp_buffer, sizeof(tmp_buffer),
                               MSG_CL_TCP_FW_ENDPOINT_X_NOT_FROM_RESERVED_PORT_SSU,
-                              connection->remote->comp_host,
-                              connection->remote->comp_name,
+                              connection->remote->comp_host.c_str(),
+                              connection->remote->comp_name.c_str(),
                               static_cast<uint32_t>(connection->remote->comp_id));
 
                      cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_RESERVED_PORT_CONNECTION, tmp_buffer);
@@ -4301,17 +4262,18 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                   }
 
                   /* check debug client host name */
-                  if (cl_com_compare_hosts(connection->remote->comp_host, connection->local->comp_host) !=
+                  if (cl_com_compare_hosts(connection->remote->comp_host.c_str(),
+                                           connection->local->comp_host.c_str()) !=
                       CL_RETVAL_OK) {
                      CL_LOG(CL_LOG_ERROR, "new debug client connection is not from local host");
                      client_ok = false;
 
                      snprintf(tmp_buffer, sizeof(tmp_buffer),
                               MSG_CL_TCP_FW_ENDPOINT_X_NOT_FROM_LOCAL_HOST_SSUS,
-                              connection->remote->comp_host,
-                              connection->remote->comp_name,
+                              connection->remote->comp_host.c_str(),
+                              connection->remote->comp_name.c_str(),
                               static_cast<uint32_t>(connection->remote->comp_id),
-                              connection->local->comp_host);
+                              connection->local->comp_host.c_str());
 
                      cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_LOCAL_HOST_CONNECTION, tmp_buffer);
 
@@ -4367,8 +4329,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
                      snprintf(tmp_buffer, sizeof(tmp_buffer),
                               MSG_CL_TCP_FW_STANDARD_ENDPOINT_X_NOT_FROM_RESERVED_PORT_SSU,
-                              connection->remote->comp_host,
-                              connection->remote->comp_name,
+                              connection->remote->comp_host.c_str(),
+                              connection->remote->comp_name.c_str(),
                               static_cast<uint32_t>(connection->remote->comp_id));
                      cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_RESERVED_PORT_CONNECTION, tmp_buffer);
                      connection->crm_state = CL_CRM_CS_DENIED;
@@ -4468,8 +4430,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          connect_response_message_size += strlen(connection_status);
          connect_response_message_size += strlen(connection_status_text);
 
-         connect_response_message_size += strlen(connection->remote->comp_host);
-         connect_response_message_size += strlen(connection->remote->comp_name);
+         connect_response_message_size += connection->remote->comp_host.size();
+         connect_response_message_size += connection->remote->comp_name.size();
          connect_response_message_size += cl_util_get_ulong_number_length(connection->remote->comp_id);
 
          if (params != nullptr) {
@@ -4491,8 +4453,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                  CL_CONNECT_RESPONSE_MESSAGE_VERSION,
                  connection_status,
                  connection_status_text,
-                 connection->remote->comp_host,
-                 connection->remote->comp_name,
+                 connection->remote->comp_host.c_str(),
+                 connection->remote->comp_name.c_str(),
                  connection->remote->comp_id,
                  params ? params : "");
          connection->data_write_buffer_pos = 0;
@@ -4635,12 +4597,12 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          }
          connect_message_size += strlen(autoclose);
 
-         connect_message_size += strlen(connection->local->comp_host);
-         connect_message_size += strlen(connection->local->comp_name);
+         connect_message_size += connection->local->comp_host.size();
+         connect_message_size += connection->local->comp_name.size();
          connect_message_size += cl_util_get_ulong_number_length(connection->local->comp_id);
 
-         connect_message_size += strlen(connection->remote->comp_host);
-         connect_message_size += strlen(connection->remote->comp_name);
+         connect_message_size += connection->remote->comp_host.size();
+         connect_message_size += connection->remote->comp_name.size();
          connect_message_size += cl_util_get_ulong_number_length(connection->remote->comp_id);
 
          gmsh_message_size = CL_GMSH_MESSAGE_SIZE + cl_util_get_ulong_number_length(connect_message_size);
@@ -4655,11 +4617,11 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                   CL_CONNECT_MESSAGE_VERSION,
                   format_type,
                   flow_type,
-                  connection->remote->comp_host,
-                  connection->remote->comp_name,
+                  connection->remote->comp_host.c_str(),
+                  connection->remote->comp_name.c_str(),
                   connection->remote->comp_id,
-                  connection->local->comp_host,
-                  connection->local->comp_name,
+                  connection->local->comp_host.c_str(),
+                  connection->local->comp_name.c_str(),
                   connection->local->comp_id,
                   local_service_port_number,
                   autoclose
@@ -4783,13 +4745,16 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             }
          }
 
-         CL_LOG_STR(CL_LOG_INFO, "remote resolved component host name (local host) :", crm_message->rdata->comp_host);
-         CL_LOG_STR(CL_LOG_INFO, "local resolved component host name (local host) :", connection->local->comp_host);
+         CL_LOG_STR(CL_LOG_INFO, "remote resolved component host name (local host) :",
+                    crm_message->rdata->comp_host.c_str());
+         CL_LOG_STR(CL_LOG_INFO, "local resolved component host name (local host) :",
+                    connection->local->comp_host.c_str());
 
          connection->statistic->real_bytes_received =
                  connection->statistic->real_bytes_received + connection->data_read_buffer_pos;
 
-         if (cl_com_compare_hosts(crm_message->rdata->comp_host, connection->local->comp_host) != CL_RETVAL_OK) {
+         if (cl_com_compare_hosts(crm_message->rdata->comp_host.c_str(),
+                                  connection->local->comp_host.c_str()) != CL_RETVAL_OK) {
             CL_LOG(CL_LOG_ERROR, "host names are not resolved equal");
             connection->connection_state = CL_CLOSING;  /* That was it */
             connection->connection_sub_state = CL_COM_DO_SHUTDOWN;

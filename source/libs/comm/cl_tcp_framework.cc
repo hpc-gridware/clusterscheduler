@@ -347,7 +347,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
       memset((char *) &(private_com->client_addr), 0, sizeof(struct sockaddr_in));
       private_com->client_addr.sin_port = htons(private_com->connect_port);
       private_com->client_addr.sin_family = AF_INET;
-      if ((tmp_error = cl_com_cached_gethostbyname(connection->remote->comp_host, &unique_host,
+      if ((tmp_error = cl_com_cached_gethostbyname(connection->remote->comp_host.c_str(), &unique_host,
                                                    &(private_com->client_addr.sin_addr), nullptr, nullptr)) != CL_RETVAL_OK) {
          char tmp_buffer[256];
 
@@ -357,8 +357,8 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
          CL_LOG(CL_LOG_ERROR, "could not get hostname");
          private_com->sockfd = -1;
 
-         if (connection != nullptr && connection->remote != nullptr && connection->remote->comp_host != nullptr) {
-            snprintf(tmp_buffer, 256, MSG_CL_TCP_FW_CANT_RESOLVE_HOST_S, connection->remote->comp_host);
+         if (connection != nullptr && connection->remote != nullptr) {
+            snprintf(tmp_buffer, 256, MSG_CL_TCP_FW_CANT_RESOLVE_HOST_S, connection->remote->comp_host.c_str());
          } else {
             snprintf(tmp_buffer, 256, "%s", cl_get_error_text(tmp_error));
          }
@@ -500,7 +500,8 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
 
          /* Set hostname for SNI */
          if (ssl_ok) {
-            if (!private_com->ssl_connection->set_server_name_for_sni(connection->remote->comp_host, &dstr_error)) {
+            if (!private_com->ssl_connection->set_server_name_for_sni(connection->remote->comp_host.c_str(),
+                                                                      &dstr_error)) {
                CL_LOG_STR(CL_LOG_ERROR, "could not set ssl server name for sni", sge_dstring_get_string(&dstr_error));
                ssl_ok = false;
             }
@@ -1125,8 +1126,8 @@ static int cl_com_tcp_connection_request_handler_setup_finalize(cl_com_connectio
    CL_LOG(CL_LOG_INFO, "===============================");
    CL_LOG(CL_LOG_INFO, "TCP server setup done:");
    CL_LOG_INT(CL_LOG_INFO, "server fd:", private_com->sockfd);
-   CL_LOG_STR(CL_LOG_INFO, "host:     ", connection->local->comp_host);
-   CL_LOG_STR(CL_LOG_INFO, "component:", connection->local->comp_name);
+   CL_LOG_STR(CL_LOG_INFO, "host:     ", connection->local->comp_host.c_str());
+   CL_LOG_STR(CL_LOG_INFO, "component:", connection->local->comp_name.c_str());
    CL_LOG_INT(CL_LOG_INFO, "id:       ", (int) (connection->local->comp_id));
    CL_LOG(CL_LOG_INFO, "===============================");
    return CL_RETVAL_OK;
@@ -2051,13 +2052,11 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                      cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR,
                                                        ocs_strerror(reported_error));
 
-                     if (connection->remote != nullptr &&
-                         connection->remote->comp_host != nullptr &&
-                         connection->remote->comp_name != nullptr) {
+                     if (connection->remote != nullptr) {
                         char tmp_string[1024];
                         snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                                 connection->remote->comp_host,
-                                 connection->remote->comp_name,
+                                 connection->remote->comp_host.c_str(),
+                                 connection->remote->comp_name.c_str(),
                                  connection->remote->comp_id);
                         CL_LOG_STR(CL_LOG_ERROR, "select error:", tmp_string);
                         cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR, tmp_string);
@@ -2140,13 +2139,11 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                         CL_LOG_STR(CL_LOG_ERROR, "socket error: ", ocs_strerror(reported_error));
                         cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR,
                                                           ocs_strerror(reported_error));
-                        if (connection->remote != nullptr &&
-                            connection->remote->comp_host != nullptr &&
-                            connection->remote->comp_name != nullptr) {
+                        if (connection->remote != nullptr) {
                            char tmp_string[1024];
                            snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                                    connection->remote->comp_host,
-                                    connection->remote->comp_name,
+                                    connection->remote->comp_host.c_str(),
+                                    connection->remote->comp_name.c_str(),
                                     connection->remote->comp_id);
                            CL_LOG_STR(CL_LOG_ERROR, "poll() revents error:", tmp_string);
                            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR, tmp_string);

@@ -728,13 +728,7 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
 
    /* get rdata */
    if (rdata_begin > 0 && rdata_end >= rdata_begin) {
-      (*message)->rdata = (cl_com_endpoint_t *) sge_malloc(sizeof(cl_com_endpoint_t));
-      if ((*message)->rdata == nullptr) {
-         return CL_RETVAL_MALLOC;
-      }
-      (*message)->rdata->comp_host = nullptr;
-      (*message)->rdata->comp_name = nullptr;
-      (*message)->rdata->hash_id = nullptr;
+      (*message)->rdata = new cl_com_endpoint_t;
       i = rdata_begin;
 
       tag_begin = 0;
@@ -755,10 +749,7 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
          i++;
       }
       help_buf[help_buf_pointer] = '\0';
-      (*message)->rdata->comp_host = strdup(help_buf);
-      if ((*message)->rdata->comp_host == nullptr) {
-         return CL_RETVAL_MALLOC;
-      }
+      (*message)->rdata->comp_host = help_buf;
       tag_begin = 0;
       help_buf_pointer = 0;
       while (i <= rdata_end && help_buf_pointer < 254) {
@@ -778,10 +769,7 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
          i++;
       }
       help_buf[help_buf_pointer] = 0;
-      (*message)->rdata->comp_name = strdup(help_buf);
-      if ((*message)->rdata->comp_name == nullptr) {
-         return CL_RETVAL_MALLOC;
-      }
+      (*message)->rdata->comp_name = help_buf;
       tag_begin = 0;
       help_buf_pointer = 0;
       while (i <= rdata_end && help_buf_pointer < 254) {
@@ -802,18 +790,11 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
       }
       help_buf[help_buf_pointer] = 0;
       (*message)->rdata->comp_id = cl_util_get_ulong_value(help_buf);
-      (*message)->rdata->hash_id = nullptr;
    }
 
    /* get dst data */
    if (dst_begin > 0 && dst_end >= dst_begin) {
-      (*message)->dst = (cl_com_endpoint_t *) sge_malloc(sizeof(cl_com_endpoint_t));
-      if ((*message)->dst == nullptr) {
-         return CL_RETVAL_MALLOC;
-      }
-      (*message)->dst->comp_host = nullptr;
-      (*message)->dst->comp_name = nullptr;
-      (*message)->dst->hash_id = nullptr;
+      (*message)->dst = new cl_com_endpoint_t;
 
       i = dst_begin;
 
@@ -835,10 +816,7 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
          i++;
       }
       help_buf[help_buf_pointer] = '\0';
-      (*message)->dst->comp_host = strdup(help_buf);
-      if ((*message)->dst->comp_host == nullptr) {
-         return CL_RETVAL_MALLOC;
-      }
+      (*message)->dst->comp_host = help_buf;
       tag_begin = 0;
       help_buf_pointer = 0;
       while (i <= dst_end && help_buf_pointer < 254) {
@@ -858,10 +836,7 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
          i++;
       }
       help_buf[help_buf_pointer] = 0;
-      (*message)->dst->comp_name = strdup(help_buf);
-      if ((*message)->dst->comp_name == nullptr) {
-         return CL_RETVAL_MALLOC;
-      }
+      (*message)->dst->comp_name = help_buf;
       tag_begin = 0;
       help_buf_pointer = 0;
       while (i <= dst_end && help_buf_pointer < 254) {
@@ -882,35 +857,17 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
       }
       help_buf[help_buf_pointer] = 0;
       (*message)->dst->comp_id = cl_util_get_ulong_value(help_buf);
-      (*message)->dst->hash_id = nullptr;
    }
 
    /* check complete return structure of dst and rdata */
+   // the names of a parsed endpoint are always set, an absent one is the empty string
    if ((*message)->dst == nullptr) {
       CL_LOG(CL_LOG_ERROR, "dst information not set");
       return CL_RETVAL_UNKNOWN;
-   } else {
-      if ((*message)->dst->comp_host == nullptr) {
-         CL_LOG(CL_LOG_ERROR, "dst comp host information not set");
-         return CL_RETVAL_UNKNOWN;
-      }
-      if ((*message)->dst->comp_name == nullptr) {
-         CL_LOG(CL_LOG_ERROR, "dst comp name information not set");
-         return CL_RETVAL_UNKNOWN;
-      }
    }
    if ((*message)->rdata == nullptr) {
       CL_LOG(CL_LOG_ERROR, "rdata information not set");
       return CL_RETVAL_UNKNOWN;
-   } else {
-      if ((*message)->rdata->comp_host == nullptr) {
-         CL_LOG(CL_LOG_ERROR, "rdata comp host information not set");
-         return CL_RETVAL_UNKNOWN;
-      }
-      if ((*message)->rdata->comp_name == nullptr) {
-         CL_LOG(CL_LOG_ERROR, "rdata comp name information not set");
-         return CL_RETVAL_UNKNOWN;
-      }
    }
    return CL_RETVAL_OK;
 }
@@ -1061,11 +1018,7 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
 
    /* get rdata */
    if (rdata_begin > 0 && rdata_end >= rdata_begin) {
-      (*message)->rdata = (cl_com_endpoint_t *) sge_malloc(sizeof(cl_com_endpoint_t));
-      if ((*message)->rdata == nullptr) {
-         cl_com_free_crm_message(message);
-         return CL_RETVAL_MALLOC;
-      }
+      (*message)->rdata = new cl_com_endpoint_t;
       i = rdata_begin;
 
       tag_begin = 0;
@@ -1086,7 +1039,7 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
          i++;
       }
       help_buf[help_buf_pointer] = '\0';
-      (*message)->rdata->comp_host = strdup(help_buf);
+      (*message)->rdata->comp_host = help_buf;
 
       tag_begin = 0;
       help_buf_pointer = 0;
@@ -1107,7 +1060,7 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
          i++;
       }
       help_buf[help_buf_pointer] = '\0';
-      (*message)->rdata->comp_name = strdup(help_buf);
+      (*message)->rdata->comp_name = help_buf;
 
       tag_begin = 0;
       help_buf_pointer = 0;
@@ -1129,7 +1082,6 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
       }
       help_buf[help_buf_pointer] = '\0';
       (*message)->rdata->comp_id = cl_util_get_ulong_value(help_buf);
-      (*message)->rdata->hash_id = nullptr;
    }
 
    /* get env params */
@@ -1150,8 +1102,8 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
    CL_LOG_INT(CL_LOG_DEBUG,"cs_condition:", (int)(*message)->cs_condition);
    CL_LOG_STR(CL_LOG_DEBUG,"cs_text:     ", (*message)->cs_text);
    CL_LOG_STR(CL_LOG_DEBUG,"formats:     ", (*message)->formats);
-   CL_LOG_STR(CL_LOG_DEBUG,"rdata->host: ", (*message)->rdata->comp_host);
-   CL_LOG_STR(CL_LOG_DEBUG,"rdata->comp: ", (*message)->rdata->comp_name);
+   CL_LOG_STR(CL_LOG_DEBUG,"rdata->host: ", (*message)->rdata->comp_host.c_str());
+   CL_LOG_STR(CL_LOG_DEBUG,"rdata->comp: ", (*message)->rdata->comp_name.c_str());
    CL_LOG_INT(CL_LOG_DEBUG,"rdata->id:   ", (int)(*message)->rdata->comp_id);
    CL_LOG_STR(CL_LOG_DEBUG,"params:      ", (*message)->params);
 #endif
@@ -1894,45 +1846,28 @@ int cl_xml_parse_SIM(unsigned char *buffer, unsigned long buffer_length, cl_com_
 
 
 
-/* free cl_com_endpoint_t  structure 
-  
-   params: 
-   cl_com_endpoint_t** endpoint -> address of an pointer to cl_com_endpoint_t
-
-   return:
-      - *endpoint is set to nullptr
-      - int - CL_RETVAL_XXXX error number
-*/
 /** @brief Release an endpoint
- * @param endpoint the endpoint, set to nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param endpoint the endpoint, made with cl_com_create_endpoint(), cl_com_dup_endpoint() or `new`; set to nullptr
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if there is no endpoint
  */
 int cl_com_free_endpoint(cl_com_endpoint_t **endpoint) { /* CR check */
    if (endpoint == nullptr || *endpoint == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-   if ((*endpoint)->comp_host != nullptr) {
-      sge_free(&((*endpoint)->comp_host));
-   }
-   if ((*endpoint)->comp_name != nullptr) {
-      sge_free(&((*endpoint)->comp_name));
-   }
-   if ((*endpoint)->hash_id != nullptr) {
-      sge_free(&((*endpoint)->hash_id));
-   }
-   sge_free(endpoint);
+   delete *endpoint;
+   *endpoint = nullptr;
    return CL_RETVAL_OK;
 }
 
 /** @brief Copy an endpoint
  * @param endpoint the original
- * @return the copy, which the caller frees, or nullptr
+ * @return the copy, which the caller frees with cl_com_free_endpoint(), or nullptr if there is no original
  */
-cl_com_endpoint_t *cl_com_dup_endpoint(cl_com_endpoint_t *endpoint) {
-   if (endpoint == nullptr || endpoint->comp_host == nullptr || endpoint->comp_name == nullptr) {
+cl_com_endpoint_t *cl_com_dup_endpoint(const cl_com_endpoint_t *endpoint) {
+   if (endpoint == nullptr) {
       return nullptr;
    }
-   return cl_com_create_endpoint(endpoint->comp_host, endpoint->comp_name, endpoint->comp_id, &endpoint->addr);
+   return new cl_com_endpoint_t(*endpoint);
 }
 
 /** @brief The key of an endpoint, `addr:name:id`, written into a buffer
@@ -1955,59 +1890,41 @@ std::string_view ocs::comm::format_endpoint_key(EndpointKeyBuffer &buffer, const
 
 /** @brief Render an endpoint as `addr:name:id`, the key of the endpoint in the commlib endpoint indexes
  *
- * The parts are separated, so that different endpoints get different keys (CS-3347): the address and the id
- * are numbers without a `:`, so the first and the last `:` delimit the name, whatever it contains. Without a
- * separator "execd1" with id 2 and "execd" with id 12 on one host got the same key.
+ * See ocs::comm::format_endpoint_key() for the form.
  *
  * @param endpoint the endpoint
- * @return the text, which the caller frees, or nullptr
+ * @return the key
  */
-char *cl_create_endpoint_string(cl_com_endpoint_t *endpoint) {
-   char help[2048]; /* max length of endpoint name is 256 */
-   if (endpoint == nullptr) {
-      return nullptr;
-   }
-   snprintf(help, sizeof(help), "%lu:%s:%lu", (unsigned long) endpoint->addr.s_addr, endpoint->comp_name,
-            endpoint->comp_id);
-   return strdup(help);
+std::string cl_create_endpoint_string(const cl_com_endpoint_t &endpoint) {
+   ocs::comm::EndpointKeyBuffer buffer;
+   return std::string(ocs::comm::format_endpoint_key(buffer, endpoint.addr, endpoint.comp_name, endpoint.comp_id));
 }
 
 /** @brief Build an endpoint from its three parts
  * @param host host the component runs on
- * @param name component name
+ * @param name component name, at most ocs::comm::ENDPOINT_MAX_NAME_LENGTH characters
  * @param id component id
  * @param in_addr resolved address of the host, may be nullptr: the endpoint then has the address 0
- * @return the new endpoint, which the caller frees, or nullptr
+ * @return the new endpoint, which the caller frees with cl_com_free_endpoint(), or nullptr if a name is missing
+ *         or the component name is too long
  */
 cl_com_endpoint_t *cl_com_create_endpoint(const char *host, const char *name,
                                           unsigned long id, const struct in_addr *in_addr) {
-   cl_com_endpoint_t *endpoint = nullptr;
-
    if (host == nullptr || name == nullptr) {
       CL_LOG(CL_LOG_ERROR, "parameter errors");
       return nullptr;
    }
-   if (strlen(name) > 256) {
+   if (strlen(name) > ocs::comm::ENDPOINT_MAX_NAME_LENGTH) {
       CL_LOG(CL_LOG_ERROR, "max supported component name length is 256");
       return nullptr;
    }
 
-   endpoint = (cl_com_endpoint_t *) sge_malloc(sizeof(cl_com_endpoint_t));
-   if (endpoint == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "malloc error");
-      return nullptr;
-   }
-   endpoint->comp_host = strdup(host);
-   endpoint->comp_name = strdup(name);
+   auto *endpoint = new cl_com_endpoint_t;
+   endpoint->comp_host = host;
+   endpoint->comp_name = name;
    endpoint->comp_id = id;
    endpoint->addr.s_addr = in_addr != nullptr ? in_addr->s_addr : 0;
-   endpoint->hash_id = cl_create_endpoint_string(endpoint);
-
-   if (endpoint->comp_host == nullptr || endpoint->comp_name == nullptr || endpoint->hash_id == nullptr) {
-      cl_com_free_endpoint(&endpoint);
-      CL_LOG(CL_LOG_ERROR, "malloc error");
-      return nullptr;
-   }
+   endpoint->hash_id = cl_create_endpoint_string(*endpoint);
    return endpoint;
 }
 

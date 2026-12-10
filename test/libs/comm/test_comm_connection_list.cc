@@ -92,7 +92,7 @@ namespace {
        * @return nothing
        */
       void drop_key() {
-         sge_free(&connection_.remote->hash_id);
+         connection_.remote->hash_id.clear();
       }
 
       /**
@@ -102,8 +102,7 @@ namespace {
        */
       void set_id(const unsigned long id) {
          connection_.remote->comp_id = id;
-         sge_free(&connection_.remote->hash_id);
-         connection_.remote->hash_id = cl_create_endpoint_string(connection_.remote);
+         connection_.remote->hash_id = cl_create_endpoint_string(*connection_.remote);
       }
    };
 
@@ -160,7 +159,7 @@ test_basics() {
             list.find(lock, *connections[1]->get()->remote) == connections[1]->get());
 
       cl_com_endpoint_t *without_key = cl_com_dup_endpoint(connections[2]->get()->remote);
-      sge_free(&without_key->hash_id);
+      without_key->hash_id.clear();
       CHECK(4, "an endpoint without a key is found along the list",
             list.find(lock, *without_key) == connections[2]->get());
       cl_com_free_endpoint(&without_key);
@@ -231,10 +230,10 @@ test_index() {
          !list.index(lock, other.get()) && list.find(lock, *other.get()->remote) == accepted.get());
    CHECK(17, "indexing a connection that is not in the list fails", !list.index(lock, twin.get()));
 
-   // remove a connection whose endpoint key was freed meanwhile: the list keeps its own copy of the key
+   // remove a connection whose endpoint key was cleared meanwhile: the list keeps its own copy of the key
    accepted.drop_key();
    const bool removed = list.remove(lock, accepted.get());
-   CHECK(18, "a connection whose key was freed is removed with its index entry, the key is free again",
+   CHECK(18, "a connection whose key was cleared is removed with its index entry, the key is free again",
          removed && list.index(lock, other.get()) && list.find(lock, *other.get()->remote) == other.get());
    list.remove(lock, first.get());
    list.remove(lock, other.get());
@@ -463,7 +462,7 @@ test_threads() {
             }
          }
          const auto own = [](cl_com_connection_t *connection) noexcept {
-            return strcmp(connection->remote->comp_name, "swept") == 0;
+            return connection->remote->comp_name == "swept";
          };
          const std::vector<cl_com_connection_t *> taken = list.take_if(lock, own);
          if (taken.size() != swept.size()) {
@@ -566,7 +565,7 @@ int main(int argc, char *argv[]) {
        "order, lookups, sizes and the poll bookkeeping are as expected",
        {}, {1, 2, 3, 4, 5, 6, 7, 8, 9}, test_basics},
       {"CLIST-02", "endpoint index",
-       "one connection per endpoint key, late indexing of an accepted connection, a changed and a freed key",
+       "one connection per endpoint key, late indexing of an accepted connection, a changed and a cleared key",
        {"append two connections to one endpoint", "index an accepted connection once its endpoint is known",
         "change its key, then free it and remove the connection"},
        "duplicates are refused without a trace, the index follows the key and frees it on removal",

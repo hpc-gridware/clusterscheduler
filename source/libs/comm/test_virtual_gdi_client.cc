@@ -166,8 +166,8 @@ extern int main(int argc, char **argv) {
       }
 
 #if 0
-      printf("local hostname is \"%s\"\n", handle->local->comp_host);
-      printf("local component is \"%s\"\n", handle->local->comp_name);
+      printf("local hostname is \"%s\"\n", handle->local->comp_host.c_str());
+      printf("local component is \"%s\"\n", handle->local->comp_name.c_str());
       printf("local component id is \"%ld\"\n", handle->local->comp_id);
 #endif
 

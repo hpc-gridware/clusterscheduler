@@ -1360,7 +1360,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       const cl_com_endpoint_t *local_endpoint = handle->local;
 
       if (local_endpoint->comp_id == component_id) {
-         if (strcmp(local_endpoint->comp_name, component_name) == 0) {
+         if (local_endpoint->comp_name == component_name) {
             /* we have this handle already in list */
             CL_LOG(CL_LOG_ERROR, "component not unique");
             cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_ENDPOINT_NOT_UNIQUE, nullptr);
@@ -1775,7 +1775,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
 
          CL_LOG(CL_LOG_INFO, "starting handle service thread ...");
-         snprintf(help_buffer, 80, "%s_service", new_handle->local->comp_name);
+         snprintf(help_buffer, 80, "%s_service", new_handle->local->comp_name.c_str());
          {
             sigset_t old_sigmask;
             sge_thread_block_all_signals(&old_sigmask);
@@ -1795,7 +1795,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          }
 
          CL_LOG(CL_LOG_INFO, "starting handle read thread ...");
-         snprintf(help_buffer, 80, "%s_read", new_handle->local->comp_name);
+         snprintf(help_buffer, 80, "%s_read", new_handle->local->comp_name.c_str());
 
          {
             sigset_t old_sigmask;
@@ -1822,7 +1822,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          }
 
          CL_LOG(CL_LOG_INFO, "starting handle write thread ...");
-         snprintf(help_buffer, 80, "%s_write", new_handle->local->comp_name);
+         snprintf(help_buffer, 80, "%s_write", new_handle->local->comp_name.c_str());
 
          {
             sigset_t old_sigmask;
@@ -2031,10 +2031,10 @@ static void ocs_commlib_flush_send_queue(cl_com_handle_t *handle,
       const int ret_val =
          destination == nullptr
             ? CL_RETVAL_UNKNOWN_ENDPOINT
-            : cl_commlib_append_message_to_connection(handle, destination->comp_host, destination->comp_name,
-                                                      destination->comp_id, destination->addr, entry.ack_type,
-                                                      std::move(entry.payload), entry.response_mid, entry.tag,
-                                                      nullptr);
+            : cl_commlib_append_message_to_connection(handle, destination->comp_host.c_str(),
+                                                      destination->comp_name.c_str(), destination->comp_id,
+                                                      destination->addr, entry.ack_type, std::move(entry.payload),
+                                                      entry.response_mid, entry.tag, nullptr);
       if (ret_val != CL_RETVAL_OK) {
          // a payload that was not taken goes with the entry
          CL_LOG_STR(CL_LOG_ERROR, "can't send message:", cl_get_error_text(ret_val));
@@ -2157,7 +2157,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
                         cl_com_free_message(&message);
                      }
                      if (sender != nullptr) {
-                        CL_LOG_STR(CL_LOG_WARNING, "deleted message from:", sender->comp_host);
+                        CL_LOG_STR(CL_LOG_WARNING, "deleted message from:", sender->comp_host.c_str());
                         cl_com_free_endpoint(&sender);
                      }
                   }
@@ -2191,7 +2191,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
                         cl_com_free_message(&message);
                      }
                      if (sender != nullptr) {
-                        CL_LOG_STR(CL_LOG_WARNING, "deleted message from:", sender->comp_host);
+                        CL_LOG_STR(CL_LOG_WARNING, "deleted message from:", sender->comp_host.c_str());
                         cl_com_free_endpoint(&sender);
                      }
                   }
@@ -2527,7 +2527,7 @@ cl_com_handle_t *cl_com_get_handle(const char *component_name, unsigned long com
    for (cl_com_handle_t *handle : cl_com_handle_list->handles(handle_list_lock)) {
       /* if component id is zero, we just search for the name */
       if (handle->local->comp_id == component_id || component_id == 0) {
-         if (strcmp(handle->local->comp_name, component_name) == 0) {
+         if (handle->local->comp_name == component_name) {
             if (ret_handle != nullptr) {
                CL_LOG(CL_LOG_ERROR, "cl_com_get_handle() - found more than one handle");
             } else {
@@ -2734,7 +2734,7 @@ int cl_com_remove_host_alias(char *alias_name) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int
-cl_com_append_known_endpoint_from_name(char *unresolved_comp_host,
+cl_com_append_known_endpoint_from_name(const char *unresolved_comp_host,
                                        const char *comp_name,
                                        unsigned long comp_id,
                                        int comp_port,
@@ -3111,7 +3111,7 @@ int cl_com_get_connect_port(cl_com_handle_t *handle, int *port) {
  * @param hostname the host to allow
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_add_allowed_host(cl_com_handle_t *handle, char *hostname) {
+int cl_com_add_allowed_host(cl_com_handle_t *handle, const char *hostname) {
    int retval = CL_RETVAL_OK;
    char *resolved_name = nullptr;
 
@@ -3435,8 +3435,8 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
                   CL_LOG_STR(CL_LOG_ERROR, "read from connection: setting close flag! Reason:",
                              cl_get_error_text(return_value));
                   snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                           connection->remote->comp_host,
-                           connection->remote->comp_name,
+                           connection->remote->comp_host.c_str(),
+                           connection->remote->comp_name.c_str(),
                            connection->remote->comp_id);
                   cl_commlib_push_application_error(CL_LOG_ERROR, return_value, tmp_string);
                }
@@ -3454,8 +3454,8 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
                 connection->data_read_flag == CL_COM_DATA_READY) {
                CL_LOG_STR_STR_INT(CL_LOG_INFO,
                                   "connection_sub_state is CL_COM_DONE - will not read from:",
-                                  connection->remote->comp_host,
-                                  connection->remote->comp_name,
+                                  connection->remote->comp_host.c_str(),
+                                  connection->remote->comp_name.c_str(),
                                   (int) connection->remote->comp_id);
             }
          }
@@ -3477,8 +3477,8 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
                   CL_LOG_STR(CL_LOG_ERROR, "write to connection: setting close flag! Reason:",
                              cl_get_error_text(return_value));
                   snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                           connection->remote->comp_host,
-                           connection->remote->comp_name,
+                           connection->remote->comp_host.c_str(),
+                           connection->remote->comp_name.c_str(),
                            connection->remote->comp_id);
                   cl_commlib_push_application_error(CL_LOG_ERROR, return_value, tmp_string);
                }
@@ -3489,8 +3489,8 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
                if (now.tv_sec >= connection->write_buffer_timeout_time) {
                   CL_LOG(CL_LOG_ERROR, "write timeout for connected endpoint");
                   snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                           connection->remote->comp_host,
-                           connection->remote->comp_name,
+                           connection->remote->comp_host.c_str(),
+                           connection->remote->comp_name.c_str(),
                            connection->remote->comp_id);
                   cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SEND_TIMEOUT, tmp_string);
                   connection->connection_state = CL_CLOSING;
@@ -3571,12 +3571,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
    if (connection->data_flow_type == CL_CM_CT_STREAM) {
       bool is_debug_client = false;
 
-      if (connection->remote != nullptr) {
-         if (connection->remote->comp_name != nullptr) {
-            if (strcmp(connection->remote->comp_name, CL_COM_DEBUG_CLIENT_NAME) == 0) {
-               is_debug_client = true;
-            }
-         }
+      if (connection->remote != nullptr && connection->remote->comp_name == CL_COM_DEBUG_CLIENT_NAME) {
+         is_debug_client = true;
       }
 
       if (is_debug_client) {
@@ -3699,7 +3695,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
             return return_value;
          }
 
-         CL_LOG_STR(CL_LOG_INFO, "received stream message from:", connection->remote->comp_host);
+         CL_LOG_STR(CL_LOG_INFO, "received stream message from:", connection->remote->comp_host.c_str());
          message->message_state = CL_MS_READY;         /* set message state */
          message->message_mat = CL_MIH_MAT_NAK;      /* no acknoledge for stream messages */
          message->message_length = size;                    /* set message size */
@@ -3936,8 +3932,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
             }
          }
 
-         CL_LOG_STR_STR_INT(CL_LOG_INFO, "received message from:", connection->remote->comp_host,
-                            connection->remote->comp_name,
+         CL_LOG_STR_STR_INT(CL_LOG_INFO, "received message from:", connection->remote->comp_host.c_str(),
+                            connection->remote->comp_name.c_str(),
                             (int) connection->remote->comp_id);
 
          gettimeofday(&message->message_receive_time, nullptr);
@@ -4032,8 +4028,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                   const char *application_info = "not available";
 
                   /* we force a statistic update for qping client */
-                  if (connection->remote != nullptr && connection->remote->comp_name != nullptr) {
-                     if (strcmp(connection->remote->comp_name, "qping") == 0) {
+                  if (connection->remote != nullptr) {
+                     if (connection->remote->comp_name == "qping") {
                         cl_commlib_calculate_statistic(handle, true, &connection_list_lock);
                         if (handle->statistic->application_info != nullptr) {
                            application_info = handle->statistic->application_info;
@@ -4299,8 +4295,8 @@ static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connec
             cl_commlib_send_sim_message(connection, &(connection->check_endpoint_mid));
             CL_LOG_STR_STR_INT(CL_LOG_WARNING,
                                "check connection availability by sending sim to connection:",
-                               connection->remote->comp_host,
-                               connection->remote->comp_name,
+                               connection->remote->comp_host.c_str(),
+                               connection->remote->comp_name.c_str(),
                                (int) connection->remote->comp_id);
          }
       }
@@ -4442,8 +4438,8 @@ static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
                cl_commlib_send_ccm_message(oldest_connection);
                oldest_connection->connection_sub_state = CL_COM_SENDING_CCM;
                handle->max_connection_count_found_connection_to_close = true;
-               CL_LOG_STR(CL_LOG_WARNING, "closing connection to host:", oldest_connection->remote->comp_host);
-               CL_LOG_STR(CL_LOG_WARNING, "component name:            ", oldest_connection->remote->comp_name);
+               CL_LOG_STR(CL_LOG_WARNING, "closing connection to host:", oldest_connection->remote->comp_host.c_str());
+               CL_LOG_STR(CL_LOG_WARNING, "component name:            ", oldest_connection->remote->comp_name.c_str());
                CL_LOG_INT(CL_LOG_WARNING, "component id:              ", (int) oldest_connection->remote->comp_id);
             } else {
                CL_LOG(CL_LOG_WARNING, "can't close any connection");
@@ -4459,8 +4455,8 @@ static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
                    connection->connection_state == CL_CONNECTED &&
                    connection->connection_sub_state != CL_COM_WORK) {
                   CL_LOG_STR(CL_LOG_WARNING, "processing close of connection to host:",
-                             connection->remote->comp_host);
-                  CL_LOG_STR(CL_LOG_WARNING, "component name:            ", connection->remote->comp_name);
+                             connection->remote->comp_host.c_str());
+                  CL_LOG_STR(CL_LOG_WARNING, "component name:            ", connection->remote->comp_name.c_str());
                   CL_LOG_INT(CL_LOG_WARNING, "component id:              ", (int) connection->remote->comp_id);
                   is_still_in_list = 1;
                   break;
@@ -4525,13 +4521,13 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle) {
       for (const std::string &line : batch) {
          for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
             if (connection->data_flow_type == CL_CM_CT_STREAM && connection->connection_state == CL_CONNECTED) {
-               if (strcmp(connection->remote->comp_name, CL_COM_DEBUG_CLIENT_NAME) == 0) {
+               if (connection->remote->comp_name == CL_COM_DEBUG_CLIENT_NAME) {
                   cl_com_message_t *message = nullptr;
 
                   /* flush debug client */
                   CL_LOG_STR_STR_INT(CL_LOG_INFO, "flushing debug client:",
-                                     connection->remote->comp_host,
-                                     connection->remote->comp_name,
+                                     connection->remote->comp_host.c_str(),
+                                     connection->remote->comp_name.c_str(),
                                      (int) connection->remote->comp_id);
 
                   if (cl_com_setup_message(&message, connection,
@@ -5050,8 +5046,8 @@ static int cl_commlib_finish_request_completeness(cl_com_connection_t *connectio
       int connect_port = 0;
       if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
          if (connect_port > 0) {
-            CL_LOG_STR(CL_LOG_INFO, "comp_host :", connection->remote->comp_host);
-            CL_LOG_STR(CL_LOG_INFO, "comp_name :", connection->remote->comp_name);
+            CL_LOG_STR(CL_LOG_INFO, "comp_host :", connection->remote->comp_host.c_str());
+            CL_LOG_STR(CL_LOG_INFO, "comp_name :", connection->remote->comp_name.c_str());
             CL_LOG_INT(CL_LOG_INFO, "comp_id   :", (int) connection->remote->comp_id);
             CL_LOG_INT(CL_LOG_INFO, "new connected client can be reached at port", (int) connect_port);
             if (connection->auto_close_type == CL_CM_AC_ENABLED) {
@@ -5319,8 +5315,8 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
          switch (message->message_df) {
             case CL_MIH_DF_CCM:
                CL_LOG_STR_STR_INT(CL_LOG_INFO, "sent connection close message (CCM) to:",
-                                  connection->remote->comp_host,
-                                  connection->remote->comp_name,
+                                  connection->remote->comp_host.c_str(),
+                                  connection->remote->comp_name.c_str(),
                                   (int) connection->remote->comp_id);
                if (connection->connection_state == CL_CONNECTED) {
                   if (connection->connection_sub_state == CL_COM_SENDING_CCM) {
@@ -5341,8 +5337,8 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
 
             case CL_MIH_DF_CCRM:
                CL_LOG_STR_STR_INT(CL_LOG_INFO, "sent connection close response message (CCRM) to:",
-                                  connection->remote->comp_host,
-                                  connection->remote->comp_name,
+                                  connection->remote->comp_host.c_str(),
+                                  connection->remote->comp_name.c_str(),
                                   (int) connection->remote->comp_id);
                if (connection->connection_sub_state == CL_COM_SENDING_CCRM) {
                   connection->connection_sub_state = CL_COM_DONE;   /* CLOSE message */
@@ -5363,39 +5359,39 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
 
             case CL_MIH_DF_BIN:
                CL_LOG_STR_STR_INT(CL_LOG_INFO, "sent binary message to:",
-                                  connection->remote->comp_host,
-                                  connection->remote->comp_name,
+                                  connection->remote->comp_host.c_str(),
+                                  connection->remote->comp_name.c_str(),
                                   (int) connection->remote->comp_id);
                break;
             case CL_MIH_DF_XML:
                CL_LOG_STR_STR_INT(CL_LOG_INFO, "sent XML message to:",
-                                  connection->remote->comp_host,
-                                  connection->remote->comp_name,
+                                  connection->remote->comp_host.c_str(),
+                                  connection->remote->comp_name.c_str(),
                                   (int) connection->remote->comp_id);
                break;
             case CL_MIH_DF_AM:
                CL_LOG_STR_STR_INT(CL_LOG_INFO, "sent acknowledge message (AM) to:",
-                                  connection->remote->comp_host,
-                                  connection->remote->comp_name,
+                                  connection->remote->comp_host.c_str(),
+                                  connection->remote->comp_name.c_str(),
                                   (int) connection->remote->comp_id);
                break;
             case CL_MIH_DF_SIM:
                CL_LOG_STR_STR_INT(CL_LOG_INFO, "sent status information message (SIM) to:",
-                                  connection->remote->comp_host,
-                                  connection->remote->comp_name,
+                                  connection->remote->comp_host.c_str(),
+                                  connection->remote->comp_name.c_str(),
                                   (int) connection->remote->comp_id);
                break;
             case CL_MIH_DF_SIRM:
                CL_LOG_STR_STR_INT(CL_LOG_INFO, "sent status information response message (SIRM) to:",
-                                  connection->remote->comp_host,
-                                  connection->remote->comp_name,
+                                  connection->remote->comp_host.c_str(),
+                                  connection->remote->comp_name.c_str(),
                                   (int) connection->remote->comp_id);
                break;
 
             default:
                CL_LOG_STR_STR_INT(CL_LOG_ERROR, "unexpected data format sent to:",
-                                  connection->remote->comp_host,
-                                  connection->remote->comp_name,
+                                  connection->remote->comp_host.c_str(),
+                                  connection->remote->comp_name.c_str(),
                                   (int) connection->remote->comp_id);
          }
          connection->write_buffer_timeout_time = 0;
@@ -5807,7 +5803,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_commlib_search_endpoint(cl_com_handle_t *handle,
-                               char *un_resolved_hostname, char *component_name, unsigned long component_id,
+                               const char *un_resolved_hostname, const char *component_name, unsigned long component_id,
                                bool only_connected,
                                std::vector<ocs::comm::EndpointEntry> &matches) {
    char *resolved_hostname = nullptr;
@@ -5835,10 +5831,10 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
       const cl_com_endpoint_t *remote = connection->remote;
       if (remote != nullptr) {
          const bool matching = (component_id > 0 && remote->comp_id == component_id) ||
-                               (component_name != nullptr && remote->comp_name != nullptr &&
-                                strcasecmp(remote->comp_name, component_name) == 0) ||
+                               (component_name != nullptr &&
+                                strcasecmp(remote->comp_name.c_str(), component_name) == 0) ||
                                (resolved_hostname != nullptr &&
-                                cl_com_compare_hosts(resolved_hostname, remote->comp_host) == CL_RETVAL_OK);
+                                cl_com_compare_hosts(resolved_hostname, remote->comp_host.c_str()) == CL_RETVAL_OK);
          if (matching) {
             found.define(*remote, 0, connection->auto_close_type, false, now.tv_sec);
          }
@@ -6088,7 +6084,7 @@ static ocs::comm::EndpointKey ocs_commlib_endpoint_key(ocs::comm::EndpointKeyBuf
  * @param do_block wait for the acknowledgement rather than reporting now
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname, const char *component_name,
+int cl_commlib_check_for_ack(cl_com_handle_t *handle, const char *un_resolved_hostname, const char *component_name,
                              unsigned long component_id, unsigned long mid, bool do_block) {
    int found_message = 0;
    int message_added = 0;
@@ -6485,7 +6481,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
  * @param return_for_messages refuse to close while messages are unread
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostname, const char *component_name,
+int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved_hostname, const char *component_name,
                                 unsigned long component_id, bool return_for_messages) {
    int closed = 0;
    int return_value = CL_RETVAL_OK;
@@ -6536,15 +6532,15 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
             cl_commlib_send_ccm_message(connection);
             trigger_write = true;
             connection->connection_sub_state = CL_COM_SENDING_CCM;
-            CL_LOG_STR(CL_LOG_WARNING, "closing connection to host:", connection->remote->comp_host);
-            CL_LOG_STR(CL_LOG_WARNING, "component name:            ", connection->remote->comp_name);
+            CL_LOG_STR(CL_LOG_WARNING, "closing connection to host:", connection->remote->comp_host.c_str());
+            CL_LOG_STR(CL_LOG_WARNING, "component name:            ", connection->remote->comp_name.c_str());
             CL_LOG_INT(CL_LOG_WARNING, "component id:              ", (int) connection->remote->comp_id);
             closed = 1;
          }
       } else if (connection->data_flow_type == CL_CM_CT_STREAM) {
          CL_LOG(CL_LOG_WARNING, "closing stream connection");
-         CL_LOG_STR(CL_LOG_WARNING, "closing connection to host:", connection->remote->comp_host);
-         CL_LOG_STR(CL_LOG_WARNING, "component name:            ", connection->remote->comp_name);
+         CL_LOG_STR(CL_LOG_WARNING, "closing connection to host:", connection->remote->comp_host.c_str());
+         CL_LOG_STR(CL_LOG_WARNING, "component name:            ", connection->remote->comp_name.c_str());
          CL_LOG_INT(CL_LOG_WARNING, "component id:              ", (int) connection->remote->comp_id);
          connection->connection_state = CL_CLOSING;
          connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
@@ -6701,7 +6697,8 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
    const ocs::comm::EndpointKey receiver =
       ocs_commlib_endpoint_key(key_buffer, unique_hostname, component_name, component_id, in_addr);
 
-   return_value = cl_commlib_append_message_to_connection(handle, unique_hostname, component_name, component_id, in_addr,
+   return_value = cl_commlib_append_message_to_connection(handle, unique_hostname, component_name, component_id,
+                                                          in_addr,
                                                           CL_MIH_MAT_UNDEFINED, ocs::ByteBuffer{},
                                                           0, 0, &my_mid);
    /* we return as fast as possible with error */
@@ -6938,8 +6935,8 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
        connection->crm_state != CL_CRM_CS_UNDEFINED &&
        connection->crm_state != CL_CRM_CS_CONNECTED) {
       CL_LOG_STR_STR_INT(CL_LOG_ERROR, "ignore connection in unexpected connection state:",
-                         connection->remote->comp_host,
-                         connection->remote->comp_name,
+                         connection->remote->comp_host.c_str(),
+                         connection->remote->comp_name.c_str(),
                          (int) connection->remote->comp_id);
       return CL_RETVAL_SEND_ERROR;
    }
@@ -6951,8 +6948,8 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
         */
       CL_LOG_STR_STR_INT(CL_LOG_ERROR,
                          "connection is closing - will not send new messages to:",
-                         connection->remote->comp_host,
-                         connection->remote->comp_name,
+                         connection->remote->comp_host.c_str(),
+                         connection->remote->comp_name.c_str(),
                          (int) connection->remote->comp_id);
       return CL_RETVAL_SEND_ERROR;
    }
@@ -6979,8 +6976,8 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
               */
             CL_LOG_STR_STR_INT(CL_LOG_ERROR,
                                "wait for CCRM - will not send new messages to:",
-                               connection->remote->comp_host,
-                               connection->remote->comp_name,
+                               connection->remote->comp_host.c_str(),
+                               connection->remote->comp_name.c_str(),
                                (int) connection->remote->comp_id);
             return CL_RETVAL_SEND_ERROR;
          }
@@ -6991,8 +6988,8 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
               */
             CL_LOG_STR_STR_INT(CL_LOG_ERROR,
                                "sending CCRM - will not send new messages to:",
-                               connection->remote->comp_host,
-                               connection->remote->comp_name,
+                               connection->remote->comp_host.c_str(),
+                               connection->remote->comp_name.c_str(),
                                (int) connection->remote->comp_id);
             return CL_RETVAL_SEND_ERROR;
          }
@@ -7003,8 +7000,8 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
               */
             CL_LOG_STR_STR_INT(CL_LOG_ERROR,
                                "connection is removed - will not send new messages to:",
-                               connection->remote->comp_host,
-                               connection->remote->comp_name,
+                               connection->remote->comp_host.c_str(),
+                               connection->remote->comp_name.c_str(),
                                (int) connection->remote->comp_id);
             return CL_RETVAL_SEND_ERROR;
          }
@@ -7015,16 +7012,16 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
               */
             CL_LOG_STR_STR_INT(CL_LOG_ERROR,
                                "sending a CCM - will not send new messages to:",
-                               connection->remote->comp_host,
-                               connection->remote->comp_name,
+                               connection->remote->comp_host.c_str(),
+                               connection->remote->comp_name.c_str(),
                                (int) connection->remote->comp_id);
             return CL_RETVAL_SEND_ERROR;
          }
          default: {
             CL_LOG_STR_STR_INT(CL_LOG_ERROR,
                                "unexpected CL_CONNECTED sub state for client:",
-                               connection->remote->comp_host,
-                               connection->remote->comp_name,
+                               connection->remote->comp_host.c_str(),
+                               connection->remote->comp_name.c_str(),
                                (int) connection->remote->comp_id);
             return CL_RETVAL_UNKNOWN;
          }
@@ -7050,8 +7047,8 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
       /*
        * Adding standard message to connection
        */
-      CL_LOG_STR_STR_INT(CL_LOG_INFO, "sending application message to:", connection->remote->comp_host,
-                         connection->remote->comp_name, (int) connection->remote->comp_id);
+      CL_LOG_STR_STR_INT(CL_LOG_INFO, "sending application message to:", connection->remote->comp_host.c_str(),
+                         connection->remote->comp_name.c_str(), (int) connection->remote->comp_id);
 
       /* Setup message object */
       return_value = cl_com_setup_message(&message, connection, std::move(payload), ack_type, response_mid, tag);
@@ -7070,8 +7067,8 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
       /*
         * Adding SIM message
         */
-      CL_LOG_STR_STR_INT(CL_LOG_INFO, "sending SIM to:", connection->remote->comp_host,
-                         connection->remote->comp_name, (int) connection->remote->comp_id);
+      CL_LOG_STR_STR_INT(CL_LOG_INFO, "sending SIM to:", connection->remote->comp_host.c_str(),
+                         connection->remote->comp_name.c_str(), (int) connection->remote->comp_id);
 
       /* create sim message, add it to send message list, set mid */
       return_value = cl_commlib_send_sim_message(connection, mid);
@@ -7759,8 +7756,8 @@ static void *cl_com_handle_read_thread(void *t_conf) {
                         CL_LOG_STR(CL_LOG_ERROR, "read from connection: setting close flag! Reason:",
                                    cl_get_error_text(return_value));
                         snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                                 connection->remote->comp_host,
-                                 connection->remote->comp_name,
+                                 connection->remote->comp_host.c_str(),
+                                 connection->remote->comp_name.c_str(),
                                  connection->remote->comp_id);
                         cl_commlib_push_application_error(CL_LOG_ERROR, return_value, tmp_string);
                      } else if (cl_com_get_ignore_timeouts_flag()) {
@@ -7782,8 +7779,8 @@ static void *cl_com_handle_read_thread(void *t_conf) {
                       connection->data_read_flag == CL_COM_DATA_READY) {
                      CL_LOG_STR_STR_INT(CL_LOG_INFO,
                                         "connection_sub_state is CL_COM_DONE - will not read from:",
-                                        connection->remote->comp_host,
-                                        connection->remote->comp_name,
+                                        connection->remote->comp_host.c_str(),
+                                        connection->remote->comp_name.c_str(),
                                         (int) connection->remote->comp_id);
                   }
                }
@@ -8122,8 +8119,8 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                               CL_LOG_STR(CL_LOG_ERROR, "write to connection: setting close flag! Reason:",
                                          cl_get_error_text(return_value));
                               snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                                       connection->remote->comp_host,
-                                       connection->remote->comp_name,
+                                       connection->remote->comp_host.c_str(),
+                                       connection->remote->comp_name.c_str(),
                                        connection->remote->comp_id);
                               cl_commlib_push_application_error(CL_LOG_ERROR, return_value, tmp_string);
                            } else if (cl_com_get_ignore_timeouts_flag()) {
@@ -8137,8 +8134,8 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                            if (now.tv_sec >= connection->write_buffer_timeout_time) {
                               CL_LOG(CL_LOG_ERROR, "write timeout for connected endpoint");
                               snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                                       connection->remote->comp_host,
-                                       connection->remote->comp_name,
+                                       connection->remote->comp_host.c_str(),
+                                       connection->remote->comp_name.c_str(),
                                        connection->remote->comp_id);
                               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SEND_TIMEOUT, tmp_string);
                               connection->connection_state = CL_CLOSING;

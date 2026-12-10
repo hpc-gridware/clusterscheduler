@@ -150,9 +150,9 @@ extern int main(int argc, char **argv) {
 
    cl_com_get_service_port(handle, &i),
            printf("server running on host \"%s\", port %d, component name is \"%s\", id is %ld\n",
-                  handle->local->comp_host,
+                  handle->local->comp_host.c_str(),
                   i,
-                  handle->local->comp_name,
+                  handle->local->comp_name.c_str(),
                   handle->local->comp_id);
 
    {
@@ -184,7 +184,8 @@ extern int main(int argc, char **argv) {
    /* we receive first syncron message response from server */
    ret_val = cl_commlib_receive_message(handle, nullptr, nullptr, 0, true, 1, &message, &sender);
    if (message != nullptr) {
-      printf("received message from \"%s/%s/%ld\" (%s)\n", sender->comp_host, sender->comp_name, sender->comp_id,
+      printf("received message from \"%s/%s/%ld\" (%s)\n", sender->comp_host.c_str(), sender->comp_name.c_str(),
+             sender->comp_id,
              cl_get_error_text(ret_val));
       cl_com_free_message(&message);
       cl_com_free_endpoint(&sender);

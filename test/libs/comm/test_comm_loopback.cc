@@ -211,7 +211,7 @@ namespace {
     */
    int
    ocs_test_send_from(cl_com_handle_t *from, ocs::ByteBuffer &&payload) {
-      return cl_commlib_send_message(from, server->local->comp_host, "server", SERVER_ID, CL_MIH_MAT_NAK,
+      return cl_commlib_send_message(from, server->local->comp_host.c_str(), "server", SERVER_ID, CL_MIH_MAT_NAK,
                                      std::move(payload), nullptr, 0, TEST_TAG, false);
    }
 
@@ -369,11 +369,11 @@ test_ownership() {
    }
 
    // refusals before the payload is taken over: the caller's buffer is not moved from
-   const int no_handle = cl_commlib_send_message(nullptr, server->local->comp_host, "server", SERVER_ID,
+   const int no_handle = cl_commlib_send_message(nullptr, server->local->comp_host.c_str(), "server", SERVER_ID,
                                                  CL_MIH_MAT_NAK, std::move(data), nullptr, 0, TEST_TAG, false);
    // NOLINTNEXTLINE(bugprone-use-after-move)
    const bool kept_no_handle = data.data() == original && data.size() == 64 && ocs_test_bytes_are(data.data(), 64, 7);
-   const int no_id = cl_commlib_send_message(client, server->local->comp_host, "server", 0, CL_MIH_MAT_NAK,
+   const int no_id = cl_commlib_send_message(client, server->local->comp_host.c_str(), "server", 0, CL_MIH_MAT_NAK,
                                              std::move(data), nullptr, 0, TEST_TAG, false);
    // NOLINTNEXTLINE(bugprone-use-after-move)
    const bool kept_no_id = data.data() == original && data.size() == 64 && ocs_test_bytes_are(data.data(), 64, 7);
@@ -517,7 +517,7 @@ test_peer_sized_connect() {
  */
 static int
 ocs_test_send_acknowledged(const unsigned seed, unsigned long &mid) {
-   return cl_commlib_send_message(client, server->local->comp_host, "server", SERVER_ID, CL_MIH_MAT_ACK,
+   return cl_commlib_send_message(client, server->local->comp_host.c_str(), "server", SERVER_ID, CL_MIH_MAT_ACK,
                                   ocs_test_payload(32, seed), &mid, 0, TEST_TAG, false);
 }
 
@@ -535,7 +535,8 @@ ocs_test_send_acknowledged(const unsigned seed, unsigned long &mid) {
 static bool
 ocs_test_wait_for_ack(const unsigned long mid) {
    if (ocs_test_threaded()) {
-      const int ret = cl_commlib_check_for_ack(client, server->local->comp_host, "server", SERVER_ID, mid, true);
+      const int ret = cl_commlib_check_for_ack(client, server->local->comp_host.c_str(), "server", SERVER_ID, mid,
+                                               true);
       cl_log_list_flush();
       if (ret != CL_RETVAL_OK) {
          printf("   acknowledgement of message %lu: %s\n", mid, cl_get_error_text(ret));
@@ -553,7 +554,8 @@ ocs_test_wait_for_ack(const unsigned long mid) {
       if (message != nullptr) {
          cl_com_free_message(&message);
       }
-      const int ret = cl_commlib_check_for_ack(client, server->local->comp_host, "server", SERVER_ID, mid, false);
+      const int ret = cl_commlib_check_for_ack(client, server->local->comp_host.c_str(), "server", SERVER_ID, mid,
+                                               false);
       if (ret == CL_RETVAL_OK) {
          return true;
       }

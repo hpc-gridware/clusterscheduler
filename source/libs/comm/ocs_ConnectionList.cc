@@ -50,7 +50,7 @@ namespace ocs::comm {
 
    std::string_view
    ConnectionList::endpoint_key(const cl_com_connection_t *connection) {
-      if (connection->remote == nullptr || connection->remote->hash_id == nullptr) {
+      if (connection->remote == nullptr) {
          return {};
       }
       return connection->remote->hash_id;
@@ -94,7 +94,7 @@ namespace ocs::comm {
       const std::string_view key = endpoint_key(connection);
       if (!key.empty() && index_.contains(LookupKey(key))) {
          CL_LOG_STR(CL_LOG_ERROR, "connection list index holds the endpoint for another connection:",
-                    connection->remote->hash_id);
+                    connection->remote->hash_id.c_str());
          return CL_RETVAL_ENDPOINT_NOT_UNIQUE;
       }
 
@@ -169,7 +169,7 @@ namespace ocs::comm {
       }
       if (index_.contains(LookupKey(key))) {
          CL_LOG_STR(CL_LOG_ERROR, "connection list index holds the endpoint for another connection:",
-                    connection->remote->hash_id);
+                    connection->remote->hash_id.c_str());
          return false;
       }
       try {
