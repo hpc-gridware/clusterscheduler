@@ -1,5 +1,122 @@
 # Full List of Fixes
 
+## v9.0.14
+
+### [CS-1129](https://hpc-gridware.atlassian.net/browse/CS-1129) Provide a UI for a modern qmon replacement for cluster configuration
+
+- [CS-2214](https://hpc-gridware.atlassian.net/browse/CS-2214) Add "Configuration Files" section in Qontrol to manage GCS configuration files (prolog,epilog,bootstrap etc.)
+- [CS-2296](https://hpc-gridware.atlassian.net/browse/CS-2296) Associating a PE with a queue fails due to a missing if/match header
+- [CS-2328](https://hpc-gridware.atlassian.net/browse/CS-2328) Qontrol: Assigning a Calendar to a queue fails with if/match tag
+- [CS-2332](https://hpc-gridware.atlassian.net/browse/CS-2332) Qontrol: API Keys should be dynamically loaded when new keys are added
+- [CS-2377](https://hpc-gridware.atlassian.net/browse/CS-2377) Qontrol: Add log file tracing support
+- [CS-2407](https://hpc-gridware.atlassian.net/browse/CS-2407) Qontrol: Add --config-dir: dedicated writable config directory for admin-managed files (scripts, loadsensors, license-manager)
+- [CS-2409](https://hpc-gridware.atlassian.net/browse/CS-2409) Provide a quick-start guide for Qontrol
+- [CS-2413](https://hpc-gridware.atlassian.net/browse/CS-2413) Qontrol should not load artifacts (icons etc.) from external sources
+- [CS-2423](https://hpc-gridware.atlassian.net/browse/CS-2423) Qontrol: Load sensors should be configurable from templates
+- [CS-2428](https://hpc-gridware.atlassian.net/browse/CS-2428) Qontrol: Some env variables used as argument replacements are not active
+- [CS-2433](https://hpc-gridware.atlassian.net/browse/CS-2433) Qontrol: DBWriter log file viewer displays unknown log levels
+- [CS-2439](https://hpc-gridware.atlassian.net/browse/CS-2439) Qontrol needs a dark mode
+- [CS-2511](https://hpc-gridware.atlassian.net/browse/CS-2511) Qontrol: update internal API, adapt to serialized extra_fields and ErrNoModification
+
+### [CS-1626](https://hpc-gridware.atlassian.net/browse/CS-1626) CRA Part1: Compliance Foundation
+
+- [CS-1642](https://hpc-gridware.atlassian.net/browse/CS-1642) Generate SBOM using Syft or Trivy.
+
+### [CS-2441](https://hpc-gridware.atlassian.net/browse/CS-2441) event master / client cleanup, improvements and issues
+
+- [CS-2937](https://hpc-gridware.atlassian.net/browse/CS-2937) DRMAA exit takes too long for non-manager users
+
+### [CS-2703](https://hpc-gridware.atlassian.net/browse/CS-2703) RSMAP improvements and fixes
+
+- [CS-2669](https://hpc-gridware.atlassian.net/browse/CS-2669) Initializing a RSMAP value with bare number should add IDs automatically
+- [CS-2672](https://hpc-gridware.atlassian.net/browse/CS-2672) A consumable that cannot be booked discards the whole granted resource list of the task
+- [CS-2673](https://hpc-gridware.atlassian.net/browse/CS-2673) Granted resources can be discarded silently - no message when add_granted_resource_list() fails
+
+### [CS-640](https://hpc-gridware.atlassian.net/browse/CS-640) RQS verifications, fixes and improvements
+
+- [CS-3289](https://hpc-gridware.atlassian.net/browse/CS-3289) A change of a resource quota set books the jobs running in an advance reservation, the usage stays after they end
+
+### [CS-822](https://hpc-gridware.atlassian.net/browse/CS-822) Provide Support for AI Workloads
+
+- [CS-2335](https://hpc-gridware.atlassian.net/browse/CS-2335) Qontrol: MCP get_job_history hangs on large accounting logs
+- [CS-2337](https://hpc-gridware.atlassian.net/browse/CS-2337) Add structured logging facility to MCP server
+- [CS-2415](https://hpc-gridware.atlassian.net/browse/CS-2415) Qontrol: Add MCP server tool for log file search
+- [CS-2435](https://hpc-gridware.atlassian.net/browse/CS-2435) Qontrol: Add MCP tools for reading daemon log files
+- [CS-2436](https://hpc-gridware.atlassian.net/browse/CS-2436) Qontrol: Add MCP tools for reading cluster config files (prologs, load sensors, JSV, ...)
+
+### [CS-991](https://hpc-gridware.atlassian.net/browse/CS-991) Reservation or advance reservation issues and enhancements
+
+- [CS-2863](https://hpc-gridware.atlassian.net/browse/CS-2863) qrdel with an exact AR name deletes the advance reservations of all users
+
+### Bug
+
+- [CS-1024](https://hpc-gridware.atlassian.net/browse/CS-1024) qdel reports jobs as "is already in deletion" although qstat shows that job in 'qw' state
+- [CS-2279](https://hpc-gridware.atlassian.net/browse/CS-2279) sge_qmaster can terminate due to TOCTOU race in ReportingFileWriter::flush()
+- [CS-2333](https://hpc-gridware.atlassian.net/browse/CS-2333) sge_peopen/sge_peopen_r drop UID without GID (missing setgid) — server JSV runs with gid=0 in root qmaster
+- [CS-2349](https://hpc-gridware.atlassian.net/browse/CS-2349) Off-by-one stack buffer overflow in ulong_parse_date_time_from_string (date/time parse)
+- [CS-2356](https://hpc-gridware.atlassian.net/browse/CS-2356) sge_peopen/sge_peopen_r: unbounded strcat of shell into fixed arg0[256] (latent stack overflow)
+- [CS-2361](https://hpc-gridware.atlassian.net/browse/CS-2361) sge_gettext_: heap overflow for negative msg_id (sprintf prefix exceeds allocation)
+- [CS-2362](https://hpc-gridware.atlassian.net/browse/CS-2362) sge_strtok: overlapping strcpy (UB) when re-tokenizing its own static buffer (sge_jobname, resolves CS-347 @todo)
+- [CS-2380](https://hpc-gridware.atlassian.net/browse/CS-2380) sge_peopen_r(): child reads dangling pw->pw_gid in setgid() (release-only wrong primary group)
+- [CS-2392](https://hpc-gridware.atlassian.net/browse/CS-2392) license-manager: fix lm-loadsensor.sh quote bugs, stale deployment-guide env names, and doc/runtime contract gaps (R7)
+- [CS-2477](https://hpc-gridware.atlassian.net/browse/CS-2477) Build fails on Ubuntu 26.04 with gcc 15: qmake bsd_signal and -Werror=unused-result on setuid/seteuid/setgid
+- [CS-2516](https://hpc-gridware.atlassian.net/browse/CS-2516) testsuite breaks order of global config entries
+- [CS-2530](https://hpc-gridware.atlassian.net/browse/CS-2530) Tightly integrated parallel jobs leave systemd job slices when reserved usage is enabled
+- [CS-2532](https://hpc-gridware.atlassian.net/browse/CS-2532) clean_up_old_jobs() rescans the whole process table every 60s while jobs run, though it is documented to run once per execd lifetime
+- [CS-2593](https://hpc-gridware.atlassian.net/browse/CS-2593) JSONL reporting: final acct record of a long running job repeats the total usage instead of the delta since the last intermediate record
+- [CS-2624](https://hpc-gridware.atlassian.net/browse/CS-2624) Scheduler thread dies when running on laptop and laptop is closed
+- [CS-2655](https://hpc-gridware.atlassian.net/browse/CS-2655) qmake: pre-generated config.h.<arch> answers C-library questions per architecture, so bsd_signal breaks on gcc 14 and newer
+- [CS-2658](https://hpc-gridware.atlassian.net/browse/CS-2658) Berkeley DB 5.3 does not build with current tool chains: configure probes fail from gcc 14 on, and the link breaks under parallel make
+- [CS-2659](https://hpc-gridware.atlassian.net/browse/CS-2659) Static libhwloc drags CUDA, NVML and pciaccess into every link, and no build host can satisfy all of them
+- [CS-2696](https://hpc-gridware.atlassian.net/browse/CS-2696) testsuite: a version range naming one version per release branch is evaluated as the first version only
+- [CS-2833](https://hpc-gridware.atlassian.net/browse/CS-2833) settings.sh should not set the LD_LIBRARY_PATH on Linux (and Solaris)
+- [CS-2839](https://hpc-gridware.atlassian.net/browse/CS-2839) The spooling library is not found when a preloaded library wraps dlopen()
+- [CS-2847](https://hpc-gridware.atlassian.net/browse/CS-2847) Every cmake run appends the warning flags to the cached compile flags again, so every build is a full rebuild
+- [CS-2861](https://hpc-gridware.atlassian.net/browse/CS-2861) an invalid RSMAP complex definition is accepted because centry_elem_validate overwrites its verdict
+- [CS-2882](https://hpc-gridware.atlassian.net/browse/CS-2882) pt_dispatch_proc_to_job() closes a stale file descriptor
+- [CS-2895](https://hpc-gridware.atlassian.net/browse/CS-2895) DSTRING_STATIC and sge_dstring_init disagree about dstring size, so a full static buffer gets one byte of overflow
+- [CS-2913](https://hpc-gridware.atlassian.net/browse/CS-2913) A normal qmaster shutdown skips the final spooling, job and AR IDs can be handed out twice after a restart
+- [CS-2932](https://hpc-gridware.atlassian.net/browse/CS-2932) inst_sge -bup / -rst do not back up and restore sge_aliases and sge_request
+- [CS-3005](https://hpc-gridware.atlassian.net/browse/CS-3005) execd keeps PDC_INTERVAL=NEVER after the parameter is removed from execd_params
+- [CS-3017](https://hpc-gridware.atlassian.net/browse/CS-3017) sge_execd checks the limits of a parallel job against a different value than sge_shepherd applies
+- [CS-3037](https://hpc-gridware.atlassian.net/browse/CS-3037) Rarely, a tightly integrated parallel task is killed with SIGKILL because its shepherd loses the qrsh connection about 30 s after the task starts
+- [CS-3064](https://hpc-gridware.atlassian.net/browse/CS-3064) fgl lock and statistics tables are created with an invalid log2 size (undefined shift)
+- [CS-3066](https://hpc-gridware.atlassian.net/browse/CS-3066) range_list_parse_from_string() leaks the partly parsed list on a syntax error
+- [CS-3090](https://hpc-gridware.atlassian.net/browse/CS-3090) usage_patterns: group names usage/rusage/eusage are accepted, the accounting record gets duplicate JSON keys and qacct -j reports zero usage
+- [CS-3094](https://hpc-gridware.atlassian.net/browse/CS-3094) qacct: when several jobs are listed, custom usage values (usage_patterns) of an earlier job are shown for the jobs after it
+- [CS-3198](https://hpc-gridware.atlassian.net/browse/CS-3198) sge_execd child can hang between fork() and exec of sge_shepherd
+- [CS-3246](https://hpc-gridware.atlassian.net/browse/CS-3246) qevent uses the freed event client after a shutdown event (sge_mirror_shutdown called twice)
+- [CS-3287](https://hpc-gridware.atlassian.net/browse/CS-3287) Host name compare of the commlib ignores the last character with long host names (ignore_fqdn false)
+- [CS-3290](https://hpc-gridware.atlassian.net/browse/CS-3290) sge_execd keeps a job whose start failed before its slot was counted, and ignores every later delivery of the job, which stays in state t
+- [CS-3291](https://hpc-gridware.atlassian.net/browse/CS-3291) A PE task which sge_execd refuses stays in its job: it is started later anyway, or it gives back a slot of the job, so that the job's TMPDIR is removed while it runs and the job is kept after it ends
+- [CS-3295](https://hpc-gridware.atlassian.net/browse/CS-3295) sge_qmaster aborts when an advance reservation is deleted while one of its array jobs has a finished task
+- [CS-3296](https://hpc-gridware.atlassian.net/browse/CS-3296) A deleted advance reservation stays in state d when its jobs have tasks which never ran
+
+### Improvement
+
+- [CS-2391](https://hpc-gridware.atlassian.net/browse/CS-2391) license-manager: tolerant YAML decoding and schemaVersion key for GUI forward compatibility (R3)
+- [CS-2393](https://hpc-gridware.atlassian.net/browse/CS-2393) license-manager: log a config fingerprint at startup for restart verification (R6)
+- [CS-2399](https://hpc-gridware.atlassian.net/browse/CS-2399) qgpu: Prolog and epilog commands should work with self-defined RSMAPs
+- [CS-2402](https://hpc-gridware.atlassian.net/browse/CS-2402) qgpu should provide NVML support as fallback for load-sensor only
+- [CS-2466](https://hpc-gridware.atlassian.net/browse/CS-2466) Qontrol: define and initialize a complex resource in one step
+- [CS-2656](https://hpc-gridware.atlassian.net/browse/CS-2656) One tool chain definition for every build host in cmake/Toolchain.cmake
+- [CS-2812](https://hpc-gridware.atlassian.net/browse/CS-2812) Make the 3rdparty build version-aware
+- [CS-3091](https://hpc-gridware.atlassian.net/browse/CS-3091) qacct -j: custom usage values (usage_patterns) repeat standard names, are cut to three decimals and show no group
+- [CS-3092](https://hpc-gridware.atlassian.net/browse/CS-3092) Custom usage: a non-numeric value in the job's usage file is silently accounted as 0.0
+
+### New Feature
+
+- [CS-2389](https://hpc-gridware.atlassian.net/browse/CS-2389) license-manager: add "version --json" with capabilities and supported env vars (R1)
+- [CS-2390](https://hpc-gridware.atlassian.net/browse/CS-2390) license-manager: add "validate-config" subcommand with stable exit codes (R2)
+- [CS-2542](https://hpc-gridware.atlassian.net/browse/CS-2542) qtelemetry: Per-job on-host telemetry in execution host mode
+
+### Task
+
+- [CS-1236](https://hpc-gridware.atlassian.net/browse/CS-1236) Message file contains empty lines
+- [CS-2887](https://hpc-gridware.atlassian.net/browse/CS-2887) Update CPM.cmake to the current version 0.43.2 and add it to the SBOM file
+- [CS-3284](https://hpc-gridware.atlassian.net/browse/CS-3284) config_execd_params_keep_active waits too briefly for the active_jobs directory to be removed after KEEP_ACTIVE is reset
+
+
 ## v9.0.13
 
 ### [CS-1129](https://hpc-gridware.atlassian.net/browse/CS-1129) Provide a UI for a modern qmon replacement for cluster configuration

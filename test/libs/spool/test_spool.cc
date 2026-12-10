@@ -604,6 +604,14 @@ spool_event_after([[maybe_unused]] sge_evc_class_t *evc, sge_object_type type, s
    DRETURN(ret);
 }
 
+/**
+ * @brief Mirror the cluster's objects through the event client and spool them into the given spooling context
+ *
+ * @param argc number of command line arguments
+ * @param argv command line arguments: spooling method, shared library and spooling arguments
+ *
+ * @return EXIT_SUCCESS; exits with an error code on failure
+ */
 int main(int argc, char *argv[])
 {
    lListElem *spooling_context;
@@ -615,7 +623,7 @@ int main(int argc, char *argv[])
 
    /* parse commandline parameters */
    if(argc != 4) {
-      ERROR("usage: test_sge_spooling <method> <shared lib> <arguments>\n");
+      ERROR("usage: test_sge_spooling <method> <shared lib> <arguments>");
       sge_exit(1);
    }
 
@@ -671,12 +679,11 @@ int main(int argc, char *argv[])
       now = time(nullptr);
       if (now > next_prof_output) {
          prof_output_info(SGE_PROF_ALL, false, "test_sge_info:\n");
-/*          INFO("\n%s", prof_get_info_string(SGE_PROF_ALL, false, nullptr)); */
          next_prof_output = now + 60;
       }
    }
 
-   sge_mirror_shutdown(evc);
+   sge_mirror_shutdown(&evc);
 
    spool_shutdown_context(&answer_list, spooling_context);
    answer_list_output(&answer_list);

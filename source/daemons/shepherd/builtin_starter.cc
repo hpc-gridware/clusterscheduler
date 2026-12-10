@@ -1143,6 +1143,40 @@ static char **read_job_args(char **preargs, int extra_args)
    return args;
 }
 
+/** @brief Explains a failed exec of a script whose interpreter line ends with a carriage return
+ *
+ * The first line of a script with DOS (CRLF) line endings is e.g. "#!/bin/sh\r". The kernel
+ * looks for the interpreter "/bin/sh\r", which does not exist, and exec fails with ENOENT,
+ * which reads as if the script itself was missing.
+ *
+ * @param[in]  filename the script that could not be executed
+ * @param[out] str      buffer for the explanation
+ * @param[in]  str_size size of str
+ * @return true if the first line of the script is an interpreter line ending with a carriage
+ *         return, str then holds the explanation; false otherwise
+ */
+static bool
+script_interpreter_ends_with_cr(const char *filename, char *str, size_t str_size) {
+   bool ret = false;
+   FILE *fp = fopen(filename, "r");
+   if (fp != nullptr) {
+      char line[1024];
+      if (fgets(line, sizeof(line), fp) != nullptr && strncmp(line, "#!", 2) == 0) {
+         char *end = strchr(line, '\n');
+         if (end != nullptr && end > line + 2 && end[-1] == '\r') {
+            end[-1] = '\0';
+            // the interpreter is the first word after #!
+            char *interpreter = line + 2;
+            interpreter += strspn(interpreter, " \t");
+            interpreter[strcspn(interpreter, " \t")] = '\0';
+            snprintf(str, str_size, MSG_SHEPHERD_INTERPRETER_CR_S, interpreter);
+            ret = true;
+         }
+      }
+      fclose(fp);
+   }
+   return ret;
+}
 
 /*--------------------------------------------------------------------
  * set_shepherd_signal_mask
@@ -1433,8 +1467,18 @@ int use_starter_method /* If this flag is set the shellpath contains the
 
          // execvp() failed
          {
+            int exec_errno = errno;
             char failed_str[2048+128];
-            snprintf(failed_str, sizeof(failed_str), "%s failed: %s", err_str, strerror(errno));
+            snprintf(failed_str, sizeof(failed_str), "%s failed: %s", err_str,
+                     strerror(exec_errno));
+
+            // a script with CRLF line endings: the interpreter "/bin/sh\r" does not exist
+            char cr_str[1024 + 256];
+            if (exec_errno == ENOENT && filename == script_file &&
+                script_interpreter_ends_with_cr(filename, cr_str, sizeof(cr_str))) {
+               size_t len = strlen(failed_str);
+               snprintf(failed_str + len, sizeof(failed_str) - len, ": %s", cr_str);
+            }
 
             if (strcmp(childname, "prolog") == 0) {
                shepherd_state = SSTATE_PROLOG_FAILED;

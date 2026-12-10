@@ -109,6 +109,7 @@
 #define MSG_SHEPHERD_EXECDWENTDOWNDURINGJOBSTART            _MESSAGE(29062, _("execd went down during job start"))
 #define MSG_EXECD_ERRORREADINGPIDOFJOB_UU                   _MESSAGE(29063, _("error reading pid for job " sge_U32CFormat "." sge_U32CFormat))
 #define MSG_SHEPHERD_CKECKINGFOROLDJOBSAFTER                _MESSAGE(29064, _("checking for old jobs after configuration change"))
+#define MSG_EXECD_FOUND_N_SHEPHERD_PROCS_I                  _MESSAGE(29065, _("Found %d shepherd processes. Starting cleanup of active jobs directory and (re)sync of job states."))
 #define MSG_JR_ERRSTR_EXECDDONTKNOWJOB                      _MESSAGE(29068, _("execd doesn't know this job or pe task"))
 #define MSG_EXECD_GOTACKFORPETASKBUTISNOTINSTATEEXITING_S   _MESSAGE(29069, _("get exit ack for pe task " SFN " but task is not in state exiting"))
 
@@ -246,6 +247,8 @@
 #define MSG_REJECT_TASK_OUT_OF_MEMORY_UU                 _MESSAGE(29223, _("rejecting pe task request for job " sge_uu32 "." sge_uu32 ": out of memory"))
 #define MSG_REJECT_TASK_SLOTS_IN_USE_UUIUS               _MESSAGE(29224, _("rejecting pe task request for job " sge_uu32 "." sge_uu32 ": %d out of " sge_uu32 " slots in queue " SFN " are in use"))
 #define MSG_REJECT_TASK_NO_FREE_SLOT_FOUND_UU            _MESSAGE(29225, _("rejecting pe task request for job " sge_uu32 "." sge_uu32 ": no free slot found"))
+
+#define MSG_EXECD_CUSTOMUSAGENOTANUMBER_UUSS             _MESSAGE(29249, _("job " sge_u32 "." sge_u32 ": custom usage variable " SFQ " has the value " SFQ ", which is not a number - the variable is left out of the usage"))
 
 // clang-format on
 

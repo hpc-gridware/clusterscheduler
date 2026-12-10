@@ -31,11 +31,15 @@
  * build). Run as root (e.g. from the installed testsuite) it spawns "id" as
  * the target user and verifies both the uid and the *primary* gid: before the
  * fix the gid check fails with gid 0, after the fix it passes.
+ *
+ * The regression test for CS-2356 needs no privileges and always runs: a
+ * shell path longer than the fixed argv[0] buffer.
  */
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <pwd.h>
 #include <unistd.h>
 #include <sys/types.h>
@@ -43,6 +47,7 @@
 #include "uti/sge_component.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_rmon_macros.h"
+#include "uti/msg_utilib.h"
 
 #include <sge_log.h>
 
@@ -180,7 +185,74 @@ check_variant(int *id, bool use_r, const char *user, uid_t want_uid, gid_t want_
    CHECK(*id, label, ran_gid && got_gid == (long) want_gid); (*id)++;
 }
 
-/** @brief Module test entry point for CS-2333 (sge_peopen* GID drop).
+/** @brief Spawn @p command under @p shell and read the first line of stdout and stderr.
+ *
+ * @param use_r    true for sge_peopen_r(), false for sge_peopen()
+ * @param shell    shell to exec
+ * @param command  command passed as `-c command`
+ * @param out      out: first line of the child's stdout, without the newline
+ * @param err      out: first line of the child's stderr, without the newline
+ * @return true if the child could be spawned, false otherwise
+ */
+static bool
+spawn_and_read(bool use_r, const char *shell, const char *command, std::string &out,
+               std::string &err) {
+   FILE *fp_in = nullptr;
+   FILE *fp_out = nullptr;
+   FILE *fp_err = nullptr;
+
+   pid_t pid;
+   if (use_r) {
+      pid = sge_peopen_r(shell, 0, command, nullptr, nullptr, &fp_in, &fp_out, &fp_err, false);
+   } else {
+      pid = sge_peopen(shell, 0, command, nullptr, nullptr, &fp_in, &fp_out, &fp_err, false);
+   }
+   if (pid <= 0) {
+      return false;
+   }
+
+   auto read_line = [](FILE *fp, std::string &line) {
+      char buf[1024];
+      line.clear();
+      if (fp != nullptr && fgets(buf, sizeof(buf), fp) != nullptr) {
+         line = buf;
+         while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
+            line.pop_back();
+         }
+      }
+   };
+   read_line(fp_out, out);
+   read_line(fp_err, err);
+   sge_peclose(pid, fp_in, fp_out, fp_err, nullptr);
+   return true;
+}
+
+/** @brief CS-2356: a shell path longer than arg0[256] must not overflow the stack.
+ *
+ * The shell is /bin/sh spelled with 300 leading slashes, a valid path that is
+ * longer than the fixed argv[0] buffer. Before the fix it was strcat'ed into
+ * that buffer in the child; now argv[0] is truncated and the command runs.
+ *
+ * @param id     the id of the first check
+ * @param use_r  true for sge_peopen_r(), false for sge_peopen()
+ * @return nothing; CHECK records the results
+ */
+static void
+test_long_shell_path(int id, bool use_r) {
+   const char *tag = use_r ? "PEOPEN_R" : "PEOPEN";
+   char label[128];
+   const std::string shell = std::string(300, '/') + "bin/sh";
+   std::string out;
+   std::string err;
+
+   const bool spawned = spawn_and_read(use_r, shell.c_str(), "echo cs2356", out, err);
+   snprintf(label, sizeof(label), "%s: spawn with a %zu byte shell path -> ok", tag, shell.size());
+   CHECK(id, label, spawned);
+   snprintf(label, sizeof(label), "%s: child ran the command -> got \"%s\"", tag, out.c_str());
+   CHECK(id + 1, label, spawned && out == "cs2356");
+}
+
+/** @brief Module test entry point for CS-2333 and CS-2356 (sge_peopen*).
  *
  * Requires root to exercise the user-switch path. Resolves the target user
  * from argv[1], TEST_PEOPEN_USER, or an auto-scan, then checks both peopen
@@ -197,9 +269,16 @@ int main(int argc, char *argv[]) {
    // suppress ERROR-level sge_log output from the spawn helpers
    component_set_daemonized(true);
 
+   // CS-2356 needs no privileges
+   printf("\n--- PEOPEN and PEOPEN_R: shell path longer than argv[0]'s buffer (CS-2356) ---\n");
+   test_long_shell_path(id, false);
+   id += 2;
+   test_long_shell_path(id, true);
+   id += 2;
+
    if (geteuid() != 0) {
       printf("SKIP: must run as root to exercise the user-switch path (CS-2333)\n");
-      DRETURN(0);
+      DRETURN(s_fail == 0 ? 0 : 1);
    }
 
    // target user to switch to: argv[1], else TEST_PEOPEN_USER, else auto-scan
@@ -211,7 +290,7 @@ int main(int argc, char *argv[]) {
    if (!find_target_user(requested_user, user, sizeof(user), &want_uid, &want_gid)) {
       printf("SKIP: no non-root user with non-root primary group found "
              "(set TEST_PEOPEN_USER)\n");
-      DRETURN(0);
+      DRETURN(s_fail == 0 ? 0 : 1);
    }
 
    printf("target user=%s uid=%ld gid=%ld\n", user, (long) want_uid, (long) want_gid);

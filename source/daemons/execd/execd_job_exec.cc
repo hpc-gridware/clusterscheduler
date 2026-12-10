@@ -72,6 +72,7 @@
 #include "reaper_execd.h"
 #include "job_report_execd.h"
 #include "execd_job_exec.h"
+#include "exec_job.h"
 #include "execution_states.h"
 #include "get_path.h"
 #include "msg_common.h"
@@ -642,6 +643,39 @@ job_get_queue_for_task(u_long32 job_id, u_long32 ja_task_id, lListElem *jatep, l
 }
 
 
+/**
+ * @brief Reports the failed start of a PE task which sge_execd has not started yet.
+ *
+ * The task stays in the task list of its job until sge_qmaster acknowledges the failure report.
+ * It is marked as exiting, so that sge_execd never starts it. Its slot is counted, because
+ * remove_acked_job_exit() gives the slot back when the failure report is acknowledged. Without
+ * the count, the failed task took a slot of its job (CS-3291).
+ *
+ * @param jep       the job
+ * @param jatep     the array task of the job
+ * @param petep     the PE task, it has already been put into the task list of jatep
+ * @param error_str the reason why the task can't be started
+ * @param general   the failure is a general one, see execd_job_start_failure()
+ */
+static void
+handle_task_start_failure(lListElem *jep, lListElem *jatep, lListElem *petep, const char *error_str, int general) {
+   DENTER(TOP_LAYER);
+
+   lSetUlong(petep, PET_status, JEXITING);
+
+   lListElem *master_q = responsible_queue(jep, jatep, petep);
+   if (master_q != nullptr) {
+      int used_slots = qinstance_slots_used(master_q);
+      DPRINTF("%s: used slots increased from %d to %d\n", lGetString(master_q, QU_full_name), used_slots,
+              used_slots + 1);
+      qinstance_set_slots_used(master_q, used_slots + 1);
+   }
+
+   execd_job_start_failure(jep, jatep, petep, error_str, general);
+
+   DRETURN_VOID;
+}
+
 static int handle_task(lListElem *petrep, char *commproc, char *host, u_short id, sge_pack_buffer *apb)
 {
    u_long32 jobid, jataskid;
@@ -748,8 +782,16 @@ static int handle_task(lListElem *petrep, char *commproc, char *host, u_short id
          goto Error;
       }
    }
-         
-   /* put task into task_list of slave/master job */ 
+
+   // Make the active job directory of the task before the task joins its job. When this fails,
+   // nothing of the task is left behind. A task left in the task list was started later on,
+   // although its sender had been told that the start failed (CS-3291).
+   if (sge_make_pe_task_active_dir(jep, jatep, petep, nullptr) == nullptr) {
+      lFreeElem(&petep);
+      goto Error;
+   }
+
+   /* put task into task_list of slave/master job */
    if (lGetList(jatep, JAT_task_list) == nullptr) {
       lSetList(jatep, JAT_task_list, lCreateList("task_list", PET_Type));
    }
@@ -760,7 +802,7 @@ static int handle_task(lListElem *petrep, char *commproc, char *host, u_short id
       if (job_write_spool_file(jep, jataskid, nullptr, SPOOL_WITHIN_EXECD)) {
          dstring err_str = DSTRING_INIT;
          sge_dstring_copy_string(&err_str, SGE_EVENT);
-         execd_job_start_failure(jep, jatep, petep, sge_dstring_get_string(&err_str), 1);
+         handle_task_start_failure(jep, jatep, petep, sge_dstring_get_string(&err_str), 1);
          sge_dstring_free(&err_str);
          goto Error;
       }
@@ -784,15 +826,11 @@ static int handle_task(lListElem *petrep, char *commproc, char *host, u_short id
    }
 
    /* for debugging: never start job but report a failure */
-   if (getenv("FAILURE_BEFORE_START")) {
-      execd_job_start_failure(jep, jatep, petep, "FAILURE_BEFORE_START", 0);
-   }   
-
-   if (sge_make_pe_task_active_dir(jep, jatep, petep, nullptr) == nullptr) {
-     goto Error;
+   if (getenv("FAILURE_BEFORE_START") != nullptr) {
+      handle_task_start_failure(jep, jatep, petep, "FAILURE_BEFORE_START", 0);
+      goto Error;
    }
 
-   /* put task into task_list of slave/master job */ 
    /* send ack to sender of task */
    if (tid) {
       DPRINTF("sending tid %s\n", new_task_id);
@@ -802,10 +840,8 @@ static int handle_task(lListElem *petrep, char *commproc, char *host, u_short id
    DRETURN(0);
 
 Error:
-   /* JG: TODO: The petep might have got appended to the ja_task's JAT_task_list.
-    *           We should better dechain and destroy it.
-    *           See issue GE-3461.
-    */
+   // A task which is in the task list of its job at this point has been reported as failed
+   // by handle_task_start_failure(), it is removed when sge_qmaster acknowledges the report.
    /* send nack to sender of task */
    DPRINTF("sending nack\n");
    packstr(apb, "none");    

@@ -32,6 +32,7 @@
  ************************************************************************/
 /*___INFO__MARK_END__*/
 
+#include <cfloat>
 #include <cstring>
 #include <pwd.h>
 #include <sys/types.h>
@@ -179,11 +180,10 @@ static long get_next_addgrpid(lList *, long);
    in case of tasks the queue is the appropriate entry in the gdil list of the slave job
 */
 
-lListElem *responsible_queue(lListElem *jep, lListElem *jatep, lListElem *petep) {
-   lListElem *master_q = nullptr;
-
+lListElem *responsible_queue(const lListElem *jep, const lListElem *jatep, const lListElem *petep) {
    DENTER(TOP_LAYER);
 
+   lListElem *master_q = nullptr;
    if (petep == nullptr) {
       master_q = lGetObject(lFirst(lGetList(jatep, JAT_granted_destin_identifier_list)), JG_queue);
    } else {
@@ -260,10 +260,158 @@ static int addgrpid_already_in_use(long add_grp_id) {
 #endif
 #endif
 
+/**
+ * @brief Does a task get the sum of the limits of all its slots on the host?
+ *
+ * A task gets the limit of all slots of the job on the host if it runs the processes of the other
+ * slots itself:
+ * - the master task of a loosely integrated parallel job, which starts the processes of all slots;
+ * - for a tightly integrated parallel job the master task with master_forks_slaves, and every pe
+ *   task with daemon_forks_slaves - the one daemon per host which forks the slave tasks. With
+ *   daemon_forks_slaves, the master host runs the job script and one such daemon; the job script
+ *   gets the limit of all slots only with master_forks_slaves.
+ * Every other task, and a sequential job, gets the limit of a single slot.
+ *
+ * A limit the job requests as a consumable of type JOB is the limit of the whole job, it is never
+ * summed up.
+ *
+ * @param jep the job
+ * @param jatep the ja_task
+ * @param petep the pe task, nullptr for the master task
+ * @param limit_name the name of the limit, e.g. h_rss
+ * @return true if the limits of all slots of the job on the host are summed up
+ */
+static bool
+exec_job_task_limit_is_summed(const lListElem *jep, const lListElem *jatep, const lListElem *petep,
+                              const char *limit_name) {
+   DENTER(TOP_LAYER);
+
+   bool ret = false;
+   const lListElem *pe = lGetObject(jatep, JAT_pe_object);
+   if (pe != nullptr && !job_is_requesting_consumable(jep, limit_name)) {
+      if (!lGetBool(pe, PE_control_slaves)) {
+         // loosely integrated: the master task starts the processes of all slots
+         ret = petep == nullptr;
+      } else {
+         // the master task forks the slaves on the master host, or the one pe task (daemon)
+         // per host forks the slaves on its host
+         if (petep == nullptr) {
+            ret = lGetBool(pe, PE_master_forks_slaves);
+         } else {
+            ret = lGetBool(pe, PE_daemon_forks_slaves);
+         }
+      }
+   }
+
+   DRETURN(ret);
+}
+
+/**
+ * @brief Sum up a limit over all slots of a job on a host
+ *
+ * @param limit_nm the limit attribute in the queue, e.g. QU_h_rss
+ * @param type the type of the limit, e.g. TYPE_MEM
+ * @param jatep the ja_task
+ * @param qualified_hostname the host
+ * @return the sum of the limit of every queue instance of the job on the host multiplied by its
+ *         slots, DBL_MAX (infinity) if one of the queue instances has no limit
+ */
+static double
+exec_job_sum_host_limit(int limit_nm, u_long32 type, const lListElem *jatep,
+                        const char *qualified_hostname) {
+   DENTER(TOP_LAYER);
+
+   double limit = 0;
+   const lList *gdil = lGetList(jatep, JAT_granted_destin_identifier_list);
+   const void *iterator = nullptr;
+   const lListElem *gdil_ep;
+   const lListElem *next_gdil_ep = lGetElemHostFirst(gdil, JG_qhostname, qualified_hostname,
+                                                     &iterator);
+   while ((gdil_ep = next_gdil_ep) != nullptr) {
+      next_gdil_ep = lGetElemHostNext(gdil, JG_qhostname, qualified_hostname, &iterator);
+
+      const lListElem *queue = lGetObject(gdil_ep, JG_queue);
+      if (queue != nullptr) {
+         const char *limit_str = lGetString(queue, limit_nm);
+         if (limit_str != nullptr) {
+            // if one of the queue instances has a limit of infinity the sum is infinity
+            if (strcasecmp(limit_str, "INFINITY") == 0) {
+               DPRINTF("exec_job_sum_host_limit: qinstance %s has infinity\n",
+                       lGetString(gdil_ep, JG_qname));
+               limit = DBL_MAX;
+               break;
+            }
+            u_long32 slots = lGetUlong(gdil_ep, JG_slots);
+            double dbl;
+            parse_ulong_val(&dbl, nullptr, type, limit_str, nullptr, 0);
+            limit += dbl * slots;
+            DPRINTF("exec_job_sum_host_limit: qinstance %s has limit %s, slots " sge_u32
+                    ", sum %f\n",
+                    lGetString(gdil_ep, JG_qname), limit_str, slots, dbl * slots);
+         }
+      }
+   }
+
+   DRETURN(limit);
+}
+
+/**
+ * @brief Get the limit of a task of a job
+ *
+ * This is the limit sge_shepherd applies to the task, see sge_exec_job_get_limit(). sge_execd
+ * checks the usage of the task against the same value.
+ *
+ * @param limit_nm the limit attribute in the queue, e.g. QU_h_rss
+ * @param limit_name the name of the limit, e.g. h_rss
+ * @param type the type of the limit, e.g. TYPE_MEM
+ * @param queue the queue instance the task is running in
+ * @param jep the job
+ * @param jatep the ja_task
+ * @param petep the pe task, nullptr for the master task
+ * @param qualified_hostname the host the task is running on
+ * @return the limit, DBL_MAX (infinity) if the task has no limit
+ */
+double
+execd_get_task_limit(int limit_nm, const char *limit_name, u_long32 type, const lListElem *queue,
+                     const lListElem *jep, const lListElem *jatep, const lListElem *petep,
+                     const char *qualified_hostname) {
+   DENTER(TOP_LAYER);
+
+   double limit = DBL_MAX;
+   const char *limit_str = lGetString(queue, limit_nm);
+   if (limit_str != nullptr && strcasecmp(limit_str, "INFINITY") != 0) {
+      if (exec_job_task_limit_is_summed(jep, jatep, petep, limit_name)) {
+         limit = exec_job_sum_host_limit(limit_nm, type, jatep, qualified_hostname);
+      } else {
+         parse_ulong_val(&limit, nullptr, type, limit_str, nullptr, 0);
+      }
+   }
+
+   DRETURN(limit);
+}
+
+/**
+ * @brief Get the limit of a task as it is written into the config file of sge_shepherd
+ *
+ * For sequential jobs and for the tasks of a parallel job which get the limit of a single slot,
+ * this is the limit of the queue instance as it is configured. For the tasks which get the limit
+ * of all slots of the job on the host, see exec_job_task_limit_is_summed(), it is the sum.
+ *
+ * @param dstr buffer for a summed up limit
+ * @param limit_nm the limit attribute in the queue, e.g. QU_h_rss
+ * @param limit_name the name of the limit, e.g. h_rss
+ * @param type the type of the limit, e.g. TYPE_MEM
+ * @param master_q the queue instance the task is running in
+ * @param jep the job
+ * @param jatep the ja_task
+ * @param petep the pe task, nullptr for the master task
+ * @param qualified_hostname the host the task is running on
+ * @return the limit as a string
+ */
 static const char *
 sge_exec_job_get_limit(dstring *dstr, int limit_nm, const char *limit_name, u_long32 type,
-                       const lListElem *master_q, const lListElem *jatep, const lListElem *petep,
-                       const char *qualified_hostname) {
+                       const lListElem *master_q, const lListElem *jep, const lListElem *jatep,
+                       const lListElem *petep, const char *qualified_hostname) {
    DENTER(TOP_LAYER);
 
    const char *ret = lGetString(master_q, limit_nm);
@@ -274,51 +422,83 @@ sge_exec_job_get_limit(dstring *dstr, int limit_nm, const char *limit_name, u_lo
 
    DPRINTF("sge_exec_job_get_limit: limit_name=%s, limit=%s\n", limit_name, ret);
 
-   // for sequential jobs we are done, for tightly integrated parallel jobs we need to check the pe settings
    // if the limit in the master queue is infinity there is no need to do calculations
-   // if it is not infinity we need to check pe setting master_forks_slave and daemon_forks_slave
-   // and sum up the limits of the (possibly multiple) queues
-   const lListElem *pe = lGetObject(jatep, JAT_pe_object);
-   if (pe != nullptr && lGetBool(pe, PE_control_slaves) &&
-       strcasecmp(ret, "INFINITY") != 0) {
-      DPRINTF("sge_exec_job_get_limit: we have a tightly integrated parallel job and limit is not infinity\n");
-      if ((petep == nullptr && lGetBool(pe, PE_master_forks_slaves)) || // master task forks slaves
-                               lGetBool(pe, PE_daemon_forks_slaves)) {  // one slave task forks slaves
-         DPRINTF("sge_exec_job_get_limit: we need to sum up the limits\n");
-         double limit = 0;
-         const lList *gdil = lGetList(jatep, JAT_granted_destin_identifier_list);
-         const void *iterator = nullptr;
-         const lListElem *gdil_ep;
-         const lListElem *next_gdil_ep = lGetElemHostFirst(gdil, JG_qhostname, qualified_hostname, &iterator);
-         while ((gdil_ep = next_gdil_ep) != nullptr) {
-            next_gdil_ep = lGetElemHostNext(gdil, JG_qhostname, qualified_hostname, &iterator);
-
-            const lListElem *queue = lGetObject(gdil_ep, JG_queue);
-            if (queue != nullptr) {
-               const char *limit_str = lGetString(queue, limit_nm);
-               if (limit_str != NULL) {
-                  // if one of the queue instances has a limit of infinity the sum is infinity
-                  if (strcasecmp(limit_str, "INFINITY") == 0) {
-                     DPRINTF("sge_exec_job_get_limit: qinstance %s has infinity\n", lGetString(gdil_ep, JG_qname));
-                     ret = "INFINITY";
-                     break;
-                  } else {
-                     u_long32 slots = lGetUlong(gdil_ep, JG_slots);
-                     double dbl;
-                     parse_ulong_val(&dbl, nullptr, type, limit_str, nullptr, 0);
-                     limit += dbl * slots;
-                     DPRINTF("sge_exec_job_get_limit: qinstance %s has limit %s, slots " sge_u32 ", sum %f\n",
-                             lGetString(gdil_ep, JG_qname), limit_str, slots, dbl * slots);
-                  }
-               }
-            }
-         } // end: loop over all gdil elements on this host
+   if (strcasecmp(ret, "INFINITY") != 0 &&
+       exec_job_task_limit_is_summed(jep, jatep, petep, limit_name)) {
+      DPRINTF("sge_exec_job_get_limit: we need to sum up the limits\n");
+      double limit = exec_job_sum_host_limit(limit_nm, type, jatep, qualified_hostname);
+      if (limit == DBL_MAX) {
+         ret = "INFINITY";
+      } else {
+         // double_print_to_dstring() appends, and dstr is used for all limits of the task
+         sge_dstring_clear(dstr);
          double_print_to_dstring(limit, dstr, type);
          ret = sge_dstring_get_string(dstr);
-         DPRINTF("sge_exec_job_get_limit: sum of limits %s\n", ret);
-      } // end: we need to sum up the limits
-   } // end: we have a tightly integrated pe job
+      }
+      DPRINTF("sge_exec_job_get_limit: sum of limits %s\n", ret);
+   }
 
+   DRETURN(ret);
+}
+
+/**
+ * @brief Write a file into the active job directory of a shepherd which could not be started
+ *
+ * Called in the child of sge_execd between fork() and exec, where no lock may be taken
+ * (CS-3198), so the file is written with open() and write().
+ *
+ * @param name the file name, relative to the current working directory, the active job directory
+ * @param text the content of the file
+ */
+static void
+exec_job_write_child_file(const char *name, const char *text) {
+   DENTER(TOP_LAYER);
+   int fd = open(name, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+   if (fd >= 0) {
+      auto len = static_cast<ssize_t>(strlen(text));
+      if (write(fd, text, len) != len) {
+         // nothing can be done about it here: without the file sge_execd reports the shepherd
+         // as failed nevertheless
+      }
+      close(fd);
+   }
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Name an error of execve() without strerror()
+ *
+ * Called in the child of sge_execd between fork() and exec, where no lock may be taken
+ * (CS-3198). strerror() translates the message through gettext, which takes a lock, so the
+ * errors execve() can return are named here with constant strings.
+ *
+ * @param err the errno value set by execve()
+ * @return the name and the English description of the error, nullptr if err is none of
+ *         the errors of execve()
+ */
+static const char *
+exec_job_errno_name(int err) {
+   DENTER(TOP_LAYER);
+   const char *ret;
+   switch (err) {
+      case E2BIG:        ret = "E2BIG (Argument list too long)"; break;
+      case EACCES:       ret = "EACCES (Permission denied)"; break;
+      case EFAULT:       ret = "EFAULT (Bad address)"; break;
+      case EINVAL:       ret = "EINVAL (Invalid argument)"; break;
+      case EIO:          ret = "EIO (Input/output error)"; break;
+      case EISDIR:       ret = "EISDIR (Is a directory)"; break;
+      case ELOOP:        ret = "ELOOP (Too many levels of symbolic links)"; break;
+      case EMFILE:       ret = "EMFILE (Too many open files)"; break;
+      case ENAMETOOLONG: ret = "ENAMETOOLONG (File name too long)"; break;
+      case ENFILE:       ret = "ENFILE (Too many open files in system)"; break;
+      case ENOENT:       ret = "ENOENT (No such file or directory)"; break;
+      case ENOEXEC:      ret = "ENOEXEC (Exec format error)"; break;
+      case ENOMEM:       ret = "ENOMEM (Cannot allocate memory)"; break;
+      case ENOTDIR:      ret = "ENOTDIR (Not a directory)"; break;
+      case EPERM:        ret = "EPERM (Operation not permitted)"; break;
+      case ETXTBSY:      ret = "ETXTBSY (Text file busy)"; break;
+      default:           ret = nullptr; break;
+   }
    DRETURN(ret);
 }
 
@@ -334,7 +514,6 @@ sge_exec_job_get_limit(dstring *dstr, int limit_nm, const char *limit_name, u_lo
  ************************************************************************/
 int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_str, int err_length) {
    int i;
-   char ps_name[128];
    FILE *fp;
    u_long32 interval;
    struct passwd *pw;
@@ -349,6 +528,16 @@ int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_s
 
    const lList *path_aliases = nullptr;
    char dce_wrapper_cmd[128];
+
+   // What the child execs. Prepared before the fork, see the comment there (CS-3198).
+   // Declared up here because the FCLOSE() gotos below must not cross an initialization.
+   // The strings allocate in sge_execd before the fork, the child only uses c_str() and data().
+   std::string exec_path;
+   std::string exec_pag_cmdline;
+   std::string exec_krb5ccname;
+   std::string ps_name;
+   bool exec_pag = false;
+   bool exec_bg;
 
 #if COMPILE_DC
 #if defined(SOLARIS) || defined(LINUX) || defined(FREEBSD) || defined(DARWIN)
@@ -451,6 +640,21 @@ int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_s
    master_q = responsible_queue(jep, jatep, petep);
    SGE_ASSERT((master_q));
 
+   // Count the slot of this start before anything can fail. The acknowledgement of a failed start
+   // gives the slot back in remove_acked_job_exit(); a start which failed before its slot was counted
+   // took the count to -1 there, sge_execd kept the job and ignored every later delivery of it
+   // (CS-3290). QU_job_slots_used holds the number of slots this job uses in the queue instance.
+   used_slots = qinstance_slots_used(master_q);
+   DPRINTF("%s: used slots increased from %d to %d\n", lGetString(master_q, QU_full_name), used_slots,
+           used_slots + 1);
+   qinstance_set_slots_used(master_q, used_slots + 1);
+
+   // for debugging: fail the start once its slot is counted, like a start which fails here
+   if (getenv("FAILURE_BEFORE_EXEC") != nullptr) {
+      snprintf(err_str, err_length, "FAILURE_BEFORE_EXEC");
+      DRETURN(-1);
+   }
+
    pw_buffer_size = get_pw_buffer_size();
    pw_buffer = sge_malloc(pw_buffer_size);
    pw = sge_getpwnam_r(lGetString(jep, JB_owner), &pw_struct, pw_buffer, pw_buffer_size);
@@ -464,10 +668,8 @@ int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_s
 
    umask(022);
 
-   /* make tmpdir only when this is the first task that gets started
-      in this queue instance. QU_job_slots_used holds actual number of used
-      slots for this job in the queue */
-   if (!(used_slots = qinstance_slots_used(master_q))) {
+   // make tmpdir only when this is the first task of the job that gets started in this queue instance
+   if (used_slots == 0) {
       if (!(sge_make_tmpdir(master_q, job_id, ja_task_id,
                             pw->pw_uid, pw->pw_gid, tmpdir, SGE_PATH_MAX))) {
          snprintf(err_str, err_length, SFNMAX, MSG_SYSTEM_CANTMAKETMPDIR);
@@ -488,10 +690,6 @@ int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_s
          DRETURN(-2);
       }
    }
-
-   /* increment used slots */
-   DPRINTF("%s: used slots increased from %d to %d\n", lGetString(master_q, QU_full_name), used_slots, used_slots + 1);
-   qinstance_set_slots_used(master_q, used_slots + 1);
 
    nhosts = get_nhosts(gdil);
    pe_slots = 0;
@@ -1270,39 +1468,34 @@ int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_s
    }
 
    /*
-    * Shorthand for this code sequence:
-    *   - obtain resource A from master queue and write out to shepherd config file
-    *   - check if resource is job consumable and indicate to shepherd
+    * Write the limit A of the task, see sge_exec_job_get_limit(). For a task which stands for
+    * several slots it is already the sum, sge_shepherd applies it as it is.
     */
-#define WRITE_COMPLEX_AND_CONSUMABLE_ATTR(A, T) \
-   fprintf(fp, #A"=%s\n", sge_exec_job_get_limit(&dstr_limit, QU_##A, #A, T, master_q, jatep, petep, qualified_hostname)); \
-   job_is_requesting_consumable(jep, #A) ? fprintf(fp, #A"_is_consumable_job=1\n") : fprintf(fp, #A"_is_consumable_job=0\n")
-#define WRITE_COMPLEX_ATTR(A, T) \
-   fprintf(fp, #A"=%s\n", sge_exec_job_get_limit(&dstr_limit, QU_##A, #A, T, master_q, jatep, petep, qualified_hostname))
-                                 \
+#define WRITE_LIMIT(A, T) \
+   fprintf(fp, #A"=%s\n", sge_exec_job_get_limit(&dstr_limit, QU_##A, #A, T, master_q, jep, jatep, \
+                                                 petep, qualified_hostname))
    {
       DSTRING_STATIC(dstr_limit, 512);
-      WRITE_COMPLEX_AND_CONSUMABLE_ATTR(h_vmem, TYPE_MEM);
-      WRITE_COMPLEX_AND_CONSUMABLE_ATTR(s_vmem, TYPE_MEM);
+      WRITE_LIMIT(h_vmem, TYPE_MEM);
+      WRITE_LIMIT(s_vmem, TYPE_MEM);
 
-      WRITE_COMPLEX_AND_CONSUMABLE_ATTR(h_cpu, TYPE_TIM);
-      WRITE_COMPLEX_AND_CONSUMABLE_ATTR(s_cpu, TYPE_TIM);
+      WRITE_LIMIT(h_cpu, TYPE_TIM);
+      WRITE_LIMIT(s_cpu, TYPE_TIM);
 
-      WRITE_COMPLEX_AND_CONSUMABLE_ATTR(h_stack, TYPE_MEM);
-      WRITE_COMPLEX_AND_CONSUMABLE_ATTR(s_stack, TYPE_MEM);
+      WRITE_LIMIT(h_stack, TYPE_MEM);
+      WRITE_LIMIT(s_stack, TYPE_MEM);
 
-      WRITE_COMPLEX_AND_CONSUMABLE_ATTR(h_data, TYPE_MEM);
-      WRITE_COMPLEX_AND_CONSUMABLE_ATTR(s_data, TYPE_MEM);
+      WRITE_LIMIT(h_data, TYPE_MEM);
+      WRITE_LIMIT(s_data, TYPE_MEM);
 
-      // @todo why not use WRITE_COMPLEX_AND_CONSUMABLE_ATTR? Can't they be made consumable?
-      WRITE_COMPLEX_ATTR(h_core, TYPE_MEM);
-      WRITE_COMPLEX_ATTR(s_core, TYPE_MEM);
+      WRITE_LIMIT(h_core, TYPE_MEM);
+      WRITE_LIMIT(s_core, TYPE_MEM);
 
-      WRITE_COMPLEX_ATTR(h_rss, TYPE_MEM);
-      WRITE_COMPLEX_ATTR(s_rss, TYPE_MEM);
+      WRITE_LIMIT(h_rss, TYPE_MEM);
+      WRITE_LIMIT(s_rss, TYPE_MEM);
 
-      WRITE_COMPLEX_ATTR(h_fsize, TYPE_MEM);
-      WRITE_COMPLEX_ATTR(s_fsize, TYPE_MEM);
+      WRITE_LIMIT(h_fsize, TYPE_MEM);
+      WRITE_LIMIT(s_fsize, TYPE_MEM);
    }
 
    {
@@ -1766,6 +1959,10 @@ int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_s
       }
    }
 
+   // by default the child execs sge_shepherd, see the comment at the fork below
+   exec_bg = !ISTRACE;
+   exec_path = shepherd_path;
+
    pag_cmd = mconf_get_pag_cmd();
    shepherd_cmd = mconf_get_shepherd_cmd();
    if (shepherd_cmd && strlen(shepherd_cmd) &&
@@ -1776,6 +1973,7 @@ int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_s
          sge_free(&shepherd_cmd);
          DRETURN(-2);
       }
+      exec_path = shepherd_cmd;
    }
    else if (mconf_get_do_credentials() && feature_is_enabled(FEATURE_DCE_SECURITY)) {
       snprintf(dce_wrapper_cmd, sizeof(dce_wrapper_cmd), "/%s/utilbin/%s/starter_cred", sge_root, arch);
@@ -1785,6 +1983,8 @@ int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_s
          sge_free(&shepherd_cmd);
          DRETURN(-2);
       }
+      exec_path = dce_wrapper_cmd;
+      exec_bg = false; // the DCE wrapper has always been started without -bg
    } else if (feature_is_enabled(FEATURE_AFS_SECURITY) && pag_cmd &&
               strlen(pag_cmd) && strcasecmp(pag_cmd, "none")) {
       int fd, len;
@@ -1833,6 +2033,11 @@ int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_s
          DRETURN(-2);
       }
       close(fd);
+
+      // the shepherd is started by the PAG command
+      exec_pag = true;
+      exec_path = pag_cmd;
+      exec_pag_cmdline = std::string("exec ") + shepherd_path + (exec_bg ? " -bg" : "");
    }
    sge_free(&pag_cmd);
    sge_free(&shepherd_cmd);
@@ -1874,6 +2079,17 @@ int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_s
          sge_dstring_free(&body);
       }
    }
+
+   // The rest of what the child needs up to the exec, see the comment after the fork.
+   ps_name = std::string(SGE_SHEPHERD) + "-" + std::to_string(job_id);
+   // set KRB5CCNAME so shepherd assumes user's identify for access to DFS or AFS file systems
+   if ((feature_is_enabled(FEATURE_DCE_SECURITY) ||
+        feature_is_enabled(FEATURE_KERBEROS_SECURITY)) &&
+       lGetString(jep, JB_cred)) {
+      exec_krb5ccname = "KRB5CCNAME=FILE:/tmp/krb5cc_sge_" + std::to_string(job_id);
+   }
+   DPRINTF("about to exec ->%s< for job ->%s< under queue ->%s<\n", exec_path.c_str(),
+           lGetString(jep, JB_job_name), lGetString(master_q, QU_full_name));
 
    /* Change to jobs directory. Father changes back to cwd. We do this to
       ensure chdir() works before forking. */
@@ -1941,6 +2157,12 @@ int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_s
       DRETURN(i);
    }
 
+   // From here on this is the child of sge_execd. sge_execd is multi-threaded, and a lock which
+   // another thread held at the time of the fork stays locked in the child for ever. Therefore
+   // the child must not take any lock until it has exec'd the shepherd: no reading of the
+   // configuration, no logging, no memory allocation (CS-3198). Everything it needs has been
+   // prepared before the fork.
+
    {  /* close all fd's except 0,1,2 */
       int keep_open[3];
 
@@ -1950,84 +2172,43 @@ int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_s
       sge_close_all_fds(keep_open, 3);
    }
 
-   /*
-    * set KRB5CCNAME so shepherd assumes user's identify for
-    * access to DFS or AFS file systems
-    */
-   if ((feature_is_enabled(FEATURE_DCE_SECURITY) ||
-        feature_is_enabled(FEATURE_KERBEROS_SECURITY)) &&
-       lGetString(jep, JB_cred)) {
-
-      char ccname[1024];
-      snprintf(ccname, sizeof(ccname), "KRB5CCNAME=FILE:/tmp/krb5cc_%s_" sge_uu32, "sge", job_id);
-      putenv(ccname);
+   if (!exec_krb5ccname.empty()) {
+      // putenv() keeps the pointer, the string lives until the exec
+      putenv(exec_krb5ccname.data());
    }
-
-   DPRINTF("**********************CHILD*********************\n");
-   shepherd_name = SGE_SHEPHERD;
-   snprintf(ps_name, sizeof(ps_name), "%s-" sge_uu32, shepherd_name, job_id);
-
-   pag_cmd = mconf_get_pag_cmd();
-   shepherd_cmd = mconf_get_shepherd_cmd();
-   if (shepherd_cmd && strlen(shepherd_cmd) &&
-       strcasecmp(shepherd_cmd, "none")) {
-      DPRINTF("CHILD - About to exec shepherd wrapper job ->%s< under queue -<%s<\n",
-              lGetString(jep, JB_job_name),
-              lGetString(master_q, QU_full_name));
-      if (ISTRACE) {
-         execlp(shepherd_cmd, ps_name, nullptr);
-      } else {
-         execlp(shepherd_cmd, ps_name, "-bg", nullptr);
-      }
-   } else if (mconf_get_do_credentials() && feature_is_enabled(FEATURE_DCE_SECURITY)) {
-      DPRINTF("CHILD - About to exec DCE shepherd wrapper job ->%s< under queue -<%s<\n",
-              lGetString(jep, JB_job_name),
-              lGetString(master_q, QU_full_name));
-      execlp(dce_wrapper_cmd, ps_name, nullptr);
-   } else if (!feature_is_enabled(FEATURE_AFS_SECURITY) || !pag_cmd ||
-              !strlen(pag_cmd) || !strcasecmp(pag_cmd, "none")) {
-      DPRINTF("CHILD - About to exec ->%s< under queue -<%s<\n",
-              lGetString(jep, JB_job_name),
-              lGetString(master_q, QU_full_name));
-
-      if (ISTRACE) {
-         execlp(shepherd_path, ps_name, nullptr);
-      } else {
-         execlp(shepherd_path, ps_name, "-bg", nullptr);
-      }
+   if (exec_pag) {
+      execlp(exec_path.c_str(), exec_path.c_str(), "-c", exec_pag_cmdline.c_str(), nullptr);
+   } else if (exec_bg) {
+      execlp(exec_path.c_str(), ps_name.c_str(), "-bg", nullptr);
    } else {
-      char commandline[2048];
-
-      DPRINTF("CHILD - About to exec PAG command job ->%s< under queue -<%s<\n",
-              lGetString(jep, JB_job_name), lGetString(master_q, QU_full_name));
-      if (ISTRACE) {
-         snprintf(commandline, sizeof(commandline), "exec %s", shepherd_path);
-      } else {
-         snprintf(commandline, sizeof(commandline), "exec %s -bg", shepherd_path);
-      }
-
-      execlp(pag_cmd, pag_cmd, "-c", commandline, nullptr);
+      execlp(exec_path.c_str(), ps_name.c_str(), nullptr);
    }
-   sge_free(&pag_cmd);
-   sge_free(&shepherd_cmd);
-
 
    /*---------------------------------------------------*/
    /* exec() failed - do what shepherd does if it fails */
+   {
+      // A char array, not std::string: allocating memory in the child might hang (CS-3198).
+      // strerror() is not used either, it may lock in gettext, see exec_job_errno_name().
+      char text[SGE_PATH_MAX + 128];
+      int exec_errno = errno;
+      const char *errno_name = exec_job_errno_name(exec_errno);
 
-   fp = fopen("error", "w");
-   if (fp) {
-      fprintf(fp, "failed to exec shepherd for job" sge_uu32"\n", job_id);
-      FCLOSE(fp);
+      if (errno_name != nullptr) {
+         snprintf(text, sizeof(text), "failed to exec shepherd %s for job " sge_u32 ": %s\n",
+                  exec_path.c_str(), job_id, errno_name);
+      } else {
+         snprintf(text, sizeof(text), "failed to exec shepherd %s for job " sge_u32 ": errno %d\n",
+                  exec_path.c_str(), job_id, exec_errno);
+      }
+      exec_job_write_child_file("error", text);
+      exec_job_write_child_file("exit_status", "1\n");
    }
 
-   fp = fopen("exit_status", "w");
-   if (fp) {
-      fprintf(fp, "1\n");
-      FCLOSE(fp);
-   }
+   // no exit(): it would run the atexit handlers and destructors of sge_execd
+   _exit(1);
 
 FCLOSE_ERROR:
+   // reached from the FCLOSE() calls above, in sge_execd before the fork
    CRITICAL(SFNMAX, MSG_EXECD_NOSTARTSHEPHERD);
 
    exit(1);
