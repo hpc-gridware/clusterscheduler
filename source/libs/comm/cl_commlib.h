@@ -181,12 +181,12 @@ int cl_com_append_known_endpoint_from_name(const char *unresolved_comp_host, con
 int
 cl_com_remove_known_endpoint_from_name(const char *unresolved_comp_host, const char *comp_name, unsigned long comp_id);
 
-int cl_com_get_known_endpoint_port_from_name(char *unresolved_comp_host, const char *comp_name, unsigned long comp_id,
-                                             int *service_port);
+int cl_com_get_known_endpoint_port_from_name(const char *unresolved_comp_host, const char *comp_name,
+                                             unsigned long comp_id, int *service_port);
 
-int
-cl_com_get_known_endpoint_autoclose_mode_from_name(char *unresolved_comp_host, const char *comp_name, unsigned long comp_id,
-                                                   cl_xml_connection_autoclose_t *auto_close_mode);
+int cl_com_get_known_endpoint_autoclose_mode_from_name(const char *unresolved_comp_host, const char *comp_name,
+                                                       unsigned long comp_id,
+                                                       cl_xml_connection_autoclose_t *auto_close_mode);
 
 int cl_com_append_known_endpoint(cl_com_endpoint_t *endpoint, int service_port, cl_xml_connection_autoclose_t autoclose,
                                  bool is_static);

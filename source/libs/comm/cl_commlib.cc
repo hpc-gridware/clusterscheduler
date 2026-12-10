@@ -2724,6 +2724,136 @@ int cl_com_remove_host_alias(char *alias_name) {
    return CL_RETVAL_OK;
 }
 
+/** @brief The lookup key of an endpoint given by its parts
+ *
+ * The key views the names and the buffer, so it must not outlive them; building it copies no name.
+ *
+ * @param buffer receives the index key
+ * @param comp_host the resolved host name
+ * @param comp_name the component name
+ * @param comp_id the component id
+ * @param addr the resolved address of the host
+ * @return the key
+ */
+static ocs::comm::EndpointKey ocs_commlib_endpoint_key(ocs::comm::EndpointKeyBuffer &buffer, const char *comp_host,
+                                                       const char *comp_name, const unsigned long comp_id,
+                                                       const struct in_addr &addr) {
+   return {comp_host, comp_name, comp_id, addr, ocs::comm::format_endpoint_key(buffer, addr, comp_name, comp_id)};
+}
+
+/** @brief Resolve the host of a component named by its parts, and build the lookup key of its endpoint
+ *
+ * Replaces the endpoint the `*_known_endpoint*_from_name()` functions made on the heap for one lookup: the key
+ * views @p resolved_host, @p comp_name and @p buffer, so it is valid as long as they are.
+ *
+ * @param buffer receives the index key
+ * @param unresolved_comp_host host of the endpoint, as written by the caller
+ * @param comp_name name of the endpoint's component
+ * @param comp_id id of the endpoint's component
+ * @param[out] resolved_host receives the resolved host name, which the key views
+ * @param[out] key receives the key
+ * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS for a missing name, #CL_RETVAL_MALLOC for a component name longer than
+ *         ocs::comm::ENDPOINT_MAX_NAME_LENGTH (the code cl_com_create_endpoint() gave it), or the error of
+ *         cl_com_cached_gethostbyname()
+ */
+static int ocs_commlib_resolve_endpoint_key(ocs::comm::EndpointKeyBuffer &buffer, const char *unresolved_comp_host,
+                                            const char *comp_name, const unsigned long comp_id,
+                                            ocs::uti::c_ptr<char> &resolved_host, ocs::comm::EndpointKey &key) {
+   if (unresolved_comp_host == nullptr || comp_name == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+
+   char *resolved_raw = nullptr;
+   struct in_addr in_addr{};
+   const int retval = cl_com_cached_gethostbyname(unresolved_comp_host, &resolved_raw, &in_addr, nullptr, nullptr);
+   resolved_host.reset(resolved_raw);
+   if (retval != CL_RETVAL_OK) {
+      CL_LOG_STR(CL_LOG_ERROR, "could not resolve host", unresolved_comp_host);
+      return retval;
+   }
+   if (strlen(comp_name) > ocs::comm::ENDPOINT_MAX_NAME_LENGTH) {
+      return CL_RETVAL_MALLOC;
+   }
+
+   key = ocs_commlib_endpoint_key(buffer, resolved_host.get(), comp_name, comp_id, in_addr);
+   return CL_RETVAL_OK;
+}
+
+/** @brief Record where a component can be reached
+ * @param key the key of its endpoint
+ * @param service_port the port it listens on
+ * @param autoclose whether its connections may be closed to make room
+ * @param is_static true for an entry that must not be forgotten again
+ * @return #CL_RETVAL_OK, or #CL_RETVAL_PARAMS before cl_com_setup_commlib()
+ */
+static int ocs_commlib_define_known_endpoint(const ocs::comm::EndpointKey &key, const int service_port,
+                                             const cl_xml_connection_autoclose_t autoclose, const bool is_static) {
+   ocs::comm::EndpointList *endpoint_list = cl_com_get_endpoint_list();
+   if (endpoint_list == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   struct timeval now{};
+   gettimeofday(&now, nullptr);
+   endpoint_list->define(key, service_port, autoclose, is_static, now.tv_sec);
+   return CL_RETVAL_OK;
+}
+
+/** @brief Forget a recorded endpoint
+ * @param key the key of the endpoint
+ * @return #CL_RETVAL_OK, #CL_RETVAL_UNKNOWN_ENDPOINT for an unknown or static endpoint, or #CL_RETVAL_PARAMS before
+ *         cl_com_setup_commlib()
+ */
+static int ocs_commlib_undefine_known_endpoint(const ocs::comm::EndpointKey &key) {
+   ocs::comm::EndpointList *endpoint_list = cl_com_get_endpoint_list();
+   if (endpoint_list == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   // a static entry is not removed
+   return endpoint_list->undefine(key) ? CL_RETVAL_OK : CL_RETVAL_UNKNOWN_ENDPOINT;
+}
+
+/** @brief The recorded autoclose mode of an endpoint
+ * @param key the key of the endpoint
+ * @param auto_close_mode receives the mode, #CL_CM_AC_UNDEFINED for an unknown endpoint
+ * @return #CL_RETVAL_OK, #CL_RETVAL_UNKNOWN_ENDPOINT, or #CL_RETVAL_PARAMS for a nullptr @p auto_close_mode or
+ *         before cl_com_setup_commlib()
+ */
+static int ocs_commlib_known_endpoint_autoclose_mode(const ocs::comm::EndpointKey &key,
+                                                     cl_xml_connection_autoclose_t *auto_close_mode) {
+   ocs::comm::EndpointList *endpoint_list = cl_com_get_endpoint_list();
+   if (endpoint_list == nullptr || auto_close_mode == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   *auto_close_mode = CL_CM_AC_UNDEFINED;
+   const std::optional<ocs::comm::EndpointEntry> entry = endpoint_list->find(key);
+   if (!entry) {
+      return CL_RETVAL_UNKNOWN_ENDPOINT;
+   }
+   CL_LOG_INT(CL_LOG_INFO, "setting autoclose to:", entry->autoclose);
+   *auto_close_mode = entry->autoclose;
+   return CL_RETVAL_OK;
+}
+
+/** @brief The recorded port of an endpoint
+ * @param key the key of the endpoint
+ * @param service_port receives the port, 0 for an unknown endpoint
+ * @return #CL_RETVAL_OK, #CL_RETVAL_UNKNOWN_ENDPOINT, or #CL_RETVAL_PARAMS for a nullptr @p service_port or before
+ *         cl_com_setup_commlib()
+ */
+static int ocs_commlib_known_endpoint_port(const ocs::comm::EndpointKey &key, int *service_port) {
+   ocs::comm::EndpointList *endpoint_list = cl_com_get_endpoint_list();
+   if (endpoint_list == nullptr || service_port == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   *service_port = 0;
+   const std::optional<ocs::comm::EndpointEntry> entry = endpoint_list->find(key);
+   if (!entry) {
+      return CL_RETVAL_UNKNOWN_ENDPOINT;
+   }
+   *service_port = entry->service_port;
+   return CL_RETVAL_OK;
+}
+
 /** @brief Record where a component can be reached, naming it by parts
  * @param unresolved_comp_host host of the endpoint, as written by the caller
  * @param comp_name name of the endpoint's component
@@ -2736,37 +2866,19 @@ int cl_com_remove_host_alias(char *alias_name) {
 int
 cl_com_append_known_endpoint_from_name(const char *unresolved_comp_host,
                                        const char *comp_name,
-                                       unsigned long comp_id,
-                                       int comp_port,
-                                       cl_xml_connection_autoclose_t autoclose,
-                                       bool is_static) {
-   int retval;
-   char *resolved_hostname = nullptr;
-   struct in_addr in_addr;
-   cl_com_endpoint_t *endpoint = nullptr;
-
-   if (unresolved_comp_host == nullptr || comp_name == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   retval = cl_com_cached_gethostbyname(unresolved_comp_host, &resolved_hostname, &in_addr, nullptr, nullptr);
+                                       const unsigned long comp_id,
+                                       const int comp_port,
+                                       const cl_xml_connection_autoclose_t autoclose,
+                                       const bool is_static) {
+   ocs::comm::EndpointKeyBuffer buffer;
+   ocs::uti::c_ptr<char> resolved_host;
+   ocs::comm::EndpointKey key;
+   const int retval =
+      ocs_commlib_resolve_endpoint_key(buffer, unresolved_comp_host, comp_name, comp_id, resolved_host, key);
    if (retval != CL_RETVAL_OK) {
-      CL_LOG_STR(CL_LOG_ERROR, "could not resolve host", unresolved_comp_host);
       return retval;
    }
-
-   endpoint = cl_com_create_endpoint(resolved_hostname, comp_name, comp_id, &in_addr);
-   if (endpoint == nullptr) {
-      sge_free(&resolved_hostname);
-      return CL_RETVAL_MALLOC;
-   }
-
-   retval = cl_com_append_known_endpoint(endpoint, comp_port, autoclose, is_static);
-
-   sge_free(&resolved_hostname);
-   cl_com_free_endpoint(&endpoint);
-
-   return retval;
+   return ocs_commlib_define_known_endpoint(key, comp_port, autoclose, is_static);
 }
 
 /** @brief Record where a component can be reached
@@ -2776,16 +2888,12 @@ cl_com_append_known_endpoint_from_name(const char *unresolved_comp_host,
  * @param is_static true for an entry that must not be forgotten again
  * @return #CL_RETVAL_OK, or #CL_RETVAL_PARAMS for a nullptr endpoint or before cl_com_setup_commlib()
  */
-int cl_com_append_known_endpoint(cl_com_endpoint_t *endpoint, int service_port, cl_xml_connection_autoclose_t autoclose,
-                                 bool is_static) {
-   ocs::comm::EndpointList *endpoint_list = cl_com_get_endpoint_list();
-   if (endpoint == nullptr || endpoint_list == nullptr) {
+int cl_com_append_known_endpoint(cl_com_endpoint_t *endpoint, const int service_port,
+                                 const cl_xml_connection_autoclose_t autoclose, const bool is_static) {
+   if (endpoint == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-   struct timeval now{};
-   gettimeofday(&now, nullptr);
-   endpoint_list->define(*endpoint, service_port, autoclose, is_static, now.tv_sec);
-   return CL_RETVAL_OK;
+   return ocs_commlib_define_known_endpoint(*endpoint, service_port, autoclose, is_static);
 }
 
 /** @brief Forget a recorded endpoint
@@ -2794,12 +2902,10 @@ int cl_com_append_known_endpoint(cl_com_endpoint_t *endpoint, int service_port, 
  *         nullptr endpoint or before cl_com_setup_commlib()
  */
 int cl_com_remove_known_endpoint(cl_com_endpoint_t *endpoint) {
-   ocs::comm::EndpointList *endpoint_list = cl_com_get_endpoint_list();
-   if (endpoint == nullptr || endpoint_list == nullptr) {
+   if (endpoint == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-   // a static entry is not removed
-   return endpoint_list->undefine(*endpoint) ? CL_RETVAL_OK : CL_RETVAL_UNKNOWN_ENDPOINT;
+   return ocs_commlib_undefine_known_endpoint(*endpoint);
 }
 
 /** @brief The recorded autoclose mode of an endpoint
@@ -2809,18 +2915,10 @@ int cl_com_remove_known_endpoint(cl_com_endpoint_t *endpoint) {
  */
 int
 cl_com_get_known_endpoint_autoclose_mode(cl_com_endpoint_t *endpoint, cl_xml_connection_autoclose_t *auto_close_mode) {
-   ocs::comm::EndpointList *endpoint_list = cl_com_get_endpoint_list();
-   if (endpoint_list == nullptr || endpoint == nullptr || auto_close_mode == nullptr) {
+   if (endpoint == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-   *auto_close_mode = CL_CM_AC_UNDEFINED;
-   const std::optional<ocs::comm::EndpointEntry> entry = endpoint_list->find(*endpoint);
-   if (!entry) {
-      return CL_RETVAL_UNKNOWN_ENDPOINT;
-   }
-   CL_LOG_INT(CL_LOG_INFO, "setting autoclose to:", entry->autoclose);
-   *auto_close_mode = entry->autoclose;
-   return CL_RETVAL_OK;
+   return ocs_commlib_known_endpoint_autoclose_mode(*endpoint, auto_close_mode);
 }
 
 /** @brief The recorded port of an endpoint
@@ -2829,17 +2927,10 @@ cl_com_get_known_endpoint_autoclose_mode(cl_com_endpoint_t *endpoint, cl_xml_con
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_get_known_endpoint_port(cl_com_endpoint_t *endpoint, int *service_port) {
-   ocs::comm::EndpointList *endpoint_list = cl_com_get_endpoint_list();
-   if (endpoint_list == nullptr || endpoint == nullptr || service_port == nullptr) {
+   if (endpoint == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-   *service_port = 0;
-   const std::optional<ocs::comm::EndpointEntry> entry = endpoint_list->find(*endpoint);
-   if (!entry) {
-      return CL_RETVAL_UNKNOWN_ENDPOINT;
-   }
-   *service_port = entry->service_port;
-   return CL_RETVAL_OK;
+   return ocs_commlib_known_endpoint_port(*endpoint, service_port);
 }
 
 /** @brief Forget a recorded endpoint, naming it by parts
@@ -2848,36 +2939,17 @@ int cl_com_get_known_endpoint_port(cl_com_endpoint_t *endpoint, int *service_por
  * @param comp_id id of the endpoint's component
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int
-cl_com_remove_known_endpoint_from_name(const char *unresolved_comp_host, const char *comp_name, unsigned long comp_id) {
-   int ret_val = CL_RETVAL_PARAMS;
-
-   char *resolved_hostname = nullptr;
-   struct in_addr in_addr;
-   cl_com_endpoint_t *endpoint = nullptr;
-
-   if (unresolved_comp_host == nullptr || comp_name == nullptr) {
-      return ret_val;
+int cl_com_remove_known_endpoint_from_name(const char *unresolved_comp_host, const char *comp_name,
+                                           const unsigned long comp_id) {
+   ocs::comm::EndpointKeyBuffer buffer;
+   ocs::uti::c_ptr<char> resolved_host;
+   ocs::comm::EndpointKey key;
+   const int retval =
+      ocs_commlib_resolve_endpoint_key(buffer, unresolved_comp_host, comp_name, comp_id, resolved_host, key);
+   if (retval != CL_RETVAL_OK) {
+      return retval;
    }
-
-   ret_val = cl_com_cached_gethostbyname(unresolved_comp_host, &resolved_hostname, &in_addr, nullptr, nullptr);
-   if (ret_val != CL_RETVAL_OK) {
-      CL_LOG_STR(CL_LOG_ERROR, "could not resolve host", unresolved_comp_host);
-      return ret_val;
-   }
-
-   endpoint = cl_com_create_endpoint(resolved_hostname, comp_name, comp_id, &in_addr);
-   if (endpoint == nullptr) {
-      sge_free(&resolved_hostname);
-      return CL_RETVAL_MALLOC;
-   }
-
-   ret_val = cl_com_remove_known_endpoint(endpoint);
-
-   sge_free(&resolved_hostname);
-   cl_com_free_endpoint(&endpoint);
-
-   return ret_val;
+   return ocs_commlib_undefine_known_endpoint(key);
 }
 
 /** @brief The recorded autoclose mode of a component, naming it by parts
@@ -2887,37 +2959,18 @@ cl_com_remove_known_endpoint_from_name(const char *unresolved_comp_host, const c
  * @param auto_close_mode receives the mode
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int
-cl_com_get_known_endpoint_autoclose_mode_from_name(char *unresolved_comp_host, const char *comp_name, unsigned long comp_id,
-                                                   cl_xml_connection_autoclose_t *auto_close_mode) {
-   int retval = CL_RETVAL_PARAMS;
-
-   char *resolved_hostname = nullptr;
-   struct in_addr in_addr;
-   cl_com_endpoint_t *endpoint = nullptr;
-
-   if (unresolved_comp_host == nullptr || comp_name == nullptr) {
-      return retval;
-   }
-
-   retval = cl_com_cached_gethostbyname(unresolved_comp_host, &resolved_hostname, &in_addr, nullptr, nullptr);
+int cl_com_get_known_endpoint_autoclose_mode_from_name(const char *unresolved_comp_host, const char *comp_name,
+                                                       const unsigned long comp_id,
+                                                       cl_xml_connection_autoclose_t *auto_close_mode) {
+   ocs::comm::EndpointKeyBuffer buffer;
+   ocs::uti::c_ptr<char> resolved_host;
+   ocs::comm::EndpointKey key;
+   const int retval =
+      ocs_commlib_resolve_endpoint_key(buffer, unresolved_comp_host, comp_name, comp_id, resolved_host, key);
    if (retval != CL_RETVAL_OK) {
-      CL_LOG_STR(CL_LOG_ERROR, "could not resolve host", unresolved_comp_host);
       return retval;
    }
-
-   endpoint = cl_com_create_endpoint(resolved_hostname, comp_name, comp_id, &in_addr);
-   if (endpoint == nullptr) {
-      sge_free(&resolved_hostname);
-      return CL_RETVAL_MALLOC;
-   }
-
-   retval = cl_com_get_known_endpoint_autoclose_mode(endpoint, auto_close_mode);
-
-   sge_free(&resolved_hostname);
-   cl_com_free_endpoint(&endpoint);
-
-   return retval;
+   return ocs_commlib_known_endpoint_autoclose_mode(key, auto_close_mode);
 }
 
 /** @brief The recorded port of a component, naming it by parts
@@ -2927,36 +2980,17 @@ cl_com_get_known_endpoint_autoclose_mode_from_name(char *unresolved_comp_host, c
  * @param service_port receives the port
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_get_known_endpoint_port_from_name(char *unresolved_comp_host, const char *comp_name, unsigned long comp_id,
-                                             int *service_port) {
-   int retval = CL_RETVAL_OK;
-
-   char *resolved_hostname = nullptr;
-   struct in_addr in_addr;
-   cl_com_endpoint_t *endpoint = nullptr;
-
-   if (unresolved_comp_host == nullptr || comp_name == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   retval = cl_com_cached_gethostbyname(unresolved_comp_host, &resolved_hostname, &in_addr, nullptr, nullptr);
+int cl_com_get_known_endpoint_port_from_name(const char *unresolved_comp_host, const char *comp_name,
+                                             const unsigned long comp_id, int *service_port) {
+   ocs::comm::EndpointKeyBuffer buffer;
+   ocs::uti::c_ptr<char> resolved_host;
+   ocs::comm::EndpointKey key;
+   const int retval =
+      ocs_commlib_resolve_endpoint_key(buffer, unresolved_comp_host, comp_name, comp_id, resolved_host, key);
    if (retval != CL_RETVAL_OK) {
-      CL_LOG_STR(CL_LOG_ERROR, "could not resolve host", unresolved_comp_host);
       return retval;
    }
-
-   endpoint = cl_com_create_endpoint(resolved_hostname, comp_name, comp_id, &in_addr);
-   if (endpoint == nullptr) {
-      sge_free(&resolved_hostname);
-      return CL_RETVAL_MALLOC;
-   }
-
-   retval = cl_com_get_known_endpoint_port(endpoint, service_port);
-
-   sge_free(&resolved_hostname);
-   cl_com_free_endpoint(&endpoint);
-
-   return retval;
+   return ocs_commlib_known_endpoint_port(key, service_port);
 }
 
 /** @brief The descriptors this handle is using
@@ -6048,23 +6082,6 @@ static int cl_commlib_send_ccrm_message(cl_com_connection_t *connection) {
 }
 
 
-
-/** @brief The lookup key of an endpoint given by its parts
- *
- * The key views the names and the buffer, so it must not outlive them; building it copies no name.
- *
- * @param buffer receives the index key
- * @param comp_host the resolved host name
- * @param comp_name the component name
- * @param comp_id the component id
- * @param addr the resolved address of the host
- * @return the key
- */
-static ocs::comm::EndpointKey ocs_commlib_endpoint_key(ocs::comm::EndpointKeyBuffer &buffer, const char *comp_host,
-                                                       const char *comp_name, const unsigned long comp_id,
-                                                       const struct in_addr &addr) {
-   return {comp_host, comp_name, comp_id, addr, ocs::comm::format_endpoint_key(buffer, addr, comp_name, comp_id)};
-}
 
 /* ack_type:
    CL_MIH_MAT_NAK  = send message and don't expect any acknowledge
