@@ -1246,7 +1246,7 @@ int cl_com_update_ssl_configuration(cl_ssl_setup_t *new_config) {
 #if defined(OCS_WITH_OPENSSL)
       CL_LOG(CL_LOG_INFO, "updating ssl setup configuration");
       // update the client certificate
-      if (!new_config->ssl_client_cert_file.empty()) {
+      if (new_config->ssl_client_cert_file) {
          cl_com_ssl_setup_config->ssl_client_cert_file = new_config->ssl_client_cert_file;
       }
       // so far no need to update further properties
@@ -1419,9 +1419,10 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          }
 #if defined(OCS_WITH_OPENSSL)
          DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-         std::string cert_path{cl_com_ssl_setup_config->ssl_server_cert_file};
-         std::string key_path{cl_com_ssl_setup_config->ssl_server_key_file};
-         std::string client_cert_path{cl_com_ssl_setup_config->ssl_client_cert_file};
+         // the process wide setup is a copy made by cl_com_dup_ssl_setup(), so every name is set
+         std::string cert_path{cl_com_ssl_setup_config->ssl_server_cert_file.value_or("")};
+         std::string key_path{cl_com_ssl_setup_config->ssl_server_key_file.value_or("")};
+         std::string client_cert_path{cl_com_ssl_setup_config->ssl_client_cert_file.value_or("")};
          std::string client_key_path{}; // we don't need a client key file
          // We first create the server context if required.
          // This will either create a certificate and key on the fly (qrsh),
@@ -1915,7 +1916,7 @@ int cl_commlib_handle_update_ssl_client_context(cl_com_handle_t *handle) {
 
    DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
    // we have an updated client cert file in the ssl setup
-   std::string client_cert_path{cl_com_ssl_setup_config->ssl_client_cert_file};
+   std::string client_cert_path{cl_com_ssl_setup_config->ssl_client_cert_file.value_or("")};
    std::string client_key_path{}; // we don't need a client key file
 
    // create a new client context

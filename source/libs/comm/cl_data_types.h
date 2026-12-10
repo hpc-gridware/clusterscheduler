@@ -68,6 +68,7 @@
 #include <unistd.h>
 
 #include <cinttypes>
+#include <optional>
 #include <string>
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_xml_parsing.h"
@@ -366,9 +367,14 @@ typedef struct cl_ssl_setup_type {
    cl_ssl_cert_mode_t ssl_cert_mode;   ///< Whether the members below are file names or PEM data
    cl_ssl_method_t ssl_method;         ///< Passed to `SSL_CTX_new()`
 #if defined(OCS_WITH_OPENSSL)
-   std::string ssl_client_cert_file;   ///< Client certificate used to verify the peer, empty if not set
-   std::string ssl_server_cert_file;   ///< Server certificate identifying us, empty if not set
-   std::string ssl_server_key_file;    ///< Server key identifying us, empty if not set
+   /** @name File names
+    * Each is std::nullopt while it is not set; a name that is set but empty ("", what clients pass for the
+    * server files) is a name like any other and counts as set, as the C strings did with nullptr and "".
+    * @{ */
+   std::optional<std::string> ssl_client_cert_file;   ///< Client certificate used to verify the peer
+   std::optional<std::string> ssl_server_cert_file;   ///< Server certificate identifying us
+   std::optional<std::string> ssl_server_key_file;    ///< Server key identifying us
+   /** @} */
    bool needs_client_cert;       ///< Fail handle creation when the client certificate cannot be read. Default true; the qmaster may set it false, because `act_qmaster` can name a host for which no certificate exists
 #endif
 } cl_ssl_setup_t;

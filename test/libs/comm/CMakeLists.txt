@@ -45,6 +45,11 @@ target_include_directories(test_comm_endpoint_list PRIVATE "./")
 target_link_libraries(test_comm_endpoint_list PRIVATE comm commlists uti ${SGE_LIBS})
 add_test(NAME test_comm_endpoint_list COMMAND test_comm_endpoint_list)
 
+add_executable(test_comm_ssl_setup test_comm_ssl_setup.cc)
+target_include_directories(test_comm_ssl_setup PRIVATE "./")
+target_link_libraries(test_comm_ssl_setup PRIVATE comm commlists uti ${SGE_LIBS})
+add_test(NAME test_comm_ssl_setup COMMAND test_comm_ssl_setup)
+
 add_executable(test_comm_lock_paths test_comm_lock_paths.cc)
 target_include_directories(test_comm_lock_paths PRIVATE "./")
 target_link_libraries(test_comm_lock_paths PRIVATE comm commlists uti ${SGE_LIBS})

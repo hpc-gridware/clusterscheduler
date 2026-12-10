@@ -102,8 +102,7 @@ static bool cl_com_is_ip_address_string(const char *hostname, struct in_addr *ad
 
 /** @brief Are these the same endpoint?
  *
- * The host names are compared with cl_com_compare_hosts(), which needs them as C strings, so they are copied for
- * the comparison: a view need not be terminated.
+ * The host names are compared in place with ocs_compare_hosts(), without a copy.
  *
  * @param endpoint1 one endpoint
  * @param endpoint2 the other
@@ -508,9 +507,10 @@ int cl_com_dup_ssl_setup(cl_ssl_setup_t **new_setup, cl_ssl_setup_t *source) {
    }
 
 #if defined(OCS_WITH_OPENSSL)
-   // a file that is not set is handed on as nullptr, so that an incomplete source is refused as before
-   const auto file = [](const std::string &name) {
-      return name.empty() ? nullptr : name.c_str();
+   // only a name that is not set is handed on as nullptr, so that a setup created incomplete is refused; a name
+   // that is set but empty ("", what clients pass for the server files) is copied as "" and accepted
+   const auto file = [](const std::optional<std::string> &name) {
+      return name ? name->c_str() : nullptr;
    };
    return cl_com_create_ssl_setup(new_setup,
                                   source->ssl_cert_mode,
@@ -638,7 +638,7 @@ cl_com_setup_message(cl_com_message_t **message, cl_com_connection_t *connection
  * @param ... its arguments
  * @return the text, empty if the format cannot be printed
  */
-static std::string ocs_format_text(const char *format, ...) {
+__attribute__((format(printf, 1, 2))) static std::string ocs_format_text(const char *format, ...) {
    va_list args;
    va_start(args, format);
    va_list measure;
@@ -3850,8 +3850,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
           * about where the connection came from. */
          if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
              !cl_commlib_get_global_param(CL_COMMLIB_TRUST_CLIENT_HOSTNAME) &&
-             cl_com_compare_hosts(connection->remote->comp_host.c_str(),
-                                  connection->client_host_name.c_str()) != CL_RETVAL_OK) {
+             // an address that did not resolve is refused, as the nullptr name was before
+             (connection->client_host_name.empty() ||
+              ocs_compare_hosts(connection->remote->comp_host, connection->client_host_name) != CL_RETVAL_OK)) {
             CL_LOG(CL_LOG_ERROR, "hostname address resolving error (IP based)");
             CL_LOG_STR(CL_LOG_ERROR, "hostname from address resolving:", connection->client_host_name.c_str());
             CL_LOG_STR(CL_LOG_ERROR, "resolved hostname from client:", connection->remote->comp_host.c_str());

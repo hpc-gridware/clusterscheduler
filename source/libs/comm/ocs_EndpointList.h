@@ -23,7 +23,7 @@
  * @brief The known endpoints of the commlib, on a std::list with a hash index (CS-3262)
  *
  * Unlike the list classes in lists/ it lives beside the commlib, because it works on #cl_com_endpoint_t and
- * compares host names with cl_com_compare_hosts().
+ * compares host names with ocs_compare_hosts().
  */
 
 #include <cstddef>
@@ -69,7 +69,7 @@ namespace ocs::comm {
     * views the names; a cl_com_endpoint_t converts to one.
     *
     * Every member function takes the list's mutex for its whole duration and hands out copies only. The mutex is a
-    * leaf lock, except for that sequential search, which calls cl_com_compare_hosts() and with it the host list
+    * leaf lock, except for that sequential search, which calls ocs_compare_hosts() and with it the host list
     * lock, as the old list did under its lock.
     */
    class EndpointList {
