@@ -104,8 +104,9 @@ test_long_domain() {
          same_host("NODE1", "node1.EXAMPLE.com"));
    CHECK(27, "HCOMP: node1 and node1.example.co are different hosts",
          !same_host("node1", "node1.example.co"));
-   CHECK(28, "HCOMP: node1 and node1example.com are different hosts, the dot belongs to the domain suffix",
-         !same_host("node1", "node1example.com"));
+   // as long as node1.example.com, so that only the character in place of the dot can tell them apart
+   CHECK(28, "HCOMP: node1 and node1Xexample.com are different hosts, the dot belongs to the domain suffix",
+         !same_host("node1", "node1Xexample.com"));
 
    cl_com_set_resolve_method(CL_SHORT, nullptr);
 }

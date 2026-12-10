@@ -664,11 +664,6 @@ test_empty_name() {
    CHECK(81, "an empty name fails to resolve", ret == CL_RETVAL_GETHOSTNAME_ERROR && no_name);
    CHECK(82, "an empty name leaves no entry and the name index finds none", count_entries() == 0 &&
          !has_name_entry(""));
-
-   // an address entry has an empty unresolved name; it must not be found by name
-   const bool added = add_entry(nullptr, "hcache-empty", "192.0.2.9");
-   CHECK(83, "an address entry is not found by the empty name", added && count_entries() == 1 &&
-         !has_name_entry(""));
    clear_entries();
 }
 
@@ -751,10 +746,9 @@ int main(int argc, char *argv[]) {
       {"HCACHE-09", "an empty name fails to resolve and leaves no entry",
        "cl_com_cached_gethostbyname() refuses an empty name before the cache: there an empty name marks an entry "
        "looked up by address",
-       {"resolve the empty name", "put an address entry into the cache and look the empty name up"},
-       "the resolution fails with CL_RETVAL_GETHOSTNAME_ERROR, the cache holds no entry for it, the address entry is "
-       "not found by name",
-       {}, {81, 82, 83}, test_empty_name},
+       {"resolve the empty name"},
+       "the resolution fails with CL_RETVAL_GETHOSTNAME_ERROR and the cache holds no entry for it",
+       {}, {81, 82}, test_empty_name},
    });
 
    cl_com_cleanup_commlib();

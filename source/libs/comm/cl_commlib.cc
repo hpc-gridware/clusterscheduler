@@ -2753,8 +2753,8 @@ static ocs::comm::EndpointKey ocs_commlib_endpoint_key(ocs::comm::EndpointKeyBuf
  * @param[out] resolved_host receives the resolved host name, which the key views
  * @param[out] key receives the key
  * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS for a missing name, #CL_RETVAL_MALLOC for a component name longer than
- *         ocs::comm::ENDPOINT_MAX_NAME_LENGTH (the code cl_com_create_endpoint() gave it), or the error of
- *         cl_com_cached_gethostbyname()
+ *         ocs::comm::ENDPOINT_MAX_NAME_LENGTH (the code cl_com_create_endpoint() gave it) or a resolved name that
+ *         could not be copied, or the error of cl_com_cached_gethostbyname()
  */
 static int ocs_commlib_resolve_endpoint_key(ocs::comm::EndpointKeyBuffer &buffer, const char *unresolved_comp_host,
                                             const char *comp_name, const unsigned long comp_id,
@@ -2771,7 +2771,12 @@ static int ocs_commlib_resolve_endpoint_key(ocs::comm::EndpointKeyBuffer &buffer
       CL_LOG_STR(CL_LOG_ERROR, "could not resolve host", unresolved_comp_host);
       return retval;
    }
+   if (resolved_host == nullptr) {
+      // the resolver reports success with a name it could not copy only on out of memory
+      return CL_RETVAL_MALLOC;
+   }
    if (strlen(comp_name) > ocs::comm::ENDPOINT_MAX_NAME_LENGTH) {
+      CL_LOG(CL_LOG_ERROR, "max supported component name length is 256");
       return CL_RETVAL_MALLOC;
    }
 

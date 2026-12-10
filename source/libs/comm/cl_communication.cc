@@ -1999,7 +1999,7 @@ static int ocs_host_compare_form(const std::string_view host, const cl_host_reso
             // a long name stays as it is
             form = {host, {}};
          } else if (domain.empty()) {
-            CL_LOG(CL_LOG_ERROR, "can't dup host with domain name without default domain");
+            CL_LOG(CL_LOG_ERROR, "can't compare a short host name as a long one without default domain");
             form = {host, {}};
          } else {
             form = {host, domain};
@@ -2431,13 +2431,6 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
       return CL_RETVAL_PARAMS;
    }
 
-   /* An empty name does not resolve. It is not cached: in the cache an empty name marks an entry looked up by
-    * address. */
-   if (unresolved_host[0] == '\0') {
-      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_GETHOSTNAME_ERROR));
-      return CL_RETVAL_GETHOSTNAME_ERROR;
-   }
-
    /* If the host name is set in SGE_COMMLIB_DEBUG_NO_RESOLVE, fail. */
    if (ocs_debug_host_list_contains(cl_com_get_unresolvable_hosts(), unresolved_host)) {
       CL_LOG_STR(CL_LOG_WARNING, "host is in not resolvable host list:", unresolved_host);
@@ -2519,6 +2512,15 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
       }
       cl_com_free_hostent(&myhostent);
       return CL_RETVAL_OK;
+   }
+
+   /* An empty name is resolved without the cache: there an empty name marks an entry looked up by address. The
+    * resolver still runs, for the system error it reports; the result is the one a cached failure gives. */
+   if (unresolved_host[0] == '\0') {
+      cl_com_hostent_t *empty_hostent = nullptr;
+      cl_com_gethostbyname(unresolved_host, &empty_hostent, system_error_value);
+      cl_com_free_hostent(&empty_hostent);
+      return CL_RETVAL_GETHOSTNAME_ERROR;
    }
 
    if (cl_commlib_get_thread_state() == CL_NO_THREAD || hostlist->alias_file_changed()) {
