@@ -50,6 +50,8 @@
 
 #include <array>
 #include <cstddef>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -490,37 +492,50 @@ typedef struct cl_com_GMSH_type {
    unsigned long dl;   ///< Byte length of the message that follows
 } cl_com_GMSH_t;
 
-/** @brief A parsed CM - what a client says when it connects */
+/** @brief A parsed CM - what a client says when it connects
+ *
+ * Made by cl_xml_parse_CM() and owned by the caller's `std::unique_ptr`. A field the message does not carry keeps
+ * its default; an optional field is not set.
+ */
 typedef struct cl_com_CM_type {
-   char *version;                       ///< Protocol version the client speaks
-   cl_xml_data_format_t df;             ///< Payload encoding it asks for
-   cl_xml_connection_type_t ct;         ///< Stream or message oriented
-   cl_xml_connection_autoclose_t ac;    ///< Whether the service may close this connection
-   unsigned long port;                  ///< The port the client itself listens on, if any
-   cl_com_endpoint_t *dst;              ///< Who the client thinks it is connecting to - need not be what the service calls itself
-   cl_com_endpoint_t *rdata;            ///< Who the client is
+   std::optional<std::string> version;              ///< Protocol version the client speaks
+   cl_xml_data_format_t df{CL_CM_DF_UNDEFINED};     ///< Payload encoding it asks for
+   cl_xml_connection_type_t ct{CL_CM_CT_UNDEFINED}; ///< Stream or message oriented
+   cl_xml_connection_autoclose_t ac{CL_CM_AC_UNDEFINED}; ///< Whether the service may close this connection
+   unsigned long port{0};                           ///< The port the client itself listens on, if any
+   /// Who the client thinks it is connecting to - need not be what the service calls itself
+   std::optional<cl_com_endpoint_t> dst;
+   std::optional<cl_com_endpoint_t> rdata;          ///< Who the client is
 } cl_com_CM_t;
 
-
-/** @brief A parsed CRM - the service's answer to a CM */
+/** @brief A parsed CRM - the service's answer to a CM
+ *
+ * Made by cl_xml_parse_CRM() and owned by the caller's `std::unique_ptr`. An optional field the message does not
+ * carry is not set.
+ */
 typedef struct cl_com_CRM_type {
-   char *version;                          ///< Protocol version the service speaks
-   cl_xml_connection_status_t cs_condition; ///< Admitted, or why not
-   char *cs_text;                          ///< The refusal in words, shown to the user
-   char *formats;                          ///< Comma separated list of data formats the service accepts. @todo Not implemented - the field is parsed but never filled
-   cl_com_endpoint_t *rdata;               ///< Who the service is
-   char *params;                           ///< Free-form parameters the service passes back
+   std::optional<std::string> version;                          ///< Protocol version the service speaks
+   cl_xml_connection_status_t cs_condition{CL_CRM_CS_UNDEFINED}; ///< Admitted, or why not
+   std::optional<std::string> cs_text;                          ///< The refusal in words, shown to the user
+   /// Comma separated list of data formats the service accepts. @todo Not implemented - always "not supported"
+   std::string formats;
+   std::optional<cl_com_endpoint_t> rdata;                      ///< Who the service is
+   std::optional<std::string> params;                           ///< Free-form parameters the service passes back
 } cl_com_CRM_t;
 
-/** @brief A parsed MIH - the header of every message */
+/** @brief A parsed MIH - the header of every message
+ *
+ * Made by cl_xml_parse_MIH() and owned by the caller's `std::unique_ptr`. A field the header does not carry keeps
+ * its default.
+ */
 typedef struct cl_com_MIH_type {
-   char *version;                 ///< Protocol version
-   unsigned long mid;             ///< Message id
-   unsigned long dl;              ///< Byte length of the payload
-   cl_xml_mih_data_format_t df;   ///< Whether payload follows, and in what form
-   cl_xml_ack_type_t mat;         ///< What acknowledgement the sender wants
-   unsigned long tag;             ///< The application's own tag, passed through untouched
-   unsigned long rid;             ///< The message id this one answers, or 0
+   std::optional<std::string> version;          ///< Protocol version
+   unsigned long mid{0};                        ///< Message id
+   unsigned long dl{0};                         ///< Byte length of the payload
+   cl_xml_mih_data_format_t df{CL_MIH_DF_UNDEFINED}; ///< Whether payload follows, and in what form
+   cl_xml_ack_type_t mat{CL_MIH_MAT_UNDEFINED}; ///< What acknowledgement the sender wants
+   unsigned long tag{0};                        ///< The application's own tag, passed through untouched
+   unsigned long rid{0};                        ///< The message id this one answers, or 0
 } cl_com_MIH_t;
 
 /** @brief A parsed AM - an acknowledgement */
@@ -550,14 +565,20 @@ typedef struct cl_com_SIRM_type {
    char *info;                                 ///< The text that came with it
 } cl_com_SIRM_t;
 
-/** @brief A parsed CCM - a request to close, carrying nothing but its version */
+/** @brief A parsed CCM - a request to close, carrying nothing but its version
+ *
+ * Made by cl_xml_parse_CCM() and owned by the caller's `std::unique_ptr`.
+ */
 typedef struct cl_com_CCM_type {
-   char *version;   ///< Protocol version
+   std::optional<std::string> version;   ///< Protocol version, not set if the message carries none
 } cl_com_CCM_t;
 
-/** @brief A parsed CCRM - the answer confirming a close */
+/** @brief A parsed CCRM - the answer confirming a close
+ *
+ * Made by cl_xml_parse_CCRM() and owned by the caller's `std::unique_ptr`.
+ */
 typedef struct cl_com_CCRM_type {
-   char *version;   ///< Protocol version
+   std::optional<std::string> version;   ///< Protocol version, not set if the message carries none
 } cl_com_CCRM_t;
 
 
@@ -582,32 +603,22 @@ std::string cl_create_endpoint_string(const cl_com_endpoint_t &endpoint);
 /* message functions */
 int cl_com_free_gmsh_header(cl_com_GMSH_t **header);
 
-int cl_com_free_cm_message(cl_com_CM_t **message);
-
-int cl_com_free_crm_message(cl_com_CRM_t **message);
-
-int cl_com_free_mih_message(cl_com_MIH_t **message);
-
 int cl_com_free_am_message(cl_com_AM_t **message);
 
 int cl_com_free_sim_message(cl_com_SIM_t **message);
 
 int cl_com_free_sirm_message(cl_com_SIRM_t **message);
 
-int cl_com_free_ccm_message(cl_com_CCM_t **message);
-
-int cl_com_free_ccrm_message(cl_com_CCRM_t **message);
-
 
 /* xml parsing functions */
 int cl_xml_parse_GMSH(unsigned char *buffer, unsigned long buffer_length, cl_com_GMSH_t *header,
                       unsigned long *used_buffer_length);
 
-int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_CM_t **connection_message);
+int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CM_t> &message);
 
-int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_CRM_t **connection_message);
+int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CRM_t> &message);
 
-int cl_xml_parse_MIH(unsigned char *buffer, unsigned long buffer_length, cl_com_MIH_t **message);
+int cl_xml_parse_MIH(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_MIH_t> &message);
 
 int cl_xml_parse_AM(unsigned char *buffer, unsigned long buffer_length, cl_com_AM_t **message);
 
@@ -615,9 +626,9 @@ int cl_xml_parse_SIM(unsigned char *buffer, unsigned long buffer_length, cl_com_
 
 int cl_xml_parse_SIRM(unsigned char *buffer, unsigned long buffer_length, cl_com_SIRM_t **message);
 
-int cl_xml_parse_CCM(unsigned char *buffer, unsigned long buffer_length, cl_com_CCM_t **message);
+int cl_xml_parse_CCM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CCM_t> &message);
 
-int cl_xml_parse_CCRM(unsigned char *buffer, unsigned long buffer_length, cl_com_CCRM_t **message);
+int cl_xml_parse_CCRM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CCRM_t> &message);
 
 int cl_com_transformString2XML(const char *input, char **output);
 

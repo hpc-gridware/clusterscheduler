@@ -126,6 +126,36 @@ static char *cl_xml_parse_version(char *charptr, unsigned long buffer_length) {
    return ret;
 }
 
+/** @brief Extract the value of an XML version="..." attribute from a buffer
+ *
+ * The same as cl_xml_parse_version(), with the value returned as a string: the last byte of the given range is
+ * set to `'\0'` and the characters up to the next double quote are the value.
+ *
+ * @param charptr       pointer to the first character after version="
+ * @param buffer_length number of valid bytes available at charptr
+ * @return the value, which may be empty, or no value if there is no closing quote or no byte to read
+ */
+static std::optional<std::string> ocs_xml_parse_version(char *charptr, const unsigned long buffer_length) {
+   if (charptr == nullptr || buffer_length == 0) {
+      return std::nullopt;
+   }
+   charptr[buffer_length - 1] = '\0';
+   if (const char *sign = strchr(charptr, '"'); sign != nullptr) {
+      return std::string(charptr, sign - charptr);
+   }
+   return std::nullopt;
+}
+
+#if CL_DO_XML_DEBUG
+/** @brief A parsed text field for the log
+ * @param value the field
+ * @return the text, or nullptr if the field is not set
+ */
+static const char *ocs_xml_text(const std::optional<std::string> &value) {
+   return value ? value->c_str() : nullptr;
+}
+#endif
+
 /**
  * @brief Convert xml escape sequences to string
  *
@@ -355,37 +385,6 @@ int cl_com_free_gmsh_header(cl_com_GMSH_t **header) {
    return CL_RETVAL_OK;
 }
 
-/** @brief Release a client's connect message
- * @param message the message, set to nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_free_cm_message(cl_com_CM_t **message) {   /* CR check */
-   if (message == nullptr || *message == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   if ((*message)->version != nullptr) {
-      sge_free(&((*message)->version));
-   }
-   cl_com_free_endpoint(&((*message)->rdata));
-   cl_com_free_endpoint(&((*message)->dst));
-
-   sge_free(message);
-   return CL_RETVAL_OK;
-}
-
-/** @brief Release a message information header
- * @param message the message, set to nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_free_mih_message(cl_com_MIH_t **message) {   /* CR check */
-   if (message == nullptr || *message == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   sge_free(&((*message)->version));
-   sge_free(message);
-   return CL_RETVAL_OK;
-}
-
 /** @brief Release an acknowledgement
  * @param message the message, set to nullptr
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
@@ -422,49 +421,6 @@ int cl_com_free_sirm_message(cl_com_SIRM_t **message) {
    }
    sge_free(&((*message)->version));
    sge_free(&((*message)->info));
-   sge_free(message);
-   return CL_RETVAL_OK;
-}
-
-/** @brief Release a close request
- * @param message the message, set to nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_free_ccm_message(cl_com_CCM_t **message) {   /* CR check */
-   if (message == nullptr || *message == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   sge_free(&((*message)->version));
-   sge_free(message);
-   return CL_RETVAL_OK;
-}
-
-/** @brief Release a close answer
- * @param message the message, set to nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_free_ccrm_message(cl_com_CCRM_t **message) {   /* CR check */
-   if (message == nullptr || *message == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   sge_free(&((*message)->version));
-   sge_free(message);
-   return CL_RETVAL_OK;
-}
-
-/** @brief Release a service's connect answer
- * @param message the message, set to nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_free_crm_message(cl_com_CRM_t **message) {   /* CR check */
-   if (message == nullptr || *message == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   sge_free(&((*message)->version));
-   sge_free(&((*message)->cs_text));
-   sge_free(&((*message)->formats));
-   cl_com_free_endpoint(&((*message)->rdata));
-   sge_free(&((*message)->params));
    sge_free(message);
    return CL_RETVAL_OK;
 }
@@ -541,10 +497,10 @@ int cl_xml_parse_GMSH(unsigned char *buffer, unsigned long buffer_length, cl_com
 /** @brief Parse a client's connect message out of a buffer
  * @param buffer the received bytes
  * @param buffer_length how many
- * @param message receives the parsed message
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param message must be empty; receives the parsed message, which a failed parse may leave partly filled
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for no buffer or a set @p message, else a `CL_RETVAL_*` code
  */
-int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_CM_t **message) {
+int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CM_t> &message) {
 
    unsigned long i;
    char help_buf[256];
@@ -568,22 +524,11 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
    unsigned long autoclose_end = 0;
    bool closing_tag;
 
-   if (message == nullptr || buffer == nullptr || *message != nullptr) {
+   if (buffer == nullptr || message != nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   *message = (cl_com_CM_t *) sge_malloc(sizeof(cl_com_CM_t));
-   if (*message == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
-
-   (*message)->version = nullptr;
-   (*message)->df = CL_CM_DF_UNDEFINED;
-   (*message)->ct = CL_CM_CT_UNDEFINED;
-   (*message)->ac = CL_CM_AC_UNDEFINED;
-   (*message)->port = 0;
-   (*message)->rdata = nullptr;
-   (*message)->dst = nullptr;
+   message = std::make_unique<cl_com_CM_t>();
 
    while (buf_pointer < buffer_length) {
       switch (buffer[buf_pointer]) {
@@ -664,9 +609,9 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
       char *charptr = (char *) &(buffer[df_begin]);
       buffer[df_end] = '\0';
       if (strcmp("bin", charptr) == 0) {
-         (*message)->df = CL_CM_DF_BIN;
+         message->df = CL_CM_DF_BIN;
       } else if (strcmp("xml", charptr) == 0) {
-         (*message)->df = CL_CM_DF_XML;
+         message->df = CL_CM_DF_XML;
       }
    }
 
@@ -674,16 +619,16 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
       char *charptr = (char *) &(buffer[ct_begin]);
       buffer[ct_end] = '\0';
       if (strcmp(CL_CONNECT_MESSAGE_DATA_FLOW_STREAM, charptr) == 0) {
-         (*message)->ct = CL_CM_CT_STREAM;
+         message->ct = CL_CM_CT_STREAM;
       } else if (strcmp(CL_CONNECT_MESSAGE_DATA_FLOW_MESSAGE, charptr) == 0) {
-         (*message)->ct = CL_CM_CT_MESSAGE;
+         message->ct = CL_CM_CT_MESSAGE;
       }
    }
 
    if (port_begin > 0 && port_end >= port_begin) {
       char *charptr = (char *) &(buffer[port_begin]);
       buffer[port_end] = '\0';
-      (*message)->port = cl_util_get_ulong_value(charptr);
+      message->port = cl_util_get_ulong_value(charptr);
    } else {
       CL_LOG(CL_LOG_ERROR, "port information undefined");
       return CL_RETVAL_UNKNOWN;
@@ -693,16 +638,16 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
       char *charptr = (char *) &(buffer[autoclose_begin]);
       buffer[autoclose_end] = '\0';
       if (strcmp(CL_CONNECT_MESSAGE_AUTOCLOSE_ENABLED, charptr) == 0) {
-         (*message)->ac = CL_CM_AC_ENABLED;
+         message->ac = CL_CM_AC_ENABLED;
       } else if (strcmp(CL_CONNECT_MESSAGE_AUTOCLOSE_DISABLED, charptr) == 0) {
-         (*message)->ac = CL_CM_AC_DISABLED;
+         message->ac = CL_CM_AC_DISABLED;
       }
    }
 
    /* get version */
    if (version_begin > 0 && version_begin < buffer_length) {
-      (*message)->version = cl_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
-      if ((*message)->version == nullptr) {
+      message->version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
+      if (!message->version) {
          CL_LOG(CL_LOG_ERROR, "version information undefined");
          return CL_RETVAL_UNKNOWN;
       }
@@ -711,24 +656,24 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
       return CL_RETVAL_UNKNOWN;
    }
 
-   if ((*message)->df == CL_CM_DF_UNDEFINED) {
+   if (message->df == CL_CM_DF_UNDEFINED) {
       CL_LOG(CL_LOG_ERROR, "data format undefined");
       return CL_RETVAL_UNKNOWN;
    }
 
-   if ((*message)->ct == CL_CM_CT_UNDEFINED) {
+   if (message->ct == CL_CM_CT_UNDEFINED) {
       CL_LOG(CL_LOG_ERROR, "connection type undefined");
       return CL_RETVAL_UNKNOWN;
    }
 
-   if ((*message)->ac == CL_CM_AC_UNDEFINED) {
+   if (message->ac == CL_CM_AC_UNDEFINED) {
       CL_LOG(CL_LOG_ERROR, "autoclose option undefined");
       return CL_RETVAL_UNKNOWN;
    }
 
    /* get rdata */
    if (rdata_begin > 0 && rdata_end >= rdata_begin) {
-      (*message)->rdata = new cl_com_endpoint_t;
+      message->rdata.emplace();
       i = rdata_begin;
 
       tag_begin = 0;
@@ -749,7 +694,7 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
          i++;
       }
       help_buf[help_buf_pointer] = '\0';
-      (*message)->rdata->comp_host = help_buf;
+      message->rdata->comp_host = help_buf;
       tag_begin = 0;
       help_buf_pointer = 0;
       while (i <= rdata_end && help_buf_pointer < 254) {
@@ -769,7 +714,7 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
          i++;
       }
       help_buf[help_buf_pointer] = 0;
-      (*message)->rdata->comp_name = help_buf;
+      message->rdata->comp_name = help_buf;
       tag_begin = 0;
       help_buf_pointer = 0;
       while (i <= rdata_end && help_buf_pointer < 254) {
@@ -789,12 +734,12 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
          i++;
       }
       help_buf[help_buf_pointer] = 0;
-      (*message)->rdata->comp_id = cl_util_get_ulong_value(help_buf);
+      message->rdata->comp_id = cl_util_get_ulong_value(help_buf);
    }
 
    /* get dst data */
    if (dst_begin > 0 && dst_end >= dst_begin) {
-      (*message)->dst = new cl_com_endpoint_t;
+      message->dst.emplace();
 
       i = dst_begin;
 
@@ -816,7 +761,7 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
          i++;
       }
       help_buf[help_buf_pointer] = '\0';
-      (*message)->dst->comp_host = help_buf;
+      message->dst->comp_host = help_buf;
       tag_begin = 0;
       help_buf_pointer = 0;
       while (i <= dst_end && help_buf_pointer < 254) {
@@ -836,7 +781,7 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
          i++;
       }
       help_buf[help_buf_pointer] = 0;
-      (*message)->dst->comp_name = help_buf;
+      message->dst->comp_name = help_buf;
       tag_begin = 0;
       help_buf_pointer = 0;
       while (i <= dst_end && help_buf_pointer < 254) {
@@ -856,16 +801,16 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
          i++;
       }
       help_buf[help_buf_pointer] = 0;
-      (*message)->dst->comp_id = cl_util_get_ulong_value(help_buf);
+      message->dst->comp_id = cl_util_get_ulong_value(help_buf);
    }
 
    /* check complete return structure of dst and rdata */
    // the names of a parsed endpoint are always set, an absent one is the empty string
-   if ((*message)->dst == nullptr) {
+   if (!message->dst) {
       CL_LOG(CL_LOG_ERROR, "dst information not set");
       return CL_RETVAL_UNKNOWN;
    }
-   if ((*message)->rdata == nullptr) {
+   if (!message->rdata) {
       CL_LOG(CL_LOG_ERROR, "rdata information not set");
       return CL_RETVAL_UNKNOWN;
    }
@@ -875,10 +820,10 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
 /** @brief Parse a service's connect answer out of a buffer
  * @param buffer the received bytes
  * @param buffer_length how many
- * @param message receives the parsed message
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param message must be empty; receives the parsed message, which a failed parse may leave partly filled
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for no buffer or a set @p message, else a `CL_RETVAL_*` code
  */
-int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_CRM_t **message) {
+int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CRM_t> &message) {
 
    unsigned long i;
    char help_buf[256];
@@ -898,17 +843,11 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
    unsigned long params_begin = 0;
    unsigned long params_end = 0;
 
-   if (message == nullptr || buffer == nullptr || *message != nullptr) {
+   if (buffer == nullptr || message != nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   *message = (cl_com_CRM_t *) sge_malloc(sizeof(cl_com_CRM_t));
-   if (*message == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
-   memset((char *) (*message), 0, sizeof(cl_com_CRM_t));
-
-   (*message)->cs_condition = CL_CRM_CS_UNDEFINED;
+   message = std::make_unique<cl_com_CRM_t>();
 
    while (buf_pointer < buffer_length) {
       switch (buffer[buf_pointer]) {
@@ -972,7 +911,7 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
 
    /* get version */
    if (version_begin > 0 && version_begin < buffer_length) {
-      (*message)->version = cl_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
+      message->version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
    }
 
    /* get cs_condition */
@@ -998,13 +937,13 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
       help_buf[help_buf_pointer] = '\0';
 
       if (strcmp(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, help_buf) == 0) {
-         (*message)->cs_condition = CL_CRM_CS_CONNECTED;
+         message->cs_condition = CL_CRM_CS_CONNECTED;
       } else if (strcmp(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED, help_buf) == 0) {
-         (*message)->cs_condition = CL_CRM_CS_DENIED;
+         message->cs_condition = CL_CRM_CS_DENIED;
       } else if (strcmp(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_UNSUP_DATA_FORMAT, help_buf) == 0) {
-         (*message)->cs_condition = CL_CRM_CS_UNSUPPORTED;
+         message->cs_condition = CL_CRM_CS_UNSUPPORTED;
       } else if (strcmp(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_UNIQUE, help_buf) == 0) {
-         (*message)->cs_condition = CL_CRM_CS_ENDPOINT_NOT_UNIQUE;
+         message->cs_condition = CL_CRM_CS_ENDPOINT_NOT_UNIQUE;
       }
       i++;
       help_buf_pointer = '\0';
@@ -1013,12 +952,12 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
          i++;
       }
       help_buf[help_buf_pointer] = 0;
-      (*message)->cs_text = strdup(help_buf);
+      message->cs_text = help_buf;
    }
 
    /* get rdata */
    if (rdata_begin > 0 && rdata_end >= rdata_begin) {
-      (*message)->rdata = new cl_com_endpoint_t;
+      message->rdata.emplace();
       i = rdata_begin;
 
       tag_begin = 0;
@@ -1039,7 +978,7 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
          i++;
       }
       help_buf[help_buf_pointer] = '\0';
-      (*message)->rdata->comp_host = help_buf;
+      message->rdata->comp_host = help_buf;
 
       tag_begin = 0;
       help_buf_pointer = 0;
@@ -1060,7 +999,7 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
          i++;
       }
       help_buf[help_buf_pointer] = '\0';
-      (*message)->rdata->comp_name = help_buf;
+      message->rdata->comp_name = help_buf;
 
       tag_begin = 0;
       help_buf_pointer = 0;
@@ -1081,7 +1020,7 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
          i++;
       }
       help_buf[help_buf_pointer] = '\0';
-      (*message)->rdata->comp_id = cl_util_get_ulong_value(help_buf);
+      message->rdata->comp_id = cl_util_get_ulong_value(help_buf);
    }
 
    /* get env params */
@@ -1093,19 +1032,19 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
          i++;
       }
       help_buf[help_buf_pointer] = '\0';
-      (*message)->params = strdup(help_buf);
+      message->params = help_buf;
    }
 
-   (*message)->formats = strdup("not supported");
+   message->formats = "not supported";
 #if CL_DO_XML_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"version:     ", (*message)->version);
-   CL_LOG_INT(CL_LOG_DEBUG,"cs_condition:", (int)(*message)->cs_condition);
-   CL_LOG_STR(CL_LOG_DEBUG,"cs_text:     ", (*message)->cs_text);
-   CL_LOG_STR(CL_LOG_DEBUG,"formats:     ", (*message)->formats);
-   CL_LOG_STR(CL_LOG_DEBUG,"rdata->host: ", (*message)->rdata->comp_host.c_str());
-   CL_LOG_STR(CL_LOG_DEBUG,"rdata->comp: ", (*message)->rdata->comp_name.c_str());
-   CL_LOG_INT(CL_LOG_DEBUG,"rdata->id:   ", (int)(*message)->rdata->comp_id);
-   CL_LOG_STR(CL_LOG_DEBUG,"params:      ", (*message)->params);
+   CL_LOG_STR(CL_LOG_DEBUG,"version:     ", ocs_xml_text(message->version));
+   CL_LOG_INT(CL_LOG_DEBUG,"cs_condition:", (int)message->cs_condition);
+   CL_LOG_STR(CL_LOG_DEBUG,"cs_text:     ", ocs_xml_text(message->cs_text));
+   CL_LOG_STR(CL_LOG_DEBUG,"formats:     ", message->formats.c_str());
+   CL_LOG_STR(CL_LOG_DEBUG,"rdata->host: ", message->rdata->comp_host.c_str());
+   CL_LOG_STR(CL_LOG_DEBUG,"rdata->comp: ", message->rdata->comp_name.c_str());
+   CL_LOG_INT(CL_LOG_DEBUG,"rdata->id:   ", (int)message->rdata->comp_id);
+   CL_LOG_STR(CL_LOG_DEBUG,"params:      ", ocs_xml_text(message->params));
 #endif
 
    return CL_RETVAL_OK;
@@ -1141,10 +1080,10 @@ static bool cl_xml_parse_is_version(const char *buffer, unsigned long start, uns
 /** @brief Parse a message information header out of a buffer
  * @param buffer the received bytes
  * @param buffer_length how many
- * @param message receives the parsed message
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param message must be empty; receives the parsed message, which a failed parse may leave partly filled
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for no buffer or a set @p message, else a `CL_RETVAL_*` code
  */
-int cl_xml_parse_MIH(unsigned char *buffer, unsigned long buffer_length, cl_com_MIH_t **message) {
+int cl_xml_parse_MIH(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_MIH_t> &message) {
    unsigned long buf_pointer = 0;
    int in_tag = 0;
    unsigned long tag_begin = 0;
@@ -1165,18 +1104,11 @@ int cl_xml_parse_MIH(unsigned char *buffer, unsigned long buffer_length, cl_com_
    unsigned long rid_end = 0;
    bool closing_tag;
 
-   if (message == nullptr || buffer == nullptr || *message != nullptr) {
+   if (buffer == nullptr || message != nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   *message = (cl_com_MIH_t *) sge_malloc(sizeof(cl_com_MIH_t));
-   if (*message == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
-   memset((char *) (*message), 0, sizeof(cl_com_MIH_t));
-
-   (*message)->df = CL_MIH_DF_UNDEFINED;
-   (*message)->mat = CL_MIH_MAT_UNDEFINED;
+   message = std::make_unique<cl_com_MIH_t>();
 
    while (buf_pointer < buffer_length) {
       switch (buffer[buf_pointer]) {
@@ -1253,7 +1185,7 @@ int cl_xml_parse_MIH(unsigned char *buffer, unsigned long buffer_length, cl_com_
 
    /* get version */
    if (version_begin > 0 && version_begin < buffer_length) {
-      (*message)->version = cl_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
+      message->version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
    }
 
 
@@ -1261,28 +1193,28 @@ int cl_xml_parse_MIH(unsigned char *buffer, unsigned long buffer_length, cl_com_
    if (mid_begin > 0 && mid_end >= mid_begin) {
       char *charptr = (char *) &(buffer[mid_begin]);
       buffer[mid_end] = '\0';
-      (*message)->mid = cl_util_get_ulong_value(charptr);
+      message->mid = cl_util_get_ulong_value(charptr);
    }
 
    /* get tag */
    if (mtag_begin > 0 && mtag_end >= mtag_begin) {
       char *charptr = (char *) &(buffer[mtag_begin]);
       buffer[mtag_end] = '\0';
-      (*message)->tag = cl_util_get_ulong_value(charptr);
+      message->tag = cl_util_get_ulong_value(charptr);
    }
 
    /* get rid */
    if (rid_begin > 0 && rid_end >= rid_begin) {
       char *charptr = (char *) &(buffer[rid_begin]);
       buffer[rid_end] = '\0';
-      (*message)->rid = cl_util_get_ulong_value(charptr);
+      message->rid = cl_util_get_ulong_value(charptr);
    }
 
    /* get dl */
    if (dl_begin > 0 && dl_end >= dl_begin) {
       char *charptr = (char *) &(buffer[dl_begin]);
       buffer[dl_end] = '\0';
-      (*message)->dl = cl_util_get_ulong_value(charptr);
+      message->dl = cl_util_get_ulong_value(charptr);
    }
 
    /* get df */
@@ -1291,19 +1223,19 @@ int cl_xml_parse_MIH(unsigned char *buffer, unsigned long buffer_length, cl_com_
 
       buffer[df_end] = '\0';
       if (strcmp(CL_MIH_MESSAGE_DATA_FORMAT_BIN, charptr) == 0) {
-         (*message)->df = CL_MIH_DF_BIN;
+         message->df = CL_MIH_DF_BIN;
       } else if (strcmp(CL_MIH_MESSAGE_DATA_FORMAT_AM, charptr) == 0) {
-         (*message)->df = CL_MIH_DF_AM;
+         message->df = CL_MIH_DF_AM;
       } else if (strcmp(CL_MIH_MESSAGE_DATA_FORMAT_CCM, charptr) == 0) {
-         (*message)->df = CL_MIH_DF_CCM;
+         message->df = CL_MIH_DF_CCM;
       } else if (strcmp(CL_MIH_MESSAGE_DATA_FORMAT_CCRM, charptr) == 0) {
-         (*message)->df = CL_MIH_DF_CCRM;
+         message->df = CL_MIH_DF_CCRM;
       } else if (strcmp(CL_MIH_MESSAGE_DATA_FORMAT_XML, charptr) == 0) {
-         (*message)->df = CL_MIH_DF_XML;
+         message->df = CL_MIH_DF_XML;
       } else if (strcmp(CL_MIH_MESSAGE_DATA_FORMAT_SIM, charptr) == 0) {
-         (*message)->df = CL_MIH_DF_SIM;
+         message->df = CL_MIH_DF_SIM;
       } else if (strcmp(CL_MIH_MESSAGE_DATA_FORMAT_SIRM, charptr) == 0) {
-         (*message)->df = CL_MIH_DF_SIRM;
+         message->df = CL_MIH_DF_SIRM;
       }
    }
    /* get mat */
@@ -1312,25 +1244,25 @@ int cl_xml_parse_MIH(unsigned char *buffer, unsigned long buffer_length, cl_com_
 
       buffer[mat_end] = '\0';
       if (strcmp(CL_MIH_MESSAGE_ACK_TYPE_NAK, charptr) == 0) {
-         (*message)->mat = CL_MIH_MAT_NAK;
+         message->mat = CL_MIH_MAT_NAK;
       } else if (strcmp(CL_MIH_MESSAGE_ACK_TYPE_ACK, charptr) == 0) {
-         (*message)->mat = CL_MIH_MAT_ACK;
+         message->mat = CL_MIH_MAT_ACK;
       } else if (strcmp(CL_MIH_MESSAGE_ACK_TYPE_SYNC, charptr) == 0) {
-         (*message)->mat = CL_MIH_MAT_SYNC;
+         message->mat = CL_MIH_MAT_SYNC;
       }
    }
 
 #if CL_DO_XML_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"version: ", (*message)->version);
-   CL_LOG_INT(CL_LOG_DEBUG,"mid:     ", (int)(*message)->mid);
-   CL_LOG_INT(CL_LOG_DEBUG,"dl:      ", (int)(*message)->dl);
-   CL_LOG_STR(CL_LOG_DEBUG,"df:      ", cl_com_get_mih_df_string((*message)->df));
-   CL_LOG_STR(CL_LOG_DEBUG,"mat:     ", cl_com_get_mih_mat_string((*message)->mat));
-   CL_LOG_INT(CL_LOG_DEBUG,"tag:     ", (int)(*message)->tag);
-   CL_LOG_INT(CL_LOG_DEBUG,"rid:     ", (int)(*message)->rid);
+   CL_LOG_STR(CL_LOG_DEBUG,"version: ", ocs_xml_text(message->version));
+   CL_LOG_INT(CL_LOG_DEBUG,"mid:     ", (int)message->mid);
+   CL_LOG_INT(CL_LOG_DEBUG,"dl:      ", (int)message->dl);
+   CL_LOG_STR(CL_LOG_DEBUG,"df:      ", cl_com_get_mih_df_string(message->df));
+   CL_LOG_STR(CL_LOG_DEBUG,"mat:     ", cl_com_get_mih_mat_string(message->mat));
+   CL_LOG_INT(CL_LOG_DEBUG,"tag:     ", (int)message->tag);
+   CL_LOG_INT(CL_LOG_DEBUG,"rid:     ", (int)message->rid);
 #endif
 
-   if ((*message)->dl > CL_DEFINE_MAX_MESSAGE_LENGTH) {
+   if (message->dl > CL_DEFINE_MAX_MESSAGE_LENGTH) {
       return CL_RETVAL_MAX_MESSAGE_LENGTH_ERROR;
    }
 
@@ -1643,24 +1575,21 @@ int cl_xml_parse_AM(unsigned char *buffer, unsigned long buffer_length, cl_com_A
 /** @brief Parse a close request out of a buffer
  * @param buffer the received bytes
  * @param buffer_length how many
- * @param message receives the parsed message
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param message must be empty; receives the parsed message, which a failed parse may leave partly filled
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for no buffer or a set @p message, else a `CL_RETVAL_*` code
  */
-int cl_xml_parse_CCM(unsigned char *buffer, unsigned long buffer_length, cl_com_CCM_t **message) {
+int cl_xml_parse_CCM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CCM_t> &message) {
    unsigned long buf_pointer = 0;
    int in_tag = 0;
    unsigned long tag_begin = 0;
    unsigned long tag_end = 0;
    unsigned long version_begin = 0;
 
-   if (message == nullptr || buffer == nullptr || *message != nullptr) {
+   if (buffer == nullptr || message != nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   *message = (cl_com_CCM_t *) sge_malloc(sizeof(cl_com_CCM_t));
-   if (*message == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
+   message = std::make_unique<cl_com_CCM_t>();
 
    while (buf_pointer < buffer_length) {
       switch (buffer[buf_pointer]) {
@@ -1696,13 +1625,11 @@ int cl_xml_parse_CCM(unsigned char *buffer, unsigned long buffer_length, cl_com_
 
    /* get version */
    if (version_begin > 0 && version_begin < buffer_length) {
-      (*message)->version = cl_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
-   } else {
-      (*message)->version = nullptr;
+      message->version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
    }
 
 #if CL_DO_XML_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"version: ", (*message)->version);
+   CL_LOG_STR(CL_LOG_DEBUG,"version: ", ocs_xml_text(message->version));
 #endif
    return CL_RETVAL_OK;
 }
@@ -1710,10 +1637,10 @@ int cl_xml_parse_CCM(unsigned char *buffer, unsigned long buffer_length, cl_com_
 /** @brief Parse a close answer out of a buffer
  * @param buffer the received bytes
  * @param buffer_length how many
- * @param message receives the parsed message
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param message must be empty; receives the parsed message, which a failed parse may leave partly filled
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for no buffer or a set @p message, else a `CL_RETVAL_*` code
  */
-int cl_xml_parse_CCRM(unsigned char *buffer, unsigned long buffer_length, cl_com_CCRM_t **message) {
+int cl_xml_parse_CCRM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CCRM_t> &message) {
    unsigned long buf_pointer = 0;
    int in_tag = 0;
    unsigned long tag_begin = 0;
@@ -1721,14 +1648,11 @@ int cl_xml_parse_CCRM(unsigned char *buffer, unsigned long buffer_length, cl_com
    unsigned long version_begin = 0;
 
 
-   if (message == nullptr || buffer == nullptr || *message != nullptr) {
+   if (buffer == nullptr || message != nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   *message = (cl_com_CCRM_t *) sge_malloc(sizeof(cl_com_CCRM_t));
-   if (*message == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
+   message = std::make_unique<cl_com_CCRM_t>();
 
    while (buf_pointer < buffer_length) {
       switch (buffer[buf_pointer]) {
@@ -1765,13 +1689,11 @@ int cl_xml_parse_CCRM(unsigned char *buffer, unsigned long buffer_length, cl_com
 
    /* get version */
    if (version_begin > 0 && version_begin < buffer_length) {
-      (*message)->version = cl_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
-   } else {
-      (*message)->version = nullptr;
+      message->version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
    }
 
 #if CL_DO_XML_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"version: ", (*message)->version);
+   CL_LOG_STR(CL_LOG_DEBUG,"version: ", ocs_xml_text(message->version));
 #endif
 
    return CL_RETVAL_OK;

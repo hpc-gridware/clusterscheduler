@@ -3496,8 +3496,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                                        cl_com_connection_t *connection, long timeout, cl_select_method_t select_mode) {
    struct timeval now;
    int retval = CL_RETVAL_OK;
-   cl_com_CM_t *cm_message = nullptr;
-   cl_com_CRM_t *crm_message = nullptr;
+   std::unique_ptr<cl_com_CM_t> cm_message;
+   std::unique_ptr<cl_com_CRM_t> crm_message;
    char *unique_host = nullptr;
    struct in_addr tmp_addr;
    int do_read_select = 0;
@@ -3631,9 +3631,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          }
 
          retval = cl_xml_parse_CM(&(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
-                                  connection->read_gmsh_header->dl, &cm_message);
+                                  connection->read_gmsh_header->dl, cm_message);
          if (retval != CL_RETVAL_OK) {
-            cl_com_free_cm_message(&cm_message);
+            cm_message.reset();
             return retval;
          }
 
@@ -3682,7 +3682,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                                                          cm_message->dst->comp_id, &tmp_addr);
          sge_free(&unique_host);
 
-         if (cm_message->rdata != nullptr) {
+         if (cm_message->rdata) {
             if ((retval = cl_com_cached_gethostbyname(cm_message->rdata->comp_host.c_str(), &unique_host, &tmp_addr,
                                                       nullptr,
                                                       nullptr)) != CL_RETVAL_OK) {
@@ -3746,26 +3746,26 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
          if (connection->remote == nullptr) {
             cl_com_free_endpoint(&(connection->client_dst));
-            cl_com_free_cm_message(&cm_message);
+            cm_message.reset();
             return CL_RETVAL_MALLOC;
          }
 
          if (connection->client_dst == nullptr) {
             cl_com_free_endpoint(&(connection->remote));
-            cl_com_free_cm_message(&cm_message);
+            cm_message.reset();
             return CL_RETVAL_MALLOC;
          }
 
          if ((retval = cl_com_connection_get_connect_port(connection, &connect_port)) != CL_RETVAL_OK) {
             cl_com_free_endpoint(&(connection->remote));
-            cl_com_free_cm_message(&cm_message);
+            cm_message.reset();
             return retval;
          }
          if (connect_port != 0) {
             CL_LOG(CL_LOG_ERROR, "unexpected error: connect port should be still 0 here");
          } else if ((retval = cl_com_connection_set_connect_port(connection, (int) cm_message->port)) != CL_RETVAL_OK) {
             cl_com_free_endpoint(&(connection->remote));
-            cl_com_free_cm_message(&cm_message);
+            cm_message.reset();
             return retval;
          }
 
@@ -3795,7 +3795,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             }
          }
 
-         cl_com_free_cm_message(&cm_message);
+         cm_message.reset();
 
          /* Check if remote connection matches resolved client host name.
           *
@@ -4457,9 +4457,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             }
          }
          retval = cl_xml_parse_CRM(&(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
-                                   connection->read_gmsh_header->dl, &crm_message);
+                                   connection->read_gmsh_header->dl, crm_message);
          if (retval != CL_RETVAL_OK) {
-            cl_com_free_crm_message(&crm_message);
+            crm_message.reset();
             return retval;
          }
 
@@ -4479,19 +4479,20 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 #endif
          } else {
             CL_LOG_INT(CL_LOG_ERROR, "Connect Error:", crm_message->cs_condition);
-            CL_LOG_STR(CL_LOG_ERROR, "error:", crm_message->cs_text);
+            const char *const cs_text = crm_message->cs_text ? crm_message->cs_text->c_str() : nullptr;
+            CL_LOG_STR(CL_LOG_ERROR, "error:", cs_text);
             connection->connection_state = CL_CLOSING;  /* That was it */
             connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
 
             switch (crm_message->cs_condition) {
                case CL_CRM_CS_DENIED:
-                  cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ACCESS_DENIED, crm_message->cs_text);
+                  cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ACCESS_DENIED, cs_text);
                   break;
                case CL_CRM_CS_ENDPOINT_NOT_UNIQUE:
-                  cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ENDPOINT_NOT_UNIQUE, crm_message->cs_text);
+                  cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ENDPOINT_NOT_UNIQUE, cs_text);
                   break;
                default:
-                  cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_UNKNOWN, crm_message->cs_text);
+                  cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_UNKNOWN, cs_text);
                   break;
             }
          }
@@ -4519,8 +4520,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          // here we fetch the parameter from crm_message,
          // parse it into tokens and
          // set the parameter list values
-         if (crm_message->params != nullptr && *crm_message->params != '\0') {
-            for (const std::string_view token : ocs::uti::Tokens(crm_message->params, ":")) {
+         if (crm_message->params && !crm_message->params->empty()) {
+            for (const std::string_view token : ocs::uti::Tokens(*crm_message->params, ":")) {
                ocs::uti::Tokenizer sub_tokens{token, "="};
                const std::optional<std::string> name = sub_tokens.next_string();
                const std::optional<std::string> value = sub_tokens.next_string();
@@ -4552,7 +4553,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          }
 #endif
 
-         cl_com_free_crm_message(&crm_message);
+         crm_message.reset();
          CL_LOG_INT(CL_LOG_INFO, "our local comp_id is:", (int) connection->local->comp_id);
 
          handler = connection->handler;

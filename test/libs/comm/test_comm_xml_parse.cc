@@ -38,6 +38,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <unistd.h>
 #include <sys/mman.h>
 
@@ -55,14 +56,14 @@
  *
  * @param payload  message body bytes (not NUL-terminated on the wire)
  * @param len      number of bytes in @p payload
- * @param msg_out  out: parsed CM message (caller frees), or nullptr
+ * @param msg_out  out: parsed CM message, or none
  * @return the cl_xml_parse_CM() return value
  */
-static int parse_cm_at_guard(const char *payload, size_t len, cl_com_CM_t **msg_out) {
+static int parse_cm_at_guard(const char *payload, size_t len, std::unique_ptr<cl_com_CM_t> &msg_out) {
    const long ps = sysconf(_SC_PAGESIZE);
    char *region = static_cast<char *>(mmap(nullptr, 2 * ps, PROT_READ | PROT_WRITE,
                                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-   *msg_out = nullptr;
+   msg_out.reset();
    if (region == MAP_FAILED) {
       return CL_RETVAL_MALLOC;
    }
@@ -71,9 +72,7 @@ static int parse_cm_at_guard(const char *payload, size_t len, cl_com_CM_t **msg_
    char *const buf = region + ps - len;             // last payload byte ends at the boundary
    memcpy(buf, payload, len);
 
-   cl_com_CM_t *msg = nullptr;
-   const int ret = cl_xml_parse_CM(reinterpret_cast<unsigned char *>(buf), len, &msg);
-   *msg_out = msg;
+   const int ret = cl_xml_parse_CM(reinterpret_cast<unsigned char *>(buf), len, msg_out);
    munmap(region, 2 * ps);
    return ret;
 }
@@ -89,11 +88,9 @@ test_valid_version() {
    // otherwise incomplete, so the parser returns an error - we only assert the
    // version value here, proving the fix preserves valid parsing.
    char ok_buf[] = "<port>1</port><z version=\"9.0\">";
-   cl_com_CM_t *msg = nullptr;
-   cl_xml_parse_CM(reinterpret_cast<unsigned char *>(ok_buf), strlen(ok_buf), &msg);
-   CHECK(1, "COMM-XML: valid version -> parsed as \"9.0\"",
-         msg != nullptr && msg->version != nullptr && strcmp(msg->version, "9.0") == 0);
-   cl_com_free_cm_message(&msg);
+   std::unique_ptr<cl_com_CM_t> msg;
+   cl_xml_parse_CM(reinterpret_cast<unsigned char *>(ok_buf), strlen(ok_buf), msg);
+   CHECK(1, "COMM-XML: valid version -> parsed as \"9.0\"", msg != nullptr && msg->version == "9.0");
 }
 
 /**
@@ -111,13 +108,12 @@ static void
 test_version_at_buffer_end() {
    printf("\n--- COMM-XML: version= at buffer end (CS-2343) ---\n");
    const char attack[] = "<port>1</port><z version=";
-   cl_com_CM_t *msg = nullptr;
-   int ret = parse_cm_at_guard(attack, sizeof(attack) - 1, &msg);
+   std::unique_ptr<cl_com_CM_t> msg;
+   int ret = parse_cm_at_guard(attack, sizeof(attack) - 1, msg);
    CHECK(2, "COMM-XML: version= at end does not crash, rejected cleanly",
          ret == CL_RETVAL_UNKNOWN);
    CHECK(3, "COMM-XML: degenerate version attribute yields no version",
-         msg == nullptr || msg->version == nullptr);
-   cl_com_free_cm_message(&msg);
+         msg == nullptr || !msg->version);
 }
 
 /**

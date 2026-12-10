@@ -3869,7 +3869,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
       }
 
       if (message->message_state == CL_MS_RCV_MIH) {
-         cl_com_MIH_t *mih_message = nullptr;
+         std::unique_ptr<cl_com_MIH_t> mih_message;
          CL_LOG(CL_LOG_INFO, "CL_MS_RCV_MIH");
          size = connection->read_gmsh_header->dl -
                 (connection->data_read_buffer_pos - connection->data_read_buffer_processed);
@@ -3904,7 +3904,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
          connection->statistic->real_bytes_received =
                  connection->statistic->real_bytes_received + connection->data_read_buffer_pos;
          return_value = cl_xml_parse_MIH(&(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
-                                         connection->read_gmsh_header->dl, &mih_message);
+                                         connection->read_gmsh_header->dl, mih_message);
 
          if (return_value != CL_RETVAL_OK) {
             received_list_lock.unlock();
@@ -3923,7 +3923,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
          message->message_mat = mih_message->mat;
          message->message_tag = mih_message->tag;
          message->message_response_id = mih_message->rid;
-         cl_com_free_mih_message(&mih_message);
+         mih_message.reset();
          // A zero length payload is refused as before, when sge_malloc(0) returned nullptr; no sender makes one.
          // The size is the one the peer announced (up to CL_DEFINE_MAX_MESSAGE_LENGTH): out of memory closes this
          // connection instead of ending the daemon (CS-3262). The message stays in the received list in state
@@ -4035,8 +4035,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
          cl_com_AM_t *ack_message = nullptr;
          cl_com_SIM_t *sim_message = nullptr;
          cl_com_SIRM_t *sirm_message = nullptr;
-         cl_com_CCM_t *ccm_message = nullptr;
-         cl_com_CCRM_t *ccrm_message = nullptr;
+         std::unique_ptr<cl_com_CCM_t> ccm_message;
+         std::unique_ptr<cl_com_CCRM_t> ccrm_message;
          cl_com_message_t *sent_message = nullptr;
          unsigned long run_time = 0;
 
@@ -4182,7 +4182,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                cl_com_add_debug_message(connection, nullptr, message);
 
                return_value = cl_xml_parse_CCM(reinterpret_cast<unsigned char *>(message->payload.data()),
-                                               message->payload.size(), &ccm_message);
+                                               message->payload.size(), ccm_message);
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4221,7 +4221,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                              cl_com_get_connection_state(connection));
                }
                cl_com_free_message(&message);
-               cl_com_free_ccm_message(&ccm_message);
+               ccm_message.reset();
                return CL_RETVAL_OK;
             }
             case CL_MIH_DF_CCRM: {
@@ -4238,7 +4238,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                cl_com_add_debug_message(connection, nullptr, message);
 
                return_value = cl_xml_parse_CCRM(reinterpret_cast<unsigned char *>(message->payload.data()),
-                                                message->payload.size(), &ccrm_message);
+                                                message->payload.size(), ccrm_message);
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4259,7 +4259,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                }
 
                cl_com_free_message(&message);
-               cl_com_free_ccrm_message(&ccrm_message);
+               ccrm_message.reset();
                return CL_RETVAL_OK;
             }
             default: {

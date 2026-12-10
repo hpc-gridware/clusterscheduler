@@ -34,6 +34,8 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -54,6 +56,15 @@ text(const char *value) {
    return value == nullptr ? std::string("null") : "\"" + std::string(value) + "\"";
 }
 
+/** @brief An optional string field of a parse result as it is written into a line
+ * @param value the field
+ * @return `null` if it is not set, or the value in double quotes
+ */
+static std::string
+text(const std::optional<std::string> &value) {
+   return text(value ? value->c_str() : nullptr);
+}
+
 /** @brief An endpoint of a parse result as it is written into a line
  * @param endpoint the endpoint, nullptr if the parser did not set it
  * @return `null`, or host, name and id
@@ -67,6 +78,15 @@ text(const cl_com_endpoint_t *endpoint) {
           std::to_string(endpoint->comp_id) + "}";
 }
 
+/** @brief An optional endpoint of a parse result as it is written into a line
+ * @param endpoint the endpoint
+ * @return `null` if it is not set, or host, name and id
+ */
+static std::string
+text(const std::optional<cl_com_endpoint_t> &endpoint) {
+   return text(endpoint ? &*endpoint : nullptr);
+}
+
 /** @brief Parse a buffer as a CM
  * @param buffer the bytes, changed by the parser
  * @param length how many
@@ -74,8 +94,8 @@ text(const cl_com_endpoint_t *endpoint) {
  */
 static std::string
 parse_cm(unsigned char *buffer, const unsigned long length) {
-   cl_com_CM_t *message = nullptr;
-   const int ret = cl_xml_parse_CM(buffer, length, &message);
+   std::unique_ptr<cl_com_CM_t> message;
+   const int ret = cl_xml_parse_CM(buffer, length, message);
    std::string line = std::to_string(ret);
    if (ret == CL_RETVAL_OK) {
       line += " v=" + text(message->version) + " df=" + std::to_string(message->df) +
@@ -83,7 +103,6 @@ parse_cm(unsigned char *buffer, const unsigned long length) {
               " port=" + std::to_string(message->port) + " dst=" + text(message->dst) +
               " rdata=" + text(message->rdata);
    }
-   cl_com_free_cm_message(&message);
    return line;
 }
 
@@ -94,15 +113,14 @@ parse_cm(unsigned char *buffer, const unsigned long length) {
  */
 static std::string
 parse_crm(unsigned char *buffer, const unsigned long length) {
-   cl_com_CRM_t *message = nullptr;
-   const int ret = cl_xml_parse_CRM(buffer, length, &message);
+   std::unique_ptr<cl_com_CRM_t> message;
+   const int ret = cl_xml_parse_CRM(buffer, length, message);
    std::string line = std::to_string(ret);
    if (ret == CL_RETVAL_OK) {
       line += " v=" + text(message->version) + " cs=" + std::to_string(message->cs_condition) +
-              " text=" + text(message->cs_text) + " formats=" + text(message->formats) +
+              " text=" + text(message->cs_text) + " formats=" + text(message->formats.c_str()) +
               " rdata=" + text(message->rdata) + " params=" + text(message->params);
    }
-   cl_com_free_crm_message(&message);
    return line;
 }
 
@@ -113,8 +131,8 @@ parse_crm(unsigned char *buffer, const unsigned long length) {
  */
 static std::string
 parse_mih(unsigned char *buffer, const unsigned long length) {
-   cl_com_MIH_t *message = nullptr;
-   const int ret = cl_xml_parse_MIH(buffer, length, &message);
+   std::unique_ptr<cl_com_MIH_t> message;
+   const int ret = cl_xml_parse_MIH(buffer, length, message);
    std::string line = std::to_string(ret);
    if (ret == CL_RETVAL_OK) {
       line += " v=" + text(message->version) + " mid=" + std::to_string(message->mid) +
@@ -122,7 +140,6 @@ parse_mih(unsigned char *buffer, const unsigned long length) {
               " mat=" + std::to_string(message->mat) + " tag=" + std::to_string(message->tag) +
               " rid=" + std::to_string(message->rid);
    }
-   cl_com_free_mih_message(&message);
    return line;
 }
 
@@ -133,13 +150,12 @@ parse_mih(unsigned char *buffer, const unsigned long length) {
  */
 static std::string
 parse_ccm(unsigned char *buffer, const unsigned long length) {
-   cl_com_CCM_t *message = nullptr;
-   const int ret = cl_xml_parse_CCM(buffer, length, &message);
+   std::unique_ptr<cl_com_CCM_t> message;
+   const int ret = cl_xml_parse_CCM(buffer, length, message);
    std::string line = std::to_string(ret);
    if (ret == CL_RETVAL_OK) {
       line += " v=" + text(message->version);
    }
-   cl_com_free_ccm_message(&message);
    return line;
 }
 
@@ -150,13 +166,12 @@ parse_ccm(unsigned char *buffer, const unsigned long length) {
  */
 static std::string
 parse_ccrm(unsigned char *buffer, const unsigned long length) {
-   cl_com_CCRM_t *message = nullptr;
-   const int ret = cl_xml_parse_CCRM(buffer, length, &message);
+   std::unique_ptr<cl_com_CCRM_t> message;
+   const int ret = cl_xml_parse_CCRM(buffer, length, message);
    std::string line = std::to_string(ret);
    if (ret == CL_RETVAL_OK) {
       line += " v=" + text(message->version);
    }
-   cl_com_free_ccrm_message(&message);
    return line;
 }
 
