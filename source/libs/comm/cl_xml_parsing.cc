@@ -970,9 +970,11 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, std::un
    CL_LOG_INT(CL_LOG_DEBUG,"cs_condition:", (int)message->cs_condition);
    CL_LOG_STR(CL_LOG_DEBUG,"cs_text:     ", ocs_xml_text(message->cs_text));
    CL_LOG_STR(CL_LOG_DEBUG,"formats:     ", message->formats.c_str());
-   CL_LOG_STR(CL_LOG_DEBUG,"rdata->host: ", message->rdata->comp_host.c_str());
-   CL_LOG_STR(CL_LOG_DEBUG,"rdata->comp: ", message->rdata->comp_name.c_str());
-   CL_LOG_INT(CL_LOG_DEBUG,"rdata->id:   ", (int)message->rdata->comp_id);
+   if (message->rdata) {
+      CL_LOG_STR(CL_LOG_DEBUG,"rdata->host: ", message->rdata->comp_host.c_str());
+      CL_LOG_STR(CL_LOG_DEBUG,"rdata->comp: ", message->rdata->comp_name.c_str());
+      CL_LOG_INT(CL_LOG_DEBUG,"rdata->id:   ", (int)message->rdata->comp_id);
+   }
    CL_LOG_STR(CL_LOG_DEBUG,"params:      ", ocs_xml_text(message->params));
 #endif
 

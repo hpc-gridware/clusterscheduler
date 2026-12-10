@@ -4497,6 +4497,22 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             }
          }
 
+         /* A CRM without <rdata> names no service: there is nothing to compare the host with and no component id to
+          * take over, so the connection is refused (CS-3461). A denial was reported above already. */
+         if (!crm_message->rdata) {
+            CL_LOG(CL_LOG_ERROR, "connect response message carries no rdata, closing the connection");
+            if (connection->connection_state == CL_CONNECTED) {
+               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_CONNECT_ERROR,
+                                                 "connect response message without rdata");
+            }
+            connection->connection_state = CL_CLOSING;
+            connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+            connection->statistic->real_bytes_received =
+                    connection->statistic->real_bytes_received + connection->data_read_buffer_pos;
+            crm_message.reset();
+            return CL_RETVAL_OK;
+         }
+
          CL_LOG_STR(CL_LOG_INFO, "remote resolved component host name (local host) :",
                     crm_message->rdata->comp_host.c_str());
          CL_LOG_STR(CL_LOG_INFO, "local resolved component host name (local host) :",
