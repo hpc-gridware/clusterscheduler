@@ -40,24 +40,6 @@
 namespace {
 
    /**
-    * @brief strdup() that throws on out of memory
-    * @param text the text, may be nullptr
-    * @return the copy, nullptr for nullptr
-    * @throw std::bad_alloc if memory runs out
-    */
-   char *
-   dup_or_throw(const char *text) {
-      if (text == nullptr) {
-         return nullptr;
-      }
-      char *copy = strdup(text);
-      if (copy == nullptr) {
-         throw std::bad_alloc();
-      }
-      return copy;
-   }
-
-   /**
     * @brief Pick a time of the cache at its creation
     *
     * 0 takes the environment variable if it is set, else the default; a value above the maximum gets the default.
@@ -102,14 +84,12 @@ namespace ocs::comm {
 
    HostSpecPtr
    copy_host_spec(const cl_com_host_spec_t &spec) {
-      // sge_malloc() terminates on out of memory (CS-3105)
-      HostSpecPtr copy(reinterpret_cast<cl_com_host_spec_t *>(sge_malloc(sizeof(cl_com_host_spec_t))));
-      memset(copy.get(), 0, sizeof(cl_com_host_spec_t));
+      HostSpecPtr copy(new cl_com_host_spec_t{});
       copy->resolve_error = spec.resolve_error;
       copy->last_resolve_time = spec.last_resolve_time;
       copy->creation_time = spec.creation_time;
-      copy->resolved_name = dup_or_throw(spec.resolved_name);
-      copy->unresolved_name = dup_or_throw(spec.unresolved_name);
+      copy->resolved_name = spec.resolved_name;
+      copy->unresolved_name = spec.unresolved_name;
       if (spec.in_addr != nullptr) {
          copy->in_addr = reinterpret_cast<struct in_addr *>(sge_malloc(sizeof(struct in_addr)));
          *copy->in_addr = *spec.in_addr;
@@ -218,7 +198,7 @@ namespace ocs::comm {
 
    HostList::Entries::iterator
    HostList::erase(const Entries::iterator it) {
-      if (const char *name = (*it)->unresolved_name; name != nullptr) {
+      if (const std::string &name = (*it)->unresolved_name; !name.empty()) {
          // only if the index points at this entry: a newer entry of the same name stays findable
          if (const auto indexed = by_name_.find(name); indexed != by_name_.end() && indexed->second == it) {
             by_name_.erase(indexed);
@@ -239,12 +219,12 @@ namespace ocs::comm {
    }
 
    cl_com_host_spec_t *
-   HostList::find(const Lock &lock, const char *unresolved_name) const {
+   HostList::find(const Lock &lock, const std::string_view unresolved_name) const {
       check_held(lock);
-      if (unresolved_name == nullptr) {
+      if (unresolved_name.empty()) {
          return nullptr;
       }
-      const auto found = by_name_.find(unresolved_name);
+      const auto found = by_name_.find(LookupName(unresolved_name));
       return found != by_name_.end() ? found->second->get() : nullptr;
    }
 
@@ -262,7 +242,7 @@ namespace ocs::comm {
       check_held(lock);
       cl_com_host_spec_t *added = spec.get();
       entries_.push_back(std::move(spec));
-      if (added->unresolved_name != nullptr) {
+      if (!added->unresolved_name.empty()) {
          try {
             by_name_[added->unresolved_name] = std::prev(entries_.end());
          } catch (...) {
@@ -312,7 +292,7 @@ namespace ocs::comm {
       std::unordered_multimap<in_addr_t, Entries::iterator> by_addr;
       for (auto it = entries_.begin(); it != entries_.end(); ++it) {
          const cl_com_host_spec_t &spec = **it;
-         if (spec.unresolved_name != nullptr) {
+         if (!spec.unresolved_name.empty()) {
             by_name.emplace(spec.unresolved_name, it);
          } else if (spec.in_addr != nullptr) {
             by_addr.emplace(spec.in_addr->s_addr, it);
@@ -324,7 +304,7 @@ namespace ocs::comm {
             continue;
          }
          auto original = entries_.end();
-         if (copy->unresolved_name != nullptr) {
+         if (!copy->unresolved_name.empty()) {
             if (const auto found = by_name.find(copy->unresolved_name); found != by_name.end()) {
                original = found->second;
                by_name.erase(found);

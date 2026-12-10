@@ -68,6 +68,7 @@
 #include <unistd.h>
 
 #include <cinttypes>
+#include <string>
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_xml_parsing.h"
 #include "uti/ocs_ByteBuffer.h"
@@ -528,15 +529,17 @@ typedef struct cl_com_hostent {
  * Name resolution is on the path of every connection, so results are cached -
  * including the failures, which is what `resolve_error` is for: a host that
  * does not resolve must not be looked up again on every attempt.
+ *
+ * Made with `new` and released with cl_com_free_hostspec().
  */
 typedef struct cl_com_host_spec_type {
-   cl_com_hostent_t *hostent;   ///< The resolver result, if the lookup succeeded
-   struct in_addr *in_addr;     ///< The address
-   char *unresolved_name;       ///< The name as the caller gave it
-   char *resolved_name;         ///< The name the resolver returned
-   int resolve_error;           ///< The `CL_RETVAL_*` code from `cl_com_gethostbyname()`
-   long last_resolve_time;      ///< When the lookup was last done, for expiry
-   long creation_time;          ///< When this entry was created
+   cl_com_hostent_t *hostent{nullptr};   ///< The resolver result, if the lookup succeeded
+   struct in_addr *in_addr{nullptr};     ///< The address
+   std::string unresolved_name;          ///< The name as the caller gave it, empty for an entry looked up by address
+   std::string resolved_name;            ///< The name the resolver returned, empty while it does not resolve
+   int resolve_error{0};                 ///< The `CL_RETVAL_*` code from `cl_com_gethostbyname()`
+   long last_resolve_time{0};            ///< When the lookup was last done, for expiry
+   long creation_time{0};                ///< When this entry was created
 
 } cl_com_host_spec_t;
 

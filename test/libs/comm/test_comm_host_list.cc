@@ -80,13 +80,9 @@
 static bool
 add_entry(const char *unresolved_name, const char *resolved_name, const char *address,
           struct hostent *he = nullptr) {
-   auto *spec = reinterpret_cast<cl_com_host_spec_t *>(sge_malloc(sizeof(cl_com_host_spec_t)));
-   if (spec == nullptr) {
-      return false;
-   }
-   memset(spec, 0, sizeof(cl_com_host_spec_t));
-   spec->unresolved_name = unresolved_name != nullptr ? strdup(unresolved_name) : nullptr;
-   spec->resolved_name = strdup(resolved_name);
+   auto *spec = new cl_com_host_spec_t{};
+   spec->unresolved_name = unresolved_name != nullptr ? unresolved_name : "";
+   spec->resolved_name = resolved_name;
    spec->in_addr = reinterpret_cast<struct in_addr *>(sge_malloc(sizeof(struct in_addr)));
    if (spec->in_addr == nullptr || inet_pton(AF_INET, address, spec->in_addr) != 1) {
       cl_com_free_hostspec(&spec);
@@ -133,7 +129,7 @@ count_resolved(const char *resolved_name) {
    const ocs::comm::HostList::Lock lock = list->lock();
    int count = 0;
    for (const ocs::comm::HostSpecPtr &spec : list->entries(lock)) {
-      if (spec->resolved_name != nullptr && strcmp(spec->resolved_name, resolved_name) == 0) {
+      if (spec->resolved_name == resolved_name) {
          count++;
       }
    }
@@ -347,7 +343,7 @@ count_unresolved(const char *unresolved_name) {
    const ocs::comm::HostList::Lock lock = list->lock();
    int count = 0;
    for (const ocs::comm::HostSpecPtr &spec : list->entries(lock)) {
-      if (spec->unresolved_name != nullptr && strcmp(spec->unresolved_name, unresolved_name) == 0) {
+      if (spec->unresolved_name == unresolved_name) {
          count++;
       }
    }
@@ -651,6 +647,31 @@ test_debug_host_lists() {
    CHECK(74, "the debug host lists outlive the commlib cleanup", kept);
 }
 
+/** @brief HCACHE-09: an empty name fails to resolve and leaves no entry
+ *
+ * In the cache an empty unresolved name marks an entry looked up by address, so the name must not get an entry of
+ * its own.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_empty_name() {
+   clear_entries();
+   char *name = nullptr;
+   const int ret = cl_com_cached_gethostbyname("", &name, nullptr, nullptr, nullptr);
+   const bool no_name = name == nullptr;
+   sge_free(&name);
+   CHECK(81, "an empty name fails to resolve", ret == CL_RETVAL_GETHOSTNAME_ERROR && no_name);
+   CHECK(82, "an empty name leaves no entry and the name index finds none", count_entries() == 0 &&
+         !has_name_entry(""));
+
+   // an address entry has an empty unresolved name; it must not be found by name
+   const bool added = add_entry(nullptr, "hcache-empty", "192.0.2.9");
+   CHECK(83, "an address entry is not found by the empty name", added && count_entries() == 1 &&
+         !has_name_entry(""));
+   clear_entries();
+}
+
 /**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
@@ -727,6 +748,13 @@ int main(int argc, char *argv[]) {
        "the listed names resolve to themselves or fail; localhost resolves; the lists are unchanged after the "
        "cleanup",
        {}, {71, 72, 73, 74}, test_debug_host_lists},
+      {"HCACHE-09", "an empty name fails to resolve and leaves no entry",
+       "cl_com_cached_gethostbyname() refuses an empty name before the cache: there an empty name marks an entry "
+       "looked up by address",
+       {"resolve the empty name", "put an address entry into the cache and look the empty name up"},
+       "the resolution fails with CL_RETVAL_GETHOSTNAME_ERROR, the cache holds no entry for it, the address entry is "
+       "not found by name",
+       {}, {81, 82, 83}, test_empty_name},
    });
 
    cl_com_cleanup_commlib();

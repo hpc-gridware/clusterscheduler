@@ -1801,10 +1801,9 @@ int cl_com_free_hostspec(cl_com_host_spec_t **hostspec) {
       CL_LOG(CL_LOG_ERROR, "could not free hostent structure");
    }
 
-   sge_free(&((*hostspec)->unresolved_name));
-   sge_free(&((*hostspec)->resolved_name));
    sge_free(&((*hostspec)->in_addr));
-   sge_free(hostspec);
+   delete *hostspec;
+   *hostspec = nullptr;
    return CL_RETVAL_OK;
 }
 
@@ -2052,19 +2051,19 @@ static int cl_com_dup_host(char **host_dest, const char *source, cl_host_resolve
 
 /** @brief Tell whether a cached host name is the host being forgotten
  *
- * @param name      a name of a cache entry, may be nullptr
+ * @param name      a name of a cache entry, empty for none
  * @param wanted    the name of the host being forgotten, already in the compare form
  * @param method    the resolve method of the host list
  * @param domain    the default domain of the host list, may be nullptr
  * @return true if the names denote the same host
  */
-static bool cl_com_host_list_name_matches(const char *name, const char *wanted,
+static bool cl_com_host_list_name_matches(const std::string &name, const char *wanted,
                                           cl_host_resolve_method_t method, const char *domain) {
-   if (name == nullptr) {
+   if (name.empty()) {
       return false;
    }
    char *compare_name = nullptr;
-   if (cl_com_dup_host(&compare_name, name, method, domain) != CL_RETVAL_OK) {
+   if (cl_com_dup_host(&compare_name, name.c_str(), method, domain) != CL_RETVAL_OK) {
       return false;
    }
    bool matches = compare_name != nullptr && strcasecmp(compare_name, wanted) == 0;
@@ -2136,11 +2135,11 @@ int cl_com_host_list_forget_host(const char *hostname, int *removed) {
          forget = std::find(addresses.begin(), addresses.end(), spec.in_addr->s_addr) != addresses.end();
       }
       if (forget) {
-         if (spec.unresolved_name != nullptr) {
-            CL_LOG_STR(CL_LOG_INFO, "removing host entry:", spec.unresolved_name);
+         if (!spec.unresolved_name.empty()) {
+            CL_LOG_STR(CL_LOG_INFO, "removing host entry:", spec.unresolved_name.c_str());
          } else {
             CL_LOG_STR(CL_LOG_INFO, "removing address entry of host:",
-                       spec.resolved_name != nullptr ? spec.resolved_name : "(unresolved)");
+                       !spec.resolved_name.empty() ? spec.resolved_name.c_str() : "(unresolved)");
          }
       }
       return forget;
@@ -2514,7 +2513,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
                                 struct hostent **he_copy, int *system_error_value) {
    cl_com_host_spec_t *elem_host = nullptr;
    std::shared_ptr<ocs::comm::HostList> hostlist;
-   char *alias_name = nullptr;
+   std::string alias_name;
    char *help = nullptr;
 
    if (unresolved_host == nullptr || unique_hostname == nullptr || *unique_hostname != nullptr) {
@@ -2524,6 +2523,13 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
 
    if (he_copy != nullptr && *he_copy != nullptr) {
       return CL_RETVAL_PARAMS;
+   }
+
+   /* An empty name does not resolve. It is not cached: in the cache an empty name marks an entry looked up by
+    * address. */
+   if (unresolved_host[0] == '\0') {
+      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_GETHOSTNAME_ERROR));
+      return CL_RETVAL_GETHOSTNAME_ERROR;
    }
 
    /* If the host name is set in SGE_COMMLIB_DEBUG_NO_RESOLVE, fail. */
@@ -2624,8 +2630,8 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
     */
 
    if (const auto resolved = hostlist->aliases().resolved_name_of(unresolved_host); resolved) {
-      alias_name = strdup(resolved->c_str());
-      CL_LOG_STR(CL_LOG_INFO,"unresolved host name is aliased to", alias_name);
+      alias_name = *resolved;
+      CL_LOG_STR(CL_LOG_INFO,"unresolved host name is aliased to", alias_name.c_str());
    }
 #endif
 
@@ -2633,25 +2639,22 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
    ocs::comm::HostList::Lock host_list_lock = hostlist->lock();
 
    elem_host = hostlist->find(host_list_lock, unresolved_host);
-   if (elem_host == nullptr && alias_name != nullptr) {
+   if (elem_host == nullptr && !alias_name.empty()) {
       elem_host = hostlist->find(host_list_lock, alias_name);
    }
 
    if (elem_host != nullptr) {
-      if (alias_name != nullptr) {
-         sge_free(&alias_name);
-      }
 #if CL_DO_COMMUNICATION_DEBUG
       CL_LOG_STR(CL_LOG_DEBUG,"found host in cache, unresolved name:", unresolved_host );
 #endif
-      if (elem_host->resolved_name == nullptr) {
+      if (elem_host->resolved_name.empty()) {
          return CL_RETVAL_GETHOSTNAME_ERROR;
       }
 
       if (copy_addr != nullptr && elem_host->hostent != nullptr) {
          memcpy((char *) copy_addr, elem_host->hostent->he->h_addr, sizeof(struct in_addr));
       }
-      *unique_hostname = strdup(elem_host->resolved_name);
+      *unique_hostname = strdup(elem_host->resolved_name.c_str());
       if (he_copy != nullptr && elem_host->hostent != nullptr) {
          *he_copy = sge_copy_hostent(elem_host->hostent->he);
       }
@@ -2667,47 +2670,27 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
       struct timeval now;
       cl_com_hostent_t *hostent = nullptr;
 
-      if (alias_name == nullptr) {
+      if (alias_name.empty()) {
          CL_LOG_STR(CL_LOG_INFO, "NOT found in cache, unresolved name:", unresolved_host);
       } else {
-         CL_LOG_STR(CL_LOG_INFO, "NOT found in cache, aliased name:", alias_name);
+         CL_LOG_STR(CL_LOG_INFO, "NOT found in cache, aliased name:", alias_name.c_str());
       }
       host_list_lock.unlock();
 
-      // terminates on out of memory (CS-3105)
-      ocs::comm::HostSpecPtr new_spec(reinterpret_cast<cl_com_host_spec_t *>(sge_malloc(sizeof(cl_com_host_spec_t))));
+      ocs::comm::HostSpecPtr new_spec(new cl_com_host_spec_t{});
       cl_com_host_spec_t *hostspec = new_spec.get();
+      hostspec->unresolved_name = alias_name.empty() ? std::string(unresolved_host) : std::move(alias_name);
 
-      hostspec->hostent = nullptr;
-      hostspec->in_addr = nullptr;
-      hostspec->resolved_name = nullptr;
-      if (alias_name == nullptr) {
-         hostspec->unresolved_name = strdup(unresolved_host);
-      } else {
-         hostspec->unresolved_name = alias_name;  /* to not free alias_name !!! */
-         alias_name = nullptr;
-      }
-      if (hostspec->unresolved_name == nullptr) {
-         return CL_RETVAL_MALLOC;
-      }
-
-      retval = cl_com_gethostbyname(hostspec->unresolved_name, &hostent, system_error_value);
+      retval = cl_com_gethostbyname(hostspec->unresolved_name.c_str(), &hostent, system_error_value);
       hostspec->hostent = hostent;
       hostspec->resolve_error = retval;
       gettimeofday(&now, nullptr);
       hostspec->last_resolve_time = now.tv_sec;
       hostspec->creation_time = now.tv_sec;
       if (hostspec->hostent != nullptr) {
-         hostspec->resolved_name = nullptr;
-         hostspec->resolved_name = strdup(hostspec->hostent->he->h_name);
-
-         if (hostspec->resolved_name == nullptr) {
-            return CL_RETVAL_MALLOC;
-         }
+         hostspec->resolved_name = hostspec->hostent->he->h_name;
          hostspec->in_addr = (struct in_addr *) sge_malloc(sizeof(struct in_addr));
          memcpy(hostspec->in_addr, hostspec->hostent->he->h_addr, sizeof(struct in_addr));
-      } else {
-         hostspec->resolved_name = nullptr;
       }
 
       host_list_lock.lock();
@@ -2718,20 +2701,21 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
        * and the hash table would find only the second one (CS-3347).
        */
       if (cl_com_host_spec_t *other = hostlist->find(host_list_lock, hostspec->unresolved_name); other != nullptr) {
-         CL_LOG_STR(CL_LOG_INFO, "another thread added the host to the cache meanwhile:", hostspec->unresolved_name);
+         CL_LOG_STR(CL_LOG_INFO, "another thread added the host to the cache meanwhile:",
+                    hostspec->unresolved_name.c_str());
          hostspec = other;
       } else {
          hostspec = hostlist->append(host_list_lock, std::move(new_spec));
       }
 
-      if (hostspec->resolved_name == nullptr) {
+      if (hostspec->resolved_name.empty()) {
          return CL_RETVAL_GETHOSTNAME_ERROR;
       }
 
       if (copy_addr != nullptr && hostspec->hostent != nullptr) {
          memcpy((char *) copy_addr, hostspec->hostent->he->h_addr, sizeof(struct in_addr));
       }
-      *unique_hostname = strdup(hostspec->resolved_name);
+      *unique_hostname = strdup(hostspec->resolved_name.c_str());
       if (he_copy != nullptr && hostspec->hostent != nullptr) {
          *he_copy = sge_copy_hostent(hostspec->hostent->he);
       }
@@ -2890,8 +2874,8 @@ int cl_com_host_list_refresh(ocs::comm::HostList *list_p) {
       if (static_cast<time_t>(elem_host.creation_time + entry_life_time) >= now.tv_sec) {
          return false;
       }
-      if (elem_host.unresolved_name != nullptr) {
-         CL_LOG_STR(CL_LOG_WARNING, "entry life timeout for elem:", elem_host.unresolved_name);
+      if (!elem_host.unresolved_name.empty()) {
+         CL_LOG_STR(CL_LOG_WARNING, "entry life timeout for elem:", elem_host.unresolved_name.c_str());
       } else {
          CL_LOG(CL_LOG_WARNING, "entry life timeout for addr");
       }
@@ -2902,8 +2886,8 @@ int cl_com_host_list_refresh(ocs::comm::HostList *list_p) {
    for (const ocs::comm::HostSpecPtr &elem_host : list_p->entries(list_lock)) {
       if (static_cast<time_t>(elem_host->last_resolve_time + entry_update_time) < now.tv_sec) {
          /* max update timeout is reached, resolving entry */
-         if (elem_host->unresolved_name != nullptr) {
-            CL_LOG_STR(CL_LOG_WARNING, "update timeout for elem:", elem_host->unresolved_name);
+         if (!elem_host->unresolved_name.empty()) {
+            CL_LOG_STR(CL_LOG_WARNING, "update timeout for elem:", elem_host->unresolved_name.c_str());
          } else {
             CL_LOG(CL_LOG_WARNING, "update timeout for addr");
          }
@@ -2913,8 +2897,8 @@ int cl_com_host_list_refresh(ocs::comm::HostList *list_p) {
       if (elem_host->resolve_error != CL_RETVAL_OK &&
           static_cast<time_t>(elem_host->last_resolve_time + entry_reresolve_time) < now.tv_sec) {
          /* this is only for hosts with error state */
-         if (elem_host->unresolved_name != nullptr) {
-            CL_LOG_STR(CL_LOG_WARNING, "reresolve timeout for elem:", elem_host->unresolved_name);
+         if (!elem_host->unresolved_name.empty()) {
+            CL_LOG_STR(CL_LOG_WARNING, "reresolve timeout for elem:", elem_host->unresolved_name.c_str());
          } else {
             CL_LOG(CL_LOG_WARNING, "reresolve timeout for addr");
          }
@@ -2942,9 +2926,9 @@ int cl_com_host_list_refresh(ocs::comm::HostList *list_p) {
          int resolve_error = CL_RETVAL_OK;
          cl_com_hostent_t *hostent = nullptr;
 
-         if (elem_host->unresolved_name != nullptr) {
-            CL_LOG_STR(CL_LOG_INFO, "resolving host:", elem_host->unresolved_name);
-            resolve_error = cl_com_gethostbyname(elem_host->unresolved_name, &hostent, nullptr);
+         if (!elem_host->unresolved_name.empty()) {
+            CL_LOG_STR(CL_LOG_INFO, "resolving host:", elem_host->unresolved_name.c_str());
+            resolve_error = cl_com_gethostbyname(elem_host->unresolved_name.c_str(), &hostent, nullptr);
          } else {
             CL_LOG(CL_LOG_INFO, "resolving addr");
             resolve_error = cl_com_gethostbyaddr(elem_host->in_addr, &hostent, nullptr);
@@ -2952,19 +2936,13 @@ int cl_com_host_list_refresh(ocs::comm::HostList *list_p) {
 
          /* free old entries */
          cl_com_free_hostent(&(elem_host->hostent));
-         sge_free(&(elem_host->resolved_name));
+         elem_host->resolved_name.clear();
          elem_host->hostent = hostent;
          elem_host->resolve_error = resolve_error;
          elem_host->last_resolve_time = now.tv_sec;
          if (elem_host->hostent != nullptr) {
-            elem_host->resolved_name = strdup(elem_host->hostent->he->h_name);
-            if (elem_host->resolved_name == nullptr) {
-               // not put back, the cache keeps the original
-               copy.reset();
-               CL_LOG(CL_LOG_ERROR, "malloc() error");
-               continue;
-            }
-            CL_LOG_STR(CL_LOG_WARNING, "host resolved as:", elem_host->resolved_name);
+            elem_host->resolved_name = elem_host->hostent->he->h_name;
+            CL_LOG_STR(CL_LOG_WARNING, "host resolved as:", elem_host->resolved_name.c_str());
          }
       }
    }
@@ -3090,15 +3068,15 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
 
    ocs::comm::HostList::Lock host_list_lock = hostlist->lock();
    if (const cl_com_host_spec_t *elem_host = hostlist->find_address(host_list_lock, *addr); elem_host != nullptr) {
-      if (elem_host->resolved_name == nullptr) {
+      if (elem_host->resolved_name.empty()) {
          CL_LOG(CL_LOG_INFO, "found addr in cache - not resolvable");
          return CL_RETVAL_GETHOSTADDR_ERROR;
       }
 #if CL_DO_COMMUNICATION_DEBUG
-      CL_LOG_STR(CL_LOG_INFO,"found addr in cache, resolved name:",elem_host->resolved_name);
+      CL_LOG_STR(CL_LOG_INFO,"found addr in cache, resolved name:",elem_host->resolved_name.c_str());
 #endif
 
-      *unique_hostname = strdup(elem_host->resolved_name);
+      *unique_hostname = strdup(elem_host->resolved_name.c_str());
       if (he_copy != nullptr && elem_host->hostent != nullptr) {
          *he_copy = sge_copy_hostent(elem_host->hostent->he);
       }
@@ -3118,11 +3096,10 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
       CL_LOG(CL_LOG_INFO, "addr NOT found in cache");
       host_list_lock.unlock();
 
-      // terminates on out of memory (CS-3105)
-      ocs::comm::HostSpecPtr new_spec(reinterpret_cast<cl_com_host_spec_t *>(sge_malloc(sizeof(cl_com_host_spec_t))));
+      // an entry looked up by address has no unresolved name
+      ocs::comm::HostSpecPtr new_spec(new cl_com_host_spec_t{});
       cl_com_host_spec_t *hostspec = new_spec.get();
 
-      hostspec->unresolved_name = nullptr;
       hostspec->in_addr = (struct in_addr *) sge_malloc(sizeof(struct in_addr));
       memcpy(hostspec->in_addr, addr, sizeof(struct in_addr));
 
@@ -3133,7 +3110,6 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
       gettimeofday(&now, nullptr);
       hostspec->last_resolve_time = now.tv_sec;
       hostspec->creation_time = now.tv_sec;
-      hostspec->resolved_name = nullptr;
 
       if (hostspec->hostent != nullptr) {
          /* CHECK for correct resolving */

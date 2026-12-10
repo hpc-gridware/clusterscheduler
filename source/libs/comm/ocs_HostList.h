@@ -32,6 +32,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -119,10 +120,35 @@ namespace ocs::comm {
       using Entries = std::list<HostSpecPtr>;
 
    private:
+      /** @brief Hash of a host name that looks a view up without making a std::string of it */
+      struct NameHash {
+         using is_transparent = void;   ///< allows find() with a std::string_view
+
+         /**
+          * @brief Hash a name
+          * @param name the name
+          * @return its hash
+          */
+         std::size_t operator()(const std::string_view name) const noexcept {
+            return std::hash<std::string_view>{}(name);
+         }
+      };
+
+#if defined(__cpp_lib_generic_unordered_lookup)
+      /** @brief A name to look up: a view where the library looks up without a std::string (C++20) */
+      using LookupName = std::string_view;
+#else
+      /** @brief A name to look up: a library without heterogeneous unordered lookup gets a std::string made */
+      using LookupName = std::string;
+#endif
+
+      /** @brief The index of the entries by unresolved name */
+      using NameIndex = std::unordered_map<std::string, Entries::iterator, NameHash, std::equal_to<>>;
+
       mutable std::mutex mutex_;                                       ///< guards everything below but aliases_
       HostListConfig config_;                                          ///< resolve method, domain, file, times
       Entries entries_;                                                ///< the cached hosts
-      std::unordered_map<std::string, Entries::iterator> by_name_;     ///< entries by unresolved name
+      NameIndex by_name_;                                              ///< entries by unresolved name
       HostAliasList aliases_;                                          ///< the aliases, with their own mutex
       std::atomic<bool> alias_file_changed_{false};                    ///< the alias file has to be read again
 
@@ -210,10 +236,11 @@ namespace ocs::comm {
       /**
        * @brief Find the entry looked up by a name
        * @param lock the token of lock()
-       * @param unresolved_name the name as the caller gave it, may be nullptr
+       * @param unresolved_name the name as the caller gave it; an empty name finds nothing, since an entry
+       *        looked up by address has none
        * @return the entry, valid while it is in the list, or nullptr
        */
-      [[nodiscard]] cl_com_host_spec_t *find(const Lock &lock, const char *unresolved_name) const;
+      [[nodiscard]] cl_com_host_spec_t *find(const Lock &lock, std::string_view unresolved_name) const;
 
       /**
        * @brief Find the first entry holding an address
