@@ -385,11 +385,14 @@ void ocs::QStatDefaultViewJSON::report_job(OutputBuffer &out, const uint32_t jid
 
    out.indent(indent).append("\"job_number\": ").format("{}", jid);
    out.append(",\n").indent(indent).append("\"prio\": ").append(json_normalized(summary->nprior));
-   if (show_ext) {
+   // the same columns as the plain output: ntckts with -ext and -pri, nurg with -urg and -pri
+   if (show_ext || show_pri) {
       out.append(",\n").indent(indent).append("\"ntckts\": ").append(json_normalized(summary->ntckts));
    }
-   if (show_urg) {
+   if (show_urg || show_pri) {
       out.append(",\n").indent(indent).append("\"nurg\": ").append(json_normalized(summary->nurg));
+   }
+   if (show_urg) {
       out.append(",\n").indent(indent).append("\"urg\": ").append(json_urgency(summary->urg));
       out.append(",\n").indent(indent).append("\"rrcontr\": ").append(json_urgency(summary->rrcontr));
       out.append(",\n").indent(indent).append("\"wtcontr\": ").append(json_urgency(summary->wtcontr));

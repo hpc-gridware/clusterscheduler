@@ -136,9 +136,8 @@ void ocs::QStatDefaultViewPlain::report_queue_summary(OutputBuffer &out, const c
                                                   summary->total_slots);
    out.format("{:<14.14} ", ocs::ascii_width(res_used_total));
 
-   // Why is has_load_value required?
    std::string load_avg;
-   if (summary->has_load_value || summary->state.find('u') != std::string::npos) {
+   if (!summary->has_load_value) {
       load_avg = "-NA-";
    } else {
       if (summary->has_load_value_from_object) {

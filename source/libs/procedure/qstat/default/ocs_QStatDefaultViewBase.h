@@ -81,7 +81,7 @@ namespace ocs {
          std::string state;   ///< The queue state letters; empty when the queue is in no special state
 
          const char* load_avg_str;   ///< What to print instead of the load, e.g. `-NA-`; a string literal
-         bool has_load_value;   ///< Whether a load value is known at all
+         bool has_load_value;   ///< Whether a load value is known, false for a host in unknown state
          bool has_load_value_from_object;   ///< Whether the load came from the host rather than being derived
          double load_avg;   ///< The load average, valid only when #has_load_value
 
