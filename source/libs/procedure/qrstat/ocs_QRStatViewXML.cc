@@ -22,7 +22,9 @@
  * @brief XML rendering of `qrstat`
  */
 
+#include <algorithm>
 #include <format>
+#include <string>
 
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
@@ -91,11 +93,14 @@ void ocs::QRStatViewXML::report_ar_node_duration(OutputBuffer &out, const char *
 
 void ocs::QRStatViewXML::report_ar_node_string(OutputBuffer &out, const char *name, const char *value) {
    DENTER(TOP_LAYER);
+   // an element name must not contain blanks, e.g. the name master hard queue_list
+   std::string element{name};
+   std::ranges::replace(element, ' ', '_');
    if (value != nullptr) {
-      out.append("      <").append(name).append(">").append(xml_escaped(value)).append("</").append(name)
+      out.append("      <").append(element).append(">").append(xml_escaped(value)).append("</").append(element)
          .append(">\n");
    } else {
-      out.append("      <").append(name).append("/>\n");
+      out.append("      <").append(element).append("/>\n");
    }
    DRETURN_VOID;
 }

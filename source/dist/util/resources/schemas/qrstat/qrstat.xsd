@@ -30,64 +30,103 @@
  *
  *  Portions of this code are Copyright 2011 Univa Corporation.
  *
- *  Portions of this software are Copyright (c) 2024-2025 HPC-Gridware GmbH
+ *  Portions of this software are Copyright (c) 2024-2026 HPC-Gridware GmbH
  *
  ************************************************************************/
 ___INFO__MARK_END__-->
-<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
-           targetNamespace="https://github.com/hpc-gridware/clusterscheduler/raw/master/source/dist/util/resources/schemas/qrstat/qrstat.xsd"
-           xmlns="https://github.com/hpc-gridware/clusterscheduler/raw/master/source/dist/util/resources/schemas/qrstat/qrstat.xsd"
-           elementFormDefault="qualified">
-   <xs:element name="detailed_ar_info">
-      <xs:complexType>
-         <xs:annotation>
-            <xs:documentation>qrstat -ar number output</xs:documentation>
-         </xs:annotation>
-         <xs:sequence >
-            <xs:element name="ar_summary" type="ar_summary_t" minOccurs="0" maxOccurs="unbounded"/>
-         </xs:sequence>
-      </xs:complexType>
-   </xs:element>
+<!--
+    Schema of the output of qrstat -fmt xml.
 
-   <xs:complexType name="ar_summary_t">
+    The root element contains one ar_summary element per advance reservation. Without -ar it
+    holds the summary of the advance reservation, with -ar all its attributes.
+
+    Elements written only for some advance reservations are optional; the comments name the
+    qrsub options that set them.
+
+    The elements of the output are in no namespace.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="qrstat">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="ar_summary" type="ar_summary_t" minOccurs="0"
+                            maxOccurs="unbounded"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:complexType name="ar_summary_t">
         <xs:sequence>
             <xs:element name="id" type="xs:unsignedInt"/>
-            <xs:element name="name" type="xs:string" minOccurs="0"/>
-            <xs:element name="account" type="xs:string" minOccurs="0"/>
-            <xs:element name="project" type="xs:string" minOccurs="0"/>
+            <!-- empty without qrsub -N -->
+            <xs:element name="name" type="xs:string"/>
             <xs:element name="owner" type="xs:string"/>
-
-            <xs:element name="submission_time" type="xs:dateTime"/>
+            <xs:element name="state" type="ar_state_t"/>
             <xs:element name="start_time" type="xs:dateTime"/>
             <xs:element name="end_time" type="xs:dateTime"/>
-            <xs:element name="duration" type="xs:unsignedInt"/>
-
-            <xs:element name="state" type="xs:string"/>
-            <xs:element name="message" type="xs:string" minOccurs="0"/>
-
-            <xs:element name="resource_list" type="resource_list_t"/>
-            <xs:element name="exec_binding" type="exec_binding_list_t"/>
-            <xs:element name="exec_queue" type="exec_queue_list_t"/>
-            <xs:element name="granted_parallel_environment" type="granted_pe_t" minOccurs="0"/>
-            <xs:element name="checkpoint_name" type="xs:string" minOccurs="0"/>
-
-            <xs:element name="mail_options" type="xs:string"/>
-            <xs:element name="mail_list" type="mail_list_t" minOccurs="0"/>
-
-            <xs:element name="acl_list" type="acl_list_t" minOccurs="0"/>
-            <xs:element name="xacl_list" type="acl_list_t" minOccurs="0"/>
-            <xs:element name="binding" type="AR_binding_t" minOccurs="0"/>
+            <xs:element name="duration" type="duration_t"/>
+            <!-- -explain or -ar: the messages of the reserved queue instances -->
+            <xs:element name="message" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+            <!-- -ar -->
+            <xs:sequence minOccurs="0">
+                <xs:element name="submission_time" type="xs:dateTime"/>
+                <xs:element name="group" type="xs:string"/>
+                <xs:element name="account" type="xs:string"/>
+                <!-- -P -->
+                <xs:element name="project" type="xs:string" minOccurs="0"/>
+                <!-- -bamount and the other binding options -->
+                <xs:element name="binding" type="xs:string" minOccurs="0"/>
+                <!-- -l -->
+                <xs:element name="resource_list" type="resource_list_t" minOccurs="0"/>
+                <!-- -he y -->
+                <xs:element name="error_handling" type="xs:boolean" minOccurs="0"/>
+                <xs:element name="exec_binding_list" type="exec_binding_list_t" minOccurs="0"/>
+                <!-- RSMAP resources -->
+                <xs:element name="granted_resource_list" type="granted_resource_list_t"
+                            minOccurs="0"/>
+                <xs:element name="exec_queue_list" type="exec_queue_list_t" minOccurs="0"/>
+                <!-- -pe -->
+                <xs:element name="granted_parallel_environment" type="granted_pe_t"
+                            minOccurs="0"/>
+                <xs:element name="allocation_rule" type="xs:string" minOccurs="0"/>
+                <!-- -masterq -->
+                <xs:element name="master_hard_queue_list" type="xs:string" minOccurs="0"/>
+                <!-- -ckpt -->
+                <xs:element name="checkpoint_name" type="xs:string" minOccurs="0"/>
+                <!-- -m -->
+                <xs:element name="mail_options" type="xs:string" minOccurs="0"/>
+                <!-- -M -->
+                <xs:element name="mail_list" type="mail_list_t" minOccurs="0"/>
+                <!-- -u -->
+                <xs:element name="acl_list" type="acl_list_t" minOccurs="0"/>
+                <xs:element name="xacl_list" type="acl_list_t" minOccurs="0"/>
+            </xs:sequence>
         </xs:sequence>
     </xs:complexType>
 
-    <!-- ======================================= -->
+    <!--
+        w waiting, r running, x exited, d deleted, E error, W warning, u unknown
+    -->
+    <xs:simpleType name="ar_state_t">
+        <xs:restriction base="xs:string">
+            <xs:pattern value="[wrxdEWu]"/>
+        </xs:restriction>
+    </xs:simpleType>
+
+    <!-- hours:minutes:seconds, from one day on days:hours:minutes:seconds -->
+    <xs:simpleType name="duration_t">
+        <xs:restriction base="xs:string">
+            <xs:pattern value="([0-9]+:)?[0-2][0-9]:[0-5][0-9]:[0-5][0-9]"/>
+        </xs:restriction>
+    </xs:simpleType>
 
     <xs:complexType name="resource_list_t">
         <xs:sequence>
-            <xs:element name="resource" type="resource_t" minOccurs="1" maxOccurs="unbounded"/>
+            <xs:element name="resource" type="resource_t" minOccurs="0" maxOccurs="unbounded"/>
         </xs:sequence>
     </xs:complexType>
 
+    <!-- the attribute type holds the requested value -->
     <xs:complexType name="resource_t">
         <xs:attribute name="name" type="xs:string" use="required"/>
         <xs:attribute name="type" type="xs:string" use="required"/>
@@ -95,41 +134,60 @@ ___INFO__MARK_END__-->
 
     <xs:complexType name="exec_binding_list_t">
         <xs:sequence>
-            <xs:element name="exec_binding_list" type="exec_binding_t" minOccurs="1" maxOccurs="unbounded"/>
-        </xs:sequence>
-    </xs:complexType>
-
-    <xs:complexType name="exec_queue_list_t">
-        <xs:sequence>
-            <xs:element name="exec_queue_list" type="exec_queue_t" minOccurs="1" maxOccurs="unbounded"/>
+            <xs:element name="exec_binding" type="exec_binding_t" minOccurs="0"
+                        maxOccurs="unbounded"/>
         </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="exec_binding_t">
         <xs:sequence>
-            <xs:element name="exec_host" type="xs:string" minOccurs="1" maxOccurs="1"/>
-            <xs:element name="binding" type="xs:string" minOccurs="1" maxOccurs="1"/>
+            <xs:element name="exec_host" type="xs:string"/>
+            <!-- the topology string with the bound cores -->
+            <xs:element name="binding" type="xs:string"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="granted_resource_list_t">
+        <xs:sequence>
+            <xs:element name="granted_resource" type="granted_resource_t" minOccurs="0"
+                        maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="granted_resource_t">
+        <xs:sequence>
+            <xs:element name="exec_host" type="xs:string"/>
+            <!-- name=amount(ids) -->
+            <xs:element name="resource_map" type="xs:string"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="exec_queue_list_t">
+        <xs:sequence>
+            <xs:element name="exec_queue" type="exec_queue_t" minOccurs="0"
+                        maxOccurs="unbounded"/>
         </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="exec_queue_t">
         <xs:sequence>
-            <xs:element name="queue_instance" type="xs:string" minOccurs="1" maxOccurs="1"/>
-            <xs:element name="slots" type="xs:unsignedInt" minOccurs="1" maxOccurs="1"/>
+            <xs:element name="queue_instance" type="xs:string"/>
+            <xs:element name="slots" type="xs:unsignedInt"/>
         </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="granted_pe_t">
         <xs:sequence>
-            <xs:element name="parallel_environment" type="xs:string" minOccurs="1" maxOccurs="1"/>
-            <xs:element name="slots" type="xs:string" minOccurs="1" maxOccurs="1"/>
+            <xs:element name="parallel_environment" type="xs:string"/>
+            <!-- the requested slot range -->
+            <xs:element name="slots" type="xs:string"/>
         </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="mail_list_t">
         <xs:sequence>
-             <xs:element name="mail" type="mail_t" minOccurs="1" maxOccurs="unbounded"/>
-         </xs:sequence>
+            <xs:element name="mail" type="mail_t" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="mail_t">
@@ -138,29 +196,13 @@ ___INFO__MARK_END__-->
     </xs:complexType>
 
     <xs:complexType name="acl_list_t">
-         <xs:sequence>
-        <xs:element name="acl" type="acl_t" minOccurs="1" maxOccurs="unbounded"/>
-         </xs:sequence>
-    </xs:complexType>
-
-    <xs:complexType name="acl_t">
-        <xs:attribute name="user" type="xs:string" use="required"/>
-    </xs:complexType>
-
-    <!-- AR_binding -->
-    <xs:complexType name="AR_binding_t">
         <xs:sequence>
-            <xs:element name="BN_type" type="xs:unsignedInt"/>
-            <xs:element name="BN_instance" type="xs:string"/>
-            <xs:element name="BN_amount" type="xs:unsignedInt"/>
-            <xs:element name="BN_unit" type="xs:unsignedInt"/>
-            <xs:element name="BN_filter" type="xs:string"/>
-            <xs:element name="BN_sort" type="xs:string"/>
-            <xs:element name="BN_start" type="xs:unsignedInt"/>
-            <xs:element name="BN_stop" type="xs:unsignedInt"/>
-            <xs:element name="BN_strategy" type="xs:unsignedInt"/>
-            <xs:element name="BN_specific_hostname" type="xs:unsignedInt"/>
+            <xs:element name="acl" type="acl_t" minOccurs="0" maxOccurs="unbounded"/>
         </xs:sequence>
     </xs:complexType>
 
+    <!-- a user name or an access list name -->
+    <xs:complexType name="acl_t">
+        <xs:attribute name="user" type="xs:string" use="required"/>
+    </xs:complexType>
 </xs:schema>
