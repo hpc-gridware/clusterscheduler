@@ -64,9 +64,9 @@ namespace ocs::comm {
     * its endpoint only from the connect message of its peer; it is indexed later with index(). The index holds
     * one connection per key: append() and index() refuse a key that another connection holds, so a connection
     * can always be found and taken out again (CS-3347). The list keeps its own copy of the key a connection was
-    * indexed under, so the entry is found and dropped also after the endpoint's `hash_id` was changed or freed.
-    * find() looks a key up in the index; an endpoint without a key is searched along the list with
-    * cl_com_compare_endpoints().
+    * indexed under, so the entry is found and dropped also after the endpoint's `hash_id` was changed or cleared.
+    * find() takes an EndpointKey, which only views the names, so a lookup copies nothing; it looks the key up in
+    * the index, and an endpoint without a key is searched along the list with cl_com_compare_endpoints().
     *
     * <b>Connections to close.</b> The commlib does not free a connection the moment it closes: a thread may
     * still use it between two lock regions (a polled connection is flagged `is_read_selected` or
@@ -243,9 +243,9 @@ namespace ocs::comm {
       /**
        * @brief The key of a connection's remote endpoint
        * @param connection the connection
-       * @return the key, or nullptr if the connection has no remote endpoint or the endpoint no or an empty key
+       * @return the key, empty if the connection has no remote endpoint or the endpoint no key
        */
-      static const char *endpoint_key(const cl_com_connection_t *connection);
+      static std::string_view endpoint_key(const cl_com_connection_t *connection);
 
       /**
        * @brief Log that a function of the list got no memory
@@ -372,10 +372,10 @@ namespace ocs::comm {
        * connection's remote endpoint along the list.
        *
        * @param lock the token of lock()
-       * @param endpoint the peer
+       * @param endpoint the peer; a cl_com_endpoint_t converts to a key that views its names
        * @return the connection, or nullptr
        */
-      [[nodiscard]] cl_com_connection_t *find(const Lock &lock, const cl_com_endpoint_t *endpoint) const;
+      [[nodiscard]] cl_com_connection_t *find(const Lock &lock, const EndpointKey &endpoint) const;
 
       /**
        * @brief Whether a connection is in the list

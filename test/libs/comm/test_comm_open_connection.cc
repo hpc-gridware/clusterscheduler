@@ -467,8 +467,8 @@ test_hash_key_unique() {
       const ocs::comm::ConnectionList::Lock lock = list.lock();
       const int ret_first = list.append(lock, first);
       const int ret_second = list.append(lock, second);
-      const cl_com_connection_t *found_first = list.find(lock, first->remote);
-      const cl_com_connection_t *found_second = list.find(lock, second->remote);
+      const cl_com_connection_t *found_first = list.find(lock, *first->remote);
+      const cl_com_connection_t *found_second = list.find(lock, *second->remote);
       printf("   adds returned %s and %s\n", cl_get_error_text(ret_first), cl_get_error_text(ret_second));
 
       CHECK(54, "OPENCON: both connections are added", ret_first == CL_RETVAL_OK && ret_second == CL_RETVAL_OK);
@@ -505,7 +505,7 @@ test_hash_store_duplicate() {
       CHECK(62, "OPENCON: the second add returns CL_RETVAL_ENDPOINT_NOT_UNIQUE", ret == CL_RETVAL_ENDPOINT_NOT_UNIQUE);
       CHECK(63, "OPENCON: the second connection is not in the list", !list.contains(lock, second));
       CHECK(64, "OPENCON: the list holds one connection", list.size(lock) == 1);
-      CHECK(65, "OPENCON: the index still finds the first connection", list.find(lock, first->remote) == first);
+      CHECK(65, "OPENCON: the index still finds the first connection", list.find(lock, *first->remote) == first);
    }
 
    ocs_test_free_bare_connection(&first);
@@ -546,7 +546,7 @@ test_remove_unhashed() {
       CHECK(73, "OPENCON: the unindexed connection is no longer in the list", !unhashed_in_list);
       CHECK(74, "OPENCON: the indexed connection stays in the list", hashed_in_list);
       CHECK(75, "OPENCON: the index still finds the indexed connection",
-            list.find(lock, hashed_con->remote) == hashed_con);
+            list.find(lock, *hashed_con->remote) == hashed_con);
    }
 
    ocs_test_free_bare_connection(&hashed_con);
@@ -610,7 +610,7 @@ test_destroy_unhashed() {
          const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
          in_list = handle->connection_list->size(lock);
          alive_in_list = handle->connection_list->contains(lock, alive);
-         found = handle->connection_list->find(lock, alive->remote);
+         found = handle->connection_list->find(lock, *alive->remote);
       }
       printf("   %zu connections in the list, index entry of the endpoint: %s\n", in_list,
              found == nullptr ? "none" : (found == alive ? "the working connection" : "another connection"));

@@ -48,11 +48,10 @@ namespace ocs::comm {
       CL_LOG_STR(CL_LOG_ERROR, "connection list got no memory in", function);
    }
 
-   const char *
+   std::string_view
    ConnectionList::endpoint_key(const cl_com_connection_t *connection) {
-      if (connection->remote == nullptr || connection->remote->hash_id == nullptr ||
-          connection->remote->hash_id[0] == '\0') {
-         return nullptr;
+      if (connection->remote == nullptr || connection->remote->hash_id == nullptr) {
+         return {};
       }
       return connection->remote->hash_id;
    }
@@ -92,9 +91,10 @@ namespace ocs::comm {
       if (connection == nullptr || entries_.contains(connection)) {
          return CL_RETVAL_PARAMS;
       }
-      const char *key = endpoint_key(connection);
-      if (key != nullptr && index_.contains(LookupKey(key))) {
-         CL_LOG_STR(CL_LOG_ERROR, "connection list index holds the endpoint for another connection:", key);
+      const std::string_view key = endpoint_key(connection);
+      if (!key.empty() && index_.contains(LookupKey(key))) {
+         CL_LOG_STR(CL_LOG_ERROR, "connection list index holds the endpoint for another connection:",
+                    connection->remote->hash_id);
          return CL_RETVAL_ENDPOINT_NOT_UNIQUE;
       }
 
@@ -111,9 +111,9 @@ namespace ocs::comm {
          return CL_RETVAL_MALLOC;
       }
       try {
-         Entry entry{std::prev(connections_.end()), 0, key != nullptr ? std::string(key) : std::string()};
+         Entry entry{std::prev(connections_.end()), 0, std::string(key)};
          const auto inserted = entries_.emplace(connection, std::move(entry)).first;
-         if (key != nullptr) {
+         if (!key.empty()) {
             try {
                index_.emplace(inserted->second.key, connection);
             } catch (const std::bad_alloc &) {
@@ -160,15 +160,16 @@ namespace ocs::comm {
          return false;
       }
       Entry &entry = found->second;
-      const char *key = endpoint_key(connection);
-      if (key == nullptr) {
+      const std::string_view key = endpoint_key(connection);
+      if (key.empty()) {
          return true;
       }
       if (entry.key == key) {
          return true;
       }
       if (index_.contains(LookupKey(key))) {
-         CL_LOG_STR(CL_LOG_ERROR, "connection list index holds the endpoint for another connection:", key);
+         CL_LOG_STR(CL_LOG_ERROR, "connection list index holds the endpoint for another connection:",
+                    connection->remote->hash_id);
          return false;
       }
       try {
@@ -184,20 +185,15 @@ namespace ocs::comm {
    }
 
    cl_com_connection_t *
-   ConnectionList::find(const Lock &lock, const cl_com_endpoint_t *endpoint) const {
+   ConnectionList::find(const Lock &lock, const EndpointKey &endpoint) const {
       check_held(lock);
-      if (endpoint == nullptr) {
-         return nullptr;
-      }
       // the same test as endpoint_key(): an empty key is no key
-      if (endpoint->hash_id != nullptr && endpoint->hash_id[0] != '\0') {
-         const auto found = index_.find(LookupKey(endpoint->hash_id));
+      if (!endpoint.hash_id.empty()) {
+         const auto found = index_.find(LookupKey(endpoint.hash_id));
          return found == index_.end() ? nullptr : found->second;
       }
-      // cl_com_compare_endpoints() takes non-const pointers, but only reads the endpoints
-      auto *wanted = const_cast<cl_com_endpoint_t *>(endpoint);
       for (cl_com_connection_t *connection : connections_) {
-         if (cl_com_compare_endpoints(connection->remote, wanted) == 1) {
+         if (connection->remote != nullptr && cl_com_compare_endpoints(*connection->remote, endpoint) == 1) {
             return connection;
          }
       }

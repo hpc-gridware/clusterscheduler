@@ -151,7 +151,10 @@ static void *cl_com_handle_read_thread(void *t_conf);
 static int cl_com_handle_ccm_process(cl_com_connection_t *connection);
 
 static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
-                                                   cl_com_endpoint_t *endpoint,
+                                                   const char *comp_host,
+                                                   const char *comp_name,
+                                                   unsigned long comp_id,
+                                                   const struct in_addr &addr,
                                                    cl_xml_ack_type_t ack_type,
                                                    ocs::ByteBuffer &&payload,
                                                    unsigned long response_mid,
@@ -2024,9 +2027,14 @@ static void ocs_commlib_flush_send_queue(cl_com_handle_t *handle,
          CL_LOG(CL_LOG_INFO, "flushing send message queue ...");
       }
       ocs::comm::SendQueueEntry entry = handle->send_message_queue->pop(send_queue_lock);
-      const int ret_val = cl_commlib_append_message_to_connection(handle, entry.destination, entry.ack_type,
-                                                                  std::move(entry.payload), entry.response_mid,
-                                                                  entry.tag, nullptr);
+      const cl_com_endpoint_t *destination = entry.destination;
+      const int ret_val =
+         destination == nullptr
+            ? CL_RETVAL_UNKNOWN_ENDPOINT
+            : cl_commlib_append_message_to_connection(handle, destination->comp_host, destination->comp_name,
+                                                      destination->comp_id, destination->addr, entry.ack_type,
+                                                      std::move(entry.payload), entry.response_mid, entry.tag,
+                                                      nullptr);
       if (ret_val != CL_RETVAL_OK) {
          // a payload that was not taken goes with the entry
          CL_LOG_STR(CL_LOG_ERROR, "can't send message:", cl_get_error_text(ret_val));
@@ -6045,6 +6053,23 @@ static int cl_commlib_send_ccrm_message(cl_com_connection_t *connection) {
 
 
 
+/** @brief The lookup key of an endpoint given by its parts
+ *
+ * The key views the names and the buffer, so it must not outlive them; building it copies no name.
+ *
+ * @param buffer receives the index key
+ * @param comp_host the resolved host name
+ * @param comp_name the component name
+ * @param comp_id the component id
+ * @param addr the resolved address of the host
+ * @return the key
+ */
+static ocs::comm::EndpointKey ocs_commlib_endpoint_key(ocs::comm::EndpointKeyBuffer &buffer, const char *comp_host,
+                                                       const char *comp_name, const unsigned long comp_id,
+                                                       const struct in_addr &addr) {
+   return {comp_host, comp_name, comp_id, addr, ocs::comm::format_endpoint_key(buffer, addr, comp_name, comp_id)};
+}
+
 /* ack_type:
    CL_MIH_MAT_NAK  = send message and don't expect any acknowledge
    CL_MIH_MAT_ACK  = send message and block till communication partner application has read the message
@@ -6069,7 +6094,6 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
    int message_added = 0;
    cl_com_connection_t *found = nullptr;
    cl_com_connection_t *connection = nullptr;
-   cl_com_endpoint_t receiver;
    cl_com_message_t *message = nullptr;
    int return_value = CL_RETVAL_OK;
    char *unique_hostname = nullptr;
@@ -6093,16 +6117,10 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
       return return_value;
    }
 
-   /* setup endpoint */
-   receiver.comp_host = unique_hostname;
-   receiver.comp_name = component_name;
-   receiver.comp_id = component_id;
-   receiver.addr.s_addr = in_addr.s_addr;
-   receiver.hash_id = cl_create_endpoint_string(&receiver);
-   if (receiver.hash_id == nullptr) {
-      sge_free(&unique_hostname);
-      return CL_RETVAL_MALLOC;
-   }
+   /* the key of the endpoint, a view of the names */
+   ocs::comm::EndpointKeyBuffer key_buffer;
+   const ocs::comm::EndpointKey receiver =
+      ocs_commlib_endpoint_key(key_buffer, unique_hostname, component_name, component_id, in_addr);
 
    while (do_stop == 0) {
       found_message = 0;
@@ -6110,7 +6128,7 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
       ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
 
       connection = nullptr;
-      found = handle->connection_list->find(connection_list_lock, &receiver);
+      found = handle->connection_list->find(connection_list_lock, receiver);
       if (found != nullptr) {
          connection = found;
 
@@ -6134,7 +6152,6 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
 
                   connection_list_lock.unlock();
                   sge_free(&unique_hostname);
-                  sge_free(&(receiver.hash_id));
                   CL_LOG_INT(CL_LOG_INFO, "got message acknowledge:", (int) mid);
                   if (message_added) {
                      switch (cl_com_create_threads) {
@@ -6157,10 +6174,9 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
             }
          }
       } else {
-         CL_LOG_STR(CL_LOG_ERROR, "can't find connection to:", receiver.comp_host);
+         CL_LOG_STR(CL_LOG_ERROR, "can't find connection to:", unique_hostname);
          connection_list_lock.unlock();
          sge_free(&unique_hostname);
-         sge_free(&(receiver.hash_id));
          return CL_RETVAL_CONNECTION_NOT_FOUND;
       }
       connection_list_lock.unlock();
@@ -6168,7 +6184,6 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
       if (found_message == 0) {
          CL_LOG_INT(CL_LOG_ERROR, "message not found or removed because of ack timeout", (int) mid);
          sge_free(&unique_hostname);
-         sge_free(&(receiver.hash_id));
          return CL_RETVAL_MESSAGE_ACK_ERROR; /* message not found or removed because of ack timeout */
       }
 
@@ -6186,7 +6201,6 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, char *un_resolved_hostname
          } /* switch */
       } else {
          sge_free(&unique_hostname);
-         sge_free(&(receiver.hash_id));
          return CL_RETVAL_MESSAGE_WAIT_FOR_ACK;
       }
    } /* while (1) */
@@ -6214,7 +6228,6 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    int ret_val = CL_RETVAL_UNKNOWN;
    char *unique_hostname = nullptr;
    struct in_addr in_addr;
-   cl_com_endpoint_t receiver;
    cl_com_connection_t *found = nullptr;
    cl_com_connection_t *connection = nullptr;
    cl_com_connection_t *new_con = nullptr;
@@ -6246,16 +6259,10 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
       return ret_val;
    }
 
-   /* setup endpoint */
-   receiver.comp_host = unique_hostname;
-   receiver.comp_name = component_name;
-   receiver.comp_id = component_id;
-   receiver.addr.s_addr = in_addr.s_addr;
-   receiver.hash_id = cl_create_endpoint_string(&receiver);
-   if (receiver.hash_id == nullptr) {
-      sge_free(&unique_hostname);
-      return CL_RETVAL_MALLOC;
-   }
+   /* the key of the endpoint, a view of the names */
+   ocs::comm::EndpointKeyBuffer key_buffer;
+   const ocs::comm::EndpointKey receiver =
+      ocs_commlib_endpoint_key(key_buffer, unique_hostname, component_name, component_id, in_addr);
 
    /* lock handle mutex, because we don't want to allow more threads to create a new
       connection for the same receiver endpoint */
@@ -6264,7 +6271,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    /* lock handle connection list */
    ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
    connection = nullptr;
-   found = handle->connection_list->find(connection_list_lock, &receiver);
+   found = handle->connection_list->find(connection_list_lock, receiver);
    if (found != nullptr) {
       bool is_open = false;
 
@@ -6366,8 +6373,6 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
 
       connection_list_lock.unlock();
       sge_free(&unique_hostname);
-      sge_free(&(receiver.hash_id));
-      receiver.comp_host = nullptr;
       return ret_val;
    }
    connection_list_lock.unlock();
@@ -6383,14 +6388,12 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
       CL_LOG(CL_LOG_ERROR, "could not setup connection");
       cl_com_close_connection(&new_con);
       sge_free(&unique_hostname);
-      sge_free(&(receiver.hash_id));
-      receiver.comp_host = nullptr;
       return ret_val;
    }
 
    /* now open connection to the endpoint */
    local_endpoint = cl_com_dup_endpoint(handle->local);
-   remote_endpoint = cl_com_dup_endpoint(&receiver);
+   remote_endpoint = cl_com_create_endpoint(unique_hostname, component_name, component_id, &in_addr);
 
    ret_val = cl_com_open_connection(new_con,
                                     handle->open_connection_timeout,
@@ -6404,8 +6407,6 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
       CL_LOG(CL_LOG_ERROR, "could not open connection");
       cl_com_close_connection(&new_con);
       sge_free(&unique_hostname);
-      sge_free(&(receiver.hash_id));
-      receiver.comp_host = nullptr;
 
       return ret_val;
    }
@@ -6416,7 +6417,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    connection_list_lock.lock();
 
    /* Check if this connection is unique */
-   found = handle->connection_list->find(connection_list_lock, &receiver);
+   found = handle->connection_list->find(connection_list_lock, receiver);
 
    if (found == nullptr) {
       /* endpoint is unique, add it to connection list */
@@ -6427,8 +6428,6 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
          CL_LOG_STR(CL_LOG_ERROR, "can't add opened connection into connection list:", cl_get_error_text(ret_val));
          cl_com_close_connection(&new_con);
          sge_free(&unique_hostname);
-         sge_free(&(receiver.hash_id));
-         receiver.comp_host = nullptr;
 
          return ret_val;
       }
@@ -6439,8 +6438,6 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
          connection_list_lock.unlock();
          cl_com_close_connection(&new_con);
          sge_free(&unique_hostname);
-         sge_free(&(receiver.hash_id));
-         receiver.comp_host = nullptr;
 
          return CL_RETVAL_OK;
       } else {
@@ -6448,16 +6445,12 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
          connection_list_lock.unlock();
          cl_com_close_connection(&new_con);
          sge_free(&unique_hostname);
-         sge_free(&(receiver.hash_id));
-         receiver.comp_host = nullptr;
 
          return CL_RETVAL_ENDPOINT_NOT_UNIQUE;
       }
    }
 
    sge_free(&unique_hostname);
-   sge_free(&(receiver.hash_id));
-   receiver.comp_host = nullptr;
 
    CL_LOG(CL_LOG_INFO, "new connection created");
    handle->statistic->new_connections = handle->statistic->new_connections + 1;
@@ -6499,7 +6492,6 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
    bool trigger_write = false;
    char *unique_hostname = nullptr;
    struct in_addr in_addr;
-   cl_com_endpoint_t receiver;
    cl_com_connection_t *found = nullptr;
    cl_com_connection_t *connection = nullptr;
 
@@ -6520,16 +6512,10 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
       CL_LOG(CL_LOG_ERROR, cl_get_error_text(return_value));
       return return_value;
    }
-   /* setup endpoint */
-   receiver.comp_host = unique_hostname;
-   receiver.comp_name = component_name;
-   receiver.comp_id = component_id;
-   receiver.addr.s_addr = in_addr.s_addr;
-   receiver.hash_id = cl_create_endpoint_string(&receiver);
-   if (receiver.hash_id == nullptr) {
-      sge_free(&unique_hostname);
-      return CL_RETVAL_MALLOC;
-   }
+   /* the key of the endpoint, a view of the names */
+   ocs::comm::EndpointKeyBuffer key_buffer;
+   const ocs::comm::EndpointKey receiver =
+      ocs_commlib_endpoint_key(key_buffer, unique_hostname, component_name, component_id, in_addr);
 
    /* flush send message queue */
    ocs::comm::SendMessageQueue::Lock send_queue_lock = handle->send_message_queue->lock();
@@ -6541,7 +6527,7 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
    ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
 
    connection = nullptr;
-   found = handle->connection_list->find(connection_list_lock, &receiver);
+   found = handle->connection_list->find(connection_list_lock, receiver);
    if (found != nullptr) {
       connection = found;
       if (connection->data_flow_type == CL_CM_CT_MESSAGE) {
@@ -6594,7 +6580,7 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
          /* is connection still in list ??? */
          connection_list_lock.lock();
 
-         found = handle->connection_list->find(connection_list_lock, &receiver);
+         found = handle->connection_list->find(connection_list_lock, receiver);
          if (found != nullptr) {
             connection = found;
             connection_removed = false;
@@ -6646,16 +6632,13 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, char *un_resolved_hostn
          }
          if (do_return_after_trigger) {
             sge_free(&unique_hostname);
-            sge_free(&(receiver.hash_id));
             return CL_RETVAL_MESSAGE_IN_BUFFER;
          }
       }
       sge_free(&unique_hostname);
-      sge_free(&(receiver.hash_id));
       return CL_RETVAL_OK;
    }
    sge_free(&unique_hostname);
-   sge_free(&(receiver.hash_id));
    return CL_RETVAL_CONNECTION_NOT_FOUND;
 }
 
@@ -6679,7 +6662,6 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
    int new_message_added = 0;
    unsigned long my_mid = 0;
    int return_value = CL_RETVAL_OK;
-   cl_com_endpoint_t receiver;
    char *unique_hostname = nullptr;
    struct in_addr in_addr;
    int found_message = 0;
@@ -6714,23 +6696,17 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
       return return_value;
    }
 
-   /* setup endpoint */
-   receiver.comp_host = unique_hostname;
-   receiver.comp_name = component_name;
-   receiver.comp_id = component_id;
-   receiver.addr.s_addr = in_addr.s_addr;
-   receiver.hash_id = cl_create_endpoint_string(&receiver);
-   if (receiver.hash_id == nullptr) {
-      sge_free(&unique_hostname);
-      return CL_RETVAL_MALLOC;
-   }
+   /* the key of the endpoint, a view of the names */
+   ocs::comm::EndpointKeyBuffer key_buffer;
+   const ocs::comm::EndpointKey receiver =
+      ocs_commlib_endpoint_key(key_buffer, unique_hostname, component_name, component_id, in_addr);
 
-   return_value = cl_commlib_append_message_to_connection(handle, &receiver, CL_MIH_MAT_UNDEFINED, ocs::ByteBuffer{},
+   return_value = cl_commlib_append_message_to_connection(handle, unique_hostname, component_name, component_id, in_addr,
+                                                          CL_MIH_MAT_UNDEFINED, ocs::ByteBuffer{},
                                                           0, 0, &my_mid);
    /* we return as fast as possible with error */
    if (return_value != CL_RETVAL_OK) {
       sge_free(&unique_hostname);
-      sge_free(&(receiver.hash_id));
       return return_value;
    }
 
@@ -6753,7 +6729,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
       /* lock handle connection list */
       ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
 
-      found = handle->connection_list->find(connection_list_lock, &receiver);
+      found = handle->connection_list->find(connection_list_lock, receiver);
       if (found != nullptr) {
          connection = found;
          /* check for message acknowledge */
@@ -6778,7 +6754,6 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
 
                   connection_list_lock.unlock();
                   sge_free(&unique_hostname);
-                  sge_free(&(receiver.hash_id));
                   CL_LOG_INT(CL_LOG_INFO, "got SIRM for SIM with id:", (int) my_mid);
                   if (new_message_added) {
                      switch (cl_com_create_threads) {
@@ -6820,7 +6795,6 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
          CL_LOG(CL_LOG_ERROR, "no connection FOUND");
          connection_list_lock.unlock();
          sge_free(&unique_hostname);
-         sge_free(&(receiver.hash_id));
          return CL_RETVAL_CONNECTION_NOT_FOUND;
       }
       connection_list_lock.unlock();
@@ -6828,12 +6802,10 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
       if (found_message == 0) {
          CL_LOG_INT(CL_LOG_ERROR, "SIM not found or removed because of SIRM ack timeout - msg_id was", (int) my_mid);
          sge_free(&unique_hostname);
-         sge_free(&(receiver.hash_id));
          return CL_RETVAL_MESSAGE_ACK_ERROR; /* message not found or removed because of ack timeout */
       } else if (found_message == 2) {
          CL_LOG_INT(CL_LOG_ERROR, "cannot send SIM - ack timeout reached - msg_id was", (int) my_mid);
          sge_free(&unique_hostname);
-         sge_free(&(receiver.hash_id));
          return CL_RETVAL_SEND_TIMEOUT;
       }
 
@@ -6858,8 +6830,14 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
  * The connection list is locked by a scoped guard. If there is no connection to the endpoint yet, the lock is
  * released, the connection is opened with cl_commlib_open_connection() and the list is locked again.
  *
+ * The connection is looked up with an ocs::comm::EndpointKey on the stack, which views the names: a send copies
+ * no name.
+ *
  * @param handle the handle
- * @param endpoint the receiver
+ * @param comp_host the resolved host of the receiver
+ * @param comp_name the component name of the receiver
+ * @param comp_id the component id of the receiver
+ * @param addr the resolved address of the receiver's host
  * @param ack_type the acknowledge type of the message; CL_MIH_MAT_UNDEFINED sends a SIM
  * @param payload the message data, empty for a SIM; moved into the message once it is set up, left untouched if
  *        nothing was set up
@@ -6869,7 +6847,10 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
  * @return CL_RETVAL_OK, CL_RETVAL_SEND_ERROR if the connection does not accept messages, else a `CL_RETVAL_*` code
  */
 static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
-                                                   cl_com_endpoint_t *endpoint,
+                                                   const char *comp_host,
+                                                   const char *comp_name,
+                                                   const unsigned long comp_id,
+                                                   const struct in_addr &addr,
                                                    const cl_xml_ack_type_t ack_type,
                                                    ocs::ByteBuffer &&payload,
                                                    const unsigned long response_mid,
@@ -6902,12 +6883,7 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
       return CL_RETVAL_HANDLE_NOT_FOUND;
    }
 
-   if (endpoint == nullptr) {
-      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_UNKNOWN_ENDPOINT));
-      return CL_RETVAL_UNKNOWN_ENDPOINT;
-   }
-
-   if (endpoint->comp_id == 0) {
+   if (comp_host == nullptr || comp_name == nullptr || comp_id == 0) {
       CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_UNKNOWN_ENDPOINT));
       return CL_RETVAL_UNKNOWN_ENDPOINT;
    }
@@ -6916,6 +6892,9 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
       CL_LOG(CL_LOG_WARNING, "handle is going down, don't send message");
       return CL_RETVAL_HANDLE_SHUTDOWN_IN_PROGRESS;
    }
+
+   ocs::comm::EndpointKeyBuffer key_buffer;
+   const ocs::comm::EndpointKey endpoint = ocs_commlib_endpoint_key(key_buffer, comp_host, comp_name, comp_id, addr);
 
    ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
    found = handle->connection_list->find(connection_list_lock, endpoint);
@@ -6926,15 +6905,15 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
        */
       connection_list_lock.unlock();
       CL_LOG_STR_STR_INT(CL_LOG_INFO, "cannot add message - will open connection to:",
-                         endpoint->comp_host, endpoint->comp_name, (int) endpoint->comp_id);
+                         comp_host, comp_name, (int) comp_id);
 
       /* (re)open connection and try to add message again (only one try) */
       /* TODO (NEW): We might want to handle over a flag if open connection should lock the list, because we already have the lock */
-      return_value = cl_commlib_open_connection(handle, endpoint->comp_host, endpoint->comp_name, endpoint->comp_id);
+      return_value = cl_commlib_open_connection(handle, comp_host, comp_name, comp_id);
       if (return_value != CL_RETVAL_OK) {
          CL_LOG_STR(CL_LOG_ERROR, "cl_commlib_open_connection() returned: ", cl_get_error_text(return_value));
          CL_LOG_STR_STR_INT(CL_LOG_INFO, "cannot open connection to:",
-                            endpoint->comp_host, endpoint->comp_name, (int) endpoint->comp_id);
+                            comp_host, comp_name, (int) comp_id);
          return return_value;
       }
 
@@ -6945,7 +6924,7 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
          /* we can not open the connection, return send error */
          connection_list_lock.unlock();
          CL_LOG_STR_STR_INT(CL_LOG_ERROR, "cannot get connection pointer for:",
-                            endpoint->comp_host, endpoint->comp_name, (int) endpoint->comp_id);
+                            comp_host, comp_name, (int) comp_id);
          return CL_RETVAL_SEND_ERROR;
       }
    }
@@ -7210,25 +7189,13 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
       CL_LOG_STR_STR_INT(CL_LOG_INFO, "add new message for:      ", unique_hostname, component_name,
                          (int) component_id);
 
-      /* setup endpoint */
-      cl_com_endpoint_t receiver;
-      receiver.comp_host = unique_hostname;
-      receiver.comp_name = component_name;
-      receiver.comp_id = component_id;
-      receiver.addr.s_addr = in_addr.s_addr;
-      receiver.hash_id = cl_create_endpoint_string(&receiver);
-      if (receiver.hash_id == nullptr) {
-         sge_free(&unique_hostname);
-         return CL_RETVAL_MALLOC;
-      }
-
       unsigned long my_mid = 0;
-      return_value = cl_commlib_append_message_to_connection(handle, &receiver, ack_type, std::move(help_data),
+      return_value = cl_commlib_append_message_to_connection(handle, unique_hostname, component_name, component_id,
+                                                             in_addr, ack_type, std::move(help_data),
                                                              response_mid, tag, &my_mid);
       /* We return as fast as possible */
       if (return_value != CL_RETVAL_OK) {
          sge_free(&unique_hostname);
-         sge_free(&(receiver.hash_id));
          return return_value;
       }
 
@@ -7250,20 +7217,17 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
 
       if (ack_type == CL_MIH_MAT_NAK) {
          sge_free(&unique_hostname);
-         sge_free(&(receiver.hash_id));
          return CL_RETVAL_OK;
       }
 
       if (!wait_for_ack) {
          sge_free(&unique_hostname);
-         sge_free(&(receiver.hash_id));
          return CL_RETVAL_OK;
       }
 
       CL_LOG_INT(CL_LOG_INFO, "message acknowledge expected, waiting for ack", (int) my_mid);
-      return_value = cl_commlib_check_for_ack(handle, receiver.comp_host, component_name, component_id, my_mid, true);
+      return_value = cl_commlib_check_for_ack(handle, unique_hostname, component_name, component_id, my_mid, true);
       sge_free(&unique_hostname);
-      sge_free(&(receiver.hash_id));
 
    }
    return return_value;
@@ -7285,7 +7249,6 @@ int cl_commlib_get_last_message_time(cl_com_handle_t *handle,
    char *unique_hostname = nullptr;
    struct in_addr in_addr;
    int return_value;
-   cl_com_endpoint_t receiver;
 
    /* set time to 0 if endpoint not found, otherwise return last communication time */
    /* otherwise return error */
@@ -7308,16 +7271,10 @@ int cl_commlib_get_last_message_time(cl_com_handle_t *handle,
       return return_value;
    }
 
-   /* setup endpoint */
-   receiver.comp_host = unique_hostname;
-   receiver.comp_name = (char *) component_name;
-   receiver.comp_id = component_id;
-   receiver.addr.s_addr = in_addr.s_addr;
-   receiver.hash_id = cl_create_endpoint_string(&receiver);
-   if (receiver.hash_id == nullptr) {
-      sge_free(&unique_hostname);
-      return CL_RETVAL_MALLOC;
-   }
+   /* the key of the endpoint, a view of the names */
+   ocs::comm::EndpointKeyBuffer key_buffer;
+   const ocs::comm::EndpointKey receiver =
+      ocs_commlib_endpoint_key(key_buffer, unique_hostname, component_name, component_id, in_addr);
 
    return_value = CL_RETVAL_PARAMS;
    if (ocs::comm::EndpointList *endpoint_list = cl_com_get_endpoint_list(); endpoint_list != nullptr) {
@@ -7331,13 +7288,12 @@ int cl_commlib_get_last_message_time(cl_com_handle_t *handle,
       }
    }
    if (message_time != nullptr) {
-      CL_LOG_STR(CL_LOG_DEBUG, "host              :", receiver.comp_host);
-      CL_LOG_STR(CL_LOG_DEBUG, "component         :", receiver.comp_name);
+      CL_LOG_STR(CL_LOG_DEBUG, "host              :", unique_hostname);
+      CL_LOG_STR(CL_LOG_DEBUG, "component         :", component_name);
       CL_LOG_INT(CL_LOG_DEBUG, "last transfer time:", (int) *message_time);
    }
 
    sge_free(&unique_hostname);
-   sge_free(&(receiver.hash_id));
 
    return return_value;
 }
@@ -7361,7 +7317,6 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
    char *unique_hostname = nullptr;
    struct in_addr in_addr;
    int return_value = CL_RETVAL_UNKNOWN;
-   cl_com_endpoint_t receiver;
    cl_com_connection_t *connection = nullptr;
    cl_com_connection_t *found = nullptr;
 
@@ -7383,21 +7338,15 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
       return return_value;
    }
 
-   /* setup endpoint */
-   receiver.comp_host = unique_hostname;
-   receiver.comp_name = (char *) component_name;
-   receiver.comp_id = component_id;
-   receiver.addr.s_addr = in_addr.s_addr;
-   receiver.hash_id = cl_create_endpoint_string(&receiver);
-   if (receiver.hash_id == nullptr) {
-      sge_free(&unique_hostname);
-      return CL_RETVAL_MALLOC;
-   }
+   /* the key of the endpoint, a view of the names */
+   ocs::comm::EndpointKeyBuffer key_buffer;
+   const ocs::comm::EndpointKey receiver =
+      ocs_commlib_endpoint_key(key_buffer, unique_hostname, component_name, component_id, in_addr);
 
    ocs::uti::ScopedMutex connection_list_mutex_lock("connection_list_mutex", &handle->connection_list_mutex);
    ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
    connection = nullptr;
-   found = handle->connection_list->find(connection_list_lock, &receiver);
+   found = handle->connection_list->find(connection_list_lock, receiver);
    if (found != nullptr) {
       connection = found;
       if (connection->connection_state == CL_CONNECTED &&
@@ -7410,7 +7359,6 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
    connection_list_mutex_lock.unlock();
 
    sge_free(&unique_hostname);
-   sge_free(&(receiver.hash_id));
 
    return return_value;
 }

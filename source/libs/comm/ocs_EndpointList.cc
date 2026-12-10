@@ -38,31 +38,15 @@ namespace ocs::comm {
    namespace {
 
       /**
-       * @brief The key of an endpoint, as cl_create_endpoint_string() builds it
-       * @param addr the address
-       * @param comp_name the component name, may be nullptr
-       * @param comp_id the component id
-       * @return the key
-       */
-      std::string
-      make_key(const struct in_addr &addr, const char *comp_name, const unsigned long comp_id) {
-         return std::to_string(static_cast<unsigned long>(addr.s_addr)) + ":" +
-                (comp_name != nullptr ? comp_name : "(null)") + ":" + std::to_string(comp_id);
-      }
-
-      /**
        * @brief Compare an entry with an endpoint as cl_com_compare_endpoints() does
        * @param entry the entry
-       * @param comp_host host of the endpoint, may be nullptr
-       * @param comp_name component name of the endpoint, may be nullptr
-       * @param comp_id component id of the endpoint
+       * @param comp_host host of the endpoint, as a C string
+       * @param endpoint the endpoint
        * @return true if id and name are equal and the hosts compare equal
        */
       bool
-      same_endpoint(const EndpointEntry &entry, const char *comp_host, const char *comp_name,
-                    const unsigned long comp_id) {
-         return entry.comp_id == comp_id && comp_host != nullptr && comp_name != nullptr &&
-                entry.comp_name == comp_name &&
+      same_endpoint(const EndpointEntry &entry, const char *comp_host, const EndpointKey &endpoint) {
+         return entry.comp_id == endpoint.comp_id && entry.comp_name == endpoint.comp_name &&
                 cl_com_compare_hosts(entry.comp_host.c_str(), comp_host) == CL_RETVAL_OK;
       }
 
@@ -105,40 +89,22 @@ namespace ocs::comm {
     * @return the entry, or end() if there is none
     */
    EndpointList::Entries::iterator
-   EndpointList::find_locked(const cl_com_endpoint_t &endpoint) {
-      if (endpoint.hash_id != nullptr) {
-         const auto found = index_.find(endpoint.hash_id);
+   EndpointList::find_locked(const EndpointKey &endpoint) {
+      if (!endpoint.hash_id.empty()) {
+         const auto found = index_.find(LookupKey(endpoint.hash_id));
          return found != index_.end() ? found->second : entries_.end();
       }
-      const auto found = std::find_if(entries_.begin(), entries_.end(), [&endpoint](const EndpointEntry &entry) {
-         return same_endpoint(entry, endpoint.comp_host, endpoint.comp_name, endpoint.comp_id);
+      const std::string comp_host(endpoint.comp_host);   // cl_com_compare_hosts() takes C strings
+      const auto found = std::find_if(entries_.begin(), entries_.end(), [&](const EndpointEntry &entry) {
+         return same_endpoint(entry, comp_host.c_str(), endpoint);
       });
       if (found != entries_.end()) {
          return found;
       }
       // the key the endpoint would be stored under, so that define(), find() and undefine() agree
-      const auto indexed = index_.find(make_key(endpoint.addr, endpoint.comp_name, endpoint.comp_id));
-      return indexed != index_.end() ? indexed->second : entries_.end();
-   }
-
-   /** @brief Find the entry for an entry of another list; the caller holds the mutex
-    * @param entry the other list's entry
-    * @return the entry, or end() if there is none
-    */
-   EndpointList::Entries::iterator
-   EndpointList::find_locked(const EndpointEntry &entry) {
-      if (!entry.hash_id.empty()) {
-         const auto found = index_.find(entry.hash_id);
-         return found != index_.end() ? found->second : entries_.end();
-      }
-      const auto found = std::find_if(entries_.begin(), entries_.end(), [&entry](const EndpointEntry &known) {
-         return same_endpoint(known, entry.comp_host.c_str(), entry.comp_name.c_str(), entry.comp_id);
-      });
-      if (found != entries_.end()) {
-         return found;
-      }
-      // the key the entry would be stored under, so that define(), find() and undefine() agree
-      const auto indexed = index_.find(make_key(entry.addr, entry.comp_name.c_str(), entry.comp_id));
+      EndpointKeyBuffer buffer;
+      const auto indexed =
+         index_.find(LookupKey(format_endpoint_key(buffer, endpoint.addr, endpoint.comp_name, endpoint.comp_id)));
       return indexed != index_.end() ? indexed->second : entries_.end();
    }
 
@@ -183,15 +149,19 @@ namespace ocs::comm {
     * @throw std::bad_alloc if the list cannot grow
     */
    void
-   EndpointList::define(const cl_com_endpoint_t &endpoint, const int service_port,
+   EndpointList::define(const EndpointKey &endpoint, const int service_port,
                         const cl_xml_connection_autoclose_t autoclose, const bool is_static, const long now) {
       EndpointEntry entry;
-      entry.comp_host = endpoint.comp_host != nullptr ? endpoint.comp_host : "";
-      entry.comp_name = endpoint.comp_name != nullptr ? endpoint.comp_name : "";
+      entry.comp_host = endpoint.comp_host;
+      entry.comp_name = endpoint.comp_name;
       entry.comp_id = endpoint.comp_id;
       entry.addr = endpoint.addr;
-      entry.hash_id = endpoint.hash_id != nullptr ? std::string(endpoint.hash_id)
-                                                  : make_key(endpoint.addr, endpoint.comp_name, endpoint.comp_id);
+      if (!endpoint.hash_id.empty()) {
+         entry.hash_id = endpoint.hash_id;
+      } else {
+         EndpointKeyBuffer buffer;
+         entry.hash_id = format_endpoint_key(buffer, endpoint.addr, endpoint.comp_name, endpoint.comp_id);
+      }
       entry.service_port = service_port;
       entry.autoclose = autoclose;
       entry.is_static = is_static;
@@ -209,10 +179,13 @@ namespace ocs::comm {
    EndpointList::define(const EndpointEntry &entry, const long now) {
       EndpointEntry copy = entry;
       if (copy.hash_id.empty()) {
-         copy.hash_id = make_key(copy.addr, copy.comp_name.c_str(), copy.comp_id);
+         EndpointKeyBuffer buffer;
+         copy.hash_id = format_endpoint_key(buffer, copy.addr, copy.comp_name, copy.comp_id);
       }
       const std::lock_guard<std::mutex> guard(mutex_);
-      define_locked(find_locked(entry), std::move(copy), now);
+      define_locked(find_locked(EndpointKey(entry.comp_host, entry.comp_name, entry.comp_id, entry.addr,
+                                            entry.hash_id)),
+                    std::move(copy), now);
    }
 
    /** @brief Forget an endpoint
@@ -220,7 +193,7 @@ namespace ocs::comm {
     * @return true if it was removed, false if the list holds no entry for it or a static one
     */
    bool
-   EndpointList::undefine(const cl_com_endpoint_t &endpoint) {
+   EndpointList::undefine(const EndpointKey &endpoint) {
       const std::lock_guard<std::mutex> guard(mutex_);
       const auto found = find_locked(endpoint);
       if (found == entries_.end() || found->is_static) {
@@ -236,7 +209,7 @@ namespace ocs::comm {
     * @return a copy of the entry, or std::nullopt if the list holds none
     */
    std::optional<EndpointEntry>
-   EndpointList::find(const cl_com_endpoint_t &endpoint) const {
+   EndpointList::find(const EndpointKey &endpoint) const {
       const std::lock_guard<std::mutex> guard(mutex_);
       // find_locked() changes nothing; it is non-const only because it hands out a mutable iterator
       const auto found = const_cast<EndpointList *>(this)->find_locked(endpoint);

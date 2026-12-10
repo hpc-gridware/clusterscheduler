@@ -102,24 +102,21 @@ static bool cl_com_is_ip_address_string(const char *hostname, struct in_addr *ad
 
 
 /** @brief Are these the same endpoint?
+ *
+ * The host names are compared with cl_com_compare_hosts(), which needs them as C strings, so they are copied for
+ * the comparison: a view need not be terminated.
+ *
  * @param endpoint1 one endpoint
  * @param endpoint2 the other
  * @return 1 when component name, id and host all match, else 0
  */
-int cl_com_compare_endpoints(cl_com_endpoint_t *endpoint1, cl_com_endpoint_t *endpoint2) {  /* CR check */
-   if (endpoint1 != nullptr && endpoint2 != nullptr) {
-      if (endpoint1->comp_id == endpoint2->comp_id) {
-         if (endpoint1->comp_host && endpoint1->comp_name &&
-             endpoint2->comp_host && endpoint2->comp_name) {
-            if (strcmp(endpoint1->comp_name, endpoint2->comp_name) == 0) {
-               if (cl_com_compare_hosts(endpoint1->comp_host, endpoint2->comp_host) == CL_RETVAL_OK) {
-                  return 1;
-               }
-            }
-         }
-      }
+int cl_com_compare_endpoints(const ocs::comm::EndpointKey &endpoint1, const ocs::comm::EndpointKey &endpoint2) {
+   if (endpoint1.comp_id != endpoint2.comp_id || endpoint1.comp_name != endpoint2.comp_name) {
+      return 0;
    }
-   return 0;
+   const std::string host1(endpoint1.comp_host);
+   const std::string host2(endpoint2.comp_host);
+   return cl_com_compare_hosts(host1.c_str(), host2.c_str()) == CL_RETVAL_OK ? 1 : 0;
 }
 
 #if CL_DO_COMMUNICATION_DEBUG
@@ -4101,7 +4098,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                if (connection->remote->hash_id == nullptr) {
                   return CL_RETVAL_MALLOC;
                }
-               while (connection_list.find(connection_list_lock, connection->remote) != nullptr) {
+               while (connection_list.find(connection_list_lock, *connection->remote) != nullptr) {
 
                   /* break in case of to many connections */
                   if (counter > CL_DEFINE_MAX_MESSAGE_ID) {
@@ -4202,7 +4199,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                * check duplicate endpoint entries  *
                ************************************/
                /* connection list is locked by calling function , so we do not need to lock the connection list */
-               if (cl_com_connection_t *tmp_con = connection_list.find(connection_list_lock, connection->remote);
+               if (cl_com_connection_t *tmp_con = connection_list.find(connection_list_lock, *connection->remote);
                    tmp_con != nullptr) {
                   /* endpoint is not unique, check already connected endpoint */
                   tmp_con->check_endpoint_flag = true;

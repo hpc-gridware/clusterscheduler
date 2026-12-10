@@ -145,7 +145,7 @@ test_basics() {
    {
       const ocs::comm::ConnectionList::Lock lock = list.lock();
       CHECK(1, "an empty list is empty and finds nothing",
-            list.empty(lock) && list.size(lock) == 0 && list.find(lock, connections[0]->get()->remote) == nullptr);
+            list.empty(lock) && list.size(lock) == 0 && list.find(lock, *connections[0]->get()->remote) == nullptr);
       bool all_ok = true;
       for (auto &connection : connections) {
          all_ok = all_ok && list.append(lock, connection->get()) == CL_RETVAL_OK;
@@ -157,12 +157,12 @@ test_basics() {
       }
       CHECK(2, "appending keeps the order", all_ok && in_order);
       CHECK(3, "a connection is found under its endpoint key",
-            list.find(lock, connections[1]->get()->remote) == connections[1]->get());
+            list.find(lock, *connections[1]->get()->remote) == connections[1]->get());
 
       cl_com_endpoint_t *without_key = cl_com_dup_endpoint(connections[2]->get()->remote);
       sge_free(&without_key->hash_id);
       CHECK(4, "an endpoint without a key is found along the list",
-            list.find(lock, without_key) == connections[2]->get());
+            list.find(lock, *without_key) == connections[2]->get());
       cl_com_free_endpoint(&without_key);
 
       const int null_appended = list.append(lock, nullptr);
@@ -172,7 +172,7 @@ test_basics() {
       const bool removed = list.remove(lock, connections[1]->get());
       CHECK(6, "a connection is removed from the middle, the index forgets it",
             removed && list.size(lock) == 2 && !list.contains(lock, connections[1]->get()) &&
-            list.find(lock, connections[1]->get()->remote) == nullptr &&
+            list.find(lock, *connections[1]->get()->remote) == nullptr &&
             list.connections(lock).front() == connections[0]->get() &&
             list.connections(lock).back() == connections[2]->get());
       CHECK(7, "a connection that is not in the list is not removed", !list.remove(lock, connections[1]->get()));
@@ -202,7 +202,7 @@ test_index() {
    const int twin_appended = list.append(lock, twin.get());
    CHECK(11, "a second connection to the same endpoint is refused and leaves no trace",
          first_appended == CL_RETVAL_OK && twin_appended == CL_RETVAL_ENDPOINT_NOT_UNIQUE && list.size(lock) == 1 &&
-         !list.contains(lock, twin.get()) && list.find(lock, first.get()->remote) == first.get());
+         !list.contains(lock, twin.get()) && list.find(lock, *first.get()->remote) == first.get());
 
    const int accepted_appended = list.append(lock, accepted.get());
    const bool nothing_indexed = list.index(lock, accepted.get());
@@ -211,31 +211,31 @@ test_index() {
    accepted.set_id(7);
    const bool indexed = list.index(lock, accepted.get());
    CHECK(13, "once its endpoint is known it is indexed and found",
-         indexed && list.find(lock, accepted.get()->remote) == accepted.get());
+         indexed && list.find(lock, *accepted.get()->remote) == accepted.get());
    const bool indexed_again = list.index(lock, accepted.get());
    CHECK(14, "indexing again under the same key changes nothing",
-         indexed_again && list.find(lock, accepted.get()->remote) == accepted.get());
+         indexed_again && list.find(lock, *accepted.get()->remote) == accepted.get());
 
    cl_com_endpoint_t *old_endpoint = cl_com_dup_endpoint(accepted.get()->remote);
    accepted.set_id(8);
    const bool reindexed = list.index(lock, accepted.get());
    CHECK(15, "a connection is indexed again under a changed key, the old key is dropped",
-         reindexed && list.find(lock, accepted.get()->remote) == accepted.get() &&
-         list.find(lock, old_endpoint) == nullptr);
+         reindexed && list.find(lock, *accepted.get()->remote) == accepted.get() &&
+         list.find(lock, *old_endpoint) == nullptr);
    cl_com_free_endpoint(&old_endpoint);
 
    TestConnection other("client", 9);
    [[maybe_unused]] const int appended = list.append(lock, other.get());
    other.set_id(8);
    CHECK(16, "indexing refuses a key another connection holds, the connection stays under its old key",
-         !list.index(lock, other.get()) && list.find(lock, other.get()->remote) == accepted.get());
+         !list.index(lock, other.get()) && list.find(lock, *other.get()->remote) == accepted.get());
    CHECK(17, "indexing a connection that is not in the list fails", !list.index(lock, twin.get()));
 
    // remove a connection whose endpoint key was freed meanwhile: the list keeps its own copy of the key
    accepted.drop_key();
    const bool removed = list.remove(lock, accepted.get());
    CHECK(18, "a connection whose key was freed is removed with its index entry, the key is free again",
-         removed && list.index(lock, other.get()) && list.find(lock, other.get()->remote) == other.get());
+         removed && list.index(lock, other.get()) && list.find(lock, *other.get()->remote) == other.get());
    list.remove(lock, first.get());
    list.remove(lock, other.get());
    CHECK(19, "the list is empty again", list.empty(lock));
@@ -270,12 +270,12 @@ test_walk() {
    int expected = 1;
    for (cl_com_connection_t *connection : list.connections(lock)) {
       rest_in_order = rest_in_order && connection == connections[expected]->get() &&
-                      list.find(lock, connection->remote) == connection;
+                      list.find(lock, *connection->remote) == connection;
       expected += 2;
    }
    CHECK(21, "the walk sees every connection although every second one is erased on the way", seen == 8);
    CHECK(22, "the connections not erased stay in order and indexed", rest_in_order &&
-         list.find(lock, connections[0]->get()->remote) == nullptr);
+         list.find(lock, *connections[0]->get()->remote) == nullptr);
 
    // rotate: the first goes to the end, an iterator to another connection stays valid
    const auto second = std::next(list.connections(lock).cbegin());
@@ -300,7 +300,7 @@ test_walk() {
    const std::vector<cl_com_connection_t *> taken = list.take_if(lock, closing);
    CHECK(24, "the sweep calls the predicate once per connection and takes the accepted ones out of list and index",
          calls == 4 && taken.size() == 1 && taken[0] == connections[5]->get() && list.size(lock) == 3 &&
-         list.find(lock, connections[5]->get()->remote) == nullptr &&
+         list.find(lock, *connections[5]->get()->remote) == nullptr &&
          connections[7]->get()->connection_sub_state == CL_COM_SHUTDOWN_DONE);
    while (!list.empty(lock)) {
       [[maybe_unused]] auto next = list.erase(lock, list.connections(lock).cbegin());
@@ -393,7 +393,7 @@ test_threads() {
             const int i = static_cast<int>(rand_r(&seed) % PER_MUTATOR);
             cl_com_connection_t *connection = owned[t][i]->get();
             const ocs::comm::ConnectionList::Lock lock = list.lock();
-            if (list.find(lock, connection->remote) != (in_list[i] ? connection : nullptr) ||
+            if (list.find(lock, *connection->remote) != (in_list[i] ? connection : nullptr) ||
                 list.contains(lock, connection) != in_list[i]) {
                ++mutator_errors;
             }
@@ -442,7 +442,7 @@ test_threads() {
             std::size_t count = 0;
             for (cl_com_connection_t *connection : list.connections(lock)) {
                ++count;
-               if (list.find(lock, connection->remote) != connection) {
+               if (list.find(lock, *connection->remote) != connection) {
                   ++walker_errors;
                }
             }

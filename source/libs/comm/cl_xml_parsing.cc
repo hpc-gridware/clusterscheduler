@@ -36,6 +36,7 @@
  * @brief The commlib's wire protocol: nine XML messages and their parsers
  */
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1932,6 +1933,24 @@ cl_com_endpoint_t *cl_com_dup_endpoint(cl_com_endpoint_t *endpoint) {
       return nullptr;
    }
    return cl_com_create_endpoint(endpoint->comp_host, endpoint->comp_name, endpoint->comp_id, &endpoint->addr);
+}
+
+/** @brief The key of an endpoint, `addr:name:id`, written into a buffer
+ * @param buffer where the key is written
+ * @param addr the resolved address
+ * @param comp_name the component name
+ * @param comp_id the component id
+ * @return the key, a view into the buffer; truncated if the name does not fit
+ */
+std::string_view ocs::comm::format_endpoint_key(EndpointKeyBuffer &buffer, const struct in_addr &addr,
+                                                const std::string_view comp_name,
+                                                const unsigned long comp_id) noexcept {
+   const int length = snprintf(buffer.data(), buffer.size(), "%lu:%.*s:%lu", static_cast<unsigned long>(addr.s_addr),
+                               static_cast<int>(comp_name.size()), comp_name.data(), comp_id);
+   if (length < 0) {
+      return {};
+   }
+   return {buffer.data(), std::min(static_cast<std::size_t>(length), buffer.size() - 1)};
 }
 
 /** @brief Render an endpoint as `addr:name:id`, the key of the endpoint in the commlib endpoint indexes

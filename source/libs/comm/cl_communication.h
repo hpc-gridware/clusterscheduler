@@ -104,7 +104,7 @@ namespace ocs::comm {
 #endif
 
 
-int cl_com_compare_endpoints(cl_com_endpoint_t *endpoint1, cl_com_endpoint_t *endpoint2);
+int cl_com_compare_endpoints(const ocs::comm::EndpointKey &endpoint1, const ocs::comm::EndpointKey &endpoint2);
 
 /** @brief Write an endpoint to the log
  *

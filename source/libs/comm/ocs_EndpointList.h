@@ -27,12 +27,15 @@
  */
 
 #include <cstddef>
+#include <functional>
 #include <list>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
+#include <version>
 
 #include <netinet/in.h>
 
@@ -62,7 +65,8 @@ namespace ocs::comm {
     * Replaces the endpoint list on top of the raw list and its `sge_htable`: the entries are kept in a std::list in
     * the order they were defined, and an std::unordered_map from the key (address, component name and id, as
     * cl_create_endpoint_string() builds it) to the entry finds them. An endpoint without a key is searched
-    * sequentially with cl_com_compare_endpoints() semantics, as before.
+    * sequentially with cl_com_compare_endpoints() semantics, as before. The lookups take an EndpointKey, which
+    * views the names; a cl_com_endpoint_t converts to one.
     *
     * Every member function takes the list's mutex for its whole duration and hands out copies only. The mutex is a
     * leaf lock, except for that sequential search, which calls cl_com_compare_hosts() and with it the host list
@@ -93,7 +97,7 @@ namespace ocs::comm {
        * @param now the current time, the entry's last-used time
        * @throw std::bad_alloc if the list cannot grow
        */
-      void define(const cl_com_endpoint_t &endpoint, int service_port, cl_xml_connection_autoclose_t autoclose,
+      void define(const EndpointKey &endpoint, int service_port, cl_xml_connection_autoclose_t autoclose,
                   bool is_static, long now);
 
       /**
@@ -109,14 +113,14 @@ namespace ocs::comm {
        * @param endpoint who it is
        * @return true if it was removed, false if the list holds no entry for it or a static one
        */
-      bool undefine(const cl_com_endpoint_t &endpoint);
+      bool undefine(const EndpointKey &endpoint);
 
       /**
        * @brief The entry of an endpoint
        * @param endpoint who it is
        * @return a copy of the entry, or std::nullopt if the list holds none
        */
-      [[nodiscard]] std::optional<EndpointEntry> find(const cl_com_endpoint_t &endpoint) const;
+      [[nodiscard]] std::optional<EndpointEntry> find(const EndpointKey &endpoint) const;
 
       /**
        * @brief Remove the non-static entries unused for longer than the entry life time
@@ -167,14 +171,37 @@ namespace ocs::comm {
    private:
       using Entries = std::list<EndpointEntry>;
 
-      [[nodiscard]] Entries::iterator find_locked(const cl_com_endpoint_t &endpoint);
-      [[nodiscard]] Entries::iterator find_locked(const EndpointEntry &entry);
+      /** @brief Hash of a key that looks a std::string_view up without making a std::string of it */
+      struct KeyHash {
+         using is_transparent = void;   ///< allows find() with a std::string_view
+
+         /**
+          * @brief Hash a key
+          * @param key the key
+          * @return its hash
+          */
+         std::size_t operator()(const std::string_view key) const noexcept {
+            return std::hash<std::string_view>{}(key);
+         }
+      };
+
+#if defined(__cpp_lib_generic_unordered_lookup)
+      /** @brief A key to look up: a view where the library looks up without a std::string (C++20) */
+      using LookupKey = std::string_view;
+#else
+      /** @brief A key to look up: a library without heterogeneous unordered lookup gets a std::string made */
+      using LookupKey = std::string;
+#endif
+      /** @brief Key of an entry to the entry */
+      using Index = std::unordered_map<std::string, Entries::iterator, KeyHash, std::equal_to<>>;
+
+      [[nodiscard]] Entries::iterator find_locked(const EndpointKey &endpoint);
       void define_locked(Entries::iterator found, EndpointEntry &&entry, long now);
-      // the three helpers above expect the caller to hold mutex_
+      // the helpers above expect the caller to hold mutex_
 
       mutable std::mutex mutex_;                              ///< guards everything below
       Entries entries_;                                       ///< the entries in the order they were defined
-      std::unordered_map<std::string, Entries::iterator> index_; ///< key of an entry to the entry
+      Index index_;                                           ///< key of an entry to the entry
       long entry_life_time_;                                  ///< seconds an unused non-static entry survives
       long refresh_interval_;                                 ///< seconds between two sweeps
       long last_refresh_time_;                                ///< when the last sweep ran
