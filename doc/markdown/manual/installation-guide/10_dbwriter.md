@@ -206,6 +206,28 @@ If the environment variable `JAVA_HOME` is set, this java installation will be p
 Otherwise enter the path to the Java installation, e.g. `/usr/lib/jvm/java-17-openjdk-amd64`
 and press `RETURN`.
 
+### Use the existing dbwriter configuration file
+If `$SGE_ROOT/$SGE_CELL/common/dbwriter.conf` exists, e.g. when DBWriter is installed again, the
+installer offers to use it:
+```text
+Dbwriter configuration file
+---------------------------
+
+/opt/gcs/default/common/dbwriter.conf found.
+
+Do you want to use the existing dbwriter configuration file? (y/n) [y] >>
+```
+Press `RETURN` to use it. The installer then asks all of the following questions with the settings
+of `dbwriter.conf` as defaults, including the database type and the additional JDBC URL parameters.
+Press `RETURN` to keep a setting, or enter a new value. At the password questions, `RETURN` keeps
+the current password; the installer does not show it. If you select a different database type, the
+installer offers the defaults of that type for the port, the schema and the tablespaces.
+
+The settings of `dbwriter.conf` that the installer does not ask for, `DBWRITER_CONTINOUS`,
+`DBWRITER_SQL_THRESHOLD` and `DBWRITER_PROCESSING_DELAY`, keep their values.
+
+Enter `n` to set up DBWriter like a new installation, without defaults from `dbwriter.conf`.
+
 ### Select the database type
 ```text
 Setup your database connection parameters
@@ -259,7 +281,7 @@ connection or for TCP keepalive. The installer does not check the parameters; a 
 makes the database connection test fail with the message of the JDBC driver.
 
 The parameters are stored as part of `DBWRITER_URL` in `$SGE_ROOT/$SGE_CELL/common/dbwriter.conf`. A
-reinstallation that uses the existing dbwriter configuration file keeps them.
+reinstallation that uses the existing dbwriter configuration file offers them as the default.
 
 For the parameters of an encrypted connection, see the section **Encrypt the Database Connection**.
 
@@ -275,6 +297,9 @@ or just press `RETURN` if you use the default database user name.
 Enter the password of the database user >> 
 ```
 Enter the password of the database user and press `RETURN`.
+
+If the installer uses the existing dbwriter configuration file, or repeats the questions, press
+`RETURN` to keep the current password.
 
 ### Enter the table space to use for the arco database
 ```text
@@ -388,6 +413,8 @@ TABLESPACE_INDEX=pg_default
 Are these settings correct? (y/n) [y] >> 
 ```
 If all values are OK, press `RETURN` to start the actual installation.
+
+Otherwise enter `n`. The installer repeats the questions with the values just entered as defaults.
 
 ### Confirm creation / upgrade of the database schema
 ```text
@@ -707,7 +734,10 @@ For an existing installation:
 3. Check the DBWriter log file `$SGE_ROOT/$SGE_CELL/spool/dbwriter/dbwriter.log`. If the
    connection fails, it contains the message of the JDBC driver.
 
-A reinstallation that uses the existing dbwriter configuration file keeps the parameters.
+Alternatively, run `inst_dbwriter` again and use the existing dbwriter configuration file. Enter the
+parameters at the question for additional JDBC URL parameters, and for Oracle `tcps` at the
+question for the protocol; press `RETURN` at the other questions to keep the current settings. The
+installer tests the connection before it writes `dbwriter.conf`, and starts DBWriter again.
 
 `dbwriter.conf` contains the database password and, for MySQL, the trust store password. The
 installer creates it readable by the admin user only; keep these permissions. When the installer
@@ -938,6 +968,13 @@ connection, append them to `DBWRITER_URL` in `$SGE_ROOT/$SGE_CELL/common/dbwrite
 restarting DBWriter, as described for an existing installation in the section
 **Encrypt the Database Connection**. After the restart, check the DBWriter log file
 `$SGE_ROOT/$SGE_CELL/spool/dbwriter/dbwriter.log` for the database connection.
+
+Alternatively, run `inst_dbwriter` instead of `updatedb.sh`, as described in the section
+**Interactive Installation**, and use the existing dbwriter configuration file. The installer asks
+all questions with the current settings as defaults, so you can enter the parameters and keep the
+other settings with `RETURN`. Like `updatedb.sh`, it updates the database schema if necessary. It
+also creates the start script and the startup service again and starts DBWriter, so the section
+**Restart DBWriter** is not needed.
 
 ## Restart DBWriter
 
