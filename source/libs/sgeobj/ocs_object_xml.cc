@@ -696,6 +696,8 @@ static ocs::tom::Element<ocs::tom::XMLE> append_Attr_S(const ocs::tom::List<ocs:
 /**
  * @brief Replace the characters XML reserves with their entities
  *
+ * Bytes XML does not allow are replaced as well, see ocs::xml_escape_to() (CS-3416).
+ *
  * @param string the text to escape; nullptr yields false
  * @param[out] target receives the escaped text
  * @return true when something was written

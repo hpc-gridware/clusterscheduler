@@ -1,0 +1,150 @@
+/*___INFO__MARK_BEGIN_NEW__*/
+/***************************************************************************
+ *
+ *  Copyright 2026 HPC-Gridware GmbH
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ *
+ ***************************************************************************/
+/*___INFO__MARK_END_NEW__*/
+
+#include <sstream>
+#include <string>
+
+#include "uti/sge_dstring.h"
+
+#include "sgeobj/ocs_EscapedString.h"
+#include "sgeobj/ocs_object_xml.h"
+
+#include "ocs_module_test.h"
+#include "ocs_test_model.h"
+
+/**
+ * @brief Escape a string with ocs::xml_escaped()
+ *
+ * escape_string() and streaming an ocs::EscapedString must give the same text, a
+ * difference is returned as the result to make the check fail.
+ *
+ * @param text the text to escape
+ * @return the escaped text
+ */
+static std::string
+escaped(const char *text) {
+   const std::string result = ocs::xml_escaped(text);
+
+   dstring buffer = DSTRING_INIT;
+   escape_string(text, &buffer);
+   const char *text_escaped = sge_dstring_get_string(&buffer);
+   const std::string result_dstring = text_escaped != nullptr ? text_escaped : "";
+   sge_dstring_free(&buffer);
+
+   std::ostringstream stream;
+   stream << ocs::EscapedString(text);
+
+   if (result_dstring != result || stream.str() != result) {
+      return "escape_string() gives \"" + result_dstring + "\", EscapedString \"" + stream.str() +
+             "\", xml_escaped() \"" + result + "\"";
+   }
+   return result;
+}
+
+/**
+ * @brief Check the escaped form of a text and log it on failure
+ * @param id the CHECK id
+ * @param label what is checked
+ * @param text the text to escape
+ * @param expected the expected escaped text
+ */
+static void
+check_escaped(int id, const char *label, const char *text, const char *expected) {
+   const std::string result = escaped(text);
+   if (result != expected) {
+      printf("   got \"%s\", expected \"%s\"\n", result.c_str(), expected);
+   }
+   CHECK(id, label, result == expected);
+}
+
+// ---------------------------------------------------------------------------
+
+static void
+test_xml_escape_valid() {
+   check_escaped(1, "plain ASCII text is unchanged", "sleep 120", "sleep 120");
+   check_escaped(2, "the XML special characters become entities", "<a & 'b' \"c\">",
+                 "&lt;a &amp; &apos;b&apos; &quot;c&quot;&gt;");
+   check_escaped(3, "tab, newline and carriage return are unchanged", "a\tb\nc\rd",
+                 "a\tb\nc\rd");
+   check_escaped(4, "valid UTF-8 of 2, 3 and 4 bytes is unchanged",
+                 "\xC3\xA4 \xE2\x82\xAC \xF0\x9F\x98\x80",
+                 "\xC3\xA4 \xE2\x82\xAC \xF0\x9F\x98\x80");
+   check_escaped(5, "DEL is unchanged", "a\x7F" "b", "a\x7F" "b");
+
+   dstring buffer = DSTRING_INIT;
+   CHECK(6, "nullptr is not escaped", !escape_string(nullptr, &buffer));
+   sge_dstring_free(&buffer);
+}
+
+static void
+test_xml_escape_invalid() {
+   check_escaped(11, "0xFF of QRSH_COMMAND becomes &#xFF;", "sleep\xFF" "120", "sleep&#xFF;120");
+   check_escaped(12, "control characters become &#xFFFD;", "a\x01" "b\x1F" "c\x1B",
+                 "a&#xFFFD;b&#xFFFD;c&#xFFFD;");
+   check_escaped(13, "an overlong sequence becomes one reference per byte", "\xC0\xAF",
+                 "&#xC0;&#xAF;");
+   check_escaped(14, "a surrogate becomes one reference per byte", "\xED\xA0\x80",
+                 "&#xED;&#xA0;&#x80;");
+   check_escaped(15, "a truncated sequence at the end becomes references", "a\xE2\x82",
+                 "a&#xE2;&#x82;");
+   check_escaped(16, "a truncated sequence before ASCII becomes references", "\xE2\x82" "a",
+                 "&#xE2;&#x82;a");
+   check_escaped(17, "a code point above U+10FFFF becomes references", "\xF4\x90\x80\x80",
+                 "&#xF4;&#x90;&#x80;&#x80;");
+   check_escaped(18, "a lone continuation byte becomes a reference", "\x80", "&#x80;");
+   check_escaped(19, "U+FFFE and U+FFFF become &#xFFFD;", "\xEF\xBF\xBE\xEF\xBF\xBF",
+                 "&#xFFFD;&#xFFFD;");
+   check_escaped(20, "U+FFFD itself is unchanged", "\xEF\xBF\xBD", "\xEF\xBF\xBD");
+}
+
+// ---------------------------------------------------------------------------
+
+/**
+ * @brief Module-test entry point; runs the scenarios through the shared frame.
+ * @param argc argument count, see ocs_module_test.h for the frame's options
+ * @param argv argument vector
+ * @return 0 if all checks pass, 1 otherwise, 2 on a usage error
+ */
+int main(int argc, char *argv[]) {
+   ocs::module_test::install_gcs_model();
+
+   return ocs::module_test::run(argc, argv, {
+      {"XMLESC-01", "XML escaping of valid text (CS-1980, CS-3416)",
+       "the XML escaping replaces the XML special characters by entities and keeps valid UTF-8, "
+       "tab, newline and carriage return unchanged",
+       {"escape ASCII text with and without special characters",
+        "escape tab, newline, carriage return and DEL",
+        "escape UTF-8 sequences of 2, 3 and 4 bytes",
+        "pass nullptr"},
+       "the special characters are entities, everything else is unchanged, nullptr is rejected",
+       {}, {1, 2, 3, 4, 5, 6}, test_xml_escape_valid},
+      {"XMLESC-02", "XML escaping of bytes XML does not allow (CS-3416)",
+       "the XML escaping writes a byte that is not part of valid UTF-8 as character reference "
+       "and control characters, U+FFFE and U+FFFF as U+FFFD, so the output is well-formed",
+       {"escape the 0xFF separator of QRSH_COMMAND",
+        "escape control characters",
+        "escape overlong, surrogate, truncated and too large sequences and a lone continuation "
+        "byte",
+        "escape U+FFFE, U+FFFF and U+FFFD"},
+       "each invalid byte is &#xHH;, each control character and non-character &#xFFFD;, "
+       "U+FFFD stays unchanged",
+       {}, {11, 12, 13, 14, 15, 16, 17, 18, 19, 20}, test_xml_escape_invalid},
+   });
+}
