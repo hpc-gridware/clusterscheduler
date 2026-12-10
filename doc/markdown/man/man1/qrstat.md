@@ -48,6 +48,7 @@ way as if `-u $user` was specified.
 ## `-xml`  
 This option can be used with all other options and changes the output to XML. The used schemas are referenced in 
 the XML output. The output is printed to *stdout*.  
+The schema qrstat.xsd in $SGE_ROOT/util/resources/schemas/qrstat describes the output.
 
 # OUTPUT FORMATS
 
