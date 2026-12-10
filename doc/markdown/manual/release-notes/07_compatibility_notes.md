@@ -103,6 +103,22 @@ is `-u $user`. This applies to the plain, the XML and the JSON output.
 `qstat -j job_id` reports a job of another user as not existing. Add `-u '*'` to show the jobs of
 all users as in version 9.1.x, e.g. `qstat -u '*' -j job_id`.
 
+## *qstat -j -xml*: One Name for the Entries of a List
+
+In version 9.1.x the entries of a list attribute in the output of `qstat -j -xml` are named after the
+internal list they were created in, so the name depends on how the job was submitted or modified. The
+entries of *JB_stdout_path_list*, for example, are named *path_list* for a job submitted with `qsub`,
+*stdout_path_list* for a job submitted with `qrsh` and *element* after `qalter -o`. Starting with
+version 9.2 each list attribute has one entry name, the name the entries of a job submitted with
+`qsub` have; the entries of most list attributes are named *element*. The schema
+detailed_job_info.xsd names the entries of each list.
+
+**Impact on existing scripts:** for jobs submitted with `qsub` the names stay the same, with one
+exception: the entries of *JB_mail_list* of a job submitted without `-M` are named *mail_list*
+instead of *element*, like those of a job submitted with `-M`. For jobs submitted with `qrsh`,
+`qlogin` or `qsh`, or modified with `qalter` or a JSV, entries can have another name than in 9.1.x,
+e.g. *path_list* instead of *stdout_path_list*, or *element* instead of *requested_jid_list*.
+
 ## JSV: Environment Values Are Escaped in Both Directions
 
 In the JSV protocol a backslash in an environment value is now sent as `\\`, the values of *ENV ADD* and

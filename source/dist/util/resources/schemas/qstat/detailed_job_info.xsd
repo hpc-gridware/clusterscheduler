@@ -39,13 +39,9 @@ ___INFO__MARK_END__-->
 
     qstat writes the job objects as they are (CULL XML dump): every attribute qstat requests
     from sge_qmaster is written as an element named like the attribute, in the order of the
-    request. Lists that are empty and strings that are not set are left out. A list writes
-    each entry as an element named like the CULL list, which depends on where the list was
-    created; "element" is written for a list without a name or with a name that is no XML
-    name (e.g. one with blanks). The entries of one attribute can
-    therefore have different names depending on how the job was submitted or modified, e.g.
-    JB_stdout_path_list writes path_list for a job submitted with qsub, stdout_path_list for
-    qrsh and element after qalter -o. The schema allows the names known for each list.
+    request. Lists that are empty and strings that are not set are left out. The entries of a
+    list attribute have one name, no matter how the job was submitted or modified, e.g.
+    path_list for JB_stdout_path_list; the entries of most list attributes are named element.
 
     The elements of the output are in no namespace.
 -->
@@ -469,10 +465,9 @@ ___INFO__MARK_END__-->
     </xs:complexType>
 
     <xs:complexType name="JB_jid_request_list_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="element" type="JRE_t"/>
-            <xs:element name="requested_jid_list" type="JRE_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="element" type="JRE_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="JRE_qstat_j_t">
@@ -486,17 +481,15 @@ ___INFO__MARK_END__-->
     </xs:complexType>
 
     <xs:complexType name="JB_jid_predecessor_list_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="job_predecessors" type="JRE_qstat_j_t"/>
-            <xs:element name="element" type="JRE_qstat_j_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="job_predecessors" type="JRE_qstat_j_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="JB_jid_successor_list_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="ulong_sublist" type="JRE_qstat_j_t"/>
-            <xs:element name="element" type="JRE_qstat_j_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="ulong_sublist" type="JRE_qstat_j_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="JB_ja_ad_request_list_t">
@@ -506,17 +499,15 @@ ___INFO__MARK_END__-->
     </xs:complexType>
 
     <xs:complexType name="JB_ja_ad_predecessor_list_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="job_predecessors_ad" type="JRE_t"/>
-            <xs:element name="element" type="JRE_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="job_predecessors_ad" type="JRE_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="JB_ja_ad_successor_list_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="ulong_sublist" type="JRE_t"/>
-            <xs:element name="element" type="JRE_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="ulong_sublist" type="JRE_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="PN_t">
@@ -545,10 +536,9 @@ ___INFO__MARK_END__-->
     </xs:complexType>
 
     <xs:complexType name="JB_shell_list_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="path_list" type="PN_t"/>
-            <xs:element name="element" type="PN_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="path_list" type="PN_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="VA_t">
@@ -567,18 +557,15 @@ ___INFO__MARK_END__-->
     </xs:complexType>
 
     <xs:complexType name="JB_env_list_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="job_sublist" type="VA_t"/>
-            <xs:element name="element" type="VA_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="job_sublist" type="VA_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="JB_context_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="context_list" type="VA_t"/>
-            <xs:element name="context" type="VA_t"/>
-            <xs:element name="element" type="VA_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="context_list" type="VA_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="ST_t">
@@ -603,26 +590,21 @@ ___INFO__MARK_END__-->
     </xs:complexType>
 
     <xs:complexType name="JB_stdout_path_list_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="path_list" type="PN_t"/>
-            <xs:element name="stdout_path_list" type="PN_t"/>
-            <xs:element name="element" type="PN_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="path_list" type="PN_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="JB_stderr_path_list_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="path_list" type="PN_t"/>
-            <xs:element name="stderr_path_list" type="PN_t"/>
-            <xs:element name="element" type="PN_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="path_list" type="PN_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="JB_stdin_path_list_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="path_list" type="PN_t"/>
-            <xs:element name="element" type="PN_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="path_list" type="PN_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="JRS_t">
@@ -689,10 +671,9 @@ ___INFO__MARK_END__-->
     </xs:complexType>
 
     <xs:complexType name="JB_mail_list_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="element" type="MR_t"/>
-            <xs:element name="mail_list" type="MR_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="mail_list" type="MR_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="RN_t">
@@ -716,52 +697,45 @@ ___INFO__MARK_END__-->
     </xs:complexType>
 
     <xs:complexType name="JB_pe_range_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="ranges" type="RN_t"/>
-            <xs:element name="element" type="RN_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="ranges" type="RN_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="JB_ja_structure_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="task_id_range" type="RN_t"/>
-            <xs:element name="element" type="RN_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="task_id_range" type="RN_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="JB_ja_n_h_ids_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="task_id_range" type="RN_t"/>
-            <xs:element name="element" type="RN_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="task_id_range" type="RN_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="JB_ja_u_h_ids_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="task_id_range" type="RN_t"/>
-            <xs:element name="element" type="RN_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="task_id_range" type="RN_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="JB_ja_s_h_ids_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="task_id_range" type="RN_t"/>
-            <xs:element name="element" type="RN_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="task_id_range" type="RN_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="JB_ja_o_h_ids_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="task_id_range" type="RN_t"/>
-            <xs:element name="element" type="RN_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="task_id_range" type="RN_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="JB_ja_a_h_ids_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="task_id_range" type="RN_t"/>
-            <xs:element name="element" type="RN_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="task_id_range" type="RN_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="JAT_qstat_j_t">
@@ -864,10 +838,9 @@ ___INFO__MARK_END__-->
     </xs:complexType>
 
     <xs:complexType name="JB_path_aliases_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="PathAliases" type="PA_t"/>
-            <xs:element name="element" type="PA_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="PathAliases" type="PA_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="BN_t_object">
@@ -1244,10 +1217,9 @@ ___INFO__MARK_END__-->
     </xs:complexType>
 
     <xs:complexType name="JAT_scaled_usage_list_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="Events" type="UA_t"/>
-            <xs:element name="element" type="UA_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="Events" type="UA_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="PET_t">
@@ -1363,10 +1335,9 @@ ___INFO__MARK_END__-->
     </xs:complexType>
 
     <xs:complexType name="JAT_task_list_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="task_list" type="PET_t"/>
-            <xs:element name="element" type="PET_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="task_list" type="PET_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="QIM_t">
@@ -1413,10 +1384,9 @@ ___INFO__MARK_END__-->
     </xs:complexType>
 
     <xs:complexType name="MES_job_number_list_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="element" type="ULNG_t"/>
-            <xs:element name="ulong_sublist" type="ULNG_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="element" type="ULNG_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="RESL_t">

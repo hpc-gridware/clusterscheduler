@@ -73,7 +73,8 @@
 
 static void lWriteElemXML_(ocs::tom::ConstRawElement ep, int nesting_level, ocs::OutputBuffer &out);
 
-static void lWriteListXML_(ocs::tom::ConstRawList lp, int nesting_level, ocs::OutputBuffer &out);
+static void lWriteListXML_(ocs::tom::ConstRawList lp, int nesting_level, ocs::OutputBuffer &out,
+                           const char *entry_name = nullptr);
 
 static bool lAttributesToString_(ocs::tom::ConstList<ocs::tom::XMLA> attr_list, dstring *attr);
 
@@ -108,6 +109,90 @@ xml_is_element_name(const char *name) {
       }
    }
    DRETURN(true);
+}
+
+/**
+ * @brief The element name of the entries of a list field
+ *
+ * The entries of a list used to be written with the name of the list, which depends on the code
+ * that created it: the same field had different names depending on how a job was submitted or
+ * modified (qsub, qrsh, qalter, JSV). The fields below keep the name the entries of a job
+ * submitted with qsub have, the entries of any other list field are written as element.
+ * detailed_job_info.xsd describes the same names.
+ *
+ * @param nm the list field
+ * @return the element name of its entries
+ */
+static const char *
+xml_list_entry_name(const int nm) {
+   DENTER(TOM_LAYER);
+
+   const char *name = "element";
+   switch (nm) {
+      case JB_stdout_path_list:
+      case JB_stderr_path_list:
+      case JB_stdin_path_list:
+      case JB_shell_list:
+         name = "path_list";
+         break;
+      case JB_env_list:
+         name = "job_sublist";
+         break;
+      case JB_context:
+         name = "context_list";
+         break;
+      case JB_mail_list:
+         name = "mail_list";
+         break;
+      case JB_jid_predecessor_list:
+         name = "job_predecessors";
+         break;
+      case JB_ja_ad_predecessor_list:
+         name = "job_predecessors_ad";
+         break;
+      case JB_jid_successor_list:
+      case JB_ja_ad_successor_list:
+      case JB_request_set_list:
+         name = "ulong_sublist";
+         break;
+      case JB_pe_range:
+         name = "ranges";
+         break;
+      case JB_ja_structure:
+      case JB_ja_n_h_ids:
+      case JB_ja_u_h_ids:
+      case JB_ja_s_h_ids:
+      case JB_ja_o_h_ids:
+      case JB_ja_a_h_ids:
+         name = "task_id_range";
+         break;
+      case JB_path_aliases:
+         name = "PathAliases";
+         break;
+      case JRS_hard_resource_list:
+      case JRS_soft_resource_list:
+         name = "qstat_l_requests";
+         break;
+      case JRS_hard_queue_list:
+      case JRS_soft_queue_list:
+         name = "destin_ident_list";
+         break;
+      case JAT_scaled_usage_list:
+         name = "Events";
+         break;
+      case JAT_task_list:
+         name = "task_list";
+         break;
+      case GRU_resource_map_list:
+         name = "granted_rsmap_ids";
+         break;
+      case RESL_properties:
+         name = "granted_properties";
+         break;
+      default:
+         break;
+   }
+   DRETURN(name);
 }
 
 /**
@@ -221,15 +306,17 @@ void xml_addAttribute(const ocs::tom::Element<ocs::tom::XMLE> xml_elem, const ch
  *
  * Write a list to a stream in XML format. The list holds elements of any
  * type; an XML element to be printed is written as its tag, any other element
- * field by field, wrapped into a tag named after the list.
+ * field by field, wrapped into a tag named @p entry_name or, without one, after the list.
  *
  * @param lp the list, of any type; an empty handle writes nothing
  * @param nesting_level current nesting level
  * @param[out] out the buffer to append to
+ * @param entry_name the tag of the entries that are no XML elements, nullptr for the list name
  *
  * @note MT-NOTE: is thread safe, works only on the objects which are passed in
  */
-static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_level, ocs::OutputBuffer &out) {
+static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_level,
+                           ocs::OutputBuffer &out, const char *entry_name) {
    DENTER(TOM_LAYER);
    char indent[128];
    int i;
@@ -284,7 +371,7 @@ static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_le
       else {
          // a list without a name ("No list name specified"), or with one that is no XML name
          // (empty or with blanks, e.g. "job ids"), is written as element
-         const char* listName = ocs::tom::list_name(lp);
+         const char* listName = entry_name != nullptr ? entry_name : ocs::tom::list_name(lp);
          if (!xml_is_element_name(listName)) {
             listName = "element";
          }
@@ -411,7 +498,7 @@ static void ocs_xml_write_field_value(const ocs::tom::ConstRawElement ep, const 
       case ocs::tom::FieldType::List:
          if (const auto tlp = ep.get<ocs::tom::ConstRawList>(nm)) {
             out.append('\n');
-            lWriteListXML_(tlp, nesting_level + 1, out);
+            lWriteListXML_(tlp, nesting_level + 1, out, xml_list_entry_name(nm));
             out.append(space);
          }
          break;

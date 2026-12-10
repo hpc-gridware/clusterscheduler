@@ -39,9 +39,8 @@ ___INFO__MARK_END__-->
 <!--
     Schema of the output of qstat -j -xml without a job list: the scheduler messages.
 
-    The messages are written as they are (CULL XML dump). A list writes each entry as an
-    element named like the CULL list, which depends on where the list was created; "element"
-    is written for a list without a name. The schema allows the names known for each list.
+    The messages are written as they are (CULL XML dump). The entries of a list are named
+    element.
 
     The elements of the output are in no namespace.
 -->
@@ -106,10 +105,9 @@ ___INFO__MARK_END__-->
     </xs:complexType>
 
     <xs:complexType name="MES_job_number_list_t">
-        <xs:choice maxOccurs="unbounded">
-            <xs:element name="element" type="ULNG_t"/>
-            <xs:element name="ulong_sublist" type="ULNG_t"/>
-        </xs:choice>
+        <xs:sequence>
+            <xs:element name="element" type="ULNG_t" maxOccurs="unbounded"/>
+        </xs:sequence>
     </xs:complexType>
 
     <xs:complexType name="ULNG_t">

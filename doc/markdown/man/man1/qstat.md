@@ -174,11 +174,9 @@ found in $SGE_ROOT/util/resources/schemas/qstat. The schema qstat.xsd describes 
 `qstat -xml` without `-j`, detailed_job_info.xsd the output of `qstat -j job_list -xml` and
 message.xsd the output of `qstat -j -xml` without a job list, the scheduler messages.
 
-In the output of `qstat -j -xml` the entries of a list attribute are written as elements whose name
-depends on how the list was created. The entries of *JB_stdout_path_list*, for example, are named
-*path_list* for a job submitted with `qsub`, *stdout_path_list* for a job submitted with `qrsh` and
-*element* after `qalter -o`. The schema detailed_job_info.xsd lists the names that can occur for
-each list.
+In the output of `qstat -j -xml` the entries of a list attribute have one name, no matter how the
+job was submitted or modified, e.g. *path_list* for *JB_stdout_path_list*. The schema
+detailed_job_info.xsd names the entries of each list.
 
 Bytes that XML does not allow are replaced in the XML output: a byte that is not part of a valid
 UTF-8 sequence is written as the character reference of the character with the value of the

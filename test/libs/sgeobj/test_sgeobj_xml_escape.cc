@@ -25,6 +25,7 @@
 
 #include "sgeobj/ocs_EscapedString.h"
 #include "sgeobj/ocs_object_xml.h"
+#include "sgeobj/tom/ocs_tom_all.h"
 
 #include "ocs_module_test.h"
 #include "ocs_test_model.h"
@@ -122,6 +123,115 @@ test_xml_escape_invalid() {
  * @param argv argument vector
  * @return 0 if all checks pass, 1 otherwise, 2 on a usage error
  */
+/**
+ * @brief The name of the first element nested in an element of an XML text
+ *
+ * @param xml the XML text
+ * @param name the name of the element
+ * @return the name of its first nested element, "" if there is none
+ */
+static std::string
+first_nested_name(const std::string &xml, const std::string &name) {
+   const size_t start = xml.find("<" + name + ">");
+   if (start == std::string::npos) {
+      return "";
+   }
+   const size_t open = xml.find('<', start + name.size() + 2);
+   if (open == std::string::npos || xml[open + 1] == '/') {
+      return "";
+   }
+   const size_t end = xml.find_first_of("> ", open);
+   return xml.substr(open + 1, end - open - 1);
+}
+
+/**
+ * @brief Check the name of the entries of a list in an XML text
+ *
+ * @param id the check id
+ * @param label what the check checks
+ * @param xml the XML text
+ * @param field the list field
+ * @param expected the expected name of its entries
+ */
+static void
+check_entry_name(int id, const char *label, const std::string &xml, const char *field,
+                 const char *expected) {
+   const std::string name = first_nested_name(xml, field);
+   if (name != expected) {
+      printf("   %s: got entries named \"%s\", expected \"%s\"\n", field, name.c_str(), expected);
+   }
+   CHECK(id, label, name == expected);
+}
+
+/**
+ * @brief The XML output of a job whose lists have the names qrsh, qalter and qsub give them
+ *
+ * @return the XML output of the job
+ */
+static std::string
+job_with_named_lists_xml() {
+   auto job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
+   job->set<JB_job_number>(1);
+
+   // qrsh creates the list as stdout_path_list, qsub as path_list
+   auto stdout_list = ocs::tom::ListPtr<ocs::tom::PN>::create("stdout_path_list");
+   auto path = ocs::tom::ElementPtr<ocs::tom::PN>::create();
+   path->set<PN_path>("/dev/null");
+   stdout_list->push_back(std::move(path));
+   job->set<JB_stdout_path_list>(std::move(stdout_list));
+
+   // qalter -v writes the list without a name, qsub as job_sublist
+   auto env_list = ocs::tom::ListPtr<ocs::tom::VA>::create(nullptr);
+   auto variable = ocs::tom::ElementPtr<ocs::tom::VA>::create();
+   variable->set<VA_variable>("XML_A");
+   variable->set<VA_value>("1");
+   env_list->push_back(std::move(variable));
+   job->set<JB_env_list>(std::move(env_list));
+
+   // qsub without -M creates the list without a name, qsub -M as mail_list
+   auto mail_list = ocs::tom::ListPtr<ocs::tom::MR>::create(nullptr);
+   auto recipient = ocs::tom::ElementPtr<ocs::tom::MR>::create();
+   recipient->set<MR_user>("user");
+   mail_list->push_back(std::move(recipient));
+   job->set<JB_mail_list>(std::move(mail_list));
+
+   // qalter -hold_jid creates the list as requested_jid_list, qsub without a name
+   auto request_list = ocs::tom::ListPtr<ocs::tom::JRE>::create("requested_jid_list");
+   auto request = ocs::tom::ElementPtr<ocs::tom::JRE>::create();
+   request->set<JRE_job_name>("2");
+   request_list->push_back(std::move(request));
+   job->set<JB_jid_request_list>(std::move(request_list));
+
+   // a list field without an entry name of its own
+   auto args_list = ocs::tom::ListPtr<ocs::tom::ST>::create("job_args");
+   auto arg = ocs::tom::ElementPtr<ocs::tom::ST>::create();
+   arg->set<ST_name>("600");
+   args_list->push_back(std::move(arg));
+   job->set<JB_job_args>(std::move(args_list));
+
+   std::ostringstream stream;
+   lWriteElemXMLTo(*job, stream);
+   return stream.str();
+}
+
+static void
+test_xml_list_entry_names() {
+   const std::string xml = job_with_named_lists_xml();
+
+   check_entry_name(21, "stdout_path_list of qrsh becomes path_list", xml, "JB_stdout_path_list",
+                    "path_list");
+   check_entry_name(22, "the unnamed environment of qalter becomes job_sublist", xml,
+                    "JB_env_list", "job_sublist");
+   check_entry_name(23, "the unnamed mail list of qsub without -M becomes mail_list", xml,
+                    "JB_mail_list", "mail_list");
+   check_entry_name(24, "requested_jid_list of qalter becomes element", xml,
+                    "JB_jid_request_list", "element");
+   check_entry_name(25, "a list field without an entry name of its own writes element", xml,
+                    "JB_job_args", "element");
+}
+
+// ---------------------------------------------------------------------------
+
 int main(int argc, char *argv[]) {
    ocs::module_test::install_gcs_model();
 
@@ -146,5 +256,13 @@ int main(int argc, char *argv[]) {
        "each invalid byte is &#xHH;, each control character and non-character &#xFFFD;, "
        "U+FFFD stays unchanged",
        {}, {11, 12, 13, 14, 15, 16, 17, 18, 19, 20}, test_xml_escape_invalid},
+      {"XMLESC-03", "XML entry names of list attributes (CS-3418)",
+       "the XML writer names the entries of a list attribute after the attribute, not after the "
+       "list, so a job has the same names no matter how it was submitted or modified",
+       {"write a job whose lists have the names qrsh, qalter and qsub without -M give them",
+        "write a list attribute that has no entry name of its own"},
+       "the entries have the names of a job submitted with qsub, element for a list attribute "
+       "without an entry name of its own",
+       {}, {21, 22, 23, 24, 25}, test_xml_list_entry_names},
    });
 }
