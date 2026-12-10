@@ -1075,7 +1075,7 @@ sge_event_master_process_mod_event_client(const ocs::tom::Element<ocs::tom::EVR>
    MONITOR_EDT_MOD(monitor);
 
    cl_thread_settings_t *thread_config = cl_thread_get_thread_config();
-   DEBUG(MSG_SGETEXT_MODIFIEDINLIST_SSSS, thread_config ? thread_config->thread_name : "-NA-", "master host",
+   DEBUG(MSG_SGETEXT_MODIFIEDINLIST_SSSS, thread_config ? thread_config->thread_name.c_str() : "-NA-", "master host",
          event_client.get<EV_name>(), MSG_EVE_EVENTCLIENT);
 
    ev_lock.unlock();

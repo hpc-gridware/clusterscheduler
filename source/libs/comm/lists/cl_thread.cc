@@ -95,23 +95,18 @@ int cl_thread_create_thread_condition(cl_thread_condition_t **condition) {
       return CL_RETVAL_PARAMS;
    }
 
-   new_condition = (cl_thread_condition_t *) sge_malloc(sizeof(cl_thread_condition_t));
-   if (new_condition == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
-
-   new_condition->trigger_count = 0;
-   new_condition->broadcast_count = 0;
+   // both counters start at zero; out of memory terminates the process (CS-3105)
+   new_condition = ocs::uti::create<cl_thread_condition_t>();
 
    // mutex and condition variable are members of the condition (CS-976)
    if (pthread_mutex_init(&new_condition->thread_mutex_lock, nullptr) != 0) {
-      free(new_condition);
+      ocs::uti::destroy(new_condition);
       return CL_RETVAL_MUTEX_ERROR;
    }
 
    if (ocs::uti::condition_initialize(&new_condition->thread_cond_var) != 0) {
       pthread_mutex_destroy(&new_condition->thread_mutex_lock);
-      free(new_condition);
+      ocs::uti::destroy(new_condition);
       return CL_RETVAL_CONDITION_ERROR;
    }
 
@@ -142,8 +137,7 @@ int cl_thread_delete_thread_condition(cl_thread_condition_t **condition) {
       return CL_RETVAL_CONDITION_CLEANUP_ERROR;
    }
 
-   free(*condition);
-   *condition = nullptr;
+   ocs::uti::destroy(*condition);
    return CL_RETVAL_OK;
 }
 
@@ -322,17 +316,19 @@ void cl_thread_cleanup_global_thread_config_key() {
 }
 
 
-/* if no start_routine is given (=nullptr) the cl_thread_settings_t struct is
-   filled, but no thread is started */
 /** @brief Create a thread and wait until it has started
+ *
+ * Without a start routine the settings are filled for the calling thread (a creator), and no thread is started.
  *
  * Fills `thread_config`, creates the pthread and blocks on the startup
  * condition until the new thread calls #cl_thread_func_startup - so a
  * successful return means the thread is really running, not merely created.
  *
- * @param thread_config receives the settings; allocated by the caller
+ * @param thread_config receives the settings; allocated by the caller. Previous contents are replaced, the name and
+ *        the pthread storage they owned are released (conditions of earlier settings are not, release them with
+ *        cl_thread_cleanup() first)
  * @param log_list the log list the thread appends to, may be nullptr
- * @param name name of the thread
+ * @param name name of the thread, copied
  * @param id id of the thread
  * @param start_routine the thread's main function
  * @param cleanup_func called when the thread ends, may be nullptr
@@ -358,13 +354,12 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
       return CL_RETVAL_PARAMS;
    }
 
-   /* clean thread structure */
-   memset(thread_config, 0, sizeof(cl_thread_settings_t));
+   // copied before the reset, in case name points into the settings; out of memory terminates the process
+   // (CS-3105), here and below
+   std::string thread_name{name};
+   *thread_config = cl_thread_settings_t{};
 
-   thread_config->thread_name = strdup(name);    /* malloc */
-   if (thread_config->thread_name == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
+   thread_config->thread_name = std::move(thread_name);
 
    thread_config->thread_log_list = log_list;
 
@@ -383,12 +378,7 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
    thread_config->thread_user_data = user_data;
 
    if (start_routine != nullptr) {
-      thread_config->thread_pointer = (pthread_t *) sge_malloc(sizeof(pthread_t));
-      if (thread_config->thread_pointer == nullptr) {
-         return CL_RETVAL_MALLOC;
-      }
-   } else {
-      thread_config->thread_pointer = nullptr;
+      thread_config->thread_pointer = std::make_unique<pthread_t>();
    }
 
 
@@ -407,7 +397,9 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
 
    if (start_routine != nullptr) {
       /* startup thread */
-      if (pthread_create(thread_config->thread_pointer, nullptr, start_routine, thread_config) != 0) {
+      if (pthread_create(thread_config->thread_pointer.get(), nullptr, start_routine, thread_config) != 0) {
+         // no thread to cancel or join
+         thread_config->thread_pointer.reset();
          return CL_RETVAL_THREAD_CREATE_ERROR;
       }
 
@@ -424,22 +416,29 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
       /* this is creator thread setting */
       thread_config->thread_state = CL_THREAD_CREATOR;
       if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
-         CL_LOG_STR(CL_LOG_ERROR, "cl_thread_set_thre_config() error for thread ->", thread_config->thread_name);
+         CL_LOG_STR(CL_LOG_ERROR, "cl_thread_set_thre_config() error for thread ->",
+                    thread_config->thread_name.c_str());
       }
    }
 
-   CL_LOG_STR(CL_LOG_INFO, "setup complete for thread ->", thread_config->thread_name);
+   CL_LOG_STR(CL_LOG_INFO, "setup complete for thread ->", thread_config->thread_name.c_str());
    return CL_RETVAL_OK;
 }
 
 /** @brief Wait for a thread to end
  * @param thread_config the thread's settings
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_THREAD_NOT_FOUND if no pthread was created, else a `CL_RETVAL_*`
+ *         code
  */
 int cl_thread_join(cl_thread_settings_t *thread_config) {
 
    if (thread_config == nullptr) {
       return CL_RETVAL_PARAMS;
+   }
+
+   if (!thread_config->thread_pointer) {
+      // no pthread was created: a creator's settings, or a setup that failed before pthread_create()
+      return CL_RETVAL_THREAD_NOT_FOUND;
    }
 
    cl_thread_trigger_event(thread_config);
@@ -477,7 +476,7 @@ cl_thread_settings_t *cl_thread_get_thread_config() {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_thread_cleanup(cl_thread_settings_t *thread_config) {
-   /* free all malloc()'ed pointers in cl_thread_settings_t structure */
+   // release the conditions, clear the name and free the pthread storage of the settings
    int ret_val;
 
    /* on CL_RETVAL_MUTEX_CLEANUP_ERROR or CL_RETVAL_CONDITION_CLEANUP_ERROR 
@@ -502,21 +501,12 @@ int cl_thread_cleanup(cl_thread_settings_t *thread_config) {
       }
    }
 
-   if (thread_config->thread_name) {
-      CL_LOG_STR(CL_LOG_DEBUG, "cleanup for thread ->", thread_config->thread_name);
+   if (!thread_config->thread_name.empty()) {
+      CL_LOG_STR(CL_LOG_DEBUG, "cleanup for thread ->", thread_config->thread_name.c_str());
    }
 
-   /* destroy thread name */
-   if (thread_config->thread_name) {
-      free(thread_config->thread_name);
-      thread_config->thread_name = nullptr;
-   }
-
-   /* destroy thread_pointer */
-   if (thread_config->thread_pointer) {
-      free(thread_config->thread_pointer);
-      thread_config->thread_pointer = nullptr;
-   }
+   thread_config->thread_name.clear();
+   thread_config->thread_pointer.reset();
 
    return CL_RETVAL_OK;
 }
@@ -527,13 +517,19 @@ int cl_thread_cleanup(cl_thread_settings_t *thread_config) {
  * #cl_thread_wait_for_event notices at its next cancel test.
  *
  * @param thread_config the thread's settings
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_THREAD_NOT_FOUND if no pthread was created, else a `CL_RETVAL_*`
+ *         code
  */
 int cl_thread_shutdown(cl_thread_settings_t *thread_config) {
    int ret_val;
 
    if (thread_config == nullptr) {
       return CL_RETVAL_PARAMS;
+   }
+
+   if (!thread_config->thread_pointer) {
+      // no pthread was created: a creator's settings, or a setup that failed before pthread_create()
+      return CL_RETVAL_THREAD_NOT_FOUND;
    }
 
    ret_val = pthread_cancel(*(thread_config->thread_pointer));
@@ -723,7 +719,7 @@ int cl_thread_func_startup(cl_thread_settings_t *thread_config) {
    }
 
    cl_thread_set_default_cancel_method();
-   ocs_set_os_thread_name(thread_config->thread_name);
+   ocs_set_os_thread_name(thread_config->thread_name.c_str());
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {

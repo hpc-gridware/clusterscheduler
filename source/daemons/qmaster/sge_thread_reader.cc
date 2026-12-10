@@ -242,7 +242,7 @@ sge_reader_main(void *arg) {
    DPRINTF("started\n");
 
    // set thread name and id used by logging an others
-   const char *thread_name = thread_config->thread_name;
+   const char *thread_name = thread_config->thread_name.c_str();
    int thread_id = thread_config->thread_id;
    component_set_thread_name(thread_name);
    component_set_thread_id(thread_id);
@@ -253,7 +253,7 @@ sge_reader_main(void *arg) {
 
    // init monitoring
    cl_thread_func_startup(thread_config);
-   sge_monitor_init(p_monitor, thread_config->thread_name, GDI_EXT, RT_WARNING, RT_ERROR,
+   sge_monitor_init(p_monitor, thread_config->thread_name.c_str(), GDI_EXT, RT_WARNING, RT_ERROR,
                     ocs::ReportingFileWriter::create_monitoring_records);
    sge_qmaster_thread_init(QMASTER, READER_THREAD, true);
 

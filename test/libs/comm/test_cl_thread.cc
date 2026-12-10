@@ -180,14 +180,13 @@ namespace {
                                             &reports[i], CL_TT_USER1) == CL_RETVAL_OK;
          // the creator waits on the startup condition, so the thread cannot still be starting
          all_running = all_running && reports[i].started && threads[i].thread_state != CL_THREAD_STARTING;
-         all_copied = all_copied && strcmp(threads[i].thread_name, name.c_str()) == 0 &&
-                      threads[i].thread_name != name.c_str() && threads[i].thread_id == i &&
+         all_copied = all_copied && threads[i].thread_name == name && threads[i].thread_id == i &&
                       threads[i].thread_type == CL_TT_USER1 && threads[i].thread_log_list == nullptr &&
                       threads[i].thread_pointer != nullptr;
       }
       CHECK(1, "cl_thread_setup() succeeds for every thread", all_ok);
       CHECK(2, "every thread is past its startup when cl_thread_setup() returns", all_running);
-      CHECK(3, "name (a copy), id, type and log list are stored in the settings", all_copied);
+      CHECK(3, "name, id, type and log list are stored in the settings", all_copied);
       CHECK(4, "the calling thread has no thread config of its own", cl_thread_get_thread_config() == nullptr);
 
       bool all_triggered = true;
@@ -207,11 +206,11 @@ namespace {
 
       bool all_clean = true;
       for (int i = 0; i < THREAD_COUNT; ++i) {
-         all_clean = all_clean && cl_thread_cleanup(&threads[i]) == CL_RETVAL_OK && threads[i].thread_name == nullptr &&
+         all_clean = all_clean && cl_thread_cleanup(&threads[i]) == CL_RETVAL_OK && threads[i].thread_name.empty() &&
                      threads[i].thread_pointer == nullptr && threads[i].thread_event_condition == nullptr &&
                      threads[i].thread_startup_condition == nullptr;
       }
-      CHECK(8, "cl_thread_cleanup() frees name, pthread and conditions of every thread", all_clean);
+      CHECK(8, "cl_thread_cleanup() clears the name, frees pthread and conditions of every thread", all_clean);
    }
 
    /**
@@ -256,6 +255,10 @@ namespace {
       CHECK(26, "the user cleanup function ran", report.user_cleanup);
       CHECK(27, "the settings of the cancelled thread are cleaned up",
             cl_thread_cleanup(&thread) == CL_RETVAL_OK);
+      // settings without a pthread: neither cancelled nor joined (CS-3262; before, both dereferenced nullptr)
+      CHECK(28, "settings without a pthread are not shut down or joined",
+            cl_thread_shutdown(&thread) == CL_RETVAL_THREAD_NOT_FOUND &&
+            cl_thread_join(&thread) == CL_RETVAL_THREAD_NOT_FOUND);
    }
 
    /**
@@ -516,9 +519,11 @@ main(int argc, char *argv[]) {
       {"THREAD-03", "thread shutdown (CS-3262)",
        "cl_thread_shutdown() cancels a thread at its next cl_thread_func_testcancel(); the default and the user "
        "cleanup function run",
-       {"start a thread that tests for a cancel every 10 ms, for at most about 5 s", "shut it down and join it"},
-       "the thread ends early in state CL_THREAD_CANCELED and its user cleanup function ran",
-       {}, {21, 22, 23, 24, 25, 26, 27}, test_shutdown},
+       {"start a thread that tests for a cancel every 10 ms, for at most about 5 s", "shut it down and join it",
+        "shut down and join the cleaned up settings"},
+       "the thread ends early in state CL_THREAD_CANCELED and its user cleanup function ran; settings without a "
+       "pthread are refused with CL_RETVAL_THREAD_NOT_FOUND",
+       {}, {21, 22, 23, 24, 25, 26, 27, 28}, test_shutdown},
       {"THREAD-04", "thread condition trigger count (CS-3262)",
        "a trigger that arrives before the wait is counted and ends a later wait at once; clearing drops pending "
        "triggers",

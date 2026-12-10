@@ -60,7 +60,7 @@ add_active_threads(const ocs::comm::ThreadList *threads, const ocs::tom::List<oc
    }
 
    // Count the number of threads in the thread pool
-   const char *name = pool.front()->thread_name;
+   const char *name = pool.front()->thread_name.c_str();
    const auto nthreads = static_cast<int>(pool.size());
 
    // one entry per thread pool with the number of threads

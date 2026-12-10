@@ -216,7 +216,7 @@ namespace {
       const bool none_found = thread_list->find_by_id(99) == nullptr &&
                               thread_list->find_by_name(missing_name) == nullptr &&
                               thread_list->find_by_name(nullptr) == nullptr;
-      CHECK(5, "a thread is found by its id", by_id == settings && strcmp(by_id->thread_name, "1st thread") == 0);
+      CHECK(5, "a thread is found by its id", by_id == settings && by_id->thread_name == "1st thread");
       CHECK(6, "a thread is found by its name", by_name != nullptr && by_name->thread_id == 2);
       CHECK(7, "an unknown id or name, and a nullptr name, find nothing", none_found);
    }
@@ -256,7 +256,7 @@ namespace {
 
       bool each_found = thread_list->size() == 2;
       for (cl_thread_settings_t *thread : thread_list->threads()) {
-         each_found = each_found && thread_list->find_by_self(thread->thread_pointer) == thread;
+         each_found = each_found && thread_list->find_by_self(thread->thread_pointer.get()) == thread;
       }
       pthread_t self = pthread_self();
       cl_thread_settings_t *for_main = thread_list->find_by_self(&self);

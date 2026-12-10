@@ -689,7 +689,7 @@ sge_scheduler_main(void *arg) {
 #endif
 
    // set thread name and id used by logging an others
-   const char *thread_name = thread_config->thread_name;
+   const char *thread_name = thread_config->thread_name.c_str();
    int thread_id = thread_config->thread_id;
    component_set_thread_name(thread_name);
    component_set_thread_id(thread_id);
@@ -699,14 +699,14 @@ sge_scheduler_main(void *arg) {
    cl_thread_func_startup(thread_config);
 
    /* initialize monitoring */
-   sge_monitor_init(&monitor, thread_config->thread_name, SCH_EXT, SCT_WARNING, SCT_ERROR,
+   sge_monitor_init(&monitor, thread_config->thread_name.c_str(), SCH_EXT, SCT_WARNING, SCT_ERROR,
                     ocs::ReportingFileWriter::create_monitoring_records);
    sge_qmaster_thread_init(SCHEDD, SCHEDD_THREAD, true);
 
    /* register at profiling module */
    set_thread_name(pthread_self(), "Scheduler Thread");
    conf_update_thread_profiling("Scheduler Thread");
-   DPRINTF(SFN " started\n", thread_config->thread_name);
+   DPRINTF(SFN " started\n", thread_config->thread_name.c_str());
 
    /* initialize schedd_runlog logging */
    schedd_set_schedd_log_file();

@@ -188,7 +188,7 @@ namespace {
       const cl_thread_settings_t *creator = cl_thread_get_thread_config();
       CHECK(1, "setup makes the caller the creator thread of the list",
             ret == CL_RETVAL_OK && log_list != nullptr && creator != nullptr && creator->thread_log_list == log_list &&
-            creator->thread_state == CL_THREAD_CREATOR && strcmp(creator->thread_name, "application") == 0);
+            creator->thread_state == CL_THREAD_CREATOR && creator->thread_name == "application");
       CHECK(2, "nothing is queued after setup, its own INFO messages are below the initial level CL_LOG_WARNING",
             log_list->size() == 0);
 

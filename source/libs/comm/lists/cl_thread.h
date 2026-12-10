@@ -1,4 +1,5 @@
 #pragma once
+
 /*___INFO__MARK_BEGIN__*/
 /*************************************************************************
  *
@@ -32,6 +33,14 @@
  *
  ************************************************************************/
 /*___INFO__MARK_END__*/
+
+#include <memory>
+#include <string>
+
+#include <pthread.h>
+#include <sys/time.h>
+
+#include "comm/lists/cl_list_types.h"
 
 /** @file
  * @brief The commlib's thread wrapper
@@ -127,20 +136,28 @@ typedef enum cl_thread_type_def {
  * with #cl_thread_get_thread_config.
  */
 struct cl_thread_settings_type {
-#ifdef CL_DO_COMMLIB_DEBUG
-   struct timeval           thread_last_cancel_test_time;   ///< When the thread last called #cl_thread_func_testcancel - a thread that stops testing can no longer be cancelled
-#endif
-   char *thread_name;             ///< Name of the thread, as it appears in logs and in `qping -info`
-   int thread_id;                 ///< Id of the thread
-   int thread_state;              ///< One of the `CL_THREAD_*` states
-   unsigned long thread_event_count;   ///< How often #cl_thread_wait_for_event has returned
-   ocs::comm::LogList *thread_log_list;   ///< The log list to append to, may be nullptr
-   pthread_t *thread_pointer;          ///< The pthread itself
-   cl_thread_condition_t *thread_event_condition;     ///< What the thread sleeps on and is woken through
-   cl_thread_condition_t *thread_startup_condition;   ///< What the creator waits on until #cl_thread_func_startup signals it
-   cl_thread_cleanup_func_t thread_cleanup_func;      ///< Called when the thread ends
-   cl_thread_type_t thread_type;       ///< What kind of thread this is
-   void *thread_user_data;             ///< Free for the thread's own use
+   /** @brief When the thread last called #cl_thread_func_testcancel - a thread that stops testing can no longer be
+    * cancelled. Only set with CL_DO_COMMLIB_DEBUG; a member in every build, so that the layout of the struct does not
+    * depend on the flag of a translation unit (CS-3262). */
+   struct timeval thread_last_cancel_test_time{};
+   std::string thread_name;       ///< Name of the thread, as it appears in logs and in `qping -info`
+   int thread_id{0};              ///< Id of the thread
+   int thread_state{0};           ///< One of the `CL_THREAD_*` states
+   unsigned long thread_event_count{0};   ///< How often #cl_thread_wait_for_event has returned
+   ocs::comm::LogList *thread_log_list{nullptr};   ///< The log list to append to, may be nullptr
+   std::unique_ptr<pthread_t> thread_pointer;   ///< The pthread itself; empty for the settings of a creator thread
+   /** @name Conditions
+    * Made by cl_thread_create_thread_condition() and released by cl_thread_cleanup() through
+    * cl_thread_delete_thread_condition(), whose failure (a condition still in use) cl_thread_cleanup() reports;
+    * an owning pointer could not report it, so they stay plain pointers (CS-3262).
+    * @{ */
+   cl_thread_condition_t *thread_event_condition{nullptr};     ///< What the thread sleeps on and is woken through
+   /** @brief What the creator waits on until #cl_thread_func_startup signals it */
+   cl_thread_condition_t *thread_startup_condition{nullptr};
+   /** @} */
+   cl_thread_cleanup_func_t thread_cleanup_func{nullptr};      ///< Called when the thread ends
+   cl_thread_type_t thread_type{CL_TT_UNDEFINED};   ///< What kind of thread this is
+   void *thread_user_data{nullptr};    ///< Free for the thread's own use
 };
 
 /** @brief A condition variable with its mutex and a trigger counter
@@ -155,8 +172,8 @@ struct cl_thread_condition_type {
 
    // both counters are guarded by thread_mutex_lock since CS-3262 step 8i; before, the trigger count had a mutex
    // of its own and a clear could slip in between the check of a waiter and its wait
-   unsigned long trigger_count;          ///< Pending #cl_thread_trigger_thread_condition calls
-   unsigned long broadcast_count;        ///< Broadcasts so far; a change ends every wait that began before it
+   unsigned long trigger_count{0};       ///< Pending #cl_thread_trigger_thread_condition calls
+   unsigned long broadcast_count{0};     ///< Broadcasts so far; a change ends every wait that began before it
 };
 
 

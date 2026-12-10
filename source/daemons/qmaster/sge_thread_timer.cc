@@ -758,7 +758,7 @@ sge_timer_main(void *arg) {
    DPRINTF("started\n");
 
    // set the thread name and id used by logging and others
-   const char *thread_name = thread_config->thread_name;
+   const char *thread_name = thread_config->thread_name.c_str();
    int thread_id = thread_config->thread_id;
    component_set_thread_name(thread_name);
    component_set_thread_id(thread_id);
@@ -766,7 +766,7 @@ sge_timer_main(void *arg) {
 
    // init monitoring
    cl_thread_func_startup(thread_config);
-   sge_monitor_init(p_monitor, thread_config->thread_name, TET_EXT, TET_WARNING, TET_ERROR,
+   sge_monitor_init(p_monitor, thread_config->thread_name.c_str(), TET_EXT, TET_WARNING, TET_ERROR,
                     ocs::ReportingFileWriter::create_monitoring_records);
    sge_qmaster_thread_init(QMASTER, TIMER_THREAD, true);
 

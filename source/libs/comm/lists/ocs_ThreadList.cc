@@ -157,7 +157,7 @@ namespace ocs::comm {
       }
       std::lock_guard<std::mutex> lock(mutex_);
       for (const std::unique_ptr<cl_thread_settings_t> &entry : entries_) {
-         if (entry->thread_name != nullptr && strcmp(entry->thread_name, name) == 0) {
+         if (entry->thread_name == name) {
             return entry.get();
          }
       }
@@ -171,7 +171,7 @@ namespace ocs::comm {
       }
       std::lock_guard<std::mutex> lock(mutex_);
       for (const std::unique_ptr<cl_thread_settings_t> &entry : entries_) {
-         const pthread_t *const candidate = entry->thread_pointer;
+         const pthread_t *const candidate = entry->thread_pointer.get();
          if (candidate != nullptr && pthread_equal(*candidate, *thread) != 0) {
             return entry.get();
          }

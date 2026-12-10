@@ -243,7 +243,7 @@ extern int main(int argc, char **argv) {
    /* delete all threads */
    while ((thread_p = thread_list->first()) != nullptr) {
       gettimeofday(&now, nullptr);
-      printf("shutting down thread %s (%ld)...", thread_p->thread_name, (unsigned long) now.tv_sec);
+      printf("shutting down thread %s (%ld)...", thread_p->thread_name.c_str(), (unsigned long) now.tv_sec);
       fflush(stdout);
       thread_list->delete_thread(thread_p);
       gettimeofday(&now, nullptr);
@@ -279,7 +279,7 @@ void *my_message_thread(void *t_conf) {
    cl_thread_func_startup(thread_config);
    CL_LOG(CL_LOG_INFO, "starting main loop ...");
 
-   printf(" \"%s\" -> running ...\n", thread_config->thread_name);
+   printf(" \"%s\" -> running ...\n", thread_config->thread_name.c_str());
    rcv_messages = 0;
    snd_messages = 0;
    evc_count = 0;
@@ -314,7 +314,7 @@ void *my_message_thread(void *t_conf) {
                }
             }
             if (help != 1) {
-               printf(" \"%s\" -> to much connected event clients\n", thread_config->thread_name);
+               printf(" \"%s\" -> to much connected event clients\n", thread_config->thread_name.c_str());
                cl_com_free_endpoint(&sender);
             }
          } else {
@@ -354,7 +354,7 @@ void *my_event_thread(void *t_conf) {
    /* thread init done, trigger startup conditon variable*/
    cl_thread_func_startup(thread_config);
    CL_LOG(CL_LOG_INFO, "starting main loop ...");
-   printf(" \"%s\" -> running ...\n", thread_config->thread_name);
+   printf(" \"%s\" -> running ...\n", thread_config->thread_name.c_str());
 
 
    /* ok, thread main */
@@ -381,7 +381,7 @@ void *my_event_thread(void *t_conf) {
                }
                sprintf(help, "event nr.: %d", event_nr);
 #if 0
-               printf(" \"%s\" -> sending event to %s/%s/%ld\n", thread_config->thread_name,
+               printf(" \"%s\" -> sending event to %s/%s/%ld\n", thread_config->thread_name.c_str(),
                       client->comp_host.c_str(), client->comp_name.c_str(), client->comp_id);
 #endif
                ret_val = cl_commlib_send_message(handle, client->comp_host.c_str(), client->comp_name.c_str(),

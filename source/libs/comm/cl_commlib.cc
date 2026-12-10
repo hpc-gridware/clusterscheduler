@@ -1968,7 +1968,7 @@ static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle) {
          }
          if (owned[i] == nullptr) {
             // joined below, but not freed: whoever holds the settings must not find them freed
-            CL_LOG_STR(CL_LOG_ERROR, "handle thread is not in the thread list:", threads[i]->thread_name);
+            CL_LOG_STR(CL_LOG_ERROR, "handle thread is not in the thread list:", threads[i]->thread_name.c_str());
             ret_val = CL_RETVAL_THREAD_NOT_FOUND;
          }
       }
@@ -7473,7 +7473,7 @@ static void *cl_com_handle_service_thread(void *t_conf) {
          // under the list mutex, so that no thread is freed while it is looked at; the log list is not the thread list
          cl_com_thread_list->for_each([&now](const cl_thread_settings_t &thread) {
             if (thread.thread_last_cancel_test_time.tv_sec + 15 < now.tv_sec) {
-               CL_LOG_STR(CL_LOG_ERROR, "POSSIBLE DEADLOCK DETECTED (thread_list) => ", thread.thread_name);
+               CL_LOG_STR(CL_LOG_ERROR, "POSSIBLE DEADLOCK DETECTED (thread_list) => ", thread.thread_name.c_str());
             }
          });
       }

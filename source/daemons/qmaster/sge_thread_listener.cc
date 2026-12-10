@@ -129,7 +129,7 @@ sge_listener_terminate() {
     */
    cl_thread_settings_t *thread = Main_Control.listener_thread_pool->first();
    while (thread != nullptr) {
-      DPRINTF(SFN " gets canceled\n", thread->thread_name);
+      DPRINTF(SFN " gets canceled\n", thread->thread_name.c_str());
       Main_Control.listener_thread_pool->delete_thread(thread);
       thread = Main_Control.listener_thread_pool->first();
    }
@@ -152,7 +152,7 @@ sge_listener_main(void *arg) {
 
 
    // set thread name and id used by logging an others
-   const char *thread_name = thread_config->thread_name;
+   const char *thread_name = thread_config->thread_name.c_str();
    const int thread_id = thread_config->thread_id;
    component_set_thread_name(thread_name);
    component_set_thread_id(thread_id);
@@ -160,7 +160,7 @@ sge_listener_main(void *arg) {
 
    // init monitoring
    cl_thread_func_startup(thread_config);
-   sge_monitor_init(&monitor, thread_config->thread_name, LIS_EXT, MT_WARNING, MT_ERROR,
+   sge_monitor_init(&monitor, thread_config->thread_name.c_str(), LIS_EXT, MT_WARNING, MT_ERROR,
                     ocs::ReportingFileWriter::create_monitoring_records);
    sge_qmaster_thread_init(QMASTER, LISTENER_THREAD, true);
 

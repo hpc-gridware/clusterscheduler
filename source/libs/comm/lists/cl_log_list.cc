@@ -211,8 +211,8 @@ int cl_log_list_set_log_level(ocs::comm::LogList *list_p, cl_log_t new_log_level
  * @param flush_type when queued messages are written out
  * @param flush_func the application's writer, nullptr for the default that prints to stdout; it gets the
  *                   messages without the list lock, see ocs::comm::LogList for what it may do
- * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for a bad argument, #CL_RETVAL_MALLOC, else the error of
- *         cl_thread_setup()
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for a bad argument, else the error of cl_thread_setup(); out
+ *         of memory terminates the process (CS-3105)
  */
 int cl_log_list_setup(ocs::comm::LogList **list_p, const char *creator_name, int creator_id,
                       cl_log_list_flush_method_t flush_type, cl_log_func_t flush_func) {
@@ -226,10 +226,8 @@ int cl_log_list_setup(ocs::comm::LogList **list_p, const char *creator_name, int
       return CL_RETVAL_PARAMS;
    }
 
-   auto *creator_settings = reinterpret_cast<cl_thread_settings_t *>(sge_malloc(sizeof(cl_thread_settings_t)));
-   if (creator_settings == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
+   // out of memory terminates the process (CS-3105); freed by cl_log_list_cleanup()
+   auto *creator_settings = ocs::uti::create<cl_thread_settings_t>();
 
    auto *list = new ocs::comm::LogList(flush_type, flush_func != nullptr ? flush_func : ocs_cl_log_list_print,
                                        creator_settings);
@@ -248,7 +246,7 @@ int cl_log_list_setup(ocs::comm::LogList **list_p, const char *creator_name, int
          cl_thread_unset_thread_config();
       }
       delete list;
-      sge_free(&creator_settings);
+      ocs::uti::destroy(creator_settings);
       return ret_val;
    }
 
@@ -317,7 +315,7 @@ int cl_log_list_cleanup(ocs::comm::LogList **list_p) {          /* CR check */
 
    delete list;
    *list_p = nullptr;
-   sge_free(&creator_settings);
+   ocs::uti::destroy(creator_settings);
 
    return ret_val;
 }
@@ -358,8 +356,8 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
          return CL_RETVAL_OK;  /* message log doesn't match current log level or is switched off */
       }
 
-      snprintf(help, sizeof(help), "%s (t@%ld/pid=%ld)", thread_config->thread_name, (unsigned long) pthread_self(),
-               (unsigned long) getpid());
+      snprintf(help, sizeof(help), "%s (t@%ld/pid=%ld)", thread_config->thread_name.c_str(),
+               (unsigned long) pthread_self(), (unsigned long) getpid());
       list->append(ocs_cl_log_list_make_entry(help, line, function_name, module_name, thread_config->thread_id,
                                               thread_config->thread_state, log_type, log_text, log_param));
       if (list->flush_type() == CL_LOG_IMMEDIATE) {

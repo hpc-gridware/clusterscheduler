@@ -90,7 +90,7 @@ static long request = 0;
    if (rmon_condition(xaybzc, TRACE)) {                                      \
       cl_thread_settings_t* ___thread_config = cl_thread_get_thread_config();\
       if (___thread_config != nullptr) {                                        \
-         rmon_menter (__func__, ___thread_config->thread_name);              \
+         rmon_menter (__func__, ___thread_config->thread_name.c_str());      \
       } else {                                                               \
          rmon_menter (__func__, nullptr);                                       \
       }                                                                      \
