@@ -2237,8 +2237,9 @@ sge_finish_ja_task([[maybe_unused]] const char *sge_root, ocs::tom::Element<ocs:
  * still report the task in the meantime. CS-1908 bury-side: remove the JAT
  * from master_job_list, unlink its spool entry, emit the DEL event. When this
  * is the last JAT on the JB, also unlink the job script and exec file and
- * remove the whole JB. Idempotent on already-removed JATs is not guaranteed —
- * callers must ensure the JAT is on the list when invoking. The signature
+ * remove the whole JB. A JB without any task left is removed as a whole as well, its
+ * tasks can no longer be found (CS-3449). Idempotent on already-removed JATs is not
+ * guaranteed — callers must ensure the JAT is on the list when invoking. The signature
  * stays raw while the retention sweep outside this module passes raw elements.
  *
  * @param sge_root the cluster root
@@ -2265,7 +2266,7 @@ sge_bury_ja_task([[maybe_unused]] const char *sge_root, ocs::tom::ElementData *r
    }
 
    const uint32_t ja_task_id = ja_task.get<JAT_task_number>();
-   if (const bool remove_job = (!ja_task || job_get_ja_tasks(job) == 1); remove_job) {
+   if (const bool remove_job = (!ja_task || job_get_ja_tasks(job) <= 1); remove_job) {
       /*
        * do not try to remove script file for interactive jobs
        */

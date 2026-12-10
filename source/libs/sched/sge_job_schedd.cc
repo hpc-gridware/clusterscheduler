@@ -727,12 +727,14 @@ void split_jobs(const ocs::tom::List<ocs::tom::JB> job_list, const uint32_t max_
 
       /*
        * Do we have remaining tasks which won't fit into the target lists?
+       * Ids that no target list takes have to go back into the job, else they are lost,
+       * e.g. the ids of a job held by -hold_jid_ad only, when splitting for an AR (CS-3449)
        */
       if (!ja_task_list->empty() ||
           (result_list[SPLIT_PENDING] == nullptr && n_h_ids != nullptr) ||
           (result_list[SPLIT_HOLD] == nullptr &&
                    (u_h_ids != nullptr || o_h_ids != nullptr ||
-                    s_h_ids != nullptr || a_h_ids == nullptr))) {
+                    s_h_ids != nullptr || a_h_ids != nullptr))) {
          if (move_job == 0 && !do_copy) {
             /* 
              * We moved 'job' into a target list therefore it is necessary 
