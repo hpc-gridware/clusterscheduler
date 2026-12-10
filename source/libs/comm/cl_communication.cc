@@ -1787,38 +1787,41 @@ int cl_com_free_hostspec(cl_com_host_spec_t **hostspec) {
 
 /** @brief The name of a resolver error code
  * @param h_error the `h_errno` value
- * @return its name, or nullptr for a code that is not known
+ * @return its name as a string literal the caller must not free, or nullptr for a code that is not known
  */
-char *cl_com_get_h_error_string(int h_error) {
+const char *cl_com_get_h_error_string(const int h_error) {
 
    if (h_error == HOST_NOT_FOUND) {
-      return strdup("h_errno = HOST_NOT_FOUND");
+      return "h_errno = HOST_NOT_FOUND";
    } else if (h_error == TRY_AGAIN) {
-      return strdup("h_errno = TRY_AGAIN");
+      return "h_errno = TRY_AGAIN";
    } else if (h_error == NO_RECOVERY) {
-      return strdup("h_errno = NO_RECOVERY");
+      return "h_errno = NO_RECOVERY";
    } else if (NO_DATA == NO_ADDRESS && h_error == NO_DATA) {
-      return strdup("h_errno = NO_DATA or NO_ADDRESS");
+      return "h_errno = NO_DATA or NO_ADDRESS";
    } else if (h_error == NO_DATA) {
-      return strdup("h_errno = NO_DATA");
+      return "h_errno = NO_DATA";
    } else if (h_error == NO_ADDRESS) {
-      return strdup("h_errno = NO_ADDRESS");
+      return "h_errno = NO_ADDRESS";
    }
    return nullptr;
 }
 
 /** @brief Resolve the local host
- * @param unique_hostname receives the canonical name; the caller frees it
+ * @param unique_hostname receives the canonical name; it is cleared on entry, so it is empty after an error
  * @param copy_addr receives the address, may be nullptr
  * @param he_copy receives a copy of the resolver result, may be nullptr
  * @param system_error_value receives `errno`, may be nullptr
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_gethostname(char **unique_hostname, struct in_addr *copy_addr, struct hostent **he_copy,
+int cl_com_gethostname(std::string *unique_hostname, struct in_addr *copy_addr, struct hostent **he_copy,
                        int *system_error_value) {  /* CR check */
 
    char localhostname[CL_MAXHOSTNAMELEN + 1];
 
+   if (unique_hostname != nullptr) {
+      unique_hostname->clear();
+   }
    errno = 0;
    if (gethostname(localhostname, CL_MAXHOSTNAMELEN) != 0) {
       if (system_error_value != nullptr) {
@@ -2330,30 +2333,33 @@ static struct hostent *cl_com_make_hostent(const char *name, const struct in_add
    return ocs_commlib_hostent_copy(cl_com_hostent_t{name, {}, {*addr}});
 }
 
-/* Builds a host name from an address, the way back from cl_com_address_from_hostname().
+/** @brief Build a host name from an address, the way back from cl_com_address_from_hostname()
  *
  * The octets are put into the format in the order they appear, so a name built here is
  * a name that function accepts again.
  *
- * Returns a string the caller owns, or nullptr when the format cannot be filled.
+ * @param addr the address, in network byte order
+ * @param format the name format, a printf format holding exactly four `%d`
+ * @return the name, or an empty string when the format cannot be filled
  */
-static char *cl_com_hostname_from_address(const struct in_addr *addr, const char *format) {
+static std::string cl_com_hostname_from_address(const struct in_addr *addr, const char *format) {
    const unsigned long host_order = ntohl(addr->s_addr);
 
    // every "%d" grows to at most three characters, a doubled percent shrinks to one
    const size_t size = strlen(format) + 4 + 1;
-   char *name = (char *) sge_malloc(size);
-   if (name == nullptr) {
-      return nullptr;
-   }
+   std::string name(size, '\0');
 
    /* The format is a printf format holding exactly four "%d" and no other conversion.
       That is checked by sge_hostname_format_valid() wherever a format is taken in,
       from the bootstrap file and from the environment alike - an unchecked format
       here would decide what snprintf() reads. */
-   snprintf(name, size, format, (int) ((host_order >> 24) & 0xff), (int) ((host_order >> 16) & 0xff),
-            (int) ((host_order >> 8) & 0xff), (int) (host_order & 0xff));
-
+   const int written = snprintf(name.data(), size, format, (int) ((host_order >> 24) & 0xff),
+                                (int) ((host_order >> 16) & 0xff), (int) ((host_order >> 8) & 0xff),
+                                (int) (host_order & 0xff));
+   if (written < 0) {
+      return {};
+   }
+   name.resize(strlen(name.c_str()));
    return name;
 }
 
@@ -2391,20 +2397,23 @@ static bool ocs_debug_host_list_contains(const std::string &host_list, const cha
  * error nothing is returned in @p he_copy.
  *
  * @param unresolved_host the name to resolve
- * @param unique_hostname receives the canonical name; the caller frees it
+ * @param unique_hostname receives the canonical name; it is cleared on entry, so it is empty after an error
  * @param copy_addr receives the address, may be nullptr
  * @param he_copy receives a copy of the resolver result, may be nullptr
  * @param system_error_value receives `errno`, may be nullptr
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostname, struct in_addr *copy_addr,
+int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique_hostname, struct in_addr *copy_addr,
                                 struct hostent **he_copy, int *system_error_value) {
    cl_com_host_spec_t *elem_host = nullptr;
    std::shared_ptr<ocs::comm::HostList> hostlist;
    std::string alias_name;
    char *help = nullptr;
 
-   if (unresolved_host == nullptr || unique_hostname == nullptr || *unique_hostname != nullptr) {
+   if (unique_hostname != nullptr) {
+      unique_hostname->clear();
+   }
+   if (unresolved_host == nullptr || unique_hostname == nullptr) {
       CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_PARAMS));
       return CL_RETVAL_PARAMS;
    }
@@ -2424,10 +2433,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
    if (ocs_debug_host_list_contains(cl_com_get_resolvable_hosts(), unresolved_host)) {
       CL_LOG_STR(CL_LOG_WARNING, "host is in only resolvable host list:", unresolved_host);
 
-      *unique_hostname = strdup(unresolved_host);
-      if (*unique_hostname == nullptr) {
-         return CL_RETVAL_MALLOC;
-      }
+      *unique_hostname = unresolved_host;
 
       /* Problem:
        *
@@ -2449,10 +2455,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
       if (cl_com_address_from_hostname(unresolved_host, help, &derived_addr)) {
          CL_LOG_STR(CL_LOG_INFO, "address taken from host name:", unresolved_host);
 
-         *unique_hostname = strdup(unresolved_host);
-         if (*unique_hostname == nullptr) {
-            return CL_RETVAL_MALLOC;
-         }
+         *unique_hostname = unresolved_host;
 
          if (copy_addr != nullptr) {
             copy_addr->s_addr = derived_addr.s_addr;
@@ -2461,7 +2464,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
          if (he_copy != nullptr) {
             *he_copy = cl_com_make_hostent(unresolved_host, &derived_addr);
             if (*he_copy == nullptr) {
-               sge_free(unique_hostname);
+               unique_hostname->clear();
                return CL_RETVAL_MALLOC;
             }
          }
@@ -2479,10 +2482,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
           retval != CL_RETVAL_OK) {
          return retval;
       }
-      *unique_hostname = strdup(myhostent->name.c_str());
-      if (*unique_hostname == nullptr) {
-         return CL_RETVAL_MALLOC;
-      }
+      *unique_hostname = myhostent->name;
       if (copy_addr != nullptr) {
          *copy_addr = myhostent->addresses.front();
       }
@@ -2539,16 +2539,11 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
       if (copy_addr != nullptr && elem_host->hostent) {
          *copy_addr = elem_host->hostent->addresses.front();
       }
-      *unique_hostname = strdup(elem_host->resolved_name.c_str());
+      *unique_hostname = elem_host->resolved_name;
       if (he_copy != nullptr && elem_host->hostent) {
          *he_copy = ocs_commlib_hostent_copy(*elem_host->hostent);
       }
       host_list_lock.unlock();
-
-      if (*unique_hostname == nullptr) {
-         sge_free_hostent(he_copy);
-         return CL_RETVAL_MALLOC;
-      }
    } else {
       /* resolve the host and add the host to cache */
       int retval = CL_RETVAL_OK;
@@ -2597,32 +2592,22 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, char **unique_hostn
       if (copy_addr != nullptr && hostspec->hostent) {
          *copy_addr = hostspec->hostent->addresses.front();
       }
-      *unique_hostname = strdup(hostspec->resolved_name.c_str());
+      *unique_hostname = hostspec->resolved_name;
       if (he_copy != nullptr && hostspec->hostent) {
          *he_copy = ocs_commlib_hostent_copy(*hostspec->hostent);
       }
 
       host_list_lock.unlock();
-      if (*unique_hostname == nullptr) {
-         sge_free_hostent(he_copy);
-         return CL_RETVAL_MALLOC;
-      }
    }
 #if CL_DO_COMMUNICATION_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"resolved name:", *unique_hostname );
+   CL_LOG_STR(CL_LOG_DEBUG,"resolved name:", unique_hostname->c_str());
 #endif
 
-   // a failing strdup() keeps the resolved name, as before
-   char *aliased_name = nullptr;
-   if (const auto alias = hostlist->aliases().alias_of(*unique_hostname); alias) {
-      aliased_name = strdup(alias->c_str());
-   }
-   if (aliased_name != nullptr) {
+   if (auto alias = hostlist->aliases().alias_of(*unique_hostname); alias) {
 #if CL_DO_COMMUNICATION_DEBUG
-      CL_LOG_STR(CL_LOG_DEBUG,"resolved name aliased to", aliased_name);
+      CL_LOG_STR(CL_LOG_DEBUG,"resolved name aliased to", alias->c_str());
 #endif
-      sge_free(unique_hostname);
-      *unique_hostname = aliased_name;
+      *unique_hostname = std::move(*alias);
    }
 
    return CL_RETVAL_OK;
@@ -2857,23 +2842,21 @@ int cl_com_endpoint_list_refresh(ocs::comm::EndpointList *endpoint_list) {
    return CL_RETVAL_OK;
 }
 
-static int cl_com_get_ip_string(struct in_addr *addr, char **ipstr) {
+/** @brief The dotted decimal form of an IPv4 address
+ *
+ * It does not use inet_ntoa(), which is not thread safe on some platforms. Currently only used for an error
+ * message.
+ *
+ * @param addr the address, in network byte order
+ * @return the address as text, or an empty string for nullptr
+ */
+static std::string cl_com_get_ip_string(const struct in_addr *addr) {
    char tmp_buffer[256];
    unsigned long ip, A, B, C, D;
-   /*
-    * This function is NOT using inet_ntoa() because on some platforms this
-    * function is NOT threadsave.
-    *
-    * WARNING: Currently only used for error case. Might be not performant for general
-    * use!
-    */
-   if (addr == nullptr || ipstr == nullptr) {
+
+   if (addr == nullptr) {
       CL_LOG(CL_LOG_ERROR, "one of the parameters is nullptr");
-      return CL_RETVAL_PARAMS;
-   }
-   if (*ipstr != nullptr) {
-      CL_LOG(CL_LOG_ERROR, "*ipstr must be nullptr");
-      return CL_RETVAL_PARAMS;
+      return {};
    }
 
    ip = (unsigned long) ntohl(addr->s_addr);
@@ -2884,11 +2867,7 @@ static int cl_com_get_ip_string(struct in_addr *addr, char **ipstr) {
    D = ip - (A * 256 * 256 * 256) - (B * 256 * 256) - (C * 256);
 
    snprintf(tmp_buffer, sizeof(tmp_buffer), "%ld.%ld.%ld.%ld", A, B, C, D);
-   *ipstr = strdup(tmp_buffer);
-   if (*ipstr == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
-   return CL_RETVAL_OK;
+   return tmp_buffer;
 }
 
 /**
@@ -2899,17 +2878,20 @@ static int cl_com_get_ip_string(struct in_addr *addr, char **ipstr) {
  * @p he_copy, also when the name the address resolved to does not resolve back to it.
  *
  * @param addr the address
- * @param unique_hostname receives the canonical name; the caller frees it
+ * @param unique_hostname receives the canonical name; it is cleared on entry, so it is empty after an error
  * @param he_copy receives a copy of the resolver result, may be nullptr
  * @param system_error_val receives `errno`, may be nullptr
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **unique_hostname,
+static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, std::string *unique_hostname,
                                                struct hostent **he_copy, int *system_error_val) {
    std::shared_ptr<ocs::comm::HostList> hostlist;
    int resolve_name_ok = 0;
 
-   if (addr == nullptr || unique_hostname == nullptr || *unique_hostname != nullptr) {
+   if (unique_hostname != nullptr) {
+      unique_hostname->clear();
+   }
+   if (addr == nullptr || unique_hostname == nullptr) {
       CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_PARAMS));
       return CL_RETVAL_PARAMS;
    }
@@ -2926,13 +2908,9 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
       if (const int retval = cl_com_gethostbyaddr(addr, hostent, system_error_val); retval != CL_RETVAL_OK) {
          return retval;
       }
-      *unique_hostname = strdup(hostent->name.c_str());
+      *unique_hostname = hostent->name;
       if (he_copy != nullptr) {
          *he_copy = ocs_commlib_hostent_copy(*hostent);
-      }
-      if (*unique_hostname == nullptr) {
-         sge_free_hostent(he_copy);
-         return CL_RETVAL_MALLOC;
       }
       return CL_RETVAL_OK;
    }
@@ -2951,22 +2929,17 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
       CL_LOG_STR(CL_LOG_INFO,"found addr in cache, resolved name:",elem_host->resolved_name.c_str());
 #endif
 
-      *unique_hostname = strdup(elem_host->resolved_name.c_str());
+      *unique_hostname = elem_host->resolved_name;
       if (he_copy != nullptr && elem_host->hostent) {
          *he_copy = ocs_commlib_hostent_copy(*elem_host->hostent);
       }
       host_list_lock.unlock();
-
-      if (*unique_hostname == nullptr) {
-         sge_free_hostent(he_copy);
-         return CL_RETVAL_MALLOC;
-      }
    } else {
       /* resolve the host and add the host to cache */
       struct timeval now;
 
       int retval = CL_RETVAL_OK;
-      char *hostname = nullptr;
+      std::string hostname;
       CL_LOG(CL_LOG_INFO, "addr NOT found in cache");
       host_list_lock.unlock();
 
@@ -2990,7 +2963,6 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
          retval = cl_com_cached_gethostbyname(addr_name, &hostname, nullptr, he_copy, nullptr);
          if (retval != CL_RETVAL_OK) {
             CL_LOG_STR(CL_LOG_WARNING, "can't resolve host name", addr_name);
-            sge_free(&hostname);
             sge_free_hostent(he_copy);
             hostspec->resolve_error = CL_RETVAL_GETHOSTADDR_ERROR;
             /* add dummy host entry */
@@ -3001,11 +2973,12 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
          resolve_name_ok = 1;
          if (const auto alias = hostlist->aliases().alias_of(addr_name); alias) {
             CL_LOG_STR(CL_LOG_INFO, "resolved addr name aliased to", alias->c_str());
-            if (cl_com_compare_hosts(hostname, alias->c_str()) != CL_RETVAL_OK) {
+            if (cl_com_compare_hosts(hostname.c_str(), alias->c_str()) != CL_RETVAL_OK) {
                resolve_name_ok = 0;
             }
          } else {
-            if (cl_com_compare_hosts(hostname, addr_name) != CL_RETVAL_OK && strcasecmp(addr_name, "localhost") != 0) {
+            if (cl_com_compare_hosts(hostname.c_str(), addr_name) != CL_RETVAL_OK &&
+                strcasecmp(addr_name, "localhost") != 0) {
                resolve_name_ok = 0;
             }
          }
@@ -3015,19 +2988,14 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
 
             /* create application error message */
             char error_tmp_string[1024];
-            char *help = nullptr;
+            const std::string help = cl_com_get_ip_string(addr);
 
-            cl_com_get_ip_string(addr, &help);
             snprintf(error_tmp_string, 1024, MSG_CL_TCP_FW_ADDR_NAME_RESOLVE_HOST_ERROR_SSSS,
-                     help ? help : "(nullptr)",
+                     help.c_str(),
                      addr_name,
-                     hostname,
+                     hostname.c_str(),
                      addr_name);
 
-            if (help != nullptr) {
-               sge_free(&help);
-            }
-            sge_free(&hostname);
             sge_free_hostent(he_copy);
             cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_GETHOSTADDR_ERROR, error_tmp_string);
             hostspec->resolve_error = CL_RETVAL_GETHOSTADDR_ERROR;
@@ -3038,7 +3006,7 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
             return CL_RETVAL_GETHOSTADDR_ERROR;
          }
          /* if names are equal -> perfect ! , return resolved hostname */
-         *unique_hostname = hostname;
+         *unique_hostname = std::move(hostname);
       } else {
          /* add dummy host entry */
          host_list_lock.lock();
@@ -3048,17 +3016,11 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
       // a successful resolution of an address is not cached, as before
    }
 #if CL_DO_COMMUNICATION_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"resolved name:", *unique_hostname );
+   CL_LOG_STR(CL_LOG_DEBUG,"resolved name:", unique_hostname->c_str());
 #endif
-   // a failing strdup() keeps the resolved name, as before
-   char *aliased_name = nullptr;
-   if (const auto alias = hostlist->aliases().alias_of(*unique_hostname); alias) {
-      aliased_name = strdup(alias->c_str());
-   }
-   if (aliased_name != nullptr) {
-      CL_LOG_STR(CL_LOG_DEBUG, "resolved name aliased to", aliased_name);
-      sge_free(unique_hostname);
-      *unique_hostname = aliased_name;
+   if (auto alias = hostlist->aliases().alias_of(*unique_hostname); alias) {
+      CL_LOG_STR(CL_LOG_DEBUG, "resolved name aliased to", alias->c_str());
+      *unique_hostname = std::move(*alias);
    }
    return CL_RETVAL_OK;
 }
@@ -3078,15 +3040,15 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, char **uniq
  * of it, which is exactly the case the format exists for.
  *
  * @param addr the address to resolve
- * @param unique_hostname receives the canonical name; the caller frees it
+ * @param unique_hostname receives the canonical name; it is cleared on entry, so it is empty after an error
  * @param he_copy receives a copy of the resolver result, may be nullptr
  * @param system_error_val receives `errno`, may be nullptr
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_cached_gethostbyaddr(struct in_addr *addr, char **unique_hostname, struct hostent **he_copy,
+int cl_com_cached_gethostbyaddr(struct in_addr *addr, std::string *unique_hostname, struct hostent **he_copy,
                                 int *system_error_val) {
-   int ret = cl_com_cached_gethostbyaddr_resolve(addr, unique_hostname, he_copy, system_error_val);
-   if (ret == CL_RETVAL_OK) {
+   const int ret = cl_com_cached_gethostbyaddr_resolve(addr, unique_hostname, he_copy, system_error_val);
+   if (ret == CL_RETVAL_OK || addr == nullptr || unique_hostname == nullptr) {
       return ret;
    }
 
@@ -3095,29 +3057,25 @@ int cl_com_cached_gethostbyaddr(struct in_addr *addr, char **unique_hostname, st
       return ret;
    }
 
-   /* the step above reports a failure, whatever it may have allocated goes first */
-   if (unique_hostname != nullptr && *unique_hostname != nullptr) {
-      sge_free(unique_hostname);
-   }
+   // the step above reports a failure and left the name empty; a resolver result it returned goes first
    if (he_copy != nullptr && *he_copy != nullptr) {
       sge_free_hostent(he_copy);
    }
 
-   char *built_name = cl_com_hostname_from_address(addr, format);
-   if (built_name == nullptr) {
+   std::string built_name = cl_com_hostname_from_address(addr, format);
+   if (built_name.empty()) {
       return ret;
    }
 
-   CL_LOG_STR(CL_LOG_INFO, "address does not resolve, name built from it:", built_name);
-   *unique_hostname = built_name;
+   CL_LOG_STR(CL_LOG_INFO, "address does not resolve, name built from it:", built_name.c_str());
 
    if (he_copy != nullptr) {
-      *he_copy = cl_com_make_hostent(built_name, addr);
+      *he_copy = cl_com_make_hostent(built_name.c_str(), addr);
       if (*he_copy == nullptr) {
-         sge_free(unique_hostname);
          return CL_RETVAL_MALLOC;
       }
    }
+   *unique_hostname = std::move(built_name);
 
    return CL_RETVAL_OK;
 }
@@ -3454,7 +3412,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
    int retval = CL_RETVAL_OK;
    std::unique_ptr<cl_com_CM_t> cm_message;
    std::unique_ptr<cl_com_CRM_t> crm_message;
-   char *unique_host = nullptr;
+   std::string unique_host;
    struct in_addr tmp_addr;
    int do_read_select = 0;
    int do_write_select = 0;
@@ -3605,18 +3563,18 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_CANT_RESOLVE_DESTINATION_HOST_S,
                      cm_message->dst->comp_host.c_str());
             cl_commlib_push_application_error(CL_LOG_ERROR, retval, tmp_buffer);
-            unique_host = strdup("(HOST_NOT_RESOLVABLE)");
+            unique_host = "(HOST_NOT_RESOLVABLE)";
          }
 
          if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
-             cl_com_compare_hosts(cm_message->dst->comp_host.c_str(), unique_host) != CL_RETVAL_OK) {
+             cl_com_compare_hosts(cm_message->dst->comp_host.c_str(), unique_host.c_str()) != CL_RETVAL_OK) {
             CL_LOG(CL_LOG_ERROR, "hostname resolve error (destination):");
             CL_LOG_STR(CL_LOG_ERROR, "remote host name from connect message:", cm_message->dst->comp_host.c_str());
-            CL_LOG_STR(CL_LOG_ERROR, "local resolving of remote host name  :", unique_host);
+            CL_LOG_STR(CL_LOG_ERROR, "local resolving of remote host name  :", unique_host.c_str());
 
-            if (unique_host != nullptr) {
+            if (!unique_host.empty()) {
                snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_REMOTE_DESTINATION_HOSTNAME_X_NOT_Y_SS,
-                        cm_message->dst->comp_host.c_str(), unique_host);
+                        cm_message->dst->comp_host.c_str(), unique_host.c_str());
             } else {
                snprintf(tmp_buffer, sizeof(tmp_buffer), SFNMAX, MSG_CL_TCP_FW_EMPTY_DESTINATION_HOST);
             }
@@ -3627,16 +3585,15 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             connection->crm_state = CL_CRM_CS_DENIED;
 
             /* overwrite the last error */
-            if (unique_host != nullptr) {
+            if (!unique_host.empty()) {
                connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE2_SS,
-                                                             cm_message->dst->comp_host.c_str(), unique_host);
+                                                             cm_message->dst->comp_host.c_str(), unique_host.c_str());
             } else {
                connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE2_SS, "", "");
             }
          }
-         connection->client_dst.reset(cl_com_create_endpoint(unique_host, cm_message->dst->comp_name.c_str(),
+         connection->client_dst.reset(cl_com_create_endpoint(unique_host.c_str(), cm_message->dst->comp_name.c_str(),
                                                              cm_message->dst->comp_id, &tmp_addr));
-         sge_free(&unique_host);
 
          if (cm_message->rdata) {
             if ((retval = cl_com_cached_gethostbyname(cm_message->rdata->comp_host.c_str(), &unique_host, &tmp_addr,
@@ -3645,22 +3602,22 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_CANT_RESOLVE_RDATA_HOST_S,
                         cm_message->rdata->comp_host.c_str());
                cl_commlib_push_application_error(CL_LOG_ERROR, retval, tmp_buffer);
-               unique_host = strdup("(HOST_NOT_RESOLVABLE)");
+               unique_host = "(HOST_NOT_RESOLVABLE)";
             }
-            connection->remote.reset(cl_com_create_endpoint(unique_host,
+            connection->remote.reset(cl_com_create_endpoint(unique_host.c_str(),
                                                             cm_message->rdata->comp_name.c_str(),
                                                             cm_message->rdata->comp_id,
                                                             &tmp_addr));
 
             if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
-                cl_com_compare_hosts(cm_message->rdata->comp_host.c_str(), unique_host) != CL_RETVAL_OK) {
+                cl_com_compare_hosts(cm_message->rdata->comp_host.c_str(), unique_host.c_str()) != CL_RETVAL_OK) {
                CL_LOG(CL_LOG_ERROR, "hostname resolve error (rdata):");
                CL_LOG_STR(CL_LOG_ERROR, "remote host name from connect message:", cm_message->rdata->comp_host.c_str());
-               CL_LOG_STR(CL_LOG_ERROR, "local resolving of remote host name  :", unique_host);
+               CL_LOG_STR(CL_LOG_ERROR, "local resolving of remote host name  :", unique_host.c_str());
 
-               if (unique_host != nullptr) {
+               if (!unique_host.empty()) {
                   snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_REMOTE_RDATA_HOSTNAME_X_NOT_Y_SS,
-                           cm_message->rdata->comp_host.c_str(), unique_host);
+                           cm_message->rdata->comp_host.c_str(), unique_host.c_str());
                } else {
                   snprintf(tmp_buffer, sizeof(tmp_buffer), SFNMAX, MSG_CL_TCP_FW_EMPTY_RDATA_HOST);
                }
@@ -3671,14 +3628,14 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                connection->crm_state = CL_CRM_CS_DENIED;
 
                /* overwrite the last error */
-               if (unique_host != nullptr) {
+               if (!unique_host.empty()) {
                   connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE3_SS,
-                                                                cm_message->rdata->comp_host.c_str(), unique_host);
+                                                                cm_message->rdata->comp_host.c_str(),
+                                                                unique_host.c_str());
                } else {
                   connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE3_SS, "", "");
                }
             }
-            sge_free(&unique_host);
          }
 
          connection->data_flow_type = cm_message->ct;
@@ -4085,18 +4042,16 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                               const std::vector<std::string> allowed_hosts =
                                       connection->handler->allowed_host_list->snapshot();
                               for (const std::string &allowed_host : allowed_hosts) {
-                                 char* resolved_host = nullptr;
+                                 std::string resolved_host;
                                  retval = cl_com_cached_gethostbyname(allowed_host.c_str(), &resolved_host, nullptr,
                                                                       nullptr, nullptr);
-                                 if (retval == CL_RETVAL_OK && resolved_host != nullptr) {
-                                    if (cl_com_compare_hosts(resolved_host,
+                                 if (retval == CL_RETVAL_OK && !resolved_host.empty()) {
+                                    if (cl_com_compare_hosts(resolved_host.c_str(),
                                                              connection->client_host_name.c_str()) == CL_RETVAL_OK) {
                                        is_ok = 1;
-                                       sge_free(&resolved_host);
                                        break;
                                     }
                                  }
-                                 sge_free(&resolved_host);
                               }
                            } else {
                               CL_LOG(CL_LOG_INFO,"allowed host list check is not activated");

@@ -155,12 +155,10 @@ namespace {
     */
    std::string
    resolve(const char *host) {
-      char *name = nullptr;
       std::string result;
-      if (cl_com_cached_gethostbyname(host, &name, nullptr, nullptr, nullptr) == CL_RETVAL_OK && name != nullptr) {
-         result = name;
+      if (cl_com_cached_gethostbyname(host, &result, nullptr, nullptr, nullptr) != CL_RETVAL_OK) {
+         result.clear();
       }
-      sge_free(&name);
       return result;
    }
 

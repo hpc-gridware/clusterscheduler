@@ -195,7 +195,7 @@ ocs::gdi::ClientServerBase::gdi_send_message(const int synchron, const char *toc
             communication_framework = CL_CT_SSL_TLS;
             // the execd names its certificate after its resolved host name, but the caller may
             // have given a short name or an alias, e.g. qrsh -inherit <host> (CS-3288)
-            char *resolved_host = nullptr;
+            std::string resolved_host;
             commlib_error = cl_com_cached_gethostbyname(tohost, &resolved_host, nullptr, nullptr,
                                                         nullptr);
             if (commlib_error != CL_RETVAL_OK) {
@@ -206,8 +206,7 @@ ocs::gdi::ClientServerBase::gdi_send_message(const int synchron, const char *toc
             ocs::tom::ListPtr<ocs::tom::AN> answer_list;
             commlib_error = gdi_setup_tls_config(true, false, &answer_list,
                                                  component_get_qualified_hostname(), 0,
-                                                 resolved_host, execd_port, tocomproc);
-            sge_free(&resolved_host);
+                                                 resolved_host.c_str(), execd_port, tocomproc);
             if (commlib_error != CL_RETVAL_OK) {
                answer_list_output(&answer_list);
                DRETURN(commlib_error);

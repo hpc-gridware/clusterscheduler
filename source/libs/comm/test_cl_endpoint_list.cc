@@ -89,7 +89,7 @@ main(int argc, char **argv) {
    unsigned long arg = 2;
    int touches = 5;
    int service_port = 0;
-   char *local_host = nullptr;
+   std::string local_host;
    struct in_addr in_addr;
    ocs::comm::EndpointList *endpoint_list = nullptr;
    cl_com_endpoint_t *last_endpoint = nullptr;
@@ -257,16 +257,16 @@ main(int argc, char **argv) {
    }
 
    printf("append endpoint host/name/1 on (port 1024) (not static)...\n");
-   retval = cl_com_append_known_endpoint_from_name(local_host, "name", 1, 1024, CL_CM_AC_DISABLED, false);
+   retval = cl_com_append_known_endpoint_from_name(local_host.c_str(), "name", 1, 1024, CL_CM_AC_DISABLED, false);
    printf("%s\n\n", cl_get_error_text(retval));
 
    printf("append endpoint host/name/2 on (port 1025) (static)...\n");
-   retval = cl_com_append_known_endpoint_from_name(local_host, "name", 2, 1025, CL_CM_AC_DISABLED, true);
+   retval = cl_com_append_known_endpoint_from_name(local_host.c_str(), "name", 2, 1025, CL_CM_AC_DISABLED, true);
    printf("%s\n\n", cl_get_error_text(retval));
 
    printf("try to get port for endpoint host/name/1...\n");
    service_port = 0;
-   retval = cl_com_get_known_endpoint_port_from_name(local_host, "name", 1, &service_port);
+   retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 1, &service_port);
    printf("port is %d\n", service_port);
    printf("%s\n\n", cl_get_error_text(retval));
    if (service_port != 1024) {
@@ -276,7 +276,7 @@ main(int argc, char **argv) {
 
    printf("try to get port for endpoint host/name/2...\n");
    service_port = 0;
-   retval = cl_com_get_known_endpoint_port_from_name(local_host, "name", 2, &service_port);
+   retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 2, &service_port);
    printf("port is %d\n", service_port);
    printf("%s\n\n", cl_get_error_text(retval));
    if (service_port != 1025) {
@@ -287,7 +287,8 @@ main(int argc, char **argv) {
 
    service_port = 0;
 
-   while ((retval = cl_com_get_known_endpoint_port_from_name(local_host, "name", 1, &service_port)) == CL_RETVAL_OK) {
+   while ((retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 1, &service_port)) ==
+          CL_RETVAL_OK) {
       printf("try to get port for endpoint host/name/1...\n");
       printf("port is %d\n", service_port);
       printf("%s\n\n", cl_get_error_text(retval));
@@ -299,14 +300,14 @@ main(int argc, char **argv) {
 
    printf("try to get port for endpoint host/name/1...\n");
    service_port = 0;
-   retval = cl_com_get_known_endpoint_port_from_name(local_host, "name", 1, &service_port);
+   retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 1, &service_port);
    printf("port is %d\n", service_port);
    printf("%s\n", cl_get_error_text(retval));
    printf("(last error was expected!)\n");
 
    printf("try to get port for endpoint host/name/2...\n");
    service_port = 0;
-   retval = cl_com_get_known_endpoint_port_from_name(local_host, "name", 2, &service_port);
+   retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 2, &service_port);
    printf("port is %d\n", service_port);
    printf("%s\n\n", cl_get_error_text(retval));
    if (service_port != 1025) {
@@ -320,7 +321,7 @@ main(int argc, char **argv) {
    }
 
    printf("remove known endpoint ... host/name/2\n");
-   retval = cl_com_remove_known_endpoint_from_name(local_host, "name", 2);
+   retval = cl_com_remove_known_endpoint_from_name(local_host.c_str(), "name", 2);
    printf("%s\n\n", cl_get_error_text(retval));
 
    if (static_cast<unsigned long>(cl_com_get_endpoint_list()->size()) != 1) {
@@ -357,16 +358,16 @@ main(int argc, char **argv) {
    }
 
    printf("append endpoint host/name/1 on (port 1024) (not static)...\n");
-   retval = cl_com_append_known_endpoint_from_name(local_host, "name", 1, 1024, CL_CM_AC_DISABLED, false);
+   retval = cl_com_append_known_endpoint_from_name(local_host.c_str(), "name", 1, 1024, CL_CM_AC_DISABLED, false);
    printf("%s\n\n", cl_get_error_text(retval));
 
    printf("append endpoint host/name/2 on (port 1025) (static)...\n");
-   retval = cl_com_append_known_endpoint_from_name(local_host, "name", 2, 1025, CL_CM_AC_DISABLED, true);
+   retval = cl_com_append_known_endpoint_from_name(local_host.c_str(), "name", 2, 1025, CL_CM_AC_DISABLED, true);
    printf("%s\n\n", cl_get_error_text(retval));
 
    printf("try to get port for endpoint host/name/1...\n");
    service_port = 0;
-   retval = cl_com_get_known_endpoint_port_from_name(local_host, "name", 1, &service_port);
+   retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 1, &service_port);
    printf("port is %d\n", service_port);
    printf("%s\n\n", cl_get_error_text(retval));
    if (service_port != 1024) {
@@ -376,7 +377,7 @@ main(int argc, char **argv) {
 
    printf("try to get port for endpoint host/name/2...\n");
    service_port = 0;
-   retval = cl_com_get_known_endpoint_port_from_name(local_host, "name", 2, &service_port);
+   retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 2, &service_port);
    printf("port is %d\n", service_port);
    printf("%s\n\n", cl_get_error_text(retval));
    if (service_port != 1025) {
@@ -387,7 +388,8 @@ main(int argc, char **argv) {
 
    service_port = 0;
 
-   while ((retval = cl_com_get_known_endpoint_port_from_name(local_host, "name", 1, &service_port)) == CL_RETVAL_OK) {
+   while ((retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 1, &service_port)) ==
+          CL_RETVAL_OK) {
       printf("try to get port for endpoint host/name/1...\n");
       printf("port is %d\n", service_port);
       printf("%s\n\n", cl_get_error_text(retval));
@@ -399,14 +401,14 @@ main(int argc, char **argv) {
 
    printf("try to get port for endpoint host/name/1...\n");
    service_port = 0;
-   retval = cl_com_get_known_endpoint_port_from_name(local_host, "name", 1, &service_port);
+   retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 1, &service_port);
    printf("port is %d\n", service_port);
    printf("%s\n", cl_get_error_text(retval));
    printf("(last error was expected!)\n");
 
    printf("try to get port for endpoint host/name/2...\n");
    service_port = 0;
-   retval = cl_com_get_known_endpoint_port_from_name(local_host, "name", 2, &service_port);
+   retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 2, &service_port);
    printf("port is %d\n", service_port);
    printf("%s\n\n", cl_get_error_text(retval));
    if (service_port != 1025) {
@@ -420,7 +422,7 @@ main(int argc, char **argv) {
    }
 
    printf("remove known endpoint ... host/name/2\n");
-   retval = cl_com_remove_known_endpoint_from_name(local_host, "name", 2);
+   retval = cl_com_remove_known_endpoint_from_name(local_host.c_str(), "name", 2);
    printf("%s\n\n", cl_get_error_text(retval));
 
    if (static_cast<unsigned long>(cl_com_get_endpoint_list()->size()) != 1) {

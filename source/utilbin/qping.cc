@@ -1010,8 +1010,8 @@ static void usage(int ret) {
  */
 int main(int argc, char *argv[]) {
    char* comp_host          = nullptr;
-   char* resolved_comp_host = nullptr;           // the resolved host name, owned by resolved_comp_host_owner
-   ocs::uti::c_ptr<char> resolved_comp_host_owner; // the resolved host name is strdup'd by commlib
+   std::string resolved_comp_host_name;          // the resolved host name
+   char* resolved_comp_host = nullptr;           // views resolved_comp_host_name, for the commlib calls
    char* comp_name          = nullptr;
    cl_com_handle_t* handle  = nullptr;
    cl_framework_t   communication_framework = CL_CT_TCP;
@@ -1264,8 +1264,8 @@ int main(int argc, char *argv[]) {
       }
    }
 
-   retval = cl_com_cached_gethostbyname(comp_host, &resolved_comp_host,nullptr, nullptr, nullptr);
-   resolved_comp_host_owner.reset(resolved_comp_host);
+   retval = cl_com_cached_gethostbyname(comp_host, &resolved_comp_host_name, nullptr, nullptr, nullptr);
+   resolved_comp_host = resolved_comp_host_name.data();
    if (retval != CL_RETVAL_OK) {
       fprintf(stderr, "could not resolve hostname %s\n", comp_host);
       cl_com_cleanup_commlib();
@@ -1511,7 +1511,7 @@ int main(int argc, char *argv[]) {
    retval = cl_commlib_shutdown_handle(handle,false);
    if (retval != CL_RETVAL_OK) {
       fprintf(stderr,"%s\n",cl_get_error_text(retval));
-      resolved_comp_host_owner.reset();
+      resolved_comp_host_name = std::string{};
       resolved_comp_host = nullptr;
       cl_com_cleanup_commlib();
       exit(1);
@@ -1520,11 +1520,11 @@ int main(int argc, char *argv[]) {
    retval = cl_com_cleanup_commlib();
    if (retval != CL_RETVAL_OK) {
       fprintf(stderr,"%s\n",cl_get_error_text(retval));
-      resolved_comp_host_owner.reset();
+      resolved_comp_host_name = std::string{};
       resolved_comp_host = nullptr;
       exit(1);
    }
-   resolved_comp_host_owner.reset();
+   resolved_comp_host_name = std::string{};
    resolved_comp_host = nullptr;
    
    return exit_value;

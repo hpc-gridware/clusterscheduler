@@ -56,7 +56,8 @@
 
 /* some global things */
 int test_server_port = 0;   ///< Port the throughput server listens on
-char *test_server_host = nullptr;   ///< Host the throughput server runs on
+/// Host the throughput server runs on; never destroyed, because main() leaves through exit() while threads use it
+std::string &test_server_host = *new std::string;
 
 /** @brief Note the signal so the client loop can leave
  * @param sig the signal that arrived
@@ -212,7 +213,7 @@ extern int main(int argc, char **argv) {
    printf("application running on port %d\n", test_server_port);
 
    cl_com_gethostname(&test_server_host, nullptr, nullptr, nullptr);
-   printf("application running on host %s\n", test_server_host);
+   printf("application running on host %s\n", test_server_host.c_str());
 
    /* setup thread list */
    thread_list = new ocs::comm::ThreadList();
@@ -392,7 +393,7 @@ void *my_receive_thread(void *t_conf) {
 
    thread_config->thread_user_data = (void *) handle;
 
-   cl_commlib_send_message(handle, test_server_host, "server", 1,
+   cl_commlib_send_message(handle, test_server_host.c_str(), "server", 1,
                            CL_MIH_MAT_NAK, ocs::ByteBuffer::copy_of(message, strlen(message) + 1),
                            nullptr, 0, 0,
                            false);
@@ -515,7 +516,7 @@ void *my_sender_thread(void *t_conf) {
       }
 
       for (i = 0; i < 24; i++) {
-         cl_commlib_send_message(handle, test_server_host, "server", 1,
+         cl_commlib_send_message(handle, test_server_host.c_str(), "server", 1,
                                  CL_MIH_MAT_ACK, ocs::ByteBuffer::copy_of(message, sizeof(message)),
                                  nullptr, 0, 0,
                                  true);

@@ -47,6 +47,7 @@
  * @see @ref cl_commlib.h for the interface an application uses
  */
 
+#include <string>
 #include <string_view>
 
 #include "comm/lists/cl_list_types.h"
@@ -124,20 +125,20 @@ int cl_com_endpoint_list_refresh(ocs::comm::EndpointList *endpoint_list);
 /* debug client functions */
 int cl_com_add_debug_message(cl_com_connection_t *connection, const char *message, cl_com_message_t *ms);
 
-int cl_com_gethostname(char **unique_hostname, struct in_addr *copy_addr, struct hostent **he_copy,
+int cl_com_gethostname(std::string *unique_hostname, struct in_addr *copy_addr, struct hostent **he_copy,
                        int *system_error_value);
 
 int cl_com_host_list_refresh(ocs::comm::HostList *host_list);
 
 int cl_com_host_list_forget_host(const char *hostname, int *removed);
 
-int cl_com_cached_gethostbyname(const char *hostname, char **unique_hostname, struct in_addr *copy_addr,
+int cl_com_cached_gethostbyname(const char *hostname, std::string *unique_hostname, struct in_addr *copy_addr,
                                 struct hostent **he_copy, int *system_error_value);
 
-int cl_com_cached_gethostbyaddr(struct in_addr *addr, char **unique_hostname, struct hostent **he_copy,
+int cl_com_cached_gethostbyaddr(struct in_addr *addr, std::string *unique_hostname, struct hostent **he_copy,
                                 int *system_error_val);
 
-char *cl_com_get_h_error_string(int h_error);
+const char *cl_com_get_h_error_string(int h_error);
 
 int cl_com_compare_hosts(const char *host1, const char *host2);
 

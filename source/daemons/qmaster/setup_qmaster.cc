@@ -566,12 +566,11 @@ communication_setup() {
       ERROR("port " sge_u32 " already bound\n", qmaster_port);
 
       if (is_qmaster_already_running(qmaster_spool_dir)) {
-         char *host = nullptr;
+         std::string host;
          const int res = cl_com_gethostname(&host, nullptr, nullptr, nullptr);
-         // commlib allocates the name with malloc(), on success only
-         const ocs::uti::c_ptr<char> host_owner{CL_RETVAL_OK == res ? host : nullptr};
 
-         CRITICAL(MSG_QMASTER_FOUNDRUNNINGQMASTERONHOSTXNOTSTARTING_S, ((CL_RETVAL_OK == res) ? host : "unknown"));
+         CRITICAL(MSG_QMASTER_FOUNDRUNNINGQMASTERONHOSTXNOTSTARTING_S,
+                  ((CL_RETVAL_OK == res) ? host.c_str() : "unknown"));
       }
 
       sge_exit(1);

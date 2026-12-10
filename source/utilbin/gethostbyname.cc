@@ -132,15 +132,13 @@ int main(int argc, char *argv[]) {
      cl_com_set_alias_file(alias_path.c_str());
   }
 
-  char *resolved_name_raw = nullptr;
-  retval = cl_com_cached_gethostbyname(unresolved_name, &resolved_name_raw, nullptr, &he, &system_error);
-  // the resolved name is strdup'd by commlib
-  ocs::uti::c_ptr<char> resolved_name{resolved_name_raw};
+  std::string resolved_name;
+  retval = cl_com_cached_gethostbyname(unresolved_name, &resolved_name, nullptr, &he, &system_error);
 
   if (retval != CL_RETVAL_OK) {
-     // cl_com_get_h_error_string() returns strdup'd memory or nullptr
-     const ocs::uti::c_ptr<char> h_err_text{cl_com_get_h_error_string(system_error)};
-     const char *err_text = h_err_text != nullptr ? h_err_text.get() : ocs_strerror(system_error);
+     // cl_com_get_h_error_string() returns a string literal or nullptr
+     const char *h_err_text = cl_com_get_h_error_string(system_error);
+     const char *err_text = h_err_text != nullptr ? h_err_text : ocs_strerror(system_error);
      if (unresolved_name == nullptr) {
         unresolved_name = "nullptr";
      }
@@ -151,8 +149,8 @@ int main(int argc, char *argv[]) {
 
   if (name_only) {
      if (sge_aliasing) {
-        if (resolved_name != nullptr) {
-           printf("%s\n",resolved_name.get());
+        if (!resolved_name.empty()) {
+           printf("%s\n",resolved_name.c_str());
         } else {
            printf("%s\n","unexpected error");
         }
@@ -168,8 +166,8 @@ int main(int argc, char *argv[]) {
         printf(MSG_SYSTEM_HOSTNAMEIS_S , he->h_name);
         printf("\n");
         
-        if (resolved_name != nullptr && all_option) {
-           printf("SGE name: %s\n",resolved_name.get());
+        if (!resolved_name.empty() && all_option) {
+           printf("SGE name: %s\n",resolved_name.c_str());
         }
 
         printf("%s", MSG_SYSTEM_ALIASES);
@@ -186,7 +184,7 @@ int main(int argc, char *argv[]) {
         fprintf(stderr,"%s\n","could not get hostent struct");
      }
   }
-  resolved_name.reset();
+  resolved_name = std::string{};
   sge_free_hostent(&he);
 
   retval = cl_com_cleanup_commlib();

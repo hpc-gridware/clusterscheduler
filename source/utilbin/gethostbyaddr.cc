@@ -169,16 +169,14 @@ int main(int argc, char *argv[]) {
 
    addr.s_addr = inet_addr(ip_string);
 
-   char *resolved_name_raw = nullptr;
-   retval = cl_com_cached_gethostbyaddr(&addr, &resolved_name_raw, &he, &system_error);
-   // the resolved name is strdup'd by commlib
-   ocs::uti::c_ptr<char> resolved_name{resolved_name_raw};
+   std::string resolved_name;
+   retval = cl_com_cached_gethostbyaddr(&addr, &resolved_name, &he, &system_error);
    if (retval != CL_RETVAL_OK) {
       cl_com_cleanup_commlib();
       if (error_reported == 0) {
-         // cl_com_get_h_error_string() returns strdup'd memory or nullptr
-         const ocs::uti::c_ptr<char> h_err_text{cl_com_get_h_error_string(system_error)};
-         const char *err_text = h_err_text != nullptr ? h_err_text.get() : ocs_strerror(system_error);
+         // cl_com_get_h_error_string() returns a string literal or nullptr
+         const char *h_err_text = cl_com_get_h_error_string(system_error);
+         const char *err_text = h_err_text != nullptr ? h_err_text : ocs_strerror(system_error);
          fprintf(stderr, "error resolving ip " SFQ ": %s (%s)\n",
                  ip_string != nullptr ? ip_string : "nullptr",
                  cl_get_error_text(retval), err_text);
@@ -192,8 +190,8 @@ int main(int argc, char *argv[]) {
 
    if (name_only) {
       if (sge_aliasing) {
-         if (resolved_name != nullptr) {
-            printf("%s\n", resolved_name.get());
+         if (!resolved_name.empty()) {
+            printf("%s\n", resolved_name.c_str());
          } else {
             fprintf(stderr, "%s\n", "unexpected error");
             exit(1);
@@ -212,9 +210,9 @@ int main(int argc, char *argv[]) {
          printf("\n");
       }
 
-      if (resolved_name != nullptr && all_option) {
-         printf("SGE name: %s\n", resolved_name.get());
-         resolved_name.reset();
+      if (!resolved_name.empty() && all_option) {
+         printf("SGE name: %s\n", resolved_name.c_str());
+         resolved_name = std::string{};
       }
 
       if (he != nullptr) {
@@ -232,7 +230,7 @@ int main(int argc, char *argv[]) {
       }
    }
    sge_free_hostent(&he);
-   resolved_name.reset();
+   resolved_name = std::string{};
    retval = cl_com_cleanup_commlib();
    if (retval != CL_RETVAL_OK) {
       fprintf(stderr, "%s\n", cl_get_error_text(retval));

@@ -299,11 +299,8 @@ test_open_append_fails() {
    }
 
    // resolve the host once, so that the descriptor count below sees only the connection's socket
-   char *resolved = nullptr;
-   if (cl_com_cached_gethostbyname(server->local->comp_host.c_str(), &resolved, nullptr, nullptr,
-                                   nullptr) == CL_RETVAL_OK) {
-      sge_free(&resolved);
-   }
+   std::string resolved;
+   cl_com_cached_gethostbyname(server->local->comp_host.c_str(), &resolved, nullptr, nullptr, nullptr);
 
    const unsigned long created_before = client->statistic->new_connections;
    const int fds_before = ocs_test_count_fds();

@@ -587,7 +587,7 @@ static int submit_and_wait(int n);
 static int submit_sleeper(int n);
 static int submit_input_mirror(int n, const char *mirror_job, 
                                const char *input_path, const char *output_path,
-                               const char *error_path, int join, char* hostname);
+                               const char *error_path, int join, const char *hostname);
 static int do_submit(drmaa_job_template_t *jt, int n);
 static int wait_all_jobs(int n);
 static int sync_and_check_job_ps(const char *jobid);
@@ -2211,7 +2211,7 @@ static int test(int *argc, char **argv[], int parse_args) {
          FILE *fp = nullptr;
          char buffer[1024];
          const char *mirror_text = "thefoxjumps...";
-         char* local_host_name = nullptr;
+         std::string local_host_name;
 
          if (parse_args) {
             input_path  = NEXT_ARGV(argc, argv);
@@ -2232,15 +2232,14 @@ static int test(int *argc, char **argv[], int parse_args) {
          report_session_key();
 
          cl_com_gethostname(&local_host_name, nullptr, nullptr, nullptr);
-         if (local_host_name == nullptr) {
+         if (local_host_name.empty()) {
             fprintf(stderr, "can't get local hostname\n");
             return 1;
          }
          if (submit_input_mirror(1, mirror_job, input_path, output_path, 
-               nullptr, 1, local_host_name)!=DRMAA_ERRNO_SUCCESS) {
+               nullptr, 1, local_host_name.c_str())!=DRMAA_ERRNO_SUCCESS) {
             return 1;
          }
-         sge_free(&local_host_name);
 
          if (wait_n_jobs(1) != DRMAA_ERRNO_SUCCESS) {
             return 1;
@@ -5254,9 +5253,19 @@ static int submit_sleeper(int n) {
    return ret;
 }
 
+/** @brief Submit jobs that copy their input file to their output file
+ * @param n the number of jobs to submit
+ * @param mirror_job the command the jobs run
+ * @param input_path the input file, may be nullptr
+ * @param output_path the output file, may be nullptr
+ * @param error_path the error file, may be nullptr
+ * @param join whether the jobs join their error output into their standard output
+ * @param hostname the host the jobs are bound to, nullptr for any host
+ * @return #DRMAA_ERRNO_SUCCESS on success, else a DRMAA error code
+ */
 static int submit_input_mirror(int n, const char *mirror_job,
                                const char *input_path, const char *output_path,
-                               const char *error_path, int join, char *hostname) {
+                               const char *error_path, int join, const char *hostname) {
    drmaa_job_template_t *jt = nullptr;
    char buffer[10000];
    int ret = DRMAA_ERRNO_SUCCESS;

@@ -620,11 +620,9 @@ host_in_file(const char *host, const char *file) {
    while (ret == 1 && ocs_read_line(fp.get(), buf)) {
       for (const std::string_view token : ocs::uti::Tokens(buf, " \t\n,")) {
          name.assign(token);
-         char *raw_host = nullptr;
-         cl_com_cached_gethostbyname(name.c_str(), &raw_host, nullptr, nullptr, nullptr);
-         // commlib allocates the name with malloc(), it is released with free()
-         const ocs::uti::c_ptr<char> resolved_host{raw_host};
-         if (resolved_host && sge_hostcmp(host, resolved_host.get()) == 0) {
+         std::string resolved_host;
+         cl_com_cached_gethostbyname(name.c_str(), &resolved_host, nullptr, nullptr, nullptr);
+         if (!resolved_host.empty() && sge_hostcmp(host, resolved_host.c_str()) == 0) {
             ret = 0;
             break;
          }

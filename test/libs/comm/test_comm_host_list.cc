@@ -259,9 +259,8 @@ static bool race_thread_started = false;
  */
 static void *
 race_resolve([[maybe_unused]] void *arg) {
-   char *name = nullptr;
+   std::string name;
    const int ret = cl_com_cached_gethostbyname(RACE_HOST, &name, nullptr, nullptr, nullptr);
-   sge_free(&name);
    pthread_mutex_lock(&race_mutex);
    race_result = ret;
    race_done = true;
@@ -353,7 +352,7 @@ test_resolve_race() {
 
    race_result = CL_RETVAL_UNKNOWN;
    race_armable = true;
-   char *name = nullptr;
+   std::string name;
    const int ret = cl_com_cached_gethostbyname(RACE_HOST, &name, nullptr, nullptr, nullptr);
    race_armable = false;
    ocs::test::disarm_time_hook();
@@ -369,7 +368,7 @@ test_resolve_race() {
    const cl_com_host_spec_t *first = list->entries(lock).empty() ? nullptr : list->entries(lock).front().get();
    lock.unlock();
    printf("   first resolution: %s (%s), second resolution: %s (%s), entries for %s: %d\n",
-          cl_get_error_text(ret), name != nullptr ? name : "no name", cl_get_error_text(race_result),
+          cl_get_error_text(ret), !name.empty() ? name.c_str() : "no name", cl_get_error_text(race_result),
           race_done_in_time ? "while the first one waited" : "after the first one", RACE_HOST, count);
 
    CHECK(31, "HCACHE: the second resolution ran while the first one was resolving the name",
@@ -378,7 +377,6 @@ test_resolve_race() {
    CHECK(33, "HCACHE: the cache holds the name once", count == 1);
    CHECK(34, "HCACHE: the name index finds the entry of the cache", hashed != nullptr && hashed == first);
 
-   sge_free(&name);
    clear_entries();
 }
 
@@ -471,14 +469,13 @@ test_addr_mismatch_returns_nothing() {
    printf("   address of %s resolves to %s\n", local_name, reverse->h_name);
    CHECK(51, "HCACHE: the cache resolves the name of the address to another host", added);
 
-   char *name = nullptr;
+   std::string name;
    struct hostent *he = nullptr;
    const int ret = cl_com_cached_gethostbyaddr(&addr, &name, &he, nullptr);
    printf("   cl_com_cached_gethostbyaddr() returned %s\n", cl_get_error_text(ret));
    CHECK(52, "HCACHE: resolving the address fails", ret == CL_RETVAL_GETHOSTADDR_ERROR);
-   CHECK(53, "HCACHE: no name and no resolver result is returned with the error", name == nullptr && he == nullptr);
+   CHECK(53, "HCACHE: no name and no resolver result is returned with the error", name.empty() && he == nullptr);
 
-   sge_free(&name);
    sge_free_hostent(&he);
    sge_free_hostent(&reverse);
    clear_entries();
@@ -549,11 +546,10 @@ static std::atomic<long> cleanup_race_resolutions{0};
 static void *
 cleanup_race_resolve([[maybe_unused]] void *arg) {
    while (!cleanup_race_stop.load()) {
-      char *name = nullptr;
+      std::string name;
       if (cl_com_cached_gethostbyname("localhost", &name, nullptr, nullptr, nullptr) != CL_RETVAL_OK) {
          ++cleanup_race_failures;
       }
-      sge_free(&name);
       ++cleanup_race_resolutions;
    }
    return nullptr;
@@ -616,19 +612,16 @@ static constexpr const char *DEBUG_NO_RESOLVE_HOSTS = "hcache-debug-none localho
  */
 static void
 test_debug_host_lists() {
-   char *name = nullptr;
+   std::string name;
    const int resolve_ret = cl_com_cached_gethostbyname("hcache-debug-b", &name, nullptr, nullptr, nullptr);
-   const bool resolved_as_is = resolve_ret == CL_RETVAL_OK && name != nullptr && strcmp(name, "hcache-debug-b") == 0;
-   sge_free(&name);
+   const bool resolved_as_is = resolve_ret == CL_RETVAL_OK && name == "hcache-debug-b";
    CHECK(71, "a name of SGE_COMMLIB_DEBUG_RESOLVE resolves to itself", resolved_as_is);
 
    const int refused_ret = cl_com_cached_gethostbyname("hcache-debug-none", &name, nullptr, nullptr, nullptr);
-   sge_free(&name);
    CHECK(72, "a name of SGE_COMMLIB_DEBUG_NO_RESOLVE fails to resolve", refused_ret == CL_RETVAL_GETHOSTNAME_ERROR);
 
    // "localhost" is part of "localhost-not": a substring match refused it
    const int partial_ret = cl_com_cached_gethostbyname("localhost", &name, nullptr, nullptr, nullptr);
-   sge_free(&name);
    CHECK(73, "a name that is only part of a name of SGE_COMMLIB_DEBUG_NO_RESOLVE resolves",
          partial_ret == CL_RETVAL_OK);
 
@@ -649,10 +642,10 @@ test_debug_host_lists() {
 static void
 test_empty_name() {
    clear_entries();
-   char *name = nullptr;
+   // the name is cleared on entry, so after an error it is empty whatever it held before
+   std::string name = "stale-name";
    const int ret = cl_com_cached_gethostbyname("", &name, nullptr, nullptr, nullptr);
-   const bool no_name = name == nullptr;
-   sge_free(&name);
+   const bool no_name = name.empty();
    CHECK(81, "an empty name fails to resolve", ret == CL_RETVAL_GETHOSTNAME_ERROR && no_name);
    CHECK(82, "an empty name leaves no entry and the name index finds none", count_entries() == 0 &&
          !has_name_entry(""));
@@ -714,20 +707,18 @@ test_hostent_round_trip() {
                       add_entry(nullptr, host_name, "198.51.100.22", &he);
    CHECK(91, "the cache holds an entry by name and one by address", added && count_entries() == 2);
 
-   char *name = nullptr;
+   std::string name;
    struct in_addr addr{};
    struct hostent *copy = nullptr;
    int ret = cl_com_cached_gethostbyname(host_name, &name, &addr, &copy, nullptr);
    CHECK(92, "resolving the name returns the name, the first address and the resolver result",
-         ret == CL_RETVAL_OK && name != nullptr && strcmp(name, host_name) == 0 && addr.s_addr == first.s_addr &&
+         ret == CL_RETVAL_OK && name == host_name && addr.s_addr == first.s_addr &&
          hostent_matches(copy, host_name));
-   sge_free(&name);
    sge_free_hostent(&copy);
 
    ret = cl_com_cached_gethostbyaddr(&second, &name, &copy, nullptr);
    CHECK(93, "resolving the address returns the name and the resolver result",
-         ret == CL_RETVAL_OK && name != nullptr && strcmp(name, host_name) == 0 && hostent_matches(copy, host_name));
-   sge_free(&name);
+         ret == CL_RETVAL_OK && name == host_name && hostent_matches(copy, host_name));
    sge_free_hostent(&copy);
    clear_entries();
 }

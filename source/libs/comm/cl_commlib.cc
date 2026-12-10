@@ -1296,7 +1296,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    int full_usec_seconds = 0;
    int sec_param = 0;
    char help_buffer[80];
-   char *local_hostname = nullptr;
+   std::string local_hostname;
    struct in_addr local_addr;
    struct rlimit application_rlimits;
 
@@ -1361,8 +1361,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       }
       return nullptr;
    }
-   CL_LOG_STR(CL_LOG_INFO, "local host name is", local_hostname);
-
+   CL_LOG_STR(CL_LOG_INFO, "local host name is", local_hostname.c_str());
 
    // value-initialised, every pointer nullptr; owning members (TLS contexts, debug client setup) are released by
    // ocs::uti::destroy() on the error paths below and in cl_commlib_shutdown_handle(). Out of memory terminates the
@@ -1378,7 +1377,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          ocs::uti::ScopedMutex ssl_setup_lock("cl_com_ssl_setup_mutex", &cl_com_ssl_setup_mutex);
          if (cl_com_ssl_setup_config == nullptr) {
             CL_LOG(CL_LOG_ERROR, "use cl_com_specify_ssl_configuration() to specify a ssl configuration");
-            sge_free(&local_hostname);
             ocs::uti::destroy(new_handle);
             handle_list_lock.unlock();
             if (commlib_error) {
@@ -1408,7 +1406,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
                new_handle->ssl_server_context.reset(ocs::uti::OpenSSL::OpenSSLContext::create(&dstr_error));
             }
             if (new_handle->ssl_server_context == nullptr) {
-               sge_free(&local_hostname);
                ocs::uti::destroy(new_handle);
                handle_list_lock.unlock();
                if (commlib_error) {
@@ -1423,7 +1420,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             new_handle->ssl_client_context.reset(ocs::uti::OpenSSL::OpenSSLContext::create(
                     false, client_cert_path, client_key_path, &dstr_error, false));
             if (new_handle->ssl_client_context == nullptr && cl_com_ssl_setup_config->needs_client_cert) {
-               sge_free(&local_hostname);
                ocs::uti::destroy(new_handle);
                handle_list_lock.unlock();
                if (commlib_error) {
@@ -1454,7 +1450,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    if ((return_value = cl_com_create_debug_client_setup(&debug_client_setup, CL_DEBUG_CLIENT_OFF, true, 0)) !=
        CL_RETVAL_OK) {
       CL_LOG(CL_LOG_ERROR, "can't setup debug client structure");
-      sge_free(&local_hostname);
       ocs::uti::destroy(new_handle);
       handle_list_lock.unlock();
       if (commlib_error) {
@@ -1526,7 +1521,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    if (new_handle->max_open_connections < 32) {
       CL_LOG_INT(CL_LOG_ERROR, "too few file descriptors:", (int) new_handle->max_open_connections);
       ocs::uti::destroy(new_handle);
-      sge_free(&local_hostname);
       handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = CL_RETVAL_TO_LESS_FILEDESCRIPTORS;
@@ -1561,7 +1555,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    // members of the handle (CS-976); a mutex whose initialisation failed is not destroyed
    if (pthread_mutex_init(&new_handle->messages_ready_mutex, nullptr) != 0) {
       ocs::uti::destroy(new_handle);
-      sge_free(&local_hostname);
       handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = CL_RETVAL_MUTEX_ERROR;
@@ -1573,7 +1566,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    if (pthread_mutex_init(&new_handle->connection_list_mutex, nullptr) != 0) {
       pthread_mutex_destroy(&new_handle->messages_ready_mutex);
       ocs::uti::destroy(new_handle);
-      sge_free(&local_hostname);
       handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = CL_RETVAL_MUTEX_ERROR;
@@ -1582,12 +1574,11 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       return nullptr;
    }
 
-   new_handle->local.reset(cl_com_create_endpoint(local_hostname, component_name, component_id, &local_addr));
+   new_handle->local.reset(cl_com_create_endpoint(local_hostname.c_str(), component_name, component_id, &local_addr));
    if (new_handle->local == nullptr) {
       pthread_mutex_destroy(&new_handle->connection_list_mutex);
       pthread_mutex_destroy(&new_handle->messages_ready_mutex);
       ocs::uti::destroy(new_handle);
-      sge_free(&local_hostname);
       handle_list_lock.unlock();
       // the component name is too long, cl_com_create_endpoint() logged it
       if (commlib_error) {
@@ -1601,9 +1592,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    new_handle->received_message_queue.reset(ocs::uti::create<ocs::comm::ReceivedMessageQueue>());
    new_handle->connection_list.reset(ocs::uti::create<ocs::comm::ConnectionList>());
    new_handle->allowed_host_list = std::make_unique<ocs::comm::StringList>();
-
-   /* local host name not needed anymore */
-   sge_free(&local_hostname);
 
    if (new_handle->service_provider) {
       /* create service */
@@ -2646,34 +2634,27 @@ static ocs::comm::EndpointKey ocs_commlib_endpoint_key(ocs::comm::EndpointKeyBuf
  * @param[out] resolved_host receives the resolved host name, which the key views
  * @param[out] key receives the key
  * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS for a missing name or a component name longer than
- *         ocs::comm::ENDPOINT_MAX_NAME_LENGTH, #CL_RETVAL_MALLOC for a resolved name that could not be copied, or the
- *         error of cl_com_cached_gethostbyname()
+ *         ocs::comm::ENDPOINT_MAX_NAME_LENGTH, or the error of cl_com_cached_gethostbyname()
  */
 static int ocs_commlib_resolve_endpoint_key(ocs::comm::EndpointKeyBuffer &buffer, const char *unresolved_comp_host,
                                             const char *comp_name, const unsigned long comp_id,
-                                            ocs::uti::c_ptr<char> &resolved_host, ocs::comm::EndpointKey &key) {
+                                            std::string &resolved_host, ocs::comm::EndpointKey &key) {
    if (unresolved_comp_host == nullptr || comp_name == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   char *resolved_raw = nullptr;
    struct in_addr in_addr{};
-   const int retval = cl_com_cached_gethostbyname(unresolved_comp_host, &resolved_raw, &in_addr, nullptr, nullptr);
-   resolved_host.reset(resolved_raw);
+   const int retval = cl_com_cached_gethostbyname(unresolved_comp_host, &resolved_host, &in_addr, nullptr, nullptr);
    if (retval != CL_RETVAL_OK) {
       CL_LOG_STR(CL_LOG_ERROR, "could not resolve host", unresolved_comp_host);
       return retval;
-   }
-   if (resolved_host == nullptr) {
-      // the resolver reports success with a name it could not copy only on out of memory
-      return CL_RETVAL_MALLOC;
    }
    if (strlen(comp_name) > ocs::comm::ENDPOINT_MAX_NAME_LENGTH) {
       CL_LOG(CL_LOG_ERROR, "max supported component name length is 256");
       return CL_RETVAL_PARAMS;
    }
 
-   key = ocs_commlib_endpoint_key(buffer, resolved_host.get(), comp_name, comp_id, in_addr);
+   key = ocs_commlib_endpoint_key(buffer, resolved_host.c_str(), comp_name, comp_id, in_addr);
    return CL_RETVAL_OK;
 }
 
@@ -2769,7 +2750,7 @@ cl_com_append_known_endpoint_from_name(const char *unresolved_comp_host,
                                        const cl_xml_connection_autoclose_t autoclose,
                                        const bool is_static) {
    ocs::comm::EndpointKeyBuffer buffer;
-   ocs::uti::c_ptr<char> resolved_host;
+   std::string resolved_host;
    ocs::comm::EndpointKey key;
    const int retval =
       ocs_commlib_resolve_endpoint_key(buffer, unresolved_comp_host, comp_name, comp_id, resolved_host, key);
@@ -2840,7 +2821,7 @@ int cl_com_get_known_endpoint_port(cl_com_endpoint_t *endpoint, int *service_por
 int cl_com_remove_known_endpoint_from_name(const char *unresolved_comp_host, const char *comp_name,
                                            const unsigned long comp_id) {
    ocs::comm::EndpointKeyBuffer buffer;
-   ocs::uti::c_ptr<char> resolved_host;
+   std::string resolved_host;
    ocs::comm::EndpointKey key;
    const int retval =
       ocs_commlib_resolve_endpoint_key(buffer, unresolved_comp_host, comp_name, comp_id, resolved_host, key);
@@ -2861,7 +2842,7 @@ int cl_com_get_known_endpoint_autoclose_mode_from_name(const char *unresolved_co
                                                        const unsigned long comp_id,
                                                        cl_xml_connection_autoclose_t *auto_close_mode) {
    ocs::comm::EndpointKeyBuffer buffer;
-   ocs::uti::c_ptr<char> resolved_host;
+   std::string resolved_host;
    ocs::comm::EndpointKey key;
    const int retval =
       ocs_commlib_resolve_endpoint_key(buffer, unresolved_comp_host, comp_name, comp_id, resolved_host, key);
@@ -2881,7 +2862,7 @@ int cl_com_get_known_endpoint_autoclose_mode_from_name(const char *unresolved_co
 int cl_com_get_known_endpoint_port_from_name(const char *unresolved_comp_host, const char *comp_name,
                                              const unsigned long comp_id, int *service_port) {
    ocs::comm::EndpointKeyBuffer buffer;
-   ocs::uti::c_ptr<char> resolved_host;
+   std::string resolved_host;
    ocs::comm::EndpointKey key;
    const int retval =
       ocs_commlib_resolve_endpoint_key(buffer, unresolved_comp_host, comp_name, comp_id, resolved_host, key);
@@ -3045,7 +3026,7 @@ int cl_com_get_connect_port(cl_com_handle_t *handle, int *port) {
  */
 int cl_com_add_allowed_host(cl_com_handle_t *handle, const char *hostname) {
    int retval = CL_RETVAL_OK;
-   char *resolved_name = nullptr;
+   std::string resolved_name;
 
    if (handle == nullptr) {
       CL_LOG(CL_LOG_ERROR, "no handle specified");
@@ -3060,7 +3041,6 @@ int cl_com_add_allowed_host(cl_com_handle_t *handle, const char *hostname) {
       CL_LOG_STR(CL_LOG_ERROR, "could not resolve host", hostname);
       return retval;
    }
-   sge_free(&resolved_name);
    if (handle->allowed_host_list == nullptr) {
       CL_LOG_STR(CL_LOG_WARNING, "could not add host to allowed host list:", hostname);
       return CL_RETVAL_PARAMS;
@@ -5721,7 +5701,7 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
                                const char *un_resolved_hostname, const char *component_name, unsigned long component_id,
                                bool only_connected,
                                std::vector<ocs::comm::EndpointEntry> &matches) {
-   char *resolved_hostname = nullptr;
+   std::string resolved_hostname;
 
    matches.clear();
    if (handle == nullptr) {
@@ -5748,8 +5728,9 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
          const bool matching = (component_id > 0 && remote->comp_id == component_id) ||
                                (component_name != nullptr &&
                                 strcasecmp(remote->comp_name.c_str(), component_name) == 0) ||
-                               (resolved_hostname != nullptr &&
-                                cl_com_compare_hosts(resolved_hostname, remote->comp_host.c_str()) == CL_RETVAL_OK);
+                               (!resolved_hostname.empty() &&
+                                cl_com_compare_hosts(resolved_hostname.c_str(), remote->comp_host.c_str()) ==
+                                CL_RETVAL_OK);
          if (matching) {
             found.define(*remote, 0, connection->auto_close_type, false, now.tv_sec);
          }
@@ -5764,15 +5745,15 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
          for (const ocs::comm::EndpointEntry &known : global_endpoint_list->entries()) {
             const bool matching = (component_id > 0 && known.comp_id == component_id) ||
                                   (component_name != nullptr && known.comp_name == component_name) ||
-                                  (resolved_hostname != nullptr &&
-                                   cl_com_compare_hosts(resolved_hostname, known.comp_host.c_str()) == CL_RETVAL_OK);
+                                  (!resolved_hostname.empty() &&
+                                   cl_com_compare_hosts(resolved_hostname.c_str(), known.comp_host.c_str()) ==
+                                   CL_RETVAL_OK);
             if (matching) {
                found.define(known, now.tv_sec);
             }
          }
       }
    }
-   sge_free(&resolved_hostname);
    matches = found.entries();
    return CL_RETVAL_OK;
 }
@@ -5990,7 +5971,7 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, const char *un_resolved_ho
    cl_com_connection_t *connection = nullptr;
    cl_com_message_t *message = nullptr;
    int return_value = CL_RETVAL_OK;
-   char *unique_hostname = nullptr;
+   std::string unique_hostname;
    struct in_addr in_addr;
    int do_stop = 0;
 
@@ -6014,7 +5995,7 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, const char *un_resolved_ho
    /* the key of the endpoint, a view of the names */
    ocs::comm::EndpointKeyBuffer key_buffer;
    const ocs::comm::EndpointKey receiver =
-      ocs_commlib_endpoint_key(key_buffer, unique_hostname, component_name, component_id, in_addr);
+      ocs_commlib_endpoint_key(key_buffer, unique_hostname.c_str(), component_name, component_id, in_addr);
 
    while (do_stop == 0) {
       found_message = 0;
@@ -6045,7 +6026,6 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, const char *un_resolved_ho
                   }
 
                   connection_list_lock.unlock();
-                  sge_free(&unique_hostname);
                   CL_LOG_INT(CL_LOG_INFO, "got message acknowledge:", (int) mid);
                   if (message_added) {
                      switch (cl_com_create_threads) {
@@ -6068,16 +6048,14 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, const char *un_resolved_ho
             }
          }
       } else {
-         CL_LOG_STR(CL_LOG_ERROR, "can't find connection to:", unique_hostname);
+         CL_LOG_STR(CL_LOG_ERROR, "can't find connection to:", unique_hostname.c_str());
          connection_list_lock.unlock();
-         sge_free(&unique_hostname);
          return CL_RETVAL_CONNECTION_NOT_FOUND;
       }
       connection_list_lock.unlock();
 
       if (found_message == 0) {
          CL_LOG_INT(CL_LOG_ERROR, "message not found or removed because of ack timeout", (int) mid);
-         sge_free(&unique_hostname);
          return CL_RETVAL_MESSAGE_ACK_ERROR; /* message not found or removed because of ack timeout */
       }
 
@@ -6094,7 +6072,6 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, const char *un_resolved_ho
                break;
          } /* switch */
       } else {
-         sge_free(&unique_hostname);
          return CL_RETVAL_MESSAGE_WAIT_FOR_ACK;
       }
    } /* while (1) */
@@ -6120,7 +6097,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
                                unsigned long component_id) {
 
    int ret_val = CL_RETVAL_UNKNOWN;
-   char *unique_hostname = nullptr;
+   std::string unique_hostname;
    struct in_addr in_addr;
    cl_com_connection_t *found = nullptr;
    cl_com_connection_t *connection = nullptr;
@@ -6156,7 +6133,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    /* the key of the endpoint, a view of the names */
    ocs::comm::EndpointKeyBuffer key_buffer;
    const ocs::comm::EndpointKey receiver =
-      ocs_commlib_endpoint_key(key_buffer, unique_hostname, component_name, component_id, in_addr);
+      ocs_commlib_endpoint_key(key_buffer, unique_hostname.c_str(), component_name, component_id, in_addr);
 
    /* lock handle mutex, because we don't want to allow more threads to create a new
       connection for the same receiver endpoint */
@@ -6266,7 +6243,6 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
       }
 
       connection_list_lock.unlock();
-      sge_free(&unique_hostname);
       return ret_val;
    }
    connection_list_lock.unlock();
@@ -6281,13 +6257,12 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    if (ret_val != CL_RETVAL_OK) {
       CL_LOG(CL_LOG_ERROR, "could not setup connection");
       cl_com_close_connection(&new_con);
-      sge_free(&unique_hostname);
       return ret_val;
    }
 
    /* now open connection to the endpoint */
    local_endpoint = cl_com_dup_endpoint(handle->local.get());
-   remote_endpoint = cl_com_create_endpoint(unique_hostname, component_name, component_id, &in_addr);
+   remote_endpoint = cl_com_create_endpoint(unique_hostname.c_str(), component_name, component_id, &in_addr);
 
    ret_val = cl_com_open_connection(new_con,
                                     handle->open_connection_timeout,
@@ -6300,7 +6275,6 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    if (ret_val != CL_RETVAL_OK && ret_val != CL_RETVAL_UNCOMPLETE_WRITE) {
       CL_LOG(CL_LOG_ERROR, "could not open connection");
       cl_com_close_connection(&new_con);
-      sge_free(&unique_hostname);
 
       return ret_val;
    }
@@ -6321,7 +6295,6 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
          // not in the list, so nothing else frees the connection (CS-3347)
          CL_LOG_STR(CL_LOG_ERROR, "can't add opened connection into connection list:", cl_get_error_text(ret_val));
          cl_com_close_connection(&new_con);
-         sge_free(&unique_hostname);
 
          return ret_val;
       }
@@ -6331,20 +6304,16 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
 
          connection_list_lock.unlock();
          cl_com_close_connection(&new_con);
-         sge_free(&unique_hostname);
 
          return CL_RETVAL_OK;
       } else {
          CL_LOG(CL_LOG_ERROR, "client not unique error, can't add opened connection into connection list");
          connection_list_lock.unlock();
          cl_com_close_connection(&new_con);
-         sge_free(&unique_hostname);
 
          return CL_RETVAL_ENDPOINT_NOT_UNIQUE;
       }
    }
-
-   sge_free(&unique_hostname);
 
    CL_LOG(CL_LOG_INFO, "new connection created");
    handle->statistic->new_connections = handle->statistic->new_connections + 1;
@@ -6384,7 +6353,7 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
    int closed = 0;
    int return_value = CL_RETVAL_OK;
    bool trigger_write = false;
-   char *unique_hostname = nullptr;
+   std::string unique_hostname;
    struct in_addr in_addr;
    cl_com_connection_t *found = nullptr;
    cl_com_connection_t *connection = nullptr;
@@ -6409,7 +6378,7 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
    /* the key of the endpoint, a view of the names */
    ocs::comm::EndpointKeyBuffer key_buffer;
    const ocs::comm::EndpointKey receiver =
-      ocs_commlib_endpoint_key(key_buffer, unique_hostname, component_name, component_id, in_addr);
+      ocs_commlib_endpoint_key(key_buffer, unique_hostname.c_str(), component_name, component_id, in_addr);
 
    /* flush send message queue */
    ocs::comm::SendMessageQueue::Lock send_queue_lock = handle->send_message_queue->lock();
@@ -6525,14 +6494,11 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
             }
          }
          if (do_return_after_trigger) {
-            sge_free(&unique_hostname);
             return CL_RETVAL_MESSAGE_IN_BUFFER;
          }
       }
-      sge_free(&unique_hostname);
       return CL_RETVAL_OK;
    }
-   sge_free(&unique_hostname);
    return CL_RETVAL_CONNECTION_NOT_FOUND;
 }
 
@@ -6556,7 +6522,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
    int new_message_added = 0;
    unsigned long my_mid = 0;
    int return_value = CL_RETVAL_OK;
-   char *unique_hostname = nullptr;
+   std::string unique_hostname;
    struct in_addr in_addr;
    int found_message = 0;
    int do_stop = 0;
@@ -6593,15 +6559,14 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
    /* the key of the endpoint, a view of the names */
    ocs::comm::EndpointKeyBuffer key_buffer;
    const ocs::comm::EndpointKey receiver =
-      ocs_commlib_endpoint_key(key_buffer, unique_hostname, component_name, component_id, in_addr);
+      ocs_commlib_endpoint_key(key_buffer, unique_hostname.c_str(), component_name, component_id, in_addr);
 
-   return_value = cl_commlib_append_message_to_connection(handle, unique_hostname, component_name, component_id,
+   return_value = cl_commlib_append_message_to_connection(handle, unique_hostname.c_str(), component_name, component_id,
                                                           in_addr,
                                                           CL_MIH_MAT_UNDEFINED, ocs::ByteBuffer{},
                                                           0, 0, &my_mid);
    /* we return as fast as possible with error */
    if (return_value != CL_RETVAL_OK) {
-      sge_free(&unique_hostname);
       return return_value;
    }
 
@@ -6647,7 +6612,6 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
                   }
 
                   connection_list_lock.unlock();
-                  sge_free(&unique_hostname);
                   CL_LOG_INT(CL_LOG_INFO, "got SIRM for SIM with id:", (int) my_mid);
                   if (new_message_added) {
                      switch (cl_com_create_threads) {
@@ -6688,18 +6652,15 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
       } else {
          CL_LOG(CL_LOG_ERROR, "no connection FOUND");
          connection_list_lock.unlock();
-         sge_free(&unique_hostname);
          return CL_RETVAL_CONNECTION_NOT_FOUND;
       }
       connection_list_lock.unlock();
 
       if (found_message == 0) {
          CL_LOG_INT(CL_LOG_ERROR, "SIM not found or removed because of SIRM ack timeout - msg_id was", (int) my_mid);
-         sge_free(&unique_hostname);
          return CL_RETVAL_MESSAGE_ACK_ERROR; /* message not found or removed because of ack timeout */
       } else if (found_message == 2) {
          CL_LOG_INT(CL_LOG_ERROR, "cannot send SIM - ack timeout reached - msg_id was", (int) my_mid);
-         sge_free(&unique_hostname);
          return CL_RETVAL_SEND_TIMEOUT;
       }
 
@@ -7012,7 +6973,7 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
                             const unsigned long tag,
                             const bool wait_for_ack) {
    int return_value = CL_RETVAL_OK;
-   char *unique_hostname = nullptr;
+   std::string unique_hostname;
    struct in_addr in_addr;
 
    /*
@@ -7061,13 +7022,11 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
     */
    if (mid == nullptr && !wait_for_ack && cl_com_create_threads != CL_NO_THREAD) {
       cl_com_endpoint_t *destination_endpoint = nullptr;
-      CL_LOG_STR_STR_INT(CL_LOG_INFO, "add message into send queue for:      ", unique_hostname, component_name,
+      CL_LOG_STR_STR_INT(CL_LOG_INFO, "add message into send queue for:      ", unique_hostname.c_str(), component_name,
                          (int) component_id);
 
       /* create endpoint structure */
-      destination_endpoint = cl_com_create_endpoint(unique_hostname, component_name, component_id, &in_addr);
-      sge_free(&unique_hostname);
-      unique_hostname = nullptr;
+      destination_endpoint = cl_com_create_endpoint(unique_hostname.c_str(), component_name, component_id, &in_addr);
       if (destination_endpoint == nullptr) {
          // the component name is too long, cl_com_create_endpoint() logged it
          return CL_RETVAL_PARAMS;
@@ -7081,16 +7040,15 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
       /* trigger write thread. He can also add the messages to the send lists */
       cl_thread_trigger_event(handle->write_thread);
    } else {
-      CL_LOG_STR_STR_INT(CL_LOG_INFO, "add new message for:      ", unique_hostname, component_name,
+      CL_LOG_STR_STR_INT(CL_LOG_INFO, "add new message for:      ", unique_hostname.c_str(), component_name,
                          (int) component_id);
 
       unsigned long my_mid = 0;
-      return_value = cl_commlib_append_message_to_connection(handle, unique_hostname, component_name, component_id,
-                                                             in_addr, ack_type, std::move(help_data),
+      return_value = cl_commlib_append_message_to_connection(handle, unique_hostname.c_str(), component_name,
+                                                             component_id, in_addr, ack_type, std::move(help_data),
                                                              response_mid, tag, &my_mid);
       /* We return as fast as possible */
       if (return_value != CL_RETVAL_OK) {
-         sge_free(&unique_hostname);
          return return_value;
       }
 
@@ -7111,18 +7069,16 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
       }
 
       if (ack_type == CL_MIH_MAT_NAK) {
-         sge_free(&unique_hostname);
          return CL_RETVAL_OK;
       }
 
       if (!wait_for_ack) {
-         sge_free(&unique_hostname);
          return CL_RETVAL_OK;
       }
 
       CL_LOG_INT(CL_LOG_INFO, "message acknowledge expected, waiting for ack", (int) my_mid);
-      return_value = cl_commlib_check_for_ack(handle, unique_hostname, component_name, component_id, my_mid, true);
-      sge_free(&unique_hostname);
+      return_value =
+         cl_commlib_check_for_ack(handle, unique_hostname.c_str(), component_name, component_id, my_mid, true);
 
    }
    return return_value;
@@ -7141,7 +7097,7 @@ int cl_commlib_get_last_message_time(cl_com_handle_t *handle,
                                      unsigned long component_id,
                                      unsigned long *message_time) {
 
-   char *unique_hostname = nullptr;
+   std::string unique_hostname;
    struct in_addr in_addr;
    int return_value;
 
@@ -7169,7 +7125,7 @@ int cl_commlib_get_last_message_time(cl_com_handle_t *handle,
    /* the key of the endpoint, a view of the names */
    ocs::comm::EndpointKeyBuffer key_buffer;
    const ocs::comm::EndpointKey receiver =
-      ocs_commlib_endpoint_key(key_buffer, unique_hostname, component_name, component_id, in_addr);
+      ocs_commlib_endpoint_key(key_buffer, unique_hostname.c_str(), component_name, component_id, in_addr);
 
    return_value = CL_RETVAL_PARAMS;
    if (ocs::comm::EndpointList *endpoint_list = cl_com_get_endpoint_list(); endpoint_list != nullptr) {
@@ -7183,12 +7139,10 @@ int cl_commlib_get_last_message_time(cl_com_handle_t *handle,
       }
    }
    if (message_time != nullptr) {
-      CL_LOG_STR(CL_LOG_DEBUG, "host              :", unique_hostname);
+      CL_LOG_STR(CL_LOG_DEBUG, "host              :", unique_hostname.c_str());
       CL_LOG_STR(CL_LOG_DEBUG, "component         :", component_name);
       CL_LOG_INT(CL_LOG_DEBUG, "last transfer time:", (int) *message_time);
    }
-
-   sge_free(&unique_hostname);
 
    return return_value;
 }
@@ -7209,7 +7163,7 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
                                 unsigned long component_id,
                                 unsigned long *connect_time) {
 
-   char *unique_hostname = nullptr;
+   std::string unique_hostname;
    struct in_addr in_addr;
    int return_value = CL_RETVAL_UNKNOWN;
    cl_com_connection_t *connection = nullptr;
@@ -7236,7 +7190,7 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
    /* the key of the endpoint, a view of the names */
    ocs::comm::EndpointKeyBuffer key_buffer;
    const ocs::comm::EndpointKey receiver =
-      ocs_commlib_endpoint_key(key_buffer, unique_hostname, component_name, component_id, in_addr);
+      ocs_commlib_endpoint_key(key_buffer, unique_hostname.c_str(), component_name, component_id, in_addr);
 
    ocs::uti::ScopedMutex connection_list_mutex_lock("connection_list_mutex", &handle->connection_list_mutex);
    ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
@@ -7252,8 +7206,6 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
    }
    connection_list_lock.unlock();
    connection_list_mutex_lock.unlock();
-
-   sge_free(&unique_hostname);
 
    return return_value;
 }
@@ -8107,25 +8059,23 @@ static void *cl_com_handle_write_thread(void *t_conf) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int getuniquehostname(const char *hostin, char *hostout, int refresh_aliases) {
-   char *resolved_host = nullptr;
+   std::string resolved_host;
    int ret_val;
 
    if (refresh_aliases != 0) {
       /* TODO: refresh host alias file? But it's never used */
       CL_LOG(CL_LOG_ERROR, "getuniquehostname() refresh of alias file not implemented");
    }
-   ret_val = cl_com_cached_gethostbyname((char *) hostin, &resolved_host, nullptr, nullptr, nullptr);
-   if (resolved_host != nullptr) {
-      if (strlen(resolved_host) >= CL_MAXHOSTNAMELEN) {
+   ret_val = cl_com_cached_gethostbyname(hostin, &resolved_host, nullptr, nullptr, nullptr);
+   if (!resolved_host.empty()) {
+      if (resolved_host.size() >= CL_MAXHOSTNAMELEN) {
          char tmp_buffer[1024];
          snprintf(tmp_buffer, 1024, MSG_CL_COMMLIB_HOSTNAME_EXEEDS_MAX_HOSTNAME_LENGTH_SU,
-                  resolved_host, static_cast<uint32_t>(CL_MAXHOSTNAMELEN - 1));
+                  resolved_host.c_str(), static_cast<uint32_t>(CL_MAXHOSTNAMELEN - 1));
          cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_HOSTNAME_LENGTH_ERROR, tmp_buffer);
-         sge_free(&resolved_host);
          return CL_RETVAL_HOSTNAME_LENGTH_ERROR;
       }
-      snprintf(hostout, CL_MAXHOSTNAMELEN, "%s", resolved_host);
-      sge_free(&resolved_host);
+      snprintf(hostout, CL_MAXHOSTNAMELEN, "%s", resolved_host.c_str());
    }
    return ret_val;
 }

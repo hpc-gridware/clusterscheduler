@@ -60,7 +60,7 @@ test/libs/uti/test_uti_thread_local.cc                    # the test's own TLS d
 test/libs/uti/test_uti_profiling.cc                       # measures malloc() in a thread on purpose
 test/misc/test_valgrind.cc                                # deliberate double free, not built
 test/misc/systemd/bus_teardown.c                          # C
-test/libs/drmaa/test_drmaa.cc                             # cl_com_gethostname() result, job id arrays, run sequences
+test/libs/drmaa/test_drmaa.cc                             # job id arrays, run sequences
 test/libs/drmaa/test_drmaa_issue1768.cc                   # dirties a freed heap block on purpose (issue 1768)
 test/libs/drmaa/test_drmaa_issue1892.cc                   # dirties a freed heap block on purpose (issue 1892)
 test/libs/gdi/test_gdi_task_pack.cc                       # bytes handed to a pack buffer

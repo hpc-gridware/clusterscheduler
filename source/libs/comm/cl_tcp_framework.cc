@@ -281,7 +281,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
    if (connection->connection_sub_state == CL_COM_OPEN_INIT) {
       int ret;
       int on = 1;
-      char *unique_host = nullptr;
+      std::string unique_host;
       struct timeval now;
       int res_port = IPPORT_RESERVED - 1;
 
@@ -354,7 +354,6 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
 
          shutdown(private_com->sockfd, 2);
          close(private_com->sockfd);
-         sge_free(&unique_host);
          CL_LOG(CL_LOG_ERROR, "could not get hostname");
          private_com->sockfd = -1;
 
@@ -366,7 +365,6 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
          cl_commlib_push_application_error(CL_LOG_ERROR, tmp_error, tmp_buffer);
          return tmp_error;
       }
-      sge_free(&unique_host);
 
       /* connect */
       gettimeofday(&now, nullptr);
@@ -1323,7 +1321,7 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
    memset((char *) &cli_addr, 0, sizeof(cli_addr));
    new_sfd = accept(private_com->sockfd, (struct sockaddr *) &cli_addr, &fromlen);
    if (new_sfd > -1) {
-      char *resolved_host_name = nullptr;
+      std::string resolved_host_name;
       cl_com_tcp_private_t *tmp_private = nullptr;
 
       if (new_sfd < 3) {
@@ -1342,8 +1340,8 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
       }
 
       cl_com_cached_gethostbyaddr(&(cli_addr.sin_addr), &resolved_host_name, nullptr, nullptr);
-      if (resolved_host_name != nullptr) {
-         CL_LOG_STR(CL_LOG_INFO, "new connection from host", resolved_host_name);
+      if (!resolved_host_name.empty()) {
+         CL_LOG_STR(CL_LOG_INFO, "new connection from host", resolved_host_name.c_str());
       } else {
          CL_LOG(CL_LOG_WARNING, "could not resolve incoming hostname");
       }
@@ -1362,9 +1360,6 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
                                                 connection->framework_type,
                                                 connection->data_format_type, connection->tcp_connect_mode, true)) != CL_RETVAL_OK) {
          cl_com_tcp_close_connection(&tmp_connection);
-         if (resolved_host_name != nullptr) {
-            sge_free(&resolved_host_name);
-         }
          shutdown(new_sfd, 2);
          close(new_sfd);
          return retval;
@@ -1375,9 +1370,8 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
        * connection state is set to connection->connection_state = CL_CONNECTING; and
        * new connection is added to connection list)
        */
-      if (resolved_host_name != nullptr) {
-         tmp_connection->client_host_name = resolved_host_name;
-         sge_free(&resolved_host_name);
+      if (!resolved_host_name.empty()) {
+         tmp_connection->client_host_name = std::move(resolved_host_name);
       }
 
       /* setup cl_com_tcp_private_t */

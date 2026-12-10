@@ -156,10 +156,10 @@ extern int main(int argc, char **argv) {
                   handle->local->comp_id);
 
    {
-      char *resolved_server_host = nullptr;
+      std::string resolved_server_host;
       cl_com_cached_gethostbyname(server_host, &resolved_server_host, nullptr, nullptr, nullptr);
-      printf("server will connect to server on host \"%s\" bound to port \"%d\"\n", resolved_server_host, server_port);
-      sge_free(&resolved_server_host);
+      printf("server will connect to server on host \"%s\" bound to port \"%d\"\n", resolved_server_host.c_str(),
+             server_port);
    }
 
 

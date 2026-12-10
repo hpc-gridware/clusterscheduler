@@ -76,7 +76,7 @@ main(int argc, char **argv) {
    int arg = 0;
    struct in_addr addr;
    struct in_addr addr2;
-   char *rhost = nullptr;
+   std::string rhost;
    int loops = INT_MAX;
    int first = 1; // index of DEBUGLEVEL
 
@@ -109,9 +109,8 @@ main(int argc, char **argv) {
          retval = cl_com_cached_gethostbyname(argv[arg], &rhost, nullptr, nullptr, nullptr);
          printf("%s\n", cl_get_error_text(retval));
 
-         if (rhost != nullptr) {
-            printf(" -> host resolved as \"%s\"\n", rhost);
-            sge_free(&rhost);
+         if (!rhost.empty()) {
+            printf(" -> host resolved as \"%s\"\n", rhost.c_str());
          }
 
          printf("cl_com_gethostbyaddr ... %s\n", inet_ntoa(addr)); /* inet_ntoa() is not MT save */
@@ -120,10 +119,8 @@ main(int argc, char **argv) {
          printf("%s\n", cl_get_error_text(retval));
 
          if (retval == CL_RETVAL_OK) {
-            printf(" -> host name is \"%s\"\n", rhost);
+            printf(" -> host name is \"%s\"\n", rhost.c_str());
          }
-         sge_free(&rhost);
-         rhost = nullptr;
 
          printf("cl_com_gethostbyaddr ... %s\n", inet_ntoa(addr2)); /* inet_ntoa() is not MT save */
 
@@ -132,10 +129,8 @@ main(int argc, char **argv) {
          printf("%s\n", cl_get_error_text(retval));
 
          if (retval == CL_RETVAL_OK) {
-            printf(" -> host name is \"%s\"\n", rhost);
+            printf(" -> host name is \"%s\"\n", rhost.c_str());
          }
-         sge_free(&rhost);
-         rhost = nullptr;
 
          printf("***********************************************************\n");
          arg++;
