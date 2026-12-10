@@ -541,15 +541,15 @@ static void test_xml_field_walk() {
                                     "<SPA_argval_lIntT>-4</SPA_argval_lIntT>\n"
                                     "<SPA_argval_lStringT>a&lt;b</SPA_argval_lStringT>\n"
                                     "<SPA_argval_lListT>\n"
-                                    "  <st_list>\n"
+                                    "  <element>\n"
                                     "    <ST_name>x</ST_name>\n"
                                     "    <ST_id>5</ST_id>\n"
-                                    "  </st_list>\n"
+                                    "  </element>\n"
                                     "</SPA_argval_lListT>\n";
    {
       std::ostringstream os;
       lWriteElemXMLTo(*spa, os);
-      CHECK(28, "every field type in descriptor order, an unset string left out, a sub-list wrapped in its name",
+      CHECK(28, "every field type in descriptor order, an unset string left out, sub-list entries written as element",
             os.str() == spa_expected);
    }
    {
