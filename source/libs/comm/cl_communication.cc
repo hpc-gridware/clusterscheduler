@@ -145,8 +145,8 @@ int cl_com_free_message(cl_com_message_t **message) {   /* CR check */
    }
 
    if ((*message)->message_sirm != nullptr) {
+      // released with the message
       CL_LOG(CL_LOG_WARNING, "freeing sirm in message struct");
-      cl_com_free_sirm_message(&((*message)->message_sirm));
    }
    ocs::uti::destroy(*message);
    return CL_RETVAL_OK;

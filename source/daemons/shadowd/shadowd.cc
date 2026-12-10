@@ -147,12 +147,22 @@ parse_cmdline_shadowd(int argc, char **argv);
 static int
 shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, char *oldqmaster);
 
+/** @brief Ask the previous master host whether its qmaster still answers
+ *
+ * Sends a status request (SIM) to the qmaster on @p oldqmaster through a handle of its own; the shadowd takes
+ * over only if it gets no answer.
+ *
+ * @param sge_test_heartbeat value of SGE_TEST_HEARTBEAT_TIMEOUT; above 0 the qmaster counts as not running (tests)
+ * @param sge_qmaster_port   port of the qmaster
+ * @param oldqmaster         the previous master host
+ * @return 1 if the qmaster answered, 0 otherwise
+ */
 static int
 shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, char *oldqmaster) {
    DENTER(TOP_LAYER);
 
    cl_com_handle_t *handle = nullptr;
-   cl_com_SIRM_t *status = nullptr;
+   std::unique_ptr<cl_com_SIRM_t> status;
    int ret;
    int is_up_and_running = 0;
    int commlib_error = CL_RETVAL_OK;
@@ -175,7 +185,7 @@ shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, cha
    }
 
    DPRINTF("Try to send status information message to previous master host " SFQ " to port %ld\n", oldqmaster, sge_qmaster_port);
-   ret = cl_commlib_get_endpoint_status(handle, oldqmaster, to_cstr(QMASTER), 1, &status);
+   ret = cl_commlib_get_endpoint_status(handle, oldqmaster, to_cstr(QMASTER), 1, status);
    if (ret != CL_RETVAL_OK) {
       DPRINTF("cl_commlib_get_endpoint_status() returned " SFN4 "\n", cl_get_error_text(ret));
       is_up_and_running = 0;
@@ -187,7 +197,7 @@ shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, cha
 
    if (status != nullptr) {
       DPRINTF("endpoint is up since %ld seconds and has status %ld\n", status->runtime, status->application_status);
-      cl_com_free_sirm_message(&status);
+      status.reset();
    }
 
    cl_commlib_shutdown_handle(handle, false);

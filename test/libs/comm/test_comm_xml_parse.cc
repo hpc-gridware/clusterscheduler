@@ -24,7 +24,7 @@
 
 /*
  * Regression test for CS-2343 (HIGH-COMM-001):
- *   cl_xml_parse_version() wrote charptr[buffer_length - 1] with no bounds
+ *   the version helper (then cl_xml_parse_version()) wrote charptr[buffer_length - 1] with no bounds
  *   check; the CM/MIH/... parsers could pass version_begin >= buffer_length,
  *   underflowing the length and handing the helper an out-of-bounds pointer
  *   (pre-auth remote crash). The fix clamps version_begin < buffer_length at
@@ -32,7 +32,7 @@
  *
  * The crafted buffer is placed flush against an unmapped guard page so the
  * out-of-bounds access faults deterministically: pre-fix the parser hands an
- * OOB pointer to cl_xml_parse_version() and strchr() reads the guard page
+ * OOB pointer to the version helper (now ocs_xml_parse_version()) and strchr() reads the guard page
  * (SIGSEGV); post-fix the clamp skips the call and the parser returns cleanly.
  */
 
@@ -99,7 +99,7 @@ test_valid_version() {
  * A valid <port> (to pass the earlier required-field check) is followed by a
  * tag whose body ends exactly at the '=' of a version attribute, so
  * version_begin reaches buffer_length + 1. Pre-fix this hands an OOB pointer
- * to cl_xml_parse_version() and faults; post-fix the call is skipped and the
+ * to the version helper and faults; post-fix the call is skipped and the
  * parser rejects the message cleanly (reaching these CHECKs == no crash).
  *
  * @return nothing; CHECK records the results
@@ -125,11 +125,9 @@ static unsigned long
 ocs_test_am_round_trip(const unsigned long mid) {
    char buffer[128];
    const int length = snprintf(buffer, sizeof(buffer), CL_AM_MESSAGE, CL_AM_MESSAGE_VERSION, mid);
-   cl_com_AM_t *am = nullptr;
-   const int ret = cl_xml_parse_AM(reinterpret_cast<unsigned char *>(buffer), static_cast<unsigned long>(length), &am);
-   const unsigned long parsed = ret == CL_RETVAL_OK && am != nullptr ? am->mid : 0;
-   cl_com_free_am_message(&am);
-   return parsed;
+   std::unique_ptr<cl_com_AM_t> am;
+   const int ret = cl_xml_parse_AM(reinterpret_cast<unsigned char *>(buffer), static_cast<unsigned long>(length), am);
+   return ret == CL_RETVAL_OK && am != nullptr ? am->mid : 0;
 }
 
 /**

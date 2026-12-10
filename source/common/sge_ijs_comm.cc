@@ -1209,7 +1209,7 @@ int check_client_alive(COMM_HANDLE *handle,
 
    int           ret;
    int           ret_val = COMM_RETVAL_OK;
-   cl_com_SIRM_t *status = nullptr;
+   std::unique_ptr<cl_com_SIRM_t> status;
 
    DPRINTF("handle->connect_port = %d\n", handle->connect_port);
    DPRINTF("handle->service_port = %d\n", handle->service_port);
@@ -1217,13 +1217,13 @@ int check_client_alive(COMM_HANDLE *handle,
    DPRINTF("hostname = %s\n", hostname);
 
    ret = cl_commlib_get_endpoint_status(handle, hostname,
-                                        (char*)component_name, 1, &status);
+                                        (char*)component_name, 1, status);
    if (ret != CL_RETVAL_OK) {
       sge_dstring_sprintf(err_msg, "check_client_alive(): cl_commlib_get_endpoint_status() failed: %s", cl_get_error_text(ret));
       DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
       ret_val = COMM_CANT_GET_CLIENT_STATUS;
    }
 
-   cl_com_free_sirm_message(&status);
+   status.reset();
    DRETURN(ret_val);
 }

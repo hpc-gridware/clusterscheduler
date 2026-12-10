@@ -4032,9 +4032,9 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
 #endif /* CL_DO_SEND_ACK_AT_COMMLIB_LAYER */
 
       if (message->message_state == CL_MS_PROTOCOL) {
-         cl_com_AM_t *ack_message = nullptr;
-         cl_com_SIM_t *sim_message = nullptr;
-         cl_com_SIRM_t *sirm_message = nullptr;
+         std::unique_ptr<cl_com_AM_t> ack_message;
+         std::unique_ptr<cl_com_SIM_t> sim_message;
+         std::unique_ptr<cl_com_SIRM_t> sirm_message;
          std::unique_ptr<cl_com_CCM_t> ccm_message;
          std::unique_ptr<cl_com_CCRM_t> ccrm_message;
          cl_com_message_t *sent_message = nullptr;
@@ -4055,7 +4055,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                cl_com_add_debug_message(connection, nullptr, message);
 
                return_value = cl_xml_parse_SIM(reinterpret_cast<unsigned char *>(message->payload.data()),
-                                               message->payload.size(), &sim_message);
+                                               message->payload.size(), sim_message);
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4093,7 +4093,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                   cl_commlib_send_sirm_message(connection, message, 0, 0, 0, 0, 0, 0, "get status info error");
                }
                cl_com_free_message(&message);
-               cl_com_free_sim_message(&sim_message);
+               sim_message.reset();
                return CL_RETVAL_OK;
             }
             case CL_MIH_DF_SIRM: {
@@ -4109,7 +4109,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                cl_com_add_debug_message(connection, nullptr, message);
 
                return_value = cl_xml_parse_SIRM(reinterpret_cast<unsigned char *>(message->payload.data()),
-                                                message->payload.size(), &sirm_message);
+                                                message->payload.size(), sirm_message);
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4122,10 +4122,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                sent_message = ocs_commlib_find_sent_message(connection, send_list_lock, sirm_message->mid);
                if (sent_message == nullptr) {
                   CL_LOG_INT(CL_LOG_ERROR, "got SIRM message for unexpected message id", (int) sirm_message->mid);
-                  cl_com_free_sirm_message(&sirm_message);
+                  sirm_message.reset();
                } else {
                   CL_LOG_INT(CL_LOG_INFO, "got SIRM message for SIM message id", (int) sirm_message->mid);
-                  sent_message->message_sirm = sirm_message;
+                  sent_message->message_sirm = std::move(sirm_message);
                }
                send_list_lock.unlock();
 
@@ -4145,7 +4145,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                cl_com_add_debug_message(connection, nullptr, message);
 
                return_value = cl_xml_parse_AM(reinterpret_cast<unsigned char *>(message->payload.data()),
-                                              message->payload.size(), &ack_message);
+                                              message->payload.size(), ack_message);
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4166,7 +4166,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
 
 
                cl_com_free_message(&message);
-               cl_com_free_am_message(&ack_message);
+               ack_message.reset();
                return CL_RETVAL_OK;
             }
             case CL_MIH_DF_CCM: {
@@ -4366,8 +4366,8 @@ static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connec
                   CL_LOG(CL_LOG_INFO, "got sirm from checked connection");
                   cl_message_list_remove_send(connection, send_list_lock, message);
                   CL_LOG_INT(CL_LOG_INFO, "endpoint runtime:", (int) message->message_sirm->runtime);
-                  if (message->message_sirm->info != nullptr) {
-                     CL_LOG_STR(CL_LOG_INFO, "endpoint info:   ", message->message_sirm->info);
+                  if (message->message_sirm->info) {
+                     CL_LOG_STR(CL_LOG_INFO, "endpoint info:   ", message->message_sirm->info->c_str());
                   }
                   cl_com_free_message(&message);
                   connection->check_endpoint_mid = 0;
@@ -6660,12 +6660,12 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
  * @param un_resolved_hostname host of the peer, as written by the caller
  * @param component_name name of the peer component, e.g. `"qmaster"`
  * @param component_id id of the peer component
- * @param status receives the peer's answer; the caller frees it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param status must be empty; receives the peer's answer, which the caller owns
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for no handle or a set @p status, else a `CL_RETVAL_*` code
  */
 int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_hostname,
                                    const char *component_name, unsigned long component_id,
-                                   cl_com_SIRM_t **status) {
+                                   std::unique_ptr<cl_com_SIRM_t> &status) {
    cl_com_connection_t *connection = nullptr;
    cl_com_connection_t *found = nullptr;
    int new_message_added = 0;
@@ -6680,7 +6680,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
 
    cl_commlib_check_callback_functions();
 
-   if (handle == nullptr || status == nullptr) {
+   if (handle == nullptr) {
       CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_HANDLE_NOT_FOUND));
       return CL_RETVAL_PARAMS;
    }
@@ -6691,7 +6691,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
       return CL_RETVAL_UNKNOWN_ENDPOINT;
    }
 
-   if (*status != nullptr) {
+   if (status != nullptr) {
       CL_LOG(CL_LOG_ERROR, "expected empty status pointer address");
       return CL_RETVAL_PARAMS;
    }
@@ -6753,8 +6753,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
                found_message = 1;
                if (message->message_sirm != nullptr) {
                   cl_message_list_remove_send(connection, send_list_lock, message);
-                  *status = message->message_sirm;
-                  message->message_sirm = nullptr;
+                  status = std::move(message->message_sirm);
                   cl_com_free_message(&message);
                   send_list_lock.unlock();
 

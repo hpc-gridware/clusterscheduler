@@ -1108,8 +1108,8 @@ ocs::gdi::ClientBase::gdi_is_alive(ocs::tom::ListPtr<ocs::tom::AN> *answer_list)
                                           (int)comp_port, CL_CM_AC_DISABLED, true);
 
    DPRINTF("to->comp_host, to->comp_name, to->comp_id: %s/%s/%d\n", comp_host ? comp_host : "", comp_name ? comp_name : "", comp_id);
-   cl_com_SIRM_t *status = nullptr;
-   const int cl_ret = cl_commlib_get_endpoint_status(handle, (char *) comp_host, (char *) comp_name, comp_id, &status);
+   std::unique_ptr<cl_com_SIRM_t> status;
+   const int cl_ret = cl_commlib_get_endpoint_status(handle, (char *) comp_host, (char *) comp_name, comp_id, status);
    if (cl_ret != CL_RETVAL_OK) {
 #if 0
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
@@ -1121,7 +1121,7 @@ ocs::gdi::ClientBase::gdi_is_alive(ocs::tom::ListPtr<ocs::tom::AN> *answer_list)
 
    if (status != nullptr) {
       DEBUG(MSG_GDI_ENDPOINT_UPTIME_UU, static_cast<uint32_t>(status->runtime), static_cast<uint32_t>(status->application_status));
-      cl_com_free_sirm_message(&status);
+      status.reset();
    }
 
    DRETURN(cl_ret);

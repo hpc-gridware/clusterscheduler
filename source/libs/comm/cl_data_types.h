@@ -68,6 +68,7 @@
 #include <unistd.h>
 
 #include <cinttypes>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -609,7 +610,8 @@ typedef struct cl_com_message_type {
    cl_xml_mih_data_format_t message_df;   ///< Data format from the MIH: binary, XML, or one of the protocol messages
    cl_xml_ack_type_t message_mat;         ///< Acknowledge type: none, on receipt, or after the application processed it
    int message_ack_flag;                  ///< Set once the acknowledgement is done
-   cl_com_SIRM_t *message_sirm;           ///< Set when this message is the response to a SIM, i.e. a `qping` answer
+   /// Set when this message is the response to a SIM, i.e. a `qping` answer; released with the message
+   std::unique_ptr<cl_com_SIRM_t> message_sirm;
    unsigned long message_tag;             ///< The application's own tag
    unsigned long message_id;              ///< Id of this message
    unsigned long message_response_id;     ///< The id this message answers, if it answers one

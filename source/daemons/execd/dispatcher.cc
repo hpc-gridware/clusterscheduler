@@ -457,15 +457,15 @@ int sge_execd_process_messages() {
                   int ret_val = CL_RETVAL_OK;
                   const char* master_host = ocs::gdi::ClientBase::gdi_get_act_master_host(false);
                   cl_com_handle_t* handle = cl_com_get_handle(to_cstr(EXECD),1);
-                  cl_com_SIRM_t* ep_status = nullptr;
+                  std::unique_ptr<cl_com_SIRM_t> ep_status;
 
                   /*
                    * qmaster file has not changed, check the endpoint status
                    */
                   ret_val = cl_commlib_get_endpoint_status(handle,
                                                            (char*)master_host, to_cstr(QMASTER), 1,
-                                                           &ep_status);
-                  cl_com_free_sirm_message(&ep_status);
+                                                           ep_status);
+                  ep_status.reset();
                   if (ret_val != CL_RETVAL_OK) {
                      /* There was an error, close connection and trigger reconnect */
                      cl_commlib_close_connection(handle, (char*)master_host, to_cstr(QMASTER), 1, false);

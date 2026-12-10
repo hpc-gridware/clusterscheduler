@@ -1335,8 +1335,8 @@ int main(int argc, char *argv[]) {
 
    if (option_dump == 0) {
       while (do_shutdown == 0 ) {
-         cl_com_SIRM_t* status = nullptr;
-         retval = cl_commlib_get_endpoint_status(handle, resolved_comp_host , comp_name, comp_id, &status);
+         std::unique_ptr<cl_com_SIRM_t> status;
+         retval = cl_commlib_get_endpoint_status(handle, resolved_comp_host , comp_name, comp_id, status);
          if (retval != CL_RETVAL_OK) {
             printf("endpoint %s/%s/%d at port %d: %s\n",
                    resolved_comp_host, comp_name, comp_id, comp_port,
@@ -1357,7 +1357,7 @@ int main(int argc, char *argv[]) {
                } else {
                   uint64_t starttime = sge_gmt32_to_gmt64(status->starttime);
                   
-                  printf(":\nSIRM version:             %s\n", status->version );
+                  printf(":\nSIRM version:             %s\n", status->version ? status->version->c_str() : "(null)");
                   printf("SIRM message id:          %ld\n", status->mid);
                   printf("start time:               %s (" sge_u64 ")\n", sge_ctime64(starttime, &ds), starttime);
                   printf("run time [s]:             %ld\n", status->runtime);
@@ -1365,7 +1365,7 @@ int main(int argc, char *argv[]) {
                   printf("messages in write buffer: %ld\n", status->application_messages_bwm);
                   printf("nr. of connected clients: %ld\n", status->application_connections_noc);
                   printf("status:                   %ld\n", status->application_status);
-                  printf("info:                     %s\n",  status->info );
+                  printf("info:                     %s\n", status->info ? status->info->c_str() : "(null)");
                   printf("\n");
                }
             } else {
@@ -1373,7 +1373,7 @@ int main(int argc, char *argv[]) {
             }
          }
    
-         cl_com_free_sirm_message(&status);
+         status.reset();
    
          if (option_info != 0) {
             break;

@@ -123,14 +123,14 @@ extern int main(int argc, char **argv) {
 
    while (do_shutdown != 1) {
       int ret;
-      cl_com_SIRM_t *status = nullptr;
-      ret = cl_commlib_get_endpoint_status(handle, argv[1], argv[3], atoi(argv[4]), &status);
+      std::unique_ptr<cl_com_SIRM_t> status;
+      ret = cl_commlib_get_endpoint_status(handle, argv[1], argv[3], atoi(argv[4]), status);
       if (ret != CL_RETVAL_OK) {
          printf("cl_commlib_get_endpoint_status() returned %s\n", cl_get_error_text(ret));
       }
       if (status != nullptr) {
          printf("endpoint is up since %ld seconds and has status %ld\n", status->runtime, status->application_status);
-         cl_com_free_sirm_message(&status);
+         status.reset();
          break;
       }
    }

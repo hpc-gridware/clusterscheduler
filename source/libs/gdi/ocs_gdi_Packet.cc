@@ -474,7 +474,7 @@ bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_
             ret = false;
             // this error appears if qmaster or any qmaster thread is not responding or overloaded
             if (gdi_error == CL_RETVAL_SYNC_RECEIVE_TIMEOUT) {
-               cl_com_SIRM_t* cl_endpoint_status = nullptr;
+               std::unique_ptr<cl_com_SIRM_t> cl_endpoint_status;
                DPRINTF("TEST_2372_OUTPUT: CL_RETVAL_SYNC_RECEIVE_TIMEOUT: RUNS=" sge_u32 "\n", runs);
 
                cl_com_handle_t *handle = cl_com_get_handle(component_get_component_name(), 0);
@@ -483,14 +483,14 @@ bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_
                }
                if (do_ping) {
                   DPRINTF("TEST_2372_OUTPUT: CL_PING=TRUE\n");
-                  cl_commlib_get_endpoint_status(handle, rcv_host, rcv_commproc, id, &cl_endpoint_status);
+                  cl_commlib_get_endpoint_status(handle, rcv_host, rcv_commproc, id, cl_endpoint_status);
                   if (cl_endpoint_status != nullptr) {
                      if (cl_endpoint_status->application_status != 0) {
                         DPRINTF("TEST_2372_OUTPUT: QPING: error\n");
                      } else {
                         DPRINTF("TEST_2372_OUTPUT: QPING: ok\n");
                      }
-                     cl_com_free_sirm_message(&cl_endpoint_status);
+                     cl_endpoint_status.reset();
                   } else {
                      DPRINTF("TEST_2372_OUTPUT: QPING: failed\n");
                      break;

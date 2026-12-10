@@ -302,15 +302,15 @@ int main(int argc, char **argv) {
 
    /* test connection */
    {
-      cl_com_SIRM_t* status = nullptr;
+      std::unique_ptr<cl_com_SIRM_t> status;
       ret_val = cl_commlib_get_endpoint_status(cl_com_get_handle(component_get_component_name(), 0),
                                                (char *)ocs::gdi::ClientBase::gdi_get_act_master_host(true),
-                                               to_cstr(QMASTER), 1, &status);
+                                               to_cstr(QMASTER), 1, status);
       if (ret_val != CL_RETVAL_OK) {
          ERROR(SFNMAX, cl_get_error_text(ret_val));
          ERROR(SFNMAX, MSG_CONF_NOCONFBG);
       }
-      cl_com_free_sirm_message(&status);
+      status.reset();
    }
 
    /* finalize daemonize */

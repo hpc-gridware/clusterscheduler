@@ -182,13 +182,12 @@ parse_ccrm(unsigned char *buffer, const unsigned long length) {
  */
 static std::string
 parse_am(unsigned char *buffer, const unsigned long length) {
-   cl_com_AM_t *message = nullptr;
-   const int ret = cl_xml_parse_AM(buffer, length, &message);
+   std::unique_ptr<cl_com_AM_t> message;
+   const int ret = cl_xml_parse_AM(buffer, length, message);
    std::string line = std::to_string(ret);
    if (ret == CL_RETVAL_OK) {
       line += " v=" + text(message->version) + " mid=" + std::to_string(message->mid);
    }
-   cl_com_free_am_message(&message);
    return line;
 }
 
@@ -199,13 +198,12 @@ parse_am(unsigned char *buffer, const unsigned long length) {
  */
 static std::string
 parse_sim(unsigned char *buffer, const unsigned long length) {
-   cl_com_SIM_t *message = nullptr;
-   const int ret = cl_xml_parse_SIM(buffer, length, &message);
+   std::unique_ptr<cl_com_SIM_t> message;
+   const int ret = cl_xml_parse_SIM(buffer, length, message);
    std::string line = std::to_string(ret);
    if (ret == CL_RETVAL_OK) {
       line += " v=" + text(message->version);
    }
-   cl_com_free_sim_message(&message);
    return line;
 }
 
@@ -216,8 +214,8 @@ parse_sim(unsigned char *buffer, const unsigned long length) {
  */
 static std::string
 parse_sirm(unsigned char *buffer, const unsigned long length) {
-   cl_com_SIRM_t *message = nullptr;
-   const int ret = cl_xml_parse_SIRM(buffer, length, &message);
+   std::unique_ptr<cl_com_SIRM_t> message;
+   const int ret = cl_xml_parse_SIRM(buffer, length, message);
    std::string line = std::to_string(ret);
    if (ret == CL_RETVAL_OK) {
       line += " v=" + text(message->version) + " mid=" + std::to_string(message->mid) +
@@ -227,7 +225,6 @@ parse_sirm(unsigned char *buffer, const unsigned long length) {
               " noc=" + std::to_string(message->application_connections_noc) +
               " status=" + std::to_string(message->application_status) + " info=" + text(message->info);
    }
-   cl_com_free_sirm_message(&message);
    return line;
 }
 

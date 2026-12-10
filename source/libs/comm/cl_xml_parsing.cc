@@ -93,43 +93,12 @@ static const cl_xml_sequence_t cl_com_sequence_array[CL_XML_SEQUENCE_ARRAY_SIZE]
 
 static bool cl_xml_parse_is_version(const char *buffer, unsigned long start, unsigned long buffer_length);
 
-/** @brief Extract the value of an XML version="..." attribute from a buffer.
- *
- * Copies the characters up to the next double quote into a newly allocated
- * string. Hardened against a zero/underflowed @p buffer_length, which previously
- * caused an out-of-bounds write at charptr[buffer_length - 1] and an
- * out-of-bounds scan from an over-run pointer (CWE-787/CWE-191, CS-2343); the
- * callers additionally clamp version_begin < buffer_length so the length can
- * never underflow.
- *
- * @param charptr       pointer to the first character after version="
- * @param buffer_length number of valid bytes available at charptr
- * @return newly malloc'ed version string, or nullptr on error/empty input
- */
-static char *cl_xml_parse_version(char *charptr, unsigned long buffer_length) {
-   char *ret = nullptr;
-   char *sign = nullptr;
-
-   if (charptr == nullptr || buffer_length == 0) {
-      return nullptr;
-   }
-   charptr[buffer_length - 1] = '\0';
-   if ((sign = strchr(charptr, '"'))) {
-      int size = sign - charptr;
-      ret = sge_malloc(sizeof(char) * (size + 1));
-      if (ret != nullptr) {
-         ret = strncpy(ret, charptr, size);
-         ret[size] = '\0';
-      }
-   }
-
-   return ret;
-}
-
 /** @brief Extract the value of an XML version="..." attribute from a buffer
  *
- * The same as cl_xml_parse_version(), with the value returned as a string: the last byte of the given range is
- * set to `'\0'` and the characters up to the next double quote are the value.
+ * The last byte of the given range is set to `'\0'`, and the characters up to the next double quote are the value.
+ * Hardened against a zero/underflowed @p buffer_length, which once caused an out-of-bounds write at
+ * charptr[buffer_length - 1] (CWE-787/CWE-191, CS-2343); the callers additionally clamp version_begin <
+ * buffer_length so the length can never underflow.
  *
  * @param charptr       pointer to the first character after version="
  * @param buffer_length number of valid bytes available at charptr
@@ -382,46 +351,6 @@ int cl_com_free_gmsh_header(cl_com_GMSH_t **header) {
       return CL_RETVAL_PARAMS;
    }
    sge_free(header);
-   return CL_RETVAL_OK;
-}
-
-/** @brief Release an acknowledgement
- * @param message the message, set to nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_free_am_message(cl_com_AM_t **message) {   /* CR check */
-   if (message == nullptr || *message == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   sge_free(&((*message)->version));
-   sge_free(message);
-   return CL_RETVAL_OK;
-}
-
-/** @brief Release a status request
- * @param message the message, set to nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_free_sim_message(cl_com_SIM_t **message) {
-   if (message == nullptr || *message == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   sge_free(&((*message)->version));
-   sge_free(message);
-   return CL_RETVAL_OK;
-}
-
-/** @brief Release a status answer
- * @param message the message, set to nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_free_sirm_message(cl_com_SIRM_t **message) {
-   if (message == nullptr || *message == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   sge_free(&((*message)->version));
-   sge_free(&((*message)->info));
-   sge_free(message);
    return CL_RETVAL_OK;
 }
 
@@ -1272,10 +1201,10 @@ int cl_xml_parse_MIH(unsigned char *buffer, unsigned long buffer_length, std::un
 /** @brief Parse a status answer out of a buffer
  * @param buffer the received bytes
  * @param buffer_length how many
- * @param message receives the parsed message
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param message must be empty; receives the parsed message
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for no buffer or a set @p message
  */
-int cl_xml_parse_SIRM(unsigned char *buffer, unsigned long buffer_length, cl_com_SIRM_t **message) {
+int cl_xml_parse_SIRM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_SIRM_t> &message) {
    unsigned long buf_pointer = 0;
    int in_tag = 0;
    unsigned long tag_begin = 0;
@@ -1307,15 +1236,11 @@ int cl_xml_parse_SIRM(unsigned char *buffer, unsigned long buffer_length, cl_com
    unsigned long info_end = 0;
    bool closing_tag;
 
-   if (message == nullptr || buffer == nullptr || *message != nullptr) {
+   if (buffer == nullptr || message != nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   *message = (cl_com_SIRM_t *) sge_malloc(sizeof(cl_com_SIRM_t));
-   if (*message == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
-   memset((char *) (*message), 0, sizeof(cl_com_SIRM_t));
+   message = std::make_unique<cl_com_SIRM_t>();
 
    while (buf_pointer < buffer_length) {
       switch (buffer[buf_pointer]) {
@@ -1403,70 +1328,75 @@ int cl_xml_parse_SIRM(unsigned char *buffer, unsigned long buffer_length, cl_com
 
    /* get version */
    if (version_begin > 0 && version_begin < buffer_length) {
-      (*message)->version = cl_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
+      message->version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
    }
 
    /* get info */
    if (info_begin > 0 && info_end >= info_begin) {
       buffer[info_end] = '\0';
-      cl_com_transformXML2String((char *) &(buffer[info_begin]), &((*message)->info));
+      char *info = nullptr;
+      cl_com_transformXML2String((char *) &(buffer[info_begin]), &info);
+      // a failed conversion (no memory) leaves the info unset, as before
+      if (const ocs::uti::c_ptr<char> owned_info(info); owned_info != nullptr) {
+         message->info = owned_info.get();
+      }
    }
 
    /* get mid */
    if (mid_begin > 0 && mid_end >= mid_begin) {
       buffer[mid_end] = '\0';
-      (*message)->mid = cl_util_get_ulong_value((char *) &(buffer[mid_begin]));
+      message->mid = cl_util_get_ulong_value((char *) &(buffer[mid_begin]));
    }
 
    /* get starttime */
    if (starttime_begin > 0 && starttime_end >= starttime_begin) {
       buffer[starttime_end] = '\0';
-      (*message)->starttime = cl_util_get_ulong_value((char *) &(buffer[starttime_begin]));
+      message->starttime = cl_util_get_ulong_value((char *) &(buffer[starttime_begin]));
    }
 
    /* get runtime */
    if (runtime_begin > 0 && runtime_end >= runtime_begin) {
       buffer[runtime_end] = '\0';
-      (*message)->runtime = cl_util_get_ulong_value((char *) &(buffer[runtime_begin]));
+      message->runtime = cl_util_get_ulong_value((char *) &(buffer[runtime_begin]));
    }
 
    /* get application_messages_brm */
    if (application_messages_brm_begin > 0 && application_messages_brm_end >= application_messages_brm_begin) {
       buffer[application_messages_brm_end] = '\0';
-      (*message)->application_messages_brm = cl_util_get_ulong_value(
+      message->application_messages_brm = cl_util_get_ulong_value(
               (char *) &(buffer[application_messages_brm_begin]));
    }
 
    /* get application_messages_bwm */
    if (application_messages_bwm_begin > 0 && application_messages_bwm_end >= application_messages_bwm_begin) {
       buffer[application_messages_bwm_end] = '\0';
-      (*message)->application_messages_bwm = cl_util_get_ulong_value(
+      message->application_messages_bwm = cl_util_get_ulong_value(
               (char *) &(buffer[application_messages_bwm_begin]));
    }
 
    /* get application_connections_noc */
    if (application_connections_noc_begin > 0 && application_connections_noc_end >= application_connections_noc_begin) {
       buffer[application_connections_noc_end] = '\0';
-      (*message)->application_connections_noc = cl_util_get_ulong_value(
+      message->application_connections_noc = cl_util_get_ulong_value(
               (char *) &(buffer[application_connections_noc_begin]));
    }
 
    /* get application_connections_noc */
    if (application_status_begin > 0 && application_status_end >= application_status_begin) {
       buffer[application_status_end] = '\0';
-      (*message)->application_status = cl_util_get_ulong_value((char *) &(buffer[application_status_begin]));
+      message->application_status = cl_util_get_ulong_value((char *) &(buffer[application_status_begin]));
    }
 
 #if CL_DO_XML_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"version:   ", (*message)->version);
-   CL_LOG_INT(CL_LOG_DEBUG,"mid:       ", (int)(*message)->mid);
-   CL_LOG_INT(CL_LOG_DEBUG,"starttime: ", (int)(*message)->starttime);
-   CL_LOG_INT(CL_LOG_DEBUG,"runtime:   ", (int)(*message)->runtime);
-   CL_LOG_INT(CL_LOG_DEBUG,"brm:       ", (int)(*message)->application_messages_brm);
-   CL_LOG_INT(CL_LOG_DEBUG,"bwm:       ", (int)(*message)->application_messages_bwm);
-   CL_LOG_INT(CL_LOG_DEBUG,"noc:       ", (int)(*message)->application_connections_noc);
-   CL_LOG_INT(CL_LOG_DEBUG,"status:    ", (int)(*message)->application_status);
-   CL_LOG_STR(CL_LOG_DEBUG,"info:      ", (*message)->info);
+   CL_LOG_STR(CL_LOG_DEBUG,"version:   ", ocs_xml_text(message->version));
+   CL_LOG_INT(CL_LOG_DEBUG,"mid:       ", (int)message->mid);
+   CL_LOG_INT(CL_LOG_DEBUG,"starttime: ", (int)message->starttime);
+   CL_LOG_INT(CL_LOG_DEBUG,"runtime:   ", (int)message->runtime);
+   CL_LOG_INT(CL_LOG_DEBUG,"brm:       ", (int)message->application_messages_brm);
+   CL_LOG_INT(CL_LOG_DEBUG,"bwm:       ", (int)message->application_messages_bwm);
+   CL_LOG_INT(CL_LOG_DEBUG,"noc:       ", (int)message->application_connections_noc);
+   CL_LOG_INT(CL_LOG_DEBUG,"status:    ", (int)message->application_status);
+   CL_LOG_STR(CL_LOG_DEBUG,"info:      ", ocs_xml_text(message->info));
 #endif
 
    return CL_RETVAL_OK;
@@ -1480,10 +1410,10 @@ int cl_xml_parse_SIRM(unsigned char *buffer, unsigned long buffer_length, cl_com
  *
  * @param buffer the received bytes
  * @param buffer_length how many
- * @param message receives the parsed message
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param message must be empty; receives the parsed message
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for no buffer or a set @p message
  */
-int cl_xml_parse_AM(unsigned char *buffer, unsigned long buffer_length, cl_com_AM_t **message) {
+int cl_xml_parse_AM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_AM_t> &message) {
    unsigned long buf_pointer = 0;
    int in_tag = 0;
    unsigned long tag_begin = 0;
@@ -1494,14 +1424,11 @@ int cl_xml_parse_AM(unsigned char *buffer, unsigned long buffer_length, cl_com_A
    unsigned long mid_end = 0;
    bool closing_tag;
 
-   if (message == nullptr || buffer == nullptr || *message != nullptr) {
+   if (buffer == nullptr || message != nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   *message = (cl_com_AM_t *) sge_malloc(sizeof(cl_com_AM_t));
-   if (*message == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
+   message = std::make_unique<cl_com_AM_t>();
 
    while (buf_pointer < buffer_length) {
       switch (buffer[buf_pointer]) {
@@ -1549,23 +1476,19 @@ int cl_xml_parse_AM(unsigned char *buffer, unsigned long buffer_length, cl_com_A
 
    /* get version */
    if (version_begin > 0 && version_begin < buffer_length) {
-      (*message)->version = cl_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
-   } else {
-      (*message)->version = nullptr;
+      message->version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
    }
 
 
    /* get mid */
    if (mid_begin > 0 && mid_end >= mid_begin) {
       buffer[mid_end] = '\0';
-      (*message)->mid = cl_util_get_ulong_value((char *) &(buffer[mid_begin]));
-   } else {
-      (*message)->mid = 0;
+      message->mid = cl_util_get_ulong_value((char *) &(buffer[mid_begin]));
    }
 
 #if CL_DO_XML_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"version: ", (*message)->version);
-   CL_LOG_INT(CL_LOG_DEBUG,"mid:     ", (int)(*message)->mid);
+   CL_LOG_STR(CL_LOG_DEBUG,"version: ", ocs_xml_text(message->version));
+   CL_LOG_INT(CL_LOG_DEBUG,"mid:     ", (int)message->mid);
 #endif
 
    return CL_RETVAL_OK;
@@ -1702,24 +1625,21 @@ int cl_xml_parse_CCRM(unsigned char *buffer, unsigned long buffer_length, std::u
 /** @brief Parse a status request out of a buffer
  * @param buffer the received bytes
  * @param buffer_length how many
- * @param message receives the parsed message
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ * @param message must be empty; receives the parsed message
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for no buffer or a set @p message
  */
-int cl_xml_parse_SIM(unsigned char *buffer, unsigned long buffer_length, cl_com_SIM_t **message) {
+int cl_xml_parse_SIM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_SIM_t> &message) {
    unsigned long buf_pointer = 0;
    int in_tag = 0;
    unsigned long tag_begin = 0;
    unsigned long tag_end = 0;
    unsigned long version_begin = 0;
 
-   if (message == nullptr || buffer == nullptr || *message != nullptr) {
+   if (buffer == nullptr || message != nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   *message = (cl_com_SIM_t *) sge_malloc(sizeof(cl_com_SIM_t));
-   if (*message == nullptr) {
-      return CL_RETVAL_MALLOC;
-   }
+   message = std::make_unique<cl_com_SIM_t>();
 
    while (buf_pointer < buffer_length) {
       switch (buffer[buf_pointer]) {
@@ -1755,13 +1675,11 @@ int cl_xml_parse_SIM(unsigned char *buffer, unsigned long buffer_length, cl_com_
 
    /* get version */
    if (version_begin > 0 && version_begin < buffer_length) {
-      (*message)->version = cl_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
-   } else {
-      (*message)->version = nullptr;
+      message->version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
    }
 
 #if CL_DO_XML_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"version: ", (*message)->version);
+   CL_LOG_STR(CL_LOG_DEBUG,"version: ", ocs_xml_text(message->version));
 #endif
    return CL_RETVAL_OK;
 }

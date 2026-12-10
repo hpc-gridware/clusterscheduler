@@ -538,31 +538,40 @@ typedef struct cl_com_MIH_type {
    unsigned long rid{0};                        ///< The message id this one answers, or 0
 } cl_com_MIH_t;
 
-/** @brief A parsed AM - an acknowledgement */
+/** @brief A parsed AM - an acknowledgement
+ *
+ * Made by cl_xml_parse_AM() and owned by the caller's `std::unique_ptr`.
+ */
 typedef struct cl_com_AM_type {
-   char *version;       ///< Protocol version
-   unsigned long mid;   ///< The message being acknowledged
+   std::optional<std::string> version;   ///< Protocol version, not set if the message carries none
+   unsigned long mid{0};                 ///< The message being acknowledged, 0 if the message names none
 } cl_com_AM_t;
 
-/** @brief A parsed SIM - a status request, carrying nothing but its version */
+/** @brief A parsed SIM - a status request, carrying nothing but its version
+ *
+ * Made by cl_xml_parse_SIM() and owned by the caller's `std::unique_ptr`.
+ */
 typedef struct cl_com_SIM_type {
-   char *version;   ///< Protocol version
+   std::optional<std::string> version;   ///< Protocol version, not set if the message carries none
 } cl_com_SIM_t;
 
 /** @brief A parsed SIRM - what `qping` prints
  *
- * The counters come from the answering side's #cl_com_handle_statistic_t.
+ * The counters come from the answering side's #cl_com_handle_statistic_t. Made by cl_xml_parse_SIRM() and owned
+ * by a `std::unique_ptr`: the message it answers holds it, cl_commlib_get_endpoint_status() hands it to the caller.
+ * A counter the message does not carry is 0.
  */
 typedef struct cl_com_SIRM_type {
-   char *version;                              ///< Protocol version
-   unsigned long mid;                          ///< The SIM being answered
-   unsigned long starttime;                    ///< When the answering component started
-   unsigned long runtime;                      ///< How long it has been running
-   unsigned long application_messages_brm;     ///< Buffered read messages: received and waiting for the application
-   unsigned long application_messages_bwm;     ///< Buffered write messages: queued and not yet sent
-   unsigned long application_connections_noc;  ///< Number of open connections
-   unsigned long application_status;           ///< Whatever the application's #cl_app_status_func_t returned
-   char *info;                                 ///< The text that came with it
+   std::optional<std::string> version;              ///< Protocol version, not set if the message carries none
+   unsigned long mid{0};                            ///< The SIM being answered
+   unsigned long starttime{0};                      ///< When the answering component started
+   unsigned long runtime{0};                        ///< How long it has been running
+   /// Buffered read messages: received and waiting for the application
+   unsigned long application_messages_brm{0};
+   unsigned long application_messages_bwm{0};       ///< Buffered write messages: queued and not yet sent
+   unsigned long application_connections_noc{0};    ///< Number of open connections
+   unsigned long application_status{0};             ///< Whatever the application's #cl_app_status_func_t returned
+   std::optional<std::string> info;                 ///< The text that came with it, not set if there is none
 } cl_com_SIRM_t;
 
 /** @brief A parsed CCM - a request to close, carrying nothing but its version
@@ -603,12 +612,6 @@ std::string cl_create_endpoint_string(const cl_com_endpoint_t &endpoint);
 /* message functions */
 int cl_com_free_gmsh_header(cl_com_GMSH_t **header);
 
-int cl_com_free_am_message(cl_com_AM_t **message);
-
-int cl_com_free_sim_message(cl_com_SIM_t **message);
-
-int cl_com_free_sirm_message(cl_com_SIRM_t **message);
-
 
 /* xml parsing functions */
 int cl_xml_parse_GMSH(unsigned char *buffer, unsigned long buffer_length, cl_com_GMSH_t *header,
@@ -620,11 +623,11 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, std::un
 
 int cl_xml_parse_MIH(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_MIH_t> &message);
 
-int cl_xml_parse_AM(unsigned char *buffer, unsigned long buffer_length, cl_com_AM_t **message);
+int cl_xml_parse_AM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_AM_t> &message);
 
-int cl_xml_parse_SIM(unsigned char *buffer, unsigned long buffer_length, cl_com_SIM_t **message);
+int cl_xml_parse_SIM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_SIM_t> &message);
 
-int cl_xml_parse_SIRM(unsigned char *buffer, unsigned long buffer_length, cl_com_SIRM_t **message);
+int cl_xml_parse_SIRM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_SIRM_t> &message);
 
 int cl_xml_parse_CCM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CCM_t> &message);
 
