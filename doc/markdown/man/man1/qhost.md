@@ -68,6 +68,7 @@ Display information only on those jobs and queues being associated with the user
 
 ## -xml  
 This option can be used with all other options and changes the output to XML. The used schemas are referenced in the XML output. The output is printed to stdout.
+The schema qhost.xsd in $SGE_ROOT/util/resources/schemas/qhost describes the output.
 
 If the `-xml` parameter is combined with `-ncb` then the XML output will contain 6.2u5 compatible output. In combination with the `-sdv` option the output will be restricted to those hosts and queues where the user has access rights and to jobs that are owned by the user or by a user that is in the same department as the user that executes `qhost`.
 

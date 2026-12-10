@@ -29,11 +29,12 @@
  * 
  * Portions of this code are Copyright 2011 Univa Corporation.
  * 
- *  Portions of this software are Copyright (c) 2023-2025 HPC-Gridware GmbH
+ *  Portions of this software are Copyright (c) 2023-2026 HPC-Gridware GmbH
  *
  ************************************************************************/
 /*___INFO__MARK_END__*/
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -55,6 +56,34 @@ static void lWriteListXML_(const lList *lp, int nesting_level, FILE *fp, int ign
 static bool lAttributesToString_(const lList *attr_list, dstring *attr);
 static void lWriteXMLHead_(const lListElem *ep, int nesting_level, FILE *fp, int ignore_cull_name);
 static lListElem *append_Attr_S(lList *attributeList, const char *name, const char *value);
+
+/**
+ * @brief Check whether a list name can be written as XML element name
+ *
+ * A name is accepted if it starts with a letter or an underscore and contains only letters,
+ * digits, underscores, hyphens and dots. Names with a colon are not accepted as they would
+ * name a namespace prefix.
+ *
+ * @param name the list name, may be nullptr
+ * @return true if the name is a valid XML element name, false otherwise
+ */
+static bool
+xml_is_element_name(const char *name) {
+   DENTER(CULL_LAYER);
+
+   if (name == nullptr || name[0] == '\0') {
+      DRETURN(false);
+   }
+   if (!isalpha(static_cast<unsigned char>(name[0])) && name[0] != '_') {
+      DRETURN(false);
+   }
+   for (const char *c = name + 1; *c != '\0'; c++) {
+      if (!isalnum(static_cast<unsigned char>(*c)) && *c != '_' && *c != '-' && *c != '.') {
+         DRETURN(false);
+      }
+   }
+   DRETURN(true);
+}
 
 lListElem* xml_getHead(const char *name, lList *list, lList *attributes) {
    lListElem *xml_head = nullptr;
@@ -215,8 +244,10 @@ static void lWriteListXML_(const lList *lp, int nesting_level, FILE *fp, int ign
          }
       }
       else {
+         // a list without a name ("No list name specified"), or with one that is no XML name
+         // (empty or with blanks, e.g. "job ids"), is written as element
          const char* listName = lGetListName(lp);
-         if (strcmp (listName, "No list name specified") == 0){
+         if (!xml_is_element_name(listName)) {
             listName = "element";
          }
          if (!fp){
@@ -664,47 +695,133 @@ static lListElem *append_Attr_S(lList *attributeList, const char *name, const ch
 }
 
 /**
- * @brief Append @p string to @p target with the XML special characters replaced by entities.
+ * @brief Length of the UTF-8 sequence that starts at @p s
+ *
+ * Checks the lead byte, the continuation bytes and the ranges UTF-8 excludes (overlong
+ * forms, surrogates, code points above U+10FFFF).
+ *
+ * @param s the bytes, terminated by '\0'
+ * @return the length of a valid sequence (2 to 4), its negative length if the sequence is
+ *         valid but encodes U+FFFE or U+FFFF, which XML does not allow, 0 if @p s does not start
+ *         a valid multi-byte sequence
+ */
+static int
+xml_utf8_sequence_length(const unsigned char *s) {
+   DENTER(CULL_LAYER);
+
+   int len;
+   unsigned char min = 0x80;
+   unsigned char max = 0xBF;
+
+   if (s[0] >= 0xC2 && s[0] <= 0xDF) {
+      len = 2;
+   } else if (s[0] >= 0xE0 && s[0] <= 0xEF) {
+      len = 3;
+      if (s[0] == 0xE0) {
+         min = 0xA0;
+      } else if (s[0] == 0xED) {
+         max = 0x9F;
+      }
+   } else if (s[0] >= 0xF0 && s[0] <= 0xF4) {
+      len = 4;
+      if (s[0] == 0xF0) {
+         min = 0x90;
+      } else if (s[0] == 0xF4) {
+         max = 0x8F;
+      }
+   } else {
+      DRETURN(0);
+   }
+   if (s[1] < min || s[1] > max) {
+      DRETURN(0);
+   }
+   for (int i = 2; i < len; i++) {
+      if (s[i] < 0x80 || s[i] > 0xBF) {
+         DRETURN(0);
+      }
+   }
+   if (len == 3 && s[0] == 0xEF && s[1] == 0xBF && (s[2] == 0xBE || s[2] == 0xBF)) {
+      DRETURN(-len);
+   }
+   DRETURN(len);
+}
+
+/**
+ * @brief Append @p string to @p target as XML text
  *
  * '<', '>', '&', '\'' and '"' become &lt;, &gt;, &amp;, &apos; and &quot;.
  * '<' used to be written as "%lt;" (fixed with CS-1980).
+ *
+ * Bytes XML does not allow are replaced, so that the output stays well-formed (CS-3416):
+ * - a byte that is not part of a valid UTF-8 sequence becomes the character reference of the
+ *   character with the value of the byte, e.g. 0xFF becomes &#xFF;
+ * - a control character other than tab, newline and carriage return, and U+FFFE and U+FFFF,
+ *   become the replacement character &#xFFFD;, XML cannot represent them at all
+ *
+ * Valid UTF-8 text without these characters is appended unchanged.
  *
  * @param string the text to escape
  * @param target the dstring to append to, must not be nullptr
  * @return true if @p string was escaped, false if it is nullptr
  */
-bool escape_string(const char *string, dstring *target){
-   int size;
-   int i;
- 
+bool escape_string(const char *string, dstring *target) {
    DENTER(CULL_LAYER);
-   
+
    if (target == nullptr) {
-      DPRINTF("no target string in excape_string()\n");
+      DPRINTF("no target string in escape_string()\n");
       ocs::TerminationManager::trigger_abort();
    }
- 
-   if (string == nullptr){
+
+   if (string == nullptr) {
       DRETURN(false);
    }
-     
-   size = strlen(string);
 
-   for(i = 0; i<size; i++){
-      switch(string[i]){
-         case '<' : sge_dstring_append(target, "&lt;");
+   const auto *s = reinterpret_cast<const unsigned char *>(string);
+   size_t i = 0;
+   while (s[i] != '\0') {
+      const unsigned char c = s[i];
+      switch (c) {
+         case '<':
+            sge_dstring_append(target, "&lt;");
             break;
-         case '>' : sge_dstring_append(target, "&gt;");
+         case '>':
+            sge_dstring_append(target, "&gt;");
             break;
-         case '&' : sge_dstring_append(target, "&amp;");
+         case '&':
+            sge_dstring_append(target, "&amp;");
             break;
-         case '\'' : sge_dstring_append(target, "&apos;");
+         case '\'':
+            sge_dstring_append(target, "&apos;");
             break;
-         case '\"' : sge_dstring_append(target, "&quot;");
+         case '"':
+            sge_dstring_append(target, "&quot;");
             break;
-         default :
-            sge_dstring_append_char(target, string[i]); 
+         default:
+            if (c < 0x20) {
+               if (c == '\t' || c == '\n' || c == '\r') {
+                  sge_dstring_append_char(target, static_cast<char>(c));
+               } else {
+                  sge_dstring_append(target, "&#xFFFD;");
+               }
+            } else if (c < 0x80) {
+               sge_dstring_append_char(target, static_cast<char>(c));
+            } else {
+               const int len = xml_utf8_sequence_length(s + i);
+               if (len > 0) {
+                  sge_dstring_nappend(target, string + i, len);
+                  i += len;
+                  continue;
+               } else if (len < 0) {
+                  sge_dstring_append(target, "&#xFFFD;");
+                  i += -len;
+                  continue;
+               } else {
+                  sge_dstring_sprintf_append(target, "&#x%02X;", c);
+               }
+            }
+            break;
       }
+      i++;
    }
    DRETURN(true);
 }

@@ -34,7 +34,9 @@
  ************************************************************************/
 /*___INFO__MARK_END__*/
 
+#include <algorithm>
 #include <cstring>
+#include <string>
 
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
@@ -423,7 +425,7 @@ qrstat_report_ar_node_duration(qrstat_report_handler_t* handler, lList **alpp,
  *
  * @param handler qrstat report handler, its context is the output buffer
  * @param alpp    answer list, unused
- * @param name element name
+ * @param name the attribute name; blanks become underscores in the element name
  * @param value the value, XML-escaped (CS-1980); nullptr gives an empty element
  * @return true
  */
@@ -436,10 +438,14 @@ qrstat_report_ar_node_string(qrstat_report_handler_t* handler, lList **alpp,
 
    DENTER(TOP_LAYER);
  
+   // an element name must not contain blanks, e.g. the name master hard queue_list
+   std::string element{name};
+   std::replace(element.begin(), element.end(), ' ', '_');
    if (value != nullptr) {
-      sge_dstring_sprintf_append(buffer, "      <" SFN ">" SFN "</" SFN ">\n", name, XmlEscaped(value).c_str(), name);
+      sge_dstring_sprintf_append(buffer, "      <" SFN ">" SFN "</" SFN ">\n", element.c_str(),
+                                 XmlEscaped(value).c_str(), element.c_str());
    } else {
-      sge_dstring_sprintf_append(buffer, "      <" SFN "/>\n", name);
+      sge_dstring_sprintf_append(buffer, "      <" SFN "/>\n", element.c_str());
    }
 
    DRETURN(ret); 

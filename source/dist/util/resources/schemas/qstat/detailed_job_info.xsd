@@ -35,13 +35,15 @@
  ************************************************************************/
 ___INFO__MARK_END__-->
 <!--
-    Schema of the output of qstat -j <job_list> -xml.
+    Schema of the output of qstat -j <job_list> -xml. If none of the jobs exists, the root
+    element is unknown_jobs with one element per job id.
 
     qstat writes the job objects as they are (CULL XML dump): every attribute qstat requests
     from sge_qmaster is written as an element named like the attribute, in the order of the
     request. Lists that are empty and strings that are not set are left out. A list writes
     each entry as an element named like the CULL list, which depends on where the list was
-    created; "element" is written for a list without a name. The entries of one attribute can
+    created; "element" is written for a list without a name or with a name that is no XML
+    name (e.g. one with blanks). The entries of one attribute can
     therefore have different names depending on how the job was submitted or modified, e.g.
     JB_stdout_path_list writes path_list for a job submitted with qsub, stdout_path_list for
     qrsh and element after qalter -o. The schema allows the names known for each list.
@@ -57,6 +59,18 @@ ___INFO__MARK_END__-->
             <xs:sequence>
                 <xs:element name="djob_info" type="djob_info_t"/>
                 <xs:element name="messages" type="messages_t"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="unknown_jobs">
+        <xs:annotation>
+            <xs:documentation>qstat -j job_list -xml output, no job exists</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+            <xs:sequence>
+                <!-- ST_name is the job id, name or pattern as given, ST_id is 0 -->
+                <xs:element name="element" type="ST_t" maxOccurs="unbounded"/>
             </xs:sequence>
         </xs:complexType>
     </xs:element>
@@ -1370,9 +1384,10 @@ ___INFO__MARK_END__-->
     </xs:complexType>
 
     <xs:complexType name="MES_job_number_list_t">
-        <xs:sequence>
-            <xs:element name="element" type="ULNG_t" maxOccurs="unbounded"/>
-        </xs:sequence>
+        <xs:choice maxOccurs="unbounded">
+            <xs:element name="element" type="ULNG_t"/>
+            <xs:element name="ulong_sublist" type="ULNG_t"/>
+        </xs:choice>
     </xs:complexType>
 
     <xs:complexType name="RESL_t">

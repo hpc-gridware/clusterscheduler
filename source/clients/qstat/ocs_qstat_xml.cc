@@ -554,43 +554,44 @@ static int qstat_xml_job_finished(job_handler_t* handler, u_long32 jid, lList **
    DRETURN(0);
 }
 
+/**
+ * @brief Add the columns of a task of a parallel job (qstat -t) to the job element
+ *
+ * The columns are child elements of the job element, the elements of one task follow each
+ * other. The state is written as task-state, the job element has a state element of its own.
+ * The task element used to be appended to the attribute list of the job element, which does not
+ * exist at this point, so the columns were dropped (CS-3448).
+ *
+ * @param handler job handler carrying the XML context
+ * @param summary the values of the task's columns
+ * @param alpp answer list, not used
+ * @return 0
+ */
 static int qstat_xml_sub_task(job_handler_t* handler, task_summary_t *summary, lList **alpp) {
-   qstat_xml_ctx_t *ctx = (qstat_xml_ctx_t*)handler->ctx;
-   lListElem *xml_elem = nullptr;
-   lList *attribute_list = nullptr;
-   
    DENTER(TOP_LAYER);
-   
-   xml_elem = lCreateElem(XMLE_Type);
-   attribute_list = lCreateList("attributes", XMLE_Type);
-   lSetList(xml_elem, XMLE_List, attribute_list);
 
-   if(summary->task_id) {
-      xml_append_Attr_S(attribute_list, "task-id", summary->task_id);      
+   const auto *ctx = static_cast<qstat_xml_ctx_t *>(handler->ctx);
+   lList *attribute_list = lGetListRW(ctx->job_elem, XMLE_List);
+
+   if (summary->task_id != nullptr) {
+      xml_append_Attr_S(attribute_list, "task-id", summary->task_id);
    }
-
-   xml_append_Attr_S(attribute_list, "state", summary->state);
-
+   if (summary->state != nullptr) {
+      xml_append_Attr_S(attribute_list, "task-state", summary->state);
+   }
    if (summary->has_cpu_usage) {
       xml_append_Attr_D(attribute_list, "cpu-usage", summary->cpu_usage);
    }
-
    if (summary->has_mem_usage) {
-      xml_append_Attr_D(attribute_list, "mem-usage", summary->mem_usage);  
-   }   
-
+      xml_append_Attr_D(attribute_list, "mem-usage", summary->mem_usage);
+   }
    if (summary->has_io_usage) {
-      xml_append_Attr_D(attribute_list, "io-usage", summary->io_usage);  
-   }   
-
+      xml_append_Attr_D(attribute_list, "io-usage", summary->io_usage);
+   }
    if (summary->has_exit_status) {
       xml_append_Attr_U(attribute_list, "stat", summary->exit_status);
-   }   
-   
-   /* add the sub-task to the current job element */
-   attribute_list = lGetListRW(ctx->job_elem, XMLE_Attribute);
-   lAppendElem(attribute_list, xml_elem);
-   
+   }
+
    DRETURN(0);
 }
 

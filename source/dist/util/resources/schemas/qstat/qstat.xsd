@@ -30,164 +30,246 @@
  *
  *  Portions of this code are Copyright 2011 Univa Inc.
  *
- *  Portions of this software are Copyright (c) 2024 HPC-Gridware GmbH
+ *  Portions of this software are Copyright (c) 2024-2026 HPC-Gridware GmbH
  *
  ************************************************************************/
 ___INFO__MARK_END__-->
-<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
- targetNamespace="https://github.com/hpc-gridware/clusterscheduler/raw/master/source/dist/util/resources/schemas/qstat/qstat.xsd"
-            xmlns="https://github.com/hpc-gridware/clusterscheduler/raw/master/source/dist/util/resources/schemas/qstat/qstat.xsd"
-           elementFormDefault="qualified">
-	<xs:element name="job_info">
-		<xs:complexType>
-			<xs:annotation>
-				<xs:documentation>
-               This schema describes most of the qstat outputs. There are extra
-               schema defintions for "qstat -j" and and "qstat -j job".
-              </xs:documentation>
-			</xs:annotation>
-			<xs:sequence>
-				<xs:element name="queue_info" type="queue_info_t" minOccurs="0" maxOccurs="unbounded"/>
-				<xs:element name="job_info" type="job_info_t" minOccurs="0" maxOccurs="unbounded"/>
-				<xs:element name="cluster_queue_summary" type="cqueue_summary_t" minOccurs="0" maxOccurs="unbounded"/>
-			</xs:sequence>
-		</xs:complexType>
-	</xs:element>
+<!--
+    Schema of the output of qstat -xml, except qstat -j.
 
-<!-- ======================================= -->
-<!-- general qstat output                    -->
+    Without -g c the root element contains the elements queue_info and job_info. queue_info
+    holds the running jobs, with -f grouped by queue instance in Queue-List elements. job_info
+    holds the pending jobs and the jobs in error state, with -s z also the zombie jobs. With -g c
+    the root element contains one cluster_queue_summary element per cluster queue.
 
-	<xs:complexType name="cqueue_summary_t">
-		<xs:sequence>
-			<xs:element name="name" type="xs:string"/>
-        	<xs:element name="load" type="xs:float" minOccurs="0"/>
-			<xs:element name="used" type="xs:unsignedInt"/>
-			<xs:element name="resv" type="xs:unsignedInt"/>
-			<xs:element name="available" type="xs:unsignedInt"/>
-			<xs:element name="total" type="xs:unsignedInt"/>
-			<xs:element name="temp_disabled" type="xs:unsignedInt"/>
-			<xs:element name="manual_intervention" type="xs:unsignedInt"/>
-			<xs:element name="suspend_manual" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="suspend_threshold" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="suspend_on_subordinate" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="suspend_calendar" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="unknown" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="load_alarm" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="disabled_manual" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="disabled_calendar" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="ambiguous" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="orphaned" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="error" type="xs:unsignedInt" minOccurs="0"/>
-		</xs:sequence>
-	</xs:complexType>
+    Elements written only with some options are optional. The options that write them are
+    named in the comments.
 
-	<xs:complexType name="queue_info_t">
-		<xs:sequence minOccurs="0" maxOccurs="unbounded">
-			<xs:element name="Queue-List" type="queue_list_t" minOccurs="0"/>
-			<xs:element name="job_list" type="job_list_t" minOccurs="0" maxOccurs="unbounded"/>
-		</xs:sequence>
-	</xs:complexType>
+    The elements of the output are in no namespace.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="job_info">
+        <xs:annotation>
+            <xs:documentation>qstat -xml output</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+            <xs:choice>
+                <xs:sequence>
+                    <xs:element name="queue_info" type="queue_info_t"/>
+                    <xs:element name="job_info" type="job_info_t"/>
+                </xs:sequence>
+                <xs:element name="cluster_queue_summary" type="cqueue_summary_t"
+                            minOccurs="0" maxOccurs="unbounded"/>
+            </xs:choice>
+        </xs:complexType>
+    </xs:element>
 
-	<xs:complexType name="queue_list_t">
-		<xs:sequence minOccurs="0">
-			<xs:element name="name" type="xs:string" minOccurs="0"/>
-			<xs:element name="qtype" type="xs:string" minOccurs="0"/>
-			<xs:element name="slots_resv" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="slots_used" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="slots_total" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="load_avg" type="xs:float" minOccurs="0"/>
-			<xs:element name="arch" type="xs:string" minOccurs="0"/>
-			<xs:element name="state" type="xs:string" minOccurs="0"/>
-			<xs:element name="message" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
-			<xs:element name="resource" type="resource_t" minOccurs="0" maxOccurs="unbounded"/>
-			<xs:element name="job_list" type="job_list_t" minOccurs="0" maxOccurs="unbounded"/>
-		</xs:sequence>
-	</xs:complexType>
+    <!-- qstat -g c, one element per cluster queue -->
+    <xs:complexType name="cqueue_summary_t">
+        <xs:sequence>
+            <xs:element name="name" type="xs:string"/>
+            <xs:element name="load" type="xs:double" minOccurs="0"/>
+            <xs:element name="used" type="xs:unsignedInt"/>
+            <xs:element name="resv" type="xs:unsignedInt"/>
+            <xs:element name="available" type="xs:unsignedInt"/>
+            <xs:element name="total" type="xs:unsignedInt"/>
+            <xs:element name="temp_disabled" type="xs:unsignedInt"/>
+            <xs:element name="manual_intervention" type="xs:unsignedInt"/>
+            <!-- -ext -->
+            <xs:sequence minOccurs="0">
+                <xs:element name="suspend_manual" type="xs:unsignedInt"/>
+                <xs:element name="suspend_threshold" type="xs:unsignedInt"/>
+                <xs:element name="suspend_on_subordinate" type="xs:unsignedInt"/>
+                <xs:element name="suspend_calendar" type="xs:unsignedInt"/>
+                <xs:element name="unknown" type="xs:unsignedInt"/>
+                <xs:element name="load_alarm" type="xs:unsignedInt"/>
+                <xs:element name="disabled_manual" type="xs:unsignedInt"/>
+                <xs:element name="disabled_calendar" type="xs:unsignedInt"/>
+                <xs:element name="ambiguous" type="xs:unsignedInt"/>
+                <xs:element name="orphaned" type="xs:unsignedInt"/>
+                <xs:element name="error" type="xs:unsignedInt"/>
+            </xs:sequence>
+        </xs:sequence>
+    </xs:complexType>
 
-	<xs:complexType name="job_info_t">
-		<xs:sequence>
-			<xs:element name="job_list" type="job_list_t" minOccurs="0" maxOccurs="unbounded"/>
-		</xs:sequence>
-	</xs:complexType>
+    <!-- running jobs: with -f per queue instance, else as a list of jobs -->
+    <xs:complexType name="queue_info_t">
+        <xs:choice minOccurs="0">
+            <xs:element name="Queue-List" type="queue_list_t" maxOccurs="unbounded"/>
+            <xs:element name="job_list" type="job_list_t" maxOccurs="unbounded"/>
+        </xs:choice>
+    </xs:complexType>
 
-	<xs:complexType name="job_list_t">
-		<xs:sequence>
-			<xs:element name="JB_job_number" type="xs:unsignedInt"/>
-			<xs:element name="JAT_prio" type="xs:float"/>
-			<xs:element name="JAT_ntix" type="xs:float" minOccurs="0"/>
+    <!-- qstat -f, one element per queue instance -->
+    <xs:complexType name="queue_list_t">
+        <xs:sequence>
+            <!-- left out with -sdv for a queue the user has no access to -->
+            <xs:sequence minOccurs="0">
+                <xs:element name="name" type="xs:string"/>
+                <xs:element name="qtype" type="xs:string"/>
+                <xs:element name="slots_used" type="xs:unsignedInt"/>
+                <xs:element name="slots_resv" type="xs:unsignedInt"/>
+                <xs:element name="slots_total" type="xs:unsignedInt"/>
+                <xs:element name="load_avg" type="xs:double" minOccurs="0"/>
+                <xs:element name="arch" type="xs:string" minOccurs="0"/>
+                <!-- left out if the queue instance has no state -->
+                <xs:element name="state" type="xs:string" minOccurs="0"/>
+            </xs:sequence>
+            <!-- -alarm, -explain a and -explain A -->
+            <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="load-alarm-reason" type="xs:string"/>
+                <xs:element name="suspend-alarm-reason" type="xs:string"/>
+            </xs:choice>
+            <!-- -explain c and -explain E -->
+            <xs:element name="message" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+            <!-- -F -->
+            <xs:element name="resource" type="resource_t" minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="job_list" type="job_list_t" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
 
-			<xs:element name="JB_nppri" type="xs:float" minOccurs="0"/>
-			<xs:element name="JB_nurg" type="xs:float" minOccurs="0"/>
-			<xs:element name="JB_urg" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="JB_rrcontr" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="JB_wtcontr" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="JB_dlcontr" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="JB_priority" type="xs:unsignedInt" minOccurs="0"/>
+    <!-- pending jobs, jobs in error state and zombie jobs -->
+    <xs:complexType name="job_info_t">
+        <xs:sequence>
+            <xs:element name="job_list" type="job_list_t" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
 
-			<xs:element name="JB_name" type="xs:string"/>
-			<xs:element name="JB_owner" type="xs:string"/>
-			<xs:element name="JB_project" type="xs:string" minOccurs="0"/>
-			<xs:element name="JB_department" type="xs:string" minOccurs="0"/>
+    <!-- a job, an array task or a range of pending array tasks -->
+    <xs:complexType name="job_list_t">
+        <xs:sequence>
+            <xs:element name="JB_job_number" type="xs:unsignedInt"/>
+            <xs:element name="JAT_prio" type="xs:double"/>
+            <!-- -ext -->
+            <xs:element name="JAT_ntix" type="xs:double" minOccurs="0"/>
+            <!-- -urg -->
+            <xs:sequence minOccurs="0">
+                <xs:element name="JB_nurg" type="xs:double"/>
+                <xs:element name="JB_urg" type="xs:double"/>
+                <xs:element name="JB_rrcontr" type="xs:double"/>
+                <xs:element name="JB_wtcontr" type="xs:double"/>
+                <xs:element name="JB_dlcontr" type="xs:double"/>
+            </xs:sequence>
+            <!-- -pri -->
+            <xs:sequence minOccurs="0">
+                <xs:element name="JB_nppri" type="xs:double"/>
+                <xs:element name="JB_priority" type="xs:int"/>
+            </xs:sequence>
+            <xs:element name="JB_name" type="xs:string"/>
+            <xs:element name="JB_owner" type="xs:string"/>
+            <!-- -ext -->
+            <xs:sequence minOccurs="0">
+                <xs:element name="JB_project" type="xs:string"/>
+                <xs:element name="JB_department" type="xs:string"/>
+            </xs:sequence>
+            <xs:element name="state" type="xs:string"/>
+            <!-- left out with -ext, unless combined with -t, -urg or -pri -->
+            <xs:choice minOccurs="0">
+                <xs:element name="JAT_start_time" type="xs:dateTime"/>
+                <xs:element name="JAT_submission_time" type="xs:dateTime"/>
+            </xs:choice>
+            <!-- -urg, for a job with a deadline -->
+            <xs:element name="JB_deadline" type="xs:dateTime" minOccurs="0"/>
+            <!-- -ext -->
+            <xs:element name="cpu_usage" type="xs:double" minOccurs="0"/>
+            <xs:element name="mem_usage" type="xs:double" minOccurs="0"/>
+            <xs:element name="io_usage" type="xs:double" minOccurs="0"/>
+            <!-- -ext, not for zombie jobs -->
+            <xs:sequence minOccurs="0">
+                <xs:element name="tickets" type="xs:unsignedInt"/>
+                <xs:element name="JB_override_tickets" type="xs:unsignedInt"/>
+                <xs:element name="JB_jobshare" type="xs:unsignedInt"/>
+                <xs:element name="otickets" type="xs:unsignedInt"/>
+                <xs:element name="ftickets" type="xs:unsignedInt"/>
+                <xs:element name="stickets" type="xs:unsignedInt"/>
+                <xs:element name="JAT_share" type="xs:double"/>
+            </xs:sequence>
+            <!-- left out with -f; empty for a pending job -->
+            <xs:element name="queue_name" type="xs:string" minOccurs="0"/>
+            <!-- -g t: MASTER or SLAVE, empty for a pending job -->
+            <xs:element name="master" type="xs:string" minOccurs="0"/>
+            <xs:element name="slots" type="xs:unsignedInt"/>
+            <!-- array jobs: task id or task id range -->
+            <xs:element name="tasks" type="xs:string" minOccurs="0"/>
+            <!-- -t: the tasks of a parallel job, the elements of one task after each other -->
+            <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="task-id" type="xs:string"/>
+                <xs:element name="task-state" type="xs:string"/>
+                <xs:element name="cpu-usage" type="xs:double"/>
+                <xs:element name="mem-usage" type="xs:double"/>
+                <xs:element name="io-usage" type="xs:double"/>
+                <xs:element name="stat" type="xs:unsignedInt"/>
+            </xs:choice>
+            <!-- -r -->
+            <xs:element name="full_job_name" type="xs:string" minOccurs="0"/>
+            <xs:element name="requested_pe" type="named_value_t" minOccurs="0"/>
+            <xs:element name="granted_pe" type="granted_pe_t" minOccurs="0"/>
+            <xs:element name="hard_request" type="hard_request_t"
+                        minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="master_hard_request" type="hard_request_t"
+                        minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="slave_hard_request" type="hard_request_t"
+                        minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="def_hard_request" type="named_value_t"
+                        minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="soft_request" type="named_value_t"
+                        minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="hard_req_queue" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="master_hard_req_queue" type="xs:string"
+                        minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="slave_hard_req_queue" type="xs:string"
+                        minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="soft_req_queue" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="predecessor_jobs_req" type="xs:string"
+                        minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="predecessor_jobs" type="xs:unsignedInt"
+                        minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="ad_predecessor_jobs_req" type="xs:string"
+                        minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="ad_predecessor_jobs" type="xs:unsignedInt"
+                        minOccurs="0" maxOccurs="unbounded"/>
+            <!-- -r, unless -ncb is given -->
+            <xs:element name="binding" type="xs:string" minOccurs="0"/>
+        </xs:sequence>
+        <!-- running, pending, error, zombie or finished -->
+        <xs:attribute name="state" type="xs:string" use="required"/>
+    </xs:complexType>
 
-			<xs:element name="state" type="xs:string"/>
+    <!-- a value with the name of the requested object, e.g. the slot range of a pe request -->
+    <xs:complexType name="named_value_t">
+        <xs:simpleContent>
+            <xs:extension base="xs:string">
+                <xs:attribute name="name" type="xs:string" use="required"/>
+            </xs:extension>
+        </xs:simpleContent>
+    </xs:complexType>
 
-			<xs:element name="JB_submission_time" type="xs:dateTime" minOccurs="0"/>
-			<xs:element name="JAT_start_time" type="xs:dateTime" minOccurs="0"/>
-			<xs:element name="JB_deadline" type="xs:dateTime" minOccurs="0"/>
+    <!-- the granted pe and the number of granted slots -->
+    <xs:complexType name="granted_pe_t">
+        <xs:simpleContent>
+            <xs:extension base="xs:int">
+                <xs:attribute name="name" type="xs:string" use="required"/>
+            </xs:extension>
+        </xs:simpleContent>
+    </xs:complexType>
 
-			<xs:element name="cpu_usage" type="xs:float" minOccurs="0"/>
-			<xs:element name="mem_usage" type="xs:float" minOccurs="0"/>
-			<xs:element name="io_usage" type="xs:float" minOccurs="0"/>
+    <!-- a hard resource request and its contribution to the urgency of the job -->
+    <xs:complexType name="hard_request_t">
+        <xs:simpleContent>
+            <xs:extension base="xs:string">
+                <xs:attribute name="name" type="xs:string" use="required"/>
+                <xs:attribute name="resource_contribution" type="xs:double" use="required"/>
+            </xs:extension>
+        </xs:simpleContent>
+    </xs:complexType>
 
-			<xs:element name="tickets" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="JB_override_tickets" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="JB_jobshare" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="otickets" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="ftickets" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="stickets" type="xs:unsignedInt" minOccurs="0"/>
-			<xs:element name="JAT_share" type="xs:float" minOccurs="0"/>
-
-			<xs:element name="queue_name" type="xs:string" minOccurs="0"/>
-			<xs:element name="master" type="xs:string" minOccurs="0"/>
-
-			<xs:element name="slots" type="xs:unsignedInt"/>
-			<xs:element name="tasks" type="xs:string" minOccurs="0"/>
-
-			<xs:element name="requested_pe" type="requested_pe_t" minOccurs="0"/>
-			<xs:element name="granted_pe" type="granted_pe_t" minOccurs="0"/>
-			<xs:element name="JB_checkpoint_name" type="xs:string" minOccurs="0"/>
-			<xs:element name="hard_request" type="request_t" minOccurs="0" maxOccurs="unbounded"/>
-			<xs:element name="def_hard_request" type="request_t" minOccurs="0" maxOccurs="unbounded"/>
-			<xs:element name="soft_request" type="request_t" minOccurs="0" maxOccurs="unbounded"/>
-
-			<xs:element name="hard_req_queue" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
-			<xs:element name="soft_req_queue" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
-			<xs:element name="master_hard_req_queue" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
-			<xs:element name="predecessor_jobs_req" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
-			<xs:element name="predecessor_jobs" type="xs:unsignedInt" minOccurs="0" maxOccurs="unbounded"/>
-
-         <xs:element name="binding" type="xs:string" minOccurs="0"/>
-		</xs:sequence>
-		<xs:attribute name="state" type="xs:string" use="required"/>
-	</xs:complexType>
-
-<!-- ======================================= -->
-
-	<xs:complexType name="request_t">
-		<xs:attribute name="name" type="xs:string" use="required"/>
-		<xs:attribute name="resource_contribution" type="xs:float"/>
-	</xs:complexType>
-
-	<xs:complexType name="granted_pe_t">
-		<xs:attribute name="name" type="xs:string" use="required"/>
-	</xs:complexType>
-
-	<xs:complexType name="requested_pe_t">
-		<xs:attribute name="name" type="xs:string" use="required"/>
-	</xs:complexType>
-
-	<xs:complexType name="resource_t">
-		<xs:attribute name="name" type="xs:string" use="required"/>
-		<xs:attribute name="type" type="xs:string" use="required"/>
-	</xs:complexType>
+    <!-- qstat -F: a resource value and its source, e.g. hl (host load value) -->
+    <xs:complexType name="resource_t">
+        <xs:simpleContent>
+            <xs:extension base="xs:string">
+                <xs:attribute name="name" type="xs:string" use="required"/>
+                <xs:attribute name="type" type="xs:string" use="required"/>
+            </xs:extension>
+        </xs:simpleContent>
+    </xs:complexType>
 </xs:schema>
