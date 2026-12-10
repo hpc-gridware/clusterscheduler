@@ -216,6 +216,12 @@ depends on how the list was created. The entries of *JB_stdout_path_list*, for e
 *element* after `qalter -o`. The schema detailed_job_info.xsd lists the names that can occur for
 each list.
 
+Bytes that XML does not allow are replaced in the XML output: a byte that is not part of a valid
+UTF-8 sequence is written as the character reference of the character with the value of the
+byte, e.g. the byte 0xFF that separates the arguments in the variable QRSH_COMMAND of a `qrsh`
+job as `&#xFF;`. A control character other than tab, newline and carriage return is written
+as the replacement character U+FFFD (`&#xFFFD;`).
+
 In combination with `-sdv` the XML output will be restricted to a department specific view. This means that the XML
 output will be restricted to the information according to access and department rights.
 
