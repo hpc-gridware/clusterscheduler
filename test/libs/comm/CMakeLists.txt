@@ -141,6 +141,6 @@ if (INSTALL_SGE_TEST)
            test_comm_application_error_list test_comm_fd_list test_comm_handle_list test_comm_app_message_queue
            test_comm_handle_api test_comm_close_receive test_comm_message_list test_comm_connection_list
            test_comm_string_list test_cl_log_list test_cl_parameter_list test_cl_util test_cl_thread test_cl_thread_list
-           test_cl_hostalias_list
+           test_cl_hostalias_list test_comm_ssl_setup
            DESTINATION testbin/${SGE_ARCH})
 endif ()
