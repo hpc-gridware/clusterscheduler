@@ -38,6 +38,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -5427,12 +5428,90 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
 }
 
 
-/* receive message from host, component, component id from handle */
+#if defined(ENABLE_DEBUG_CHECKS)
+namespace {
+   std::atomic<ocs_commlib_receive_hook_t> receive_hook{nullptr};   ///< see ocs_commlib_set_receive_hook()
+}
+
+/** @brief Install the test hook of cl_commlib_receive_message() (debug builds only, CS-3439)
+ * @param hook the hook, nullptr removes it
+ */
+void
+ocs_commlib_set_receive_hook(const ocs_commlib_receive_hook_t hook) {
+   receive_hook.store(hook, std::memory_order_release);
+}
+
+/** @brief Call the test hook of cl_commlib_receive_message(), if one is installed
+ * @param point where the hook is called
+ * @param connection the connection the message came in on; the hook only compares it
+ * @param valid the result of the validity check, false at `released`
+ */
+static void
+ocs_commlib_call_receive_hook(const ocs_commlib_receive_hook_point point, const cl_com_connection_t *connection,
+                              const bool valid) {
+   if (const ocs_commlib_receive_hook_t hook = receive_hook.load(std::memory_order_acquire); hook != nullptr) {
+      hook(point, connection, valid);
+   }
+}
+#endif
+
+/** @brief Acknowledge a message the application took and run the close processing of its connection (CS-3439)
+ *
+ * Called by cl_commlib_receive_message() after it released the messages ready mutex and the received message
+ * queue, so the connection list (entry 4 of @ref commlib_lock_order) may be taken. From the release on, the
+ * connection may have been closed and freed, and a new connection may even have been appended at the same
+ * address. The connection list therefore checks with `contains(lock, connection, mark)` that the connection is still
+ * in the list and was appended no later than @p mark was read, see ocs::comm::ConnectionList. Only then the
+ * acknowledge is queued (the send message list, entry 8, is taken under the connection list), the connection close
+ * processing runs and the connection is remembered as #cl_com_handle_t::last_receive_message_connection, all under
+ * the connection list lock the other threads change the connection state under. A connection that is gone gets
+ * neither: its peer sees the connection close instead of the acknowledge.
+ *
+ * @param handle the handle
+ * @param connection the connection the message came in on; only compared until the check passed
+ * @param mark the mark of the connection list, read while the messages ready mutex kept the connection alive
+ * @param message the message the application took; still owned by the receiving call
+ * @return true if a protocol message was queued, so the write side has to be triggered
+ */
+static bool
+ocs_commlib_acknowledge_received(cl_com_handle_t *handle, cl_com_connection_t *connection,
+                                 const ocs::comm::ConnectionList::Mark mark,
+                                 [[maybe_unused]] cl_com_message_t *message) {
+#if defined(ENABLE_DEBUG_CHECKS)
+   ocs_commlib_call_receive_hook(ocs_commlib_receive_hook_point::released, connection, false);
+#endif
+   bool message_sent = false;
+   ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
+   const bool valid = handle->connection_list->contains(connection_list_lock, connection, mark);
+   if (valid) {
+#ifndef CL_DO_SEND_ACK_AT_COMMLIB_LAYER
+      /* send acknowledge for CL_MIH_MAT_ACK type (application removed message from buffer) */
+      if (message->message_mat == CL_MIH_MAT_ACK) {
+         cl_commlib_send_ack_message(connection, message);
+         message_sent = true;
+      }
+#endif /* CL_DO_SEND_ACK_AT_COMMLIB_LAYER */
+      if (cl_com_handle_ccm_process(connection) == CL_RETVAL_OK) {
+         message_sent = true;
+      }
+      handle->last_receive_message_connection = connection;
+   } else {
+      CL_LOG(CL_LOG_INFO, "connection of the received message is gone, no acknowledge and close processing");
+   }
+   connection_list_lock.unlock();
+#if defined(ENABLE_DEBUG_CHECKS)
+   ocs_commlib_call_receive_hook(ocs_commlib_receive_hook_point::checked, connection, valid);
+#endif
+   return message_sent;
+}
+
 /** @brief Take the next received message
  *
  * The messages ready mutex, the received message queue and the received message list of a connection are held by
  * scoped guards while a ready message is searched (lock order: mutex, queue, list); none of them is held while the
- * function waits for a message.
+ * function waits for a message. The acknowledge and the close processing of the connection the message came in on
+ * run after they are released, under the connection list and only if the connection is still the same one, see
+ * ocs_commlib_acknowledge_received() (CS-3439).
  *
  * @param handle the handle
  * @param un_resolved_hostname host of the peer, as written by the caller
@@ -5446,8 +5525,10 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
  * @return #CL_RETVAL_OK, #CL_RETVAL_NO_MESSAGE when nothing is waiting, else
  *         a `CL_RETVAL_*` code
  *
- * @note The host and component parameters filter what is taken; leave them
- *       empty to take from any peer.
+ * @note The host and component parameters are ignored, filtering is not
+ *       supported; a message from any peer is taken.
+ * @note The caller must not hold the connection list lock or any lock that comes after it in
+ *       @ref commlib_lock_order.
  */
 int cl_commlib_receive_message(cl_com_handle_t *handle,
                                char *un_resolved_hostname,
@@ -5461,7 +5542,6 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
 
 
    long my_timeout = 0;
-   int message_sent = 0;
    struct timeval now;
    int leave_reason = CL_RETVAL_OK;
    int message_match = 1;
@@ -5564,18 +5644,9 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                         *sender = cl_com_dup_endpoint(connection->remote);
                      }
 
-
-#ifndef CL_DO_SEND_ACK_AT_COMMLIB_LAYER
-                     /* send acknowledge for CL_MIH_MAT_ACK type (application removed message from buffer) */
-                     if ( (*message)->message_mat == CL_MIH_MAT_ACK) {
-                        cl_commlib_send_ack_message(connection, *message );
-                        message_sent = 1;
-                     }
-#endif /* CL_DO_SEND_ACK_AT_COMMLIB_LAYER */
-                     if (cl_com_handle_ccm_process(connection) == CL_RETVAL_OK) {
-                        message_sent = 1;
-                     }
-                     handle->last_receive_message_connection = connection;
+                     // the connection is alive while the messages ready mutex is held, so the mark read here is
+                     // not older than its serial (CS-3439, see ocs::comm::ConnectionList)
+                     const ocs::comm::ConnectionList::Mark mark = handle->connection_list->mark();
 
                      /* decrease counter for ready messages */
                      handle->messages_ready_for_read = handle->messages_ready_for_read - 1;
@@ -5583,7 +5654,9 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                      received_queue_lock.unlock();
                      messages_ready_lock.unlock();
 
-                     if (message_sent) {
+                     // the connection list comes before the messages ready mutex in the lock order, so the
+                     // acknowledge and the close processing run only now, after a validity check
+                     if (ocs_commlib_acknowledge_received(handle, connection, mark, *message)) {
                         switch (cl_com_create_threads) {
                            case CL_NO_THREAD:
                               CL_LOG(CL_LOG_INFO, "no threads enabled");

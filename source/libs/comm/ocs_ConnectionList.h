@@ -87,12 +87,12 @@ namespace ocs::comm {
     * endpoint without a key, compares host names, which may take the host list lock - a leaf lock that may be
     * taken under any of them.
     *
-    * <b>Validity marks (prepared for CS-3439).</b> cl_commlib_receive_message() takes a message out of the
-    * received message list of a connection while it holds the messages ready mutex and the received message
-    * queue lock, and then sends the acknowledge and runs the connection close message processing for that
-    * connection without the connection list lock. The fix moves that work behind the release of both locks and
-    * under the connection list lock, which the lock order allows only after the two are released. Between the
-    * release and the new lock, the connection may have been closed and freed, and its address may even have
+    * <b>Validity marks (CS-3439).</b> cl_commlib_receive_message() takes a message out of the received message
+    * list of a connection while it holds the messages ready mutex and the received message queue lock. It sent
+    * the acknowledge and ran the connection close message processing for that connection there, without the
+    * connection list lock. Now that work runs behind the release of both locks and under the connection list
+    * lock (ocs_commlib_acknowledge_received()), which the lock order allows only after the two are released.
+    * Between the release and the new lock, the connection may have been closed and freed, and its address may even have
     * been reused for a new connection, so a plain "is this pointer in the list" would be fooled. Every append
     * therefore draws a serial number from a counter, and mark() reads the counter without any lock:
     * 1. while the messages ready mutex is held, the connection is alive (it is freed only under that mutex),

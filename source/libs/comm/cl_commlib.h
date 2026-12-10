@@ -278,6 +278,29 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                                cl_com_message_t **message,
                                cl_com_endpoint_t **sender);
 
+#if defined(ENABLE_DEBUG_CHECKS)
+/** @brief Where cl_commlib_receive_message() calls its test hook (debug builds only, CS-3439) */
+enum class ocs_commlib_receive_hook_point {
+   released,   ///< the message is taken out, the messages ready mutex is released, the connection list is not locked
+   checked     ///< the validity check under the connection list is done and the list is released again
+};
+
+/** @brief Test hook of cl_commlib_receive_message() (debug builds only, CS-3439)
+ *
+ * Called by the receiving thread without any commlib lock held. At `released` the connection may already be freed
+ * and must not be dereferenced; the hook may block to let another thread close or replace it.
+ *
+ * @param point where the hook is called
+ * @param connection the connection the message came in on; compare only, never dereference
+ * @param valid at `checked`: whether the connection was still the one the message came in on, so the acknowledge
+ *              and the close processing ran; false at `released`
+ */
+using ocs_commlib_receive_hook_t = void (*)(ocs_commlib_receive_hook_point point,
+                                            const cl_com_connection_t *connection, bool valid);
+
+void ocs_commlib_set_receive_hook(ocs_commlib_receive_hook_t hook);
+#endif
+
 int cl_commlib_send_message(cl_com_handle_t *handle,
                             const char *un_resolved_hostname, const char *component_name, unsigned long component_id,
                             cl_xml_ack_type_t ack_type,

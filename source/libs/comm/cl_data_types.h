@@ -484,7 +484,13 @@ typedef struct cl_com_handle {
    int do_shutdown;                            ///< Set when this handle is shutting down
    bool max_connection_count_reached;          ///< #max_open_connections is exhausted
    bool max_connection_count_found_connection_to_close;   ///< A closable connection was found while the limit was reached
-   cl_com_connection_t *last_receive_message_connection;  ///< Where `cl_commlib_receive_message()` stopped last time, so the next call continues round-robin instead of always starting at the first connection
+   /** @brief The connection `cl_commlib_receive_message()` delivered the latest message from
+    *
+    * Written and read under the connection list lock (CS-3439). The max connection count check spares this
+    * connection when it picks the oldest one to close. Only compared, never dereferenced: once the connection is
+    * freed the value is stale, and a new connection at the same address is spared once in its place, which affects
+    * the choice of the connection to close only, not memory safety. */
+   cl_com_connection_t *last_receive_message_connection;
    long shutdown_timeout;                      ///< How long the shutdown may take
    cl_com_connection_t *service_handler;       ///< The listening connection, when #service_provider is set
    struct timeval start_time;                  ///< When the handle was created
