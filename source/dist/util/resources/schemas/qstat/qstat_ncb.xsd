@@ -192,6 +192,15 @@ ___INFO__MARK_END__-->
             <xs:element name="slots" type="xs:unsignedInt"/>
             <!-- array jobs: task id or task id range -->
             <xs:element name="tasks" type="xs:string" minOccurs="0"/>
+            <!-- -t: the tasks of a parallel job, the elements of one task after each other -->
+            <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="task-id" type="xs:string"/>
+                <xs:element name="task-state" type="xs:string"/>
+                <xs:element name="cpu-usage" type="xs:double"/>
+                <xs:element name="mem-usage" type="xs:double"/>
+                <xs:element name="io-usage" type="xs:double"/>
+                <xs:element name="stat" type="xs:unsignedInt"/>
+            </xs:choice>
             <!-- -r -->
             <xs:element name="full_job_name" type="xs:string" minOccurs="0"/>
             <xs:element name="requested_pe" type="named_value_t" minOccurs="0"/>
