@@ -43,6 +43,7 @@
  * @see ocs_object_xml.h
  */
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -80,6 +81,34 @@ static void lWriteXMLHead_(ocs::tom::ConstElement<ocs::tom::XMLH> ep, int nestin
 
 static ocs::tom::Element<ocs::tom::XMLE> append_Attr_S(ocs::tom::List<ocs::tom::XMLE> attributeList, const char *name,
                                                        const char *value);
+
+/**
+ * @brief Check whether a list name can be written as XML element name
+ *
+ * A name is accepted if it starts with a letter or an underscore and contains only letters,
+ * digits, underscores, hyphens and dots. Names with a colon are not accepted as they would
+ * name a namespace prefix.
+ *
+ * @param name the list name, may be nullptr
+ * @return true if the name is a valid XML element name, false otherwise
+ */
+static bool
+xml_is_element_name(const char *name) {
+   DENTER(TOM_LAYER);
+
+   if (name == nullptr || name[0] == '\0') {
+      DRETURN(false);
+   }
+   if (!isalpha(static_cast<unsigned char>(name[0])) && name[0] != '_') {
+      DRETURN(false);
+   }
+   for (const char *c = name + 1; *c != '\0'; c++) {
+      if (!isalnum(static_cast<unsigned char>(*c)) && *c != '_' && *c != '-' && *c != '.') {
+         DRETURN(false);
+      }
+   }
+   DRETURN(true);
+}
 
 /**
  * @brief Create the root element of an XML document, without the elements nested in it
@@ -253,9 +282,10 @@ static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_le
          }
       }
       else {
-         // the name, or "No list name specified" for a list without one
+         // a list without a name ("No list name specified"), or with one that is no XML name
+         // (empty or with blanks, e.g. "job ids"), is written as element
          const char* listName = ocs::tom::list_name(lp);
-         if (listName == nullptr || strcmp(listName, "No list name specified") == 0 || strcmp(listName, "") == 0){
+         if (!xml_is_element_name(listName)) {
             listName = "element";
          }
          out.append(indent).append('<').append(listName).append(is_attr ? sge_dstring_get_string(&attr) : "")
