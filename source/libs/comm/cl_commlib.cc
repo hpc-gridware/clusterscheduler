@@ -3585,35 +3585,35 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                   unparsed_string_start = pos + 1;
 
                   /* TODO: implement clean commando syntax parser for debug_clients, etc. */
-                  if (strcmp("set tag ALL", (char *) connection->data_read_buffer) == 0) {
+                  if (strcmp("set tag ALL", (char *) connection->data_read_buffer.get()) == 0) {
                      connection->handler->debug_client_setup->dc_mode = CL_DEBUG_CLIENT_ALL;
                      changed_mode = true;
-                  } else if (strcmp("set tag MSG", (char *) connection->data_read_buffer) == 0) {
+                  } else if (strcmp("set tag MSG", (char *) connection->data_read_buffer.get()) == 0) {
                      connection->handler->debug_client_setup->dc_mode = CL_DEBUG_CLIENT_MSG;
                      changed_mode = true;
-                  } else if (strcmp("set tag APP", (char *) connection->data_read_buffer) == 0) {
+                  } else if (strcmp("set tag APP", (char *) connection->data_read_buffer.get()) == 0) {
                      connection->handler->debug_client_setup->dc_mode = CL_DEBUG_CLIENT_APP;
                      changed_mode = true;
-                  } else if (strcmp("set dump OFF", (char *) connection->data_read_buffer) == 0) {
+                  } else if (strcmp("set dump OFF", (char *) connection->data_read_buffer.get()) == 0) {
                      connection->handler->debug_client_setup->dc_dump_flag = false;
-                  } else if (strcmp("set dump ON", (char *) connection->data_read_buffer) == 0) {
+                  } else if (strcmp("set dump ON", (char *) connection->data_read_buffer.get()) == 0) {
                      connection->handler->debug_client_setup->dc_dump_flag = true;
-                  } else if (strcmp("set debug OFF", (char *) connection->data_read_buffer) == 0) {
+                  } else if (strcmp("set debug OFF", (char *) connection->data_read_buffer.get()) == 0) {
                      connection->handler->debug_client_setup->dc_app_log_level = 0;
                      changed_mode = true;
-                  } else if (strcmp("set debug ERROR", (char *) connection->data_read_buffer) == 0) {
+                  } else if (strcmp("set debug ERROR", (char *) connection->data_read_buffer.get()) == 0) {
                      connection->handler->debug_client_setup->dc_app_log_level = 1;
                      changed_mode = true;
-                  } else if (strcmp("set debug WARNING", (char *) connection->data_read_buffer) == 0) {
+                  } else if (strcmp("set debug WARNING", (char *) connection->data_read_buffer.get()) == 0) {
                      connection->handler->debug_client_setup->dc_app_log_level = 2;
                      changed_mode = true;
-                  } else if (strcmp("set debug INFO", (char *) connection->data_read_buffer) == 0) {
+                  } else if (strcmp("set debug INFO", (char *) connection->data_read_buffer.get()) == 0) {
                      connection->handler->debug_client_setup->dc_app_log_level = 3;
                      changed_mode = true;
-                  } else if (strcmp("set debug DEBUG", (char *) connection->data_read_buffer) == 0) {
+                  } else if (strcmp("set debug DEBUG", (char *) connection->data_read_buffer.get()) == 0) {
                      connection->handler->debug_client_setup->dc_app_log_level = 4;
                      changed_mode = true;
-                  } else if (strcmp("set debug DPRINTF", (char *) connection->data_read_buffer) == 0) {
+                  } else if (strcmp("set debug DPRINTF", (char *) connection->data_read_buffer.get()) == 0) {
                      connection->handler->debug_client_setup->dc_app_log_level = 5;
                      changed_mode = true;
                   }
@@ -3659,7 +3659,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
 
          /* Touch endpoint, he is still active */
          if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
-            cl_com_append_known_endpoint(connection->remote, connect_port, connection->auto_close_type, false);
+            cl_com_append_known_endpoint(connection->remote.get(), connect_port, connection->auto_close_type, false);
          }
          gettimeofday(&connection->last_transfer_time, nullptr);   /* set receive time */
          connection->statistic->bytes_received = connection->statistic->bytes_received + size;
@@ -3669,7 +3669,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
          gettimeofday(&now, nullptr);
          connection->read_buffer_timeout_time = now.tv_sec + connection->handler->read_timeout;
 
-         return_value = cl_com_read(connection, connection->data_read_buffer, connection->data_buffer_size, &size);
+         return_value = cl_com_read(connection, connection->data_read_buffer.get(), connection->data_buffer_size,
+                                    &size);
 
          connection->read_buffer_timeout_time = 0;
 
@@ -3690,7 +3691,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
 
          /* Touch endpoint, he is still active */
          if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
-            cl_com_append_known_endpoint(connection->remote, connect_port, connection->auto_close_type, false);
+            cl_com_append_known_endpoint(connection->remote.get(), connect_port, connection->auto_close_type, false);
          }
 
          /* set last transfer time of connection */
@@ -3702,7 +3703,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
             cl_com_free_message(&message);
             return CL_RETVAL_MALLOC;
          }
-         memcpy(message->payload.data(), connection->data_read_buffer, size);
+         memcpy(message->payload.data(), connection->data_read_buffer.get(), size);
          {
             const ocs::comm::MessageList::Lock received_list_lock = connection->received_message_list->lock();
             cl_message_list_append_receive(connection, received_list_lock, message);
@@ -3940,7 +3941,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
             int connect_port = 0;
             /* Touch endpoint, he is still active */
             if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
-               return_value = cl_com_append_known_endpoint(connection->remote, connect_port,
+               return_value = cl_com_append_known_endpoint(connection->remote.get(), connect_port,
                                                            connection->auto_close_type, false);
             }
          }
@@ -4907,7 +4908,7 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, const bool fo
    handle->statistic->unread_message_count = 0;
    handle->statistic->nr_of_connections = handle->connection_list->size(connection_list_lock);
    for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
-      con_stat = connection->statistic;
+      con_stat = connection->statistic.get();
       if (con_stat) {
          handle->statistic->bytes_sent = handle->statistic->bytes_sent + con_stat->bytes_sent;
          handle->statistic->real_bytes_sent = handle->statistic->real_bytes_sent + con_stat->real_bytes_sent;
@@ -5023,7 +5024,7 @@ static int cl_commlib_finish_request_completeness(cl_com_connection_t *connectio
             if (connection->auto_close_type == CL_CM_AC_ENABLED) {
                CL_LOG(CL_LOG_INFO, "new connected client supports auto close");
             }
-            cl_com_append_known_endpoint(connection->remote, connect_port, connection->auto_close_type, false);
+            cl_com_append_known_endpoint(connection->remote.get(), connect_port, connection->auto_close_type, false);
 
          } else {
             CL_LOG(CL_LOG_INFO, "client does not provide service port");
@@ -5112,7 +5113,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
 
          /* Touch endpoint, he is still active */
          if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
-            cl_com_append_known_endpoint(connection->remote, connect_port, connection->auto_close_type, false);
+            cl_com_append_known_endpoint(connection->remote.get(), connect_port, connection->auto_close_type, false);
          }
       }
    } else if (connection->data_flow_type == CL_CM_CT_MESSAGE) {
@@ -5152,7 +5153,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
          if (connection->data_buffer_size < (gmsh_message_size + 1)) {
             return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
          }
-         snprintf((char *) connection->data_write_buffer, connection->data_buffer_size, CL_GMSH_MESSAGE,
+         snprintf((char *) connection->data_write_buffer.get(), connection->data_buffer_size, CL_GMSH_MESSAGE,
                   mih_message_size);
 
          gettimeofday(&now, nullptr);
@@ -5189,7 +5190,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
          connection->statistic->real_bytes_sent =
                  connection->statistic->real_bytes_sent + connection->data_write_buffer_pos;
 
-         snprintf((char *) connection->data_write_buffer,
+         snprintf((char *) connection->data_write_buffer.get(),
                   connection->data_buffer_size,
                   CL_MIH_MESSAGE,
                   CL_MIH_MESSAGE_VERSION,
@@ -5201,13 +5202,13 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
                   message->message_response_id);
 
 #ifdef CL_DO_COMMLIB_DEBUG
-                                                                                                                                 CL_LOG_STR(CL_LOG_DEBUG,"write buffer:",(char*)connection->data_write_buffer);
-          CL_LOG_STR(CL_LOG_INFO,"CL_MS_SND_GMSH, MIH: ",(char*)connection->data_write_buffer );
+          CL_LOG_STR(CL_LOG_DEBUG,"write buffer:",(char*)connection->data_write_buffer.get());
+          CL_LOG_STR(CL_LOG_INFO,"CL_MS_SND_GMSH, MIH: ",(char*)connection->data_write_buffer.get() );
 #endif
 
          connection->data_write_buffer_pos = 0;
          connection->data_write_buffer_processed = 0;
-         connection->data_write_buffer_to_send = strlen((char *) connection->data_write_buffer);
+         connection->data_write_buffer_to_send = strlen((char *) connection->data_write_buffer.get());
 
          message->message_snd_pointer = 0;
          message->message_state = CL_MS_SND_MIH;
@@ -5278,7 +5279,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
             int connect_port = 0;
             /* Touch endpoint, he is still active */
             if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
-               cl_com_append_known_endpoint(connection->remote, connect_port, connection->auto_close_type, false);
+               cl_com_append_known_endpoint(connection->remote.get(), connect_port, connection->auto_close_type, false);
             }
          }
 
@@ -5314,7 +5315,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
                   connection->connection_sub_state = CL_COM_DONE;   /* CLOSE message */
                   connection->data_write_flag = CL_COM_DATA_NOT_READY;
                   /* This client has been gone forever, remove his port from endpoint list */
-                  cl_com_remove_known_endpoint(connection->remote);
+                  cl_com_remove_known_endpoint(connection->remote.get());
                } else {
                   CL_LOG_STR(CL_LOG_ERROR,
                              "Protocol Error: Sent connection close response message (CCRM) with connection sub state:",
@@ -5615,7 +5616,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                      received_list_lock.unlock();
 
                      if (sender != nullptr) {
-                        *sender = cl_com_dup_endpoint(connection->remote);
+                        *sender = cl_com_dup_endpoint(connection->remote.get());
                      }
 
                      // the connection is alive while the messages ready mutex is held, so the mark read here is
@@ -5798,7 +5799,7 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
 
    ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
    for (const cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
-      const cl_com_endpoint_t *remote = connection->remote;
+      const cl_com_endpoint_t *remote = connection->remote.get();
       if (remote != nullptr) {
          const bool matching = (component_id > 0 && remote->comp_id == component_id) ||
                                (component_name != nullptr &&

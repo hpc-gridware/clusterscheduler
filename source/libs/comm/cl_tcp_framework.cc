@@ -1044,8 +1044,8 @@ int cl_com_tcp_read_GMSH(cl_com_connection_t *connection, unsigned long *only_on
    }
 
    /* parse header */
-   retval = cl_xml_parse_GMSH(connection->data_read_buffer, connection->data_read_buffer_pos,
-                              connection->read_gmsh_header, &processed_data);
+   retval = cl_xml_parse_GMSH(connection->data_read_buffer.get(), connection->data_read_buffer_pos,
+                              connection->read_gmsh_header.get(), &processed_data);
    connection->data_read_buffer_processed = connection->data_read_buffer_processed + processed_data;
    if (connection->read_gmsh_header->dl == 0) {
       CL_LOG(CL_LOG_ERROR, "gmsh header has dl=0 entry");

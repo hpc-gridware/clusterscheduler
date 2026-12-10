@@ -83,6 +83,20 @@ namespace ocs::comm {
    class ReceivedMessageQueue;   ///< The received queue of a handle, see `ocs_AppMessageQueue.h`
    class MessageList;            ///< The messages of one direction of a connection, see `ocs_MessageList.h`
    class ConnectionList;         ///< The connections of a handle, see `ocs_ConnectionList.h`
+
+   /** @brief Deleter of an owning MessageList pointer, defined where MessageList is complete (ocs_MessageList.cc), so
+    *         that code which sees only the forward declaration can create and destroy a connection (CS-3262) */
+   struct MessageListDeleter {
+      /**
+       * @brief Delete a message list
+       * @param list the list, not nullptr
+       * @return nothing
+       */
+      void operator()(MessageList *list) const;
+   };
+
+   /// An owning pointer to a message list
+   using MessageListPtr = std::unique_ptr<MessageList, MessageListDeleter>;
 }
 
 /** @brief What a line in the debug client stream describes */
@@ -654,15 +668,15 @@ struct cl_com_connection_type {
    cl_error_func_t error_func;         ///< Application hook called on errors, may be nullptr
    cl_tag_name_func_t tag_name_func;   ///< Application hook turning a numeric tag into a name for debug clients, may be nullptr
 
-   cl_com_endpoint_t *remote;      ///< The peer
-   cl_com_endpoint_t *local;       ///< Us
-   cl_com_endpoint_t *client_dst;  ///< Who the client addressed in its CM, which need not be #local
+   std::unique_ptr<cl_com_endpoint_t> remote;      ///< The peer
+   std::unique_ptr<cl_com_endpoint_t> local;       ///< Us
+   std::unique_ptr<cl_com_endpoint_t> client_dst;  ///< Who the client addressed in its CM, which need not be #local
 
    unsigned long last_send_message_id;       ///< Id given to the last message sent
    unsigned long last_received_message_id;   ///< Id of the last message received
 
-   ocs::comm::MessageList *received_message_list;   ///< Messages read off this connection
-   ocs::comm::MessageList *send_message_list;       ///< Messages queued for this connection
+   ocs::comm::MessageListPtr received_message_list;   ///< Messages read off this connection
+   ocs::comm::MessageListPtr send_message_list;       ///< Messages queued for this connection
 
    cl_com_handle_t *handler;   ///< The handle this connection belongs to
 
@@ -697,9 +711,9 @@ struct cl_com_connection_type {
     * follows behind as they are parsed out.
     * @{ */
    unsigned long data_buffer_size;      ///< Size of both buffers
-   cl_byte_t *data_read_buffer;         ///< Buffer bytes are read into
-   cl_byte_t *data_write_buffer;        ///< Buffer bytes are written from
-   cl_com_GMSH_t *read_gmsh_header;     ///< The length prefix of the message currently being read
+   std::unique_ptr<cl_byte_t[]> data_read_buffer;    ///< Buffer bytes are read into
+   std::unique_ptr<cl_byte_t[]> data_write_buffer;   ///< Buffer bytes are written from
+   std::unique_ptr<cl_com_GMSH_t> read_gmsh_header;  ///< The length prefix of the message currently being read
 
    long read_buffer_timeout_time;       ///< When the read in progress gives up
    long write_buffer_timeout_time;      ///< When the write in progress gives up
@@ -716,7 +730,7 @@ struct cl_com_connection_type {
    struct timeval connection_connect_time;   ///< When the CM/CRM handshake completed
    long shutdown_timeout;                    ///< How long this connection's shutdown may take
 
-   cl_com_con_statistic_t *statistic;   ///< Byte counters for this connection
+   std::unique_ptr<cl_com_con_statistic_t> statistic;   ///< Byte counters for this connection
    cl_xml_connection_autoclose_t auto_close_type;   ///< Whether the service may close this connection to make room
    bool is_read_selected;    ///< A read thread is working on it. @warning While set the connection must not be deleted
    bool is_write_selected;   ///< A write thread is working on it. @warning While set the connection must not be deleted

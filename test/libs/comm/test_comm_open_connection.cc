@@ -54,6 +54,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <utility>
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -207,7 +209,8 @@ test_open_while_closing() {
    cl_com_connection_t *closing = nullptr;
    bool prepared = cl_com_setup_connection(client, &closing) == CL_RETVAL_OK;
    if (prepared) {
-      closing->remote = cl_com_create_endpoint(server->local->comp_host.c_str(), "server", 1, &server->local->addr);
+      closing->remote.reset(
+              cl_com_create_endpoint(server->local->comp_host.c_str(), "server", 1, &server->local->addr));
       closing->connection_state = CL_CLOSING;
       prepared = closing->remote != nullptr;
    }
@@ -415,7 +418,7 @@ ocs_test_create_bare_connection(const char *name, unsigned long id, in_addr_t s_
    auto *connection = ocs::uti::create<cl_com_connection_t>();
    struct in_addr in_addr{};
    in_addr.s_addr = s_addr;
-   connection->remote = cl_com_create_endpoint("localhost", name, id, &in_addr);
+   connection->remote.reset(cl_com_create_endpoint("localhost", name, id, &in_addr));
    if (connection->remote == nullptr) {
       ocs::uti::destroy(connection);
       return nullptr;
@@ -430,7 +433,7 @@ ocs_test_create_bare_connection(const char *name, unsigned long id, in_addr_t s_
 static void
 ocs_test_free_bare_connection(cl_com_connection_t **connection) {
    if (*connection != nullptr) {
-      cl_com_free_endpoint(&(*connection)->remote);
+      // the remote endpoint goes with the connection, which owns it
       ocs::uti::destroy(*connection);
    }
 }
@@ -525,10 +528,9 @@ test_remove_unhashed() {
    bool prepared = hashed_con != nullptr && unhashed_con != nullptr && list.append(lock, hashed_con) == CL_RETVAL_OK;
    if (prepared) {
       // an accepted connection is added before its endpoint is known; this one stays out of the index
-      cl_com_endpoint_t *remote = unhashed_con->remote;
-      unhashed_con->remote = nullptr;
+      std::unique_ptr<cl_com_endpoint_t> remote = std::move(unhashed_con->remote);
       prepared = list.append(lock, unhashed_con) == CL_RETVAL_OK;
-      unhashed_con->remote = remote;
+      unhashed_con->remote = std::move(remote);
    }
    CHECK(71, "OPENCON: an indexed and an unindexed connection to one endpoint are in a connection list", prepared);
 
@@ -574,7 +576,7 @@ test_destroy_unhashed() {
                    cl_com_setup_connection(handle, &closed) == CL_RETVAL_OK;
    if (prepared) {
       // a working connection, far from any timeout
-      alive->remote = cl_com_create_endpoint("localhost", "client", 1, &in_addr);
+      alive->remote.reset(cl_com_create_endpoint("localhost", "client", 1, &in_addr));
       alive->connection_state = CL_CONNECTED;
       alive->connection_sub_state = CL_COM_WORK;
       gettimeofday(&alive->last_transfer_time, nullptr);
@@ -587,7 +589,7 @@ test_destroy_unhashed() {
       const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
       prepared = handle->connection_list->append(lock, closed) == CL_RETVAL_OK;
       if (prepared) {
-         closed->remote = cl_com_create_endpoint("localhost", "client", 1, &in_addr);
+         closed->remote.reset(cl_com_create_endpoint("localhost", "client", 1, &in_addr));
          closed->connection_state = CL_CLOSING;
          closed->connection_sub_state = CL_COM_SHUTDOWN_DONE;
          closed->handler = handle;

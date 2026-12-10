@@ -99,4 +99,8 @@ namespace ocs::comm {
       return messages_.size();
    }
 
+   void
+   MessageListDeleter::operator()(MessageList *list) const {
+      delete list;
+   }
 } // namespace ocs::comm

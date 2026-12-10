@@ -700,12 +700,7 @@ int cl_com_create_connection(cl_com_connection_t **connection) {
    (*connection)->handler = nullptr;
    (*connection)->last_send_message_id = 0;
    (*connection)->last_received_message_id = 0;
-   (*connection)->received_message_list = nullptr;
-   (*connection)->send_message_list = nullptr;
    (*connection)->shutdown_timeout = 0;
-   (*connection)->local = nullptr;
-   (*connection)->remote = nullptr;
-   (*connection)->client_dst = nullptr;
    (*connection)->service_handler_flag = CL_COM_SERVICE_UNDEFINED;
    (*connection)->framework_type = CL_CT_UNDEFINED;
    (*connection)->connection_type = CL_COM_UNDEFINED;
@@ -723,19 +718,15 @@ int cl_com_create_connection(cl_com_connection_t **connection) {
    memset(&((*connection)->connection_connect_time), 0, sizeof(struct timeval));
    memset(&((*connection)->connection_close_time), 0, sizeof(struct timeval));
 
-   (*connection)->data_read_buffer = (cl_byte_t *) sge_malloc(sizeof(cl_byte_t) * ((*connection)->data_buffer_size));
-   (*connection)->data_write_buffer = (cl_byte_t *) sge_malloc(sizeof(cl_byte_t) * ((*connection)->data_buffer_size));
-   (*connection)->read_gmsh_header = (cl_com_GMSH_t *) sge_malloc(sizeof(cl_com_GMSH_t));
-   (*connection)->statistic = (cl_com_con_statistic_t *) sge_malloc(sizeof(cl_com_con_statistic_t));
-
-   (*connection)->read_gmsh_header->dl = 0;
-
-   memset((*connection)->statistic, 0, sizeof(cl_com_con_statistic_t));
+   // the buffers are not initialised, as before; the GMSH header and the statistics are zeroed
+   (*connection)->data_read_buffer = std::make_unique_for_overwrite<cl_byte_t[]>((*connection)->data_buffer_size);
+   (*connection)->data_write_buffer = std::make_unique_for_overwrite<cl_byte_t[]>((*connection)->data_buffer_size);
+   (*connection)->read_gmsh_header = std::make_unique<cl_com_GMSH_t>();
+   (*connection)->statistic = std::make_unique<cl_com_con_statistic_t>();
    gettimeofday(&((*connection)->statistic->last_update), nullptr);
 
-   (*connection)->received_message_list = new ocs::comm::MessageList();
-
-   (*connection)->send_message_list = new ocs::comm::MessageList();
+   (*connection)->received_message_list.reset(ocs::uti::create<ocs::comm::MessageList>());
+   (*connection)->send_message_list.reset(ocs::uti::create<ocs::comm::MessageList>());
 
    /* set application callback function pionters */
    cl_com_setup_callback_functions(*connection);
@@ -749,11 +740,11 @@ static void  cl_dump_connection(cl_com_connection_t* connection) {   /* CR check
       CL_LOG(CL_LOG_DEBUG, "connection is nullptr");
    } else {
       if (connection->service_handler_flag != CL_COM_SERVICE_HANDLER ) {
-         cl_com_dump_endpoint(connection->local,    "local:    ");
-         cl_com_dump_endpoint(connection->remote,   "remote:   ");
+         cl_com_dump_endpoint(connection->local.get(),    "local:    ");
+         cl_com_dump_endpoint(connection->remote.get(),   "remote:   ");
       } else {
          CL_LOG(CL_LOG_DEBUG,"this is local service handler:");
-         cl_com_dump_endpoint(connection->local, "local:    ");
+         cl_com_dump_endpoint(connection->local.get(), "local:    ");
       }
 #if CL_DO_COMMUNICATION_DEBUG
       CL_LOG_INT(CL_LOG_DEBUG,"elements in received_message_list:", (int)connection->received_message_list->size());
@@ -1194,13 +1185,13 @@ int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_
       }
 
       /* copy the endpoint structures */
-      connection->remote = cl_com_dup_endpoint(remote_endpoint);
-      connection->local = cl_com_dup_endpoint(local_endpoint);
+      connection->remote.reset(cl_com_dup_endpoint(remote_endpoint));
+      connection->local.reset(cl_com_dup_endpoint(local_endpoint));
 
       /* check comp ids */
       if (connection->remote->comp_id == 0) {
-         cl_com_free_endpoint(&(connection->remote));
-         cl_com_free_endpoint(&(connection->local));
+         connection->remote.reset();
+         connection->local.reset();
          CL_LOG(CL_LOG_ERROR, "remote endpoint id can not be 0");
          return CL_RETVAL_PARAMS;
       }
@@ -1229,7 +1220,7 @@ int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_
 
       if (connect_port <= 0) {
          /* The connection has no port set, try to find out correct port */
-         if (cl_com_get_known_endpoint_port(connection->remote, &tcp_port) == CL_RETVAL_OK) {
+         if (cl_com_get_known_endpoint_port(connection->remote.get(), &tcp_port) == CL_RETVAL_OK) {
             if ((retval = cl_com_connection_set_connect_port(connection, tcp_port)) != CL_RETVAL_OK) {
                CL_LOG(CL_LOG_ERROR, "could not set connect port");
                return retval;
@@ -1240,7 +1231,7 @@ int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_
          }
 
 
-         if (cl_com_get_known_endpoint_autoclose_mode(connection->remote, &autoclose) == CL_RETVAL_OK) {
+         if (cl_com_get_known_endpoint_autoclose_mode(connection->remote.get(), &autoclose) == CL_RETVAL_OK) {
             if (autoclose == CL_CM_AC_ENABLED) {
                connection->auto_close_type = autoclose;
             }
@@ -1340,8 +1331,7 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
             cl_com_free_message(&message);
          }
          received_list_lock.unlock();
-         delete (*connection)->received_message_list;
-         (*connection)->received_message_list = nullptr;
+         (*connection)->received_message_list.reset();
       }
 
       /* snd messages list */
@@ -1356,20 +1346,19 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
             cl_com_free_message(&message);
          }
          send_list_lock.unlock();
-         delete (*connection)->send_message_list;
-         (*connection)->send_message_list = nullptr;
+         (*connection)->send_message_list.reset();
       }
 
-      cl_com_free_endpoint(&((*connection)->remote));
-      cl_com_free_endpoint(&((*connection)->local));
-      cl_com_free_endpoint(&((*connection)->client_dst));
+      (*connection)->remote.reset();
+      (*connection)->local.reset();
+      (*connection)->client_dst.reset();
 
-      sge_free(&((*connection)->data_read_buffer));
-      sge_free(&((*connection)->data_write_buffer));
-      sge_free(&((*connection)->read_gmsh_header));
+      (*connection)->data_read_buffer.reset();
+      (*connection)->data_write_buffer.reset();
+      (*connection)->read_gmsh_header.reset();
       (*connection)->data_flow_type = CL_CM_CT_UNDEFINED;
 
-      sge_free(&((*connection)->statistic));
+      (*connection)->statistic.reset();
 
       switch ((*connection)->framework_type) {
          case CL_CT_TCP:
@@ -3181,7 +3170,7 @@ int cl_com_connection_request_handler_setup(cl_com_connection_t *connection, cl_
          return CL_RETVAL_PARAMS;
       }
       /* create local endpoint */
-      connection->local = cl_com_dup_endpoint(local_endpoint);
+      connection->local.reset(cl_com_dup_endpoint(local_endpoint));
       if (connection->local == nullptr) {
          return CL_RETVAL_MALLOC;
       }
@@ -3203,7 +3192,7 @@ int cl_com_connection_request_handler_setup(cl_com_connection_t *connection, cl_
       }
       if (retval != CL_RETVAL_OK) {
          /* free endpoint */
-         cl_com_free_endpoint(&(connection->local));
+         connection->local.reset();
          /* reset service handler flag */
          connection->service_handler_flag = CL_COM_SERVICE_UNDEFINED;
       }
@@ -3275,7 +3264,7 @@ int cl_com_connection_request_handler(cl_com_connection_t *connection, cl_com_co
          }
          (*new_connection)->service_handler_flag = CL_COM_CONNECTION;
          (*new_connection)->was_accepted = true;
-         (*new_connection)->local = cl_com_dup_endpoint(connection->local);
+         (*new_connection)->local.reset(cl_com_dup_endpoint(connection->local.get()));
 
          if ((*new_connection)->local == nullptr) {
             cl_com_close_connection(new_connection);
@@ -3669,8 +3658,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE2_SS, "", "");
             }
          }
-         connection->client_dst = cl_com_create_endpoint(unique_host, cm_message->dst->comp_name.c_str(),
-                                                         cm_message->dst->comp_id, &tmp_addr);
+         connection->client_dst.reset(cl_com_create_endpoint(unique_host, cm_message->dst->comp_name.c_str(),
+                                                             cm_message->dst->comp_id, &tmp_addr));
          sge_free(&unique_host);
 
          if (cm_message->rdata) {
@@ -3682,10 +3671,10 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                cl_commlib_push_application_error(CL_LOG_ERROR, retval, tmp_buffer);
                unique_host = strdup("(HOST_NOT_RESOLVABLE)");
             }
-            connection->remote = cl_com_create_endpoint(unique_host,
-                                                        cm_message->rdata->comp_name.c_str(),
-                                                        cm_message->rdata->comp_id,
-                                                        &tmp_addr);
+            connection->remote.reset(cl_com_create_endpoint(unique_host,
+                                                            cm_message->rdata->comp_name.c_str(),
+                                                            cm_message->rdata->comp_id,
+                                                            &tmp_addr));
 
             if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
                 cl_com_compare_hosts(cm_message->rdata->comp_host.c_str(), unique_host) != CL_RETVAL_OK) {
@@ -3736,26 +3725,26 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          }
 
          if (connection->remote == nullptr) {
-            cl_com_free_endpoint(&(connection->client_dst));
+            connection->client_dst.reset();
             cm_message.reset();
             return CL_RETVAL_MALLOC;
          }
 
          if (connection->client_dst == nullptr) {
-            cl_com_free_endpoint(&(connection->remote));
+            connection->remote.reset();
             cm_message.reset();
             return CL_RETVAL_MALLOC;
          }
 
          if ((retval = cl_com_connection_get_connect_port(connection, &connect_port)) != CL_RETVAL_OK) {
-            cl_com_free_endpoint(&(connection->remote));
+            connection->remote.reset();
             cm_message.reset();
             return retval;
          }
          if (connect_port != 0) {
             CL_LOG(CL_LOG_ERROR, "unexpected error: connect port should be still 0 here");
          } else if ((retval = cl_com_connection_set_connect_port(connection, (int) cm_message->port)) != CL_RETVAL_OK) {
-            cl_com_free_endpoint(&(connection->remote));
+            connection->remote.reset();
             cm_message.reset();
             return retval;
          }
@@ -4189,9 +4178,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
          }
 
-         sprintf((char *) connection->data_write_buffer, CL_GMSH_MESSAGE, connect_response_message_size);
+         sprintf((char *) connection->data_write_buffer.get(), CL_GMSH_MESSAGE, connect_response_message_size);
 
-         sprintf((char *) &((connection->data_write_buffer)[gmsh_message_size]), CL_CONNECT_RESPONSE_MESSAGE,
+         sprintf((char *) &((connection->data_write_buffer.get())[gmsh_message_size]), CL_CONNECT_RESPONSE_MESSAGE,
                  CL_CONNECT_RESPONSE_MESSAGE_VERSION,
                  connection_status,
                  connection_status_text,
@@ -4352,9 +4341,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          if (connection->data_buffer_size < (connect_message_size + gmsh_message_size + 1)) {
             return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
          }
-         snprintf((char *) connection->data_write_buffer, connection->data_buffer_size, CL_GMSH_MESSAGE,
+         snprintf((char *) connection->data_write_buffer.get(), connection->data_buffer_size, CL_GMSH_MESSAGE,
                   connect_message_size);
-         snprintf((char *) &((connection->data_write_buffer)[gmsh_message_size]),
+         snprintf((char *) &((connection->data_write_buffer.get())[gmsh_message_size]),
                   connection->data_buffer_size - gmsh_message_size, CL_CONNECT_MESSAGE,
                   CL_CONNECT_MESSAGE_VERSION,
                   format_type,

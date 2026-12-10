@@ -63,20 +63,7 @@ namespace {
       TestConnection(const char *name, const unsigned long id) {
          in_addr addr{};
          addr.s_addr = htonl(INADDR_LOOPBACK);
-         connection_.remote = cl_com_create_endpoint("localhost", name, id, &addr);
-      }
-
-      /** @brief Not copyable: it owns its remote endpoint */
-      TestConnection(const TestConnection &) = delete;
-      /**
-       * @brief Not copyable: it owns its remote endpoint
-       * @return nothing, deleted
-       */
-      TestConnection &operator=(const TestConnection &) = delete;
-
-      /** @brief Free the remote endpoint */
-      ~TestConnection() {
-         cl_com_free_endpoint(&connection_.remote);
+         connection_.remote.reset(cl_com_create_endpoint("localhost", name, id, &addr));
       }
 
       /**
@@ -158,7 +145,7 @@ test_basics() {
       CHECK(3, "a connection is found under its endpoint key",
             list.find(lock, *connections[1]->get()->remote) == connections[1]->get());
 
-      cl_com_endpoint_t *without_key = cl_com_dup_endpoint(connections[2]->get()->remote);
+      cl_com_endpoint_t *without_key = cl_com_dup_endpoint(connections[2]->get()->remote.get());
       without_key->hash_id.clear();
       CHECK(4, "an endpoint without a key is found along the list",
             list.find(lock, *without_key) == connections[2]->get());
@@ -215,7 +202,7 @@ test_index() {
    CHECK(14, "indexing again under the same key changes nothing",
          indexed_again && list.find(lock, *accepted.get()->remote) == accepted.get());
 
-   cl_com_endpoint_t *old_endpoint = cl_com_dup_endpoint(accepted.get()->remote);
+   cl_com_endpoint_t *old_endpoint = cl_com_dup_endpoint(accepted.get()->remote.get());
    accepted.set_id(8);
    const bool reindexed = list.index(lock, accepted.get());
    CHECK(15, "a connection is indexed again under a changed key, the old key is dropped",

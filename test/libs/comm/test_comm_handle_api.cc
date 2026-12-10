@@ -208,7 +208,7 @@ namespace {
          const ocs::comm::ConnectionList::Lock lock = server->connection_list->lock();
          const ocs::comm::ConnectionList::Connections &connections = server->connection_list->connections(lock);
          if (!connections.empty()) {
-            remote = cl_com_dup_endpoint(connections.front()->remote);
+            remote = cl_com_dup_endpoint(connections.front()->remote.get());
          }
       }
       const int appended = remote != nullptr ? cl_com_append_known_endpoint(remote, 4321, CL_CM_AC_DISABLED, false)
