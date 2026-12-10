@@ -1388,11 +1388,14 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
       }
 
       /*
-       * set resolved hostname of client (nullptr is valid because checks are done when
+       * set resolved hostname of client (none is valid because checks are done when
        * connection state is set to connection->connection_state = CL_CONNECTING; and
        * new connection is added to connection list)
        */
-      tmp_connection->client_host_name = resolved_host_name;
+      if (resolved_host_name != nullptr) {
+         tmp_connection->client_host_name = resolved_host_name;
+         sge_free(&resolved_host_name);
+      }
 
       /* setup cl_com_tcp_private_t */
       tmp_private = cl_com_tcp_get_private(tmp_connection);
@@ -1432,10 +1435,8 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
          // in case of errors: cleanup and return
          //
          // cl_com_close_connection() is the complete teardown: it frees the SSL object *before*
-         // closing the socket (see CS-1858), releases client_host_name - which already owns
-         // resolved_host_name at this point - and frees the connection itself. So neither an extra
-         // close(new_sfd) nor a separate sge_free() belongs here; either would be a double free of
-         // a descriptor or of memory.
+         // closing the socket (see CS-1858) and frees the connection itself, client_host_name with it.
+         // So no extra close(new_sfd) belongs here; it would be a double close of the descriptor.
          if (!ssl_ok) {
             cl_com_close_connection(&tmp_connection);
             return CL_RETVAL_SSL_ACCEPT_ERROR;

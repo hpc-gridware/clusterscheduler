@@ -412,15 +412,12 @@ test_accept_append_fails() {
  */
 static cl_com_connection_t *
 ocs_test_create_bare_connection(const char *name, unsigned long id, in_addr_t s_addr) {
-   auto *connection = static_cast<cl_com_connection_t *>(calloc(1, sizeof(cl_com_connection_t)));
-   if (connection == nullptr) {
-      return nullptr;
-   }
+   auto *connection = ocs::uti::create<cl_com_connection_t>();
    struct in_addr in_addr{};
    in_addr.s_addr = s_addr;
    connection->remote = cl_com_create_endpoint("localhost", name, id, &in_addr);
    if (connection->remote == nullptr) {
-      free(connection);
+      ocs::uti::destroy(connection);
       return nullptr;
    }
    return connection;
@@ -434,8 +431,7 @@ static void
 ocs_test_free_bare_connection(cl_com_connection_t **connection) {
    if (*connection != nullptr) {
       cl_com_free_endpoint(&(*connection)->remote);
-      free(*connection);
-      *connection = nullptr;
+      ocs::uti::destroy(*connection);
    }
 }
 

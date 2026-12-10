@@ -662,9 +662,9 @@ struct cl_com_connection_type {
 
    bool was_accepted;    ///< Came in through `accept()`
    bool was_opened;      ///< Went out through `connect()`
-   char *client_host_name;   ///< The peer's resolved host name
+   std::string client_host_name;           ///< The peer's resolved host name, empty if its address did not resolve
    cl_xml_connection_status_t crm_state;   ///< What we answered, or were answered, in the CRM
-   char *crm_state_error;    ///< Why, when #crm_state is a denial - this is the text a rejected client is told
+   std::string crm_state_error;            ///< Why, when #crm_state is a denial - the text a rejected client is told
 
    /** @name Data flow
     * @{ */

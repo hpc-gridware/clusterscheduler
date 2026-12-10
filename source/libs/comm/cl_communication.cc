@@ -38,6 +38,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cerrno>
@@ -647,6 +648,31 @@ cl_com_setup_message(cl_com_message_t **message, cl_com_connection_t *connection
    return return_value;
 }
 
+/** @brief Print into a std::string
+ *
+ * For texts whose length the caller does not know, such as the refusal a connection keeps in
+ * cl_com_connection_t::crm_state_error; the string is as long as the text.
+ *
+ * @param format a printf() format
+ * @param ... its arguments
+ * @return the text, empty if the format cannot be printed
+ */
+static std::string ocs_format_text(const char *format, ...) {
+   va_list args;
+   va_start(args, format);
+   va_list measure;
+   va_copy(measure, args);
+   const int length = vsnprintf(nullptr, 0, format, measure);
+   va_end(measure);
+   std::string text;
+   if (length > 0) {
+      text.resize(static_cast<std::size_t>(length));
+      vsnprintf(text.data(), text.size() + 1, format, args);
+   }
+   va_end(args);
+   return text;
+}
+
 /** @brief Allocate an empty message, without a payload
  *
  * Out of memory terminates the process, as sge_malloc() did (CS-3105).
@@ -677,8 +703,8 @@ int cl_com_create_connection(cl_com_connection_t **connection) {
       return CL_RETVAL_PARAMS;
    }
 
-   // sge_malloc() terminates the process on out of memory (CS-3105), here and below
-   *connection = (cl_com_connection_t *) sge_malloc(sizeof(cl_com_connection_t));
+   // value-initialised: every field zero, the strings empty; out of memory terminates (CS-3105), here and below
+   *connection = ocs::uti::create<cl_com_connection_t>();
 
    /* init connection struct */
    (*connection)->check_endpoint_flag = false;
@@ -686,7 +712,6 @@ int cl_com_create_connection(cl_com_connection_t **connection) {
    (*connection)->is_write_selected = false;
    (*connection)->check_endpoint_mid = 0;
    (*connection)->crm_state = CL_CRM_CS_UNDEFINED;
-   (*connection)->crm_state_error = nullptr;
    (*connection)->error_func = nullptr;
    (*connection)->tag_name_func = nullptr;
    (*connection)->com_private = nullptr;
@@ -719,7 +744,6 @@ int cl_com_create_connection(cl_com_connection_t **connection) {
    (*connection)->data_flow_type = CL_CM_CT_UNDEFINED;
    (*connection)->was_accepted = false;
    (*connection)->was_opened = false;
-   (*connection)->client_host_name = nullptr;
    (*connection)->data_format_type = CL_CM_DF_UNDEFINED;
 
    gettimeofday(&((*connection)->last_transfer_time), nullptr);
@@ -1372,8 +1396,6 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
       sge_free(&((*connection)->read_gmsh_header));
       (*connection)->data_flow_type = CL_CM_CT_UNDEFINED;
 
-      sge_free(&((*connection)->client_host_name));
-      sge_free(&((*connection)->crm_state_error));
       sge_free(&((*connection)->statistic));
 
       switch ((*connection)->framework_type) {
@@ -1389,7 +1411,7 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
       }
       (*connection)->handler = nullptr;
       /* com_private is set to nullptr by cl_com_tcp_close_connection() */
-      sge_free(connection);
+      ocs::uti::destroy(*connection);
       return retval;
    } else {
       CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
@@ -3681,8 +3703,6 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
          if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
              cl_com_compare_hosts(cm_message->dst->comp_host.c_str(), unique_host) != CL_RETVAL_OK) {
-            int string_size = 1;
-
             CL_LOG(CL_LOG_ERROR, "hostname resolve error (destination):");
             CL_LOG_STR(CL_LOG_ERROR, "remote host name from connect message:", cm_message->dst->comp_host.c_str());
             CL_LOG_STR(CL_LOG_ERROR, "local resolving of remote host name  :", unique_host);
@@ -3699,29 +3719,12 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             /* deny access to connected client */
             connection->crm_state = CL_CRM_CS_DENIED;
 
-            /* overwrite and free last error */
-            if (connection->crm_state_error != nullptr) {
-               sge_free(&(connection->crm_state_error));
-            }
-
-            /* calculate string size */
-            string_size += strlen(MSG_CL_CRM_ERROR_MESSAGE2_SS);
-            string_size += cm_message->dst->comp_host.size();
+            /* overwrite the last error */
             if (unique_host != nullptr) {
-               string_size += strlen(unique_host);
-            }
-
-            /* malloc error message text (destroyed when connection is deleted) */
-            connection->crm_state_error = sge_malloc(sizeof(char) * string_size);
-
-            /* copy error message into connection->crm_state_error */
-            if (connection->crm_state_error != nullptr) {
-               if (unique_host != nullptr) {
-                  snprintf(connection->crm_state_error, string_size, MSG_CL_CRM_ERROR_MESSAGE2_SS,
-                           cm_message->dst->comp_host.c_str(), unique_host);
-               } else {
-                  snprintf(connection->crm_state_error, string_size, MSG_CL_CRM_ERROR_MESSAGE2_SS, "", "");
-               }
+               connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE2_SS,
+                                                             cm_message->dst->comp_host.c_str(), unique_host);
+            } else {
+               connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE2_SS, "", "");
             }
          }
          connection->client_dst = cl_com_create_endpoint(unique_host, cm_message->dst->comp_name.c_str(),
@@ -3744,8 +3747,6 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
             if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
                 cl_com_compare_hosts(cm_message->rdata->comp_host.c_str(), unique_host) != CL_RETVAL_OK) {
-               int string_size = 1;
-
                CL_LOG(CL_LOG_ERROR, "hostname resolve error (rdata):");
                CL_LOG_STR(CL_LOG_ERROR, "remote host name from connect message:", cm_message->rdata->comp_host.c_str());
                CL_LOG_STR(CL_LOG_ERROR, "local resolving of remote host name  :", unique_host);
@@ -3762,29 +3763,12 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                /* deny access to connected client */
                connection->crm_state = CL_CRM_CS_DENIED;
 
-               /* overwrite and free last error */
-               if (connection->crm_state_error != nullptr) {
-                  sge_free(&(connection->crm_state_error));
-               }
-
-               /* calculate string size */
-               string_size += strlen(MSG_CL_CRM_ERROR_MESSAGE3_SS);
-               string_size += cm_message->rdata->comp_host.size();
+               /* overwrite the last error */
                if (unique_host != nullptr) {
-                  string_size += strlen(unique_host);
-               }
-
-               /* malloc error message text (destroyed when connection is deleted) */
-               connection->crm_state_error = sge_malloc(sizeof(char) * string_size);
-
-               /* copy error message into connection->crm_state_error */
-               if (connection->crm_state_error != nullptr) {
-                  if (unique_host != nullptr) {
-                     snprintf(connection->crm_state_error, string_size, MSG_CL_CRM_ERROR_MESSAGE3_SS,
-                              cm_message->rdata->comp_host.c_str(), unique_host);
-                  } else {
-                     snprintf(connection->crm_state_error, string_size, MSG_CL_CRM_ERROR_MESSAGE3_SS, "", "");
-                  }
+                  connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE3_SS,
+                                                                cm_message->rdata->comp_host.c_str(), unique_host);
+               } else {
+                  connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE3_SS, "", "");
                }
             }
             sge_free(&unique_host);
@@ -3877,25 +3861,20 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
              !cl_commlib_get_global_param(CL_COMMLIB_TRUST_CLIENT_HOSTNAME) &&
              cl_com_compare_hosts(connection->remote->comp_host.c_str(),
-                                  connection->client_host_name) != CL_RETVAL_OK) {
-            int string_size = 1;
+                                  connection->client_host_name.c_str()) != CL_RETVAL_OK) {
             CL_LOG(CL_LOG_ERROR, "hostname address resolving error (IP based)");
-            CL_LOG_STR(CL_LOG_ERROR, "hostname from address resolving:", connection->client_host_name);
+            CL_LOG_STR(CL_LOG_ERROR, "hostname from address resolving:", connection->client_host_name.c_str());
             CL_LOG_STR(CL_LOG_ERROR, "resolved hostname from client:", connection->remote->comp_host.c_str());
 
-            if (connection->client_host_name != nullptr) {
+            if (!connection->client_host_name.empty()) {
                DSTRING_STATIC(dstr, INET_ADDRSTRLEN);
                snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_IP_ADDRESS_RESOLVING_X_NOT_Y_SSS,
-                        connection->client_host_name, cl_com_connection_get_ip(connection, &dstr),
+                        connection->client_host_name.c_str(), cl_com_connection_get_ip(connection, &dstr),
                         connection->remote->comp_host.c_str());
             } else {
-               if (connection->client_host_name == nullptr) {
-                  DSTRING_STATIC(dstr, INET_ADDRSTRLEN);
-                  snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_CANT_RESOLVE_CLIENT_IP_S,
-                     cl_com_connection_get_ip(connection, &dstr));
-               } else {
-                  snprintf(tmp_buffer, sizeof(tmp_buffer), SFNMAX, MSG_CL_TCP_FW_EMPTY_REMOTE_HOST);
-               }
+               DSTRING_STATIC(dstr, INET_ADDRSTRLEN);
+               snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_CANT_RESOLVE_CLIENT_IP_S,
+                        cl_com_connection_get_ip(connection, &dstr));
             }
             cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, tmp_buffer);
 
@@ -3903,33 +3882,17 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             /* deny access to connected client */
             connection->crm_state = CL_CRM_CS_DENIED;
 
-            /* overwrite and free last error */
-            if (connection->crm_state_error != nullptr) {
-               sge_free(&(connection->crm_state_error));
-               connection->crm_state_error = nullptr;
-            }
-
-            /* calculate string size */
-            string_size += strlen(MSG_CL_CRM_ERROR_MESSAGE4_SSS);
-            string_size += INET_ADDRSTRLEN;
-            string_size += connection->remote->comp_host.size();
-            if (connection->client_host_name != nullptr) {
-               string_size += strlen(connection->client_host_name);
-            }
-
-            /* malloc error message text (destroyed when connection is deleted) */
-            connection->crm_state_error = sge_malloc(sizeof(char) * string_size);
-
-            /* copy error message into connection->crm_state_error */
-            if (connection->crm_state_error != nullptr) {
+            /* overwrite the last error */
+            {
                DSTRING_STATIC(dstr, INET_ADDRSTRLEN);
-               if (connection->client_host_name != nullptr) {
-                  snprintf(connection->crm_state_error, string_size, MSG_CL_CRM_ERROR_MESSAGE4_SSS,
-                           cl_com_connection_get_ip(connection, &dstr),
-                           connection->client_host_name, connection->remote->comp_host.c_str());
+               if (!connection->client_host_name.empty()) {
+                  connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE4_SSS,
+                                                                cl_com_connection_get_ip(connection, &dstr),
+                                                                connection->client_host_name.c_str(),
+                                                                connection->remote->comp_host.c_str());
                } else {
-                  snprintf(connection->crm_state_error, string_size, MSG_CL_CRM_ERROR_MESSAGE4_SSS,
-                           cl_com_connection_get_ip(connection, &dstr), "", "");
+                  connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE4_SSS,
+                                                                cl_com_connection_get_ip(connection, &dstr), "", "");
                }
             }
          }
@@ -3994,10 +3957,10 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          CL_LOG(CL_LOG_INFO, "connection state: CL_COM_READ_INIT_CRM");
 
          if (connection->crm_state == CL_CRM_CS_DENIED) {
-            if (connection->crm_state_error == nullptr) {
+            if (connection->crm_state_error.empty()) {
                connection_status_text = MSG_CL_TCP_FW_CONNECTION_STATUS_TEXT_HOSTNAME_RESOLVING_ERROR;
             } else {
-               connection_status_text = connection->crm_state_error;
+               connection_status_text = connection->crm_state_error.c_str();
             }
             connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
             CL_LOG(CL_LOG_ERROR, connection_status_text);
@@ -4023,17 +3986,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                connection->crm_state = CL_CRM_CS_DENIED;
                connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
 
-               /* overwrite and free last error */
-               if (connection->crm_state_error != nullptr) {
-                  sge_free(&(connection->crm_state_error));
-               }
-
-               connection->crm_state_error = strdup(tmp_buffer);
-               if (connection->crm_state_error == nullptr) {
-                  connection_status_text = MSG_CL_TCP_FW_CONNECTION_STATUS_TEXT_COMPONENT_NOT_FOUND;
-               } else {
-                  connection_status_text = connection->crm_state_error;
-               }
+               /* overwrite the last error */
+               connection->crm_state_error = tmp_buffer;
+               connection_status_text = connection->crm_state_error.c_str();
             }
          }
 
@@ -4066,18 +4021,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                   connection->crm_state = CL_CRM_CS_ENDPOINT_NOT_UNIQUE; /* CL_CRM_CS_DENIED; */
                   connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_UNIQUE;
 
-                  /* overwrite and free last error             */
-                  if (connection->crm_state_error != nullptr) {
-                     sge_free(&(connection->crm_state_error));
-                  }
-
-                  connection->crm_state_error = strdup(tmp_buffer);
-
-                  if (connection->crm_state_error == nullptr) {
-                     connection_status_text = MSG_CL_TCP_FW_CONNECTION_STATUS_TEXT_ENDPOINT_NOT_UNIQUE_ERROR;
-                  } else {
-                     connection_status_text = connection->crm_state_error;
-                  }
+                  /* overwrite the last error */
+                  connection->crm_state_error = tmp_buffer;
+                  connection_status_text = connection->crm_state_error.c_str();
                   CL_LOG(CL_LOG_ERROR, connection_status_text);
                } else {
                   CL_LOG(CL_LOG_INFO, "new client is unique, add it to the index");
@@ -4129,18 +4075,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                      connection->crm_state = CL_CRM_CS_DENIED;
                      connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
 
-                     /* overwrite and free last error */
-                     if (connection->crm_state_error != nullptr) {
-                        sge_free(&(connection->crm_state_error));
-                     }
-
-                     connection->crm_state_error = strdup(tmp_buffer);
-
-                     if (connection->crm_state_error == nullptr) {
-                        connection_status_text = MSG_CL_TCP_FW_RESERVED_PORT_CONNECT_ERROR;
-                     } else {
-                        connection_status_text = connection->crm_state_error;
-                     }
+                     /* overwrite the last error */
+                     connection->crm_state_error = tmp_buffer;
+                     connection_status_text = connection->crm_state_error.c_str();
                      CL_LOG(CL_LOG_ERROR, connection_status_text);
 
                   }
@@ -4164,18 +4101,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                      connection->crm_state = CL_CRM_CS_DENIED;
                      connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
 
-                     /* overwrite and free last error */
-                     if (connection->crm_state_error != nullptr) {
-                        sge_free(&(connection->crm_state_error));
-                     }
-
-                     connection->crm_state_error = strdup(tmp_buffer);
-
-                     if (connection->crm_state_error == nullptr) {
-                        connection_status_text = MSG_CL_TCP_FW_LOCAL_HOST_CONNECT_ERROR;
-                     } else {
-                        connection_status_text = connection->crm_state_error;
-                     }
+                     /* overwrite the last error */
+                     connection->crm_state_error = tmp_buffer;
+                     connection_status_text = connection->crm_state_error.c_str();
                      CL_LOG(CL_LOG_ERROR, connection_status_text);
                   }
 
@@ -4219,16 +4147,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                      cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_RESERVED_PORT_CONNECTION, tmp_buffer);
                      connection->crm_state = CL_CRM_CS_DENIED;
                      connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
-                     /* overwrite and free last error */
-                     if (connection->crm_state_error != nullptr) {
-                        sge_free(&(connection->crm_state_error));
-                     }
-                     connection->crm_state_error = strdup(tmp_buffer);
-                     if (connection->crm_state_error == nullptr) {
-                        connection_status_text = MSG_CL_TCP_FW_RESERVED_PORT_CONNECT_ERROR;
-                     } else {
-                        connection_status_text = connection->crm_state_error;
-                     }
+                     /* overwrite the last error */
+                     connection->crm_state_error = tmp_buffer;
+                     connection_status_text = connection->crm_state_error.c_str();
                      CL_LOG(CL_LOG_ERROR, connection_status_text);
                   }
                }
@@ -4260,7 +4181,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                                  retval = cl_com_cached_gethostbyname(allowed_host.c_str(), &resolved_host, nullptr,
                                                                       nullptr, nullptr);
                                  if (retval == CL_RETVAL_OK && resolved_host != nullptr) {
-                                    if(cl_com_compare_hosts(resolved_host, connection->client_host_name) == CL_RETVAL_OK) {
+                                    if (cl_com_compare_hosts(resolved_host,
+                                                             connection->client_host_name.c_str()) == CL_RETVAL_OK) {
                                        is_ok = 1;
                                        sge_free(&resolved_host);
                                        break;
@@ -4276,23 +4198,16 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                            if (is_ok != 1) {
                               connection_status_text = MSG_CL_TCP_FW_CONNECTION_STATUS_TEXT_CLIENT_NOT_IN_ALLOWED_HOST_LIST;
 
-                              snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_HOST_X_NOT_IN_ALOWED_HOST_LIST_S, connection->client_host_name);
+                              snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_HOST_X_NOT_IN_ALOWED_HOST_LIST_S,
+                                       connection->client_host_name.c_str());
                               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ACCESS_DENIED, tmp_buffer);
 
                               connection->crm_state = CL_CRM_CS_DENIED;
                               connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
 
-                              /* overwrite and free last error */
-                              if ( connection->crm_state_error != nullptr) {
-                                 sge_free(&(connection->crm_state_error));
-                              }
-
-                              connection->crm_state_error = strdup(tmp_buffer);
-                              if (connection->crm_state_error == nullptr) {
-                                 connection_status_text = MSG_CL_TCP_FW_CONNECTION_STATUS_TEXT_CLIENT_NOT_IN_ALLOWED_HOST_LIST;
-                              } else {
-                                 connection_status_text = connection->crm_state_error;
-                              }
+                              /* overwrite the last error */
+                              connection->crm_state_error = tmp_buffer;
+                              connection_status_text = connection->crm_state_error.c_str();
                            }
                         }
                      }
