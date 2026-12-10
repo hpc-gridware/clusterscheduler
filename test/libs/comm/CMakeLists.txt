@@ -25,6 +25,11 @@ target_include_directories(test_comm_xml_parse PRIVATE "./")
 target_link_libraries(test_comm_xml_parse PRIVATE comm commlists uti ${SGE_LIBS})
 add_test(NAME test_comm_xml_parse COMMAND test_comm_xml_parse)
 
+add_executable(test_comm_xml_messages test_comm_xml_messages.cc)
+target_include_directories(test_comm_xml_messages PRIVATE "./")
+target_link_libraries(test_comm_xml_messages PRIVATE comm commlists uti ${SGE_LIBS})
+add_test(NAME test_comm_xml_messages COMMAND test_comm_xml_messages)
+
 add_executable(test_comm_host_list test_comm_host_list.cc)
 target_include_directories(test_comm_host_list PRIVATE "./")
 target_link_libraries(test_comm_host_list PRIVATE comm commlists uti ${SGE_LIBS})
@@ -124,7 +129,8 @@ foreach (list_test test_comm_string_list test_cl_log_list test_cl_parameter_list
 endforeach ()
 
 if (INSTALL_SGE_TEST)
-   install(TARGETS test_comm_xml_parse test_comm_host_list test_comm_compare_hosts test_comm_open_connection
+   install(TARGETS test_comm_xml_parse test_comm_xml_messages test_comm_host_list test_comm_compare_hosts
+           test_comm_open_connection
            test_comm_endpoint_list test_comm_lock_paths test_comm_loopback
            test_comm_application_error_list test_comm_fd_list test_comm_handle_list test_comm_app_message_queue
            test_comm_handle_api test_comm_close_receive test_comm_message_list test_comm_connection_list
