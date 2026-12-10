@@ -141,11 +141,12 @@ ___INFO__MARK_END__-->
         <xs:sequence>
             <xs:element name="JB_job_number" type="xs:unsignedInt"/>
             <xs:element name="JAT_prio" type="xs:double"/>
-            <!-- -ext -->
+            <!-- -ext, -pri -->
             <xs:element name="JAT_ntix" type="xs:double" minOccurs="0"/>
+            <!-- -urg, -pri -->
+            <xs:element name="JB_nurg" type="xs:double" minOccurs="0"/>
             <!-- -urg -->
             <xs:sequence minOccurs="0">
-                <xs:element name="JB_nurg" type="xs:double"/>
                 <xs:element name="JB_urg" type="xs:double"/>
                 <xs:element name="JB_rrcontr" type="xs:double"/>
                 <xs:element name="JB_wtcontr" type="xs:double"/>
@@ -264,12 +265,14 @@ ___INFO__MARK_END__-->
         </xs:simpleContent>
     </xs:complexType>
 
-    <!-- qstat -F: a resource value and its source, e.g. hl (host load value) -->
+    <!-- qstat -F: a resource value, its source, e.g. hl (host load value), and its details,
+         e.g. the topology in use -->
     <xs:complexType name="resource_t">
         <xs:simpleContent>
             <xs:extension base="xs:string">
                 <xs:attribute name="name" type="xs:string" use="required"/>
                 <xs:attribute name="type" type="xs:string" use="required"/>
+                <xs:attribute name="details" type="xs:string"/>
             </xs:extension>
         </xs:simpleContent>
     </xs:complexType>

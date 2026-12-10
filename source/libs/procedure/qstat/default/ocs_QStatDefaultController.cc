@@ -1340,7 +1340,7 @@ ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::El
    summary.has_load_value = sge_get_double_qattr(&summary.load_avg, summary.load_avg_str, queue,
                                                  model.get_exechost_list(), model.get_centry_list(),
                                                  model.get_job_load_adjustments(),
-                                                 &summary.has_load_value_from_object) ? true : false;
+                                                 &summary.has_load_value_from_object) == 0;
 
    char load_alarm_reason[MAX_STRING_SIZE] {};
    if (sge_load_alarm(nullptr, 0, queue, queue.get<QU_load_thresholds>(), model.get_exechost_list(),
@@ -1385,6 +1385,10 @@ ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::El
    DSTRING_STATIC(state_string, 32);
    qinstance_state_append_to_dstring(queue, &state_string);
    summary.state = sge_dstring_get_string(&state_string);
+   // the load of a host in unknown state is outdated
+   if (summary.state.find('u') != std::string::npos) {
+      summary.has_load_value = false;
+   }
 
    // does the executing qstat user have access to this queue?
    const char *queue_name = queue.get<QU_full_name>();

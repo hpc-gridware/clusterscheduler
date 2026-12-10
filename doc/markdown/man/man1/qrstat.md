@@ -43,6 +43,7 @@ The output format for the alarm reasons is one line per reason.
 ## -fmt *format_name*
 This option can be used to select a predefined output format. The available formats are *plain* (the default), *json* and *xml*.
 The *plain* format is the default output format which is easily readable for humans. The *json* and *xml* format is a machine-readable format which can be easily parsed by scripts and other programs.
+The schema qrstat.xsd in $SGE_ROOT/util/resources/schemas/qrstat describes the *xml* format.
 
 It is recommended to use the *json* format if the output of `qrstat` is intended to be processed by scripts or other programs.
 

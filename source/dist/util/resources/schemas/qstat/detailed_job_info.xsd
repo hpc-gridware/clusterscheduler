@@ -41,7 +41,8 @@ ___INFO__MARK_END__-->
     from sge_qmaster is written as an element named like the attribute, in the order of the
     request. Lists that are empty and strings that are not set are left out. A list writes
     each entry as an element named like the CULL list, which depends on where the list was
-    created; "element" is written for a list without a name. The entries of one attribute can
+    created; "element" is written for a list without a name or with a name that is no XML
+    name (e.g. one with blanks). The entries of one attribute can
     therefore have different names depending on how the job was submitted or modified, e.g.
     JB_stdout_path_list writes path_list for a job submitted with qsub, stdout_path_list for
     qrsh and element after qalter -o. The schema allows the names known for each list.

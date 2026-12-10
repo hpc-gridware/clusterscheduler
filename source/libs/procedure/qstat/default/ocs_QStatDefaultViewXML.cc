@@ -337,6 +337,10 @@ void ocs::QStatDefaultViewXML::report_queue_resource(OutputBuffer &out,
    const auto xml_elem = xml_append_Attr_S(attribute_list, "resource", value);
    xml_addAttribute(xml_elem, "name", name);
    xml_addAttribute(xml_elem, "type", dom);
+   // e.g. the topology in use, the plain output shows it in parentheses
+   if (details != nullptr && details[0] != '\0') {
+      xml_addAttribute(xml_elem, "details", details);
+   }
 
    DRETURN_VOID;
 }
@@ -482,12 +486,15 @@ void ocs::QStatDefaultViewXML::report_job(OutputBuffer &out, const uint32_t jid,
 
    xml_append_Attr_U(attribute_list, "JB_job_number", jid);
    xml_append_Attr_D(attribute_list, "JAT_prio", summary->nprior);
-   if( sge_ext) {
+   // the same columns as the plain output: ntckts with -ext and -pri, nurg with -urg and -pri
+   if (sge_ext || sge_pri) {
       xml_append_Attr_D(attribute_list, "JAT_ntix", summary->ntckts);
+   }
+   if (sge_urg || sge_pri) {
+      xml_append_Attr_D(attribute_list, "JB_nurg", summary->nurg);
    }
 
    if (sge_urg) {
-      xml_append_Attr_D(attribute_list, "JB_nurg", summary->nurg);
       xml_append_Attr_D8(attribute_list, "JB_urg", summary->urg);
       xml_append_Attr_D8(attribute_list, "JB_rrcontr", summary->rrcontr);
       xml_append_Attr_D8(attribute_list, "JB_wtcontr", summary->wtcontr);
