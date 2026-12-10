@@ -51,6 +51,7 @@
 #include "comm/cl_data_types.h"
 #include "comm/cl_xml_parsing.h"
 #include "comm/ocs_ConnectionList.h"
+#include "uti/sge_dstring.h"
 
 namespace ocs::comm {
    class EndpointList;   ///< The known endpoints, see `ocs_EndpointList.h`
