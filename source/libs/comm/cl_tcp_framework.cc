@@ -79,14 +79,15 @@
  * transport.
  */
 typedef struct cl_com_tcp_private_type {
-   int server_port;       ///< Port a service listens on
-   int connect_port;      ///< Port a client connects to
-   int connect_in_port;   ///< Remote port the client came from, for the reserved port check
-   int sockfd;            ///< The socket
-   int pre_sockfd;        ///< A socket bound but not yet listening, for #CL_COMMLIB_DELAYED_LISTEN
-   struct sockaddr_in client_addr;   ///< Address of the peer
+   int server_port{0};       ///< Port a service listens on
+   int connect_port{0};      ///< Port a client connects to
+   int connect_in_port{0};   ///< Remote port the client came from, for the reserved port check
+   int sockfd{-1};           ///< The socket
+   int pre_sockfd{-1};       ///< A socket bound but not yet listening, for #CL_COMMLIB_DELAYED_LISTEN
+   struct sockaddr_in client_addr{};   ///< Address of the peer
 #if defined (OCS_WITH_OPENSSL)
-   ocs::uti::OpenSSL::OpenSSLConnection *ssl_connection;   ///< The TLS layer, when the framework is #CL_CT_SSL_TLS
+   /** @brief The TLS layer, when the framework is #CL_CT_SSL_TLS. Released before the socket is closed (CS-1858) */
+   std::unique_ptr<ocs::uti::OpenSSL::OpenSSLConnection> ssl_connection;
 #endif
 } cl_com_tcp_private_t;
 
@@ -632,12 +633,8 @@ int cl_com_tcp_setup_connection(cl_com_handle_t *handle,
       }
    }
 
-   /* create private data structure */
-   com_private = (cl_com_tcp_private_t *) sge_malloc(sizeof(cl_com_tcp_private_t));
-   if (com_private == nullptr) {
-      cl_com_close_connection(connection);
-      return CL_RETVAL_MALLOC;
-   }
+   // create private data structure, freed by cl_com_tcp_free_com_private(); out of memory terminates (CS-3105)
+   com_private = ocs::uti::create<cl_com_tcp_private_t>();
 
    /* set com_private to com_private pointer */
    (*connection)->com_private = com_private;
@@ -651,9 +648,6 @@ int cl_com_tcp_setup_connection(cl_com_handle_t *handle,
    (*connection)->tcp_connect_mode = tcp_connect_mode;
 
    /* setup tcp private struct */
-   com_private->sockfd = -1;
-   com_private->pre_sockfd = -1;
-   com_private->connect_in_port = 0;
    com_private->server_port = server_port;
    com_private->connect_port = connect_port;
 
@@ -661,22 +655,20 @@ int cl_com_tcp_setup_connection(cl_com_handle_t *handle,
    ocs::uti::OpenSSL::OpenSSLContext *ssl_context = nullptr;
    if (framework_type == CL_CT_SSL_TLS && handle != nullptr) {
       if (we_are_server) {
-         ssl_context = handle->ssl_server_context;
+         ssl_context = handle->ssl_server_context.get();
       } else {
-         ssl_context = handle->ssl_client_context;
+         ssl_context = handle->ssl_client_context.get();
       }
    }
    if (ssl_context != nullptr) {
       DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
       CL_LOG_STR(CL_LOG_INFO, "creating SSL connection with certificate:", ssl_context->get_cert_file());
-      com_private->ssl_connection = ocs::uti::OpenSSL::OpenSSLConnection::create(ssl_context, &dstr_error);
+      com_private->ssl_connection.reset(ocs::uti::OpenSSL::OpenSSLConnection::create(ssl_context, &dstr_error));
       if (com_private->ssl_connection == nullptr) {
          CL_LOG_STR(CL_LOG_ERROR, "error creating SSL connection:", sge_dstring_get_string(&dstr_error));
          cl_com_close_connection(connection);
          return CL_RETVAL_MALLOC;
       }
-   } else {
-      com_private->ssl_connection = nullptr;
    }
 #endif
 
@@ -704,17 +696,11 @@ static int cl_com_tcp_free_com_private(cl_com_connection_t *connection) {
       return CL_RETVAL_NO_FRAMEWORK_INIT;
    }
 
-#if defined(OCS_WITH_OPENSSL)
-   cl_com_tcp_private_t *com_private = cl_com_tcp_get_private(connection);
-   if (com_private->ssl_connection != nullptr) {
-      delete com_private->ssl_connection;
-      com_private->ssl_connection = nullptr;
-   }
-#endif
-
-   /* free struct cl_com_tcp_private_t */
-   sge_free(&(connection->com_private));
+   // frees the TLS layer with it, whose SSL_shutdown() writes to the socket: the caller closes the socket only
+   // afterwards (CS-1858)
+   auto *private_to_free = static_cast<cl_com_tcp_private_t *>(connection->com_private);
    connection->com_private = nullptr;
+   ocs::uti::destroy(private_to_free);
    return CL_RETVAL_OK;
 }
 
@@ -1173,10 +1159,7 @@ int cl_com_tcp_connection_request_handler_setup(cl_com_connection_t *connection,
    // The service connection only listens, it never has a TLS session of its own: each accepted
    // connection gets one in cl_com_tcp_connection_request_handler(). The SSL object created with
    // the connection would hold a reference to the client context until the handle is shut down.
-   if (private_com->ssl_connection != nullptr) {
-      delete private_com->ssl_connection;
-      private_com->ssl_connection = nullptr;
-   }
+   private_com->ssl_connection.reset();
 #endif
 
    if (private_com->server_port < 0) {

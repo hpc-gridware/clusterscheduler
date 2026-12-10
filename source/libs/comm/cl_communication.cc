@@ -221,10 +221,6 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
          break;
    }
 
-   if (handle->debug_client_setup->dc_debug_list == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
    if (handle->connection_list != nullptr) {
       nr_of_connections = handle->connection_list->size();
    }
@@ -353,8 +349,7 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
             commlib_time,
             nr_of_connections);
 
-   // the list was checked above
-   handle->debug_client_setup->dc_debug_list->append(dm_buffer);
+   handle->debug_client_setup->dc_debug_list.append(dm_buffer);
 
    sge_free(&dm_buffer);
    if (xml_msg_buffer != nullptr) {
@@ -384,10 +379,8 @@ int cl_com_create_debug_client_setup(cl_debug_client_setup_t **new_setup,
    if (*new_setup != nullptr) {
       return CL_RETVAL_PARAMS;
    }
-   // terminates on out of memory (CS-3105)
-   tmp_setup = (cl_debug_client_setup_t *) sge_malloc(sizeof(cl_debug_client_setup_t));
-
-   tmp_setup->dc_debug_list = new ocs::comm::StringList();
+   // with an empty debug list; terminates on out of memory (CS-3105)
+   tmp_setup = ocs::uti::create<cl_debug_client_setup_t>();
 
    /* set values */
    tmp_setup->dc_mode = dc_mode;
@@ -411,9 +404,7 @@ int cl_com_free_debug_client_setup(cl_debug_client_setup_t **dc_setup) {
       return CL_RETVAL_PARAMS;
    }
 
-   delete (*dc_setup)->dc_debug_list;
-   (*dc_setup)->dc_debug_list = nullptr;
-   sge_free(dc_setup);
+   ocs::uti::destroy(*dc_setup);
    return CL_RETVAL_OK;
 }
 

@@ -29,6 +29,7 @@
 #endif
 
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -331,6 +332,26 @@ namespace ocs::uti {
          bool certificate_recreate_required() const;
          bool is_cert_file_updated();
       };
+
+      /**
+       * @brief Deleter of an owning pointer to an OpenSSLContext
+       *
+       * Hands the context to OpenSSLContext::mark_context_for_deletion(), which deletes it at once when no connection
+       * uses it and otherwise when the last one has gone (CS-3262).
+       */
+      struct ContextDeleter {
+         /**
+          * @brief Release a context
+          * @param context the context, not nullptr (std::unique_ptr does not call a deleter for nullptr)
+          * @return nothing
+          */
+         void operator()(OpenSSLContext *context) const {
+            OpenSSLContext::mark_context_for_deletion(context);
+         }
+      };
+
+      /// An owning pointer to a context, released through ContextDeleter
+      using ContextPtr = std::unique_ptr<OpenSSLContext, ContextDeleter>;
 
       /// result of one step of a non-blocking TLS handshake, see OpenSSLConnection::handshake()
       enum class HandshakeResult {

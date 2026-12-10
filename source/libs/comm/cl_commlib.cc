@@ -1261,27 +1261,6 @@ int cl_com_update_ssl_configuration(cl_ssl_setup_t *new_config) {
 }
 
 /**
- * @brief Delete the TLS contexts of a commlib handle.
- *
- * Used by the error paths of cl_com_create_handle() and by cl_commlib_shutdown_handle().
- * Contexts that were not created are nullptr and skipped.
- *
- * @param handle the handle whose contexts are deleted, the pointers are set to nullptr
- */
-static void cl_com_free_ssl_contexts(cl_com_handle_t *handle) {
-#if defined(OCS_WITH_OPENSSL)
-   if (handle->ssl_server_context != nullptr) {
-      delete handle->ssl_server_context;
-      handle->ssl_server_context = nullptr;
-   }
-   if (handle->ssl_client_context != nullptr) {
-      delete handle->ssl_client_context;
-      handle->ssl_client_context = nullptr;
-   }
-#endif
-}
-
-/**
  * @brief Create a participant
  *
  * Creates a commlib handle, sets up its lists, its TLS contexts and, depending on cl_com_create_threads,
@@ -1385,20 +1364,15 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    CL_LOG_STR(CL_LOG_INFO, "local host name is", local_hostname);
 
 
-   // sge_malloc() terminates the process on out of memory (CS-3105), here and below
-   new_handle = (cl_com_handle_t *) sge_malloc(sizeof(cl_com_handle_t));
+   // value-initialised, every pointer nullptr; owning members (TLS contexts, debug client setup) are released by
+   // ocs::uti::destroy() on the error paths below and in cl_commlib_shutdown_handle(). Out of memory terminates the
+   // process (CS-3105), here and below
+   new_handle = ocs::uti::create<cl_com_handle_t>();
 
    // created right before the handle threads start, which read the pointer without a lock
    new_handle->file_descriptor_list = nullptr;
 
-   // make sure the ssl_contexts are initialized
-#if defined(OCS_WITH_OPENSSL)
-   new_handle->ssl_server_context = nullptr;
-   new_handle->ssl_client_context = nullptr;
-#endif
-
    /* setup SSL configuration */
-   new_handle->ssl_setup = nullptr;
    switch (framework) {
       case CL_CT_UNDEFINED:
       case CL_CT_TCP:
@@ -1408,7 +1382,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          if (cl_com_ssl_setup_config == nullptr) {
             CL_LOG(CL_LOG_ERROR, "use cl_com_specify_ssl_configuration() to specify a ssl configuration");
             sge_free(&local_hostname);
-            sge_free(&new_handle);
+            ocs::uti::destroy(new_handle);
             handle_list_lock.unlock();
             if (commlib_error) {
                *commlib_error = CL_RETVAL_NO_FRAMEWORK_INIT;
@@ -1430,14 +1404,15 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          if (service_provider) {
             if (!cert_path.empty() && !key_path.empty()) {
                // sge_qmaster or sge_execd
-               new_handle->ssl_server_context = ocs::uti::OpenSSL::OpenSSLContext::create(true, cert_path, key_path, &dstr_error, false);
+               new_handle->ssl_server_context.reset(
+                       ocs::uti::OpenSSL::OpenSSLContext::create(true, cert_path, key_path, &dstr_error, false));
             } else {
                // qrsh
-               new_handle->ssl_server_context = ocs::uti::OpenSSL::OpenSSLContext::create(&dstr_error);
+               new_handle->ssl_server_context.reset(ocs::uti::OpenSSL::OpenSSLContext::create(&dstr_error));
             }
             if (new_handle->ssl_server_context == nullptr) {
                sge_free(&local_hostname);
-               sge_free(&new_handle);
+               ocs::uti::destroy(new_handle);
                handle_list_lock.unlock();
                if (commlib_error) {
                   *commlib_error = CL_RETVAL_SSL_COULD_NOT_CREATE_CONTEXT;
@@ -1448,11 +1423,11 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             }
          }
          if (!client_cert_path.empty()) {
-            new_handle->ssl_client_context = ocs::uti::OpenSSL::OpenSSLContext::create(false, client_cert_path, client_key_path, &dstr_error, false);
+            new_handle->ssl_client_context.reset(ocs::uti::OpenSSL::OpenSSLContext::create(
+                    false, client_cert_path, client_key_path, &dstr_error, false));
             if (new_handle->ssl_client_context == nullptr && cl_com_ssl_setup_config->needs_client_cert) {
                sge_free(&local_hostname);
-               cl_com_free_ssl_contexts(new_handle);
-               sge_free(&new_handle);
+               ocs::uti::destroy(new_handle);
                handle_list_lock.unlock();
                if (commlib_error) {
                   *commlib_error = CL_RETVAL_SSL_COULD_NOT_CREATE_CONTEXT;
@@ -1479,14 +1454,12 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    new_handle->local = nullptr;
    new_handle->tcp_connect_mode = tcp_connect_mode;
 
-   new_handle->debug_client_setup = nullptr;
-   if ((return_value = cl_com_create_debug_client_setup(&(new_handle->debug_client_setup), CL_DEBUG_CLIENT_OFF, true,
-                                                        0)) != CL_RETVAL_OK) {
+   cl_debug_client_setup_t *debug_client_setup = nullptr;
+   if ((return_value = cl_com_create_debug_client_setup(&debug_client_setup, CL_DEBUG_CLIENT_OFF, true, 0)) !=
+       CL_RETVAL_OK) {
       CL_LOG(CL_LOG_ERROR, "can't setup debug client structure");
       sge_free(&local_hostname);
-      cl_com_free_ssl_contexts(new_handle);
-      cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
-      sge_free(&new_handle);
+      ocs::uti::destroy(new_handle);
       handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = CL_RETVAL_NO_FRAMEWORK_INIT;
@@ -1494,6 +1467,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_FRAMEWORK_INIT, nullptr);
       return nullptr;
    }
+   new_handle->debug_client_setup.reset(debug_client_setup);
 
    new_handle->messages_ready_for_read = 0;
    new_handle->connection_list = nullptr;
@@ -1559,9 +1533,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
    if (new_handle->max_open_connections < 32) {
       CL_LOG_INT(CL_LOG_ERROR, "too few file descriptors:", (int) new_handle->max_open_connections);
-      cl_com_free_ssl_contexts(new_handle);
-      cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
-      sge_free(&new_handle);
+      ocs::uti::destroy(new_handle);
       sge_free(&local_hostname);
       handle_list_lock.unlock();
       if (commlib_error) {
@@ -1597,9 +1569,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    // members of the handle (CS-976); a mutex whose initialisation failed is not destroyed
    if (pthread_mutex_init(&new_handle->messages_ready_mutex, nullptr) != 0) {
       cl_com_free_handle_statistic(&(new_handle->statistic));
-      cl_com_free_ssl_contexts(new_handle);
-      cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
-      sge_free(&new_handle);
+      ocs::uti::destroy(new_handle);
       sge_free(&local_hostname);
       handle_list_lock.unlock();
       if (commlib_error) {
@@ -1612,9 +1582,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    if (pthread_mutex_init(&new_handle->connection_list_mutex, nullptr) != 0) {
       pthread_mutex_destroy(&new_handle->messages_ready_mutex);
       cl_com_free_handle_statistic(&(new_handle->statistic));
-      cl_com_free_ssl_contexts(new_handle);
-      cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
-      sge_free(&new_handle);
+      ocs::uti::destroy(new_handle);
       sge_free(&local_hostname);
       handle_list_lock.unlock();
       if (commlib_error) {
@@ -1629,9 +1597,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       pthread_mutex_destroy(&new_handle->connection_list_mutex);
       pthread_mutex_destroy(&new_handle->messages_ready_mutex);
       cl_com_free_handle_statistic(&(new_handle->statistic));
-      cl_com_free_ssl_contexts(new_handle);
-      cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
-      sge_free(&new_handle);
+      ocs::uti::destroy(new_handle);
       sge_free(&local_hostname);
       handle_list_lock.unlock();
       // the component name is too long, cl_com_create_endpoint() logged it
@@ -1673,9 +1639,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          pthread_mutex_destroy(&new_handle->connection_list_mutex);
          pthread_mutex_destroy(&new_handle->messages_ready_mutex);
          cl_com_free_handle_statistic(&(new_handle->statistic));
-         cl_com_free_ssl_contexts(new_handle);
-         cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
-         sge_free(&new_handle);
+         ocs::uti::destroy(new_handle);
          handle_list_lock.unlock();
          if (commlib_error) {
             *commlib_error = return_value;
@@ -1706,12 +1670,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          pthread_mutex_destroy(&new_handle->messages_ready_mutex);
          cl_com_free_handle_statistic(&(new_handle->statistic));
 
-         cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
-
-         cl_com_free_ssl_setup(&(new_handle->ssl_setup));
-
-         cl_com_free_ssl_contexts(new_handle);
-         sge_free(&new_handle);
+         ocs::uti::destroy(new_handle);
          handle_list_lock.unlock();
          if (commlib_error) {
             *commlib_error = return_value;
@@ -1873,9 +1832,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       pthread_mutex_destroy(&new_handle->connection_list_mutex);
       pthread_mutex_destroy(&new_handle->messages_ready_mutex);
       cl_com_free_handle_statistic(&(new_handle->statistic));
-      cl_com_free_ssl_contexts(new_handle);
-      cl_com_free_debug_client_setup(&(new_handle->debug_client_setup));
-      sge_free(&new_handle);
+      ocs::uti::destroy(new_handle);
       handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = return_value;
@@ -1927,11 +1884,9 @@ int cl_commlib_handle_update_ssl_client_context(cl_com_handle_t *handle) {
       if (new_context == nullptr) {
          cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_FRAMEWORK_INIT, sge_dstring_get_string(&dstr_error));
       } else {
-         // if we have a new context, replace the old one by it
-         if (handle->ssl_client_context != nullptr) {
-            ocs::uti::OpenSSL::OpenSSLContext::mark_context_for_deletion(handle->ssl_client_context);
-         }
-         handle->ssl_client_context = new_context;
+         // if we have a new context, replace the old one by it; the old one goes to
+         // OpenSSLContext::mark_context_for_deletion(), as it may still be used by open connections
+         handle->ssl_client_context.reset(new_context);
       }
    }
 
@@ -2225,8 +2180,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
                      /* don't close STREAM connection when there are debug clients
                      and debug data list is not empty */
 
-                     if (handle->debug_client_setup->dc_debug_list != nullptr &&
-                         handle->debug_client_setup->dc_debug_list->empty()) {
+                     if (handle->debug_client_setup->dc_debug_list.empty()) {
                         connection->connection_state = CL_CLOSING;
                         connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
@@ -2347,12 +2301,6 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       pthread_mutex_destroy(&handle->connection_list_mutex);
       cl_com_free_handle_statistic(&(handle->statistic));
 
-      cl_com_free_debug_client_setup(&(handle->debug_client_setup));
-
-      cl_com_free_ssl_setup(&(handle->ssl_setup));
-
-      cl_com_free_ssl_contexts(handle);
-
       if (handle->file_descriptor_list != nullptr && handle->file_descriptor_list->size() > 0) {
          CL_LOG(CL_LOG_WARNING,
                 "The list was NOT empty. Unregister all external file descriptors before cleanup next time, please");
@@ -2360,7 +2308,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       delete handle->file_descriptor_list;
       handle->file_descriptor_list = nullptr;
 
-      sge_free(&handle);
+      ocs::uti::destroy(handle);
 
       return CL_RETVAL_OK;
    }
@@ -4528,7 +4476,7 @@ static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
  * debug client the debug message creation is turned off.
  *
  * @param handle the handle
- * @return CL_RETVAL_OK, CL_RETVAL_PARAMS, CL_RETVAL_DEBUG_CLIENTS_NOT_ENABLED or CL_RETVAL_UNKNOWN
+ * @return CL_RETVAL_OK, CL_RETVAL_PARAMS or CL_RETVAL_DEBUG_CLIENTS_NOT_ENABLED
  */
 static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle) {
    bool flushed_client = false;
@@ -4545,14 +4493,9 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle) {
       return CL_RETVAL_DEBUG_CLIENTS_NOT_ENABLED;
    }
 
-   if (handle->debug_client_setup->dc_debug_list == nullptr) {
-      CL_LOG(CL_LOG_INFO, "debug clients not supported");
-      return CL_RETVAL_UNKNOWN;
-   }
-
    ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
 
-   ocs::comm::StringList *debug_list = handle->debug_client_setup->dc_debug_list;
+   ocs::comm::StringList *debug_list = &handle->debug_client_setup->dc_debug_list;
    CL_LOG_INT(CL_LOG_INFO, "elements to flush:", static_cast<int>(debug_list->size()));
 
    for (std::vector<std::string> batch = debug_list->take_all(); !batch.empty(); batch = debug_list->take_all()) {
@@ -4817,11 +4760,7 @@ int cl_com_application_debug(cl_com_handle_t *handle, const char *message) {
          found_last = 1;
       }
    }
-   if (handle->debug_client_setup->dc_debug_list == nullptr) {
-      ret_val = CL_RETVAL_PARAMS;
-   } else {
-      handle->debug_client_setup->dc_debug_list->append(dm_buffer);
-   }
+   handle->debug_client_setup->dc_debug_list.append(dm_buffer);
    sge_free(&dm_buffer);
 
    return ret_val;
@@ -4856,13 +4795,14 @@ int cl_commlib_check_refresh_server_context(cl_com_handle_t *handle, bool &was_r
       if (handle->ssl_server_context->certificate_recreate_required()) {
          DPRINTF("===> context needs to be recreated\n");
          // Create a copy of the context with a new certificate
-         ocs::uti::OpenSSL::OpenSSLContext *new_ssl_server_context = ocs::uti::OpenSSL::OpenSSLContext::create(handle->ssl_server_context, error_dstr, true);
+         ocs::uti::OpenSSL::OpenSSLContext *new_ssl_server_context =
+                 ocs::uti::OpenSSL::OpenSSLContext::create(handle->ssl_server_context.get(), error_dstr, true);
          if (new_ssl_server_context != nullptr) {
-            // Make sure that the context will be deleted once the last connection using it has been closed.
+            // Make sure that the context will be deleted once the last connection using it has been closed:
+            // replacing it hands the old one to OpenSSLContext::mark_context_for_deletion()
             DPRINTF("  -> got a new context, marking old one for deletion - it will still be used by open connections\n");
-            ocs::uti::OpenSSL::OpenSSLContext::mark_context_for_deletion(handle->ssl_server_context);
             DPRINTF("  -> using new context in handle\n");
-            handle->ssl_server_context = new_ssl_server_context;
+            handle->ssl_server_context.reset(new_ssl_server_context);
             was_renewed = true;
          } else {
             ret_val = CL_RETVAL_SSL_CERTIFICATE_ERROR;

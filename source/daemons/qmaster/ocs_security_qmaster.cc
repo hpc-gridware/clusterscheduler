@@ -56,7 +56,7 @@ namespace ocs::qmaster {
       if (handle == nullptr) {
          CRITICAL(SFNMAX, MSG_NO_COMMLIB_HANDLE_FOUND);
       } else {
-         ocs::uti::OpenSSL::OpenSSLContext *context = handle->ssl_server_context;
+         ocs::uti::OpenSSL::OpenSSLContext *context = handle->ssl_server_context.get();
          if (context == nullptr) {
             CRITICAL(SFNMAX, MSG_NO_SSL_CONTEXT_FOUND);
          } else {

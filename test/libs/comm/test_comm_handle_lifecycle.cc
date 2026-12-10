@@ -380,7 +380,7 @@ namespace {
       CHECK(50, "a debug client setup is created",
             cl_com_create_debug_client_setup(&dc_setup, CL_DEBUG_CLIENT_ALL, true, 2) == CL_RETVAL_OK &&
             dc_setup != nullptr && dc_setup->dc_mode == CL_DEBUG_CLIENT_ALL && dc_setup->dc_dump_flag &&
-            dc_setup->dc_app_log_level == 2 && dc_setup->dc_debug_list->empty());
+            dc_setup->dc_app_log_level == 2 && dc_setup->dc_debug_list.empty());
       cl_debug_client_setup_t *dc_kept = dc_setup;
       CHECK(51, "creating into a set pointer or without a target is refused",
             cl_com_create_debug_client_setup(&dc_setup, CL_DEBUG_CLIENT_OFF, false, 0) == CL_RETVAL_PARAMS &&

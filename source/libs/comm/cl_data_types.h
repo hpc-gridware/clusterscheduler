@@ -342,14 +342,14 @@ typedef enum cl_debug_client_def {
 
 /** @brief What an attached `qping -dump` client is being fed
  *
- * Created with `cl_com_create_debug_client_setup()` and released with
- * `cl_com_free_debug_client_setup()`.
+ * Created with `cl_com_create_debug_client_setup()`. A handle owns its setup through
+ * cl_com_handle::debug_client_setup; a stand-alone one is released with `cl_com_free_debug_client_setup()`.
  */
 typedef struct cl_debug_client_setup_type {
-   cl_debug_client_t dc_mode;      ///< How much to send
-   bool dc_dump_flag;              ///< Include the message payload, not just the headers
-   int dc_app_log_level;           ///< Application log level to forward
-   ocs::comm::StringList *dc_debug_list;   ///< Queue of lines waiting to go to the debug client
+   cl_debug_client_t dc_mode{CL_DEBUG_CLIENT_OFF};   ///< How much to send
+   bool dc_dump_flag{false};       ///< Include the message payload, not just the headers
+   int dc_app_log_level{0};        ///< Application log level to forward
+   ocs::comm::StringList dc_debug_list;   ///< Queue of lines waiting to go to the debug client
 } cl_debug_client_setup_t;
 /** @brief The certificates and keys a secure handle uses
  *
@@ -419,13 +419,16 @@ typedef struct cl_com_connection_type cl_com_connection_t;   ///< One connection
  * exactly one of them is non-zero.
  */
 typedef struct cl_com_handle {
-   cl_ssl_setup_t *ssl_setup;         ///< Certificates and keys, for a secure framework
 #if defined(OCS_WITH_OPENSSL)
-   ocs::uti::OpenSSL::OpenSSLContext *ssl_server_context;   ///< SSL context for incoming connections, where we are the server
-   ocs::uti::OpenSSL::OpenSSLContext *ssl_client_context;   ///< SSL context for outgoing connections, where we are the client
+   /** @brief SSL context for incoming connections, where we are the server; released through
+    *         OpenSSLContext::mark_context_for_deletion() */
+   ocs::uti::OpenSSL::ContextPtr ssl_server_context;
+   /** @brief SSL context for outgoing connections, where we are the client; released like the server context */
+   ocs::uti::OpenSSL::ContextPtr ssl_client_context;
 #endif
 
-   cl_debug_client_setup_t *debug_client_setup;   ///< Set while a `qping -dump` client is attached
+   /** @brief What a `qping -dump` client attached to this handle gets; made by cl_com_create_debug_client_setup() */
+   std::unique_ptr<cl_debug_client_setup_t> debug_client_setup;
 
    cl_framework_t framework;                  ///< Transport this handle and its connections use
    cl_tcp_connect_t tcp_connect_mode;         ///< Whether outgoing connects use a reserved port
