@@ -63,7 +63,8 @@ char *test_server_host = nullptr;   ///< Host the throughput server runs on
  */
 void sighandler_client(int sig);
 
-static int do_shutdown = 0;
+static volatile sig_atomic_t do_shutdown = 0;
+static int run_seconds = 0;   ///< run time given on the command line, 0 runs until a signal
 
 ocs::comm::ThreadList *thread_list = nullptr;   ///< The threads this test started
 
@@ -119,9 +120,15 @@ void my_cleanup_func(cl_thread_settings_t *thread_config) {
  */
 
 /** @brief Run the test
+ *
+ * Without a run time the test runs until a signal and prints rates every 5 seconds. With a run time
+ * (`test_thread_throughput <thread mode> <seconds>`) the senders send without a pause, and after the run time the
+ * test prints the total number of messages the server routed and the rate, then exits with 0; that form is the
+ * benchmark of the commlib send path.
+ *
  * @param argc argument count
  * @param argv arguments
- * @return 0 on success, 1 on a usage error or failure
+ * @return 0 after a timed run, 1 on a usage error or after a run ended by a signal
  */
 extern int main(int argc, char **argv) {
    cl_thread_settings_t *thread_p = nullptr;
@@ -141,11 +148,11 @@ extern int main(int argc, char **argv) {
    unsigned long message_counter = 0;
    cl_thread_mode_t tmode = CL_NO_THREAD;
    int arg_found = 0;
+   unsigned long total_routed = 0;
+   struct timeval start_time;
 
-   printf("This module test does not work!\n");
-   exit(1);
-   if (argc != 2) {
-      printf("usage: test_thread_throughput <thread mode>\n");
+   if (argc != 2 && argc != 3) {
+      printf("usage: test_thread_throughput <thread mode> [<seconds>]\n");
       printf("<thread mode> = none|rw|pool\n");
       exit(1);
    }
@@ -164,8 +171,14 @@ extern int main(int argc, char **argv) {
       arg_found = 1;
    }
 #endif
+   if (argc == 3) {
+      run_seconds = atoi(argv[2]);
+      if (run_seconds <= 0) {
+         arg_found = 0;
+      }
+   }
    if (arg_found == 0) {
-      printf("usage: test_thread_throughput <thread mode>\n");
+      printf("usage: test_thread_throughput <thread mode> [<seconds>]\n");
       printf("<thread mode> = none|rw|pool\n");
       exit(1);
    }
@@ -179,6 +192,7 @@ extern int main(int argc, char **argv) {
    sigaction(SIGTERM, &sa, nullptr);
    sigaction(SIGHUP, &sa, nullptr);
    sigaction(SIGPIPE, &sa, nullptr);
+   sigaction(SIGALRM, &sa, nullptr);
 
 
    cl_com_setup_commlib(tmode /* CL_NO_THREAD*/ /* CL_RW_THREAD */ /*  CL_THREAD_POOL */, CL_LOG_OFF, nullptr);
@@ -214,6 +228,11 @@ extern int main(int argc, char **argv) {
                               my_cleanup_func, nullptr, CL_TT_USER1);
 
 
+
+   gettimeofday(&start_time, nullptr);
+   if (run_seconds > 0) {
+      alarm(run_seconds);
+   }
 
    /* main thread = application thread */
    while (do_shutdown == 0) {
@@ -271,6 +290,7 @@ extern int main(int argc, char **argv) {
             for (i = 0; i < endpoint_index; i++) {
                client = receiver_list[i];
                message_counter++;
+               total_routed += 4;
 
                cl_commlib_send_message(handle, client->comp_host, client->comp_name, client->comp_id,
                                        CL_MIH_MAT_NAK,
@@ -298,6 +318,15 @@ extern int main(int argc, char **argv) {
       }
       cl_com_free_endpoint(&sender);
       cl_com_free_message(&message);
+   }
+
+   if (run_seconds > 0) {
+      gettimeofday(&now, nullptr);
+      const double elapsed = (now.tv_sec - start_time.tv_sec) + (now.tv_usec - start_time.tv_usec) / 1000000.0;
+      printf("RESULT: %lu messages routed in %.3f s: %.1f [messages/s]\n", total_routed, elapsed,
+             elapsed > 0.0 ? total_routed / elapsed : 0.0);
+      fflush(stdout);
+      _exit(0);
    }
 
 /* TODO: Fix this shutdown problem */
@@ -492,7 +521,9 @@ void *my_sender_thread(void *t_conf) {
          message_counter++;
       }
 
-      cl_thread_wait_for_event(thread_config, 2, 0);
+      if (run_seconds == 0) {
+         cl_thread_wait_for_event(thread_config, 2, 0);
+      }
    }
    CL_LOG(CL_LOG_INFO, "exiting ...");
    /* call my cleanup func */
