@@ -366,9 +366,9 @@ typedef struct cl_ssl_setup_type {
    cl_ssl_cert_mode_t ssl_cert_mode;   ///< Whether the members below are file names or PEM data
    cl_ssl_method_t ssl_method;         ///< Passed to `SSL_CTX_new()`
 #if defined(OCS_WITH_OPENSSL)
-   char *ssl_client_cert_file;   ///< Client certificate used to verify the peer, if set
-   char *ssl_server_cert_file;   ///< Server certificate identifying us
-   char *ssl_server_key_file;    ///< Server key identifying us
+   std::string ssl_client_cert_file;   ///< Client certificate used to verify the peer, empty if not set
+   std::string ssl_server_cert_file;   ///< Server certificate identifying us, empty if not set
+   std::string ssl_server_key_file;    ///< Server key identifying us, empty if not set
    bool needs_client_cert;       ///< Fail handle creation when the client certificate cannot be read. Default true; the qmaster may set it false, because `act_qmaster` can name a host for which no certificate exists
 #endif
 } cl_ssl_setup_t;
@@ -395,7 +395,7 @@ typedef struct cl_com_handle_statistic_type {
    unsigned long unsend_message_count;     ///< Messages queued to send
    unsigned long unread_message_count;     ///< Messages received and waiting for the application to take them
    unsigned long application_status;       ///< Whatever the application's #cl_app_status_func_t returned
-   char *application_info;                 ///< The text that came with it
+   std::string application_info;           ///< The text that came with it, empty for none
 } cl_com_handle_statistic_t;
 
 typedef struct cl_com_connection_type cl_com_connection_t;   ///< One connection, see #cl_com_connection_type

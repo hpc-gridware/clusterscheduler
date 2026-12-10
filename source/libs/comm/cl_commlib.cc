@@ -1246,9 +1246,8 @@ int cl_com_update_ssl_configuration(cl_ssl_setup_t *new_config) {
 #if defined(OCS_WITH_OPENSSL)
       CL_LOG(CL_LOG_INFO, "updating ssl setup configuration");
       // update the client certificate
-      if (new_config->ssl_client_cert_file != nullptr) {
-         sge_free(&cl_com_ssl_setup_config->ssl_client_cert_file);
-         cl_com_ssl_setup_config->ssl_client_cert_file = strdup(new_config->ssl_client_cert_file);
+      if (!new_config->ssl_client_cert_file.empty()) {
+         cl_com_ssl_setup_config->ssl_client_cert_file = new_config->ssl_client_cert_file;
       }
       // so far no need to update further properties
 #endif
@@ -1585,8 +1584,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    new_handle->write_thread = nullptr;
 
 
-   new_handle->statistic = (cl_com_handle_statistic_t *) sge_malloc(sizeof(cl_com_handle_statistic_t));
-   memset(new_handle->statistic, 0, sizeof(cl_com_handle_statistic_t));
+   new_handle->statistic = ocs::uti::create<cl_com_handle_statistic_t>();
 
    /* init time structures with current system time */
    gettimeofday(&(new_handle->statistic->last_update), nullptr);
@@ -4070,8 +4068,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                   if (connection->remote != nullptr) {
                      if (connection->remote->comp_name == "qping") {
                         cl_commlib_calculate_statistic(handle, true, &connection_list_lock);
-                        if (handle->statistic->application_info != nullptr) {
-                           application_info = handle->statistic->application_info;
+                        if (!handle->statistic->application_info.empty()) {
+                           application_info = handle->statistic->application_info.c_str();
                         }
                      }
                   }
@@ -4623,30 +4621,20 @@ int cl_com_get_actual_statistic_data(cl_com_handle_t *handle, cl_com_handle_stat
    }
 
    // terminates on out of memory (CS-3105)
-   *statistics = (cl_com_handle_statistic_t *) sge_malloc(sizeof(cl_com_handle_statistic_t));
+   *statistics = ocs::uti::create<cl_com_handle_statistic_t>();
 
    ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
    if ((ret_val = cl_commlib_calculate_statistic(handle, true, &connection_list_lock)) == CL_RETVAL_OK) {
-      memcpy(*statistics, handle->statistic, sizeof(cl_com_handle_statistic_t));
-      (*statistics)->application_info = nullptr;
-      if (handle->statistic->application_info != nullptr) {
-         (*statistics)->application_info = strdup(handle->statistic->application_info);
-      } else {
-         (*statistics)->application_info = strdup("not available");
+      **statistics = *handle->statistic;
+      if ((*statistics)->application_info.empty()) {
+         (*statistics)->application_info = "not available";
       }
    }
    connection_list_lock.unlock();
 
    if (ret_val != CL_RETVAL_OK) {
-      // nothing was copied, application_info is not set
-      sge_free(statistics);
-      return ret_val;
-   }
-   if ((*statistics)->application_info == nullptr) {
       cl_com_free_handle_statistic(statistics);
-      return CL_RETVAL_MALLOC;
    }
-
    return ret_val;
 }
 
@@ -4962,10 +4950,11 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, const bool fo
    ocs::uti::ScopedMutex application_mutex_lock("cl_com_application_mutex", &cl_com_application_mutex);
    handle->statistic->application_status = 99999;
    if (cl_com_application_status_func != nullptr) {
-      if (handle->statistic->application_info != nullptr) {
-         sge_free(&(handle->statistic->application_info));
-      }
-      handle->statistic->application_status = cl_com_application_status_func(&(handle->statistic->application_info));
+      // the application hands its text over in a malloc()ed C string
+      char *info = nullptr;
+      handle->statistic->application_status = cl_com_application_status_func(&info);
+      handle->statistic->application_info = info != nullptr ? info : "";
+      sge_free(&info);
    }
    application_mutex_lock.unlock();
 
@@ -5055,8 +5044,8 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, const bool fo
    snprintf(help, 256, "    %ld", handle->statistic->application_status);
    CL_LOG_STR(CL_LOG_INFO, "application state:", help);
 
-   if (handle->statistic->application_info != nullptr) {
-      snprintf(help, 256, "    %s", handle->statistic->application_info);
+   if (!handle->statistic->application_info.empty()) {
+      snprintf(help, 256, "    %s", handle->statistic->application_info.c_str());
       CL_LOG_STR(CL_LOG_INFO, "application state:", help);
    }
 

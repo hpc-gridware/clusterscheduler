@@ -462,19 +462,13 @@ int cl_com_create_ssl_setup(cl_ssl_setup_t **new_setup,
    }
 
 
-   tmp_setup = (cl_ssl_setup_t *) sge_malloc(sizeof(cl_ssl_setup_t));   // terminates on out of memory (CS-3105)
-
-   memset(tmp_setup, 0, sizeof(cl_ssl_setup_t));
+   tmp_setup = ocs::uti::create<cl_ssl_setup_t>();   // terminates on out of memory (CS-3105)
 
    tmp_setup->ssl_cert_mode = ssl_cert_mode;
    tmp_setup->ssl_method = ssl_method;
 
    if (ssl_client_cert_file != nullptr) {
-      tmp_setup->ssl_client_cert_file = strdup(ssl_client_cert_file);
-      if (tmp_setup->ssl_client_cert_file == nullptr) {
-         cl_com_free_ssl_setup(&tmp_setup);
-         return CL_RETVAL_MALLOC;
-      }
+      tmp_setup->ssl_client_cert_file = ssl_client_cert_file;
    } else {
       CL_LOG(CL_LOG_ERROR, "client certificate file not set");
       cl_com_free_ssl_setup(&tmp_setup);
@@ -482,11 +476,7 @@ int cl_com_create_ssl_setup(cl_ssl_setup_t **new_setup,
    }
 
    if (ssl_server_cert_file != nullptr) {
-      tmp_setup->ssl_server_cert_file = strdup(ssl_server_cert_file);
-      if (tmp_setup->ssl_server_cert_file == nullptr) {
-         cl_com_free_ssl_setup(&tmp_setup);
-         return CL_RETVAL_MALLOC;
-      }
+      tmp_setup->ssl_server_cert_file = ssl_server_cert_file;
    } else if (!allow_incomplete) {
       CL_LOG(CL_LOG_ERROR, "server certificate file not set");
       cl_com_free_ssl_setup(&tmp_setup);
@@ -494,11 +484,7 @@ int cl_com_create_ssl_setup(cl_ssl_setup_t **new_setup,
    }
 
    if (ssl_server_key_file != nullptr) {
-      tmp_setup->ssl_server_key_file = strdup(ssl_server_key_file);
-      if (tmp_setup->ssl_server_key_file == nullptr) {
-         cl_com_free_ssl_setup(&tmp_setup);
-         return CL_RETVAL_MALLOC;
-      }
+      tmp_setup->ssl_server_key_file = ssl_server_key_file;
    } else if (!allow_incomplete) {
       CL_LOG(CL_LOG_ERROR, "server key file not set");
       cl_com_free_ssl_setup(&tmp_setup);
@@ -524,12 +510,16 @@ int cl_com_dup_ssl_setup(cl_ssl_setup_t **new_setup, cl_ssl_setup_t *source) {
    }
 
 #if defined(OCS_WITH_OPENSSL)
+   // a file that is not set is handed on as nullptr, so that an incomplete source is refused as before
+   const auto file = [](const std::string &name) {
+      return name.empty() ? nullptr : name.c_str();
+   };
    return cl_com_create_ssl_setup(new_setup,
                                   source->ssl_cert_mode,
                                   source->ssl_method,
-                                  source->ssl_client_cert_file,
-                                  source->ssl_server_cert_file,
-                                  source->ssl_server_key_file,
+                                  file(source->ssl_client_cert_file),
+                                  file(source->ssl_server_cert_file),
+                                  file(source->ssl_server_key_file),
                                   false, source->needs_client_cert);
 #endif
       return CL_RETVAL_SSL_NOT_SUPPORTED;
@@ -549,14 +539,7 @@ int cl_com_free_ssl_setup(cl_ssl_setup_t **del_setup) {
    }
 
 
-#if defined(OCS_WITH_OPENSSL)
-   sge_free(&((*del_setup)->ssl_client_cert_file));
-   sge_free(&((*del_setup)->ssl_server_cert_file));
-   sge_free(&((*del_setup)->ssl_server_key_file));
-#endif
-
-   /* free structure itself */
-   sge_free(del_setup);
+   ocs::uti::destroy(*del_setup);
 
    return CL_RETVAL_OK;
 }
@@ -1779,10 +1762,7 @@ int cl_com_free_handle_statistic(cl_com_handle_statistic_t **statistic) {
       return CL_RETVAL_PARAMS;
    }
 
-   if ((*statistic)->application_info != nullptr) {
-      sge_free(&((*statistic)->application_info));
-   }
-   sge_free(statistic);
+   ocs::uti::destroy(*statistic);
    return CL_RETVAL_OK;
 
 }
