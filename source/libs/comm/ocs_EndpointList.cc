@@ -40,14 +40,13 @@ namespace ocs::comm {
       /**
        * @brief Compare an entry with an endpoint as cl_com_compare_endpoints() does
        * @param entry the entry
-       * @param comp_host host of the endpoint, as a C string
        * @param endpoint the endpoint
        * @return true if id and name are equal and the hosts compare equal
        */
       bool
-      same_endpoint(const EndpointEntry &entry, const char *comp_host, const EndpointKey &endpoint) {
+      same_endpoint(const EndpointEntry &entry, const EndpointKey &endpoint) {
          return entry.comp_id == endpoint.comp_id && entry.comp_name == endpoint.comp_name &&
-                cl_com_compare_hosts(entry.comp_host.c_str(), comp_host) == CL_RETVAL_OK;
+                ocs_compare_hosts(entry.comp_host, endpoint.comp_host) == CL_RETVAL_OK;
       }
 
       /**
@@ -94,9 +93,8 @@ namespace ocs::comm {
          const auto found = index_.find(LookupKey(endpoint.hash_id));
          return found != index_.end() ? found->second : entries_.end();
       }
-      const std::string comp_host(endpoint.comp_host);   // cl_com_compare_hosts() takes C strings
       const auto found = std::find_if(entries_.begin(), entries_.end(), [&](const EndpointEntry &entry) {
-         return same_endpoint(entry, comp_host.c_str(), endpoint);
+         return same_endpoint(entry, endpoint);
       });
       if (found != entries_.end()) {
          return found;

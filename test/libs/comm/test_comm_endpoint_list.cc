@@ -38,6 +38,7 @@
 #include <cstdio>
 #include <cstring>
 #include <optional>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -306,6 +307,18 @@ namespace {
       CHECK(64, "a removed endpoint is unknown and reports port 0",
             cl_com_get_known_endpoint_port_from_name(host, "ocs_test", 1, &port) == CL_RETVAL_UNKNOWN_ENDPOINT &&
             port == 0);
+
+      // one character more than ocs::comm::ENDPOINT_MAX_NAME_LENGTH
+      const std::string too_long(ocs::comm::ENDPOINT_MAX_NAME_LENGTH + 1, 'n');
+      const std::string longest(ocs::comm::ENDPOINT_MAX_NAME_LENGTH, 'n');
+      CHECK(65, "a component name longer than the maximum is refused with CL_RETVAL_PARAMS",
+            cl_com_append_known_endpoint_from_name(host, too_long.c_str(), 1, 7003, CL_CM_AC_ENABLED, false) ==
+            CL_RETVAL_PARAMS &&
+            cl_com_get_known_endpoint_port_from_name(host, too_long.c_str(), 1, &port) == CL_RETVAL_PARAMS);
+      CHECK(66, "a component name of the maximum length is taken",
+            cl_com_append_known_endpoint_from_name(host, longest.c_str(), 1, 7004, CL_CM_AC_ENABLED, false) ==
+            CL_RETVAL_OK &&
+            cl_com_remove_known_endpoint_from_name(host, longest.c_str(), 1) == CL_RETVAL_OK);
    }
 
 } // namespace
@@ -356,8 +369,9 @@ main(int argc, char *argv[]) {
       {"EPLIST-07", "known endpoints of the commlib (CS-3262)",
        "the cl_com_*_known_endpoint_* functions work on the global endpoint list",
        {"append a non-static and a static endpoint", "read port and autoclose mode", "remove both"},
-       "port and mode are reported, only the non-static endpoint is removed and then unknown",
-       {}, {61, 62, 63, 64}, test_known_endpoints},
+       "port and mode are reported, only the non-static endpoint is removed and then unknown; a component name "
+       "longer than the maximum is refused with CL_RETVAL_PARAMS",
+       {}, {61, 62, 63, 64, 65, 66}, test_known_endpoints},
    });
 
    cl_com_cleanup_commlib();

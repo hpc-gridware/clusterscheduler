@@ -113,9 +113,7 @@ int cl_com_compare_endpoints(const ocs::comm::EndpointKey &endpoint1, const ocs:
    if (endpoint1.comp_id != endpoint2.comp_id || endpoint1.comp_name != endpoint2.comp_name) {
       return 0;
    }
-   const std::string host1(endpoint1.comp_host);
-   const std::string host2(endpoint2.comp_host);
-   return cl_com_compare_hosts(host1.c_str(), host2.c_str()) == CL_RETVAL_OK ? 1 : 0;
+   return ocs_compare_hosts(endpoint1.comp_host, endpoint2.comp_host) == CL_RETVAL_OK ? 1 : 0;
 }
 
 #if CL_DO_COMMUNICATION_DEBUG
@@ -2185,31 +2183,27 @@ int cl_com_set_resolve_method(cl_host_resolve_method_t method, char *local_domai
    return CL_RETVAL_OK;
 }
 
-/** @brief Are these the same host?
+/** @brief Are these the same host? Names given as views
  *
  * Compares according to the configured resolve method - short names up to the
  * first dot, or fully qualified. This is why two spellings of one host do not
  * produce two endpoints.
  *
  * Host name comparison is on the path of every connection; the names are compared in place, only the default
- * domain is copied.
+ * domain is copied. Without a host list (before cl_com_setup_commlib()) the names are compared as they are,
+ * ignoring case.
  *
  * The host list is locked by a scoped guard only while the resolve method and the domain are copied.
  *
  * @param host1 one name
  * @param host2 the other
- * @return #CL_RETVAL_OK if they are the same host, #CL_RETVAL_UNKNOWN if not or for an unknown resolve method,
- *         #CL_RETVAL_PARAMS for a nullptr name
+ * @return #CL_RETVAL_OK if they are the same host, #CL_RETVAL_UNKNOWN if not or for an unknown resolve method
  */
-int cl_com_compare_hosts(const char *host1, const char *host2) {
-   if (host1 == nullptr || host2 == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
+int ocs_compare_hosts(const std::string_view host1, const std::string_view host2) {
    const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list();
    if (host_list == nullptr) {
       CL_LOG(CL_LOG_WARNING, "communication library setup error, just do strcasecmp()");
-      return strcasecmp(host1, host2) == 0 ? CL_RETVAL_OK : CL_RETVAL_UNKNOWN;
+      return ocs_host_compare_forms_equal({host1, {}}, {host2, {}}) ? CL_RETVAL_OK : CL_RETVAL_UNKNOWN;
    }
    ocs::comm::HostList::Lock host_list_lock = host_list->lock();
    const ocs::comm::HostListConfig &config = host_list->config(host_list_lock);
@@ -2229,10 +2223,26 @@ int cl_com_compare_hosts(const char *host1, const char *host2) {
    }
 
 #if CL_DO_COMMUNICATION_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"compareing host 1:", host1);
-   CL_LOG_STR(CL_LOG_DEBUG,"compareing host 2:", host2);
+   CL_LOG_STR(CL_LOG_DEBUG,"compareing host 1:", std::string(host1).c_str());
+   CL_LOG_STR(CL_LOG_DEBUG,"compareing host 2:", std::string(host2).c_str());
 #endif
    return ocs_host_compare_forms_equal(form1, form2) ? CL_RETVAL_OK : CL_RETVAL_UNKNOWN;
+}
+
+/** @brief Are these the same host?
+ *
+ * See ocs_compare_hosts(), which this calls for two names that are set.
+ *
+ * @param host1 one name
+ * @param host2 the other
+ * @return #CL_RETVAL_OK if they are the same host, #CL_RETVAL_UNKNOWN if not or for an unknown resolve method,
+ *         #CL_RETVAL_PARAMS for a nullptr name
+ */
+int cl_com_compare_hosts(const char *host1, const char *host2) {
+   if (host1 == nullptr || host2 == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   return ocs_compare_hosts(host1, host2);
 }
 
 /**

@@ -1633,10 +1633,11 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       sge_free(&new_handle);
       sge_free(&local_hostname);
       handle_list_lock.unlock();
+      // the component name is too long, cl_com_create_endpoint() logged it
       if (commlib_error) {
-         *commlib_error = CL_RETVAL_MALLOC;
+         *commlib_error = CL_RETVAL_PARAMS;
       }
-      cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_MALLOC, nullptr);
+      cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_PARAMS, nullptr);
       return nullptr;
    }
 
@@ -2750,9 +2751,9 @@ static ocs::comm::EndpointKey ocs_commlib_endpoint_key(ocs::comm::EndpointKeyBuf
  * @param comp_id id of the endpoint's component
  * @param[out] resolved_host receives the resolved host name, which the key views
  * @param[out] key receives the key
- * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS for a missing name, #CL_RETVAL_MALLOC for a component name longer than
- *         ocs::comm::ENDPOINT_MAX_NAME_LENGTH (the code cl_com_create_endpoint() gave it) or a resolved name that
- *         could not be copied, or the error of cl_com_cached_gethostbyname()
+ * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS for a missing name or a component name longer than
+ *         ocs::comm::ENDPOINT_MAX_NAME_LENGTH, #CL_RETVAL_MALLOC for a resolved name that could not be copied, or the
+ *         error of cl_com_cached_gethostbyname()
  */
 static int ocs_commlib_resolve_endpoint_key(ocs::comm::EndpointKeyBuffer &buffer, const char *unresolved_comp_host,
                                             const char *comp_name, const unsigned long comp_id,
@@ -2775,7 +2776,7 @@ static int ocs_commlib_resolve_endpoint_key(ocs::comm::EndpointKeyBuffer &buffer
    }
    if (strlen(comp_name) > ocs::comm::ENDPOINT_MAX_NAME_LENGTH) {
       CL_LOG(CL_LOG_ERROR, "max supported component name length is 256");
-      return CL_RETVAL_MALLOC;
+      return CL_RETVAL_PARAMS;
    }
 
    key = ocs_commlib_endpoint_key(buffer, resolved_host.get(), comp_name, comp_id, in_addr);
@@ -7183,7 +7184,8 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
       sge_free(&unique_hostname);
       unique_hostname = nullptr;
       if (destination_endpoint == nullptr) {
-         return CL_RETVAL_MALLOC;
+         // the component name is too long, cl_com_create_endpoint() logged it
+         return CL_RETVAL_PARAMS;
       }
       // the entry owns the endpoint and the payload from here on
       ocs::comm::SendQueueEntry entry(destination_endpoint, ack_type, std::move(help_data), response_mid, tag);

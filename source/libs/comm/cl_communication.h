@@ -47,6 +47,8 @@
  * @see @ref cl_commlib.h for the interface an application uses
  */
 
+#include <string_view>
+
 #include "comm/lists/cl_list_types.h"
 #include "comm/cl_data_types.h"
 #include "comm/cl_xml_parsing.h"
@@ -138,6 +140,8 @@ int cl_com_cached_gethostbyaddr(struct in_addr *addr, char **unique_hostname, st
 char *cl_com_get_h_error_string(int h_error);
 
 int cl_com_compare_hosts(const char *host1, const char *host2);
+
+int ocs_compare_hosts(std::string_view host1, std::string_view host2);
 
 int cl_com_set_resolve_method(cl_host_resolve_method_t method, char *local_domain_name);
 
