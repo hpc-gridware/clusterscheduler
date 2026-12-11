@@ -1428,7 +1428,8 @@ is_showjob_standard_name(const char *name) {
       MSG_HISTORY_SHOWJOB_PRIORITY, MSG_HISTORY_SHOWJOB_QSUBTIME, MSG_HISTORY_SHOWJOB_SUBMITCMDLINE,
       MSG_HISTORY_SHOWJOB_STARTTIME, MSG_HISTORY_SHOWJOB_ENDTIME, MSG_HISTORY_SHOWJOB_GRANTEDPE,
       MSG_HISTORY_SHOWJOB_SLOTS, MSG_HISTORY_SHOWJOB_FAILED, MSG_HISTORY_SHOWJOB_EXITSTATUS,
-      MSG_HISTORY_SHOWJOB_DELETED_BY, MSG_HISTORY_SHOWJOB_RUWALLCLOCK, MSG_HISTORY_SHOWJOB_RUUTIME,
+      MSG_HISTORY_SHOWJOB_DELETED_BY, MSG_HISTORY_SHOWJOB_GRANTED_DEVICES,
+      MSG_HISTORY_SHOWJOB_RUWALLCLOCK, MSG_HISTORY_SHOWJOB_RUUTIME,
       MSG_HISTORY_SHOWJOB_RUSTIME, MSG_HISTORY_SHOWJOB_RUMAXRSS, MSG_HISTORY_SHOWJOB_RUIXRSS,
       MSG_HISTORY_SHOWJOB_RUISMRSS, MSG_HISTORY_SHOWJOB_RUIDRSS, MSG_HISTORY_SHOWJOB_RUISRSS,
       MSG_HISTORY_SHOWJOB_RUMINFLT, MSG_HISTORY_SHOWJOB_RUMAJFLT, MSG_HISTORY_SHOWJOB_RUNSWAP,
@@ -1542,6 +1543,9 @@ static void showjob(sge_rusage_type *dusage) {
    printf(SHOWJOB_U32_20,MSG_HISTORY_SHOWJOB_EXITSTATUS, dusage->exit_status);
    if (!dusage->is_classic && dusage->deleted_by != nullptr) {
       printf(SHOWJOB_STRING_20,MSG_HISTORY_SHOWJOB_DELETED_BY, dusage->deleted_by);
+   }
+   if (dusage->granted_devices != nullptr) {
+      printf(SHOWJOB_STRING_20, MSG_HISTORY_SHOWJOB_GRANTED_DEVICES, dusage->granted_devices);
    }
    printf(SHOWJOB_FLOAT_0,MSG_HISTORY_SHOWJOB_RUWALLCLOCK, dusage->ru_wallclock);
 
@@ -2291,8 +2295,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    }
 
    d->is_classic = true;
-   /* deleted_by exists only in the JSONL accounting format */
+   /* deleted_by and granted_devices exist only in the JSONL accounting format */
    d->deleted_by = nullptr;
+   d->granted_devices = nullptr;
 
    /* ... */
    options->jobfound=1;
@@ -2339,6 +2344,55 @@ read_json(const rapidjson::Value &json, const char *name, const char *default_va
 // one parsed record: the strings sge_read_rusage_json() puts into the record point into it, so it lives
 // until the next record is read; allocated once and never destroyed, so that no destructor runs at exit() (CS-3105)
 static rapidjson::Document &document = *new rapidjson::Document;
+
+// the granted_devices of the record read last, d->granted_devices points into it; allocated once
+// and never destroyed, like document
+static std::string &granted_devices_buffer = *new std::string;
+
+/**
+ * @brief Read the granted_devices of a JSON acct record
+ *
+ * Writes them in the format of qstat -j: host=(path:mode path:mode),host=(...).
+ *
+ * @param json   the acct record
+ * @param buffer receives the devices
+ * @return the devices in @p buffer, nullptr if the record has none
+ */
+static const char *
+read_json_granted_devices(const rapidjson::Value &json, std::string &buffer) {
+   DENTER(TOP_LAYER);
+
+   buffer.clear();
+   if (!json.HasMember("granted_devices") || !json["granted_devices"].IsArray()) {
+      DRETURN(nullptr);
+   }
+   for (const auto &host_devices : json["granted_devices"].GetArray()) {
+      if (!host_devices.IsObject() || !host_devices.HasMember("devices") ||
+          !host_devices["devices"].IsArray()) {
+         continue;
+      }
+      if (!buffer.empty()) {
+         buffer += ',';
+      }
+      buffer += read_json(host_devices, "hostname", "");
+      buffer += "=(";
+      bool first = true;
+      for (const auto &device : host_devices["devices"].GetArray()) {
+         if (!device.IsObject()) {
+            continue;
+         }
+         if (!first) {
+            buffer += ' ';
+         }
+         first = false;
+         buffer += read_json(device, "path", "");
+         buffer += ':';
+         buffer += read_json(device, "access", "");
+      }
+      buffer += ')';
+   }
+   DRETURN(buffer.empty() ? nullptr : buffer.c_str());
+}
 
 /**
  * @brief Parse one record of the JSON accounting file and apply the filters
@@ -2452,6 +2506,7 @@ sge_read_rusage_json(const char *line, sge_rusage_type *d, sge_qacct_options *op
       d->failed = read_json(document, "failed", (uint32_t)0);
       d->exit_status = read_json(document, "exit_status", (uint32_t)0);
       d->deleted_by = read_json(document, "deleted_by", nullptr);
+      d->granted_devices = read_json_granted_devices(document, granted_devices_buffer);
 
       if (document.HasMember("usage")) {
          const rapidjson::Value &json_usage_list = document["usage"].GetObject();

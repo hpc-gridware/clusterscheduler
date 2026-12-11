@@ -137,6 +137,8 @@ struct drusage {
    const char *deleted_by;    ///< "user@host" of the qdel request, "execd@host" or
                               ///< "qmaster@host" if killed for exceeding a limit;
                               ///< nullptr if the job was not deleted
+   const char *granted_devices; ///< the devices of the granted RSMAP ids per host, in the format
+                                ///< host=(path:mode ...),host=(...); nullptr if there are none
    uint32_t signal;           ///< The signal that killed it, if any
    double ru_wallclock;       ///< Wallclock time, from the platform's rusage
    double ru_utime;      ///< user time used

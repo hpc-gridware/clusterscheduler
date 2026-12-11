@@ -359,6 +359,10 @@ A host whose granted instances name no devices is left out, and a task without d
 line. The line shows the devices the configuration grants, whether or not the host runs jobs under
 systemd.
 
+When the job has finished, its accounting record keeps these devices in the attribute
+*granted_devices*, see xxqs_name_sxx_accounting(5); `xxqs_name_sxx_qacct -j` shows them in the
+same format as `xxqs_name_sxx_qstat -j`.
+
 # LIMITATIONS
 
 A resource map cannot be attached to a queue.

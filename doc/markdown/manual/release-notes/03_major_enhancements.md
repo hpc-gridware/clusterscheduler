@@ -27,6 +27,24 @@ user, group, uid or gid that does not exist is no longer retried and returns at 
 
 (Available in Open and Gridware Cluster Scheduler.)
 
+### Devices of a Job in qstat, qacct and the Accounting Record
+
+The devices a job may access through the `devices` characteristic of its granted resource map instances are now
+shown while the job runs and kept after it has finished:
+
+* `qstat -j` shows them in the line `granted_devices`, per host, each device with its access mode:
+
+  ```
+  granted_devices           1:   node01=(/dev/nvidia0:rw /dev/nvidiactl:r),node02=(/dev/nvidia1:r)
+  ```
+
+* The accounting record in the JSONL format, in the accounting file and in the reporting file, contains them
+  in the attribute `granted_devices`: the record of a job or of a task of a parallel job the devices on its
+  host, the summary record of a parallel job (*accounting_summary*) the devices on all hosts of the job.
+* `qacct -j` shows them in the line `granted_devices`, in the format of `qstat -j`.
+
+(Available in Gridware Cluster Scheduler.)
+
 ### RSMAP Characteristics and Device Isolation
 
 A resource map (RSMAP) names the individual instances of a host resource — the GPUs in a node, its network interfaces, a pool of license seats — so that the scheduler can both count them and record which one each job received. Until now an instance was nothing more than a name. Anything an administrator knew about the hardware behind that name had to be encoded into the name itself and decoded again by a prolog script.

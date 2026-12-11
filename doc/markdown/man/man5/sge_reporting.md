@@ -182,6 +182,10 @@ case it holds `qmaster@<master-host>` — or when an operator issued `qmod -rj`/
 case it holds `<user>@<host>` of the `qmod` caller. This attribute is emitted only to the JSONL
 reporting format.
 
+When the job had devices of RSMAP ids, the acct record additionally contains a *granted_devices*
+attribute with the devices per host, see xxqs_name_sxx_accounting(5). This attribute is emitted
+only to the JSONL reporting format.
+
 ## online_usage
 
 Records of type online_usage are written for every job report that xxqs_name_sxx_qmaster(8) receives
