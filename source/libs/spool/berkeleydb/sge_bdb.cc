@@ -60,6 +60,7 @@
 #include <utility>
 
 #include "uti/ocs_strerror.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
@@ -1073,22 +1074,11 @@ bool spool_berkeleydb_write_pe_task(ocs::tom::ListPtr<ocs::tom::AN> *answer_list
                                     const ocs::tom::ConstElement<ocs::tom::PET> object,
                                     const uint32_t job_id, const uint32_t ja_task_id,
                                     const char *pe_task_id) {
-   bool ret = true;
-   dstring dbkey_dstring;
-   char dbkey_buffer[MAX_STRING_SIZE];
-   const char *dbkey;
+   std::string dbkey;
+   ocs::uti::sprintf_append(dbkey, "%s:%10" sge_fuu32 ".%10" sge_fuu32 " %s", object_type_get_name(SGE_TYPE_PETASK),
+                            job_id, ja_task_id, pe_task_id);
 
-   sge_dstring_init(&dbkey_dstring, 
-                    dbkey_buffer, sizeof(dbkey_buffer));
-
-   dbkey = sge_dstring_sprintf(&dbkey_dstring, "%s:%10" sge_fuu32 ".%10" sge_fuu32 " %s",
-                               object_type_get_name(SGE_TYPE_PETASK),
-                               job_id, ja_task_id, pe_task_id);
-
-   ret = spool_berkeleydb_write_object(answer_list, info, BDB_JOB_DB,
-                                       object, dbkey);
-
-   return ret;
+   return spool_berkeleydb_write_object(answer_list, info, BDB_JOB_DB, object, dbkey.c_str());
 }
 
 /**
@@ -1109,23 +1099,15 @@ bool spool_berkeleydb_write_pe_task(ocs::tom::ListPtr<ocs::tom::AN> *answer_list
 bool spool_berkeleydb_write_ja_task(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bdb_info info,
                                     const ocs::tom::ConstElement<ocs::tom::JAT> object,
                                     const uint32_t job_id, const uint32_t ja_task_id) {
-   bool ret = true;
-   dstring dbkey_dstring;
-   char dbkey_buffer[MAX_STRING_SIZE];
-   const char *dbkey;
    const auto ja_task = ocs::tom::Element<ocs::tom::JAT>::from_typed(const_cast<ocs::tom::ElementData *>(object.raw()));
 
-   sge_dstring_init(&dbkey_dstring,
-                    dbkey_buffer, sizeof(dbkey_buffer));
-
-   dbkey = sge_dstring_sprintf(&dbkey_dstring, "%s:%10" sge_fuu32 ".%10" sge_fuu32,
-                               object_type_get_name(SGE_TYPE_JATASK),
-                               job_id, ja_task_id);
+   std::string dbkey;
+   ocs::uti::sprintf_append(dbkey, "%s:%10" sge_fuu32 ".%10" sge_fuu32, object_type_get_name(SGE_TYPE_JATASK), job_id,
+                            ja_task_id);
 
    // the slot holds no list while it is out; the object is never an empty handle here
    auto tmp_list = ja_task.exchange<JAT_task_list>({});
-   ret = spool_berkeleydb_write_object(answer_list, info, BDB_JOB_DB,
-                                       object, dbkey);
+   const bool ret = spool_berkeleydb_write_object(answer_list, info, BDB_JOB_DB, object, dbkey.c_str());
    ja_task.exchange<JAT_task_list>(std::move(tmp_list));
 
    return ret;
@@ -1152,24 +1134,15 @@ bool spool_berkeleydb_write_ja_task(ocs::tom::ListPtr<ocs::tom::AN> *answer_list
 bool spool_berkeleydb_write_job(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bdb_info info,
                                 const ocs::tom::ConstElement<ocs::tom::JB> object,
                                 const uint32_t job_id, const uint32_t ja_task_id, const bool only_job) {
-   bool ret = true;
-   dstring dbkey_dstring;
-   char dbkey_buffer[MAX_STRING_SIZE];
-   const char *dbkey;
    const auto job = ocs::tom::Element<ocs::tom::JB>::from_typed(const_cast<ocs::tom::ElementData *>(object.raw()));
 
-   sge_dstring_init(&dbkey_dstring,
-                    dbkey_buffer, sizeof(dbkey_buffer));
-
-   dbkey = sge_dstring_sprintf(&dbkey_dstring, "%s:%10" sge_fuu32,
-                               object_type_get_name(SGE_TYPE_JOB), 
-                               job_id);
+   std::string dbkey;
+   ocs::uti::sprintf_append(dbkey, "%s:%10" sge_fuu32, object_type_get_name(SGE_TYPE_JOB), job_id);
 
    // the slot holds no list while it is out; the object is never an empty handle here
    auto tmp_list = job.exchange<JB_ja_tasks>({});
 
-   ret = spool_berkeleydb_write_object(answer_list, info, BDB_JOB_DB,
-                                       object, dbkey);
+   bool ret = spool_berkeleydb_write_object(answer_list, info, BDB_JOB_DB, object, dbkey.c_str());
 
    job.exchange<JB_ja_tasks>(std::move(tmp_list));
 
@@ -1197,24 +1170,15 @@ bool spool_berkeleydb_write_job(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bd
  */
 bool spool_berkeleydb_write_cqueue(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bdb_info info,
                                    const ocs::tom::ConstElement<ocs::tom::CQ> object, const char *key) {
-   bool ret = true;
-   dstring dbkey_dstring;
-   char dbkey_buffer[MAX_STRING_SIZE];
-   const char *dbkey;
    const auto cqueue = ocs::tom::Element<ocs::tom::CQ>::from_typed(const_cast<ocs::tom::ElementData *>(object.raw()));
 
-   sge_dstring_init(&dbkey_dstring,
-                    dbkey_buffer, sizeof(dbkey_buffer));
-
-   dbkey = sge_dstring_sprintf(&dbkey_dstring, "%s:%s", 
-                               object_type_get_name(SGE_TYPE_CQUEUE), 
-                               key);
+   std::string dbkey;
+   ocs::uti::sprintf_append(dbkey, "%s:%s", object_type_get_name(SGE_TYPE_CQUEUE), key);
 
    // the slot holds no list while it is out; the object is never an empty handle here
    auto tmp_list = cqueue.exchange<CQ_qinstances>({});
 
-   ret = spool_berkeleydb_write_object(answer_list, info, BDB_CONFIG_DB,
-                                       object, dbkey);
+   const bool ret = spool_berkeleydb_write_object(answer_list, info, BDB_CONFIG_DB, object, dbkey.c_str());
 
    cqueue.exchange<CQ_qinstances>(std::move(tmp_list));
 
@@ -1396,18 +1360,9 @@ bool spool_berkeleydb_delete_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list
  */
 bool spool_berkeleydb_delete_pe_task(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bdb_info info,
                                      const char *key, bool sub_objects) {
-   bool ret = true;
-
-   dstring dbkey_dstring;
-   char dbkey_buffer[MAX_STRING_SIZE];
-   const char *dbkey;
-   const char *table_name;
-
-   sge_dstring_init(&dbkey_dstring, dbkey_buffer, sizeof(dbkey_buffer));
-   table_name = object_type_get_name(SGE_TYPE_PETASK);
-   dbkey = sge_dstring_sprintf(&dbkey_dstring, "%s:%s", table_name, key);
-   ret = spool_berkeleydb_delete_object(answer_list, info, BDB_JOB_DB, 
-                                        dbkey, sub_objects);
+   std::string dbkey;
+   ocs::uti::sprintf_append(dbkey, "%s:%s", object_type_get_name(SGE_TYPE_PETASK), key);
+   bool ret = spool_berkeleydb_delete_object(answer_list, info, BDB_JOB_DB, dbkey.c_str(), sub_objects);
 
    return ret;
 }
@@ -1434,18 +1389,9 @@ bool spool_berkeleydb_delete_pe_task(ocs::tom::ListPtr<ocs::tom::AN> *answer_lis
  */
 bool spool_berkeleydb_delete_ja_task(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bdb_info info,
                                      const char *key, bool sub_objects) {
-   bool ret = true;
-
-   dstring dbkey_dstring;
-   char dbkey_buffer[MAX_STRING_SIZE];
-   const char *dbkey;
-   const char *table_name;
-
-   sge_dstring_init(&dbkey_dstring, dbkey_buffer, sizeof(dbkey_buffer));
-   table_name = object_type_get_name(SGE_TYPE_JATASK);
-   dbkey = sge_dstring_sprintf(&dbkey_dstring, "%s:%s", table_name, key);
-   ret = spool_berkeleydb_delete_object(answer_list, info, BDB_JOB_DB, 
-                                        dbkey, sub_objects);
+   std::string dbkey;
+   ocs::uti::sprintf_append(dbkey, "%s:%s", object_type_get_name(SGE_TYPE_JATASK), key);
+   bool ret = spool_berkeleydb_delete_object(answer_list, info, BDB_JOB_DB, dbkey.c_str(), sub_objects);
 
    if (ret) {
       ret = spool_berkeleydb_delete_pe_task(answer_list, info, key, true);
@@ -1476,18 +1422,9 @@ bool spool_berkeleydb_delete_ja_task(ocs::tom::ListPtr<ocs::tom::AN> *answer_lis
  */
 bool spool_berkeleydb_delete_job(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bdb_info info,
                                  const char *key, bool sub_objects) {
-   bool ret = true;
-
-   dstring dbkey_dstring;
-   char dbkey_buffer[MAX_STRING_SIZE];
-   const char *dbkey;
-   const char *table_name;
-
-   sge_dstring_init(&dbkey_dstring, dbkey_buffer, sizeof(dbkey_buffer));
-   table_name = object_type_get_name(SGE_TYPE_JOB);
-   dbkey = sge_dstring_sprintf(&dbkey_dstring, "%s:%s", table_name, key);
-   ret = spool_berkeleydb_delete_object(answer_list, info, BDB_JOB_DB, 
-                                        dbkey, sub_objects);
+   std::string dbkey;
+   ocs::uti::sprintf_append(dbkey, "%s:%s", object_type_get_name(SGE_TYPE_JOB), key);
+   bool ret = spool_berkeleydb_delete_object(answer_list, info, BDB_JOB_DB, dbkey.c_str(), sub_objects);
 
    if (ret) {
       ret = spool_berkeleydb_delete_ja_task(answer_list, info, key, true);
@@ -1513,24 +1450,14 @@ bool spool_berkeleydb_delete_job(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, b
  */
 bool spool_berkeleydb_delete_cqueue(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bdb_info info,
                                     const char *key) {
-   bool ret = true;
-
-   dstring dbkey_dstring;
-   char dbkey_buffer[MAX_STRING_SIZE];
-   const char *dbkey;
-   const char *table_name;
-
-   sge_dstring_init(&dbkey_dstring, dbkey_buffer, sizeof(dbkey_buffer));
-   table_name = object_type_get_name(SGE_TYPE_CQUEUE);
-   dbkey = sge_dstring_sprintf(&dbkey_dstring, "%s:%s", table_name, key);
-   ret = spool_berkeleydb_delete_object(answer_list, info, BDB_CONFIG_DB,
-                                        dbkey, false);
+   std::string dbkey;
+   ocs::uti::sprintf_append(dbkey, "%s:%s", object_type_get_name(SGE_TYPE_CQUEUE), key);
+   bool ret = spool_berkeleydb_delete_object(answer_list, info, BDB_CONFIG_DB, dbkey.c_str(), false);
 
    if (ret) {
-      table_name = object_type_get_name(SGE_TYPE_QINSTANCE);
-      dbkey = sge_dstring_sprintf(&dbkey_dstring, "%s:%s/", table_name, key);
-      ret = spool_berkeleydb_delete_object(answer_list, info, BDB_CONFIG_DB,
-                                           dbkey, true);
+      dbkey.clear();
+      ocs::uti::sprintf_append(dbkey, "%s:%s/", object_type_get_name(SGE_TYPE_QINSTANCE), key);
+      ret = spool_berkeleydb_delete_object(answer_list, info, BDB_CONFIG_DB, dbkey.c_str(), true);
    }
 
    return ret;

@@ -48,7 +48,7 @@
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_Bootstrap.h"
-#include "uti/sge_dstring.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_io.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -310,19 +310,18 @@ static void
 spool_classic_restrict_mode(const char *base, const char *name) {
    DENTER(TOP_LAYER);
 
-   dstring path = DSTRING_INIT;
-   sge_dstring_sprintf(&path, "%s/%s", base, name);
+   std::string path;
+   ocs::uti::sprintf_append(path, "%s/%s", base, name);
 
    struct stat st;
-   if (lstat(sge_dstring_get_string(&path), &st) == 0 && (st.st_mode & (S_IRWXG | S_IRWXO)) != 0 &&
+   if (lstat(path.c_str(), &st) == 0 && (st.st_mode & (S_IRWXG | S_IRWXO)) != 0 &&
        (S_ISDIR(st.st_mode) || S_ISREG(st.st_mode))) {
       const mode_t mode = S_ISDIR(st.st_mode) ? S_IRWXU : (S_IRUSR | S_IWUSR);
-      if (chmod(sge_dstring_get_string(&path), mode) != 0) {
-         WARNING(MSG_SPOOL_CANNOT_RESTRICT_MODE_SS, sge_dstring_get_string(&path), ocs_strerror(errno));
+      if (chmod(path.c_str(), mode) != 0) {
+         WARNING(MSG_SPOOL_CANNOT_RESTRICT_MODE_SS, path.c_str(), ocs_strerror(errno));
       }
    }
 
-   sge_dstring_free(&path);
    DRETURN_VOID;
 }
 
@@ -675,27 +674,22 @@ bool spool_classic_default_list_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_lis
 
          /* if we have a directory (= multiple files) to parse */
          if (ret && directory != nullptr) {
-            char abs_dir_buf[SGE_PATH_MAX];
-            dstring abs_dir_dstring;
-            const char *abs_dir;
+            std::string abs_dir;
+            ocs::uti::sprintf_append(abs_dir, "%s/%s", url, directory);
 
-            sge_dstring_init(&abs_dir_dstring, abs_dir_buf, SGE_PATH_MAX);
-            abs_dir = sge_dstring_sprintf(&abs_dir_dstring, "%s/%s", url,
-                                          directory);
+            const auto direntries = ocs_get_dirents(abs_dir.c_str());
 
-            const auto direntries = ocs_get_dirents(abs_dir);
-
-            dstring spool_key = DSTRING_INIT;
+            std::string spool_key;
             for (const ocs::tom::ConstElement<ocs::tom::ST> direntry : *direntries) {
                const char *key = direntry.get<ST_name>();
 
                if (key[0] != '.') {
-                  sge_dstring_sprintf(&spool_key, "%s/%s", directory, key);
+                  spool_key.clear();
+                  ocs::uti::sprintf_append(spool_key, "%s/%s", directory, key);
                   ret &= read_validate_object(answer_list, type, rule, key, key_nm,
-                                           object_type, *list, filter, sge_dstring_get_string(&spool_key));
+                                           object_type, *list, filter, spool_key.c_str());
                }
             }
-            sge_dstring_free(&spool_key);
          }
       }
 
@@ -707,10 +701,10 @@ bool spool_classic_default_list_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_lis
                const auto rule = spool_type_search_default_rule(type);
                const char *url = rule.get<SPR_url>();
 
-               dstring key = DSTRING_INIT;
-               dstring dir = DSTRING_INIT;
-
-               dstring spool_key = DSTRING_INIT;
+               // reused for every cluster queue and queue instance
+               std::string key;
+               std::string dir;
+               std::string spool_key;
                // the list just read holds cluster queues (CQ), so it is taken without a check
                for (const ocs::tom::Element<ocs::tom::CQ> queue : ocs::tom::List<ocs::tom::CQ>::from_typed(*list)) {
                   // read_validate_object() appends to the list, which goes to the queue below
@@ -718,24 +712,25 @@ bool spool_classic_default_list_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_lis
                   ocs::spool::DuplicateFilter qinstance_filter(ocs::tom::QU::descriptor.e,
                                                                object_type_get_name(SGE_TYPE_QINSTANCE));
 
-                  sge_dstring_sprintf(&dir, "%s/%s/%s", url, QINSTANCES_DIR, queue.get<CQ_name>());
-                  const auto direntries = ocs_get_dirents(sge_dstring_get_string(&dir));
+                  dir.clear();
+                  ocs::uti::sprintf_append(dir, "%s/%s/%s", url, QINSTANCES_DIR, queue.get<CQ_name>());
+                  const auto direntries = ocs_get_dirents(dir.c_str());
                   for (const ocs::tom::ConstElement<ocs::tom::ST> direntry : *direntries) {
                      const char *directory = direntry.get<ST_name>();
                      if (directory[0] != '.') {
-                        sge_dstring_sprintf(&key, "%s/%s", queue.get<CQ_name>(), directory);
-                        sge_dstring_sprintf(&spool_key, "%s/%s", QINSTANCES_DIR, sge_dstring_get_string(&key));
-                        read_validate_object(answer_list, type, rule, sge_dstring_get_string(&key), NoName,
+                        key.clear();
+                        ocs::uti::sprintf_append(key, "%s/%s", queue.get<CQ_name>(), directory);
+                        spool_key = QINSTANCES_DIR;
+                        spool_key.push_back('/');
+                        spool_key += key;
+                        read_validate_object(answer_list, type, rule, key.c_str(), NoName,
                                            SGE_TYPE_QINSTANCE, *qinstance_list, qinstance_filter,
-                                           sge_dstring_get_string(&spool_key));
+                                           spool_key.c_str());
                      }
                   }
 
                   queue.set<CQ_qinstances>(std::move(qinstance_list));
                }
-               sge_dstring_free(&spool_key);
-               sge_dstring_free(&dir);
-               sge_dstring_free(&key);
             }
             break;
          default:
@@ -911,19 +906,14 @@ spool_classic_default_read_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
 
    /* spool, if possible */
    if (url != nullptr && directory != nullptr && filename != nullptr && descr != nullptr) {
-      dstring filepath_dstring = DSTRING_INIT;
-      const char *filepath;
-
-      filepath = sge_dstring_sprintf(&filepath_dstring, "%s/%s/%s",
-                                     url, directory, filename);
+      std::string filepath;
+      ocs::uti::sprintf_append(filepath, "%s/%s/%s", url, directory, filename);
 
       /* spool */
       ep = spool_flatfile_read_object(answer_list, descr, nullptr,
                                       field_info->fields, nullptr,
                                       parse_values, field_info->instr, SP_FORM_ASCII,
-                                      nullptr, filepath);
-
-      sge_dstring_free(&filepath_dstring);
+                                      nullptr, filepath.c_str());
    } else {
       DPRINTF("error: one of the required parameters is nullptr\n");
    }
@@ -996,10 +986,10 @@ bool spool_classic_default_write_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_li
    const char *url = nullptr;
    const char *directory = nullptr;
    const char *filename = nullptr;
-   const char *filepath = nullptr;
    flatfile_info *rule_clientdata;
    flatfile_info *field_info;
-   dstring tmp = DSTRING_INIT;
+   // owns the queue instance directory, directory points into it up to the end of the function
+   std::string tmp;
    bool ret = true;
 
    rule_clientdata = (flatfile_info *)rule.get<SPR_clientdata>();
@@ -1036,11 +1026,10 @@ bool spool_classic_default_write_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_li
          break;
       case SGE_TYPE_CQUEUE:
          {
-            dstring qi_dir = DSTRING_INIT;
-            sge_dstring_sprintf(&qi_dir, "%s/%s", QINSTANCES_DIR, key);
+            std::string qi_dir;
+            ocs::uti::sprintf_append(qi_dir, "%s/%s", QINSTANCES_DIR, key);
             // owner-only: the qinstance dir name leaks the queue/host (CS-2352)
-            sge_mkdir(sge_dstring_get_string(&qi_dir), 0700, false, false);
-            sge_dstring_free(&qi_dir);
+            sge_mkdir(qi_dir.c_str(), 0700, false, false);
 
          }
          directory = CQUEUE_DIR;
@@ -1049,7 +1038,8 @@ bool spool_classic_default_write_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_li
       case SGE_TYPE_QINSTANCE:
          {
             const auto qinstance = ocs::tom::ConstElement<ocs::tom::QU>(object);
-            directory = sge_dstring_sprintf(&tmp, "%s/%s", QINSTANCES_DIR, qinstance.get<QU_qname>());
+            ocs::uti::sprintf_append(tmp, "%s/%s", QINSTANCES_DIR, qinstance.get<QU_qname>());
+            directory = tmp.c_str();
             filename = qinstance.get<QU_qhostname>();
          }
          break;
@@ -1184,38 +1174,33 @@ bool spool_classic_default_write_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_li
     * job are spooled in the corresponding case branch
     */
    if (url != nullptr && directory != nullptr && filename != nullptr) {
-      dstring filepath_buffer = DSTRING_INIT;
-
       /* first write to a temporary file; for jobs it is already initialized */
-      const char *tmpfilepath = sge_dstring_sprintf(&filepath_buffer, "%s/%s/.%s",
-                                                    url, directory, filename);
+      std::string tmpfilepath;
+      ocs::uti::sprintf_append(tmpfilepath, "%s/%s/.%s", url, directory, filename);
 
-      /* spool; the name is a copy, the next sprintf overwrites tmpfilepath */
+      /* spool; the name returned is a copy */
       const std::optional<std::string> spooled_path = spool_flatfile_write_object(answer_list, object, false,
                                                                                   field_info->fields,
                                                                                   field_info->instr, SP_DEST_SPOOL,
-                                                                                  SP_FORM_ASCII, tmpfilepath, true);
+                                                                                  SP_FORM_ASCII, tmpfilepath.c_str(),
+                                                                                  true);
 
       if (!spooled_path) {
          ret = false;
       } else {
          /* spooling was ok: rename temporary to target file */
-         filepath = sge_dstring_sprintf(&filepath_buffer, "%s/%s/%s",
-                                        url, directory, filename);
+         std::string filepath;
+         ocs::uti::sprintf_append(filepath, "%s/%s/%s", url, directory, filename);
 
-         if (rename(spooled_path->c_str(), filepath) == -1) {
+         if (rename(spooled_path->c_str(), filepath.c_str()) == -1) {
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN,
                                     ANSWER_QUALITY_ERROR,
                                     MSG_ERRORRENAMING_SSS,
-                                    spooled_path->c_str(), filepath, ocs_strerror(errno));
+                                    spooled_path->c_str(), filepath.c_str(), ocs_strerror(errno));
             ret = false;
          }
       }
-
-      sge_dstring_free(&filepath_buffer);
    }
-
-   sge_dstring_free(&tmp);
 
    DRETURN(ret);
 }
@@ -1278,14 +1263,9 @@ bool spool_classic_default_delete_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_l
                                     MSG_SPOOL_GLOBALCONFIGNOTDELETED);
             ret = false;
          } else {
-            dstring dir_name_dstring = DSTRING_INIT;
-            const char *dir_name;
-
-            dir_name = sge_dstring_sprintf(&dir_name_dstring, "%s/%s",
-                                           rule.get<SPR_url>(),
-                                           CONFIG_DIR);
-            ret = sge_unlink(dir_name, key);
-            sge_dstring_free(&dir_name_dstring);
+            std::string dir_name;
+            ocs::uti::sprintf_append(dir_name, "%s/%s", rule.get<SPR_url>(), CONFIG_DIR);
+            ret = sge_unlink(dir_name.c_str(), key);
          }
          break;
       case SGE_TYPE_EXECHOST:

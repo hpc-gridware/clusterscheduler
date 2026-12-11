@@ -51,6 +51,7 @@
 #include <string>
 #include <unistd.h>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_log.h"
 
@@ -133,9 +134,7 @@ spool_dynamic_create_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
    bool ok = true;
    ocs::tom::ElementData *context = nullptr;
 
-   /* shared lib name buffer and handle */
-   dstring shlib_dstring = DSTRING_INIT;
-   const char *shlib_fullname;
+   /* shared lib handle */
    void *shlib_handle;
 
    /* get_method function pointer and result */
@@ -145,13 +144,15 @@ spool_dynamic_create_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
    /* build the full name of the shared lib - append architecture dependent
     * shlib postfix 
     */
-   shlib_fullname = sge_dstring_sprintf(&shlib_dstring, "%s.%s", shlib_name, 
 #if defined(DARWIN)
-                                        "dylib"
+   constexpr const char *shlib_postfix = "dylib";
 #else
-                                        "so"
+   constexpr const char *shlib_postfix = "so";
 #endif
-                                       );
+   // owns the name for the whole function: shlib_fullname is used in the messages up to the end
+   std::string shlib_name_buffer;
+   ocs::uti::sprintf_append(shlib_name_buffer, "%s.%s", shlib_name, shlib_postfix);
+   const char *shlib_fullname = shlib_name_buffer.c_str();
 
    // Open the shared lib, by absolute path where possible.
    // We need the symbols (esp. from the classic spooling library) in a local name space,
@@ -193,16 +194,13 @@ spool_dynamic_create_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
 
    /* retrieve function pointer of get_method function in shared lib */
    if (ok) {
-      dstring get_spooling_method_func_name = DSTRING_INIT;
-
-      sge_dstring_sprintf(&get_spooling_method_func_name,
-                          "get_%s_spooling_method", method);
+      std::string get_spooling_method_func_name;
+      ocs::uti::sprintf_append(get_spooling_method_func_name, "get_%s_spooling_method", method);
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
       get_spooling_method = (spooling_get_method_func)
-                            dlsym(shlib_handle, 
-                            sge_dstring_get_string(&get_spooling_method_func_name));
+                            dlsym(shlib_handle, get_spooling_method_func_name.c_str());
 #pragma GCC diagnostic pop
       if (get_spooling_method == nullptr) {
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
@@ -211,7 +209,6 @@ spool_dynamic_create_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
                                  shlib_fullname, dlerror());
          ok = false;
       }
-      sge_dstring_free(&get_spooling_method_func_name);
    }
 
    /* retrieve name of spooling method in shared lib */
@@ -237,7 +234,6 @@ spool_dynamic_create_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
 
    /* create spooling context from shared lib */
    if (ok) {
-      dstring create_context_func_name = DSTRING_INIT;
       spooling_create_context_func create_context;
 
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
@@ -245,15 +241,14 @@ spool_dynamic_create_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
                               MSG_SPOOL_LOADINGSPOOLINGMETHOD_SS, 
                               spooling_name, shlib_fullname);
 
-      sge_dstring_sprintf(&create_context_func_name, 
-                          "spool_%s_create_context", spooling_name);
+      std::string create_context_func_name;
+      ocs::uti::sprintf_append(create_context_func_name, "spool_%s_create_context", spooling_name);
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
       create_context = 
             (spooling_create_context_func) 
-            dlsym(shlib_handle, 
-                  sge_dstring_get_string(&create_context_func_name));
+            dlsym(shlib_handle, create_context_func_name.c_str());
 #pragma GCC diagnostic pop
       if (create_context == nullptr) {
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
@@ -264,7 +259,6 @@ spool_dynamic_create_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
       } else {
          context = create_context(answer_list, args);
       }
-      sge_dstring_free(&create_context_func_name);
    }
 
    /* cleanup in case of initialization error */
@@ -273,8 +267,6 @@ spool_dynamic_create_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
          dlclose(shlib_handle);
       }
    }
-
-   sge_dstring_free(&shlib_dstring);
 
    DRETURN(context);
 }

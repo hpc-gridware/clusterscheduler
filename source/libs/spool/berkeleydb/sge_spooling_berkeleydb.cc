@@ -56,7 +56,7 @@
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/config_file.h"
-#include "uti/sge_dstring.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
@@ -463,12 +463,8 @@ bool spool_berkeleydb_default_list_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_
 
    if (ret) {
       /* if no transaction was opened from outside, open a new one */
-      dstring key_dstring;
-      char key_buffer[MAX_STRING_SIZE];
-      const char *key;
-
-      sge_dstring_init(&key_dstring, key_buffer, sizeof(key_buffer));
-      key = sge_dstring_sprintf(&key_dstring, "%s:", table_name);
+      std::string key{table_name};
+      key.push_back(':');
 
       if (ret) {
          // the callback signature hands the list over as ocs::tom::ListData **: the reader owns it while it reads and
@@ -476,7 +472,7 @@ bool spool_berkeleydb_default_list_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_
          // back, so that the slot holds the list again during the tree walk below
          const auto read_into_list = [&](const bdb_database source) {
             ocs::tom::RawListPtr objects(std::exchange(*list, nullptr));
-            const bool ok = spool_berkeleydb_read_list(answer_list, info, source, objects, descr, key);
+            const bool ok = spool_berkeleydb_read_list(answer_list, info, source, objects, descr, key.c_str());
             *list = objects.release();
             return ok;
          };
@@ -494,12 +490,11 @@ bool spool_berkeleydb_default_list_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_
                   for (const ocs::tom::Element<ocs::tom::CQ> queue : ocs::tom::List<ocs::tom::CQ>::from_typed(*list)) {
                      const char *qname = queue.get<CQ_name>();
 
-                     key = sge_dstring_sprintf(&key_dstring, "%s:%s/",
-                                               qinstance_table,
-                                               qname);
+                     key.clear();
+                     ocs::uti::sprintf_append(key, "%s:%s/", qinstance_table, qname);
                      // queue instances under this key; a list left behind by a failed read is freed
                      auto [read_ok, qinstances] =
-                        ocs_spool_berkeleydb_read_list<ocs::tom::QU>(answer_list, info, BDB_CONFIG_DB, key);
+                        ocs_spool_berkeleydb_read_list<ocs::tom::QU>(answer_list, info, BDB_CONFIG_DB, key.c_str());
                      ret = read_ok;
                      if (!ret) {
                         // stop at the first failure as the job loop does: a later success overwrote ret
@@ -527,9 +522,10 @@ bool spool_berkeleydb_default_list_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_
                   for (const ocs::tom::Element<ocs::tom::JB> job : ocs::tom::List<ocs::tom::JB>::from_typed(*list)) {
                      const uint32_t job_id = job.get<JB_job_number>();
 
-                     key = sge_dstring_sprintf(&key_dstring, "%s:%10" sge_fuu32 ".", ja_task_table, job_id);
+                     key.clear();
+                     ocs::uti::sprintf_append(key, "%s:%10" sge_fuu32 ".", ja_task_table, job_id);
                      auto [read_ok, task_list] =
-                        ocs_spool_berkeleydb_read_list<ocs::tom::JAT>(answer_list, info, BDB_JOB_DB, key);
+                        ocs_spool_berkeleydb_read_list<ocs::tom::JAT>(answer_list, info, BDB_JOB_DB, key.c_str());
                      ret = read_ok;
                      /* reading ja_tasks succeeded */
                      if (ret) {
@@ -542,11 +538,12 @@ bool spool_berkeleydb_default_list_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_
 
                            for (const ocs::tom::Element<ocs::tom::JAT> ja_task : job.get<JB_ja_tasks>()) {
                               const uint32_t ja_task_id = ja_task.get<JAT_task_number>();
-                              key = sge_dstring_sprintf(&key_dstring, "%s:%10" sge_fuu32 ".%10" sge_fuu32 ".",
-                                                        pe_task_table, job_id, ja_task_id);
+                              key.clear();
+                              ocs::uti::sprintf_append(key, "%s:%10" sge_fuu32 ".%10" sge_fuu32 ".", pe_task_table,
+                                                       job_id, ja_task_id);
 
-                              auto [pe_read_ok, pe_task_list] =
-                                 ocs_spool_berkeleydb_read_list<ocs::tom::PET>(answer_list, info, BDB_JOB_DB, key);
+                              auto [pe_read_ok, pe_task_list] = ocs_spool_berkeleydb_read_list<ocs::tom::PET>(
+                                 answer_list, info, BDB_JOB_DB, key.c_str());
                               ret = pe_read_ok;
                               if (ret) {
                                  if (pe_task_list) {
@@ -875,20 +872,10 @@ bool spool_berkeleydb_default_write_func(ocs::tom::ListPtr<ocs::tom::AN> *answer
                break;
             default:
                {
-                  dstring dbkey_dstring;
-                  char dbkey_buffer[MAX_STRING_SIZE];
-                  const char *dbkey;
+                  std::string dbkey;
+                  ocs::uti::sprintf_append(dbkey, "%s:%s", object_type_get_name(object_type), key);
 
-                  sge_dstring_init(&dbkey_dstring,
-                                   dbkey_buffer, sizeof(dbkey_buffer));
-
-                  dbkey = sge_dstring_sprintf(&dbkey_dstring, "%s:%s",
-                                              object_type_get_name(object_type),
-                                              key);
-
-                  ret = spool_berkeleydb_write_object(answer_list, info,
-                                                      BDB_CONFIG_DB,
-                                                      object, dbkey);
+                  ret = spool_berkeleydb_write_object(answer_list, info, BDB_CONFIG_DB, object, dbkey.c_str());
                }
                break;
          }
@@ -936,12 +923,8 @@ bool spool_berkeleydb_default_delete_func(ocs::tom::ListPtr<ocs::tom::AN> *answe
    bool local_transaction = false; /* did we start a transaction? */
    const char *table_name;
    bdb_info info;
+   std::string dbkey;
 
-   dstring dbkey_dstring;
-   char dbkey_buffer[MAX_STRING_SIZE];
-   const char *dbkey;
-
-   sge_dstring_init(&dbkey_dstring, dbkey_buffer, sizeof(dbkey_buffer));
    info = (bdb_info)rule.get<SPR_clientdata>();
    if (info == nullptr) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN,
@@ -982,20 +965,15 @@ bool spool_berkeleydb_default_delete_func(ocs::tom::ListPtr<ocs::tom::AN> *answe
                   job_parse_key(dup.data(), &job_id, &ja_task_id, &pe_task_id, &only_job);
 
                   if (pe_task_id != nullptr) {
-                     dbkey = sge_dstring_sprintf(&dbkey_dstring, "%10" sge_fuu32 ".%10" sge_fuu32 " %s",
-                                                 job_id, ja_task_id, pe_task_id);
-                     ret = spool_berkeleydb_delete_pe_task(answer_list, info,
-                                                           dbkey, false);
+                     ocs::uti::sprintf_append(dbkey, "%10" sge_fuu32 ".%10" sge_fuu32 " %s", job_id, ja_task_id,
+                                              pe_task_id);
+                     ret = spool_berkeleydb_delete_pe_task(answer_list, info, dbkey.c_str(), false);
                   } else if (ja_task_id != 0) {
-                     dbkey = sge_dstring_sprintf(&dbkey_dstring, "%10" sge_fuu32 ".%10" sge_fuu32,
-                                                 job_id, ja_task_id);
-                     ret = spool_berkeleydb_delete_ja_task(answer_list, info,
-                                                           dbkey, false);
+                     ocs::uti::sprintf_append(dbkey, "%10" sge_fuu32 ".%10" sge_fuu32, job_id, ja_task_id);
+                     ret = spool_berkeleydb_delete_ja_task(answer_list, info, dbkey.c_str(), false);
                   } else {
-                     dbkey = sge_dstring_sprintf(&dbkey_dstring, "%10" sge_fuu32,
-                                                 job_id);
-                     ret = spool_berkeleydb_delete_job(answer_list, info,
-                                                       dbkey, false);
+                     ocs::uti::sprintf_append(dbkey, "%10" sge_fuu32, job_id);
+                     ret = spool_berkeleydb_delete_job(answer_list, info, dbkey.c_str(), false);
                   }
                }
                break;
@@ -1012,13 +990,9 @@ bool spool_berkeleydb_default_delete_func(ocs::tom::ListPtr<ocs::tom::AN> *answe
                break;
             default:
                table_name = object_type_get_name(object_type);
-               dbkey = sge_dstring_sprintf(&dbkey_dstring, "%s:%s",
-                                           table_name,
-                                           key);
+               ocs::uti::sprintf_append(dbkey, "%s:%s", table_name, key);
 
-               ret = spool_berkeleydb_delete_object(answer_list, info,
-                                                    BDB_CONFIG_DB,
-                                                    dbkey, false);
+               ret = spool_berkeleydb_delete_object(answer_list, info, BDB_CONFIG_DB, dbkey.c_str(), false);
                break;
          }
 

@@ -40,10 +40,12 @@
 #include <cstring>
 #include <unistd.h>
 #include <cerrno>
+#include <string>
 #include <tuple>
 #include <utility>
 
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
@@ -894,9 +896,9 @@ int job_list_read_from_disk(ocs::tom::ListData **job_list, const char *list_name
                             int (*init_function)(ocs::tom::ElementData *)) {
    DENTER(TOP_LAYER); 
 
-   char first_dir[SGE_PATH_MAX] = ""; 
-   DSTRING_STATIC(dstr_path, SGE_PATH_MAX);
-   const char *str_path;
+   char first_dir[SGE_PATH_MAX] = "";
+   // the path of the directory level being checked, reused for every entry
+   std::string str_path;
 
    // the directory entries (ST) of the three directory levels; each list is freed when its level is done
    sge_get_file_path(first_dir, sizeof(first_dir), JOBS_SPOOL_DIR, FORMAT_FIRST_PART, flags, 0, 0, nullptr);
@@ -912,9 +914,10 @@ int job_list_read_from_disk(ocs::tom::ListData **job_list, const char *list_name
       char second_dir[SGE_PATH_MAX] = "";
       const char *first_entry_string = first_direntry.get<ST_name>();
 
-      str_path = sge_dstring_sprintf(&dstr_path, "%s/%s", first_dir, first_entry_string);
-      if (!sge_is_directory(str_path)) {
-         ERROR(MSG_CONFIG_NODIRECTORY_S, str_path);
+      str_path.clear();
+      ocs::uti::sprintf_append(str_path, "%s/%s", first_dir, first_entry_string);
+      if (!sge_is_directory(str_path.c_str())) {
+         ERROR(MSG_CONFIG_NODIRECTORY_S, str_path.c_str());
          break;
       }
    
@@ -924,10 +927,10 @@ int job_list_read_from_disk(ocs::tom::ListData **job_list, const char *list_name
          char third_dir[SGE_PATH_MAX] = "";
          const char *second_entry_string = second_direntry.get<ST_name>();
 
-         str_path = sge_dstring_sprintf(&dstr_path, "%s/%s/%s", first_dir, first_entry_string,
-                 second_entry_string);
-         if (!sge_is_directory(str_path)) {
-            ERROR(MSG_CONFIG_NODIRECTORY_S, str_path);
+         str_path.clear();
+         ocs::uti::sprintf_append(str_path, "%s/%s/%s", first_dir, first_entry_string, second_entry_string);
+         if (!sge_is_directory(str_path.c_str())) {
+            ERROR(MSG_CONFIG_NODIRECTORY_S, str_path.c_str());
             break;
          } 
 

@@ -29,10 +29,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <string_view>
 
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_dstring.h"
@@ -112,20 +114,20 @@ static const char *const SPOOL_JSON_DEFAULT_HREF = "default";
 /**
  * @brief Lowercase object type name (e.g. "CALENDAR" -> "calendar").
  *
- * Used for the JSON $id and the list wrapper key.
+ * Used for the JSON $id and the list wrapper key. object_get_type_name() never returns nullptr or an empty name
+ * ("unknown" for an object of no known type), so the result is never empty.
  *
  * @param object  the object whose type name is resolved
- * @param out     buffer receiving the lowercased name
- * @return the lowercased type name (pointer into @p out)
+ * @return the lowercased type name
  */
-static const char *
-spool_json_typename(const ocs::tom::ConstRawElement object, dstring *out) {
+static std::string
+spool_json_typename(const ocs::tom::ConstRawElement object) {
    const char *type_name = object_get_type_name(object.raw());
-   sge_dstring_clear(out);
+   std::string out;
    for (const char *c = type_name; c != nullptr && *c != '\0'; c++) {
-      sge_dstring_append_char(out, (char)tolower((unsigned char)*c));
+      out.push_back(static_cast<char>(tolower(static_cast<unsigned char>(*c))));
    }
-   return sge_dstring_get_string(out);
+   return out;
 }
 
 /**
@@ -142,14 +144,13 @@ spool_json_write_envelope_name(rapidjson::PrettyWriter<rapidjson::StringBuffer> 
    writer.Key("$schema");
    writer.String("https://json-schema.org/draft/2020-12/schema");
 
-   dstring id = DSTRING_INIT;
-   sge_dstring_sprintf(&id,
-      "https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/"
-      "source/dist/util/resources/json-schemas/v9.2/ocs-qconf-%s.schema.json",
-      type_name);
+   std::string id;
+   ocs::uti::sprintf_append(id,
+                            "https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/"
+                            "source/dist/util/resources/json-schemas/v9.2/ocs-qconf-%s.schema.json",
+                            type_name);
    writer.Key("$id");
-   writer.String(sge_dstring_get_string(&id));
-   sge_dstring_free(&id);
+   writer.String(id.c_str());
 }
 
 /**
@@ -161,9 +162,7 @@ spool_json_write_envelope_name(rapidjson::PrettyWriter<rapidjson::StringBuffer> 
 static void
 spool_json_write_envelope(rapidjson::PrettyWriter<rapidjson::StringBuffer> &writer,
                           const ocs::tom::ConstRawElement object) {
-   dstring name = DSTRING_INIT;
-   spool_json_write_envelope_name(writer, spool_json_typename(object, &name));
-   sge_dstring_free(&name);
+   spool_json_write_envelope_name(writer, spool_json_typename(object).c_str());
 }
 
 /**
@@ -476,7 +475,7 @@ spool_json_write_enum_value(rapidjson::PrettyWriter<rapidjson::StringBuffer> &wr
    }
 }
 
-static const char *spool_json_value_to_string(const rapidjson::Value &v, dstring *out);
+static const char *spool_json_value_to_string(const rapidjson::Value &v, std::string &out);
 
 /**
  * @brief Report a value of a field written as words that is not one of its words
@@ -525,9 +524,8 @@ spool_json_enum_from_value(const rapidjson::Value &v, const char *const *names, 
          return true;
       }
    }
-   dstring text = DSTRING_INIT;
-   spool_json_unknown_word(answer_list, field_name, spool_json_value_to_string(v, &text));
-   sge_dstring_free(&text);
+   std::string text;
+   spool_json_unknown_word(answer_list, field_name, spool_json_value_to_string(v, text));
    return false;
 }
 
@@ -936,35 +934,36 @@ spool_json_write_perm_list(rapidjson::PrettyWriter<rapidjson::StringBuffer> &wri
  * ocs::Role::parse_perm_list on the qmaster side.
  *
  * @param v            the JSON array of rule objects
- * @param out          dstring receiving the joined perm_list string
+ * @param out          receives the joined perm_list string, its old content is dropped
  * @param answer_list  receives an error if @p v is not an array
  * @return true on success (@p out set), false if @p v is not a JSON array
  */
 static bool
-spool_json_perm_list_from_array(const rapidjson::Value &v, dstring *out, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
-   sge_dstring_clear(out);
+spool_json_perm_list_from_array(const rapidjson::Value &v, std::string &out,
+                                ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+   out.clear();
    if (!v.IsArray()) {
       answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
                               MSG_ROLE_PERMLIST_NOTARRAY);
       return false;
    }
    if (v.Size() == 0) {
-      sge_dstring_append(out, NONE_STR);
+      out = NONE_STR;
       return true;
    }
    for (rapidjson::SizeType i = 0; i < v.Size(); i++) {
       if (i > 0) {
-         sge_dstring_append_char(out, ',');
+         out.push_back(',');
       }
       const rapidjson::Value &rule = v[i];
       for (int f = 0; f < 6; f++) {
          if (f > 0) {
-            sge_dstring_append_char(out, ':');
+            out.push_back(':');
          }
          if (rule.IsObject()) {
             const auto m = rule.FindMember(perm_rule_fields[f]);
             if (m != rule.MemberEnd() && m->value.IsString()) {
-               sge_dstring_append(out, m->value.GetString());
+               out += m->value.GetString();
             }
          }
       }
@@ -1232,18 +1231,16 @@ bool spool_json_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const o
    writer.SetIndent(' ', 3);
 
    const ocs::tom::ConstRawElement first = list.front();   // empty for an empty list or an empty handle
-   dstring key = DSTRING_INIT;
 
    writer.StartObject();
    if (first) {
       spool_json_write_envelope(writer, first);
-      writer.Key(spool_json_typename(first, &key));
+      writer.Key(spool_json_typename(first).c_str());
    } else {
       writer.Key("objects");
    }
    bool ok = spool_json_write_list_array(answer_list, list, writer, fields);
    writer.EndObject();
-   sge_dstring_free(&key);
 
    if (!ok) {
       DRETURN(false);
@@ -1388,7 +1385,8 @@ bool spool_json_write_name_list_ex(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
    writer.SetIndent(' ', 3);
 
    const ocs::tom::ConstRawElement first = list.front();   // empty for an empty list or an empty handle
-   dstring key = DSTRING_INIT;
+   // owns the derived type name, type_name points into it up to the end of the function
+   std::string key;
 
    /* same $schema/$id envelope as the object lists, but the array holds bare names */
    writer.StartObject();
@@ -1398,12 +1396,12 @@ bool spool_json_write_name_list_ex(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
        * the same envelope key (e.g. -sc vs -scel, both "complex_entry"); the array
        * key itself stays the plain object type name. */
       if (type_name == nullptr) {
-         type_name = spool_json_typename(first, &key);
+         key = spool_json_typename(first);
+         type_name = key.c_str();
       }
-      dstring list_id = DSTRING_INIT;
-      sge_dstring_sprintf(&list_id, "%s-list", type_name);
-      spool_json_write_envelope_name(writer, sge_dstring_get_string(&list_id));
-      sge_dstring_free(&list_id);
+      std::string list_id{type_name};
+      list_id += "-list";
+      spool_json_write_envelope_name(writer, list_id.c_str());
       writer.Key(type_name);
    } else {
       writer.Key("names");
@@ -1424,7 +1422,6 @@ bool spool_json_write_name_list_ex(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
    }
    writer.EndArray();
    writer.EndObject();
-   sge_dstring_free(&key);
 
    sge_dstring_append(out, sb.GetString());
    sge_dstring_append_char(out, '\n');
@@ -1438,25 +1435,31 @@ bool spool_json_write_name_list_ex(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
  *
  * E.g. a typed complex-value number -> its decimal string, which qmaster re-types.
  *
+ * A null, an object or an array has no string form: then nullptr is returned, as the dstring version did for the
+ * untouched buffer every caller passed (an empty JSON string gives "", not nullptr). The callers rely on it:
+ * ocs_spool_parse_value() gets nullptr for "no value", the others map nullptr to "" or to "NONE".
+ *
  * @param v    the JSON value
- * @param out  buffer receiving the string form
- * @return the string form (pointer into @p out)
+ * @param out  buffer receiving the string form, its old content is dropped
+ * @return the string form (pointer into @p out, valid while @p out is unchanged), or nullptr if @p v has none
  */
 static const char *
-spool_json_value_to_string(const rapidjson::Value &v, dstring *out) {
-   sge_dstring_clear(out);
+spool_json_value_to_string(const rapidjson::Value &v, std::string &out) {
+   out.clear();
    if (v.IsString()) {
-      sge_dstring_append(out, v.GetString());
+      out = v.GetString();
    } else if (v.IsBool()) {
-      sge_dstring_append(out, v.GetBool() ? "true" : "false");
+      out = v.GetBool() ? "true" : "false";
    } else if (v.IsUint64()) {
-      sge_dstring_sprintf(out, "%llu", static_cast<unsigned long long>(v.GetUint64()));
+      ocs::uti::append_number(out, v.GetUint64());
    } else if (v.IsInt64()) {
-      sge_dstring_sprintf(out, "%lld", static_cast<long long>(v.GetInt64()));
+      ocs::uti::append_number(out, v.GetInt64());
    } else if (v.IsDouble()) {
-      sge_dstring_sprintf(out, "%g", v.GetDouble());
+      ocs::uti::sprintf_append(out, "%g", v.GetDouble());
+   } else {
+      return nullptr;
    }
-   return sge_dstring_get_string(out);
+   return out.c_str();
 }
 
 /**
@@ -1588,10 +1591,11 @@ spool_json_value_to_i32(const rapidjson::Value &v, std::int32_t *out) {
 static void
 spool_json_bad_number(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const spooling_field &field,
                       const rapidjson::Value &v) {
-   dstring text = DSTRING_INIT;
+   std::string text;
+   // a null, an object or an array has no text and gives nullptr, as before
+   const char *value_text = spool_json_value_to_string(v, text);
    answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_FLATFILE_INVALIDNUMBER_SS,
-                           spool_json_value_to_string(v, &text), field.name != nullptr ? field.name : "");
-   sge_dstring_free(&text);
+                           value_text, field.name != nullptr ? field.name : "");
 }
 
 /**
@@ -1621,10 +1625,10 @@ spool_json_value_to_bool(const rapidjson::Value &v) {
  *
  * @param v    the JSON value
  * @param out  scratch buffer for the string form
- * @return the string value, or "NONE" if unset (never nullptr)
+ * @return the string value (pointer into @p out or a literal), or "NONE" if unset (never nullptr)
  */
 static const char *
-spool_json_string_or_unset(const rapidjson::Value &v, dstring *out) {
+spool_json_string_or_unset(const rapidjson::Value &v, std::string &out) {
    if (v.IsNull()) {
       return NONE_STR;
    }
@@ -1734,9 +1738,8 @@ spool_json_set_field(const ocs::tom::RawElement ep, const spooling_field &field,
          break;
       default: {
          // a string or a host name, the only other fields with a plain value
-         dstring s = DSTRING_INIT;
-         spool_json_set_text(ep, field, spool_json_string_or_unset(v, &s));
-         sge_dstring_free(&s);
+         std::string s;
+         spool_json_set_text(ep, field, spool_json_string_or_unset(v, s));
          break;
       }
    }
@@ -1788,16 +1791,14 @@ spool_json_bitfield_from_array(const rapidjson::Value &v, const char *const *nam
             }
          }
          if (!found) {
-            dstring text = DSTRING_INIT;
-            spool_json_unknown_word(answer_list, field_name, spool_json_value_to_string(v[i], &text));
-            sge_dstring_free(&text);
+            std::string text;
+            spool_json_unknown_word(answer_list, field_name, spool_json_value_to_string(v[i], text));
             return false;
          }
       }
    } else if (!v.IsNull()) {
-      dstring text = DSTRING_INIT;
-      spool_json_unknown_word(answer_list, field_name, spool_json_value_to_string(v, &text));
-      sge_dstring_free(&text);
+      std::string text;
+      spool_json_unknown_word(answer_list, field_name, spool_json_value_to_string(v, text));
       return false;
    }
    *out = value;
@@ -1946,6 +1947,9 @@ spool_json_read_flatten(const ocs::tom::RawElement ep, const spooling_field *fie
       return true;
    }
    auto cf_list = ocs::tom::create_raw_list(sub_descr, ocs::tom::Hashing::On, "entries");
+   // the joined value and the text of one array element, reused for every member
+   std::string vb;
+   std::string t;
    for (auto m = obj.MemberBegin(); m != obj.MemberEnd(); ++m) {
       const char *key = m->name.GetString();
       if (key == nullptr || key[0] == '$') {
@@ -1964,7 +1968,7 @@ spool_json_read_flatten(const ocs::tom::RawElement ep, const spooling_field *fie
       auto cf_owner = ocs::tom::create_raw_elem(sub_descr);
       const ocs::tom::RawElement cf = cf_owner.get();
       spool_json_set_text(cf, sf[0], key);
-      dstring vb = DSTRING_INIT;
+      vb.clear();
       const char *vstr;
       if (m->value.IsArray()) {
          /* a config list param: join the array back to the stored string form -
@@ -1972,29 +1976,31 @@ spool_json_read_flatten(const ocs::tom::RawElement ep, const spooling_field *fie
          for (rapidjson::SizeType k = 0; k < m->value.Size(); k++) {
             const rapidjson::Value &el = m->value[k];
             if (k > 0) {
-               sge_dstring_append(&vb, ",");
+               vb.push_back(',');
             }
-            dstring t = DSTRING_INIT;
+            // a value without a string form (nullptr) appends nothing, as sge_dstring_append() did
             if (el.IsObject()) {
                const auto mn = el.FindMember("name");
                const auto mv = el.FindMember("value");
                if (mn != el.MemberEnd()) {
-                  sge_dstring_append(&vb, spool_json_value_to_string(mn->value, &t));
+                  if (const char *vn = spool_json_value_to_string(mn->value, t); vn != nullptr) {
+                     vb += vn;
+                  }
                }
-               sge_dstring_append(&vb, "=");
+               vb.push_back('=');
                if (mv != el.MemberEnd()) {
                   /* an empty value (e.g. filter, shown as "") maps back to "NONE" */
-                  const char *vv = spool_json_value_to_string(mv->value, &t);
-                  sge_dstring_append(&vb, (vv == nullptr || *vv == '\0') ? NONE_STR : vv);
+                  const char *vv = spool_json_value_to_string(mv->value, t);
+                  vb += (vv == nullptr || *vv == '\0') ? NONE_STR : vv;
                }
-            } else {
-               sge_dstring_append(&vb, spool_json_value_to_string(el, &t));
+            } else if (const char *ve = spool_json_value_to_string(el, t); ve != nullptr) {
+               vb += ve;
             }
-            sge_dstring_free(&t);
          }
-         vstr = sge_dstring_get_string(&vb);
+         // an empty array joins to nothing, which maps to NONE below as the untouched dstring (nullptr) did
+         vstr = vb.c_str();
       } else {
-         vstr = spool_json_value_to_string(m->value, &vb);
+         vstr = spool_json_value_to_string(m->value, vb);
       }
       /* config requires a value: an unset/empty param (our writer emits "" or []) maps
        * back to the "NONE" sentinel - also avoids a null reaching read_CF_value */
@@ -2006,7 +2012,6 @@ spool_json_read_flatten(const ocs::tom::RawElement ep, const spooling_field *fie
       if (accepted && sf[1].read_func == nullptr) {
          spool_json_set_text(cf, sf[1], vstr);
       }
-      sge_dstring_free(&vb);
       cf_list->push_back(std::move(cf_owner));
       if (!accepted) {
          return false;   // cf_list frees the entries read so far
@@ -2086,10 +2091,8 @@ spool_json_populate_members(const ocs::tom::RawElement ep, const spooling_field 
          }
       } else if (field.ops->json == ocs_spool_render::datetime) {
          /* ISO date-time string -> gmt64 timestamp */
-         dstring s = DSTRING_INIT;
-         const std::uint64_t timestamp =
-            ocs_spool_json_datetime_from_string(spool_json_value_to_string(m->value, &s));
-         sge_dstring_free(&s);
+         std::string s;
+         const std::uint64_t timestamp = ocs_spool_json_datetime_from_string(spool_json_value_to_string(m->value, s));
          ep.set(nm, timestamp);
       } else if (field.ops->json == ocs_spool_render::bitfield) {
          /* bit-name array -> bitfield */
@@ -2108,21 +2111,20 @@ spool_json_populate_members(const ocs::tom::RawElement ep, const spooling_field 
       } else if (field.ops->json == ocs_spool_render::perm_list) {
          /* array of rule objects -> comma/colon-joined perm_list string; a non-array
           * value is rejected rather than silently wiping the rule set to NONE */
-         dstring s = DSTRING_INIT;
-         const bool ok = spool_json_perm_list_from_array(m->value, &s, answer_list);
+         std::string s;
+         const bool ok = spool_json_perm_list_from_array(m->value, s, answer_list);
          if (ok) {
-            spool_json_set_text(ep, field, sge_dstring_get_string(&s));
+            spool_json_set_text(ep, field, s.c_str());
          }
-         sge_dstring_free(&s);
          if (!ok) {
             return false;
          }
       } else if (field.ops->json == ocs_spool_render::by_name) {
          /* symbolic enum token ("INT", "<=", "YES", ...) -> enum value; CS-3170: an unknown token fails the
           * object with the message of the parser instead of leaving the field at 0 */
-         dstring s = DSTRING_INIT;
-         const bool ok = ocs_spool_parse_value(*field.ops, ep, answer_list, spool_json_value_to_string(m->value, &s));
-         sge_dstring_free(&s);
+         // a null, an object or an array is handed on as nullptr, as before
+         std::string s;
+         const bool ok = ocs_spool_parse_value(*field.ops, ep, answer_list, spool_json_value_to_string(m->value, s));
          if (!ok) {
             return false;
          }

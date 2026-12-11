@@ -1944,15 +1944,18 @@ spool_flatfile_read_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const o
          // already in memory, nothing to read
          object = spool_json_read_object(answer_list, descr, fields, fields_out, content);
       } else {
-         dstring json = DSTRING_INIT;
+         std::string json;
+         // an empty file is passed on as nullptr, as the dstring this replaces did
+         bool json_read = false;
          char chunk[4097];
          size_t n;
          while ((n = fread(chunk, 1, sizeof(chunk) - 1, file)) > 0) {
             chunk[n] = '\0';
-            sge_dstring_append(&json, chunk);
+            json += chunk;   // up to a NUL in the data, as sge_dstring_append() did
+            json_read = true;
          }
-         object = spool_json_read_object(answer_list, descr, fields, fields_out, sge_dstring_get_string(&json));
-         sge_dstring_free(&json);
+         object = spool_json_read_object(answer_list, descr, fields, fields_out,
+                                         json_read ? json.c_str() : nullptr);
       }
       if (my_fields != nullptr) {
          spool_free_spooling_fields(my_fields);
@@ -2113,7 +2116,11 @@ _spool_flatfile_read_live_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, o
 
    int field_index = -1;
 
-   dstring buffer = DSTRING_INIT;
+   // the value of the current field, reused for every field of the object
+   std::string buffer;
+   // the dstring this replaces gave nullptr instead of "" until a first value of the object was appended to it;
+   // the value callbacks get the same text as before
+   bool buffer_written = false;
    bool stop = false;
 
 FF_DEBUG("reading object");
@@ -2304,7 +2311,7 @@ FF_DEBUG(ocs::tom::field_name(nm));
          int bracket_depth = 0;
 
          /* read field data and append until field/record end */
-         sge_dstring_clear(&buffer);
+         buffer.clear();
          spool_return_whitespace = true;
 
          while (*token != 0 && !field_end && !record_end) {
@@ -2362,38 +2369,37 @@ FF_DEBUG("detected end_token");
             }
 
             /* store data */
-            sge_dstring_append(&buffer, spool_text);
+            if (spool_text != nullptr) {
+               buffer += spool_text;
+               buffer_written = true;
+            }
             found_value = true;
 
             *token = spool_lex();
          }
          spool_return_whitespace = false;
-         
+         const char *value = buffer_written ? buffer.c_str() : nullptr;
+
          if (fields[field_index].read_func == nullptr) {
                         
             if (ocs_spool_row_is_uint32(fields[field_index])) {
                char *end_ptr = nullptr;
-               double dbl_value;
-               
-               dbl_value = strtod(sge_dstring_get_string(&buffer), &end_ptr);
-               if ( dbl_value < 0) {
+               // the same text as before, nullptr included
+               const double dbl_value = strtod(value, &end_ptr);
+               if (dbl_value < 0) {
                   answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN,
                                        ANSWER_QUALITY_ERROR,
                                        MSG_MUST_BE_POSITIVE_VALUE_S,
                                        fields[field_index].name);
-                  sge_dstring_free(&buffer);
                   DRETURN_VOID;
                }
             }
-            if (!ocs_spool_parse_value(*fields[field_index].ops, object, answer_list,
-                                       sge_dstring_get_string(&buffer))) {
+            if (!ocs_spool_parse_value(*fields[field_index].ops, object, answer_list, value)) {
                stop = true;
                continue;
             }
          } else {
-            if (fields[field_index].read_func(object, nm,
-                                               sge_dstring_get_string(&buffer),
-                                               answer_list) == 0) {
+            if (fields[field_index].read_func(object, nm, value, answer_list) == 0) {
                stop = true;
                continue;
             }
@@ -2569,8 +2575,6 @@ FF_DEBUG("skipping field delimiter");
 
 FF_DEBUG("after parsing object");
 
-   /* cleanup */
-   sge_dstring_free(&buffer);
    DRETURN_VOID;
 }
 
@@ -2665,15 +2669,17 @@ spool_flatfile_read_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs
       if (content != nullptr) {
          list = spool_json_read_list(answer_list, descr, fields, fields_out, content);
       } else {
-         dstring json = DSTRING_INIT;
+         std::string json;
+         // an empty file is passed on as nullptr, as the dstring this replaces did
+         bool json_read = false;
          char chunk[4097];
          size_t n;
          while ((n = fread(chunk, 1, sizeof(chunk) - 1, file)) > 0) {
             chunk[n] = '\0';
-            sge_dstring_append(&json, chunk);
+            json += chunk;   // up to a NUL in the data, as sge_dstring_append() did
+            json_read = true;
          }
-         list = spool_json_read_list(answer_list, descr, fields, fields_out, sge_dstring_get_string(&json));
-         sge_dstring_free(&json);
+         list = spool_json_read_list(answer_list, descr, fields, fields_out, json_read ? json.c_str() : nullptr);
       }
       if (my_fields != nullptr) {
          spool_free_spooling_fields(my_fields);
