@@ -42,6 +42,8 @@
 #include <cstring>
 #include <cfloat>
 #include <climits>
+#include <set>
+#include <string>
 #include <utility>
 
 #include "uti/ocs_parse_number.h"
@@ -509,7 +511,9 @@ execd_add_job_report(const ocs::tom::List<ocs::tom::REP> report_list, const uint
 
 /** @brief Collect every load value this host reports
  *
- * The built-in values plus whatever the configured load sensors produce.
+ * The built-in values plus whatever the configured load sensors produce, and the load averages divided by the
+ * number of processors (np_load_*). A load average that is no finite number gets no np_load value; that is
+ * warned once per name for the lifetime of execd (CS-3464).
  *
  * @param qualified_hostname this host, as the cluster knows it
  * @param binary_path where to find the load sensor binaries
@@ -521,7 +525,6 @@ sge_build_load_report(const char *qualified_hostname, const char *binary_path) {
 
    ocs::tom::ListPtr<ocs::tom::LR> lp;
    int nprocs = 1;
-   double load;
 
    /* 
       adding load values to the load report 
@@ -565,33 +568,32 @@ sge_build_load_report(const char *qualified_hostname, const char *binary_path) {
    }
 
    /* now make the derived load values */
+   // the names whose value was no number already, so that a broken load sensor is reported once, not with every
+   // load report; execd builds its load report in one thread
+   static std::set<std::string> warned_names;
    // the derived values are appended to the list while it is walked, as before
    for (const auto ep_lr : lp->find_all<LR_host>(ocs::tom::Host(qualified_hostname))) {
       const char *name = ep_lr.get<LR_name>();
       const char *value = ep_lr.get<LR_value>();
 
+      // the derived value of each of the four load averages
+      const char *derived = nullptr;
       if (strcmp(name, LOAD_ATTR_LOAD_AVG) == 0) {
-         if (value != nullptr) {
-            load = strtod(value, nullptr);
-            sge_add_double2load_report(lp, LOAD_ATTR_NP_LOAD_AVG, (load/nprocs), qualified_hostname, nullptr);
-         }
+         derived = LOAD_ATTR_NP_LOAD_AVG;
       } else if (strcmp(name, LOAD_ATTR_LOAD_SHORT) == 0) {
-         if (value != nullptr) {
-            load = strtod(value, nullptr);
-            sge_add_double2load_report(lp, LOAD_ATTR_NP_LOAD_SHORT, (load/nprocs), 
-                                          qualified_hostname, nullptr);
-         }
+         derived = LOAD_ATTR_NP_LOAD_SHORT;
       } else if (strcmp(name, LOAD_ATTR_LOAD_MEDIUM) == 0) {
-         if (value != nullptr) {
-            load = strtod(value, nullptr);
-            sge_add_double2load_report(lp, LOAD_ATTR_NP_LOAD_MEDIUM, (load/nprocs), 
-                                          qualified_hostname, nullptr);
-         }
+         derived = LOAD_ATTR_NP_LOAD_MEDIUM;
       } else if (strcmp(name, LOAD_ATTR_LOAD_LONG) == 0) {
-         if (value != nullptr) {
-            load = strtod(value, nullptr);
-            sge_add_double2load_report(lp, LOAD_ATTR_NP_LOAD_LONG, (load/nprocs), 
-                                          qualified_hostname, nullptr);
+         derived = LOAD_ATTR_NP_LOAD_LONG;
+      }
+      if (derived != nullptr && value != nullptr) {
+         // strict (CS-3464): a value that is no finite number is not divided, its derived value is left out with a
+         // warning once per name; strtod() made "abc" load 0, "1.5x" 1.5 and passed "nan" and "inf" on
+         if (double load = 0.0; ocs::uti::parse_number(value, load)) {
+            sge_add_double2load_report(lp, derived, (load/nprocs), qualified_hostname, nullptr);
+         } else if (warned_names.insert(name).second) {
+            WARNING(MSG_EXECD_LOADVALUENONUMBER_SSS, name, value, derived);
          }
       }
    }

@@ -65,6 +65,7 @@ static constexpr std::uint32_t U32 = 4242;
 static constexpr std::uint64_t U64 = 123456789;
 static constexpr std::int32_t I32 = 31313;
 static constexpr std::int64_t I64 = 987654;
+static constexpr double DBL = 2.5;
 
 /**
  * @brief Replace the one occurrence of a number in a JSON text
@@ -120,6 +121,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test->set<TEST_uint64>(U64);
    test->set<TEST_int>(I32);
    test->set<TEST_long>(I64);
+   test->set<TEST_double>(DBL);
    dstring out = DSTRING_INIT;
    const bool written = fields != nullptr && spool_json_write_object(&alp, test.get(), fields, &out);
    const std::string json = written ? sge_dstring_get_string(&out) : "";
@@ -162,6 +164,16 @@ int main(int /*argc*/, char * /*argv*/[]) {
 
    ep = read_test(fields, replace_once(json, std::to_string(I64), "\"12abc\""), &error);
    CHECK(11, "a string that is not a number is reported", !ep && error);
+
+   // CS-3464: a double given as a string is one finite number, strtod() took "12abc" as 12 and "nan" as NaN
+   ep = read_test(fields, replace_once(json, "2.5", "\"7.25\""), &error);
+   CHECK(15, "a double given as a string is read", ep && !error && ep->get<double>(TEST_double) == 7.25);
+   ep = read_test(fields, replace_once(json, "2.5", "\"12abc\""), &error);
+   CHECK(16, "a double string with a rest is reported and fails the read", !ep && error);
+   ep = read_test(fields, replace_once(json, "2.5", "\"nan\""), &error);
+   CHECK(17, "a double string \"nan\" is reported and fails the read", !ep && error);
+   ep = read_test(fields, replace_once(json, "2.5", "\"abc\""), &error);
+   CHECK(18, "a double string that is no number is reported and fails the read", !ep && error);
 
    // CS-3423: the date-time strings of the JSON spooling are parsed strictly
    const std::uint64_t t_iso = ocs_spool_json_datetime_from_string("2026-06-13T14:30:13");

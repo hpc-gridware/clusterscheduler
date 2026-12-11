@@ -44,6 +44,7 @@
 #include <utility>
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -1031,6 +1032,7 @@ static bool ocs_cf_refuse_value(ocs::tom::ListPtr<ocs::tom::AN> *alp, const char
  * tab turned into a blank and the white space at its start and end dropped (CS-3252).
  * A missing value or one of blanks only is refused for every entry (CS-3215),
  * like any other value that is refused, with a message naming the entry.
+ * `auto_user_oticket` and `auto_user_fshare` have to be a finite number that is not negative (CS-3464).
  *
  * @param cf the configuration entry whose CF_name is set already
  * @param buf the text of the value, may be nullptr when the line has none
@@ -1085,7 +1087,9 @@ static bool read_CF_value(const ocs::tom::Element<ocs::tom::CF> cf, const char *
          }
       }
    } else if (strcmp(name, "auto_user_oticket") == 0 || strcmp(name, "auto_user_fshare") == 0) {
-      if (strtod(value, nullptr) < 0) {
+      // strict (CS-3464): a value that is no finite number is refused like a negative one; strtod() made "abc" 0
+      // and "5x" 5, and took "nan" as not negative
+      if (double number = 0; !ocs::uti::parse_number(value, number) || number < 0) {
          answer_list_add_sprintf(alp, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_MUST_BE_POSITIVE_VALUE_S, name);
          ret = false;
       }

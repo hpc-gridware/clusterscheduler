@@ -573,6 +573,29 @@ test_json_sublist_bitfield_unknown_word() {
 }
 
 /**
+ * @brief auto_user_oticket and auto_user_fshare take a finite number that is not negative (CS-3464)
+ *
+ * The check used strtod() without an end pointer: "abc" was 0 and "nan" not negative, both passed it.
+ */
+static void
+test_conf_auto_user_number() {
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+   check("T59", "auto_user_oticket 10 is read", read_conf_json("auto_user_oticket", "10", alp));
+   alp.reset();
+   check("T60", "auto_user_oticket abc is refused naming the entry",
+         !read_conf_json("auto_user_oticket", "abc", alp) && has_error_naming(alp, "auto_user_oticket"));
+   alp.reset();
+   check("T61", "auto_user_fshare nan is refused naming the entry",
+         !read_conf_json("auto_user_fshare", "nan", alp) && has_error_naming(alp, "auto_user_fshare"));
+   alp.reset();
+   check("T62", "auto_user_fshare -1 is refused naming the entry",
+         !read_conf_json("auto_user_fshare", "-1", alp) && has_error_naming(alp, "auto_user_fshare"));
+   alp.reset();
+   check("T63", "auto_user_fshare 5x is refused naming the entry",
+         !read_conf_json("auto_user_fshare", "5x", alp) && has_error_naming(alp, "auto_user_fshare"));
+}
+
+/**
  * @brief Run the tests
  * @return 0 if all checks held, 1 otherwise
  */
@@ -590,6 +613,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_conf_admin_user_without_value();
    test_conf_entry_without_value();
    test_conf_entry_classic();
+   test_conf_auto_user_number();
 
    printf("\n%s: %d failure(s)\n", failures == 0 ? "PASSED" : "FAILED", failures);
    DRETURN(failures == 0 ? 0 : 1);

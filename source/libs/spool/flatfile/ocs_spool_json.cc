@@ -1679,9 +1679,20 @@ spool_json_set_field(const ocs::tom::RawElement ep, const spooling_field &field,
    }
    const int nm = field.nm;
    switch (field.ops->type) {
-      case ocs::tom::FieldType::Double:
-         ep.set(nm, v.IsNumber() ? v.GetDouble() : (v.IsString() ? strtod(v.GetString(), nullptr) : 0.0));
+      case ocs::tom::FieldType::Double: {
+         // strict (CS-3464): a string that is no finite number is reported like one for an integer field;
+         // strtod() made "abc" 0, "12abc" 12 and took "nan" and "inf". The writer writes a double as a JSON number,
+         // never as a string, and rapidjson writes no non-finite one, so no stored value is refused.
+         double value = 0.0;
+         if (v.IsNumber()) {
+            value = v.GetDouble();
+         } else if (v.IsString() && !ocs::uti::parse_number(v.GetString(), value)) {
+            spool_json_bad_number(answer_list, field, v);
+            return false;
+         }
+         ep.set(nm, value);
          break;
+      }
       case ocs::tom::FieldType::Uint32: {
          std::uint32_t value = 0;
          if (!spool_json_value_to_u32(v, &value)) {
