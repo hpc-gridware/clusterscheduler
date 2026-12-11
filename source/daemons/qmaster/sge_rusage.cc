@@ -43,6 +43,7 @@
 #include "sgeobj/sge_advance_reservation.h"
 #include "sgeobj/sge_cqueue.h"
 #include "sgeobj/sge_eval_expression.h"
+#include "sgeobj/sge_grantedres.h"
 #include "sgeobj/sge_ja_task.h"
 #include "sgeobj/sge_job.h"
 #include "sgeobj/sge_object.h"
@@ -334,6 +335,62 @@ reporting_get_double_usage_sum(const lList *usage_list, lList *reported_list, bo
    }
 
    return usage;
+}
+
+/**
+ * @brief Write the devices of the granted RSMAP ids to a JSON acct record
+ *
+ * Writes the key granted_devices: for each host of the record the devices sge_execd allows the
+ * job there, see gru_list_get_devices(), with the access mode of each device. The hosts of a
+ * record are its own host, or all hosts of the job for the summary record of a parallel job
+ * (accounting_summary). Nothing is written when the record's hosts have no devices.
+ *
+ * @param writer          the JSON writer of the record
+ * @param ja_task         the array task the record is written for
+ * @param hostname        the host of the record
+ * @param summary_record  true: the record is the summary record of a parallel job
+ */
+static void
+write_granted_devices(rapidjson::Writer<rapidjson::StringBuffer> &writer, const lListElem *ja_task,
+                      const char *hostname, bool summary_record) {
+   DENTER(TOP_LAYER);
+
+   std::vector<std::string> host_names;
+   if (summary_record) {
+      const lList *gdil = lGetList(ja_task, JAT_granted_destin_identifier_list);
+      lList *gdil_unique = gdil_make_host_unique(gdil);
+      const lListElem *gdil_ep;
+      for_each_ep (gdil_ep, gdil_unique) {
+         host_names.emplace_back(lGetHost(gdil_ep, JG_qhostname));
+      }
+      lFreeList(&gdil_unique);
+   } else if (hostname != nullptr) {
+      host_names.emplace_back(hostname);
+   }
+
+   const auto host_devices = gru_list_get_devices(lGetList(ja_task, JAT_granted_resources_list),
+                                                  host_names);
+   if (!host_devices.empty()) {
+      writer.Key("granted_devices");
+      writer.StartArray();
+      for (const auto &[host, device_modes] : host_devices) {
+         writer.StartObject();
+         write_json(writer, "hostname", host.c_str());
+         writer.Key("devices");
+         writer.StartArray();
+         for (const auto &[path, mode] : device_modes) {
+            writer.StartObject();
+            write_json(writer, "path", path.c_str());
+            write_json(writer, "access", gru_explicit_device_mode(mode).c_str());
+            writer.EndObject();
+         }
+         writer.EndArray();
+         writer.EndObject();
+      }
+      writer.EndArray();
+   }
+
+   DRETURN_VOID;
 }
 
 /* ------------------------------------------------------------
@@ -672,6 +729,8 @@ sge_write_rusage(dstring *buffer, rapidjson::Writer<rapidjson::StringBuffer> *wr
       if (deleted_by != nullptr) {
          write_json(*writer, "deleted_by", deleted_by);
       }
+
+      write_granted_devices(*writer, ja_task, hostname, do_accounting_summary);
 
       writer->Key("usage");
       writer->StartObject();

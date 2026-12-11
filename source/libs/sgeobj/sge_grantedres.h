@@ -52,8 +52,18 @@ gru_list_add_devices(std::map<std::string, std::string> &device_modes, const lLi
                      const gru_device_filter &accept = nullptr);
 
 std::string
+gru_explicit_device_mode(const std::string &mode);
+
+std::string
 gru_devices_to_string(const std::map<std::string, std::string> &device_modes, char separator,
                       bool explicit_mode);
+
+/// the devices of a host: the host name and the map of device paths to access modes
+using gru_host_devices = std::pair<std::string, std::map<std::string, std::string>>;
+
+std::vector<gru_host_devices>
+gru_list_get_devices(const lList *granted_resources_list,
+                     const std::vector<std::string> &host_names);
 
 std::string
 gru_list_get_devices_string(const lList *granted_resources_list,

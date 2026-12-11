@@ -101,6 +101,24 @@ A parallel job whose job script ends by itself after one of its tasks was killed
 `h_rt` on its host, has `0` in the record of the job and the exit status of the job script in *exit_status*. Its
 *deleted_by* names who killed the task.
 
+## *granted_devices*
+
+The devices of the RSMAP ids granted to the job, the devices the execution daemon allowed the job
+to access (see *devices* in xxqs_name_sxx_rsmap(5)). For each host the
+devices of the ids granted there, each device with the widest access mode it was granted with
+(`r`, `w` or `rw`, `r` for a device configured without a mode), sorted by path.
+
+The record of a job or of a task of a parallel job contains the devices on its host. The record
+of a parallel job whose parallel environment has *accounting_summary* set to `TRUE` contains the
+devices on every host of the job.
+
+Only in the JSONL format; it is left out when the job had no devices on the hosts of the record:
+
+```
+"granted_devices":[{"hostname":"node01","devices":[{"path":"/dev/nvidia0","access":"rw"},
+                                                   {"path":"/dev/nvidiactl","access":"r"}]}]
+```
+
 ## *granted_pe*
 
 The parallel environment which was selected for that job.
@@ -260,6 +278,7 @@ Values are contained in the following structure and order:
 * failed
 * exit_status
 * deleted_by (optional, present if the job was deleted or rescheduled)
+* granted_devices (optional, present if the job had devices of RSMAP ids on the hosts of the record)
 * usage - array containing all rusage values
    * rusage
    * ru_wallclock

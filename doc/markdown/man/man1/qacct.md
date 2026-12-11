@@ -74,6 +74,11 @@ For a job that was deleted, killed for exceeding a resource limit, or whose run 
 rescheduled by qmaster or by `qmod -r`, the output additionally contains a `deleted_by`
 line identifying the actor (see the *deleted_by* attribute in xxqs_name_sxx_accounting(5)).
 
+For a job that had devices of RSMAP ids, the output additionally contains a `granted_devices`
+line in the format of `qstat -j`, e.g.
+`node01=(/dev/nvidia0:rw /dev/nvidiactl:r),node02=(/dev/nvidia0:rw)` (see the
+*granted_devices* attribute in xxqs_name_sxx_accounting(5)).
+
 Custom usage values selected by *usage_patterns* in the *reporting_params* (see xxqs_name_sxx_conf(5))
 follow the standard attributes, one line per value. A value is printed with the digits needed to
 reproduce the value stored in the accounting file, e.g. *0.42*, *1e-7* or *123456789012345*. A custom
