@@ -1134,8 +1134,8 @@ static void *pty_to_commlib(void *t_conf) {
          }
       }
 #ifdef EXTENSIVE_TRACING
-      shepherd_trace("pty_to_commlib: doing select() with %d seconds, "
-                     "%d usec timeout", timeout.tv_sec, timeout.tv_usec);
+      shepherd_trace("pty_to_commlib: doing select() with %ld seconds, "
+                     "%ld usec timeout", static_cast<long>(timeout.tv_sec), static_cast<long>(timeout.tv_usec));
 #endif
       /* Wait blocking for data from pty or pipe */
       errno = 0;
@@ -1815,7 +1815,7 @@ static void *commlib_to_pty(void *t_conf) {
 #ifdef EXTENSIVE_TRACING
                shepherd_trace("commlib_to_pty: received data message");
                shepherd_trace("commlib_to_pty: writing data to stdin of child, "
-                              "length = %d", recv_mess.cl_message->message_length-1);
+                              "length = %lu", static_cast<unsigned long>(recv_mess.cl_message->message_length - 1));
 #endif
 
                if (fd_write == -1) {
@@ -2304,10 +2304,10 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    alarm(0);
 
    shepherd_trace("parent: wait_my_child returned exit_status = %d", *exit_status);
-   shepherd_trace("parent:            rusage.ru_stime.tv_sec  = %d", rusage->ru_stime.tv_sec);
-   shepherd_trace("parent:            rusage.ru_stime.tv_usec = %d", rusage->ru_stime.tv_usec);
-   shepherd_trace("parent:            rusage.ru_utime.tv_sec  = %d", rusage->ru_utime.tv_sec);
-   shepherd_trace("parent:            rusage.ru_utime.tv_usec = %d", rusage->ru_utime.tv_usec);
+   shepherd_trace("parent:            rusage.ru_stime.tv_sec  = %ld", static_cast<long>(rusage->ru_stime.tv_sec));
+   shepherd_trace("parent:            rusage.ru_stime.tv_usec = %ld", static_cast<long>(rusage->ru_stime.tv_usec));
+   shepherd_trace("parent:            rusage.ru_utime.tv_sec  = %ld", static_cast<long>(rusage->ru_utime.tv_sec));
+   shepherd_trace("parent:            rusage.ru_utime.tv_usec = %ld", static_cast<long>(rusage->ru_utime.tv_usec));
 
    /*
     * We are sure the job exited when we get here, but there could still be
@@ -2431,7 +2431,7 @@ int close_parent_loop(int exit_status) {
       shepherd_trace("comm_write_message returned: %s",
                              sge_dstring_get_string(&err_msg));
       shepherd_trace("close_parent_loop: comm_write_message() returned %d "
-                             "instead of %d!!!", ret, strlen(sz_exit_status));
+                             "instead of %zu!!!", ret, strlen(sz_exit_status));
    }
 
    /*

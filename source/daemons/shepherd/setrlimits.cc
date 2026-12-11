@@ -638,7 +638,7 @@ static void pushlimit(int resource, struct RLIMIT_STRUCT_TAG *rlp,
 
    if (get_resource_info(resource, &limit_str, &resource_type)) {
       snprintf(trace_str, sizeof(trace_str), "no %d-resource-limits set because unknown resource", resource);
-      shepherd_trace(trace_str);
+      shepherd_trace("%s", trace_str);
       return;
    }
 
@@ -665,7 +665,7 @@ static void pushlimit(int resource, struct RLIMIT_STRUCT_TAG *rlp,
          /* exit or not exit ? */
          snprintf(trace_str, sizeof(trace_str), "setrlimit(%s, {" limit_fmt ", " limit_fmt "}) failed: %s",
                   limit_str, FORMAT_LIMIT(rlp->rlim_cur), FORMAT_LIMIT(rlp->rlim_max), ocs_strerror(errno));
-                  shepherd_trace(trace_str);
+                  shepherd_trace("%s", trace_str);
       } else {
          getrlimit(resource,&dlp);
       }
@@ -674,7 +674,7 @@ static void pushlimit(int resource, struct RLIMIT_STRUCT_TAG *rlp,
          snprintf(trace_str, sizeof(trace_str), "%s setting: (soft " limit_fmt " hard " limit_fmt ") "
                   "resulting: (soft " limit_fmt " hard " limit_fmt ")", limit_str, FORMAT_LIMIT(rlp->rlim_cur),
                   FORMAT_LIMIT(rlp->rlim_max), FORMAT_LIMIT(dlp.rlim_cur), FORMAT_LIMIT(dlp.rlim_max));
-         shepherd_trace(trace_str);
+         shepherd_trace("%s", trace_str);
       }
    }
 
@@ -688,7 +688,7 @@ static void pushlimit(int resource, struct RLIMIT_STRUCT_TAG *rlp,
          snprintf(trace_str, sizeof(trace_str), "Job %s setting: (soft " limit_fmt " hard " limit_fmt
                   ") resulting: (soft " limit_fmt " hard " limit_fmt ")", limit_str, FORMAT_LIMIT(rlp->rlim_cur),
                   FORMAT_LIMIT(rlp->rlim_max), FORMAT_LIMIT(dlp.rlim_cur), FORMAT_LIMIT(dlp.rlim_max));
-         shepherd_trace(trace_str);
+         shepherd_trace("%s", trace_str);
       }
    }
 }

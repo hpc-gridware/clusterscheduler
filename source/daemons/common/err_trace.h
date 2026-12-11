@@ -51,7 +51,7 @@
  * Lets code that must not depend on the shepherd still write into its trace
  * file when it is running inside one.
  */
-typedef int (*tShepherd_trace)(const char *format, ...);  
+typedef int (*tShepherd_trace)(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
 extern bool foreground; ///< make shepherd_trace() write to both trace file and stdout for debugging
 
@@ -63,8 +63,8 @@ void shepherd_error_init();
 void shepherd_error_exit();
 void shepherd_error_chown(const char* job_owner);
 
-int  shepherd_trace(const char *format, ...);
-void shepherd_error(int do_exit, const char *format, ...);
+int  shepherd_trace(const char *format, ...) __attribute__((format(printf, 1, 2)));
+void shepherd_error(int do_exit, const char *format, ...) __attribute__((format(printf, 2, 3)));
 void shepherd_error_ptr(const char *text);
 void shepherd_error_user_lookup(const char *user, int lookup_error);
 void shepherd_write_exit_status( const char *exit_status );

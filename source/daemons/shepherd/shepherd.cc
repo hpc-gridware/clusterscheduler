@@ -918,7 +918,7 @@ int main(int argc, char **argv) {
    pid = getpid();
 
    if(!shepherd_write_pid_file(pid, &ds)) {
-      shepherd_error(1, sge_dstring_get_string(&ds));
+      shepherd_error(1, "%s", sge_dstring_get_string(&ds));
    }
 
    uid = getuid();

@@ -101,7 +101,7 @@ void sge_pset_create_processor_set() {
          else { /* critical --> use err_str to indicate error */
             shepherd_trace("critical error in set_processor_range - bailing out");
             shepherd_state = SSTATE_PROCSET_NOTSET;
-            shepherd_error(1, err_str);
+            shepherd_error(1, "%s", err_str);
          }
       } else {
          sge_switch2admin_user();
@@ -129,18 +129,18 @@ void sge_pset_free_processor_set() {
          case PROC_SET_ERROR: /* critical - err_str indicates error */
             shepherd_trace("critical error in free_processor_set - bailing out");
             shepherd_state = SSTATE_PROCSET_NOTFREED;
-            shepherd_error(1, err_str);
+            shepherd_error(1, "%s", err_str);
             break;
          case PROC_SET_BUSY: /* still processes running in processor set */
             shepherd_trace("error in releasing processor set");
             shepherd_state = SSTATE_PROCSET_NOTFREED;
-            shepherd_error(1, err_str);
+            shepherd_error(1, "%s", err_str);
             break;
          default: /* should not occur */
             sprintf(err_str,
                "internal error after free_processor_set - ret=%d", ret);
             shepherd_state = SSTATE_PROCSET_NOTFREED;
-            shepherd_error(1, err_str);
+            shepherd_error(1, "%s", err_str);
             break;
          }
       } else {
@@ -182,7 +182,7 @@ static int set_processor_range(char *crange, int proc_set_num, char *err_str) {
          proc_set_num = (int) strtol(tok, &next, 10);
          if (next == tok) {
             sprintf(err_str, "wrong processor set id format: %20.20s", crange);
-            shepherd_trace(err_str);
+            shepherd_trace("%s", err_str);
             return PROC_SET_ERROR;
          }
       } 
@@ -203,7 +203,7 @@ static int set_processor_range(char *crange, int proc_set_num, char *err_str) {
       int local_ret;
 
       sprintf(err_str,"pset_bind: try to use processorset %d", proc_set_num);
-      shepherd_trace(err_str);
+      shepherd_trace("%s", err_str);
       if (pset_bind(proc_set_num, P_PID, P_MYID, nullptr)) {
          switch (errno) {
          case EFAULT:
@@ -222,7 +222,7 @@ static int set_processor_range(char *crange, int proc_set_num, char *err_str) {
             break;
          default:
             sprintf(err_str,"pset_bind: unexpected error - errno=%d", errno);
-            shepherd_trace(err_str);
+            shepherd_trace("%s", err_str);
             local_ret = PROC_SET_ERROR;
             break;
          }

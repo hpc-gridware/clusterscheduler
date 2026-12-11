@@ -263,7 +263,7 @@ int sup_grp_in_proc;     ///< Whether /proc lists supplementary groups; see sup_
                   sprintf(err_str, MSG_SGE_DONOTKILLROOTPROCESSXY_PI, procs->ki_pid, add_grp_id);
                }
                if (shepherd_trace)
-                  shepherd_trace(err_str);
+                  shepherd_trace("%s", err_str);
             }
          }
       }
@@ -301,7 +301,7 @@ int sup_grp_in_proc;     ///< Whether /proc lists supplementary groups; see sup_
                   snprintf(err_str, sizeof(err_str), MSG_SGE_DONOTKILLROOTPROCESSXY_PI, procs->kp_proc.p_pid, add_grp_id);
                }
                if (shepherd_trace) {
-                  shepherd_trace(err_str);
+                  shepherd_trace("%s", err_str);
                }
             }
          }

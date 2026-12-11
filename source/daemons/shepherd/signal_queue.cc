@@ -80,7 +80,7 @@ void report_signal_queue() {
 
    for (n=n_sigs; n; n--) {
       sprintf(str, "%d. %d", i, sig_queue[i]); 
-      shepherd_trace(str);
+      shepherd_trace("%s", str);
       i = NEXT_INDEX(i);
    }
 
@@ -117,7 +117,7 @@ int add_signal(int signal) {
       free_sig = NEXT_INDEX(free_sig);
 
       snprintf(err_str, sizeof(err_str), "queued signal %s", sge_sys_sig2str(signal));
-      shepherd_trace(err_str);
+      shepherd_trace("%s", err_str);
    } 
    return ret;
 }
