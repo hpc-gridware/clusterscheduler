@@ -353,10 +353,11 @@ void shepherd_error(int do_exit, const char *format, ...) {
 	if (shepherd_error_fp == nullptr) {
 		shepherd_error_fp = shepherd_trace_init_intern(st_error);
 	}
+   // the header also prefixes the message on stderr, so it is set even when the error file cannot be opened
+   sge_dstring_init(&ds, buffer, sizeof(buffer));
+   snprintf(header_str, sizeof(header_str), "%s [" uid_t_fmt ":" pid_t_fmt "]: ", sge_ctime64(0, &ds), geteuid(),
+            getpid());
 	if (shepherd_error_fp != nullptr) {
-      sge_dstring_init(&ds, buffer, sizeof(buffer));
-      snprintf(header_str, sizeof(header_str), "%s [" uid_t_fmt ":" pid_t_fmt "]: ", sge_ctime64(0, &ds), geteuid(), getpid());
-
       sh_str2file(header_str, message_str, shepherd_error_fp);
    }
 
@@ -637,15 +638,15 @@ static int sh_str2file(const char *header_str, const char *str, FILE *fp) {
        */
       if (ret_fp < 0) {
          sge_dstring_init(&ds, buffer, sizeof(buffer));
-         sge_dstring_sprintf(&ds, "fprintf(%x,%s,%s) failed: %s", 
-                             fp, header_str?header_str:"<null>", 
+         sge_dstring_sprintf(&ds, "fprintf(%p,%s,%s) failed: %s",
+                             static_cast<void *>(fp), header_str?header_str:"<null>", 
                              str?str:"<null>", ocs_strerror(errno));
          shepherd_panic(buffer);
       }
       if(ret_fl != 0) {
          sge_dstring_init(&ds, buffer, sizeof(buffer));
-         sge_dstring_sprintf(&ds, "fflush(%x) failed: %s", 
-                             fp, ocs_strerror(errno));
+         sge_dstring_sprintf(&ds, "fflush(%p) failed: %s",
+                             static_cast<void *>(fp), ocs_strerror(errno));
          shepherd_panic(buffer);
       }
 	}

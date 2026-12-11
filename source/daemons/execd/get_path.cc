@@ -357,7 +357,7 @@ const char *sge_make_ja_task_active_dir(const ocs::tom::ConstElement<ocs::tom::J
                if (err_str != nullptr) {
                   sge_dstring_sprintf(err_str, MSG_FILE_RMDIR_SS, path, sge_dstring_get_string(&error_string));
                } else {
-                  ERROR(MSG_FILE_RMDIR_SS, path, SGE_EVENT);
+                  ERROR(MSG_FILE_RMDIR_SS, path, sge_dstring_get_string(&error_string));
                   DRETURN(nullptr);
                }
             }

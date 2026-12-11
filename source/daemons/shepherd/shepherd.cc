@@ -1286,6 +1286,8 @@ static int start_child(
       status = wait_my_builtin_ijs_child(pid, childname, timeout,
                   &ckpt_info, &ijs_fds, &rusage, &dstr_error);
    }
+   // the error text is needed only for the fork and the wait above
+   sge_dstring_free(&dstr_error);
    alarm(0);
    end_time = sge_get_gmt64();
 

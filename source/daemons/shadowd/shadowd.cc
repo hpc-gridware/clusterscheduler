@@ -228,8 +228,6 @@ main(int argc, char **argv) {
    int delay = 0;
 /*    const char *cp; */
    char shadowd_pidfile[SGE_PATH_MAX];
-   dstring ds;
-   char buffer[256];
    pid_t shadowd_pid;
 
 #if 1
@@ -249,7 +247,6 @@ main(int argc, char **argv) {
 
    ocs::tom::ListPtr<ocs::tom::AN> alp;
 
-   sge_dstring_init(&ds, buffer, sizeof(buffer));
    /* initialize recovery control variables */
    {
       // strict since CS-3409: a value with text after the number is ignored, sscanf() took the number

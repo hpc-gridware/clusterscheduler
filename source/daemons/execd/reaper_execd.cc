@@ -1103,8 +1103,8 @@ void remove_acked_job_exit(const uint32_t job_id, const uint32_t ja_task_id, con
 
       /* remove job/task active dir */
       if (do_rm_active_dir) {
-         DPRINTF("removing active dir: %s\n", sge_dstring_get_string(&jobdir));
          sge_get_active_job_file_path(&jobdir, job_id, ja_task_id, pe_task_id, nullptr);
+         DPRINTF("removing active dir: %s\n", sge_dstring_get_string(&jobdir));
          ocs_remove_job_dir(sge_dstring_get_string(&jobdir));
       }
 
