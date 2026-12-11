@@ -80,7 +80,8 @@ endfunction()
 # @param SHA256       optional: SHA-256 hash of what DISTRIBUTION refers to
 # @param PEDIGREE     optional: the CycloneDX pedigree object as JSON, e.g. our patches, see
 #                     sbom_patch_pedigree()
-# @param SCOPE        "required" or "optional" (runtime loaded, used only when configured)
+# @param SCOPE        "required", "optional" (runtime loaded, used only when configured) or
+#                     "excluded" (only in test binaries, not part of the product at runtime)
 # @param LINKAGE      how it is part of the product: static, shared, header-only, executable,
 #                     runtime-loaded
 # @param PROVIDED_BY  "product" (built and shipped or compiled in by us) or "operating-system"
@@ -263,6 +264,19 @@ function(sbom_collect_components)
                          CPE "${rapidjson_cpe}"
                          VCS "https://github.com/Tencent/rapidjson.git"
                          SCOPE "required" LINKAGE "header-only" PROVIDED_BY "product")
+   endif ()
+
+   # Compiled into the module test test_tom_hash_perf only, which is installed into testbin: scope
+   # "excluded", the CycloneDX scope of a component that is used for tests and is not part of the
+   # product at runtime. The headers are kept in the source tree (test/libs/tom/3rdparty/ankerl),
+   # also with WITH_OS_3RDPARTY. The NVD has no CPE for it (checked 2026-12-11), so none is given.
+   if (INSTALL_SGE_TEST)
+      sbom_add_component(BOM_REF "unordered_dense" NAME "unordered_dense" VERSION "4.11.0"
+                         DESCRIPTION "hash map, only in the module test test_tom_hash_perf"
+                         LICENSE "MIT"
+                         PURL "pkg:github/martinus/unordered_dense@v4.11.0"
+                         VCS "https://github.com/martinus/unordered_dense.git"
+                         SCOPE "excluded" LINKAGE "header-only" PROVIDED_BY "product")
    endif ()
 
    if (WITH_SPOOL_BERKELEYDB)

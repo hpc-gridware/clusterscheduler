@@ -80,6 +80,8 @@ add_test(NAME test_tom_raw_build COMMAND test_tom_raw_build)
 # upstream tag v4.11.0 (commit 93dba42748add0675a5c3071c5a12f53fa53b1d6) unchanged, MIT, see 3rdparty/ankerl/LICENSE:
 #   unordered_dense.h sha256 5203ebf3549b58f03fdf5f15f76260733b0078aca63899cf92bdac69791e7215
 #   stl.h             sha256 9c73df6ca10fa117169a6de9c524429fa6e7e1776d589242ce18096d145473c7
+# An update of the headers also updates the entry in cmake/Sbom.cmake and the license in
+# source/dist/3rd_party/3rd_party_licscopyrights.md.
 add_executable(test_tom_hash_perf test_tom_hash_perf.cc)
 # only the third-party directory as system headers, so that warnings in it do not fail the build
 target_include_directories(test_tom_hash_perf SYSTEM PRIVATE "3rdparty")
