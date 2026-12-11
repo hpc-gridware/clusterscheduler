@@ -1176,6 +1176,87 @@ sge_getpwnam_r(const char *name, struct passwd *pw, char *buffer, size_t bufsize
 }
 
 /**
+ * @brief Look up the passwd entry of a uid, without logging
+ *
+ * The lookup is retried after a second on errors of the name service, e.g. NIS or LDAP not reachable, up to
+ * @p retries attempts; a uid without entry returns at once. A buffer that is too small is enlarged. Nothing is
+ * logged, so the function can be called where a log call would deadlock, under the component mutex (CS-3499).
+ *
+ * @param uid          the user id
+ * @param pw           the structure that receives the entry
+ * @param buffer       memory referenced by @p pw, allocated with sge_malloc() if *buffer is nullptr and reallocated
+ *                     if it is too small; the caller frees it
+ * @param buffer_size  size of '*buffer' in bytes, updated with it
+ * @param retries      maximum number of lookup attempts on name service errors
+ * @param lookup_error if not nullptr, receives 0 if the uid was found or has no entry, else the error code of the
+ *                     failed lookup
+ * @return @p pw filled in, or nullptr if the uid has no entry or the lookup failed
+ *
+ * @note MT-NOTE: ocs_getpwuid_r() is MT safe
+ */
+struct passwd *
+ocs_getpwuid_r(const uid_t uid, struct passwd *pw, char **buffer, size_t *buffer_size, const int retries,
+               int *lookup_error) {
+   DENTER(UIDGID_LAYER);
+
+   if (*buffer == nullptr || *buffer_size == 0) {
+      sge_free(buffer);
+      *buffer_size = get_pw_buffer_size();
+      *buffer = static_cast<char *>(sge_malloc(*buffer_size));
+   }
+
+   struct passwd *res = nullptr;
+   const int rc = uidgid_lookup([&](char *buf, const size_t sz, struct passwd **result) {
+      return getpwuid_r(uid, pw, buf, sz, result);
+   }, buffer, buffer_size, true, retries, &res);
+
+   if (lookup_error != nullptr) {
+      *lookup_error = rc;
+   }
+   DRETURN(res);
+}
+
+/**
+ * @brief Look up the group entry of a gid, without logging
+ *
+ * As sge_getgrgid_r(), but nothing is logged, so the function can be called where a log call would deadlock, under
+ * the component mutex (CS-3499), and an entry with an empty name is returned as it is.
+ *
+ * @param gid          the group id
+ * @param gr           the structure that receives the entry
+ * @param buffer       memory referenced by @p gr, allocated with sge_malloc() if *buffer is nullptr and reallocated
+ *                     if it is too small; the caller frees it
+ * @param buffer_size  size of '*buffer' in bytes, updated with it
+ * @param retries      maximum number of lookup attempts on name service errors
+ * @param lookup_error if not nullptr, receives 0 if the gid was found or has no entry, else the error code of the
+ *                     failed lookup
+ * @return @p gr filled in, or nullptr if the gid has no entry or the lookup failed
+ *
+ * @note MT-NOTE: ocs_getgrgid_r() is MT safe
+ */
+struct group *
+ocs_getgrgid_r(const gid_t gid, struct group *gr, char **buffer, size_t *buffer_size, const int retries,
+               int *lookup_error) {
+   DENTER(UIDGID_LAYER);
+
+   if (*buffer == nullptr || *buffer_size == 0) {
+      sge_free(buffer);
+      *buffer_size = get_group_buffer_size();
+      *buffer = static_cast<char *>(sge_malloc(*buffer_size));
+   }
+
+   struct group *res = nullptr;
+   const int rc = uidgid_lookup([&](char *buf, const size_t sz, struct group **result) {
+      return getgrgid_r(gid, gr, buf, sz, result);
+   }, buffer, buffer_size, true, retries, &res);
+
+   if (lookup_error != nullptr) {
+      *lookup_error = rc;
+   }
+   DRETURN(res);
+}
+
+/**
  * @brief Return group information for a given group ID.
  *
  * Wrapper for getgrgid_r(). The lookup is retried on errors of the name service, e.g. NIS
@@ -1413,6 +1494,10 @@ sge_has_admin_user() {
  *
  * Calling function is responsible to free grp_array.
  *
+ * Logs nothing (CS-3499): the component data reads the groups under the component mutex, and a log call there
+ * deadlocks the thread, as sge_log() locks the same mutex for the host name. A group whose name cannot be looked up
+ * gets its id as name, whether the group has no entry or the lookup failed.
+ *
  * @param amount        of supplementary groups the user is part of
  * @param grp_array     containing elements with the grp id and name
  * @param err_str       variable where the function can store an error message
@@ -1474,16 +1559,23 @@ ocs_get_groups(int *amount, ocs_grp_elem_t **grp_array, char *err_str, int err_s
        sge_free(&grp_id_list);
        DRETURN(false);
    }
+   // reused by every lookup, ocs_getgrgid_r() allocates it on the first one
+   char *buffer = nullptr;
+   size_t buffer_size = 0;
    for (int i = 0; i < grp_ids; i++) {
-      // try to get the name
+      // try to get the name; ocs_getgrgid_r(), unlike sge_gid2group(), does not log a failed lookup (CS-3499)
       array[i].id = grp_id_list[i];
-      int lret = sge_gid2group(grp_id_list[i], array[i].name, MAX_STRING_SIZE, 1);
+      struct group gr_entry{};
+      const struct group *gr = ocs_getgrgid_r(grp_id_list[i], &gr_entry, &buffer, &buffer_size, 1, nullptr);
 
       // non-resolvable groups are no error. also OCS uses GIDs without name for job tracing
-      if (lret != 0) {
-          snprintf(array[i].name, MAX_STRING_SIZE, gid_t_fmt, grp_id_list[i]);
+      if (gr != nullptr && gr->gr_name != nullptr && gr->gr_name[0] != '\0') {
+         sge_strlcpy(array[i].name, gr->gr_name, MAX_STRING_SIZE);
+      } else {
+         snprintf(array[i].name, MAX_STRING_SIZE, gid_t_fmt, grp_id_list[i]);
       }
    }
+   sge_free(&buffer);
    sge_free(&grp_id_list);
    *amount = grp_ids;
    *grp_array = array;

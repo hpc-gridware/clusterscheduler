@@ -110,6 +110,12 @@ struct group *
 sge_getgrgid_r(gid_t gid, struct group *pg, char **buffer, size_t *buffer_size, int retries,
                int *lookup_error = nullptr);
 
+struct passwd *
+ocs_getpwuid_r(uid_t uid, struct passwd *pw, char **buffer, size_t *buffer_size, int retries, int *lookup_error);
+
+struct group *
+ocs_getgrgid_r(gid_t gid, struct group *gr, char **buffer, size_t *buffer_size, int retries, int *lookup_error);
+
 bool
 sge_is_user_superuser(const char *name);
 
