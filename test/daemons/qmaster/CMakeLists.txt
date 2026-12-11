@@ -199,6 +199,14 @@ target_link_libraries(
         ${SGE_LIBS} ${GPERFTOOLS_PROFILER})
 add_test(NAME test_qmaster_calendar COMMAND test_qmaster_calendar)
 
+# CS-3473: long same= and id= values of a resource map request reach matching and the selection whole
+add_executable(test_qmaster_rsmap_request_params
+      test_qmaster_rsmap_request_params.cc
+      ../../../source/daemons/qmaster/sge_sched_thread_rsmap.cc)
+target_include_directories(test_qmaster_rsmap_request_params PRIVATE "./" "../../../source/daemons/qmaster")
+target_link_libraries(test_qmaster_rsmap_request_params PRIVATE sched sgeobj gdi tom comm commlists uti ${SGE_LIBS})
+add_test(NAME test_qmaster_rsmap_request_params COMMAND test_qmaster_rsmap_request_params)
+
 # test client of the testsuite check bugs/jira_cs/3135, needs a running cluster, no ctest
 add_executable(test_qmaster_foreign_requests test_qmaster_foreign_requests.cc)
 target_include_directories(test_qmaster_foreign_requests PRIVATE "./")
@@ -218,5 +226,6 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_qmaster_utility DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_calendar DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_job_add_timing DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_qmaster_rsmap_request_params DESTINATION testbin/${SGE_ARCH})
 endif ()
 

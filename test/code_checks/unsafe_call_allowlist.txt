@@ -39,6 +39,7 @@ source/utilbin/gethostbyname.cc  inet_ntoa                       # single-thread
 source/utilbin/gethostname.cc  inet_ntoa                         # single-threaded tool (commlib CL_NO_THREAD)
 source/utilbin/getservbyname.cc  getservbyname                   # single-threaded tool
 source/utilbin/getservbyname.cc  getservbyport                   # single-threaded tool
+test/daemons/qmaster/test_qmaster_rsmap_request_params.cc  setenv  # single-threaded module test, starts no thread
 test/libs/sgeobj/test_sgeobj_auto_add_hosts.cc  setenv           # single-threaded module test, starts no thread
 test/libs/sgeobj/test_sgeobj_hgroup.cc  setenv                   # single-threaded module test, starts no thread
 test/libs/sgeobj/test_sgeobj_jsv.cc  setenv                      # single-threaded module test, starts no thread

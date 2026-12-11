@@ -26,6 +26,7 @@
  */
 
 #include <cinttypes>
+#include <string>
 #include "tom/ocs_Types.h"
 #include "uti/sge_dstring.h"
 
@@ -71,7 +72,7 @@ bool centry_rsmap_check_request_params(ocs::tom::ListPtr<ocs::tom::AN> *answer_l
                                        ocs::tom::ConstElement<ocs::tom::CE> centry,
                                        ocs::tom::ConstList<ocs::tom::CE> master_centry_list);
 
-bool centry_rsmap_get_request_param(ocs::tom::ConstElement<ocs::tom::CE> centry, const char *param, dstring *value);
+bool centry_rsmap_get_request_param(ocs::tom::ConstElement<ocs::tom::CE> centry, const char *param, std::string &value);
 
 [[nodiscard]] ocs::tom::ListPtr<ocs::tom::CE>
 centry_rsmap_resolve_request_properties(ocs::tom::ConstElement<ocs::tom::CE> centry,

@@ -6145,31 +6145,29 @@ ri_time_by_slots(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::to
          // answer: the aggregate says when enough shares are free, not when enough shares of
          // one card are. The aggregate stays authoritative for the amount and this refines it,
          // so the answer is the later of the two.
-         DSTRING_STATIC(same_key, 64);
-         DSTRING_STATIC(id_key, 256);
+         std::string same_key;
+         std::string id_key;
          const bool is_rsmap =
             static_cast<ocs::CEntry::Type>(rep.get<CE_valtype>()) == ocs::CEntry::Type::RSMAP;
          const bool same_given =
-            is_rsmap && centry_rsmap_get_request_param(rep, RSMAP_REQUEST_PARAM_SAME, &same_key);
+            is_rsmap && centry_rsmap_get_request_param(rep, RSMAP_REQUEST_PARAM_SAME, same_key);
          const bool id_given =
-            is_rsmap && centry_rsmap_get_request_param(rep, RSMAP_REQUEST_PARAM_ID, &id_key);
+            is_rsmap && centry_rsmap_get_request_param(rep, RSMAP_REQUEST_PARAM_ID, id_key);
          auto required_props = is_rsmap ? centry_rsmap_resolve_request_properties(rep, a->centry_list)
                                         : ocs::tom::ListPtr<ocs::tom::CE>();
          const bool props_given = static_cast<bool>(required_props);
          if (same_given || id_given || props_given) {
-            const char *same_arg = same_given ? sge_dstring_get_string(&same_key) : nullptr;
-            const char *id_arg = id_given ? sge_dstring_get_string(&id_key) : nullptr;
+            const char *same_arg = same_given ? same_key.c_str() : nullptr;
+            const char *id_arg = id_given ? id_key.c_str() : nullptr;
             const auto group_amount = static_cast<uint32_t>(request * slots);
             uint64_t group_when = utilization_rsmap_below(capacitiy_el, actual_el, same_arg,
                                                           group_amount, id_arg, *required_props);
             if (group_when == std::numeric_limits<uint64_t>::max()) {
                // the request can never be served here, so there is nothing to wait for
                if (same_given) {
-                  sge_dstring_sprintf(reason, MSG_SCHEDD_SAMEIDNOTFULLFILLED_SS, attrname,
-                                      sge_dstring_get_string(&same_key));
+                  sge_dstring_sprintf(reason, MSG_SCHEDD_SAMEIDNOTFULLFILLED_SS, attrname, same_key.c_str());
                } else if (id_given) {
-                  sge_dstring_sprintf(reason, MSG_SCHEDD_IDNOTFULLFILLED_SS, attrname,
-                                      sge_dstring_get_string(&id_key));
+                  sge_dstring_sprintf(reason, MSG_SCHEDD_IDNOTFULLFILLED_SS, attrname, id_key.c_str());
                } else {
                   sge_dstring_sprintf(reason, MSG_SCHEDD_CHARNOTFULLFILLED_S, attrname);
                }
@@ -6674,18 +6672,19 @@ rsmap_same_slots(sge_assignment_t *a, const ocs::tom::ConstList<ocs::tom::CE> to
                  const ocs::tom::ConstList<ocs::tom::RUE> rue_list, dstring *reason) {
    DENTER(TOP_LAYER);
    int max_slots = INT_MAX;
-   DSTRING_STATIC(param, 64);
+   // declared outside the loops so that their capacity is reused from one request to the next
+   std::string same_param;
+   std::string id_param;
 
    for (auto jrs : a->job.get<JB_request_set_list>()) {
       for (auto req : jrs.get<JRS_hard_resource_list>()) {
          if (static_cast<ocs::CEntry::Type>(req.get<CE_valtype>()) != ocs::CEntry::Type::RSMAP) {
             continue;
          }
-         DSTRING_STATIC(id_param, 256);
          const bool has_same =
-            centry_rsmap_get_request_param(req, RSMAP_REQUEST_PARAM_SAME, &param);
+            centry_rsmap_get_request_param(req, RSMAP_REQUEST_PARAM_SAME, same_param);
          const bool has_id =
-            centry_rsmap_get_request_param(req, RSMAP_REQUEST_PARAM_ID, &id_param);
+            centry_rsmap_get_request_param(req, RSMAP_REQUEST_PARAM_ID, id_param);
 
          // A parameter which is not a reserved word names a characteristic the instances have
          // to carry. Resolved once here rather than once per instance, because the comparison
@@ -6695,8 +6694,8 @@ rsmap_same_slots(sge_assignment_t *a, const ocs::tom::ConstList<ocs::tom::CE> to
          if (!has_same && !has_id && !has_props) {
             continue;
          }
-         const char *same_key = has_same ? sge_dstring_get_string(&param) : nullptr;
-         const char *id_expr = has_id ? sge_dstring_get_string(&id_param) : nullptr;
+         const char *same_key = has_same ? same_param.c_str() : nullptr;
+         const char *id_expr = has_id ? id_param.c_str() : nullptr;
 
          const char *name = req.get<CE_name>();
 

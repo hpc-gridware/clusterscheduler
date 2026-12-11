@@ -23,6 +23,8 @@
  */
 
 #include <cinttypes>
+#include <string>
+
 #include "sge.h"
 
 #include "sgeobj/sge_ulong.h"
@@ -316,19 +318,19 @@ gru_list_add_request(sge_assignment_t *a, ocs::tom::ListPtr<ocs::tom::GRU> &gran
          // scope in hand actually carries. A lookup by name has to pick a scope, and a
          // constraint written in the master scope is then lost - matching walks every scope
          // and would have enforced it, and the two would disagree (CS-2769).
-         DSTRING_STATIC(same_param, 64);
+         std::string same_param;
          const char *same_key = nullptr;
-         if (centry_rsmap_get_request_param(request, RSMAP_REQUEST_PARAM_SAME, &same_param)) {
-            same_key = sge_dstring_get_string(&same_param);
+         if (centry_rsmap_get_request_param(request, RSMAP_REQUEST_PARAM_SAME, same_param)) {
+            same_key = same_param.c_str();
          }
 
          // id= narrows which instances may be used at all. Read from the request in hand for
          // the same reason same= is: a constraint written in the master scope belongs to that
          // scope, and a lookup by name would have to pick one.
-         DSTRING_STATIC(id_param, 256);
+         std::string id_param;
          const char *id_expr = nullptr;
-         if (centry_rsmap_get_request_param(request, RSMAP_REQUEST_PARAM_ID, &id_param)) {
-            id_expr = sge_dstring_get_string(&id_param);
+         if (centry_rsmap_get_request_param(request, RSMAP_REQUEST_PARAM_ID, id_param)) {
+            id_expr = id_param.c_str();
          }
 
          // the characteristics the request asks the instances to carry, resolved against the

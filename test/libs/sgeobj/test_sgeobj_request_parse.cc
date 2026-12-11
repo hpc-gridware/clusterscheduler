@@ -32,6 +32,7 @@
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <string>
 
 #include "uti/sge_rmon_macros.h"
 
@@ -917,47 +918,57 @@ test_select_instances() {
 static void
 test_get_request_param() {
    ocs::tom::ListPtr<ocs::tom::CE> lp;
-   DSTRING_STATIC(value, 256);
+   std::string value;
 
    lp = parse("gpu=4[same=id]");
    check_int("T81", "a single parameter is found",
-             centry_rsmap_get_request_param(lp->front(), "same", &value) ? 1 : 0, 1);
-   check_str("T81b", "with its value", sge_dstring_get_string(&value), "id");
+             centry_rsmap_get_request_param(lp->front(), "same", value) ? 1 : 0, 1);
+   check_str("T81b", "with its value", value.c_str(), "id");
    lp.reset();
 
    lp = parse("gpu=4[scope=host,same=id,memory=40G]");
    check_int("T82", "a parameter in the middle is found",
-             centry_rsmap_get_request_param(lp->front(), "same", &value) ? 1 : 0, 1);
-   check_str("T82b", "with its value", sge_dstring_get_string(&value), "id");
+             centry_rsmap_get_request_param(lp->front(), "same", value) ? 1 : 0, 1);
+   check_str("T82b", "with its value", value.c_str(), "id");
    check_int("T83", "the last parameter is found",
-             centry_rsmap_get_request_param(lp->front(), "memory", &value) ? 1 : 0, 1);
-   check_str("T83b", "with its value", sge_dstring_get_string(&value), "40G");
+             centry_rsmap_get_request_param(lp->front(), "memory", value) ? 1 : 0, 1);
+   check_str("T83b", "with its value", value.c_str(), "40G");
    lp.reset();
 
    /* a name which is a prefix of another must not match it */
    lp = parse("gpu=4[same_thing=x]");
    check_int("T84", "a longer name is not matched by a shorter one",
-             centry_rsmap_get_request_param(lp->front(), "same", &value) ? 1 : 0, 0);
+             centry_rsmap_get_request_param(lp->front(), "same", value) ? 1 : 0, 0);
    lp.reset();
 
    /* a value containing a bracket does not confuse the scan */
    lp = parse("gpu=4[id=gpu[01]*,same=id]");
    check_int("T85", "a parameter after a bracketed value is found",
-             centry_rsmap_get_request_param(lp->front(), "same", &value) ? 1 : 0, 1);
-   check_str("T85b", "with its value", sge_dstring_get_string(&value), "id");
+             centry_rsmap_get_request_param(lp->front(), "same", value) ? 1 : 0, 1);
+   check_str("T85b", "with its value", value.c_str(), "id");
    check_int("T86", "and the bracketed value itself is returned whole",
-             centry_rsmap_get_request_param(lp->front(), "id", &value) ? 1 : 0, 1);
-   check_str("T86b", "including its brackets", sge_dstring_get_string(&value), "gpu[01]*");
+             centry_rsmap_get_request_param(lp->front(), "id", value) ? 1 : 0, 1);
+   check_str("T86b", "including its brackets", value.c_str(), "gpu[01]*");
    lp.reset();
+
+   /* CS-3473: a value of any length is returned whole */
+   {
+      const std::string long_id = std::string(300, 'x') + "|gpu1";
+      lp = parse(("gpu=4[id=" + long_id + ",same=id]").c_str());
+      check_int("T86c", "a 305 character value is found",
+                centry_rsmap_get_request_param(lp->front(), "id", value) ? 1 : 0, 1);
+      check_str("T86d", "and returned whole", value.c_str(), long_id.c_str());
+      lp.reset();
+   }
 
    lp = parse("gpu=4");
    check_int("T87", "a request without a parameter list has no parameters",
-             centry_rsmap_get_request_param(lp->front(), "same", &value) ? 1 : 0, 0);
+             centry_rsmap_get_request_param(lp->front(), "same", value) ? 1 : 0, 0);
    lp.reset();
 
    lp = parse("gpu=4[same=id]");
    check_int("T88", "a parameter which is not there is not found",
-             centry_rsmap_get_request_param(lp->front(), "scope", &value) ? 1 : 0, 0);
+             centry_rsmap_get_request_param(lp->front(), "scope", value) ? 1 : 0, 0);
    check_int("T89", "and a request without scope reads as the per host default",
              centry_rsmap_request_is_job_scope(lp->front()) ? 1 : 0, 0);
    lp.reset();
