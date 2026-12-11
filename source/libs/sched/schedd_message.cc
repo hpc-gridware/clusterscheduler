@@ -36,6 +36,7 @@
  * @brief Implementation of the scheduler job information messages
  */
 #include <cstdarg>
+#include <cstdio>
 #include <utility>
 
 #include "uti/sge_rmon_macros.h"
@@ -62,6 +63,50 @@
 #include "sge_schedd_text.h"
 #include "msg_schedd.h"
 #include "sgeobj/sge_answer.h"
+
+/**
+ * @brief Format a scheduler message into a buffer of fixed size
+ *
+ * A text which does not fit is cut at the end of the buffer, which is what a message of the scheduler has always
+ * been limited to (MAXMSGLEN). The buffer always holds a terminated text, the empty one when formatting fails.
+ *
+ * @param buffer the buffer
+ * @param size   its size, including the terminating NUL
+ * @param format the printf format, the text sge_schedd_text() returns for a message id
+ * @param args   the arguments of the format
+ */
+static void
+ocs_schedd_mes_format(char *buffer, size_t size, const char *format, va_list args)
+   __attribute__((format(printf, 3, 0)));
+
+static void
+ocs_schedd_mes_format(char *buffer, const size_t size, const char *format, va_list args) {
+   if (vsnprintf(buffer, size, format, args) < 0) {
+      buffer[0] = '\0';
+   }
+}
+
+/**
+ * @brief Format the log line of a scheduler message into a buffer of fixed size
+ *
+ * Like ocs_schedd_mes_format(), for a format of this file.
+ *
+ * @param buffer the buffer
+ * @param size   its size, including the terminating NUL
+ * @param format the printf format
+ * @param ...    the arguments of the format
+ */
+static void
+ocs_schedd_mes_format_log(char *buffer, const size_t size, const char *format, ...)
+   __attribute__((format(printf, 3, 4)));
+
+static void
+ocs_schedd_mes_format_log(char *buffer, const size_t size, const char *format, ...) {
+   va_list args;
+   va_start(args, format);
+   ocs_schedd_mes_format(buffer, size, format, args);
+   va_end(args);
+}
 
 static ocs::tom::ListPtr<ocs::tom::ULNG>
 schedd_mes_get_same_category_jids(void *category, ocs::tom::ConstList<ocs::tom::JB> job_list, int ignore_category);
@@ -333,29 +378,26 @@ void schedd_mes_add(ocs::tom::ListPtr<ocs::tom::AN> *monitor_alpp, bool monitor_
       va_list args;
       const char *fmt;
 
+      // A message is kept per job and per reason, so its length stays bounded by MAXMSGLEN as it always
+      // was; the fixed buffers also spare this path, which runs for every job that is not dispatched,
+      // an allocation.
       char msg[MAXMSGLEN];
-      dstring msg_ds;
-      const char *msg_str;
+      const char *msg_str = msg;
 
       fmt = sge_schedd_text(message_number);
       va_start(args, message_number);
-      sge_dstring_init(&msg_ds, msg, sizeof(msg));
-      msg_str = sge_dstring_vsprintf(&msg_ds, fmt, args);
+      ocs_schedd_mes_format(msg, sizeof(msg), fmt, args);
       va_end(args);
 
       if (monitor_alpp || monitor_next_run) {
          char msg_log[MAXMSGLEN];
-         dstring msg_log_ds;
-         const char *msg_log_str;
-
-         sge_dstring_init(&msg_log_ds, msg_log, sizeof(msg_log));
 
          if (job_id) {
-            msg_log_str = sge_dstring_sprintf(&msg_log_ds, "Job " sge_u32" %s", job_id, msg_str);
+            ocs_schedd_mes_format_log(msg_log, sizeof(msg_log), "Job " sge_u32 " %s", job_id, msg_str);
          } else {
-            msg_log_str = sge_dstring_sprintf(&msg_log_ds, "Your job %s", msg_str);
+            ocs_schedd_mes_format_log(msg_log, sizeof(msg_log), "Your job %s", msg_str);
          }
-         schedd_log(msg_log_str, monitor_alpp, monitor_next_run);
+         schedd_log(msg_log, monitor_alpp, monitor_next_run);
       }
 
       if (!monitor_alpp) {
@@ -413,20 +455,15 @@ void schedd_mes_add_join(bool monitor_next_run, uint32_t job_number, uint32_t me
       va_list args;
       const char *fmt;
 
+      // bounded by MAXMSGLEN, see schedd_mes_add()
       char msg[MAXMSGLEN];
-      dstring msg_ds;
-      const char *msg_str;
+      const char *msg_str = msg;
 
       char msg_log[MAXMSGLEN];
-      dstring msg_log_ds;
-      const char *msg_log_str;
-
-      sge_dstring_init(&msg_ds, msg, sizeof(msg));
-      sge_dstring_init(&msg_log_ds, msg_log, sizeof(msg_log));
 
       fmt = sge_schedd_text(message_number);
       va_start(args, message_number);
-      msg_str = sge_dstring_vsprintf(&msg_ds, fmt, args);
+      ocs_schedd_mes_format(msg, sizeof(msg), fmt, args);
       va_end(args);
 
       if (job_number && (schedd_job_info != SCHEDD_JOB_INFO_FALSE)) {
@@ -454,17 +491,17 @@ void schedd_mes_add_join(bool monitor_next_run, uint32_t job_number, uint32_t me
          }
 
          if (do_logging) {
-            msg_log_str = sge_dstring_sprintf(&msg_log_ds, "Job " sge_u32" %s", job_number, msg_str);
-            schedd_log(msg_log_str, nullptr, monitor_next_run);
+            ocs_schedd_mes_format_log(msg_log, sizeof(msg_log), "Job " sge_u32 " %s", job_number, msg_str);
+            schedd_log(msg_log, nullptr, monitor_next_run);
          }
       } else {
          if (do_logging) {
             if (job_number) {
-               msg_log_str = sge_dstring_sprintf(&msg_log_ds, "Job " sge_u32" %s", job_number, msg_str);
+               ocs_schedd_mes_format_log(msg_log, sizeof(msg_log), "Job " sge_u32 " %s", job_number, msg_str);
             } else {
-               msg_log_str = sge_dstring_sprintf(&msg_log_ds, "Your job %s", msg_str);
+               ocs_schedd_mes_format_log(msg_log, sizeof(msg_log), "Your job %s", msg_str);
             }
-            schedd_log(msg_log_str, nullptr, monitor_next_run);
+            schedd_log(msg_log, nullptr, monitor_next_run);
          }
       }
    }
@@ -497,16 +534,16 @@ void schedd_mes_add_global(ocs::tom::ListPtr<ocs::tom::AN> *monitor_alpp, bool m
       va_list args;
       const char *fmt;
 
+      // bounded by MAXMSGLEN, see schedd_mes_add()
       char msg[MAXMSGLEN];
-      dstring msg_ds;
-      const char *msg_str;
+      const char *msg_str = msg;
 
       /* Create error message */
       fmt = sge_schedd_text(message_number);
       va_start(args,message_number);
 
-      sge_dstring_init(&msg_ds, msg, sizeof(msg));
-      msg_str = sge_dstring_vsprintf(&msg_ds, fmt, args);
+      ocs_schedd_mes_format(msg, sizeof(msg), fmt, args);
+      va_end(args);
 
       if (!monitor_alpp && sconf_get_schedd_job_info() != SCHEDD_JOB_INFO_FALSE) {
          const auto sme = sconf_get_sme();

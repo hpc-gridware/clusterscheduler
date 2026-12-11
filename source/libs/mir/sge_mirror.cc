@@ -49,8 +49,10 @@
 #include <pthread.h>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_rmon_macros.h"
@@ -1836,8 +1838,9 @@ ocs_mirror_update_master_list_by_key(const sge_event_action action, const ocs::t
       if (key > 0) {
          ep = list.template find_first<K>(key);
       }
-      DSTRING_STATIC(dstr, 32);
-      ret = ocs_mirror_update_data_store_list<V>(ep, sge_dstring_sprintf(&dstr, sge_u32, key), action, event);
+      std::string key_str;
+      ocs::uti::append_number(key_str, key);
+      ret = ocs_mirror_update_data_store_list<V>(ep, key_str.c_str(), action, event);
    } else if constexpr (ocs::tom::FieldTraits<K>::type == ocs::tom::FieldType::Host) {
       ret = ocs_mirror_update_data_store_list<V>(list.template find_first<K>(ocs::tom::Host(key)), key, action,
                                                  event);

@@ -42,6 +42,9 @@
  * @see sge_mirror.h
  */
 
+#include <string>
+
+#include "uti/ocs_string_format.h"
 #include "uti/sge.h"
 
 #include "uti/sge_log.h"
@@ -146,12 +149,10 @@ qinstance_update_cqueue_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unus
    const auto cqueue = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>().find_first<CQ_name>(name);
 
    if (cqueue) {
-      dstring key_buffer = DSTRING_INIT;
       const auto qinstance = qinstance_list_locate(cqueue.get<CQ_qinstances>(), hostname, nullptr);
-      const char *key = nullptr;
-
-      sge_dstring_sprintf(&key_buffer, SFN "@" SFN, name, hostname);
-      key = sge_dstring_get_string(&key_buffer);
+      std::string key_buffer;
+      ocs::uti::sprintf_append(key_buffer, SFN "@" SFN, name, hostname);
+      const char *key = key_buffer.c_str();
 
       if (action == SGE_EMA_MOD) {
          uint32_t type = event.get<ET_type>();
@@ -168,7 +169,6 @@ qinstance_update_cqueue_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unus
                ERROR(MSG_QINSTANCE_CANTFINDFORUPDATEIN_SS, key, __func__);
                ret = SGE_EMA_FAILURE;
             }
-            sge_dstring_free(&key_buffer);
             DRETURN(ret);
          }
       }
@@ -178,7 +178,6 @@ qinstance_update_cqueue_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unus
       } else {
          ret = (sge_callback_result)(ret & SGE_EMA_FAILURE);
       }
-      sge_dstring_free(&key_buffer);
    } else {
       ERROR(MSG_CQUEUE_CANTFINDFORUPDATEIN_SS, name, __func__);
       ret = SGE_EMA_FAILURE;

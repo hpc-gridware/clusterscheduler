@@ -50,6 +50,7 @@
 #include <cstring>
 #include <string>
 
+#include "uti/ocs_string_format.h"   // used by a disabled debug block in utilization_add()
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -807,9 +808,9 @@ int utilization_add(const ocs::tom::Element<ocs::tom::RUE> cr, uint64_t start_ti
    utilization_normalize(resource_diagram);
 
 #if 0
-   DSTRING_STATIC(combined_name, 1024);
-   sge_dstring_sprintf(&combined_name, "after normalize %s-%s", object_name, name);
-   utilization_print(cr, sge_dstring_get_string(&combined_name), handle_binding);
+   std::string combined_name;
+   ocs::uti::sprintf_append(combined_name, "after normalize %s-%s", object_name, name);
+   utilization_print(cr, combined_name.c_str(), handle_binding);
 #endif
 
    DRETURN(0);

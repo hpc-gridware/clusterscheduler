@@ -41,6 +41,7 @@
 #include <optional>
 #include <string>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -210,7 +211,8 @@ static int debit_job_from_queues(const ocs::tom::ConstElement<ocs::tom::JB> job,
    const char *qname;
    ocs::tom::Element<ocs::tom::QU> qep;
    int ret = 0;
-   dstring queue_name = DSTRING_INIT;
+   // reused for every subordinate queue, so that its capacity is kept
+   std::string queue_name;
 
    /* use each entry in sel_q_list as reference into the global_queue_list */
    const char *last_hostname = nullptr;
@@ -234,9 +236,10 @@ static int debit_job_from_queues(const ocs::tom::ConstElement<ocs::tom::JB> job,
          for (ocs::tom::ConstElement<ocs::tom::SO> so : qep.get<QU_subordinate_list>()) {
             if (!tst_sos(qslots, total, so) &&  /* not suspended till now */
                 tst_sos(qslots + tagged, total, so)) {   /* but now                */
-               sge_dstring_sprintf(&queue_name, "%s@%s", so.get<SO_name>(), qep.get<QU_qhostname>().c_str());
+               queue_name.clear();
+               ocs::uti::sprintf_append(queue_name, "%s@%s", so.get<SO_name>(), qep.get<QU_qhostname>().c_str());
 
-               ret |= sos_schedd(sge_dstring_get_string(&queue_name), global_queue_list);
+               ret |= sos_schedd(queue_name.c_str(), global_queue_list);
 
                /* warn on jobs that were dispatched into that queue in
                   the same scheduling interval based on the orders list */
@@ -244,9 +247,9 @@ static int debit_job_from_queues(const ocs::tom::ConstElement<ocs::tom::JB> job,
                   if (order.get<OR_type>() != ORT_start_job) {
                      continue;
                   }
-                  if (order.find_first_in<OR_queuelist, OQ_dest_queue>(sge_dstring_get_string(&queue_name))) {
+                  if (order.find_first_in<OR_queuelist, OQ_dest_queue>(queue_name.c_str())) {
                      WARNING(MSG_SUBORDPOLICYCONFLICT_UUSS, job.get<JB_job_number>(), order.get<OR_job_number>(),
-                             qname, sge_dstring_get_string(&queue_name));
+                             qname, queue_name.c_str());
                   }
                }
             }
@@ -258,8 +261,6 @@ static int debit_job_from_queues(const ocs::tom::ConstElement<ocs::tom::JB> job,
       }
       master_task = false;
    }
-
-   sge_dstring_free(&queue_name);
 
    DRETURN(ret);
 }

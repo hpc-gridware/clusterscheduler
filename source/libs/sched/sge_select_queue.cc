@@ -52,6 +52,7 @@
 #include <vector>
 
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/ocs_Pattern.h"
 #include "uti/sge.h"
 #include "uti/sge_bitfield.h"
@@ -324,15 +325,10 @@ print_tagged4schedule(const ocs::tom::ConstElement<ocs::tom::QU> qinstance) {
    if (DPRINTF_IS_ACTIVE) {
       if (qinstance != nullptr) {
          uint32_t bitmask = qinstance.get<QU_tagged4schedule>();
-         DSTRING_STATIC(dstr, 100);
-         if (ISSET(bitmask, TAG4SCHED_MASTER)) {
-            sge_dstring_append(&dstr, " MASTER");
-         }
-         if (ISSET(bitmask, TAG4SCHED_SLAVE)) {
-            sge_dstring_append(&dstr, " SLAVE");
-         }
+         const char *master = ISSET(bitmask, TAG4SCHED_MASTER) ? " MASTER" : "";
+         const char *slave = ISSET(bitmask, TAG4SCHED_SLAVE) ? " SLAVE" : "";
 
-         DPRINTF("      QU_tagged4schedule: %s\n", sge_dstring_get_string(&dstr));
+         DPRINTF("      QU_tagged4schedule: %s%s\n", master, slave);
       } else {
          // this is a regular case when matching hosts, no need for an error message
          // DPRINTF("      !!! nullptr passed as qinstance to print_tagged4schedule !!!\n");
@@ -670,10 +666,10 @@ ocs_assignment_implicit_total_list(sge_assignment_t *a, const int total) {
    }
    const auto tep = a->implicit_total_list->find_first<CE_name>(SGE_ATTR_SLOTS);
 
-   DSTRING_STATIC(slots_as_str, 100);
-   sge_dstring_sprintf(&slots_as_str, "%d", total);
+   std::string slots_as_str;
+   ocs::uti::append_number(slots_as_str, total);
    tep.set<CE_doubleval>(total);
-   tep.set<CE_stringval>(sge_dstring_get_string(&slots_as_str));
+   tep.set<CE_stringval>(slots_as_str.c_str());
 
    DRETURN(*a->implicit_total_list);
 }
@@ -7494,12 +7490,10 @@ static dispatch_t match_static_advance_reservation(const sge_assignment_t *a) {
                }
             }
             if (acl_ep != nullptr){
-               dstring buffer = DSTRING_INIT;
-               sge_dstring_sprintf(&buffer, sge_u32, a->ar_id);
+               std::string ar_id;
+               ocs::uti::append_number(ar_id, a->ar_id);
                schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
-                              SCHEDD_INFO_HASNOPERMISSION_SS, SGE_OBJ_AR,
-                              sge_dstring_get_string(&buffer));
-               sge_dstring_free(&buffer);
+                              SCHEDD_INFO_HASNOPERMISSION_SS, SGE_OBJ_AR, ar_id.c_str());
                DRETURN(DISPATCH_NEVER_CAT);
             }
          }
@@ -7526,12 +7520,10 @@ static dispatch_t match_static_advance_reservation(const sge_assignment_t *a) {
                }
             }
             if (acl_ep == nullptr){
-               dstring buffer = DSTRING_INIT;
-               sge_dstring_sprintf(&buffer, sge_u32, a->ar_id);
+               std::string ar_id;
+               ocs::uti::append_number(ar_id, a->ar_id);
                schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
-                              SCHEDD_INFO_HASNOPERMISSION_SS, SGE_OBJ_AR,
-                              sge_dstring_get_string(&buffer));
-               sge_dstring_free(&buffer);
+                              SCHEDD_INFO_HASNOPERMISSION_SS, SGE_OBJ_AR, ar_id.c_str());
                DRETURN(DISPATCH_NEVER_CAT);
             }
          }
