@@ -32,9 +32,9 @@
  *   - HANDLE-05 the return codes and the initial state of connections, debug client setups, thread conditions and
  *     SSL setups;
  *   - HANDLE-06 the error paths of the handle creation and a shutdown with an unread message.
- * The servers listen on free ports, so the test runs next to a cluster. HANDLE-03 needs an installed cell
- * (settings.sh sourced), because a certificate made on the fly takes its lifetime from the bootstrap file; without
- * one it is skipped. Without commlib threads a closing connection ends by its close timeout, because its peer lives
+ * The servers listen on free ports, so the test runs next to a cluster. A certificate made on the fly (HANDLE-03)
+ * takes its lifetime from the bootstrap file, which the private cell of main() provides (CS-3493), so the test needs
+ * no installed cell. Without commlib threads a closing connection ends by its close timeout, because its peer lives
  * in the same thread and never answers the close message; the "close connection timeout" errors it logs are
  * expected.
  */
@@ -68,6 +68,7 @@
 #endif
 
 #include "ocs_module_test.h"
+#include "ocs_test_cell.h"
 
 namespace {
    constexpr unsigned long SERVER_ID = 1;   ///< component id of the server handles
@@ -251,27 +252,13 @@ namespace {
    /**
     * @brief Load OpenSSL, or end the scenario as unsupported
     *
-    * A certificate made on the fly takes its lifetime from the bootstrap file of a cell, and reading a bootstrap
-    * file that is not there or not readable ends the process. A scenario with such a certificate therefore needs an
-    * installed cell: SGE_ROOT and SGE_CELL (default "default") set, as after sourcing settings.sh, with a readable
-    * bootstrap file. Without one it is skipped.
+    * A certificate made on the fly takes its lifetime from the bootstrap file, which the private cell of main()
+    * provides.
     *
-    * @param need_cell whether the scenario needs an installed cell
-    * @return true if OpenSSL is usable and, if needed, a cell is there
+    * @return true if OpenSSL is usable
     */
    bool
-   ocs_test_openssl(const bool need_cell) {
-      if (need_cell) {
-         const char *root = getenv("SGE_ROOT");
-         const char *cell = getenv("SGE_CELL");
-         const std::filesystem::path bootstrap = root == nullptr ? std::filesystem::path{} :
-            std::filesystem::path(root) / (cell != nullptr ? cell : "default") / "common" / "bootstrap";
-         if (root == nullptr || access(bootstrap.c_str(), R_OK) != 0) {
-            ocs::module_test::unsupported("no installed cell (SGE_ROOT/SGE_CELL), a certificate made on the fly needs "
-                                          "its bootstrap file");
-            return false;
-         }
-      }
+   ocs_test_openssl() {
       DSTRING_STATIC(error, MAX_STRING_SIZE);
       if (ocs::uti::OpenSSL::is_openssl_available() || ocs::uti::OpenSSL::initialize(&error)) {
          return true;
@@ -287,7 +274,7 @@ namespace {
     */
    void
    test_tls_pair(const cl_thread_mode_t mode) {
-      if (!ocs_test_openssl(true)) {
+      if (!ocs_test_openssl()) {
          return;
       }
       std::string cert_file = (std::filesystem::temp_directory_path() / "test_comm_handle_lifecycle_XXXXXX").string();
@@ -333,7 +320,7 @@ namespace {
     */
    void
    test_tls_missing_client_cert() {
-      if (!ocs_test_openssl(false)) {
+      if (!ocs_test_openssl()) {
          return;
       }
       const std::string missing = "/nonexistent/test_comm_handle_lifecycle/cert.pem";
@@ -605,6 +592,13 @@ namespace {
  */
 int
 main(int argc, char *argv[]) {
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_comm_handle_lifecycle");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      return 1;
+   }
+
    // a writer whose peer went away gets EPIPE instead of being killed, as in the daemons
    signal(SIGPIPE, SIG_IGN);
 
