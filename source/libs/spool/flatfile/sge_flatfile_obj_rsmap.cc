@@ -39,6 +39,7 @@
 
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_centry.h"
+#include "sgeobj/sge_conf.h"
 #include "sgeobj/sge_host.h"
 #include "sgeobj/sge_range.h"
 #include "sgeobj/ocs_CEntry.h"
@@ -303,6 +304,16 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
          } else {
             answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_FLATFILE_INVALIDNUMBER_SS, token,
                                     rsmap_name != nullptr ? rsmap_name : "");
+            centry.set<CE_resource_map_list>(nullptr);
+            DRETURN(false);
+         }
+         // CS-3480: every instance costs memory in the exec host, so the instances listed are bounded like the
+         // implicit ids of the short form, by the upper bound of MAX_RSMAP_IDS. The amount has to match the number
+         // of instances and a range is expanded only within the amount, so this bounds the ids stored; it does not
+         // bound the time, as store_resl() looks up every id in the list stored so far.
+         if (constexpr uint32_t max_ids = LIMIT_MAX_RSMAP_IDS; amount > max_ids) {
+            answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_RSMAP_TOOMANYIDS_SSUU,
+                                    rsmap_name != nullptr ? rsmap_name : "", buf, amount, max_ids);
             centry.set<CE_resource_map_list>(nullptr);
             DRETURN(false);
          }

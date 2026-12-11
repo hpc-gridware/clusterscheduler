@@ -79,5 +79,6 @@
 #define MSG_FLATFILE_INVALIDNUMBER_SS        _MESSAGE(62031, _("value " SFQ " of field " SFQ " is not a number in the range of the field"))
 #define MSG_FLATFILE_UNKNOWNWORD_SS          _MESSAGE(62032, _("value " SFQ " of field " SFQ " is not one of the words of the field"))
 #define MSG_FLATFILE_CANNOTWRITEFIELD_S      _MESSAGE(62033, _("cannot write field " SFQ))
+#define MSG_RSMAP_TOOMANYIDS_SSUU            _MESSAGE(62034, _("RSMAP " SFQ " value " SFQ " has amount " sge_u32 ", which exceeds the limit of " sge_u32 " ids"))
 
 // clang-format on

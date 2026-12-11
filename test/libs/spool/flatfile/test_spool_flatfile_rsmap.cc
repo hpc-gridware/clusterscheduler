@@ -307,6 +307,24 @@ test_range_at_uint32_max() {
    return 0;
 }
 
+/**
+ * @brief A value listing ids holds at most LIMIT_MAX_RSMAP_IDS of them, like the short form (CS-3480)
+ *
+ * A consistent value like "4294967295(0-4294967294)" expanded four billion ids. The amount is now checked against
+ * the upper bound of MAX_RSMAP_IDS before any id is stored.
+ *
+ * @return 0 if every assertion held, 1 otherwise
+ */
+static int
+test_reject_amount_above_limit() {
+   T_START("reject_amount_above_limit");
+   T_ASSERT(read_bounded("4294967295(0-4294967294)", false, 0, nullptr));
+   T_ASSERT(read_bounded("1048577(0-1048576)", false, 0, nullptr));
+   T_ASSERT(read_bounded("1048577(A 0-1048575)", false, 0, nullptr));
+   T_ASSERT(read_bounded("4(0-3)", true, 4, "3"));
+   return 0;
+}
+
 /* ------------------------------------------------------------------ */
 /* positive: base grammar — must still parse exactly as before CS-1338  */
 /* ------------------------------------------------------------------ */
@@ -856,6 +874,7 @@ int main(int, char **) {
    test_write_non_canonical_numbers();
    test_reject_amount_with_rest();
    test_range_at_uint32_max();
+   test_reject_amount_above_limit();
 
 #if defined(WITH_EXTENSIONS)
    /* per-instance characteristics - GCS only */

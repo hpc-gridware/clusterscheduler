@@ -82,6 +82,8 @@
 #define JSV_TIMEOUT_DEFAULT       10
 /// `threshold` of the `jsv_params`: JSV runtime in milliseconds above which a job is logged
 #define JSV_THRESHOLD_DEFAULT     5000
+/// Upper bound of `MAX_RSMAP_IDS` in the `qmaster_params`, and the most ids an RSMAP value may list explicitly
+#define LIMIT_MAX_RSMAP_IDS       (1048576)
 /// Turn the value of a macro into a string literal
 #define OCS_CONF_STRINGIFY(x)     OCS_CONF_STRINGIFY_(x)
 /// Helper of #OCS_CONF_STRINGIFY, which needs a second level to expand its argument first

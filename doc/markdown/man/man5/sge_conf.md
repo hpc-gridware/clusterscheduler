@@ -819,7 +819,8 @@ amount from doing that at scale. An amount above the limit is rejected with
     RSMAP "<name>" would create <amount> ids implicitly, which exceeds the limit of <limit> - list the ids
     explicitly or raise MAX_RSMAP_IDS in qmaster_params
 
-and the exec host is not modified. Listing the ids explicitly is not affected by this limit.
+and the exec host is not modified. Listing the ids explicitly is not affected by this setting. An explicit id list
+holds at most 1048576 instances, the upper bound of *MAX_RSMAP_IDS*, whatever the setting is.
 
 0 switches the implicit ids off, so that a *RSMAP* value written as a bare amount is rejected outright. Use this
 if the ids should always be spelled out by the administrator, for instance because the instance names have to
