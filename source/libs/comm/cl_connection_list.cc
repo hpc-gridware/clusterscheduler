@@ -269,6 +269,19 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
                gettimeofday(&(connection->connection_close_time), nullptr);
                connection->connection_close_time.tv_sec += handle->close_connection_timeout;
             }
+            /*
+             * Timeouts are ignored (e.g. after SIGTERM): the close handshake is not waited for,
+             * but a CCM which is not written yet gets a short time to be written. Closing the
+             * connection at once would delete it, the peer would see an abrupt close instead
+             * of an orderly one.
+             */
+            const bool ccm_write_pending = connection->connection_sub_state == CL_COM_SENDING_CCM;
+            if (timeout_flag && ccm_write_pending) {
+               const time_t close_time = now.tv_sec + CL_DEFINE_CCM_WRITE_IGNORED_TIMEOUTS;
+               if (connection->connection_close_time.tv_sec > close_time) {
+                  connection->connection_close_time.tv_sec = close_time;
+               }
+            }
 
             if (cl_raw_list_get_elem_count(connection->received_message_list) == 0 &&
                 cl_raw_list_get_elem_count(connection->send_message_list) == 0 &&
@@ -277,7 +290,8 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
                connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                CL_LOG(CL_LOG_INFO, "setting connection state to close this connection");
             } else {
-               if (connection->connection_close_time.tv_sec <= now.tv_sec || timeout_flag) {
+               if (connection->connection_close_time.tv_sec <= now.tv_sec ||
+                   (timeout_flag && !ccm_write_pending)) {
                   CL_LOG(CL_LOG_ERROR, "close connection timeout - shutdown of connection");
                   connection->connection_state = CL_CLOSING;
                   connection->connection_sub_state = CL_COM_DO_SHUTDOWN;

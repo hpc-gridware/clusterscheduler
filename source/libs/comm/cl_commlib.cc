@@ -1735,6 +1735,43 @@ static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle) {
    return ret_val;
 }
 
+/**
+ * Maximum time in milliseconds cl_commlib_shutdown_handle() waits for queued connection close
+ * messages (CCM) to be written when timeouts are ignored, e.g. after SIGTERM. One second longer
+ * than the time a single connection gets for it, so that the connections are closed by their
+ * own timeout.
+ */
+static constexpr int64_t CL_SHUTDOWN_CCM_WRITE_WAIT_MS =
+   (CL_DEFINE_CCM_WRITE_IGNORED_TIMEOUTS + 1) * 1000;
+
+/**
+ * @brief Check whether a connection close message (CCM) is queued, but not yet written.
+ *
+ * A message connection stays in the sub state CL_COM_SENDING_CCM until the CCM has been
+ * written to the socket, then it changes to CL_COM_WAIT_FOR_CCRM.
+ *
+ * @param handle the commlib handle, the connection list must not be locked by the caller
+ * @return true if at least one connected message connection still has to write its CCM
+ */
+static bool cl_commlib_ccm_write_pending(cl_com_handle_t *handle) {
+   bool pending = false;
+
+   cl_raw_list_lock(handle->connection_list);
+   cl_connection_list_elem_t *elem = cl_connection_list_get_first_elem(handle->connection_list);
+   while (elem != nullptr && !pending) {
+      const cl_com_connection_t *connection = elem->connection;
+      if (connection->data_flow_type == CL_CM_CT_MESSAGE &&
+          connection->connection_state == CL_CONNECTED &&
+          connection->connection_sub_state == CL_COM_SENDING_CCM) {
+         pending = true;
+      }
+      elem = cl_connection_list_get_next_elem(elem);
+   }
+   cl_raw_list_unlock(handle->connection_list);
+
+   return pending;
+}
+
 static bool debug_commlib_shutdown = getenv("SGE_DEBUG_COMMLIB_SHUTDOWN") != nullptr;
 int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages) {
    struct timeval now;
@@ -1792,6 +1829,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
    }
 
    /* wait for empty connection list */
+   int64_t ccm_write_deadline_ms = 0;
    while (!connection_list_empty) {
       bool have_message_connections = false;
       connection_list_empty = true;
@@ -1949,9 +1987,33 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
        * check timeouts
        */
       gettimeofday(&now, nullptr);
-      if (handle->shutdown_timeout <= now.tv_sec || cl_com_get_ignore_timeouts_flag()) {
+      if (handle->shutdown_timeout <= now.tv_sec) {
          CL_LOG(CL_LOG_ERROR, "got timeout while waiting for close response message");
          break;
+      }
+      if (cl_com_get_ignore_timeouts_flag()) {
+         /*
+          * Timeouts are ignored (e.g. after SIGTERM): don't wait for the close response
+          * messages (CCRM). But the queued CCMs have to be written before the threads are
+          * stopped and the connections are closed. Otherwise the peer sees an abrupt close
+          * instead of an orderly one, e.g. sge_qmaster sets an execution host to unknown
+          * only after max_unheard.
+          */
+         const int64_t now_ms = static_cast<int64_t>(now.tv_sec) * 1000 + now.tv_usec / 1000;
+         if (ccm_write_deadline_ms == 0) {
+            ccm_write_deadline_ms = now_ms + CL_SHUTDOWN_CCM_WRITE_WAIT_MS;
+         }
+         if (!cl_commlib_ccm_write_pending(handle)) {
+            CL_LOG(CL_LOG_INFO, "timeouts are ignored, all CCMs are written, not waiting for CCRM");
+            break;
+         }
+         if (now_ms >= ccm_write_deadline_ms) {
+            CL_LOG(CL_LOG_WARNING, "timeouts are ignored, stop waiting for CCMs to be written");
+            break;
+         }
+         if (cl_com_create_threads == CL_RW_THREAD) {
+            cl_thread_trigger_event(handle->write_thread);
+         }
       }
    }
 
