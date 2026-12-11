@@ -33,6 +33,7 @@
 
 #include <array>
 #include <string>
+#include <vector>
 
 #include "uti/sge_uidgid.h"
 #include "uti/ocs_ProgName.h"
@@ -143,6 +144,26 @@ using ocs_component_get_groups_func_t = bool (*)(int *amount, ocs_grp_elem_t **g
 /// for module tests only, before any other thread runs: replace ocs_get_groups() (CS-3498)
 void
 ocs_component_set_get_groups_func(ocs_component_get_groups_func_t func);
+
+/// The signature of ocs_getpwuid_r(), for ocs_component_set_user_lookup_funcs()
+using ocs_component_getpwuid_func_t = struct passwd *(*)(uid_t uid, struct passwd *pw, std::vector<char> &buffer,
+                                                         int retries, int *lookup_error);
+
+/// The signature of ocs_getgrgid_r(), for ocs_component_set_user_lookup_funcs()
+using ocs_component_getgrgid_func_t = struct group *(*)(gid_t gid, struct group *gr, std::vector<char> &buffer,
+                                                        int retries, int *lookup_error);
+
+/// for module tests only, before any other thread runs: replace the user and group name lookups (CS-3499)
+void
+ocs_component_set_user_lookup_funcs(ocs_component_getpwuid_func_t getpwuid_func,
+                                    ocs_component_getgrgid_func_t getgrgid_func);
+
+/// The signature of sge_gethostbyname(), for ocs_component_set_gethostbyname_func()
+using ocs_component_gethostbyname_func_t = struct hostent *(*)(const char *name, int *system_error_retval);
+
+/// for module tests only, before any other thread runs: replace the resolution of the own host name (CS-3499)
+void
+ocs_component_set_gethostbyname_func(ocs_component_gethostbyname_func_t func);
 
 const char *
 component_get_unqualified_hostname();

@@ -19,9 +19,13 @@
 /*___INFO__MARK_END_NEW__*/
 
 #include <cstdarg>
+#include <cstdlib>
 #include <cstring>
+#include <source_location>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 #include <pthread.h>
 #include <unistd.h>
 
@@ -36,10 +40,12 @@
 #include "ocs_Bootstrap.h"
 #include "ocs_Munge.h"
 #include "sge_hostname.h"
+#include "ocs_TerminationManager.h"
 #include "sge_log.h"
 #include "sge_mtutil.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_strerror.h"
 #include "uti/ocs_string_format.h"
 #include "uti/ocs_Tokenizer.h"
 #include "sge_security.h"
@@ -151,6 +157,72 @@ set_error(std::string &error, const char *format, ...) {
    va_start(ap, format);
    ocs::uti::vsprintf_append(error, format, ap);
    va_end(ap);
+}
+
+namespace {
+   /**
+    * @brief What a function running under the component mutex has to log, logged once the mutex is released
+    *
+    * sge_log() asks component_get_unqualified_hostname() for the host name, which locks the component mutex. The
+    * mutex is not recursive, so a log call while holding it deadlocks the thread (CS-3498, CS-3499). The functions
+    * that run under the mutex collect their messages here, and their caller calls flush() after unlocking.
+    */
+   class DeferredLog {
+      /// one message and the place that raised it
+      struct Entry {
+         int level;                  ///< the sge_log() level, e.g. LOG_ERR
+         std::string message;        ///< the text
+         std::source_location where; ///< the place that raised it
+      };
+
+      std::vector<Entry> entries_; ///< the messages, in the order they were raised
+      bool fatal_{false};          ///< whether flush() terminates the process after logging
+
+   public:
+      /**
+       * @brief Keep a message for flush()
+       *
+       * @param level the sge_log() level, e.g. LOG_ERR
+       * @param message the text
+       * @param where the place that raised it, filled in by the compiler
+       * @return nothing
+       */
+      void add(const int level, std::string message,
+               const std::source_location &where = std::source_location::current()) {
+         entries_.push_back({level, std::move(message), where});
+      }
+
+      /**
+       * @brief Keep the message of a failed assertion, flush() then aborts the process after logging
+       *
+       * Replaces an SGE_ASSERT under the component mutex: its log call deadlocked the thread, so the message is
+       * logged and the process aborted once the mutex is released (CS-3499).
+       *
+       * @param where the place of the assertion, filled in by the compiler
+       * @return nothing
+       */
+      void add_fatal(const std::source_location &where = std::source_location::current()) {
+         add(LOG_CRIT, MSG_UNREC_ERROR, where);
+         fatal_ = true;
+      }
+
+      /**
+       * @brief Log the kept messages and abort the process if one of them was fatal
+       *
+       * The caller must not hold the component mutex.
+       *
+       * @return nothing; does not return after a fatal message
+       */
+      void flush() {
+         for (const auto &[level, message, where] : entries_) {
+            sge_log(level, message.c_str(), where.file_name(), static_cast<int>(where.line()));
+         }
+         entries_.clear();
+         if (fatal_) {
+            ocs::TerminationManager::trigger_abort();
+         }
+      }
+   };
 }
 
 static pthread_key_t sge_component_tl0_key;
@@ -364,27 +436,99 @@ auth_info_string(std::string *&s) {
    return *s;
 }
 
+/// The function that looks up the passwd entry of the user; tests replace it to make the lookup fail (CS-3499)
+static ocs_component_getpwuid_func_t component_getpwuid_func = ocs_getpwuid_r;
+
+/// The function that looks up the group entry of the primary group; tests replace it (CS-3499)
+static ocs_component_getgrgid_func_t component_getgrgid_func = ocs_getgrgid_r;
+
+/**
+ * @brief Replace the functions that look up the user and the group name, for tests
+ *
+ * For module tests only, before any other thread runs. The current user counts as not initialized afterwards, and its
+ * cached auth info is dropped, so the next access looks the names up through the replacements.
+ *
+ * @param getpwuid_func the replacement of ocs_getpwuid_r(), nullptr restores it
+ * @param getgrgid_func the replacement of ocs_getgrgid_r(), nullptr restores it
+ *
+ * @return nothing
+ */
+void
+ocs_component_set_user_lookup_funcs(const ocs_component_getpwuid_func_t getpwuid_func,
+                                    const ocs_component_getgrgid_func_t getgrgid_func) {
+   ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
+   component_getpwuid_func = getpwuid_func != nullptr ? getpwuid_func : ocs_getpwuid_r;
+   component_getgrgid_func = getgrgid_func != nullptr ? getgrgid_func : ocs_getgrgid_r;
+   sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
+   user->user_initialized = false;
+   // component_get_auth_info() looks the user up only while its cached string is empty
+   if (user->unencoded_auth_info != nullptr) {
+      user->unencoded_auth_info->clear();
+   }
+   if (user->encoded_auth_info != nullptr) {
+      user->encoded_auth_info->clear();
+   }
+   guard.unlock();
+}
+
 /**
  * @brief Initialize the thread shared user data.
  *
  * Fills in user specific data for the current user.
  * We do lazy initialization of the supplementary groups, they are only initialized when first needed.
  * The caller needs to hold the component mutex.
+ *
+ * CS-3499: the names are looked up with functions that log nothing, the errors go to @p log, which the caller flushes
+ * after unlocking. sge_uid2user() and sge_gid2group() logged, and so did the SGE_ASSERT around them, while the mutex
+ * was held, and sge_log() locks it again for the host name: the thread deadlocked. A user or a primary group without
+ * a name is still fatal, flush() aborts the process; until then the name is empty.
+ *
+ * @param[in,out] log receives the errors of the lookups
+ *
+ * @return nothing
  */
-static void component_ts0_init_user() {
+static void component_ts0_init_user(DeferredLog &log) {
    // assuming that we hold the component mutex
    // setup uid/gid and corresponding names
-   char user_name[256];
-   char group_name[256];
-   uid_t uid = geteuid();
-   gid_t gid = getegid();
+   const uid_t uid = geteuid();
+   const gid_t gid = getegid();
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
    set_uid(user, uid);
    set_gid(user, gid);
-   SGE_ASSERT(sge_uid2user(uid, user_name, sizeof(user_name), MAX_NIS_RETRIES) == 0);
-   SGE_ASSERT(sge_gid2group(gid, group_name, sizeof(group_name), MAX_NIS_RETRIES) == 0);
-   set_username(user, user_name);
-   set_group_name(user, group_name);
+
+   std::vector<char> buffer;
+   struct passwd pw_entry{};
+   int lookup_error = 0;
+   const struct passwd *pw = component_getpwuid_func(uid, &pw_entry, buffer, MAX_NIS_RETRIES, &lookup_error);
+   if (pw != nullptr && pw->pw_name != nullptr) {
+      set_username(user, pw->pw_name);
+   } else {
+      std::string message;
+      if (lookup_error != 0) {
+         set_error(message, MSG_UIDGID_GETPWUIDFAILED_uS, uid, ocs_strerror(lookup_error));
+      } else {
+         set_error(message, MSG_UIDGID_UIDUNKNOWN_u, uid);
+      }
+      log.add(LOG_ERR, std::move(message));
+      log.add_fatal();
+      set_username(user, "");
+   }
+
+   // a group with an empty name counts as unknown, as in sge_getgrgid_r()
+   buffer.clear();
+   struct group gr_entry{};
+   lookup_error = 0;
+   const struct group *gr = component_getgrgid_func(gid, &gr_entry, buffer, MAX_NIS_RETRIES, &lookup_error);
+   if (gr != nullptr && gr->gr_name != nullptr && gr->gr_name[0] != '\0') {
+      set_group_name(user, gr->gr_name);
+   } else {
+      std::string message;
+      set_error(message, MSG_UIDGID_GETGRGIDFAILED_gS, gid,
+                lookup_error != 0 ? ocs_strerror(lookup_error) : "no such group");
+      log.add(LOG_ERR, std::move(message));
+      log.add_fatal();
+      set_group_name(user, "");
+   }
    user->user_initialized = true;
 
    // supplementary groups are lazy initialized in component_get
@@ -460,42 +604,139 @@ static void component_ts0_destroy_user(component_user_type_t user_type) {
    }
 }
 
+/// The function that resolves the name of the own host; tests replace it (CS-3499)
+static ocs_component_gethostbyname_func_t component_gethostbyname_func = sge_gethostbyname;
+
 /**
- * @brief Initialize the component hosts
+ * @brief Replace the function that resolves the name of the own host, for tests
  *
- * Figures out the hostname where the component is running
- * and resolves it into qualified and unqualified hostnames.
+ * For module tests only, before any other thread runs. The host names count as not resolved afterwards, so the next
+ * access resolves them through the replacement.
  *
- * @note expects the component_ts0_data mutex to be locked
+ * @param func the replacement of sge_gethostbyname(), nullptr restores it
+ *
+ * @return nothing
+ */
+void
+ocs_component_set_gethostbyname_func(const ocs_component_gethostbyname_func_t func) {
+   ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
+   component_gethostbyname_func = func != nullptr ? func : sge_gethostbyname;
+   component_ts0_data.hosts_initialized = false;
+   guard.unlock();
+}
+
+/**
+ * @brief Abort the process because the own host cannot be resolved, as the SGE_ASSERT did that this replaces
+ *
+ * Called without the component mutex (CS-3499), so the critical message can be logged.
+ *
+ * @param where the place of the failed check, filled in by the compiler
+ * @return does not return
+ */
+[[noreturn]] static void
+component_hosts_fatal(const std::source_location &where = std::source_location::current()) {
+   sge_log(LOG_CRIT, MSG_UNREC_ERROR, where.file_name(), static_cast<int>(where.line()));
+   ocs::TerminationManager::trigger_abort();
+   std::abort();
+}
+
+/**
+ * @brief Resolve the name of the host where the component is running into the qualified and the unqualified name
+ *
+ * Runs without the component mutex (CS-3499): sge_gethostbyname() and sge_gethostbyaddr() log a slow lookup, and
+ * the SGE_ASSERTs this replaces logged a failed one, while the mutex was held; sge_log() locks it again for the host
+ * name and the thread deadlocked. A host that cannot be resolved is still fatal, the process is aborted.
+ *
+ * @param[out] qualified_hostname receives the qualified name
+ * @param[out] unqualified_hostname receives the unqualified name; left alone when the qualified name has none (an
+ *                                  empty name or one starting with '.')
+ *
+ * @return nothing
  */
 static void
-component_ts0_init_hosts() {
+component_resolve_hosts(std::string &qualified_hostname, std::string &unqualified_hostname) {
    // setup short and long hostnames
    char tmp_str[CL_MAXHOSTNAMELEN + 1];
-   struct hostent *hent = nullptr;
    /* Fetch hostnames */
-   SGE_ASSERT((gethostname(tmp_str, CL_MAXHOSTNAMELEN) == 0));
-   SGE_ASSERT(((hent = sge_gethostbyname(tmp_str, nullptr)) != nullptr));
-   set_qualified_hostname(hent->h_name);
-   // no result (empty name or one starting with '.') leaves the unqualified name unchanged
+   if (gethostname(tmp_str, CL_MAXHOSTNAMELEN) != 0) {
+      component_hosts_fatal();
+   }
+   struct hostent *hent = component_gethostbyname_func(tmp_str, nullptr);
+   if (hent == nullptr) {
+      component_hosts_fatal();
+   }
+   qualified_hostname = hent->h_name;
    if (const auto s = sge_dirname(hent->h_name, '.')) {
-      set_unqualified_hostname(s->c_str());
+      unqualified_hostname = *s;
    }
    /* Bad resolving in some networks leads to short qualified host names */
-   if (strcmp(component_ts0_data.qualified_hostname, component_ts0_data.unqualified_hostname) == 0) {
+   if (qualified_hostname == unqualified_hostname) {
       char tmp_addr[8];
-      struct hostent *hent2 = nullptr;
       memcpy(tmp_addr, hent->h_addr, hent->h_length);
-      SGE_ASSERT(((hent2 = sge_gethostbyaddr((const struct in_addr *) tmp_addr, nullptr)) != nullptr));
-
-      set_qualified_hostname(hent2->h_name);
+      struct hostent *hent2 = sge_gethostbyaddr((const struct in_addr *) tmp_addr, nullptr);
+      if (hent2 == nullptr) {
+         sge_free_hostent(&hent);
+         component_hosts_fatal();
+      }
+      qualified_hostname = hent2->h_name;
       if (const auto s = sge_dirname(hent2->h_name, '.')) {
-         set_unqualified_hostname(s->c_str());
+         unqualified_hostname = *s;
       }
       sge_free_hostent(&hent2);
    }
    sge_free_hostent(&hent);
-   component_ts0_data.hosts_initialized = true;
+}
+
+/**
+ * @brief Resolve the host names on the first call, without holding the component mutex
+ *
+ * The resolution runs unlocked, see component_resolve_hosts(). A log line raised by it asks for the host name and
+ * comes back here; the thread local flag makes that call return at once, so the line is logged with the name
+ * resolved so far, at the start an empty one. Two threads that come here first both resolve, the first one to finish
+ * stores its result.
+ *
+ * @note must be called without holding the component mutex
+ *
+ * @return nothing
+ */
+static void
+component_ensure_hosts_initialized() {
+   // true while the calling thread resolves the host names
+   thread_local bool resolving = false;
+   if (resolving) {
+      return;
+   }
+
+   ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
+   if (component_ts0_data.hosts_initialized) {
+      return;
+   }
+   guard.unlock();
+
+   std::string qualified_hostname;
+   std::string unqualified_hostname;
+   {
+      /// resets the flag also when the resolution throws, the thread would never resolve again otherwise
+      struct ResolvingGuard {
+         bool &flag; ///< the flag to reset
+         /** @brief Reset the flag */
+         ~ResolvingGuard() {
+            flag = false;
+         }
+      } resolving_guard{resolving};
+      resolving = true;
+      component_resolve_hosts(qualified_hostname, unqualified_hostname);
+   }
+
+   guard.lock();
+   if (!component_ts0_data.hosts_initialized) {
+      set_qualified_hostname(qualified_hostname.c_str());
+      if (!unqualified_hostname.empty()) {
+         set_unqualified_hostname(unqualified_hostname.c_str());
+      }
+      component_ts0_data.hosts_initialized = true;
+   }
+   guard.unlock();
 }
 
 /**
@@ -503,14 +744,20 @@ component_ts0_init_hosts() {
  *
  * The function can be called during a component's initialization.
  * Otherwise, data is initialized on demand.
+ *
+ * The host names are resolved before the mutex is taken, the errors of the user lookup are logged after it is
+ * released (CS-3499).
+ *
+ * @return nothing
  */
 void component_ts0_init() {
+   component_ensure_hosts_initialized();
+
+   DeferredLog log;
    ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
-   component_ts0_init_user();
-   if (!component_ts0_data.hosts_initialized) {
-      component_ts0_init_hosts();
-   }
+   component_ts0_init_user(log);
    guard.unlock();
+   log.flush();
 }
 
 /**
@@ -652,15 +899,16 @@ sge_exit_func_t component_get_exit_func() {
  * @return The group ID.
  */
 gid_t component_get_gid() {
-   gid_t ret;
-
+   // CS-3499: the errors of the user lookup are logged after the mutex is released
+   DeferredLog log;
    ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
    if (!user->user_initialized) {
-      component_ts0_init_user();
+      component_ts0_init_user(log);
    }
-   ret = user->gid;
+   const gid_t ret = user->gid;
    guard.unlock();
+   log.flush();
 
    return ret;
 }
@@ -671,15 +919,16 @@ gid_t component_get_gid() {
  * @return The group name.
  */
 const char *component_get_groupname() {
-   const char *ret;
-
+   // CS-3499: the errors of the user lookup are logged after the mutex is released
+   DeferredLog log;
    ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
    if (!user->user_initialized) {
-      component_ts0_init_user();
+      component_ts0_init_user(log);
    }
-   ret = user->groupname;
+   const char *ret = user->groupname;
    guard.unlock();
+   log.flush();
 
    return ret;
 }
@@ -709,13 +958,11 @@ size_t component_get_log_buffer_size() {
  * @return The qualified hostname.
  */
 const char *component_get_qualified_hostname() {
-   const char *qualified_hostname;
+   // CS-3499: resolved without holding the mutex, the resolver logs
+   component_ensure_hosts_initialized();
 
    ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
-   if (!component_ts0_data.hosts_initialized) {
-      component_ts0_init_hosts();
-   }
-   qualified_hostname = component_ts0_data.qualified_hostname;
+   const char *qualified_hostname = component_ts0_data.qualified_hostname;
    guard.unlock();
 
    return qualified_hostname;
@@ -777,15 +1024,16 @@ const char *component_get_thread_name() {
  * @return The user ID.
  */
 uid_t component_get_uid() {
-   uid_t ret;
-
+   // CS-3499: the errors of the user lookup are logged after the mutex is released
+   DeferredLog log;
    ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
    if (!user->user_initialized) {
-      component_ts0_init_user();
+      component_ts0_init_user(log);
    }
-   ret = user->uid;
+   const uid_t ret = user->uid;
    guard.unlock();
+   log.flush();
 
    return ret;
 }
@@ -796,13 +1044,11 @@ uid_t component_get_uid() {
  * @return The unqualified hostname.
  */
 const char *component_get_unqualified_hostname() {
-   const char *unqualified_hostname;
+   // CS-3499: resolved without holding the mutex, the resolver logs; sge_log() itself comes here
+   component_ensure_hosts_initialized();
 
    ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
-   if (!component_ts0_data.hosts_initialized) {
-      component_ts0_init_hosts();
-   }
-   unqualified_hostname = component_ts0_data.unqualified_hostname;
+   const char *unqualified_hostname = component_ts0_data.unqualified_hostname;
    guard.unlock();
 
    return unqualified_hostname;
@@ -814,15 +1060,16 @@ const char *component_get_unqualified_hostname() {
  * @return The username.
  */
 const char *component_get_username() {
-   const char * ret;
-
+   // CS-3499: the errors of the user lookup are logged after the mutex is released
+   DeferredLog log;
    ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
    if (!user->user_initialized) {
-      component_ts0_init_user();
+      component_ts0_init_user(log);
    }
-   ret = user->username;
+   const char *ret = user->username;
    guard.unlock();
+   log.flush();
 
    return ret;
 }
@@ -897,12 +1144,14 @@ void component_set_qmaster_internal(bool qmaster_internal) {
  * @brief Set the qualified hostname.
  *
  * @param[in] qualified_hostname Qualified hostname to set.
+ *
+ * @return nothing
  */
 void component_set_qualified_hostname(const char *qualified_hostname) {
+   // CS-3499: resolved without holding the mutex, the resolver logs
+   component_ensure_hosts_initialized();
+
    ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
-   if (!component_ts0_data.hosts_initialized) {
-      component_ts0_init_hosts();
-   }
    set_qualified_hostname(qualified_hostname);
    guard.unlock();
 }
@@ -977,17 +1226,22 @@ void component_do_log() {
  * between the start user (root) and the admin user.
  *
  * @param[in] type The user Type to set (COMPONENT_START_USER or COMPONENT_ADMIN_USER).
+ *
+ * @return nothing
  */
 void
 component_set_current_user_type(component_user_type_t type) {
+   // CS-3499: the errors of the user lookup are logged after the mutex is released
+   DeferredLog log;
    ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    if (type >= COMPONENT_FIRST_USER && type < COMPONENT_NUM_USERS) {
       component_ts0_data.current_user = type;
       if (!component_ts0_data.users[type].user_initialized) {
-         component_ts0_init_user();
+         component_ts0_init_user(log);
       }
    }
    guard.unlock();
+   log.flush();
 }
 
 /**
@@ -1000,6 +1254,9 @@ component_set_current_user_type(component_user_type_t type) {
  *
  * @return the encoded authentication information, or nullptr if it could not
  *         be produced. The caller owns the string and must free it.
+ *
+ * Aborts the process after logging when the user or the primary group cannot be looked up (CS-3499),
+ * as the SGE_ASSERT did that this replaces.
  */
 char *
 component_get_auth_info() {
@@ -1009,9 +1266,11 @@ component_get_auth_info() {
    // sge_log() calls component_get_unqualified_hostname(), which locks the same
    // non-recursive mutex, so logging while holding it deadlocks the thread.
    std::string error;
-   // the error of reading the supplementary groups, kept apart: error is overwritten by later errors (CS-3498)
-   std::string groups_err_str;
-   bool groups_read = true;
+   // the errors of the user lookup and of reading the supplementary groups (CS-3498, CS-3499)
+   DeferredLog log;
+
+   // CS-3499: asked before the mutex is taken, the first call reads the bootstrap file, which logs its errors
+   const bool use_munge = ocs::Bootstrap::has_security_mode(ocs::Bootstrap::BS_SEC_MODE_MUNGE);
 
    ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
@@ -1019,11 +1278,13 @@ component_get_auth_info() {
    // initialize the unencrypted auth info if not already done
    if (auth_info_string(user->unencoded_auth_info).empty()) {
       if (!user->user_initialized) {
-         component_ts0_init_user();
+         component_ts0_init_user(log);
       }
       if (!user->supplementary_grp_initialized) {
          // CS-3498: the error is logged after the mutex is released, as the others
-         groups_read = component_ts0_init_supplementary_groups(groups_err_str);
+         if (std::string groups_err_str; !component_ts0_init_supplementary_groups(groups_err_str)) {
+            log.add(LOG_ERR, std::move(groups_err_str));
+         }
       }
 
       // create one compact string containing primary user and group information as
@@ -1064,7 +1325,7 @@ component_get_auth_info() {
       *user->unencoded_auth_info = user_group_stream.str();
    }
 
-   if (ocs::Bootstrap::has_security_mode(ocs::Bootstrap::BS_SEC_MODE_MUNGE)) {
+   if (use_munge) {
 #if defined(OCS_WITH_MUNGE)
       // The function pointers are filled by Munge::initialize(), which dlopen's
       // libmunge. Without it they are null and calling through them is a crash,
@@ -1103,12 +1364,11 @@ component_get_auth_info() {
 
    guard.unlock();
 
-   if (!groups_read) {
-      ERROR(SFNMAX, groups_err_str.c_str());
-   }
    if (!error.empty()) {
-      ERROR(SFNMAX, error.c_str());
+      log.add(LOG_ERR, std::move(error));
    }
+   // aborts the process when the user could not be looked up, ret is not returned then
+   log.flush();
 
    DRETURN(ret);
 }

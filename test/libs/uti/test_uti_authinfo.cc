@@ -33,15 +33,19 @@
  * (field parsing, malformed/short/over-long inputs) for coverage.
  */
 
+#include <cerrno>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <netdb.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <string>
 #include <vector>
 
 #include "uti/sge_component.h"
+#include "uti/sge_hostname.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_uidgid.h"
@@ -283,6 +287,252 @@ static bool check_groups_error_does_not_deadlock(const bool through_auth_info) {
    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
+/// write end of the pipe a child of run_in_child() reports through that the replaced function was reached
+static int hook_marker_fd = -1;
+
+/**
+ * @brief Tell the parent of run_in_child() that the replaced function was reached (CS-3499)
+ *
+ * The child may be aborted right after, so a flag in its memory would be lost; a byte in the pipe is not.
+ *
+ * @return nothing
+ */
+static void mark_hook_reached() {
+   if (hook_marker_fd >= 0) {
+      [[maybe_unused]] const ssize_t written = write(hook_marker_fd, "x", 1);
+   }
+}
+
+/// how a child of the CS-3499 checks has to end
+enum class ChildEnd {
+   EXIT_0,      ///< exits with 0, the call came back
+   EXIT_1,      ///< exits with 1, the call terminated the process with sge_exit(1)
+   ABORT        ///< is killed by SIGABRT, the call aborted the process after logging
+};
+
+/**
+ * @brief Run @p body in a child process under an alarm and tell whether it ended as expected (CS-3499)
+ *
+ * The parent creates a private bootstrap without security and removes it after the child ended, also when the child
+ * was aborted. The child logs as a daemon and writes no core file. A deadlock on the component mutex ends in SIGALRM,
+ * which never counts as expected. Must run before the parent asks Bootstrap anything, the setting is cached.
+ *
+ * @tparam F callable int(const std::string &root), returns the child's exit status
+ * @param body the calls to check; gets the directory of the private cell
+ * @param expected how the child has to end
+ * @param need_hook true if the child must have reached a replaced function, see mark_hook_reached()
+ * @return true if the child ended as expected
+ */
+template <typename F>
+static bool run_in_child(F body, const ChildEnd expected, const bool need_hook) {
+   const std::string root = setup_private_bootstrap();
+   if (root.empty()) {
+      return false;
+   }
+   int fds[2];
+   if (pipe(fds) != 0) {
+      return false;
+   }
+   // a child that ends with exit() flushes the copy of the buffer, the output would appear twice
+   fflush(stdout);
+   const pid_t pid = fork();
+   if (pid < 0) {
+      close(fds[0]);
+      close(fds[1]);
+      return false;
+   }
+   if (pid == 0) {
+      close(fds[0]);
+      hook_marker_fd = fds[1];
+      const struct rlimit no_core{0, 0};
+      setrlimit(RLIMIT_CORE, &no_core);
+      component_set_daemonized(true);
+      alarm(30);
+      const int rc = body(root);
+      alarm(0);
+      _exit(rc);
+   }
+   close(fds[1]);
+   int status = 0;
+   const bool waited = waitpid(pid, &status, 0) == pid;
+   char byte = 0;
+   const bool hook_reached = read(fds[0], &byte, 1) == 1;
+   close(fds[0]);
+   ocs_rmdir(root.c_str());
+   if (!waited) {
+      return false;
+   }
+   if (WIFSIGNALED(status)) {
+      printf("      child terminated by signal %d (%s)\n", WTERMSIG(status),
+             WTERMSIG(status) == SIGALRM ? "deadlock, killed by the alarm" :
+             WTERMSIG(status) == SIGABRT ? "aborted" : "crash");
+   } else if (WIFEXITED(status)) {
+      printf("      child exited with %d\n", WEXITSTATUS(status));
+   }
+   if (need_hook && !hook_reached) {
+      printf("      the replaced function was not reached\n");
+      return false;
+   }
+   switch (expected) {
+      case ChildEnd::EXIT_0:
+         return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+      case ChildEnd::EXIT_1:
+         return WIFEXITED(status) && WEXITSTATUS(status) == 1;
+      case ChildEnd::ABORT:
+         return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
+   }
+   return false;
+}
+
+/**
+ * @brief A replacement for ocs_getpwuid_r() whose lookup fails, as with NIS or LDAP not reachable (CS-3499)
+ *
+ * @param uid unused
+ * @param pw unused
+ * @param buffer unused
+ * @param retries unused
+ * @param[out] lookup_error receives EIO
+ * @return always nullptr
+ */
+static struct passwd *failing_getpwuid(uid_t /*uid*/, struct passwd * /*pw*/, std::vector<char> & /*buffer*/,
+                                       int /*retries*/, int *lookup_error) {
+   mark_hook_reached();
+   if (lookup_error != nullptr) {
+      *lookup_error = EIO;
+   }
+   return nullptr;
+}
+
+/**
+ * @brief A replacement for ocs_getgrgid_r() that finds no entry, as for a gid without group (CS-3499)
+ *
+ * @param gid unused
+ * @param gr unused
+ * @param buffer unused
+ * @param retries unused
+ * @param[out] lookup_error receives 0, the gid has no entry
+ * @return always nullptr
+ */
+static struct group *missing_getgrgid(gid_t /*gid*/, struct group * /*gr*/, std::vector<char> & /*buffer*/,
+                                      int /*retries*/, int *lookup_error) {
+   mark_hook_reached();
+   if (lookup_error != nullptr) {
+      *lookup_error = 0;
+   }
+   return nullptr;
+}
+
+/**
+ * @brief A replacement for sge_gethostbyname() that logs the warning of a slow lookup and then resolves (CS-3499)
+ *
+ * sge_gethostbyname() warns when the resolver blocked longer than MAX_RESOLVER_BLOCKING seconds; this raises the
+ * same warning at once.
+ *
+ * @param name the host name to resolve
+ * @param[out] system_error_retval passed on
+ * @return the result of sge_gethostbyname()
+ */
+static struct hostent *slow_gethostbyname(const char *name, int *system_error_retval) {
+   DENTER(TOP_LAYER);
+   mark_hook_reached();
+   WARNING("gethostbyname(%s) took %d seconds and returns %s", name, 61, "success");
+   DRETURN(sge_gethostbyname(name, system_error_retval));
+}
+
+/**
+ * @brief A replacement for sge_gethostbyname() that cannot resolve the host (CS-3499)
+ *
+ * @param name unused
+ * @param[out] system_error_retval receives HOST_NOT_FOUND
+ * @return always nullptr
+ */
+static struct hostent *failing_gethostbyname(const char * /*name*/, int *system_error_retval) {
+   mark_hook_reached();
+   if (system_error_retval != nullptr) {
+      *system_error_retval = HOST_NOT_FOUND;
+   }
+   return nullptr;
+}
+
+/**
+ * @brief CS-3499: a failed lookup of the user name aborts the process instead of deadlocking it
+ *
+ * The names were looked up under the component mutex, sge_uid2user() logged the failure and the SGE_ASSERT around it
+ * a critical error, and sge_log() locks the same mutex for the host name.
+ *
+ * @return true if the child reached the failing lookup and was aborted, neither hung nor returned
+ */
+static bool check_user_lookup_error_aborts() {
+   return run_in_child([](const std::string &) {
+      ocs_component_set_user_lookup_funcs(failing_getpwuid, nullptr);
+      component_get_username();
+      return 0;
+   }, ChildEnd::ABORT, true);
+}
+
+/**
+ * @brief CS-3499: a primary group without entry aborts component_get_auth_info() instead of deadlocking it
+ *
+ * @return true if the child reached the failing lookup and was aborted, neither hung nor returned
+ */
+static bool check_group_lookup_error_aborts() {
+   return run_in_child([](const std::string &) {
+      ocs_component_set_user_lookup_funcs(nullptr, missing_getgrgid);
+      char *encoded = component_get_auth_info();
+      sge_free(&encoded);
+      return 0;
+   }, ChildEnd::ABORT, true);
+}
+
+/**
+ * @brief CS-3499: the warning about a slow resolution of the own host name does not deadlock the thread
+ *
+ * The host names were resolved under the component mutex, and sge_gethostbyname() logs a slow lookup. Needs a host
+ * whose own name resolves, as every test host does.
+ *
+ * @return true if the child got both host names and came back
+ */
+static bool check_slow_dns_warning_does_not_deadlock() {
+   return run_in_child([](const std::string &) {
+      ocs_component_set_gethostbyname_func(slow_gethostbyname);
+      const char *unqualified = component_get_unqualified_hostname();
+      // a second call proves the first one released the component mutex
+      const char *qualified = component_get_qualified_hostname();
+      const bool ok = unqualified != nullptr && *unqualified != '\0' && qualified != nullptr && *qualified != '\0';
+      return ok ? 0 : 1;
+   }, ChildEnd::EXIT_0, true);
+}
+
+/**
+ * @brief CS-3499: an own host name that cannot be resolved aborts the process instead of deadlocking it
+ *
+ * @return true if the child reached the failing resolution and was aborted, neither hung nor returned
+ */
+static bool check_unresolvable_host_aborts() {
+   return run_in_child([](const std::string &) {
+      ocs_component_set_gethostbyname_func(failing_gethostbyname);
+      component_get_qualified_hostname();
+      return 0;
+   }, ChildEnd::ABORT, true);
+}
+
+/**
+ * @brief CS-3499: a missing bootstrap file read by component_get_auth_info() exits instead of deadlocking
+ *
+ * The security mode was asked for under the component mutex; the first question reads the bootstrap file, and a
+ * file that cannot be read is logged as critical before sge_exit(1).
+ *
+ * @return true if the child exited with 1
+ */
+static bool check_bootstrap_error_does_not_deadlock() {
+   return run_in_child([](const std::string &root) {
+      unlink((root + "/default/common/bootstrap").c_str());
+      char *encoded = component_get_auth_info();
+      sge_free(&encoded);
+      return 0;
+   }, ChildEnd::EXIT_1, false);
+}
+
 /**
  * @brief Run the checks of this module test
  * @return 0 if every check passed, 1 otherwise
@@ -300,6 +550,20 @@ int main(int /*argc*/, char * /*argv*/[]) {
          check_groups_error_does_not_deadlock(false));
    CHECK(id++, "component_get_auth_info() returns when getgroups() fails",
          check_groups_error_does_not_deadlock(true));
+
+   // The CS-3499 checks fork from a parent that has neither asked Bootstrap anything nor cached the auth info, both
+   // are cached on first use: keep them above setup_private_bootstrap() and every component call of the parent.
+   printf("\n--- AUTHINFO: errors of the lookups under the component mutex (CS-3499) ---\n");
+   CHECK(id++, "component_get_username() aborts instead of hanging when the user lookup fails",
+         check_user_lookup_error_aborts());
+   CHECK(id++, "component_get_auth_info() aborts instead of hanging when the group has no entry",
+         check_group_lookup_error_aborts());
+   CHECK(id++, "the host names are resolved when the resolver warns about a slow lookup",
+         check_slow_dns_warning_does_not_deadlock());
+   CHECK(id++, "component_get_qualified_hostname() aborts instead of hanging when the host does not resolve",
+         check_unresolvable_host_aborts());
+   CHECK(id++, "component_get_auth_info() exits instead of hanging without a bootstrap file",
+         check_bootstrap_error_does_not_deadlock());
 
    // Must happen before anything asks Bootstrap anything -- it caches on first use.
    const std::string private_root = setup_private_bootstrap();

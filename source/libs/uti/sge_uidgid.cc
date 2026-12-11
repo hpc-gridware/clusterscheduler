@@ -1360,6 +1360,10 @@ sge_has_admin_user() {
  *
  * Calling function is responsible to free grp_array.
  *
+ * Logs nothing (CS-3499): the component data reads the groups under the component mutex, and a log call there
+ * deadlocks the thread, as sge_log() locks the same mutex for the host name. A group whose name cannot be looked up
+ * gets its id as name, whether the group has no entry or the lookup failed.
+ *
  * @param amount        of supplementary groups the user is part of
  * @param grp_array     containing elements with the grp id and name
  * @param[out] err_str  receives the error message; a std::string since CS-3424, it was a buffer and its
@@ -1406,14 +1410,19 @@ ocs_get_groups(int *const amount, ocs_grp_elem_t **const grp_array, std::string 
    // fetch group names and store them with corresponding IDs in the array to be returned
    // the array is C memory: it is handed on to the component data and the packbuffers, released with sge_free()
    auto array = ocs::uti::c_alloc<ocs_grp_elem_t>(grp_ids);
+   // reused by every lookup, ocs_getgrgid_r() sizes it on the first one
+   std::vector<char> buffer;
    for (int i = 0; i < grp_ids; i++) {
-      // try to get the name
+      // try to get the name; ocs_getgrgid_r(), unlike sge_gid2group(), does not log a failed lookup (CS-3499)
       array[i].id = grp_id_list[i];
-      int lret = sge_gid2group(grp_id_list[i], array[i].name, MAX_STRING_SIZE, 1);
+      struct group gr_entry{};
+      const struct group *gr = ocs_getgrgid_r(grp_id_list[i], &gr_entry, buffer, 1, nullptr);
 
       // non-resolvable groups are no error. also OCS uses GIDs without name for job tracing
-      if (lret != 0) {
-          snprintf(array[i].name, MAX_STRING_SIZE, gid_t_fmt, grp_id_list[i]);
+      if (gr != nullptr && gr->gr_name != nullptr && gr->gr_name[0] != '\0') {
+         sge_strlcpy(array[i].name, gr->gr_name, MAX_STRING_SIZE);
+      } else {
+         snprintf(array[i].name, MAX_STRING_SIZE, gid_t_fmt, grp_id_list[i]);
       }
    }
    *amount = grp_ids;
