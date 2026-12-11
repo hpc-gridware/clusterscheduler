@@ -645,6 +645,25 @@ invalid name, as `12x` was before. Names and name patterns are unchanged.
 
 **If you relied on it**, write the ids in decimal, as `qrstat` shows them.
 
+## *load_formula* and Dynamic Limits: Numbers Start With a Digit or a Point
+
+The scheduler evaluates the *load_formula* of the scheduler configuration for every host, and the dynamic limits of
+resource quota sets, e.g. `slots=$num_proc*2`, the same way. It tried to read every operand as a C floating point
+number first, so a complex whose name starts like a number word, e.g. `infiniband` or `nanoseconds`, was read as the
+number infinity or not-a-number, and the formula failed on the rest of the name: every host got the error load value
+9999 and was sorted to the end, and a dynamic limit was 9999. A weight `nan` or `inf` was accepted by `qconf
+-msconf` and made the load of every host not-a-number or infinite. Text after a weight, as in `np_load_avg*2abc`,
+was ignored.
+
+An operand is now a number only when it starts with a digit or a point, and the number has to be finite. A complex
+named `infiniband` can be used in the formula. `qconf -msconf` and `qconf -mrqs` reject a weight or a term that is
+`nan`, `inf` or `infinity`, with the error "uses ... as weighting factor (only numbers are allowed)" or "references
+not existing complex attribute", and the scheduler evaluates a formula with such a weight, or with text after a
+weight, to the error load value. A scheduler configuration that an earlier version stored with such a weight is
+still read at startup.
+
+**If you relied on it**, write the weights as decimal numbers, e.g. `np_load_avg*0.5`.
+
 ## JSV Settings Moved to *jsv_params*
 
 The server JSV was configured with the attributes *jsv_url* and *jsv_allowed_mod* of the global configuration, and

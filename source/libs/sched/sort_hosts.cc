@@ -41,6 +41,8 @@
  * and sort_host_list() sorts the host list by the result, which is the order
  * in which hosts are then offered to a job.
  */
+#include <cctype>
+#include <cmath>
 #include <cstring>
 #include <cstdlib>
 #include <optional>
@@ -100,6 +102,53 @@ enum {
 static int get_load_value(double *dvalp, ocs::tom::ConstElement<ocs::tom::EH> global,
                           ocs::tom::ConstElement<ocs::tom::EH> host, ocs::tom::ConstList<ocs::tom::CE> centry_list,
                           ocs::tom::ConstList<ocs::tom::CE> load_adjustments, const char *attrname);
+
+/**
+ * @brief Reads one operand of a load formula term, either a number or the name of a complex
+ *
+ * An operand is a number only when it starts with a digit or a point; the number is read as a prefix,
+ * the operator after it ends it. Everything else is the name of a complex, which ends at the next
+ * operator or at the end of the term.
+ *
+ * @param[in]  text             the operand, followed by an operator or the end of the term
+ * @param[out] end              receives the first character after the operand
+ * @param[out] val              receives the value of the operand
+ * @param[in]  global           the global host
+ * @param[in]  host             the host (`EH`)
+ * @param[in]  centry_list      the complex entry list (`CE`)
+ * @param[in]  load_adjustments the job load adjustments of the scheduler configuration (`CE`)
+ *
+ * @return true if the operand has a value, false if a number is malformed or not finite, or the host
+ *         has no value for the complex
+ */
+static bool
+ocs_load_formula_operand(const char *const text, const char **const end, double *const val,
+                         const ocs::tom::ConstElement<ocs::tom::EH> global,
+                         const ocs::tom::ConstElement<ocs::tom::EH> host,
+                         const ocs::tom::ConstList<ocs::tom::CE> centry_list,
+                         const ocs::tom::ConstList<ocs::tom::CE> load_adjustments) {
+   // strict (CS-3472): strtod() was tried on every operand, so a complex named "infiniband" or "nancy" was read
+   // as the number inf or nan and the formula failed on the rest of its name, and a weight "nan" or "inf" made
+   // the load nan or inf -> only an operand starting with a digit or a point is a number, and it must be finite
+   if (std::isdigit(static_cast<unsigned char>(text[0])) != 0 || text[0] == '.') {
+      char *number_end = nullptr;
+      const double number = strtod(text, &number_end);
+      if (number_end == text || !std::isfinite(number)) {
+         return false;
+      }
+      *val = number;
+      *end = number_end;
+      return true;
+   }
+
+   const size_t length = strcspn(text, load_ops);
+   const std::string name(text, length);
+   if (get_load_value(val, global, host, centry_list, load_adjustments, name.c_str()) != 0) {
+      return false;
+   }
+   *end = text + length;
+   return true;
+}
 
 /**
  * @brief Sorts the host list by the load evaluation formula
@@ -165,9 +214,9 @@ double scaled_mixed_load(const char *load_formula, const ocs::tom::ConstElement<
                          const ocs::tom::ConstList<ocs::tom::CE> load_adjustments) {
    DENTER(TOP_LAYER);
 
-   char *ptr = nullptr;
-   char *ptr2 = nullptr;
-   char *op_ptr=nullptr;
+   const char *ptr = nullptr;
+   const char *ptr2 = nullptr;
+   const char *op_ptr = nullptr;
 
    double val=0, val2=0;
    double load=0;
@@ -187,19 +236,12 @@ double scaled_mixed_load(const char *load_formula, const ocs::tom::ConstElement<
    std::string term;
    for (const std::string_view term_view : ocs::uti::Tokens(load_formula, "+-")) {
       term.assign(term_view);
-      char *const cp = term.data();
 
       /* ---------------------------------------- */
       /* get scaled load value                    */
       /* determine 1st components value           */
-      if (!(val = strtod(cp, &ptr)) && ptr == cp) {
-         /* it is not an integer ==> it's got to be a load value */
-         // the operand ends at the next operator or at the end of the subexpression
-         ptr = cp + strcspn(cp, load_ops);
-         const std::string par_name(cp, ptr);
-         if (get_load_value(&val, global, host, centry_list, load_adjustments, par_name.c_str())) {
-            DRETURN(ERROR_LOAD_VAL);
-         }
+      if (!ocs_load_formula_operand(term.c_str(), &ptr, &val, global, host, centry_list, load_adjustments)) {
+         DRETURN(ERROR_LOAD_VAL);
       }
 
       /* ---------------------------------------- */
@@ -207,7 +249,7 @@ double scaled_mixed_load(const char *load_formula, const ocs::tom::ConstElement<
       /* *ptr now contains the delimiting character for val */
       if (*ptr) {
          /* if the delimiter is not \0 it's got to be a operator -> find it */
-         if (!(op_ptr=strchr((char *)load_ops, (int) *ptr))) {
+         if (!(op_ptr = strchr(load_ops, *ptr))) {
             DRETURN(ERROR_LOAD_VAL);
          }
          op_pos = (int) (op_ptr - load_ops);
@@ -216,12 +258,11 @@ double scaled_mixed_load(const char *load_formula, const ocs::tom::ConstElement<
          /* look for a weightening factors  */
          /* determine 2nd component's value */
          ptr++;
-         if (!(val2 = strtod(ptr,&ptr2)) && ptr2 == ptr) {
-            /* it is not an integer ==> it's got to be a load value */
-            const std::string par_name(ptr, strcspn(ptr, load_ops));
-            if (get_load_value(&val2, global, host, centry_list, load_adjustments, par_name.c_str())) {
-               DRETURN(ERROR_LOAD_VAL);
-            }
+         // strict (CS-3472): text after the second operand was ignored ("num_proc*2abc" gave 8, "a*2*3" dropped
+         // "*3") -> it is an error, as the validator refuses such a term anyway
+         if (!ocs_load_formula_operand(ptr, &ptr2, &val2, global, host, centry_list, load_adjustments) ||
+             *ptr2 != '\0') {
+            DRETURN(ERROR_LOAD_VAL);
          }
 
          /* ------------------------------- */

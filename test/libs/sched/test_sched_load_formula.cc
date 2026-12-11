@@ -217,6 +217,110 @@ static void test_scaled_mixed_load(const ocs::tom::ConstElement<ocs::tom::EH> ho
 }
 
 // ---------------------------------------------------------------------------
+// scaled_mixed_load — complex names that start like a number word, non-finite weights  [T22–T41]
+//
+// CS-3472: strtod() was tried on every operand, so a complex named "infiniband" was read as inf
+// and the rest of the name failed the formula, and a weight "nan" or "inf" made the load nan or inf.
+//
+// Test setup: num_proc = 4.0, infiniband = 2.0, nanoseconds = 3.0
+// ---------------------------------------------------------------------------
+
+/**
+ * @brief scaled_mixed_load() reads an operand as a number only when it starts with a digit or a point
+ * @param alpp the answer list, reset after each check
+ * @param host the host carrying the complex values
+ * @param centry_list the complexes a formula may name
+ */
+static void test_operand_kind(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::ConstElement<ocs::tom::EH> host,
+                              const ocs::tom::ConstList<ocs::tom::CE> centry_list) {
+   printf("\n--- scaled_mixed_load (operand kind, CS-3472) ---\n");
+   double val;
+   const ocs::tom::ConstElement<ocs::tom::EH> no_global;
+   const ocs::tom::ConstList<ocs::tom::CE> no_adjustments;
+
+   // T22: the validator accepts a complex whose name starts with "inf"
+   CHECK(22, "validate: infiniband accepted",
+         validate_load_formula("infiniband", alpp, centry_list, "load_formula") == true);
+   alpp->reset();
+
+   // T23: ... and the scheduler reads it as that complex, not as the number inf
+   val = scaled_mixed_load("infiniband", no_global, host, centry_list, no_adjustments);
+   CHECK(23, "infiniband → 2.0",              feq(val, 2.0));
+
+   // T24: the same as the second term of a sum
+   val = scaled_mixed_load("num_proc+infiniband", no_global, host, centry_list, no_adjustments);
+   CHECK(24, "num_proc+infiniband → 6.0",     feq(val, 6.0));
+
+   // T25: the same as the weight of a product
+   val = scaled_mixed_load("num_proc*infiniband", no_global, host, centry_list, no_adjustments);
+   CHECK(25, "num_proc*infiniband → 8.0",     feq(val, 8.0));
+
+   // T26: a weight "nan" is no number and no complex -> error value instead of nan
+   val = scaled_mixed_load("num_proc*nan", no_global, host, centry_list, no_adjustments);
+   CHECK(26, "num_proc*nan → ERROR_LOAD_VAL", val == ERROR_LOAD_VAL);
+
+   // T27: a weight "inf" likewise
+   val = scaled_mixed_load("num_proc*inf", no_global, host, centry_list, no_adjustments);
+   CHECK(27, "num_proc*inf → ERROR_LOAD_VAL", val == ERROR_LOAD_VAL);
+
+   // T28: a term "nan" likewise
+   val = scaled_mixed_load("num_proc+nan", no_global, host, centry_list, no_adjustments);
+   CHECK(28, "num_proc+nan → ERROR_LOAD_VAL", val == ERROR_LOAD_VAL);
+
+   // T29: a number that overflows to inf is rejected
+   val = scaled_mixed_load("num_proc*1e999", no_global, host, centry_list, no_adjustments);
+   CHECK(29, "num_proc*1e999 → ERROR_LOAD_VAL", val == ERROR_LOAD_VAL);
+
+   // T30: a weight starting with a point is still a number
+   val = scaled_mixed_load("num_proc*.5", no_global, host, centry_list, no_adjustments);
+   CHECK(30, "num_proc*.5 → 2.0",             feq(val, 2.0));
+
+   // T31: a weight with an exponent is still a number
+   val = scaled_mixed_load("num_proc*1e1", no_global, host, centry_list, no_adjustments);
+   CHECK(31, "num_proc*1e1 → 40.0",           feq(val, 40.0));
+
+   // T32: a number followed by something that is no operator is an error
+   val = scaled_mixed_load("4x+num_proc", no_global, host, centry_list, no_adjustments);
+   CHECK(32, "4x+num_proc → ERROR_LOAD_VAL",  val == ERROR_LOAD_VAL);
+
+   // T33: a lone point is no number
+   val = scaled_mixed_load("num_proc*.", no_global, host, centry_list, no_adjustments);
+   CHECK(33, "num_proc*. → ERROR_LOAD_VAL",   val == ERROR_LOAD_VAL);
+
+   // T34: text after a numeric weight is an error, not ignored
+   val = scaled_mixed_load("num_proc*2abc", no_global, host, centry_list, no_adjustments);
+   CHECK(34, "num_proc*2abc → ERROR_LOAD_VAL", val == ERROR_LOAD_VAL);
+
+   // T35: a second weight is an error, not ignored
+   val = scaled_mixed_load("num_proc*2*3", no_global, host, centry_list, no_adjustments);
+   CHECK(35, "num_proc*2*3 → ERROR_LOAD_VAL", val == ERROR_LOAD_VAL);
+
+   // T36: a complex whose name starts with "nan" is read as that complex
+   val = scaled_mixed_load("nanoseconds", no_global, host, centry_list, no_adjustments);
+   CHECK(36, "nanoseconds → 3.0",             feq(val, 3.0));
+
+   // T37–T40: with the complexes, the validator refuses the weights the scheduler cannot evaluate
+   CHECK(37, "validate: num_proc*nan refused",
+         validate_load_formula("num_proc*nan", alpp, centry_list, "load_formula") == false);
+   alpp->reset();
+   CHECK(38, "validate: num_proc*inf refused",
+         validate_load_formula("num_proc*inf", alpp, centry_list, "load_formula") == false);
+   alpp->reset();
+   CHECK(39, "validate: num_proc+nan refused",
+         validate_load_formula("num_proc+nan", alpp, centry_list, "load_formula") == false);
+   alpp->reset();
+   CHECK(40, "validate: num_proc*.5 accepted",
+         validate_load_formula("num_proc*.5", alpp, centry_list, "load_formula") == true);
+   alpp->reset();
+
+   // T41: without a complex list, as for a configuration read from the spool, a weight "nan" stored by an
+   //      earlier version is still read rather than refused
+   CHECK(41, "validate without complexes: num_proc*nan read",
+         validate_load_formula("num_proc*nan", alpp, ocs::tom::ConstList<ocs::tom::CE>(), "load_formula") == true);
+   alpp->reset();
+}
+
+// ---------------------------------------------------------------------------
 
 /**
  * @brief Run the checks of this module test
@@ -237,9 +341,25 @@ int main(int /*argc*/, char * /*argv*/[]) {
    new_centry->set<CE_doubleval>(4);
    const ocs::tom::Element<ocs::tom::CE> centry = centry_list->push_back(std::move(new_centry));
 
+   // a complex whose name strtod() reads as "inf" (CS-3472), infiniband = 2
+   auto new_ib_centry = ocs::tom::ElementPtr<ocs::tom::CE>::create();
+   new_ib_centry->set<CE_name>("infiniband");
+   new_ib_centry->set<CE_stringval>("2");
+   new_ib_centry->set<CE_doubleval>(2);
+   const ocs::tom::Element<ocs::tom::CE> ib_centry = centry_list->push_back(std::move(new_ib_centry));
+
+   // a complex whose name strtod() reads as "nan" (CS-3472), nanoseconds = 3
+   auto new_ns_centry = ocs::tom::ElementPtr<ocs::tom::CE>::create();
+   new_ns_centry->set<CE_name>("nanoseconds");
+   new_ns_centry->set<CE_stringval>("3");
+   new_ns_centry->set<CE_doubleval>(3);
+   const ocs::tom::Element<ocs::tom::CE> ns_centry = centry_list->push_back(std::move(new_ns_centry));
+
    // build a host element carrying the complex values
    auto host_centry_list = ocs::tom::ListPtr<ocs::tom::CE>::create("");
    host_centry_list->push_back(centry.clone());
+   host_centry_list->push_back(ib_centry.clone());
+   host_centry_list->push_back(ns_centry.clone());
    auto host = ocs::tom::ElementPtr<ocs::tom::EH>::create();
    host->set<EH_consumable_config_list>(std::move(host_centry_list));
 
@@ -248,6 +368,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_validate_valid(&answer_list, *centry_list);
    test_validate_invalid(&answer_list, *centry_list);
    test_scaled_mixed_load(*host, *centry_list);
+   test_operand_kind(&answer_list, *host, *centry_list);
 
    centry_list.reset();
    host.reset();

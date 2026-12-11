@@ -49,6 +49,7 @@
  * @see sge_centry.h
  */
 
+#include <cctype>
 #include <cstring>
 #include <cfloat>
 #include <limits>
@@ -1675,9 +1676,30 @@ int host_ensure_slots_are_defined(const ocs::tom::Element<ocs::tom::EH> ehost, u
 
 
 /**
- * @brief The function validates a load formula string
+ * @brief Is an operand of a load formula a number, as the scheduler reads it?
  *
- * The function validates a load formula string.
+ * The scheduler (scaled_mixed_load()) reads an operand as a number only when it starts with a digit or a
+ * point, so a complex named "infiniband" is no number and "nan" or "inf" is neither a number nor, as a
+ * rule, a complex.
+ *
+ * @param text the operand
+ * @return true if @p text starts with a digit or a point and is a finite number as a whole
+ */
+static bool
+ocs_load_formula_is_number(const char *const text) {
+   // strict (CS-3472): sge_str_is_number() alone also took "nan", "inf" and " 2", which the scheduler then
+   // evaluated to a nan or inf load -> the operand must start with a digit or a point, like in the scheduler
+   return (std::isdigit(static_cast<unsigned char>(text[0])) != 0 || text[0] == '.') && sge_str_is_number(text);
+}
+
+/**
+ * @brief Validates a load formula string
+ *
+ * Every term must name a numeric complex or be a number, a weight must be a number. With a @p centry_list, as
+ * for a change by a client, a number starts with a digit or a point and is finite, as the scheduler reads it
+ * (see ocs_load_formula_is_number()). Without one, as for a configuration read from the spool, a weight only
+ * has to be a number for sge_str_is_number(): a configuration an earlier version stored with a weight `nan`
+ * or `inf` is still read rather than replaced, and the scheduler evaluates it to the error load value.
  *
  * @param load_formula string that should be a valid load formula
  * @param answer_list error messages
@@ -1685,7 +1707,7 @@ int host_ensure_slots_are_defined(const ocs::tom::Element<ocs::tom::EH> ehost, u
  *                    complex names
  * @param name the attribute the formula belongs to, used in error messages
  *
- * @return true if valid false if unvalid
+ * @return true if the formula is valid, false otherwise
  *
  * @note MT-NOTE: is MT-safe, works only on the passed in data
  */
@@ -1736,7 +1758,7 @@ bool validate_load_formula(const char *load_formula, ocs::tom::ListPtr<ocs::tom:
                      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
                      ret = false;
                   }
-               } else if (!sge_str_is_number(fact)) {
+               } else if (!ocs_load_formula_is_number(fact)) {
                   snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_NOTEXISTING_ATTRIBUTE_SS, name, fact);
                   answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
                   ret = false;
@@ -1747,7 +1769,7 @@ bool validate_load_formula(const char *load_formula, ocs::tom::ListPtr<ocs::tom:
          if (weight_token) {
             weight_buffer.assign(*weight_token);
             const char *const next_fact = weight_buffer.c_str();
-            if (!sge_str_is_number(next_fact)) {
+            if (centry_list ? !ocs_load_formula_is_number(next_fact) : !sge_str_is_number(next_fact)) {
                snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_WEIGHTFACTNONUMB_SS, name, next_fact);
                answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
                ret = false;
