@@ -759,6 +759,40 @@ test_reject_duplicate_bare_vs_annotated() {
    return 0;
 }
 
+/**
+ * @brief An annotated id defined again through a range is a conflict like a bare single id (CS-3481)
+ *
+ * The range branch ignored the result of store_resl(), so "3(1[a=b] 1-2)" was accepted with a conflict in the
+ * answer list. A bare number is a range of one and went the same way.
+ *
+ * @return 0 if every assertion held, 1 otherwise
+ */
+static int
+test_reject_duplicate_annotated_vs_range() {
+   T_START("reject_duplicate_annotated_vs_range");
+   auto ce = make_rsmap_ce("gpu");
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+
+   T_ASSERT(run_reader(*ce, "3(1[a=b] 1-2)", &alp) == 0);
+   T_ASSERT(alp != nullptr && alp->size() == 1);
+   T_ASSERT(!ce->get<CE_resource_map_list>());
+   alp.reset();
+
+   T_ASSERT(run_reader(*ce, "2(1[a=b] 1)", &alp) == 0);
+   T_ASSERT(alp != nullptr && alp->size() == 1);
+   T_ASSERT(!ce->get<CE_resource_map_list>());
+   alp.reset();
+
+   // a range repeating bare ids stays a valid N-way sharing
+   T_ASSERT(run_reader(*ce, "4(1-2 1-2)", &alp) == 1);
+   T_ASSERT(alp == nullptr);
+   T_ASSERT(ce->get<CE_resource_map_list>().size() == 2);
+
+   ce.reset();
+   alp.reset();
+   return 0;
+}
+
 #endif /* WITH_EXTENSIONS */
 
 #if !defined(WITH_EXTENSIONS)
@@ -836,6 +870,7 @@ int main(int, char **) {
    test_duplicate_matching_reordered();
    test_reject_duplicate_conflict();
    test_reject_duplicate_bare_vs_annotated();
+   test_reject_duplicate_annotated_vs_range();
    test_whitespace_inside_brackets();
 #else
    test_characteristics_rejected_in_ocs();
