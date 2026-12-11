@@ -69,10 +69,19 @@
  */
 typedef const char *(*sge_dstring_copy_append_f)(dstring *sb, const char *a);
 
+/** @brief Format a printf style text and copy it into or append it to a dstring
+ *
+ * The text is formatted into a stack buffer of BUFSIZ bytes first. When it does not fit there together with its
+ * terminating NUL, it is formatted a second time into a heap buffer of the exact size.
+ *
+ * @param sb the dstring to write to
+ * @param function #sge_dstring_copy_string or #sge_dstring_append
+ * @param format the printf format
+ * @param ap the arguments of @p format; it is only read through copies and stays usable for the caller
+ * @return the text of @p sb, or nullptr when an argument is nullptr or the memory could not be allocated
+ */
 static const char *
-sge_dstring_vsprintf_copy_append(dstring *sb,
-                                 sge_dstring_copy_append_f function,
-                                 const char *format,
+sge_dstring_vsprintf_copy_append(dstring *sb, const sge_dstring_copy_append_f function, const char *format,
                                  va_list ap) {
    const char *ret = nullptr;
 
@@ -87,15 +96,16 @@ sge_dstring_vsprintf_copy_append(dstring *sb,
 
       /*
        * We have to handle three cases here:
-       *    1) If the function returns -1 then vsprintf does not follow 
+       *    1) If the function returns -1 then vsnprintf does not follow 
        *       the C99 standard. We have to increase the buffer until
        *       all parameters fit into the buffer.
-       *    2) The function returns a value >BUFSIZE. This indicates
-       *       that the function follows the C99 standard. 
+       *    2) The function returns a value >= BUFSIZ. This indicates
+       *       that the function follows the C99 standard.
        *       vsnprintf_ret is the number of characters which would
-       *       have been written to the buffer if it where large enough.
+       *       have been written to the buffer if it were large enough,
+       *       without the terminating NUL, which needs one byte more.
        *       We have to create a buffer of this size.
-       *    3) If the return value is >0 and <BUFSIZ than vsprintf
+       *    3) If the return value is >= 0 and < BUFSIZ then vsnprintf
        *       was successful. We do not need a dyn_buffer.
        */
       if (vsnprintf_ret == -1) {
@@ -119,7 +129,7 @@ sge_dstring_vsprintf_copy_append(dstring *sb,
             /* error: no memory */
             ret = nullptr;
          }
-      } else if (vsnprintf_ret > BUFSIZ) {
+      } else if (vsnprintf_ret >= BUFSIZ) {
          char *dyn_buffer = nullptr;
 
          dyn_buffer = sge_malloc((vsnprintf_ret + 1) * sizeof(char));

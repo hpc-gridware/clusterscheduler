@@ -40,6 +40,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <string>
 #include <sys/time.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -158,6 +159,39 @@ static void test_sprintf(int *id) {
          strcmp(sge_dstring_get_string(&ds), "new=7") == 0); (*id)++;
 
    sge_dstring_free(&ds);
+}
+
+/** @brief Check sge_dstring_sprintf() and sge_dstring_sprintf_append() at the BUFSIZ boundary
+ *
+ * The formatter first writes into a stack buffer of BUFSIZ bytes. A text of exactly BUFSIZ characters does
+ * not fit there with its NUL and has to take the second, dynamic pass; the lengths one below and one above
+ * are checked as well.
+ *
+ * @param[in,out] id the running test number, incremented once per check
+ */
+static void test_sprintf_bufsiz_boundary(int *id) {
+   printf("\n--- sge_dstring_sprintf at the BUFSIZ boundary ---\n");
+
+   for (const size_t len : {size_t{BUFSIZ} - 1, size_t{BUFSIZ}, size_t{BUFSIZ} + 1}) {
+      std::string text(len, 'a');
+      text[len - 1] = 'z';
+
+      dstring ds = DSTRING_INIT;
+      char label[128];
+
+      sge_dstring_sprintf(&ds, "%s", text.c_str());
+      snprintf(label, sizeof(label), "sprintf of %zu characters keeps all of them", len);
+      CHECK(*id, label, sge_dstring_strlen(&ds) == len && text == sge_dstring_get_string(&ds));
+      (*id)++;
+
+      sge_dstring_copy_string(&ds, "x");
+      sge_dstring_sprintf_append(&ds, "%s", text.c_str());
+      snprintf(label, sizeof(label), "sprintf_append of %zu characters keeps all of them", len);
+      CHECK(*id, label, sge_dstring_strlen(&ds) == len + 1 && text == sge_dstring_get_string(&ds) + 1);
+      (*id)++;
+
+      sge_dstring_free(&ds);
+   }
 }
 
 static void test_copy_clear_free(int *id) {
@@ -564,6 +598,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_null_safety(&id);
    test_append(&id);
    test_sprintf(&id);
+   test_sprintf_bufsiz_boundary(&id);
    test_copy_clear_free(&id);
    test_static_dstring(&id);
    test_split(&id);
