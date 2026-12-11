@@ -811,5 +811,6 @@
 #define MSG_QMASTER_ORPHANSCRIPTS_U           _MESSAGE(34037, _("removed " sge_u32 " job script(s) which belong to no job"))
 #define MSG_QMASTER_ORPHANSCRIPTNOTREMOVED_U  _MESSAGE(34038, _("the script of job " sge_u32 " belongs to no job and could not be removed"))
 #define MSG_JOB_PREWRITEEXCEPTION_S           _MESSAGE(34039, _("writing or removing job scripts outside the global lock stopped: " SFNMAX))
+#define MSG_AR_IDOUTOFRANGE_S                 _MESSAGE(34040, _("denied: " SFQ " is beyond the range of an advance reservation id"))
 
 // clang-format on

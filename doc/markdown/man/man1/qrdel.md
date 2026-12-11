@@ -50,7 +50,8 @@ AR for a user, they have to specify the user and the AR id. If no AR is specifie
 
 ## *wc_ar_list*
 A list of AR ids, AR names or AR name patterns that should be deleted. See
-xxqs_name_sxx_types(1) for the syntax.
+xxqs_name_sxx_types(1) for the syntax. An AR id is a decimal number as `qrstat` shows it; a text that starts with a
+digit but is no such number is rejected.
 
 # ENVIRONMENTAL VARIABLES
 

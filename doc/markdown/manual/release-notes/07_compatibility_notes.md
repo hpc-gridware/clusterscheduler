@@ -632,6 +632,19 @@ not a decimal number from 0 to 2147483647 is rejected with the error "invalid ev
 
 **If you relied on it**, write the ids in decimal, as `qconf -secl` shows them.
 
+## *qrdel* Reads the Advance Reservation Id as a Decimal Number
+
+`qrdel` deletes the advance reservations whose ids or names it is given. The qmaster read an id as a C number
+literal: `010` was the octal number 8, `0x10` the hexadecimal number 16, `08` was rejected as an invalid name, and a
+number beyond the range of an id was cut to another id, so `qrdel 4294967298` deleted the advance reservation 2.
+
+The id is now a decimal number: `qrdel 010` deletes the advance reservation 10, and `qrdel 08` the advance
+reservation 8. A number beyond 4294967295 is rejected with the error "is beyond the range of an advance reservation
+id", and a text that starts with a digit but is no decimal number, such as `0x10` or `12x`, is rejected as an
+invalid name, as `12x` was before. Names and name patterns are unchanged.
+
+**If you relied on it**, write the ids in decimal, as `qrstat` shows them.
+
 ## JSV Settings Moved to *jsv_params*
 
 The server JSV was configured with the attributes *jsv_url* and *jsv_allowed_mod* of the global configuration, and

@@ -600,42 +600,46 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
                                      : ocs::tom::field<AR_owner>() == user_name;
          ar_where |= std::move(new_where);
       }
-   } else if (id_str != nullptr && !isdigit(id_str[0])) {
+   } else if (uint32_t unused_id = 0;
+              id_str != nullptr && ocs_ar_id_parse(id_str, unused_id) == ocs::ArIdText::Name) {
       /* CS-2863: no user list and a selection by name - plain or wildcard - selects only the
        * caller's own ARs. That is what qrdel(1) documents, and it is what qdel does for a job
        * name, down to this same isdigit() test (job_list_filter() in sge_job_qmaster.cc). The
        * restriction used to be added for a pattern only, so an exact name reached the ARs of
        * every user. Selecting by id is deliberately not restricted here - an id names one AR,
        * and the permission check below decides whether the caller may have it. A manager who
-       * wants the ARs of all users asks for them with -u '*'. */
+       * wants the ARs of all users asks for them with -u '*'.
+       * CS-3466: the same classification as the selection below decides what is a name; isdigit() took "+10" and
+       * " 10" for names and restricted those ids to the caller's own ARs. */
       auto new_where = ocs::tom::field<AR_owner>() == packet->user;
       ar_where |= std::move(new_where);
    }
 
    if (id_str != nullptr && (strcmp(id_str, "0") != 0)) {
-      char *dptr;
       ocs::tom::Where<ocs::tom::AR> new_where;
 
-      uint32_t value = strtol(id_str, &dptr, 0);
-      if (dptr[0] == '\0') {
-         /* is numeric value */
-         new_where = ocs::tom::field<AR_id>() == value;
-      } else {
-         bool error = false;
-         if (isdigit(id_str[0])) {
+      // strict (CS-3466): "010" is the id 10, "0x10" an invalid name and "4294967298" an error; strtol() in base 0
+      // read them as 8, 16 and 2
+      uint32_t value = 0;
+      switch (ocs_ar_id_parse(id_str, value)) {
+         case ocs::ArIdText::Id:
+            new_where = ocs::tom::field<AR_id>() == value;
+            break;
+         case ocs::ArIdText::OutOfRange:
+            ERROR(MSG_AR_IDOUTOFRANGE_S, id_str);
+            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            DRETURN(STATUS_EUNKNOWN);
+         case ocs::ArIdText::Invalid:
             ERROR(MSG_OBJECT_INVALID_NAME_S, id_str);
             answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-            error = true;
-         } else if (verify_str_key(alpp, id_str, MAX_VERIFY_STRING,
-                                   ocs::tom::FieldTraits<AR_name>::info.name, KEY_TABLE) != STATUS_OK) {
-            error = true;
-         } else {
-            new_where = ocs::tom::field<AR_name>().like(id_str);
-         }
-
-         if (error) {
             DRETURN(STATUS_EUNKNOWN);
-         }
+         case ocs::ArIdText::Name:
+            if (verify_str_key(alpp, id_str, MAX_VERIFY_STRING, ocs::tom::FieldTraits<AR_name>::info.name,
+                               KEY_TABLE) != STATUS_OK) {
+               DRETURN(STATUS_EUNKNOWN);
+            }
+            new_where = ocs::tom::field<AR_name>().like(id_str);
+            break;
       }
 
       ar_where &= std::move(new_where);

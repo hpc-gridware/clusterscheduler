@@ -36,6 +36,7 @@
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/ocs_DataStore.h"
+#include "sgeobj/sge_advance_reservation.h"
 #include "sgeobj/sge_event.h"
 #include "sgeobj/sge_host.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
@@ -254,6 +255,46 @@ test_event_client_id_parse() {
 }
 
 // ---------------------------------------------------------------------------
+// ocs_ar_id_parse() (CS-3466)
+// ---------------------------------------------------------------------------
+
+/**
+ * @brief ocs_ar_id_parse() tells a decimal advance reservation id from a name, an overflow and an invalid text
+ *
+ * Before CS-3466 qmaster read the id of `qrdel` with strtol() in base 0: "010" was 8, "0x10" 16 and "4294967298"
+ * was cut to 2.
+ */
+static void
+test_ar_id_parse() {
+   uint32_t id = 42;
+   CHECK(50, "\"10\" is the id 10", ocs_ar_id_parse("10", id) == ocs::ArIdText::Id && id == 10);
+   id = 42;
+   CHECK(51, "\"010\" is the id 10, not octal 8", ocs_ar_id_parse("010", id) == ocs::ArIdText::Id && id == 10);
+   id = 42;
+   CHECK(52, "\"4294967295\" (UINT32_MAX) is an id",
+         ocs_ar_id_parse("4294967295", id) == ocs::ArIdText::Id && id == 4294967295U);
+   id = 42;
+   CHECK(53, "\"4294967298\" is out of range, not the id 2",
+         ocs_ar_id_parse("4294967298", id) == ocs::ArIdText::OutOfRange && id == 42);
+   CHECK(54, "\"99999999999999999999999\" is out of range",
+         ocs_ar_id_parse("99999999999999999999999", id) == ocs::ArIdText::OutOfRange);
+   CHECK(55, "\"0x10\" is invalid, not the id 16", ocs_ar_id_parse("0x10", id) == ocs::ArIdText::Invalid);
+   CHECK(56, "\"12x\" is invalid", ocs_ar_id_parse("12x", id) == ocs::ArIdText::Invalid);
+   CHECK(57, "\"my_ar\" is a name", ocs_ar_id_parse("my_ar", id) == ocs::ArIdText::Name);
+   CHECK(58, "\"ar*\" is a name pattern", ocs_ar_id_parse("ar*", id) == ocs::ArIdText::Name);
+   CHECK(59, "nullptr is invalid", ocs_ar_id_parse(nullptr, id) == ocs::ArIdText::Invalid);
+   CHECK(60, "a failed parse leaves the id unchanged", id == 42);
+
+   CHECK(61, "\"4294967296\" (2^32) is out of range", ocs_ar_id_parse("4294967296", id) == ocs::ArIdText::OutOfRange);
+   CHECK(62, "\"+4294967298\" is out of range", ocs_ar_id_parse("+4294967298", id) == ocs::ArIdText::OutOfRange);
+   CHECK(63, "\"-1\" is invalid, not the id 4294967295", ocs_ar_id_parse("-1", id) == ocs::ArIdText::Invalid);
+   CHECK(64, "\"08\" is the id 8", ocs_ar_id_parse("08", id) == ocs::ArIdText::Id && id == 8);
+   CHECK(65, "\"+10\" is the id 10", ocs_ar_id_parse("+10", id) == ocs::ArIdText::Id && id == 10);
+   CHECK(66, "\" 11 \" is the id 11", ocs_ar_id_parse(" 11 ", id) == ocs::ArIdText::Id && id == 11);
+   CHECK(67, "\"00\" is the id 0", ocs_ar_id_parse("00", id) == ocs::ArIdText::Id && id == 0);
+}
+
+// ---------------------------------------------------------------------------
 
 /**
  * @brief Run the checks of this module test
@@ -267,6 +308,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_raw_master_list_access();
    test_resolve_hostname();
    test_event_client_id_parse();
+   test_ar_id_parse();
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;

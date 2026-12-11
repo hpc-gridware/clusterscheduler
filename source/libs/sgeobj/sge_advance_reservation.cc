@@ -42,8 +42,12 @@
  * @see sge_advance_reservation.h
  */
 
+#include <algorithm>
+#include <cctype>
 #include <cstring>
+#include <string_view>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
@@ -445,3 +449,37 @@ bool sge_ar_has_errors(const ocs::tom::ConstElement<ocs::tom::AR> ar) {
    DRETURN(ret);
 }
 
+/**
+ * @brief Tell whether the text of a `qrdel` argument is an advance reservation id or a name
+ *
+ * @param text the text, may be nullptr
+ * @param[out] id receives the id if the text is one; unchanged otherwise
+ * @return what the text is; ocs::ArIdText::Invalid for nullptr
+ *
+ * @note MT-NOTE: ocs_ar_id_parse() is MT safe
+ */
+ocs::ArIdText
+ocs_ar_id_parse(const char *const text, uint32_t &id) {
+   if (text == nullptr) {
+      return ocs::ArIdText::Invalid;
+   }
+   // strict (CS-3466): decimal only, an overflow is an error; strtol(text, &end, 0) read "010" as 8, "0x10" as 16
+   // and cut "4294967298" to 2
+   if (ocs::uti::parse_number(text, id)) {
+      return ocs::ArIdText::Id;
+   }
+   // a number with a sign: "+4294967298" is out of range, "-1" no id (before, it was 4294967295)
+   std::string_view digits = ocs::uti::trim_whitespace(text);
+   const bool negative = !digits.empty() && digits.front() == '-';
+   if (!digits.empty() && (digits.front() == '+' || negative)) {
+      digits.remove_prefix(1);
+   }
+   if (!digits.empty() && std::all_of(digits.begin(), digits.end(),
+                                      [](const char c) { return isdigit(static_cast<unsigned char>(c)) != 0; })) {
+      return negative ? ocs::ArIdText::Invalid : ocs::ArIdText::OutOfRange;
+   }
+   if (isdigit(static_cast<unsigned char>(text[0])) != 0) {
+      return ocs::ArIdText::Invalid;
+   }
+   return ocs::ArIdText::Name;
+}

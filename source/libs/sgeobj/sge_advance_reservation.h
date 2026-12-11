@@ -118,3 +118,29 @@ ar_get_string_from_event(ar_state_event_t event);
 void ar_state2dstring(ar_state_t state, dstring *state_as_string);
 
 bool sge_ar_has_errors(ocs::tom::ConstElement<ocs::tom::AR> ar);
+
+namespace ocs {
+   /** @brief What the text of a `qrdel` argument names (CS-3466) */
+   enum class ArIdText {
+      Id,           ///< an advance reservation id: a decimal number from 0 to UINT32_MAX
+      Name,         ///< any other text, an advance reservation name or name pattern for verify_str_key()
+      OutOfRange,   ///< a decimal number beyond UINT32_MAX, also with whitespace or a '+'
+      Invalid       ///< a negative number, or a text that starts with a digit and is no decimal number ("0x10", "12x")
+   };
+}
+
+/**
+ * @brief Tell whether the text of a `qrdel` argument is an advance reservation id or a name
+ *
+ * An id is a decimal number; leading and trailing whitespace and one leading `+` are allowed (see
+ * ocs::uti::parse_number()). A name cannot start with a digit, so a text that does and is no decimal number is
+ * invalid, and so is a negative number.
+ *
+ * @param text the text, may be nullptr
+ * @param[out] id receives the id if the text is one; unchanged otherwise
+ * @return what the text is; ocs::ArIdText::Invalid for nullptr
+ *
+ * @note MT-NOTE: ocs_ar_id_parse() is MT safe
+ */
+[[nodiscard]] ocs::ArIdText
+ocs_ar_id_parse(const char *text, uint32_t &id);
