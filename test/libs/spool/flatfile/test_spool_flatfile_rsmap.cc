@@ -34,6 +34,9 @@
 #include <initializer_list>
 #include <string>
 
+#include <sys/wait.h>
+#include <unistd.h>
+
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/sge_centry.h"
@@ -236,6 +239,71 @@ test_reject_amount_with_rest() {
    T_ASSERT(round_trip("2.0(A B)") == "2.0(A B)");
    ce.reset();
    alp.reset();
+   return 0;
+}
+
+/**
+ * @brief Read a resource map value in a child process that is killed after 10 seconds
+ *
+ * A reader that does not come back fails the check instead of hanging the test.
+ *
+ * @param input the value
+ * @param expect_ok whether the reader has to accept the value
+ * @param expect_ids the number of distinct ids the map has to hold if it is accepted
+ * @param expect_id an id the accepted map has to hold, nullptr for none
+ * @return true if the child came back in time and found what was expected
+ */
+static bool
+read_bounded(const char *const input, const bool expect_ok, const size_t expect_ids, const char *const expect_id) {
+   fflush(stdout);
+   fflush(stderr);
+   const pid_t pid = fork();
+   if (pid < 0) {
+      return false;
+   }
+   if (pid == 0) {
+      alarm(10);
+      auto ce = make_rsmap_ce("gpu");
+      ocs::tom::ListPtr<ocs::tom::AN> alp;
+      bool ok = run_reader(*ce, input, &alp) == (expect_ok ? 1 : 0);
+      const ocs::tom::ConstList<ocs::tom::RESL> rm = ce->get<CE_resource_map_list>();
+      if (expect_ok) {
+         ok = ok && alp == nullptr && rm != nullptr && rm.size() == expect_ids &&
+              (expect_id == nullptr || rm.find_first<RESL_value>(expect_id) != nullptr);
+      } else {
+         ok = ok && alp && !alp->empty() && rm == nullptr;
+      }
+      _exit(ok ? 0 : 1);
+   }
+   int status = 0;
+   if (waitpid(pid, &status, 0) != pid) {
+      return false;
+   }
+   if (WIFSIGNALED(status)) {
+      fprintf(stderr, "reading \"%s\" was killed by signal %d\n", input, WTERMSIG(status));
+      return false;
+   }
+   return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+/**
+ * @brief Id ranges that end at 4294967295 are read in bounded time (CS-3478)
+ *
+ * The range was expanded by stepping its start until it passed the end, which wrapped around at 4294967295, so
+ * the reader never came back. A range holding more ids than the amount is refused without being expanded.
+ *
+ * @return 0 if every assertion held, 1 otherwise
+ */
+static int
+test_range_at_uint32_max() {
+   T_START("range_at_uint32_max");
+   T_ASSERT(read_bounded("1(4294967295)", true, 1, "4294967295"));
+   T_ASSERT(read_bounded("6(4294967290-4294967295)", true, 6, "4294967295"));
+   T_ASSERT(read_bounded("5(1-3 4294967294-4294967295)", true, 5, "4294967294"));
+   T_ASSERT(read_bounded("3(1-3 4294967294-4294967295)", false, 0, nullptr));
+   T_ASSERT(read_bounded("2(0-4294967295)", false, 0, nullptr));
+   T_ASSERT(read_bounded("4294967295(0-4294967295)", false, 0, nullptr));
+   T_ASSERT(read_bounded("4294967295(A 1-4294967295)", false, 0, nullptr));
    return 0;
 }
 
@@ -753,6 +821,7 @@ int main(int, char **) {
    test_write_range_compaction();
    test_write_non_canonical_numbers();
    test_reject_amount_with_rest();
+   test_range_at_uint32_max();
 
 #if defined(WITH_EXTENSIONS)
    /* per-instance characteristics - GCS only */

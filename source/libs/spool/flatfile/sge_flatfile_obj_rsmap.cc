@@ -306,7 +306,8 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
             centry.set<CE_resource_map_list>(nullptr);
             DRETURN(false);
          }
-         uint32_t num_ids = 0;
+         // 64 bit (CS-3478): a range up to 4294967295 alone holds more ids than a uint32_t counts
+         uint64_t num_ids = 0;
          do {
             token_buffer.assign(*id_token);
             token = token_buffer.c_str();
@@ -319,11 +320,21 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
             if (!has_characteristics &&
                 range_parse_get_ids(token, 0, range_start, range_end, range_step)) {
                // bare range
-               for (; range_start <= range_end; range_start += range_step) {
-                  std::string id_str{std::to_string(range_start)};
-                  store_resl(centry, id_str.c_str(), ocs::tom::ListPtr<ocs::tom::CE>(), alpp, rsmap_name);
-                  num_ids++;
+               // CS-3478: the ids of the range are counted before they are stored. A range holding more ids than
+               // are left of the amount is only counted, the consistency check below refuses the value; expanding
+               // "0-4294967295" first would store four billion ids. The loop stops at the last id instead of
+               // stepping past range_end, which wrapped around at 4294967295 and never ended.
+               const uint64_t range_ids = (uint64_t{range_end} - range_start) / range_step + 1;
+               if (num_ids + range_ids <= amount) {
+                  for (uint32_t id = range_start;; id += range_step) {
+                     std::string id_str{std::to_string(id)};
+                     store_resl(centry, id_str.c_str(), ocs::tom::ListPtr<ocs::tom::CE>(), alpp, rsmap_name);
+                     if (range_end - id < range_step) {
+                        break;
+                     }
+                  }
                }
+               num_ids += range_ids;
             } else {
                // individual id, possibly with characteristics
                std::string id_str;
@@ -368,9 +379,11 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
 
          // check if data is consistent
          if (ret == 1 && amount != num_ids) {
+            // the message takes a 32 bit count, more ids are reported as 4294967295 - with an amount of 4294967295
+            // the two numbers then read the same although the value has more ids than the amount
             answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
                                     MSG_RSMAP_INCONSISTENTAMOUNT_SSUU, rsmap_name,
-                                    buf, amount, num_ids);
+                                    buf, amount, static_cast<uint32_t>(std::min<uint64_t>(num_ids, UINT32_MAX)));
             ret = 0;
          }
          if (ret == 0) {
