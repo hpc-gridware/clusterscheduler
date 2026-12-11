@@ -162,6 +162,14 @@ component_set_qualified_hostname(const char *qualified_hostname);
 void
 component_get_supplementray_groups(int *amount, ocs_grp_elem_t **grp_array);
 
+/// The signature of ocs_get_groups(), for ocs_component_set_get_groups_func()
+using ocs_component_get_groups_func_t = bool (*)(int *amount, ocs_grp_elem_t **grp_array, char *err_str,
+                                                 int err_str_len);
+
+/// for module tests only, before any other thread runs: replace ocs_get_groups() (CS-3498)
+void
+ocs_component_set_get_groups_func(ocs_component_get_groups_func_t func);
+
 const char *
 component_get_unqualified_hostname();
 
