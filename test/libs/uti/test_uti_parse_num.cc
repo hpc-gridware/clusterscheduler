@@ -157,6 +157,54 @@ int main(int /*argc*/, char * /*argv*/[]) {
             extended_parse_ulong_val(&d, &u, CEntry::Type::MEM, "infinity", err, 0, false) == 0 && !err.empty());
    }
 
+   printf("\n--- PARSE-NUM: time fields are numbers without a sign (CS-3464) ---\n");
+   {
+      CHECK(id++, "TIME \":5:0\" -> 300s (empty hours stay 0)", parse(CEntry::Type::TIME, ":5:0", d, u) && d == 300.0);
+      CHECK(id++, "TIME \"1:2:\" -> 3720s (empty seconds stay 0)",
+            parse(CEntry::Type::TIME, "1:2:", d, u) && d == 3720.0 && u == 3720);
+      CHECK(id++, "TIME \"1.5:0:0\" -> 5400s", parse(CEntry::Type::TIME, "1.5:0:0", d, u) && d == 5400.0);
+      CHECK(id++, "TIME \" 1:0:0 \" -> 3600s", parse(CEntry::Type::TIME, " 1:0:0 ", d, u) && d == 3600.0);
+      CHECK(id++, "TIME \"-1:0:0\" -> rejected", !parse(CEntry::Type::TIME, "-1:0:0", d, u));
+      CHECK(id++, "TIME \"1:-5:0\" -> rejected", !parse(CEntry::Type::TIME, "1:-5:0", d, u));
+      CHECK(id++, "TIME \"0:0:-1\" -> rejected", !parse(CEntry::Type::TIME, "0:0:-1", d, u));
+      CHECK(id++, "TIME \"+1:0:0\" -> rejected", !parse(CEntry::Type::TIME, "+1:0:0", d, u));
+      CHECK(id++, "TIME \"nan:0:0\" -> rejected", !parse(CEntry::Type::TIME, "nan:0:0", d, u));
+      CHECK(id++, "TIME \"1:inf:0\" -> rejected", !parse(CEntry::Type::TIME, "1:inf:0", d, u));
+      CHECK(id++, "TIME \"0:0:1e999\" -> rejected", !parse(CEntry::Type::TIME, "0:0:1e999", d, u));
+      CHECK(id++, "TIME \"0:0:99999999999\" -> rejected", !parse(CEntry::Type::TIME, "0:0:99999999999", d, u));
+      CHECK(id++, "TIME \"1:x:0\" -> rejected", !parse(CEntry::Type::TIME, "1:x:0", d, u));
+      CHECK(id++, "TIME \"0:0:1e-400\" -> 0s (underflow)", parse(CEntry::Type::TIME, "0:0:1e-400", d, u) && d == 0.0);
+      // the unsigned value adds the whole seconds of each field, as before
+      CHECK(id++, "TIME \"0:0.75:0.5\" -> 45.5s, unsigned 45",
+            parse(CEntry::Type::TIME, "0:0.75:0.5", d, u) && d == 45.5 && u == 45);
+      CHECK(id++, "TIME \"0:0.01:0.6\" -> unsigned 0", parse(CEntry::Type::TIME, "0:0.01:0.6", d, u) && u == 0);
+   }
+
+   printf("\n--- PARSE-NUM: decimal numbers are finite, negatives stay valid (CS-3464) ---\n");
+   {
+      CHECK(id++, "DOUBLE \"nan\" -> rejected", !parse(CEntry::Type::DOUBLE, "nan", d, u));
+      CHECK(id++, "DOUBLE \"inf\" -> rejected", !parse(CEntry::Type::DOUBLE, "inf", d, u));
+      CHECK(id++, "DOUBLE \"-inf\" -> rejected", !parse(CEntry::Type::DOUBLE, "-inf", d, u));
+      CHECK(id++, "INT \"1e999\" -> rejected", !parse(CEntry::Type::INT, "1e999", d, u));
+      CHECK(id++, "MEM \"nanG\" -> rejected", !parse(CEntry::Type::MEM, "nanG", d, u));
+      // the unsigned value of a negative number is what the cast gave on x86-64, now without undefined behaviour
+      CHECK(id++, "INT \"-10\" -> -10, unsigned 4294967286",
+            parse(CEntry::Type::INT, "-10", d, u) && d == -10.0 && u == 4294967286U);
+      CHECK(id++, "MEM \"8G\" -> 8*1024^3", parse(CEntry::Type::MEM, "8G", d, u) && d == 8.0 * 1024 * 1024 * 1024);
+      CHECK(id++, "MEM \"1e-400\" -> 0 (underflow)", parse(CEntry::Type::MEM, "1e-400", d, u) && d == 0.0);
+   }
+
+   printf("\n--- PARSE-NUM: hexadecimal and octal numbers fit 32 bit (CS-3464) ---\n");
+   {
+      CHECK(id++, "INT \"0x10\" -> 16", parse(CEntry::Type::INT, "0x10", d, u) && d == 16.0 && u == 16);
+      CHECK(id++, "INT \"0777\" -> 511", parse(CEntry::Type::INT, "0777", d, u) && d == 511.0 && u == 511);
+      CHECK(id++, "INT \"0xffffffff\" -> 4294967295",
+            parse(CEntry::Type::INT, "0xffffffff", d, u) && d == 4294967295.0 && u == 4294967295U);
+      CHECK(id++, "INT \"0x100000000\" -> rejected (was 0)", !parse(CEntry::Type::INT, "0x100000000", d, u));
+      CHECK(id++, "INT \"0x10000000000000000\" -> rejected", !parse(CEntry::Type::INT, "0x10000000000000000", d, u));
+      CHECK(id++, "MEM \"0x10K\" -> 16384", parse(CEntry::Type::MEM, "0x10K", d, u) && d == 16384.0);
+   }
+
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    DRETURN(s_fail == 0 ? 0 : 1);
 }

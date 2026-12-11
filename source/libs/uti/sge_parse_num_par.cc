@@ -40,7 +40,10 @@
 #include <cstring>
 #include <cstdlib>
 #include <cctype>
+#include <cerrno>
 #include <cfloat>
+#include <cmath>
+#include <cstdint>
 
 #include "uti/sge.h"               // INFINITY_STR
 #include "uti/sge_log.h"
@@ -375,21 +378,84 @@ static double get_multiplier(sge_rlim_t *rlimp, char **dptr,
 }
 
 /**
+ * @brief Converts the value of sge_parse_num_val() to its unsigned 32 bit return value
+ *
+ * The plain cast was undefined behaviour for a negative value and for one beyond 32 bit. This gives what that
+ * cast gave on x86-64, where the value went through a 64 bit integer: the value modulo 2^32, so `-10` is
+ * 4294967286 and `4G` is 0, and 0 beyond the 64 bit range.
+ *
+ * @param value the parsed value, finite
+ * @return @p value modulo 2^32, 0 if it is beyond the range of a signed 64 bit integer
+ */
+static uint32_t
+ocs_num_val_to_uint32(const double value) {
+   // 2^63, the first value beyond int64_t
+   constexpr double int64_limit = 9223372036854775808.0;
+   if (!(value > -int64_limit && value < int64_limit)) {
+      return 0;
+   }
+   return static_cast<uint32_t>(static_cast<int64_t>(value));
+}
+
+/**
+ * @brief Reads one field of a time value `h:m:s`
+ *
+ * The field is read as a prefix, the caller checks the `:` or the end after it. An empty field is 0, as
+ * configurations written so far contain `:5:0` or `1:2:`.
+ *
+ * @param[in]  text  the field, followed by `:` or the end of the time value
+ * @param[out] end   receives the first character after the number, @p text for an empty field
+ * @param[out] value receives the number, 0 for an empty field
+ * @return false if the field has a sign, is not finite (`nan`, `inf`) or overflows, true otherwise; an underflow
+ *         (`1e-400`) is 0 or a tiny number, as in the other number forms
+ */
+static bool
+ocs_parse_time_field(const char *const text, const char **const end, double *const value) {
+   const char *start = text;
+   while (isspace(static_cast<unsigned char>(*start)) != 0) {
+      start++;
+   }
+   if (*start == '-' || *start == '+') {
+      return false;
+   }
+   char *number_end = nullptr;
+   const double number = strtod(start, &number_end);
+   if (number_end == start) {
+      // an empty field, or one that is no number - the caller refuses the latter at the separator
+      *value = 0.0;
+      *end = text;
+      return true;
+   }
+   // an overflow gives HUGE_VAL, which is not finite
+   if (!std::isfinite(number)) {
+      return false;
+   }
+   *value = number;
+   *end = number_end;
+   return true;
+}
+
+/**
  * @brief Parse a numeric attribute value from a command line
  *
  * Accepts `<num><multiplier>` as written after `-l <attr>=`, where `<num>` is
  * decimal (integer or fixed point), hexadecimal or octal, and the optional
- * multiplier is a suffix such as `k`, `M` or `G`.
+ * multiplier is a suffix such as `k`, `M` or `G`; a time `h:m:s`, where an
+ * empty field is 0; `true`, `false` and `INFINITY`.
+ *
+ * A decimal number has to be finite and may be negative, a hexadecimal or
+ * octal one has to fit into 32 bit, a field of a time has no sign (CS-3464).
  *
  * @param[out] rlimp receives the value as a resource limit, or nullptr
  * @param[out] dvalp receives the value as a double, or nullptr
  * @param str the text to parse
  * @param where context named in the error message, e.g. the attribute name
- * @param[out] err_str receives the reason on failure. **Passing nullptr makes a
- *        parsing error fatal** — the daemon is aborted. Pass a buffer to get an
- *        error back instead.
+ * @param[out] err_str receives the reason on failure, cleared when the value
+ *        parses; the only way to tell a failure, so callers pass a buffer
  * @param err_len size of @p err_str
- * @return non-zero when the value parsed
+ * @return the value as an unsigned 32 bit number (modulo 2^32 for a negative
+ *         or larger value, see ocs_num_val_to_uint32()); also 0 for `0`,
+ *         `false` and on a parsing error, which only @p err_str tells apart
  *
  * @note MT-NOTE: sge_parse_num_val() is MT safe
  */
@@ -428,53 +494,65 @@ sge_parse_num_val(sge_rlim_t *rlimp, double *dvalp,
       return 0xFFFFFFFF;      /* return max ulong in 32 bit */
    } else if (strchr(str, ':')) {
       /* This is a time value in the format hr:min:sec */
+      // strict (CS-3464): strtod() took a sign, "nan" and "inf" in every field and the seconds without a limit,
+      // and the casts to uint32_t and sge_rlim_t were undefined for them -> each field is read with
+      // ocs_parse_time_field(), which refuses a sign, nan, inf and an overflow; an empty field stays 0
+      const char *field_end = nullptr;
+      double t = 0.0;
 
       /* find the hours first */
-      double t = strtod(str, &dptr);
+      if (!ocs_parse_time_field(str, &field_end, &t)) {
+         snprintf(err_str, err_len, MSG_GDI_NUMERICALVALUEINVALID_SS, where, str);
+         return 0;
+      }
       if (t > 0x7fffffff) {
          snprintf(err_str, err_len, MSG_GDI_NUMERICALVALUEFORHOUREXCEEDED_SS, where, str);
          return 0;
       }
-      ldummy = (uint32_t) (3600 * t);
+      // each field adds its whole seconds, as the per-field casts to uint32_t did
+      double seconds = std::trunc(3600 * t);
       *rlimp = (sge_rlim_t) (long) mul_infinity(t, 3600.0);
       *dvalp = 3600 * t;
 
-      if ((*dptr) != ':') {
+      if (*field_end != ':') {
          snprintf(err_str, err_len, MSG_GDI_NUMERICALVALUEINVALID_SS, where, str);
          return 0;
       }
       /* now go for the minutes */
-      dptr++;
-      t = strtod(dptr, &dptr);
+      if (!ocs_parse_time_field(field_end + 1, &field_end, &t)) {
+         snprintf(err_str, err_len, MSG_GDI_NUMERICALVALUEINVALID_SS, where, str);
+         return 0;
+      }
       if (t > 0x7fffffff) {
          snprintf(err_str, err_len, MSG_GDI_NUMERICALVALUEFORMINUTEEXCEEDED_SS, where, str);
          return 0;
       }
-      ldummy += (uint32_t) (60 * t);
+      seconds += std::trunc(60 * t);
       *rlimp = add_infinity(*rlimp, (sge_rlim_t) (60 * t));
       *dvalp += 60 * t;
 
-      if ((*dptr) != ':') {
+      if (*field_end != ':') {
          snprintf(err_str, err_len, MSG_GDI_NUMERICALVALUEINVALID_SS, where, str);
          return 0;
       }
-      /* the seconds finally */
-      dptr++;
-
-      t = strtod(dptr, &dptr);
-      ldummy += (uint32_t) t;
+      /* the seconds finally, with the limit of the hours and the minutes */
+      if (!ocs_parse_time_field(field_end + 1, &field_end, &t) || t > 0x7fffffff) {
+         snprintf(err_str, err_len, MSG_GDI_NUMERICALVALUEINVALID_SS, where, str);
+         return 0;
+      }
+      seconds += std::trunc(t);
       *rlimp = (sge_rlim_t) (long) add_infinity(*rlimp, t);
       *dvalp += t;
 
-      while (*dptr) {
-         if (!isspace((int) *dptr)) {
+      while (*field_end) {
+         if (!isspace((int) *field_end)) {
             snprintf(err_str, err_len, MSG_GDI_NUMERICALVALUEINVALID_SS, where, str);
             return 0;
          }
-         dptr++;
+         field_end++;
       }
 
-      return (ldummy);
+      return ocs_num_val_to_uint32(seconds);
 
    } else if (strchr(str, '.') || *str != '0') {
       /* obviously this is no hex and no oct
@@ -492,11 +570,18 @@ sge_parse_num_val(sge_rlim_t *rlimp, double *dvalp,
          snprintf(err_str, err_len, MSG_GDI_NUMERICALVALUEINVALIDNONUMBER_SS, where, str);
          return 0;
       }
+      // strict (CS-3464): strtod() also read "nan", "inf" and an overflow ("1e999"), which made the value nan or
+      // infinite and the cast to uint32_t undefined -> they are no number; a negative value stays valid, as
+      // complexes of type INT and DOUBLE, load thresholds and the like take one ("td=-10", "np_load_avg=-1")
+      if (!std::isfinite(t)) {
+         snprintf(err_str, err_len, MSG_GDI_NUMERICALVALUEINVALIDNONUMBER_SS, where, str);
+         return 0;
+      }
 
       /* OK, we got it */
       if (!(muli = get_multiplier(&rlmuli, &dptr, where, err_str, err_len)))
          return 0;
-      dummy = (uint32_t) (dummy * muli);
+      dummy = ocs_num_val_to_uint32(dummy * muli);
       *dvalp = t * muli;
 
       if (t > (double) RLIM_MAX || rlmuli >= RLIM_MAX || ((double) RLIM_MAX / muli) < t)
@@ -504,21 +589,25 @@ sge_parse_num_val(sge_rlim_t *rlimp, double *dvalp,
       else
          *rlimp = (sge_rlim_t) (t * rlmuli);
 
-      return (uint32_t) dummy;
+      return static_cast<uint32_t>(dummy);
 
    } else { /* if (strchr(str, '.') || *str != '0') */
       /* This is either a hex or an octal ==> no fixed float allowed;
        * just use strtol
        */
-      uint32_t t = strtol(str, &dptr, 0);   /* base=0 will handle both hex and oct */
-      ldummy = t;
-      *rlimp = t;
-      *dvalp = t;
+      // strict (CS-3464): the long of strtol() was cut to 32 bit, "0x100000000" became 0 -> a number beyond
+      // 4294967295 or one that overflows is no number; the text starts with "0", so it cannot carry a sign
+      errno = 0;
+      const long long number = strtoll(str, &dptr, 0);   /* base=0 will handle both hex and oct */
 
-      if (dptr == str) {        /* no valid number ==> bail */
+      if (dptr == str || errno == ERANGE || number < 0 || number > static_cast<long long>(UINT32_MAX)) {
          snprintf(err_str, err_len, MSG_GDI_NUMERICALVALUEINVALIDNOHEXOCTNUMBER_SS, where, str);
          return 0;
       }
+      const auto t = static_cast<uint32_t>(number);
+      ldummy = t;
+      *rlimp = t;
+      *dvalp = t;
       /* OK, we got it */
       if (!(muli = get_multiplier(&rlmuli, &dptr, where, err_str, err_len)))
          return 0;

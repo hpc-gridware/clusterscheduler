@@ -707,6 +707,20 @@ map id such as `1.5` or `0x1` is now an id of its own instead of a range of ids.
 
 **If you relied on it**, write the ranges in the documented form, e.g. `qsub -t 1-10:2`.
 
+## Time and Number Values: Signs in Time Fields, nan, inf and Large Hexadecimal Numbers
+
+Time values `h:m:s` (e.g. `h_rt`, `s_cpu`) and the numbers of memory, integer and double values (e.g. `h_vmem=4G`,
+complex values, load thresholds) were read by a parser that took a sign in every field of a time value, `nan`,
+`inf` and numbers that overflow, so `-1:0:0` gave a negative time, `0:0:1e999` and `nan` an undefined result. A
+hexadecimal or octal number beyond 32 bit was cut, so `0x100000000` was 0.
+
+A field of a time value may no longer carry a sign or be `nan` or `inf`, and the seconds are limited to 2147483647
+like the hours and the minutes. An empty field is still 0, as in `:30:0`. A decimal number has to be finite: `nan`,
+`inf` and `1e999` are rejected, while negative numbers such as `td=-10` or `np_load_avg=-1` stay valid. A
+hexadecimal or octal number has to fit into 32 bit. The keyword `INFINITY` is unchanged.
+
+**If you relied on it**, write `INFINITY` for an unlimited value and positive fields in time values.
+
 ## JSV Settings Moved to *jsv_params*
 
 The server JSV was configured with the attributes *jsv_url* and *jsv_allowed_mod* of the global configuration, and
