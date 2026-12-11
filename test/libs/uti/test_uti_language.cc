@@ -29,6 +29,11 @@
  * code is reported; without ASAN the overrun stays inside the malloc slack and
  * the test only checks the complete result.
  *
+ * The prefixed messages are cached per message id (CS-3491): the same id gives
+ * the same string at the same address, also after the cache has grown, and an
+ * id that comes with another text than the cached one gets that text without a
+ * prefix while the cache entry stays as it was.
+ *
  * Message ids only exist where gettext support is compiled in
  * (__SGE_COMPILE_WITH_GETTEXT__, Linux and Solaris); elsewhere the test passes
  * as skipped, because the testsuite runs it on every suited host.
@@ -97,10 +102,73 @@ check_thread_flag() {
    return ret;
 }
 
+/**
+ * @brief Check the message id cache behind sge_gettext_().
+ *
+ * Message id output must be enabled for every message. The ids used here are
+ * not used by the other checks of this test.
+ *
+ * @return true if all checks passed
+ */
+static bool
+check_cache() {
+   bool ret = true;
+
+   // the same id twice gives the same string at the same address
+   const char *first = sge_gettext_(4800, "cached message");
+   const char *again = sge_gettext_(4800, "cached message");
+   bool ok = first != nullptr && first == again && strcmp(first, "[4800] cached message") == 0;
+   printf("%s  same id twice: same pointer and text, got \"%s\"\n", ok ? "ok   " : "FAIL ",
+          again != nullptr ? again : "(null)");
+   ret = ok && ret;
+
+   // two ids give their own texts
+   const char *one = sge_gettext_(4801, "text one");
+   const char *two = sge_gettext_(4802, "text two");
+   ok = one != nullptr && two != nullptr && one != two &&
+        strcmp(one, "[4801] text one") == 0 && strcmp(two, "[4802] text two") == 0;
+   printf("%s  two ids: own texts, got \"%s\" and \"%s\"\n", ok ? "ok   " : "FAIL ",
+          one != nullptr ? one : "(null)", two != nullptr ? two : "(null)");
+   ret = ok && ret;
+
+   // a duplicate id with another text gets that text (translated, here untranslated) without a prefix
+   const char *other_text = "another cached message";
+   const char *duplicate = sge_gettext_(4800, other_text);
+   ok = duplicate != nullptr && strcmp(duplicate, other_text) == 0;
+   printf("%s  duplicate id with another text: no prefix, got \"%s\"\n", ok ? "ok   " : "FAIL ",
+          duplicate != nullptr ? duplicate : "(null)");
+   ret = ok && ret;
+
+   // the duplicate left the cached entry as it was
+   const char *after_duplicate = sge_gettext_(4800, "cached message");
+   ok = after_duplicate == first;
+   printf("%s  duplicate id did not change the cached entry\n", ok ? "ok   " : "FAIL ");
+   ret = ok && ret;
+
+   // the cache grows and rehashes, the strings handed out keep their address and text
+   bool grown_ok = true;
+   for (int id = 20000; id < 25000; id++) {
+      const char *result = sge_gettext_(id, "a b");
+      grown_ok = result != nullptr && grown_ok;
+   }
+   // "[4801] text one" and "[4802] text two" fit into the small string buffer of std::string, so an entry
+   // stored by value would move them with a rehash and the pointers would change
+   const char *after_growth = sge_gettext_(4800, "cached message");
+   const char *one_after_growth = sge_gettext_(4801, "text one");
+   const char *two_after_growth = sge_gettext_(4802, "text two");
+   ok = grown_ok && after_growth == first && one_after_growth == one && two_after_growth == two &&
+        strcmp(first, "[4800] cached message") == 0 && strcmp(one, "[4801] text one") == 0 &&
+        strcmp(two, "[4802] text two") == 0;
+   printf("%s  after 5000 more ids: same pointers and texts\n", ok ? "ok   " : "FAIL ");
+   ret = ok && ret;
+
+   return ret;
+}
+
 #endif
 
 /**
- * @brief Enable message id output and check sge_gettext_() for several ids.
+ * @brief Enable message id output and check sge_gettext_() for several ids and its message id cache.
  *
  * @param argc  unused
  * @param argv  unused
@@ -154,6 +222,8 @@ int main(int argc, char *argv[]) {
    const bool ok = result != nullptr && strcmp(result, "a b") == 0;
    printf("%s  sge_gettext_(100000): no prefix\n", ok ? "ok   " : "FAIL ");
    ret = ok && ret;
+
+   ret = check_cache() && ret;
 
    printf("\n%s\n", ret ? "PASS" : "FAIL");
    DRETURN(ret ? EXIT_SUCCESS : EXIT_FAILURE);

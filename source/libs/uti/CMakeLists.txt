@@ -89,3 +89,6 @@ set(LIBRARY_INCLUDES "./" ${SGE_INCLUDES})
 add_library(${LIBRARY_NAME} STATIC ${LIBRARY_SOURCES})
 target_include_directories(${LIBRARY_NAME} PUBLIC ${LIBRARY_INCLUDES})
 
+# ankerl::unordered_dense, used inside sge_language.cc only (CS-3491); as system headers, so that warnings in them
+# do not fail the build
+target_include_directories(${LIBRARY_NAME} SYSTEM PRIVATE ${PROJECT_3RDPARTY_UNORDERED_DENSE_INCLUDE_DIR})

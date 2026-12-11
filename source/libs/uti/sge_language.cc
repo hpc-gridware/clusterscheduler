@@ -39,6 +39,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <fcntl.h>
 #include <unistd.h>
@@ -47,7 +48,6 @@
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_arch.h"
-#include "uti/sge_htable.h"
 #include "uti/sge_language.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_rmon_macros.h"
@@ -55,6 +55,8 @@
 #include "uti/ocs_strerror.h"
 
 #include <cinttypes>
+
+#include <ankerl/unordered_dense.h>
 
 #include <sge_log.h>
 
@@ -85,7 +87,7 @@ typedef struct {
    textdomain_func_type textdomain_func;
 } language_functions_struct;
 
-/** @brief One cached message of the message id hash table; never released, the table lives as long as the process */
+/** @brief One cached message of the message id cache; never released, the cache lives as long as the process */
 typedef struct {
    int id{0};                 ///< message identification number
    int category{0};           ///< message category: 0 = common
@@ -106,12 +108,34 @@ static language_functions_struct sge_language_functions;
 // written by sge_init_languagefunc() under language_mutex, read by sge_gettext_() on every message without it
 static std::atomic<int> sge_enable_msg_id{0};    ///< message ids enabled (for error messages)
 static std::atomic<int> sge_enable_msg_id_to_every_message{0}; ///< message ids for every message
-static htable sge_message_hash_table = nullptr;
+
+/**
+ * @brief The message id cache of sge_gettext_(), keyed by the message id
+ *
+ * The map holds the entries through std::unique_ptr: a rehash moves the pointers, never the entries, so a
+ * string returned by sge_gettext_() keeps its address.
+ */
+using ocs_message_id_cache_t = ankerl::unordered_dense::map<int, std::unique_ptr<sge_error_message_t>>;
 
 /* this is to find out if the sge_init_language_func() was called */
 static bool sge_are_language_functions_installed = false;
 
 static int sge_get_message_id_output_implementation();
+
+/**
+ * @brief The message id cache of sge_gettext_()
+ *
+ * Created on the first call and never destroyed, so the strings handed out by sge_gettext_() stay valid as
+ * long as the process lives, also for threads that still log while the process exits and the static objects
+ * are destroyed.
+ *
+ * @return the cache; it must only be used while language_mutex is held
+ */
+static ocs_message_id_cache_t &
+ocs_message_id_cache() {
+   static auto *cache = new ocs_message_id_cache_t();
+   return *cache;
+}
 
 /**
  * @brief Initialize language package for gettext()
@@ -487,10 +511,12 @@ const char *sge_gettext(const char *x) {
  *
  * Prepends the message id as "[id] " to the translated message, but only when
  * message-id output is enabled (sge_get_message_id_output() != 0) and @p msg_str
- * contains at least one space. Results are cached in a hash table keyed by the
- * message id.
+ * contains at least one space. Results are cached in ocs_message_id_cache(), keyed
+ * by the message id. When an id comes with another text than the one cached for it
+ * (a duplicate message id), that text is returned translated but without the prefix,
+ * and the cache entry stays as it was.
  *
- * The hash table is created, searched and changed while language_mutex is held. The mutex is taken
+ * The cache is created, searched and changed while language_mutex is held. The mutex is taken
  * only when message ids are enabled; the message id flags are atomic and read without it. An entry
  * is never released and its strings are not changed after it was stored, so the returned string
  * stays valid after the mutex is released.
@@ -512,37 +538,22 @@ const char *sge_gettext_(int msg_id, const char *msg_str) {
 #else
    DENTER_(TOM_LAYER);
 
-   union {
-      sge_error_message_t *l;
-      void *p;
-   } message_p;
-   long key;
-
-   message_p.l = nullptr;
-
    if (msg_str == nullptr) {
       DRETURN_(nullptr);
    }
 
-   key = msg_id;
    /* check if message is not just one word (strstr) */
    if ((sge_get_message_id_output_implementation() != 0) &&
        (strstr(msg_str, " ") != nullptr)) {
       ocs::uti::ScopedMutex guard("language_mutex", &language_mutex);
 
-      if (sge_message_hash_table == nullptr) {
-         sge_message_hash_table = sge_htable_create(8,   /* 2^8 = 256 table start size */
-                                                    dup_func_long,
-                                                    ocs_htable_release_long,
-                                                    hash_func_long,
-                                                    hash_compare_long);
-      }
-      if (sge_htable_lookup(sge_message_hash_table, &key, (const void **) &message_p.p) == False) {
-         /* add element; the entry stays in the table as long as the process lives */
-         const char *gettext_return_string = sge_gettext__((char *) msg_str);
+      auto &cache = ocs_message_id_cache();
+      if (const auto it = cache.find(msg_id); it == cache.end()) {
+         /* add element; the entry stays in the cache as long as the process lives */
+         const char *gettext_return_string = sge_gettext__(msg_str);
 
-         auto *new_mp = ocs::uti::create<sge_error_message_t>();
-         DPRINTF_("add new hash table entry for message id: %d\n", msg_id);
+         auto new_mp = std::make_unique<sge_error_message_t>();
+         DPRINTF_("add new cache entry for message id: %d\n", msg_id);
          new_mp->id = msg_id;
          new_mp->category = 0;
          new_mp->counter = 1;
@@ -553,25 +564,27 @@ const char *sge_gettext_(int msg_id, const char *msg_str) {
             new_mp->local_message = gettext_return_string;
          }
 
-         sge_htable_store(sge_message_hash_table, &key, new_mp);
-         DRETURN_(new_mp->local_message.c_str());
+         const char *ret = new_mp->local_message.c_str();
+         cache.emplace(msg_id, std::move(new_mp));
+         DRETURN_(ret);
       } else {
          /* check element */
-         DPRINTF_("using old hash entry for message id: %d\n", msg_id);
-         if (message_p.l->message != msg_str) {
+         sge_error_message_t &entry = *it->second;
+         DPRINTF_("using the cache entry for message id: %d\n", msg_id);
+         if (entry.message != msg_str) {
             DPRINTF_("duplicate message id error: returning gettext() message");
             DPRINTF_("msg in : \"%s\"\n", msg_str);
-            DPRINTF_("msg out: \"%s\"\n", message_p.l->message.c_str());
+            DPRINTF_("msg out: \"%s\"\n", entry.message.c_str());
             guard.unlock();
-            DRETURN_(sge_gettext__((char *) msg_str));
+            DRETURN_(sge_gettext__(msg_str));
          } else {
-            message_p.l->counter = (message_p.l->counter) + 1;
-            DPRINTF_("message count: " sge_u32 "\n", message_p.l->counter);
-            DRETURN_(message_p.l->local_message.c_str());
+            entry.counter++;
+            DPRINTF_("message count: " sge_u32 "\n", entry.counter);
+            DRETURN_(entry.local_message.c_str());
          }
       }
    }
-   DRETURN_(sge_gettext__((char *) msg_str));
+   DRETURN_(sge_gettext__(msg_str));
 #endif
 }
 
