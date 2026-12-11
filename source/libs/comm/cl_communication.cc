@@ -1328,11 +1328,16 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
       if ((*connection)->send_message_list != nullptr) {
          ocs::comm::MessageList::Lock send_list_lock = (*connection)->send_message_list->lock();
          while ((message = (*connection)->send_message_list->take_first(send_list_lock)) != nullptr) {
-            CL_LOG(CL_LOG_ERROR, "unsent message for this connection in send message list");
-            CL_LOG_INT(CL_LOG_WARNING, "message state:", message->message_state);
-
-            /* delete elem */
-            CL_LOG(CL_LOG_ERROR, "deleting message");
+            if (message->message_state == CL_MS_PROTOCOL && message->message_ack_flag == 1 &&
+                !message->message_ack_awaited) {
+               // delivered and acknowledged, only the application did not check it; no longer holds up a close
+               CL_LOG_INT(CL_LOG_INFO, "acknowledged message not checked by the application:",
+                          (int) message->message_id);
+            } else {
+               CL_LOG(CL_LOG_ERROR, "unsent message for this connection in send message list");
+               CL_LOG_INT(CL_LOG_WARNING, "message state:", message->message_state);
+               CL_LOG(CL_LOG_ERROR, "deleting message");
+            }
             cl_com_free_message(&message);
          }
          send_list_lock.unlock();
@@ -1411,8 +1416,9 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
                connection->connection_close_time.tv_sec += handle->close_connection_timeout;
             }
 
+            // an acknowledged message nobody checked does not hold up the close (CS-3458)
             if (connection->received_message_list->size() == 0 &&
-                connection->send_message_list->size() == 0 &&
+                connection->send_message_list->size_holding_close() == 0 &&
                 connection->connection_sub_state == CL_COM_DONE) {
                connection->connection_state = CL_CLOSING;
                connection->connection_sub_state = CL_COM_DO_SHUTDOWN;

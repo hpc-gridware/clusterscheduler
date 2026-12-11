@@ -159,7 +159,8 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                                                    ocs::ByteBuffer &&payload,
                                                    unsigned long response_mid,
                                                    unsigned long tag,
-                                                   unsigned long *mid);
+                                                   unsigned long *mid,
+                                                   bool ack_awaited);
 
 /* global lists */
 
@@ -1922,7 +1923,7 @@ static void ocs_commlib_flush_send_queue(cl_com_handle_t *handle,
             : cl_commlib_append_message_to_connection(handle, destination->comp_host.c_str(),
                                                       destination->comp_name.c_str(), destination->comp_id,
                                                       destination->addr, entry.ack_type, std::move(entry.payload),
-                                                      entry.response_mid, entry.tag, nullptr);
+                                                      entry.response_mid, entry.tag, nullptr, false);
       if (ret_val != CL_RETVAL_OK) {
          // a payload that was not taken goes with the entry
          CL_LOG_STR(CL_LOG_ERROR, "can't send message:", cl_get_error_text(ret_val));
@@ -5935,7 +5936,10 @@ static int cl_commlib_send_ccrm_message(cl_com_connection_t *connection) {
  * @param component_name name of the peer component, e.g. `"qmaster"`
  * @param component_id id of the peer component
  * @param mid      the message id
- * @param do_block wait for the acknowledgement rather than reporting now
+ * @param do_block wait for the acknowledgement rather than reporting now; the message is marked as awaited and so
+ *                 holds up the close of its connection until it is checked (CS-3458). A caller that polls without
+ *                 blocking is not protected: a close by the peer between two polls drops an acknowledged message,
+ *                 and the next poll reports #CL_RETVAL_CONNECTION_NOT_FOUND.
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_commlib_check_for_ack(cl_com_handle_t *handle, const char *un_resolved_hostname, const char *component_name,
@@ -5991,6 +5995,10 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, const char *un_resolved_ho
             if (message->message_id == mid) {
                /* found message */
                found_message = 1;
+               if (do_block) {
+                  // a waiting thread keeps the message from being dropped with a closing connection (CS-3458)
+                  message->message_ack_awaited = true;
+               }
                if (message->message_ack_flag == 1) {
                   cl_message_list_remove_send(connection, send_list_lock, message);
                   cl_com_free_message(&message);
@@ -6539,7 +6547,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
    return_value = cl_commlib_append_message_to_connection(handle, unique_hostname.c_str(), component_name, component_id,
                                                           in_addr,
                                                           CL_MIH_MAT_UNDEFINED, ocs::ByteBuffer{},
-                                                          0, 0, &my_mid);
+                                                          0, 0, &my_mid, false);
    /* we return as fast as possible with error */
    if (return_value != CL_RETVAL_OK) {
       return return_value;
@@ -6674,6 +6682,8 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
  * @param response_mid the id of the message this one answers, or 0
  * @param tag the message tag
  * @param mid receives the id of the new message, may be nullptr
+ * @param ack_awaited the caller waits for the acknowledgement of the message: it holds up the close of the
+ *        connection until it is checked (CS-3458)
  * @return CL_RETVAL_OK, CL_RETVAL_SEND_ERROR if the connection does not accept messages, else a `CL_RETVAL_*` code
  */
 static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
@@ -6685,7 +6695,8 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                                                    ocs::ByteBuffer &&payload,
                                                    const unsigned long response_mid,
                                                    const unsigned long tag,
-                                                   unsigned long *mid) {
+                                                   unsigned long *mid,
+                                                   const bool ack_awaited) {
 
    cl_com_connection_t *connection = nullptr;
    cl_com_connection_t *found = nullptr;
@@ -6893,6 +6904,8 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
       if (mid != nullptr) {
          *mid = message->message_id;
       }
+      // set before the message is queued, so that no acknowledgement can arrive before it
+      message->message_ack_awaited = ack_awaited;
 
       /* Add message obj to message send list of connection */
       cl_message_list_append_send_locking(connection, message);
@@ -7021,7 +7034,8 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
       unsigned long my_mid = 0;
       return_value = cl_commlib_append_message_to_connection(handle, unique_hostname.c_str(), component_name,
                                                              component_id, in_addr, ack_type, std::move(help_data),
-                                                             response_mid, tag, &my_mid);
+                                                             response_mid, tag, &my_mid,
+                                                             wait_for_ack && ack_type != CL_MIH_MAT_NAK);
       /* We return as fast as possible */
       if (return_value != CL_RETVAL_OK) {
          return return_value;
@@ -7710,16 +7724,17 @@ static int cl_com_handle_ccm_process(cl_com_connection_t *connection) {
       return CL_RETVAL_PARAMS;
    }
    if (connection->connection_state == CL_CONNECTED && connection->connection_sub_state == CL_COM_RECEIVED_CCM) {
-      if (connection->send_message_list->size() == 0 &&
+      // an acknowledged message nobody checked does not hold up the CCRM (CS-3458)
+      if (connection->send_message_list->size_holding_close() == 0 &&
           connection->received_message_list->size() == 0) {
-         CL_LOG(CL_LOG_INFO, "message lists are empty - sending ccrm ...");
+         CL_LOG(CL_LOG_INFO, "no message holds up the close - sending ccrm ...");
          connection->connection_sub_state = CL_COM_SENDING_CCRM;
          return cl_commlib_send_ccrm_message(connection);
       } else {
          CL_LOG(CL_LOG_INFO, "waiting for empty message buffers before sending CCRM message ...");
          CL_LOG_INT(CL_LOG_INFO, "receive buffer:",
                     (int) connection->received_message_list->size());
-         CL_LOG_INT(CL_LOG_INFO, "send buffer   :", (int) connection->send_message_list->size());
+         CL_LOG_INT(CL_LOG_INFO, "send buffer   :", (int) connection->send_message_list->size_holding_close());
          return CL_RETVAL_LIST_NOT_EMPTY;
       }
    }

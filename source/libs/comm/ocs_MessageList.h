@@ -127,6 +127,18 @@ namespace ocs::comm {
        * @return the number of messages in the list
        */
       [[nodiscard]] std::size_t size(const Lock &lock) const;
+
+      /**
+       * @brief Number of messages that still hold up the close of their connection, under a lock of its own
+       *
+       * A sent message whose acknowledge arrived only waits for the application to check it with
+       * cl_commlib_check_for_ack(); the close handshake does not wait for that (CS-3458), unless a thread waits for
+       * the acknowledgement (cl_com_message_t::message_ack_awaited). A SIM whose SIRM arrived still counts; the
+       * endpoint status check takes it out.
+       *
+       * @return the number of messages in the list except the acknowledged protocol messages nobody waits for
+       */
+      [[nodiscard]] std::size_t size_holding_close() const;
    };
 
 } // namespace ocs::comm

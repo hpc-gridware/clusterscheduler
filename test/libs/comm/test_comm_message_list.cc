@@ -180,6 +180,48 @@ test_threads() {
 }
 
 /**
+ * @brief Which messages hold up the close of their connection (CS-3458) [T31-T34]
+ * @return nothing; CHECK records the results
+ */
+static void
+test_size_holding_close() {
+   ocs::comm::MessageList list;
+   CHECK(31, "an empty list holds nothing up", list.size_holding_close() == 0);
+
+   std::vector<cl_com_message_t *> messages{ocs_test_message(), ocs_test_message(), ocs_test_message(),
+                                            ocs_test_message()};
+   messages[0]->message_state = CL_MS_READY;                // not sent completely yet
+   messages[1]->message_state = CL_MS_PROTOCOL;             // sent, waits for its acknowledge
+   messages[2]->message_state = CL_MS_PROTOCOL;             // acknowledged, nobody waits for it
+   messages[2]->message_ack_flag = 1;
+   messages[3]->message_state = CL_MS_PROTOCOL;             // acknowledged, a thread waits for it
+   messages[3]->message_ack_flag = 1;
+   messages[3]->message_ack_awaited = true;
+   {
+      const ocs::comm::MessageList::Lock lock = list.lock();
+      for (cl_com_message_t *message : messages) {
+         list.append(lock, message);
+      }
+   }
+   CHECK(32, "a message not sent yet, one waiting for its acknowledge and an awaited acknowledged one hold up the "
+             "close, an acknowledged one nobody waits for does not",
+         list.size_holding_close() == 3 && list.size() == 4);
+   messages[3]->message_ack_awaited = false;
+   CHECK(33, "once nobody waits for it, the acknowledged message no longer holds up the close",
+         list.size_holding_close() == 2);
+   messages[1]->message_ack_flag = 1;
+   messages[0]->message_state = CL_MS_PROTOCOL;
+   messages[0]->message_ack_flag = 1;
+   CHECK(34, "a list of acknowledged messages nobody waits for holds nothing up", list.size_holding_close() == 0);
+   {
+      const ocs::comm::MessageList::Lock lock = list.lock();
+      while (list.take_first(lock) != nullptr) {
+      }
+   }
+   ocs_test_free(messages);
+}
+
+/**
  * @brief Run the scenarios
  * @param argc number of arguments
  * @param argv the arguments, see ocs::module_test::run()
@@ -203,6 +245,12 @@ int main(int argc, char *argv[]) {
        {"four threads each append 2000 messages and remove every second one again"},
        "4000 messages are left",
        {}, {21}, test_threads},
+      {"MLIST-04", "messages that hold up a close (CS-3458)",
+       "size_holding_close() counts every message except the acknowledged ones nobody waits for",
+       {"append a message not sent yet, one waiting for its acknowledge, an acknowledged one and an acknowledged "
+        "one a thread waits for", "change the flags"},
+       "the counts follow the flags",
+       {}, {31, 32, 33, 34}, test_size_holding_close},
    });
    cl_com_cleanup_commlib();
    return ret;

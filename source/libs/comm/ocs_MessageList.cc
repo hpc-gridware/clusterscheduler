@@ -99,6 +99,15 @@ namespace ocs::comm {
       return messages_.size();
    }
 
+   std::size_t
+   MessageList::size_holding_close() const {
+      std::lock_guard<std::mutex> guard(mutex_);
+      return static_cast<std::size_t>(std::ranges::count_if(messages_, [](const cl_com_message_t *message) {
+         return message->message_state != CL_MS_PROTOCOL || message->message_ack_flag != 1 ||
+                message->message_ack_awaited;
+      }));
+   }
+
    void
    ForwardDeleter::operator()(MessageList *list) const {
       delete list;

@@ -81,7 +81,7 @@ namespace {
    constexpr unsigned long CLIENT_ID = 1;    ///< component id of the client handle
    constexpr unsigned long TEST_TAG = 4711;  ///< tag of the test messages
    constexpr int ROUNDS = 50;                ///< how often a connection with unread messages is closed
-   constexpr int ACK_ROUNDS = 20;            ///< CLOSE-RECV-03: rounds; each one waits for the close timeout
+   constexpr int ACK_ROUNDS = 20;            ///< CLOSE-RECV-03: rounds with messages that want an acknowledge
    constexpr int BURST = 50;                 ///< messages sent per round
    constexpr int READY_SECONDS = 10;         ///< how long the first message of a burst may take to arrive
    constexpr int CLOSE_SECONDS = 5;          ///< close timeout of both handles
@@ -319,16 +319,14 @@ test_close_while_receiving() {
 /**
  * @brief CLOSE-RECV-03: the client closes while the server receives messages that want an acknowledge (CS-3439)
  *
- * The client's close handshake does not finish while its messages wait for their acknowledge, so every round ends
- * with the client's close timeout (the same before CS-3439); the timeout is lowered to keep the run short.
+ * Acknowledged messages nobody checked no longer hold up the close handshake (CS-3458), so the rounds run with the
+ * close timeout of the other scenarios.
  *
  * @return nothing; CHECK records the results
  */
 static void
 test_close_while_acknowledging() {
-   client->close_connection_timeout = 1;
    ocs_test_close_rounds(ACK_ROUNDS, CL_MIH_MAT_ACK, true, 20);
-   client->close_connection_timeout = CLOSE_SECONDS;
 }
 
 #if defined(ENABLE_DEBUG_CHECKS)
