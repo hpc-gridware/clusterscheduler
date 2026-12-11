@@ -29,6 +29,9 @@
  * client and answers with a GMSH and a CRM without `<rdata>`. The client, a commlib handle without threads, sends
  * a message to it and is triggered until the commlib reports the refusal. The client must report
  * CL_RETVAL_CONNECT_ERROR and must not keep the connection.
+ *
+ * CRMRDATA-03/04 (CS-3462): a CRM with `<rdata>` and parameters hands over the service's component id and the
+ * parameters only when it admits the client; a refusing one leaves both as they were.
  */
 
 #include <atomic>
@@ -64,6 +67,12 @@ namespace {
    std::atomic<bool> answered{false};
    /// set by the test when the service thread may close its socket
    std::atomic<bool> may_close{false};
+   /// the component id of the client handle after the CRM was handled
+   unsigned long client_comp_id = 0;
+   /// the first error the commlib reported up to that point; the shutdown may report more when the service is gone
+   int client_error = 0;
+   /// the parameter a CRM of CRMRDATA-03/04 hands over
+   constexpr const char *TEST_PARAMETER = "ocs_test_crm_parameter";
 }
 
 /** @brief Error function of the commlib: remembers the first error that refuses a connection
@@ -119,17 +128,33 @@ ocs_test_service(const int listener, const std::string crm) {
    close(fd);
 }
 
-/** @brief Connect a client to a service that answers with the given CRM and wait for the refusal
- * @param crm the CRM the service answers with
+/**
+ * @brief Whether the commlib parameter list holds the parameter a CRM handed over
+ * @return true if TEST_PARAMETER is set
+ */
+static bool
+ocs_test_parameter_set() {
+   std::string value;
+   return cl_com_get_parameter_list_value(TEST_PARAMETER, &value) == CL_RETVAL_OK;
+}
+
+/** @brief Connect a client to a service that answers with the given CRM and wait for the outcome
+ *
+ * The client waits until the commlib reports an error, or, with @p comp_id 0, until it took over a component id.
+ *
+ * @param crm     the CRM the service answers with
+ * @param comp_id the component id of the client handle; 0 asks the service for one
  * @return true if the test could run: a socket was set up and the service answered
  */
 static bool
-ocs_test_connect(const std::string &crm) {
+ocs_test_connect(const std::string &crm, const unsigned long comp_id = 1) {
    reported_error = 0;
    reported_count = 0;
    reported_info.clear();
    answered = false;
    may_close = false;
+   client_comp_id = 0;
+   client_error = 0;
 
    const int listener = socket(AF_INET, SOCK_STREAM, 0);
    sockaddr_in address{};
@@ -148,18 +173,27 @@ ocs_test_connect(const std::string &crm) {
 
    int error = CL_RETVAL_OK;
    cl_com_handle_t *client = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false,
-                                                  ntohs(address.sin_port), CL_TCP_DEFAULT, "client", 1, 0, 100000);
+                                                  ntohs(address.sin_port), CL_TCP_DEFAULT, "client", comp_id, 0,
+                                                  100000);
    if (client != nullptr) {
       cl_commlib_send_message(client, "localhost", "server", SERVER_ID, CL_MIH_MAT_NAK,
                               ocs::ByteBuffer::copy_of("ping", 4), nullptr, 0, 0, false);
       const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(WAIT_SECONDS);
-      while (reported_error == 0 && std::chrono::steady_clock::now() < end) {
+      while (reported_error == 0 && (comp_id != 0 || client->local->comp_id == 0) &&
+             std::chrono::steady_clock::now() < end) {
          cl_commlib_trigger(client, 1);
       }
       // a few more rounds, so that the client also acts on the closing connection
       for (int i = 0; i < 10; ++i) {
          cl_commlib_trigger(client, 1);
       }
+      client_comp_id = client->local->comp_id;
+      client_error = reported_error;
+      // the service may go now: a connected client then sees the end of the connection instead of waiting for a
+      // close handshake the service does not answer
+      may_close = true;
+      printf("   client component id %lu, parameter %s, first error %s\n", client_comp_id,
+             ocs_test_parameter_set() ? "set" : "not set", cl_get_error_text(client_error));
       cl_commlib_shutdown_handle(client, false);
    } else {
       printf("   no client handle: %s\n", cl_get_error_text(error));
@@ -200,6 +234,69 @@ test_denied_without_rdata() {
 }
 
 /**
+ * @brief The CRM of CRMRDATA-03 to 05: carries rdata with a component id and a parameter
+ * @param condition the connection status of the CRM
+ * @param rdata_host the host rdata names; nullptr names the host the client resolved for itself
+ * @return the CRM
+ */
+static std::string
+ocs_test_crm_with_rdata(const char *const condition, const char *const rdata_host = nullptr) {
+   // the client compares the host in rdata with its own, so it names the host the client resolved for itself
+   std::string host = rdata_host != nullptr ? rdata_host : "";
+   if (rdata_host == nullptr && cl_com_gethostname(&host, nullptr, nullptr, nullptr) != CL_RETVAL_OK) {
+      printf("   cannot resolve the own host name, rdata names localhost\n");
+      host = "localhost";
+   }
+   return std::string("<crm version=\"" CL_CONNECT_RESPONSE_MESSAGE_VERSION "\"><cs condition=\"") + condition +
+          "\">text</cs><rdata host=\"" + host + "\" comp=\"server\" id=\"7\"></rdata><params>" + TEST_PARAMETER +
+          "=17</params></crm>";
+}
+
+/**
+ * @brief A CRM that denies the client takes over neither its component id nor its parameters [T05-T07]
+ * @return nothing; CHECK records the results
+ */
+static void
+test_denied_with_rdata_and_params() {
+   cl_com_remove_parameter_list_value(TEST_PARAMETER);
+   const bool ran = ocs_test_connect(ocs_test_crm_with_rdata(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED),
+                                     0);
+   CHECK(5, "the service answered the client with a denying CRM with rdata and parameters", ran);
+   CHECK(6, "the client reports the denial (CL_RETVAL_ACCESS_DENIED)", reported_error == CL_RETVAL_ACCESS_DENIED);
+   CHECK(7, "the client keeps component id 0 and does not take over the parameters of the refusing CRM (CS-3462)",
+         client_comp_id == 0 && !ocs_test_parameter_set());
+}
+
+/**
+ * @brief A CRM that admits the client hands over its component id and its parameters [T08-T09]
+ * @return nothing; CHECK records the results
+ */
+static void
+test_connected_with_rdata_and_params() {
+   cl_com_remove_parameter_list_value(TEST_PARAMETER);
+   const bool ran = ocs_test_connect(ocs_test_crm_with_rdata(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK), 0);
+   CHECK(8, "the service answered the client with an admitting CRM with rdata and parameters", ran);
+   CHECK(9, "the client takes over component id 7 and the parameter, and reports no error",
+         client_comp_id == 7 && ocs_test_parameter_set() && client_error == 0);
+   cl_com_remove_parameter_list_value(TEST_PARAMETER);
+}
+
+/**
+ * @brief An admitting CRM that names another host than the client's takes over nothing [T10-T11]
+ * @return nothing; CHECK records the results
+ */
+static void
+test_connected_with_other_host() {
+   cl_com_remove_parameter_list_value(TEST_PARAMETER);
+   const bool ran = ocs_test_connect(
+           ocs_test_crm_with_rdata(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "crm-rdata.invalid"), 0);
+   CHECK(10, "the service answered the client with an admitting CRM that names another host", ran);
+   CHECK(11, "the client closes the connection, keeps component id 0 and does not take over the parameter",
+         client_comp_id == 0 && !ocs_test_parameter_set());
+   cl_com_remove_parameter_list_value(TEST_PARAMETER);
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -225,6 +322,23 @@ int main(int argc, char *argv[]) {
        {"as CRMRDATA-01, the CRM denies the connection"},
        "the client reports CL_RETVAL_ACCESS_DENIED and does not crash",
        {}, {3, 4}, test_denied_without_rdata},
+      {"CRMRDATA-03", "a denying connect response takes over nothing (CS-3462)",
+       "a client asking for a component id takes over neither the id nor the parameters of a CRM that refuses it",
+       {"as CRMRDATA-01, with a client handle of component id 0",
+        "the CRM denies the connection and carries <rdata> with id 7 and a parameter"},
+       "the client reports CL_RETVAL_ACCESS_DENIED, keeps component id 0, the parameter is not set",
+       {}, {5, 6, 7}, test_denied_with_rdata_and_params},
+      {"CRMRDATA-04", "an admitting connect response hands over id and parameters (CS-3462)",
+       "the counterpart of CRMRDATA-03: a CRM that admits the client still hands over its id and parameters",
+       {"as CRMRDATA-03, the CRM admits the connection"},
+       "the client takes over component id 7 and the parameter",
+       {}, {8, 9}, test_connected_with_rdata_and_params},
+      {"CRMRDATA-05", "a connect response naming another host takes over nothing (CS-3462)",
+       "the client's host check refuses a CRM whose <rdata> names another host; the id and the parameters of that "
+       "CRM are not taken over either",
+       {"as CRMRDATA-04, the <rdata> names a host that does not resolve"},
+       "the client keeps component id 0, the parameter is not set",
+       {}, {10, 11}, test_connected_with_other_host},
    });
 
    cl_com_cleanup_commlib();
