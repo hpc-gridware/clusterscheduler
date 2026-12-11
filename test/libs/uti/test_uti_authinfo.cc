@@ -33,6 +33,7 @@
  * (field parsing, malformed/short/over-long inputs) for coverage.
  */
 
+#include <csignal>
 #include <cstdio>
 #include <cstring>
 #include <sys/wait.h>
@@ -211,6 +212,81 @@ static bool check_munge_not_loaded() {
 #endif
 }
 
+/// set by failing_get_groups(), so the child can tell that the failing read was reached
+static bool failing_get_groups_called = false;
+
+/**
+ * @brief A replacement for ocs_get_groups() that fails, as getgroups() can (CS-3498)
+ *
+ * @param[out] amount receives 0
+ * @param[out] grp_array receives nullptr
+ * @param[out] err_str receives the reason
+ * @return always false
+ */
+static bool failing_get_groups(int *amount, ocs_grp_elem_t **grp_array, std::string &err_str) {
+   failing_get_groups_called = true;
+   *amount = 0;
+   *grp_array = nullptr;
+   err_str = "getgroups() failed.";
+   return false;
+}
+
+/**
+ * @brief CS-3498: a failing read of the supplementary groups does not deadlock the thread
+ *
+ * The groups are read under the component mutex. The error was logged there, and sge_log() locks the same
+ * non-recursive mutex for the host name, so the thread hung for ever: a client on its first GDI request, a daemon
+ * on its first internal one. Runs in a child process, as the groups are read once per process, and an alarm turns
+ * a hang into a failure.
+ *
+ * @param through_auth_info true to read the groups through component_get_auth_info(), the path of every pack
+ *                          buffer with sender information; false for component_get_supplementray_groups()
+ * @return true if the child reached the failing read and came back from it
+ */
+static bool check_groups_error_does_not_deadlock(const bool through_auth_info) {
+   const pid_t pid = fork();
+   if (pid < 0) {
+      return false;
+   }
+   if (pid == 0) {
+      const std::string root = setup_private_bootstrap();
+      if (root.empty()) {
+         _exit(2);
+      }
+      component_set_daemonized(true);
+      ocs_component_set_get_groups_func(failing_get_groups);
+      alarm(30);
+      if (through_auth_info) {
+         char *encoded = component_get_auth_info();
+         sge_free(&encoded);
+      } else {
+         int amount = -1;
+         ocs_grp_elem_t *grp_array = nullptr;
+         component_get_supplementray_groups(&amount, &grp_array);
+      }
+      // a second call proves the first one released the component mutex
+      int amount = -1;
+      ocs_grp_elem_t *grp_array = nullptr;
+      component_get_supplementray_groups(&amount, &grp_array);
+      alarm(0);
+      ocs_rmdir(root.c_str());
+      _exit(failing_get_groups_called && amount == 0 ? 0 : 1);
+   }
+   int status = 0;
+   if (waitpid(pid, &status, 0) != pid) {
+      return false;
+   }
+   if (WIFSIGNALED(status)) {
+      printf("      child terminated by signal %d (%s)\n", WTERMSIG(status),
+             WTERMSIG(status) == SIGALRM ? "deadlock, killed by the alarm" : "crash");
+   }
+   return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+/**
+ * @brief Run the checks of this module test
+ * @return 0 if every check passed, 1 otherwise
+ */
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_uti_authinfo");
    int id = 1;
@@ -218,6 +294,12 @@ int main(int /*argc*/, char * /*argv*/[]) {
    printf("\n--- AUTHINFO: munge configured but not loaded (CS-2484) ---\n");
    CHECK(id++, "parse and encode report an error instead of calling a null munge pointer",
          check_munge_not_loaded());
+
+   printf("\n--- AUTHINFO: a failing read of the supplementary groups (CS-3498) ---\n");
+   CHECK(id++, "component_get_supplementray_groups() returns when getgroups() fails",
+         check_groups_error_does_not_deadlock(false));
+   CHECK(id++, "component_get_auth_info() returns when getgroups() fails",
+         check_groups_error_does_not_deadlock(true));
 
    // Must happen before anything asks Bootstrap anything -- it caches on first use.
    const std::string private_root = setup_private_bootstrap();

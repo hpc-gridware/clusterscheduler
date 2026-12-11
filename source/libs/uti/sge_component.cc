@@ -400,24 +400,46 @@ static void component_ts0_init_user() {
    }
 }
 
+/// ocs_get_groups() of the executing user, one of its two overloads
+static constexpr ocs_component_get_groups_func_t component_default_get_groups = ocs_get_groups;
+
+/// The function that reads the supplementary groups; tests replace it to make the read fail (CS-3498)
+static ocs_component_get_groups_func_t component_get_groups_func = component_default_get_groups;
+
+/**
+ * @brief Replace the function that reads the supplementary groups of the executing user, for tests
+ *
+ * For module tests only. The pointer is read under the component mutex but written without it, so it must be set
+ * before any other thread runs and before the groups are read the first time.
+ *
+ * @param func the replacement, nullptr restores ocs_get_groups()
+ */
+void
+ocs_component_set_get_groups_func(const ocs_component_get_groups_func_t func) {
+   component_get_groups_func = func != nullptr ? func : component_default_get_groups;
+}
+
 /**
  * @brief Initialize the thread shared data for supplemantary groups.
  *
  * The function is called on demand, when the data is first needed.
  * The caller needs to hold the component mutex. The error of ocs_get_groups() is a std::string since CS-3424.
+ *
+ * CS-3498: the error is returned instead of logged. sge_log() takes the component mutex for the host name, and the
+ * mutex is not recursive, so logging here deadlocked the thread; the caller logs the error after unlocking.
+ *
+ * @param[out] err_str receives the reason when the groups cannot be read, is left alone otherwise
+ * @return true if the groups were read, false otherwise; the data counts as initialized in both cases
  */
-static void component_ts0_init_supplementary_groups() {
+static bool component_ts0_init_supplementary_groups(std::string &err_str) {
    // assuming that we hold the component mutex
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
-   std::string err_str;
    int amount_l = 0;
    ocs_grp_elem_t *grp_array_l = nullptr;
-   bool lret = ocs_get_groups(&amount_l, &grp_array_l, err_str);
+   const bool lret = component_get_groups_func(&amount_l, &grp_array_l, err_str);
    set_supplementray_groups(user, amount_l, grp_array_l);
-   if (!lret) {
-      ERROR(SFNMAX, err_str.c_str());
-   }
    user->supplementary_grp_initialized = true;
+   return lret;
 }
 
 /**
@@ -702,21 +724,31 @@ const char *component_get_qualified_hostname() {
 /**
  * @brief Get the supplementary groups.
  *
+ * They are read on the first call; an error of that read is logged once the component mutex is released (CS-3498).
+ *
  * @param[out] amount Number of supplementary groups.
  * @param[out] grp_array Array of supplementary group elements.
  */
 void component_get_supplementray_groups(int *amount, ocs_grp_elem_t **grp_array) {
+   // CS-3498: an error is logged only after the mutex is released, sge_log() locks it again
+   std::string err_str;
+   bool groups_read = true;
+
    ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    // Lazy initialize of supplementary groups.
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
    if (!user->supplementary_grp_initialized) {
-      component_ts0_init_supplementary_groups();
+      groups_read = component_ts0_init_supplementary_groups(err_str);
    }
 
    // Pass values to caller
    *amount = user->amount;
    *grp_array = user->grp_array;
    guard.unlock();
+
+   if (!groups_read) {
+      ERROR(SFNMAX, err_str.c_str());
+   }
 }
 
 /**
@@ -977,6 +1009,9 @@ component_get_auth_info() {
    // sge_log() calls component_get_unqualified_hostname(), which locks the same
    // non-recursive mutex, so logging while holding it deadlocks the thread.
    std::string error;
+   // the error of reading the supplementary groups, kept apart: error is overwritten by later errors (CS-3498)
+   std::string groups_err_str;
+   bool groups_read = true;
 
    ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
@@ -987,7 +1022,8 @@ component_get_auth_info() {
          component_ts0_init_user();
       }
       if (!user->supplementary_grp_initialized) {
-         component_ts0_init_supplementary_groups();
+         // CS-3498: the error is logged after the mutex is released, as the others
+         groups_read = component_ts0_init_supplementary_groups(groups_err_str);
       }
 
       // create one compact string containing primary user and group information as
@@ -1067,6 +1103,9 @@ component_get_auth_info() {
 
    guard.unlock();
 
+   if (!groups_read) {
+      ERROR(SFNMAX, groups_err_str.c_str());
+   }
    if (!error.empty()) {
       ERROR(SFNMAX, error.c_str());
    }
