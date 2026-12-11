@@ -65,6 +65,7 @@
 #include "uti/sge_signal.h"
 #include "uti/sge_spool.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
@@ -511,9 +512,9 @@ reaper_finish_job_scope(const ocs::tom::Element<ocs::tom::JR> jr, const ocs::tom
    // When the OOM killer ended the job scope, report it as the one who deleted the job.
    // It is the actual cause, even if sge_execd killed the job for exceeding a limit as well.
    if (!scope.empty() && ocs::execd::execd_finish_job_scope(scope.c_str()) && job_has_run) {
-      DSTRING_STATIC(dstr, MAX_STRING_SIZE);
-      sge_dstring_sprintf(&dstr, "oom-killer@%s", component_get_qualified_hostname());
-      jr.set<JR_deleted_by>(sge_dstring_get_string(&dstr));
+      std::string deleted_by;
+      ocs::uti::sprintf_append(deleted_by, "oom-killer@%s", component_get_qualified_hostname());
+      jr.set<JR_deleted_by>(deleted_by.c_str());
       DSTRING_STATIC(id_dstr, MAX_STRING_SIZE);
       const char *pe_task_id = petep != nullptr ? petep.get<PET_id>() : nullptr;
       WARNING(MSG_EXECD_OOMKILLED_SS,
@@ -975,12 +976,11 @@ write_failed_info(const uint32_t job_id, const uint32_t ja_task_id, const char *
    DENTER(TOP_LAYER);
 
    DSTRING_STATIC(dstr_filename, SGE_PATH_MAX);
-   DSTRING_STATIC(dstr_failed, MAX_STRING_SIZE);
    sge_get_active_job_file_path(&dstr_filename, job_id, ja_task_id, pe_task_id, "failed");
-   sge_dstring_sprintf(&dstr_failed, sge_u32 ":" SFN2 "\n",
-                       jr.get<JR_failed>(), jr.get<JR_err_str>());
-   sge_string2file(sge_dstring_get_string(&dstr_failed), sge_dstring_strlen(&dstr_failed),
-                   sge_dstring_get_string(&dstr_filename), 0600);
+   // SFN2 cuts the error at 200 characters, the line stays far below the former bound of MAX_STRING_SIZE
+   std::string failed;
+   ocs::uti::sprintf_append(failed, sge_u32 ":" SFN2 "\n", jr.get<JR_failed>(), jr.get<JR_err_str>());
+   sge_string2file(failed.c_str(), failed.size(), sge_dstring_get_string(&dstr_filename), 0600);
 
    DRETURN_VOID;
 }
@@ -1991,15 +1991,9 @@ read_dusage(const ocs::tom::Element<ocs::tom::JR> jr, const char *jobdir, const 
    }
 
    if (failed != ESSTATE_NO_CONFIG) {
-      dstring buffer = DSTRING_INIT;
-      const char *qinstance_name = nullptr;
-   
-      qinstance_name = sge_dstring_sprintf(&buffer, SFN "@" SFN,
-                                           get_conf_val("queue"),
-                                           get_conf_val("host"));
-      jr.set<JR_queue_name>(qinstance_name);
-      qinstance_name = nullptr;
-      sge_dstring_free(&buffer);
+      std::string qinstance_name;
+      ocs::uti::sprintf_append(qinstance_name, SFN "@" SFN, get_conf_val("queue"), get_conf_val("host"));
+      jr.set<JR_queue_name>(qinstance_name.c_str());
 
       add_usage(jr, "submission_time", get_conf_val("submission_time"), (double)0);
       add_usage(jr, "priority", get_conf_val("priority"),        (double)0);

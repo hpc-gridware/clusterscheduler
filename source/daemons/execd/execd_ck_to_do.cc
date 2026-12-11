@@ -39,6 +39,7 @@
 #include <cstring>
 #include <cerrno>
 #include <cstdlib>
+#include <string>
 
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
@@ -46,6 +47,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_signal.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
@@ -130,22 +132,21 @@ job_report_set_deleted_by_execd(const ocs::tom::ConstElement<ocs::tom::JB> jep,
                                 const ocs::tom::ConstElement<ocs::tom::JAT> jatep) {
    DENTER(TOP_LAYER);
 
-   DSTRING_STATIC(dstr, MAX_STRING_SIZE);
-   const char *deleted_by = sge_dstring_sprintf(&dstr, "execd@%s",
-                                                component_get_qualified_hostname());
+   std::string deleted_by;
+   ocs::uti::sprintf_append(deleted_by, "execd@%s", component_get_qualified_hostname());
    const uint32_t jobid = jep.get<JB_job_number>();
    const uint32_t jataskid = jatep.get<JAT_task_number>();
 
    auto jr = get_job_report(jobid, jataskid, nullptr);
    if (jr) {
-      jr.set<JR_deleted_by>(deleted_by);
+      jr.set<JR_deleted_by>(deleted_by.c_str());
    }
 
    for (ocs::tom::ConstElement<ocs::tom::PET> petep : jatep.get<JAT_task_list>()) {
       if (petep.get<PET_status>() != JEXITING) {
          jr = get_job_report(jobid, jataskid, petep.get<PET_id>());
          if (jr) {
-            jr.set<JR_deleted_by>(deleted_by);
+            jr.set<JR_deleted_by>(deleted_by.c_str());
          }
       }
    }

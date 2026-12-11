@@ -38,8 +38,10 @@
 #include <pwd.h>
 #include <cstring>
 #include <cerrno>
+#include <string>
 #include <vector>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -330,12 +332,13 @@ const char *sge_make_ja_task_active_dir(const ocs::tom::ConstElement<ocs::tom::J
    if (result == -1) {
       /* if it already exists and keep_active: try to rename it */
       if (errno == EEXIST && mconf_get_keep_active() != KEEP_ACTIVE_FALSE && ja_task.get<JAT_job_restarted>() > 0) {
-         dstring new_path = DSTRING_INIT;
+         std::string new_path;
          int success = 0;
 
          for (int i = 0; i < 10; i++) {
-            sge_dstring_sprintf(&new_path, "%s.%d", path, i);
-            if (rename(path, sge_dstring_get_string(&new_path)) == 0) {
+            new_path.clear();
+            ocs::uti::sprintf_append(new_path, "%s.%d", path, i);
+            if (rename(path, new_path.c_str()) == 0) {
                success = 1;
                break;
             } 
@@ -359,8 +362,6 @@ const char *sge_make_ja_task_active_dir(const ocs::tom::ConstElement<ocs::tom::J
                }
             }
          }
-
-         sge_dstring_free(&new_path);
 
          result = sge_mkdir(path, 0755, false, false);
       }

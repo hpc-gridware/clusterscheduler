@@ -53,6 +53,7 @@
 #include <vector>
 
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/ocs_Systemd.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_arch.h"
@@ -738,8 +739,8 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
            fs_stderr_host[SGE_PATH_MAX] = "\"\"",
            fs_stderr_path[SGE_PATH_MAX] = "";
 
-   DSTRING_STATIC(dstr_fname, SGE_PATH_MAX);
-   const char *str_fname;
+   // the environment file, the binary path and the config file, one after the other
+   std::string fname;
    DSTRING_STATIC(dstr_script_file, SGE_PATH_MAX);
    // @todo initialization shouldn't be necessary, but compiler seems to find a path in which str_script_file is
    //       not initialized!
@@ -898,15 +899,13 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    /* JG: TODO: create function write_pe_hostfile() */
    /* JG: TODO (254) use function sge_get_active_job.... */
    if (petep == nullptr) {
-      DSTRING_STATIC(dstr_hostfilename, SGE_PATH_MAX);
-      const char *str_hostfilename;
+      std::string hostfilename;
       processor_set.reset();
 
-      str_hostfilename = sge_dstring_sprintf(&dstr_hostfilename, "%s/%s/%s", execd_spool_dir, active_dir_buffer,
-                                             PE_HOSTFILE);
-      fp = fopen(str_hostfilename, "w");
+      ocs::uti::sprintf_append(hostfilename, "%s/%s/%s", execd_spool_dir, active_dir_buffer, PE_HOSTFILE);
+      fp = fopen(hostfilename.c_str(), "w");
       if (!fp) {
-         err_str = ocs_sprintf(MSG_FILE_NOOPEN_SS, str_hostfilename, ocs_strerror(errno));
+         err_str = ocs_sprintf(MSG_FILE_NOOPEN_SS, hostfilename.c_str(), ocs_strerror(errno));
          DRETURN(-2);
       }
 
@@ -962,10 +961,10 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    /*************************** finished writing sge hostfile  ********/
 
    /********************** setup environment file ***************************/
-   str_fname = sge_dstring_sprintf(&dstr_fname, "%s/%s/environment", execd_spool_dir, active_dir_buffer);
-   fp = fopen(str_fname, "w");
+   ocs::uti::sprintf_append(fname, "%s/%s/environment", execd_spool_dir, active_dir_buffer);
+   fp = fopen(fname.c_str(), "w");
    if (!fp) {
-      err_str = ocs_sprintf(MSG_FILE_NOOPEN_SS, str_fname, ocs_strerror(errno));
+      err_str = ocs_sprintf(MSG_FILE_NOOPEN_SS, fname.c_str(), ocs_strerror(errno));
       DRETURN(-2);
    }
 
@@ -981,15 +980,14 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
    {
       ocs::tom::ConstElement<ocs::tom::VA> user_path;
-      dstring buffer = DSTRING_INIT;
+      std::string buffer;
 
       if ((user_path = environmentList->find_first<VA_variable>("PATH"))) {
-         sge_dstring_sprintf(&buffer, "%s:%s", tmpdir, user_path.get<VA_value>());
+         ocs::uti::sprintf_append(buffer, "%s:%s", tmpdir, user_path.get<VA_value>());
       } else {
-         sge_dstring_sprintf(&buffer, "%s:%s", tmpdir, SGE_DEFAULT_PATH);
+         ocs::uti::sprintf_append(buffer, "%s:%s", tmpdir, SGE_DEFAULT_PATH);
       }
-      var_list_set_string(environmentList, "PATH", sge_dstring_get_string(&buffer));
-      sge_dstring_free(&buffer);
+      var_list_set_string(environmentList, "PATH", buffer.c_str());
    }
 
    /* 1.) try to read cwd from pe task */
@@ -1149,31 +1147,28 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
       if (!JOB_TYPE_IS_BINARY(type) && petep == nullptr) {
          const char *old_qrsh_command_s = nullptr;
-         dstring old_qrsh_command = DSTRING_INIT;
 
          old_qrsh_command_s = var_list_get_string(*environmentList, var_name);
          if (old_qrsh_command_s != nullptr) {
             char delim[2];
             int is_first_token = 1;
-            dstring new_qrsh_command = DSTRING_INIT;
+            std::string new_qrsh_command;
 
             snprintf(delim, sizeof(delim), "%c", 0xff);
             // a copy: the tokens must not depend on the environment list, which is changed below
-            sge_dstring_copy_string(&old_qrsh_command, old_qrsh_command_s);
-            for (const std::string_view token : ocs::uti::Tokens(sge_dstring_get_string(&old_qrsh_command), delim)) {
+            const std::string old_qrsh_command = old_qrsh_command_s;
+            for (const std::string_view token : ocs::uti::Tokens(old_qrsh_command.c_str(), delim)) {
                if (is_first_token) {
-                  sge_dstring_sprintf(&new_qrsh_command, "%s/%s/" sge_u32,
-                                      execd_spool_dir, EXEC_DIR, job_id);
+                  ocs::uti::sprintf_append(new_qrsh_command, "%s/%s/" sge_u32, execd_spool_dir, EXEC_DIR, job_id);
                   is_first_token = 0;
                } else {
-                  sge_dstring_append(&new_qrsh_command, delim);
-                  sge_dstring_nappend(&new_qrsh_command, token.data(), token.size());
+                  new_qrsh_command.append(delim);
+                  new_qrsh_command.append(token.data(), token.size());
                }
             }
-            var_list_set_string(environmentList, var_name, sge_dstring_get_string(&new_qrsh_command));
-            sge_dstring_free(&new_qrsh_command);
+            // without any token the variable is set to nullptr, as the untouched dstring returned before
+            var_list_set_string(environmentList, var_name, is_first_token ? nullptr : new_qrsh_command.c_str());
          }
-         sge_dstring_free(&old_qrsh_command);
       } else {
          const char *sfile;
 
@@ -1191,8 +1186,9 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    }
 
    var_list_set_string(environmentList, "JOB_SCRIPT", str_script_file);
-   str_fname = sge_dstring_sprintf(&dstr_fname, "%s/%s", binary_path, arch);
-   var_list_set_string(environmentList, "SGE_BINARY_PATH", str_fname);
+   fname.clear();
+   ocs::uti::sprintf_append(fname, "%s/%s", binary_path, arch);
+   var_list_set_string(environmentList, "SGE_BINARY_PATH", fname.c_str());
 
    /* JG: TODO (ENV): do we need REQNAME and REQUEST? */
    var_list_set_string(environmentList, "REQUEST",
@@ -1282,15 +1278,14 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
    /* forward name of pe to job */
    if (jatep.get<JAT_granted_pe>() != nullptr) {
-      DSTRING_STATIC(dstr_buffer, SGE_PATH_MAX);
-      const char *str_buffer;
       ocs::tom::ConstElement<ocs::tom::PE> pe;
 
       var_list_set_string(environmentList, "PE", jatep.get<JAT_granted_pe>());
       /* forward PE_HOSTFILE only to master task */
       if (petep == nullptr) {
-         str_buffer = sge_dstring_sprintf(&dstr_buffer, "%s/%s/%s", execd_spool_dir, active_dir_buffer, PE_HOSTFILE);
-         var_list_set_string(environmentList, "PE_HOSTFILE", str_buffer);
+         std::string pe_hostfile;
+         ocs::uti::sprintf_append(pe_hostfile, "%s/%s/%s", execd_spool_dir, active_dir_buffer, PE_HOSTFILE);
+         var_list_set_string(environmentList, "PE_HOSTFILE", pe_hostfile.c_str());
       }
       // for tightly integrated parallel jobs, also set the rsh_command SGE_RSH_COMMAND
       // it will be read by qrsh -inherit in the job script
@@ -1300,13 +1295,10 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
          if (rsh_command && sge_strnullcasecmp(rsh_command->c_str(), "none") != 0) {
             var_list_set_string(environmentList, "SGE_RSH_COMMAND", rsh_command->c_str());
          } else {
-            char default_buffer[SGE_PATH_MAX];
-            dstring default_dstring;
-
             // @todo CS-1262 there is no utilbin/arch/rsh any more
-            sge_dstring_init(&default_dstring, default_buffer, SGE_PATH_MAX);
-            sge_dstring_sprintf(&default_dstring, "%s/utilbin/%s/rsh", sge_root, arch);
-            var_list_set_string(environmentList, "SGE_RSH_COMMAND", sge_dstring_get_string(&default_dstring));
+            std::string default_rsh;
+            ocs::uti::sprintf_append(default_rsh, "%s/utilbin/%s/rsh", sge_root, arch);
+            var_list_set_string(environmentList, "SGE_RSH_COMMAND", default_rsh.c_str());
          }
 
          /* transport the notify kill and susp signals to qrsh -inherit */
@@ -1331,11 +1323,9 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    }
 
    {
-      DSTRING_STATIC(dstr_buffer, SGE_PATH_MAX);
-      const char *str_buffer;
-
-      str_buffer = sge_dstring_sprintf(&dstr_buffer, "%s/%s", execd_spool_dir, active_dir_buffer);
-      var_list_set_string(environmentList, VAR_PREFIX "JOB_SPOOL_DIR", str_buffer);
+      std::string job_spool_dir;
+      ocs::uti::sprintf_append(job_spool_dir, "%s/%s", execd_spool_dir, active_dir_buffer);
+      var_list_set_string(environmentList, VAR_PREFIX "JOB_SPOOL_DIR", job_spool_dir.c_str());
    }
 
 #ifdef OCS_WITH_SYSTEMD
@@ -1400,11 +1390,12 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
    /**************** write out config file ******************************/
    /* JG: TODO (254) use function sge_get_active_job.... */
-   str_fname = sge_dstring_sprintf(&dstr_fname, "%s/config", active_dir_buffer);
-   fp = fopen(str_fname, "w");
+   fname.clear();
+   ocs::uti::sprintf_append(fname, "%s/config", active_dir_buffer);
+   fp = fopen(fname.c_str(), "w");
    if (!fp) {
       environmentList.reset();
-      err_str = ocs_sprintf(MSG_FILE_NOOPEN_SS, str_fname, ocs_strerror(errno));
+      err_str = ocs_sprintf(MSG_FILE_NOOPEN_SS, fname.c_str(), ocs_strerror(errno));
       DRETURN(-2);
    }
 
@@ -2164,12 +2155,11 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
          cert = petep.get<PET_cred>();
       }
       if (cert != nullptr) {
-         DSTRING_STATIC(dstr_certfilename, MAXPATHLEN);
-         const char *str_certfilename = sge_dstring_sprintf(&dstr_certfilename, "%s/%s/%s", execd_spool_dir,
-                                                            active_dir_buffer, "cert.pem");
+         std::string certfilename;
+         ocs::uti::sprintf_append(certfilename, "%s/%s/%s", execd_spool_dir, active_dir_buffer, "cert.pem");
          // the certificate is public, sge_shepherd reads it, also when it cannot read as root
-         if (sge_string2file(cert, 0, str_certfilename, 0644) != 0) {
-            err_str = ocs_sprintf(MSG_EXECD_UNABLETOCREATECERTFILE_S, str_certfilename);
+         if (sge_string2file(cert, 0, certfilename.c_str(), 0644) != 0) {
+            err_str = ocs_sprintf(MSG_EXECD_UNABLETOCREATECERTFILE_S, certfilename.c_str());
             DRETURN(-2);
          }
       }
@@ -2222,37 +2212,32 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    /* send mail to users if requested */
    if (petep == nullptr) {
       if (VALID(MAIL_AT_BEGINNING, jep.get<JB_mail_options>())) {
-         dstring subject = DSTRING_INIT;
-         dstring body = DSTRING_INIT;
+         std::string subject;
+         std::string body;
          dstring ds = DSTRING_INIT;
 
          sge_ctime64(jatep.get<JAT_start_time>(), &ds);
 
          if (job_is_array(jep)) {
-            sge_dstring_sprintf(&subject, MSG_MAIL_STARTSUBJECT_UUS, job_id,
-                                ja_task_id, jep.get<JB_job_name>());
-            sge_dstring_sprintf(&body, MSG_MAIL_STARTBODY_UUSSSSS,
-                                job_id, ja_task_id,
-                                jep.get<JB_job_name>(),
-                                jep.get<JB_owner>(),
-                                master_q.get<QU_qname>(),
-                                master_q.get<QU_qhostname>().c_str(), sge_dstring_get_string(&ds));
+            ocs::uti::sprintf_append(subject, MSG_MAIL_STARTSUBJECT_UUS, job_id, ja_task_id, jep.get<JB_job_name>());
+            ocs::uti::sprintf_append(body, MSG_MAIL_STARTBODY_UUSSSSS,
+                                     job_id, ja_task_id,
+                                     jep.get<JB_job_name>(),
+                                     jep.get<JB_owner>(),
+                                     master_q.get<QU_qname>(),
+                                     master_q.get<QU_qhostname>().c_str(), sge_dstring_get_string(&ds));
          } else {
-            sge_dstring_sprintf(&subject, MSG_MAIL_STARTSUBJECT_US, job_id,
-                                jep.get<JB_job_name>());
-            sge_dstring_sprintf(&body, MSG_MAIL_STARTBODY_USSSSS,
-                                job_id,
-                                jep.get<JB_job_name>(),
-                                jep.get<JB_owner>(),
-                                master_q.get<QU_qname>(),
-                                master_q.get<QU_qhostname>().c_str(), sge_dstring_get_string(&ds));
+            ocs::uti::sprintf_append(subject, MSG_MAIL_STARTSUBJECT_US, job_id, jep.get<JB_job_name>());
+            ocs::uti::sprintf_append(body, MSG_MAIL_STARTBODY_USSSSS,
+                                     job_id,
+                                     jep.get<JB_job_name>(),
+                                     jep.get<JB_owner>(),
+                                     master_q.get<QU_qname>(),
+                                     master_q.get<QU_qhostname>().c_str(), sge_dstring_get_string(&ds));
          }
 
-         mail_to_users(EXECD, jep.get<JB_mail_list>(), sge_dstring_get_string(&subject),
-                   sge_dstring_get_string(&body), MSG_MAIL_TYPE_START);
+         mail_to_users(EXECD, jep.get<JB_mail_list>(), subject.c_str(), body.c_str(), MSG_MAIL_TYPE_START);
          sge_dstring_free(&ds);
-         sge_dstring_free(&subject);
-         sge_dstring_free(&body);
       }
    }
 

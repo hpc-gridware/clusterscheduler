@@ -797,10 +797,9 @@ static int handle_task(const ocs::tom::ConstElement<ocs::tom::PETR> petrep, char
 
    if (!mconf_get_simulate_jobs()) {
       if (job_write_spool_file(jep, jataskid, nullptr, SPOOL_WITHIN_EXECD)) {
-         dstring err_str = DSTRING_INIT;
-         sge_dstring_copy_string(&err_str, SGE_EVENT);
-         handle_task_start_failure(jep, jatep, petep, sge_dstring_get_string(&err_str), 1);
-         sge_dstring_free(&err_str);
+         // a copy, SGE_EVENT may be overwritten while the failure is handled
+         const std::string err_str = SGE_EVENT;
+         handle_task_start_failure(jep, jatep, petep, err_str.c_str(), 1);
          goto Error;
       }
    }

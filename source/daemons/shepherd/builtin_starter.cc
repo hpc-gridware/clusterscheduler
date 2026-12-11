@@ -1344,7 +1344,7 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
        get_conf_number<int>("no_shell") == 0 &&
        !is_rsh && !is_qlogin && is_the_job && use_starter_method != 1 ) {
       int arg_id = 0;
-      dstring arguments = DSTRING_INIT;
+      std::string arguments;
       int n_job_args;
       int i;
       char *cp;
@@ -1356,9 +1356,11 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
       pre_args_ptr[arg_id++] = argv0;
       n_job_args = get_conf_number<int>("njob_args");
       pre_args_ptr[arg_id++] = (char*)"-c";
-      sge_dstring_append(&arguments, script_file);
+      if (script_file != nullptr) {
+         arguments.append(script_file);
+      }
 
-      sge_dstring_append(&arguments, " ");
+      arguments.append(" ");
       for (i=0; i<n_job_args; i++) {
          char conf_val[256];
 
@@ -1366,16 +1368,15 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
          cp = get_conf_val(conf_val);
 
          if(cp != nullptr) {
-            sge_dstring_append(&arguments, cp);
-            sge_dstring_append(&arguments, " ");
+            arguments.append(cp);
+            arguments.append(" ");
          } else {
-            sge_dstring_append(&arguments, "\"\"");
+            arguments.append("\"\"");
          }
       }
 
-      pre_args_ptr[arg_id++] = strdup(sge_dstring_get_string(&arguments));
+      pre_args_ptr[arg_id++] = strdup(arguments.c_str());
       pre_args_ptr[arg_id++] = nullptr;
-      sge_dstring_free(&arguments);
       args = pre_args;
    /* No need to test for binary since this option excludes binary */
    } else if (!strcasecmp("script_from_stdin", shell_start_mode)) {

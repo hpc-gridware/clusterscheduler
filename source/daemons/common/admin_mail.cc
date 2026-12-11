@@ -43,6 +43,7 @@
 #include <utility>
 #include <vector>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
@@ -151,7 +152,7 @@ static std::map<admail_key_t, admail_sent_t> &admail_sent = *new std::map<admail
  * @param job_owner the submitting user
  * @param qversion the version of the queue instance the job ran in
  *
- * The body is formatted into a growing dstring (CS-3409); before, it went through a buffer of 20480 bytes,
+ * The body is formatted into a growing std::string (CS-3409); before, it went through a buffer of 20480 bytes,
  * so a long error text of the job cut off the end of the body.
  *
  * @note This reports on errors that have nothing to do with a particular job
@@ -178,7 +179,7 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
       char filepath[SGE_PATH_MAX];
    } shepherd_files[3];
    int i;
-   dstring dstr_sge_mail_body_total = DSTRING_INIT;
+   std::string sge_mail_body_total;
    dstring ds;
    char buffer[256];
 
@@ -296,7 +297,7 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
       }
 
       // formatted straight into the growing body, the error text is never cut off (CS-3409)
-      sge_dstring_sprintf(&dstr_sge_mail_body_total,
+      ocs::uti::sprintf_append(sge_mail_body_total,
               MSG_MAIL_BODY_USSSSSSS,
               jobid,
               str_general,
@@ -327,28 +328,24 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
          for (i=0; i<num_files; i++) {
             if (shepherd_files[i].exists) {
                FILE *fp;
-               sge_dstring_sprintf_append(&dstr_sge_mail_body_total, "\nShepherd %s:\n", shepherd_filenames[i]);
+               ocs::uti::sprintf_append(sge_mail_body_total, "\nShepherd %s:\n", shepherd_filenames[i]);
                if ((fp = fopen(shepherd_files[i].filepath, "r"))) {
                   size_t n;
 
                   n = fread(shepherd_file_buf.data(), 1, max_shepherd_files_size, fp);
                   FCLOSE(fp);
                   shepherd_file_buf[n] = '\0';
-                  sge_dstring_append(&dstr_sge_mail_body_total, shepherd_file_buf.data());
+                  sge_mail_body_total.append(shepherd_file_buf.data());
                }
             }
          }
       }
 
-      mail_to_users(progid, *lp_mail, sge_mail_subj, sge_dstring_get_string(&dstr_sge_mail_body_total),
-                MSG_MAIL_TYPE_ADMIN);
-
-      sge_dstring_free(&dstr_sge_mail_body_total);
+      mail_to_users(progid, *lp_mail, sge_mail_subj, sge_mail_body_total.c_str(), MSG_MAIL_TYPE_ADMIN);
    }
    DRETURN_VOID;
 FCLOSE_ERROR:
    DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, shepherd_files[i].filepath, ocs_strerror(errno));
-   sge_dstring_free(&dstr_sge_mail_body_total);
 
    DRETURN_VOID;
 }

@@ -49,6 +49,7 @@
 #include <csignal>
 #include <cinttypes>
 #include <cstdarg>
+#include <string>
 
 #include <pthread.h>
 #include <unistd.h>
@@ -68,6 +69,7 @@
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_dstring.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_io.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_unistd.h"
@@ -255,7 +257,6 @@ void shepherd_error_chown(const char *job_owner) {
  */
 int shepherd_trace(const char *format, ...) {
    dstring     ds;
-   dstring     message = DSTRING_INIT;
    char        buffer[128];
    char        header_str[256];
    int         ret=1;
@@ -284,18 +285,18 @@ int shepherd_trace(const char *format, ...) {
      
       if (format != nullptr) {
          va_list     ap;
+         std::string message;
 
          va_start(ap, format);
-         sge_dstring_vsprintf(&message, format, ap);
+         ocs::uti::vsprintf_append(message, format, ap);
          va_end(ap);
 
-      	ret = sh_str2file(header_str, sge_dstring_get_string(&message), shepherd_trace_fp);
+      	ret = sh_str2file(header_str, message.c_str(), shepherd_trace_fp);
 
          if (foreground) {
-            printf("%s%s\n", header_str, sge_dstring_get_string(&message));
+            printf("%s%s\n", header_str, message.c_str());
             fflush(stdout);
          }
-         sge_dstring_free(&message);
       }
       /* There are cases where we have to open and close the files 
        * for every write.
@@ -322,7 +323,7 @@ int shepherd_trace(const char *format, ...) {
  */
 void shepherd_error(int do_exit, const char *format, ...) {
    dstring     ds;
-   dstring     message = DSTRING_INIT;
+   std::string message;
    char        buffer[128];
    char        header_str[256];
 	struct stat statbuf;
@@ -331,11 +332,14 @@ void shepherd_error(int do_exit, const char *format, ...) {
       va_list     ap;
 
       va_start(ap, format);
-      sge_dstring_vsprintf(&message, format, ap);
+      ocs::uti::vsprintf_append(message, format, ap);
       va_end(ap);
    }
+   // without a format there is no message, the consumers below get nullptr as before
+   const char *message_str = format != nullptr ? message.c_str() : nullptr;
 
-   shepherd_trace(sge_dstring_get_string(&message));
+   // the message is passed as format, a '%' in it is interpreted (kept as before)
+   shepherd_trace(message_str);
 
 	/* File was closed (e.g. by an exec()) but fp was not set to nullptr */
 	if (shepherd_error_fp 
@@ -350,11 +354,11 @@ void shepherd_error(int do_exit, const char *format, ...) {
       sge_dstring_init(&ds, buffer, sizeof(buffer));
       snprintf(header_str, sizeof(header_str), "%s [" uid_t_fmt ":" pid_t_fmt "]: ", sge_ctime64(0, &ds), geteuid(), getpid());
 
-      sh_str2file(header_str, sge_dstring_get_string(&message), shepherd_error_fp);
+      sh_str2file(header_str, message_str, shepherd_error_fp);
    }
 
    if (foreground) {
-      fprintf(stderr, "%s%s\n", header_str, sge_dstring_get_string(&message));
+      fprintf(stderr, "%s%s\n", header_str, message_str);
    }
 
 	/* File was closed (e.g. by an exec()) but fp was not set to nullptr */
@@ -374,10 +378,9 @@ void shepherd_error(int do_exit, const char *format, ...) {
    if (!g_new_interactive_job_support && 
       search_conf_val("qrsh_control_port") != nullptr) {
       char local_buffer[1024];
-      snprintf(local_buffer, sizeof(local_buffer), "1:%s", sge_dstring_get_string(&message));
+      snprintf(local_buffer, sizeof(local_buffer), "1:%s", message_str);
       write_to_qrsh(local_buffer);
    }
-   sge_dstring_free(&message);
 
    if (do_exit) {
 		/* close all trace files before exit */

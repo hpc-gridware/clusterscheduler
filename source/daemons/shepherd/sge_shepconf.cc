@@ -37,8 +37,10 @@
  */
 #include <cstring>
 #include <csignal>
+#include <string>
 
 #include "uti/config_file.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_signal.h"
 #include "uti/sge_string.h"
 
@@ -105,7 +107,6 @@ int shepconf_has_notify_signal(const char *notify_name, int *signal) {
    int signal_array[] = {
       SIGUSR1, SIGUSR2, 0
    };
-   dstring param_name = DSTRING_INIT;
    char *conf_type = nullptr;
    int conf_id;
    int ret = 0;
@@ -116,9 +117,9 @@ int shepconf_has_notify_signal(const char *notify_name, int *signal) {
     *    b) Default signal should be used
     *    c) Notification mechanism is disabled
     */
-   sge_dstring_sprintf(&param_name, "%s%s", notify_name, "_type");
-   conf_type = search_conf_val(sge_dstring_get_string(&param_name));
-   sge_dstring_free(&param_name);
+   std::string param_name;
+   ocs::uti::sprintf_append(param_name, "%s%s", notify_name, "_type");
+   conf_type = search_conf_val(param_name.c_str());
    conf_id = 1;   /* Default signal should be used */
    // strict (CS-3438): a broken type keeps the default signal, atol() made it 0, a user defined signal
    if (conf_type != nullptr && !ocs::uti::parse_number(conf_type, conf_id)) {

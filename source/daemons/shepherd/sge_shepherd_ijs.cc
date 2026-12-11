@@ -72,6 +72,7 @@
 
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_pty.h"
@@ -195,46 +196,23 @@ shepherd_log_list_flush_list(const std::vector<ocs::comm::LogEntry> &entries) {
    return CL_RETVAL_OK;
 }
 
-/****** trace_buf() **********************************************************
-*  NAME
-*     trace_buf() -- writes contents of a buffer partially to the trace file
-*
-*  SYNOPSIS
-*     int trace_buf(const char *buffer, int length, const char *format, ...)
-*
-*  FUNCTION
-*     Writes the contents of a buffer, preceeded by a formatted string,
-*     partially to the trace file. I.e. it first writes the formatted
-*     string to the trace file, replacing the printf placeholders with
-*     the variables provided in ..., and then adds the first 99 or "length"
-*     characters (which ever is smaller), encapsulated by hyphens, to
-*     the formatted string.
-*
-*  INPUTS
-*     const char *buffer - the buffer that is to be written to the trace file
-*     int        length  - length of the content of the buffer
-*     const char *format -
-*     int  fd          - file descriptor to read from
-*     char *pbuf       - working buffer, must be of size BUFSIZE
-*     int  *buf_bytes  - number of bytes already in the buffer
-*
-*  OUTPUTS
-*     int *buf_bytes   - number of bytes in the buffer
-*
-*  RESULT
-*     int - >0: OK, number of bytes read from the fd
-*           =0: EINTR or EAGAIN occurred, just call select() and read again
-*           -1: error occcured, connection was closed
-*
-*  NOTES
-*     MT-NOTE:
-*
-*  SEE ALSO
-*******************************************************************************/
+/**
+ * @brief Write the start of a buffer, preceded by a formatted text, to the trace file
+ *
+ * Formats @p format with the variable arguments, appends the first characters of @p buffer (at most 98, or
+ * `length - 1` if that is smaller), enclosed in double quotes, and writes the result via shepherd_trace().
+ * Only compiled with EXTENSIVE_TRACING.
+ *
+ * @param buffer the buffer that is to be written to the trace file
+ * @param length length of the content of @p buffer
+ * @param format printf style format of the text that precedes the buffer content
+ * @param ...    the arguments of @p format
+ * @return the return value of shepherd_trace()
+ */
 static int trace_buf(const char *buffer, int length, const char *format, ...) {
    int         ret;
    va_list     ap;
-   dstring     message = DSTRING_INIT;
+   std::string message;
    char        tmpbuf[100];
 
    if (length > 0) {
@@ -245,13 +223,12 @@ static int trace_buf(const char *buffer, int length, const char *format, ...) {
 
    va_start(ap, format);
 
-   sge_dstring_vsprintf(&message, format, ap);
-   sge_dstring_append(&message, "\"");
-   sge_dstring_append(&message, tmpbuf);
-   sge_dstring_append(&message, "\"");
-   ret = shepherd_trace("%s", sge_dstring_get_string(&message));
+   ocs::uti::vsprintf_append(message, format, ap);
+   message.append("\"");
+   message.append(tmpbuf);
+   message.append("\"");
+   ret = shepherd_trace("%s", message.c_str());
 
-   sge_dstring_free(&message);
    va_end(ap);
 
    return ret;
