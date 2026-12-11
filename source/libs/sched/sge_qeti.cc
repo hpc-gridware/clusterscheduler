@@ -375,13 +375,12 @@ static void sge_qeti_init_refs(const ocs::tom::List<ocs::tom::QETI> cref_lp) {
  * @param layer the name of the level, for the debug output
  * @param max_time in: the maximum so far, out: the maximum including this level
  * @param cref_lp the QETI list of one level
+ * @return nothing
  */
 static void sge_qeti_max_end_time(const char *layer, uint64_t *max_time,
                                   const ocs::tom::ConstList<ocs::tom::QETI> cref_lp) {
    DENTER(TOP_LAYER);
    uint64_t tmp_time = *max_time;
-   DSTRING_STATIC(time_str1, 64);
-   DSTRING_STATIC(time_str2, 64);
 
    for (auto cr_ep : cref_lp) {
       auto rue_ep = sge_qeti_rue(cr_ep);
@@ -392,8 +391,8 @@ static void sge_qeti_max_end_time(const char *layer, uint64_t *max_time,
       }
       DPRINTF("   QETI END %s: %s %s (%s)\n",
               layer, rue_ep.get<RUE_name>(),
-              sge_ctime64(ref.get<RDE_time>(), &time_str1),
-              sge_ctime64(tmp_time, &time_str2));
+              ocs_ctime64(ref.get<RDE_time>()).c_str(),
+              ocs_ctime64(tmp_time).c_str());
       tmp_time = std::max(tmp_time, ref.get<RDE_time>());
    }
    *max_time = tmp_time;
@@ -406,10 +405,10 @@ static void sge_qeti_max_end_time(const char *layer, uint64_t *max_time,
  * @param layer the name of the level, for the debug output
  * @param time the time
  * @param cref_lp the QETI list of one level
+ * @return nothing
  */
 static void sge_qeti_switch_to_next(const char *layer, uint64_t time, const ocs::tom::List<ocs::tom::QETI> cref_lp) {
    DENTER(TOP_LAYER);
-   DSTRING_STATIC(time_str, 64);
 
    time--;
    for (auto cr_ep : cref_lp) {
@@ -425,7 +424,7 @@ static void sge_qeti_switch_to_next(const char *layer, uint64_t time, const ocs:
       }
 
       DPRINTF("   QETI NEXT %s: %s set to %s (%p)\n", layer, rue_ep.get<RUE_name>(),
-              sge_ctime64(ref ? ref.get<RDE_time>() : 0, &time_str), ref.raw());
+              ocs_ctime64(ref ? ref.get<RDE_time>() : 0).c_str(), ref.raw());
       cr_ep.set<QETI_queue_end_next>(ref.raw());
    }
 
@@ -466,7 +465,6 @@ void sge_qeti_next_before(sge_qeti_t *qeti, uint64_t start) {
 uint64_t sge_qeti_first(sge_qeti_t *qeti) {
    DENTER(TOP_LAYER);
    uint64_t all_resources_queue_end_time = 0;
-   DSTRING_STATIC(time_str, 64);
 
    /* (re)init all queue end next references */
    sge_qeti_init_refs(*qeti->cr_refs_pe);
@@ -480,7 +478,7 @@ uint64_t sge_qeti_first(sge_qeti_t *qeti) {
    sge_qeti_max_end_time("H", &all_resources_queue_end_time, *qeti->cr_refs_host);
    sge_qeti_max_end_time("Q", &all_resources_queue_end_time, *qeti->cr_refs_queue);
 
-   DPRINTF("sge_qeti_first() determines %s\n", sge_ctime64(all_resources_queue_end_time, &time_str));
+   DPRINTF("sge_qeti_first() determines %s\n", ocs_ctime64(all_resources_queue_end_time).c_str());
 
    /* switch to the next entry with all queue end next references whose
       time is larger (?) or equal to all resources queue end time */
@@ -505,7 +503,6 @@ uint64_t sge_qeti_first(sge_qeti_t *qeti) {
 uint64_t sge_qeti_next(sge_qeti_t *qeti) {
    DENTER(TOP_LAYER);
    uint64_t all_resources_queue_end_time = DISPATCH_TIME_NOW;
-   DSTRING_STATIC(time_str, 64);
 
    /* determine all resources queue end time */
    sge_qeti_max_end_time("P", &all_resources_queue_end_time, *qeti->cr_refs_pe);
@@ -513,7 +510,7 @@ uint64_t sge_qeti_next(sge_qeti_t *qeti) {
    sge_qeti_max_end_time("H", &all_resources_queue_end_time, *qeti->cr_refs_host);
    sge_qeti_max_end_time("Q", &all_resources_queue_end_time, *qeti->cr_refs_queue);
 
-   DPRINTF("sge_qeti_next() determines %s\n", sge_ctime64(all_resources_queue_end_time, &time_str));
+   DPRINTF("sge_qeti_next() determines %s\n", ocs_ctime64(all_resources_queue_end_time).c_str());
 
    /* switch to the next entry with all queue end next references whose
       time is larger (?) or equal to all resources queue end time */

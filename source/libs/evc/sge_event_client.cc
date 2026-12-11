@@ -1021,8 +1021,7 @@ ec2_deregister_local(sge_evc_class_t *thiz) {
       pthread_cond_signal(&(evco->cond_var));
 #ifdef EVC_DEBUG
       {
-      DSTRING_STATIC(dsbuf, 64);
-      printf("EVENT_CLIENT %d has been signaled at %s\n", thiz->ec_get_id(thiz), sge_ctime64(sge_get_gmt64(), &dsbuf));
+      printf("EVENT_CLIENT %d has been signaled at %s\n", thiz->ec_get_id(thiz), ocs_ctime64(sge_get_gmt64()).c_str());
       }
 #endif
       control_lock.unlock();
@@ -2736,7 +2735,6 @@ static ec_control_t *ec2_get_event_control(sge_evc_class_t *thiz) {
  */
 static bool ec2_get_local(sge_evc_class_t *thiz, ocs::tom::ListData **elist, bool exit_on_qmaster_down) {
    DENTER(EVC_LAYER);
-   DSTRING_STATIC(ds_buffer, 64);
 
    if (thiz == nullptr) {
       DRETURN(false);
@@ -2759,11 +2757,11 @@ static bool ec2_get_local(sge_evc_class_t *thiz, ocs::tom::ListData **elist, boo
    while (!evco->triggered && !evco->exit &&
           ((sge_get_gmt64() - current_time) < timeout)){
 #ifdef EVC_DEBUG
-printf("EVENT_CLIENT %d beginning to wait at %s\n", thiz->ec_get_id(thiz), sge_ctime64(sge_get_gmt64(), &ds_buffer));
+printf("EVENT_CLIENT %d beginning to wait at %s\n", thiz->ec_get_id(thiz), ocs_ctime64(sge_get_gmt64()).c_str());
 #endif
       ocs::uti::cond_timedwait(&(evco->cond_var), control_lock, EC_TIMEOUT_S);
 #ifdef EVC_DEBUG
-printf("EVENT_CLIENT %d ends to wait at %s\n", thiz->ec_get_id(thiz), sge_ctime64(sge_get_gmt64(), &ds_buffer));
+printf("EVENT_CLIENT %d ends to wait at %s\n", thiz->ec_get_id(thiz), ocs_ctime64(sge_get_gmt64()).c_str());
 #endif
    }
 
@@ -2773,7 +2771,7 @@ printf("EVENT_CLIENT %d ends to wait at %s\n", thiz->ec_get_id(thiz), sge_ctime6
    evco->triggered = false;
 
    DPRINTF("EVENT_CLIENT id=%d TAKES FROM EVENT QUEUE at %s\n", thiz->ec_get_id(thiz),
-           sge_ctime64(sge_get_gmt64(), &ds_buffer));
+           ocs_ctime64(sge_get_gmt64()).c_str());
 
    control_lock.unlock();
 
@@ -2863,8 +2861,7 @@ ec2_signal_local(sge_evc_class_t *thiz, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
       pthread_cond_broadcast(&(evco->cond_var));
 #ifdef EVC_DEBUG
 {
-DSTRING_STATIC(dsbuf, 64);
-printf("EVENT_CLIENT %d has been signaled at %s\n", thiz->ec_get_id(thiz), sge_ctime64(sge_get_gmt64(), &dsbuf));
+printf("EVENT_CLIENT %d has been signaled at %s\n", thiz->ec_get_id(thiz), ocs_ctime64(sge_get_gmt64()).c_str());
 }
 #endif
       control_lock.unlock();

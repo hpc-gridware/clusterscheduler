@@ -468,7 +468,6 @@ void ocs::QStatDefaultViewXML::report_job(OutputBuffer &out, const uint32_t jid,
                                           QStatParameter &parameter, QStatModelBase &model) {
    DENTER(TOP_LAYER);
    int sge_ext, tsk_ext, sge_urg, sge_pri, sge_time;
-   dstring ds = DSTRING_INIT;
    // @todo: static init is frozen at first call — re-evaluate if this code is ever reused in a long-running process
    static bool compat = sge_getenv("SGE_QSTAT_SGE_COMPATIBILITY") != nullptr;
 
@@ -527,13 +526,12 @@ void ocs::QStatDefaultViewXML::report_job(OutputBuffer &out, const uint32_t jid,
          attrib = "JAT_submission_time";
          timestamp = summary->submit_time;
       }
-      xml_append_Attr_S(attribute_list, attrib, sge_ctime64(timestamp, &ds, true, compat ? false : true));
+      xml_append_Attr_S(attribute_list, attrib, ocs_ctime64(timestamp, true, !compat).c_str());
    }
 
    /* deadline time */
    if (sge_urg && summary->deadline > 0) {
-      xml_append_Attr_S(attribute_list, "JB_deadline",
-                        sge_ctime64(summary->deadline, &ds, true, compat ? false : true));
+      xml_append_Attr_S(attribute_list, "JB_deadline", ocs_ctime64(summary->deadline, true, !compat).c_str());
    }
 
    if (sge_ext) {
@@ -579,7 +577,6 @@ void ocs::QStatDefaultViewXML::report_job(OutputBuffer &out, const uint32_t jid,
       xml_append_Attr_S(attribute_list, "tasks", summary->task_id);
    }
 
-   sge_dstring_free(&ds);
    DRETURN_VOID;
 }
 

@@ -31,6 +31,7 @@
 #include "qrstat/ocs_QRStatViewPlain.h"
 
 #include <format>
+#include <string>
 
 /** @brief Build the plain text view
  * @param parameter the call's parameters
@@ -144,18 +145,25 @@ ocs::QRStatViewPlain::report_ar_node_string(OutputBuffer &out, const char *name,
    DRETURN_VOID;
 }
 
+/** @brief Write a time attribute of an advance reservation as plain text
+ *
+ * In the summary only the start and the end time are printed, as a column without microseconds; otherwise every
+ * time attribute is printed as a line of its own.
+ *
+ * @param out buffer to write to
+ * @param name the name of the attribute
+ * @param value the time in microseconds since the epoch
+ * @return nothing
+ */
 void
 ocs::QRStatViewPlain::report_ar_node_time(OutputBuffer &out, const char *name, uint64_t value) {
    DENTER(TOP_LAYER);
-   DSTRING_STATIC(time_string, 64);
    if (show_summary) {
       if (strcmp("start_time", name) == 0 || strcmp("end_time", name) == 0) {
-         sge_ctime64_short(value, &time_string);
-         out.format("{:<19.19} ", ocs::ascii_width(sge_dstring_get_string(&time_string)));
+         out.format("{:<19.19} ", ocs::ascii_width(ocs_ctime64_short(value)));
       }
    } else {
-      sge_ctime64(value, &time_string);
-      out.format("{:<30.30} ", ocs::ascii_width(name)).append(sge_dstring_get_string(&time_string)).append("\n");
+      out.format("{:<30.30} ", ocs::ascii_width(name)).append(ocs_ctime64(value)).append("\n");
    }
    DRETURN_VOID;
 }

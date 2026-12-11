@@ -1802,6 +1802,8 @@ clean_up_old_jobs(bool startup) {
  *
  * The pid file of the shepherd is read with ocs_read_number() (CS-3409): text after the pid makes it
  * unreadable, which is reported like a pid file the shepherd has not written yet.
+ *
+ * @return nothing
  */
 static void
 examine_job_task_from_file(const int startup, char *dir, const ocs::tom::Element<ocs::tom::JB> jep,
@@ -1852,9 +1854,8 @@ examine_job_task_from_file(const int startup, char *dir, const ocs::tom::Element
                In this case the shepherd had not enough time 
                to write the pid file -> No Logging */
       if (startup && startup_time >= jatep.get<JAT_start_time>()) {
-         DSTRING_STATIC(dstr, 100);
          ERROR(MSG_SHEPHERD_CANTREADPIDFILEXFORJOBYSTARTTIMEZX_SSSS, fname, dir,
-               sge_ctime64(jatep.get<JAT_start_time>(), &dstr), ocs_strerror(errno));
+               ocs_ctime64(jatep.get<JAT_start_time>()).c_str(), ocs_strerror(errno));
          /* seek job report for this job - it must be contained in job report
             If this is a newly started execd we can assume the execd was broken
             in the interval between making the jobs active directory and writing
@@ -2316,10 +2317,10 @@ extract_ulong_attribute(const ocs::tom::List<ocs::tom::CF> cflp, const char *nam
 }
 
 
-/* send mail to users if requested */
 /** @brief Mail the user about a job that has ended, if they asked to be told
  * @param jep the job
  * @param jr the job report, for the usage and exit status
+ * @return nothing
  */
 void
 reaper_sendmail(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::ConstElement<ocs::tom::JR> jr) {
@@ -2337,13 +2338,10 @@ reaper_sendmail(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::
    const char *q, *h, *u;
    ocs::tom::ConstElement<ocs::tom::UA> ep;
    const char *pe_task_id_str;
-   dstring ds;
-   char buffer[128];
    dstring cpu_string = DSTRING_INIT;
    dstring maxvmem_string = DSTRING_INIT;
    const char *qualified_hostname = component_get_qualified_hostname();
 
-   sge_dstring_init(&ds, buffer, sizeof(buffer));
    ocs::tom::ConstList<ocs::tom::MR> mail_users = jep.get<JB_mail_list>();
    mail_options = jep.get<JB_mail_options>(); 
    pe_task_id_str = jr.get<JR_pe_task_id_str>();
@@ -2362,12 +2360,12 @@ reaper_sendmail(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::
     */
 
    if ((ep=jr.find_first_in<JR_usage, UA_name>("start_time")))
-      strcpy(sge_mail_start, sge_ctime64(ep.get<UA_value>(), &ds));
+      ocs_ctime64_to(sge_mail_start, sizeof(sge_mail_start), ep.get<UA_value>());
    else   
       strcpy(sge_mail_start, MSG_MAIL_UNKNOWN_NAME);
 
    if ((ep=jr.find_first_in<JR_usage, UA_name>("end_time")))
-      strcpy(sge_mail_end, sge_ctime64(ep.get<UA_value>(), &ds));
+      ocs_ctime64_to(sge_mail_end, sizeof(sge_mail_end), ep.get<UA_value>());
    else   
       strcpy(sge_mail_end, MSG_MAIL_UNKNOWN_NAME);
 

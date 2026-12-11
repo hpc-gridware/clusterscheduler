@@ -25,6 +25,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <format>
+#include <string>
 
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
@@ -289,6 +290,7 @@ void ocs::QStatDefaultViewPlain::report_error_jobs_finished(OutputBuffer &out) {
  * @param summary the job, already reduced to what is printed
  * @param parameter the call's parameters
  * @param model the fetched lists
+ * @return nothing
  */
 void ocs::QStatDefaultViewPlain::report_job(OutputBuffer &out, uint32_t jid, job_summary_t *summary, QStatParameter &parameter, QStatModelBase &model) {
    DENTER(TOP_LAYER);
@@ -449,13 +451,12 @@ void ocs::QStatDefaultViewPlain::report_job(OutputBuffer &out, uint32_t jid, job
       out.append(5 + 1, ' ');
    }
 
-   DSTRING_STATIC(ds, 32);
    if (sge_time) {
       if (print_job_id) {
          if (summary->is_running) {
-            out.format("{:<19} ", ocs::ascii_width(sge_ctime64_short(summary->start_time, &ds)));
+            out.format("{:<19} ", ocs::ascii_width(ocs_ctime64_short(summary->start_time)));
          } else {
-            out.format("{:<19} ", ocs::ascii_width(sge_ctime64_short(summary->submit_time, &ds)));
+            out.format("{:<19} ", ocs::ascii_width(ocs_ctime64_short(summary->submit_time)));
          }
       } else {
          out.append(19 + 1, ' ');
@@ -465,7 +466,7 @@ void ocs::QStatDefaultViewPlain::report_job(OutputBuffer &out, uint32_t jid, job
    if (sge_urg) {
       if (print_job_id) {
          if (summary->deadline) {
-            out.format("{:<19} ", ocs::ascii_width(sge_ctime64_short(summary->deadline, &ds)));
+            out.format("{:<19} ", ocs::ascii_width(ocs_ctime64_short(summary->deadline)));
          } else {
             out.append(19 + 1, ' ');
          }

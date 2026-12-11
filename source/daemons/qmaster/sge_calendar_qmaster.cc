@@ -37,10 +37,10 @@
  */
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <sys/time.h>
 
 #include "uti/ocs_ScopedLock.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -284,6 +284,7 @@ sge_del_calendar(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
  *
  * @param anEvent calendar event
  * @param monitor for monitoring qmaster threads
+ * @return nothing
  *
  * @note MT-NOTE: sge_calendar_event_handler() is MT safe
  */
@@ -303,14 +304,10 @@ void sge_calendar_event_handler(te_event_t anEvent, monitoring_t *monitor) {
       DRETURN_VOID;
    }
 
-   {
-      // the calendar timer is hard to diagnose after the fact - record that the event which was
-      // announced by calendar_update_queue_states() has indeed been delivered, and when
-      DSTRING_STATIC(due_dstr, 64);
-      DSTRING_STATIC(now_dstr, 64);
-      INFO(MSG_CALENDAR_TIMEREVENT_SSS, cal_name, sge_ctime64(te_get_when(anEvent), &due_dstr),
-           sge_ctime64(sge_get_gmt64(), &now_dstr));
-   }
+   // the calendar timer is hard to diagnose after the fact - record that the event which was
+   // announced by calendar_update_queue_states() has indeed been delivered, and when
+   INFO(MSG_CALENDAR_TIMEREVENT_SSS, cal_name, ocs_ctime64(te_get_when(anEvent)).c_str(),
+        ocs_ctime64(sge_get_gmt64()).c_str());
 
    ocs::gdi::Packet packet;
    ocs::gdi::Task task;
@@ -375,8 +372,7 @@ calendar_update_queue_states(ocs::gdi::Packet *packet, ocs::gdi::Task *task, con
    qinstance_change_state_on_calendar_all(cal_name, state, state_changes_list.get(), monitor, packet->gdi_session);
 
    if (when != 0) {
-      DSTRING_STATIC(when_dstr, 64);
-      INFO(MSG_CALENDAR_NEXTSTATECHANGE_SUS, cal_name, state, sge_ctime64(when, &when_dstr));
+      INFO(MSG_CALENDAR_NEXTSTATECHANGE_SUS, cal_name, state, ocs_ctime64(when).c_str());
 
       calendar_arm_timer(cal_name, when);
    } else {

@@ -105,13 +105,16 @@ void ocs::QRStatViewXML::report_ar_node_string(OutputBuffer &out, const char *na
    DRETURN_VOID;
 }
 
+/** @brief Write a time attribute of an advance reservation as an XML element
+ * @param out buffer to write to
+ * @param name the name of the attribute, used as element name
+ * @param value the time in microseconds since the epoch
+ * @return nothing
+ */
 void ocs::QRStatViewXML::report_ar_node_time(OutputBuffer &out, const char *name, uint64_t value) {
    DENTER(TOP_LAYER);
-   DSTRING_STATIC(time_string, 64);
-   append_time(value, &time_string, true);
-   out.append("      <").append(name).append(">").append(sge_dstring_get_string(&time_string)).append("</")
+   out.append("      <").append(name).append(">").append(ocs_ctime64(value, true)).append("</")
       .append(name).append(">\n");
-   sge_dstring_free(&time_string);
    DRETURN_VOID;
 }
 

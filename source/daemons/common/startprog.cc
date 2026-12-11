@@ -58,19 +58,6 @@
 
 static int do_wait(pid_t);
 
-/*-----------------------------------------------------------------------
- * startprog
- * Start Sge program and wait until it exits. 
- * Usually it will be only useful for daemons, since it blocks the caller
- * until the child exits
- * Use "argv0" or "path" to build path to program
- * Note:  conf-struct may be uninitialized at this point
- * return 0 if ok
- *       -1 if fork() or exec() failed or child died through signal
- *       -2 if executable is not stat()able
- *       >0 the exit status of the child 
- *       exit status 8 is reserved for unsuccessful exec()
- *-----------------------------------------------------------------------*/
 /** @brief Start a program and wait until it exits
  *
  * Blocks the caller, so in practice only useful to a daemon. The path is built
@@ -101,14 +88,11 @@ int startprog(int out, int err,
    char *argv[256];
    int i;
    char *str;
-   dstring ds;
-   char buffer[128];
+   char time_buf[128];
 #if defined(SOLARIS)
  int err_length = 256;
  char err_str[err_length];
 #endif
-
- sge_dstring_init(&ds, buffer, sizeof(buffer));
 
  va_start(argnp, name);
 
@@ -184,7 +168,9 @@ int startprog(int out, int err,
          exit(8);
       }
       fprintf(stderr, "######################\n");
-      fprintf(stderr, " %s\n", sge_ctime64(0, &ds));
+      // the child between fork() and exec does not allocate: the time stamp goes into a fixed buffer
+      ocs_ctime64_to(time_buf, sizeof(time_buf), 0);
+      fprintf(stderr, " %s\n", time_buf);
       fprintf(stderr, "######################\n");
    }
    execvp(prog_path, argv);

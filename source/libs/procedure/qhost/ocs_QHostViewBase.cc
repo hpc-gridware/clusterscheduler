@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cfloat>
 #include <format>
+#include <string>
 
 #include "uti/sge.h"               // INFINITY_STR
 #include "uti/sge_bitfield.h"
@@ -543,13 +544,9 @@ ocs::QHostViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstElement<ocs
    const char *queue_name = nullptr;
    int tsk_ext;
    u_long tickets, otickets, stickets, ftickets;
-   dstring ds;
-   char buffer[128];
    dstring queue_name_buffer = DSTRING_INIT;
    uint32_t jid = job.get<JB_job_number>();
    const auto pe_list = model.get_pe_list();
-
-   sge_dstring_init(&ds, buffer, sizeof(buffer));
 
    if (qep != nullptr) {
       queue_name = qinstance_get_name(qep, &queue_name_buffer);
@@ -787,8 +784,7 @@ ocs::QHostViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstElement<ocs
             value = job.get<JB_submission_time>();
          }
          if (typeid(report_handler) == typeid(QHostViewPlain)) {
-            const char *time_string = sge_ctime64_short(value, &ds);
-            report_handler.job_value(out, jid, "{} ", name, time_string);
+            report_handler.job_value(out, jid, "{} ", name, ocs_ctime64_short(value).c_str());
          } else {
             report_handler.job_value(out, jid, "{} ", name, value, true);
          }
@@ -804,7 +800,7 @@ ocs::QHostViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstElement<ocs
    if (sge_urg) {
       uint64_t deadline = job.get<JB_deadline>();
       if (print_jobid && deadline != 0) {
-         report_handler.job_value(out, jid, "{} ", "deadline", sge_ctime64_short(deadline, &ds));
+         report_handler.job_value(out, jid, "{} ", "deadline", ocs_ctime64_short(deadline).c_str());
       } else {
          report_handler.job_value(out, jid, std::string(20, ' ').c_str(), nullptr, nullptr);
       }

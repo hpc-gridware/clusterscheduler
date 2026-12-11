@@ -86,6 +86,7 @@ static log_state_t Log_State = {PTHREAD_MUTEX_INITIALIZER, TMP_ERR_FILE_SNBU, LO
  * @param msg the message text
  *
  * @note MT-NOTE: sge_do_log() is MT safe
+ * @return nothing
  */
 static void
 sge_do_log(uint32_t prog_number, const char *prog_or_thread_name, int thread_id,
@@ -99,10 +100,13 @@ sge_do_log(uint32_t prog_number, const char *prog_or_thread_name, int thread_id,
 
    if (prog_number == QMASTER || prog_number == EXECD || prog_number == SCHEDD || prog_number == SHADOWD) {
       // format the log line before acquiring the lock to minimise lock hold time
+      // logging runs in every thread and must not allocate: time and line are formatted on the stack
       DSTRING_STATIC(msg_dstr, 4 * MAX_STRING_SIZE);
       uint64_t now = sge_get_gmt64();
-      sge_ctime64(now, &msg_dstr, false, true);
-      const char *msg_str = sge_dstring_sprintf_append(&msg_dstr, "|%12.12s|%02d|%s|%c|%s\n", prog_or_thread_name, thread_id, unqualified_hostname, level, msg);
+      char time_buf[64];
+      ocs_ctime64_to(time_buf, sizeof(time_buf), now, false, true);
+      const char *msg_str = sge_dstring_sprintf(&msg_dstr, "%s|%12.12s|%02d|%s|%c|%s\n", time_buf, prog_or_thread_name,
+                                                thread_id, unqualified_hostname, level, msg);
       const ssize_t len = sge_dstring_strlen(&msg_dstr);
 
       ocs::uti::ScopedMutex guard("Log_State_Lock", &Log_State.mutex);

@@ -39,6 +39,7 @@
 #include <cstring>
 #include <ctime>
 #include <cerrno>
+#include <string>
 
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
@@ -111,11 +112,10 @@ int schedd_log(const char *logstr, ocs::tom::ListPtr<ocs::tom::AN> *monitor_alpp
          }
       }
 
-      DSTRING_STATIC(dstr, 64);
-      const char *time_str = sge_ctime64(sge_get_gmt64(), &dstr);
+      const std::string time_str = ocs_ctime64(sge_get_gmt64());
       // flushed per line, a write into the page cache: a reader on this host sees the file grow as before, one on
       // another host of a network file system sees the run when schedd_log_close() closes the file
-      fprintf(schedd_log_fp, "%s|%s\n", time_str, logstr);
+      fprintf(schedd_log_fp, "%s|%s\n", time_str.c_str(), logstr);
       fflush(schedd_log_fp);
    }
 

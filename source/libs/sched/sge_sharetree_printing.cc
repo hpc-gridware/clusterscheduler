@@ -43,6 +43,7 @@
  */
 
 #include <cstring>
+#include <string>
 #include <pthread.h>
 
 #include "uti/ocs_ScopedLock.h"
@@ -177,6 +178,18 @@ get_usage_value(const ocs::tom::ConstList<ocs::tom::UA> usage, const char *name)
    DRETURN(value);
 }
 
+/**
+ * @brief Print one field of a sharetree node
+ *
+ * Appends the field to the text form and/or writes it as key and value to the JSON writer. A non-zero
+ * DATE_T value is printed as formatted time if @p format requests it, otherwise as plain number.
+ *
+ * @param out    the text form is appended here, or nullptr
+ * @param writer the JSON form is written here, or nullptr
+ * @param field  the field to print
+ * @param format the output format
+ * @return nothing
+ */
 static void
 print_field(dstring *out, rapidjson::Writer<rapidjson::StringBuffer> *writer, const item_t *field,
             const format_t *format) {
@@ -202,11 +215,7 @@ print_field(dstring *out, rapidjson::Writer<rapidjson::StringBuffer> *writer, co
          uint64_t t = *(uint64_t *) field->val;
          if (out != nullptr) {
             if (t && format->format_times) {
-               DSTRING_STATIC(tc_dstr, 64);
-               const char *tc_str;
-
-               tc_str = sge_ctime64(t, &tc_dstr);
-               sge_dstring_sprintf_append(out, format->str_format, tc_str);
+               sge_dstring_sprintf_append(out, format->str_format, ocs_ctime64(t).c_str());
             } else {
                sge_dstring_sprintf_append(out, sge_u64, t);
             }

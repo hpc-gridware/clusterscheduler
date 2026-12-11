@@ -55,6 +55,7 @@
  */
 
 #include <cstring>
+#include <string>
 #include <unistd.h>
 #include <limits>
 #include <tuple>
@@ -3990,8 +3991,7 @@ job_add_time_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job,
          sge_dstring_append(dstr, opt);
       }
       sge_dstring_append_char(dstr, ' ');
-      DSTRING_STATIC(dstr_time, 64);
-      sge_dstring_append(dstr, sge_ctime64_date_time(time64, &dstr_time));
+      sge_dstring_append(dstr, ocs_ctime64_date_time(time64).c_str());
    }
 
    DRETURN(ret);

@@ -38,6 +38,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <pthread.h>
 #include <dlfcn.h>
 
@@ -466,10 +467,12 @@ uint32_t sge_monitor_status(std::string *info_message, uint32_t monitor_time, co
       sge_dstring_append(&Info_Line, MSG_UTI_MONITOR_COLON);
       sge_dstring_append(&Info_Line, "\n");
 
+      std::string time_str;
       for (i = 0; i < MAX_OUTPUT_LINES; i++) {
          ocs::uti::ScopedMutex output_guard("sge_monitor_status", &(Output[i].Output_Mutex));
          if (Output[i].name != nullptr) {
-            append_time(Output[i].update_time, &Info_Line, false);
+            time_str.clear();
+            sge_dstring_append(&Info_Line, ocs_time_append(time_str, Output[i].update_time, false).c_str());
             sge_dstring_append(&Info_Line, " | ");
             sge_dstring_append_dstring(&Info_Line, Output[i].output);
             sge_dstring_append(&Info_Line, "\n");

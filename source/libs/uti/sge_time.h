@@ -41,6 +41,9 @@
 #include <unistd.h>
 
 #include <cinttypes>
+#include <cstddef>
+#include <string>
+
 #include "uti/sge_dstring.h"
 
 uint64_t sge_get_gmt64();
@@ -60,14 +63,14 @@ void sge_gmt64_to_timespec(uint64_t timestamp, struct timespec &tm);
 double sge_gmt64_to_gmt32_double(uint64_t timestamp);
 uint64_t sge_time_t_to_gmt64(time_t timestamp);
 
-const char *sge_ctime64(uint64_t timestamp, dstring *dstr, bool is_xml, bool with_micro);
-const char *sge_ctime64(uint64_t timestamp, dstring *dstr);
-const char *sge_ctime64_short(uint64_t timestamp, dstring *dstr);
-const char *sge_ctime64_xml(uint64_t timestamp, dstring *dstr);
-const char *sge_ctime64_date_time(uint64_t timestamp, dstring *dstr);
-
-const char *append_time(uint64_t i, dstring *buffer, bool is_xml);
-const char *append_time(time_t i, dstring *buffer, bool is_xml);
+size_t ocs_ctime64_to(char *buffer, size_t size, uint64_t timestamp, bool is_xml = false, bool with_micro = true);
+std::string &ocs_ctime64_append(std::string &out, uint64_t timestamp, bool is_xml = false, bool with_micro = true);
+std::string ocs_ctime64(uint64_t timestamp, bool is_xml = false, bool with_micro = true);
+std::string ocs_ctime64_short(uint64_t timestamp);
+std::string ocs_ctime64_xml(uint64_t timestamp);
+std::string &ocs_ctime64_date_time_append(std::string &out, uint64_t timestamp);
+std::string ocs_ctime64_date_time(uint64_t timestamp);
+std::string &ocs_time_append(std::string &out, time_t timestamp, bool is_xml);
 
 uint64_t duration_add_offset(uint64_t duration, uint64_t offset);
 

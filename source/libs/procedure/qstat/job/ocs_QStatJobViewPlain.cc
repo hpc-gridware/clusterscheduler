@@ -408,14 +408,14 @@ void ocs::QStatJobViewPlain::report_exec_file(OutputBuffer &out, const ocs::tom:
  * @brief Report when the job was submitted, as plain text
  * @param out buffer to write to
  * @param job the job
+ * @return nothing
  */
 void ocs::QStatJobViewPlain::report_submission_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   DSTRING_STATIC(dstr, 128);
    if (job.has<JB_submission_time>()) {
       if (const uint64_t time_value = job.get<JB_submission_time>(); time_value > 0) {
          out.format("{:<{}} {}\n", ocs::ascii_width("submission_time:"), left_width,
-                    sge_ctime64(time_value, &dstr));
+                    ocs_ctime64(time_value));
       }
    }
    DRETURN_VOID;
@@ -425,14 +425,14 @@ void ocs::QStatJobViewPlain::report_submission_time(OutputBuffer &out, const ocs
  * @brief Report the deadline of a deadline job, as plain text
  * @param out buffer to write to
  * @param job the job
+ * @return nothing
  */
 void ocs::QStatJobViewPlain::report_deadline_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   DSTRING_STATIC(dstr, 128);
    if (job.has<JB_deadline>()) {
       if (const uint64_t time_value = job.get<JB_deadline>(); time_value > 0) {
          out.format("{:<{}} {}\n", ocs::ascii_width("deadline:"), left_width,
-                    sge_ctime64(time_value, &dstr));
+                    ocs_ctime64(time_value));
       }
    }
    DRETURN_VOID;
@@ -562,14 +562,14 @@ void ocs::QStatJobViewPlain::report_env_core(OutputBuffer &out, const ocs::tom::
  * @brief Report the earliest time the job may start, as plain text
  * @param out buffer to write to
  * @param job the job
+ * @return nothing
  */
 void ocs::QStatJobViewPlain::report_execution_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    if (job.has<JB_execution_time>()) {
-      DSTRING_STATIC(dstr, 128);
       if (const uint64_t time_value = job.get<JB_execution_time>(); time_value > 0) {
          out.format("{:<{}} {}\n", ocs::ascii_width("execution_time:"), left_width,
-                    sge_ctime64(time_value, &dstr));
+                    ocs_ctime64(time_value));
       }
    }
    DRETURN_VOID;
@@ -1238,15 +1238,15 @@ void ocs::QStatJobViewPlain::report_verify_suitable_queues(OutputBuffer &out,
  * @brief Report the soft wallclock limit, as plain text
  * @param out buffer to write to
  * @param job the job
+ * @return nothing
  */
 void ocs::QStatJobViewPlain::report_soft_wallclock_gmt(OutputBuffer &out,
                                                        const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   DSTRING_STATIC(dstr, 128);
    if (job.has<JB_soft_wallclock_gmt>()) {
       if (const uint64_t time_value = job.get<JB_soft_wallclock_gmt>()) {
          out.format("{:<{}} {}\n", ocs::ascii_width("soft_wallclock_gmt:"), left_width,
-                    sge_ctime64(time_value, &dstr));
+                    ocs_ctime64(time_value));
       }
    }
    DRETURN_VOID;
@@ -1256,15 +1256,15 @@ void ocs::QStatJobViewPlain::report_soft_wallclock_gmt(OutputBuffer &out,
  * @brief Report the hard wallclock limit, as plain text
  * @param out buffer to write to
  * @param job the job
+ * @return nothing
  */
 void ocs::QStatJobViewPlain::report_hard_wallclock_gmt(OutputBuffer &out,
                                                        const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
-   DSTRING_STATIC(dstr, 128);
    if (job.has<JB_hard_wallclock_gmt>()) {
       if (const uint64_t time_value = job.get<JB_hard_wallclock_gmt>()) {
          out.format("{:<{}} {}\n", ocs::ascii_width("hard_wallclock_gmt:"), left_width,
-                    sge_ctime64(time_value, &dstr));
+                    ocs_ctime64(time_value));
       }
    }
    DRETURN_VOID;
@@ -1667,14 +1667,14 @@ void ocs::QStatJobViewPlain::report_task_exec_host_list(OutputBuffer &out,
  * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
+ * @return nothing
  */
 void ocs::QStatJobViewPlain::report_task_start_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                     const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
    uint32_t task_number = task.get<JAT_task_number>();
-   DSTRING_STATIC(time_ds, 32);
    out.format("{:<{}} {:>{}}: {}\n", ocs::ascii_width("start_time"), left_width_short, task_number, mid_width,
-              sge_ctime64(task.get<JAT_start_time>(), &time_ds));
+              ocs_ctime64(task.get<JAT_start_time>()));
    DRETURN_VOID;
 }
 
@@ -1688,6 +1688,7 @@ void ocs::QStatJobViewPlain::report_task_start_time(OutputBuffer &out, const ocs
  * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
+ * @return nothing
  */
 void ocs::QStatJobViewPlain::report_task_end_time(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                   const ocs::tom::ConstElement<ocs::tom::JAT> task) {
@@ -1696,9 +1697,8 @@ void ocs::QStatJobViewPlain::report_task_end_time(OutputBuffer &out, const ocs::
       DRETURN_VOID;
    }
    uint32_t task_number = task.get<JAT_task_number>();
-   DSTRING_STATIC(time_ds, 32);
    out.format("{:<{}} {:>{}}: {}\n", ocs::ascii_width("end_time"), left_width_short, task_number, mid_width,
-              sge_ctime64(task.get<JAT_end_time>(), &time_ds));
+              ocs_ctime64(task.get<JAT_end_time>()));
    DRETURN_VOID;
 }
 

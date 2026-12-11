@@ -25,8 +25,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include "uti/sge_rmon_macros.h"
+
 #include "sge_time.h"
 
 #include <sge_log.h>
@@ -113,48 +115,44 @@ int main(int /*argc*/, char * /*argv*/[]) {
    CHECK(id, "sge_time_t_to_gmt64 round-trips within 1s",
          labs((long)(sge_gmt64_to_gmt32(sge_time_t_to_gmt64(now)) - (uint32_t)now)) <= 1); id++;
 
-   printf("\n--- format functions return non-null ---\n");
+   printf("\n--- format functions (TZ=UTC) ---\n");
    {
-      DSTRING_STATIC(dstr, 256);
-      // T13: default sge_ctime64 (local time)
-      CHECK(id, "sge_ctime64 (default) returns non-null",
-            sge_ctime64(t, &dstr) != nullptr); id++;
-      sge_dstring_clear(&dstr);
-      // T14: sge_ctime64 plain (no xml, no micro)
-      CHECK(id, "sge_ctime64 (plain) returns non-null",
-            sge_ctime64(t, &dstr, false, false) != nullptr); id++;
-      sge_dstring_clear(&dstr);
-      // T15: sge_ctime64 xml with microseconds
-      CHECK(id, "sge_ctime64 (xml+micro) returns non-null",
-            sge_ctime64(t, &dstr, true, true) != nullptr); id++;
-      sge_dstring_clear(&dstr);
-      // T16: short format (HH:MM:SS)
-      CHECK(id, "sge_ctime64_short returns non-null",
-            sge_ctime64_short(t, &dstr) != nullptr); id++;
-      sge_dstring_clear(&dstr);
-      // T17: xml format
-      CHECK(id, "sge_ctime64_xml returns non-null",
-            sge_ctime64_xml(t, &dstr) != nullptr); id++;
-      sge_dstring_clear(&dstr);
-      // T18: date-time format (YYYY-MM-DD HH:MM:SS)
-      CHECK(id, "sge_ctime64_date_time returns non-null",
-            sge_ctime64_date_time(t, &dstr) != nullptr); id++;
-      sge_dstring_clear(&dstr);
-      // T19: append_time (uint64_t overload, non-xml)
-      CHECK(id, "append_time (uint64_t, non-xml) returns non-null",
-            append_time(t, &dstr, false) != nullptr); id++;
-      sge_dstring_clear(&dstr);
-      // T20: append_time (time_t overload, non-xml)
-      CHECK(id, "append_time (time_t, non-xml) returns non-null",
-            append_time(now, &dstr, false) != nullptr); id++;
-      sge_dstring_clear(&dstr);
-      // T21: append_time (uint64_t, xml)
-      CHECK(id, "append_time (uint64_t, xml) returns non-null",
-            append_time(t, &dstr, true) != nullptr); id++;
-      sge_dstring_clear(&dstr);
-      // T22: append_time (time_t, xml)
-      CHECK(id, "append_time (time_t, xml) returns non-null",
-            append_time(now, &dstr, true) != nullptr); id++;
+      // a fixed instant in UTC, so the texts are known: 2023-11-14 22:13:20.123456 UTC
+      setenv("TZ", "UTC", 1);
+      tzset();
+      const uint64_t t0 = UINT64_C(1700000000123456);
+      const time_t s0 = 1700000000;
+
+      // T13-T17: the texts of the ctime64 forms
+      CHECK(id, "ocs_ctime64 (default)", ocs_ctime64(t0) == "2023-11-14 22:13:20.123456"); id++;
+      CHECK(id, "ocs_ctime64 (plain)", ocs_ctime64(t0, false, false) == "2023-11-14 22:13:20"); id++;
+      CHECK(id, "ocs_ctime64_xml", ocs_ctime64_xml(t0) == "2023-11-14T22:13:20.123456"); id++;
+      CHECK(id, "ocs_ctime64_short", ocs_ctime64_short(t0) == "2023-11-14 22:13:20"); id++;
+      CHECK(id, "ocs_ctime64_date_time", ocs_ctime64_date_time(t0) == "202311142213.20"); id++;
+      // T18: _append keeps the content of the string
+      {
+         std::string text = "at ";
+         ocs_ctime64_append(text, t0, true, false);
+         CHECK(id, "ocs_ctime64_append appends", text == "at 2023-11-14T22:13:20");
+      } id++;
+      // T19/T20: the time_t form, US date order or XML
+      {
+         std::string text;
+         ocs_time_append(text, s0, false);
+         CHECK(id, "ocs_time_append (non-xml)", text == "11/14/2023 22:13:20"); id++;
+         text.clear();
+         ocs_time_append(text, s0, true);
+         CHECK(id, "ocs_time_append (xml)", text == "2023-11-14T22:13:20"); id++;
+      }
+      // T21: the fixed buffer form cuts at size - 1 and returns the full length, like a dstring on 20 bytes did
+      {
+         char buffer[20];
+         const size_t length = ocs_ctime64_to(buffer, sizeof(buffer), t0);
+         CHECK(id, "ocs_ctime64_to cuts and returns the full length",
+               length == 26 && std::string(buffer) == "2023-11-14 22:13:20");
+      } id++;
+      // T22: 0 means now, the text has the full length
+      CHECK(id, "ocs_ctime64(0) formats the current time", ocs_ctime64(0).size() == 26); id++;
    }
 
    printf("\n--- duration_add_offset ---\n");

@@ -24,6 +24,8 @@
 
 #if defined(OCS_WITH_OPENSSL)
 
+#include <string>
+
 #include "uti/ocs_Bootstrap.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -47,6 +49,8 @@ namespace ocs::qmaster {
     *
     * The renewal time is obtained from the OpenSSL context, which typically schedules
     * renewal when 75% of the certificate's lifetime has passed.
+    *
+    * @return nothing
     */
    static void
    cert_renewal_create_event() {
@@ -61,8 +65,7 @@ namespace ocs::qmaster {
             CRITICAL(SFNMAX, MSG_NO_SSL_CONTEXT_FOUND);
          } else {
             uint64_t when = context->get_renewal_time();
-            DSTRING_STATIC(buffer, 128);
-            INFO(MSG_NEXT_CERTIFICATE_RENEWAL_AT_S, sge_ctime64(when, &buffer));
+            INFO(MSG_NEXT_CERTIFICATE_RENEWAL_AT_S, ocs_ctime64(when).c_str());
             te_event_t ev = te_new_event(when, TYPE_SSL_CERT_RENEWAL_EVENT, ONE_TIME_EVENT, 0, 0, "cert-renewal-event");
             te_add_event(ev);
             te_free_event(&ev);

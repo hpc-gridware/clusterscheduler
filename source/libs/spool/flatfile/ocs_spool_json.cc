@@ -52,7 +52,7 @@
 #include "sgeobj/sge_attr.h"             /* HOSTREF_DEFAULT ("@/") */
 #include "sgeobj/sge_centry.h"           /* CE / CE_* for complex-value typing */
 #include "sgeobj/sge_ulong.h"            /* double_print_to_dstring (compact time/mem) */
-#include "uti/sge_time.h"                /* sge_ctime64 / sge_gmt32_to_gmt64 (ISO date-time) */
+#include "uti/sge_time.h"                /* ocs_ctime64 / sge_gmt32_to_gmt64 (ISO date-time) */
 #include <ctime>                         /* struct tm, mktime (ISO date-time parse) */
 #include "sgeobj/sge_conf.h"             /* config_param_list_type (config list params) */
 #include "sgeobj/ocs_CEntry.h"           /* ocs::CEntry::Type */
@@ -534,17 +534,15 @@ spool_json_enum_from_value(const rapidjson::Value &v, const char *const *names, 
  *
  * @param writer  pretty-printer to emit into
  * @param ts      timestamp in gmt64 microseconds since epoch; 0 -> "" (unset)
+ * @return nothing
  */
 static void
 spool_json_write_datetime(rapidjson::PrettyWriter<rapidjson::StringBuffer> &writer, uint64_t ts) {
    if (ts == 0) {
-      writer.String("");   /* unset (sge_ctime64(0) would print "now") */
+      writer.String("");   /* unset (ocs_ctime64(0) would print "now") */
       return;
    }
-   dstring buf = DSTRING_INIT;
-   sge_ctime64(ts, &buf, true, false);   /* is_xml -> ISO, no microseconds */
-   writer.String(sge_dstring_get_string(&buf));
-   sge_dstring_free(&buf);
+   writer.String(ocs_ctime64(ts, true, false).c_str());   /* is_xml -> ISO, no microseconds */
 }
 
 /**

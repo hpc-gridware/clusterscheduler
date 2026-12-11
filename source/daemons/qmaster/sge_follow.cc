@@ -38,6 +38,7 @@
  * @brief Following the scheduler's orders and booking the usage they imply
  */
 #include <cstring>
+#include <string>
 #include <pthread.h>
 
 #include "uti/ocs_ScopedLock.h"
@@ -333,6 +334,8 @@ ocs_follow_take_tickets(const ocs::tom::Element<ocs::tom::OR> order, const ocs::
  *  when it has finished its work and wants to spool the usage information.
  *  The function checks if the last update time is in the future and sets
  *  the next spooling time accordingly.
+ *
+ * @return nothing
  */
 void
 set_next_stree_spooling_time() {
@@ -347,11 +350,9 @@ set_next_stree_spooling_time() {
       } else if (Follow_Control.is_spooling == DO_SPOOL) {
          Follow_Control.next_update = Follow_Control.now + spool_interval;
 
-         DSTRING_STATIC(dstr_now, 100);
-         DSTRING_STATIC(dstr_next, 100);
          DPRINTF("stree/prj/user spooling now: %s (" sge_u64 ") next: %s (" sge_u64 ") interval: " sge_u64 "\n",
-                 sge_ctime64(Follow_Control.now, &dstr_now), Follow_Control.now,
-                 sge_ctime64(Follow_Control.next_update, &dstr_next), Follow_Control.next_update,
+                 ocs_ctime64(Follow_Control.now).c_str(), Follow_Control.now,
+                 ocs_ctime64(Follow_Control.next_update).c_str(), Follow_Control.next_update,
                  spool_interval);
       }
 
@@ -380,11 +381,9 @@ do_stree_spooling() {
    if (Follow_Control.is_spooling == NOT_DEFINED) {
       Follow_Control.now = sge_get_gmt64();
 
-      DSTRING_STATIC(dstr_now, 100);
-      DSTRING_STATIC(dstr_next, 100);
       DPRINTF("stree/prj/user spooling now: %s (" sge_u64 ") next: %s (" sge_u64 ")\n",
-              sge_ctime64(Follow_Control.now, &dstr_now), Follow_Control.now,
-              sge_ctime64(Follow_Control.next_update, &dstr_next), Follow_Control.next_update);
+              ocs_ctime64(Follow_Control.now).c_str(), Follow_Control.now,
+              ocs_ctime64(Follow_Control.next_update).c_str(), Follow_Control.next_update);
 
       if (Follow_Control.now >= Follow_Control.next_update) {
          DPRINTF("stree/prj/user spooling will be done.");

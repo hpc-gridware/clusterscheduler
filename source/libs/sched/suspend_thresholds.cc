@@ -145,6 +145,7 @@ void suspend_job_in_queues(const ocs::tom::List<ocs::tom::QU> susp_queues, const
  * @param[in]     queue_list  the queues to look at
  * @param[in]     job_list    the jobs, to pick the ones to unsuspend
  * @param[in,out] orders      the unsuspend orders are appended here
+ * @return nothing
  */
 void unsuspend_job_in_queues(const ocs::tom::List<ocs::tom::QU> queue_list, const ocs::tom::List<ocs::tom::JB> job_list,
                              order_t *orders) {
@@ -168,11 +169,9 @@ void unsuspend_job_in_queues(const ocs::tom::List<ocs::tom::QU> queue_list, cons
       if (qep.get<QU_last_suspend_threshold_ckeck>() &&
          (qep.get<QU_last_suspend_threshold_ckeck>() + sge_gmt32_to_gmt64(interval) > now)) {
          if (DPRINTF_IS_ACTIVE) {
-            DSTRING_STATIC(dstr1, 64);
-            DSTRING_STATIC(dstr2, 64);
             DPRINTF("queue was last checked at %s (interval = %s, now = %s)\n",
-                    sge_ctime64(qep.get<QU_last_suspend_threshold_ckeck>(), &dstr1),
-                    qep.get<QU_suspend_interval>(), sge_ctime64(now, &dstr2));
+                    ocs_ctime64(qep.get<QU_last_suspend_threshold_ckeck>()).c_str(),
+                    qep.get<QU_suspend_interval>(), ocs_ctime64(now).c_str());
          }
          continue;
       }

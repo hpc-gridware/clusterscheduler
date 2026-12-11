@@ -72,33 +72,19 @@ void set_thread_count(int count) {
    return;
 }
 
-/****** test_sge_lock_simple/thread_function() *********************************
-*  NAME
-*     thread_function() -- Thread function to execute 
-*
-*  SYNOPSIS
-*     static void* thread_function(void *anArg) 
-*
-*  FUNCTION
-*     Lock the global lock in read mode and sleep. Unlock the global lock. 
-*
-*  INPUTS
-*     void *anArg - thread function arguments 
-*
-*  RESULT
-*     static void* - none
-*
-*  SEE ALSO
-*     test_sge_lock_simple/get_thrd_func()
-*******************************************************************************/
+/**
+ * @brief Thread function: lock the global lock in read mode, sleep, then unlock it
+ * @param anArg the thread function arguments, unused
+ * @return nullptr
+ * @see get_thrd_func()
+ */
 static void *thread_function(void *anArg) {
    DENTER(TOP_LAYER);
 
    SGE_LOCK(LOCK_GLOBAL, LOCK_READ);
 
 #if 1
-   DSTRING_STATIC(dstr, 64);
-   DPRINTF("Thread %u sleeping at %s\n", sge_locker_id(), sge_ctime64(0, &dstr));
+   DPRINTF("Thread %u sleeping at %s\n", sge_locker_id(), ocs_ctime64(0).c_str());
 #endif
    sleep(5);
 

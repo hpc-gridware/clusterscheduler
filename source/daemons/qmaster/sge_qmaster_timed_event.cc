@@ -194,6 +194,7 @@ void te_wait_empty() {
  *
  * @param te next event
  * @param now current time
+ * @return nothing
  *
  * @note MT-NOTE: te_wait_next() is not MT safe
  */
@@ -202,10 +203,9 @@ void te_wait_next(te_event_t te, uint64_t now) {
 
 #if 0
    INFO("==> te_wait_next()");
-   DSTRING_STATIC(dstr, 100);
-   INFO("   -> now:  %s", sge_ctime64(now, &dstr));
-   INFO("   -> next: %s", sge_ctime64(Event_Control.next, &dstr));
-   INFO("   -> when: %s", sge_ctime64(te->when, &dstr));
+   INFO("   -> now:  %s", ocs_ctime64(now).c_str());
+   INFO("   -> next: %s", ocs_ctime64(Event_Control.next).c_str());
+   INFO("   -> when: %s", ocs_ctime64(te->when).c_str());
    INFO("   -> diff: %f", sge_gmt64_to_gmt32_double(diff));
 #endif
 

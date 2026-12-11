@@ -101,6 +101,7 @@ void serf_init(record_schedule_entry_func_t write, new_schedule_func_t newline) 
  *       MT-NOTE:     was registered via serf_init().
  *       MT-NOTE: (2) Otherwise MT safety of serf_record_entry() depends on
  *       MT-NOTE:     MT safety of registered recording function
+ * @return nothing
  */
 void serf_record_entry(uint32_t job_id, uint32_t ja_taskid,
                        const char *type, uint64_t start_time, uint64_t end_time, uint32_t level,
@@ -111,10 +112,8 @@ void serf_record_entry(uint32_t job_id, uint32_t ja_taskid,
 
    /* human-readable format */
    if (DPRINTF_IS_ACTIVE) {
-      DSTRING_STATIC(dstr_s, 64);
-      DSTRING_STATIC(dstr_e, 64);
       DPRINTF("J=" sge_u32 "." sge_u32 " T=%s S=%s E=%s L=%c O=%s R=%s U=%f\n",
-              job_id, ja_taskid, type, sge_ctime64(start_time, &dstr_s), sge_ctime64(end_time, &dstr_e),
+              job_id, ja_taskid, type, ocs_ctime64(start_time).c_str(), ocs_ctime64(end_time).c_str(),
               level_char, object_name, name, utilization);
    }
 

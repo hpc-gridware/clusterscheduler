@@ -2309,6 +2309,7 @@ sge_ar_list_set_error_state(const ocs::tom::List<ocs::tom::AR> ar_list, const ch
  * @param type event type
  *
  * @note MT-NOTE: sge_ar_send_mail() is MT safe
+ * @return nothing
  */
 static void
 sge_ar_send_mail(const ocs::tom::ConstElement<ocs::tom::AR> ar, const int type) {
@@ -2320,6 +2321,7 @@ sge_ar_send_mail(const ocs::tom::ConstElement<ocs::tom::AR> ar, const int type) 
    uint32_t ar_id;
    const char *ar_name;
    const char *mail_type = nullptr;
+   std::string time_str;
 
    if (!VALID(type, ar.get<AR_mail_options>())) {
       sge_dstring_append_mailopt(&buffer, type);
@@ -2335,49 +2337,49 @@ sge_ar_send_mail(const ocs::tom::ConstElement<ocs::tom::AR> ar, const int type) 
 
    switch (type) {
       case MAIL_AT_BEGINNING:
-         sge_ctime64(ar.get<AR_start_time>(), &buffer);
+         time_str = ocs_ctime64(ar.get<AR_start_time>());
          sge_dstring_sprintf(&subject, MSG_MAIL_ARSTARTEDSUBJ_US,
                              ar_id, ar_name ? ar_name : "none");
          sge_dstring_sprintf(&body, MSG_MAIL_ARSTARTBODY_USSS,
                              ar_id, ar_name ? ar_name : "none", ar.get<AR_owner>(),
-                             sge_dstring_get_string(&buffer));
+                             time_str.c_str());
          mail_type = MSG_MAIL_TYPE_ARSTART;
          break;
       case MAIL_AT_EXIT:
          if (ar.get<AR_state>() == AR_DELETED) {
-            sge_ctime64(sge_get_gmt64(), &buffer);
+            time_str = ocs_ctime64(sge_get_gmt64());
             sge_dstring_sprintf(&subject, MSG_MAIL_ARDELETEDSUBJ_US,
                                 ar_id, ar_name ? ar_name : "none");
             sge_dstring_sprintf(&body, MSG_MAIL_ARDELETETBODY_USSS,
                                 ar_id, ar_name ? ar_name : "none", ar.get<AR_owner>(),
-                                sge_dstring_get_string(&buffer));
+                                time_str.c_str());
             mail_type = MSG_MAIL_TYPE_ARDELETE;
          } else {
-            sge_ctime64(ar.get<AR_end_time>(), &buffer);
+            time_str = ocs_ctime64(ar.get<AR_end_time>());
             sge_dstring_sprintf(&subject, MSG_MAIL_AREXITEDSUBJ_US,
                                 ar_id, ar_name ? ar_name : "none");
             sge_dstring_sprintf(&body, MSG_MAIL_AREXITBODY_USSS,
                                 ar_id, ar_name ? ar_name : "none", ar.get<AR_owner>(),
-                                sge_dstring_get_string(&buffer));
+                                time_str.c_str());
             mail_type = MSG_MAIL_TYPE_AREND;
          }
          break;
       case MAIL_AT_ABORT:
          if (ar.get<AR_state>() == AR_ERROR) {
-            sge_ctime64(sge_get_gmt64(), &buffer);
+            time_str = ocs_ctime64(sge_get_gmt64());
             sge_dstring_sprintf(&subject, MSG_MAIL_ARERRORSUBJ_US,
                                 ar_id, ar_name ? ar_name : "none");
             sge_dstring_sprintf(&body, MSG_MAIL_ARERRORBODY_USSS,
                                 ar_id, ar_name ? ar_name : "none", ar.get<AR_owner>(),
-                                sge_dstring_get_string(&buffer));
+                                time_str.c_str());
             mail_type = MSG_MAIL_TYPE_ARERROR;
          } else {
-            sge_ctime64(sge_get_gmt64(), &buffer);
+            time_str = ocs_ctime64(sge_get_gmt64());
             sge_dstring_sprintf(&subject, MSG_MAIL_AROKSUBJ_US,
                                 ar_id, ar_name ? ar_name : "none");
             sge_dstring_sprintf(&body, MSG_MAIL_AROKBODY_USSS,
                                 ar_id, ar_name ? ar_name : "none", ar.get<AR_owner>(),
-                                sge_dstring_get_string(&buffer));
+                                time_str.c_str());
             mail_type = MSG_MAIL_TYPE_AROK;
          }
          break;

@@ -450,6 +450,7 @@ void lWriteElemXMLTo(const ocs::tom::ConstRawElement ep, FILE *fp) {
  * @param nesting_level indentation depth of the element
  * @param space the indentation of the element's fields, @p nesting_level times two blanks
  * @param out the buffer to append to
+ * @return nothing
  */
 static void ocs_xml_write_field_value(const ocs::tom::ConstRawElement ep, const int nm,
                                       const ocs::tom::FieldType type, const char *attr_name,
@@ -473,8 +474,10 @@ static void ocs_xml_write_field_value(const ocs::tom::ConstRawElement ep, const 
                if (value == 0) {
                   out.append('0');
                } else {
-                  DSTRING_STATIC(dstr, 128);
-                  out.append(sge_ctime64_xml(value, &dstr));
+                  // called per timestamp of every object written, format on the stack
+                  char time_buf[128];
+                  ocs_ctime64_to(time_buf, sizeof(time_buf), value, true);
+                  out.append(time_buf);
                }
             }
          } else {

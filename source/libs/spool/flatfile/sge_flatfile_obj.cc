@@ -1276,8 +1276,7 @@ write_EH_auto_added_time(const ocs::tom::ConstElement<ocs::tom::EH> host, dstrin
    if (auto_added_time == 0) {
       sge_dstring_append(buffer, NONE_STR);
    } else {
-      DSTRING_STATIC(dstr, 64);
-      sge_dstring_append(buffer, sge_ctime64_short(auto_added_time, &dstr));
+      sge_dstring_append(buffer, ocs_ctime64_short(auto_added_time).c_str());
    }
 
    return OCS_SPOOL_WRITE_DONE;

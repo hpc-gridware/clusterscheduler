@@ -53,9 +53,8 @@ traced_child_main() {
    dstring buffer = DSTRING_INIT;
    sge_dstring_sprintf(&buffer, "%s", path != nullptr ? path : "");
    sge_dstring_append(&buffer, ":");
-   DSTRING_STATIC(time_buffer, 64);
-   [[maybe_unused]] const char *now = sge_ctime64(sge_get_gmt64(), &time_buffer);
-   DPRINTF("%s %s\n", now, sge_dstring_get_string(&buffer));
+   [[maybe_unused]] const std::string now = ocs_ctime64(sge_get_gmt64());
+   DPRINTF("%s %s\n", now.c_str(), sge_dstring_get_string(&buffer));
    sge_dstring_free(&buffer);
 
    DRETURN(0);

@@ -1358,11 +1358,7 @@ int main(int argc, char *argv[]) {
             exit_value = 1;
          } else {
             if (status != nullptr) {
-               char buffer[512];
-               dstring ds;
-               sge_dstring_init(&ds, buffer, sizeof(buffer));
-   
-               printf("%s", sge_ctime64(0, &ds));
+               printf("%s", ocs_ctime64(0).c_str());
    
                if (option_info == 0 && option_f == 0) {
                   printf(" endpoint %s/%s/%d at port %d is up since %ld seconds\n", 
@@ -1373,7 +1369,7 @@ int main(int argc, char *argv[]) {
                   
                   printf(":\nSIRM version:             %s\n", status->version ? status->version->c_str() : "(null)");
                   printf("SIRM message id:          %ld\n", status->mid);
-                  printf("start time:               %s (" sge_u64 ")\n", sge_ctime64(starttime, &ds), starttime);
+                  printf("start time:               %s (" sge_u64 ")\n", ocs_ctime64(starttime).c_str(), starttime);
                   printf("run time [s]:             %ld\n", status->runtime);
                   printf("messages in read buffer:  %ld\n", status->application_messages_brm);
                   printf("messages in write buffer: %ld\n", status->application_messages_bwm);

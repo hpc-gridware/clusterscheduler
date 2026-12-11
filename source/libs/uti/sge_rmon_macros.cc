@@ -325,14 +325,17 @@ static void rmon_mprintf_va(const char *fmt, va_list args) {
  * A prefix is added to 'message'. It does consist of a trace sequence number,
  * the PID and the thread ID of the calling thread.
  *
- * @param message monitoring message
+ * The time stamp is formatted into a fixed stack buffer, tracing must not allocate.
  *
- * @return none
+ * @param message monitoring message
+ * @param thread_name name of the calling thread, or nullptr to print the thread id of the caller instead
+ * @param thread_id component thread id of the calling thread, -1 if unknown
  *
  * @note MT-NOTE: 'mwrite()' is MT safe with exceptions. See introduction!
  *       MT-NOTE:
  *       MT-NOTE: It is guaranteed that the output of different threads is not
  *       MT-NOTE: mingled.
+ * @return nothing
  */
 static void
 mwrite(char *message, const char *thread_name, int thread_id) {
@@ -345,13 +348,15 @@ mwrite(char *message, const char *thread_name, int thread_id) {
    }
 
    flockfile(rmon_fp);
-   DSTRING_STATIC(dstr, 32);
+   // tracing runs in every thread and must not allocate: format the time into a fixed buffer
+   char time_buf[32];
+   ocs_ctime64_to(time_buf, sizeof(time_buf), sge_get_gmt64());
    if (thread_name != nullptr) {
-      fprintf(rmon_fp, "%-27s %16.16s %02d ", sge_ctime64(sge_get_gmt64(), &dstr), thread_name, thread_id);
+      fprintf(rmon_fp, "%-27s %16.16s %02d ", time_buf, thread_name, thread_id);
    } else {
       std::ostringstream oss_thread_id;
       oss_thread_id << std::this_thread::get_id();
-      fprintf(rmon_fp, "%-27s %16.16s %02d ", sge_ctime64(sge_get_gmt64(), &dstr), oss_thread_id.str().c_str(), thread_id);
+      fprintf(rmon_fp, "%-27s %16.16s %02d ", time_buf, oss_thread_id.str().c_str(), thread_id);
    }
    fprintf(rmon_fp, "%s", message);
    fflush(rmon_fp);

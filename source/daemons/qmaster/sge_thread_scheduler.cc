@@ -42,6 +42,7 @@
 
 #include <pthread.h>
 #include <cstring>
+#include <string>
 #include <cerrno>
 #include <fcntl.h>
 
@@ -878,12 +879,7 @@ sge_scheduler_main(void *arg) {
          }
 
          if (DPRINTF_IS_ACTIVE) {
-            dstring ds;
-            char buffer[128];
-
-            sge_dstring_init(&ds, buffer, sizeof(buffer));
-            DPRINTF("================[SCHEDULING-EPOCH %s]==================\n", sge_ctime64(0, &ds));
-            sge_dstring_free(&ds);
+            DPRINTF("================[SCHEDULING-EPOCH %s]==================\n", ocs_ctime64(0).c_str());
          }
 
          PROF_START_MEASUREMENT(SGE_PROF_CUSTOM6);

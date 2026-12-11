@@ -36,14 +36,17 @@
  * @brief Time formatting, parsing and monotonic time sources
  */
 
-#include <ctime>
+#include <algorithm>
+#include <cerrno>
 #include <chrono>
+#include <cstdio>
+#include <ctime>
+#include <string>
 #include <sys/times.h>
 
 #include <sys/time.h>
 
 #include "uti/ocs_strerror.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
 
@@ -105,162 +108,182 @@ void sge_gmt64_to_timespec(uint64_t timestamp, struct timespec &ts) {
    ts.tv_nsec = (long)(timestamp % 1000000) * 1000;
 }
 
-/** @brief Append a formatted timestamp to a buffer
- * @param timestamp the instant in microseconds
- * @param dstr buffer to append to
- * @param is_xml use the XML date layout
- * @return the formatted text held by the buffer
+/** @brief Split a timestamp into the broken down local time
+ * @param timestamp the instant in microseconds, 0 for now
+ * @param[out] tm receives the local time
+ * @param[out] micro receives the microsecond part
+ * @return true on success, false if localtime_r() failed (errno is set)
  */
-const char *append_time(uint64_t timestamp, dstring *dstr, bool is_xml) {
-   DSTRING_STATIC(local_dstr, 100);
-   return sge_dstring_append(dstr, sge_ctime64(timestamp, &local_dstr, is_xml, true));
-}
-
-/**
- * @brief Convert time value into string
- *
- * Convert time value into string
- *
- * @param i time value
- * @param buffer dstring
- * @param is_xml write in XML dateTime format?
- *
- * @return time string (current time if 'i' was 0) dstring *buffer - buffer provided by caller
- *
- * @note MT-NOTE: append_time() is MT safe if localtime_r() can be used
- */
-/** @overload */
-const char *append_time(time_t i, dstring *buffer, bool is_xml) {
-   const char *ret;
-   struct tm tm_buffer{};
-   auto *tm = (struct tm *) localtime_r(&i, &tm_buffer);
-
-   if (is_xml) {
-      ret = sge_dstring_sprintf_append(buffer, "%04d-%02d-%02dT%02d:%02d:%02d",
-                                 1900 + tm->tm_year, tm->tm_mon + 1, tm->tm_mday,
-                                 tm->tm_hour, tm->tm_min, tm->tm_sec);
-   } else {
-      ret = sge_dstring_sprintf_append(buffer, "%02d/%02d/%04d %02d:%02d:%02d",
-                                 tm->tm_mon + 1, tm->tm_mday, 1900 + tm->tm_year,
-                                 tm->tm_hour, tm->tm_min, tm->tm_sec);
-   }
-
-   return ret;
-}
-
-/** @brief Format a timestamp, choosing the layout explicitly
- * @param timestamp the instant to format
- * @param dstr buffer receiving the text
- * @param is_xml use the XML date layout instead of the human readable one
- * @param with_micro include the microsecond part
- * @return the formatted text held by the buffer
- */
-const char *sge_ctime64(uint64_t timestamp, dstring *dstr, bool is_xml, bool with_micro) {
-   const char *ret;
-
+static bool
+ctime64_local(uint64_t timestamp, struct tm &tm, long &micro) {
    if (timestamp == 0) {
       timestamp = sge_get_gmt64();
    }
-
    const std::chrono::microseconds us{timestamp};
    const std::chrono::seconds s = duration_cast<std::chrono::seconds>(us);
-   time_t t = (time_t)s.count();
-   struct tm tm{};
+   const auto t = static_cast<time_t>(s.count());
+   micro = static_cast<long>(us.count() % 1000000);
+   return localtime_r(&t, &tm) != nullptr;
+}
 
-   if (localtime_r(&t, &tm) == nullptr) {
-      ret = sge_dstring_copy_string(dstr, ocs_strerror(errno));
+/** @brief Format a timestamp into a fixed buffer, without heap allocation
+ *
+ * For paths that must not allocate, e.g. a child after fork() or the panic path of the shepherd. The text is the
+ * same as the one of ocs_ctime64(); a text that does not fit is cut at @p size - 1 characters, like a dstring on a
+ * stack buffer of @p size bytes did.
+ *
+ * @param buffer receives the text, always terminated if @p size > 0
+ * @param size the size of @p buffer in bytes
+ * @param timestamp the instant in microseconds, 0 for now
+ * @param is_xml use the XML date layout (`YYYY-MM-DDThh:mm:ss`) instead of `YYYY-MM-DD hh:mm:ss`
+ * @param with_micro append the microsecond part (`.uuuuuu`)
+ * @return the length of the full text, as snprintf() returns it; the text was cut if it is >= @p size
+ *
+ * @note MT-NOTE: ocs_ctime64_to() is MT safe
+ */
+size_t
+ocs_ctime64_to(char *buffer, const size_t size, const uint64_t timestamp, const bool is_xml, const bool with_micro) {
+   struct tm tm{};
+   long micro = 0;
+   int length;
+   if (!ctime64_local(timestamp, tm, micro)) {
+      length = snprintf(buffer, size, "%s", ocs_strerror(errno));
    } else {
-      // we could call the 32bit version of append_time here
-      if (is_xml) {
-         ret = sge_dstring_sprintf(dstr, "%04d-%02d-%02dT%02d:%02d:%02d",
-                                   1900 + tm.tm_year, tm.tm_mon + 1, tm.tm_mday,
-                                   tm.tm_hour, tm.tm_min, tm.tm_sec);
-      } else {
-         ret = sge_dstring_sprintf(dstr, "%04d-%02d-%02d %02d:%02d:%02d",
-                                   1900 + tm.tm_year, tm.tm_mon + 1, tm.tm_mday,
-                                   tm.tm_hour, tm.tm_min, tm.tm_sec);
-      }
+      // date and time are separated by 'T' in the XML layout, by a blank otherwise
+      const char separator = is_xml ? 'T' : ' ';
       if (with_micro) {
-         long micro = us.count() % 1000000;
-         ret = sge_dstring_sprintf_append(dstr, ".%06ld", micro);
+         length = snprintf(buffer, size, "%04d-%02d-%02d%c%02d:%02d:%02d.%06ld", 1900 + tm.tm_year, tm.tm_mon + 1,
+                           tm.tm_mday, separator, tm.tm_hour, tm.tm_min, tm.tm_sec, micro);
+      } else {
+         length = snprintf(buffer, size, "%04d-%02d-%02d%c%02d:%02d:%02d", 1900 + tm.tm_year, tm.tm_mon + 1,
+                           tm.tm_mday, separator, tm.tm_hour, tm.tm_min, tm.tm_sec);
       }
    }
-
-   return ret;
+   return length < 0 ? 0 : static_cast<size_t>(length);
 }
 
-/** @brief Format a timestamp in the default human readable layout
- * @param timestamp the instant to format
- * @param dstr buffer receiving the text
- * @return the formatted text held by the buffer
+/** @brief Append the text of a timestamp to a string
+ *
+ * The replacement for sge_ctime64() and append_time(): `YYYY-MM-DD hh:mm:ss[.uuuuuu]` in local time, or the XML
+ * layout. If the local time cannot be determined, the text of the error is appended instead.
+ *
+ * @param out the string to append to; its content is kept
+ * @param timestamp the instant in microseconds, 0 for now
+ * @param is_xml use the XML date layout
+ * @param with_micro append the microsecond part
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_ctime64_append() is MT safe
  */
-const char *sge_ctime64(uint64_t timestamp, dstring *dstr) {
-   return sge_ctime64(timestamp, dstr, false, true);
+std::string &
+ocs_ctime64_append(std::string &out, const uint64_t timestamp, const bool is_xml, const bool with_micro) {
+   // one formatting pass on the stack; 128 bytes hold every date, the microseconds and the text of an error
+   char buffer[128];
+   const size_t length = ocs_ctime64_to(buffer, sizeof(buffer), timestamp, is_xml, with_micro);
+   return out.append(buffer, std::min(length, sizeof(buffer) - 1));
 }
 
-/** @brief Format a timestamp in the short layout
- * @param timestamp the instant to format
- * @param dstr buffer receiving the text
- * @return the formatted text held by the buffer
+/** @brief The text of a timestamp
+ *
+ * Use the result within the expression, e.g. as `ocs_ctime64(t).c_str()` argument of a message; never keep a
+ * pointer into it.
+ *
+ * @param timestamp the instant in microseconds, 0 for now
+ * @param is_xml use the XML date layout
+ * @param with_micro append the microsecond part
+ * @return the text, see ocs_ctime64_append()
+ *
+ * @note MT-NOTE: ocs_ctime64() is MT safe
  */
-const char *sge_ctime64_short(uint64_t timestamp, dstring *dstr) {
-   return sge_ctime64(timestamp, dstr, false, false);
+std::string
+ocs_ctime64(const uint64_t timestamp, const bool is_xml, const bool with_micro) {
+   std::string text;
+   ocs_ctime64_append(text, timestamp, is_xml, with_micro);
+   return text;
 }
 
-/** @brief Format a timestamp in the XML layout
- * @param timestamp the instant to format
- * @param dstr buffer receiving the text
- * @return the formatted text held by the buffer
+/** @brief The text of a timestamp without the microsecond part
+ * @param timestamp the instant in microseconds, 0 for now
+ * @return the text, see ocs_ctime64_append()
+ *
+ * @note MT-NOTE: ocs_ctime64_short() is MT safe
  */
-const char *sge_ctime64_xml(uint64_t timestamp, dstring *dstr) {
-   return sge_ctime64(timestamp, dstr, true, true);
+std::string
+ocs_ctime64_short(const uint64_t timestamp) {
+   return ocs_ctime64(timestamp, false, false);
 }
 
-/** @brief Format a timestamp as date and time without the sub second part
- * @param timestamp the instant to format
- * @param dstr buffer receiving the text
- * @return the formatted text held by the buffer
+/** @brief The text of a timestamp in the XML layout, with the microsecond part
+ * @param timestamp the instant in microseconds, 0 for now
+ * @return the text, see ocs_ctime64_append()
+ *
+ * @note MT-NOTE: ocs_ctime64_xml() is MT safe
  */
-const char *sge_ctime64_date_time(uint64_t timestamp, dstring *dstr) {
-   const char *ret;
+std::string
+ocs_ctime64_xml(const uint64_t timestamp) {
+   return ocs_ctime64(timestamp, true, true);
+}
 
-   if (timestamp == 0) {
-      timestamp = sge_get_gmt64();
-   }
-
-   const std::chrono::microseconds us{timestamp};
-   const std::chrono::seconds s = duration_cast<std::chrono::seconds>(us);
-   time_t t = (time_t)s.count();
+/** @brief Append a timestamp as `YYYYMMDDhhmm.ss`, the date and time form of the command line options
+ * @param out the string to append to; its content is kept
+ * @param timestamp the instant in microseconds, 0 for now
+ * @return @p out; the text of the error if the local time cannot be determined
+ *
+ * @note MT-NOTE: ocs_ctime64_date_time_append() is MT safe
+ */
+std::string &
+ocs_ctime64_date_time_append(std::string &out, const uint64_t timestamp) {
    struct tm tm{};
-
-   if (localtime_r(&t, &tm) == nullptr) {
-      ret = sge_dstring_copy_string(dstr, ocs_strerror(errno));
-   } else {
-      ret = sge_dstring_sprintf(dstr, "%04d%02d%02d%02d%02d.%02d",
-                                1900 + tm.tm_year, tm.tm_mon + 1, tm.tm_mday,
-                                tm.tm_hour, tm.tm_min, tm.tm_sec);
+   long micro = 0;
+   if (!ctime64_local(timestamp, tm, micro)) {
+      return out.append(ocs_strerror(errno));
    }
-
-   return ret;
+   char buffer[64];
+   snprintf(buffer, sizeof(buffer), "%04d%02d%02d%02d%02d.%02d", 1900 + tm.tm_year, tm.tm_mon + 1, tm.tm_mday,
+            tm.tm_hour, tm.tm_min, tm.tm_sec);
+   return out.append(buffer);
 }
 
-/** @brief Wait until an absolute point in time
+/** @brief A timestamp as `YYYYMMDDhhmm.ss`
+ * @param timestamp the instant in microseconds, 0 for now
+ * @return the text, see ocs_ctime64_date_time_append()
  *
- * Sleeps until @p then, returning early only if interrupted.
- *
- * @param i the instant to wait for, as a `time_t`
- * @param buffer buffer receiving the formatted time
- * @return the formatted time held by @p buffer
+ * @note MT-NOTE: ocs_ctime64_date_time() is MT safe
  */
-const char *sge_at_time(time_t i, dstring *buffer) {
-   struct tm tm_buffer{};
+std::string
+ocs_ctime64_date_time(const uint64_t timestamp) {
+   std::string text;
+   ocs_ctime64_date_time_append(text, timestamp);
+   return text;
+}
 
-   if (!i)
-      i = time(nullptr);
-   auto *tm = (struct tm *) localtime_r(&i, &tm_buffer);
-   return sge_dstring_sprintf(buffer, "%04d%02d%02d%02d%02d.%02d",
-                              tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday,
-                              tm->tm_hour, tm->tm_min, tm->tm_sec);
+/** @brief Append a time_t in local time, `MM/DD/YYYY hh:mm:ss` or the XML layout
+ *
+ * The replacement for append_time() with a time_t. Unlike ocs_ctime64_append() the date is in the US order, as
+ * the accounting and qstat outputs print it.
+ *
+ * @param out the string to append to; its content is kept
+ * @param timestamp the time in seconds since the epoch
+ * @param is_xml use the XML layout `YYYY-MM-DDThh:mm:ss`
+ * @return @p out; the text of the error if the local time cannot be determined
+ *
+ * @note MT-NOTE: ocs_time_append() is MT safe
+ */
+std::string &
+ocs_time_append(std::string &out, const time_t timestamp, const bool is_xml) {
+   struct tm tm{};
+   if (localtime_r(&timestamp, &tm) == nullptr) {
+      return out.append(ocs_strerror(errno));
+   }
+   char buffer[64];
+   if (is_xml) {
+      snprintf(buffer, sizeof(buffer), "%04d-%02d-%02dT%02d:%02d:%02d", 1900 + tm.tm_year, tm.tm_mon + 1,
+               tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+   } else {
+      snprintf(buffer, sizeof(buffer), "%02d/%02d/%04d %02d:%02d:%02d", tm.tm_mon + 1, tm.tm_mday,
+               1900 + tm.tm_year, tm.tm_hour, tm.tm_min, tm.tm_sec);
+   }
+   return out.append(buffer);
 }
 
 /**

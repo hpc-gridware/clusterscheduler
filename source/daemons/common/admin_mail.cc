@@ -151,6 +151,7 @@ static std::map<admail_key_t, admail_sent_t> &admail_sent = *new std::map<admail
  * @param is_array whether the job is an array job
  * @param job_owner the submitting user
  * @param qversion the version of the queue instance the job ran in
+ * @return nothing
  *
  * The body is formatted into a growing std::string (CS-3409); before, it went through a buffer of 20480 bytes,
  * so a long error text of the job cut off the end of the body.
@@ -197,12 +198,12 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
       q = MSG_MAIL_UNKNOWN_NAME;
    }
    if ((ep=jr.find_first_in<JR_usage, UA_name>("start_time"))) {
-      sge_strlcpy(sge_mail_start, sge_ctime64(ep.get<UA_value>(), &ds), sizeof(sge_mail_start));
+      ocs_ctime64_to(sge_mail_start, sizeof(sge_mail_start), ep.get<UA_value>());
    } else {
       sge_strlcpy(sge_mail_start, MSG_MAIL_UNKNOWN_NAME, sizeof(sge_mail_start));
    }
    if ((ep=jr.find_first_in<JR_usage, UA_name>("end_time"))) {
-      sge_strlcpy(sge_mail_end, sge_ctime64(ep.get<UA_value>(), &ds), sizeof(sge_mail_end));
+      ocs_ctime64_to(sge_mail_end, sizeof(sge_mail_end), ep.get<UA_value>());
    } else {
       sge_strlcpy(sge_mail_end, MSG_MAIL_UNKNOWN_NAME, sizeof(sge_mail_end));
    }

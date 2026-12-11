@@ -256,8 +256,7 @@ void shepherd_error_chown(const char *job_owner) {
  * @return 0 if successful, 1 if an error occurred.
  */
 int shepherd_trace(const char *format, ...) {
-   dstring     ds;
-   char        buffer[128];
+   char        time_buf[128];
    char        header_str[256];
    int         ret=1;
    int         old_cancelstate;
@@ -279,9 +278,9 @@ int shepherd_trace(const char *format, ...) {
    }
 
    if (shepherd_trace_fp != nullptr) {
-      sge_dstring_init(&ds, buffer, sizeof(buffer));
-
-      snprintf(header_str, sizeof(header_str), "%s [" uid_t_fmt ":" pid_t_fmt "]: ", sge_ctime64(0, &ds), geteuid(), getpid());
+      // the time stamp goes into a fixed buffer: the shepherd traces after fork() and on its way to a panic
+      ocs_ctime64_to(time_buf, sizeof(time_buf), 0);
+      snprintf(header_str, sizeof(header_str), "%s [" uid_t_fmt ":" pid_t_fmt "]: ", time_buf, geteuid(), getpid());
      
       if (format != nullptr) {
          va_list     ap;
@@ -320,11 +319,11 @@ int shepherd_trace(const char *format, ...) {
  * @param do_exit If true, this function calls exit(2).
  * @param format The format string of the line to be written to the error file.
  * @param ... The parameters to the format string. See printf(3c).
+ * @return nothing; does not return when do_exit is set
  */
 void shepherd_error(int do_exit, const char *format, ...) {
-   dstring     ds;
    std::string message;
-   char        buffer[128];
+   char        time_buf[128];
    char        header_str[256];
 	struct stat statbuf;
 
@@ -354,9 +353,8 @@ void shepherd_error(int do_exit, const char *format, ...) {
 		shepherd_error_fp = shepherd_trace_init_intern(st_error);
 	}
    // the header also prefixes the message on stderr, so it is set even when the error file cannot be opened
-   sge_dstring_init(&ds, buffer, sizeof(buffer));
-   snprintf(header_str, sizeof(header_str), "%s [" uid_t_fmt ":" pid_t_fmt "]: ", sge_ctime64(0, &ds), geteuid(),
-            getpid());
+   ocs_ctime64_to(time_buf, sizeof(time_buf), 0);
+   snprintf(header_str, sizeof(header_str), "%s [" uid_t_fmt ":" pid_t_fmt "]: ", time_buf, geteuid(), getpid());
 	if (shepherd_error_fp != nullptr) {
       sh_str2file(header_str, message_str, shepherd_error_fp);
    }
@@ -797,6 +795,14 @@ static FILE *shepherd_trace_init_intern(st_shepherd_file_t shepherd_file) {
 	return fp;
 }
 
+/** @brief Append a line to the shepherd panic file /tmp/shepherd.PID
+ *
+ * The last resort when the trace or error file cannot be written. It must not allocate: it runs in the
+ * shepherd, also after fork(), and on a failure path, so the time stamp goes into a fixed stack buffer.
+ *
+ * @param s the message to write
+ * @return nothing
+ */
 static void shepherd_panic(const char *s) {
    FILE *panic_fp;
    char panic_file[255];
@@ -804,12 +810,11 @@ static void shepherd_panic(const char *s) {
    snprintf(panic_file, sizeof(panic_file), "/tmp/shepherd." pid_t_fmt, getpid());
    panic_fp = fopen(panic_file, "a");
    if (panic_fp) {
-      dstring ds;
-      char buffer[128];
+      char time_buf[128];
 
-      sge_dstring_init(&ds, buffer, sizeof(buffer));
+      ocs_ctime64_to(time_buf, sizeof(time_buf), 0);
       fprintf(panic_fp, "%s [" uid_t_fmt ":" uid_t_fmt " " pid_t_fmt "]: PANIC: %s\n",
-           sge_ctime64(0, &ds), getuid(), geteuid(), getpid(), s);
+           time_buf, getuid(), geteuid(), getpid(), s);
       FCLOSE(panic_fp);
    }
 FCLOSE_ERROR:

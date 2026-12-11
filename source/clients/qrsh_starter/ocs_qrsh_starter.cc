@@ -159,6 +159,7 @@ static void qrsh_error(const char *fmt, ...) {
  *
  * @param format printf-style format string (may be nullptr)
  * @param ...    arguments referenced by @p format
+ * @return nothing
  */
 static void
 qrsh_trace (const char *format, ...) {
@@ -174,9 +175,11 @@ qrsh_trace (const char *format, ...) {
 
    FILE *f = fopen("/tmp/qrsh_starter.log", "a");
    if (f != nullptr) {
-      DSTRING_STATIC(ds_time, 64);
+      // the time stamp goes into a fixed buffer like before, qrsh_starter runs in the job environment
+      char time_buf[64];
+      ocs_ctime64_to(time_buf, sizeof(time_buf), 0);
       // without a format the old dstring stayed nullptr, which glibc printed as "(null)"
-      fprintf(f, "%s [" uid_t_fmt ":" pid_t_fmt "]: %s\n", sge_ctime64(0, &ds_time), geteuid(), getpid(),
+      fprintf(f, "%s [" uid_t_fmt ":" pid_t_fmt "]: %s\n", time_buf, geteuid(), getpid(),
               format != nullptr ? text.c_str() : "(null)");
       fclose(f);
    }

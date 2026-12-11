@@ -308,6 +308,7 @@ int sge_execd_deliver_signal(const uint32_t sig, const ocs::tom::ConstElement<oc
  * @param master_q the master queue instance of the job (not used)
  * @param jep the job, or an empty handle
  * @param jatep the array task, or an empty handle
+ * @return nothing
  */
 void sge_send_suspend_mail(const uint32_t signal, const ocs::tom::ConstElement<ocs::tom::QU> master_q,
                            const ocs::tom::ConstElement<ocs::tom::JB> jep,
@@ -337,12 +338,6 @@ void sge_send_suspend_mail(const uint32_t signal, const ocs::tom::ConstElement<o
        const char *job_owner = nullptr;
        const char *mail_type = "unknown";
 
-       dstring ds;
-       char buffer[128];
-
-       sge_dstring_init(&ds, buffer, sizeof(buffer));
-
-
        /* get values */
        if (jep) {
           job_sub_time = jep.get<JB_submission_time>();
@@ -371,8 +366,8 @@ void sge_send_suspend_mail(const uint32_t signal, const ocs::tom::ConstElement<o
 
 
        /* make human readable time format */
-       snprintf(job_sub_time_str, sizeof(job_sub_time_str), "%s", sge_ctime64(job_sub_time, &ds));
-       snprintf(job_exec_time_str, sizeof(job_exec_time_str), "%s", sge_ctime64(job_exec_time, &ds));
+       ocs_ctime64_to(job_sub_time_str, sizeof(job_sub_time_str), job_sub_time);
+       ocs_ctime64_to(job_exec_time_str, sizeof(job_exec_time_str), job_exec_time);
 
        if (signal == SGE_SIGSTOP) {
           /* suspended */

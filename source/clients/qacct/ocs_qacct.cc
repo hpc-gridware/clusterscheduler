@@ -618,9 +618,8 @@ int main(int argc, char **argv) {
    }
 
    if (DPRINTF_IS_ACTIVE) {
-      DSTRING_STATIC(dstr, 64);
-      DPRINTF(" begin_time: %s\n", sge_ctime64(options.begin_time, &dstr));
-      DPRINTF(" end_time:   %s\n", sge_ctime64(options.end_time, &dstr));
+      DPRINTF(" begin_time: %s\n", ocs_ctime64(options.begin_time).c_str());
+      DPRINTF(" end_time:   %s\n", ocs_ctime64(options.end_time).c_str());
    }
 
    {
@@ -1494,9 +1493,6 @@ format_custom_usage(double value, char (&buffer)[64]) {
 static void showjob(sge_rusage_type *dusage) {
    DENTER(TOP_LAYER);
 
-   DSTRING_STATIC(dstr_buffer, 100);
-   dstring *pdstr_buffer = &dstr_buffer;
-
    printf("==============================================================\n");
    printf(SHOWJOB_STRING_20,MSG_HISTORY_SHOWJOB_QNAME, (dusage->qname ? dusage->qname : MSG_HISTORY_SHOWJOB_NULL));
    printf(SHOWJOB_STRING_20,MSG_HISTORY_SHOWJOB_HOSTNAME, (dusage->hostname ? dusage->hostname : MSG_HISTORY_SHOWJOB_NULL));
@@ -1529,18 +1525,18 @@ static void showjob(sge_rusage_type *dusage) {
 
    printf(SHOWJOB_STRING_20,MSG_HISTORY_SHOWJOB_ACCOUNT, (dusage->account ? dusage->account : MSG_HISTORY_SHOWJOB_NULL ));
    printf(SHOWJOB_U32_20,MSG_HISTORY_SHOWJOB_PRIORITY, dusage->priority);
-   printf(SHOWJOB_STRING_20,MSG_HISTORY_SHOWJOB_QSUBTIME, sge_ctime64(dusage->submission_time, pdstr_buffer));
+   printf(SHOWJOB_STRING_20,MSG_HISTORY_SHOWJOB_QSUBTIME, ocs_ctime64(dusage->submission_time).c_str());
    if (!dusage->is_classic) {
       printf(SHOWJOB_STRING,MSG_HISTORY_SHOWJOB_SUBMITCMDLINE, dusage->submission_command_line);
    }
 
    if (dusage->start_time)
-      printf(SHOWJOB_STRING_20,MSG_HISTORY_SHOWJOB_STARTTIME, sge_ctime64(dusage->start_time, pdstr_buffer));
+      printf(SHOWJOB_STRING_20,MSG_HISTORY_SHOWJOB_STARTTIME, ocs_ctime64(dusage->start_time).c_str());
    else
       printf(SHOWJOB_STRING_NO_DATA,MSG_HISTORY_SHOWJOB_STARTTIME);
 
    if (dusage->end_time)
-      printf(SHOWJOB_STRING_20,MSG_HISTORY_SHOWJOB_ENDTIME, sge_ctime64(dusage->end_time, pdstr_buffer));
+      printf(SHOWJOB_STRING_20,MSG_HISTORY_SHOWJOB_ENDTIME, ocs_ctime64(dusage->end_time).c_str());
    else
       printf(SHOWJOB_STRING_NO_DATA,MSG_HISTORY_SHOWJOB_ENDTIME);
 
@@ -1604,8 +1600,6 @@ static void showjob(sge_rusage_type *dusage) {
          }
       }
    }
-
-   sge_dstring_free(pdstr_buffer);
 
    DRETURN_VOID;
 }

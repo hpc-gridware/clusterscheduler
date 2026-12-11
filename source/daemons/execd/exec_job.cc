@@ -2214,9 +2214,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       if (VALID(MAIL_AT_BEGINNING, jep.get<JB_mail_options>())) {
          std::string subject;
          std::string body;
-         dstring ds = DSTRING_INIT;
-
-         sge_ctime64(jatep.get<JAT_start_time>(), &ds);
+         const std::string start_time = ocs_ctime64(jatep.get<JAT_start_time>());
 
          if (job_is_array(jep)) {
             ocs::uti::sprintf_append(subject, MSG_MAIL_STARTSUBJECT_UUS, job_id, ja_task_id, jep.get<JB_job_name>());
@@ -2225,7 +2223,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
                                      jep.get<JB_job_name>(),
                                      jep.get<JB_owner>(),
                                      master_q.get<QU_qname>(),
-                                     master_q.get<QU_qhostname>().c_str(), sge_dstring_get_string(&ds));
+                                     master_q.get<QU_qhostname>().c_str(), start_time.c_str());
          } else {
             ocs::uti::sprintf_append(subject, MSG_MAIL_STARTSUBJECT_US, job_id, jep.get<JB_job_name>());
             ocs::uti::sprintf_append(body, MSG_MAIL_STARTBODY_USSSSS,
@@ -2233,11 +2231,10 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
                                      jep.get<JB_job_name>(),
                                      jep.get<JB_owner>(),
                                      master_q.get<QU_qname>(),
-                                     master_q.get<QU_qhostname>().c_str(), sge_dstring_get_string(&ds));
+                                     master_q.get<QU_qhostname>().c_str(), start_time.c_str());
          }
 
          mail_to_users(EXECD, jep.get<JB_mail_list>(), subject.c_str(), body.c_str(), MSG_MAIL_TYPE_START);
-         sge_dstring_free(&ds);
       }
    }
 

@@ -750,7 +750,6 @@ sge_select_parallel_environment(sge_assignment_t *best, const ocs::tom::List<ocs
    const char *pe_request, *pe_name;
    dispatch_t result, best_result = DISPATCH_NEVER_CAT;
    int old_logging = 0;
-   DSTRING_STATIC(time_str, 64);
 
    DPRINTF("handling parallel job " sge_u32 "." sge_u32 "\n", best->job_id, best->ja_task_id);
 
@@ -810,7 +809,7 @@ sge_select_parallel_environment(sge_assignment_t *best, const ocs::tom::List<ocs
             }
             DPRINTF("### first%s ### reservation in PE \"%s\" at %s with %d soft violations\n",
                     best->ar_id == 0 ? "" : " AR",
-                    pe_name, sge_ctime64(best->start, &time_str), best->soft_violations);
+                    pe_name, ocs_ctime64(best->start).c_str(), best->soft_violations);
          } else { /* test with all other pes */
             sge_assignment_t tmp{};
 
@@ -931,11 +930,10 @@ sge_select_parallel_environment(sge_assignment_t *best, const ocs::tom::List<ocs
       best_result = DISPATCH_OK;
    }
 
-   DSTRING_STATIC(dstr, 64);
    switch (best_result) {
    case DISPATCH_OK:
-      DPRINTF("SELECT PE(" sge_u32 "." sge_u32 ") returns PE %s %d slots at " sge_u64 ")\n",
-              best->job_id, best->ja_task_id, best->pe_name, best->slots, sge_ctime64(best->start, &dstr));
+      DPRINTF("SELECT PE(" sge_u32 "." sge_u32 ") returns PE %s %d slots at %s\n",
+              best->job_id, best->ja_task_id, best->pe_name, best->slots, ocs_ctime64(best->start).c_str());
       break;
    case DISPATCH_NEVER_CAT:
       DPRINTF("SELECT PE(" sge_u32 "." sge_u32 ") returns <category_never>\n", best->job_id, best->ja_task_id);
@@ -1010,7 +1008,6 @@ parallel_reservation_max_time_slots(sge_assignment_t *best, int *available_slots
    bool is_first = true;
    int old_logging = 0;
    category_use_t use_category;
-   DSTRING_STATIC(time_str, 64);
 
    /* assemble job category information */
    fill_category_use_t(best, &use_category, best->pe_name);
@@ -1041,7 +1038,8 @@ parallel_reservation_max_time_slots(sge_assignment_t *best, int *available_slots
 
    old_logging = schedd_mes_get_logging(); /* store logging mode */
    for (pe_time = first_time ; pe_time; pe_time = sge_qeti_next(qeti)) {
-      DPRINTF("SELECT PE TIME(%s, " sge_u32 ") tries at %s\n", best->pe_name, best->job_id, sge_ctime64(pe_time, &time_str));
+      DPRINTF("SELECT PE TIME(%s, " sge_u32 ") tries at %s\n", best->pe_name, best->job_id,
+              ocs_ctime64(pe_time).c_str());
       tmp_assignment.start = pe_time;
 
       /* this is an additional run, we have already at least one possible match,
@@ -1060,7 +1058,7 @@ parallel_reservation_max_time_slots(sge_assignment_t *best, int *available_slots
 
       if (result == DISPATCH_OK) {
          if (tmp_assignment.gdil) {
-            DPRINTF("SELECT PE TIME: earlier assignment at %s\n", sge_ctime64(pe_time, &time_str));
+            DPRINTF("SELECT PE TIME: earlier assignment at %s\n", ocs_ctime64(pe_time).c_str());
          }
          assignment_copy(best, &tmp_assignment, true);
          assignment_release(&tmp_assignment);
@@ -1072,7 +1070,7 @@ parallel_reservation_max_time_slots(sge_assignment_t *best, int *available_slots
          // long before it. The iterator is bounded by the entries of the resource diagrams, so
          // carrying on costs one assignment attempt per remaining entry.
          DPRINTF("SELECT PE TIME: no assignment at %s, looking further back\n",
-                 sge_ctime64(pe_time, &time_str));
+                 ocs_ctime64(pe_time).c_str());
       }
    }
    schedd_mes_set_logging(old_logging); /* restore logging mode */
@@ -1087,7 +1085,7 @@ parallel_reservation_max_time_slots(sge_assignment_t *best, int *available_slots
 
    switch (result) {
    case DISPATCH_OK:
-      DPRINTF("SELECT PE TIME(%s, %d) returns %s\n", best->pe_name, best->slots, sge_ctime64(best->start, &time_str));
+      DPRINTF("SELECT PE TIME(%s, %d) returns %s\n", best->pe_name, best->slots, ocs_ctime64(best->start).c_str());
       break;
    case DISPATCH_NEVER_CAT:
       DPRINTF("SELECT PE TIME(%s, %d) returns <category_never>\n", best->pe_name, best->slots);
@@ -1604,11 +1602,9 @@ rc_time_by_slots(sge_assignment_t *a, const ocs::tom::List<ocs::tom::CE> request
                              &tmp_start, object_name, binding_inuse);
 
       if (ret == DISPATCH_OK && *start_time == DISPATCH_TIME_QUEUE_END) {
-         DSTRING_STATIC(dstr1, 64);
-         DSTRING_STATIC(dstr2, 64);
          uint64_t max_time = std::max(latest_time, tmp_start);
          DPRINTF("%s: \"slot\" request delays start time from %s (" sge_u64 ") to %s (" sge_u64 ")\n", object_name,
-                 sge_ctime64(latest_time, &dstr1), latest_time, sge_ctime64(max_time, &dstr2), max_time, &dstr2);
+                 ocs_ctime64(latest_time).c_str(), latest_time, ocs_ctime64(max_time).c_str(), max_time);
          latest_time = std::max(latest_time, tmp_start);
       }
 
@@ -4714,10 +4710,9 @@ parallel_tag_queues_suitable4job(sge_assignment_t *a, category_use_t *use_catego
       *available_slots = accu_host_slots;
 
       if (DPRINTF_IS_ACTIVE) {
-         DSTRING_STATIC(dstr, 64);
          switch (best_result) {
          case DISPATCH_OK:
-            DPRINTF("COMPREHENSIVE ASSIGNMENT(%d) returns %s\n", a->slots, sge_ctime64(a->start, &dstr));
+            DPRINTF("COMPREHENSIVE ASSIGNMENT(%d) returns %s\n", a->slots, ocs_ctime64(a->start).c_str());
             break;
          case DISPATCH_NEVER_CAT:
             DPRINTF("COMPREHENSIVE ASSIGNMENT(%d) returns <category_never>\n", a->slots);
@@ -5339,10 +5334,10 @@ dispatch_t sge_sequential_assignment(sge_assignment_t *a) {
    }
 
    if (DPRINTF_IS_ACTIVE) {
-      DSTRING_STATIC(dstr, 64);
       switch (result) {
          case DISPATCH_OK:
-            DPRINTF("SEQUENTIAL ASSIGNMENT(" sge_u32 "." sge_u32 ") returns <time> %s\n", a->job_id, a->ja_task_id, sge_ctime64(a->start, &dstr));
+            DPRINTF("SEQUENTIAL ASSIGNMENT(" sge_u32 "." sge_u32 ") returns <time> %s\n", a->job_id, a->ja_task_id,
+                    ocs_ctime64(a->start).c_str());
             break;
          case DISPATCH_NEVER_CAT:
             DPRINTF("SEQUENTIAL ASSIGNMENT(" sge_u32 "." sge_u32 ") returns <category_never>\n", a->job_id, a->ja_task_id);
@@ -5603,8 +5598,8 @@ sequential_queue_time(uint64_t *start, sge_assignment_t *a, int *violations,
 
    if (a->is_reservation && result == DISPATCH_OK) {
       *start = tmp_time;
-      DSTRING_STATIC(dstr, 64);
-      DPRINTF("queue_time_by_slots(%s) returns earliest start time %s(" sge_u64 ")\n", qname, sge_ctime64(*start, &dstr), *start);
+      DPRINTF("queue_time_by_slots(%s) returns earliest start time %s(" sge_u64 ")\n", qname,
+              ocs_ctime64(*start).c_str(), *start);
    } else if (result == DISPATCH_OK) {
       DPRINTF("queue_time_by_slots(%s) returns <at specified time>\n", qname);
    } else {
@@ -5704,8 +5699,8 @@ sequential_host_time(uint64_t *start, sge_assignment_t *a, int *violations,
 
    if (a->is_reservation && (result == DISPATCH_OK || result == DISPATCH_MISSING_ATTR)) {
       *start = tmp_time;
-      DSTRING_STATIC(dstr, 64);
-      DPRINTF("sequential_host_time(%s) returns earliest start time %s (" sge_u64 ")\n", eh_name, sge_ctime64(*start, &dstr), *start);
+      DPRINTF("sequential_host_time(%s) returns earliest start time %s (" sge_u64 ")\n", eh_name,
+              ocs_ctime64(*start).c_str(), *start);
    } else if (result == DISPATCH_OK || result == DISPATCH_MISSING_ATTR) {
       DPRINTF("sequential_host_time(%s) returns <at specified time>\n", eh_name);
    } else {
@@ -5778,8 +5773,8 @@ sequential_global_time(uint64_t *start, sge_assignment_t *a, int *violations) {
 
    if (a->is_reservation && (result == DISPATCH_OK || result == DISPATCH_MISSING_ATTR)) {
       *start = tmp_time;
-      DSTRING_STATIC(dstr, 64);
-      DPRINTF("global_time_by_slots() returns earliest start time %s(" sge_u64 ")\n", sge_ctime64(*start, &dstr), *start);
+      DPRINTF("global_time_by_slots() returns earliest start time %s(" sge_u64 ")\n", ocs_ctime64(*start).c_str(),
+              *start);
    }
    else if (result == DISPATCH_OK || result == DISPATCH_MISSING_ATTR) {
       DPRINTF("global_time_by_slots() returns <at specified time>\n");
@@ -6170,10 +6165,9 @@ ri_time_by_slots(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::to
                DRETURN(DISPATCH_NEVER_CAT);
             }
             if (group_when > when) {
-               DSTRING_STATIC(when_dstr, 64);
                DPRINTF("%s: time_by_slots: %s delays the start to %s, the amount alone allowed "
                        sge_u64 "\n", object_name, attrname,
-                       sge_ctime64(group_when, &when_dstr), when);
+                       ocs_ctime64(group_when).c_str(), when);
                when = group_when;
             }
          }
@@ -6235,9 +6229,8 @@ ri_time_by_slots(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::to
 
       util = utilization_max(a, host, actual_el, ready_time, a->duration, total, request, slots, false, binding_inuse);
 
-      DSTRING_STATIC(dstr, 64);
       DPRINTF("\t\t%s: time_by_slots: %s total = %f util = %f from %s (" sge_u64 ") plus " sge_u64 " microseconds\n",
-              object_name, attrname, total, util, sge_ctime64(ready_time, &dstr), ready_time, a->duration);
+              object_name, attrname, total, util, ocs_ctime64(ready_time).c_str(), ready_time, a->duration);
 
       /* ensure resource is sufficient from now until finish */
       if (request * slots > total - util) {
@@ -6400,13 +6393,12 @@ ri_slots_by_time(const sge_assignment_t *a, int *slots, const ocs::tom::ConstLis
          DPRINTF("QS_STATE is empty, skipping extensive checks!\n");
          used = 0;
       } else if (schedule_based || utilized != 0) {
-         DSTRING_STATIC(time_str, 64);
          if (!a->is_reservation) {
             start = a->now;
          }
          used = utilization_max(a, host, uep, start, a->duration, total, request_val, *slots, false, binding_inuse);
          DPRINTF("\t\t%s: ri_slots_by_time: utilization_max(%s, " sge_u64") returns %f\n",
-               object_name, sge_ctime64(start, &time_str), a->duration, used);
+               object_name, ocs_ctime64(start).c_str(), a->duration, used);
          // we have to consider additional usage (e.g. of the master task which has already been matched earlier)
          if (additional_usage) {
             auto add_usage_ep = additional_usage.find_first<CE_name>(name);
@@ -6462,9 +6454,8 @@ ri_slots_by_time(const sge_assignment_t *a, int *slots, const ocs::tom::ConstLis
          sge_dstring_append(reason, sge_dstring_sprintf(&availability, "%s:%s=%f", dom_str, name, (total - used)));
       }
 
-      DSTRING_STATIC(time_str, 64);
       DPRINTF("\t\t%s: ri_slots_by_time: %s=%f has %d slots at time %s %s (avail: %f total: %f)\n",
-              object_name, name, request_val, *slots, sge_ctime64(start, &time_str),
+              object_name, name, request_val, *slots, ocs_ctime64(start).c_str(),
               !a->is_reservation?" (= now)":"", total - used, total);
    }
 

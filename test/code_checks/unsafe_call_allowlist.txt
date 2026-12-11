@@ -68,6 +68,7 @@ test/libs/uti/test_uti_dstring.cc  setenv                        # single-thread
 test/libs/uti/test_uti_dstring.cc  unsetenv                      # single-threaded module test, starts no thread
 test/libs/uti/test_uti_rmon.cc  setenv                           # single-threaded module test, starts no thread
 test/libs/uti/test_uti_rmon.cc  unsetenv                         # single-threaded module test, starts no thread
+test/libs/uti/test_uti_time.cc  setenv                           # single-threaded module test, starts no thread
 test/misc/openssl/test_openssl.cc  gethostbyname                 # single-threaded test program, starts no thread
 
 # --- pending conversion (CS-3405) ---

@@ -603,7 +603,7 @@ static void set_test_numbers(const ocs::tom::Element<ocs::tom::TEST> ep, const s
 static void test_xml_values() {
    {
       // a Uint64 field whose name contains "time" is written as a time stamp: as whole seconds (value / 1000000)
-      // if SGE_QSTAT_SGE_COMPATIBILITY is set, else as sge_ctime64_xml() formats it. The writer reads the variable
+      // if SGE_QSTAT_SGE_COMPATIBILITY is set, else as ocs_ctime64_xml() formats it. The writer reads the variable
       // once per process, at the first such field; the test does not change the environment, so getenv() here
       // decides the same way. Either text differs from the plain number, which a field without "time" gets.
       const std::uint64_t stamp = 1700000000123456;
@@ -611,9 +611,7 @@ static void test_xml_values() {
       if (getenv("SGE_QSTAT_SGE_COMPATIBILITY") != nullptr) {
          stamp_text = std::to_string(stamp / 1000000);
       } else {
-         dstring text = DSTRING_INIT;
-         stamp_text = sge_ctime64_xml(stamp, &text);
-         sge_dstring_free(&text);
+         stamp_text = ocs_ctime64_xml(stamp);
       }
       auto rde = ocs::tom::ElementPtr<ocs::tom::RDE>::create();
       rde->set<RDE_time>(stamp);

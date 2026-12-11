@@ -251,12 +251,11 @@ static void utilization_print_all(const ocs::tom::ConstList<ocs::tom::PE> pe_lis
  *                               be nullptr
  * @param[in] show_binding_inuse whether to also print the topology units in
  *                               use
+ * @return nothing
  */
 static void utilization_print(const ocs::tom::ConstElement<ocs::tom::RUE> cr, const char *object_name,
                               bool show_binding_inuse) {
    DENTER(TOP_LAYER);
-
-   DSTRING_STATIC(dstr, 64);
 
    if (object_name == nullptr) {
       object_name = "<unknown_object>";
@@ -266,10 +265,12 @@ static void utilization_print(const ocs::tom::ConstElement<ocs::tom::RUE> cr, co
 
    DPRINTF("resource utilization: %s: utilized-now: %s=%f\n", object_name, name, utilized_now);
 
+   // utilization_max() calls this unconditionally, keep the per-entry formatting heap-free
+   char time_str[64];
    for (const auto rde : cr.get<RUE_utilized>()) {
       uint64_t time = rde.get<RDE_time>();
       double amount = rde.get<RDE_amount>();
-      const char *time_str = sge_ctime64(time, &dstr);
+      ocs_ctime64_to(time_str, sizeof(time_str), time);
 
       if (show_binding_inuse) {
          const char *binding_inuse_str = rde.get<RDE_binding_inuse>();
@@ -287,7 +288,7 @@ static void utilization_print(const ocs::tom::ConstElement<ocs::tom::RUE> cr, co
    DPRINTF("resource utilization: %s: utilized-now-non-exclusive: %s=%f\n", object_name, name,
            cr.get<RUE_utilized_now_nonexclusive>());
    for (const auto rde : cr.get<RUE_utilized_nonexclusive>()) {
-      DPRINTF("\t%s  %f\n", sge_ctime64(rde.get<RDE_time>(), &dstr), rde.get<RDE_amount>());
+      DPRINTF("\t%s  %f\n", ocs_ctime64(rde.get<RDE_time>()).c_str(), rde.get<RDE_amount>());
    }
 
    DRETURN_VOID;
@@ -1097,8 +1098,8 @@ utilization_max(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom
    // ----------------------------------------------------------------------------------------------------------------
    // find max utilization before queue end
    if (!found_requested_max) {
-      DSTRING_STATIC(dstr, 64);
-      DPRINTF("utilization_max: before queue end with start time  %s (" sge_u32 ")\n", sge_ctime64(start_time, &dstr), start_time);
+      DPRINTF("utilization_max: before queue end with start time  %s (" sge_u64 ")\n", ocs_ctime64(start_time).c_str(),
+              start_time);
 #if 1
       utilization_print(cr, "the object", true);
 #endif
@@ -1110,7 +1111,8 @@ utilization_max(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom
          rde = start.next();
          max = start.get<RDE_amount>();
          time = start.get<RDE_time>();
-         DPRINTF("utilization_max: found entry with exact start time  %s (" sge_u32 ")\n", sge_ctime64(time, &dstr), time);
+         DPRINTF("utilization_max: found entry with exact start time  %s (" sge_u64 ")\n", ocs_ctime64(time).c_str(),
+                 time);
 
          binding_inuse_str = start.get<RDE_binding_inuse>();
          if (binding_inuse_str != nullptr) {
@@ -1121,7 +1123,7 @@ utilization_max(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom
          rde = prev.next();
          max = prev.get<RDE_amount>();
          time = prev.get<RDE_time>();
-         DPRINTF("utilization_max: found entry before start time  %s (" sge_u32 ")\n", sge_ctime64(time, &dstr), time);
+         DPRINTF("utilization_max: found entry before start time  %s (" sge_u64 ")\n", ocs_ctime64(time).c_str(), time);
 
          binding_inuse_str = prev.get<RDE_binding_inuse>();
          if (binding_inuse_str != nullptr) {
@@ -1143,8 +1145,9 @@ utilization_max(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom
             combined_binding_inuse.mark_nodes_as_used_or_unused(tmp_binding_inuse, true);
             candidate_max = increase_util_depending_on_binding(a, host, combined_binding_inuse, candidate_max, total, slots);
 
-            DPRINTF("utilization_max: end not reached. looking at %s (" sge_u32 ") with combined binding %s\n",
-                    sge_ctime64(candidate_time, &dstr), candidate_time, combined_binding_inuse.to_product_topology_string().c_str());
+            DPRINTF("utilization_max: end not reached. looking at %s (" sge_u64 ") with combined binding %s\n",
+                    ocs_ctime64(candidate_time).c_str(), candidate_time,
+                    combined_binding_inuse.to_product_topology_string().c_str());
          }
 
          if (candidate_max > max) {
@@ -1209,9 +1212,11 @@ utilization_max(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom
       }
 
       if (combined_binding_inuse.is_empty()) {
-         DPRINTF("utilization_max: before end time with max %f at %s (" sge_u64 ")\n", max, sge_ctime64(time, &dstr), time);
+         DPRINTF("utilization_max: before end time with max %f at %s (" sge_u64 ")\n", max, ocs_ctime64(time).c_str(),
+                 time);
       } else {
-         DPRINTF("utilization_max: before end time with max %f at %s (" sge_u64 ") and combined binding of %s\n", max, sge_ctime64(time, &dstr), time, combined_binding_inuse.to_product_topology_string().c_str());
+         DPRINTF("utilization_max: before end time with max %f at %s (" sge_u64 ") and combined binding of %s\n", max,
+                 ocs_ctime64(time).c_str(), time, combined_binding_inuse.to_product_topology_string().c_str());
       }
    }
 
@@ -1282,7 +1287,6 @@ utilization_below(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::t
    double util = 0;
    uint64_t when = DISPATCH_TIME_NOW;
    const char *binding_inuse_str = nullptr;
-   DSTRING_STATIC(dstr, 64);
 
 #if 1
    DPRINTF("utilization_below:\n");
@@ -1332,7 +1336,7 @@ utilization_below(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::t
             // we continue with the next entry
             if (util > max_util) {
                DPRINTF("utilization_below: found max utilization at due to combined binding in resource diagram %s\n",
-                       sge_ctime64(p.get<RDE_time>(), &dstr));
+                       ocs_ctime64(p.get<RDE_time>()).c_str());
                when = rde.get<RDE_time>();
                break;
             }
@@ -1379,7 +1383,7 @@ utilization_below(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::t
 
                if (util > max_util) {
                   DPRINTF("utilization_below: found max utilization-nonexclusive at due to combined binding in "
-                          "resource diagram %s\n", sge_ctime64(p.get<RDE_time>(), &dstr));
+                          "resource diagram %s\n", ocs_ctime64(p.get<RDE_time>()).c_str());
                   when_nonexclusive = rde.get<RDE_time>();
                   break;
                }
@@ -1431,7 +1435,7 @@ utilization_below(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::t
 
       if (earlier < when) {
          DPRINTF("utilization_below: a window of " sge_u64 " fits already at %s, before " sge_u64 "\n",
-                 a->duration, sge_ctime64(earlier, &dstr), when);
+                 a->duration, ocs_ctime64(earlier).c_str(), when);
          when = earlier;
       }
    }
@@ -1446,7 +1450,8 @@ utilization_below(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::t
       if (binding_inuse_str == nullptr) {
          DPRINTF("utilization_below: found %f (%f) starting at " sge_u64 "\n", max_util, util, when);
       } else {
-         DPRINTF("utilization_below: found %f (%f) starting at %s (" sge_u64 ") with binding %s\n", max_util, util, sge_ctime64(when, &dstr), when, combined_binding_inuse.to_product_topology_string().c_str());
+         DPRINTF("utilization_below: found %f (%f) starting at %s (" sge_u64 ") with binding %s\n", max_util, util,
+                 ocs_ctime64(when).c_str(), when, combined_binding_inuse.to_product_topology_string().c_str());
       }
    }
 
@@ -2118,10 +2123,9 @@ add_job_list_to_schedule(const ocs::tom::List<ocs::tom::JB> job_list, const bool
          }
 
          if (DPRINTF_IS_ACTIVE) {
-            DSTRING_STATIC(dstr, 64);
             DPRINTF("Adding job " sge_u32 "." sge_u32 " into schedule start %s duration %.0f\n",
                     jep.get<JB_job_number>(), ja_task.get<JAT_task_number>(),
-                    sge_ctime64(a.start, &dstr), sge_gmt64_to_gmt32_double(a.duration));
+                    ocs_ctime64(a.start).c_str(), sge_gmt64_to_gmt32_double(a.duration));
          }
 
          // Step 3/4: only update resource utilization schedule RUE_utilized_now is already set through events
