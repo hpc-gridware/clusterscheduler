@@ -43,6 +43,7 @@
 #include <cerrno>
 #include <pthread.h>
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_signal.h"
 #include "uti/sge_string.h"
 #include "uti/sge_stdlib.h"
@@ -145,13 +146,12 @@ uint32_t sge_map_signal(int sys_sig) {
  *
  * @param str signal string
  *
- * @return SGE/EE signal
+ * @return the portable signal code, (uint32_t)-1 if @p str names no signal known here
  *
  * @note MT-NOTE: sge_str2signal() is MT safe
  */
 uint32_t sge_str2signal(const char *str) {
    const sig_mapT *mapptr = sig_map;
-   uint32_t signum;
 
    /* look for signal names in mapping table */
    while (mapptr->sge_sig) {
@@ -162,11 +162,12 @@ uint32_t sge_str2signal(const char *str) {
    }
 
    /* could not find per name -> look for signal numbers */
-   if (sge_strisint(str)) {
-      signum = strtol(str, nullptr, 10);
+   // strict (CS-3464): digits only as before, but a number beyond int is no signal and "" is no 0 any more;
+   // strtol() cut "4294967298" to 2 (INT), and "" and "0" matched a signal unknown here (SIGUNKNOWN)
+   if (int signum = 0; sge_strisint(str) && ocs::uti::parse_number(str, signum) && signum != SIGUNKNOWN) {
       mapptr = sig_map;
       while (mapptr->sge_sig) {
-         if ((int) signum == mapptr->sig) {
+         if (signum == mapptr->sig) {
             return mapptr->sge_sig;
          }
          mapptr++;
@@ -179,17 +180,16 @@ uint32_t sge_str2signal(const char *str) {
 /**
  * @brief Make a SGE/SGEEE signal out of a string
  *
- * Make a SGE/SGEEE signal out of a string
+ * The local signal number of a signal name (case insensitive, without "SIG") or of a decimal signal number.
  *
- * @param str signal name
+ * @param str signal name or number
  *
- * @return SGE/EE signal
+ * @return the local signal number, #SIGUNKNOWN if @p str is neither a known name nor a number
  *
  * @note MT-NOTE: sge_sys_str2signal() is MT safe
  */
 uint32_t sge_sys_str2signal(const char *str) {
    const sig_mapT *mapptr = sig_map;
-   uint32_t signum;
 
    /* look for signal names in mapping table */
    while (mapptr->sge_sig != SIGUNKNOWN) {
@@ -200,8 +200,9 @@ uint32_t sge_sys_str2signal(const char *str) {
    }
 
    /* could not find per name -> look for signal numbers */
-   if (sge_strisint(str)) {
-      signum = SGE_STRTOU_LONG32(str);
+   // strict (CS-3464): digits only as before, but a number beyond 32 bit is unknown; strtoul() cut "4294967305"
+   // to 9 (KILL)
+   if (uint32_t signum = 0; sge_strisint(str) && ocs::uti::parse_number(str, signum)) {
       return signum;
    }
 

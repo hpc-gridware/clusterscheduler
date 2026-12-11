@@ -20,10 +20,12 @@
 
 /** @file
  * @brief Module test of ocs::uti::parse_number(), ocs_read_number(), ocs_read_line() and ocs_read_raw_line(), and of
- *        the readers of libs/uti that were moved from fixed-size buffers to them (CS-3409)
+ *        the readers of libs/uti that were moved from fixed-size buffers to them (CS-3409), and of the strict callers
+ *        in libs/uti (CS-3464)
  */
 
 #include <climits>
+#include <csignal>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -36,6 +38,7 @@
 
 #include "uti/ocs_parse_number.h"
 #include "uti/sge_io.h"
+#include "uti/sge_signal.h"
 #include "uti/sge_spool.h"
 
 #include "ocs_module_test.h"
@@ -436,6 +439,38 @@ namespace {
       }
    }
 
+   /** @brief Strict callers in libs/uti (CS-3464): the spool layout variables and the signal numbers */
+   void
+   test_uti_callers() {
+      CHECK(110, "SGE_MAX_TASKS_PER_DIRECTORY unset gives the default",
+            ocs_spool_tasks_from_env("SGE_MAX_TASKS_PER_DIRECTORY", nullptr, 4096) == 4096);
+      CHECK(111, "\"100\" gives 100", ocs_spool_tasks_from_env("SGE_MAX_TASKS_PER_DIRECTORY", "100", 4096) == 100);
+      CHECK(112, "\"12x\" gives the default, not 12",
+            ocs_spool_tasks_from_env("SGE_MAX_TASKS_PER_DIRECTORY", "12x", 4096) == 4096);
+      CHECK(113, "\"-5\" gives the default, not 4294967291",
+            ocs_spool_tasks_from_env("SGE_MAX_TASKS_PER_DIRECTORY", "-5", 4096) == 4096);
+      CHECK(114, "\"0\" gives the default", ocs_spool_tasks_from_env("SGE_MAX_TASKS_PER_FILE", "0", 1) == 1);
+      CHECK(115, "\"abc\" gives the default", ocs_spool_tasks_from_env("SGE_MAX_TASKS_PER_FILE", "abc", 1) == 1);
+      CHECK(116, "\"4294967296\" gives the default",
+            ocs_spool_tasks_from_env("SGE_MAX_TASKS_PER_FILE", "4294967296", 1) == 1);
+
+      const std::string sigint = std::to_string(SIGINT);
+      const std::string sigint_beyond_32_bit = std::to_string(4294967296ULL + SIGINT);
+      CHECK(117, "sge_str2signal(): the number of SIGINT is SGE_SIGINT", sge_str2signal(sigint.c_str()) == SGE_SIGINT);
+      CHECK(118, "sge_str2signal(): the name INT is SGE_SIGINT", sge_str2signal("int") == SGE_SIGINT);
+      CHECK(119, "sge_str2signal(): SIGINT + 2^32 is no signal",
+            sge_str2signal(sigint_beyond_32_bit.c_str()) == static_cast<uint32_t>(-1));
+      CHECK(120, "sge_str2signal(): \"\" is no signal", sge_str2signal("") == static_cast<uint32_t>(-1));
+      CHECK(121, "sge_str2signal(): \"0\" is no signal", sge_str2signal("0") == static_cast<uint32_t>(-1));
+      CHECK(122, "sge_sys_str2signal(): the number of SIGINT is SIGINT",
+            sge_sys_str2signal(sigint.c_str()) == static_cast<uint32_t>(SIGINT));
+      CHECK(123, "sge_sys_str2signal(): the name KILL is SIGKILL",
+            sge_sys_str2signal("KILL") == static_cast<uint32_t>(SIGKILL));
+      CHECK(124, "sge_sys_str2signal(): SIGINT + 2^32 is unknown",
+            sge_sys_str2signal(sigint_beyond_32_bit.c_str()) == SIGUNKNOWN);
+      CHECK(125, "sge_sys_str2signal(): \"2x\" is unknown", sge_sys_str2signal("2x") == SIGUNKNOWN);
+   }
+
 }
 
 /**
@@ -493,5 +528,12 @@ int main(int argc, char *argv[]) {
         "with Reject, AllowInfinity and AllowAll", "parse two numbers with inf with and without AllowInfinity"},
        "nan only with AllowAll, inf with AllowInfinity and AllowAll, 1e-5000 is 0, out of range is rejected",
        {}, {80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100}, test_non_finite},
+      {"PNUM-09", "strict callers in libs/uti (CS-3464)",
+       "the spool layout variables give their default for every value that is no number greater than 0, a signal "
+       "number beyond its range is no signal",
+       {"read SGE_MAX_TASKS_PER_DIRECTORY and SGE_MAX_TASKS_PER_FILE values with a rest, a sign, 0 and an overflow",
+        "map signal names and numbers, one beyond 32 bit, \"\", \"0\" and \"2x\""},
+       "valid values are taken, every other value gives the default or no signal",
+       {}, {110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125}, test_uti_callers},
    });
 }

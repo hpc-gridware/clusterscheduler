@@ -94,9 +94,36 @@ static void get_spool_dir_parts(uint32_t job_id, char *first, size_t first_size,
 }
 
 /**
- * @brief Configured number of tasks per dir
+ * @brief The value of one of the environment variables that set the layout of the job spool directory
  *
- * Returns the configured number of tasks per directory
+ * @param name the name of the variable, for the warning
+ * @param value the value of the variable, nullptr if it is not set
+ * @param default_value the number to use if the variable is not set or is no number greater than 0
+ * @return the number of tasks
+ *
+ * @note MT-NOTE: ocs_spool_tasks_from_env() is MT safe
+ */
+uint32_t
+ocs_spool_tasks_from_env(const char *const name, const char *const value, const uint32_t default_value) {
+   DENTER(TOP_LAYER);
+   if (value == nullptr) {
+      DRETURN(default_value);
+   }
+   // strict (CS-3464): a value that is no number greater than 0 gives the default with a warning; strtol() made
+   // "12x" 12 and "-5" 4294967291, and gave the default silently for "abc" and 0
+   uint32_t tasks = 0;
+   if (!ocs::uti::parse_number(value, tasks) || tasks == 0) {
+      WARNING(MSG_UTI_ENV_NOT_A_COUNT_SSU, name, value, default_value);
+      tasks = default_value;
+   }
+   DRETURN(tasks);
+}
+
+/**
+ * @brief The number of array tasks per directory of the job spool directory
+ *
+ * `SGE_MAX_TASKS_PER_DIRECTORY` if it is set to a number greater than 0, otherwise 4096. Read once, a
+ * broken value is warned about once.
  *
  * @return the number
  *
@@ -105,24 +132,18 @@ static void get_spool_dir_parts(uint32_t job_id, char *first, size_t first_size,
 uint32_t sge_get_ja_tasks_per_directory() {
    static uint32_t tasks_per_directory = 0;
 
-   if (!tasks_per_directory) {
-      char *env_string;
-
-      env_string = getenv("SGE_MAX_TASKS_PER_DIRECTORY");
-      if (env_string) {
-         tasks_per_directory = (uint32_t) strtol(env_string, nullptr, 10);
-      }
-   }
-   if (!tasks_per_directory) {
-      tasks_per_directory = MAX_JA_TASKS_PER_DIR;
+   if (tasks_per_directory == 0) {
+      const char *const name = "SGE_MAX_TASKS_PER_DIRECTORY";
+      tasks_per_directory = ocs_spool_tasks_from_env(name, getenv(name), MAX_JA_TASKS_PER_DIR);
    }
    return tasks_per_directory;
 }
 
 /**
- * @brief Configured number of tasks per file
+ * @brief The number of array tasks per file of the job spool directory
  *
- * Returns the configured number of tasks per file
+ * `SGE_MAX_TASKS_PER_FILE` if it is set to a number greater than 0, otherwise 1. Read once, a broken value
+ * is warned about once.
  *
  * @return the number
  *
@@ -131,16 +152,9 @@ uint32_t sge_get_ja_tasks_per_directory() {
 uint32_t sge_get_ja_tasks_per_file() {
    static uint32_t tasks_per_file = 0;
 
-   if (!tasks_per_file) {
-      char *env_string;
-
-      env_string = getenv("SGE_MAX_TASKS_PER_FILE");
-      if (env_string) {
-         tasks_per_file = (uint32_t) strtol(env_string, nullptr, 10);
-      }
-   }
-   if (!tasks_per_file) {
-      tasks_per_file = MAX_JA_TASKS_PER_FILE;
+   if (tasks_per_file == 0) {
+      const char *const name = "SGE_MAX_TASKS_PER_FILE";
+      tasks_per_file = ocs_spool_tasks_from_env(name, getenv(name), MAX_JA_TASKS_PER_FILE);
    }
    return tasks_per_file;
 }

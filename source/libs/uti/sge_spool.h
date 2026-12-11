@@ -177,6 +177,23 @@ uint32_t sge_get_ja_tasks_per_directory();
 
 uint32_t sge_get_ja_tasks_per_file();
 
+/**
+ * @brief The value of one of the environment variables that set the layout of the job spool directory
+ *
+ * `SGE_MAX_TASKS_PER_DIRECTORY` and `SGE_MAX_TASKS_PER_FILE`, read by sge_get_ja_tasks_per_directory() and
+ * sge_get_ja_tasks_per_file(). A value that is not exactly one number from 1 to UINT32_MAX gives the default and a
+ * warning.
+ *
+ * @param name the name of the variable, for the warning
+ * @param value the value of the variable, nullptr if it is not set
+ * @param default_value the number to use if the variable is not set or is no number greater than 0
+ * @return the number of tasks
+ *
+ * @note MT-NOTE: ocs_spool_tasks_from_env() is MT safe
+ */
+uint32_t
+ocs_spool_tasks_from_env(const char *name, const char *value, uint32_t default_value);
+
 char *sge_get_file_path(char *buffer, size_t buffer_size, sge_file_path_id_t,
                         sge_file_path_format_t format_flags,
                         sge_spool_flags_t spool_flags,
