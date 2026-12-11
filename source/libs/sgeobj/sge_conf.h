@@ -61,6 +61,8 @@
 #define BINDING_PARAMS_DEFAULT    "enabled=true,implicit=false,mode=default,default_unit=C,on_any_host=false,filter=NONE"
 #define JSV_PARAMS_DEFAULT        NONE_STR
 #define JSV_ALLOWED_MOD_DEFAULT   "ac,h,i,e,o,j,M,N,p,w"
+/// Upper bound of `MAX_RSMAP_IDS` in the `qmaster_params`, and the most ids an RSMAP value may list explicitly
+#define LIMIT_MAX_RSMAP_IDS       (1048576)
 
 typedef enum {
    BINDING_MODE_DEFAULT = 0,

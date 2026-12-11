@@ -29,6 +29,7 @@
 
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_centry.h"
+#include "sgeobj/sge_conf.h"
 #include "sgeobj/sge_host.h"
 #include "sgeobj/sge_range.h"
 
@@ -288,6 +289,17 @@ read_CE_stringval_host(lListElem *ep, int nm, const char *buf, lList **alpp) {
 
       // the following tokens are individual ids or ranges
       if ((token = sge_strtok_r(nullptr, " )", &context)) != nullptr) {
+         // CS-3480: every instance costs memory in the exec host, so the instances listed are bounded like the
+         // implicit ids of the short form, by the upper bound of MAX_RSMAP_IDS. The amount has to match the number
+         // of instances and a range is expanded only within the amount, so this bounds the ids stored; it does not
+         // bound the time, as store_resl() looks up every id in the list stored so far.
+         if (constexpr u_long32 max_ids = LIMIT_MAX_RSMAP_IDS; amount > max_ids) {
+            answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_RSMAP_TOOMANYIDS_SSUU,
+                                    rsmap_name != nullptr ? rsmap_name : "", buf, amount, max_ids);
+            lSetList(ep, CE_resource_map_list, nullptr);
+            sge_free_saved_vars(context);
+            DRETURN(0);
+         }
          // 64 bit (CS-3478): a range up to 4294967295 alone holds more ids than a u_long32 counts
          uint64_t num_ids = 0;
          do {

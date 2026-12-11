@@ -53,7 +53,8 @@ The value in a host's *complex_values* (see xxqs_name_sxx_host_conf(5)) has the 
 
 where each *id-spec* is a bare identifier (`gpu0`), an integer range (`1-3`, expanded to individual
 ids when it is read), or an identifier followed by a characteristics block. The *amount* must equal
-the number of instances the list contains.
+the number of instances the list contains. A list holds at most 1048576 instances, the upper bound of
+*MAX_RSMAP_IDS* (see xxqs_name_sxx_conf(5)); a larger *amount* is rejected.
 
     qconf -mattr exechost complex_values "gpu=2(gpu0 gpu1)" node01
 

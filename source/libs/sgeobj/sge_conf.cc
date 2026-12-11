@@ -270,7 +270,6 @@ static int max_ds_deviation = DEFAULT_DS_DEVIATION;
    see MAX_RSMAP_IDS in qmaster_params. 0 switches the implicit ids off, which
    makes a bare amount an error again. */
 #define DEFAULT_MAX_RSMAP_IDS (512)
-#define LIMIT_MAX_RSMAP_IDS (1048576)
 static int max_rsmap_ids = DEFAULT_MAX_RSMAP_IDS;
 
 /*
