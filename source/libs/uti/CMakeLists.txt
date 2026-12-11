@@ -34,6 +34,7 @@ set(LIBRARY_SOURCES
         ocs_parse_number.cc
         ocs_ScopedLock.cc
         ocs_strerror.cc
+        ocs_string_format.cc
         ocs_Systemd.cc
         ocs_TerminationManager.cc
         ocs_Ternary.cc
