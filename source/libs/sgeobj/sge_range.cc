@@ -46,9 +46,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <cctype>
+#include <string>
+#include <string_view>
 #include <utility>
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -1286,11 +1289,55 @@ void range_to_dstring(uint32_t start, uint32_t end, int step,
 }
 
 /**
+ * @brief Reads the decimal number at the start of one part of a range specifier
+ *
+ * Whitespace in front of the number is skipped, as strtol() did. The number is the run of decimal digits that
+ * follows; a sign, a point or an exponent is not part of it and is left for the caller to judge as separator.
+ *
+ * @param[out] answer_list receives the error; may be nullptr
+ * @param[in]  spec        the whole range specifier, named in the error message
+ * @param[in]  text        the part, starting at the number
+ * @param[out] value       receives the number
+ * @param[out] end         receives the first character after the digits
+ * @return true if a number from 0 to 4294967295 starts the part, false (with an error in @p answer_list) if no
+ *         digit starts it or the number is larger
+ */
+static bool
+ocs_range_parse_bound(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *const spec, const char *text,
+                      uint32_t &value, const char *&end) {
+   while (std::isspace(static_cast<unsigned char>(*text)) != 0) {
+      text++;
+   }
+   const char *digits_end = text;
+   while (std::isdigit(static_cast<unsigned char>(*digits_end)) != 0) {
+      digits_end++;
+   }
+   if (digits_end == text) {
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_GDI_INITIALPORTIONSTRINGNODECIMAL_S, text);
+      return false;
+   }
+   const std::string_view number(text, digits_end - text);
+   if (!ocs::uti::parse_number(number, value)) {
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_GDI_RANGENUMBERTOOLARGE_SS, spec,
+                              std::string(number).c_str());
+      return false;
+   }
+   end = digits_end;
+   return true;
+}
+
+/**
  * @brief Parse one range out of its textual form
  *
  * Accepts `n`, `min-max`, `min-max:step` and the open forms `-n` (meaning
  * `1-n`) and `n-` (meaning `n-`#RANGE_INFINITY). The literal `UNDEFINED`
- * yields no element at all.
+ * yields no element at all. Whitespace around the specifier and in front of
+ * a number is ignored.
+ *
+ * Every number is a decimal number from 0 to 4294967295, the step one from 1
+ * on. Only `-` may follow the first number and only `:` the second one
+ * (CS-3464): `5x6`, `5x`, `1.5`, `1--5`, `+5` and `5:2` are errors.
  *
  * @param[out] answer_list receives the syntax error; may be nullptr
  * @param rstr the text to parse
@@ -1306,24 +1353,29 @@ range_parse_from_string(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char
                         const int inf_allowed) {
    DENTER(TOP_LAYER);
 
-   const char *old_str;
-   char *dptr;
-   uint32_t rmin, rmax, ldummy, step = 1;
-   char msg[MAX_STRING_SIZE];
-
-   old_str = rstr;
-
    if (!strcasecmp(rstr, "UNDEFINED")) {
       DRETURN(nullptr);
    }
+
+   // strict (CS-3464): strtol() read each number as a prefix and the separators were checked loosely: "5x6" was
+   // 5-6, "5x" 5-infinity, "1.5" 1-5, "5:2" 2-5, "1--5" 1-4294967291 and a number beyond 32 bit was cut -> every
+   // number is a run of decimal digits up to 4294967295, only "-" may follow the first and only ":" the second
+   const std::string spec(ocs::uti::trim_whitespace(rstr));
+   const char *const old_str = spec.c_str();
+   const char *cur = old_str;
+   const char *end = nullptr;
+   uint32_t rmin = 0;
+   uint32_t rmax = 0;
+   uint32_t step = 1;
+   uint32_t value = 0;
+
    auto r = ocs::tom::ElementPtr<ocs::tom::RN>::create();
 
-   rmin = rmax = 0;
-   if (rstr[0] == '-') {
+   if (*cur == '-') {
       /* rstr e.g. is "-<n>" ==> min=1 */
       rmin = 1;
-      rstr++;
-      if (*rstr == '\0') {
+      cur++;
+      if (*cur == '\0') {
          if (inf_allowed) {
             /* rstr is just "-" <==> "1-inf" */
             r->set<RN_min>(rmin);
@@ -1335,125 +1387,87 @@ range_parse_from_string(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char
       }
    }
 
-   /* rstr should point to a decimal now */
-   ldummy = strtol(rstr, &dptr, 10);
-   if ((ldummy == 0) && (rstr == dptr)) {
-      snprintf(msg, sizeof(msg), MSG_GDI_INITIALPORTIONSTRINGNODECIMAL_S, rstr);
-      answer_list_add(answer_list, msg, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+   /* cur should point to a decimal now */
+   if (!ocs_range_parse_bound(answer_list, old_str, cur, value, end)) {
       DRETURN(nullptr);
    }
 
    if (rmin != 0) {
-      /* rstr is "-<n>" and ldummy contains <n>
-       * dptr poits right after <n>.
-       */
-      if (*dptr != '\0' || (step_allowed && *dptr != ':')) {
-         snprintf(msg, sizeof(msg), MSG_GDI_RANGESPECIFIERWITHUNKNOWNTRAILER_SS, old_str, rstr);
-         answer_list_add(answer_list, msg, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      // cur is "<n>" of "-<n>", which is the max-value; as before, the form takes no step and is refused
+      // where a step is allowed
+      if (*end != '\0' || step_allowed) {
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_GDI_RANGESPECIFIERWITHUNKNOWNTRAILER_SS, old_str, cur);
          DRETURN(nullptr);
       }
-      /* <n> is the max-value */
-      rmax = ldummy;
-
-   } else {     /* rmin==0) */
-      /*
-       ** rstr is "<n>" or "<n>-..." and ldummy contains <n>
-       ** dptr poits right after <n>.
-       */
-      if (*dptr == '\0') {
-         /* rstr is just "<n>" */
-         rmin = ldummy;
-         rmax = ldummy;
-      } else {
-         /* rstr should be "<n>-..." */
-         if (!
-                 (*dptr == '-' || isdigit((int) *(dptr + 1)) || *(dptr + 1) == '\0'
-                  || (step_allowed && *dptr == ':'))) {
-            /* ... but isn't */
-            snprintf(msg, sizeof(msg), MSG_GDI_RANGESPECIFIERWITHUNKNOWNTRAILER_SS, old_str, dptr);
-            answer_list_add(answer_list, msg, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      rmax = value;
+   } else if (*end == '\0') {
+      /* rstr is just "<n>" */
+      rmin = value;
+      rmax = value;
+   } else if (*end != '-') {
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_GDI_RANGESPECIFIERWITHUNKNOWNTRAILER_SS, old_str, end);
+      DRETURN(nullptr);
+   } else {
+      /* rstr is "<n>-...": set min to the number, now what's after the - */
+      rmin = value;
+      cur = end + 1;
+      if (*cur == '\0') {
+         /* the range string was "<n>-" <==> "<n>-inf" */
+         if (!inf_allowed) {
             DRETURN(nullptr);
-         } else {
-            /* it is. set min to ldummy. now, what's after the - */
-            rmin = ldummy;
-            rstr = dptr + 1;
-            if (*rstr == '\0') {
-               /* the range string was "<n>-" <==> "ldummy-inf" */
-               if (inf_allowed) {
-                  rmax = RANGE_INFINITY;
-               } else {
-                  DRETURN(nullptr);
-               }
-            } else {
-               /* the trailer should contain a decimal - go for it */
-               ldummy = strtol(rstr, &dptr, 10);
-               if ((ldummy == 0) && (rstr == dptr)) {
-                  snprintf(msg, sizeof(msg), MSG_GDI_INITIALPORTIONSTRINGNODECIMAL_S, rstr);
-                  answer_list_add(answer_list, msg, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
-                  DRETURN(nullptr);
-               }
+         }
+         rmax = RANGE_INFINITY;
+      } else {
+         /* the trailer should contain a decimal - go for it */
+         if (!ocs_range_parse_bound(answer_list, old_str, cur, value, end)) {
+            DRETURN(nullptr);
+         }
+         if (!(*end == '\0' || (step_allowed && *end == ':'))) {
+            answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                    MSG_GDI_RANGESPECIFIERWITHUNKNOWNTRAILER_SS, cur, end);
+            DRETURN(nullptr);
+         }
+         /* finally, we got the max-value */
+         rmax = value;
 
-               if (!(*dptr == '\0' || (step_allowed && *dptr == ':'))) {
-                  snprintf(msg, sizeof(msg), MSG_GDI_RANGESPECIFIERWITHUNKNOWNTRAILER_SS, rstr, dptr);
-                  answer_list_add(answer_list, msg, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
-                  DRETURN(nullptr);
-               }
-               /* finally, we got the max-value in ldummy */
-               rmax = ldummy;
-
-               if (step_allowed && *dptr && *dptr == ':') {
-                  const double epsilon = 1.0E-12;
-                  double dbldummy;
-
-                  rstr = dptr + 1;
-                  dbldummy = strtod(rstr, &dptr);
-                  ldummy = dbldummy;
-
-                  if (dbldummy > 0) {
-                     if (( dbldummy - ldummy > epsilon) ||
-                        ((ldummy == 0) && (rstr == dptr))) {
-                        snprintf(msg, sizeof(msg), MSG_GDI_INITIALPORTIONSTRINGNODECIMAL_S, rstr);
-                        answer_list_add(answer_list, msg, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
-                        DRETURN(nullptr);
-                     }
-                  }
-                  else if (dptr == rstr) {
-                     snprintf(msg, sizeof(msg), MSG_GDI_INITIALPORTIONSTRINGNODECIMAL_S, rstr);
-                     answer_list_add(answer_list, msg, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
-                     DRETURN(nullptr);
-                  }
-                  else {
-                     snprintf(msg, sizeof(msg), SFNMAX, MSG_GDI_NEGATIVSTEP );
-                     answer_list_add(answer_list, msg, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
-                     DRETURN(nullptr);
-                  }
-
-                  if (*dptr != '\0') {
-                     snprintf(msg, sizeof(msg), MSG_GDI_RANGESPECIFIERWITHUNKNOWNTRAILER_SS, rstr, dptr);
-                     answer_list_add(answer_list, msg, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
-                     DRETURN(nullptr);
-                  }
-                  /* finally, we got the max-value in ldummy */
-                  step = ldummy;
-
-               }
-            }   /* if (*rstr == '\0') -- else clause */
-         }      /* if (*dptr != '-') -- else clause */
-      } /* if (*dptr == '\0') -- else clause */
-   }    /* if (r->min != 0) -- else clause */
+         if (*end == ':') {
+            // strict (CS-3464): the step was read with strtod(), so "1e10" overflowed the cast and "2.0" or "0x2"
+            // were taken -> it is a decimal number from 1 to 4294967295
+            cur = end + 1;
+            while (std::isspace(static_cast<unsigned char>(*cur)) != 0) {
+               cur++;
+            }
+            if (*cur == '-') {
+               answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, SFNMAX, MSG_GDI_NEGATIVSTEP);
+               DRETURN(nullptr);
+            }
+            if (!ocs_range_parse_bound(answer_list, old_str, cur, value, end)) {
+               DRETURN(nullptr);
+            }
+            if (*end != '\0') {
+               answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                       MSG_GDI_RANGESPECIFIERWITHUNKNOWNTRAILER_SS, cur, end);
+               DRETURN(nullptr);
+            }
+            if (value == 0) {
+               answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, SFNMAX, MSG_GDI_NEGATIVSTEP);
+               DRETURN(nullptr);
+            }
+            step = value;
+         }
+      }
+   }
 
    /* We're ready? Not quite! We still have to check whether min<=max */
    if (rmin > rmax) {
-      ldummy = rmax;
-      rmax = rmin;
-      rmin = ldummy;
+      std::swap(rmin, rmax);
    }
 
    r->set<RN_min>(rmin);
    r->set<RN_max>(rmax);
    r->set<RN_step>(step);
-
-   /* Ughhhh! Done ... */
 
    DRETURN(r);
 }

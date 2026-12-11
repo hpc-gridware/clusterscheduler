@@ -690,6 +690,23 @@ The JSON spooling writes floating point values as JSON numbers, never as strings
 **If you relied on it**, make the load sensor report a decimal number for each of the four load values, or no value
 at all, and write *auto_user_oticket* and *auto_user_fshare* as numbers that are not negative.
 
+## Range Specifiers Are Checked Strictly
+
+Ranges such as the task ids of `qsub -t`, `qdel -t`, `qmod -t` and `qacct -t`, the slot ranges of parallel
+environment requests, *gid_range* and the *processors* of a queue are written as `n`, `n-m`, `n-m:s`, `-n` or `n-`,
+and the ids of a resource map as `n` or `n-m`. Their parser read each number as a C number prefix and checked the
+separators loosely: `5x6` was the range 5-6, `5x` was 5 up to infinity where an open range is allowed, `1.5` was
+1-5, `5:2` was 2-5, `+5` was 5, `0x10` was 0-10 and `1--5` was 1-4294967291. A number beyond 4294967295 was cut to
+another number, so `4294967296` was 0, and the step was read as a floating point number, so `1-10:2.0` and
+`1-10:0x2` had the step 2.
+
+Every number of a range is now a decimal number from 0 to 4294967295, and the step one from 1 on. Only `-` may
+follow the first number and only `:` the second. Any other form is rejected, a number beyond 4294967295 with the
+error "contains the number ..., which is larger than 4294967295". Blanks around a range are ignored. A resource
+map id such as `1.5` or `0x1` is now an id of its own instead of a range of ids.
+
+**If you relied on it**, write the ranges in the documented form, e.g. `qsub -t 1-10:2`.
+
 ## JSV Settings Moved to *jsv_params*
 
 The server JSV was configured with the attributes *jsv_url* and *jsv_allowed_mod* of the global configuration, and

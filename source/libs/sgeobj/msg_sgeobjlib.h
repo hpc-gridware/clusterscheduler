@@ -455,4 +455,7 @@
 // CS-3415: output of a JSV that does not belong to the job being verified is discarded
 #define MSG_JSV_STALEOUTPUT_SS                 _MESSAGE(64611, _("discarding output of JSV " SFQ " that does not belong to the job being verified: " SFQ))
 
+// CS-3464: a number of a range specifier beyond the range of an unsigned 32 bit number
+#define MSG_GDI_RANGENUMBERTOOLARGE_SS         _MESSAGE(64612, _("Range specifier " SFQ " contains the number " SFQ ", which is larger than 4294967295"))
+
 // clang-format on

@@ -24,10 +24,12 @@
 
 #include <cstdio>
 #include <initializer_list>
+#include <string>
 
 #include "uti/sge_component.h"
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
+#include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_range.h"
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_RN.h"
@@ -779,6 +781,111 @@ static void test_range_list_move_first_n_ids() {
 }
 
 // ---------------------------------------------------------------------------
+// range_parse_from_string — strict numbers and separators (CS-3464)  [T76–T111]
+// ---------------------------------------------------------------------------
+
+/**
+ * @brief Does a range specifier parse to exactly the given range?
+ * @param text the specifier
+ * @param step_allowed whether a `:step` suffix may appear
+ * @param inf_allowed whether an open upper bound may appear
+ * @param min the expected lower bound
+ * @param max the expected upper bound
+ * @param step the expected step
+ * @return true if the specifier parsed without an error to that range
+ */
+static bool parses_to(const char *text, const bool step_allowed, const bool inf_allowed, const uint32_t min,
+                      const uint32_t max, const uint32_t step) {
+   ocs::tom::ListPtr<ocs::tom::AN> al;
+   const auto r = range_parse_from_string(&al, text, step_allowed, inf_allowed);
+   const bool ok = r != nullptr && al == nullptr && r->get<RN_min>() == min && r->get<RN_max>() == max &&
+                   r->get<RN_step>() == step;
+   if (!ok) {
+      printf("      \"%s\" gave %s\n", text,
+             r == nullptr ? "no range" : (std::to_string(r->get<RN_min>()) + "-" + std::to_string(r->get<RN_max>()) +
+                                         ":" + std::to_string(r->get<RN_step>())).c_str());
+   }
+   return ok;
+}
+
+/**
+ * @brief Is a range specifier refused with an error message?
+ * @param text the specifier
+ * @param step_allowed whether a `:step` suffix may appear
+ * @param inf_allowed whether an open upper bound may appear
+ * @return true if no range came back and the answer list holds an error
+ */
+static bool is_refused(const char *text, const bool step_allowed, const bool inf_allowed) {
+   ocs::tom::ListPtr<ocs::tom::AN> al;
+   const auto r = range_parse_from_string(&al, text, step_allowed, inf_allowed);
+   const bool ok = r == nullptr && al != nullptr && answer_list_has_error(&al);
+   if (!ok) {
+      printf("      \"%s\" gave %s\n", text,
+             r == nullptr ? "no range and no error" : (std::to_string(r->get<RN_min>()) + "-" +
+                                                      std::to_string(r->get<RN_max>()) + ":" +
+                                                      std::to_string(r->get<RN_step>())).c_str());
+   }
+   return ok;
+}
+
+/**
+ * @brief range_parse_from_string() reads decimal numbers up to 4294967295 and checks the separators strictly
+ */
+static void test_range_parse_strict() {
+   printf("\n--- range_parse_from_string (strict, CS-3464) ---\n");
+
+   // forms written by the writers and documented for qsub -t, PE ranges, gid_range, processors and RSMAP ids
+   CHECK(76, "\"5\" → 5-5",                       parses_to("5", true, false, 5, 5, 1));
+   CHECK(77, "\"1-10:2\" → 1-10:2",               parses_to("1-10:2", true, false, 1, 10, 2));
+   CHECK(78, "\"1-10\" → 1-10",                   parses_to("1-10", true, false, 1, 10, 1));
+   CHECK(79, "\"-4\" (PE) → 1-4",                 parses_to("-4", false, true, 1, 4, 1));
+   CHECK(80, "\"2-\" (PE) → 2-infinity",          parses_to("2-", false, true, 2, RANGE_INFINITY, 1));
+   CHECK(81, "\"10-1\" → 1-10",                   parses_to("10-1", false, false, 1, 10, 1));
+   CHECK(82, "\"0\" → 0-0",                       parses_to("0", false, false, 0, 0, 1));
+   CHECK(83, "\"20000-20100\" (gid_range)",       parses_to("20000-20100", false, false, 20000, 20100, 1));
+   CHECK(84, "\"4294967295\" → largest id",       parses_to("4294967295", false, false, 4294967295U, 4294967295U, 1));
+   CHECK(85, "blanks around the specifier",       parses_to(" 1-10 ", true, false, 1, 10, 1));
+   CHECK(86, "blank in front of a number",        parses_to("1- 5", false, false, 1, 5, 1));
+   CHECK(87, "\"010\" is decimal 10",             parses_to("010", false, false, 10, 10, 1));
+
+   // the separators are checked strictly: strtol() took "5x6" as 5-6, "5x" as 5-infinity, "1.5" as 1-5
+   CHECK(88, "\"5x6\" refused",                   is_refused("5x6", true, true));
+   CHECK(89, "\"5x\" refused",                    is_refused("5x", true, true));
+   CHECK(90, "\"1.5\" refused",                   is_refused("1.5", false, false));
+   CHECK(91, "\"1--5\" refused",                  is_refused("1--5", false, false));
+   CHECK(92, "\"+5\" refused",                    is_refused("+5", false, false));
+   CHECK(93, "\"5:2\" refused",                   is_refused("5:2", true, false));
+   CHECK(94, "\"0x10\" refused",                  is_refused("0x10", false, false));
+   CHECK(95, "\"abc\" refused",                   is_refused("abc", false, false));
+   CHECK(96, "\"1-10x\" refused",                 is_refused("1-10x", true, false));
+   CHECK(97, "\"1-10:2\" without step refused",   is_refused("1-10:2", false, false));
+
+   // numbers beyond 32 bit were cut to another number
+   CHECK(98, "\"4294967296\" refused",            is_refused("4294967296", false, false));
+   CHECK(99, "\"1-4294967296\" refused",          is_refused("1-4294967296", false, false));
+   CHECK(100, "\"-4294967296\" (PE) refused",     is_refused("-4294967296", false, true));
+
+   // the step is a decimal number from 1 on; strtod() took "2.0", "0x2" and "1e10" (beyond 32 bit)
+   CHECK(101, "\"1-10:0\" refused",               is_refused("1-10:0", true, false));
+   CHECK(102, "\"1-10:-2\" refused",              is_refused("1-10:-2", true, false));
+   CHECK(103, "\"1-10:2.0\" refused",             is_refused("1-10:2.0", true, false));
+   CHECK(104, "\"1-10:0x2\" refused",             is_refused("1-10:0x2", true, false));
+   CHECK(105, "\"1-10:1e10\" refused",            is_refused("1-10:1e10", true, false));
+   CHECK(106, "\"1-10:4294967296\" refused",      is_refused("1-10:4294967296", true, false));
+   CHECK(107, "\"1-10:2x\" refused",              is_refused("1-10:2x", true, false));
+   CHECK(108, "\"1-10:\" refused",                is_refused("1-10:", true, false));
+
+   // the RSMAP id parser asks range_parse_get_ids(): "1.5" and "0x1" are ids, not the ranges 1-5 and 0-1
+   uint32_t start = 0;
+   uint32_t end = 0;
+   uint32_t step = 0;
+   CHECK(109, "RSMAP \"1.5\" is no range",        !range_parse_get_ids("1.5", 0, start, end, step));
+   CHECK(110, "RSMAP \"0x1\" is no range",        !range_parse_get_ids("0x1", 0, start, end, step));
+   CHECK(111, "RSMAP \"0-3\" is the range 0-3",
+         range_parse_get_ids("0-3", 0, start, end, step) && start == 0 && end == 3 && step == 1);
+}
+
+// ---------------------------------------------------------------------------
 
 /**
  * @brief Run the checks of the range module
@@ -810,6 +917,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_range_list_first_last_nullptr();
    test_range_list_parse_extended();
    test_range_list_move_first_n_ids();
+   test_range_parse_strict();
 
    printf("\n%s — %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;
