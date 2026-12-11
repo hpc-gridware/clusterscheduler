@@ -34,6 +34,7 @@
 
 #include "ocs_module_test.h"
 #include "ocs_test_model.h"
+#include "ocs_test_cell.h"
 
 /**
  * @brief Read a list of objects through a filter as a spooling backend does
@@ -163,6 +164,13 @@ test_number_key_and_clear() {
  * @return 0 if every check passed, 1 otherwise
  */
 int main(int argc, char *argv[]) {
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_spool_duplicates");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      return 1;
+   }
+
    ocs::module_test::install_gcs_model();
    return ocs::module_test::run(argc, argv, {
       {"SPD-01", "string key",

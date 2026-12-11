@@ -121,6 +121,7 @@
 #include <sge_log.h>
 
 #include "ocs_test_model.h"
+#include "ocs_test_cell.h"
 
 /** @brief Let the test rewrite an object's delete time
  *
@@ -207,6 +208,13 @@ typedef int (*func)();
  */
 int main(int argc, char **argv) {
    DENTER_MAIN(TOP_LAYER, "test_ff_cl");
+
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_spool_flatfile");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      DRETURN(1);
+   }
 
    if (argc > 1) {
       int ret;

@@ -46,6 +46,7 @@
 
 #include "ocs_module_test.h"
 #include "ocs_test_model.h"
+#include "ocs_test_cell.h"
 
 using ocs::tom::ConstElement;
 using ocs::tom::Element;
@@ -191,6 +192,13 @@ namespace {
  * @return the exit code of the module test framework
  */
 int main(int argc, char *argv[]) {
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_tom_ops_atomic");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      return 1;
+   }
+
    ocs::module_test::install_gcs_model();
    return ocs::module_test::run(argc, argv, {
       {"OPS-ATOM-01", "round trip", "get_atomic<F>() and set_atomic<F>() share the slot with get<F>() and set<F>()",

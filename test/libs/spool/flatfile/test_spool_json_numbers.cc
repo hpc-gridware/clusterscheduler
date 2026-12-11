@@ -47,9 +47,16 @@
 #include "spool/flatfile/ocs_spool_json.h"
 
 #include "ocs_test_model.h"
+#include "ocs_test_cell.h"
 
 static int s_fail = 0;
 
+/**
+ * @brief Print the result of one check and count a failure
+ * @param id the test number, printed as `[Tnn]`
+ * @param label what the check is about
+ * @param expr the condition that must hold
+ */
 #define CHECK(id, label, expr) \
    do { \
       if (!(expr)) { \
@@ -108,6 +115,13 @@ read_test(const spooling_field *fields, const std::string &json, bool *error) {
  */
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_spool_json_numbers");
+
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_spool_json_numbers");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      DRETURN(1);
+   }
 
    ocs::Bootstrap::get_ignore_fqdn();
    component_set_daemonized(true);

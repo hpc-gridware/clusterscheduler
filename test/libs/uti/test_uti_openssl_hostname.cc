@@ -45,6 +45,7 @@
 #include "uti/sge_dstring.h"
 
 #include "ocs_module_test.h"
+#include "ocs_test_cell.h"
 
 namespace {
    using ocs::uti::OpenSSL;
@@ -322,6 +323,13 @@ test_file_certificate() {
  * @return 0 if all checks pass, 1 otherwise, 2 on a usage error
  */
 int main(int argc, char *argv[]) {
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_uti_openssl_hostname");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      return 1;
+   }
+
    DSTRING_STATIC(error_dstr, 1024);
    if (!OpenSSL::initialize(&error_dstr)) {
       printf("cannot initialize OpenSSL: %s\n", sge_dstring_get_string(&error_dstr));

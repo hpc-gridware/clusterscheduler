@@ -36,6 +36,7 @@
 #include "tom/ocs_Element.h"
 
 #include "ocs_test_model.h"
+#include "ocs_test_cell.h"
 
 // ---------------------------------------------------------------------------
 // Test infrastructure
@@ -474,6 +475,13 @@ static void test_ocs_attr_list_find_href() {
  * @return 0 if every check holds, 1 otherwise
  */
 int main(int /*argc*/, char * /*argv*/[]) {
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_sgeobj_attr");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      return 1;
+   }
+
    ocs::module_test::install_gcs_model();
 
    test_ocs_attr_list_find();

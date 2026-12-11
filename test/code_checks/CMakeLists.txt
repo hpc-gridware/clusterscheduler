@@ -92,3 +92,11 @@ foreach (check c_alloc_sites raw_locks unsafe_calls)
    add_test(NAME check_${check}_fixture
             COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/run_fixtures.sh" ${check})
 endforeach ()
+
+# the module tests with the label needs_cell are exactly those of the testsuite check module_test_cluster, which
+# runs them after an installation (CS-3493); skipped when the testsuite is not checked out next to the sources
+set(OCS_TESTSUITE_DIR "${PROJECT_SOURCE_DIR}/../testsuite" CACHE PATH "the testsuite repository, for check_needs_cell")
+add_test(NAME check_needs_cell
+         COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/check_needs_cell.sh" "${CMAKE_CTEST_COMMAND}" "${CMAKE_BINARY_DIR}"
+                 "${OCS_TESTSUITE_DIR}/src/checktree/module_tests/module_test_cluster/check.exp")
+set_tests_properties(check_needs_cell PROPERTIES SKIP_RETURN_CODE 77)

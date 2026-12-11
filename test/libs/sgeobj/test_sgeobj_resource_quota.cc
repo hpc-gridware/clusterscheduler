@@ -44,6 +44,7 @@
 #include "sgeobj/sge_answer.h"
 
 #include "ocs_test_model.h"
+#include "ocs_test_cell.h"
 
 /** @brief The six filter parts of a resource quota rule, as written in the configuration
  *
@@ -129,6 +130,13 @@ static ocs::tom::ElementPtr<ocs::tom::RQR> build_rule(const filter_t &f) {
  */
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_sge_resource_quota");
+
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_sgeobj_resource_quota");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      DRETURN(1);
+   }
 
    component_set_daemonized(true);
    ocs::module_test::install_gcs_model();

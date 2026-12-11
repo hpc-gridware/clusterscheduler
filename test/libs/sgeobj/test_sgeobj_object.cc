@@ -66,6 +66,7 @@
 #include "tom/ocs_SelectCore.h"
 
 #include "ocs_test_model.h"
+#include "ocs_test_cell.h"
 
 // ---------------------------------------------------------------------------
 // Test infrastructure
@@ -1320,8 +1321,21 @@ static void test_object_parse_unsigned_strict() {
                       MSG_OBJECT_VALUENOTULONG_S, "1e400"));
 }
 
+/**
+ * @brief Run the checks of the object utility functions
+ * @param argc unused
+ * @param argv unused
+ * @return 0 if every check passed, 1 otherwise
+ */
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_sgeobj_object");
+
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_sgeobj_object");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      DRETURN(1);
+   }
 
    // suppress sge_log stderr output emitted by functions under test
    component_set_daemonized(true);

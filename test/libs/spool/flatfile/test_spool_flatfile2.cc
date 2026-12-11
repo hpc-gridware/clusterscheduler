@@ -65,6 +65,7 @@
 #include "spool/flatfile/sge_flatfile_obj.h"
 
 #include "ocs_test_model.h"
+#include "ocs_test_cell.h"
 
 static int s_fail = 0;
 
@@ -142,6 +143,13 @@ static int diff(const std::optional<std::string> &file1, const std::optional<std
  */
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_spool_flatfile2");
+
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_spool_flatfile2");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      DRETURN(1);
+   }
 
    // Resolve the bootstrap configuration while log output still reaches stderr.
    // The CQ fixture below sets a host field, and hashing a host key goes through

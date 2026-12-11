@@ -27,6 +27,9 @@ target_include_directories(test_qmaster_timed_event PRIVATE "./")
 target_link_libraries(test_qmaster_timed_event PRIVATE sched mir evc sgeobj gdi tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_qmaster_timed_event COMMAND test_qmaster_timed_event)
 
+# The tests that need a running qmaster and run in the testsuite check module_test_cluster carry the label
+# needs_cell; check_needs_cell (test/code_checks) keeps the label and that list equal (CS-3493).
+
 # CS-2438: the reserved host group guards live in the qmaster (hgroup_del(),
 # hgroup_mod()) and need a data store, a GDI packet and spooling -- so unlike
 # test_sgeobj_hgroup this one talks to a RUNNING qmaster over GDI.
@@ -36,7 +39,7 @@ add_executable(test_qmaster_hgroup_reserved test_qmaster_hgroup_reserved.cc)
 target_include_directories(test_qmaster_hgroup_reserved PRIVATE "./")
 target_link_libraries(test_qmaster_hgroup_reserved PRIVATE gdi sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_qmaster_hgroup_reserved COMMAND test_qmaster_hgroup_reserved)
-set_tests_properties(test_qmaster_hgroup_reserved PROPERTIES DISABLED TRUE)
+set_tests_properties(test_qmaster_hgroup_reserved PROPERTIES DISABLED TRUE LABELS needs_cell)
 
 # CS-2451: stage 2 only maintains the resolved host list cache, nothing reads it
 # yet -- so no existing test can notice it going wrong. This one checks the cache
@@ -46,7 +49,7 @@ add_executable(test_qmaster_hgroup_cache test_qmaster_hgroup_cache.cc)
 target_include_directories(test_qmaster_hgroup_cache PRIVATE "./")
 target_link_libraries(test_qmaster_hgroup_cache PRIVATE gdi sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_qmaster_hgroup_cache COMMAND test_qmaster_hgroup_cache)
-set_tests_properties(test_qmaster_hgroup_cache PROPERTIES DISABLED TRUE)
+set_tests_properties(test_qmaster_hgroup_cache PROPERTIES DISABLED TRUE LABELS needs_cell)
 
 # CS-2822: which command and target a modifying stored procedure may arrive
 # under is enforced where the request is dispatched, and the permission checks
@@ -58,7 +61,7 @@ add_executable(test_qmaster_procedure_mod test_qmaster_procedure_mod.cc)
 target_include_directories(test_qmaster_procedure_mod PRIVATE "./")
 target_link_libraries(test_qmaster_procedure_mod PRIVATE procedure gdi sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_qmaster_procedure_mod COMMAND test_qmaster_procedure_mod)
-set_tests_properties(test_qmaster_procedure_mod PROPERTIES DISABLED TRUE)
+set_tests_properties(test_qmaster_procedure_mod PROPERTIES DISABLED TRUE LABELS needs_cell)
 
 # CS-3134: qmaster must set the script file name of a submitted job itself and
 # never keep one a client sent. Checked through real GDI submissions with a
@@ -74,7 +77,7 @@ add_executable(test_qmaster_job_exec_file
 target_include_directories(test_qmaster_job_exec_file PRIVATE "./" ${SGE_INCLUDES})
 target_link_libraries(test_qmaster_job_exec_file PRIVATE clientscommon procedure gdi sched sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_qmaster_job_exec_file COMMAND test_qmaster_job_exec_file)
-set_tests_properties(test_qmaster_job_exec_file PROPERTIES DISABLED TRUE)
+set_tests_properties(test_qmaster_job_exec_file PROPERTIES DISABLED TRUE LABELS needs_cell)
 
 # CS-3387/CS-3388: qmaster never takes a job number from the client and reads back the scripts it wrote; needs a
 # running qmaster
@@ -88,14 +91,14 @@ add_executable(test_qmaster_job_number
 target_include_directories(test_qmaster_job_number PRIVATE "./" ${SGE_INCLUDES})
 target_link_libraries(test_qmaster_job_number PRIVATE clientscommon procedure gdi sched sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_qmaster_job_number COMMAND test_qmaster_job_number)
-set_tests_properties(test_qmaster_job_number PROPERTIES DISABLED TRUE)
+set_tests_properties(test_qmaster_job_number PROPERTIES DISABLED TRUE LABELS needs_cell)
 
 # CS-3125: the structure check of GDI request data in the listener thread; needs a running qmaster
 add_executable(test_qmaster_request_structure test_qmaster_request_structure.cc)
 target_include_directories(test_qmaster_request_structure PRIVATE "./")
 target_link_libraries(test_qmaster_request_structure PRIVATE gdi sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_qmaster_request_structure COMMAND test_qmaster_request_structure)
-set_tests_properties(test_qmaster_request_structure PROPERTIES DISABLED TRUE)
+set_tests_properties(test_qmaster_request_structure PROPERTIES DISABLED TRUE LABELS needs_cell)
 
 add_executable(test_qmaster_rusage
       test_qmaster_rusage.cc

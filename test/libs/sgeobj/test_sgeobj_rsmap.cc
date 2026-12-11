@@ -44,6 +44,7 @@
 
 #include "ocs_module_test.h"
 #include "ocs_test_model.h"
+#include "ocs_test_cell.h"
 
 /**
  * @brief Return the text of the first answer-list element.
@@ -589,6 +590,13 @@ test_granted_devices() {
  * @return 0 if all checks pass, 1 otherwise, 2 on a usage error
  */
 int main(int argc, char *argv[]) {
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_sgeobj_rsmap");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      return 1;
+   }
+
    ocs::module_test::install_gcs_model();
 
    return ocs::module_test::run(argc, argv, {

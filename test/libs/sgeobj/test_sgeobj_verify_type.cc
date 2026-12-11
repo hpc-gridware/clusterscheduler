@@ -38,6 +38,7 @@
 #include "tom/ocs_Raw.h"
 
 #include "ocs_test_model.h"
+#include "ocs_test_cell.h"
 
 // ---------------------------------------------------------------------------
 // Test infrastructure
@@ -249,6 +250,13 @@ test_client_shapes() {
  * @return 0 when every check passed, 1 otherwise
  */
 int main(int /*argc*/, char * /*argv*/[]) {
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_sgeobj_verify_type");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      return 1;
+   }
+
    ocs::module_test::install_gcs_model();
 
    test_verify_type();

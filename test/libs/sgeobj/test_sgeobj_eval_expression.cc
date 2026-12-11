@@ -42,6 +42,7 @@
 #include "uti/sge_string.h"
 
 #include "sgeobj/sge_eval_expression.h"
+#include "ocs_test_cell.h"
 
 static int s_fail = 0;
 
@@ -80,8 +81,21 @@ static bool tolower_eq(const char *a, const char *b) {
    return strcmp(t1.c_str(), t2.c_str()) == 0;
 }
 
+/**
+ * @brief Run the checks of sge_eval_expression(), or evaluate one expression
+ * @param argc the number of arguments
+ * @param argv the arguments; with two, the expression and the value to evaluate it against (type RESTR)
+ * @return 0 if every check passed, 1 otherwise; with two arguments the result of the one evaluation
+ */
 int main(int argc, char *argv[]) {
    DENTER_MAIN(TOP_LAYER, "test_eval_expression");
+
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_sgeobj_eval_expression");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      DRETURN(1);
+   }
 
    if (argc == 3) {
       // interactive single-expression evaluation
@@ -230,26 +244,22 @@ int main(int argc, char *argv[]) {
    CHECK(id++, "CSTR: 'A*&B*|A*' vs 'a' -> true", sge_eval_expression(ocs::CEntry::Type::CSTR, "A*&B*|A*", "a", nullptr) == 0);
 
    printf("\n--- HOST: hostname matching ---\n");
-   // sge_hostcmp() reads the bootstrap file via ocs::Bootstrap; skip if SGE_ROOT is not set
-   if (getenv("SGE_ROOT") == nullptr) {
-      printf("skipped — SGE_ROOT not set (sge_hostcmp requires bootstrap file)\n");
-      id += 4;
-   } else {
-      // HOST uses sge_hostmatch/sge_hostcmp (case-insensitive, FQDN-aware)
-      CHECK(id++, "HOST: 'Latte*' vs 'latte3.czech.sun.com' -> true",
-            sge_eval_expression(ocs::CEntry::Type::HOST, "Latte*", "latte3.czech.sun.com", nullptr) == 0);
-      CHECK(id++, "HOST: 'latte* & !*3.czech.sun.com' vs 'latte3.czech.sun.com' -> false",
-            sge_eval_expression(ocs::CEntry::Type::HOST, "latte* & !*3.czech.sun.com", "latte3.czech.sun.com", nullptr) == 1);
-      CHECK(id++, "HOST: 'Latte* | Mocca*' vs 'latte3.czech.sun.com' -> true",
-            sge_eval_expression(ocs::CEntry::Type::HOST, "Latte* | Mocca*", "latte3.czech.sun.com", nullptr) == 0);
-      // long expression with many alternatives — stress test parser stack depth
-      CHECK(id++, "HOST: exhaustive negation vs 'bla' -> false",
-            sge_eval_expression(ocs::CEntry::Type::HOST,
-               "!(a*|b*|c*|d*|e*|f*|g*|h*|i*|j*|k*|l*|m*|n*|o*|p*|q*|r*|s*|t*|u*|v*|w*|x*|y*|z*|"
-               "baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-               "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa*)",
-               "bla", nullptr) == 1);
-   }
+   // sge_hostcmp() reads the bootstrap file via ocs::Bootstrap, the private cell of main() has one
+   // HOST uses sge_hostmatch/sge_hostcmp (case-insensitive, FQDN-aware)
+   CHECK(id++, "HOST: 'Latte*' vs 'latte3.czech.sun.com' -> true",
+         sge_eval_expression(ocs::CEntry::Type::HOST, "Latte*", "latte3.czech.sun.com", nullptr) == 0);
+   CHECK(id++, "HOST: 'latte* & !*3.czech.sun.com' vs 'latte3.czech.sun.com' -> false",
+         sge_eval_expression(ocs::CEntry::Type::HOST, "latte* & !*3.czech.sun.com", "latte3.czech.sun.com",
+                             nullptr) == 1);
+   CHECK(id++, "HOST: 'Latte* | Mocca*' vs 'latte3.czech.sun.com' -> true",
+         sge_eval_expression(ocs::CEntry::Type::HOST, "Latte* | Mocca*", "latte3.czech.sun.com", nullptr) == 0);
+   // long expression with many alternatives — stress test parser stack depth
+   CHECK(id++, "HOST: exhaustive negation vs 'bla' -> false",
+         sge_eval_expression(ocs::CEntry::Type::HOST,
+            "!(a*|b*|c*|d*|e*|f*|g*|h*|i*|j*|k*|l*|m*|n*|o*|p*|q*|r*|s*|t*|u*|v*|w*|x*|y*|z*|"
+            "baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa*)",
+            "bla", nullptr) == 1);
 
    printf("\n--- RESTR: restricted string ---\n");
    // RESTR behaves like STR: case-sensitive strcmp/fnmatch, no case folding

@@ -51,6 +51,7 @@
 #include <sge_log.h>
 
 #include "ocs_test_model.h"
+#include "ocs_test_cell.h"
 
 using ocs::CEntry;
 
@@ -195,11 +196,19 @@ run_slots_limit(ocs::QQuotaParameterClient &parameter, const char *const formula
  */
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_procedure_qquota_controller");
-   int id = 1;
+
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_procedure_qquota_controller");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      DRETURN(1);
+   }
+
    component_set_daemonized(true);
    ocs::module_test::install_gcs_model();
 
    ocs::QQuotaParameterClient parameter("qquota");
+   int id = 1;
 
    printf("\n--- QQUOTA-CTRL: dynamic limits through the controller (CS-3494) ---\n");
    {

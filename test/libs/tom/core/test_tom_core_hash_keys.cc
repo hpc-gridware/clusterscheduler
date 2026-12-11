@@ -50,6 +50,7 @@
 #include "uti/sge_stdlib.h"
 
 #include "ocs_test_model.h"
+#include "ocs_test_cell.h"
 
 /** @brief The fields of the object type of these tests */
 enum {
@@ -302,11 +303,8 @@ static void test_non_unique_string() {
  */
 static void test_host() {
    std::printf("\n--- host key ---\n");
-   // the normalised form of a host name depends on the bootstrap file of the cell (ignore_fqdn, default_domain)
-   if (std::getenv("SGE_ROOT") == nullptr) {
-      std::printf("skipped: SGE_ROOT is not set, the host names cannot be normalised\n");
-      return;
-   }
+   // the normalised form of a host name depends on the bootstrap file (ignore_fqdn, default_domain), which the
+   // private cell of main() provides
    auto hashed = ocs::tom::RawListPtr::create(KEY_Type, ocs::tom::Hashing::On, "hosts");
    auto plain = ocs::tom::RawListPtr::create(KEY_Type, ocs::tom::Hashing::Off, "hosts");
    const char *hosts[] = {"node-a.example.com", "NODE-B.example.com", "node-c", "Node-D.Example.Com"};
@@ -400,6 +398,13 @@ static void test_exchange(const bool unique, const int base) {
  * @return 0 when every check passed, else 1
  */
 int main() {
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_tom_core_hash_keys");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      return 1;
+   }
+
    // every list gets its tables on the first lookup, whatever its length
    ocs::tom::detail::hash_set_min_elems(0);
    test_unique_string();

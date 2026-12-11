@@ -57,6 +57,7 @@
 #include "ocs_module_test.h"
 #include "ocs_test_model.h"
 #include "sgeobj/sge_answer.h"
+#include "ocs_test_cell.h"
 
 /**
  * @brief Whether the first entry of an answer list contains a text
@@ -636,6 +637,13 @@ test_inventory() {
  * @return 0 if every check passed, 1 otherwise
  */
 int main(int argc, char *argv[]) {
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_sgeobj_unique_keys");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      return 1;
+   }
+
    ocs::module_test::install_gcs_model();
    // the parsers run with the debug check of N-H-18 armed: they must not hold a repeated key even for a moment; the
    // cases that build such lists on purpose suspend the check themselves

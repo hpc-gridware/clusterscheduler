@@ -46,6 +46,7 @@
 #include "tom/ocs_List.h"
 
 #include "ocs_test_model.h"
+#include "ocs_test_cell.h"
 
 // ---------------------------------------------------------------------------
 // Test infrastructure
@@ -183,6 +184,13 @@ test_slots_limit() {
  * @return 0 when every check passed, 1 otherwise
  */
 int main(int /*argc*/, char * /*argv*/[]) {
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_sgeobj_cqueue");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      return 1;
+   }
+
    ocs::module_test::install_gcs_model();
 
    test_purge_default_entry();

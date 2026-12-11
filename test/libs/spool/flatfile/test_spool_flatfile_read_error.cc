@@ -50,6 +50,7 @@
 #include "spool/flatfile/ocs_spool_json.h"
 
 #include "ocs_test_model.h"
+#include "ocs_test_cell.h"
 
 static int s_fail = 0;
 
@@ -273,6 +274,13 @@ test_empty_first_number_field(int &id) {
  */
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_spool_flatfile_read_error");
+
+   // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
+   const ocs::test::PrivateCell cell("test_spool_flatfile_read_error");
+   if (!cell.ok()) {
+      printf("FAIL  cannot create a private cell\n");
+      DRETURN(1);
+   }
 
    // see test_spool_flatfile2: resolve the bootstrap while errors still reach stderr
    ocs::Bootstrap::get_ignore_fqdn();
