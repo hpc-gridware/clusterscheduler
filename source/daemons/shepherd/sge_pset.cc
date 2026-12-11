@@ -88,10 +88,13 @@ void sge_pset_create_processor_set() {
    if (strcasecmp("UNDEFINED",get_conf_val("processors"))) {
       int ret;
 
+      // strict (CS-3464): a job id that is no 32 bit number ends the job through get_conf_number() like the other
+      // configuration values (CS-3438); strtol() made "abc" processor set 0 and "5x" 5. A job id beyond INT_MAX
+      // wraps to a negative number as before - set_processor_range() replaces it by the processor set id anyway.
+      const auto job_id = static_cast<int>(get_conf_number<uint32_t>("job_id"));
+
       sge_switch2start_user();
-      if ((ret=set_processor_range(get_conf_val("processors"),
-                 (int) strtol(get_conf_val("job_id"), nullptr, 10),
-                 err_str)) != PROC_SET_OK) {
+      if ((ret=set_processor_range(get_conf_val("processors"), job_id, err_str)) != PROC_SET_OK) {
          sge_switch2admin_user();
          if (ret == PROC_SET_WARNING) /* not critical - e.g. not root */
             shepherd_trace("warning: processor set not set in set_processor_range");
