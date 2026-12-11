@@ -703,103 +703,71 @@ ocs_object_check_value_string(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, cons
 }
 
 /**
+ * @brief Parse an unsigned integer of the type @p T, as the flatfile writer prints it
+ *
+ * Strict since CS-3464: the text must be one decimal number, see ocs::uti::parse_number(). strtod() took
+ * `1e3`, `5.0`, `0x10` and `nan`, and a value beyond the range of @p T went through an undefined cast. The writers of
+ * 9.0, 9.1 and 9.2 print these fields with `%u` and `%lu` only, so no spooled or shown value is refused.
+ *
+ * An empty text is 0, as before; the installation writes an empty `slots` when loadcheck fails. A text that is a
+ * finite number but no value of @p T (`-1`, `1.5`, `1e3`, beyond the range) is reported as no uint32_t value, as
+ * before, any other text (also `nan` and `inf`) as no number.
+ *
+ * @tparam T std::uint32_t or std::uint64_t
+ * @param[out] answer_list receives the parse error
+ * @param string the text to parse; nullptr is an error
+ * @return the value, std::nullopt on an error
+ */
+template <typename T>
+static std::optional<T>
+ocs_object_parse_unsigned(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *const string) {
+   DENTER(OBJECT_LAYER);
+
+   std::optional<T> ret;
+
+   if (string == nullptr) {
+      add_null_value_error(answer_list);
+   } else if (*string == '\0') {
+      ret = 0;
+   } else if (T value = 0; ocs::uti::parse_number(string, value)) {
+      // strict (CS-3464): strtod() took "1e3", "5.0", "0x10" and "nan" and cast beyond the range -> one decimal number
+      ret = value;
+   } else if (long double number = 0.0; ocs::uti::parse_number(string, number)) {
+      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_OBJECT_VALUENOTULONG_S,
+                              string);
+   } else {
+      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ULONG_INCORRECTSTRING,
+                              string);
+   }
+   DRETURN(ret);
+}
+
+/**
  * @brief Parse a 32 bit unsigned integer
  *
- * An empty text is 0.
+ * An empty text is 0. Strict since CS-3464, see ocs_object_parse_unsigned().
  *
  * @param[out] answer_list receives the parse error
  * @param string the text to parse; nullptr is an error
  * @return the value, std::nullopt on an error
  */
 std::optional<std::uint32_t>
-ocs_object_parse_uint32(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *string) {
-   DENTER(OBJECT_LAYER);
-
-   std::optional<std::uint32_t> ret;
-
-   if (string != nullptr) {
-      if (strlen(string) == 0) {
-         /*
-          * Empty string will be parsed as '0'
-          */
-         ret = 0;
-      } else {
-         const double epsilon = 1.0E-12;
-         char *end_ptr = nullptr;
-         const double dbl_value = strtod(string, &end_ptr);
-         const uint32_t ulong_value = dbl_value;
-
-         if (dbl_value < 0 || dbl_value - ulong_value > epsilon) {
-            /*
-             * value to big for uint32_t variable
-             */
-            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_OBJECT_VALUENOTULONG_S,
-                                    string);
-         } else if (end_ptr != nullptr && *end_ptr == '\0') {
-            ret = ulong_value;
-         } else {
-            /*
-             * Not a number or
-             * garbage after number
-             */
-            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ULONG_INCORRECTSTRING,
-                                    string);
-         }
-      }
-   } else {
-      add_null_value_error(answer_list);
-   }
-   DRETURN(ret);
+ocs_object_parse_uint32(ocs::tom::ListPtr<ocs::tom::AN> *const answer_list, const char *const string) {
+   return ocs_object_parse_unsigned<std::uint32_t>(answer_list, string);
 }
 
 /**
  * @brief Parse a 64 bit unsigned integer
  *
- * An empty text is 0.
+ * An empty text is 0. Strict since CS-3464, see ocs_object_parse_unsigned().
  *
  * @param[out] answer_list receives the parse error
  * @param string the text to parse; nullptr is an error
  * @return the value, std::nullopt on an error
  */
 std::optional<std::uint64_t>
-ocs_object_parse_uint64(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *string) {
-   DENTER(OBJECT_LAYER);
-
-   std::optional<std::uint64_t> ret;
-
-   if (string != nullptr) {
-      if (strlen(string) == 0) {
-         /*
-          * Empty string will be parsed as '0'
-          */
-         ret = 0;
-      } else {
-         const double epsilon = 1.0E-12;
-         char *end_ptr = nullptr;
-         const double dbl_value = strtod(string, &end_ptr);
-         const uint64_t ulong_value = dbl_value;
-
-         if (dbl_value < 0 || dbl_value - ulong_value > epsilon) {
-            /*
-             * value to big for uint32_t variable
-             */
-            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_OBJECT_VALUENOTULONG_S,
-                                    string);
-         } else if (end_ptr != nullptr && *end_ptr == '\0') {
-            ret = ulong_value;
-         } else {
-            /*
-             * Not a number or
-             * garbage after number
-             */
-            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ULONG_INCORRECTSTRING,
-                                    string);
-         }
-      }
-   } else {
-      add_null_value_error(answer_list);
-   }
-   DRETURN(ret);
+ocs_object_parse_uint64(ocs::tom::ListPtr<ocs::tom::AN> *const answer_list, const char *const string) {
+   return ocs_object_parse_unsigned<std::uint64_t>(answer_list, string);
 }
 
 /**

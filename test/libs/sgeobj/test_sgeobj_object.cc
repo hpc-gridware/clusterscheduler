@@ -1259,6 +1259,67 @@ static void test_object_parse_numbers_strict() {
    CHECK(135, "double: a number is parsed, trailing text and overflow are errors", double_ok);
 }
 
+/**
+ * @brief Does an unsigned parser refuse a text with the given message?
+ * @param parsed whether the parser returned a value
+ * @param alp the answer list of the call, reset here
+ * @param message the message format, with one `%s` for the text
+ * @param input the text that was parsed
+ * @return true if no value came back and the error is @p message for @p input
+ */
+static bool refused_with(const bool parsed, ocs::tom::ListPtr<ocs::tom::AN> &alp, const char *message,
+                         const char *input) {
+   char expected[1024];
+   snprintf(expected, sizeof(expected), message, input);
+   const char *const text = alp != nullptr && alp->size() > 0 ? alp->front().get<AN_text>() : nullptr;
+   const bool ok = !parsed && text != nullptr && strncmp(text, expected, strlen(expected)) == 0;
+   alp.reset();
+   return ok;
+}
+
+/**
+ * @brief The uint32 and uint64 parsers take one decimal number only (CS-3464) [T136-T145]
+ *
+ * strtod() took "1e3", "5.0", "0x10" and "nan" and cast a value beyond the range undefined. The writers print these
+ * fields with `%u` and `%lu`, so every spooled value still parses; `-1` keeps its message, the testsuite expects it.
+ */
+static void test_object_parse_unsigned_strict() {
+   printf("\n--- ocs_object_parse_uint32/uint64: strict (CS-3464) ---\n");
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+   CHECK(136, "uint32: writer forms \"0\", \"4294967295\" and the empty text (0) parse",
+         ocs_object_parse_uint32(&alp, "0") == 0U && ocs_object_parse_uint32(&alp, "4294967295") == 4294967295U &&
+         ocs_object_parse_uint32(&alp, "") == 0U && alp == nullptr);
+   CHECK(137, "uint64: writer form \"18446744073709551615\" parses (strtod() refused it)",
+         ocs_object_parse_uint64(&alp, "18446744073709551615") == UINT64_MAX && alp == nullptr);
+   CHECK(138, "uint32: \"-1\" is no uint32_t value, as before",
+         refused_with(ocs_object_parse_uint32(&alp, "-1").has_value(), alp,
+                      MSG_OBJECT_VALUENOTULONG_S, "-1"));
+   CHECK(139, "uint32: \"1e3\" and \"5.0\" are no uint32_t value (strtod() took them)",
+         refused_with(ocs_object_parse_uint32(&alp, "1e3").has_value(), alp,
+                      MSG_OBJECT_VALUENOTULONG_S, "1e3") &&
+         refused_with(ocs_object_parse_uint32(&alp, "5.0").has_value(), alp,
+                      MSG_OBJECT_VALUENOTULONG_S, "5.0"));
+   CHECK(140, "uint32: \"4294967296\" is no uint32_t value (was an undefined cast)",
+         refused_with(ocs_object_parse_uint32(&alp, "4294967296").has_value(), alp,
+                      MSG_OBJECT_VALUENOTULONG_S, "4294967296"));
+   CHECK(141, "uint32: \"nan\" is no number (strtod() took it)",
+         refused_with(ocs_object_parse_uint32(&alp, "nan").has_value(), alp,
+                      MSG_ULONG_INCORRECTSTRING, "nan"));
+   CHECK(142, "uint32: \"12abc\" is no number",
+         refused_with(ocs_object_parse_uint32(&alp, "12abc").has_value(), alp,
+                      MSG_ULONG_INCORRECTSTRING, "12abc"));
+   CHECK(143, "uint64: \"18446744073709551616\" and \"0x10\" are no uint32_t value",
+         refused_with(ocs_object_parse_uint64(&alp, "18446744073709551616").has_value(), alp,
+                      MSG_OBJECT_VALUENOTULONG_S, "18446744073709551616") &&
+         refused_with(ocs_object_parse_uint64(&alp, "0x10").has_value(), alp, MSG_OBJECT_VALUENOTULONG_S, "0x10"));
+   CHECK(144, "uint32: blanks around the number and a leading \"+\" are accepted",
+         ocs_object_parse_uint32(&alp, " 5 ") == 5U && ocs_object_parse_uint32(&alp, "+5") == 5U &&
+         ocs_object_parse_uint32(&alp, "5\n") == 5U && alp == nullptr);
+   CHECK(145, "uint32: \"1e400\" is no uint32_t value, not text",
+         refused_with(ocs_object_parse_uint32(&alp, "1e400").has_value(), alp,
+                      MSG_OBJECT_VALUENOTULONG_S, "1e400"));
+}
+
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_sgeobj_object");
 
@@ -1301,6 +1362,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_object_find_repeated_keys();
    test_object_list_add_unique_layouts();
    test_object_parse_numbers_strict();
+   test_object_parse_unsigned_strict();
 
    queue.reset();
    st_list.reset();

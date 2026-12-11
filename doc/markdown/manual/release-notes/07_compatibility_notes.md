@@ -740,6 +740,22 @@ unsigned integer". Before, `qacct -slots abc` showed the records of every slot c
 
 **If you relied on it**, repair hand-edited accounting records so that every integer field is a decimal number.
 
+## Unsigned Integer Attributes Take Decimal Numbers Only
+
+The unsigned integer attributes of the objects that `qconf -A*`, `-M*`, `-m*`, `-aattr` and `-mattr` read, e.g.
+*seq_no*, *slots* or *maxujobs*, and the same attributes in the classic spool files, were read as C floating point
+numbers: `1e3` was 1000, `5.0` and `0x10` were accepted and `nan` too, a 64 bit value above 2^53 lost its last
+digits and the largest 64 bit value 18446744073709551615 was rejected.
+
+Such an attribute now takes a decimal number only, optionally with blanks around it. `1e3`, `5.0`, `0x10`, `-1` and
+a value beyond the range of the attribute are rejected with the error "... is not an uint32_t value", `nan`, `inf`
+and other text with "error parsing unsigned long value from string ...". An empty value is still 0. 64 bit values
+are read exactly. *qconf* and the spool files of 9.0, 9.1 and 9.2 write these attributes as decimal numbers, so
+spooled objects are read unchanged.
+
+**If you relied on it**, write the values of unsigned integer attributes as decimal numbers in the files given to
+*qconf*.
+
 ## JSV Settings Moved to *jsv_params*
 
 The server JSV was configured with the attributes *jsv_url* and *jsv_allowed_mod* of the global configuration, and
