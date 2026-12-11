@@ -1586,36 +1586,24 @@ sge_gdi_shutdown_event_client(const ocs::gdi::Packet *packet, ocs::gdi::Task *ta
 } /* ocs::gdi::Client::sge_gdi_shutdown_event_client() */
 
 /**
- * @brief Get client id from ID element
+ * @brief Get the event client id from an ID element
  *
- * Get client id from ID element. The client id is converted to an
- * integer and stored in 'anID'.
+ * The id is read by ocs_event_client_id_parse(): a decimal number in the range of int and nothing else.
  *
- * @param anElem ID element
- * @param anID will contain client id on return
- *
- * @return EINVAL if the client id could not be extracted, 0 otherwise
+ * @param anElem the ID element
+ * @param anID receives the event client id
+ * @return EINVAL if the element holds no id or no valid id (logged as error, so SGE_EVENT holds it), 0 otherwise
  *
  * @note MT-NOTE: get_client_id() is MT safe.
- *
- *       Using 'errno' to check for 'strtol' error situations is recommended
- *       by POSIX.
  */
 static int get_client_id(const ocs::tom::ConstElement<ocs::tom::ID> anElem, int *anID) {
    DENTER(TOP_LAYER);
 
-   const char *id = nullptr;
-
-   if ((id = anElem.get<ID_str>()) == nullptr) {
-      DRETURN(EINVAL);
-   }
-
-   errno = 0; /* errno is thread local */
-
-   *anID = strtol(id, nullptr, 0);
-
-   if (errno != 0) {
-      ERROR(MSG_GDI_EVENTCLIENTIDFORMAT_S, id);
+   // strict (CS-3465): "010" is 10, "0x10" and "12x" are errors; strtol(id, nullptr, 0) read them as 8, 16 and 12.
+   // A missing id is logged as well: the caller answers with SGE_EVENT, which held an older message before.
+   const char *id = anElem.get<ID_str>();
+   if (!ocs_event_client_id_parse(id, *anID)) {
+      ERROR(MSG_GDI_EVENTCLIENTIDFORMAT_S, id != nullptr ? id : "");
       DRETURN(EINVAL);
    }
 

@@ -36,6 +36,7 @@
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/ocs_DataStore.h"
+#include "sgeobj/sge_event.h"
 #include "sgeobj/sge_host.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
 #include "sgeobj/tom/ocs_tom_EH.h"
@@ -212,6 +213,47 @@ test_resolve_hostname() {
 }
 
 // ---------------------------------------------------------------------------
+// ocs_event_client_id_parse() (CS-3465)
+// ---------------------------------------------------------------------------
+
+/**
+ * @brief ocs_event_client_id_parse() reads exactly one decimal number in the range of int
+ *
+ * Before CS-3465 qmaster read the id of `qconf -kec` with strtol() in base 0: "010" was 8, "0x10" 16, "12x" 12 and
+ * "" or "abc" 0, i.e. every dynamic event client.
+ */
+static void
+test_event_client_id_parse() {
+   int id = -42;
+   CHECK(25, "\"10\" is 10", ocs_event_client_id_parse("10", id) && id == 10);
+   id = -42;
+   CHECK(26, "\"010\" is 10, not octal 8", ocs_event_client_id_parse("010", id) && id == 10);
+   id = -42;
+   CHECK(27, "\"0\" is EV_ID_ANY", ocs_event_client_id_parse("0", id) && id == EV_ID_ANY);
+   id = -42;
+   CHECK(28, "\" 12 \" with whitespace is 12", ocs_event_client_id_parse(" 12 ", id) && id == 12);
+
+   id = -42;
+   CHECK(29, "\"0x10\" is an error", !ocs_event_client_id_parse("0x10", id));
+   CHECK(30, "\"12x\" is an error", !ocs_event_client_id_parse("12x", id));
+   CHECK(31, "\"\" is an error", !ocs_event_client_id_parse("", id));
+   CHECK(32, "\"abc\" is an error", !ocs_event_client_id_parse("abc", id));
+   CHECK(33, "\"2147483648\" (INT_MAX + 1) is an error", !ocs_event_client_id_parse("2147483648", id));
+   CHECK(34, "\"4294967296\" (2^32) is an error", !ocs_event_client_id_parse("4294967296", id));
+   CHECK(35, "\"99999999999999999999\" is an error", !ocs_event_client_id_parse("99999999999999999999", id));
+   CHECK(36, "nullptr is an error", !ocs_event_client_id_parse(nullptr, id));
+   CHECK(37, "a failed parse leaves the id unchanged", id == -42);
+
+   CHECK(38, "\"2147483647\" (INT_MAX) is accepted",
+         ocs_event_client_id_parse("2147483647", id) && id == 2147483647);
+
+   id = -42;
+   CHECK(39, "\"-1\" is an error", !ocs_event_client_id_parse("-1", id) && id == -42);
+   CHECK(40, "\"+10\" is 10", ocs_event_client_id_parse("+10", id) && id == 10);
+   CHECK(41, "\"ALL\" (not the keyword all) is an error", !ocs_event_client_id_parse("ALL", id));
+}
+
+// ---------------------------------------------------------------------------
 
 /**
  * @brief Run the checks of this module test
@@ -224,6 +266,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_free_master_lists();
    test_raw_master_list_access();
    test_resolve_hostname();
+   test_event_client_id_parse();
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;

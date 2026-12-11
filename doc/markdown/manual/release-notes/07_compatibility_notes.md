@@ -618,6 +618,20 @@ with every node below them. Both printed the whole subtree. `qconf -sstnode` now
 
 **If you relied on it**, use `qconf -rsstnode` where the nodes below the named one are needed.
 
+## *qconf -kec* Reads the Event Client Id as a Decimal Number
+
+`qconf -kec` shuts down the event clients whose ids it is given. The qmaster read each id as a C number literal and
+ignored anything that followed it: `010` was the octal number 8, `0x10` the hexadecimal number 16, and `12x` was 12.
+A text that did not start with a number, such as `abc`, and the number `4294967296` were read as 0, which stands
+for all dynamic event clients, so a manager shut all of them down with it. That included the keyword written in
+another case, `qconf -kec ALL`, and `all` within a list of ids, `qconf -kec all,12`.
+
+The id is now a decimal number and nothing else: `qconf -kec 010` shuts down the event client 10, and an id that is
+not a decimal number from 0 to 2147483647 is rejected with the error "invalid event client id format". The keyword
+`all`, written alone and in lower case, is unchanged.
+
+**If you relied on it**, write the ids in decimal, as `qconf -secl` shows them.
+
 ## JSV Settings Moved to *jsv_params*
 
 The server JSV was configured with the attributes *jsv_url* and *jsv_allowed_mod* of the global configuration, and

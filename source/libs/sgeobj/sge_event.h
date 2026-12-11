@@ -366,3 +366,19 @@ const char *event_text(ocs::tom::ConstElement<ocs::tom::ET> event, dstring *buff
 
 bool event_client_verify(ocs::tom::ConstElement<ocs::tom::EV> event_client,
                          ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bool add);
+
+/**
+ * @brief Parse the text form of an event client id, as `qconf -kec` and DRMAA send it
+ *
+ * The id is a decimal number from 0 to INT_MAX and nothing else; leading and trailing whitespace and one leading
+ * `+` are allowed (see ocs::uti::parse_number()). Before CS-3465 qmaster read it with strtol() in base 0, so "010"
+ * was 8, "0x10" 16, "12x" 12 and "-5" the unknown client 4294967291.
+ *
+ * @param text the id as text, may be nullptr
+ * @param[out] id receives the id; unchanged if @p text is no id
+ * @return true if @p text is exactly one decimal number from 0 to INT_MAX
+ *
+ * @note MT-NOTE: ocs_event_client_id_parse() is MT safe
+ */
+[[nodiscard]] bool
+ocs_event_client_id_parse(const char *text, int &id);

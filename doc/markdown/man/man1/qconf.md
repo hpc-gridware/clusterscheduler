@@ -463,8 +463,9 @@ xxqs_name_sxx_execd(8) process ist running again. Requires root/manager privileg
 
 ## -kec *id*,... | **all**
 Used to shut down event clients registered at xxqs_name_sxx_qmaster(8). The comma separated event client list
-specifies the event clients to be addressed by the `-kec`. If the keyword **all** is specified instead of an
-event client list, all running event clients except special clients like the *scheduler* thread are terminated.
+specifies the event clients to be addressed by the `-kec`; an id is a decimal number as shown by `-secl`. If the
+keyword **all** is specified instead of an event client list, all running event clients except special clients like
+the *scheduler* thread are terminated.
 Requires root/manager privilege.
 
 ## -ks | -kt *name*

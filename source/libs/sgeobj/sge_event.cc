@@ -38,6 +38,7 @@
  * @see sge_event.h
  */
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 
@@ -651,4 +652,27 @@ bool event_client_verify(const ocs::tom::ConstElement<ocs::tom::EV> event_client
    }
 
    DRETURN(ret);
+}
+
+/**
+ * @brief Parse the text form of an event client id, as `qconf -kec` and DRMAA send it
+ *
+ * The id is a decimal number from 0 to INT_MAX and nothing else, see the declaration.
+ *
+ * @param text the id as text, may be nullptr
+ * @param[out] id receives the id; unchanged if @p text is no id
+ * @return true if @p text is exactly one decimal number from 0 to INT_MAX
+ *
+ * @note MT-NOTE: ocs_event_client_id_parse() is MT safe
+ */
+bool
+ocs_event_client_id_parse(const char *text, int &id) {
+   // strict (CS-3465): decimal only, a rest, a negative number and an overflow are errors; strtol(text, nullptr, 0)
+   // read "010" as 8, "0x10" as 16, "12x" as 12, "-5" as the unknown client 4294967291 and "abc", "" or
+   // "4294967296" as 0, which is EV_ID_ANY: a manager shut down every dynamic event client with it
+   if (int parsed = 0; text != nullptr && ocs::uti::parse_number(text, parsed) && parsed >= 0) {
+      id = parsed;
+      return true;
+   }
+   return false;
 }
