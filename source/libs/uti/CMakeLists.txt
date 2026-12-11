@@ -47,7 +47,6 @@ set(LIBRARY_SOURCES
         sge_component.cc
         sge_dstring.cc
         sge_edit.cc
-        sge_fgl.cc
         sge_getloadavg.cc
         ocs_gperf.cc
         sge_hostname.cc

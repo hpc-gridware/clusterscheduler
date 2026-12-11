@@ -88,8 +88,6 @@ test/libs/comm/test_comm_host_list.cc  setenv                    # CS-3405 pendi
 test/libs/comm/test_comm_host_list.cc  unsetenv                  # CS-3405 pending
 test/libs/comm/test_comm_lock_paths.cc  unsetenv                 # CS-3405 pending
 test/libs/drmaa/test_drmaa.cc  putenv                            # CS-3405 pending
-test/libs/sgeobj/test_sgeobj_fgl.cc  rand                        # CS-3405 pending
-test/libs/sgeobj/test_sgeobj_fgl.cc  srand                       # CS-3405 pending
 test/libs/uti/test_uti_language.cc  setenv                       # CS-3405 pending
 test/libs/uti/test_uti_peopen.cc  getpwent                       # CS-3405 pending
 test/libs/uti/test_uti_peopen.cc  getpwnam                       # CS-3405 pending

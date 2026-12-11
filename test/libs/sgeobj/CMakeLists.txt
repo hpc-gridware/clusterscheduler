@@ -43,18 +43,6 @@ target_include_directories(test_sgeobj_attr PRIVATE "./")
 target_link_libraries(test_sgeobj_attr PRIVATE sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_sgeobj_attr COMMAND test_sgeobj_attr)
 
-add_executable(test_sgeobj_fgl test_sgeobj_fgl.cc)
-target_include_directories(test_sgeobj_fgl PRIVATE "./")
-target_link_libraries(test_sgeobj_fgl PRIVATE sgeobj tom comm commlists uti ${SGE_LIBS})
-add_test(NAME test_sgeobj_fgl COMMAND test_sgeobj_fgl)
-
-# test_sgeobj_fgl is correct but long-running, so it is kept out of the default
-# ctest run. Opt in by reconfiguring with -DENABLE_LONG_TESTS=ON (same switch as
-# the uti lock/deadlock and tom perf tests).
-if (NOT ENABLE_LONG_TESTS)
-   set_tests_properties(test_sgeobj_fgl PROPERTIES DISABLED TRUE)
-endif ()
-
 add_executable(test_sgeobj_object test_sgeobj_object.cc)
 target_include_directories(test_sgeobj_object PRIVATE "./")
 target_link_libraries(test_sgeobj_object PRIVATE sgeobj tom comm commlists uti ${SGE_LIBS})
@@ -212,7 +200,6 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_sgeobj_performance DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sgeobj_auto_add_hosts DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sgeobj_attr DESTINATION testbin/${SGE_ARCH})
-   install(TARGETS test_sgeobj_fgl DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sgeobj_object DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sgeobj_range DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sgeobj_resource_quota DESTINATION testbin/${SGE_ARCH})

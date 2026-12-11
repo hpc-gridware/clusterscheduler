@@ -9,7 +9,6 @@ source/libs/uti/ocs_ScopedLock.cc                         # the guards themselve
 source/libs/uti/sge_lock.cc                               # sge_lock()/sge_unlock() over the FIFO locks
 source/libs/uti/sge_lock.h                                # their declarations
 source/libs/uti/sge_lock_fifo.cc                          # the FIFO read/write lock under sge_lock()
-source/libs/uti/sge_fgl.cc                                # fine grained locks, a lock primitive of its own
 
 # --- mutex and list wrappers whose call sites get guards ---
 source/libs/uti/sge_mtutil.cc                             # sge_mutex_lock()/sge_mutex_unlock()

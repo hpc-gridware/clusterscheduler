@@ -27,7 +27,7 @@ add_test(NAME test_sched_eval_performance COMMAND test_sched_eval_performance)
 
 # test_sched_eval_performance is correct but long-running, so it is kept out of
 # the default ctest run. Opt in by reconfiguring with -DENABLE_LONG_TESTS=ON
-# (same switch as the uti lock/deadlock, tom perf and sgeobj_fgl tests).
+# (same switch as the uti lock/deadlock and tom perf tests).
 if (NOT ENABLE_LONG_TESTS)
    set_tests_properties(test_sched_eval_performance PROPERTIES DISABLED TRUE)
 endif ()
