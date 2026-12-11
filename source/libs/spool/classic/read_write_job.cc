@@ -40,7 +40,6 @@
 #include <cstring>
 #include <unistd.h>
 #include <cerrno>
-#include <charconv>
 #include <tuple>
 #include <utility>
 
@@ -945,16 +944,21 @@ int job_list_read_from_disk(ocs::tom::ListData **job_list, const char *list_name
             snprintf(fourth_dir, sizeof(fourth_dir), SFN "/" SFN, third_dir, third_direntry.get<ST_name>());
             snprintf(job_id_string, sizeof(job_id_string), SFN SFN SFN, first_direntry.get<ST_name>(),
                      second_direntry.get<ST_name>(), third_direntry.get<ST_name>());
-            job_id = (uint32_t) strtol(job_id_string, nullptr, 10);
             // the array task id follows the job id after a '.'
+            // strict (CS-3464): an entry whose job id part is no number is skipped with a warning; strtol() made it
+            // job 0 or cut an overflow to another job's id, and from_chars() took "5x" as task 5 - such an entry
+            // was skipped further down only because its name differed from the job's directory
             ocs::uti::Tokenizer tok{job_id_string, "."};
-            std::ignore = tok.next();
+            const auto job_id_token = tok.next();
+            job_id = 0;
+            if (!job_id_token || !ocs::uti::parse_number(*job_id_token, job_id)) {
+               WARNING(MSG_SPOOLCLASSIC_NOJOBDIR_S, fourth_dir);
+               continue;
+            }
             ja_task_id = 0;
             if (const auto ja_task_id_token = tok.next()) {
-               const char *const end = ja_task_id_token->data() + ja_task_id_token->size();
-               if (std::from_chars(ja_task_id_token->data(), end, ja_task_id).ec != std::errc{}) {
-                  ja_task_id = 0;
-               }
+               // a task id that is no number stays 0, the entry then differs from the job's directory below
+               std::ignore = ocs::uti::parse_number(*ja_task_id_token, ja_task_id);
             }
             sge_get_file_path(job_dir, sizeof(job_dir), JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id, ja_task_id, nullptr);
 

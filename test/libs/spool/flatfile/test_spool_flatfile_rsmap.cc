@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 
 #include "sgeobj/tom/ocs_tom_all.h"
@@ -186,6 +187,55 @@ test_write_range_compaction() {
    T_ASSERT(round_trip("6(0 0 1 1 2 2)") == "6(0-2 0-2)");
    T_ASSERT(round_trip("5(0 0 1 2 2)") == "5(0 0 1 2 2)");
    T_ASSERT(round_trip("2(A B)") == "2(A B)");
+   return 0;
+}
+
+/**
+ * @brief Only ids that are numbers in their canonical form are written as part of a range (CS-3464)
+ *
+ * The writer renders a range from the numbers of its ids. Before CS-3464 every id that sge_str_is_number() accepted
+ * was taken as a number: "1.5" and "1e3" were written as 1 and joined the range 1-4. The reader does not create
+ * such ids (its range parser reads "1.5" as 1-5), so the written form is checked here, not a round trip.
+ *
+ * @return 0 if every assertion held, 1 otherwise
+ */
+static int
+test_write_non_canonical_numbers() {
+   T_START("write_non_canonical_numbers");
+   auto ce = make_rsmap_ce("gpu");
+   ce->set<CE_stringval>("5");
+   for (const char *id : {"1.5", "1e3", "2", "3", "4"}) {
+      const auto resl = ce->emplace_back_in<CE_resource_map_list, RESL_value>(id);
+      resl.set<RESL_amount>(1);
+   }
+   const std::string written = run_writer(*ce);
+   ce.reset();
+   T_ASSERT(written == "5(1.5 1e3 2-4)");
+   return 0;
+}
+
+/**
+ * @brief The amount of a resource map with ids is a number and nothing else (CS-3464)
+ *
+ * Before CS-3464 strtoul() read "2x" as 2 and "2.5" as 2, and "2x(A B)" was accepted. A whole number written as
+ * "2.0" stays accepted.
+ *
+ * @return 0 if every assertion held, 1 otherwise
+ */
+static int
+test_reject_amount_with_rest() {
+   T_START("reject_amount_with_rest");
+   auto ce = make_rsmap_ce("gpu");
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+   T_ASSERT(run_reader(*ce, "2x(A B)", &alp) == 0);
+   T_ASSERT(alp && !alp->empty());
+   T_ASSERT(run_reader(*ce, "2.5(A B)", &alp) == 0);
+   T_ASSERT(run_reader(*ce, "4294967296(A B)", &alp) == 0);
+   T_ASSERT(round_trip("2(A B)") == "2(A B)");
+   // the complex value validator accepts "2.0", so a spooled "2.0(A B)" has to read
+   T_ASSERT(round_trip("2.0(A B)") == "2.0(A B)");
+   ce.reset();
+   alp.reset();
    return 0;
 }
 
@@ -701,6 +751,8 @@ int main(int, char **) {
    test_duplicate_bare();
    test_write_repeated_id();
    test_write_range_compaction();
+   test_write_non_canonical_numbers();
+   test_reject_amount_with_rest();
 
 #if defined(WITH_EXTENSIONS)
    /* per-instance characteristics - GCS only */

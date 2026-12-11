@@ -393,6 +393,38 @@ test_leftover_dot_file() {
 }
 
 /**
+ * @brief An entry of the job spool directory whose name is no job id is skipped (CS-3464)
+ *
+ * A foreign directory beside the one of job #JOB_ID and a directory path that spells a job id beyond 32 bit are
+ * skipped with a warning; strtol() made the first job 0 and cut the second to another job's id.
+ */
+static void
+test_foreign_entries_are_skipped() {
+   printf("\n--- classic job spooling: foreign entries in the job spool directory ---\n");
+
+   char job_dir[SGE_PATH_MAX];
+   sge_get_file_path(job_dir, sizeof(job_dir), JOB_SPOOL_DIR, FORMAT_DEFAULT, SPOOL_DEFAULT, JOB_ID, 0, nullptr);
+   const std::filesystem::path third_level = std::filesystem::path(job_dir).parent_path();
+   const std::filesystem::path first_level = third_level.parent_path().parent_path();
+   std::error_code error;
+   std::filesystem::create_directories(third_level / "abcd", error);
+   std::filesystem::create_directories(first_level / "99" / "9999" / "9999", error);
+   CHECK(16, "the foreign entries are created", std::filesystem::is_directory(third_level / "abcd") &&
+                                                std::filesystem::is_directory(first_level / "99" / "9999" / "9999"));
+
+   ocs::tom::ListData *jobs_raw = nullptr;
+   job_list_read_from_disk(&jobs_raw, "jobs", 0, SPOOL_DEFAULT, nullptr);
+   auto jobs = ocs::tom::ListPtr<ocs::tom::JB>::from_typed(jobs_raw);
+   CHECK(17, "the job beside the foreign entries is read", jobs && jobs->find_first<JB_job_number>(JOB_ID));
+   CHECK(18, "no job 0 is read", !jobs || !jobs->find_first<JB_job_number>(0U));
+   CHECK(19, "only the job is read", jobs && jobs->size() == 1);
+   jobs.reset();
+
+   std::filesystem::remove_all(third_level / "abcd", error);
+   std::filesystem::remove_all(first_level / "99", error);
+}
+
+/**
  * @brief A task file that cannot be renamed into place is reported as a failure (CS-3120)
  *
  * A non-empty directory where the file of task 2 belongs makes the rename fail.
@@ -433,6 +465,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    }
 
    test_leftover_dot_file();
+   test_foreign_entries_are_skipped();
    test_no_spool_flag_in_descriptors();
    test_volatile_fields_not_spooled();
    test_plain_job_round_trip();

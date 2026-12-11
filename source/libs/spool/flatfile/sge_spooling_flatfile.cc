@@ -46,6 +46,7 @@
 #include "tom/ocs_Types.h"
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_Bootstrap.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_io.h"
@@ -869,7 +870,13 @@ spool_classic_default_read_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
          filename  = key;
          break;
       case SGE_TYPE_AR:
-         ep = ocs::spool::classic::ar_read_spool_file(SGE_STRTOU_LONG32(key)).release();
+         // strict (CS-3464): a key that is no AR id is an error; strtoul() made "abc" AR 0 and "5x" AR 5
+         if (uint32_t ar_id = 0; key != nullptr && ocs::uti::parse_number(key, ar_id)) {
+            ep = ocs::spool::classic::ar_read_spool_file(ar_id).release();
+         } else {
+            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_FLATFILE_INVALIDNUMBER_SS,
+                                    key != nullptr ? key : "", "AR_id");
+         }
          break;
       case SGE_TYPE_CENTRY:
          directory = CENTRY_DIR;

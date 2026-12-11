@@ -49,4 +49,5 @@
 #define MSG_CONFIG_JOBFILEXHASWRONGFILENAMEDELETING_U _MESSAGE(61005, _("job file \"" sge_u32 "\" has wrong file name - deleting"))
 #define MSG_CONFIG_JOBSPOOLINGLONGDELAY_UUF           _MESSAGE(61006, _("spooling job " sge_u32 "." sge_u32 " took %f seconds"))
 #define MSG_SPOOLCLASSIC_CANNOTREADDIR_SS             _MESSAGE(61007, _("can't read directory " PFNMAX ": " SFN))
+#define MSG_SPOOLCLASSIC_NOJOBDIR_S                   _MESSAGE(61008, _(SFQ " in the job spool directory is no job - skipping the entry"))
 // clang-format on

@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -288,10 +289,23 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
       token_buffer.assign(*amount_token);
       const char *token = token_buffer.c_str();
       centry.set<CE_stringval>(token);
-      uint32_t amount = SGE_STRTOU_LONG32(token);
 
       // the following tokens are individual ids or ranges
       if (auto id_token = tok.next(" )")) {
+         // strict (CS-3464): the amount of a resource map with ids is a whole number from 0 to UINT32_MAX, also
+         // written as "2.0", which the complex value validator accepts; strtoul() took "2x(A B)" as 2 and cut an
+         // overflow. A complex value without ids ("mem=2G") is no amount and is not parsed here.
+         uint32_t amount = 0;
+         if (double parsed = 0; ocs::uti::parse_number(token, parsed) && parsed >= 0 &&
+                                parsed <= static_cast<double>(UINT32_MAX) &&
+                                parsed == static_cast<double>(static_cast<uint32_t>(parsed))) {
+            amount = static_cast<uint32_t>(parsed);
+         } else {
+            answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_FLATFILE_INVALIDNUMBER_SS, token,
+                                    rsmap_name != nullptr ? rsmap_name : "");
+            centry.set<CE_resource_map_list>(nullptr);
+            DRETURN(false);
+         }
          uint32_t num_ids = 0;
          do {
             token_buffer.assign(*id_token);
@@ -366,6 +380,29 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
    }
 
    DRETURN(ret == 1);
+}
+
+/**
+ * @brief Whether an RSMAP id can be written as part of a range: a number that is written exactly as it reads
+ *
+ * The writer renders the ids of a range from their numbers, so an id joins one only when that gives back its text.
+ *
+ * @param id the id
+ * @param[out] number receives the number of the id; unchanged if it is none
+ * @return true if @p id is a decimal number from 0 to LONG_MAX in its canonical form ("0", "7", not "07", "+7"
+ *         or "7.0")
+ */
+static bool
+ocs_rsmap_id_is_number(const char *const id, long &number) {
+   // strict (CS-3464): sge_str_is_number() and strtol() took "1.5" and "1e3" for numbers, and the writer then
+   // wrote them as the id 1 into the range; such an id is written as it is now. Such ids do not come from the
+   // reader, whose range parser reads "1.5" as the range 1-5.
+   if (long parsed = 0; id != nullptr && ocs::uti::parse_number(id, parsed) && parsed >= 0 &&
+                        std::to_string(parsed) == id) {
+      number = parsed;
+      return true;
+   }
+   return false;
 }
 
 static void
@@ -487,9 +524,8 @@ write_CE_stringval_host(const ocs::tom::ConstElement<ocs::tom::CE> centry, dstri
                }
                decorated += RSMAP_CHARACTERISTICS_CLOSE;
                store_item(str_out, decorated, amount);
-            } else if (sge_str_is_number(str_value)) {
+            } else if (ocs_rsmap_id_is_number(str_value, range_current)) {
                // can belong to a range
-               range_current = strtol(str_value, nullptr, 10);
                if (range_start == -1) {
                   // a new potential range started
                   range_start = range_last = range_current;
