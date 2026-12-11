@@ -3872,12 +3872,17 @@ int cl_com_malloc_poll_array(cl_com_poll_t *poll_handle, unsigned long nr_of_mal
  * With a timeout of 0 the function returns after one read try, and the caller calls it again. The caller holds
  * the lock of the connection list.
  *
+ * On the client side it sends the CM and reads the CRM. Only a CRM that admits the connection and names the local
+ * host hands over the component id and the parameters (CS-3462); a refusing CRM, one without `<rdata>` (CS-3461)
+ * or a host mismatch leaves the connection #CL_CLOSING and still returns #CL_RETVAL_OK.
+ *
  * @param connection_list the handle's connections
  * @param elem the connection being completed
  * @param timeout when to give up
  * @param select_mode what the connection was polled for
- * @return #CL_RETVAL_OK when the connection is connected, #CL_RETVAL_UNCOMPLETE_READ while waiting for client data,
- *         #CL_RETVAL_UNCOMPLETE_WRITE when not all data could be sent, else a `CL_RETVAL_*` code
+ * @return #CL_RETVAL_OK when the connection is connected, or on the client side when a CRM refused it (see above),
+ *         #CL_RETVAL_UNCOMPLETE_READ while waiting for client data, #CL_RETVAL_UNCOMPLETE_WRITE when not all data
+ *         could be sent, else a `CL_RETVAL_*` code
  */
 int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connection_list_elem_t *elem, long timeout,
                                        cl_select_method_t select_mode) {
@@ -5076,6 +5081,13 @@ int cl_com_connection_complete_request(cl_raw_list_t *connection_list, cl_connec
             CL_LOG(CL_LOG_ERROR, "host names are not resolved equal");
             connection->connection_state = CL_CLOSING;  /* That was it */
             connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+         }
+
+         /* Only a CRM that admits the connection hands over a component id and parameters; a refused connection, by
+          * the service or by the host check above, leaves both as they were (CS-3462). */
+         if (connection->connection_state != CL_CONNECTED) {
+            cl_com_free_crm_message(&crm_message);
+            return CL_RETVAL_OK;
          }
 
          if (connection->local->comp_id == 0) {
