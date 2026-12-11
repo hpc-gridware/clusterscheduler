@@ -42,6 +42,7 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <cstring>
+#include <string>
 
 #include "uti/sge_profiling.h"
 #include "uti/sge_string.h"
@@ -61,6 +62,11 @@ int test_params();
  * @return EXIT_SUCCESS when the case passed, EXIT_FAILURE otherwise
  */
 int test_all_flag_follows_levels();
+
+/** @brief Test case: error messages are appended to the caller's text, a successful call leaves it alone
+ * @return EXIT_SUCCESS when the case passed, EXIT_FAILURE otherwise
+ */
+int test_error_text();
 
 void *do_sleep(void *);
 
@@ -101,6 +107,10 @@ int main(int argc, char *argv[]) {
       ret = test_all_flag_follows_levels();
    }
 
+   if (ret == EXIT_SUCCESS) {
+      ret = test_error_text();
+   }
+
    return ret;
 }
 
@@ -122,26 +132,67 @@ static bool all_flag_is(const char *step, const bool expected) {
 int test_all_flag_follows_levels() {
    bool ok = true;
 
-   prof_start(SGE_PROF_CUSTOM1, nullptr);
+   prof_start(SGE_PROF_CUSTOM1);
    ok = all_flag_is("one level started", true) && ok;
-   prof_stop(SGE_PROF_CUSTOM1, nullptr);
+   prof_stop(SGE_PROF_CUSTOM1);
    ok = all_flag_is("the only level stopped", false) && ok;
 
-   prof_start(SGE_PROF_CUSTOM1, nullptr);
-   prof_start(SGE_PROF_CUSTOM2, nullptr);
-   prof_stop(SGE_PROF_CUSTOM1, nullptr);
+   prof_start(SGE_PROF_CUSTOM1);
+   prof_start(SGE_PROF_CUSTOM2);
+   prof_stop(SGE_PROF_CUSTOM1);
    ok = all_flag_is("one of two levels stopped", true) && ok;
-   prof_stop(SGE_PROF_CUSTOM2, nullptr);
+   prof_stop(SGE_PROF_CUSTOM2);
    ok = all_flag_is("both levels stopped", false) && ok;
 
-   prof_start(SGE_PROF_ALL, nullptr);
-   prof_stop(SGE_PROF_CUSTOM1, nullptr);
+   prof_start(SGE_PROF_ALL);
+   prof_stop(SGE_PROF_CUSTOM1);
    ok = all_flag_is("one level of a fully profiled thread stopped", true) && ok;
-   prof_stop(SGE_PROF_ALL, nullptr);
+   prof_stop(SGE_PROF_ALL);
    ok = all_flag_is("the thread stopped as a whole", false) && ok;
 
    if (ok) {
       printf("test_all_flag_follows_levels successful\n\n");
+   }
+   return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+int test_error_text() {
+   bool ok = true;
+   const auto invalid_level = static_cast<prof_level>(SGE_PROF_ALL + 1);
+   const std::string previous = "previous text";
+
+   // the message is appended, what the caller had in the string stays in front
+   std::string error = previous;
+   if (prof_start(invalid_level, error) || error.size() <= previous.size() ||
+       error.compare(0, previous.size(), previous) != 0) {
+      printf("prof_start() of an invalid level did not append an error text: \"%s\"\n", error.c_str());
+      ok = false;
+   }
+
+   // a second error is appended after the first
+   const size_t first_size = error.size();
+   if (prof_stop(invalid_level, error) || error.size() <= first_size) {
+      printf("prof_stop() of an invalid level did not append to the existing error text: \"%s\"\n", error.c_str());
+      ok = false;
+   }
+
+   // prof_get_info_string() of an invalid level returns the caller's error text, as before with the dstring
+   const char *info = prof_get_info_string(invalid_level, false, error);
+   if (info != error.c_str()) {
+      printf("prof_get_info_string() of an invalid level did not return the error text\n");
+      ok = false;
+   }
+
+   // a successful call does not touch the string; SGE_PROF_ALL, because starting a single level also measures
+   // SGE_PROF_OTHER, which is not started after test_all_flag_follows_levels() and would report that
+   std::string untouched;
+   if (!prof_start(SGE_PROF_ALL, untouched) || !prof_stop(SGE_PROF_ALL, untouched) || !untouched.empty()) {
+      printf("starting and stopping SGE_PROF_ALL failed or wrote an error text: \"%s\"\n", untouched.c_str());
+      ok = false;
+   }
+
+   if (ok) {
+      printf("test_error_text successful\n\n");
    }
    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
@@ -151,7 +202,7 @@ int test_params() {
 
    /* Test formerly broken actions for SGE_PROF_ALL level */
 
-   prof_start(SGE_PROF_ALL, nullptr);
+   prof_start(SGE_PROF_ALL);
 
    if (prof_is_active(SGE_PROF_ALL) != 1) {
       printf("prof_is_active(SGE_PROF_ALL) did not return 1!");
@@ -161,7 +212,7 @@ int test_params() {
    printf("the following prof_output_info call should output multiple profiling lines\n");
    prof_output_info(SGE_PROF_ALL, false, "test:\n");
 
-   prof_stop(SGE_PROF_ALL, nullptr);
+   prof_stop(SGE_PROF_ALL);
 
    if (ret == EXIT_SUCCESS) {
       printf("test_params successful\n\n");
@@ -173,34 +224,34 @@ int test_params() {
 int do_test() {
    pthread_t sleep_thread, calc_thread, calc2_thread, malloc_thread;
 
-   dstring error = DSTRING_INIT;
+   std::string error;
 
-   if (!prof_start(SGE_PROF_OTHER, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_start(SGE_PROF_OTHER, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
-   if (!prof_start(SGE_PROF_CUSTOM1, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_start(SGE_PROF_CUSTOM1, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
-   if (!prof_set_level_name(SGE_PROF_CUSTOM1, "Main Loop", &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_set_level_name(SGE_PROF_CUSTOM1, "Main Loop", error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
-   if (!prof_set_level_name(SGE_PROF_OTHER, "other", &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_set_level_name(SGE_PROF_OTHER, "other", error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
    /*}*/
 
@@ -234,38 +285,37 @@ int do_test() {
 
 
    printf("after nested profiling:\n");
-   printf("%s\n", prof_get_info_string(SGE_PROF_ALL, false, &error));
+   printf("%s\n", prof_get_info_string(SGE_PROF_ALL, false, error));
 
    PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM1);
 
    PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM1);
-   printf("%s\n", prof_get_info_string(SGE_PROF_ALL, false, &error));
+   printf("%s\n", prof_get_info_string(SGE_PROF_ALL, false, error));
 
-   if (!prof_reset(SGE_PROF_CUSTOM1, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_reset(SGE_PROF_CUSTOM1, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
    printf("after reset: \n");
-   printf("%s\n", prof_get_info_string(SGE_PROF_CUSTOM1, false, &error));
+   printf("%s\n", prof_get_info_string(SGE_PROF_CUSTOM1, false, error));
 
-   if (!prof_stop(SGE_PROF_CUSTOM1, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_stop(SGE_PROF_CUSTOM1, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
-   if (!prof_stop(SGE_PROF_OTHER, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_stop(SGE_PROF_OTHER, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
-   sge_dstring_free(&error);
 
    return EXIT_SUCCESS;
 }
@@ -275,45 +325,45 @@ int do_test() {
  * @return the thread's result; the tests ignore it
  */
 void *do_sleep(void *p) {
-   dstring error = DSTRING_INIT;
+   std::string error;
 
    set_thread_name(pthread_self(), "test_uti_profiling.do_sleep");
 
 /*   if (thread_prof_active_by_id(pthread_self())) {*/
 
-   if (!prof_start(SGE_PROF_OTHER, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_start(SGE_PROF_OTHER, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
-   if (!prof_start(SGE_PROF_CUSTOM1, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_start(SGE_PROF_CUSTOM1, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
-   if (!prof_start(SGE_PROF_CUSTOM2, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_start(SGE_PROF_CUSTOM2, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
-   if (!prof_set_level_name(SGE_PROF_CUSTOM1, "sleep thread", &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_set_level_name(SGE_PROF_CUSTOM1, "sleep thread", error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
-   if (!prof_set_level_name(SGE_PROF_CUSTOM2, "sleep_thread_printf", &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_set_level_name(SGE_PROF_CUSTOM2, "sleep_thread_printf", error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 /*   }*/
 
@@ -330,31 +380,30 @@ void *do_sleep(void *p) {
    PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM2);
 
    PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM1);
-   printf("%s\n", prof_get_info_string(SGE_PROF_ALL, false, &error));
+   printf("%s\n", prof_get_info_string(SGE_PROF_ALL, false, error));
 
    /*if (thread_prof_active_by_id(pthread_self())) {*/
-   if (!prof_stop(SGE_PROF_CUSTOM1, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_stop(SGE_PROF_CUSTOM1, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
-   if (!prof_stop(SGE_PROF_CUSTOM2, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_stop(SGE_PROF_CUSTOM2, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
-   if (!prof_stop(SGE_PROF_OTHER, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_stop(SGE_PROF_OTHER, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
    /*}*/
-   sge_dstring_free(&error);
 
    return nullptr;
 }
@@ -368,23 +417,23 @@ void *do_calc(void *p) {
    int num = 3000;
    int i = 0;
    double x, y, z;
-   dstring error = DSTRING_INIT;
+   std::string error;
 
    set_thread_name(pthread_self(), "test_uti_profiling.do_calc");
 
    /*if (thread_prof_active_by_id(pthread_self())) {   */
-   if (!prof_start(SGE_PROF_CUSTOM1, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_start(SGE_PROF_CUSTOM1, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
-   if (!prof_set_level_name(SGE_PROF_CUSTOM1, "calc thread", &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_set_level_name(SGE_PROF_CUSTOM1, "calc thread", error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
    /*}*/
 
@@ -407,16 +456,15 @@ void *do_calc(void *p) {
    sleep(4);
 
    PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM1);
-   printf("%s\n", prof_get_info_string(SGE_PROF_ALL, false, &error));
+   printf("%s\n", prof_get_info_string(SGE_PROF_ALL, false, error));
 
-   if (!prof_stop(SGE_PROF_CUSTOM1, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_stop(SGE_PROF_CUSTOM1, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
-   sge_dstring_free(&error);
 
    /* to please the compiler on irix */
    x = z;
@@ -432,23 +480,23 @@ void *do_calc2(void *p) {
    int num = 7000;
    int i = 0;
    int x, y;
-   dstring error = DSTRING_INIT;
+   std::string error;
 
    set_thread_name(pthread_self(), "test_uti_profiling.do_calc2");
 
    /*if (thread_prof_active_by_id(pthread_self())) {*/
-   if (!prof_start(SGE_PROF_CUSTOM1, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_start(SGE_PROF_CUSTOM1, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
-   if (!prof_set_level_name(SGE_PROF_CUSTOM1, "calc2 thread", &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_set_level_name(SGE_PROF_CUSTOM1, "calc2 thread", error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
    /*}*/
 
@@ -462,20 +510,19 @@ void *do_calc2(void *p) {
    sleep(5);
 
    PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM1);
-   printf("%s\n", prof_get_info_string(SGE_PROF_ALL, false, &error));
+   printf("%s\n", prof_get_info_string(SGE_PROF_ALL, false, error));
 
-   if (!prof_stop(SGE_PROF_CUSTOM1, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_stop(SGE_PROF_CUSTOM1, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
    /* to please the compiler on irix */
    y = x;
    x = y;
 
-   sge_dstring_free(&error);
 
    return nullptr;
 }
@@ -488,23 +535,23 @@ void *do_malloc(void *p) {
    char *text;
    int count = 90000;
    int i;
-   dstring error = DSTRING_INIT;
+   std::string error;
 
    set_thread_name(pthread_self(), "test_uti_profiling.do_malloc");
 
    /*if (thread_prof_active_by_id(pthread_self())) {*/
-   if (!prof_start(SGE_PROF_CUSTOM1, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_start(SGE_PROF_CUSTOM1, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
-   if (!prof_set_level_name(SGE_PROF_CUSTOM1, "malloc thread", &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_set_level_name(SGE_PROF_CUSTOM1, "malloc thread", error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
    /*}*/
 
@@ -517,16 +564,15 @@ void *do_malloc(void *p) {
 
    PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM1);
 
-   printf("%s\n", prof_get_info_string(SGE_PROF_ALL, false, &error));
+   printf("%s\n", prof_get_info_string(SGE_PROF_ALL, false, error));
 
-   if (!prof_stop(SGE_PROF_CUSTOM1, &error)) {
-      fprintf(stderr, SFNMAX, sge_dstring_get_string(&error));
+   if (!prof_stop(SGE_PROF_CUSTOM1, error)) {
+      fprintf(stderr, SFNMAX, error.c_str());
       fflush(stderr);
       fprintf(stderr, "\n");
-      sge_dstring_clear(&error);
+      error.clear();
    }
 
-   sge_dstring_free(&error);
 
    return nullptr;
 }

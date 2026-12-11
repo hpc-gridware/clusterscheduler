@@ -2377,7 +2377,7 @@ sge_calc_tickets(scheduler_all_data_t *lists,
    }
 
    PROF_STOP_MEASUREMENT(SGE_PROF_SCHEDLIB4);
-   prof_init = prof_get_measurement_wallclock(SGE_PROF_SCHEDLIB4, false, nullptr);
+   prof_init = prof_get_measurement_wallclock(SGE_PROF_SCHEDLIB4, false);
    PROF_START_MEASUREMENT(SGE_PROF_SCHEDLIB4);
 
    /*-----------------------------------------------------------------
@@ -2422,7 +2422,7 @@ sge_calc_tickets(scheduler_all_data_t *lists,
    }
 
    PROF_STOP_MEASUREMENT(SGE_PROF_SCHEDLIB4);
-   prof_pass0 = prof_get_measurement_wallclock(SGE_PROF_SCHEDLIB4,false, nullptr);
+   prof_pass0 = prof_get_measurement_wallclock(SGE_PROF_SCHEDLIB4,false);
    PROF_START_MEASUREMENT(SGE_PROF_SCHEDLIB4);
 
    /*-----------------------------------------------------------------
@@ -2448,7 +2448,7 @@ sge_calc_tickets(scheduler_all_data_t *lists,
    }
 
    PROF_STOP_MEASUREMENT(SGE_PROF_SCHEDLIB4);
-   prof_pass1= prof_get_measurement_wallclock(SGE_PROF_SCHEDLIB4,false, nullptr);
+   prof_pass1= prof_get_measurement_wallclock(SGE_PROF_SCHEDLIB4,false);
    PROF_START_MEASUREMENT(SGE_PROF_SCHEDLIB4);
 
    /*-----------------------------------------------------------------
@@ -2505,7 +2505,7 @@ sge_calc_tickets(scheduler_all_data_t *lists,
    }
 
    PROF_STOP_MEASUREMENT(SGE_PROF_SCHEDLIB4);
-   prof_pass2 = prof_get_measurement_wallclock(SGE_PROF_SCHEDLIB4,false, nullptr);
+   prof_pass2 = prof_get_measurement_wallclock(SGE_PROF_SCHEDLIB4,false);
    PROF_START_MEASUREMENT(SGE_PROF_SCHEDLIB4);
 
    /*-----------------------------------------------------------------
@@ -2899,8 +2899,8 @@ sge_calc_tickets(scheduler_all_data_t *lists,
    }
 
    if (prof_is_active(SGE_PROF_SCHEDLIB4)){
-      prof_stop_measurement(SGE_PROF_SCHEDLIB4, nullptr);
-      prof_calc = prof_get_measurement_wallclock(SGE_PROF_SCHEDLIB4, false, nullptr);
+      prof_stop_measurement(SGE_PROF_SCHEDLIB4);
+      prof_calc = prof_get_measurement_wallclock(SGE_PROF_SCHEDLIB4, false);
 
       PROFILING("PROF: job ticket calculation: init: %.3f s, pass 0: %.3f s, pass 1: %.3f, pass2: %.3f, calc: %.3f s",
          prof_init, prof_pass0, prof_pass1, prof_pass2, prof_calc);
@@ -3622,9 +3622,9 @@ sgeee_scheduler(scheduler_all_data_t *lists,
       sge_do_urgency(now, running_jobs, pending_jobs, lists);
 
       if (prof_is_active(SGE_PROF_CUSTOM3)) {
-         prof_stop_measurement(SGE_PROF_CUSTOM3, nullptr);
+         prof_stop_measurement(SGE_PROF_CUSTOM3);
 
-         PROFILING("PROF: static urgency took %.3f s", prof_get_measurement_wallclock(SGE_PROF_CUSTOM3, false, nullptr));
+         PROFILING("PROF: static urgency took %.3f s", prof_get_measurement_wallclock(SGE_PROF_CUSTOM3, false));
       }
 
    }
@@ -3665,9 +3665,9 @@ sgeee_scheduler(scheduler_all_data_t *lists,
    sge_do_sgeee_priority(pending_jobs, min_tix, max_tix, do_nprio, do_nurg);
 
    if (prof_is_active(SGE_PROF_CUSTOM3)) {
-      prof_stop_measurement(SGE_PROF_CUSTOM3, nullptr);
+      prof_stop_measurement(SGE_PROF_CUSTOM3);
 
-      PROFILING("PROF: normalizing job tickets took %.3f s", prof_get_measurement_wallclock(SGE_PROF_CUSTOM3, false, nullptr));
+      PROFILING("PROF: normalizing job tickets took %.3f s", prof_get_measurement_wallclock(SGE_PROF_CUSTOM3, false));
    }
 
    PROF_STOP_MEASUREMENT(SGE_PROF_SCHEDLIB4)
@@ -3693,9 +3693,9 @@ sgeee_scheduler(scheduler_all_data_t *lists,
    }
 
    if (prof_is_active(SGE_PROF_SCHEDLIB4)) {
-      prof_stop_measurement(SGE_PROF_SCHEDLIB4, nullptr);
+      prof_stop_measurement(SGE_PROF_SCHEDLIB4);
 
-      PROFILING("PROF: create active job orders: %.3f s", prof_get_measurement_wallclock(SGE_PROF_SCHEDLIB4, false, nullptr));
+      PROFILING("PROF: create active job orders: %.3f s", prof_get_measurement_wallclock(SGE_PROF_SCHEDLIB4, false));
    }
 
    DRETURN(0);

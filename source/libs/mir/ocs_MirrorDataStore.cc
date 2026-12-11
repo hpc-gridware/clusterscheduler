@@ -366,9 +366,9 @@ ocs::MirrorDataStore::main([[maybe_unused]] void *arg) {
 
    // set profiling parameters
    uint64_t next_prof_output = 0;
-   prof_set_level_name(SGE_PROF_CUSTOM0, "main", nullptr);
-   prof_set_level_name(SGE_PROF_CUSTOM1, "wait", nullptr);
-   prof_set_level_name(SGE_PROF_CUSTOM2, "mirror", nullptr);
+   prof_set_level_name(SGE_PROF_CUSTOM0, "main");
+   prof_set_level_name(SGE_PROF_CUSTOM1, "wait");
+   prof_set_level_name(SGE_PROF_CUSTOM2, "mirror");
    DPRINTF("set profiling levels\n");
 
    // this thread will use the READER data store

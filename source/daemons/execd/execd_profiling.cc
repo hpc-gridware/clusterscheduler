@@ -30,36 +30,40 @@
 #include "execd_profiling.h"
 
 namespace ocs {
-   /** @brief Name the daemon's profiling levels so the output is readable */
+   /** @brief Name the daemon's profiling levels so the output is readable
+    * @return nothing
+    */
    void execd_profiling_initialize() {
-      prof_set_level_name(SGE_PROF_CUSTOM1, "dispatcher", nullptr);
-      prof_set_level_name(SGE_PROF_CUSTOM2, "systemd", nullptr);
-      prof_set_level_name(SGE_PROF_CUSTOM3, "ptf/pdc", nullptr);
+      prof_set_level_name(SGE_PROF_CUSTOM1, "dispatcher");
+      prof_set_level_name(SGE_PROF_CUSTOM2, "systemd");
+      prof_set_level_name(SGE_PROF_CUSTOM3, "ptf/pdc");
    }
 
    /** @brief Start or stop profiling to match the current configuration
     *
     * Driven by the `PROF_EXECD` execd parameter, so profiling can be switched
     * on in a running daemon.
+    *
+    * @return nothing
     */
    void execd_profiling_start_stop() {
       static bool profiling_started = false;
       // start / stop profiling depending on configuration (execd_params PROF_EXECD=true)
       if (profiling_started) {
          if (!thread_prof_active_by_id(pthread_self())) {
-            prof_stop(SGE_PROF_CUSTOM1, nullptr);
-            prof_stop(SGE_PROF_CUSTOM2, nullptr);
-            prof_stop(SGE_PROF_CUSTOM3, nullptr);
-            prof_stop(SGE_PROF_GDI_REQUEST, nullptr);
+            prof_stop(SGE_PROF_CUSTOM1);
+            prof_stop(SGE_PROF_CUSTOM2);
+            prof_stop(SGE_PROF_CUSTOM3);
+            prof_stop(SGE_PROF_GDI_REQUEST);
             profiling_started = false;
             DEBUG("profiling disabled");
          }
       } else {
          if (thread_prof_active_by_id(pthread_self())) {
-            prof_start(SGE_PROF_CUSTOM1, nullptr);
-            prof_start(SGE_PROF_CUSTOM2, nullptr);
-            prof_start(SGE_PROF_CUSTOM3, nullptr);
-            prof_start(SGE_PROF_GDI_REQUEST, nullptr);
+            prof_start(SGE_PROF_CUSTOM1);
+            prof_start(SGE_PROF_CUSTOM2);
+            prof_start(SGE_PROF_CUSTOM3);
+            prof_start(SGE_PROF_GDI_REQUEST);
             profiling_started = true;
             DEBUG("profiling enabled");
          }

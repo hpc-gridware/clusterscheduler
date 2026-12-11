@@ -1581,10 +1581,10 @@ sge_mirror_process_event_list(sge_evc_class_t *evc, const ocs::tom::List<ocs::to
    }
 
    if (prof_is_active(SGE_PROF_MIRROR)) {
-      prof_stop_measurement(SGE_PROF_MIRROR, nullptr);
+      prof_stop_measurement(SGE_PROF_MIRROR);
       PROFILING("PROF: sge_mirror processed %d events in %.3f s",
                  num_events, prof_get_measurement_wallclock(SGE_PROF_MIRROR,
-                 false, nullptr));
+                 false));
    }
 
    DRETURN(function_ret);

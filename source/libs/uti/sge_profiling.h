@@ -46,7 +46,9 @@
 #endif
 
 #include <cinttypes>
+#include <string>
 
+// not used here any more; kept for the files that still get dstring through this header (CS-3463)
 #include "sge_dstring.h"
 
 /** @defgroup uti_profiling Profiling
@@ -125,7 +127,7 @@ typedef enum {
  * nested measurements, which is what makes it possible to report a level with
  * or without its sub measurements.
  */
-typedef struct {
+struct sge_prof_info_t {
    const char *name;          ///< display name of the level
    int nested_calls;          ///< depth of nested measurements in this level
    clock_t start;             ///< start of the current measurement
@@ -136,7 +138,7 @@ typedef struct {
    clock_t total_utime;       ///< user CPU time summed over all measurements
    clock_t total_stime;       ///< system CPU time summed over all measurements
 
-   prof_level pre;            ///< level this one is nested in, #SGE_PROF_ALL when none
+   prof_level pre;            ///< level this one is nested in, #SGE_PROF_NONE when none
    clock_t sub;               ///< time spent in nested measurements
    clock_t sub_utime;         ///< user CPU time spent in nested measurements
    clock_t sub_stime;         ///< system CPU time spent in nested measurements
@@ -149,8 +151,8 @@ typedef struct {
    prof_level akt_level;      ///< level currently being measured
    bool ever_started;         ///< true once profiling has been started at least once
    pthread_t thread_id;       ///< thread this data belongs to
-   dstring info_string;       ///< buffer for `prof_get_info_string()`
-} sge_prof_info_t;
+   std::string info_string;   ///< buffer for `prof_get_info_string()`; the records are made with `new[]`
+};
 
 void sge_prof_set_enabled(bool enabled);
 
@@ -164,20 +166,28 @@ void set_thread_prof_status_by_id(pthread_t thread_id, bool prof_status);
 
 int set_thread_prof_status_by_name(const char *thread_name, bool prof_status);
 
-bool prof_set_level_name(prof_level level, const char *name, dstring *error);
+// Every function with an error parameter appends its messages to it, the content is kept. The overload
+// without it discards the messages.
+
+bool prof_set_level_name(prof_level level, const char *name, std::string &error);
+bool prof_set_level_name(prof_level level, const char *name);
 
 bool prof_is_active(prof_level level);
 
-bool prof_start(prof_level level, dstring *error);
+bool prof_start(prof_level level, std::string &error);
+bool prof_start(prof_level level);
 
-bool prof_stop(prof_level level, dstring *error);
+bool prof_stop(prof_level level, std::string &error);
+bool prof_stop(prof_level level);
 
-void
-prof_start_stop(prof_level level, dstring *error, bool do_start);
+void prof_start_stop(prof_level level, std::string &error, bool do_start);
+void prof_start_stop(prof_level level, bool do_start);
 
-bool prof_start_measurement(prof_level level, dstring *error);
+bool prof_start_measurement(prof_level level, std::string &error);
+bool prof_start_measurement(prof_level level);
 
-bool prof_stop_measurement(prof_level level, dstring *error);
+bool prof_stop_measurement(prof_level level, std::string &error);
+bool prof_stop_measurement(prof_level level);
 
 /**
  * @brief Starts the measurement for the specified level
@@ -195,7 +205,7 @@ bool prof_stop_measurement(prof_level level, dstring *error);
 /// start a measurement for @p level, if profiling is active
 #define PROF_START_MEASUREMENT(level) \
    if(prof_is_active(level)) {\
-      prof_start_measurement(level,nullptr);\
+      prof_start_measurement(level);\
    }
 
 /**
@@ -214,26 +224,35 @@ bool prof_stop_measurement(prof_level level, dstring *error);
 /// stop the measurement for @p level, if profiling is active
 #define PROF_STOP_MEASUREMENT(level) \
    if(prof_is_active(level)) {\
-      prof_stop_measurement(level, nullptr);\
+      prof_stop_measurement(level);\
    }
 
-bool prof_reset(prof_level level, dstring *error);
+bool prof_reset(prof_level level, std::string &error);
+bool prof_reset(prof_level level);
 
-double prof_get_measurement_wallclock(prof_level level, bool with_sub, dstring *error);
+double prof_get_measurement_wallclock(prof_level level, bool with_sub, std::string &error);
+double prof_get_measurement_wallclock(prof_level level, bool with_sub);
 
-double prof_get_measurement_utime(prof_level level, bool with_sub, dstring *error);
+double prof_get_measurement_utime(prof_level level, bool with_sub, std::string &error);
+double prof_get_measurement_utime(prof_level level, bool with_sub);
 
-double prof_get_measurement_stime(prof_level level, bool with_sub, dstring *error);
+double prof_get_measurement_stime(prof_level level, bool with_sub, std::string &error);
+double prof_get_measurement_stime(prof_level level, bool with_sub);
 
-double prof_get_total_wallclock(prof_level level, dstring *error);
+double prof_get_total_wallclock(prof_level level, std::string &error);
+double prof_get_total_wallclock(prof_level level);
 
-double prof_get_total_busy(prof_level level, bool with_sub, dstring *error);
+double prof_get_total_busy(prof_level level, bool with_sub, std::string &error);
+double prof_get_total_busy(prof_level level, bool with_sub);
 
-double prof_get_total_utime(prof_level level, bool with_sub, dstring *error);
+double prof_get_total_utime(prof_level level, bool with_sub, std::string &error);
+double prof_get_total_utime(prof_level level, bool with_sub);
 
-double prof_get_total_stime(prof_level level, bool with_sub, dstring *error);
+double prof_get_total_stime(prof_level level, bool with_sub, std::string &error);
+double prof_get_total_stime(prof_level level, bool with_sub);
 
-const char *prof_get_info_string(prof_level level, bool with_sub, dstring *error);
+const char *prof_get_info_string(prof_level level, bool with_sub, std::string &error);
+const char *prof_get_info_string(prof_level level, bool with_sub);
 
 bool prof_output_info(prof_level level, bool with_sub, const char *info);
 

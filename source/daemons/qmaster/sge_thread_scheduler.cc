@@ -729,16 +729,16 @@ sge_scheduler_main(void *arg) {
 #endif
 
    /* set profiling parameters */
-   prof_set_level_name(SGE_PROF_EVENTMASTER, nullptr, nullptr);
-   prof_set_level_name(SGE_PROF_SPOOLING, nullptr, nullptr);
-   prof_set_level_name(SGE_PROF_CUSTOM0, "scheduler", nullptr);
-   prof_set_level_name(SGE_PROF_CUSTOM1, "pending ticket calculation", nullptr);
-   prof_set_level_name(SGE_PROF_CUSTOM3, "job sorting", nullptr);
-   prof_set_level_name(SGE_PROF_CUSTOM4, "job dispatching", nullptr);
-   prof_set_level_name(SGE_PROF_CUSTOM5, "send orders", nullptr);
-   prof_set_level_name(SGE_PROF_CUSTOM6, "scheduler event loop", nullptr);
-   prof_set_level_name(SGE_PROF_CUSTOM7, "copy lists", nullptr);
-   prof_set_level_name(SGE_PROF_SCHEDLIB4, nullptr, nullptr);
+   prof_set_level_name(SGE_PROF_EVENTMASTER, nullptr);
+   prof_set_level_name(SGE_PROF_SPOOLING, nullptr);
+   prof_set_level_name(SGE_PROF_CUSTOM0, "scheduler");
+   prof_set_level_name(SGE_PROF_CUSTOM1, "pending ticket calculation");
+   prof_set_level_name(SGE_PROF_CUSTOM3, "job sorting");
+   prof_set_level_name(SGE_PROF_CUSTOM4, "job dispatching");
+   prof_set_level_name(SGE_PROF_CUSTOM5, "send orders");
+   prof_set_level_name(SGE_PROF_CUSTOM6, "scheduler event loop");
+   prof_set_level_name(SGE_PROF_CUSTOM7, "copy lists");
+   prof_set_level_name(SGE_PROF_SCHEDLIB4, nullptr);
 
    /* set-up needed for 'schedule' file */
    serf_init(schedd_serf_record_func, schedd_serf_newline);
@@ -792,20 +792,20 @@ sge_scheduler_main(void *arg) {
       int execute = 0;
 
       bool do_start = sconf_get_profiling();
-      prof_start_stop(SGE_PROF_OTHER, nullptr, do_start);
-      prof_start_stop(SGE_PROF_PACKING, nullptr, do_start);
-      prof_start_stop(SGE_PROF_EVENTCLIENT, nullptr, do_start);
-      prof_start_stop(SGE_PROF_MIRROR, nullptr, do_start);
-      prof_start_stop(SGE_PROF_GDI, nullptr, do_start);
-      prof_start_stop(SGE_PROF_HT_RESIZE, nullptr, do_start);
-      prof_start_stop(SGE_PROF_CUSTOM0, nullptr, do_start);
-      prof_start_stop(SGE_PROF_CUSTOM1, nullptr, do_start);
-      prof_start_stop(SGE_PROF_CUSTOM3, nullptr, do_start);
-      prof_start_stop(SGE_PROF_CUSTOM4, nullptr, do_start);
-      prof_start_stop(SGE_PROF_CUSTOM5, nullptr, do_start);
-      prof_start_stop(SGE_PROF_CUSTOM6, nullptr, do_start);
-      prof_start_stop(SGE_PROF_CUSTOM7, nullptr, do_start);
-      prof_start_stop(SGE_PROF_SCHEDLIB4, nullptr, do_start);
+      prof_start_stop(SGE_PROF_OTHER, do_start);
+      prof_start_stop(SGE_PROF_PACKING, do_start);
+      prof_start_stop(SGE_PROF_EVENTCLIENT, do_start);
+      prof_start_stop(SGE_PROF_MIRROR, do_start);
+      prof_start_stop(SGE_PROF_GDI, do_start);
+      prof_start_stop(SGE_PROF_HT_RESIZE, do_start);
+      prof_start_stop(SGE_PROF_CUSTOM0, do_start);
+      prof_start_stop(SGE_PROF_CUSTOM1, do_start);
+      prof_start_stop(SGE_PROF_CUSTOM3, do_start);
+      prof_start_stop(SGE_PROF_CUSTOM4, do_start);
+      prof_start_stop(SGE_PROF_CUSTOM5, do_start);
+      prof_start_stop(SGE_PROF_CUSTOM6, do_start);
+      prof_start_stop(SGE_PROF_CUSTOM7, do_start);
+      prof_start_stop(SGE_PROF_SCHEDLIB4, do_start);
 
       /*
        * Wait for new events, with a reprioritize interval at most until a run is due for it (CS-3393)
@@ -924,7 +924,7 @@ sge_scheduler_main(void *arg) {
 #endif
 
          PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM7);
-         double prof_init = prof_get_measurement_wallclock(SGE_PROF_CUSTOM7, true, nullptr);
+         double prof_init = prof_get_measurement_wallclock(SGE_PROF_CUSTOM7, true);
          PROF_START_MEASUREMENT(SGE_PROF_CUSTOM7);
 
          // if we received a new global configuration, we need to merge the global and local one
@@ -1037,7 +1037,7 @@ sge_scheduler_main(void *arg) {
          }
 
          PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM7);
-         double prof_copy = prof_get_measurement_wallclock(SGE_PROF_CUSTOM7, true, nullptr);
+         double prof_copy = prof_get_measurement_wallclock(SGE_PROF_CUSTOM7, true);
          PROF_START_MEASUREMENT(SGE_PROF_CUSTOM7);
 
 #ifdef WITH_GPERF
@@ -1064,7 +1064,7 @@ sge_scheduler_main(void *arg) {
          answer_list_output(&answer_list);
 
          PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM7);
-         double prof_run = prof_get_measurement_wallclock(SGE_PROF_CUSTOM7, true, nullptr);
+         double prof_run = prof_get_measurement_wallclock(SGE_PROF_CUSTOM7, true);
          PROF_START_MEASUREMENT(SGE_PROF_CUSTOM7);
 
          // free category cache within the category list
@@ -1087,7 +1087,7 @@ sge_scheduler_main(void *arg) {
          copy.ar_list.reset();
 
          PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM7);
-         double prof_free = prof_get_measurement_wallclock(SGE_PROF_CUSTOM7, true, nullptr);
+         double prof_free = prof_get_measurement_wallclock(SGE_PROF_CUSTOM7, true);
 
          /*
           * need to sync with event master thread
@@ -1117,7 +1117,7 @@ sge_scheduler_main(void *arg) {
           * Stop profiling for "schedd run total" and the subcategories
           */
          PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM6);
-         double prof_total = prof_get_measurement_wallclock(SGE_PROF_CUSTOM6, true, nullptr);
+         double prof_total = prof_get_measurement_wallclock(SGE_PROF_CUSTOM6, true);
 
          if (prof_is_active(SGE_PROF_CUSTOM6)) {
             PROFILING("PROF: schedd run took: %.3f s (init: %.3f s, copy: %.3f s, "

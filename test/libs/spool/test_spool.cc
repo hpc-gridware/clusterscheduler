@@ -641,7 +641,7 @@ int main(int argc, char *argv[]) {
    /* initialize mirroring */
    sge_mirror_initialize(evc, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
    sge_mirror_subscribe(evc, SGE_TYPE_ALL, spool_event_before, spool_event_after, nullptr, nullptr, nullptr);
-   prof_start(SGE_PROF_ALL, nullptr);
+   prof_start(SGE_PROF_ALL);
 
    while(!shut_me_down) {
       time_t now;

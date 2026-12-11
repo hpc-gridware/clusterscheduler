@@ -200,6 +200,7 @@ scheduler_global_queue_messages(scheduler_all_data_t *lists, const bool monitor_
  * @param evc the event client
  * @param answer_list receives error messages
  * @param lists the scheduler's snapshot of the cluster
+ * @return nothing
  */
 void scheduler_method(sge_evc_class_t *evc, ocs::tom::ListPtr<ocs::tom::AN> *answer_list, scheduler_all_data_t *lists) {
    DENTER(TOP_LAYER);
@@ -278,8 +279,8 @@ void scheduler_method(sge_evc_class_t *evc, ocs::tom::ListPtr<ocs::tom::AN> *ans
    sge_add_schedd_info(orders.jobStartOrderList, &global_mes_count, &job_mes_count);
 
    if (prof_is_active(SGE_PROF_SCHEDLIB4)) {
-      prof_stop_measurement(SGE_PROF_SCHEDLIB4, nullptr);
-      PROFILING("PROF: create pending job orders: %.3f s", prof_get_measurement_utime(SGE_PROF_SCHEDLIB4, false, nullptr));
+      prof_stop_measurement(SGE_PROF_SCHEDLIB4);
+      PROFILING("PROF: create pending job orders: %.3f s", prof_get_measurement_utime(SGE_PROF_SCHEDLIB4, false));
    }
 
    sge_schedd_send_orders(&orders, orders.configOrderList, answer_list, "D: config orders");
@@ -293,7 +294,7 @@ void scheduler_method(sge_evc_class_t *evc, ocs::tom::ListPtr<ocs::tom::AN> *ans
    }
 
    if (prof_is_active(SGE_PROF_CUSTOM0)) {
-      prof_stop_measurement(SGE_PROF_CUSTOM0, nullptr);
+      prof_stop_measurement(SGE_PROF_CUSTOM0);
 
       PROFILING("PROF: scheduled in %.3f (u %.3f + s %.3f = %.3f): %d "
                 "sequential, %d parallel, " sge_u32 " orders, " sge_u32 " H, " sge_u32 " Q, " sge_u32
@@ -302,10 +303,11 @@ void scheduler_method(sge_evc_class_t *evc, ocs::tom::ListPtr<ocs::tom::AN> *ans
                 sge_u32 " U, " sge_u32 " D, " sge_u32 " PRJ, " sge_u32 " ST, " sge_u32 " CKPT, "
                 sge_u32 " RU, %d gMes, %d jMes, " sge_u32 "/" sge_u32
                 " pre-send, %d/%d/%d pe-alg",
-                      prof_get_measurement_wallclock(SGE_PROF_CUSTOM0, true, nullptr),
-                      prof_get_measurement_utime(SGE_PROF_CUSTOM0, true, nullptr),
-                      prof_get_measurement_stime(SGE_PROF_CUSTOM0, true, nullptr),
-                      prof_get_measurement_utime(SGE_PROF_CUSTOM0, true, nullptr) + prof_get_measurement_stime(SGE_PROF_CUSTOM0, true, nullptr),
+                      prof_get_measurement_wallclock(SGE_PROF_CUSTOM0, true),
+                      prof_get_measurement_utime(SGE_PROF_CUSTOM0, true),
+                      prof_get_measurement_stime(SGE_PROF_CUSTOM0, true),
+                      prof_get_measurement_utime(SGE_PROF_CUSTOM0, true) +
+                         prof_get_measurement_stime(SGE_PROF_CUSTOM0, true),
                       sconf_get_fast_jobs(),
 
                       sconf_get_pe_jobs(),
@@ -367,12 +369,12 @@ void scheduler_method(sge_evc_class_t *evc, ocs::tom::ListPtr<ocs::tom::AN> *ans
    }
 
    if (prof_is_active(SGE_PROF_CUSTOM5)) {
-      prof_stop_measurement(SGE_PROF_CUSTOM5, nullptr);
+      prof_stop_measurement(SGE_PROF_CUSTOM5);
 
       PROFILING("PROF: send orders and cleanup took: %.3f (u %.3f,s %.3f) s",
-         prof_get_measurement_wallclock(SGE_PROF_CUSTOM5, true, nullptr),
-         prof_get_measurement_utime(SGE_PROF_CUSTOM5, true, nullptr),
-         prof_get_measurement_stime(SGE_PROF_CUSTOM5, true, nullptr));
+         prof_get_measurement_wallclock(SGE_PROF_CUSTOM5, true),
+         prof_get_measurement_utime(SGE_PROF_CUSTOM5, true),
+         prof_get_measurement_stime(SGE_PROF_CUSTOM5, true));
    }
 
    // print separator line in the schedule file *after* the scheduling run
@@ -618,9 +620,9 @@ dispatch_jobs(sge_evc_class_t *evc, scheduler_all_data_t *lists, order_t *orders
       sge_schedd_send_orders(orders, orders->pendingOrderList, nullptr, "A: pending ticket orders");
 
       if (prof_is_active(SGE_PROF_CUSTOM1)) {
-         prof_stop_measurement(SGE_PROF_CUSTOM1, nullptr);
+         prof_stop_measurement(SGE_PROF_CUSTOM1);
 
-         PROFILING("PROF: job-order calculation took %.3f s", prof_get_measurement_wallclock(SGE_PROF_CUSTOM1, true, nullptr));
+         PROFILING("PROF: job-order calculation took %.3f s", prof_get_measurement_wallclock(SGE_PROF_CUSTOM1, true));
       }
 
       if (ret != 0) {
@@ -669,9 +671,9 @@ dispatch_jobs(sge_evc_class_t *evc, scheduler_all_data_t *lists, order_t *orders
    ocs::Job::sgeee_sort_jobs(splitted_job_lists[SPLIT_PENDING]->get());
 
    if (prof_is_active(SGE_PROF_CUSTOM3)) {
-      prof_stop_measurement(SGE_PROF_CUSTOM3, nullptr);
+      prof_stop_measurement(SGE_PROF_CUSTOM3);
 
-      PROFILING("PROF: job sorting took %.3f s", prof_get_measurement_wallclock(SGE_PROF_CUSTOM3, false, nullptr));
+      PROFILING("PROF: job sorting took %.3f s", prof_get_measurement_wallclock(SGE_PROF_CUSTOM3, false));
    }
 
    /*---------------------------------------------------------------------
@@ -1024,9 +1026,9 @@ dispatch_jobs(sge_evc_class_t *evc, scheduler_all_data_t *lists, order_t *orders
 
    if (prof_is_active(SGE_PROF_CUSTOM4)) {
       static bool first_time = true;
-      prof_stop_measurement(SGE_PROF_CUSTOM4, nullptr);
+      prof_stop_measurement(SGE_PROF_CUSTOM4);
       PROFILING("PROF: job dispatching took %.3f s (%d fast, %d fast_soft, %d pe, %d pe_soft, " sge_u32 " res)",
-              prof_get_measurement_wallclock(SGE_PROF_CUSTOM4, false, nullptr),
+              prof_get_measurement_wallclock(SGE_PROF_CUSTOM4, false),
               fast_runs,
               fast_soft_runs,
               pe_runs,

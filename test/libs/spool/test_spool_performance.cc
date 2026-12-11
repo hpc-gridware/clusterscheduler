@@ -224,6 +224,12 @@ static void write_csv_header() {
    fclose(csv);
 }
 
+/**
+ * @brief Append the figures of one scenario to the CSV file
+ * @param scenario name of the scenario, the first column
+ * @param level the profiling level whose totals are written
+ * @return nothing
+ */
 static void write_csv(const char *scenario, prof_level level) {
    static const char *fmt = "%s,%.2f,%.2f,%.2f,%.0f,%.0f\n";
 
@@ -234,9 +240,9 @@ static void write_csv(const char *scenario, prof_level level) {
    double utilization;
    double jobs_per_second;
 
-   busy        = prof_get_total_busy(level, true, nullptr);
-   utime       = prof_get_total_utime(level, true, nullptr);
-   stime       = prof_get_total_stime(level, true, nullptr);
+   busy        = prof_get_total_busy(level, true);
+   utime       = prof_get_total_utime(level, true);
+   stime       = prof_get_total_stime(level, true);
    utilization = busy > 0 ? (utime + stime) / busy * 100 : 0;
    jobs_per_second = busy > 0 ? num_jobs / busy : 0;
 
@@ -300,11 +306,11 @@ int main(int argc, char *argv[]) {
 #define NM2  "%I%I"
 #define NM1  "%I"
 
-   prof_start(SGE_PROF_CUSTOM1, nullptr);
-   prof_set_level_name(SGE_PROF_CUSTOM1, "performance", nullptr);
+   prof_start(SGE_PROF_CUSTOM1);
+   prof_set_level_name(SGE_PROF_CUSTOM1, "performance");
 
-   prof_start(SGE_PROF_SPOOLINGIO, nullptr);
-   prof_set_level_name(SGE_PROF_SPOOLINGIO, "io", nullptr);
+   prof_start(SGE_PROF_SPOOLINGIO);
+   prof_set_level_name(SGE_PROF_SPOOLINGIO, "io");
 
    /* parse commandline parameters */
    if(argc != 4) {
@@ -340,16 +346,16 @@ int main(int argc, char *argv[]) {
    PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM1);
    write_csv("generating jobs", SGE_PROF_CUSTOM1);
    prof_output_info(SGE_PROF_CUSTOM1, true, "generating jobs:\n");
-   prof_reset(SGE_PROF_CUSTOM1, nullptr);
+   prof_reset(SGE_PROF_CUSTOM1);
    PROF_START_MEASUREMENT(SGE_PROF_CUSTOM1);
    spool_data();
    PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM1);
    write_csv("spool jobs", SGE_PROF_CUSTOM1);
    prof_output_info(SGE_PROF_CUSTOM1, true, "spool jobs:\n");
-   prof_reset(SGE_PROF_CUSTOM1, nullptr);
+   prof_reset(SGE_PROF_CUSTOM1);
    write_csv("spooling io", SGE_PROF_SPOOLINGIO);
    prof_output_info(SGE_PROF_SPOOLINGIO, true, "IO:\n");
-   prof_reset(SGE_PROF_SPOOLINGIO, nullptr);
+   prof_reset(SGE_PROF_SPOOLINGIO);
 
    /* modify jobs */
    clear_caches();
@@ -359,10 +365,10 @@ int main(int argc, char *argv[]) {
    PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM1);
    write_csv("respool jobs", SGE_PROF_CUSTOM1);
    prof_output_info(SGE_PROF_CUSTOM1, true, "respool jobs:\n");
-   prof_reset(SGE_PROF_CUSTOM1, nullptr);
+   prof_reset(SGE_PROF_CUSTOM1);
    write_csv("respooling io", SGE_PROF_SPOOLINGIO);
    prof_output_info(SGE_PROF_SPOOLINGIO, true, "IO:\n");
-   prof_reset(SGE_PROF_SPOOLINGIO, nullptr);
+   prof_reset(SGE_PROF_SPOOLINGIO);
 
    clear_caches();
    ocs::DataStore::replace_master_list<SGE_TYPE_JOB>(ocs::tom::ListPtr<ocs::tom::JB>::create("job list"));
@@ -371,7 +377,7 @@ int main(int argc, char *argv[]) {
    PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM1);
    write_csv("read jobs", SGE_PROF_CUSTOM1);
    prof_output_info(SGE_PROF_CUSTOM1, true, "read jobs:\n");
-   prof_reset(SGE_PROF_CUSTOM1, nullptr);
+   prof_reset(SGE_PROF_CUSTOM1);
 
    clear_caches();
    PROF_START_MEASUREMENT(SGE_PROF_CUSTOM1);
@@ -379,7 +385,7 @@ int main(int argc, char *argv[]) {
    PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM1);
    write_csv("delete jobs", SGE_PROF_CUSTOM1);
    prof_output_info(SGE_PROF_CUSTOM1, true, "delete jobs:\n");
-   prof_reset(SGE_PROF_CUSTOM1, nullptr);
+   prof_reset(SGE_PROF_CUSTOM1);
 
    spool_shutdown_context(&answer_list, spooling_context);
    spool_startup_context(&answer_list, spooling_context, true);
