@@ -317,14 +317,24 @@ read_CE_stringval_host(lListElem *ep, int nm, const char *buf, lList **alpp) {
                // "0-4294967295" first would store four billion ids. The loop stops at the last id instead of
                // stepping past range_end, which wrapped around at 4294967295 and never ended.
                const uint64_t range_ids = (uint64_t{range_end} - range_start) / range_step + 1;
+               // CS-3481: an id of the range that is defined before with characteristics is a conflict, as it is
+               // for a single id, e.g. "3(1[a=b] 1-2)"
+               bool stored = true;
                if (num_ids + range_ids <= amount) {
                   for (u_long32 id = range_start;; id += range_step) {
                      std::string id_str{std::to_string(id)};
-                     store_resl(ep, id_str.c_str(), nullptr, alpp, rsmap_name);
+                     if (!store_resl(ep, id_str.c_str(), nullptr, alpp, rsmap_name)) {
+                        stored = false;
+                        break;
+                     }
                      if (range_end - id < range_step) {
                         break;
                      }
                   }
+               }
+               if (!stored) {
+                  ret = 0;
+                  break;
                }
                num_ids += range_ids;
             } else {
