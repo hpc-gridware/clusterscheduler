@@ -25,10 +25,14 @@
  * attribute without a value it used to store an uninitialised local buffer as CE_stringval, i.e.
  * whatever the stack held (CS-3185). The tests fill the stack with a pattern before the call, so
  * the old code stores that pattern and the check sees it.
+ *
+ * For a consumable it formats what is still available, with "%8.3f", into CE_pj_stringval. That
+ * went into a 20 byte buffer, so a value of 10^15 and more lost its last characters (CS-3476).
  */
 
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "uti/sge_rmon_macros.h"
 
@@ -37,6 +41,7 @@
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
 #include "sgeobj/tom/ocs_tom_QU.h"
+#include "sgeobj/tom/ocs_tom_RUE.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
 
@@ -140,6 +145,75 @@ test_queue_attribute_without_value() {
 }
 
 /**
+ * @brief Read a host consumable of the given capacity, nothing of it in use, through get_attribute()
+ * @param capacity the configured capacity
+ * @return the complex entry get_attribute() returns
+ */
+static ocs::tom::ElementPtr<ocs::tom::CE>
+host_consumable(const double capacity) {
+   auto centry_list = ocs::tom::ListPtr<ocs::tom::CE>::create("");
+   auto centry = centry_list->emplace_back<CE_name>("big_mem");
+   centry.set<CE_shortcut>("big_mem");
+   centry.set<CE_valtype>(static_cast<uint32_t>(ocs::CEntry::Type::MEM));
+   centry.set<CE_relop>(CMPLXLE_OP);
+   centry.set<CE_requestable>(REQU_YES);
+   centry.set<CE_consumable>(CONSUMABLE_YES);
+   centry.set<CE_defaultval>("0");
+
+   auto config_list = ocs::tom::ListPtr<ocs::tom::CE>::create("");
+   auto config = config_list->emplace_back<CE_name>("big_mem");
+   config.set<CE_doubleval>(capacity);
+   config.set<CE_stringval>(std::to_string(capacity).c_str());
+
+   auto rue_list = ocs::tom::ListPtr<ocs::tom::RUE>::create("");
+   auto rue = rue_list->emplace_back<RUE_name>("big_mem");
+   rue.set<RUE_utilized_now>(0.0);
+
+   DSTRING_STATIC(reason, 256);
+   return get_attribute("big_mem", *config_list, *rue_list, ocs::tom::ConstList<ocs::tom::HL>(), *centry_list,
+                        ocs::tom::ConstList<ocs::tom::CE>(), ocs::tom::ConstElement<ocs::tom::QU>(),
+                        DOMINANT_LAYER_HOST, 1.0, &reason, false, 0, 0);
+}
+
+/**
+ * @brief Whether CE_pj_stringval of a complex entry is the "%8.3f" text of a value
+ * @param ep    the complex entry
+ * @param value the value
+ * @return true if the text is complete
+ */
+static bool
+pj_stringval_is(const ocs::tom::ElementPtr<ocs::tom::CE> &ep, const double value) {
+   char expected[64];
+   snprintf(expected, sizeof(expected), "%8.3f", value);
+   const char *got = ep->get<CE_pj_stringval>();
+   if (got == nullptr || strcmp(got, expected) != 0) {
+      printf("      expected \"%s\", got \"%s\"\n", expected, got != nullptr ? got : "(null)");
+      return false;
+   }
+   return true;
+}
+
+/**
+ * @brief The available amount of a consumable is formatted whole, however large (CS-3476)
+ */
+static void
+test_consumable_of_any_size() {
+   const auto small = host_consumable(12.0);
+   check("T11", "a capacity of 12 is available as \"  12.000\"", small && pj_stringval_is(small, 12.0));
+
+   const auto below = host_consumable(1e14);
+   check("T12", "a capacity of 10^14 (19 characters, the most the old buffer held) is available whole",
+         below && pj_stringval_is(below, 1e14));
+
+   const auto at = host_consumable(1e15);
+   check("T13", "a capacity of 10^15 (20 characters) is available whole", at && pj_stringval_is(at, 1e15));
+
+   const auto large = host_consumable(1e18);
+   check("T14", "a capacity of 10^18 (23 characters) is available whole", large && pj_stringval_is(large, 1e18));
+   check("T15", "and as a number", large && large->get<CE_pj_doubleval>() == 1e18);
+}
+
+/**
  * @brief Run the tests
  * @return 0 if all checks held, 1 otherwise
  */
@@ -149,6 +223,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    ocs::module_test::install_gcs_model();
 
    test_queue_attribute_without_value();
+   test_consumable_of_any_size();
 
    printf("\n%s: %d failure(s)\n", failures == 0 ? "PASSED" : "FAILED", failures);
    DRETURN(failures == 0 ? 0 : 1);

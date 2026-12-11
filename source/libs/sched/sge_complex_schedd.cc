@@ -50,8 +50,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <fnmatch.h>
+#include <string>
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
@@ -257,7 +259,6 @@ get_attribute(const char *attrname, const ocs::tom::ConstList<ocs::tom::CE> conf
          const auto actual_el = actual_attr != nullptr ? actual_attr.find_first<RUE_name>(attrname)
                                                        : ocs::tom::ConstElement<ocs::tom::RUE>();
          if (actual_el != nullptr) {
-            DSTRING_STATIC(ds, 20);
             ocs::TopologyString binding_inuse;
             double utilized = zero_utilization ? 0 : utilization_max(nullptr, ocs::tom::ConstElement<ocs::tom::EH>(),
                                                                      actual_el, start_time, duration, 0.0, 0.0, 0.0,
@@ -279,7 +280,10 @@ get_attribute(const char *attrname, const ocs::tom::ConstList<ocs::tom::CE> conf
                   break;
             }
             cplx_el->set<CE_pj_doubleval>(pj_doubleval);
-            cplx_el->set<CE_pj_stringval>(sge_dstring_sprintf(&ds, "%8.3f", pj_doubleval));
+            // a capacity of 10^15 and more needs more than 19 characters, it must not be cut short (CS-3476)
+            std::string pj_stringval;
+            ocs::uti::sprintf_append(pj_stringval, "%8.3f", pj_doubleval);
+            cplx_el->set<CE_pj_stringval>(pj_stringval.c_str());
          } else {
             sge_dstring_sprintf(reason, MSG_ATTRIB_ACTUALELEMENTTOATTRIBXMISSING_S, attrname);
             DRETURN(ocs::tom::ElementPtr<ocs::tom::CE>());
