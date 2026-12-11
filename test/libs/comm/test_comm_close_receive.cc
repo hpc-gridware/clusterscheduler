@@ -60,6 +60,22 @@
 
 #include "ocs_module_test.h"
 
+#ifndef __has_feature
+/** @brief Stand-in for the clang feature test on compilers that lack it
+ * @param x the feature being asked about; the answer is always "no"
+ */
+#  define __has_feature(x) 0
+#endif
+
+#if defined(__SANITIZE_ADDRESS__) || __has_feature(address_sanitizer)
+/// AddressSanitizer keeps freed memory in quarantine, so a new connection practically never takes the address of a
+/// closed one; CLOSE-RECV-02 then neither requires such a round nor adds rounds to find one
+#  define OCS_TEST_ADDRESS_REUSE_EXPECTED 0
+#else
+/// The allocator hands out the address of a closed connection again, CLOSE-RECV-02 waits for such a round
+#  define OCS_TEST_ADDRESS_REUSE_EXPECTED 1
+#endif
+
 namespace {
    constexpr unsigned long SERVER_ID = 1;    ///< component id of the server handle
    constexpr unsigned long CLIENT_ID = 1;    ///< component id of the client handle
@@ -71,7 +87,8 @@ namespace {
    constexpr int CLOSE_SECONDS = 5;          ///< close timeout of both handles
    constexpr int WATCHDOG_SECONDS = 60;      ///< a round that takes longer counts as a deadlock
    constexpr int GAP_ROUNDS = 10;            ///< CLOSE-RECV-02: rounds with a close inside the acknowledge window
-   constexpr int GAP_ROUNDS_MAX = 40;        ///< CLOSE-RECV-02: more rounds while no address was reused yet
+   /// CLOSE-RECV-02: more rounds while no address was reused yet
+   constexpr int GAP_ROUNDS_MAX = OCS_TEST_ADDRESS_REUSE_EXPECTED ? 40 : GAP_ROUNDS;
    constexpr int WAIT_SECONDS = 10;          ///< how long one step of a round or a quiesce may take
 
    cl_com_handle_t *server = nullptr;        ///< the handle that receives and closes
@@ -567,9 +584,15 @@ test_close_in_acknowledge_window() {
              "removed connection", skipped == rounds);
    CHECK(14, "the message on the new connection passes the check and its acknowledge reaches the client",
          acknowledged == rounds);
+#if OCS_TEST_ADDRESS_REUSE_EXPECTED
    CHECK(15, "at least one round replaces the closed connection by a new one at the same address, and the check "
              "rejects the old one there too: the mark, not list membership, makes the decision",
          same_address > 0 && reused_skipped == same_address);
+#else
+   CHECK(15, "every round that replaces the closed connection by a new one at the same address rejects the old one "
+             "(AddressSanitizer: such a round is not required)",
+         reused_skipped == same_address);
+#endif
    CHECK(16, "the handles come to rest before the scenario and after every round: no connection, no unread message",
          at_rest);
 #endif
