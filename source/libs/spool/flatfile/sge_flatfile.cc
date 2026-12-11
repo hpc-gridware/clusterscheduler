@@ -2401,8 +2401,16 @@ FF_DEBUG("detected end_token");
          if (fields[field_index].read_func == nullptr) {
                         
             if (ocs_spool_row_is_uint32(fields[field_index])) {
+               // CS-3484: a field has no text at all (nullptr) when it is empty and no field before it in this
+               // object collected text, e.g. the first field "id " at the end of a file, and strtod() dereferenced the
+               // null pointer -> such a field is reported as having no value
+               if (value == nullptr) {
+                  answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_FLATFILE_NOVALUE_S,
+                                          fields[field_index].name);
+                  stop = true;
+                  continue;
+               }
                char *end_ptr = nullptr;
-               // the same text as before, nullptr included
                const double dbl_value = strtod(value, &end_ptr);
                if (dbl_value < 0) {
                   answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN,

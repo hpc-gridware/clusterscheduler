@@ -82,5 +82,7 @@
 #define MSG_RSMAP_TOOMANYIDS_SSUU            _MESSAGE(62034, _("RSMAP " SFQ " value " SFQ " has amount " sge_u32 ", which exceeds the limit of " sge_u32 " ids"))
 // CS-3483: a JSON spool file or input without any content
 #define MSG_FLATFILE_EMPTYJSON_S             _MESSAGE(62035, _("the JSON input " SFQ " is empty"))
+// CS-3484: the first field of an object is a number field without a value
+#define MSG_FLATFILE_NOVALUE_S               _MESSAGE(62036, _("attribute " SFQ " has no value"))
 
 // clang-format on

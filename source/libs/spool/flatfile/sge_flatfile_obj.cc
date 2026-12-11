@@ -938,12 +938,17 @@ spooling_field *sge_build_EH_field_list(const bool spool, const bool to_stdout, 
  * field readers.
  *
  * @param sc the scheduler configuration
- * @param buffer the text of the value, `load` or `seqno`; anything else leaves the field as it is
+ * @param buffer the text of the value, `load` or `seqno`; anything else, also no text (nullptr), leaves the field
+ *               as it is
  * @param alp receives messages for the caller, unused here
  * @return true
  */
 static bool read_SC_queue_sort_method(const ocs::tom::Element<ocs::tom::SC> sc, const char *buffer,
                                       [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+   // CS-3484: the reader hands over nullptr for a field without text, strncasecmp() would dereference it
+   if (buffer == nullptr) {
+      return true;
+   }
    if (!strncasecmp(buffer, "load", 4)) {
       sc.set<SC_queue_sort_method>(QSM_LOAD);
    } else if (!strncasecmp(buffer, "seqno", 5)) {

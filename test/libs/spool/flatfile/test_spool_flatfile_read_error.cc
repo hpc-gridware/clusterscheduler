@@ -42,6 +42,7 @@
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/sge_answer.h"
 #include "tom/ocs_Element.h"
+#include "sgeobj/tom/ocs_tom_AR.h"
 #include "sgeobj/tom/ocs_tom_HR.h"
 
 #include "spool/flatfile/sge_flatfile.h"
@@ -224,6 +225,47 @@ test_empty_json_file(int &id) {
 }
 
 /**
+ * @brief An object whose first field is a number field without a value is reported, not converted from a null
+ *        text (CS-3484)
+ *
+ * The advance reservation is the object whose first field, `id`, is an unsigned number. The scanner yields no
+ * text for it only when the name and its delimiter end the file: "id" followed by a newline is a syntax error of
+ * its own.
+ *
+ * @param id the number of the first check, advanced past the checks of this function
+ */
+static void
+test_empty_first_number_field(int &id) {
+   char empty_id[64];
+   char with_id[64];
+   const bool written = write_tmp_file("id ", empty_id) &&
+                        write_tmp_file("id 5\nname ar1\n", with_id);
+   CHECK(id, "temporary advance reservation files written", written); id++;
+   if (!written) {
+      return;
+   }
+
+   {
+      ocs::tom::ListPtr<ocs::tom::AN> alp;
+      ocs::tom::ElementPtr<ocs::tom::AR> ep(spool_flatfile_read_object(&alp, ocs::tom::AR::descriptor.e, nullptr,
+                                                                       AR_fields, nullptr, true, &qconf_sfi,
+                                                                       SP_FORM_ASCII, nullptr, empty_id));
+      CHECK(id, "an empty first number field is rejected with \"has no value\"",
+            ep == nullptr && answer_contains(alp, "\"id\" has no value")); id++;
+   }
+   {
+      ocs::tom::ListPtr<ocs::tom::AN> alp;
+      ocs::tom::ElementPtr<ocs::tom::AR> ep(spool_flatfile_read_object(&alp, ocs::tom::AR::descriptor.e, nullptr,
+                                                                       AR_fields, nullptr, true, &qconf_sfi,
+                                                                       SP_FORM_ASCII, nullptr, with_id));
+      CHECK(id, "the first number field with a value reads, as before",
+            ep != nullptr && ep->get<AR_id>() == 5U); id++;
+   }
+   sge_unlink(nullptr, empty_id);
+   sge_unlink(nullptr, with_id);
+}
+
+/**
  * @brief Run the checks of this module test
  * @param argc unused
  * @param argv unused
@@ -308,6 +350,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    }
 
    test_empty_json_file(id);
+   test_empty_first_number_field(id);
 
    sge_unlink(nullptr, broken);
    sge_unlink(nullptr, intact);
