@@ -807,7 +807,7 @@ int main(int argc, char **argv)
    /* init admin user stuff */
    admin_user = get_conf_val("admin_user");
    if (sge_set_admin_username(admin_user, err_str, sizeof(err_str))) {
-      shepherd_error(1, err_str);
+      shepherd_error(1, "%s", err_str);
    }
 
    if (sge_switch2admin_user()) {
@@ -840,7 +840,7 @@ int main(int argc, char **argv)
    pid = getpid();
 
    if(!shepherd_write_pid_file(pid, &ds)) {
-      shepherd_error(1, sge_dstring_get_string(&ds));
+      shepherd_error(1, "%s", sge_dstring_get_string(&ds));
    }
 
    uid = getuid();
@@ -897,10 +897,10 @@ int main(int argc, char **argv)
       if (sge_afs_extend_token(set_token_cmd, tokenbuf, job_owner,
                            atoi(token_extend_time), err_str, sizeof(err_str))) {
          shepherd_state = SSTATE_AFS_PROBLEM;
-         shepherd_error(1, err_str);
+         shepherd_error(1, "%s", err_str);
       }
 
-      shepherd_trace(err_str);
+      shepherd_trace("%s", err_str);
       shepherd_trace("successfully set AFS token");
 
       memset(tokenbuf, 0, strlen(tokenbuf));
@@ -2837,7 +2837,7 @@ static int start_async_command(const char *descr, char *cmd)
       }
       if (sge_set_uid_gid_addgrp(get_conf_val("job_owner"), nullptr, 0, 0, 0,
                                  err_str, sizeof(err_str), use_qsub_gid, gid, skip_silently) > 0) {
-         shepherd_trace(err_str);
+         shepherd_trace("%s", err_str);
          exit(1);
       }
 

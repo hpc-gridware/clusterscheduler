@@ -392,7 +392,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
    }
 
    if (ret < 0) {
-      shepherd_trace(err_str);
+      shepherd_trace("%s", err_str);
       shepherd_trace("try running further with uid=%d", (int)getuid());
    } else if (ret > 0) {
       if (ret == 5) {
@@ -400,7 +400,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
       }
 
       // violation of min_gid or min_uid
-      shepherd_error(1, err_str);
+      shepherd_error(1, "%s", err_str);
    }
 
    shell_start_mode = get_conf_val("shell_start_mode");
@@ -796,10 +796,10 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
                                       add_grp_id, err_str, sizeof(err_str), use_qsub_gid, gid, skip_silently);
       }
       if (ret < 0) {
-         shepherd_trace(err_str);
+         shepherd_trace("%s", err_str);
          shepherd_trace("try running further with uid=%d", (int)getuid());
       } else if (ret > 0) {
-         shepherd_error(1, err_str);
+         shepherd_error(1, "%s", err_str);
       }
    }
    shepherd_trace("now running with uid=" uid_t_fmt ", euid=" uid_t_fmt,
@@ -1420,7 +1420,7 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
       if (check_configured_method(pre_args_ptr[1], conf_name, err_str, sizeof(err_str)) != 0
           && !g_new_interactive_job_support) {
          shepherd_state = SSTATE_CHECK_DAEMON_CONFIG;
-         shepherd_error(1, err_str);
+         shepherd_error(1, "%s", err_str);
       }
 
       pre_args_ptr[2] = (char *)"-d";
@@ -1522,7 +1522,7 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
       }
 
       snprintf(pc, sizeof(err_str) - (pc - err_str), ")");
-      shepherd_trace(err_str);
+      shepherd_trace("%s", err_str);
 
       /* Bugfix: Issuezilla 1300
        * Because this fix could break pre-existing installations, it was made
@@ -1572,7 +1572,7 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
             }
 
             /* EXIT HERE IN CASE IF FAILURE */
-            shepherd_error(1, failed_str);
+            shepherd_error(1, "%s", failed_str);
          }
       }
    }
@@ -1674,7 +1674,7 @@ build_path(int type) {
             }
          }
          shepherd_state = SSTATE_OPEN_OUTPUT; /* job's failure */
-         shepherd_error(1, err_str);
+         shepherd_error(1, "%s", err_str);
       }
       return base; /* does not exist - must be path of file to be created */
    }
