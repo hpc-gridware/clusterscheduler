@@ -1830,6 +1830,29 @@ bool load_formula_is_centry_referenced(const char *load_formula, const ocs::tom:
 }
 
 /**
+ * @brief Converts the double value of a resource or a resource quota limit to an unsigned 64 bit number
+ *
+ * The scheduler compares these values as doubles: a negative limit admits nothing, as a limit of 0 does. The plain
+ * cast to uint64_t was undefined for a negative value and for one beyond 64 bit (CS-3494).
+ *
+ * @param value the value
+ * @return 0 for a negative value or nan, UINT64_MAX for a value of 2^64 or more, the value without its fraction
+ *         otherwise
+ */
+uint64_t
+ocs_centry_value_to_uint64(const double value) {
+   // 2^64, the first value beyond uint64_t
+   constexpr double uint64_limit = 18446744073709551616.0;
+   if (!(value > 0.0)) {
+      return 0;
+   }
+   if (value >= uint64_limit) {
+      return UINT64_MAX;
+   }
+   return static_cast<uint64_t>(value);
+}
+
+/**
  * @brief The value of a resource together with where it came from
  *
  * A resource can be defined at several layers; this reports the value that
@@ -1840,7 +1863,8 @@ bool load_formula_is_centry_referenced(const char *load_formula, const ocs::tom:
  * @param[out] dominant_p receives the `DOMINANT_*` bits
  * @param[out] resource_string_p receives the value as text
  * @param[out] dbl_value receives the value as a double, may be nullptr
- * @param[out] uint64_value receives the value as an unsigned integer, may be nullptr
+ * @param[out] uint64_value receives the value as an unsigned integer, clamped by ocs_centry_value_to_uint64(), may
+ *                          be nullptr
  * @return the value as text
  */
 const char *sge_get_dominant_stringval(const ocs::tom::ConstElement<ocs::tom::CE> rep, uint32_t *dominant_p,
@@ -1921,7 +1945,8 @@ const char *sge_get_dominant_stringval(const ocs::tom::ConstElement<ocs::tom::CE
       *dbl_value = val;
    }
    if (uint64_value != nullptr) {
-      *uint64_value = static_cast<uint64_t>(val);
+      // CS-3494: a negative value, e.g. a resource quota limit "slots=-5", was cast to uint64_t undefined
+      *uint64_value = ocs_centry_value_to_uint64(val);
    }
 
    DRETURN(s);

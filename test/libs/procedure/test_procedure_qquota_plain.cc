@@ -32,7 +32,6 @@
 
 #include <cstdio>
 #include <string>
-#include <string>
 
 #include "uti/ocs_OutputBuffer.h"
 #include "uti/sge_component.h"

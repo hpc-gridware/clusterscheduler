@@ -35,6 +35,13 @@ target_include_directories(test_procedure_qquota_plain PRIVATE "./")
 target_link_libraries(test_procedure_qquota_plain PRIVATE procedure sched gdi sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_procedure_qquota_plain COMMAND test_procedure_qquota_plain)
 
+# CS-3494: the limits qquota reports through its controller; compares host names, so it needs SGE_ROOT
+add_executable(test_procedure_qquota_controller test_procedure_qquota_controller.cc)
+target_include_directories(test_procedure_qquota_controller PRIVATE "./")
+target_link_libraries(test_procedure_qquota_controller PRIVATE procedure sched gdi sgeobj tom comm commlists uti
+                      ${SGE_LIBS})
+add_test(NAME test_procedure_qquota_controller COMMAND test_procedure_qquota_controller)
+
 add_executable(test_procedure_qstat_summary test_procedure_qstat_summary.cc)
 target_include_directories(test_procedure_qstat_summary PRIVATE "./")
 target_link_libraries(test_procedure_qstat_summary PRIVATE procedure sched gdi sgeobj tom comm commlists uti ${SGE_LIBS})
@@ -50,6 +57,7 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_procedure_qquota_json DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_procedure_qrstat_json DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_procedure_qquota_plain DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_procedure_qquota_controller DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_procedure_qstat_summary DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_procedure_qstat_resource_map DESTINATION testbin/${SGE_ARCH})
 endif ()

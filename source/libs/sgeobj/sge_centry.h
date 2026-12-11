@@ -231,6 +231,8 @@ bool validate_load_formula(const char *formula, ocs::tom::ListPtr<ocs::tom::AN> 
 
 bool load_formula_is_centry_referenced(const char *load_formula, ocs::tom::ConstElement<ocs::tom::CE> centry);
 
+uint64_t ocs_centry_value_to_uint64(double value);
+
 const char *sge_get_dominant_stringval(ocs::tom::ConstElement<ocs::tom::CE> rep, uint32_t *dominant_p,
                                        dstring *resource_string_p, double *dbl_value, uint64_t *uint64_value);
 

@@ -22,6 +22,8 @@
  * @brief Controller of `qquota`: runs the request and drives the view
  */
 
+#include <cstdint>
+
 #include "fnmatch.h"
 
 #include "uti/sge_rmon_macros.h"
@@ -363,11 +365,14 @@ void ocs::QQuotaController::process_request(QQuotaParameter &parameter, QQuotaMo
                                     if (limit.get<RQRL_dynamic>()) {
                                        const auto exec_host = ocs::tom::ConstElement<ocs::tom::EH>::from_typed(
                                           host_list_locate(model.get_exec_host_list(), host));
-                                       limit_value = static_cast<uint64_t>(
+                                       // CS-3494: a negative limit was cast to uint64_t undefined and the value was
+                                       // printed with %d -> clamped by ocs_centry_value_to_uint64(), printed as the
+                                       // 64 bit number it is
+                                       limit_value = ocs_centry_value_to_uint64(
                                           scaled_mixed_load(limit.get<RQRL_value>(), global_host, exec_host,
                                                             model.get_centry_list(),
                                                             model.get_job_load_adjustments()));
-                                       sge_dstring_sprintf(&limit_str, "%d", limit_value);
+                                       sge_dstring_sprintf(&limit_str, sge_u64, limit_value);
 
                                     } else {
                                        raw_centry.set<CE_pj_doubleval>(limit.get<RQRL_dvalue>());
@@ -409,7 +414,8 @@ void ocs::QQuotaController::process_request(QQuotaParameter &parameter, QQuotaMo
                                  if (const char *value_str = limit.get<RQRL_value>();
                                      value_str != nullptr &&
                                      parse_ulong_val(&dval, nullptr, centry_type, value_str)) {
-                                    limit_value = static_cast<uint64_t>(dval);
+                                    // CS-3494: a negative static limit was cast to uint64_t undefined
+                                    limit_value = ocs_centry_value_to_uint64(dval);
                                  }
                                  qquota_print_out_rule(out_, rqs, rule, limit_name,
                                                        centry_type, 0, limit_value, qf, *printed_rules, view);
