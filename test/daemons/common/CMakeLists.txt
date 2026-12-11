@@ -30,7 +30,13 @@ target_include_directories(test_common_heartbeat PRIVATE "./")
 target_link_libraries(test_common_heartbeat PRIVATE daemonscommon commlists uti ${SGE_LIBS})
 add_test(NAME test_common_heartbeat COMMAND test_common_heartbeat)
 
+add_executable(test_common_err_trace test_common_err_trace.cc)
+target_include_directories(test_common_err_trace PRIVATE "./")
+target_link_libraries(test_common_err_trace PRIVATE daemonscommon common sgeobj cull comm commlists uti ${SGE_LIBS})
+add_test(NAME test_common_err_trace COMMAND test_common_err_trace)
+
 if (INSTALL_SGE_TEST)
    install(TARGETS test_common_category DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_common_heartbeat DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_common_err_trace DESTINATION testbin/${SGE_ARCH})
 endif ()

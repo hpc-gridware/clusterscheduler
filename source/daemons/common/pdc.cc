@@ -204,7 +204,7 @@ void pdc_kill_addgrpid(gid_t add_grp_id, int sig,
 		       sge_u32c(procs->ki_pid), add_grp_id);
 	    }
 	    if (shepherd_trace)
-	       shepherd_trace(err_str);
+	       shepherd_trace("%s", err_str);
 	 }
       }
    }
@@ -243,7 +243,7 @@ void pdc_kill_addgrpid(gid_t add_grp_id, int sig,
                snprintf(err_str, sizeof(err_str), MSG_SGE_DONOTKILLROOTPROCESSXY_UI, sge_u32c(procs->kp_proc.p_pid), add_grp_id);
             }
             if (shepherd_trace) {
-               shepherd_trace(err_str);
+               shepherd_trace("%s", err_str);
             }
          }
       }

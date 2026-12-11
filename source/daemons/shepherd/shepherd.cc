@@ -286,12 +286,12 @@ static int handle_io_file(const char* file, const char* owner, bool rw) {
 
    /* reset egid and euid to the stored values */
    if (seteuid(old_euid) != 0) {
-      shepherd_trace("Cannot reset euid due to %s", owner, strerror(errno));
+      shepherd_trace("Cannot reset euid due to %s", strerror(errno));
       SGE_CLOSE(fd);
       return -1;
    }
    if (setegid(old_egid) != 0) {
-      shepherd_trace("Cannot reset egid due to %s", owner, strerror(errno));
+      shepherd_trace("Cannot reset egid due to %s", strerror(errno));
       SGE_CLOSE(fd);
       return -1;
    }
@@ -494,10 +494,10 @@ static int do_pe_start(int timeout, int ckpt_type, pid_t *pe_pid, bool is_intera
    if (strcasecmp("none", pe_start)) {
       int i, n_exit_status = count_exit_status();
 
-      shepherd_trace(pe_start);
+      shepherd_trace("%s", pe_start);
       replace_params(pe_start, command, sizeof(command)-1,
          pe_variables);
-      shepherd_trace(command);
+      shepherd_trace("%s", command);
 
       /*
          starters of parallel environments may not get killed
@@ -555,10 +555,10 @@ static int do_pe_stop(int timeout, int ckpt_type, pid_t *pe_pid, bool is_interac
 
       shepherd_state = SSTATE_BEFORE_PESTOP;
 
-      shepherd_trace(pe_stop);
+      shepherd_trace("%s", pe_stop);
       replace_params(pe_stop, command, sizeof(command)-1,
          pe_variables);
-      shepherd_trace(command);
+      shepherd_trace("%s", command);
       exit_status = start_child("pe_stop", command, nullptr, timeout, ckpt_type, is_interactive_job);
 
       /* send a kill to pe_start process
@@ -796,7 +796,7 @@ int main(int argc, char **argv)
    /* init admin user stuff */
    admin_user = get_conf_val("admin_user");
    if (sge_set_admin_username(admin_user, err_str, sizeof(err_str))) {
-      shepherd_error(1, err_str);
+      shepherd_error(1, "%s", err_str);
    }
 
    if (sge_switch2admin_user()) {
@@ -829,7 +829,7 @@ int main(int argc, char **argv)
    pid = getpid();
 
    if(!shepherd_write_pid_file(pid, &ds)) {
-      shepherd_error(1, sge_dstring_get_string(&ds));
+      shepherd_error(1, "%s", sge_dstring_get_string(&ds));
    }
 
    uid = getuid();
@@ -889,10 +889,10 @@ int main(int argc, char **argv)
       if (sge_afs_extend_token(set_token_cmd, tokenbuf, job_owner,
                            atoi(token_extend_time), err_str, sizeof(err_str))) {
          shepherd_state = SSTATE_AFS_PROBLEM;
-         shepherd_error(1, err_str);
+         shepherd_error(1, "%s", err_str);
       }
 
-      shepherd_trace(err_str);
+      shepherd_trace("%s", err_str);
       shepherd_trace("successfully set AFS token");
 
       memset(tokenbuf, 0, strlen(tokenbuf));
@@ -2651,25 +2651,25 @@ static void set_ckpt_params(int ckpt_type, char *ckpt_command, int ckpt_len,
    if (ckpt_type & CKPT_KERNEL) {
       cmd = get_conf_val("ckpt_command");
       if (strcasecmp("none", cmd)) {
-         shepherd_trace(cmd);
+         shepherd_trace("%s", cmd);
          replace_params(cmd, ckpt_command, ckpt_len, ckpt_variables);
-         shepherd_trace(ckpt_command);
+         shepherd_trace("%s", ckpt_command);
       }
 
       cmd = get_conf_val("ckpt_migr_command");
       if (strcasecmp("none", cmd)) {
-         shepherd_trace(cmd);
+         shepherd_trace("%s", cmd);
          replace_params(cmd, migr_command, migr_len,
                         ckpt_variables);
-         shepherd_trace(migr_command);
+         shepherd_trace("%s", migr_command);
       }
 
       cmd = get_conf_val("ckpt_clean_command");
       if (strcasecmp("none", cmd)) {
-         shepherd_trace(cmd);
+         shepherd_trace("%s", cmd);
          replace_params(cmd, clean_command, clean_len,
                         ckpt_variables);
-         shepherd_trace(clean_command);
+         shepherd_trace("%s", clean_command);
       }
    }
 
@@ -2711,9 +2711,9 @@ static void set_ckpt_restart_command(const char *childname, int ckpt_type,
    if ((!strcmp(childname, "job")) && (ckpt_type & CKPT_REST_KERNEL)) {
       cmd = get_conf_val("ckpt_rest_command");
       if (strcasecmp("none", cmd)) {
-         shepherd_trace(cmd);
+         shepherd_trace("%s", cmd);
          replace_params(cmd, rest_command, rest_len, ckpt_variables);
-         shepherd_trace(rest_command);
+         shepherd_trace("%s", rest_command);
       }
    }
 }
@@ -2809,7 +2809,7 @@ static int start_async_command(const char *descr, char *cmd)
       }
       if (sge_set_uid_gid_addgrp(get_conf_val("job_owner"), nullptr, 0, 0, 0,
                                  err_str, sizeof(err_str), use_qsub_gid, gid, skip_silently) > 0) {
-         shepherd_trace(err_str);
+         shepherd_trace("%s", err_str);
          exit(1);
       }
 

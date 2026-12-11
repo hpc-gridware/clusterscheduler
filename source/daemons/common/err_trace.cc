@@ -384,7 +384,12 @@ void shepherd_error(int do_exit, const char *format, ...)
       va_end(ap);
    }
 
-   shepherd_trace(sge_dstring_get_string(&message));
+   // the message is text, never a format: a '%' in it, e.g. from a path or a value of the job, is written as it
+   // is (CS-3487); without a message there is nothing to trace
+   const char *message_str = sge_dstring_get_string(&message);
+   if (message_str != nullptr) {
+      shepherd_trace("%s", message_str);
+   }
 
 	/* File was closed (e.g. by an exec()) but fp was not set to nullptr */
 	if (shepherd_error_fp 
@@ -447,9 +452,16 @@ void shepherd_error(int do_exit, const char *format, ...)
    }
 }
 
+/** @brief Write a plain string to the error file, without format processing, and end the shepherd
+ *
+ * For text that may itself contain `%`, e.g. the error texts of the configuration file functions: the text is
+ * an argument of shepherd_error(), never its format (CS-3487).
+ *
+ * @param text the message; nullptr writes an empty message
+ */
 void shepherd_error_ptr(const char *text)
 {
-   shepherd_error(1, text); 
+   shepherd_error(1, "%s", text != nullptr ? text : "");
 }
 
 /****** shepherd_write_exit_status ********************************************
