@@ -33,6 +33,7 @@
 
 #include "uti/ocs_Bootstrap.h"
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -73,12 +74,12 @@ ocs_parse_job_number(const char *str, uint32_t *job_number) {
          DRETURN(false);
       }
    }
-   errno = 0;
-   const unsigned long long value = strtoull(str, nullptr, 10);
-   if (errno != 0 || value == 0 || value > UINT32_MAX) {
+   // strict (CS-3464): unified on parse_number(), same result as strtoull() with the errno and range check
+   uint32_t value = 0;
+   if (!ocs::uti::parse_number(str, value) || value == 0) {
       DRETURN(false);
    }
-   *job_number = static_cast<uint32_t>(value);
+   *job_number = value;
    DRETURN(true);
 }
 

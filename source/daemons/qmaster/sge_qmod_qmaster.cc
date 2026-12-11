@@ -42,6 +42,7 @@
 #include <fnmatch.h>
 
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_lock.h"
@@ -209,15 +210,17 @@ sge_gdi_qmod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monit
             }
          }
 
-         if (host_str == nullptr || port_str == nullptr || *job_id_str == '\0' ||
-             *host_str == '\0' || *port_str == '\0') {
+         // strict (CS-3464): a job id or port that is no number in its range is a malformed spec; strtoul() and
+         // strtol() made "6444x" 6444 and "abc" 0, and cut a job id beyond 32 bit
+         uint32_t reconnect_job_id = 0;
+         uint16_t reconnect_port = 0;
+         if (host_str == nullptr || port_str == nullptr || *host_str == '\0' ||
+             !ocs::uti::parse_number(job_id_str, reconnect_job_id) ||
+             !ocs::uti::parse_number(port_str, reconnect_port)) {
             answer_list_add_sprintf(&alp, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR,
                                     "QI_DO_RECONNECT: malformed spec, expected <job_id>:<host>:<port>");
             continue;
          }
-
-         uint32_t reconnect_job_id = (uint32_t)strtoul(job_id_str, nullptr, 10);
-         int reconnect_port = (int)strtol(port_str, nullptr, 10);
          ocs::Ternary requested_suspend_remote = ocs::Ternary::Unset;
          if (suspend_remote_str != nullptr) {
             // anything but the numeric Ternary::Yes or Ternary::No means "not given"
@@ -298,12 +301,14 @@ sge_gdi_qmod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monit
          ** We found no queue so look for a job. This only makes sense for
          ** suspend, unsuspend, reschedule, and clear
          */
-         if (sge_strisint(dep.get<ID_str>()) &&
+         // strict (CS-3464): digits only as before, but a number beyond 32 bit and an empty text are no job id;
+         // strtol() cut the first to another job's id and made the second job 0
+         const bool is_digits = sge_strisint(dep.get<ID_str>()) != 0;
+         if (is_digits && ocs::uti::parse_number(dep.get<ID_str>(), jobid) &&
              (action == QI_DO_SUSPEND ||
               action == QI_DO_RESCHEDULE ||
               action == QI_DO_CLEARERROR ||
               action == QI_DO_UNSUSPEND)) {
-            jobid = strtol(dep.get<ID_str>(), nullptr, 10);
 
             ocs::tom::ConstElement<ocs::tom::RN> rn = dep.get<ID_ja_structure>().front();
             if (rn) {
@@ -428,8 +433,8 @@ sge_gdi_qmod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monit
                }
             }
          }
-            /* job name or pattern was submitted */
-         else if (is_jobName_suport && (
+            /* job name or pattern was submitted; digits that are no job id are not taken for a name either */
+         else if (!is_digits && is_jobName_suport && (
                  action == QI_DO_SUSPEND ||
                  action == QI_DO_RESCHEDULE ||
                  action == QI_DO_CLEARERROR ||

@@ -40,6 +40,7 @@
 
 #include "gdi/ocs_gdi_ClientBase.h"
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
@@ -55,11 +56,12 @@
 #include "msg_daemons_common.h"
 
 /**
- * @brief Start qmaster heartbeat
+ * @brief Start the qmaster heartbeat
  *
- * Add heartbeat event and register according event handler.
+ * Adds the recurring heartbeat event. For the testsuite's shadowd test the environment variable
+ * `SGE_TEST_HEARTBEAT_TIMEOUT` switches on the heartbeat test mode with its value.
  *
- * @note MT-NOTE: sge_start_heartbeat() is MT safe
+ * @note MT-NOTE: heartbeat_initialize() is MT safe
  */
 void heartbeat_initialize() {
    DENTER(TOP_LAYER);
@@ -73,8 +75,9 @@ void heartbeat_initialize() {
    te_free_event(&ev);
 
    /* this is for testsuite shadowd test */
-   if (getenv("SGE_TEST_HEARTBEAT_TIMEOUT") != nullptr) {
-      uint32_t test_timeout = SGE_STRTOU_LONG32(getenv("SGE_TEST_HEARTBEAT_TIMEOUT"));
+   // strict (CS-3464): a value that is no number is ignored, strtoul() made "abc" 0 and "5x" 5
+   if (uint32_t test_timeout = 0; getenv("SGE_TEST_HEARTBEAT_TIMEOUT") != nullptr &&
+       ocs::uti::parse_number(getenv("SGE_TEST_HEARTBEAT_TIMEOUT"), test_timeout)) {
       set_inc_qmaster_heartbeat_test_mode(test_timeout);
       DPRINTF("heartbeat timeout test enabled (timeout=" sge_u32 ")\n", test_timeout);
    }
