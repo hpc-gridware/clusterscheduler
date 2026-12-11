@@ -55,6 +55,7 @@
 #include "comm/lists/cl_log_list.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_uidgid.h"
+#include "test_cl_number.h"
 
 #define CL_DO_SLOW 0   ///< Insert sleeps between the steps, so the exchange can be followed by eye
 
@@ -138,7 +139,7 @@ extern int main(int argc, char **argv) {
 
 
    if (getenv("CL_PORT")) {
-      handle_port = atoi(getenv("CL_PORT"));
+      handle_port = ocs_test_cl_number<int>(getenv("CL_PORT"), "CL_PORT");
    }
 
    if (argc < 2) {
@@ -176,7 +177,7 @@ extern int main(int argc, char **argv) {
       printf("hup\n");
    };
 
-   switch (atoi(argv[1])) {
+   switch (ocs_test_cl_number<int>(argv[1], "argument 1")) {
       case 0:
          log_level = CL_LOG_OFF;
          break;
@@ -239,17 +240,17 @@ extern int main(int argc, char **argv) {
    cl_com_append_known_endpoint_from_name(handle->local->comp_host.c_str(), "server", 1, 5000, CL_CM_AC_ENABLED, false);
 
    if (getenv("CL_RUNS")) {
-      runs = atoi(getenv("CL_RUNS"));
+      runs = ocs_test_cl_number<int>(getenv("CL_RUNS"), "CL_RUNS");
    }
    while (do_shutdown != 1) {
       int ret_val;
 
       if (getenv("CL_FORK_SLEEP_CHILD")) {
-         int sleep_child = atoi(getenv("CL_FORK_SLEEP_CHILD"));
+         int sleep_child = ocs_test_cl_number<int>(getenv("CL_FORK_SLEEP_CHILD"), "CL_FORK_SLEEP_CHILD");
          int sleep_parent = 1;
          pid_t child_pid = 0;
          if (getenv("CL_FORK_SLEEP_PARENT")) {
-            sleep_parent = atoi(getenv("CL_FORK_SLEEP_PARENT"));
+            sleep_parent = ocs_test_cl_number<int>(getenv("CL_FORK_SLEEP_PARENT"), "CL_FORK_SLEEP_PARENT");
          }
          if ((child_pid = fork()) == 0) {
             printf("fork() - child - mypid=(%d)!\n", (int) getpid());

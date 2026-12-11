@@ -56,6 +56,7 @@
 
 #include "uti/sge_profiling.h"
 #include "uti/sge_stdlib.h"
+#include "test_cl_number.h"
 
 #define CL_DO_SLOW 0   ///< Insert sleeps between the steps, so the exchange can be followed by eye
 
@@ -132,7 +133,7 @@ extern int main(int argc, char **argv) {
    }
 
    if (argv[4]) {
-      com_port = atoi(argv[4]);
+      com_port = ocs_test_cl_number<int>(argv[4], "argument 4");
    }
 
    if (argv[5]) {
@@ -208,7 +209,7 @@ extern int main(int argc, char **argv) {
 
 
    printf("commlib setup ...\n");
-   switch (atoi(argv[1])) {
+   switch (ocs_test_cl_number<int>(argv[1], "argument 1")) {
       case 0:
          log_level = CL_LOG_OFF;
          break;

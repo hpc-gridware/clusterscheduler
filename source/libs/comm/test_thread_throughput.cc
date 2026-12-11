@@ -53,6 +53,7 @@
 #include "comm/lists/cl_lists.h"
 #include "comm/lists/ocs_ThreadList.h"
 #include "comm/cl_commlib.h"
+#include "test_cl_number.h"
 
 /* some global things */
 int test_server_port = 0;   ///< Port the throughput server listens on
@@ -173,7 +174,7 @@ extern int main(int argc, char **argv) {
    }
 #endif
    if (argc == 3) {
-      run_seconds = atoi(argv[2]);
+      run_seconds = ocs_test_cl_number<int>(argv[2], "argument 2");
       if (run_seconds <= 0) {
          arg_found = 0;
       }
@@ -199,7 +200,7 @@ extern int main(int argc, char **argv) {
    cl_com_setup_commlib(tmode /* CL_NO_THREAD*/ /* CL_RW_THREAD */ /*  CL_THREAD_POOL */, CL_LOG_OFF, nullptr);
 
    if (getenv("CL_PORT") != nullptr) {
-      port = atoi(getenv("CL_PORT"));
+      port = ocs_test_cl_number<int>(getenv("CL_PORT"), "CL_PORT");
    }
 
    handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, true, port, CL_TCP_DEFAULT, "server", 1, 1, 0);

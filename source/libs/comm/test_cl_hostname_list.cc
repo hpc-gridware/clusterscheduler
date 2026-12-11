@@ -59,6 +59,7 @@
 #include "comm/ocs_HostList.h"
 
 #include "uti/sge_stdlib.h"
+#include "test_cl_number.h"
 
 /** @brief Run the test
  *
@@ -81,7 +82,7 @@ main(int argc, char **argv) {
    int first = 1; // index of DEBUGLEVEL
 
    if (argc > 2 && strcmp(argv[1], "-loops") == 0) {
-      loops = atoi(argv[2]);
+      loops = ocs_test_cl_number<int>(argv[2], "argument 2");
       first = 3;
    }
    if (argc < first + 2 || loops <= 0) {
@@ -90,7 +91,8 @@ main(int argc, char **argv) {
    }
 
    printf("commlib setup ...\n");
-   retval = cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) atoi(argv[first]), nullptr);
+   retval = cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) ocs_test_cl_number<int>(argv[first], "debug level"),
+                                 nullptr);
    printf("%s\n\n", cl_get_error_text(retval));
 
    printf("reslovling host addr 129.157.141.10 ...\n");

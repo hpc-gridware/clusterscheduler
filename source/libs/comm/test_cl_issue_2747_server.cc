@@ -52,6 +52,7 @@
 #include "comm/ocs_ConnectionList.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_profiling.h"
+#include "test_cl_number.h"
 
 /** @brief Note the signal so the service loop can leave
  * @param sig the signal that arrived
@@ -95,7 +96,7 @@ extern int main(int argc, char **argv) {
    int i;
 
    if (getenv("CL_PORT")) {
-      handle_port = atoi(getenv("CL_PORT"));
+      handle_port = ocs_test_cl_number<int>(getenv("CL_PORT"), "CL_PORT");
    }
 
    if (argc != 1) {
@@ -156,7 +157,7 @@ extern int main(int argc, char **argv) {
                   handle->local->comp_id);
 
    if (getenv("CL_RUNS") != nullptr) {
-      runs = atoi(getenv("CL_RUNS"));
+      runs = ocs_test_cl_number<int>(getenv("CL_RUNS"), "CL_RUNS");
    }
 
    gettimeofday(&now, nullptr);

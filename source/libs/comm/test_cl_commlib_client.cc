@@ -52,6 +52,7 @@
 #include "comm/ocs_ConnectionList.h"
 
 #include "uti/sge_profiling.h"
+#include "test_cl_number.h"
 
 #define CL_DO_SLOW 1   ///< Insert sleeps between the steps, so the exchange can be followed by eye
 
@@ -135,8 +136,8 @@ extern int main(int argc, char **argv) {
       printf("wrong parameters, param1 = server host, param2 = port number, param3 = client id, param4=debug_level, param5=sleep time, param6=do_close, [param7=framework(TCP/SSL)]\n");
       exit(1);
    }
-   cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) atoi(argv[4]), nullptr);
-   if (atoi(argv[6]) != 0) {
+   cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) ocs_test_cl_number<int>(argv[4], "argument 4"), nullptr);
+   if (ocs_test_cl_number<int>(argv[6], "argument 6") != 0) {
       close_connection = 1;
    }
    if (argv[7]) {
@@ -153,18 +154,20 @@ extern int main(int argc, char **argv) {
 
    cl_com_set_alias_file("./alias_file");
    CL_LOG_STR(CL_LOG_INFO, "connection to server on host", argv[1]);
-   CL_LOG_INT(CL_LOG_INFO, "using port", atoi(argv[2]));
+   CL_LOG_INT(CL_LOG_INFO, "using port", ocs_test_cl_number<int>(argv[2], "argument 2"));
 
    CL_LOG_STR(CL_LOG_INFO, "component is", "client");
-   CL_LOG_INT(CL_LOG_INFO, "id ist", atoi(argv[3]));
+   CL_LOG_INT(CL_LOG_INFO, "id ist", ocs_test_cl_number<int>(argv[3], "argument 3"));
 #define SELECT_TIMEOUT 1
 #if 0
 #define CREATE_SERVICE
 #endif
 
 #ifdef CREATE_SERVICE
-   cl_com_append_known_endpoint_from_name(argv[1], "server", 1,atoi(argv[2]),CL_CM_AC_DISABLED , 1);
-   handle=cl_com_create_handle(nullptr,framework,CL_CM_CT_MESSAGE , true, 0 , CL_TCP_DEFAULT, "client", atoi(argv[3]),SELECT_TIMEOUT,0 );
+   cl_com_append_known_endpoint_from_name(argv[1], "server", 1,ocs_test_cl_number<int>(argv[2], "argument 2"),
+                                          CL_CM_AC_DISABLED , 1);
+   handle=cl_com_create_handle(nullptr,framework,CL_CM_CT_MESSAGE , true, 0 , CL_TCP_DEFAULT, "client",
+                               ocs_test_cl_number<int>(argv[3], "argument 3"),SELECT_TIMEOUT,0 );
    if (handle == nullptr) {
       printf("could not get handle\n");
       exit(1);
@@ -174,8 +177,9 @@ extern int main(int argc, char **argv) {
       printf("I'm reachable at port %d!\n", my_port);
    }
 #else
-   handle = cl_com_create_handle(nullptr, framework, CL_CM_CT_MESSAGE, false, atoi(argv[2]), CL_TCP_DEFAULT, "client",
-                                 atoi(argv[3]), SELECT_TIMEOUT, 0);
+   handle = cl_com_create_handle(nullptr, framework, CL_CM_CT_MESSAGE, false,
+                                 ocs_test_cl_number<int>(argv[2], "argument 2"), CL_TCP_DEFAULT, "client",
+                                 ocs_test_cl_number<int>(argv[3], "argument 3"), SELECT_TIMEOUT, 0);
    if (handle == nullptr) {
       printf("could not get handle\n");
       exit(1);
@@ -208,7 +212,7 @@ extern int main(int argc, char **argv) {
    welcome_text_size = strlen(welcome_text) + 1;
 
    if (getenv("CL_RUNS")) {
-      runs = atoi(getenv("CL_RUNS"));
+      runs = ocs_test_cl_number<int>(getenv("CL_RUNS"), "CL_RUNS");
    } else {
       runs = -1;  /* disable runs shutdown */
    }
@@ -251,7 +255,7 @@ extern int main(int argc, char **argv) {
 
          /* exit(1); */
 #if CL_DO_SLOW
-         sleep(atoi(argv[5]));
+         sleep(ocs_test_cl_number<int>(argv[5], "argument 5"));
 #endif
          cl_commlib_trigger(handle, 1);
          continue;
@@ -323,9 +327,9 @@ extern int main(int argc, char **argv) {
 #if CL_DO_SLOW
 /*           CL_LOG(CL_LOG_ERROR,"connection not found"); */
 
-            if (atoi(argv[5]) > 0) {
+            if (ocs_test_cl_number<int>(argv[5], "argument 5") > 0) {
                printf("sleeping...\n");
-               sleep(atoi(argv[5]));
+               sleep(ocs_test_cl_number<int>(argv[5], "argument 5"));
             }
 #endif
             break;
@@ -361,7 +365,7 @@ extern int main(int argc, char **argv) {
 
 
 #if CL_DO_SLOW
-         sleep(atoi(argv[5]));
+         sleep(ocs_test_cl_number<int>(argv[5], "argument 5"));
 #endif
          if (do_shutdown == 1) {
             break;
@@ -370,7 +374,7 @@ extern int main(int argc, char **argv) {
 
 
 #if CL_DO_SLOW
-      sleep(atoi(argv[5]));
+      sleep(ocs_test_cl_number<int>(argv[5], "argument 5"));
 #endif
       gettimeofday(&now, nullptr);
       end_time = now.tv_sec;
@@ -419,7 +423,8 @@ extern int main(int argc, char **argv) {
             }
          }
 #ifdef CREATE_SERVICE
-         handle=cl_com_create_handle(nullptr,framework,CL_CM_CT_MESSAGE , true, 0 , CL_TCP_DEFAULT, "client", atoi(argv[3]),SELECT_TIMEOUT,0 );
+         handle=cl_com_create_handle(nullptr,framework,CL_CM_CT_MESSAGE , true, 0 , CL_TCP_DEFAULT, "client",
+                                     ocs_test_cl_number<int>(argv[3], "argument 3"),SELECT_TIMEOUT,0 );
          if (handle == nullptr) {
             printf("could not get handle\n");
             exit(-1);
@@ -429,8 +434,9 @@ extern int main(int argc, char **argv) {
             printf("I'm reachable at port %d!\n", my_port);
          }
 #else
-         handle = cl_com_create_handle(nullptr, framework, CL_CM_CT_MESSAGE, false, atoi(argv[2]), CL_TCP_DEFAULT,
-                                       "client", atoi(argv[3]), SELECT_TIMEOUT, 0);
+         handle = cl_com_create_handle(nullptr, framework, CL_CM_CT_MESSAGE, false,
+                                       ocs_test_cl_number<int>(argv[2], "argument 2"), CL_TCP_DEFAULT,
+                                       "client", ocs_test_cl_number<int>(argv[3], "argument 3"), SELECT_TIMEOUT, 0);
          if (handle == nullptr) {
             printf("could not get handle\n");
             exit(-1);

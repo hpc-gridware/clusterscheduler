@@ -52,6 +52,7 @@
 #include "comm/cl_commlib.h"
 
 #include "basis_types.h"
+#include "test_cl_number.h"
 
 /* shutdown when test client can't connect for more than 15 min */
 #define SGE_TEST_VIRTUAL_CLIENT_SHUTDOWN_TIMEOUT 15*60   ///< How long the virtual client waits for its shutdown to complete
@@ -125,10 +126,11 @@ extern int main(int argc, char **argv) {
 
 
    printf("startup commlib ...\n");
-   cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) atoi(argv[1]), nullptr);
+   cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) ocs_test_cl_number<int>(argv[1], "argument 1"), nullptr);
 
-   printf("setting up handle for connect port %d\n", atoi(argv[2]));
-   handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, false, atoi(argv[2]), CL_TCP_DEFAULT,
+   printf("setting up handle for connect port %d\n", ocs_test_cl_number<int>(argv[2], "argument 2"));
+   handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, false,
+                                 ocs_test_cl_number<int>(argv[2], "argument 2"), CL_TCP_DEFAULT,
                                  "virtual_event_client", 0, 1, 0);
    if (handle == nullptr) {
       printf("could not get handle\n");

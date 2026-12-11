@@ -49,6 +49,7 @@
 #include <utility>
 
 #include "comm/cl_commlib.h"
+#include "test_cl_number.h"
 
 /** @brief Note the signal so the service loop can leave
  * @param sig the signal that arrived
@@ -118,10 +119,11 @@ extern int main(int argc, char **argv) {
 
 
    printf("commlib setup ...\n");
-   cl_com_setup_commlib(CL_RW_THREAD, (cl_log_t) atoi(argv[1]), nullptr);
+   cl_com_setup_commlib(CL_RW_THREAD, (cl_log_t) ocs_test_cl_number<int>(argv[1], "argument 1"), nullptr);
 
-   printf("setting up service on port %d\n", atoi(argv[2]));
-   handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, true, atoi(argv[2]), CL_TCP_DEFAULT, "server", 1, 2,
+   printf("setting up service on port %d\n", ocs_test_cl_number<int>(argv[2], "argument 2"));
+   handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, true,
+                                 ocs_test_cl_number<int>(argv[2], "argument 2"), CL_TCP_DEFAULT, "server", 1, 2,
                                  0);
    if (handle == nullptr) {
       printf("could not get handle\n");
@@ -135,7 +137,7 @@ extern int main(int argc, char **argv) {
                   handle->local->comp_name.c_str(),
                   handle->local->comp_id);
 
-   cl_com_set_max_connections(handle, atoi(argv[3]));
+   cl_com_set_max_connections(handle, ocs_test_cl_number<int>(argv[3], "argument 3"));
    cl_com_get_max_connections(handle, &max_connections);
    printf("max open connections is set to %lu\n", max_connections);
 

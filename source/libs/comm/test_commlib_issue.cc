@@ -53,6 +53,7 @@
 
 #include "comm/cl_commlib.h"
 #include "uti/sge_profiling.h"
+#include "test_cl_number.h"
 
 /** @brief Note the signal so the reproducer can leave
  * @param sig the signal that arrived
@@ -164,7 +165,7 @@ extern int main(int argc, char **argv) {
    }
 
    if (!do_all) {
-      issue = atol(argv[1]);
+      issue = ocs_test_cl_number<long>(argv[1], "argument 1");
       i = 0;
       while (issue_list[i] != 0) {
          if (issue_list[i] == issue) {

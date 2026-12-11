@@ -54,6 +54,7 @@
 
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_commlib.h"
+#include "test_cl_number.h"
 
 #define DATA_SIZE 5000   ///< Size of one test package, in bytes
 
@@ -147,7 +148,7 @@ extern int main(int argc, char **argv) {
       exit(1);
    }
 
-   time_interval = atoi(argv[3]);
+   time_interval = ocs_test_cl_number<int>(argv[3], "argument 3");
 
    /* setup signalhandling */
    memset(&sa, 0, sizeof(sa));
@@ -159,11 +160,13 @@ extern int main(int argc, char **argv) {
    sigaction(SIGPIPE, &sa, nullptr);
 
    printf("startup commlib ...\n");
-   cl_com_setup_commlib(CL_RW_THREAD /* CL_THREAD_POOL */ , (cl_log_t) atoi(argv[1]), nullptr);
+   cl_com_setup_commlib(CL_RW_THREAD /* CL_THREAD_POOL */ , (cl_log_t) ocs_test_cl_number<int>(argv[1], "argument 1"),
+                        nullptr);
    cl_com_set_status_func(my_application_status);
 
-   printf("setting up service on port %d\n", atoi(argv[2]));
-   handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, true, atoi(argv[2]), CL_TCP_DEFAULT,
+   printf("setting up service on port %d\n", ocs_test_cl_number<int>(argv[2], "argument 2"));
+   handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, true,
+                                 ocs_test_cl_number<int>(argv[2], "argument 2"), CL_TCP_DEFAULT,
                                  "virtual_master", 1, 1, 0);
    if (handle == nullptr) {
       printf("could not get handle\n");

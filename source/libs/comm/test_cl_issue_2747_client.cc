@@ -48,6 +48,7 @@
 #include "comm/cl_commlib.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_stdlib.h"
+#include "test_cl_number.h"
 
 /** @brief Note the signal so the service loop can leave
  * @param sig the signal that arrived
@@ -90,7 +91,7 @@ extern int main(int argc, char **argv) {
 
 
    if (getenv("CL_PORT")) {
-      handle_port = atoi(getenv("CL_PORT"));
+      handle_port = ocs_test_cl_number<int>(getenv("CL_PORT"), "CL_PORT");
    }
 
    if (argc != 3) {
@@ -103,7 +104,7 @@ extern int main(int argc, char **argv) {
       exit(1);
    }
 
-   server_port = atoi(argv[2]);
+   server_port = ocs_test_cl_number<int>(argv[2], "argument 2");
    server_host = argv[1];
 
    /* setup signalhandling */

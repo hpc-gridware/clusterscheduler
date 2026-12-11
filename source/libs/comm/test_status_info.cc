@@ -51,6 +51,7 @@
 #include <sys/time.h>
 
 #include "comm/cl_commlib.h"
+#include "test_cl_number.h"
 
 
 #define CL_DO_SLOW 1   ///< Insert sleeps between the steps, so the exchange can be followed by eye
@@ -105,9 +106,10 @@ extern int main(int argc, char **argv) {
       printf("wrong parameters, param1 = server host, param2 = port number, param3 = comp name, param4 = comp_id, param5=debug_level\n");
       exit(1);
    }
-   cl_com_setup_commlib(CL_RW_THREAD, (cl_log_t) atoi(argv[5]), nullptr);
+   cl_com_setup_commlib(CL_RW_THREAD, (cl_log_t) ocs_test_cl_number<int>(argv[5], "argument 5"), nullptr);
 
-   handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, false, atoi(argv[2]), CL_TCP_DEFAULT, "sim_client",
+   handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, false,
+                                 ocs_test_cl_number<int>(argv[2], "argument 2"), CL_TCP_DEFAULT, "sim_client",
                                  0, 1, 0);
    if (handle == nullptr) {
       printf("could not get handle\n");
@@ -124,7 +126,8 @@ extern int main(int argc, char **argv) {
    while (do_shutdown != 1) {
       int ret;
       std::unique_ptr<cl_com_SIRM_t> status;
-      ret = cl_commlib_get_endpoint_status(handle, argv[1], argv[3], atoi(argv[4]), status);
+      ret = cl_commlib_get_endpoint_status(handle, argv[1], argv[3], ocs_test_cl_number<int>(argv[4], "argument 4"),
+                                           status);
       if (ret != CL_RETVAL_OK) {
          printf("cl_commlib_get_endpoint_status() returned %s\n", cl_get_error_text(ret));
       }

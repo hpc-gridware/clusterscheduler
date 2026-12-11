@@ -60,6 +60,8 @@
 #include "uti/ocs_Tokenizer.h"
 #include <cinttypes>
 
+#include "test_cl_number.h"
+
 /** @brief Note the signal so the client loop can leave
  * @param sig the signal that arrived
  */
@@ -285,10 +287,11 @@ extern int main(int argc, char **argv) {
 
 
    printf("startup commlib ...\n");
-   cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) atoi(argv[1]), nullptr);
+   cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) ocs_test_cl_number<int>(argv[1], "argument 1"), nullptr);
 
-   printf("setting up handle for connect port %d\n", atoi(argv[2]));
-   handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_STREAM, false, atoi(argv[2]), /* CL_TCP_DEFAULT*/
+   printf("setting up handle for connect port %d\n", ocs_test_cl_number<int>(argv[2], "argument 2"));
+   handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_STREAM, false,
+                                 ocs_test_cl_number<int>(argv[2], "argument 2"), /* CL_TCP_DEFAULT*/
                                  CL_TCP_RESERVED_PORT, "debug_client", 0, 1, 0);
    if (handle == nullptr) {
       printf("could not get handle\n");
@@ -313,8 +316,10 @@ extern int main(int argc, char **argv) {
                                           &message, &sender);
       if (retval != CL_RETVAL_OK) {
          if (retval == CL_RETVAL_CONNECTION_NOT_FOUND) {
-            printf("open connection to \"%s/%s/%d\" ...\n", argv[3], argv[4], atoi(argv[5]));
-            retval = cl_commlib_open_connection(handle, argv[3], argv[4], atoi(argv[5]));
+            printf("open connection to \"%s/%s/%d\" ...\n", argv[3], argv[4],
+                   ocs_test_cl_number<int>(argv[5], "argument 5"));
+            retval = cl_commlib_open_connection(handle, argv[3], argv[4],
+                                                ocs_test_cl_number<int>(argv[5], "argument 5"));
          }
       } else {
          for (unsigned long i = 0; i < message->message_length; i++) {
