@@ -87,6 +87,10 @@ ocs::QHostViewBase::QHostViewBase(const QHostParameter &parameter) : ProcedureVi
 }
 
 /** @brief Render one execution host and everything under it
+ *
+ * A value the host does not report is shown as "-" in the plain and the XML output, the JSON
+ * output leaves it out.
+ *
  * @param out buffer to write to
  * @param hep the execution host
  * @param parameter the call's parameters
@@ -236,19 +240,26 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
    }
 
    // values
-   report_handler.host_value(out, "{:<13.13} ", "arch_string", arch_string);
    if (typeid(report_handler) == typeid(QHostViewJSON)) {
-      report_handler.host_value(out, "{:>4.4} ", "num_proc", num_proc_value);
-      report_handler.host_value(out, "{:>5.5} ", "m_socket", sockets_value);
-      report_handler.host_value(out, "{:>5.5} ", "m_core", cores_value);
-      report_handler.host_value(out, "{:>5.5} ", "m_thread", threads_value);
-      report_handler.host_value(out, "{:>6.6} ", "load_avg", load_avg_value);
-      report_handler.host_value(out, "{:>7.7} ", "mem_total", mem_total_value);
-      report_handler.host_value(out, "{:>7.7} ", "mem_used", mem_used_value);
-      report_handler.host_value(out, "{:>7.7} ", "swap_total", swap_total_value);
-      report_handler.host_value(out, "{:>7.7} ", "swap_used", swap_used_value);
+      // a value the host does not report is "-" in the plain and the XML output, JSON leaves it out
+      const auto json_value = [&](const char *name, const char *display, auto value) {
+         if (strcmp(display, "-") != 0) {
+            report_handler.host_value(out, nullptr, name, value);
+         }
+      };
+      json_value("arch_string", arch_string, static_cast<const char *>(arch_string));
+      json_value("num_proc", num_proc, num_proc_value);
+      json_value("m_socket", socket, sockets_value);
+      json_value("m_core", core, cores_value);
+      json_value("m_thread", thread, threads_value);
+      json_value("load_avg", load_avg, load_avg_value);
+      json_value("mem_total", mem_total, mem_total_value);
+      json_value("mem_used", mem_used, mem_used_value);
+      json_value("swap_total", swap_total, swap_total_value);
+      json_value("swap_used", swap_used, swap_used_value);
    } else {
       // Plain and XML
+      report_handler.host_value(out, "{:<13.13} ", "arch_string", arch_string);
       report_handler.host_value(out, "{:>4.4} ", "num_proc", num_proc);
       report_handler.host_value(out, "{:>5.5} ", "m_socket", socket);
       report_handler.host_value(out, "{:>5.5} ", "m_core", core);

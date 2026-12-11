@@ -42,20 +42,10 @@
       },
       "host": {
          "type": "object",
-         "description": "Represents a host with hardware and load information.",
+         "description": "Represents a host with hardware and load information. A value the host does not report, e.g. for the global host or a host whose execution daemon is down, is missing.",
          "additionalProperties": true,
          "required": [
-            "name",
-            "arch_string",
-            "num_proc",
-            "m_socket",
-            "m_core",
-            "m_thread",
-            "load_avg",
-            "mem_total",
-            "mem_used",
-            "swap_total",
-            "swap_used"
+            "name"
          ],
          "properties": {
             "name": {
@@ -66,8 +56,7 @@
                "description": "Architecture string of the host, for example lx-amd64 or lx-arm64.",
                "examples": [
                   "lx-amd64",
-                  "lx-arm64",
-                  "-"
+                  "lx-arm64"
                ]
             },
             "num_proc": {
