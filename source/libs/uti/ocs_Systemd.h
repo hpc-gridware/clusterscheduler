@@ -33,8 +33,6 @@
 
 #if defined(OCS_WITH_SYSTEMD)
 #include <systemd/sd-bus.h>
-
-#include "sge_dstring.h"
 #endif
 
 namespace ocs::uti {
@@ -172,7 +170,7 @@ namespace ocs::uti {
          static constexpr const char *shepherd_scope_name = "shepherds.scope";
 
          // static methods
-         static bool initialize(const std::string &service_name_in, dstring *error_dstr);
+         static bool initialize(const std::string &service_name_in, std::string &error_text);
          static bool is_systemd_available();  // we can load the systemd library and connect to systemd
          static bool is_running_as_service(); // the process is running as a systemd service
          /**
@@ -201,17 +199,19 @@ namespace ocs::uti {
          bool quiet;              // log nothing, see set_quiet()
 
          // instance methods
-         void classify_error(int r, const dstring *error_dstr) const;
+         void classify_error(int r, const std::string &error_text) const;
          bool bus_fd_is_ours() const;
          std::string bus_fd_target() const;
-         bool sd_bus_method_s_o(const std::string &method, std::string &input, std::string &output, dstring *error_dstr) const;
-         bool sd_bus_method_u_o(const std::string &method, uint32_t input, std::string &output, dstring *error_dstr) const;
-         sd_bus_slot *sd_bus_wait_for_job_subscribe(const std::string &signal, dstring *error_dstr) const;
+         bool sd_bus_method_s_o(const std::string &method, std::string &input, std::string &output,
+                                std::string &error_text) const;
+         bool sd_bus_method_u_o(const std::string &method, uint32_t input, std::string &output,
+                                std::string &error_text) const;
+         sd_bus_slot *sd_bus_wait_for_job_subscribe(const std::string &signal, std::string &error_text) const;
          void sd_bus_wait_for_job_unsubscribe(sd_bus_slot **slot) const;
-         bool sd_bus_wait_for_job_completion(const std::string &job_path, dstring *error_dstr) const;
+         bool sd_bus_wait_for_job_completion(const std::string &job_path, std::string &error_text) const;
          bool move_shepherd_to_scope_once(const std::string &scope, const std::string &slice,
                                           pid_t pid, bool &scope_inactive,
-                                          dstring *error_dstr) const;
+                                          std::string &error_text) const;
       public:
          Systemd();
          ~Systemd();
@@ -220,35 +220,37 @@ namespace ocs::uti {
          Systemd(const Systemd &) = delete;
          Systemd &operator=(const Systemd &) = delete;
 
-         bool connect(dstring *error_dstr,
+         bool connect(std::string &error_text,
                       uint64_t method_call_timeout = DEFAULT_METHOD_CALL_TIMEOUT);
          bool connected() const;
          bool is_usable() const;
          ErrorClass get_error_class() const { return error_class; }
 
-         // Log nothing, the errors are reported in the error_dstr arguments only. For a process
+         // Log nothing, the errors are reported in the error_text arguments only. For a process
          // which must not take a lock, like the child of a fork() in a multi-threaded process.
          void set_quiet(bool q) { quiet = q; }
 
-         bool move_shepherd_to_scope(pid_t pid, dstring *error_dstr) const;
+         bool move_shepherd_to_scope(pid_t pid, std::string &error_text) const;
          void reset_failed_unit(const std::string &unit) const;
          bool create_scope_with_pid(const std::string &scope, const std::string &slice,
-                                    const SystemdProperties_t &properties, pid_t pid, bool &scope_already_exists, dstring *error_dstr) const;
+                                    const SystemdProperties_t &properties, pid_t pid, bool &scope_already_exists,
+                                    std::string &error_text) const;
          bool
-         attach_pid_to_scope(const std::string &scope, pid_t pid, bool &scope_not_exists, dstring *error_dstr) const;
+         attach_pid_to_scope(const std::string &scope, pid_t pid, bool &scope_not_exists,
+                             std::string &error_text) const;
 
          bool has_property(const std::string &property_name, const std::string &scope_name);
          bool sd_bus_get_property(const std::string &interface, const std::string &unit,
                                   const std::string &property, std::string &value,
-                                  dstring *error_dstr, bool *property_unknown = nullptr) const;
+                                  std::string &error_text, bool *property_unknown = nullptr) const;
          bool sd_bus_get_property(const std::string &interface, const std::string &unit,
                                   const std::string &property, uint64_t &value,
-                                  dstring *error_dstr, bool *property_unknown = nullptr) const;
+                                  std::string &error_text, bool *property_unknown = nullptr) const;
 
-         bool stop_unit(const std::string &unit, dstring *error_dstr) const;
-         bool freeze_unit(const std::string &unit, dstring *error_dstr) const;
-         bool thaw_unit(const std::string &unit, dstring *error_dstr) const;
-         bool signal_unit(const std::string &unit, int signal, bool only_main, dstring *error_dstr) const;
+         bool stop_unit(const std::string &unit, std::string &error_text) const;
+         bool freeze_unit(const std::string &unit, std::string &error_text) const;
+         bool thaw_unit(const std::string &unit, std::string &error_text) const;
+         bool signal_unit(const std::string &unit, int signal, bool only_main, std::string &error_text) const;
    };
 
 #endif

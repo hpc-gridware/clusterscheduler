@@ -24,10 +24,12 @@
  */
 
 #include <cstdint>
+#include <string>
 
 #include "sgeobj/tom/ocs_tom_JAT.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
 #include "tom/ocs_Element.h"
+// nothing declared here needs it any more (CS-3463); kept for the files including this header which may rely on it
 #include "uti/sge_dstring.h"
 
 namespace ocs::execd {
@@ -53,7 +55,7 @@ namespace ocs::execd {
    systemd_call_timeout();
 
    bool
-   execd_move_shepherd_to_scope(uint64_t call_timeout, dstring *error_dstr);
+   execd_move_shepherd_to_scope(uint64_t call_timeout, std::string &error_text);
 
    void
    execd_store_tight_pe_slice(ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::Element<ocs::tom::JAT> ja_task,

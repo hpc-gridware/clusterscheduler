@@ -54,6 +54,7 @@
 #include "uti/msg_utilib.h"
 #include "uti/ocs_Systemd.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
@@ -184,13 +185,15 @@ namespace ocs::execd {
     * @brief Initialize the Systemd integration for execd.
     * This function checks if Systemd integration is available and if the process is running as a Systemd service.
     * It initializes the Systemd library and logs the Systemd version and cgroup version.
+    *
+    * @return nothing
     */
    void execd_systemd_init() {
       // try to initialize the Systemd integration,
       // create an instance of Systemd and try to connect to the system bus,
       // figure out if we are running as Systemd service
-      DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
-      if (ocs::uti::Systemd::initialize(ocs::uti::Systemd::execd_service_name, &error_dstr)) {
+      std::string error_text;
+      if (ocs::uti::Systemd::initialize(ocs::uti::Systemd::execd_service_name, error_text)) {
          uint32_t old_ll = log_state_get_log_level();
          log_state_set_log_level(LOG_INFO);
          INFO(MSG_SYSTEMD_INITIALIZED_II, ocs::uti::Systemd::get_systemd_version(),
@@ -199,8 +202,9 @@ namespace ocs::execd {
             INFO(MSG_SYSTEMD_RUNNING_AS_SERVICE_S, ocs::uti::Systemd::execd_service_name);
          }
          log_state_set_log_level(old_ll);
-      } else if (sge_dstring_strlen(&error_dstr) > 0) {
-         WARNING(SFNMAX, sge_dstring_get_string(&error_dstr));
+      } else if (!error_text.empty()) {
+         // initialize() fails without a reason when the cell has no slice name file
+         WARNING(SFNMAX, error_text.c_str());
       }
 
       execd_check_systemd_features();
@@ -224,11 +228,12 @@ namespace ocs::execd {
     *
     * @param call_timeout how long one systemd call may take in microseconds, read before the fork
     *        with systemd_call_timeout()
-    * @param error_dstr receives the reason if the shepherd could not be moved
+    * @param error_text receives the reason if the shepherd could not be moved, its content is replaced. The caller
+    *        reserves its capacity before the fork, so that the usual texts are written without an allocation.
     * @return true on success or if sge_execd is not running as a service, false on failure
     */
    bool
-   execd_move_shepherd_to_scope(uint64_t call_timeout, dstring *error_dstr) {
+   execd_move_shepherd_to_scope(uint64_t call_timeout, std::string &error_text) {
       DENTER(TOP_LAYER);
       bool ret = true;
 
@@ -241,18 +246,20 @@ namespace ocs::execd {
          gid_t egid = getegid();
          bool connected = false;
          if (seteuid(getuid()) == 0 && setegid(getgid()) == 0) {
-            connected = systemd.connect(error_dstr, call_timeout);
+            connected = systemd.connect(error_text, call_timeout);
          } else {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEM_SETEUIDFAILED_u, getuid());
+            error_text.clear();
+            ocs::uti::sprintf_append(error_text, MSG_SYSTEM_SETEUIDFAILED_u, getuid());
          }
          if (setegid(egid) != 0 || seteuid(euid) != 0) {
             // the shepherd must not be started with the effective ids of root
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEM_SETEUIDFAILED_u, euid);
+            error_text.clear();
+            ocs::uti::sprintf_append(error_text, MSG_SYSTEM_SETEUIDFAILED_u, euid);
             connected = false;
          }
 
          if (connected) {
-            ret = systemd.move_shepherd_to_scope(getpid(), error_dstr);
+            ret = systemd.move_shepherd_to_scope(getpid(), error_text);
          } else {
             ret = false;
          }
@@ -276,6 +283,7 @@ namespace ocs::execd {
     * @param job The job element containing job information.
     * @param ja_task The JA task element where the slice name will be stored.
     * @param slice_name The name of the Systemd slice to store, or nullptr to build it automatically.
+    * @return nothing
     */
    void
    execd_store_tight_pe_slice(const ocs::tom::ConstElement<ocs::tom::JB> job,
@@ -290,9 +298,9 @@ namespace ocs::execd {
             // no slice name given, build it ourselves
             std::string systemd_slice;
             std::string systemd_scope;
-            DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
+            std::string error_text;
             if (ocs::Job::job_get_systemd_slice_and_scope(job, ja_task, nullptr, systemd_slice, systemd_scope,
-                                                          &error_dstr)) {
+                                                          error_text)) {
                ja_task.set<JAT_systemd_slice>(systemd_slice.c_str());
             }
          }
@@ -308,24 +316,25 @@ namespace ocs::execd {
     * If the slice is successfully stopped, it is removed from the system by systemd.
     *
     * @param slice The name of the Systemd slice to delete.
+    * @return nothing
     */
    static void
    execd_delete_tight_pe_slice(const char *slice) {
       if (slice != nullptr) {
          ocs::uti::Systemd systemd;
-         DSTRING_STATIC(err_dstr, MAX_STRING_SIZE);
+         std::string error_text;
          // connect as root, we want to have write access
          sge_switch2start_user();
-         bool connected = systemd.connect(&err_dstr, systemd_call_timeout());
+         bool connected = systemd.connect(error_text, systemd_call_timeout());
          sge_switch2admin_user();
          if (connected) {
-            bool success = systemd.stop_unit(slice, &err_dstr);
+            bool success = systemd.stop_unit(slice, error_text);
             if (!success) {
-               WARNING(SFNMAX, sge_dstring_get_string(&err_dstr));
+               WARNING(SFNMAX, error_text.c_str());
             }
          } else {
             // connect failed
-            WARNING(SFNMAX, sge_dstring_get_string(&err_dstr));
+            WARNING(SFNMAX, error_text.c_str());
          }
       }
    }
@@ -416,6 +425,8 @@ namespace ocs::execd {
     * is no race with a job that is just starting.
     *
     * Called at startup and once per OLD_JOB_INTERVAL, next to clean_up_old_jobs().
+    *
+    * @return nothing
     */
    void
    execd_cleanup_stale_job_slices() {
@@ -476,21 +487,21 @@ namespace ocs::execd {
          DRETURN_VOID;
       }
 
-      DSTRING_STATIC(err_dstr, MAX_STRING_SIZE);
+      std::string error_text;
       ocs::uti::Systemd systemd;
       // connect as root, we want to have write access
       sge_switch2start_user();
-      bool connected = systemd.connect(&err_dstr);
+      bool connected = systemd.connect(error_text);
       sge_switch2admin_user();
       if (!connected) {
-         WARNING(SFNMAX, sge_dstring_get_string(&err_dstr));
+         WARNING(SFNMAX, error_text.c_str());
          DRETURN_VOID;
       }
 
       for (const auto &slice : stale_slices) {
          INFO(MSG_EXECD_SYSTEMD_REMOVING_STALE_JOB_SLICE_S, slice.c_str());
-         if (!systemd.stop_unit(slice, &err_dstr)) {
-            WARNING(SFNMAX, sge_dstring_get_string(&err_dstr));
+         if (!systemd.stop_unit(slice, error_text)) {
+            WARNING(SFNMAX, error_text.c_str());
          }
       }
 
@@ -515,9 +526,9 @@ namespace ocs::execd {
                                    double &peak) {
       DENTER(TOP_LAYER);
 
-      DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
+      std::string error_text;
       std::string cgroup;
-      if (!systemd.sd_bus_get_property("Scope", scope, "ControlGroup", cgroup, &error_dstr) ||
+      if (!systemd.sd_bus_get_property("Scope", scope, "ControlGroup", cgroup, error_text) ||
           cgroup.empty()) {
          DRETURN(false);
       }
@@ -553,6 +564,7 @@ namespace ocs::execd {
     * @param property_str The property to retrieve from Systemd (e.g., "CPUUsageNSec").
     * @param usage_attr_str The attribute name in the usage_list (e.g., USAGE_ATTR_CPU).
     * @param factor The factor to convert the value (e.g., 1.0 / 1000000000.0 for nanoseconds to seconds).
+    * @return nothing
     */
    static void
    ptf_get_usage_value_from_systemd(ocs::uti::Systemd &systemd, std::string &scope,
@@ -564,10 +576,10 @@ namespace ocs::execd {
       // the usage element must already exist in the usage_list, don't create a new one
       if (usage_elem != nullptr) {
          // Get the usage value from systemd
-         DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
+         std::string error_text;
          uint64_t value{};
          std::string property{property_str};
-         if (systemd.sd_bus_get_property("Scope", scope, property, value, &error_dstr)) {
+         if (systemd.sd_bus_get_property("Scope", scope, property, value, error_text)) {
             // Systemd uses UINT64_MAX as a sentinel for "no data" / "unlimited" on memory
             // properties (e.g. MemoryPeak on cgroup v1). Casting that to double rounds up
             // to 2^64 and would surface as a bogus maxrss / cpu value in the accounting.
@@ -590,7 +602,7 @@ namespace ocs::execd {
             DPRINTF("==> no %s for scope '%s': systemd did not answer in time\n", property_str,
                     scope.c_str());
          } else {
-            WARNING(MSG_CANNOT_TO_GET_PROPERTY_SSS, property.c_str(), scope.c_str(), sge_dstring_get_string(&error_dstr));
+            WARNING(MSG_CANNOT_TO_GET_PROPERTY_SSS, property.c_str(), scope.c_str(), error_text.c_str());
          }
       }
 
@@ -609,12 +621,15 @@ namespace ocs::execd {
     *       - CS-1398: Re-evaluate how we handle MemoryPeak, as it is not available on all OSes and Systemd versions.
     * @note The function switches to the start user for the connect itself, so it can be called
     *       as the admin user.
+    *
+    * @return nothing
     */
    void
    ptf_get_usage_from_systemd() {
       DENTER(TOP_LAYER);
 
-      DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
+      // reused for every scope of the pass, every failing call replaces its content
+      std::string error_text;
 
       // This function runs about once a second. A systemd which cannot be reached would cost
       // one warning per pass, 3600 lines an hour from every execd on the host, and every one of
@@ -630,12 +645,12 @@ namespace ocs::execd {
       // of their execd connections would count against that one uid's bus quota.
       ocs::uti::Systemd systemd;
       sge_switch2start_user();
-      bool success = systemd.connect(&error_dstr, systemd_call_timeout());
+      bool success = systemd.connect(error_text, systemd_call_timeout());
       sge_switch2admin_user();
       if (!success) {
          if (!connect_failure_reported) {
             connect_failure_reported = true;
-            WARNING(MSG_EXECD_CANNOT_CONNECT_TO_SYSTEMD_S, sge_dstring_get_string(&error_dstr));
+            WARNING(MSG_EXECD_CANNOT_CONNECT_TO_SYSTEMD_S, error_text.c_str());
          }
       } else {
          if (connect_failure_reported) {
@@ -654,7 +669,7 @@ namespace ocs::execd {
                if (scope_str != nullptr) {
                   std::string scope{scope_str};
                   std::string state;
-                  success = systemd.sd_bus_get_property("Unit", scope, "ActiveState", state, &error_dstr);
+                  success = systemd.sd_bus_get_property("Unit", scope, "ActiveState", state, error_text);
                   if (success) {
                       if (state.compare("active") == 0) {
                         DPRINTF("==> Job is active in systemd scope %s\n", scope.c_str());
@@ -711,7 +726,7 @@ namespace ocs::execd {
                      // reported below, once for the pass
                      DPRINTF("==> systemd scope %s unreadable: no answer in time\n", scope.c_str());
                   } else {
-                     WARNING(MSG_CANNOT_TO_GET_PROPERTY_SSS, "ActiveState", scope.c_str(), sge_dstring_get_string(&error_dstr));
+                     WARNING(MSG_CANNOT_TO_GET_PROPERTY_SSS, "ActiveState", scope.c_str(), error_text.c_str());
                   }
                }
 
@@ -750,7 +765,7 @@ namespace ocs::execd {
 
          // get slice and scope for the job/ja_task/pe_task
          // and retrieve the usage information
-         //systemd.get_usage_from_systemd(slice, scope, &error_dstr);
+         //systemd.get_usage_from_systemd(slice, scope, error_text);
       }
 
       DRETURN_VOID;
@@ -770,14 +785,15 @@ namespace ocs::execd {
     *
     * @param systemd A connected systemd object
     * @param scope The name of the job scope, e.g. ocs8012.25.scope
+    * @return nothing
     */
    static void
    execd_check_job_scope_stopped(const ocs::uti::Systemd &systemd, const char *scope) {
       DENTER(TOP_LAYER);
 
-      DSTRING_STATIC(err_dstr, MAX_STRING_SIZE);
+      std::string error_text;
       std::string state;
-      if (systemd.sd_bus_get_property("Unit", scope, "ActiveState", state, &err_dstr)) {
+      if (systemd.sd_bus_get_property("Unit", scope, "ActiveState", state, error_text)) {
          DPRINTF("job scope %s is %s\n", scope, state.c_str());
          if (state == "deactivating") {
             INFO(MSG_EXECD_JOBSCOPENOTSTOPPED_SS, scope, state.c_str());
@@ -813,17 +829,17 @@ namespace ocs::execd {
       bool ret = false;
       if (scope != nullptr && execd_use_systemd()) {
          ocs::uti::Systemd systemd;
-         DSTRING_STATIC(err_dstr, MAX_STRING_SIZE);
+         std::string error_text;
          // connect as the start user, as the other systemd call sites do
          sge_switch2start_user();
-         bool connected = systemd.connect(&err_dstr, systemd_call_timeout());
+         bool connected = systemd.connect(error_text, systemd_call_timeout());
          sge_switch2admin_user();
          if (connected) {
             // the Result is final only when systemd has stopped the scope
             execd_check_job_scope_stopped(systemd, scope);
 
             std::string result;
-            if (systemd.sd_bus_get_property("Scope", scope, "Result", result, &err_dstr)) {
+            if (systemd.sd_bus_get_property("Scope", scope, "Result", result, error_text)) {
                DPRINTF("Result of job scope %s is %s\n", scope, result.c_str());
                ret = result == "oom-kill";
 
@@ -831,11 +847,10 @@ namespace ocs::execd {
                systemd.reset_failed_unit(scope);
             } else {
                // a scope which ended successfully is usually gone already
-               DPRINTF("cannot get the Result of job scope %s: %s\n", scope,
-                       sge_dstring_get_string(&err_dstr));
+               DPRINTF("cannot get the Result of job scope %s: %s\n", scope, error_text.c_str());
             }
          } else {
-            WARNING(SFNMAX, sge_dstring_get_string(&err_dstr));
+            WARNING(SFNMAX, error_text.c_str());
          }
       }
 

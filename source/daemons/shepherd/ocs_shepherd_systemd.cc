@@ -23,6 +23,7 @@
  */
 
 #include <cstring>
+#include <string>
 
 #include "sgeobj/sge_conf.h"
 
@@ -58,6 +59,8 @@ namespace ocs {
     * This function checks if Systemd integration is enabled via the configuration
     * and initializes the Systemd library if it is enabled. It also checks if the
     * shepherd is running under Systemd control.
+    *
+    * @return nothing
     */
    void shepherd_systemd_init() {
 #if defined (OCS_WITH_SYSTEMD)
@@ -79,8 +82,8 @@ namespace ocs {
          // try to initialize the Systemd integration,
          // create an instance of Systemd and try to connect to the system bus,
          // figure out if we are running as Systemd service
-         DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
-         if (ocs::uti::Systemd::initialize(ocs::uti::Systemd::shepherd_scope_name, &error_dstr)) {
+         std::string error_text;
+         if (ocs::uti::Systemd::initialize(ocs::uti::Systemd::shepherd_scope_name, error_text)) {
             shepherd_trace("initialized systemd library, systemd version %d, cgroups version %d",
                            ocs::uti::Systemd::get_systemd_version(), ocs::uti::Systemd::get_cgroup_version());
             if (ocs::uti::Systemd::is_running_as_service()) {
@@ -89,7 +92,7 @@ namespace ocs {
                               ocs::uti::Systemd::shepherd_scope_name);
             }
          } else {
-            shepherd_trace("initializing systemd library failed: %s", sge_dstring_get_string(&error_dstr));
+            shepherd_trace("initializing systemd library failed: %s", error_text.c_str());
             g_use_systemd = false;
          }
       } else {
@@ -201,7 +204,11 @@ namespace ocs {
     * in systemd. It should be called before switching to the job user, when we can still become
     * the start user (root).
     *
+    * Runs in the child of sge_shepherd after the fork. sge_shepherd has a single thread, so no lock can be held
+    * there by another thread, and the error text may allocate as libsystemd does.
+    *
     * @param pid - The PID of the shepherd child process to move.
+    * @return nothing
     *
     * @note This function is only applicable when systemd integration is enabled.
     */
@@ -211,7 +218,7 @@ namespace ocs {
    // we do this only for the job, not for prolog, epilog, pe_start, pe_stop
 #if defined (OCS_WITH_SYSTEMD)
    if (g_use_systemd) {
-      DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
+      std::string error_text;
 
       add_accounting_settings();
       add_devices_allow();
@@ -222,33 +229,34 @@ namespace ocs {
       if (slice != nullptr && scope != nullptr) {
          ocs::uti::Systemd systemd;
          sge_switch2start_user();
-         bool connected = systemd.connect(&error_dstr);
+         bool connected = systemd.connect(error_text);
          sge_switch2admin_user();
          if (connected) {
             shepherd_trace("moving shepherd child " pid_t_fmt " to job scope '%s' in slice '%s'", pid, scope, slice);
             bool scope_already_exists = false;
-            bool success = systemd.create_scope_with_pid(scope, slice, g_systemd_properties, pid, scope_already_exists, &error_dstr);
+            bool success = systemd.create_scope_with_pid(scope, slice, g_systemd_properties, pid, scope_already_exists,
+                                                         error_text);
             if (!success && scope_already_exists) {
                // A failed scope of an earlier job with the same id is still loaded, e.g. one which
                // ended before sge_execd reset failed job scopes. Reset it and try once more.
                // If the scope is active, the reset does nothing and creating it fails again.
                shepherd_trace("job scope '%s' already exists, resetting its failed state: %s",
-                              scope, sge_dstring_get_string(&error_dstr));
-               sge_dstring_clear(&error_dstr);
+                              scope, error_text.c_str());
+               error_text.clear();
                systemd.reset_failed_unit(scope);
                success = systemd.create_scope_with_pid(scope, slice, g_systemd_properties, pid,
-                                                       scope_already_exists, &error_dstr);
+                                                       scope_already_exists, error_text);
             }
             if (success) {
                shepherd_trace("moving shepherd child took " sge_u64 " µs", sge_get_gmt64() - start_time);
             } else {
                shepherd_state = SSTATE_SYSTEMD_ERROR;
-               shepherd_error(1, "moving shepherd child to job scope failed: %s", sge_dstring_get_string(&error_dstr));
+               shepherd_error(1, "moving shepherd child to job scope failed: %s", error_text.c_str());
             }
          } else {
             // we treat a connect-error as fatal, connecting worked before
             shepherd_state = SSTATE_SYSTEMD_ERROR;
-            shepherd_error(1, "connecting to systemd failed: %s", sge_dstring_get_string(&error_dstr));
+            shepherd_error(1, "connecting to systemd failed: %s", error_text.c_str());
          }
       } else {
          shepherd_state = SSTATE_SYSTEMD_ERROR;
@@ -272,6 +280,8 @@ namespace ocs {
     * job whose processes outlive the job stays active. A scope which is gone, or cannot be queried,
     * is not waited for.
     *
+    * @return nothing
+    *
     * @note This function is only applicable when systemd integration is enabled.
     */
    void
@@ -283,13 +293,12 @@ namespace ocs {
             return;
          }
          ocs::uti::Systemd systemd;
-         DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
+         std::string error_text;
          sge_switch2start_user();
-         bool connected = systemd.connect(&error_dstr);
+         bool connected = systemd.connect(error_text);
          sge_switch2admin_user();
          if (!connected) {
-            shepherd_trace("cannot wait for job scope '%s' to stop: %s", scope,
-                           sge_dstring_get_string(&error_dstr));
+            shepherd_trace("cannot wait for job scope '%s' to stop: %s", scope, error_text.c_str());
             return;
          }
 
@@ -300,7 +309,7 @@ namespace ocs {
          const uint64_t start = sge_get_gmt64();
          std::string state = "gone";
          std::string value;
-         while (systemd.sd_bus_get_property("Unit", scope, "ActiveState", value, &error_dstr)) {
+         while (systemd.sd_bus_get_property("Unit", scope, "ActiveState", value, error_text)) {
             state = value;
             uint64_t max_wait;
             if (state == "deactivating") {
@@ -384,9 +393,10 @@ namespace ocs {
       //   - FreezeUnit, for suspending the job
       //   - ThawUnit, for resuming the job
       ocs::uti::Systemd systemd;
-      DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
+      // called from the main loop of sge_shepherd, never from its signal handler, which only records the signal
+      std::string error_text;
       sge_switch2start_user();
-      bool connected = systemd.connect(&error_dstr);
+      bool connected = systemd.connect(error_text);
       sge_switch2admin_user();
       if (connected) {
          const char *scope = get_conf_val("systemd_scope");
@@ -394,40 +404,40 @@ namespace ocs {
 
          switch (signal) {
             case SIGKILL:
-               success = systemd.stop_unit(scope, &error_dstr);
+               success = systemd.stop_unit(scope, error_text);
                break;
             case SIGSTOP:
                if (systemd.get_systemd_version() >= 250 && systemd.get_cgroup_version() == 2) {
                   // systemd 250+ supports freeze/thaw for cgroup v2
-                  success = systemd.freeze_unit(scope, &error_dstr);
+                  success = systemd.freeze_unit(scope, error_text);
                } else {
                   // use KillUnit for older versions or cgroup v1
-                  success = systemd.signal_unit(scope, signal, only_main, &error_dstr);
+                  success = systemd.signal_unit(scope, signal, only_main, error_text);
                }
                break;
             case SIGCONT:
                if (systemd.get_systemd_version() >= 250 && systemd.get_cgroup_version() == 2) {
                   // systemd 250+ supports freeze/thaw for cgroup v2
-                  success = systemd.thaw_unit(scope, &error_dstr);
+                  success = systemd.thaw_unit(scope, error_text);
                } else {
                   // use KillUnit for older versions or cgroup v1
-                  success = systemd.signal_unit(scope, signal, only_main, &error_dstr);
+                  success = systemd.signal_unit(scope, signal, only_main, error_text);
                }
                break;
             default:
-               success = systemd.signal_unit(scope, signal, only_main, &error_dstr);
+               success = systemd.signal_unit(scope, signal, only_main, error_text);
                break;
          }
 
          if (!success) {
-            shepherd_trace("signalling job in systemd scope '%s' failed: %s", scope, sge_dstring_get_string(&error_dstr));
+            shepherd_trace("signalling job in systemd scope '%s' failed: %s", scope, error_text.c_str());
          } else {
             shepherd_trace("signalled job in systemd scope '%s' with signal %s", scope,  sge_sys_sig2str(signal));
          }
          return success;
       } else {
          // error, but do not exit shepherd - signals are repeated, next time might work
-         shepherd_error(0, "connecting to systemd failed: %s", sge_dstring_get_string(&error_dstr));
+         shepherd_error(0, "connecting to systemd failed: %s", error_text.c_str());
          return false;
       }
 #else

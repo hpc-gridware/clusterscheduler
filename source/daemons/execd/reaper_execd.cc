@@ -480,6 +480,7 @@ reaper_get_qversion(const ocs::tom::ConstElement<ocs::tom::JR> jr,
  * @param jep the job
  * @param jatep the ja task
  * @param petep the pe task, an empty handle for the job itself
+ * @return nothing
  */
 static void
 reaper_finish_job_scope(const ocs::tom::Element<ocs::tom::JR> jr, const ocs::tom::ConstElement<ocs::tom::JB> jep,
@@ -496,9 +497,8 @@ reaper_finish_job_scope(const ocs::tom::Element<ocs::tom::JR> jr, const ocs::tom
       scope = scope_name;
    } else if (ocs::execd::execd_use_systemd()) {
       std::string slice;
-      DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
-      if (!ocs::Job::job_get_systemd_slice_and_scope(jep, jatep, petep, slice, scope,
-                                                     &error_dstr)) {
+      std::string error_text;
+      if (!ocs::Job::job_get_systemd_slice_and_scope(jep, jatep, petep, slice, scope, error_text)) {
          scope.clear();
       }
    }

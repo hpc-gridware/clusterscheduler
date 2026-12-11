@@ -69,7 +69,7 @@ namespace ocs {
       static bool job_get_systemd_slice_and_scope(ocs::tom::ConstElement<ocs::tom::JB> job,
                                                   ocs::tom::ConstElement<ocs::tom::JAT> ja_task,
                                                   ocs::tom::ConstElement<ocs::tom::PET> pe_task,
-                                                  std::string &slice, std::string &scope, dstring *error_dstr);
+                                                  std::string &slice, std::string &scope, std::string &error_text);
 
       static ocs::tom::Element<ocs::tom::BN> binding_get_or_create_elem(ocs::tom::Element<ocs::tom::JB> job,
                                                                         ocs::tom::ListPtr<ocs::tom::AN> *answer_list);

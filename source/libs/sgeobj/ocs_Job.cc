@@ -136,14 +136,15 @@ void ocs::Job::sgeee_sort_jobs(const ocs::tom::List<ocs::tom::JB> job_list) {
  * @param pe_task the parallel task (PET), an empty handle for the master task
  * @param[out] slice receives the slice name
  * @param[out] scope receives the scope name
- * @param[out] error_dstr receives the reason on failure
+ * @param[out] error_text meant for the reason on failure; nothing writes it so far, its content stays untouched
  * @return true when both names could be built
  */
 bool
 ocs::Job::job_get_systemd_slice_and_scope(const ocs::tom::ConstElement<ocs::tom::JB> job,
                                           const ocs::tom::ConstElement<ocs::tom::JAT> ja_task,
                                           const ocs::tom::ConstElement<ocs::tom::PET> pe_task,
-                                          std::string &slice, std::string &scope, dstring *error_dstr) {
+                                          std::string &slice, std::string &scope,
+                                          [[maybe_unused]] std::string &error_text) {
    DENTER(TOP_LAYER);
 
    bool ret = true;

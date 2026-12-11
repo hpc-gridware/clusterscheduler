@@ -62,6 +62,8 @@ namespace ocs::uti {
 } // namespace ocs::uti
 
 #if defined(OCS_WITH_SYSTEMD)
+#include <cstdarg>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -77,6 +79,7 @@ namespace ocs::uti {
 
 #include "msg_utilib.h"
 #include "ocs_Systemd.h"
+#include "ocs_string_format.h"
 
 namespace ocs::uti {
    static const int NUM_SD_BUS_RETRIES = 5; // Number of retries for sd_bus_* methods after EINTR
@@ -159,6 +162,44 @@ namespace ocs::uti {
       return properties;
    }
 
+   /**
+    * @brief Replace an error text with a formatted one, as sge_dstring_sprintf() did
+    *
+    * clear() keeps the capacity of @p error_text, so a caller which reserved enough before (e.g. the child of
+    * sge_execd after fork(), see execd_move_shepherd_to_scope()) gets the text without an allocation.
+    *
+    * @param error_text the text to replace
+    * @param format the printf format, e.g. a `MSG_...` text of the message catalogue
+    * @param ... the arguments of @p format
+    * @return nothing
+    */
+   static void
+   set_error_text(std::string &error_text, const char *format, ...) __attribute__((format(printf, 2, 3)));
+
+   static void
+   set_error_text(std::string &error_text, const char *format, ...) {
+      error_text.clear();
+      va_list ap;
+      va_start(ap, format);
+      ocs::uti::vsprintf_append(error_text, format, ap);
+      va_end(ap);
+   }
+
+   /**
+    * @brief The message of a failed sd-bus call, for a `%s` in an error text
+    *
+    * The message of an sd_bus_error may be nullptr, e.g. when libsystemd ran out of memory filling it in, and a
+    * nullptr must not be passed for a `%s`.
+    *
+    * @param error the error object the sd-bus call filled in
+    * @param r the negative errno the call returned
+    * @return the message of @p error, or the text of @p r when there is none
+    */
+   static const char *
+   bus_error_text(const sd_bus_error &error, const int r) {
+      return error.message != nullptr ? error.message : ocs_strerror(-r);
+   }
+
    // @todo move somewhere else
    static std::string
    get_slice_file_name() {
@@ -170,7 +211,7 @@ namespace ocs::uti {
    }
 
    // @todo move somewhere else
-   // @todo add a dstring for reporting errors?
+   // @todo add an error text for reporting errors?
    static bool
    read_one_line_file(const std::string &file_name, std::string &line) {
       bool ret = false;
@@ -211,30 +252,22 @@ namespace ocs::uti {
               strcmp(error->name, SD_BUS_ERROR_UNKNOWN_INTERFACE) == 0);
    }
 
-   // ================================================================================
-   // @brief Initialize the Systemd class
-   //
-   // This function loads the systemd shared library and retrieves the function pointers
-   // for the sd-bus API functions. It checks for errors during loading and function
-   // retrieval, and returns a boolean indicating success or failure.
-   //
-   // @param error_dstr A pointer to a dstring where error messages will be stored
-   // @return true if initialization was successful, false otherwise
-   // @note This function should be called before using any other methods of the Systemd class.
-   // @note Must be root when calling this function (in our daemons before switching to admin user).
    /**
     * @brief Open libsystemd and work out how this process is running
     *
-    * Resolves the sd-bus entry points, then determines whether the
-    * process is itself running as a systemd service, which cgroup
-    * version is in use and which systemd version.
+    * Loads the systemd shared library and resolves the sd-bus entry points, then determines whether the
+    * process is itself running as a systemd service, which cgroup version is in use and which systemd version.
     *
     * @param service_name_in name of the service this process runs as
-    * @param[out] error_dstr receives the reason on failure
+    * @param[out] error_text receives the reason on failure, its content is replaced. It stays untouched when the
+    *                        cell has no slice name file (false is returned then), and it may hold the text of a
+    *                        failed query even when true is returned
     * @return true on success
+    * @note This function should be called before using any other methods of the Systemd class.
+    * @note Must be root when calling this function (in our daemons before switching to admin user).
     */
    bool
-   Systemd::initialize(const std::string &service_name_in, dstring *error_dstr) {
+   Systemd::initialize(const std::string &service_name_in, std::string &error_text) {
       DENTER(TOP_LAYER);
       bool ret = true;
 
@@ -245,20 +278,20 @@ namespace ocs::uti {
          // cgroup v2 is available
          cgroup_version = 2;
       } else {
-         sge_dstring_sprintf(error_dstr, SFNMAX, MSG_SYSTEMD_CANNOT_DETECT_CGROUP_VERSION);
+         set_error_text(error_text, SFNMAX, MSG_SYSTEMD_CANNOT_DETECT_CGROUP_VERSION);
          ret = false;
       }
       DPRINTF("==> cgroup version: %d\n", cgroup_version);
 
       // To use systemd, we need to be root (for writing operations)
       if (ret && getuid() != 0) {
-         sge_dstring_sprintf(error_dstr, SFNMAX, MSG_SYSTEMD_NOT_ROOT);
+         set_error_text(error_text, SFNMAX, MSG_SYSTEMD_NOT_ROOT);
          ret = false;
       }
 
       // initialize only once
       if (ret && lib_handle != nullptr) {
-         sge_dstring_sprintf(error_dstr, SFNMAX, MSG_SYSTEMD_ALREADY_INITIALIZED);
+         set_error_text(error_text, SFNMAX, MSG_SYSTEMD_ALREADY_INITIALIZED);
          ret = false;
       }
 
@@ -267,7 +300,7 @@ namespace ocs::uti {
          const char *libsystemd = "libsystemd.so.0";
          lib_handle = dlopen(libsystemd, RTLD_LAZY);
          if (lib_handle == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_OPEN_LIB_SS, libsystemd, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_OPEN_LIB_SS, libsystemd, dlerror());
             ret = false;
          }
       }
@@ -278,7 +311,7 @@ namespace ocs::uti {
          func = "sd_bus_open_system";
          sd_bus_open_system_func = reinterpret_cast<sd_bus_open_system_func_t>(dlsym(lib_handle, func));
          if (sd_bus_open_system_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -288,7 +321,7 @@ namespace ocs::uti {
          func = "sd_bus_unref";
          sd_bus_unref_func = reinterpret_cast<sd_bus_unref_func_t>(dlsym(lib_handle, func));
          if (sd_bus_unref_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -297,7 +330,7 @@ namespace ocs::uti {
          sd_bus_flush_close_unref_func =
                reinterpret_cast<sd_bus_unref_func_t>(dlsym(lib_handle, func));
          if (sd_bus_flush_close_unref_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -305,7 +338,7 @@ namespace ocs::uti {
          func = "sd_bus_is_open";
          sd_bus_is_open_func = reinterpret_cast<sd_bus_is_open_func_t>(dlsym(lib_handle, func));
          if (sd_bus_is_open_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -313,7 +346,7 @@ namespace ocs::uti {
          func = "sd_bus_get_fd";
          sd_bus_get_fd_func = reinterpret_cast<sd_bus_get_fd_func_t>(dlsym(lib_handle, func));
          if (sd_bus_get_fd_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -321,7 +354,7 @@ namespace ocs::uti {
          func = "sd_bus_call_method";
          sd_bus_call_method_func = reinterpret_cast<sd_bus_call_method_func_t>(dlsym(lib_handle, func));
          if (sd_bus_call_method_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -329,7 +362,7 @@ namespace ocs::uti {
          func = "sd_bus_message_read";
          sd_bus_message_read_func = reinterpret_cast<sd_bus_message_read_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_read_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -338,7 +371,7 @@ namespace ocs::uti {
          func = "sd_bus_message_new_method_call";
          sd_bus_message_new_method_call_func = reinterpret_cast<sd_bus_message_new_method_call_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_new_method_call_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -346,7 +379,7 @@ namespace ocs::uti {
          func = "sd_bus_message_unref";
          sd_bus_message_unref_func = reinterpret_cast<sd_bus_message_unref_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_unref_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -354,7 +387,7 @@ namespace ocs::uti {
          func = "sd_bus_message_append";
          sd_bus_message_append_func = reinterpret_cast<sd_bus_message_append_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_append_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -362,7 +395,7 @@ namespace ocs::uti {
          func = "sd_bus_message_append_array";
          sd_bus_message_append_array_func = reinterpret_cast<sd_bus_message_append_array_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_append_array_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -370,7 +403,7 @@ namespace ocs::uti {
          func = "sd_bus_message_open_container";
          sd_bus_message_open_container_func = reinterpret_cast<sd_bus_message_open_container_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_open_container_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -378,7 +411,7 @@ namespace ocs::uti {
          func = "sd_bus_message_close_container";
          sd_bus_message_close_container_func = reinterpret_cast<sd_bus_message_close_container_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_close_container_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -386,7 +419,7 @@ namespace ocs::uti {
          func = "sd_bus_call";
          sd_bus_call_func = reinterpret_cast<sd_bus_call_func_t>(dlsym(lib_handle, func));
          if (sd_bus_call_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -394,7 +427,7 @@ namespace ocs::uti {
          func = "sd_bus_add_match";
          sd_bus_add_match_func = reinterpret_cast<sd_bus_add_match_func_t>(dlsym(lib_handle, func));
          if (sd_bus_add_match_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -402,7 +435,7 @@ namespace ocs::uti {
          func = "sd_bus_match_signal";
          sd_bus_match_signal_func = reinterpret_cast<sd_bus_match_signal_func_t>(dlsym(lib_handle, func));
          if (sd_bus_match_signal_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -410,7 +443,7 @@ namespace ocs::uti {
          func = "sd_bus_slot_unref";
          sd_bus_slot_unref_func = reinterpret_cast<sd_bus_slot_unref_func_t>(dlsym(lib_handle, func));
          if (sd_bus_slot_unref_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -418,7 +451,7 @@ namespace ocs::uti {
          func = "sd_bus_process";
          sd_bus_process_func = reinterpret_cast<sd_bus_process_func_t>(dlsym(lib_handle, func));
          if (sd_bus_process_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -426,7 +459,7 @@ namespace ocs::uti {
          func = "sd_bus_wait";
          sd_bus_wait_func = reinterpret_cast<sd_bus_wait_func_t>(dlsym(lib_handle, func));
          if (sd_bus_wait_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -434,7 +467,7 @@ namespace ocs::uti {
          func = "sd_bus_message_get_sender";
          sd_bus_message_get_sender_func = reinterpret_cast<sd_bus_message_get_sender_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_get_sender_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -442,7 +475,7 @@ namespace ocs::uti {
          func = "sd_bus_message_get_member";
          sd_bus_message_get_member_func = reinterpret_cast<sd_bus_message_get_member_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_get_member_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -450,7 +483,7 @@ namespace ocs::uti {
          func = "sd_bus_path_encode";
          sd_bus_path_encode_func = reinterpret_cast<sd_bus_path_encode_func_t>(dlsym(lib_handle, func));
          if (sd_bus_path_encode_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -458,7 +491,7 @@ namespace ocs::uti {
          func = "sd_bus_get_property";
          sd_bus_get_property_func = reinterpret_cast<sd_bus_get_property_func_t>(dlsym(lib_handle, func));
          if (sd_bus_get_property_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -466,7 +499,7 @@ namespace ocs::uti {
          func = "sd_bus_error_free";
          sd_bus_error_free_func = reinterpret_cast<sd_bus_error_free_func_t>(dlsym(lib_handle, func));
          if (sd_bus_error_free_func == nullptr) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -494,10 +527,10 @@ namespace ocs::uti {
             std::string full_service_name = slice_name() + "-" + service_name();
             // get unit path of service
             Systemd systemd;
-            if (systemd.connect(error_dstr)) {
+            if (systemd.connect(error_text)) {
                // get systemd version
                std::string systemd_version_str;
-               systemd.sd_bus_get_property("Manager", "", "Version", systemd_version_str, error_dstr);
+               systemd.sd_bus_get_property("Manager", "", "Version", systemd_version_str, error_text);
                // Prefix (CS-3423): the property is e.g. "252.38-1.el9" or "255 (255.4-1ubuntu8)", only the leading
                // number is the version. std::stoi() threw when there was none and ended the daemon; the version
                // stays 0 then.
@@ -509,12 +542,13 @@ namespace ocs::uti {
                DPRINTF("systemd version: %d", systemd_version);
 
                std::string service_unit_path;
-               bool have_service_unit = systemd.sd_bus_method_s_o("GetUnit", full_service_name, service_unit_path, error_dstr);
+               bool have_service_unit = systemd.sd_bus_method_s_o("GetUnit", full_service_name, service_unit_path,
+                                                                  error_text);
                if (have_service_unit) {
                   DPRINTF("have_service_unit: %s", service_unit_path.c_str());
                   // get the unit path of this process
                   std::string pid_unit_path;
-                  bool have_pid_unit = systemd.sd_bus_method_u_o("GetUnitByPID", getpid(), pid_unit_path, error_dstr);
+                  bool have_pid_unit = systemd.sd_bus_method_u_o("GetUnitByPID", getpid(), pid_unit_path, error_text);
                   // compare both unit paths, if they are equal then we are running as service
                   if (have_pid_unit) {
                      DPRINTF("have_pid_unit: %s", pid_unit_path.c_str());
@@ -523,15 +557,15 @@ namespace ocs::uti {
                         DPRINTF("we are running as systemd service: %s", service_unit_path.c_str());
                      }
                   } else {
-                     DPRINTF("could not get unit path for pid %d: %s", getpid(), sge_dstring_get_string(error_dstr));
+                     DPRINTF("could not get unit path for pid %d: %s", getpid(), error_text.c_str());
                      // this is OK, we might not be running as a service
                   }
                } else {
-                  DPRINTF("could not get unit path for service %s: %s", full_service_name.c_str(), sge_dstring_get_string(error_dstr));
+                  DPRINTF("could not get unit path for service %s: %s", full_service_name.c_str(), error_text.c_str());
                   // this is OK, we might not be running as a service
                }
             } else {
-               DPRINTF("cannot connect to systemd: %s", sge_dstring_get_string(error_dstr));
+               DPRINTF("cannot connect to systemd: %s", error_text.c_str());
                ret = false;
             }
          } else {
@@ -606,9 +640,9 @@ namespace ocs::uti {
       } else {
          // we do not yet know if this property is available
          uint64_t value;
-         DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
+         std::string error_text;
          bool property_unknown = false;
-         if (sd_bus_get_property("Scope", scope_name, property_name, value, &error_dstr,
+         if (sd_bus_get_property("Scope", scope_name, property_name, value, error_text,
                                  &property_unknown)) {
             // Some properties (e.g. MemoryPeak on cgroup v1) exist on the bus but return
             // UINT64_MAX to signal "no data". Treat that as "not really available" so we
@@ -618,7 +652,7 @@ namespace ocs::uti {
                // creates a stub unit for the object path we ask about and the stub has no
                // cgroup to read. Only remember the answer while the scope is still active.
                std::string state;
-               if (sd_bus_get_property("Unit", scope_name, "ActiveState", state, &error_dstr) &&
+               if (sd_bus_get_property("Unit", scope_name, "ActiveState", state, error_text) &&
                    state.compare("active") == 0) {
                   DPRINTF("property %s is reported by systemd but returns UINT64_MAX (no data)",
                           property_name.c_str());
@@ -638,7 +672,7 @@ namespace ocs::uti {
             unclear_properties()[property_name] = false;
          } else {
             DPRINTF("retrieving property %s for scope %s failed: %s",
-                    property_name.c_str(), scope_name.c_str(), sge_dstring_get_string(&error_dstr));
+                    property_name.c_str(), scope_name.c_str(), error_text.c_str());
             DPRINTF("we do not know if it would be available or not, so we assume it is unclear");
          }
       }
@@ -670,10 +704,11 @@ namespace ocs::uti {
     * messages file; the calls which follow it are failed without touching the socket.
     *
     * @param r the negative errno an sd-bus function returned
-    * @param error_dstr the message the caller has already built for this failure, used in the log
+    * @param error_text the message the caller has already built for this failure, used in the log
+    * @return nothing
     */
    void
-   Systemd::classify_error(int r, const dstring *error_dstr) const {
+   Systemd::classify_error(int r, const std::string &error_text) const {
       if (error_class == ErrorClass::transport) {
          // The connection is already known to be gone. A later error code cannot change that,
          // and it is also what keeps the message below to one per lost connection.
@@ -692,7 +727,7 @@ namespace ocs::uti {
          case ENOTSOCK:
             error_class = ErrorClass::transport;
             if (!quiet) {
-               ERROR(MSG_SYSTEMD_CONNECTION_LOST_SISI, sge_dstring_get_string(error_dstr), r,
+               ERROR(MSG_SYSTEMD_CONNECTION_LOST_SISI, error_text.c_str(), r,
                      ocs_strerror(-r), bus != nullptr ? sd_bus_is_open_func(bus) : -1);
             }
             break;
@@ -809,23 +844,23 @@ namespace ocs::uti {
     * @brief Connect to the systemd bus
     *
     * This function attempts to connect to the systemd bus using the sd_bus_open_system_func.
-    * If the connection is successful, it returns true. If there is an error, it sets the
-    * error_dstr with an appropriate error message and returns false.
+    * If the connection is successful, it returns true. If there is an error, it sets
+    * error_text to an appropriate error message and returns false.
     *
-    * @param error_dstr A pointer to a dstring where error messages will be stored
+    * @param error_text receives the reason on failure, its content is replaced
     * @param method_call_timeout How long one call on this connection may take, in microseconds.
     *        Zero leaves libsystemd's own default in place, see DEFAULT_METHOD_CALL_TIMEOUT.
     * @return true if the connection was successful, false otherwise
     */
    bool
-   Systemd::connect(dstring *error_dstr, uint64_t method_call_timeout) {
+   Systemd::connect(std::string &error_text, uint64_t method_call_timeout) {
       bool ret = true;
 
       error_class = ErrorClass::none;
 
       int r = sd_bus_open_system_func(&bus);
       if (r < 0) {
-         sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CONNECT_IS, r, ocs_strerror(-r));
+         set_error_text(error_text, MSG_SYSTEMD_CANNOT_CONNECT_IS, r, ocs_strerror(-r));
          ret = false;
       } else {
          // remember the file descriptor and the socket it points to, see bus_fd_is_ours()
@@ -886,22 +921,23 @@ namespace ocs::uti {
     * This function calls a systemd method with a string input and retrieves an object output.
     * An object is represented as a string in this context, which is the path to the object.
     * It handles retries in case of EINTR errors and returns true if the call was successful,
-    * otherwise it sets the error_dstr with an appropriate error message.
+    * otherwise it sets error_text to an appropriate error message.
     *
     * @param method The name of the systemd method to call
     * @param input The input string to pass to the method
     * @param output A reference to a string where the output will be stored
-    * @param error_dstr A pointer to a dstring where error messages will be stored
+    * @param error_text receives the reason on failure, its content is replaced
     * @return true if the method call was successful, false otherwise
     */
    bool
-   Systemd::sd_bus_method_s_o(const std::string &method, std::string &input, std::string &output, dstring *error_dstr) const {
+   Systemd::sd_bus_method_s_o(const std::string &method, std::string &input, std::string &output,
+                              std::string &error_text) const {
       bool ret = true;
 
       // Once the connection is gone every further call on it is futile. Fail here, without
       // touching the socket, see classify_error().
       if (!is_usable()) {
-         sge_dstring_copy_string(error_dstr, MSG_SYSTEMD_CONNECTION_DEAD);
+         error_text = MSG_SYSTEMD_CONNECTION_DEAD;
          return false;
       }
 
@@ -923,10 +959,11 @@ namespace ocs::uti {
             if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CALL_SSIS, method.c_str(), input.c_str(), r, error.message);
-               classify_error(r, error_dstr);
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, method.c_str(), input.c_str(), r,
+                              bus_error_text(error, r));
+               classify_error(r, error_text);
                if (retries > 0) {
-                  sge_dstring_sprintf_append(error_dstr, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
+                  ocs::uti::sprintf_append(error_text, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
                }
                ret = false;
             }
@@ -934,14 +971,15 @@ namespace ocs::uti {
             const char *result = nullptr;
             r = sd_bus_message_read_func(m, "o", &result);
             if (r < 0) {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_READ_RESULT_SISS, method.c_str(), r, error.message);
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_READ_RESULT_SISS, method.c_str(), r, ocs_strerror(-r));
                ret = false;
             } else {
                if (result == nullptr) {
-                  sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_EMPTY_RESULT_S, method.c_str());
+                  set_error_text(error_text, MSG_SYSTEMD_EMPTY_RESULT_S, method.c_str());
                   ret = false;
+               } else {
+                  output = result;
                }
-               output = result;
             }
          }
          sd_bus_error_free_func(&error);
@@ -957,22 +995,23 @@ namespace ocs::uti {
     * This function calls a systemd method with a uint32_t input and retrieves an object output.
     * An object is represented as a string in this context, which is the path to the object.
     * It handles retries in case of EINTR errors and returns true if the call was successful,
-    * otherwise it sets the error_dstr with an appropriate error message.
+    * otherwise it sets error_text to an appropriate error message.
     *
     * @param method The name of the systemd method to call
     * @param input The input uint32_t to pass to the method
     * @param output A reference to a string where the output will be stored
-    * @param error_dstr A pointer to a dstring where error messages will be stored
+    * @param error_text receives the reason on failure, its content is replaced
     * @return true if the method call was successful, false otherwise
     */
    bool
-   Systemd::sd_bus_method_u_o(const std::string &method, uint32_t input, std::string &output, dstring *error_dstr) const {
+   Systemd::sd_bus_method_u_o(const std::string &method, uint32_t input, std::string &output,
+                              std::string &error_text) const {
       bool ret = true;
 
       // Once the connection is gone every further call on it is futile. Fail here, without
       // touching the socket, see classify_error().
       if (!is_usable()) {
-         sge_dstring_copy_string(error_dstr, MSG_SYSTEMD_CONNECTION_DEAD);
+         error_text = MSG_SYSTEMD_CONNECTION_DEAD;
          return false;
       }
 
@@ -994,11 +1033,11 @@ namespace ocs::uti {
             if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CALL_SSIS, method.c_str(), std::to_string(input).c_str(), r,
-                                   error.message);
-               classify_error(r, error_dstr);
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, method.c_str(), std::to_string(input).c_str(),
+                              r, bus_error_text(error, r));
+               classify_error(r, error_text);
                if (retries > 0) {
-                  sge_dstring_sprintf_append(error_dstr, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
+                  ocs::uti::sprintf_append(error_text, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
                }
                ret = false;
             }
@@ -1006,14 +1045,15 @@ namespace ocs::uti {
             const char *result = nullptr;
             r = sd_bus_message_read_func(m, "o", &result);
             if (r < 0) {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_READ_RESULT_SISS, method.c_str(), r, error.message);
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_READ_RESULT_SISS, method.c_str(), r, ocs_strerror(-r));
                ret = false;
             } else {
                if (result == nullptr) {
-                  sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_EMPTY_RESULT_S, method.c_str());
+                  set_error_text(error_text, MSG_SYSTEMD_EMPTY_RESULT_S, method.c_str());
                   ret = false;
+               } else {
+                  output = result;
                }
-               output = result;
             }
          }
          sd_bus_error_free_func(&error);
@@ -1029,7 +1069,7 @@ namespace ocs::uti {
     * This function moves a shepherd process identified by its PID to a systemd scope.
     * It first checks if the scope exists, and if not, it creates it. If the scope already
     * exists, it attaches the shepherd process to it. It handles retries in case of EINTR errors
-    * and returns true if the operation was successful, otherwise it sets the error_dstr with an
+    * and returns true if the operation was successful, otherwise it sets error_text to an
     * appropriate error message.
     *
     * systemd stops the scope as soon as its last shepherd has exited. Until systemd has
@@ -1039,18 +1079,18 @@ namespace ocs::uti {
     * and the whole sequence is repeated, up to NUM_SCOPE_ATTEMPTS times.
     *
     * @param pid The PID of the shepherd process to move
-    * @param error_dstr A pointer to a dstring where error messages will be stored
+    * @param error_text receives the reason on failure, its content is replaced
     * @return true if the operation was successful, false otherwise
     */
    bool
-   Systemd::move_shepherd_to_scope(pid_t pid, dstring *error_dstr) const {
+   Systemd::move_shepherd_to_scope(pid_t pid, std::string &error_text) const {
       DENTER(TOP_LAYER);
 
       // Once the connection is gone every further call on it is futile. Fail here, without
       // touching the socket, see classify_error(). move_shepherd_to_scope_once() calls GetUnit
       // itself, it does not only go through the guarded helpers.
       if (!is_usable()) {
-         sge_dstring_copy_string(error_dstr, MSG_SYSTEMD_CONNECTION_DEAD);
+         error_text = MSG_SYSTEMD_CONNECTION_DEAD;
          DRETURN(false);
       }
 
@@ -1062,13 +1102,13 @@ namespace ocs::uti {
          if (attempt > 0) {
             DPRINTF("Systemd::move_shepherd_to_scope: scope is inactive, attempt %d\n",
                     attempt + 1);
-            sge_dstring_clear(error_dstr);
+            error_text.clear();
             reset_failed_unit(full_scope_name);
             usleep(SCOPE_RETRY_DELAY_US);
          }
          bool scope_inactive = false;
          ret = move_shepherd_to_scope_once(full_scope_name, full_slice_name, pid, scope_inactive,
-                                           error_dstr);
+                                           error_text);
          if (ret || !scope_inactive || !is_usable()) {
             break;
          }
@@ -1088,13 +1128,13 @@ namespace ocs::uti {
     * @param pid The PID of the shepherd process to move
     * @param scope_inactive Set to true if the attempt failed only because the scope exists but is
     *                       not active (being stopped or failed), so that a new attempt can succeed
-    * @param error_dstr A pointer to a dstring where error messages will be stored
+    * @param error_text receives the reason on failure, its content is replaced
     * @return true if the operation was successful, false otherwise
     */
    bool
    Systemd::move_shepherd_to_scope_once(const std::string &scope, const std::string &slice,
                                         pid_t pid, bool &scope_inactive,
-                                        dstring *error_dstr) const {
+                                        std::string &error_text) const {
       DENTER(TOP_LAYER);
 
       bool ret = true;
@@ -1129,13 +1169,14 @@ namespace ocs::uti {
             if (-r == ENOENT) {
                DPRINTF("Systemd::move_shepherd_to_scope: scope does not exist, create it\n");
                create = true;
-            } else if (-r == EINTR && retries < NUM_SD_BUS_RETRIES) {
+            } else if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CALL_SSIS, "GetUnit", full_scope_name.c_str(), r, error.message);
-               classify_error(r, error_dstr);
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "GetUnit", full_scope_name.c_str(), r,
+                              bus_error_text(error, r));
+               classify_error(r, error_text);
                if (retries > 0) {
-                  sge_dstring_sprintf_append(error_dstr, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
+                  ocs::uti::sprintf_append(error_text, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
                }
                ret = false;
             }
@@ -1161,13 +1202,13 @@ namespace ocs::uti {
       if (ret && !create) {
          DPRINTF("Systemd::move_shepherd_to_scope: calling AttachProcessesToUnit\n");
          bool scope_not_exists = false;
-         ret = attach_pid_to_scope(full_scope_name, pid, scope_not_exists, error_dstr);
+         ret = attach_pid_to_scope(full_scope_name, pid, scope_not_exists, error_text);
          if (!ret && scope_not_exists) {
             // The scope vanished between GetUnit and AttachProcessesToUnit, or systemd is
             // stopping it: we have to create it again.
 
-            // Clear dstring as we handle the error.
-            sge_dstring_clear(error_dstr);
+            // Clear the error text as we handle the error.
+            error_text.clear();
             DPRINTF("Systemd::move_shepherd_to_scope: scope no longer exists, calling StartTransientUnit\n");
             ret = true;
             create = true;
@@ -1178,18 +1219,19 @@ namespace ocs::uti {
          DPRINTF("Systemd::move_shepherd_to_scope: calling create_scope_with_pid\n");
          SystemdProperties_t properties;
          bool scope_already_exists = false;
-         ret = create_scope_with_pid(full_scope_name, full_slice_name, properties, pid, scope_already_exists, error_dstr);
+         ret = create_scope_with_pid(full_scope_name, full_slice_name, properties, pid, scope_already_exists,
+                                     error_text);
          if (!ret) {
             if (scope_already_exists) {
                // The scope already exists, someone (another shepherd) created it in the meantime.
                // We can try to attach the pid to the existing scope.
                DPRINTF("===> Scope already exists, while GetUnit called earlier said it didn't exist.");
 
-               // Clear dstring as we handle the error.
-               sge_dstring_clear(error_dstr);
+               // Clear the error text as we handle the error.
+               error_text.clear();
 
                bool scope_not_exists = false;
-               ret = attach_pid_to_scope(full_scope_name, pid, scope_not_exists, error_dstr);
+               ret = attach_pid_to_scope(full_scope_name, pid, scope_not_exists, error_text);
                // The scope exists but cannot be attached to: systemd is stopping it, or it ended
                // as failed. The caller resets it and tries again.
                scope_inactive = !ret && scope_not_exists;
@@ -1235,7 +1277,7 @@ namespace ocs::uti {
     * This function attaches a given PID to a specified systemd scope.
     * If the operation fails as the scope does not exist, it sets the scope_not_exists flag to true and
     * returns false. It handles retries in case of EINTR errors and returns true
-    * if the operation was successful, otherwise it sets the error_dstr with an
+    * if the operation was successful, otherwise it sets error_text to an
     * appropriate error message.
     *
     * Background for the scope_not_exists flag: We can run into race conditions:
@@ -1248,11 +1290,12 @@ namespace ocs::uti {
     * @param pid The PID to attach to the scope
     * @param scope_not_exists A reference to a boolean that will be set to true if the scope does not exist
     *                         or is not active
-    * @param error_dstr A pointer to a dstring where error messages will be stored
+    * @param error_text receives the reason on failure, its content is replaced
     * @return true if the operation was successful, false otherwise
     */
    bool
-   Systemd::attach_pid_to_scope(const std::string &scope, pid_t pid, bool &scope_not_exists, dstring *error_dstr) const {
+   Systemd::attach_pid_to_scope(const std::string &scope, pid_t pid, bool &scope_not_exists,
+                                std::string &error_text) const {
       DENTER(TOP_LAYER);
 
       bool ret = true;
@@ -1261,7 +1304,7 @@ namespace ocs::uti {
       // Once the connection is gone every further call on it is futile. Fail here, without
       // touching the socket, see classify_error().
       if (!is_usable()) {
-         sge_dstring_copy_string(error_dstr, MSG_SYSTEMD_CONNECTION_DEAD);
+         error_text = MSG_SYSTEMD_CONNECTION_DEAD;
          DRETURN(false);
       }
 
@@ -1290,16 +1333,18 @@ namespace ocs::uti {
             if (-r == ENOENT || inactive) {
                scope_not_exists = true;
                DPRINTF("Systemd::attach_pid_to_scope: scope does not exist or is not active\n");
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CALL_SSIS, "AttachProcessesToUnit", scope.c_str(), r, error.message);
-               classify_error(r, error_dstr);
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "AttachProcessesToUnit", scope.c_str(), r,
+                              bus_error_text(error, r));
+               classify_error(r, error_text);
                ret = false;
             } else if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CALL_SSIS, "AttachProcessesToUnit", scope.c_str(), r, error.message);
-               classify_error(r, error_dstr);
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "AttachProcessesToUnit", scope.c_str(), r,
+                              bus_error_text(error, r));
+               classify_error(r, error_text);
                if (retries > 0) {
-                  sge_dstring_sprintf_append(error_dstr, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
+                  ocs::uti::sprintf_append(error_text, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
                }
                ret = false;
             }
@@ -1320,7 +1365,7 @@ namespace ocs::uti {
     * If the scope already exists, it sets the scope_already_exists flag to true
     * and returns false.
     * It handles retries in case of EINTR errors and returns true if the operation
-    * was successful, otherwise it sets the error_dstr with an appropriate error message.
+    * was successful, otherwise it sets error_text to an appropriate error message.
     *
     * Background for the scope_already_exists flag: We can run into race conditions:
     * - We call GetUnit to check if the scope exists.
@@ -1333,13 +1378,13 @@ namespace ocs::uti {
     * @param properties A map of properties to set for the scope
     * @param pid The PID to attach to the scope
     * @param scope_already_exists A reference to a boolean that will be set to true if the scope already exists
-    * @param error_dstr A pointer to a dstring where error messages will be stored
+    * @param error_text receives the reason on failure, its content is replaced
     * @return true if the operation was successful, false otherwise
     */
    bool
    Systemd::create_scope_with_pid(const std::string &scope, const std::string &slice,
                                   const SystemdProperties_t &properties, pid_t pid, bool &scope_already_exists,
-                                  dstring *error_dstr) const {
+                                  std::string &error_text) const {
       DENTER(TOP_LAYER);
 
       bool ret = true;
@@ -1348,7 +1393,7 @@ namespace ocs::uti {
       // touching the socket, see classify_error().
       if (!is_usable()) {
          scope_already_exists = false;
-         sge_dstring_copy_string(error_dstr, MSG_SYSTEMD_CONNECTION_DEAD);
+         error_text = MSG_SYSTEMD_CONNECTION_DEAD;
          DRETURN(false);
       }
 
@@ -1360,7 +1405,7 @@ namespace ocs::uti {
       //          but older shared libs have it already - so with which version shall we start to use it?
       sd_bus_slot *slot = nullptr;
       if (systemd_version >= 240) {
-         slot = sd_bus_wait_for_job_subscribe("JobRemoved", error_dstr);
+         slot = sd_bus_wait_for_job_subscribe("JobRemoved", error_text);
          if (slot == nullptr) {
             ret = false;
          }
@@ -1376,7 +1421,8 @@ namespace ocs::uti {
                  "org.freedesktop.systemd1.Manager",  // interface name
                  "StartTransientUnit");       // method name
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CREATE_MESSAGE_CALL_SIS, "StartTransientUnit", r, ocs_strerror(-r));
+            set_error_text(error_text, MSG_SYSTEMD_CANNOT_CREATE_MESSAGE_CALL_SIS, "StartTransientUnit", r,
+                           ocs_strerror(-r));
             ret = false;
          }
       }
@@ -1384,7 +1430,8 @@ namespace ocs::uti {
       if (ret) {
          r = sd_bus_message_append_func(m, "ss", scope.c_str(), "fail");
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_TO_MESSAGE_SSIS, "name and mode", "StartTransientUnit", r, ocs_strerror(-r));
+            set_error_text(error_text, MSG_SYSTEMD_CANNOT_APPEND_TO_MESSAGE_SSIS, "name and mode", "StartTransientUnit",
+                           r, ocs_strerror(-r));
             ret = false;
          }
       }
@@ -1393,7 +1440,8 @@ namespace ocs::uti {
       if (ret) {
          r = sd_bus_message_open_container_func(m, SD_BUS_TYPE_ARRAY, "(sv)");
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "properties", "StartTransientUnit", r, ocs_strerror(-r));
+            set_error_text(error_text, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "properties", "StartTransientUnit", r,
+                           ocs_strerror(-r));
             ret = false;
          }
       }
@@ -1401,21 +1449,24 @@ namespace ocs::uti {
       if (ret) {
          r = sd_bus_message_append_func(m, "(sv)", "Delegate", "b", 1);
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "Delegate", "StartTransientUnit", r, ocs_strerror(-r));
+            set_error_text(error_text, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "Delegate", "StartTransientUnit", r,
+                           ocs_strerror(-r));
             ret = false;
          }
       }
       if (ret) {
          r = sd_bus_message_append_func(m, "(sv)", "Slice", "s", slice.c_str());
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "Slice", "StartTransientUnit", r, ocs_strerror(-r));
+            set_error_text(error_text, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "Slice", "StartTransientUnit", r,
+                           ocs_strerror(-r));
             ret = false;
          }
       }
       if (ret) {
          r = sd_bus_message_append_func(m, "(sv)", "PIDs", "au", 1, pid);
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "PIDs", "StartTransientUnit", r, ocs_strerror(-r));
+            set_error_text(error_text, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "PIDs", "StartTransientUnit", r,
+                           ocs_strerror(-r));
             ret = false;
          }
       }
@@ -1428,13 +1479,15 @@ namespace ocs::uti {
                // open the struct (sv)
                r = sd_bus_message_open_container_func(m, SD_BUS_TYPE_STRUCT, "sv");
                if (r < 0) {
-                  sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "one property struct", "StartTransientUnit", r, ocs_strerror(-r));
+                  set_error_text(error_text, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "one property struct",
+                                 "StartTransientUnit", r, ocs_strerror(-r));
                   ret = false;
                }
                if (ret) {
                   r = sd_bus_message_append_func(m, "s", key.c_str());
                   if (r < 0) {
-                     sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "one property key", "StartTransientUnit", r, ocs_strerror(-r));
+                     set_error_text(error_text, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "one property key",
+                                    "StartTransientUnit", r, ocs_strerror(-r));
                      ret = false;
                   }
                }
@@ -1460,7 +1513,8 @@ namespace ocs::uti {
                         break;
                   }
                   if (r < 0) {
-                     sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "one property variant", "StartTransientUnit", r, ocs_strerror(-r));
+                     set_error_text(error_text, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "one property variant",
+                                    "StartTransientUnit", r, ocs_strerror(-r));
                      ret = false;
                   }
                }
@@ -1508,7 +1562,8 @@ namespace ocs::uti {
                         break;
                   }
                   if (r < 0) {
-                     sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, key.c_str(), "StartTransientUnit", r, ocs_strerror(-r));
+                     set_error_text(error_text, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, key.c_str(),
+                                    "StartTransientUnit", r, ocs_strerror(-r));
                      ret = false;
                   }
                }
@@ -1516,14 +1571,16 @@ namespace ocs::uti {
                if (ret) {
                   r = sd_bus_message_close_container_func(m);
                   if (r < 0) {
-                     sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "one property variant", "StartTransientUnit", r, ocs_strerror(-r));
+                     set_error_text(error_text, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "one property variant",
+                                    "StartTransientUnit", r, ocs_strerror(-r));
                      ret = false;
                   }
                }
                if (ret) {
                   r = sd_bus_message_close_container_func(m);
                   if (r < 0) {
-                     sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "one property struct", "StartTransientUnit", r, ocs_strerror(-r));
+                     set_error_text(error_text, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "one property struct",
+                                    "StartTransientUnit", r, ocs_strerror(-r));
                      ret = false;
                   }
                }
@@ -1534,21 +1591,24 @@ namespace ocs::uti {
       if (ret) {
          r = sd_bus_message_close_container_func(m);
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "properties", "StartTransientUnit", r, ocs_strerror(-r));
+            set_error_text(error_text, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "properties", "StartTransientUnit", r,
+                           ocs_strerror(-r));
             ret = false;
          }
       }
       if (ret) {
          r = sd_bus_message_open_container_func(m, SD_BUS_TYPE_ARRAY, "(sa(sv))");
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "aux", "StartTransientUnit", r, ocs_strerror(-r));
+            set_error_text(error_text, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "aux", "StartTransientUnit", r,
+                           ocs_strerror(-r));
             ret = false;
          }
       }
       if (ret) {
          r = sd_bus_message_close_container_func(m);
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "aux", "StartTransientUnit", r, ocs_strerror(-r));
+            set_error_text(error_text, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "aux", "StartTransientUnit", r,
+                           ocs_strerror(-r));
             ret = false;
          }
       }
@@ -1564,16 +1624,18 @@ namespace ocs::uti {
             if (-r == EEXIST) {
                scope_already_exists = true;
                DPRINTF("Systemd::attach_pid_to_scope: scope does not exist\n");
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CALL_SSIS, "StartTransientUnit", scope.c_str(), r, error.message);
-               classify_error(r, error_dstr);
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "StartTransientUnit", scope.c_str(), r,
+                              bus_error_text(error, r));
+               classify_error(r, error_text);
                ret = false;
             } else if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CALL_SSIS, "StartTransientUnit", scope.c_str(), r, error.message);
-               classify_error(r, error_dstr);
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "StartTransientUnit", scope.c_str(), r,
+                              bus_error_text(error, r));
+               classify_error(r, error_text);
                if (retries > 0) {
-                  sge_dstring_sprintf_append(error_dstr, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
+                  ocs::uti::sprintf_append(error_text, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
                }
                ret = false;
             }
@@ -1581,16 +1643,17 @@ namespace ocs::uti {
             const char *job = nullptr;
             r = sd_bus_message_read_func(reply, "o", &job);
             if (r < 0) {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_READ_RESULT_SISS, "StartTransientUnit", r, ocs_strerror(-r));
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_READ_RESULT_SISS, "StartTransientUnit", r,
+                              ocs_strerror(-r));
                ret = false;
             } else {
                if (job == nullptr) {
-                  sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_EMPTY_RESULT_S, "StartTransientUnit");
+                  set_error_text(error_text, MSG_SYSTEMD_EMPTY_RESULT_S, "StartTransientUnit");
                   ret = false;
                } else {
                   // wait for the job to finish
                   if (slot != nullptr) {
-                     ret = sd_bus_wait_for_job_completion(job, error_dstr);
+                     ret = sd_bus_wait_for_job_completion(job, error_text);
                      sd_bus_wait_for_job_unsubscribe(&slot);
                   }
                }
@@ -1613,11 +1676,11 @@ namespace ocs::uti {
     * that can be used to receive the signals.
     *
     * @param signal The name of the signal to subscribe to (e.g., "JobRemoved")
-    * @param error_dstr A pointer to a dstring where error messages will be stored
+    * @param error_text receives the reason on failure, its content is replaced
     * @return A pointer to the sd_bus_slot for the subscribed signal, or nullptr on failure
     */
    sd_bus_slot *
-   Systemd::sd_bus_wait_for_job_subscribe(const std::string &signal, dstring *error_dstr) const {
+   Systemd::sd_bus_wait_for_job_subscribe(const std::string &signal, std::string &error_text) const {
       DENTER(TOP_LAYER);
 
       // add match for JobRemoved signal
@@ -1627,7 +1690,8 @@ namespace ocs::uti {
       // @todo should also work but doesn't
       // int r = sd_bus_match_signal_func(bus, &slot, nullptr, nullptr, "JobRemoved", nullptr, nullptr);
       if (r < 0) {
-         sge_dstring_sprintf(error_dstr, SFN ": adding match func " SFQ " failed: error %d: " SFN, __func__, match_rule.c_str(), r, ocs_strerror(-r));
+         set_error_text(error_text, SFN ": adding match func " SFQ " failed: error %d: " SFN, __func__,
+                        match_rule.c_str(), r, ocs_strerror(-r));
       }
 
       DRETURN(slot);
@@ -1653,16 +1717,16 @@ namespace ocs::uti {
     *
     * This function waits for a specific systemd job to complete by processing bus messages
     * and checking for the JobRemoved signal. It returns true if the job was completed successfully,
-    * otherwise it sets the error_dstr with an appropriate error message.
+    * otherwise it sets error_text to an appropriate error message.
     * It waits with a 5s timeout for the job to complete, if it times out it returns an error.
     * @note we might want to adjust the timeout based on experience, or make it configurable.
     *
     * @param job_path The path of the job to wait for completion
-    * @param error_dstr A pointer to a dstring where error messages will be stored
+    * @param error_text receives the reason on failure, its content is replaced
     * @return true if the job was completed successfully, false otherwise
     */
    bool
-   Systemd::sd_bus_wait_for_job_completion(const std::string &job_path, dstring *error_dstr) const {
+   Systemd::sd_bus_wait_for_job_completion(const std::string &job_path, std::string &error_text) const {
       DENTER(TOP_LAYER);
       DPRINTF("==> sd_bus_wait_for_job_completion(%s)", job_path.c_str());
 
@@ -1675,7 +1739,7 @@ namespace ocs::uti {
       uint64_t timeout = sge_get_gmt64() + 5000000; // 5 second timeout
       while (ret == true) {
          if (sge_get_gmt64() > timeout) {
-            sge_dstring_sprintf(error_dstr, SFN ": timeout waiting for completion of job " SFN, __func__, job_path.c_str());
+            set_error_text(error_text, SFN ": timeout waiting for completion of job " SFN, __func__, job_path.c_str());
             ret = false;
             break;
          }
@@ -1687,8 +1751,8 @@ namespace ocs::uti {
          if (r < 0) {
             if (-r != EINTR) {
                // We ignore EINTR, as we might get it, e.g., when sge_execd gets a SIGCHILD from an exiting sge_shepherd.
-               sge_dstring_sprintf(error_dstr, SFN ": processing bus failed: error %d: " SFN, __func__, r, ocs_strerror(-r));
-               classify_error(r, error_dstr);
+               set_error_text(error_text, SFN ": processing bus failed: error %d: " SFN, __func__, r, ocs_strerror(-r));
+               classify_error(r, error_text);
                ret = false;
             }
          } else {
@@ -1700,8 +1764,9 @@ namespace ocs::uti {
                r = sd_bus_wait_func(bus, 100000);
                DPRINTF("sd_bus_wait_func(bus, nullptr) returned %d", r);
                if (r < 0) {
-                  sge_dstring_sprintf(error_dstr, SFN ": waiting for bus failed: error %d: " SFN, __func__, r, ocs_strerror(-r));
-                  classify_error(r, error_dstr);
+                  set_error_text(error_text, SFN ": waiting for bus failed: error %d: " SFN, __func__, r,
+                                 ocs_strerror(-r));
+                  classify_error(r, error_text);
                   ret = false;
                }
                // do the next sd_bus_process call
@@ -1722,7 +1787,8 @@ namespace ocs::uti {
                r = sd_bus_message_read_func(m, "uos", nullptr, &completed_job_path, nullptr);
                DPRINTF("sd_bus_message_read_func(m, \"uos\", &completed_job_path) returned %d", r);
                if (r < 0) {
-                  sge_dstring_sprintf(error_dstr, SFN ": reading job path failed: error %d: " SFN, __func__, r, ocs_strerror(-r));
+                  set_error_text(error_text, SFN ": reading job path failed: error %d: " SFN, __func__, r,
+                                 ocs_strerror(-r));
                   ret = false;
                } else {
                   DPRINTF("completed_job_path = %s", completed_job_path);
@@ -1745,13 +1811,13 @@ namespace ocs::uti {
     *
     * This function retrieves a property from a specified systemd unit.
     * It handles retries in case of EINTR errors and returns true if the operation was successful,
-    * otherwise it sets the error_dstr with an appropriate error message.
+    * otherwise it sets error_text to an appropriate error message.
     *
     * @param interface The interface of the systemd unit (e.g., "Unit" or "Scope")
     * @param unit The name of the systemd unit to query
     * @param property The name of the property to retrieve
     * @param value A reference to a string where the property value will be stored
-    * @param error_dstr A pointer to a dstring where error messages will be stored
+    * @param error_text receives the reason on failure, its content is replaced
     * @param[out] property_unknown set to true when systemd does not implement the property,
     *        so the caller can tell that from a failed query; may be nullptr
     * @return true if the operation was successful, false otherwise
@@ -1759,7 +1825,7 @@ namespace ocs::uti {
    bool
    Systemd::sd_bus_get_property(const std::string &interface, const std::string &unit,
                                 const std::string &property, std::string &value,
-                                dstring *error_dstr, bool *property_unknown) const {
+                                std::string &error_text, bool *property_unknown) const {
       DENTER(TOP_LAYER);
 
       bool ret = true;
@@ -1767,7 +1833,7 @@ namespace ocs::uti {
       // Once the connection is gone every further call on it is futile. Fail here, without
       // touching the socket, see classify_error().
       if (!is_usable()) {
-         sge_dstring_copy_string(error_dstr, MSG_SYSTEMD_CONNECTION_DEAD);
+         error_text = MSG_SYSTEMD_CONNECTION_DEAD;
          DRETURN(false);
       }
 
@@ -1780,7 +1846,7 @@ namespace ocs::uti {
          encoded_path.reset(raw_path);
          path = encoded_path.get();
          if (r < 0) {
-            sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_ENCODE_PATH_SIS, unit.c_str(), r, ocs_strerror(-r));
+            set_error_text(error_text, MSG_SYSTEMD_CANNOT_ENCODE_PATH_SIS, unit.c_str(), r, ocs_strerror(-r));
             ret = false;
          }
       }
@@ -1800,17 +1866,19 @@ namespace ocs::uti {
                                       &m,                                      // return message on success
                                       "s");                               // type signature
          if (r < 0) {
-            DPRINTF("sd_bus_get_property(%s, %s, %s) returned %d: %s", interface.c_str(), unit.c_str(), property.c_str(), r, error.message);
+            DPRINTF("sd_bus_get_property(%s, %s, %s) returned %d: %s", interface.c_str(), unit.c_str(),
+                    property.c_str(), r, bus_error_text(error, r));
             if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
                if (property_unknown != nullptr && is_unknown_property_error(&error)) {
                   *property_unknown = true; // systemd does not implement this property
                }
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CALL_SSIS, "sd_bus_get_property", property.c_str(), r, error.message);
-               classify_error(r, error_dstr);
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "sd_bus_get_property", property.c_str(), r,
+                              bus_error_text(error, r));
+               classify_error(r, error_text);
                if (retries > 0) {
-                  sge_dstring_sprintf_append(error_dstr, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
+                  ocs::uti::sprintf_append(error_text, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
                }
                ret = false;
             }
@@ -1818,7 +1886,8 @@ namespace ocs::uti {
             char *result = nullptr;
             r = sd_bus_message_read_func(m, "s", &result);
             if (r < 0) {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_READ_PROPERTY_RESULT_SIS, property.c_str(), r, ocs_strerror(-r));
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_READ_PROPERTY_RESULT_SIS, property.c_str(), r,
+                              ocs_strerror(-r));
                value.clear();
                ret = false;
             } else {
@@ -1837,13 +1906,13 @@ namespace ocs::uti {
     *
     * This function retrieves a property from a specified systemd unit.
     * It handles retries in case of EINTR errors and returns true if the operation was successful,
-    * otherwise it sets the error_dstr with an appropriate error message.
+    * otherwise it sets error_text to an appropriate error message.
     *
     * @param interface The interface of the systemd unit (e.g., "Unit" or "Scope")
     * @param unit The name of the systemd unit to query
     * @param property The name of the property to retrieve
     * @param value A reference to a uint64_t where the property value will be stored
-    * @param error_dstr A pointer to a dstring where error messages will be stored
+    * @param error_text receives the reason on failure, its content is replaced
     * @param[out] property_unknown set to true when systemd does not implement the property,
     *        so the caller can tell that from a failed query; may be nullptr
     * @return true if the operation was successful, false otherwise
@@ -1851,7 +1920,7 @@ namespace ocs::uti {
    bool
    Systemd::sd_bus_get_property(const std::string &interface, const std::string &unit,
                                 const std::string &property, uint64_t &value,
-                                dstring *error_dstr, bool *property_unknown) const {
+                                std::string &error_text, bool *property_unknown) const {
       DENTER(TOP_LAYER);
 
       bool ret = true;
@@ -1859,7 +1928,7 @@ namespace ocs::uti {
       // Once the connection is gone every further call on it is futile. Fail here, without
       // touching the socket, see classify_error().
       if (!is_usable()) {
-         sge_dstring_copy_string(error_dstr, MSG_SYSTEMD_CONNECTION_DEAD);
+         error_text = MSG_SYSTEMD_CONNECTION_DEAD;
          DRETURN(false);
       }
 
@@ -1868,7 +1937,7 @@ namespace ocs::uti {
       int r = sd_bus_path_encode_func("/org/freedesktop/systemd1/unit", unit.c_str(), &raw_path);
       const ocs::uti::c_ptr<char> path{raw_path};
       if (r < 0) {
-         sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_ENCODE_PATH_SIS, unit.c_str(), r, ocs_strerror(-r));
+         set_error_text(error_text, MSG_SYSTEMD_CANNOT_ENCODE_PATH_SIS, unit.c_str(), r, ocs_strerror(-r));
          ret = false;
       }
 
@@ -1887,17 +1956,19 @@ namespace ocs::uti {
                                       &m,                                        // return message on success
                                       "t");                                 // type signature
          if (r < 0) {
-            DPRINTF("sd_bus_get_property(%s, %s, %s) returned %d: %s", interface.c_str(), unit.c_str(), property.c_str(), r, error.message);
+            DPRINTF("sd_bus_get_property(%s, %s, %s) returned %d: %s", interface.c_str(), unit.c_str(),
+                    property.c_str(), r, bus_error_text(error, r));
             if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
                if (property_unknown != nullptr && is_unknown_property_error(&error)) {
                   *property_unknown = true; // systemd does not implement this property
                }
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CALL_SSIS, "sd_bus_get_property", property.c_str(), r, error.message);
-               classify_error(r, error_dstr);
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "sd_bus_get_property", property.c_str(), r,
+                              bus_error_text(error, r));
+               classify_error(r, error_text);
                if (retries > 0) {
-                  sge_dstring_sprintf_append(error_dstr, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
+                  ocs::uti::sprintf_append(error_text, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
                }
                ret = false;
             }
@@ -1905,7 +1976,8 @@ namespace ocs::uti {
             uint64_t result{};
             r = sd_bus_message_read_func(m, "t", &result);
             if (r < 0) {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_READ_PROPERTY_RESULT_SIS, property.c_str(), r, ocs_strerror(-r));
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_READ_PROPERTY_RESULT_SIS, property.c_str(), r,
+                              ocs_strerror(-r));
                value = 0;
                ret = false;
             } else {
@@ -1924,20 +1996,20 @@ namespace ocs::uti {
     *
     * This function stops a specified systemd unit by calling the StopUnit method.
     * It handles retries in case of EINTR errors and returns true if the operation was successful,
-    * otherwise it sets the error_dstr with an appropriate error message.
+    * otherwise it sets error_text to an appropriate error message.
     *
     * @param unit The name of the systemd unit to stop
-    * @param error_dstr A pointer to a dstring where error messages will be stored
+    * @param error_text receives the reason on failure, its content is replaced
     * @return true if the operation was successful, false otherwise
     */
    bool
-   Systemd::stop_unit(const std::string &unit, dstring *error_dstr) const {
+   Systemd::stop_unit(const std::string &unit, std::string &error_text) const {
       bool ret = true;
 
       // Once the connection is gone every further call on it is futile. Fail here, without
       // touching the socket, see classify_error().
       if (!is_usable()) {
-         sge_dstring_copy_string(error_dstr, MSG_SYSTEMD_CONNECTION_DEAD);
+         error_text = MSG_SYSTEMD_CONNECTION_DEAD;
          return false;
       }
 
@@ -1961,10 +2033,11 @@ namespace ocs::uti {
             if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CALL_SSIS, "StopUnit", unit.c_str(), r, error.message);
-               classify_error(r, error_dstr);
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "StopUnit", unit.c_str(), r,
+                              bus_error_text(error, r));
+               classify_error(r, error_text);
                if (retries > 0) {
-                  sge_dstring_sprintf_append(error_dstr, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
+                  ocs::uti::sprintf_append(error_text, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
                }
                ret = false;
             }
@@ -1980,20 +2053,20 @@ namespace ocs::uti {
     *
     * This function stops a specified systemd unit by calling the StopUnit method.
     * It handles retries in case of EINTR errors and returns true if the operation was successful,
-    * otherwise it sets the error_dstr with an appropriate error message.
+    * otherwise it sets error_text to an appropriate error message.
     *
     * @param unit The name of the systemd unit to stop
-    * @param error_dstr A pointer to a dstring where error messages will be stored
+    * @param error_text receives the reason on failure, its content is replaced
     * @return true if the operation was successful, false otherwise
     */
    bool
-   Systemd::freeze_unit(const std::string &unit, dstring *error_dstr) const {
+   Systemd::freeze_unit(const std::string &unit, std::string &error_text) const {
       bool ret = true;
 
       // Once the connection is gone every further call on it is futile. Fail here, without
       // touching the socket, see classify_error().
       if (!is_usable()) {
-         sge_dstring_copy_string(error_dstr, MSG_SYSTEMD_CONNECTION_DEAD);
+         error_text = MSG_SYSTEMD_CONNECTION_DEAD;
          return false;
       }
 
@@ -2014,10 +2087,11 @@ namespace ocs::uti {
             if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CALL_SSIS, "FreezeUnit", unit.c_str(), r, error.message);
-               classify_error(r, error_dstr);
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "FreezeUnit", unit.c_str(), r,
+                              bus_error_text(error, r));
+               classify_error(r, error_text);
                if (retries > 0) {
-                  sge_dstring_sprintf_append(error_dstr, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
+                  ocs::uti::sprintf_append(error_text, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
                }
                ret = false;
             }
@@ -2034,20 +2108,20 @@ namespace ocs::uti {
     *
     * This function thaws (unsuspends) a specified systemd unit by calling the ThawUnit method.
     * It handles retries in case of EINTR errors and returns true if the operation was successful,
-    * otherwise it sets the error_dstr with an appropriate error message.
+    * otherwise it sets error_text to an appropriate error message.
     *
     * @param unit The name of the systemd unit to thaw
-    * @param error_dstr A pointer to a dstring where error messages will be stored
+    * @param error_text receives the reason on failure, its content is replaced
     * @return true if the operation was successful, false otherwise
     */
    bool
-   Systemd::thaw_unit(const std::string &unit, dstring *error_dstr) const {
+   Systemd::thaw_unit(const std::string &unit, std::string &error_text) const {
       bool ret = true;
 
       // Once the connection is gone every further call on it is futile. Fail here, without
       // touching the socket, see classify_error().
       if (!is_usable()) {
-         sge_dstring_copy_string(error_dstr, MSG_SYSTEMD_CONNECTION_DEAD);
+         error_text = MSG_SYSTEMD_CONNECTION_DEAD;
          return false;
       }
 
@@ -2068,10 +2142,11 @@ namespace ocs::uti {
             if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CALL_SSIS, "ThawUnit", unit.c_str(), r, error.message);
-               classify_error(r, error_dstr);
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "ThawUnit", unit.c_str(), r,
+                              bus_error_text(error, r));
+               classify_error(r, error_text);
                if (retries > 0) {
-                  sge_dstring_sprintf_append(error_dstr, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
+                  ocs::uti::sprintf_append(error_text, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
                }
                ret = false;
             }
@@ -2088,7 +2163,7 @@ namespace ocs::uti {
     *
     * This function sends a signal to a specified systemd unit by calling the KillUnit method.
     * It handles retries in case of EINTR errors and returns true if the operation was successful,
-    * otherwise it sets the error_dstr with an appropriate error message.
+    * otherwise it sets error_text to an appropriate error message.
     *
     * It uses the KillUnit method of the systemd Manager interface to send a signal to the unit.
     * Depending on the `only_main` parameter, it can signal either the main process of the unit
@@ -2097,17 +2172,17 @@ namespace ocs::uti {
     * @param unit The name of the systemd unit to signal
     * @param signal The signal number to send (e.g., SIGTERM)
     * @param only_main If true, only the main process of the unit will be signaled
-    * @param error_dstr A pointer to a dstring where error messages will be stored
+    * @param error_text receives the reason on failure, its content is replaced
     * @return true if the operation was successful, false otherwise
     */
    bool
-   Systemd::signal_unit(const std::string &unit, int signal, bool only_main, dstring *error_dstr) const {
+   Systemd::signal_unit(const std::string &unit, int signal, bool only_main, std::string &error_text) const {
       bool ret = true;
 
       // Once the connection is gone every further call on it is futile. Fail here, without
       // touching the socket, see classify_error().
       if (!is_usable()) {
-         sge_dstring_copy_string(error_dstr, MSG_SYSTEMD_CONNECTION_DEAD);
+         error_text = MSG_SYSTEMD_CONNECTION_DEAD;
          return false;
       }
 
@@ -2130,10 +2205,11 @@ namespace ocs::uti {
             if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               sge_dstring_sprintf(error_dstr, MSG_SYSTEMD_CANNOT_CALL_SSIS, "SignalUnit", unit.c_str(), r, error.message);
-               classify_error(r, error_dstr);
+               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "SignalUnit", unit.c_str(), r,
+                              bus_error_text(error, r));
+               classify_error(r, error_text);
                if (retries > 0) {
-                  sge_dstring_sprintf_append(error_dstr, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
+                  ocs::uti::sprintf_append(error_text, MSG_SYSTEMD_AFTER_RETRIES_I, retries);
                }
                ret = false;
             }

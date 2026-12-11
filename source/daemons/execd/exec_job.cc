@@ -712,7 +712,11 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    bool exec_bg;
 #if defined (OCS_WITH_SYSTEMD)
    uint64_t systemd_timeout;
-   DSTRING_STATIC(systemd_error, SGE_PATH_MAX);
+   // Written and read in the child after the fork, see execd_move_shepherd_to_scope(). Its capacity is reserved
+   // before the fork and clear() keeps it, so the usual texts are written there without an allocation (CS-3198);
+   // libsystemd allocates in the child anyway. A longer text grows the string instead of being cut, it is cut to
+   // the size of text[] when it is reported.
+   std::string systemd_error;
 #endif
 
 #if COMPILE_DC
@@ -1333,9 +1337,9 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    if (ocs::execd::execd_use_systemd()) {
       std::string systemd_slice;
       std::string systemd_scope;
-      DSTRING_STATIC(scope_error_dstr, MAX_STRING_SIZE);
+      std::string scope_error;
       if (ocs::Job::job_get_systemd_slice_and_scope(jep, jatep, petep, systemd_slice, systemd_scope,
-                                                     &scope_error_dstr)) {
+                                                     scope_error)) {
          var_list_set_string(environmentList, VAR_PREFIX "JOB_SCOPE", systemd_scope.c_str());
       }
    }
@@ -1782,8 +1786,8 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
          // slice and scope
          std::string systemd_slice;
          std::string systemd_scope;
-         DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
-         if (ocs::Job::job_get_systemd_slice_and_scope(jep, jatep, petep, systemd_slice, systemd_scope, &error_dstr)) {
+         std::string error_text;
+         if (ocs::Job::job_get_systemd_slice_and_scope(jep, jatep, petep, systemd_slice, systemd_scope, error_text)) {
             fprintf(fp, "systemd_slice=%s\n", systemd_slice.c_str());
             fprintf(fp, "systemd_scope=%s\n", systemd_scope.c_str());
 
@@ -2241,7 +2245,8 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    ps_name = std::string(SGE_SHEPHERD) + "-" + std::to_string(job_id);
 #if defined (OCS_WITH_SYSTEMD)
    systemd_timeout = ocs::execd::systemd_call_timeout();
-   sge_dstring_clear(&systemd_error);
+   systemd_error.clear();
+   systemd_error.reserve(SGE_PATH_MAX);
 #endif
    DPRINTF("about to exec ->%s< for job ->%s< under queue ->%s<\n", exec_path.c_str(),
            jep.get<JB_job_name>(), master_q.get<QU_full_name>());
@@ -2345,7 +2350,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    // Therefore, we need to create a new scope when the first shepherd process is started,
    // and just attach the following shepherd processes to this scope.
 #if defined (OCS_WITH_SYSTEMD)
-   starting_shepherd_ok = ocs::execd::execd_move_shepherd_to_scope(systemd_timeout, &systemd_error);
+   starting_shepherd_ok = ocs::execd::execd_move_shepherd_to_scope(systemd_timeout, systemd_error);
 #endif
 
    if (starting_shepherd_ok) {  /* close all fd's except 0,1,2 */
@@ -2387,10 +2392,9 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       }
 #if defined (OCS_WITH_SYSTEMD)
       if (!starting_shepherd_ok) {
-         const char *reason = sge_dstring_get_string(&systemd_error);
          snprintf(text, sizeof(text),
                   "failed to move the shepherd of job " sge_u32 " into its systemd scope: %s\n",
-                  job_id, reason != nullptr ? reason : "");
+                  job_id, systemd_error.c_str());
       }
 #endif
       exec_job_write_child_file("error", text);
