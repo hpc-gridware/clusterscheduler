@@ -43,7 +43,6 @@
  */
 
 #include <algorithm>
-#include <cerrno>
 #include <poll.h>
 #include <ctime>
 #include <cctype>
@@ -336,10 +335,10 @@ ocs_jsv_set_cmdarg_param(const ocs::tom::Element<ocs::tom::JB> new_job, ocs::tom
       for (const char *cp = id_string; valid && *cp != '\0'; cp++) {
          valid = isdigit(static_cast<unsigned char>(*cp)) != 0;
       }
-      if (valid) {
-         errno = 0;
-         id = strtoull(id_string, nullptr, 10);
-         valid = errno != ERANGE && id < UINT32_MAX;
+      // strict (CS-3464): unified on parse_number(), same result as strtoull() with the ERANGE and range check
+      if (uint32_t index = 0; valid) {
+         valid = ocs::uti::parse_number(id_string, index) && index < UINT32_MAX;
+         id = index;
       }
       if (!valid) {
          answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JSV_PARSE_VAL_SS, param,
