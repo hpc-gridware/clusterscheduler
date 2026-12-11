@@ -664,6 +664,32 @@ still read at startup.
 
 **If you relied on it**, write the weights as decimal numbers, e.g. `np_load_avg*0.5`.
 
+## Load Values, *auto_user_\** and JSON Numbers That Are No Finite Number
+
+sge_execd derives *np_load_avg*, *np_load_short*, *np_load_medium* and *np_load_long* from the load values
+*load_avg*, *load_short*, *load_medium* and *load_long* by dividing them by the number of processors. A load sensor
+that reported one of these load values as something that is no number, e.g. `abc`, made the derived value 0; a
+value such as `1.5x` gave the value of its number prefix, and `nan` or `inf` were passed on. The derived value is
+now left out of the load report when the load value is no finite number, and sge_execd writes a warning once per
+load value name to its messages file:
+
+    load value load_avg "abc" is no finite number, np_load_avg is not reported
+
+A queue with a *load_threshold* on the missing value, e.g. the default `np_load_avg=1.75`, now goes into the alarm
+state ("no value for attribute") instead of looking unloaded, and a *load_formula* that uses it sorts the host to
+the end.
+
+The global configuration refuses a value of *auto_user_oticket* or *auto_user_fshare* that is no finite number,
+with the error "must be a positive number", as it refuses a negative one. Before, `abc` was taken as 0, `5x` as 5
+and `nan` was accepted.
+
+With JSON spooling, a floating point attribute given as a string that is no finite number, e.g. `"abc"`, `"12abc"`
+or `"nan"`, is reported as an invalid number. Before, it was read as 0, as its number prefix, or as not-a-number.
+The JSON spooling writes floating point values as JSON numbers, never as strings, so spooled data is not affected.
+
+**If you relied on it**, make the load sensor report a decimal number for each of the four load values, or no value
+at all, and write *auto_user_oticket* and *auto_user_fshare* as numbers that are not negative.
+
 ## JSV Settings Moved to *jsv_params*
 
 The server JSV was configured with the attributes *jsv_url* and *jsv_allowed_mod* of the global configuration, and
