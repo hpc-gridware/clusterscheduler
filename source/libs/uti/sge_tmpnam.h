@@ -37,6 +37,8 @@
  * @brief Temporary file name creation
  */
 
+#include <string>
+
 #include "sge_dstring.h"
 
-char *sge_tmpnam(char *aBuffer, int *fd, dstring *error_message);
+char *sge_tmpnam(char *aBuffer, int *fd, std::string &error_message);

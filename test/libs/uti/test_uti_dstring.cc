@@ -383,8 +383,8 @@ static void test_tmpnam_format_string_safety(int *id) {
 
    char buf[SGE_PATH_MAX];
    int fd = -1;
-   dstring err = DSTRING_INIT;
-   char *res = sge_tmpnam(buf, &fd, &err);
+   std::string err;
+   char *res = sge_tmpnam(buf, &fd, err);
 
    CHECK(*id, "tmpnam: returns non-null for TMPDIR containing format specifiers",
          res != nullptr); (*id)++;
@@ -405,7 +405,6 @@ static void test_tmpnam_format_string_safety(int *id) {
    } else {
       unsetenv("TMPDIR");
    }
-   sge_dstring_free(&err);
 }
 
 static void test_split_no_delimiter(int *id) {

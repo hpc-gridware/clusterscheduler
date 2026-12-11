@@ -512,7 +512,6 @@ job_get_queue_with_task_about_to_exit(const ocs::tom::ConstElement<ocs::tom::JB>
          if (queuename != nullptr && strcmp(queuename, pe_task_queue.get<JG_qname>()) != 0) {
             continue;
          } else {
-            dstring shepherd_about_to_exit = DSTRING_INIT;
             SGE_STRUCT_STAT stat_buffer;
             uint32_t jobid;
             uint32_t jataskid;
@@ -522,19 +521,16 @@ job_get_queue_with_task_about_to_exit(const ocs::tom::ConstElement<ocs::tom::JB>
             jataskid = jatep.get<JAT_task_number>();
             petaskid = petask.get<PET_id>();
 
-            sge_get_active_job_file_path(&shepherd_about_to_exit,
-                                         jobid, jataskid, petaskid,
-                                         "shepherd_about_to_exit");
-            DPRINTF("checking for file %s\n", sge_dstring_get_string(&shepherd_about_to_exit));
+            const std::string shepherd_about_to_exit =
+               ocs_active_job_file_path(jobid, jataskid, petaskid, "shepherd_about_to_exit");
+            DPRINTF("checking for file %s\n", shepherd_about_to_exit.c_str());
 
-            if (SGE_STAT(sge_dstring_get_string(&shepherd_about_to_exit), &stat_buffer) == 0) {
+            if (SGE_STAT(shepherd_about_to_exit.c_str(), &stat_buffer) == 0) {
                const auto jat_gdil = job_set_queue_info_in_task(qualified_hostname,
                                                                 pe_task_queue.get<JG_qname>(), petep);
                DPRINTF("task %s of job %d.%d already exited, using its slot for new task\n", petaskid, jobid, jataskid);
-               sge_dstring_free(&shepherd_about_to_exit);
                DRETURN(jat_gdil);
             }
-            sge_dstring_free(&shepherd_about_to_exit);
          }
       }
    }

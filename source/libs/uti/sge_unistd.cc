@@ -36,6 +36,7 @@
  * @brief Filesystem and process helpers around the unistd calls
  */
 
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -54,7 +55,7 @@
 #endif
 
 #include "uti/msg_utilib.h"
-#include "uti/sge_dstring.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_unistd.h"
@@ -72,6 +73,27 @@ typedef enum {
 /* MT-NOTE: This module is MT safe */
 
 static int sge_domkdir(const char *, int, bool, bool);
+
+/** @brief Replace the content of an error string with a formatted text
+ *
+ * The error parameters of this module replace what the caller passed, as sge_dstring_sprintf() did before.
+ *
+ * @param error the string that receives the text
+ * @param format the printf format, e.g. a `MSG_...` text
+ * @param ... the arguments of @p format
+ * @return nothing
+ */
+static void
+set_error(std::string &error, const char *format, ...) __attribute__((format(printf, 2, 3)));
+
+static void
+set_error(std::string &error, const char *format, ...) {
+   error.clear();
+   va_list ap;
+   va_start(ap, format);
+   ocs::uti::vsprintf_append(error, format, ap);
+   va_end(ap);
+}
 
 static file_type_t sge_get_file_type(const char *name);
 
@@ -222,7 +244,7 @@ int sge_chdir_exit(const char *path, int exit_on_error) {
  * @return error state 0 - success != 0 - error
  *
  * @note Might be used in shepherd because it does not use CRITICAL/ERROR.
- *       TODO: pass a dstring for the return of error messages.
+ *       TODO: pass a std::string for the return of error messages.
  *
  * @see #sge_chdir_exit
  */
@@ -325,9 +347,6 @@ int sge_mkdir(const char *path, int fmode, bool exit_on_error, bool may_not_exis
 int sge_mkdir2(const char *base_dir, const char *name, int fmode, bool exit_on_error) {
    DENTER(TOP_LAYER);
 
-   dstring path = DSTRING_INIT;
-   int ret;
-
    if (base_dir == nullptr || name == nullptr) {
       if (exit_on_error) {
          CRITICAL(SFNMAX, MSG_VAR_PATHISNULLINSGEMKDIR);
@@ -338,10 +357,11 @@ int sge_mkdir2(const char *base_dir, const char *name, int fmode, bool exit_on_e
       }
    }
 
-   sge_dstring_sprintf(&path, "%s/%s", base_dir, name);
+   std::string path{base_dir};
+   path += '/';
+   path += name;
 
-   ret = sge_mkdir(sge_dstring_get_string(&path), fmode, exit_on_error, false);
-   sge_dstring_free(&path);
+   const int ret = sge_mkdir(path.c_str(), fmode, exit_on_error, false);
 
    DRETURN(ret);
 }
@@ -360,7 +380,7 @@ int sge_mkdir2(const char *base_dir, const char *name, int fmode, bool exit_on_e
  * - a directory of any other user is renamed aside within the same parent
  *   (`<path>.stale.<pid>.<time>`, rename() does not follow a link either), with a warning that names
  *   both paths and the uid and gid of the directory, and the directory is created once more. Nothing
- *   here removes it: the caller does that with ocs_moved_aside_paths() and sge_rmdir() once the
+ *   here removes it: the caller does that with ocs_moved_aside_paths() and ocs_rmdir() once the
  *   directory at @p path is no longer needed (CS-3221).
  *
  * A failing mkdir() (e.g. EACCES or ENOSPC) and a failing fchown() or fchmod() are problems of the
@@ -375,7 +395,8 @@ int sge_mkdir2(const char *base_dir, const char *name, int fmode, bool exit_on_e
  * @param fmode the mode of the directory, set with fchmod(), so the umask does not apply
  * @param uid the new owner
  * @param gid the new group
- * @param[out] error destination for an error message, may be nullptr
+ * @param[out] error receives the error message, its content is replaced; on success it may hold the message of
+ *                   an attempt that was repeated
  * @param before_attempt called before each attempt with its number, starting at 0, may be nullptr;
  *                       a seam for module tests that occupy the path again between attempts
  * @return #OCS_MKDIR_FOR_OWNER_OK when @p path is a directory owned by @p uid and @p gid,
@@ -383,12 +404,12 @@ int sge_mkdir2(const char *base_dir, const char *name, int fmode, bool exit_on_e
  *         #OCS_MKDIR_FOR_OWNER_ERROR when mkdir() fails for another reason or the directory cannot
  *         be handed over with fchown() or fchmod()
  */
-int ocs_mkdir_for_owner(const char *path, const int fmode, const uid_t uid, const gid_t gid, dstring *error,
+int ocs_mkdir_for_owner(const char *path, const int fmode, const uid_t uid, const gid_t gid, std::string &error,
                         const std::function<void(int)> &before_attempt) {
    DENTER(TOP_LAYER);
 
    if (path == nullptr) {
-      sge_dstring_sprintf(error, MSG_POINTER_NULLPARAMETER);
+      set_error(error, MSG_POINTER_NULLPARAMETER);
       DRETURN(OCS_MKDIR_FOR_OWNER_ERROR);
    }
 
@@ -403,7 +424,7 @@ int ocs_mkdir_for_owner(const char *path, const int fmode, const uid_t uid, cons
       const bool created = mkdir(path, static_cast<mode_t>(fmode)) == 0;
       if (!created && errno != EEXIST) {
          const int saved_errno = errno;
-         sge_dstring_sprintf(error, MSG_FILE_CREATEDIRFAILED_SS, path, ocs_strerror(saved_errno));
+         set_error(error, MSG_FILE_CREATEDIRFAILED_SS, path, ocs_strerror(saved_errno));
          DRETURN(OCS_MKDIR_FOR_OWNER_ERROR);
       }
 
@@ -412,7 +433,7 @@ int ocs_mkdir_for_owner(const char *path, const int fmode, const uid_t uid, cons
       const int fd = SGE_OPEN2(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
       if (fd < 0) {
          const int open_errno = errno;
-         sge_dstring_sprintf(error, MSG_FILE_OPENDIRECTORYFAILED_SS, path, ocs_strerror(open_errno));
+         set_error(error, MSG_FILE_OPENDIRECTORYFAILED_SS, path, ocs_strerror(open_errno));
          if (open_errno == ENOENT) {
             // removed in between, try again
             continue;
@@ -424,7 +445,7 @@ int ocs_mkdir_for_owner(const char *path, const int fmode, const uid_t uid, cons
          WARNING(MSG_FILE_REMOVINGPLANTED_S, path);
          if (unlink(path) != 0 && errno != ENOENT) {
             const int unlink_errno = errno;
-            sge_dstring_sprintf(error, MSG_FILE_UNLINKFAILED_SS, path, ocs_strerror(unlink_errno));
+            set_error(error, MSG_FILE_UNLINKFAILED_SS, path, ocs_strerror(unlink_errno));
             break;
          }
          continue;
@@ -433,25 +454,30 @@ int ocs_mkdir_for_owner(const char *path, const int fmode, const uid_t uid, cons
       SGE_STRUCT_STAT stat_buffer{};
       if (SGE_FSTAT(fd, &stat_buffer) != 0) {
          const int saved_errno = errno;
-         sge_dstring_sprintf(error, MSG_FILE_STATFAILED_SS, path, ocs_strerror(saved_errno));
+         set_error(error, MSG_FILE_STATFAILED_SS, path, ocs_strerror(saved_errno));
          close(fd);
          break;
       }
       if (stat_buffer.st_uid != geteuid() && stat_buffer.st_uid != uid) {
          // a directory of another user: keep it, but out of the way
          close(fd);
-         DSTRING_STATIC(aside, SGE_PATH_MAX);
-         sge_dstring_sprintf(&aside, "%s" OCS_MOVED_ASIDE_INFIX "%d.%ld", path, static_cast<int>(getpid()),
-                             static_cast<long>(time(nullptr)));
-         WARNING(MSG_FILE_MOVINGASIDE_SSUU, path, sge_dstring_get_string(&aside), stat_buffer.st_uid,
-                 stat_buffer.st_gid);
-         if (rename(path, sge_dstring_get_string(&aside)) != 0 && errno != ENOENT) {
+         std::string aside{path};
+         aside += OCS_MOVED_ASIDE_INFIX;
+         ocs::uti::append_number(aside, static_cast<int>(getpid()));
+         aside += '.';
+         ocs::uti::append_number(aside, static_cast<long>(time(nullptr)));
+         // cut like the former buffer of SGE_PATH_MAX bytes; for a path near that length the name loses its
+         // ".<pid>.<time>" suffix and ocs_moved_aside_paths() does not find it (CS-3463: kept, reported)
+         if (aside.size() > SGE_PATH_MAX - 1) {
+            aside.resize(SGE_PATH_MAX - 1);
+         }
+         WARNING(MSG_FILE_MOVINGASIDE_SSUU, path, aside.c_str(), stat_buffer.st_uid, stat_buffer.st_gid);
+         if (rename(path, aside.c_str()) != 0 && errno != ENOENT) {
             const int rename_errno = errno;
-            sge_dstring_sprintf(error, MSG_FILE_RENAMEFAILED_SSS, path, sge_dstring_get_string(&aside),
-                                ocs_strerror(rename_errno));
+            set_error(error, MSG_FILE_RENAMEFAILED_SSS, path, aside.c_str(), ocs_strerror(rename_errno));
             break;
          }
-         sge_dstring_sprintf(error, MSG_FILE_DIRNOTOURS_S, path);
+         set_error(error, MSG_FILE_DIRNOTOURS_S, path);
          continue;
       }
 
@@ -459,11 +485,11 @@ int ocs_mkdir_for_owner(const char *path, const int fmode, const uid_t uid, cons
       int ret = OCS_MKDIR_FOR_OWNER_OK;
       if (fchown(fd, uid, gid) != 0) {
          const int saved_errno = errno;
-         sge_dstring_sprintf(error, MSG_FILE_FCHOWNFAILED_SS, path, ocs_strerror(saved_errno));
+         set_error(error, MSG_FILE_FCHOWNFAILED_SS, path, ocs_strerror(saved_errno));
          ret = OCS_MKDIR_FOR_OWNER_ERROR;
       } else if (fchmod(fd, static_cast<mode_t>(fmode)) != 0) {
          const int saved_errno = errno;
-         sge_dstring_sprintf(error, MSG_FILE_FCHMODFAILED_SS, path, ocs_strerror(saved_errno));
+         set_error(error, MSG_FILE_FCHMODFAILED_SS, path, ocs_strerror(saved_errno));
          ret = OCS_MKDIR_FOR_OWNER_ERROR;
       }
       close(fd);
@@ -513,7 +539,7 @@ static bool ocs_is_moved_aside_name(const char *name, const std::string &prefix)
  * pattern, which also finds those moved aside by an earlier process, e.g. before a restart of execd.
  * Only directories are listed; every entry is examined with fstatat(AT_SYMLINK_NOFOLLOW), so a
  * symbolic link or another non-directory that bears such a name is never listed. The caller removes
- * the directories with sge_rmdir(), which does not follow a symbolic link either, also not one that
+ * the directories with ocs_rmdir(), which does not follow a symbolic link either, also not one that
  * replaces a listed directory in between (CS-3221).
  *
  * The name alone does not prove that a directory was moved aside: another directory may carry the
@@ -524,15 +550,15 @@ static bool ocs_is_moved_aside_name(const char *name, const std::string &prefix)
  * @param path the directory that was to be created
  * @param owner the user the directory at @p path was created for; a directory of this user is not listed
  * @param[out] paths receives the full paths of the directories moved aside, in no particular order
- * @param[out] error destination for an error message, may be nullptr
+ * @param[out] error receives the error message, its content is replaced; untouched on success
  * @return 0 on success, also when the parent does not exist, -1 when the parent cannot be read
  */
-int ocs_moved_aside_paths(const char *path, const uid_t owner, std::vector<std::string> &paths, dstring *error) {
+int ocs_moved_aside_paths(const char *path, const uid_t owner, std::vector<std::string> &paths, std::string &error) {
    DENTER(TOP_LAYER);
 
    paths.clear();
    if (path == nullptr) {
-      sge_dstring_sprintf(error, MSG_POINTER_NULLPARAMETER);
+      set_error(error, MSG_POINTER_NULLPARAMETER);
       DRETURN(-1);
    }
 
@@ -552,13 +578,13 @@ int ocs_moved_aside_paths(const char *path, const uid_t owner, std::vector<std::
       if (open_errno == ENOENT) {
          DRETURN(0);
       }
-      sge_dstring_sprintf(error, MSG_FILE_OPENDIRFAILED_SS, parent.c_str(), ocs_strerror(open_errno));
+      set_error(error, MSG_FILE_OPENDIRFAILED_SS, parent.c_str(), ocs_strerror(open_errno));
       DRETURN(-1);
    }
    DIR *dir = fdopendir(parent_fd);
    if (dir == nullptr) {
       const int saved_errno = errno;
-      sge_dstring_sprintf(error, MSG_FILE_OPENDIRFAILED_SS, parent.c_str(), ocs_strerror(saved_errno));
+      set_error(error, MSG_FILE_OPENDIRFAILED_SS, parent.c_str(), ocs_strerror(saved_errno));
       close(parent_fd);
       DRETURN(-1);
    }
@@ -580,7 +606,7 @@ int ocs_moved_aside_paths(const char *path, const uid_t owner, std::vector<std::
    DRETURN(0);
 }
 
-/** @brief The deepest directory level below its top that sge_rmdir() descends into */
+/** @brief The deepest directory level below its top that ocs_rmdir() descends into */
 static constexpr size_t OCS_RMDIR_MAX_DEPTH = 4096;
 
 /**
@@ -600,10 +626,10 @@ static constexpr size_t OCS_RMDIR_MAX_DEPTH = 4096;
  * @param top_fd descriptor of the directory, opened with O_DIRECTORY and O_NOFOLLOW;
  *               it is always closed when the function returns
  * @param path path of the directory, used in error messages only
- * @param error destination for an error message, may be nullptr
+ * @param[out] error receives the error message, its content is replaced; untouched on success
  * @return 0 when the directory is empty afterwards, -1 on error
  */
-static int ocs_rmdir_contents(const int top_fd, const char *path, dstring *error) {
+static int ocs_rmdir_contents(const int top_fd, const char *path, std::string &error) {
    DENTER(TOP_LAYER);
 
    /** @brief One open directory of the walk */
@@ -614,7 +640,7 @@ static int ocs_rmdir_contents(const int top_fd, const char *path, dstring *error
 
    DIR *top = fdopendir(top_fd);
    if (top == nullptr) {
-      sge_dstring_sprintf(error, MSG_FILE_OPENDIRFAILED_SS, path, ocs_strerror(errno));
+      set_error(error, MSG_FILE_OPENDIRFAILED_SS, path, ocs_strerror(errno));
       close(top_fd);
       DRETURN(-1);
    }
@@ -643,8 +669,7 @@ static int ocs_rmdir_contents(const int top_fd, const char *path, dstring *error
          levels.pop_back();
          if (!levels.empty() && unlinkat(dirfd(levels.back().dir), name.c_str(), AT_REMOVEDIR) != 0) {
             const int saved_errno = errno;
-            sge_dstring_sprintf(error, MSG_FILE_RMDIRFAILED_SS, path_of(name.c_str()).c_str(),
-                                ocs_strerror(saved_errno));
+            set_error(error, MSG_FILE_RMDIRFAILED_SS, path_of(name.c_str()).c_str(), ocs_strerror(saved_errno));
             ret = -1;
          }
          continue;
@@ -658,11 +683,11 @@ static int ocs_rmdir_contents(const int top_fd, const char *path, dstring *error
       SGE_STRUCT_STAT stat_buffer{};
       if (SGE_FSTATAT(dir_fd, name, &stat_buffer, AT_SYMLINK_NOFOLLOW) != 0) {
          const int saved_errno = errno;
-         sge_dstring_sprintf(error, MSG_FILE_STATFAILED_SS, path_of(name).c_str(), ocs_strerror(saved_errno));
+         set_error(error, MSG_FILE_STATFAILED_SS, path_of(name).c_str(), ocs_strerror(saved_errno));
          ret = -1;
       } else if (S_ISDIR(stat_buffer.st_mode)) {
          if (levels.size() > OCS_RMDIR_MAX_DEPTH) {
-            sge_dstring_sprintf(error, MSG_FILE_RMDIRTOODEEP_IS, static_cast<int>(OCS_RMDIR_MAX_DEPTH), path);
+            set_error(error, MSG_FILE_RMDIRTOODEEP_IS, static_cast<int>(OCS_RMDIR_MAX_DEPTH), path);
             ret = -1;
             continue;
          }
@@ -671,7 +696,7 @@ static int ocs_rmdir_contents(const int top_fd, const char *path, dstring *error
          DIR *sub = sub_fd < 0 ? nullptr : fdopendir(sub_fd);
          if (sub == nullptr) {
             const int saved_errno = errno;
-            sge_dstring_sprintf(error, MSG_FILE_OPENDIRFAILED_SS, path_of(name).c_str(), ocs_strerror(saved_errno));
+            set_error(error, MSG_FILE_OPENDIRFAILED_SS, path_of(name).c_str(), ocs_strerror(saved_errno));
             if (sub_fd >= 0) {
                close(sub_fd);
             }
@@ -681,10 +706,10 @@ static int ocs_rmdir_contents(const int top_fd, const char *path, dstring *error
          }
       } else {
          // a symbolic link is removed itself, never its target
-         DPRINTF("sge_rmdir: unlink %s\n", name);
+         DPRINTF("ocs_rmdir: unlink %s\n", name);
          if (unlinkat(dir_fd, name, 0) != 0) {
             const int saved_errno = errno;
-            sge_dstring_sprintf(error, MSG_FILE_UNLINKFAILED_SS, path_of(name).c_str(), ocs_strerror(saved_errno));
+            set_error(error, MSG_FILE_UNLINKFAILED_SS, path_of(name).c_str(), ocs_strerror(saved_errno));
             ret = -1;
          }
       }
@@ -702,49 +727,69 @@ static int ocs_rmdir_contents(const int top_fd, const char *path, dstring *error
  * Unless @p recursive is true, only an empty directory can be removed. With @p recursive the
  * directory and all files and directories it contains are removed.
  *
- * The removal never follows a symbolic link, neither at @p cp itself nor anywhere inside the
+ * The removal never follows a symbolic link, neither at @p path itself nor anywhere inside the
  * tree: a symbolic link inside the tree is removed, its target stays untouched, and a
- * symbolic link at @p cp is an error. The tree is walked without recursion, with descriptors (openat(),
+ * symbolic link at @p path is an error. The tree is walked without recursion, with descriptors (openat(),
  * fstatat(), unlinkat() relative to the open parent), so a directory that is replaced by a
  * symbolic link while the tree is removed cannot redirect the removal to the link's target,
  * even when the caller runs as root on a tree that belongs to another user (CS-3202).
  *
- * @param[in] cp path of the directory to remove
- * @param[out] error destination for an error message, may be nullptr
+ * @param[in] path path of the directory to remove
+ * @param[out] error receives the error message, its content is replaced; untouched on success
  * @param[in] recursive if true (default), remove the directory with its contents
  * @param[in] ignore_notempty if true, a directory that is not empty at the final rmdir() is
  *            no error
  * @return 0 on success, -1 on error
+ *
+ * @note MT-NOTE: ocs_rmdir() is MT safe
  */
-int sge_rmdir(const char *cp, dstring *error, const bool recursive, const bool ignore_notempty) {
+int ocs_rmdir(const char *path, std::string &error, const bool recursive, const bool ignore_notempty) {
    DENTER(TOP_LAYER);
 
-   if (cp == nullptr) {
-      sge_dstring_sprintf(error, MSG_POINTER_NULLPARAMETER);
+   if (path == nullptr) {
+      set_error(error, MSG_POINTER_NULLPARAMETER);
       DRETURN(-1);
    }
 
    if (recursive) {
-      const int dir_fd = SGE_OPEN2(cp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+      const int dir_fd = SGE_OPEN2(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
       if (dir_fd < 0) {
-         sge_dstring_sprintf(error, MSG_FILE_OPENDIRFAILED_SS, cp, ocs_strerror(errno));
+         set_error(error, MSG_FILE_OPENDIRFAILED_SS, path, ocs_strerror(errno));
          DRETURN(-1);
       }
-      if (ocs_rmdir_contents(dir_fd, cp, error) != 0) {
+      if (ocs_rmdir_contents(dir_fd, path, error) != 0) {
          DRETURN(-1);
       }
    }
 
-   if (rmdir(cp) != 0) {
+   if (rmdir(path) != 0) {
       if (errno == ENOTEMPTY && ignore_notempty) {
-         DPRINTF("rmdir %s: not empty, ignoring\n", cp);
+         DPRINTF("rmdir %s: not empty, ignoring\n", path);
       } else {
-         sge_dstring_sprintf(error, MSG_FILE_RMDIRFAILED_SS, cp, ocs_strerror(errno));
+         set_error(error, MSG_FILE_RMDIRFAILED_SS, path, ocs_strerror(errno));
          DRETURN(-1);
       }
    }
 
    DRETURN(0);
+}
+
+/**
+ * @brief Remove a directory, optionally with everything it contains, for a caller that needs no error text
+ *
+ * The same as ocs_rmdir() with an error string, whose text is dropped.
+ *
+ * @param[in] path path of the directory to remove
+ * @param[in] recursive if true (default), remove the directory with its contents
+ * @param[in] ignore_notempty if true, a directory that is not empty at the final rmdir() is
+ *            no error
+ * @return 0 on success, -1 on error
+ *
+ * @note MT-NOTE: ocs_rmdir() is MT safe
+ */
+int ocs_rmdir(const char *path, const bool recursive, const bool ignore_notempty) {
+   std::string error;
+   return ocs_rmdir(path, error, recursive, ignore_notempty);
 }
 
 /** @brief Is the path an executable file?

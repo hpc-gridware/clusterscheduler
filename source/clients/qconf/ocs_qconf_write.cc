@@ -30,7 +30,6 @@
 #include <unistd.h>
 #include <vector>
 
-#include "uti/sge_dstring.h"
 #include "uti/sge_edit.h"
 #include "uti/sge_tmpnam.h"
 #include "uti/sge_log.h"
@@ -313,13 +312,11 @@ qconf_edit_text(std::string &text, const uid_t uid, const gid_t gid, const bool 
    std::vector<char> filename_buf(SGE_PATH_MAX);
    char *filename = filename_buf.data();
    int fd = -1;
-   dstring error_message = DSTRING_INIT;
-   if (sge_tmpnam(filename, &fd, &error_message) == nullptr) {
-      qconf_answer(alpp, ANSWER_QUALITY_ERROR, SFNMAX, sge_dstring_get_string(&error_message));
-      sge_dstring_free(&error_message);
+   std::string error_message;
+   if (sge_tmpnam(filename, &fd, error_message) == nullptr) {
+      qconf_answer(alpp, ANSWER_QUALITY_ERROR, SFNMAX, error_message.c_str());
       DRETURN(QConfEditStatus::WRITE_FAILED);
    }
-   sge_dstring_free(&error_message);
 
    /* Every failure below says why. WRITE_FAILED adds no message of its own in
     * qconf_edit_failure() - so a silent return here leaves the user with a

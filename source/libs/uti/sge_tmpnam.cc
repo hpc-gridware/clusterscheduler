@@ -43,9 +43,10 @@
 #include <unistd.h>
 #include <cstring>
 #include <cerrno>
+#include <string>
 
 #include "uti/msg_utilib.h"
-#include "uti/sge_dstring.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
@@ -53,9 +54,9 @@
 
 #include <cinttypes>
 
-static int elect_path(dstring *aBuffer);
+static int elect_path(std::string &path);
 
-static int spawn_file(dstring *aBuffer, int *fd, dstring *error_message);
+static int spawn_file(std::string &path, int *fd, std::string &error_message);
 
 
 /**
@@ -84,57 +85,62 @@ static int spawn_file(dstring *aBuffer, int *fd, dstring *error_message);
  *
  * @param[out] aBuffer array of at least `SGE_PATH_MAX` bytes, receives the filename
  * @param[out] fd file descriptor of the created file, as returned by `mkstemp()`
- * @param[out] error_message error text on failure
+ * @param[out] error_message error text on failure, its content is replaced; it is set in every case nullptr is
+ *             returned and untouched on success
  *
  * @return @p aBuffer if successful, nullptr otherwise
  *
  * @note MT-NOTE: sge_tmpnam() is MT safe.
  */
-char *sge_tmpnam(char *aBuffer, int *fd, dstring *error_message) {
+char *sge_tmpnam(char *aBuffer, int *fd, std::string &error_message) {
    DENTER(TOP_LAYER);
 
-   dstring s = DSTRING_INIT;
-
    if (aBuffer == nullptr) {
-      sge_dstring_sprintf(error_message, MSG_TMPNAM_GOT_NULL_PARAMETER);
+      error_message = MSG_TMPNAM_GOT_NULL_PARAMETER;
       DRETURN(nullptr);
    }
 
-   if (elect_path(&s) < 0) {
-      sge_dstring_sprintf(error_message, MSG_TMPNAM_CANNOT_GET_TMP_PATH);
-      sge_dstring_free(&s);
+   std::string s;
+   if (elect_path(s) < 0) {
+      error_message = MSG_TMPNAM_CANNOT_GET_TMP_PATH;
       DRETURN(nullptr);
    }
 
-   if ((sge_dstring_get_string(&s))[sge_dstring_strlen(&s) - 1] != '/') {
-      sge_dstring_append_char(&s, '/');
+   if (s.back() != '/') {
+      s.push_back('/');
    }
 
-   if (spawn_file(&s, fd, error_message) < 0) {
-      sge_dstring_free(&s);
+   if (spawn_file(s, fd, error_message) < 0) {
       DRETURN(nullptr);
    }
 
-   sge_strlcpy(aBuffer, sge_dstring_get_string(&s), SGE_PATH_MAX);
-   sge_dstring_free(&s);
+   sge_strlcpy(aBuffer, s.c_str(), SGE_PATH_MAX);
 
    DPRINTF("sge_tmpnam: returning %s\n", aBuffer);
    DRETURN(aBuffer);
 }
 
 
-static int elect_path(dstring *aBuffer) {
+/**
+ * @brief Choose the directory for a temporary file
+ *
+ * The first of `$TMPDIR`, `P_tmpdir` and `/tmp` that is a directory.
+ *
+ * @param[out] path the directory is appended here
+ * @return 0 on success, -1 when none of them is a directory
+ */
+static int elect_path(std::string &path) {
    const char *d;
 
    d = getenv("TMPDIR");
    if ((d != nullptr) && sge_is_directory(d)) {
-      sge_dstring_append(aBuffer, d);
+      path.append(d);
       return 0;
    } else if (sge_is_directory(P_tmpdir)) {
-      sge_dstring_append(aBuffer, P_tmpdir);
+      path.append(P_tmpdir);
       return 0;
    } else if (sge_is_directory("/tmp")) {
-      sge_dstring_append(aBuffer, "/tmp/");
+      path.append("/tmp/");
       return 0;
    }
    return -1;
@@ -142,21 +148,21 @@ static int elect_path(dstring *aBuffer) {
 
 
 /**
- * @brief Create and open a unique temp file under the directory prefix in @p aBuffer.
+ * @brief Create and open a unique temp file under the directory prefix in @p path.
  *
  * Appends a "pid-<pid>-XXXXXX" template to the directory prefix already held in
- * @p aBuffer, creates the file with mkstemp(), and replaces @p aBuffer's
+ * @p path, creates the file with mkstemp(), and replaces @p path's
  * contents with the resulting path. The path is copied verbatim, never used as a
  * printf format string, because it carries the attacker-influenceable TMPDIR
  * value (CS-2354, CWE-134). On failure an explanatory message is written to
  * @p error_message.
  *
- * @param[in,out] aBuffer       in: directory prefix (with trailing '/'); out: full temp-file path
+ * @param[in,out] path          in: directory prefix (with trailing '/'); out: full temp-file path
  * @param[out]    fd            file descriptor returned by mkstemp() on success
- * @param[out]    error_message error text on failure
+ * @param[out]    error_message error text on failure, its content is replaced
  * @return 0 on success, -1 on error
  */
-static int spawn_file(dstring *aBuffer, int *fd, dstring *error_message) {
+static int spawn_file(std::string &path, int *fd, std::string &error_message) {
    int my_errno;
    char tmp_file_string[256];
    char tmp_string[SGE_PATH_MAX];
@@ -165,29 +171,28 @@ static int spawn_file(dstring *aBuffer, int *fd, dstring *error_message) {
    snprintf(tmp_file_string, 256, "pid-%u-XXXXXX", (unsigned int) getpid());
 
    // check final length of path
-   if (sge_dstring_strlen(aBuffer) + strlen(tmp_file_string) >= SGE_PATH_MAX) {
-      sge_dstring_append(aBuffer, tmp_file_string);
-      sge_dstring_sprintf(error_message, MSG_TMPNAM_SGE_MAX_PATH_LENGTH_US,
-                          SGE_PATH_MAX, sge_dstring_get_string(aBuffer));
+   if (path.size() + strlen(tmp_file_string) >= SGE_PATH_MAX) {
+      path.append(tmp_file_string);
+      error_message.clear();
+      ocs::uti::sprintf_append(error_message, MSG_TMPNAM_SGE_MAX_PATH_LENGTH_US, SGE_PATH_MAX, path.c_str());
       return -1;
    }
 
    // now build full path string for mkstemp()
-   snprintf(tmp_string, sizeof(tmp_string), "%s%s", sge_dstring_get_string(aBuffer), tmp_file_string);
+   snprintf(tmp_string, sizeof(tmp_string), "%s%s", path.c_str(), tmp_file_string);
 
    // generate temp file by call to mkstemp()
    errno = 0;
    *fd = mkstemp(tmp_string);
    my_errno = errno;
    if (*fd == -1) {
-      sge_dstring_sprintf(error_message, MSG_TMPNAM_GOT_SYSTEM_ERROR_SS, ocs_strerror(my_errno), sge_dstring_get_string(aBuffer));
+      error_message.clear();
+      ocs::uti::sprintf_append(error_message, MSG_TMPNAM_GOT_SYSTEM_ERROR_SS, ocs_strerror(my_errno), path.c_str());
       return -1;
    }
 
-   // finally copy the resulting path to aBuffer. Use a verbatim copy, never
-   // sge_dstring_sprintf(aBuffer, tmp_string): tmp_string carries the
-   // attacker-influenceable TMPDIR value and must not be interpreted as a
-   // printf format string (CS-2354, CWE-134).
-   sge_dstring_copy_string(aBuffer, tmp_string);
+   // finally copy the resulting path, verbatim: tmp_string carries the attacker-influenceable TMPDIR value and
+   // must never be interpreted as a printf format string (CS-2354, CWE-134)
+   path.assign(tmp_string);
    return 0;
 }

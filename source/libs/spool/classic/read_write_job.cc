@@ -745,10 +745,7 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
    const auto job = ocs::DataStore::master_list<SGE_TYPE_JOB>()
                        .find_first<JB_job_number>(jobid);
    int try_to_remove_sub_dirs = 0;
-   dstring error_msg;
-   char error_msg_buffer[SGE_PATH_MAX];
-
-   sge_dstring_init(&error_msg, error_msg_buffer, sizeof(error_msg_buffer));
+   std::string error_msg;
 
    const auto master_pe_list = ocs::DataStore::master_list<SGE_TYPE_PE>();
    one_file = job_is_spooled_as_one_file(job, jobid, ja_taskid, master_pe_list, flags);
@@ -782,8 +779,8 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
       if (remove_task_spool_file) {
          DPRINTF("removing " SFN "\n", task_spool_file);
          if (sge_is_directory(task_spool_file)) {
-            if (sge_rmdir(task_spool_file, &error_msg)) {
-               ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_TASK_SPOOL_FILE, error_msg_buffer);
+            if (ocs_rmdir(task_spool_file, error_msg)) {
+               ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_TASK_SPOOL_FILE, error_msg.c_str());
             } 
          } else {
             if (!sge_unlink(nullptr, task_spool_file)) {
@@ -792,13 +789,13 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
          }
 
          /*
-          * The following sge_rmdir() call may fail. We can ignore this error.
+          * The following ocs_rmdir() call may fail. We can ignore this error.
           * This is only an indicator that another task is running that has
           * been spooled in the directory.
           */  
          DPRINTF("try to remove (2) " SFN "\n", task_spool_dir);
-         if (sge_rmdir(task_spool_dir, &error_msg, false, true) != 0) {
-            ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_TASK_SPOOL_FILE, error_msg_buffer);
+         if (ocs_rmdir(task_spool_dir, error_msg, false, true) != 0) {
+            ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_TASK_SPOOL_FILE, error_msg.c_str());
          } 
 
          /* 
@@ -821,7 +818,7 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
             ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_JOB_SPOOL_FILE, spoolpath_common);
          }
          DPRINTF("removing " SFN "\n", spool_dir);
-         if (sge_rmdir(spool_dir, nullptr)) {
+         if (ocs_rmdir(spool_dir)) {
             ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_JOB_SPOOL_DIRECTORY, spool_dir);
          }
          try_to_remove_sub_dirs = 1;
@@ -835,18 +832,19 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
    }
 
    /*
-    * The following sge_rmdir() calls may fail. We can ignore these errors.
+    * The following ocs_rmdir() calls may fail. We can ignore these errors.
     * This is only an indicator that another job is running that has been
     * spooled in the same directory.
     */
    if (try_to_remove_sub_dirs) {
       DPRINTF("try to remove (3) " SFN "\n", spool_dir_third);
-      if (sge_rmdir(spool_dir_third, nullptr, false, true) != 0) {
-         ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_JOB_SPOOL_DIRECTORY, error_msg_buffer);
+      // the error text, not the empty buffer of the former code, which passed no buffer to the removal
+      if (ocs_rmdir(spool_dir_third, error_msg, false, true) != 0) {
+         ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_JOB_SPOOL_DIRECTORY, error_msg.c_str());
       } else {
          DPRINTF("try to remove (4) " SFN "\n", spool_dir_second);
-         if (sge_rmdir(spool_dir_second, nullptr, false, true) != 0) {
-            ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_JOB_SPOOL_DIRECTORY, error_msg_buffer);
+         if (ocs_rmdir(spool_dir_second, error_msg, false, true) != 0) {
+            ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_JOB_SPOOL_DIRECTORY, error_msg.c_str());
          }
       }
    }

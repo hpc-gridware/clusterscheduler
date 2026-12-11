@@ -152,6 +152,7 @@ char *
 component_get_auth_info();
 
 bool
-component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char *user, size_t user_len, gid_t *gid, char *group, size_t group_len, int *amount, ocs_grp_elem_t **grp_array);
+component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char *user, size_t user_len, gid_t *gid,
+                          char *group, size_t group_len, int *amount, ocs_grp_elem_t **grp_array);
 
 

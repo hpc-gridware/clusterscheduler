@@ -70,6 +70,7 @@
 
 #include "uti/msg_utilib.h"
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_component.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
@@ -1427,20 +1428,20 @@ ocs_get_groups(int *const amount, ocs_grp_elem_t **const grp_array, std::string 
  * @param gid gid of the user
  * @param amount used to return the number of group ids
  * @param grp_array used to return the array of group ids
- * @param error_dstr dstring to return error messages
- * @return true if the supplementary group information could be retrieved, else false (and error_dstr contains the reason)
+ * @param[out] err_str receives the error message, its content is replaced; untouched on success
+ * @return true if the supplementary group information could be retrieved, else false (and err_str contains the reason)
  */
 bool
-ocs_get_groups(const char *user, gid_t gid, int *amount, ocs_grp_elem_t **grp_array, dstring *error_dstr) {
+ocs_get_groups(const char *user, gid_t gid, int *amount, ocs_grp_elem_t **grp_array, std::string &err_str) {
    DENTER(TOP_LAYER);
    bool ret = true;
 
    if (amount == nullptr) {
-      sge_dstring_sprintf(error_dstr, "invalid input parameter (amount).");
+      err_str = "invalid input parameter (amount).";
       DRETURN(false);
    }
    if (grp_array == nullptr) {
-      sge_dstring_sprintf(error_dstr, "invalid input parameter (grp_array).");
+      err_str = "invalid input parameter (grp_array).";
       DRETURN(false);
    }
 
@@ -1448,7 +1449,7 @@ ocs_get_groups(const char *user, gid_t gid, int *amount, ocs_grp_elem_t **grp_ar
    // 0 would let getgroups() only count the groups without filling the empty buffer
    int max_groups = static_cast<int>(sge_sysconf(SGE_SYSCONF_NGROUPS_MAX));
    if (max_groups <= 0) {
-      sge_dstring_sprintf(error_dstr, "sge_sysconf(SGE_SYSCONF_NGROUPS_MAX) failed.");
+      err_str = "sge_sysconf(SGE_SYSCONF_NGROUPS_MAX) failed.";
       DRETURN(false);
    }
 
@@ -1467,7 +1468,7 @@ ocs_get_groups(const char *user, gid_t gid, int *amount, ocs_grp_elem_t **grp_ar
    int lret = getgrouplist(user, gid, grp_id_list.data(), &num_group_ids);
 #endif
    if (lret == -1) {
-      sge_dstring_sprintf(error_dstr, "getgrouplist() failed.");
+      err_str = "getgrouplist() failed.";
       DRETURN(false);
    }
 
@@ -1499,39 +1500,43 @@ ocs_get_groups(const char *user, gid_t gid, int *amount, ocs_grp_elem_t **grp_ar
 }
 
 /**
- * @brief Fills a dstring with the information about user, group, supplementary group's similar to the id-command.
+ * @brief Appends the information about user, group and supplementary groups, similar to the id command
  *
- * As sise effect the string will be printed to
+ * The line has the form `uid=<uid>(<user>) gid=<gid>(<group>) groups=<gid>(<group>), ...` and ends with a
+ * newline; without supplementary groups it ends in `groups=NONE`. As a side effect the line is written to the
+ * debug output.
  *
- * @param dstr       Dstring that will contain the information
+ * @param out        the string to append to; its content is kept
  * @param uid        user ID
  * @param username   user name
  * @param gid        primary group ID
  * @param groupname  primary group name
  * @param amount     number of supplementary groups
  * @param grp_array  array with entries for each sup-grp (ID and name)
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_id_append() is MT safe
  */
-void
-ocs_id2dstring(dstring *dstr, uid_t uid, const char *username,
-               gid_t gid, const char *groupname, int amount, ocs_grp_elem_t *grp_array) {
+std::string &
+ocs_id_append(std::string &out, const uid_t uid, const char *username, const gid_t gid, const char *groupname,
+              const int amount, const ocs_grp_elem_t *grp_array) {
    DENTER(TOP_LAYER);
-   sge_dstring_sprintf(dstr, "uid=" uid_t_fmt "(%s) gid=" gid_t_fmt "(%s) groups=", uid, username, gid, groupname);
+   const size_t start = out.size();
+   ocs::uti::sprintf_append(out, "uid=" uid_t_fmt "(%s) gid=" gid_t_fmt "(%s) groups=", uid, username, gid,
+                            groupname);
    if (amount == 0) {
-      sge_dstring_sprintf_append(dstr, "NONE\n");
+      out.append("NONE\n");
    } else {
-      bool is_first = true;
       for (int i = 0; i < amount; i++) {
-         if (is_first) {
-            is_first = false;
-         } else {
-            sge_dstring_append(dstr, ", ");
+         if (i > 0) {
+            out.append(", ");
          }
-         sge_dstring_sprintf_append(dstr, gid_t_fmt "(%s)", grp_array[i].id, grp_array[i].name);
+         ocs::uti::sprintf_append(out, gid_t_fmt "(%s)", grp_array[i].id, grp_array[i].name);
       }
-      sge_dstring_append_char(dstr, '\n');
+      out.push_back('\n');
    }
-   DPRINTF("%s", sge_dstring_get_string(dstr));
-   DRETURN_VOID;
+   DPRINTF("%s", out.c_str() + start);
+   DRETURN(out);
 }
 
 /**

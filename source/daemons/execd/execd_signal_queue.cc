@@ -533,17 +533,14 @@ int sge_kill(int pid, uint32_t sge_signal, uint32_t job_id, uint32_t ja_task_id,
     * -> fall through to the legacy "signal"+SIGTTIN / direct path below;
     * the execd is never blocked (qmaster resends). */
    if (pe_task_id == nullptr && (!direct_signal || sge_signal == SGE_SIGCONT)) {
-      dstring ff = DSTRING_INIT;
-
-      sge_get_active_job_file_path(&ff, job_id, ja_task_id, nullptr, "signal_pipe");
-      int ffd = open(sge_dstring_get_string(&ff), O_WRONLY | O_NONBLOCK);
+      const std::string ff = ocs_active_job_file_path(job_id, ja_task_id, nullptr, "signal_pipe");
+      int ffd = open(ff.c_str(), O_WRONLY | O_NONBLOCK);
       if (ffd >= 0) {
          static unsigned long sr_seq = 0;
          char rec[64];
          int rl = snprintf(rec, sizeof(rec), "%lu %d\n", ++sr_seq, sig);
          ssize_t wn = write(ffd, rec, (size_t)rl);
          close(ffd);
-         sge_dstring_free(&ff);
          if (wn == (ssize_t)rl) {
             DPRINTF("queued %s via signal_pipe FIFO for job " SFN "\n", sge_sig2str(sge_signal),
                     job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
@@ -557,29 +554,24 @@ int sge_kill(int pid, uint32_t sge_signal, uint32_t job_id, uint32_t ja_task_id,
       } else if (errno != ENOENT && errno != ENXIO) {
          /* unexpected open error: don't block - shepherd-liveness check +
           * qmaster resend handle it. */
-         sge_dstring_free(&ff);
          goto CheckShepherdStillRunning;
       }
       /* ENOENT (no FIFO) or ENXIO (no reader: old-kernel shepherd dropped
        * it / not opened yet) -> legacy "signal"+SIGTTIN / direct path. */
-      sge_dstring_free(&ff);
    }
 
    DPRINTF("signalling job/task " SFN ", pid " pid_t_fmt " with %d\n",
            job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), pid, sig);
    if (!direct_signal) {
-      dstring fname = DSTRING_INIT;
       FILE *fp;
 
-      sge_get_active_job_file_path(&fname, job_id, ja_task_id, pe_task_id, "signal");
-      if (!(fp = fopen(sge_dstring_get_string(&fname), "w"))) {
-         ERROR(MSG_EXECD_WRITESIGNALFILE_S, sge_dstring_get_string(&fname));
-         sge_dstring_free(&fname);
+      const std::string fname = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, "signal");
+      if (!(fp = fopen(fname.c_str(), "w"))) {
+         ERROR(MSG_EXECD_WRITESIGNALFILE_S, fname.c_str());
          goto CheckShepherdStillRunning;
       }
 
       fprintf(fp, "%d\n", sig);
-      sge_dstring_free(&fname);
       FCLOSE(fp);
    }
 
@@ -600,17 +592,16 @@ int sge_kill(int pid, uint32_t sge_signal, uint32_t job_id, uint32_t ja_task_id,
 FCLOSE_ERROR:
 CheckShepherdStillRunning:
    {
-      dstring path = DSTRING_INIT;
       SGE_STRUCT_STAT statbuf;
 
-      sge_get_active_job_file_path(&path, job_id, ja_task_id, pe_task_id, nullptr);
+      const std::string path = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, nullptr);
 
-      if (!SGE_STAT(sge_dstring_get_string(&path), &statbuf) && S_ISDIR(statbuf.st_mode)) {
+      if (!SGE_STAT(path.c_str(), &statbuf) && S_ISDIR(statbuf.st_mode)) {
          sge_sig_handler_dead_children = 1; /* maybe we've lost a SIGCHLD */
-         sge_dstring_free(&path);
          DRETURN(0);
       } else {
-         WARNING(MSG_JOB_DELIVERSIGNAL_ISSIS, sig, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), sge_sig2str(sge_signal), pid, ocs_strerror(errno)); sge_dstring_free(&path);
+         WARNING(MSG_JOB_DELIVERSIGNAL_ISSIS, sig, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring),
+                 sge_sig2str(sge_signal), pid, ocs_strerror(errno));
          DRETURN(-2);
       }
    }

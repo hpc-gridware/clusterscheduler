@@ -29,7 +29,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "uti/sge_dstring.h"
+#include <string>
+
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_spool.h"
@@ -57,7 +58,7 @@
  *   port=`<integer>`
  *   token=`<one-time token, opaque to execd>`
  *
- * @param job_id      Job ID (as used by sge_get_active_job_file_path).
+ * @param job_id      Job ID (as used by ocs_active_job_file_path).
  * @param ja_task_id  Array task ID (0 for non-array jobs).
  * @param pe_task_id  PE task ID (nullptr for non-PE-task contexts).
  * @param host        Client hostname the shepherd should connect to.
@@ -80,13 +81,11 @@ int execd_write_reconnect_info(uint32_t job_id, uint32_t ja_task_id, const char 
    }
 
    // Resolve $EXECD_SPOOL/<host>/active_jobs/<job_id>.<task_id>/reconnect.info{,.tmp}.
-   DSTRING_STATIC(final_path, SGE_PATH_MAX);
-   DSTRING_STATIC(tmp_path, SGE_PATH_MAX);
-   sge_get_active_job_file_path(&final_path, job_id, ja_task_id, pe_task_id, "reconnect.info");
-   sge_get_active_job_file_path(&tmp_path,   job_id, ja_task_id, pe_task_id, "reconnect.info.tmp");
+   const std::string final_path = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, "reconnect.info");
+   const std::string tmp_path = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, "reconnect.info.tmp");
 
-   const char *final_str = sge_dstring_get_string(&final_path);
-   const char *tmp_str   = sge_dstring_get_string(&tmp_path);
+   const char *final_str = final_path.c_str();
+   const char *tmp_str   = tmp_path.c_str();
 
    // Atomic write: create the .tmp file mode 0600, write contents, fsync, then rename.
    // Pre-existing .tmp leftovers from a crashed previous write must be removed first
@@ -176,6 +175,12 @@ int execd_write_reconnect_info(uint32_t job_id, uint32_t ja_task_id, const char 
  * TLS handshake fails.  Atomic write + chown + rename, mirroring
  * execd_write_reconnect_info().  No-op when cred is empty (non-TLS mode).
  *
+ * @param job_id      Job ID (as used by ocs_active_job_file_path).
+ * @param ja_task_id  Array task ID (0 for non-array jobs).
+ * @param pe_task_id  PE task ID (nullptr for non-PE-task contexts).
+ * @param cred        The certificate of the reconnecting client; nullptr or empty in non-TLS mode.
+ * @param owner_uid   UID of the job owner, who gets the file.
+ * @param owner_gid   GID of the job owner.
  * @return 0 on success or when there is nothing to do; -1 on I/O error.
  */
 static int execd_write_reconnect_cert(uint32_t job_id, uint32_t ja_task_id,
@@ -187,12 +192,10 @@ static int execd_write_reconnect_cert(uint32_t job_id, uint32_t ja_task_id,
       DRETURN(0);   // non-TLS mode: nothing to write
    }
 
-   DSTRING_STATIC(final_path, SGE_PATH_MAX);
-   DSTRING_STATIC(tmp_path, SGE_PATH_MAX);
-   sge_get_active_job_file_path(&final_path, job_id, ja_task_id, pe_task_id, "cert.pem");
-   sge_get_active_job_file_path(&tmp_path,   job_id, ja_task_id, pe_task_id, "cert.pem.tmp");
-   const char *final_str = sge_dstring_get_string(&final_path);
-   const char *tmp_str   = sge_dstring_get_string(&tmp_path);
+   const std::string final_path = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, "cert.pem");
+   const std::string tmp_path = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, "cert.pem.tmp");
+   const char *final_str = final_path.c_str();
+   const char *tmp_str   = tmp_path.c_str();
 
    unlink(tmp_str);
    int fd = open(tmp_str, O_WRONLY | O_CREAT | O_EXCL, 0600);

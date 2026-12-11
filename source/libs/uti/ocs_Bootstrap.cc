@@ -42,7 +42,6 @@
 #include "uti/ocs_Bootstrap.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_bootstrap_files.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_nprocs.h"
@@ -511,6 +510,8 @@ ocs::Bootstrap::log_all_parameter() {
  * Runs once, from the first getter. Exits the process if the file cannot be found or a mandatory entry is
  * missing. A numeric or boolean entry that does not parse keeps its default value; the entries are parsed
  * with the parse_ulong_val() overload without a reason (CS-3424).
+ *
+ * @return nothing
  */
 void
 ocs::Bootstrap::init_from_file() {
@@ -540,7 +541,7 @@ ocs::Bootstrap::init_from_file() {
            {"communication_params", false},
    };
    char value[NUM_BOOTSTRAP][4097];
-   dstring error_dstring = DSTRING_INIT;
+   std::string error;
 
    // ensure that the number of entries in the sec_mode_names array matches the number of entries in the bs_sec_mode_t enum
    // and that both match the size of the bitset in sge_bootstrap_ts1_t
@@ -558,8 +559,9 @@ ocs::Bootstrap::init_from_file() {
    }
 
    /* read bootstrapping information */
-   if (sge_get_confval_array(bootstrap_file, NUM_BOOTSTRAP, NUM_REQ_BOOTSTRAP, name, value, &error_dstring)) {
-      CRITICAL(SFNMAX, sge_dstring_get_string(&error_dstring));
+   if (sge_get_confval_array(bootstrap_file, NUM_BOOTSTRAP, NUM_REQ_BOOTSTRAP, name, value, error)) {
+      // empty, not "(null)" as before, when no required entry is missing but the count went below 0 (duplicates)
+      CRITICAL(SFNMAX, error.c_str());
       sge_exit(1);
    } else {
       uint32_t val;

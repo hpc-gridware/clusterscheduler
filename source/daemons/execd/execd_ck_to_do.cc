@@ -1047,11 +1047,10 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
 #if defined(SOLARIS) || defined(LINUX) || defined(FREEBSD) || defined(DARWIN)
    // Check if the addgrpid file exists,
    // this means that the shepherd has started the job.
-   DSTRING_STATIC(addgrpid_path, SGE_PATH_MAX);
-   sge_get_active_job_file_path(&addgrpid_path, job_id, ja_task_id, pe_task_id, ADDGRPID);
+   const std::string addgrpid_path = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, ADDGRPID);
    DPRINTF("Registering job %s with PTF\n", job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
 
-   if (SGE_STAT(sge_dstring_get_string(&addgrpid_path), &sb) && errno == ENOENT) {
+   if (SGE_STAT(addgrpid_path.c_str(), &sb) && errno == ENOENT) {
       DPRINTF("still waiting for addgrpid of job %s\n", job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
       DRETURN(1);
    }  
@@ -1077,8 +1076,9 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
 #else
    // We need to read the addgrpid file.
    FILE *fp;
-   if (!(fp = fopen(sge_dstring_get_string(&addgrpid_path), "r"))) {
-      ERROR(MSG_EXECD_NOADDGIDOPEN_SSS, sge_dstring_get_string(&addgrpid_path), job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), ocs_strerror(errno));
+   if (!(fp = fopen(addgrpid_path.c_str(), "r"))) {
+      ERROR(MSG_EXECD_NOADDGIDOPEN_SSS, addgrpid_path.c_str(),
+            job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), ocs_strerror(errno));
       DRETURN(-1);
    }
 
@@ -1152,15 +1152,13 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
 }
 #else
    /* read osjobid if possible */
-   DSTRING_STATIC(osjobid_path, SGE_PATH_MAX);
-   sge_get_active_job_file_path(&osjobid_path, job_id, ja_task_id, pe_task_id, OSJOBID);
+   const std::string osjobid_path = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, OSJOBID);
 
    DPRINTF(("Registering job %s with PTF\n", job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring)));
 
-   if (SGE_STAT(sge_dstring_get_string(&osjobid_path), &sb) && errno == ENOENT) {
+   if (SGE_STAT(osjobid_path.c_str(), &sb) && errno == ENOENT) {
       DPRINTF(("still waiting for osjobid of job %s\n",
             job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring)));
-      sge_dstring_free(&osjobid_path);
       DRETURN(1);
    }
 
@@ -1179,13 +1177,11 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
       DRETURN(1);
    }
 #else
-   if (!(fp=fopen(sge_dstring_get_string(&osjobid_path), "r"))) {
-      ERROR(MSG_EXECD_NOOSJOBIDOPEN_SSS, sge_dstring_get_string(&osjobid_path), job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), ocs_strerror(errno));
-      sge_dstring_free(&osjobid_path);
+   if (!(fp=fopen(osjobid_path.c_str(), "r"))) {
+      ERROR(MSG_EXECD_NOOSJOBIDOPEN_SSS, osjobid_path.c_str(),
+            job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), ocs_strerror(errno));
       DRETURN(-1);
    }
-
-   sge_dstring_free(&osjobid_path);
 
    success = ocs_read_number(fp, osjobid);
    FCLOSE(fp);

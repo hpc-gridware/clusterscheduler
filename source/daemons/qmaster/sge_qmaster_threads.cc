@@ -81,6 +81,7 @@
  *
  *       TODO-AD: make this function thread safe. 'manop_is_manager()' is NOT MT
  *       TODO-AD  safe.
+ * @return nothing
  */
 void
 sge_gdi_kill_master(ocs::gdi::Packet *packet, ocs::gdi::Task *task) {
@@ -88,9 +89,8 @@ sge_gdi_kill_master(ocs::gdi::Packet *packet, ocs::gdi::Task *task) {
 
    // show information in debug output
    if (DPRINTF_IS_ACTIVE) {
-      dstring dbg_msg = DSTRING_INIT;
-      ocs_id2dstring(&dbg_msg, packet->uid, packet->user, packet->gid, packet->group, packet->amount, packet->grp_array);
-      sge_dstring_free(&dbg_msg);
+      std::string dbg_msg;
+      ocs_id_append(dbg_msg, packet->uid, packet->user, packet->gid, packet->group, packet->amount, packet->grp_array);
    }
 
    if (!manop_is_manager(packet)) {

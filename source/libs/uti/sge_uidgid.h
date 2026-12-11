@@ -146,10 +146,10 @@ get_pw_buffer_size();
 bool
 ocs_get_groups(int *amount, ocs_grp_elem_t **grp_array, std::string &err_str);
 bool
-ocs_get_groups(const char *user, gid_t gid, int *amount, ocs_grp_elem_t **grp_array, dstring *error_dstr);
+ocs_get_groups(const char *user, gid_t gid, int *amount, ocs_grp_elem_t **grp_array, std::string &err_str);
 
-void
-ocs_id2dstring(dstring *dstr, uid_t uid, const char *username,
-               gid_t gid, const char *groupname, int amount, ocs_grp_elem_t *grp_array);
+std::string &
+ocs_id_append(std::string &out, uid_t uid, const char *username, gid_t gid, const char *groupname, int amount,
+              const ocs_grp_elem_t *grp_array);
 
 

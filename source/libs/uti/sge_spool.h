@@ -38,6 +38,7 @@
  */
 
 #include <fstream>
+#include <string>
 
 #include <cinttypes>
 #include "sge_dstring.h"
@@ -203,17 +204,15 @@ char *sge_get_file_path(char *buffer, size_t buffer_size, sge_file_path_id_t,
 int sge_spoolmsg_write(FILE *file, char comment_char, const char *version);
 int sge_spoolmsg_write(std::ofstream &stream, char comment_char, const char *version);
 
+std::string &ocs_spoolmsg_append(std::string &out, char comment_char, const char *version);
+// bridge for the flatfile spooling, whose buffer is still a dstring (CS-3463, step 2.9)
 void sge_spoolmsg_append(dstring *ds, char comment_char, const char *version);
 
 char *sge_get_confval(const char *conf_val, const char *file);
 
-int sge_get_confval_array(const char *fname,
-                          int n,
-                          int nmissing,
-                          bootstrap_entry_t name[],
-                          char value[][4097],
-                          dstring *error_dstring
-);
+int sge_get_confval_array(const char *fname, int n, int nmissing, bootstrap_entry_t name[], char value[][4097],
+                          std::string &error);
+int sge_get_confval_array(const char *fname, int n, int nmissing, bootstrap_entry_t name[], char value[][4097]);
 
 pid_t sge_readpid(const char *fname);
 
@@ -230,5 +229,5 @@ void sge_silent_set(int i);
 int sge_silent_get();
 
 /* get path to active_jobs directory (just for execd and shepherd) */
-const char *sge_get_active_job_file_path(dstring *buffer, uint32_t job_id,
-                                         uint32_t ja_task_id, const char *pe_task_id, const char *filename);
+std::string ocs_active_job_file_path(uint32_t job_id, uint32_t ja_task_id, const char *pe_task_id,
+                                     const char *filename);

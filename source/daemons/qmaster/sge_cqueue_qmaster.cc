@@ -1347,7 +1347,7 @@ cqueue_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
                                       nullptr, nullptr, nullptr, nullptr, true, true, packet->gdi_session)) { ;
                   }
                }
-               sge_rmdir(dir.c_str(), nullptr);
+               ocs_rmdir(dir.c_str());
 
                /*
                 * delete CQ
@@ -1436,7 +1436,7 @@ cqueue_del_all_orphaned(const ocs::tom::Element<ocs::tom::CQ> this_elem, ocs::to
                                 nullptr, nullptr, nullptr, nullptr, true, true, gdi_session)) {
                qinstance_list.erase(qinstance);
                if (qinstance_list.empty()) {
-                  sge_rmdir(dir.c_str(), nullptr);
+                  ocs_rmdir(dir.c_str());
                }
             }
          }
@@ -1459,7 +1459,7 @@ cqueue_del_all_orphaned(const ocs::tom::Element<ocs::tom::CQ> this_elem, ocs::to
                                    nullptr, nullptr, nullptr, nullptr, true, true, gdi_session)) {
                   qinstance_list.erase(qinstance);
                   if (qinstance_list.empty()) {
-                     sge_rmdir(dir.c_str(), nullptr);
+                     ocs_rmdir(dir.c_str());
                   }
                }
             }

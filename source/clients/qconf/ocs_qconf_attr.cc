@@ -34,7 +34,7 @@
 #include <unistd.h>
 
 #include "uti/ocs_parse_number.h"
-#include "uti/sge_dstring.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
@@ -77,11 +77,12 @@ struct qconf_attr_entry {
  * @param name the attribute name
  * @param value the attribute value
  * @param delimiter what separates name and value
- * @param error_message receives the reason when the file could not be written
+ * @param error_message receives the reason when the file could not be written, its content is replaced; it stays
+ *                      untouched when only fclose() fails
  * @return the name of the file, or no value on error
  */
 static std::optional<std::string>
-write_attr_tmp_file(const char *name, const char *value, const char *delimiter, dstring *error_message) {
+write_attr_tmp_file(const char *name, const char *value, const char *delimiter, std::string &error_message) {
    DENTER(TOP_LAYER);
 
    std::vector<char> filename_buf(SGE_PATH_MAX);
@@ -96,7 +97,8 @@ write_attr_tmp_file(const char *name, const char *value, const char *delimiter, 
    const int my_errno = errno;
 
    if (fp == nullptr) {
-      sge_dstring_sprintf(error_message, MSG_ERROROPENINGFILEFORWRITING_SS, filename, ocs_strerror(my_errno));
+      error_message.clear();
+      ocs::uti::sprintf_append(error_message, MSG_ERROROPENINGFILEFORWRITING_SS, filename, ocs_strerror(my_errno));
       DRETURN(std::nullopt);
    }
 
@@ -240,19 +242,19 @@ qconf_modify_attribute(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const qconf_op &op
          // a NUL delimiter adds nothing, as sge_dstring_append_char() did
          delim.push_back(info_entry->instr->name_value_delimiter);
       }
-      dstring write_attr_tmp_file_error = DSTRING_INIT;
+      std::string write_attr_tmp_file_error;
       const std::optional<std::string> filename = write_attr_tmp_file(name, value, delim.c_str(),
-                                                                      &write_attr_tmp_file_error);
-      if (!filename && sge_dstring_get_string(&write_attr_tmp_file_error) != nullptr) {
+                                                                      write_attr_tmp_file_error);
+      // an empty text means nothing was written: a failing fclose() is not reported here, as before
+      if (!filename && !write_attr_tmp_file_error.empty()) {
          answer_list_add_sprintf(alpp, STATUS_EDISK, ANSWER_QUALITY_ERROR, "%s",
-                                 sge_dstring_get_string(&write_attr_tmp_file_error));
+                                 write_attr_tmp_file_error.c_str());
       } else if (filename) {
          ep = ocs::tom::RawElementPtr(spool_flatfile_read_object(alpp, info_entry->object_descr, nullptr,
                                                                  info_entry->fields, fields, true, info_entry->instr,
                                                                  SP_FORM_ASCII, nullptr, filename->c_str()));
          unlink(filename->c_str());
       }
-      sge_dstring_free(&write_attr_tmp_file_error);
 
       /* Bugfix: Issuezilla #1005
        * Since we're writing the information from the command line to a file so

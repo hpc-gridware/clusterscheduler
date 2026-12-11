@@ -721,8 +721,6 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 #endif
 #endif
 
-   dstring active_dir;
-
    char shepherd_path[SGE_PATH_MAX] = "",
            tmpdir[SGE_PATH_MAX] = "",
            active_dir_buffer[SGE_PATH_MAX] = "",
@@ -783,7 +781,6 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    std::optional<std::string> shepherd_cmd;
 
    sge_dstring_init(&cwd_out, cwd_out_buffer, sizeof(cwd_out_buffer));
-   sge_dstring_init(&active_dir, active_dir_buffer, sizeof(active_dir_buffer));
 
    SGE_ASSERT((jep));
    SGE_ASSERT((jatep));
@@ -835,7 +832,9 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       DRETURN(-3); /* error only relevant for this user */
    }
 
-   sge_get_active_job_file_path(&active_dir, job_id, ja_task_id, pe_task_id, nullptr);
+   // the path is cut at the size of active_dir_buffer, as the dstring on that buffer did before
+   sge_strlcpy(active_dir_buffer, ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, nullptr).c_str(),
+               sizeof(active_dir_buffer));
 
    umask(022);
 

@@ -45,7 +45,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <string>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_htable.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
@@ -103,7 +105,9 @@ typedef struct _htable_rec {
  *       output before and after resizing the hash table, along with timing
  *       information.
  *
- * @see #sge_htable_statistics
+ * @see #ocs_htable_statistics
+ *
+ * @return nothing
  */
 
 static void sge_htable_resize(htable ht, int grow) {
@@ -117,15 +121,12 @@ static void sge_htable_resize(htable ht, int grow) {
 #ifdef SGE_USE_PROFILING
    clock_t start = 0;
 #endif
-   char buffer[1024];
-   dstring buffer_wrapper;
-
-   sge_dstring_init(&buffer_wrapper, buffer, sizeof(buffer));
 
 #ifdef SGE_USE_PROFILING
    if(prof_is_active(SGE_PROF_HT_RESIZE) && log_state_get_log_level() >= LOG_DEBUG) {
       struct tms t_buf;
-      DEBUG("hash stats before resizing: %s\n", sge_htable_statistics(ht, &buffer_wrapper));
+      const std::string stats = ocs_htable_statistics(ht);
+      DEBUG("hash stats before resizing: %s\n", stats.c_str());
       start = times(&t_buf);
    }
 #endif
@@ -161,7 +162,9 @@ static void sge_htable_resize(htable ht, int grow) {
    if(prof_is_active(SGE_PROF_HT_RESIZE) && log_state_get_log_level() >= LOG_DEBUG) {
       struct tms t_buf;
       DEBUG("resizing of hash table took %.3fs\n", (times(&t_buf) - start) * 1.0 / sysconf(_SC_CLK_TCK));
-      DEBUG("hash stats after resizing: %s\n", sge_htable_statistics(ht, &buffer_wrapper));
+      // the statistics of this point only; the former buffer appended them to those before resizing
+      const std::string stats = ocs_htable_statistics(ht);
+      DEBUG("hash stats after resizing: %s\n", stats.c_str());
    }
 #endif
 
@@ -371,7 +374,7 @@ long sge_htable_get_size(htable ht) {
 /**
  * @brief Get some statistics for a hash table
  *
- * Returns a constant string containing statistics for a hash table
+ * Returns a string containing statistics for a hash table
  * in the following format:
  * "size: %ld, %ld entries, chains: %ld empty, %ld max, %.1f avg"
  * size is the size of the hash table (number of hash chains)
@@ -382,15 +385,13 @@ long sge_htable_get_size(htable ht) {
  *    avg is the average number of objects for all occupied
  *    hash chains
  *
- * The string returned is a static buffer, subsequent calls to the
- * function will overwrite this buffer.
- *
  * @param ht Hash table for which statistics shall be generated
- * @param buffer buffer to be provided by caller
  *
  * @return the string described above
+ *
+ * @note MT-NOTE: ocs_htable_statistics() is MT safe if the table is not changed meanwhile
  */
-const char *sge_htable_statistics(htable ht, dstring *buffer) {
+std::string ocs_htable_statistics(htable ht) {
    long empty = 0;
    long max = 0;
    long i;
@@ -414,13 +415,11 @@ const char *sge_htable_statistics(htable ht, dstring *buffer) {
       }
    }
 
-   sge_dstring_sprintf_append(buffer,
-                              "size: %ld, %ld entries, chains: %ld empty, %ld max, %.1f avg",
-                              size, ht->numentries,
-                              empty, max,
-                              (size - empty) > 0 ? ht->numentries * 1.0 / (size - empty) : 0);
-
-   return sge_dstring_get_string(buffer);
+   std::string out;
+   ocs::uti::sprintf_append(out, "size: %ld, %ld entries, chains: %ld empty, %ld max, %.1f avg", size,
+                            ht->numentries, empty, max,
+                            (size - empty) > 0 ? ht->numentries * 1.0 / (size - empty) : 0);
+   return out;
 }
 
 /** @brief Duplicate a `uint32_t` key

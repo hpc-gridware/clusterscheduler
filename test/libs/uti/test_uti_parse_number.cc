@@ -428,7 +428,7 @@ namespace {
          bootstrap_entry_t names[] = {{"qmaster_spool_dir", true}, {"spooling_params", true},
                                       {"long_value", true}};
          auto values = std::make_unique<char[][4097]>(3);
-         const int missing = sge_get_confval_array(conf.name(), 3, 3, names, values.get(), nullptr);
+         const int missing = sge_get_confval_array(conf.name(), 3, 3, names, values.get());
          CHECK(63, "sge_get_confval_array() finds every key", conf.ok() && missing == 0);
          CHECK(64, "the tail of a long line is no line of its own",
                std::strcmp(values[1], "host=a port=5") == 0);

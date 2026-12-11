@@ -102,14 +102,14 @@ sge_make_tmpdir(const ocs::tom::ConstElement<ocs::tom::QU> qep, const uint32_t j
    // the configured parent is created when missing, as before; it is the administrator's path
    sge_mkdir(t, 0755, false, false);
 
-   DSTRING_STATIC(err, MAX_STRING_SIZE);
-   const int ret = ocs_mkdir_for_owner(tmpdir, 0755, uid, gid, &err);
+   std::string err;
+   const int ret = ocs_mkdir_for_owner(tmpdir, 0755, uid, gid, err);
 
    sge_switch2admin_user();
 
    if (ret != OCS_MKDIR_FOR_OWNER_OK) {
       planted = ret == OCS_MKDIR_FOR_OWNER_PLANTED;
-      ERROR(SFNMAX, sge_dstring_get_string(&err));
+      ERROR(SFNMAX, err.c_str());
       DRETURN(nullptr);
    }
 
@@ -155,7 +155,7 @@ bool sge_tmpdir_is_present(const char *dir, uint32_t jobid, uint32_t jataskid, c
  *
  * The directory belongs to the job owner, but it is removed as root (the start user of the
  * daemon): files that a prolog or epilog running as root left in it have to go as well, and
- * root can remove a subdirectory the owner made read-only. That is safe because sge_rmdir()
+ * root can remove a subdirectory the owner made read-only. That is safe because ocs_rmdir()
  * never follows a symbolic link, also not one the owner swaps in for a subdirectory while the
  * tree is being removed (CS-3202).
  *
@@ -189,19 +189,19 @@ int sge_remove_tmpdir(const char *dir, const char *job_owner, const uint32_t job
    snprintf(tmpstr, sizeof(tmpstr), "%s/" sge_u32 "." sge_u32 ".%s", dir, jobid, jataskid, queue_name);
 
    int ret = 0;
-   DSTRING_STATIC(err_str, MAX_STRING_SIZE);
+   std::string err_str;
 
    sge_switch2start_user();
 
    DPRINTF("recursively unlinking \"%s\"\n", tmpstr);
-   if (sge_rmdir(tmpstr, &err_str)) {
-      ERROR(MSG_FILE_RECURSIVERMDIR_SS, tmpstr, sge_dstring_get_string(&err_str));
+   if (ocs_rmdir(tmpstr, err_str)) {
+      ERROR(MSG_FILE_RECURSIVERMDIR_SS, tmpstr, err_str.c_str());
       ret = -1;
    }
 
    std::vector<std::string> aside;
    uid_t owner_uid;
-   sge_dstring_clear(&err_str);
+   err_str.clear();
    const int lookup = job_owner == nullptr ? 1 :
                       sge_user2uid(job_owner, &owner_uid, nullptr, MAX_NIS_RETRIES);
    if (lookup != 0) {
@@ -211,15 +211,15 @@ int sge_remove_tmpdir(const char *dir, const char *job_owner, const uint32_t job
          ERROR(MSG_SYSTEM_USERDOESNOTEXIST_S, job_owner != nullptr ? job_owner : "");
       }
       ret = -1;
-   } else if (ocs_moved_aside_paths(tmpstr, owner_uid, aside, &err_str) != 0) {
-      ERROR(SFNMAX, sge_dstring_get_string(&err_str));
+   } else if (ocs_moved_aside_paths(tmpstr, owner_uid, aside, err_str) != 0) {
+      ERROR(SFNMAX, err_str.c_str());
       ret = -1;
    }
    for (const auto &path : aside) {
       DPRINTF("recursively unlinking \"%s\", moved aside from \"%s\"\n", path.c_str(), tmpstr);
-      sge_dstring_clear(&err_str);
-      if (sge_rmdir(path.c_str(), &err_str)) {
-         ERROR(MSG_FILE_RECURSIVERMDIR_SS, path.c_str(), sge_dstring_get_string(&err_str));
+      err_str.clear();
+      if (ocs_rmdir(path.c_str(), err_str)) {
+         ERROR(MSG_FILE_RECURSIVERMDIR_SS, path.c_str(), err_str.c_str());
          ret = -1;
       }
    }

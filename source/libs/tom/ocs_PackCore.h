@@ -117,6 +117,7 @@ namespace ocs::tom {
     * @param pb the buffer, overwritten
     * @param bytes the bytes received, all of size() to be read
     * @param with_auth_info true to check and read the sender information
+    * @return nothing
     * @throw PackException with PACK_FORMAT if @p pb is null or the header is cut off, PACK_VERSION for a wrong
     *        padding or version, PACK_AUTHINFO if the sender information cannot be read, PACK_ENOMEM
     */

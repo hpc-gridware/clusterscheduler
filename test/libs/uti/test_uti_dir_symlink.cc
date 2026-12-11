@@ -21,7 +21,7 @@
 /** @file
  * @brief Unit tests for the directory helpers of `libs/uti` that must not follow symbolic links
  *
- * CS-3202: sge_rmdir() removes a tree that may belong to another user (the job's TMPDIR,
+ * CS-3202: ocs_rmdir() removes a tree that may belong to another user (the job's TMPDIR,
  * removed by execd as root). A symbolic link inside the tree is removed itself, its target
  * stays intact, and a symbolic link at the top is refused. A swap of a directory for a link
  * during the removal cannot be provoked deterministically; the tests pin the invariant the
@@ -32,7 +32,7 @@
  * of someone else is refused, and nothing outside the directory it creates is ever changed.
  *
  * CS-3221: ocs_moved_aside_paths() finds exactly the directories ocs_mkdir_for_owner() renamed aside
- * from a path, never a symbolic link or file of such a name, and sge_rmdir() removes them without
+ * from a path, never a symbolic link or file of such a name, and ocs_rmdir() removes them without
  * touching the target of a link inside. A directory of such a name that belongs to the job owner is
  * never listed, it may be the live TMPDIR of a queue whose name ends like that.
  *
@@ -52,7 +52,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_unistd.h"
 #include "uti/ocs_strerror.h"
@@ -154,7 +153,7 @@ static void cleanup(const std::string &path) {
 }
 
 /**
- * @brief Test sge_rmdir() on trees with symbolic links (CS-3202)
+ * @brief Test ocs_rmdir() on trees with symbolic links (CS-3202)
  * @param base scratch directory
  * @param id running test number
  */
@@ -177,10 +176,10 @@ static void test_rmdir(const std::string &base, int &id) {
            make_link(base + "/does_not_exist", tree + "/a/dangling");
    CHECK(id++, "setup of the tree with links out of it", setup);
 
-   DSTRING_STATIC(err, 1024);
-   CHECK(id++, "recursive sge_rmdir() of the tree succeeds", sge_rmdir(tree.c_str(), &err) == 0);
-   if (sge_dstring_strlen(&err) > 0) {
-      printf("      error: %s\n", sge_dstring_get_string(&err));
+   std::string err;
+   CHECK(id++, "recursive ocs_rmdir() of the tree succeeds", ocs_rmdir(tree.c_str(), err) == 0);
+   if (!err.empty()) {
+      printf("      error: %s\n", err.c_str());
    }
    CHECK(id++, "the tree is gone", !exists(tree));
    CHECK(id++, "the directory a link pointed to still exists", exists(target_dir));
@@ -190,9 +189,9 @@ static void test_rmdir(const std::string &base, int &id) {
    // a symbolic link at the top is refused and its target is not emptied
    const std::string top_link = base + "/top_link";
    CHECK(id++, "setup of a link to a directory as the top", make_link(target_dir, top_link));
-   sge_dstring_clear(&err);
-   CHECK(id++, "recursive sge_rmdir() of a link fails", sge_rmdir(top_link.c_str(), &err) != 0);
-   CHECK(id++, "the failure has a message", sge_dstring_strlen(&err) > 0);
+   err.clear();
+   CHECK(id++, "recursive ocs_rmdir() of a link fails", ocs_rmdir(top_link.c_str(), err) != 0);
+   CHECK(id++, "the failure has a message", !err.empty());
    CHECK(id++, "the top link is left alone", is_symlink(top_link));
    CHECK(id++, "the link's target is not emptied", exists(target_dir_file));
    unlink(top_link.c_str());
@@ -200,26 +199,26 @@ static void test_rmdir(const std::string &base, int &id) {
    // non-recursive removal and ignore_notempty keep their semantics
    const std::string full = base + "/full";
    CHECK(id++, "setup of a non-empty directory", make_dir(full) && make_file(full + "/f"));
-   sge_dstring_clear(&err);
-   CHECK(id++, "non-recursive sge_rmdir() of a non-empty directory fails",
-         sge_rmdir(full.c_str(), &err, false, false) != 0 && exists(full + "/f"));
-   sge_dstring_clear(&err);
+   err.clear();
+   CHECK(id++, "non-recursive ocs_rmdir() of a non-empty directory fails",
+         ocs_rmdir(full.c_str(), err, false, false) != 0 && exists(full + "/f"));
+   err.clear();
    CHECK(id++, "non-recursive with ignore_notempty succeeds and removes nothing",
-         sge_rmdir(full.c_str(), &err, false, true) == 0 && exists(full + "/f"));
+         ocs_rmdir(full.c_str(), err, false, true) == 0 && exists(full + "/f"));
    unlink((full + "/f").c_str());
-   CHECK(id++, "non-recursive sge_rmdir() of an empty directory succeeds",
-         sge_rmdir(full.c_str(), &err, false, false) == 0 && !exists(full));
+   CHECK(id++, "non-recursive ocs_rmdir() of an empty directory succeeds",
+         ocs_rmdir(full.c_str(), err, false, false) == 0 && !exists(full));
 
    // a missing directory and a nullptr are errors
-   sge_dstring_clear(&err);
-   CHECK(id++, "a missing directory is an error", sge_rmdir((base + "/missing").c_str(), &err) != 0);
-   CHECK(id++, "nullptr is an error", sge_rmdir(nullptr, &err) != 0);
-   CHECK(id++, "nullptr error buffer is accepted", sge_rmdir((base + "/missing").c_str(), nullptr) != 0);
+   err.clear();
+   CHECK(id++, "a missing directory is an error", ocs_rmdir((base + "/missing").c_str(), err) != 0);
+   CHECK(id++, "nullptr is an error", ocs_rmdir(nullptr, err) != 0);
+   CHECK(id++, "the form without an error string reports the error", ocs_rmdir((base + "/missing").c_str()) != 0);
 
    // a directory that is a regular file at the top is an error, the file stays
-   sge_dstring_clear(&err);
+   err.clear();
    CHECK(id++, "a regular file as the top is an error and stays",
-         sge_rmdir(target_file.c_str(), &err) != 0 && exists(target_file));
+         ocs_rmdir(target_file.c_str(), err) != 0 && exists(target_file));
 }
 
 /**
@@ -268,7 +267,7 @@ static bool make_deep_tree(const std::string &top, const int depth) {
 }
 
 /**
- * @brief Test sge_rmdir() on deep trees: no recursion on the stack, clean failure at the limits
+ * @brief Test ocs_rmdir() on deep trees: no recursion on the stack, clean failure at the limits
  * @param base scratch directory
  * @param id running test number
  */
@@ -285,32 +284,32 @@ static void test_rmdir_deep(const std::string &base, int &id) {
    getrlimit(RLIMIT_NOFILE, &now);
    printf("      descriptor limit %llu\n", (unsigned long long) now.rlim_cur);
 
-   DSTRING_STATIC(err, 1024);
+   std::string err;
 
    // 2000 levels of "dd/", 6000 characters: longer than PATH_MAX; removed when the descriptors suffice,
    // else a clean error
    const std::string deep = base + "/deep";
    CHECK(id++, "setup of a tree 2000 levels deep", make_dir(deep) && make_deep_tree(deep, 2000));
-   sge_dstring_clear(&err);
-   const int ret = sge_rmdir(deep.c_str(), &err);
+   err.clear();
+   const int ret = ocs_rmdir(deep.c_str(), err);
    if (now.rlim_cur >= 2100) {
       CHECK(id++, "a tree 2000 levels deep is removed", ret == 0 && !exists(deep));
    } else {
       CHECK(id++, "a tree 2000 levels deep fails cleanly with too few descriptors",
-            ret != 0 && sge_dstring_strlen(&err) > 0 && exists(deep));
+            ret != 0 && !err.empty() && exists(deep));
    }
-   if (sge_dstring_strlen(&err) > 0) {
-      printf("      error: %s\n", sge_dstring_get_string(&err));
+   if (!err.empty()) {
+      printf("      error: %s\n", err.c_str());
    }
    cleanup(deep);
 
    // deeper than the limit of the walk: a clean error, the deepest part stays
    const std::string too_deep = base + "/too_deep";
    CHECK(id++, "setup of a tree 5000 levels deep", make_dir(too_deep) && make_deep_tree(too_deep, 5000));
-   sge_dstring_clear(&err);
+   err.clear();
    CHECK(id++, "a tree 5000 levels deep fails cleanly",
-         sge_rmdir(too_deep.c_str(), &err) != 0 && sge_dstring_strlen(&err) > 0 && exists(too_deep + "/dd"));
-   const std::string too_deep_error = sge_dstring_get_string(&err);
+         ocs_rmdir(too_deep.c_str(), err) != 0 && !err.empty() && exists(too_deep + "/dd"));
+   const std::string too_deep_error = err;
    printf("      error: %.200s\n", too_deep_error.c_str());
    if (now.rlim_cur > 4200) {
       CHECK(id++, "... and it is the depth limit of the walk, not the descriptor limit",
@@ -327,15 +326,15 @@ static void test_rmdir_deep(const std::string &base, int &id) {
    struct rlimit low = now;
    low.rlim_cur = 64;
    setrlimit(RLIMIT_NOFILE, &low);
-   sge_dstring_clear(&err);
-   const int low_ret = sge_rmdir(fds.c_str(), &err);
+   err.clear();
+   const int low_ret = ocs_rmdir(fds.c_str(), err);
    setrlimit(RLIMIT_NOFILE, &now);
    CHECK(id++, "with 64 descriptors the removal fails cleanly and leaves the tree",
-         low_ret != 0 && sge_dstring_strlen(&err) > 0 && exists(fds + "/dd"));
-   printf("      error: %.200s\n", sge_dstring_get_string(&err));
-   sge_dstring_clear(&err);
+         low_ret != 0 && !err.empty() && exists(fds + "/dd"));
+   printf("      error: %.200s\n", err.c_str());
+   err.clear();
    CHECK(id++, "with enough descriptors a second removal finishes",
-         sge_rmdir(fds.c_str(), &err) == 0 && !exists(fds));
+         ocs_rmdir(fds.c_str(), err) == 0 && !exists(fds));
    cleanup(fds);
 
    setrlimit(RLIMIT_NOFILE, &saved);
@@ -399,39 +398,39 @@ static void test_mkdir_for_owner(const std::string &base, int &id) {
       }
    };
 
-   DSTRING_STATIC(err, 1024);
+   std::string err;
    struct stat st{};
 
    // the normal case: a new directory, owned by uid and gid, with the mode exactly as asked for
    const std::string fresh = parent + "/1.1.all.q";
    const mode_t old_umask = umask(077);
    CHECK(id++, "a new directory is created and handed over with the mode asked for",
-         ocs_mkdir_for_owner(fresh.c_str(), 0755, uid, gid, &err) == OCS_MKDIR_FOR_OWNER_OK && get_stat(fresh, st) &&
+         ocs_mkdir_for_owner(fresh.c_str(), 0755, uid, gid, err) == OCS_MKDIR_FOR_OWNER_OK && get_stat(fresh, st) &&
          S_ISDIR(st.st_mode) && st.st_uid == uid && st.st_gid == gid && (st.st_mode & 07777) == 0755);
    umask(old_umask);
 
    // a directory left behind by an earlier attempt is used again and gets the mode back
    chmod(fresh.c_str(), 0700);
-   sge_dstring_clear(&err);
+   err.clear();
    CHECK(id++, "an existing directory of the caller or the new owner is used again with the mode asked for",
-         ocs_mkdir_for_owner(fresh.c_str(), 0755, uid, gid, &err) == OCS_MKDIR_FOR_OWNER_OK && get_stat(fresh, st) &&
+         ocs_mkdir_for_owner(fresh.c_str(), 0755, uid, gid, err) == OCS_MKDIR_FOR_OWNER_OK && get_stat(fresh, st) &&
          S_ISDIR(st.st_mode) && (st.st_mode & 07777) == 0755);
 
    // a planted link to a directory: removed, the directory created, the target untouched
    const std::string link_dir = parent + "/2.1.all.q";
    CHECK(id++, "setup of a planted link to a directory", make_link(victim_dir, link_dir));
-   sge_dstring_clear(&err);
+   err.clear();
    CHECK(id++, "a planted link to a directory is replaced by the directory",
-         ocs_mkdir_for_owner(link_dir.c_str(), 0755, uid, gid, &err) == OCS_MKDIR_FOR_OWNER_OK &&
+         ocs_mkdir_for_owner(link_dir.c_str(), 0755, uid, gid, err) == OCS_MKDIR_FOR_OWNER_OK &&
          !is_symlink(link_dir) && get_stat(link_dir, st) && S_ISDIR(st.st_mode) && st.st_uid == uid);
    check_untouched("the link's target keeps owner and mode", victim_dir, before_dir);
 
    // a planted link to a file
    const std::string link_file = parent + "/3.1.all.q";
    CHECK(id++, "setup of a planted link to a file", make_link(victim_file, link_file));
-   sge_dstring_clear(&err);
+   err.clear();
    CHECK(id++, "a planted link to a file is replaced by the directory",
-         ocs_mkdir_for_owner(link_file.c_str(), 0755, uid, gid, &err) == OCS_MKDIR_FOR_OWNER_OK &&
+         ocs_mkdir_for_owner(link_file.c_str(), 0755, uid, gid, err) == OCS_MKDIR_FOR_OWNER_OK &&
          get_stat(link_file, st) && S_ISDIR(st.st_mode));
    check_untouched("the file keeps owner and mode", victim_file, before_file);
    CHECK(id++, "the file still exists", exists(victim_file));
@@ -440,38 +439,38 @@ static void test_mkdir_for_owner(const std::string &base, int &id) {
    const std::string dangling_target = base + "/created_through_link";
    const std::string dangling = parent + "/4.1.all.q";
    CHECK(id++, "setup of a planted dangling link", make_link(dangling_target, dangling));
-   sge_dstring_clear(&err);
+   err.clear();
    CHECK(id++, "a planted dangling link is replaced and nothing is created at its target",
-         ocs_mkdir_for_owner(dangling.c_str(), 0755, uid, gid, &err) == OCS_MKDIR_FOR_OWNER_OK &&
+         ocs_mkdir_for_owner(dangling.c_str(), 0755, uid, gid, err) == OCS_MKDIR_FOR_OWNER_OK &&
          get_stat(dangling, st) && S_ISDIR(st.st_mode) && !exists(dangling_target));
 
    // a planted regular file
    const std::string file = parent + "/5.1.all.q";
    CHECK(id++, "setup of a planted regular file", make_file(file));
-   sge_dstring_clear(&err);
+   err.clear();
    CHECK(id++, "a planted regular file is replaced by the directory",
-         ocs_mkdir_for_owner(file.c_str(), 0755, uid, gid, &err) == OCS_MKDIR_FOR_OWNER_OK && get_stat(file, st) &&
+         ocs_mkdir_for_owner(file.c_str(), 0755, uid, gid, err) == OCS_MKDIR_FOR_OWNER_OK && get_stat(file, st) &&
          S_ISDIR(st.st_mode));
 
    // a planted fifo: open() must not block on it, it is replaced
    const std::string fifo = parent + "/6.1.all.q";
    CHECK(id++, "setup of a planted fifo", mkfifo(fifo.c_str(), 0644) == 0);
-   sge_dstring_clear(&err);
+   err.clear();
    CHECK(id++, "a planted fifo is replaced by the directory",
-         ocs_mkdir_for_owner(fifo.c_str(), 0755, uid, gid, &err) == OCS_MKDIR_FOR_OWNER_OK && get_stat(fifo, st) &&
+         ocs_mkdir_for_owner(fifo.c_str(), 0755, uid, gid, err) == OCS_MKDIR_FOR_OWNER_OK && get_stat(fifo, st) &&
          S_ISDIR(st.st_mode));
 
    // planted again before every attempt: the job fails, the host is fine, nothing is followed
    const std::string again = parent + "/7.1.all.q";
    int attempts = 0;
-   sge_dstring_clear(&err);
-   const int again_ret = ocs_mkdir_for_owner(again.c_str(), 0755, uid, gid, &err, [&](const int) {
+   err.clear();
+   const int again_ret = ocs_mkdir_for_owner(again.c_str(), 0755, uid, gid, err, [&](const int) {
       attempts++;
       make_link(victim_file, again);
    });
    CHECK(id++, "a path planted again before every attempt gives up as planted after a few attempts",
          again_ret == OCS_MKDIR_FOR_OWNER_PLANTED && attempts > 1 && attempts < 10);
-   printf("      %d attempts, error: %s\n", attempts, sge_dstring_get_string(&err));
+   printf("      %d attempts, error: %s\n", attempts, err.c_str());
    check_untouched("the target of the links keeps owner and mode", victim_file, before_file);
    unlink(again.c_str());
 
@@ -480,13 +479,13 @@ static void test_mkdir_for_owner(const std::string &base, int &id) {
    const std::string locked = locked_parent + "/8.1.all.q";
    CHECK(id++, "setup of a planted file in a parent the caller cannot write",
          make_dir(locked_parent) && make_file(locked) && chmod(locked_parent.c_str(), 0555) == 0);
-   sge_dstring_clear(&err);
-   const int locked_ret = ocs_mkdir_for_owner(locked.c_str(), 0755, uid, gid, &err);
+   err.clear();
+   const int locked_ret = ocs_mkdir_for_owner(locked.c_str(), 0755, uid, gid, err);
    if (uid != 0) {
       CHECK(id++, "a planted entry that cannot be removed is no success and stays",
             locked_ret != OCS_MKDIR_FOR_OWNER_OK && exists(locked) && !is_symlink(locked) && get_stat(locked, st) &&
             S_ISREG(st.st_mode));
-      printf("      result %d, error: %s\n", locked_ret, sge_dstring_get_string(&err));
+      printf("      result %d, error: %s\n", locked_ret, err.c_str());
    } else {
       printf("SKIP  [T%02d] a planted entry that cannot be removed: the test runs as root\n", id++);
    }
@@ -497,10 +496,10 @@ static void test_mkdir_for_owner(const std::string &base, int &id) {
    if (uid != 0) {
       struct stat root_before{};
       get_stat("/", root_before);
-      sge_dstring_clear(&err);
+      err.clear();
       CHECK(id++, "a directory of another user that cannot be moved aside gives planted, not an error of the host",
-            ocs_mkdir_for_owner("/", 0755, uid, gid, &err) == OCS_MKDIR_FOR_OWNER_PLANTED);
-      printf("      error: %s\n", sge_dstring_get_string(&err));
+            ocs_mkdir_for_owner("/", 0755, uid, gid, err) == OCS_MKDIR_FOR_OWNER_PLANTED);
+      printf("      error: %s\n", err.c_str());
       CHECK(id++, "that directory keeps owner, group and mode",
             get_stat("/", st) && st.st_uid == root_before.st_uid && st.st_gid == root_before.st_gid &&
             st.st_mode == root_before.st_mode);
@@ -513,21 +512,21 @@ static void test_mkdir_for_owner(const std::string &base, int &id) {
    // directory to another user fails the same way
    if (uid != 0) {
       const std::string foreign = parent + "/9.1.all.q";
-      sge_dstring_clear(&err);
+      err.clear();
       CHECK(id++, "a failing fchown() is an error of the host, the new directory is removed again",
-            ocs_mkdir_for_owner(foreign.c_str(), 0755, uid + 1, gid, &err) == OCS_MKDIR_FOR_OWNER_ERROR &&
+            ocs_mkdir_for_owner(foreign.c_str(), 0755, uid + 1, gid, err) == OCS_MKDIR_FOR_OWNER_ERROR &&
             !exists(foreign));
-      printf("      error: %s\n", sge_dstring_get_string(&err));
+      printf("      error: %s\n", err.c_str());
    } else {
       printf("SKIP  [T%02d] a failing fchown(): the test runs as root\n", id++);
    }
 
    // a missing parent is an error of the host, and so is a nullptr
-   sge_dstring_clear(&err);
+   err.clear();
    CHECK(id++, "a missing parent is an error, not a planted path",
-         ocs_mkdir_for_owner((base + "/missing/1.1.all.q").c_str(), 0755, uid, gid, &err) ==
+         ocs_mkdir_for_owner((base + "/missing/1.1.all.q").c_str(), 0755, uid, gid, err) ==
          OCS_MKDIR_FOR_OWNER_ERROR);
-   CHECK(id++, "nullptr is an error", ocs_mkdir_for_owner(nullptr, 0755, uid, gid, &err) == OCS_MKDIR_FOR_OWNER_ERROR);
+   CHECK(id++, "nullptr is an error", ocs_mkdir_for_owner(nullptr, 0755, uid, gid, err) == OCS_MKDIR_FOR_OWNER_ERROR);
 }
 
 /**
@@ -536,7 +535,7 @@ static void test_mkdir_for_owner(const std::string &base, int &id) {
  * Next to the path of a TMPDIR lie directories named like those ocs_mkdir_for_owner() moves aside,
  * one with a symbolic link to a file outside, and decoys: a symbolic link and a file that bear such
  * a name, and directories whose names only resemble it. Only the two directories are listed;
- * removing them with sge_rmdir() leaves the link's target and every decoy in place.
+ * removing them with ocs_rmdir() leaves the link's target and every decoy in place.
  *
  * A directory is listed only when it does not belong to the given owner. As a non-root user the
  * test can only create directories of its own uid, so every directory here belongs to the test:
@@ -550,7 +549,7 @@ static void test_mkdir_for_owner(const std::string &base, int &id) {
  */
 static void test_moved_aside(const std::string &base, int &id) {
    printf("\n--- ocs_moved_aside_paths() (CS-3221)\n");
-   DSTRING_STATIC(err, 1024);
+   std::string err;
 
    const std::string parent = base + "/aside";
    const std::string path = parent + "/7.1.all.q";
@@ -580,10 +579,10 @@ static void test_moved_aside(const std::string &base, int &id) {
 
    std::vector<std::string> paths;
    CHECK(id++, "a directory that belongs to the owner is not listed",
-         ocs_moved_aside_paths(path.c_str(), self, paths, &err) == 0 && paths.empty());
+         ocs_moved_aside_paths(path.c_str(), self, paths, err) == 0 && paths.empty());
    CHECK(id++, "the directories of the owner are still there", exists(first) && exists(second));
 
-   CHECK(id++, "the parent is read", ocs_moved_aside_paths(path.c_str(), other, paths, &err) == 0);
+   CHECK(id++, "the parent is read", ocs_moved_aside_paths(path.c_str(), other, paths, err) == 0);
    std::sort(paths.begin(), paths.end());
    std::vector<std::string> expected = {first, second};
    std::sort(expected.begin(), expected.end());
@@ -594,8 +593,8 @@ static void test_moved_aside(const std::string &base, int &id) {
 
    bool removed = true;
    for (const auto &listed : paths) {
-      sge_dstring_clear(&err);
-      removed = removed && sge_rmdir(listed.c_str(), &err) == 0;
+      err.clear();
+      removed = removed && ocs_rmdir(listed.c_str(), err) == 0;
    }
    CHECK(id++, "the listed directories are removed", removed && !exists(first) && !exists(second));
    CHECK(id++, "the target of the link inside is untouched", exists(target) && !is_symlink(target));
@@ -605,11 +604,11 @@ static void test_moved_aside(const std::string &base, int &id) {
    }
    CHECK(id++, "the directory itself and every decoy are still there", kept);
    CHECK(id++, "a second search finds nothing",
-         ocs_moved_aside_paths(path.c_str(), other, paths, &err) == 0 && paths.empty());
+         ocs_moved_aside_paths(path.c_str(), other, paths, err) == 0 && paths.empty());
 
    CHECK(id++, "a missing parent is no error and lists nothing",
-         ocs_moved_aside_paths((base + "/missing/7.1.all.q").c_str(), other, paths, &err) == 0 && paths.empty());
-   CHECK(id++, "nullptr is an error", ocs_moved_aside_paths(nullptr, other, paths, &err) == -1);
+         ocs_moved_aside_paths((base + "/missing/7.1.all.q").c_str(), other, paths, err) == 0 && paths.empty());
+   CHECK(id++, "nullptr is an error", ocs_moved_aside_paths(nullptr, other, paths, err) == -1);
 
    cleanup(parent);
    cleanup(target);

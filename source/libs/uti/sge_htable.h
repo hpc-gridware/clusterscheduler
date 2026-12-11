@@ -84,6 +84,8 @@
 #define True   1     ///< legacy boolean, kept for the Xmt derived code
 #define False  0     ///< legacy boolean, kept for the Xmt derived code
 
+#include <string>
+
 #include "sge_dstring.h"
 
 /** @brief Handle of a hash table, created by #sge_htable_create */
@@ -112,7 +114,7 @@ void sge_htable_for_each_ep(htable ht, sge_htable_for_each_proc proc);
 
 long sge_htable_get_size(htable ht);
 
-const char *sge_htable_statistics(htable ht, dstring *buffer);
+std::string ocs_htable_statistics(htable ht);
 
 const void *dup_func_uint32_t(const void *key);
 

@@ -553,8 +553,8 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
    DENTER(TOP_LAYER);
 
    char* binding;
-   dstring jobdir = DSTRING_INIT;
-   dstring fname  = DSTRING_INIT;
+   std::string jobdir;
+   std::string fname;
 
    char id_buffer[MAX_STRING_SIZE];
    dstring id_dstring;
@@ -592,19 +592,19 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
 #endif
 
    /* set directory for job */
-   sge_get_active_job_file_path(&jobdir, job_id, ja_task_id, pe_task_id, nullptr);
+   jobdir = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, nullptr);
 
-   if (SGE_STAT(sge_dstring_get_string(&jobdir), &statbuf)) {
+   if (SGE_STAT(jobdir.c_str(), &statbuf)) {
       /* This never should happen, cause if we cant create this directory on
          startup we report the job finish immediately */
-      ERROR(MSG_JOB_CANTFINDDIRXFORREAPINGJOBYZ_SS, sge_dstring_get_string(&jobdir), job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
-      sge_dstring_free(&jobdir);       
-      return -1;        /* nothing can be done without information */
+      ERROR(MSG_JOB_CANTFINDDIRXFORREAPINGJOBYZ_SS, jobdir.c_str(),
+            job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
+      DRETURN(-1);        /* nothing can be done without information */
    }
 
    /* read config written by exec_job */
-   sge_get_active_job_file_path(&fname, job_id, ja_task_id, pe_task_id, "config");
-   if (read_config(sge_dstring_get_string(&fname))) {
+   fname = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, "config");
+   if (read_config(fname.c_str())) {
       /* This should happen very rarely. exec_job() should avoid this 
          condition as far as possible. One possibility for this case is, 
          that the execd dies just after making the jobs active directory. 
@@ -614,8 +614,6 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
       jr.set<JR_failed>(ESSTATE_NO_CONFIG);
       jr.set<JR_err_str>((char *) MSG_SHEPHERD_EXECDWENTDOWNDURINGJOBSTART);
 
-      sge_dstring_free(&fname);
-      sge_dstring_free(&jobdir);
       DRETURN(0);
    }
 
@@ -633,8 +631,8 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
     * look for exit status of shepherd This is the last file the shepherd
     * creates. So if we can find this shepherd terminated normal.
     */
-   sge_get_active_job_file_path(&fname, job_id, ja_task_id, pe_task_id, "exit_status");
-   if (!(fp = fopen(sge_dstring_get_string(&fname), "r"))) {
+   fname = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, "exit_status");
+   if (!(fp = fopen(fname.c_str(), "r"))) {
       /* 
        * we trust the exit status of the shepherd if it exited regularly
        * otherwise we assume it died before starting the job (if died through signal or
@@ -699,8 +697,8 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
    }
 
    /* look for error file this overrules errors found yet */
-   sge_get_active_job_file_path(&fname, job_id, ja_task_id, pe_task_id, "error");
-   if ((fp = fopen(sge_dstring_get_string(&fname), "r"))) {
+   fname = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, "error");
+   if ((fp = fopen(fname.c_str(), "r"))) {
       // only the first line of the error file goes into 'error', whatever its length (CS-3409)
       if (std::string first_line; ocs_read_raw_line(fp, first_line)) {
          /* Non empty error file. The shepherd encounterd a problem. */ 
@@ -716,7 +714,7 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
       }      
       FCLOSE_IGNORE_ERROR(fp);
    } else {
-      ERROR(MSG_FILE_NOOPEN_SS, sge_dstring_get_string(&fname), ocs_strerror(errno));
+      ERROR(MSG_FILE_NOOPEN_SS, fname.c_str(), ocs_strerror(errno));
       /* There is no error file. */
    }
 
@@ -729,7 +727,7 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
    ** to do with the job also goes in there, this should be changed
    ** read_dusage gets the failed parameter to decide what should be there
    */
-   if (read_dusage(jr, sge_dstring_get_string(&jobdir), job_id, ja_task_id, pe_task_id, failed)) {
+   if (read_dusage(jr, jobdir.c_str(), job_id, ja_task_id, pe_task_id, failed)) {
       if (error.empty()) {
          error = ocs_sprintf(MSG_JOB_CANTREADUSAGEFILEFORJOBXY_S, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
       }
@@ -781,12 +779,12 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
     * If the job finishes, the shepherd must remove the "checkpointed" file
     */  
 
-   sge_get_active_job_file_path(&fname, job_id, ja_task_id, pe_task_id, "checkpointed");
+   fname = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, "checkpointed");
    ckpt_arena = 1;   /* 1 job will be restarted in case of failure *
                       * 2 job will be restarted from ckpt arena    */
-   if (!SGE_STAT(sge_dstring_get_string(&fname), &statbuf)) {
+   if (!SGE_STAT(fname.c_str(), &statbuf)) {
       failed = SSTATE_MIGRATE;
-      if ((fp = fopen(sge_dstring_get_string(&fname), "r"))) {
+      if ((fp = fopen(fname.c_str(), "r"))) {
          DPRINTF("found checkpointed file\n");
          // the file is empty, or holds "1" for a checkpoint in the arena
          if (int in_arena = 0; ocs_read_number(fp, in_arena)) {
@@ -796,9 +794,9 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
          FCLOSE_IGNORE_ERROR(fp);
       }   
 
-      sge_get_active_job_file_path(&fname, job_id, ja_task_id, pe_task_id, "job_pid");
-      if (!SGE_STAT(sge_dstring_get_string(&fname), &statbuf)) {
-         if ((fp = fopen(sge_dstring_get_string(&fname), "r"))) {
+      fname = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, "job_pid");
+      if (!SGE_STAT(fname.c_str(), &statbuf)) {
+         if ((fp = fopen(fname.c_str(), "r"))) {
             // an empty file left job_pid undefined before CS-3409
             if (!ocs_read_number(fp, job_pid)) {
                job_pid = 0;
@@ -821,8 +819,8 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
    jr.set<JR_ckpt_arena>(ckpt_arena);
 
    /* Currently the shepherd doesn't create this file */
-   sge_get_active_job_file_path(&fname, job_id, ja_task_id, pe_task_id, "noresources");
-   if (!SGE_STAT(sge_dstring_get_string(&fname), &statbuf))
+   fname = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, "noresources");
+   if (!SGE_STAT(fname.c_str(), &statbuf))
       failed = SSTATE_AGAIN;
    
    /* failed */
@@ -956,9 +954,6 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
    DPRINTF("job report for job " SFN ": general_failure = %ld\n",
            job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), general_failure);
 
-   sge_dstring_free(&fname);
-   sge_dstring_free(&jobdir);
-
    DRETURN(0);
 }
 
@@ -969,18 +964,18 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
  * @param ja_task_id the array task
  * @param pe_task_id the PE task, or nullptr
  * @param jr the job report holding the failure
+ * @return nothing
  */
 static void
 write_failed_info(const uint32_t job_id, const uint32_t ja_task_id, const char *pe_task_id,
                   const ocs::tom::ConstElement<ocs::tom::JR> jr) {
    DENTER(TOP_LAYER);
 
-   DSTRING_STATIC(dstr_filename, SGE_PATH_MAX);
-   sge_get_active_job_file_path(&dstr_filename, job_id, ja_task_id, pe_task_id, "failed");
+   const std::string filename = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, "failed");
    // SFN2 cuts the error at 200 characters, the line stays far below the former bound of MAX_STRING_SIZE
    std::string failed;
    ocs::uti::sprintf_append(failed, sge_u32 ":" SFN2 "\n", jr.get<JR_failed>(), jr.get<JR_err_str>());
-   sge_string2file(failed.c_str(), failed.size(), sge_dstring_get_string(&dstr_filename), 0600);
+   sge_string2file(failed.c_str(), failed.size(), filename.c_str(), 0600);
 
    DRETURN_VOID;
 }
@@ -989,18 +984,17 @@ write_failed_info(const uint32_t job_id, const uint32_t ja_task_id, const char *
 /**
  * @brief Remove a job's directory tree and log why it cannot be removed
  *
- * The reason is collected in a growing dstring (CS-3409); before, it was a buffer of 10000 bytes.
+ * The reason is collected in a growing string (CS-3409); before, it was a buffer of 10000 bytes.
  *
  * @param dir the directory to remove
+ * @return nothing
  */
 static void ocs_remove_job_dir(const char *const dir) {
    DENTER(TOP_LAYER);
-   dstring err_str = DSTRING_INIT;
-   if (sge_rmdir(dir, &err_str)) {
-      const char *const reason = sge_dstring_get_string(&err_str);
-      ERROR(MSG_FILE_CANTREMOVEDIRECTORY_SS, dir, reason != nullptr ? reason : "");
+   std::string err_str;
+   if (ocs_rmdir(dir, err_str)) {
+      ERROR(MSG_FILE_CANTREMOVEDIRECTORY_SS, dir, err_str.c_str());
    }
-   sge_dstring_free(&err_str);
    DRETURN_VOID;
 }
 
@@ -1013,6 +1007,7 @@ static void ocs_remove_job_dir(const char *const dir) {
  * @param ja_task_id the array task
  * @param pe_task_id the PE task, or nullptr
  * @param jr the job report that was acknowledged
+ * @return nothing
  *
  * The directories are removed with ocs_remove_job_dir(), the reason of a failure has any length (CS-3409).
  */
@@ -1020,7 +1015,7 @@ void remove_acked_job_exit(const uint32_t job_id, const uint32_t ja_task_id, con
                            const ocs::tom::Element<ocs::tom::JR> jr) {
    DENTER(TOP_LAYER);
    char *exec_file, *script_file, *tmpdir, *job_owner, *qname;
-   dstring jobdir = DSTRING_INIT;
+   std::string jobdir;
    char fname[SGE_PATH_MAX];
    SGE_STRUCT_STAT statbuf;
    // out parameters of execd_get_job_ja_task(); the objects belong to the execd's job list
@@ -1103,9 +1098,9 @@ void remove_acked_job_exit(const uint32_t job_id, const uint32_t ja_task_id, con
 
       /* remove job/task active dir */
       if (do_rm_active_dir) {
-         sge_get_active_job_file_path(&jobdir, job_id, ja_task_id, pe_task_id, nullptr);
-         DPRINTF("removing active dir: %s\n", sge_dstring_get_string(&jobdir));
-         ocs_remove_job_dir(sge_dstring_get_string(&jobdir));
+         jobdir = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, nullptr);
+         DPRINTF("removing active dir: %s\n", jobdir.c_str());
+         ocs_remove_job_dir(jobdir.c_str());
       }
 
       /* increment # of free slots. In case no slot is used any longer 
@@ -1220,12 +1215,12 @@ void remove_acked_job_exit(const uint32_t job_id, const uint32_t ja_task_id, con
       /*
       ** security hook
       */
-         sge_get_active_job_file_path(&jobdir, job_id, ja_task_id, pe_task_id, nullptr);
-         if (SGE_STAT(sge_dstring_get_string(&jobdir), &statbuf)) {
-            ERROR(MSG_SHEPHERD_CANTFINDACTIVEJOBSDIRXFORREAPINGJOBY_SU, sge_dstring_get_string(&jobdir), job_id);
+         jobdir = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, nullptr);
+         if (SGE_STAT(jobdir.c_str(), &statbuf)) {
+            ERROR(MSG_SHEPHERD_CANTFINDACTIVEJOBSDIRXFORREAPINGJOBY_SU, jobdir.c_str(), job_id);
          } else {
             /*** read config file written by exec_job ***/ 
-            snprintf(fname, sizeof(fname), "%s/config", sge_dstring_get_string(&jobdir));
+            snprintf(fname, sizeof(fname), "%s/config", jobdir.c_str());
             if (read_config(fname)) {
                /* This should happen very rarely. exec_job() should avoid this 
                   condition as far as possible. One possibility for this case is, 
@@ -1233,7 +1228,7 @@ void remove_acked_job_exit(const uint32_t job_id, const uint32_t ja_task_id, con
                   The pain with this case is, that we have not much information
                   to report this job to qmaster. */
 
-               ocs_remove_job_dir(sge_dstring_get_string(&jobdir));
+               ocs_remove_job_dir(jobdir.c_str());
             }
 
             /* do not remove xterm or qlogin starter ! */
@@ -1266,15 +1261,13 @@ void remove_acked_job_exit(const uint32_t job_id, const uint32_t ja_task_id, con
 
          /* remove job/task active dir */
          if (do_rm_active_dir) {
-            DPRINTF("removing active dir: %s\n", sge_dstring_get_string(&jobdir));
-            ocs_remove_job_dir(sge_dstring_get_string(&jobdir));
+            DPRINTF("removing active dir: %s\n", jobdir.c_str());
+            ocs_remove_job_dir(jobdir.c_str());
          }
       }
       del_job_report(jr);
       cleanup_job_report(job_id, ja_task_id);
    }
-
-   sge_dstring_free(&jobdir);
 
    DRETURN_VOID;
 }
@@ -1523,7 +1516,7 @@ cleanup_jobs_and_states(bool startup, const std::vector<pid_t> &shepherd_pids) {
 
             char path[SGE_PATH_MAX];
             snprintf(path, sizeof(path), ACTIVE_DIR"/%s", job_directory);
-            sge_rmdir(path, nullptr);
+            ocs_rmdir(path);
             INFO("removed active jobs directory %s", path);
          }
       } else {

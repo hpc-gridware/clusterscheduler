@@ -41,7 +41,6 @@
 #include <vector>
 
 #include "uti/sge_component.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_uidgid.h"
@@ -102,13 +101,13 @@ static parse_result_t parse(const std::vector<std::string> &fields) {
    std::vector<char> buf(enc.begin(), enc.end());
    buf.push_back('\0');
 
-   DSTRING_STATIC(err, MAX_STRING_SIZE);
+   std::string err;
    char user[MAX_STRING_SIZE] = {};
    char group[MAX_STRING_SIZE] = {};
    parse_result_t r{};
    r.amount = -1;
    r.grp = nullptr;
-   r.ret = component_parse_auth_info(&err, buf.data(), &r.uid, user, sizeof(user),
+   r.ret = component_parse_auth_info(err, buf.data(), &r.uid, user, sizeof(user),
                                      &r.gid, group, sizeof(group), &r.amount, &r.grp);
    r.user = user;
    r.group = group;
@@ -192,10 +191,7 @@ static bool check_munge_not_loaded() {
       // a second call proves the first one released the component mutex
       char *encoded_again = component_get_auth_info();
       alarm(0);
-      {
-         DSTRING_STATIC(err, MAX_STRING_SIZE);
-         sge_rmdir(root.c_str(), &err);
-      }
+      ocs_rmdir(root.c_str());
       const bool ok = !r.ret && encoded == nullptr && encoded_again == nullptr;
       sge_free(&encoded);
       sge_free(&encoded_again);
@@ -344,10 +340,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
       sge_free(&r.grp);
    }
 
-   {
-      DSTRING_STATIC(err, MAX_STRING_SIZE);
-      sge_rmdir(private_root.c_str(), &err);
-   }
+   ocs_rmdir(private_root.c_str());
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    DRETURN(s_fail == 0 ? 0 : 1);

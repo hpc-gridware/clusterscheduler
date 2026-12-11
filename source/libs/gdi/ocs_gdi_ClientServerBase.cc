@@ -39,6 +39,7 @@
 #include <arpa/inet.h>
 
 #include "uti/ocs_Bootstrap.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_bootstrap_env.h"
@@ -683,14 +684,14 @@ ocs::gdi::ClientServerBase::to_string(unsigned long tag_value) {
  * check compares them with this host's view and corrects names that resolve differently here.
  *
  * @param pb the buffer of the request
- * @param error receives the reason of a mismatch, or a note on a corrected name
+ * @param[out] error receives the reason of a mismatch, or a note on a corrected name; its content is replaced
  * @param local_uid_gid true if the sender must run with this process' user and group, or as root
  * @param reresolve_user true to resolve the user and group names again from the ids
  * @param reresolve_supp_grp true to resolve the supplementary groups again
  * @return true if the sender information holds
  */
 static bool
-check_sender(sge_pack_buffer *pb, dstring *error, const bool local_uid_gid, const bool reresolve_user,
+check_sender(sge_pack_buffer *pb, std::string &error, const bool local_uid_gid, const bool reresolve_user,
              const bool reresolve_supp_grp) {
    DENTER(TOP_LAYER);
    bool ret = true;
@@ -699,8 +700,9 @@ check_sender(sge_pack_buffer *pb, dstring *error, const bool local_uid_gid, cons
    // sge_qmaster and sge_execd
    if (local_uid_gid) {
       if ((pb->uid != component_get_uid() && pb->uid != 0) || (pb->gid != component_get_gid() && pb->gid != 0)) {
-         sge_dstring_sprintf(error, MSG_GDI_AUTHINFO_UIDGIDMISMATCH_UUUU, pb->uid, pb->gid, component_get_uid(),
-                             component_get_gid());
+         error.clear();
+         ocs::uti::sprintf_append(error, MSG_GDI_AUTHINFO_UIDGIDMISMATCH_UUUU, pb->uid, pb->gid, component_get_uid(),
+                                  component_get_gid());
          ret = false;
       }
    }
@@ -709,18 +711,22 @@ check_sender(sge_pack_buffer *pb, dstring *error, const bool local_uid_gid, cons
       char buffer[MAX_USER_GROUP]{};
       if (sge_uid2user(pb->uid, buffer, sizeof(buffer), MAX_NIS_RETRIES) != 0) {
          // sge_uid2user() logs the error
-         sge_dstring_sprintf(error, MSG_GDI_AUTHINFO_COULDNOTRESOLVEUSER_U, pb->uid);
+         error.clear();
+         ocs::uti::sprintf_append(error, MSG_GDI_AUTHINFO_COULDNOTRESOLVEUSER_U, pb->uid);
          ret = false;
       } else if (strcmp(pb->username, buffer) != 0) {
-         sge_dstring_sprintf(error, MSG_GDI_AUTHINFO_CORRECTINGUSERNAME_SS, pb->username, buffer);
+         error.clear();
+         ocs::uti::sprintf_append(error, MSG_GDI_AUTHINFO_CORRECTINGUSERNAME_SS, pb->username, buffer);
          sge_strlcpy(pb->username, buffer, MAX_USER_GROUP);
       }
       if (sge_gid2group(pb->gid, buffer, sizeof(buffer), MAX_NIS_RETRIES) != 0) {
          // sge_gid2group() logs the error
-         sge_dstring_sprintf(error, MSG_GDI_AUTHINFO_COULDNOTRESOLVEGROUP_U, pb->gid);
+         error.clear();
+         ocs::uti::sprintf_append(error, MSG_GDI_AUTHINFO_COULDNOTRESOLVEGROUP_U, pb->gid);
          ret = false;
       } else if (strcmp(pb->groupname, buffer) != 0) {
-         sge_dstring_sprintf(error, MSG_GDI_AUTHINFO_CORRECTINGGROUPNAME_SS, pb->groupname, buffer);
+         error.clear();
+         ocs::uti::sprintf_append(error, MSG_GDI_AUTHINFO_CORRECTINGGROUPNAME_SS, pb->groupname, buffer);
          sge_strlcpy(pb->groupname, buffer, MAX_USER_GROUP);
       }
    }
@@ -745,7 +751,7 @@ check_sender(sge_pack_buffer *pb, dstring *error, const bool local_uid_gid, cons
  *
  * Calls check_sender() and reacts to the result:
  * If an error is reported this will be output as ERROR message.
- * If no error is reported but the dstring passed into check_sender() contains a message
+ * If no error is reported but the string passed into check_sender() contains a message
  * then it is output as INFO message.
  *
  * @param pb the pack buffer containing the request and usage data
@@ -759,13 +765,13 @@ ocs::gdi::ClientServerBase::sge_gdi_reresolve_check_user(sge_pack_buffer *pb, bo
                                                          bool reresolve_supp_grp) {
    DENTER(TOP_LAYER);
    bool ret;
-   DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
+   std::string error;
 
-   ret = check_sender(pb, &error_dstr, local_uid_gid, reresolve_user, reresolve_supp_grp);
+   ret = check_sender(pb, error, local_uid_gid, reresolve_user, reresolve_supp_grp);
    if (!ret) {
-      ERROR(SFNMAX, sge_dstring_get_string(&error_dstr));
-   } else if (sge_dstring_strlen(&error_dstr) > 0) {
-      INFO(SFNMAX, sge_dstring_get_string(&error_dstr));
+      ERROR(SFNMAX, error.c_str());
+   } else if (!error.empty()) {
+      INFO(SFNMAX, error.c_str());
    }
 
    DRETURN(ret);

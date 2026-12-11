@@ -1261,22 +1261,22 @@ spool_flatfile_open_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
       case SP_DEST_TMP:
          {
             char buffer[SGE_PATH_MAX];
-            dstring tmp_name_error = DSTRING_INIT;
+            std::string tmp_name_error;
 
             /* get filename for temporary file, pass buffer to make it
              * thread safe.
              */
-            filepath_in = sge_tmpnam(buffer, &fd, &tmp_name_error);
+            filepath_in = sge_tmpnam(buffer, &fd, tmp_name_error);
             if (filepath_in == nullptr) {
-               if (sge_dstring_get_string(&tmp_name_error) != nullptr) {
-                  answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, sge_dstring_get_string(&tmp_name_error));
+               // the text carries the path of $TMPDIR: an argument, never the format
+               if (!tmp_name_error.empty()) {
+                  answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, "%s",
+                                          tmp_name_error.c_str());
                } else {
                   answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ERRORGETTINGTMPNAM_S, ocs_strerror(errno));
                }
-               sge_dstring_free(&tmp_name_error);
                DRETURN(fd);
             }
-            sge_dstring_free(&tmp_name_error);
 
 #if 0 // EB: Remove
             /* open file */

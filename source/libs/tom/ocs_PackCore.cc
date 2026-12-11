@@ -26,6 +26,7 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <string>
 #include <vector>
 
 #include <netinet/in.h>
@@ -42,7 +43,6 @@
 #endif
 
 #include "uti/sge_component.h"
-#include "uti/sge_dstring.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
@@ -297,11 +297,11 @@ namespace ocs::tom {
       pb->version = static_cast<int>(version);
 
       if (with_auth_info) {
-         DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
-         if (!component_parse_auth_info(&error_dstr, pb->auth_info, &pb->uid, pb->username, MAX_USER_GROUP,
+         std::string error;
+         if (!component_parse_auth_info(error, pb->auth_info, &pb->uid, pb->username, MAX_USER_GROUP,
                                         &pb->gid, pb->groupname, MAX_USER_GROUP, &pb->grp_amount,
                                         &pb->grp_array)) {
-            ERROR(SFNMAX, sge_dstring_get_string(&error_dstr));
+            ERROR(SFNMAX, error.c_str());
             fail(PACK_AUTHINFO, "reading a pack buffer");
          }
       }

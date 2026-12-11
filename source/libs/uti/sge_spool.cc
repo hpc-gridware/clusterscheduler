@@ -48,6 +48,7 @@
 #include "uti/msg_utilib.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_io.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -195,7 +196,7 @@ char *sge_get_file_path(char *buffer, size_t buffer_size, sge_file_path_id_t id,
               id == TASKS_SPOOL_DIR || id == TASK_SPOOL_DIR_AS_FILE ||
               id == TASK_SPOOL_DIR || id == JOB_SPOOL_DIR_AS_FILE ||
               id == TASK_SPOOL_FILE || id == PE_TASK_SPOOL_FILE) {
-      dstring dstr_job_dir = DSTRING_INIT;
+      std::string job_dir_buffer;
       const char *job_dir;
       const char *file_prefix = "";
       char id_range[SGE_PATH_MAX] = "";
@@ -210,27 +211,26 @@ char *sge_get_file_path(char *buffer, size_t buffer_size, sge_file_path_id_t id,
          // @todo: can this be correct?
          job_dir = "";
       } else if (second_part) {
-         job_dir = sge_dstring_sprintf(&dstr_job_dir, "%s", job_dir_first);
+         job_dir = ocs::uti::sprintf_append(job_dir_buffer, "%s", job_dir_first).c_str();
       } else if (third_part) {
-         job_dir = sge_dstring_sprintf(&dstr_job_dir, "%s/%s", job_dir_first, job_dir_second);
+         job_dir = ocs::uti::sprintf_append(job_dir_buffer, "%s/%s", job_dir_first, job_dir_second).c_str();
       } else {
          if (id == JOB_SPOOL_DIR_AS_FILE && insert_dot) {
             if (in_execd) {
-               job_dir = sge_dstring_sprintf(&dstr_job_dir, "%s/%s/.%s." sge_u32, job_dir_first,
-                                             job_dir_second, job_dir_third, ulong_val2);
+               ocs::uti::sprintf_append(job_dir_buffer, "%s/%s/.%s." sge_u32, job_dir_first, job_dir_second,
+                                        job_dir_third, ulong_val2);
             } else {
-               job_dir = sge_dstring_sprintf(&dstr_job_dir, "%s/%s/.%s", job_dir_first,
-                                             job_dir_second, job_dir_third);
+               ocs::uti::sprintf_append(job_dir_buffer, "%s/%s/.%s", job_dir_first, job_dir_second, job_dir_third);
             }
          } else {
             if (in_execd) {
-               job_dir = sge_dstring_sprintf(&dstr_job_dir, "%s/%s/%s." sge_u32, job_dir_first,
-                                             job_dir_second, job_dir_third, ulong_val2);
+               ocs::uti::sprintf_append(job_dir_buffer, "%s/%s/%s." sge_u32, job_dir_first, job_dir_second,
+                                        job_dir_third, ulong_val2);
             } else {
-               job_dir = sge_dstring_sprintf(&dstr_job_dir, "%s/%s/%s", job_dir_first,
-                                             job_dir_second, job_dir_third);
+               ocs::uti::sprintf_append(job_dir_buffer, "%s/%s/%s", job_dir_first, job_dir_second, job_dir_third);
             }
          }
+         job_dir = job_dir_buffer.c_str();
       }
       if (insert_dot && (id == JOB_SPOOL_FILE || id == TASK_SPOOL_DIR_AS_FILE ||
                          id == TASK_SPOOL_FILE || id == PE_TASK_SPOOL_FILE)) {
@@ -256,7 +256,6 @@ char *sge_get_file_path(char *buffer, size_t buffer_size, sge_file_path_id_t id,
       } else if (id == PE_TASK_SPOOL_FILE) {
          snprintf(buffer, buffer_size, "%s/%s/%s/" sge_u32 "/%s%s", spool_dir, job_dir, id_range, ulong_val2, file_prefix, string_val1);
       }
-      sge_dstring_free(&dstr_job_dir);
    } else if (id == JOB_SCRIPT_DIR) {
       snprintf(buffer, buffer_size, "%s", EXEC_DIR);
    } else if (id == JOB_SCRIPT_FILE) {
@@ -315,20 +314,36 @@ int sge_spoolmsg_write(std::ofstream &stream, char comment_char, const char *ver
    return stream.fail() ? -1 : 0;
 }
 
-/** @brief Append a spool file comment line to a dstring
+/** @brief Append the comment lines at the top of a spool file to a string
+ *
+ * @param out the string to append to; its content is kept
+ * @param comment_char character introducing the comment line
+ * @param version version string written into the comment
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_spoolmsg_append() is MT safe
+ */
+std::string &ocs_spoolmsg_append(std::string &out, const char comment_char, const char *version) {
+   ocs::uti::sprintf_append(out, "%c Version: %s\n", comment_char, version);
+   for (int i = 0; spoolmsg_message[i] != nullptr; i++) {
+      ocs::uti::sprintf_append(out, "%c %s\n", comment_char, spoolmsg_message[i]);
+   }
+   return out;
+}
+
+/** @brief Append the comment lines at the top of a spool file to a dstring
+ *
+ * A bridge over ocs_spoolmsg_append() for the flatfile spooling, whose buffer is still a dstring; it goes with
+ * the last caller (CS-3463, step 2.9).
  *
  * @param ds the dstring to append to
  * @param comment_char character introducing the comment line
  * @param version version string written into the comment
+ * @return nothing
  */
-void sge_spoolmsg_append(dstring *ds, char comment_char, const char *version) {
-   int i = 0;
-
-   sge_dstring_sprintf_append(ds, "%c Version: %s\n", comment_char, version);
-   while (spoolmsg_message[i]) {
-      sge_dstring_sprintf_append(ds, "%c %s\n", comment_char, spoolmsg_message[i]);
-      i++;
-   }
+void sge_spoolmsg_append(dstring *ds, const char comment_char, const char *version) {
+   std::string text;
+   sge_dstring_append(ds, ocs_spoolmsg_append(text, comment_char, version).c_str());
 }
 
 /**
@@ -425,7 +440,7 @@ char *sge_get_confval(const char *conf_val, const char *fname) {
 
    namev[0].name = conf_val;
    namev[0].is_required = true;
-   if (sge_get_confval_array(fname, 1, 1, namev, valuev, nullptr)) {
+   if (sge_get_confval_array(fname, 1, 1, namev, valuev)) {
       return nullptr;
    } else {
       return valuev[0];
@@ -435,15 +450,13 @@ char *sge_get_confval(const char *conf_val, const char *fname) {
 /**
  * @brief Reads in an array of configuration file entries
  *
- * Reads in an array of configuration file entries
+ * Reads in an array of configuration file entries, the implementation of both forms of sge_get_confval_array().
  *
  * The lines are read with ocs_read_line(), so they can have any length (CS-3409); before, a line longer than
  * 4095 bytes was split and its rest was read as a line of its own. A value is still cut to 4096 bytes, the
  * size of the @p value rows.
  *
- * @return 0 on success
- *
- * @note MT-NOTE: sge_get_confval_array() is MT safe
+ * @note MT-NOTE: get_confval_array() is MT safe
  *
  * @bug Function can not differ multiple similar named entries.
  *
@@ -452,10 +465,13 @@ char *sge_get_confval(const char *conf_val, const char *fname) {
  * @param nmissing how many of the entries may be absent without it being an error
  * @param name the keys to look for, see #bootstrap_entry_t
  * @param value receives the value of each key, in the order of @p name
- * @param error_dstring if not nullptr, an error message is appended here
-*/
-int sge_get_confval_array(const char *fname, int n, int nmissing, bootstrap_entry_t name[],
-                          char value[][4097], dstring *error_dstring) {
+ * @param error receives the error message, its content is replaced; nullptr logs the error as CRITICAL instead
+ * @return 0 on success (also when closing the file fails), else @p nmissing less the required entries found, which
+ *         is negative when a required entry occurs more than once; @p n when the file cannot be opened
+ */
+static int
+get_confval_array(const char *fname, int n, int nmissing, bootstrap_entry_t name[], char value[][4097],
+                  std::string *error) {
    DENTER(TOP_LAYER);
 
    FILE *fp;
@@ -463,11 +479,12 @@ int sge_get_confval_array(const char *fname, int n, int nmissing, bootstrap_entr
    int i;
 
    if (!(fp = fopen(fname, "r"))) {
-      if (error_dstring == nullptr) {
+      if (error == nullptr) {
          CRITICAL(MSG_FILE_FOPENFAILED_SS, fname, ocs_strerror(errno));
       } else {
-         sge_dstring_sprintf(error_dstring, MSG_FILE_FOPENFAILED_SS,
-                             fname, ocs_strerror(errno));
+         const int saved_errno = errno;
+         error->clear();
+         ocs::uti::sprintf_append(*error, MSG_FILE_FOPENFAILED_SS, fname, ocs_strerror(saved_errno));
       }
       DRETURN(n);
    }
@@ -551,11 +568,11 @@ int sge_get_confval_array(const char *fname, int n, int nmissing, bootstrap_entr
          if (!is_found[i]) {
             *value[i] = '\0';
             if (name[i].is_required) {
-               if (error_dstring == nullptr) {
+               if (error == nullptr) {
                   CRITICAL(MSG_UTI_CANNOTLOCATEATTRIBUTE_SS, name[i].name, fname);
                } else {
-                  sge_dstring_sprintf(error_dstring, MSG_UTI_CANNOTLOCATEATTRIBUTE_SS,
-                                      name[i].name, fname);
+                  error->clear();
+                  ocs::uti::sprintf_append(*error, MSG_UTI_CANNOTLOCATEATTRIBUTE_SS, name[i].name, fname);
                }
 
                break;
@@ -568,7 +585,52 @@ int sge_get_confval_array(const char *fname, int n, int nmissing, bootstrap_entr
    DRETURN(nmissing);
    FCLOSE_ERROR:
    DRETURN(0);
-} /* sge_get_confval_array() */
+}
+
+/**
+ * @brief Reads in an array of configuration file entries
+ *
+ * The lines are read with ocs_read_line(), so they can have any length (CS-3409); before, a line longer than
+ * 4095 bytes was split and its rest was read as a line of its own. A value is still cut to 4096 bytes, the
+ * size of the @p value rows.
+ *
+ * @param fname path of the bootstrap file to read
+ * @param n number of entries in @p name and @p value
+ * @param nmissing how many of the entries may be absent without it being an error
+ * @param name the keys to look for, see #bootstrap_entry_t
+ * @param value receives the value of each key, in the order of @p name
+ * @param[out] error receives the error message, its content is replaced; untouched on success
+ * @return 0 on success (also when closing the file fails), else @p nmissing less the required entries found, which
+ *         is negative when a required entry occurs more than once; @p n when the file cannot be opened
+ *
+ * @note MT-NOTE: sge_get_confval_array() is MT safe
+ *
+ * @bug Function can not differ multiple similar named entries.
+ */
+int sge_get_confval_array(const char *fname, const int n, const int nmissing, bootstrap_entry_t name[],
+                          char value[][4097], std::string &error) {
+   return get_confval_array(fname, n, nmissing, name, value, &error);
+}
+
+/**
+ * @brief Reads in an array of configuration file entries, logging an error as CRITICAL
+ *
+ * The same as sge_get_confval_array() with an error string, but the error is logged instead of returned.
+ *
+ * @param fname path of the bootstrap file to read
+ * @param n number of entries in @p name and @p value
+ * @param nmissing how many of the entries may be absent without it being an error
+ * @param name the keys to look for, see #bootstrap_entry_t
+ * @param value receives the value of each key, in the order of @p name
+ * @return 0 on success (also when closing the file fails), else @p nmissing less the required entries found, which
+ *         is negative when a required entry occurs more than once; @p n when the file cannot be opened
+ *
+ * @note MT-NOTE: sge_get_confval_array() is MT safe
+ */
+int sge_get_confval_array(const char *fname, const int n, const int nmissing, bootstrap_entry_t name[],
+                          char value[][4097]) {
+   return get_confval_array(fname, n, nmissing, name, value, nullptr);
+}
 
 
 
@@ -688,56 +750,50 @@ int sge_silent_get() {
 /**
  * @brief Create paths in active_jobs dir
  *
- * Creates paths in the execd's active_jobs directory.
+ * Creates paths in the execd's active_jobs directory, relative to the spool directory of execd:
+ * `active_jobs/<job_id>.<ja_task_id>[/<pe_task_id>][/<filename>]`.
  * Both directory and file paths can be created.
- * The result is placed in a buffer provided by the caller.
  *
- * WARNING: Do only use in shepherd and execution daemon!
+ * WARNING: Do only use in shepherd and execution daemon! It allocates, so it must not be called in a child
+ * after fork() of a multithreaded process; compute the path before the fork().
  *
  * @code
  * To create the relative path to a jobs/tasks environment file, the
  * following call would be used:
  *
- * char buffer[SGE_PATH_MAX]
- * sge_get_active_job_file_path(buffer, SGE_PATH_MAX,
- *                              job_id, ja_task_id, pe_task_id,
- *                              "environment");
+ * const std::string path = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, "environment");
  * @endcode
  *
- * @param buffer buffer to hold the generated path
  * @param job_id job id
  * @param ja_task_id array task id
- * @param pe_task_id optional pe task id
- * @param filename optional file name
+ * @param pe_task_id optional pe task id, nullptr for none
+ * @param filename optional file name, nullptr for the directory itself
  *
- * @return pointer to the string buffer on success, else nullptr
+ * @return the path
  *
- * @note JG: TODO: The function might be converted to or might use a more
- *       general path creating function (utilib).
+ * @note MT-NOTE: ocs_active_job_file_path() is MT safe
  *
  * @see `sge_make_ja_task_active_dir()`, `sge_make_pe_task_active_dir()`
  */
-const char *sge_get_active_job_file_path(dstring *buffer, uint32_t job_id,
-                                         uint32_t ja_task_id, const char *pe_task_id, const char *filename) {
-   DENTER(TOP_LAYER);
-
-   if (buffer == nullptr) {
-      DRETURN(nullptr);
-   }
-
-   sge_dstring_sprintf(buffer, "%s/" sge_u32"." sge_u32, ACTIVE_DIR, job_id, ja_task_id);
+std::string ocs_active_job_file_path(const uint32_t job_id, const uint32_t ja_task_id, const char *pe_task_id,
+                                     const char *filename) {
+   std::string path{ACTIVE_DIR};
+   path += '/';
+   ocs::uti::append_number(path, job_id);
+   path += '.';
+   ocs::uti::append_number(path, ja_task_id);
 
    if (pe_task_id != nullptr) {
-      sge_dstring_append_char(buffer, '/');
-      sge_dstring_append(buffer, pe_task_id);
+      path += '/';
+      path += pe_task_id;
    }
 
    if (filename != nullptr) {
-      sge_dstring_append_char(buffer, '/');
-      sge_dstring_append(buffer, filename);
+      path += '/';
+      path += filename;
    }
 
-   DRETURN(sge_dstring_get_string(buffer));
+   return path;
 }
 
 

@@ -18,8 +18,10 @@
  ***************************************************************************/
 /*___INFO__MARK_END_NEW__*/
 
+#include <cstdarg>
 #include <cstring>
 #include <sstream>
+#include <string>
 #include <pthread.h>
 #include <unistd.h>
 
@@ -38,6 +40,7 @@
 #include "sge_mtutil.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/ocs_Tokenizer.h"
 #include "sge_security.h"
 #include "sge_string.h"
@@ -128,6 +131,28 @@ typedef struct {
 } sge_component_tl0_t;
 
 static pthread_once_t component_once = PTHREAD_ONCE_INIT;
+
+/** @brief Replace the content of an error string with a formatted text
+ *
+ * The error parameters of this module replace what the caller passed, as sge_dstring_sprintf() did before.
+ *
+ * @param error the string that receives the text
+ * @param format the printf format, e.g. a `MSG_...` text
+ * @param ... the arguments of @p format
+ * @return nothing
+ */
+static void
+set_error(std::string &error, const char *format, ...) __attribute__((format(printf, 2, 3)));
+
+static void
+set_error(std::string &error, const char *format, ...) {
+   error.clear();
+   va_list ap;
+   va_start(ap, format);
+   ocs::uti::vsprintf_append(error, format, ap);
+   va_end(ap);
+}
+
 static pthread_key_t sge_component_tl0_key;
 
 /**
@@ -951,7 +976,7 @@ component_get_auth_info() {
    // Errors are collected here and logged only after the mutex is released:
    // sge_log() calls component_get_unqualified_hostname(), which locks the same
    // non-recursive mutex, so logging while holding it deadlocks the thread.
-   dstring error_dstr = DSTRING_INIT;
+   std::string error;
 
    ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
@@ -1010,7 +1035,7 @@ component_get_auth_info() {
       // not an error -- the configuration alone does not guarantee the library
       // was loaded in this process.
       if (!ocs::uti::Munge::is_initialized()) {
-         sge_dstring_sprintf(&error_dstr, SFNMAX, MSG_UTI_MUNGE_NOT_INITIALIZED);
+         set_error(error, SFNMAX, MSG_UTI_MUNGE_NOT_INITIALIZED);
       } else {
          // we need to encode the auth info in every call to this function
          // even if the user information and the payload will never change
@@ -1019,13 +1044,13 @@ component_get_auth_info() {
          const munge_err_t err = ocs::uti::Munge::munge_encode_func(&munge_auth_info, nullptr,
             user->unencoded_auth_info->c_str(), static_cast<int>(user->unencoded_auth_info->length() + 1));
          if (err != EMUNGE_SUCCESS) {
-            sge_dstring_sprintf(&error_dstr, MSG_UTI_MUNGE_ENCODE_FAILED_S, ocs::uti::Munge::munge_strerror_func(err));
+            set_error(error, MSG_UTI_MUNGE_ENCODE_FAILED_S, ocs::uti::Munge::munge_strerror_func(err));
          } else {
             ret = munge_auth_info;
          }
       }
 #else
-      sge_dstring_sprintf(&error_dstr, SFNMAX, MSG_GDI_BUILT_WITHOUT_MUNGE);
+      set_error(error, SFNMAX, MSG_GDI_BUILT_WITHOUT_MUNGE);
 #endif
    } else {
       // encrypt and store the information once - it will never change
@@ -1042,10 +1067,9 @@ component_get_auth_info() {
 
    guard.unlock();
 
-   if (sge_dstring_strlen(&error_dstr) > 0) {
-      ERROR(SFNMAX, sge_dstring_get_string(&error_dstr));
+   if (!error.empty()) {
+      ERROR(SFNMAX, error.c_str());
    }
-   sge_dstring_free(&error_dstr);
 
    DRETURN(ret);
 }
@@ -1059,7 +1083,7 @@ component_get_auth_info() {
  * The numbers in it are parsed strictly with ocs::uti::parse_number(): text after a number or a number out of range
  * is an error (CS-3423). The client writes them with printf formats, so a valid request never has either.
  *
- * @param[in] error_dstr Pointer to a dstring for storing an error message.
+ * @param[out] error receives the error message, its content is replaced; untouched on success
  * @param[in] auth_info Authentication information string to parse.
  * @param[out] uid Pointer to the user ID.
  * @param[out] user Pointer to the username.
@@ -1069,14 +1093,15 @@ component_get_auth_info() {
  * @param[in] group_len Length of the groupname buffer.
  * @param[out] amount Pointer to the number of supplementary groups.
  * @param[out] grp_array Pointer to the array of supplementary group elements.
- * @return true on success; false on error, with the reason in @p error_dstr
+ * @return true on success; false on error, with the reason in @p error
  */
 bool
-component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char *user, size_t user_len, gid_t *gid, char *group, size_t group_len, int *amount, ocs_grp_elem_t **grp_array) {
+component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char *user, size_t user_len, gid_t *gid,
+                          char *group, size_t group_len, int *amount, ocs_grp_elem_t **grp_array) {
    DENTER(TOP_LAYER);
 
    if (auth_info == nullptr) {
-      sge_dstring_sprintf(error_dstr, SFNMAX, MSG_AUTHINFO_IS_NULL);
+      set_error(error, SFNMAX, MSG_AUTHINFO_IS_NULL);
       DRETURN(false);
    }
 
@@ -1090,7 +1115,7 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
       // See the encode side above: without Munge::initialize() the function
       // pointers are null and this would be a call through nullptr.
       if (!ocs::uti::Munge::is_initialized()) {
-         sge_dstring_sprintf(error_dstr, SFNMAX, MSG_UTI_MUNGE_NOT_INITIALIZED);
+         set_error(error, SFNMAX, MSG_UTI_MUNGE_NOT_INITIALIZED);
          DRETURN(false);
       }
       char *local_auth_buffer{nullptr};
@@ -1099,7 +1124,7 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
                                                           reinterpret_cast<void **>(&local_auth_buffer), &local_len,
                                                           &munge_uid, &munge_gid);
       if (err != EMUNGE_SUCCESS) {
-         sge_dstring_sprintf(error_dstr, MSG_UTI_MUNGE_DECODE_FAILED_S, ocs::uti::Munge::munge_strerror_func(err));
+         set_error(error, MSG_UTI_MUNGE_DECODE_FAILED_S, ocs::uti::Munge::munge_strerror_func(err));
          DRETURN(false);
       }
       // the decoded buffer is malloc() memory of libmunge
@@ -1108,7 +1133,7 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
          auth_buffer_str = local_auth_buffer;
       }
 #else
-      sge_dstring_sprintf(error_dstr, SFNMAX, MSG_GDI_BUILT_WITHOUT_MUNGE);
+      set_error(error, SFNMAX, MSG_GDI_BUILT_WITHOUT_MUNGE);
       DRETURN(false);
 #endif
    } else {
@@ -1122,7 +1147,7 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
       // `security_mode tls,munge` for verified user identity.
       std::string auth_info_str(auth_info);
       if (!ocs::Encoder::decode(auth_info_str, auth_buffer_str)) {
-         sge_dstring_sprintf(error_dstr, SFNMAX, MSG_GDI_FAILEDTOEXTRACTAUTHINFO);
+         set_error(error, SFNMAX, MSG_GDI_FAILEDTOEXTRACTAUTHINFO);
          DRETURN(false);
       }
    }
@@ -1147,11 +1172,11 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
                }
                // verify that auth_info uid matches Munge uid
                if (use_munge && munge_uid != auth_uid) {
-                  sge_dstring_sprintf(error_dstr, MSG_UTI_MUNGE_AUTH_UID_MISMATCH_II, munge_uid, auth_uid);
+                  set_error(error, MSG_UTI_MUNGE_AUTH_UID_MISMATCH_II, munge_uid, auth_uid);
                   ret = false;
                }
             } else {
-               sge_dstring_sprintf(error_dstr, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_UID);
+               set_error(error, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_UID);
                ret = false;
             }
             break;
@@ -1163,11 +1188,11 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
                }
                // verify that auth_info gid matches Munge gid
                if (use_munge && munge_gid != auth_gid) {
-                  sge_dstring_sprintf(error_dstr, MSG_UTI_MUNGE_AUTH_GID_MISMATCH_II, munge_gid, auth_gid);
+                  set_error(error, MSG_UTI_MUNGE_AUTH_GID_MISMATCH_II, munge_gid, auth_gid);
                   ret = false;
                }
             } else {
-               sge_dstring_sprintf(error_dstr, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_GID);
+               set_error(error, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_GID);
                ret = false;
             }
             break;
@@ -1185,7 +1210,7 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
             if (amount != nullptr && grp_array != nullptr) {
                if (!ocs::uti::parse_number(token_buffer, *amount)) {
                   // CS-3423: was ignored before, which left the count at whatever the caller had set
-                  sge_dstring_sprintf(error_dstr, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_NSUP);
+                  set_error(error, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_NSUP);
                   ret = false;
                } else {
                   if (*amount > 0) {
@@ -1196,13 +1221,13 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
                      // (pre-auth DoS) and, on a 32-bit size_t, *amount * sizeof() wraps to an
                      // undersized buffer that the loop below overruns (CWE-789/CWE-190, CS-2346).
                      if (static_cast<uint32_t>(*amount) > sge_sysconf(SGE_SYSCONF_NGROUPS_MAX)) {
-                        sge_dstring_sprintf(error_dstr, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_NSUP);
+                        set_error(error, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_NSUP);
                         ret = false;
                         break;
                      }
                      *grp_array = ocs::uti::c_alloc<ocs_grp_elem_t>(static_cast<size_t>(*amount));
                      if (*grp_array == nullptr) {
-                        sge_dstring_sprintf(error_dstr, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_NSUP);
+                        set_error(error, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_NSUP);
                         ret = false;
                      }
                   } else {
@@ -1223,14 +1248,14 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
                      if (ocs::uti::parse_number(token_buffer, supplementary_gid)) {
                         (*grp_array)[idx].id= supplementary_gid;
                      } else {
-                        sge_dstring_sprintf(error_dstr, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "failed parsing gid");
+                        set_error(error, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "failed parsing gid");
                         ret = false;
                      }
                   } else {
                      sge_strlcpy((*grp_array)[idx].name, token, sizeof((*grp_array)[idx].name));
                   }
                } else {
-                  sge_dstring_sprintf(error_dstr, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "too many IDs");
+                  set_error(error, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "too many IDs");
                   ret = false;
                }
             }
@@ -1248,10 +1273,10 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
    if (ret) {
       // beginning with v9.0.0 authinfo has to contain at least 5 token (uid, uname, git, gname, #grps)
       if (pos < 4) {
-         sge_dstring_sprintf(error_dstr, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "old client tried to connect");
+         set_error(error, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "old client tried to connect");
          ret = false;
       } else if (amount != nullptr && (pos < (4 + (*amount) * 2))) {
-         sge_dstring_sprintf(error_dstr, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "unexpected amount of supplementary groups");
+         set_error(error, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "unexpected amount of supplementary groups");
          ret = false;
       }
    }
@@ -1262,9 +1287,8 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
    } else {
       // show information in debug output
       if (DPRINTF_IS_ACTIVE) {
-         dstring dbg_msg = DSTRING_INIT;
-         ocs_id2dstring(&dbg_msg, *uid, user, *gid, group, *amount, *grp_array);
-         sge_dstring_free(&dbg_msg);
+         std::string dbg_msg;
+         ocs_id_append(dbg_msg, *uid, user, *gid, group, *amount, *grp_array);
       }
    }
 

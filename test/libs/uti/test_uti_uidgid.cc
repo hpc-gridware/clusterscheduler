@@ -98,7 +98,7 @@ elapsed_ms(const std::chrono::steady_clock::time_point start) {
  * groups of the process and "getgrouplist: " with the groups of the user running the program.
  * With a user it prints only the "getgrouplist: " line for that user, as the groups of the
  * process are those of the user running the program.
- * The lines are written by ocs_id2dstring(), e.g.
+ * The lines are written by ocs_id_append(), e.g.
  * "getgrouplist: uid=1000(joe) gid=1000(joe) groups=1000(joe), 27(sudo)".
  *
  * @param user the user, nullptr for the user running the program
@@ -129,15 +129,15 @@ static int print_groups(const char *user) {
    }
 
    int ret = EXIT_SUCCESS;
-   DSTRING_STATIC(dstr, MAX_STRING_SIZE);
+   std::string dstr;
    int amount;
    ocs_grp_elem_t *grp_array = nullptr;
 
    if (user == nullptr) {
       std::string error_str;
       if (ocs_get_groups(&amount, &grp_array, error_str)) {
-         ocs_id2dstring(&dstr, uid, user_buf, gid, group, amount, grp_array);
-         printf("getgroups: %s", sge_dstring_get_string(&dstr));
+         ocs_id_append(dstr, uid, user_buf, gid, group, amount, grp_array);
+         printf("getgroups: %s", dstr.c_str());
       } else {
          fprintf(stderr, "ocs_get_groups(1) failed: %s\n", error_str.c_str());
          ret = EXIT_FAILURE;
@@ -145,12 +145,13 @@ static int print_groups(const char *user) {
       sge_free(&grp_array);
    }
 
-   DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
-   if (ocs_get_groups(user_buf, gid, &amount, &grp_array, &error_dstr)) {
-      ocs_id2dstring(&dstr, uid, user_buf, gid, group, amount, grp_array);
-      printf("getgrouplist: %s", sge_dstring_get_string(&dstr));
+   std::string error_str;
+   if (ocs_get_groups(user_buf, gid, &amount, &grp_array, error_str)) {
+      dstr.clear();
+      ocs_id_append(dstr, uid, user_buf, gid, group, amount, grp_array);
+      printf("getgrouplist: %s", dstr.c_str());
    } else {
-      fprintf(stderr, "ocs_get_groups(2) failed: %s\n", sge_dstring_get_string(&error_dstr));
+      fprintf(stderr, "ocs_get_groups(2) failed: %s\n", error_str.c_str());
       ret = EXIT_FAILURE;
    }
    sge_free(&grp_array);
@@ -277,12 +278,12 @@ int main(int argc, char *argv[]) {
    // T20: every process belongs to at least one group
    CHECK(id, "group count >= 1", amount1 >= 1); id++;
    {
-      DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
+      std::string error_str;
       int amount2 = 0;
       ocs_grp_elem_t *grp_array2 = nullptr;
       // T21: name-based lookup must succeed
       CHECK(id, "ocs_get_groups(by-name) succeeds",
-            ocs_get_groups(username, gid, &amount2, &grp_array2, &error_dstr)); id++;
+            ocs_get_groups(username, gid, &amount2, &grp_array2, error_str)); id++;
       // NOTE: the two variants are intentionally NOT compared for equality. The
       // by-process variant (getgroups) returns the running process's supplementary
       // groups, snapshotted at session start, while the by-name variant
@@ -292,24 +293,20 @@ int main(int argc, char *argv[]) {
       sge_free(&grp_array2);
    }
 
-   printf("\n--- ocs_id2dstring ---\n");
+   printf("\n--- ocs_id_append ---\n");
    // T22/T23: identity string must be non-empty and contain the uid= prefix
    {
-      DSTRING_STATIC(dstr, MAX_STRING_SIZE);
-      ocs_id2dstring(&dstr, uid, username, gid, groupname, amount1, grp_array1);
-      const char *idstr = sge_dstring_get_string(&dstr);
-      CHECK(id, "ocs_id2dstring produces non-empty output",
-            idstr != nullptr && strlen(idstr) > 0); id++;
-      CHECK(id, "ocs_id2dstring output contains uid= prefix",
-            idstr != nullptr && strstr(idstr, "uid=") != nullptr); id++;
+      std::string idstr;
+      ocs_id_append(idstr, uid, username, gid, groupname, amount1, grp_array1);
+      CHECK(id, "ocs_id_append produces non-empty output", !idstr.empty()); id++;
+      CHECK(id, "ocs_id_append output contains uid= prefix", idstr.find("uid=") != std::string::npos); id++;
    }
-   // T24: with no supplementary groups the output contains "NONE"
+   // T24: with no supplementary groups the output contains "NONE"; ocs_id_append() appends, the prefix stays
    {
-      DSTRING_STATIC(dstr, MAX_STRING_SIZE);
-      ocs_id2dstring(&dstr, uid, username, gid, groupname, 0, nullptr);
-      const char *idstr = sge_dstring_get_string(&dstr);
-      CHECK(id, "ocs_id2dstring with 0 groups contains NONE",
-            idstr != nullptr && strstr(idstr, "NONE") != nullptr); id++;
+      std::string idstr = "prefix ";
+      ocs_id_append(idstr, uid, username, gid, groupname, 0, nullptr);
+      CHECK(id, "ocs_id_append with 0 groups contains NONE and keeps what was there",
+            idstr.find("NONE") != std::string::npos && idstr.starts_with("prefix uid=")); id++;
    }
    sge_free(&grp_array1);
 
