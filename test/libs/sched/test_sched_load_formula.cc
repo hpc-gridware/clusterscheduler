@@ -24,6 +24,9 @@
 
 #include <cmath>
 #include <cstdio>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "uti/sge_rmon_macros.h"
 
@@ -321,6 +324,65 @@ static void test_operand_kind(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::
 }
 
 // ---------------------------------------------------------------------------
+// scaled_mixed_load — division by 0, bit operators, non-finite results  [T42–T53]
+//
+// CS-3479: a divisor of 0 made the load inf or nan, the bit operators cut their operands to 32 bit (a memory size
+// in bytes lost its upper bits) and were undefined for negative ones.
+//
+// Test setup: num_proc = 4, zero = 0, big = 2^33, neg = -1
+// ---------------------------------------------------------------------------
+
+/**
+ * @brief scaled_mixed_load() refuses a division by 0 and computes the bit operators on 64 bit
+ * @param host the host carrying the complex values
+ * @param centry_list the complexes a formula may name
+ */
+static void test_division_and_bits(const ocs::tom::ConstElement<ocs::tom::EH> host,
+                                   const ocs::tom::ConstList<ocs::tom::CE> centry_list) {
+   printf("\n--- scaled_mixed_load (division by 0, bit operators, CS-3479) ---\n");
+   double val;
+   const ocs::tom::ConstElement<ocs::tom::EH> no_global;
+   const ocs::tom::ConstList<ocs::tom::CE> no_adjustments;
+   constexpr double big = 8589934592.0;   // 2^33
+
+   val = scaled_mixed_load("num_proc/2", no_global, host, centry_list, no_adjustments);
+   CHECK(42, "num_proc/2 → 2.0",                  feq(val, 2.0));
+
+   val = scaled_mixed_load("num_proc/0", no_global, host, centry_list, no_adjustments);
+   CHECK(43, "num_proc/0 → ERROR_LOAD_VAL",        val == ERROR_LOAD_VAL);
+
+   val = scaled_mixed_load("num_proc/zero", no_global, host, centry_list, no_adjustments);
+   CHECK(44, "num_proc/zero (a complex of 0) → ERROR_LOAD_VAL", val == ERROR_LOAD_VAL);
+
+   val = scaled_mixed_load("num_proc+zero/0", no_global, host, centry_list, no_adjustments);
+   CHECK(45, "num_proc+zero/0 → ERROR_LOAD_VAL",   val == ERROR_LOAD_VAL);
+
+   val = scaled_mixed_load("num_proc&6", no_global, host, centry_list, no_adjustments);
+   CHECK(46, "num_proc&6 → 4.0",                   feq(val, 4.0));
+
+   val = scaled_mixed_load("num_proc^5", no_global, host, centry_list, no_adjustments);
+   CHECK(47, "num_proc^5 → 1.0",                   feq(val, 1.0));
+
+   val = scaled_mixed_load("big|1", no_global, host, centry_list, no_adjustments);
+   CHECK(48, "big|1 → 2^33 + 1 (was cut to 32 bit)", feq(val, big + 1.0));
+
+   val = scaled_mixed_load("big&big", no_global, host, centry_list, no_adjustments);
+   CHECK(49, "big&big → 2^33 (was 0)",             feq(val, big));
+
+   val = scaled_mixed_load("big^1", no_global, host, centry_list, no_adjustments);
+   CHECK(50, "big^1 → 2^33 + 1",                   feq(val, big + 1.0));
+
+   val = scaled_mixed_load("neg&1", no_global, host, centry_list, no_adjustments);
+   CHECK(51, "neg&1 → ERROR_LOAD_VAL (a negative operand)", val == ERROR_LOAD_VAL);
+
+   val = scaled_mixed_load("num_proc|1e30", no_global, host, centry_list, no_adjustments);
+   CHECK(52, "num_proc|1e30 → ERROR_LOAD_VAL (beyond 64 bit)", val == ERROR_LOAD_VAL);
+
+   val = scaled_mixed_load("num_proc*1e308", no_global, host, centry_list, no_adjustments);
+   CHECK(53, "num_proc*1e308 → ERROR_LOAD_VAL (infinite)", val == ERROR_LOAD_VAL);
+}
+
+// ---------------------------------------------------------------------------
 
 /**
  * @brief Run the checks of this module test
@@ -355,11 +417,25 @@ int main(int /*argc*/, char * /*argv*/[]) {
    new_ns_centry->set<CE_doubleval>(3);
    const ocs::tom::Element<ocs::tom::CE> ns_centry = centry_list->push_back(std::move(new_ns_centry));
 
+   // complexes for the division and the bit operators (CS-3479): zero = 0, big = 2^33, neg = -1
+   std::vector<ocs::tom::Element<ocs::tom::CE>> more_centries;
+   for (const auto &[name, value] : {std::pair<const char *, double>{"zero", 0.0}, {"big", 8589934592.0},
+                                     {"neg", -1.0}}) {
+      auto new_more = ocs::tom::ElementPtr<ocs::tom::CE>::create();
+      new_more->set<CE_name>(name);
+      new_more->set<CE_stringval>(std::to_string(value).c_str());
+      new_more->set<CE_doubleval>(value);
+      more_centries.push_back(centry_list->push_back(std::move(new_more)));
+   }
+
    // build a host element carrying the complex values
    auto host_centry_list = ocs::tom::ListPtr<ocs::tom::CE>::create("");
    host_centry_list->push_back(centry.clone());
    host_centry_list->push_back(ib_centry.clone());
    host_centry_list->push_back(ns_centry.clone());
+   for (const auto &more : more_centries) {
+      host_centry_list->push_back(more.clone());
+   }
    auto host = ocs::tom::ElementPtr<ocs::tom::EH>::create();
    host->set<EH_consumable_config_list>(std::move(host_centry_list));
 
@@ -369,6 +445,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_validate_invalid(&answer_list, *centry_list);
    test_scaled_mixed_load(*host, *centry_list);
    test_operand_kind(&answer_list, *host, *centry_list);
+   test_division_and_bits(*host, *centry_list);
 
    centry_list.reset();
    host.reset();

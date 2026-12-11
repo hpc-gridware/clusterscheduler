@@ -42,6 +42,7 @@
  * in which hosts are then offered to a job.
  */
 #include <cctype>
+#include <cstdint>
 #include <cmath>
 #include <cstring>
 #include <cstdlib>
@@ -189,6 +190,41 @@ int sort_host_list(const ocs::tom::List<ocs::tom::EH> hl, const ocs::tom::ConstL
 
 
 /**
+ * @brief Applies a bit operator of the load formula to two operands
+ *
+ * Both operands are taken as unsigned 64 bit integers, their fraction cut off (CS-3479): the cast to uint32_t cut
+ * larger values such as a memory size in bytes, and was undefined for a negative value. A negative operand or one
+ * of 2^64 or more has no such value. The result is a double again, so above 2^53 it is rounded, as the operands
+ * are already.
+ *
+ * @param[in]  op     #LOAD_OP_AND, #LOAD_OP_OR or #LOAD_OP_XOR
+ * @param[in]  left   the left operand
+ * @param[in]  right  the right operand
+ * @param[out] result receives the result; it may be the same variable as an operand
+ * @return true if both operands are in [0, 2^64), false otherwise
+ */
+static bool
+ocs_load_formula_bit_op(const int op, const double left, const double right, double &result) {
+   // 2^64, the first value beyond uint64_t
+   constexpr double uint64_limit = 18446744073709551616.0;
+   if (!(left >= 0.0 && left < uint64_limit && right >= 0.0 && right < uint64_limit)) {
+      return false;
+   }
+   const auto l = static_cast<uint64_t>(left);
+   const auto r = static_cast<uint64_t>(right);
+   uint64_t bits = 0;
+   if (op == LOAD_OP_AND) {
+      bits = l & r;
+   } else if (op == LOAD_OP_OR) {
+      bits = l | r;
+   } else {
+      bits = l ^ r;
+   }
+   result = static_cast<double>(bits);
+   return true;
+}
+
+/**
  * @brief Computes the scaled and weighted load of one host
  *
  * The load formula is evaluated against the host's load values and its load
@@ -206,7 +242,9 @@ int sort_host_list(const ocs::tom::List<ocs::tom::EH> hl, const ocs::tom::ConstL
  *
  * @return the load value the host list is sorted by, or #ERROR_LOAD_VAL on
  *         error - which sorts a host with incorrect load reporting to the end
- *         instead of to the front
+ *         instead of to the front; also for a division by 0, a bit operator
+ *         on an operand outside [0, 2^64) and a result that is not finite
+ *         (CS-3479)
  */
 double scaled_mixed_load(const char *load_formula, const ocs::tom::ConstElement<ocs::tom::EH> global,
                          const ocs::tom::ConstElement<ocs::tom::EH> host,
@@ -272,26 +310,20 @@ double scaled_mixed_load(const char *load_formula, const ocs::tom::ConstElement<
                val *= val2;
                break;
             case LOAD_OP_DIV:
+               // CS-3479: a divisor of 0 made the load inf or nan and the order of the hosts undefined -> it is an
+               // unusable load value
+               if (val2 == 0.0) {
+                  DRETURN(ERROR_LOAD_VAL);
+               }
                val /= val2;
                break;
-            case LOAD_OP_AND: {
-               uint32_t tmp;
-               tmp = (uint32_t)val & (uint32_t)val2;
-               val = (double)tmp;
+            case LOAD_OP_AND:
+            case LOAD_OP_OR:
+            case LOAD_OP_XOR:
+               if (!ocs_load_formula_bit_op(op_pos, val, val2, val)) {
+                  DRETURN(ERROR_LOAD_VAL);
+               }
                break;
-            }
-            case LOAD_OP_OR: {
-               uint32_t tmp;
-               tmp = (uint32_t)val | (uint32_t)val2;
-               val = (double)tmp;
-               break;
-            }
-            case LOAD_OP_XOR: {
-               uint32_t tmp;
-               tmp = (uint32_t)val ^ (uint32_t)val2;
-               val = (double)tmp;
-               break;
-            }
          }     /* switch (op_pos) */
       }     /* if (*ptr) */
 
@@ -325,6 +357,10 @@ double scaled_mixed_load(const char *load_formula, const ocs::tom::ConstElement<
       }   
    }
 
+   // CS-3479: a product or a quotient beyond the range of a double is infinite, which sorts like no other value
+   if (!std::isfinite(load)) {
+      DRETURN(ERROR_LOAD_VAL);
+   }
    DRETURN(load);
 }
 
