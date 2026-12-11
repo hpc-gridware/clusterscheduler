@@ -206,6 +206,13 @@ if (WITH_OPENSSL)
    target_include_directories(test_uti_openssl_hostname PRIVATE "./")
    target_link_libraries(test_uti_openssl_hostname PRIVATE uti commlists ${SGE_LIBS})
    add_test(NAME test_uti_openssl_hostname COMMAND test_uti_openssl_hostname)
+
+   # CS-3467: the deferred deletion of TLS contexts from several threads at once
+   add_executable(test_uti_openssl_contexts test_uti_openssl_contexts.cc)
+   target_include_directories(test_uti_openssl_contexts PRIVATE "./")
+   target_link_libraries(test_uti_openssl_contexts PRIVATE uti commlists ${SGE_LIBS})
+   add_test(NAME test_uti_openssl_contexts COMMAND test_uti_openssl_contexts)
+   set_tests_properties(test_uti_openssl_contexts PROPERTIES TIMEOUT 120)
 endif ()
 
 add_executable(test_uti_unique_fifo test_uti_unique_fifo.cc)
@@ -357,7 +364,7 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_uti_thread_local DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_threads DESTINATION testbin/${SGE_ARCH})
    if (WITH_OPENSSL)
-      install(TARGETS test_uti_openssl_hostname DESTINATION testbin/${SGE_ARCH})
+      install(TARGETS test_uti_openssl_hostname test_uti_openssl_contexts DESTINATION testbin/${SGE_ARCH})
    endif ()
 endif ()
 

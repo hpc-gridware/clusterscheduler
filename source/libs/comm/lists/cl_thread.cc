@@ -37,6 +37,7 @@
  */
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cerrno>
@@ -316,6 +317,21 @@ void cl_thread_cleanup_global_thread_config_key() {
 }
 
 
+#if defined(ENABLE_DEBUG_CHECKS)
+namespace {
+   std::atomic<ocs_thread_start_hook_t> ocs_thread_start_hook{nullptr};   ///< see ocs_thread_set_start_hook()
+}
+
+/** @brief Install the test hook of cl_thread_setup() (debug builds only, CS-3467)
+ * @param hook the hook, nullptr removes it
+ * @return nothing
+ */
+void
+ocs_thread_set_start_hook(const ocs_thread_start_hook_t hook) {
+   ocs_thread_start_hook.store(hook, std::memory_order_release);
+}
+#endif
+
 /** @brief Create a thread and wait until it has started
  *
  * Without a start routine the settings are filled for the calling thread (a creator), and no thread is started.
@@ -397,6 +413,14 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
 
    if (start_routine != nullptr) {
       /* startup thread */
+#if defined(ENABLE_DEBUG_CHECKS)
+      if (const ocs_thread_start_hook_t hook = ocs_thread_start_hook.load(std::memory_order_acquire);
+          hook != nullptr && hook(thread_config->thread_name.c_str())) {
+         // a start failure forced by a module test: the same path as a failing pthread_create()
+         thread_config->thread_pointer.reset();
+         return CL_RETVAL_THREAD_CREATE_ERROR;
+      }
+#endif
       if (pthread_create(thread_config->thread_pointer.get(), nullptr, start_routine, thread_config) != 0) {
          // no thread to cancel or join
          thread_config->thread_pointer.reset();

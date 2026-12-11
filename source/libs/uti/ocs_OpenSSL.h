@@ -30,6 +30,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -259,10 +260,12 @@ namespace ocs::uti {
        */
       class OpenSSLContext {
          static std::vector<OpenSSLContext *> &contexts_to_delete();
+         static std::mutex &deletion_mutex();
+         static std::vector<OpenSSLContext *> take_unused_contexts(const std::lock_guard<std::mutex> &lock);
          bool is_server;
          std::filesystem::file_time_type client_certificate_time;
          uint64_t renewal_time;
-         int connection_count;
+         int connection_count;   ///< connections using the context; guarded by deletion_mutex() (CS-3467)
          SSL_CTX *ssl_ctx;
          std::filesystem::path cert_path;
          std::filesystem::path key_path;
@@ -303,11 +306,17 @@ namespace ocs::uti {
           */
          bool get_is_server() { return is_server; }
 
-         /// Register one more connection using this context
-         void inc_connection_count() { connection_count++; }
+         /**
+          * @brief Register one more connection using this context
+          * @return nothing
+          */
+         void inc_connection_count();
 
-         /// Drop one connection, and destroy any context left without users
-         void dec_connection_count() { connection_count--; delete_no_longer_used_contexts(); }
+         /**
+          * @brief Drop one connection, and destroy any context marked for deletion that is left without users
+          * @return nothing
+          */
+         void dec_connection_count();
 
          /**
           * @brief The underlying OpenSSL context

@@ -1262,7 +1262,9 @@ int cl_com_update_ssl_configuration(cl_ssl_setup_t *new_config) {
  * Creates a commlib handle, sets up its lists, its TLS contexts and, depending on cl_com_create_threads,
  * its service, read and write threads, and appends it to cl_com_handle_list. The handle list is locked
  * for the whole setup, cl_com_ssl_setup_mutex inside it while the TLS contexts are created. Both are
- * held by scoped guards, so an exception thrown during the setup does not leave them locked.
+ * held by scoped guards, so an exception thrown during the setup does not leave them locked. When a handle thread
+ * cannot be started, the handle list is released, the threads already started are stopped and joined and the
+ * connections they accepted are closed before the handle is freed (CS-3467).
  *
  * @param commlib_error       receives the `CL_RETVAL_*` code, may be nullptr
  * @param framework           transport to use
@@ -1760,6 +1762,27 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
     * thread start up errors !
     */
    if (thread_start_error != 0) {
+      // the handle is not listed, nobody can find it; the handle list lock is not needed for the teardown
+      handle_list_lock.unlock();
+      if (cl_com_create_threads == CL_RW_THREAD) {
+         // threads that were started before the failing one use the handle: stop and join them first (CS-3467)
+         cl_commlib_delete_handle_threads(new_handle);
+         for (cl_thread_condition_t **condition : {&new_handle->write_condition, &new_handle->app_condition,
+                                                   &new_handle->read_condition}) {
+            if (*condition != nullptr) {
+               cl_thread_delete_thread_condition(condition);
+            }
+         }
+         // the read thread may have accepted connections meanwhile: close them as cl_commlib_shutdown_handle() does
+         {
+            const ocs::comm::ConnectionList::Lock connection_list_lock = new_handle->connection_list->lock();
+            for (cl_com_connection_t *connection : new_handle->connection_list->connections(connection_list_lock)) {
+               connection->connection_state = CL_CLOSING;
+               connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+            }
+         }
+         cl_connection_list_destroy_connections_to_close(new_handle);
+      }
       if (new_handle->service_handler != nullptr) {
          cl_com_connection_request_handler_cleanup(new_handle->service_handler);
          cl_com_close_connection(&(new_handle->service_handler));
@@ -1767,7 +1790,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       pthread_mutex_destroy(&new_handle->connection_list_mutex);
       pthread_mutex_destroy(&new_handle->messages_ready_mutex);
       ocs::uti::destroy(new_handle);
-      handle_list_lock.unlock();
       if (commlib_error) {
          *commlib_error = return_value;
       }

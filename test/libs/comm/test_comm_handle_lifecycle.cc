@@ -39,14 +39,17 @@
  * expected.
  */
 
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -493,6 +496,88 @@ namespace {
       cl_log_list_flush();
    }
 
+#if defined(ENABLE_DEBUG_CHECKS)
+   /// HANDLE-07: the suffix of the name of the handle thread whose start fails
+   const char *failing_thread_suffix = nullptr;
+
+   /**
+    * @brief Start hook of cl_thread_setup(): fails the start of the thread whose name ends with the chosen suffix
+    * @param thread_name the name of the thread about to be started
+    * @return true to fail its start
+    */
+   bool
+   ocs_test_fail_thread_start(const char *thread_name) {
+      const std::size_t length = std::strlen(thread_name);
+      const std::size_t suffix_length = std::strlen(failing_thread_suffix);
+      return length >= suffix_length && std::strcmp(thread_name + length - suffix_length, failing_thread_suffix) == 0;
+   }
+
+   /**
+    * @brief The number of threads of this process
+    * @return the entries of /proc/self/task, -1 if it cannot be read
+    */
+   int
+   ocs_test_thread_count() {
+      std::error_code error;
+      int count = 0;
+      for (std::filesystem::directory_iterator it("/proc/self/task", error), end; !error && it != end;
+           it.increment(error)) {
+         ++count;
+      }
+      return error ? -1 : count;
+   }
+#endif
+
+   /**
+    * @brief HANDLE-07: the start of a handle thread fails after others were started (CS-3467)
+    *
+    * The threads that were started before the failing one use the new handle; the error path must stop and join
+    * them before it frees the handle.
+    *
+    * @return nothing
+    */
+   void
+   test_thread_start_failure() {
+#if defined(ENABLE_DEBUG_CHECKS)
+      int check = 90;
+      for (const char *const suffix : {"_service", "_read", "_write"}) {
+         const int threads_before = ocs_test_thread_count();
+         failing_thread_suffix = suffix;
+         ocs_thread_set_start_hook(ocs_test_fail_thread_start);
+         int error = CL_RETVAL_OK;
+         cl_com_handle_t *handle = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, true, 0,
+                                                        CL_TCP_DEFAULT, "server", SERVER_ID, 0, 10000);
+         ocs_thread_set_start_hook(nullptr);
+         // a joined thread leaves /proc/self/task a moment after pthread_join() returned
+         int threads_after = ocs_test_thread_count();
+         for (int wait = 0; wait < 200 && threads_after != threads_before; ++wait) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            threads_after = ocs_test_thread_count();
+         }
+         printf("   start of the %s thread fails: %s, %d threads before, %d after\n", suffix + 1,
+                cl_get_error_text(error), threads_before, threads_after);
+         const std::string label = std::string("a failing start of the ") + (suffix + 1) +
+                                   " thread refuses the handle with CL_RETVAL_THREAD_CREATE_ERROR, lists nothing and "
+                                   "leaves no handle thread running";
+         CHECK(check, label.c_str(),
+               handle == nullptr && error == CL_RETVAL_THREAD_CREATE_ERROR &&
+               cl_com_get_handle("server", SERVER_ID) == nullptr && threads_before > 0 &&
+               threads_after == threads_before);
+         if (handle != nullptr) {
+            cl_commlib_shutdown_handle(handle, false);
+         }
+         ++check;
+      }
+      int error = CL_RETVAL_OK;
+      cl_com_handle_t *handle = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, true, 0, CL_TCP_DEFAULT,
+                                                     "server", SERVER_ID, 0, 10000);
+      CHECK(93, "afterwards a handle of the same name is created and shut down",
+            handle != nullptr && cl_commlib_shutdown_handle(handle, false) == CL_RETVAL_OK);
+#else
+      ocs::module_test::unsupported("debug only: the start hook of cl_thread_setup() exists in debug builds only");
+#endif
+   }
+
    /**
     * @brief Wrap a scenario body in a cl_com_setup_commlib() / cl_com_cleanup_commlib() cycle
     * @param mode the thread mode
@@ -573,5 +658,13 @@ main(int argc, char *argv[]) {
                         "both creations are refused, the first shutdown keeps the handle, the second frees it", {},
                         {80, 81, 82, 83, 84},
                         ocs_test_in_commlib(CL_NO_THREAD, [](cl_thread_mode_t) { test_handle_errors(); })});
+   scenarios.push_back({"HANDLE-07", "a handle thread that cannot be started (CS-3467)",
+                        "when the start of a handle thread fails, the threads started before it are stopped and "
+                        "joined before the handle is freed",
+                        {"force the start of the service thread to fail (debug start hook), create a server handle",
+                         "the same for the read and for the write thread", "create a handle without the hook"},
+                        "each creation is refused with CL_RETVAL_THREAD_CREATE_ERROR and leaves no thread behind; "
+                        "the last one succeeds", {}, {90, 91, 92, 93},
+                        ocs_test_in_commlib(CL_RW_THREAD, [](cl_thread_mode_t) { test_thread_start_failure(); })});
    return ocs::module_test::run(argc, argv, scenarios);
 }

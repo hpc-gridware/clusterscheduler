@@ -29,6 +29,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <string>
 #include <system_error>
@@ -96,6 +97,61 @@ namespace ocs::uti {
    std::vector<OpenSSL::OpenSSLContext *> &OpenSSL::OpenSSLContext::contexts_to_delete() {
       static std::vector<OpenSSLContext *> contexts;
       return contexts;
+   }
+
+   /**
+    * @brief The mutex of the deletion list and of the connection counts of all contexts (CS-3467)
+    *
+    * Handles are destroyed and connections closed by different threads; the list and the counts are only used under
+    * this mutex. Contexts are deleted after it is released.
+    *
+    * @return the mutex
+    */
+   std::mutex &OpenSSL::OpenSSLContext::deletion_mutex() {
+      static std::mutex mutex;
+      return mutex;
+   }
+
+   /**
+    * @brief Take the contexts marked for deletion that no connection uses any more out of the deletion list
+    * @param lock the caller's guard of deletion_mutex()
+    * @return the contexts; the caller deletes them after releasing the mutex
+    */
+   std::vector<OpenSSL::OpenSSLContext *>
+   OpenSSL::OpenSSLContext::take_unused_contexts([[maybe_unused]] const std::lock_guard<std::mutex> &lock) {
+      std::vector<OpenSSLContext *> unused;
+      std::vector<OpenSSLContext *> &marked = contexts_to_delete();
+      for (auto it = marked.begin(); it != marked.end();) {
+         if ((*it)->connection_count == 0) {
+            unused.push_back(*it);
+            it = marked.erase(it);
+         } else {
+            ++it;
+         }
+      }
+      return unused;
+   }
+
+   /**
+    * @brief Register one more connection using this context, under deletion_mutex()
+    * @return nothing
+    */
+   void OpenSSL::OpenSSLContext::inc_connection_count() {
+      const std::lock_guard<std::mutex> lock(deletion_mutex());
+      ++connection_count;
+   }
+
+   /**
+    * @brief Drop one connection under deletion_mutex(), then delete the marked contexts left without users
+    * @return nothing
+    */
+   void OpenSSL::OpenSSLContext::dec_connection_count() {
+      {
+         const std::lock_guard<std::mutex> lock(deletion_mutex());
+         --connection_count;
+      }
+      // another thread may delete this context from here on: only the static function is called, no member is used
+      delete_no_longer_used_contexts();
    }
 
    ASN1_INTEGER_set_func_t OpenSSL::ASN1_INTEGER_set_func = nullptr;
@@ -1953,10 +2009,17 @@ namespace ocs::uti {
     */
    void OpenSSL::OpenSSLContext::mark_context_for_deletion(OpenSSLContext *context) {
       DENTER(TOP_LAYER);
-      if (context->connection_count == 0) {
+      bool unused;
+      {
+         // the count and the list under one mutex, so that a connection closed meanwhile cannot miss the context
+         const std::lock_guard<std::mutex> lock(deletion_mutex());
+         unused = context->connection_count == 0;
+         if (!unused) {
+            contexts_to_delete().push_back(context);
+         }
+      }
+      if (unused) {
          delete context;
-      } else {
-         contexts_to_delete().push_back(context);
       }
       DRETURN_VOID;
    }
@@ -1977,18 +2040,15 @@ namespace ocs::uti {
     */
    void OpenSSL::OpenSSLContext::delete_no_longer_used_contexts() {
       DENTER(TOP_LAYER);
-      // Remove and delete contexts with no active connections.
-      // Use erase-remove idiom to safely delete elements while iterating.
-      auto it = contexts_to_delete().begin();
-      while (it != contexts_to_delete().end()) {
-         OpenSSLContext *context = *it;
-         if (context->connection_count == 0) {
-            DPRINTF("Deleting unused OpenSSLContext\n");
-            it = contexts_to_delete().erase(it);
-            delete context;
-         } else {
-            ++it;
-         }
+      // taken out under the mutex, deleted after it is released (CS-3467)
+      std::vector<OpenSSLContext *> unused;
+      {
+         const std::lock_guard<std::mutex> lock(deletion_mutex());
+         unused = take_unused_contexts(lock);
+      }
+      for (const OpenSSLContext *context : unused) {
+         DPRINTF("Deleting unused OpenSSLContext\n");
+         delete context;
       }
       DRETURN_VOID;
    }

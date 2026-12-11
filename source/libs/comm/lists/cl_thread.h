@@ -230,6 +230,20 @@ int cl_thread_func_cleanup(cl_thread_settings_t *thread_config);
 
 void cl_thread_default_cleanup_function(cl_thread_settings_t *thread_config);
 
+#if defined(ENABLE_DEBUG_CHECKS)
+/** @brief Test hook of cl_thread_setup() (debug builds only, CS-3467)
+ * @param thread_name the name of the thread about to be started
+ * @return true if the start shall fail as if pthread_create() had failed
+ */
+using ocs_thread_start_hook_t = bool (*)(const char *thread_name);
+
+/** @brief Install the test hook of cl_thread_setup() (debug builds only, CS-3467)
+ * @param hook the hook, nullptr removes it
+ * @return nothing
+ */
+void ocs_thread_set_start_hook(ocs_thread_start_hook_t hook);
+#endif
+
 
 
 
