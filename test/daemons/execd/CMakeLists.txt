@@ -22,8 +22,10 @@
 
 
 # CS-3209: lines of any length from a load sensor no longer overflow a stack buffer
+# CS-3475: the environment of a load sensor holds a host name of any length
 add_executable(test_execd_load_sensor
       test_execd_load_sensor.cc
+      ../../../source/daemons/execd/ocs_LoadSensorEnvironment.cc
       ../../../source/daemons/execd/ocs_load_sensor_line.cc)
 target_include_directories(test_execd_load_sensor PRIVATE "./" "../../../source/daemons/execd")
 target_link_libraries(test_execd_load_sensor PRIVATE uti ${SGE_LIBS})

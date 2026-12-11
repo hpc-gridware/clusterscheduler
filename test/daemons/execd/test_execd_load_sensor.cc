@@ -26,12 +26,21 @@
  * A longer line or a longer field overflowed the stack of sge_execd. The tests feed ocs_ls_read_line() the
  * output of a sensor through a temporary file that stands in for the pipe: normal output, lines longer than
  * 10000 characters, fields longer than 1000 characters, malformed lines and empty lines between the lines.
+ *
+ * A load sensor is started with HOST set to the name of the execution host. That was formatted into a buffer
+ * of CL_MAXHOSTNAMELEN bytes (64 on Linux), so "HOST=" and a host name of 59 characters or more did not fit
+ * and the sensor saw a shortened name (CS-3475). The tests build the environment for host names up to the
+ * maximum length of 255 characters and start a shell with it, the way the execution daemon starts a sensor.
  */
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
 
+#include "uti/sge_stdio.h"
+
+#include "ocs_LoadSensorEnvironment.h"
 #include "ocs_load_sensor_line.h"
 
 // ---------------------------------------------------------------------------
@@ -221,6 +230,84 @@ test_long_fields() {
 }
 
 /**
+ * @brief What a shell started with the environment of a load sensor sees in one variable
+ *
+ * The shell is started through sge_peopen() with the environment's envp(), as sge_ls_start_ls() starts a
+ * load sensor, and prints the variable.
+ *
+ * @param environment the environment
+ * @param variable    the name of the variable
+ * @return what the shell printed
+ */
+static std::string
+seen_by_child(ocs::LoadSensorEnvironment &environment, const char *variable) {
+   const std::string command = std::string("printf '%s' \"$") + variable + "\"";
+   FILE *fp_in = nullptr;
+   FILE *fp_out = nullptr;
+   FILE *fp_err = nullptr;
+   const pid_t pid =
+      sge_peopen("/bin/sh", 0, command.c_str(), nullptr, environment.envp(), &fp_in, &fp_out, &fp_err, true);
+   if (pid <= 0) {
+      return "<sge_peopen failed>";
+   }
+   std::string output;
+   int c;
+   while ((c = fgetc(fp_out)) != EOF) {
+      output.push_back(static_cast<char>(c));
+   }
+   sge_peclose(pid, fp_in, fp_out, fp_err, nullptr);
+   return output;
+}
+
+/**
+ * @brief HOST holds a host name of any length up to the maximum, whole (CS-3475)
+ */
+static void
+test_environment() {
+   printf("\n--- the environment of a load sensor ---\n");
+
+   {
+      ocs::LoadSensorEnvironment environment("host1.example.com", "/var/spool/execd/host1", false);
+      const auto &entries = environment.get_entries();
+      CHECK(31, "HOST and SGE_JOB_SPOOL_DIR, no XAUTHORITY", entries.size() == 2);
+      CHECK(32, "HOST holds the host name", entries.size() > 0 && entries[0] == "HOST=host1.example.com");
+      CHECK(33, "SGE_JOB_SPOOL_DIR holds the directory of the running jobs",
+            entries.size() > 1 && entries[1] == "SGE_JOB_SPOOL_DIR=/var/spool/execd/host1/active_jobs");
+      CHECK(34, "envp() ends with nullptr", environment.envp()[entries.size()] == nullptr);
+   }
+
+   {
+      ocs::LoadSensorEnvironment environment("host1", "/spool", true);
+      const auto &entries = environment.get_entries();
+      CHECK(35, "the qidle sensor gets XAUTHORITY as well",
+            entries.size() == 3 && entries[2] == "XAUTHORITY=/tmp/.xauthority");
+   }
+
+   // 59 characters: "HOST=" and the name are 64 characters, one more than a buffer of 64 bytes holds
+   const std::string name59 = std::string(51, 'a') + ".example";
+   // 255 characters, the longest name DNS allows
+   std::string name255;
+   while (name255.size() < 255) {
+      name255 += name255.empty() ? "" : ".";
+      name255 += std::string(std::min<size_t>(62, 255 - name255.size()), 'b');
+   }
+
+   {
+      ocs::LoadSensorEnvironment environment(name59.c_str(), "/spool", false);
+      CHECK(36, "a host name of 59 characters is in HOST whole",
+            environment.get_entries()[0] == "HOST=" + name59);
+      CHECK(37, "and a load sensor sees it whole", seen_by_child(environment, "HOST") == name59);
+   }
+   {
+      ocs::LoadSensorEnvironment environment(name255.c_str(), "/spool", false);
+      CHECK(38, "a host name of 255 characters is in HOST whole", environment.get_entries()[0] == "HOST=" + name255);
+      CHECK(39, "and a load sensor sees it whole", seen_by_child(environment, "HOST") == name255);
+      CHECK(40, "SGE_JOB_SPOOL_DIR reaches the load sensor too",
+            seen_by_child(environment, "SGE_JOB_SPOOL_DIR") == "/spool/active_jobs");
+   }
+}
+
+/**
  * @brief Entry point
  * @return 0 when every check passed, 1 otherwise
  */
@@ -230,6 +317,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_line_separation();
    test_long_lines();
    test_long_fields();
+   test_environment();
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;

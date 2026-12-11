@@ -43,7 +43,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_parse_number.h"
@@ -66,6 +65,7 @@
 #include "sgeobj/tom/ocs_tom_LS.h"
 
 #include "execd.h"
+#include "ocs_LoadSensorEnvironment.h"
 #include "ocs_load_sensor_line.h"
 #include "sge_load_sensor.h"
 #include "sge_report_execd.h"
@@ -219,25 +219,16 @@ static int sge_ls_start_ls(const char *qualified_hostname, const ocs::tom::Eleme
    FILE *fp_in = nullptr;
    FILE *fp_out = nullptr;
    FILE *fp_err = nullptr;
-   DSTRING_STATIC(dstr_host, CL_MAXHOSTNAMELEN);
-   DSTRING_STATIC(dstr_spool, SGE_PATH_MAX);
-
-   const char *str_host = sge_dstring_sprintf(&dstr_host, "%s=%s", "HOST", qualified_hostname);
-   const char *str_spool = sge_dstring_sprintf(&dstr_spool, "%s=%s/%s", "SGE_JOB_SPOOL_DIR", execd_spool_dir, ACTIVE_DIR);
-
    // The environment is built in the parent before sge_peopen() forks, the child only reads it.
-   std::vector<char *> envp{const_cast<char *>(str_host), const_cast<char *>(str_spool)};
-
    // If we are starting the qidle load sensor, we need to export XAUTHORITY.
    // @todo Does anything speak against exporting it always?
    //       We do not really want special handling for one specific load sensor.
-   if (has_to_use_qidle && !strcmp(this_ls.get<LS_name>(), IDLE_LOADSENSOR_NAME)) {
-      envp.push_back(const_cast<char *>("XAUTHORITY=/tmp/.xauthority"));
-   }
-   envp.push_back(nullptr);
+   const bool with_xauthority = has_to_use_qidle && strcmp(this_ls.get<LS_name>(), IDLE_LOADSENSOR_NAME) == 0;
+   ocs::LoadSensorEnvironment environment(qualified_hostname, execd_spool_dir, with_xauthority);
 
    /* we need fds for select() .. */
-   pid = sge_peopen("/bin/sh", 0, this_ls.get<LS_command>(), nullptr, envp.data(), &fp_in, &fp_out, &fp_err, true);
+   pid = sge_peopen("/bin/sh", 0, this_ls.get<LS_command>(), nullptr, environment.envp(), &fp_in, &fp_out, &fp_err,
+                    true);
 
    if (pid <= 0) {
       // There is no load sensor process and therefore there are no streams. Whatever the
