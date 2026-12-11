@@ -174,8 +174,6 @@
             "slots_used",
             "slots_resv",
             "slots_total",
-            "load_avg",
-            "arch",
             "state"
          ],
          "properties": {
@@ -202,11 +200,11 @@
             },
             "load_avg": {
                "type": "number",
-               "description": "Current load average of the execution host."
+               "description": "Current load average of the execution host. Missing when the host reports no load value."
             },
             "arch": {
                "type": "string",
-               "description": "Architecture string of the execution host."
+               "description": "Architecture string of the execution host. Missing when the host has not reported it."
             },
             "state": {
                "$ref": "./ocs-qstat-common.schema.json#/$defs/queueState"

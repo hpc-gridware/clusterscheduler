@@ -90,6 +90,17 @@ void ocs::QStatDefaultViewJSON::report_queue_section_finished(OutputBuffer &out,
    DRETURN_VOID;
 }
 
+/** @brief Add the summary columns of the queue instance being written
+ *
+ * As in the XML output, load_avg is left out when the host reports no load value, and arch
+ * when the host has not reported its architecture.
+ *
+ * @param out buffer to write to
+ * @param qname the queue instance
+ * @param summary the values of the columns
+ * @param parameter the call's parameters
+ * @return none
+ */
 void ocs::QStatDefaultViewJSON::report_queue_summary(OutputBuffer &out, const char *qname, queue_summary_t *summary,
                                                      QStatParameter &parameter) {
    DENTER(TOP_LAYER);
@@ -100,10 +111,10 @@ void ocs::QStatDefaultViewJSON::report_queue_summary(OutputBuffer &out, const ch
    out.append(",\n").indent(indent).append("\"slots_total\": ").format("{}", summary->total_slots);
    if (summary->has_load_value && summary->has_load_value_from_object) {
       out.append(",\n").indent(indent).append("\"load_avg\": ").format("{:g}", summary->load_avg);
-   } else {
-      out.append(",\n").indent(indent).append("\"load_avg\": ").append('0');
    }
-   out.append(",\n").indent(indent).append("\"arch\": ").append(raw2quotedJSON(summary->arch));
+   if (!summary->arch.empty()) {
+      out.append(",\n").indent(indent).append("\"arch\": ").append(raw2quotedJSON(summary->arch));
+   }
    out.append(",\n").indent(indent).append("\"state\": ").append(raw2quotedJSON(summary->state));
    DRETURN_VOID;
 }
