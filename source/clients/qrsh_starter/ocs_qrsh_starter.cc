@@ -54,6 +54,7 @@
 #include <vector>
 
 #include "uti/ocs_TerminationManager.h"
+#include "uti/ocs_string_format.h"
 #include "uti/config_file.h"
 #include "uti/sge_io.h"
 #include "uti/sge_stdlib.h"
@@ -161,27 +162,24 @@ static void qrsh_error(const char *fmt, ...) {
  */
 static void
 qrsh_trace (const char *format, ...) {
-   dstring dstr = DSTRING_INIT;
+   std::string text;
 
    if (format != nullptr) {
       va_list     ap;
 
       va_start(ap, format);
-      sge_dstring_vsprintf(&dstr, format, ap);
+      ocs::uti::vsprintf_append(text, format, ap);
       va_end(ap);
    }
 
-   DSTRING_STATIC(dstr_filename, SGE_PATH_MAX);
-   sge_dstring_sprintf(&dstr_filename, "/tmp/qrsh_starter.log");
-   FILE *f = fopen(sge_dstring_get_string(&dstr_filename), "a");
+   FILE *f = fopen("/tmp/qrsh_starter.log", "a");
    if (f != nullptr) {
       DSTRING_STATIC(ds_time, 64);
+      // without a format the old dstring stayed nullptr, which glibc printed as "(null)"
       fprintf(f, "%s [" uid_t_fmt ":" pid_t_fmt "]: %s\n", sge_ctime64(0, &ds_time), geteuid(), getpid(),
-              sge_dstring_get_string(&dstr));
+              format != nullptr ? text.c_str() : "(null)");
       fclose(f);
    }
-
-   sge_dstring_free(&dstr);
 }
 #endif
 

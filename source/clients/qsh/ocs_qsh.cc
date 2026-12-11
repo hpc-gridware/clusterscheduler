@@ -62,6 +62,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_signal.h"
 #include "uti/sge_sl.h"
 #include "uti/sge_stdio.h"
@@ -951,15 +952,8 @@ get_client_name(const int is_rsh, const int is_rlogin, const int inherit_job) {
     */
    if (client_name == nullptr || sge_strnullcasecmp(client_name, "none") == 0) {
       if (is_rsh || is_rlogin) {
-         char default_buffer[SGE_PATH_MAX];
-         dstring default_dstring;
-
          // @todo 1262 there is no utilbin/arch/rsh any more
-         sge_dstring_init(&default_dstring, default_buffer, SGE_PATH_MAX);
-         sge_dstring_sprintf(&default_dstring, "%s/utilbin/%s/%s",
-                             sge_root, sge_get_arch(),
-                             session_type);
-         result = sge_dstring_get_string(&default_dstring);
+         ocs::uti::sprintf_append(result, "%s/utilbin/%s/%s", sge_root, sge_get_arch(), session_type);
       } else {
          /* try to find telnet in PATH */
          result = session_type;
@@ -1057,7 +1051,10 @@ static void set_command_to_env(ocs::tom::ListPtr<ocs::tom::VA> &envlp,
                                const ocs::tom::ConstList<ocs::tom::SPA> opts_qrsh) {
    DENTER(TOP_LAYER);
 
-   dstring buffer = DSTRING_INIT;
+   std::string buffer;
+   // QRSH_COMMAND is set only once something was written, even an empty argument: var_list_set_string() skips
+   // the nullptr the untouched dstring used to give
+   bool has_command = false;
 
    if (opts_qrsh) {
       auto ep = opts_qrsh.front();
@@ -1067,13 +1064,15 @@ static void set_command_to_env(ocs::tom::ListPtr<ocs::tom::VA> &envlp,
          snprintf(delimiter, sizeof(delimiter), "%c", 0xff);
          help = ep.get<SPA_argval_lStringT>();
          if (help != nullptr) {
-            sge_dstring_copy_string(&buffer, help);
+            buffer.append(help);
+            has_command = true;
          }
          while ((ep = ep.next()) != nullptr) {
             const char *arg = ep.get<SPA_argval_lStringT>();
-            sge_dstring_append(&buffer, delimiter);
+            buffer.append(delimiter);
+            has_command = true;
             if (arg != nullptr) {
-               sge_dstring_append(&buffer, arg);
+               buffer.append(arg);
             }
          }
       }
@@ -1081,12 +1080,11 @@ static void set_command_to_env(ocs::tom::ListPtr<ocs::tom::VA> &envlp,
 
 #if 0
    fflush(stdout); fflush(stderr);
-   fprintf(stderr, "qsh: QRSH_COMMAND = %s\n", buffer);
+   fprintf(stderr, "qsh: QRSH_COMMAND = %s\n", buffer.c_str());
    fflush(stdout); fflush(stderr);
 #endif
 
-   var_list_set_string(envlp, "QRSH_COMMAND", sge_dstring_get_string(&buffer));
-   sge_dstring_free(&buffer);
+   var_list_set_string(envlp, "QRSH_COMMAND", has_command ? buffer.c_str() : nullptr);
 
    DRETURN_VOID;
 }
@@ -1129,9 +1127,8 @@ static void write_builtin_ijs_connection_data_to_job_object(
         const ocs::tom::Element<ocs::tom::JB> job,
         const ocs::tom::ConstList<ocs::tom::SPA> opts_qrsh) {
    DENTER(TOP_LAYER);
-   dstring connection_params = DSTRING_INIT;
-
-   sge_dstring_sprintf(&connection_params, "%s:%d", qualified_hostname, com_handle->service_port);
+   std::string connection_params;
+   ocs::uti::sprintf_append(connection_params, "%s:%d", qualified_hostname, com_handle->service_port);
 
    /*
     * Get environment from job object. If there is no environment yet,
@@ -1146,14 +1143,13 @@ static void write_builtin_ijs_connection_data_to_job_object(
     *       JB_qrsh_port field.
     * HP: Do this in the next minor release, not in a patch update.
     */
-   var_list_set_string(envlp, "QRSH_PORT", sge_dstring_get_string(&connection_params));
+   var_list_set_string(envlp, "QRSH_PORT", connection_params.c_str());
 
    /* TODO: write the command in JB_job_args field
     * HP: Do this in the next minor release, not in a patch update.
     */
    set_command_to_env(envlp, opts_qrsh);
    static_cast<void>(job.exchange<JB_env_list>(std::move(envlp)));
-   sge_dstring_free(&connection_params);
 
    // In case of TLS encryption, send the credentials to the shepherd
 #if defined(OCS_WITH_OPENSSL)

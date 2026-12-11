@@ -269,11 +269,6 @@ analyze_jatask_event([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused]] con
                      [[maybe_unused]] void *client_data) {
    DENTER(TOP_LAYER);
 
-   char buffer[1024];
-   dstring buffer_wrapper;
-
-   sge_dstring_init(&buffer_wrapper, buffer, sizeof(buffer));
-
    if (et.has<ET_type>()) {
       uint32_t event_type = et.get<ET_type>();
 

@@ -56,6 +56,7 @@
 #include "uti/ocs_TerminationManager.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_hostname.h"
@@ -645,24 +646,24 @@ int main(int argc, char **argv) {
          same data structure, that we would have gotten with the qmaster functions*/
       if (!has_domain) {
          for (const auto qref_pattern : *queueref_list) {
-            dstring qi_name = DSTRING_INIT;
             const char *tmp_str = nullptr;
             name = qref_pattern.get<QR_name>();
 
-            sge_dstring_copy_string(&qi_name, name);
+            std::string qi_name;
+            if (name != nullptr) {
+               qi_name.append(name);
+            }
 
             if ((tmp_str = strchr(name, '@')) == nullptr){
-               sge_dstring_append(&qi_name, "@*");
+               qi_name.append("@*");
             } else if (*(tmp_str+1) == '\0'){
-               sge_dstring_append(&qi_name, "*");
+               qi_name.append("*");
             }
 
             if (!options.queue_name_list) {
                options.queue_name_list = ocs::tom::ListPtr<ocs::tom::QR>::create("");
             }
-            options.queue_name_list->emplace_back<QR_name>(sge_dstring_get_string(&qi_name));
-
-            sge_dstring_free(&qi_name);
+            options.queue_name_list->emplace_back<QR_name>(qi_name.c_str());
          }
       }
       if (options.complexflag || (queueref_list && has_domain)) {
@@ -779,12 +780,11 @@ int main(int argc, char **argv) {
       }
 
       if (options.complexflag) {
-         dstring qi = DSTRING_INIT;
          int selected;
 
-         sge_dstring_sprintf(&qi,"%s@%s", dusage.qname, dusage.hostname );
-         const auto queue = cqueue_list_locate_qinstance_msg(*queue_list, sge_dstring_get_string(&qi), false);
-         sge_dstring_free(&qi);
+         std::string qi;
+         ocs::uti::sprintf_append(qi, "%s@%s", dusage.qname, dusage.hostname);
+         const auto queue = cqueue_list_locate_qinstance_msg(*queue_list, qi.c_str(), false);
 
          if (!queue) {
             /*
@@ -1816,12 +1816,11 @@ sge_read_rusage(std::ifstream &acct_file_stream, sge_rusage_type *d, sge_qacct_o
 static bool matches_queue_name_list(sge_rusage_type *d, const ocs::tom::ConstList<ocs::tom::QR> queue_name_list) {
    bool ret = false;
 
-   DSTRING_STATIC(dstr, MAX_STRING_SIZE);
-   const char *qinstance;
-   qinstance = sge_dstring_sprintf(&dstr, "%s@%s", d->qname, d->hostname);
+   std::string qinstance;
+   ocs::uti::sprintf_append(qinstance, "%s@%s", d->qname, d->hostname);
 
    for (const auto ep : queue_name_list) {
-      if (fnmatch(ep.get<QR_name>(), qinstance, 0) == 0) {
+      if (fnmatch(ep.get<QR_name>(), qinstance.c_str(), 0) == 0) {
          ret = true;
          break;
       }

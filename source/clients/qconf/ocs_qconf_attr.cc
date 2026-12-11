@@ -232,15 +232,16 @@ qconf_modify_attribute(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const qconf_op &op
       first_name = 3;
       const char *name = op.args[1].c_str();
       const char *value = op.args[2].c_str();
-      DSTRING_STATIC(delim, 100);
+      std::string delim;
 
       if (!strcmp(info_entry->object_name, SGE_OBJ_RQS) && !strcmp(name, "limit")) {
-         sge_dstring_append(&delim, " to ");
-      } else {
-         sge_dstring_append_char(&delim, info_entry->instr->name_value_delimiter);
+         delim.append(" to ");
+      } else if (info_entry->instr->name_value_delimiter != '\0') {
+         // a NUL delimiter adds nothing, as sge_dstring_append_char() did
+         delim.push_back(info_entry->instr->name_value_delimiter);
       }
       dstring write_attr_tmp_file_error = DSTRING_INIT;
-      const std::optional<std::string> filename = write_attr_tmp_file(name, value, sge_dstring_get_string(&delim),
+      const std::optional<std::string> filename = write_attr_tmp_file(name, value, delim.c_str(),
                                                                       &write_attr_tmp_file_error);
       if (!filename && sge_dstring_get_string(&write_attr_tmp_file_error) != nullptr) {
          answer_list_add_sprintf(alpp, STATUS_EDISK, ANSWER_QUALITY_ERROR, "%s",
@@ -266,10 +267,8 @@ qconf_modify_attribute(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const qconf_op &op
                aep.set<AN_text>(SGE_EVENT);
             }
          }
-         sge_dstring_free(&delim);
          DRETURN(1);
       }
-      sge_dstring_free(&delim);
       if (!ep) {
          DRETURN(1);
       }
