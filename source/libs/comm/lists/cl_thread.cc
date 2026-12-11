@@ -340,9 +340,9 @@ ocs_thread_set_start_hook(const ocs_thread_start_hook_t hook) {
  * condition until the new thread calls #cl_thread_func_startup - so a
  * successful return means the thread is really running, not merely created.
  *
- * @param thread_config receives the settings; allocated by the caller. Previous contents are replaced, the name and
- *        the pthread storage they owned are released (conditions of earlier settings are not, release them with
- *        cl_thread_cleanup() first)
+ * @param thread_config receives the settings; allocated by the caller. Previous contents are replaced, the name,
+ *        the pthread storage and the conditions they owned are released; conditions another thread may still use
+ *        are released with cl_thread_cleanup() first, which reports a failure (CS-3468)
  * @param log_list the log list the thread appends to, may be nullptr
  * @param name name of the thread, copied
  * @param id id of the thread
@@ -383,10 +383,12 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
 
    thread_config->thread_type = thread_type;
 
-   ret_val = cl_thread_create_thread_condition(&(thread_config->thread_event_condition));
+   cl_thread_condition_t *event_condition = nullptr;
+   ret_val = cl_thread_create_thread_condition(&event_condition);
    if (ret_val != CL_RETVAL_OK) {
       return ret_val;
    }
+   thread_config->thread_event_condition.reset(event_condition);
 
    thread_config->thread_state = CL_THREAD_STARTING;
 
@@ -398,10 +400,12 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
    }
 
 
-   ret_val = cl_thread_create_thread_condition(&(thread_config->thread_startup_condition));
+   cl_thread_condition_t *startup_condition = nullptr;
+   ret_val = cl_thread_create_thread_condition(&startup_condition);
    if (ret_val != CL_RETVAL_OK) {
       return ret_val;
    }
+   thread_config->thread_startup_condition.reset(startup_condition);
 
    {
       ocs::uti::ScopedMutex config_key_lock("global_thread_config_key_mutex", &global_thread_config_key_mutex);
@@ -430,7 +434,7 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
 
       /* wait for thread startup condition variable set */
       while (thread_config->thread_state == CL_THREAD_STARTING) {
-         cl_thread_wait_for_thread_condition(thread_config->thread_startup_condition, 0, 100 * 1000);
+         cl_thread_wait_for_thread_condition(thread_config->thread_startup_condition.get(), 0, 100 * 1000);
          retry++;
          if (retry > 60) {
             return CL_RETVAL_THREAD_START_TIMEOUT;
@@ -511,17 +515,16 @@ int cl_thread_cleanup(cl_thread_settings_t *thread_config) {
    }
 
 
-   if (thread_config->thread_event_condition != nullptr) {
-      ret_val = cl_thread_delete_thread_condition(&(thread_config->thread_event_condition));
-      if (ret_val != CL_RETVAL_OK) {
-         return ret_val;
-      }
-   }
-
-   if (thread_config->thread_startup_condition != nullptr) {
-      ret_val = cl_thread_delete_thread_condition(&(thread_config->thread_startup_condition));
-      if (ret_val != CL_RETVAL_OK) {
-         return ret_val;
+   for (ocs::comm::ThreadConditionPtr *condition :
+        {&thread_config->thread_event_condition, &thread_config->thread_startup_condition}) {
+      if (*condition != nullptr) {
+         // deleted here, so that its result is reported; a condition still in use is kept
+         cl_thread_condition_t *raw = condition->release();
+         ret_val = cl_thread_delete_thread_condition(&raw);
+         if (ret_val != CL_RETVAL_OK) {
+            condition->reset(raw);
+            return ret_val;
+         }
       }
    }
 
@@ -590,7 +593,7 @@ int cl_thread_wait_for_event(cl_thread_settings_t *thread_config, long sec, long
 #endif
 
 
-   ret = cl_thread_wait_for_thread_condition(thread_config->thread_event_condition, sec, micro_sec);
+   ret = cl_thread_wait_for_thread_condition(thread_config->thread_event_condition.get(), sec, micro_sec);
 
    thread_config->thread_state = CL_THREAD_RUNNING;
 #if CL_DO_THREAD_DEBUG
@@ -652,7 +655,7 @@ int cl_thread_clear_events(cl_thread_settings_t *thread_config) {
    if (thread_config == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-   return cl_thread_clear_triggered_conditions(thread_config->thread_event_condition);
+   return cl_thread_clear_triggered_conditions(thread_config->thread_event_condition.get());
 }
 
 /** @brief Wake this thread out of #cl_thread_wait_for_event
@@ -665,7 +668,7 @@ int cl_thread_trigger_event(cl_thread_settings_t *thread_config) {
       return CL_RETVAL_PARAMS;
    }
 
-   ret_val = cl_thread_trigger_thread_condition(thread_config->thread_event_condition, 0);
+   ret_val = cl_thread_trigger_thread_condition(thread_config->thread_event_condition.get(), 0);
 #if CL_DO_THREAD_DEBUG
    CL_LOG(CL_LOG_DEBUG, "cl_thread_trigger_event() called");
 #endif
@@ -751,7 +754,7 @@ int cl_thread_func_startup(cl_thread_settings_t *thread_config) {
    }
    thread_config->thread_event_count = 0;
 
-   ret_val = cl_thread_trigger_thread_condition(thread_config->thread_startup_condition, 0);
+   ret_val = cl_thread_trigger_thread_condition(thread_config->thread_startup_condition.get(), 0);
 
    if (ret_val == CL_RETVAL_OK) {
       thread_config->thread_state = CL_THREAD_RUNNING;
@@ -827,4 +830,12 @@ void cl_thread_default_cleanup_function(cl_thread_settings_t *thread_config) {
    }
 }
 
-
+/**
+ * @brief Delete a thread condition owned by a ocs::comm::ThreadConditionPtr
+ * @param condition the condition
+ * @return nothing
+ */
+void
+ocs::comm::ThreadConditionDeleter::operator()(cl_thread_condition_t *condition) const {
+   cl_thread_delete_thread_condition(&condition);
+}

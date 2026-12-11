@@ -3037,12 +3037,21 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, std::string
  *
  * @param addr the address to resolve
  * @param unique_hostname receives the canonical name; it is cleared on entry, so it is empty after an error
- * @param he_copy receives a copy of the resolver result, may be nullptr
+ * @param he_copy receives a copy of the resolver result, may be nullptr; `*he_copy` must be nullptr, a result the
+ *        caller still holds there is a parameter error and is left alone (CS-3468)
  * @param system_error_val receives `errno`, may be nullptr
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_cached_gethostbyaddr(struct in_addr *addr, std::string *unique_hostname, struct hostent **he_copy,
                                 int *system_error_val) {
+   // the caller's hostent is not ours to free: refuse it before the fallback below could (CS-3468)
+   if (he_copy != nullptr && *he_copy != nullptr) {
+      if (unique_hostname != nullptr) {
+         unique_hostname->clear();
+      }
+      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_PARAMS));
+      return CL_RETVAL_PARAMS;
+   }
    const int ret = cl_com_cached_gethostbyaddr_resolve(addr, unique_hostname, he_copy, system_error_val);
    if (ret == CL_RETVAL_OK || addr == nullptr || unique_hostname == nullptr) {
       return ret;
@@ -3053,7 +3062,7 @@ int cl_com_cached_gethostbyaddr(struct in_addr *addr, std::string *unique_hostna
       return ret;
    }
 
-   // the step above reports a failure and left the name empty; a resolver result it returned goes first
+   // the step above reports a failure and left the name empty; a resolver result it made itself goes first
    if (he_copy != nullptr && *he_copy != nullptr) {
       sge_free_hostent(he_copy);
    }

@@ -110,7 +110,9 @@
 
 static ijs_fds_t     *g_p_ijs_fds         = nullptr;
 static COMM_HANDLE   *g_comm_handle       = nullptr; ///< connection to the qrsh client, see #g_comm_mutex
-static THREAD_HANDLE g_thread_main;
+/// The settings the main thread registers itself with; never destroyed, so that an I/O thread still triggering it
+/// while the process exits finds its conditions (CS-3468); they are released at the end of the parent loop
+static THREAD_HANDLE &g_thread_main = *new THREAD_HANDLE();
 /// Set by an I/O thread when it ends (2: pty_to_commlib, 3: commlib_to_pty); the other threads poll it
 static std::atomic_int g_raised_event{0};
 static int           g_job_pid             = 0;
@@ -2408,6 +2410,8 @@ shepherd_trace("+++++ timestamp: %d.%03d ++++", (int)ts.time, (int)ts.millitm);
    /* From here on, only the main thread is running */
    shepherd_trace("parent: thread_cleanup_lib()");
    thread_cleanup_lib(&thread_lib_handle);
+   // the conditions register_thread() made for the main thread; nothing triggers it any more (CS-3468)
+   cl_thread_cleanup(&g_thread_main);
 
    /* The communication will be freed in close_parent_loop() */
    sge_dstring_free(err_msg);

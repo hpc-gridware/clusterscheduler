@@ -723,6 +723,39 @@ test_hostent_round_trip() {
    clear_entries();
 }
 
+/** @brief HCACHE-11: the address fallback leaves a hostent the caller still holds alone (CS-3468)
+ *
+ * cl_com_cached_gethostbyaddr() refuses a `*he_copy` that is not empty. With a name format set, its fallback freed
+ * that hostent and returned a new one: a caller still using its pointer read freed memory. The test relies on
+ * 192.0.2.99 (TEST-NET-1) having no PTR record.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_fallback_keeps_callers_hostent() {
+   clear_entries();
+   cl_commlib_set_address_from_hostname("fallback-%d-%d-%d-%d");
+   struct in_addr addr{};
+   const bool parsed = inet_pton(AF_INET, "192.0.2.99", &addr) == 1;
+   std::string name;
+   struct hostent *held = nullptr;
+   int ret = parsed ? cl_com_cached_gethostbyaddr(&addr, &name, &held, nullptr) : CL_RETVAL_PARAMS;
+   CHECK(101, "an address nothing resolves gets the name the format makes of it and a hostent",
+         ret == CL_RETVAL_OK && name == "fallback-192-0-2-99" && held != nullptr &&
+         std::string(held->h_name) == "fallback-192-0-2-99");
+
+   struct hostent *const kept = held;
+   name = "stale";
+   ret = held != nullptr ? cl_com_cached_gethostbyaddr(&addr, &name, &held, nullptr) : CL_RETVAL_UNKNOWN;
+   CHECK(102, "a second call with the hostent still held is refused with CL_RETVAL_PARAMS, the hostent is the "
+              "caller's, unchanged and not freed, the name is cleared",
+         ret == CL_RETVAL_PARAMS && held == kept && kept != nullptr &&
+         std::string(kept->h_name) == "fallback-192-0-2-99" && name.empty());
+   sge_free_hostent(&held);
+   cl_commlib_set_address_from_hostname(nullptr);
+   clear_entries();
+}
+
 /**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
@@ -813,6 +846,13 @@ int main(int argc, char *argv[]) {
        "both return the name and a hostent with the aliases and addresses in their order and byte order; the "
        "name also returns the first address",
        {}, {91, 92, 93}, test_hostent_round_trip},
+      {"HCACHE-11", "the address fallback leaves the caller's hostent alone (CS-3468)",
+       "cl_com_cached_gethostbyaddr() refuses a hostent the caller still holds in *he_copy instead of freeing it in "
+       "the fallback that builds a name from the address",
+       {"set a name format", "resolve an address nothing knows: the fallback builds the name and a hostent",
+        "resolve it again while still holding that hostent"},
+       "the second call returns CL_RETVAL_PARAMS and leaves the hostent as it is",
+       {}, {101, 102}, test_fallback_keeps_callers_hostent},
    });
 
    cl_com_cleanup_commlib();

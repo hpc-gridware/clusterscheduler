@@ -1257,6 +1257,41 @@ int cl_com_update_ssl_configuration(cl_ssl_setup_t *new_config) {
 }
 
 /**
+ * @brief Start the read or the write thread of a handle with its thread data
+ *
+ * The thread data is owned here until the thread runs; from then on the thread frees it, through the cleanup
+ * function when it is cancelled and at its normal end. A thread that never ran, because pthread_create() or the setup
+ * before it failed, leaves the data here, and it is freed (CS-3468). This relies on CL_RETVAL_THREAD_START_TIMEOUT
+ * being the only failure cl_thread_setup() reports after pthread_create().
+ *
+ * @param handle the handle the thread works for
+ * @param name the name of the thread
+ * @param id the id of the thread
+ * @param start_routine cl_com_handle_read_thread or cl_com_handle_write_thread
+ * @param thread receives the settings of the thread, nullptr if it was not started
+ * @return the result of ocs::comm::ThreadList::create_thread()
+ */
+static int
+ocs_commlib_start_rw_thread(cl_com_handle_t *handle, const char *name, const int id,
+                            void *(*start_routine)(void *), cl_thread_settings_t **thread) {
+   // out of memory terminates the process (CS-3105)
+   std::unique_ptr<cl_com_thread_data_t> thread_data(ocs::uti::create<cl_com_thread_data_t>());
+   thread_data->handle = handle;
+
+   sigset_t old_sigmask;
+   sge_thread_block_all_signals(&old_sigmask);
+   const int ret = cl_com_thread_list->create_thread(thread, cl_com_log_list, name, id, start_routine,
+                                                     cl_thread_read_write_thread_cleanup_function, thread_data.get(),
+                                                     CL_TT_COMMLIB);
+   pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
+   if (ret == CL_RETVAL_OK || ret == CL_RETVAL_THREAD_START_TIMEOUT) {
+      // the thread ran: it frees the data itself, also when it was cancelled after a start timeout
+      thread_data.release();
+   }
+   return ret;
+}
+
+/**
  * @brief Create a participant
  *
  * Creates a commlib handle, sets up its lists, its TLS contexts and, depending on cl_com_create_threads,
@@ -1710,20 +1745,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          CL_LOG(CL_LOG_INFO, "starting handle read thread ...");
          snprintf(help_buffer, 80, "%s_read", new_handle->local->comp_name.c_str());
 
-         {
-            sigset_t old_sigmask;
-            // out of memory terminates the process (CS-3105)
-            auto *thread_data = ocs::uti::create<cl_com_thread_data_t>();
-            thread_data->handle = new_handle;
-
-            sge_thread_block_all_signals(&old_sigmask);
-            return_value = cl_com_thread_list->create_thread(&(new_handle->read_thread),
-                                                             cl_com_log_list,
-                                                             help_buffer, 3, cl_com_handle_read_thread,
-                                                             cl_thread_read_write_thread_cleanup_function,
-                                                             (void *) thread_data, CL_TT_COMMLIB);
-            pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
-         }
+         return_value = ocs_commlib_start_rw_thread(new_handle, help_buffer, 3, cl_com_handle_read_thread,
+                                                    &(new_handle->read_thread));
 
          if (return_value != CL_RETVAL_OK) {
             CL_LOG(CL_LOG_ERROR, "could not start handle read thread");
@@ -1734,20 +1757,8 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          CL_LOG(CL_LOG_INFO, "starting handle write thread ...");
          snprintf(help_buffer, 80, "%s_write", new_handle->local->comp_name.c_str());
 
-         {
-            sigset_t old_sigmask;
-            // out of memory terminates the process (CS-3105)
-            auto *thread_data = ocs::uti::create<cl_com_thread_data_t>();
-            thread_data->handle = new_handle;
-
-            sge_thread_block_all_signals(&old_sigmask);
-            return_value = cl_com_thread_list->create_thread(&(new_handle->write_thread),
-                                                             cl_com_log_list,
-                                                             help_buffer, 2, cl_com_handle_write_thread,
-                                                             cl_thread_read_write_thread_cleanup_function,
-                                                             (void *) thread_data, CL_TT_COMMLIB);
-            pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
-         }
+         return_value = ocs_commlib_start_rw_thread(new_handle, help_buffer, 2, cl_com_handle_write_thread,
+                                                    &(new_handle->write_thread));
 
          if (return_value != CL_RETVAL_OK) {
             CL_LOG(CL_LOG_ERROR, "could not start handle write thread");
@@ -7732,6 +7743,9 @@ static void *cl_com_handle_read_thread(void *t_conf) {
 
    CL_LOG(CL_LOG_INFO, "exiting ...");
 
+   // a thread that ends without being cancelled frees its thread data here (CS-3468)
+   cl_thread_read_write_thread_cleanup_function(thread_config);
+
    /* at least set exit state */
    cl_thread_func_cleanup(thread_config);
    return (nullptr);
@@ -8057,6 +8071,9 @@ static void *cl_com_handle_write_thread(void *t_conf) {
       }
    }
    CL_LOG(CL_LOG_INFO, "exiting ...");
+
+   // a thread that ends without being cancelled frees its thread data here (CS-3468)
+   cl_thread_read_write_thread_cleanup_function(thread_config);
 
    /* at least set exit state */
    cl_thread_func_cleanup(thread_config);

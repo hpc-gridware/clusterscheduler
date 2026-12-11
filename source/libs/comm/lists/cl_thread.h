@@ -130,6 +130,22 @@ typedef enum cl_thread_type_def {
 } cl_thread_type_t;
 
 
+namespace ocs::comm {
+   /** @brief Deleter of an owning thread condition pointer: cl_thread_delete_thread_condition(), whose result an
+    *         owner that must know it gets from cl_thread_cleanup() instead (CS-3468) */
+   struct ThreadConditionDeleter {
+      /**
+       * @brief Delete a thread condition
+       * @param condition the condition
+       * @return nothing
+       */
+      void operator()(cl_thread_condition_t *condition) const;
+   };
+
+   /// An owning pointer to a thread condition
+   using ThreadConditionPtr = std::unique_ptr<cl_thread_condition_t, ThreadConditionDeleter>;
+}
+
 /** @brief Everything the commlib knows about one thread
  *
  * Each thread holds a pointer to its own, reachable from inside the thread
@@ -148,12 +164,13 @@ struct cl_thread_settings_type {
    std::unique_ptr<pthread_t> thread_pointer;   ///< The pthread itself; empty for the settings of a creator thread
    /** @name Conditions
     * Made by cl_thread_create_thread_condition() and released by cl_thread_cleanup() through
-    * cl_thread_delete_thread_condition(), whose failure (a condition still in use) cl_thread_cleanup() reports;
-    * an owning pointer could not report it, so they stay plain pointers (CS-3262).
+    * cl_thread_delete_thread_condition(), whose failure (a condition still in use) cl_thread_cleanup() reports and
+    * which then keeps the condition. Settings that are never cleaned up, such as the static settings a thread
+    * registers itself with, release them when they are destroyed (CS-3468).
     * @{ */
-   cl_thread_condition_t *thread_event_condition{nullptr};     ///< What the thread sleeps on and is woken through
+   ocs::comm::ThreadConditionPtr thread_event_condition;   ///< What the thread sleeps on and is woken through
    /** @brief What the creator waits on until #cl_thread_func_startup signals it */
-   cl_thread_condition_t *thread_startup_condition{nullptr};
+   ocs::comm::ThreadConditionPtr thread_startup_condition;
    /** @} */
    cl_thread_cleanup_func_t thread_cleanup_func{nullptr};      ///< Called when the thread ends
    cl_thread_type_t thread_type{CL_TT_UNDEFINED};   ///< What kind of thread this is
