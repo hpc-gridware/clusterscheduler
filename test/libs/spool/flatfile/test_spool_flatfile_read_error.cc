@@ -46,6 +46,7 @@
 
 #include "spool/flatfile/sge_flatfile.h"
 #include "spool/flatfile/sge_flatfile_obj.h"
+#include "spool/flatfile/ocs_spool_json.h"
 
 #include "ocs_test_model.h"
 
@@ -78,6 +79,9 @@ write_tmp_file(const char *content, char *path) {
    size_t len = strlen(content);
    bool ret = write(fd, content, len) == static_cast<ssize_t>(len);
    close(fd);
+   if (!ret) {
+      unlink(path);
+   }
    return ret;
 }
 
@@ -127,6 +131,96 @@ has_single_member(const ocs::tom::ConstElement<ocs::tom::HGRP> ep, const char *e
    ocs::tom::ConstList<ocs::tom::HR> hosts = ep.get<HGRP_host_list>();
    return hosts.size() == 1 &&
           strcmp(hosts.front().get<HR_name>(), expected) == 0;
+}
+
+/**
+ * @brief Does the answer list hold an error whose text contains a part?
+ * @param alp  the answer list
+ * @param part the text the error has to contain
+ * @return true if one entry of @p alp contains @p part
+ */
+static bool
+answer_contains(const ocs::tom::ListPtr<ocs::tom::AN> &alp, const char *const part) {
+   if (alp == nullptr) {
+      return false;
+   }
+   for (const ocs::tom::ConstElement<ocs::tom::AN> aep : alp.get()) {
+      printf("      answer: %s\n", aep.get<AN_text>());
+      if (strstr(aep.get<AN_text>(), part) != nullptr) {
+         return true;
+      }
+   }
+   return false;
+}
+
+/**
+ * @brief An empty JSON spool file is reported, the reader does not pass a null text to the JSON parser (CS-3483)
+ * @param id the number of the first check, advanced past the checks of this function
+ */
+static void
+test_empty_json_file(int &id) {
+   char empty[64];
+   const bool written = write_tmp_file("", empty);
+   CHECK(id, "empty temporary JSON file written", written); id++;
+   if (!written) {
+      return;
+   }
+
+   {
+      ocs::tom::ListPtr<ocs::tom::AN> alp;
+      ocs::tom::ElementPtr<ocs::tom::HGRP> ep(spool_flatfile_read_object(&alp, ocs::tom::HGRP::descriptor.e,
+                                                                         nullptr, HGRP_fields, nullptr, true,
+                                                                         &qconf_sfi, SP_FORM_JSON, nullptr, empty));
+      CHECK(id, "empty JSON object file is rejected with \"is empty\"",
+            ep == nullptr && answer_contains(alp, "is empty") && answer_contains(alp, empty)); id++;
+   }
+   {
+      ocs::tom::ListPtr<ocs::tom::AN> alp;
+      ocs::tom::RawListPtr lp(spool_flatfile_read_list(&alp, ocs::tom::HGRP::descriptor.e, HGRP_fields, nullptr,
+                                                       true, &qconf_sfi, SP_FORM_JSON, nullptr, empty, nullptr));
+      CHECK(id, "empty JSON list file is rejected with \"is empty\" and its name",
+            !lp && answer_contains(alp, "is empty") && answer_contains(alp, empty)); id++;
+   }
+   {
+      ocs::tom::ListPtr<ocs::tom::AN> alp;
+      FILE *const file = fopen(empty, "r");
+      ocs::tom::ElementPtr<ocs::tom::HGRP> ep(spool_flatfile_read_object(&alp, ocs::tom::HGRP::descriptor.e,
+                                                                         nullptr, HGRP_fields, nullptr, true,
+                                                                         &qconf_sfi, SP_FORM_JSON, file, nullptr));
+      if (file != nullptr) {
+         fclose(file);
+      }
+      CHECK(id, "empty JSON stream without a path is rejected with \"is empty\" and \"-\"",
+            file != nullptr && ep == nullptr && answer_contains(alp, "\"-\" is empty")); id++;
+   }
+   {
+      char blank[64];
+      const bool blank_written = write_tmp_file(" \n\t\n", blank);
+      ocs::tom::ListPtr<ocs::tom::AN> alp;
+      ocs::tom::ElementPtr<ocs::tom::HGRP> ep;
+      if (blank_written) {
+         ep = ocs::tom::ElementPtr<ocs::tom::HGRP>(spool_flatfile_read_object(&alp, ocs::tom::HGRP::descriptor.e,
+                                                                              nullptr, HGRP_fields, nullptr, true,
+                                                                              &qconf_sfi, SP_FORM_JSON, nullptr,
+                                                                              blank));
+      }
+      sge_unlink(nullptr, blank);
+      CHECK(id, "JSON file of white space only is rejected with \"is empty\" and its name",
+            blank_written && ep == nullptr && answer_contains(alp, "is empty") && answer_contains(alp, blank)); id++;
+   }
+   {
+      ocs::tom::ListPtr<ocs::tom::AN> alp;
+      const auto ep = spool_json_read_object(&alp, ocs::tom::HGRP::descriptor.e, HGRP_fields, nullptr, nullptr);
+      CHECK(id, "spool_json_read_object() without a text reports invalid JSON",
+            !ep && answer_contains(alp, "invalid JSON")); id++;
+   }
+   {
+      ocs::tom::ListPtr<ocs::tom::AN> alp;
+      const auto lp = spool_json_read_list(&alp, ocs::tom::HGRP::descriptor.e, HGRP_fields, nullptr, nullptr);
+      CHECK(id, "spool_json_read_list() without a text reports invalid JSON",
+            !lp && answer_contains(alp, "invalid JSON")); id++;
+   }
+   sge_unlink(nullptr, empty);
 }
 
 /**
@@ -212,6 +306,8 @@ int main(int /*argc*/, char * /*argv*/[]) {
 
       alp.reset();
    }
+
+   test_empty_json_file(id);
 
    sge_unlink(nullptr, broken);
    sge_unlink(nullptr, intact);

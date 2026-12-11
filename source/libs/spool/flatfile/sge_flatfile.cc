@@ -1857,6 +1857,20 @@ namespace {
 }
 
 /**
+ * @brief Report a JSON spool file or input without any content (CS-3483)
+ *
+ * A text of white space only counts as empty, too.
+ *
+ * @param[out] answer_list receives the error
+ * @param[in]  filepath    the file that was read, nullptr when the caller handed in an open file only
+ */
+static void
+ocs_spool_json_empty_input(ocs::tom::ListPtr<ocs::tom::AN> *const answer_list, const char *const filepath) {
+   answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_FLATFILE_EMPTYJSON_S,
+                           filepath != nullptr ? filepath : "-");
+}
+
+/**
  * @brief Read an object from file / stream
  *
  * Read an object of type `descr` from the stream `file` or a file described
@@ -1879,7 +1893,7 @@ namespace {
  * @param filepath if `file` == nullptr, `filepath` is opened
  * @param content if not nullptr, the text to read instead of a file
  *
- * @return on success the read object, else nullptr
+ * @return on success the read object, else nullptr; an empty JSON input is an error (CS-3483)
  *
  * The input may hold a key of a unique field twice, written by an earlier
  * version or typed by a user. The debug checks for duplicate keys are
@@ -1945,7 +1959,6 @@ spool_flatfile_read_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const o
          object = spool_json_read_object(answer_list, descr, fields, fields_out, content);
       } else {
          std::string json;
-         // an empty file is passed on as nullptr, as the dstring this replaces did
          bool json_read = false;
          char chunk[4097];
          size_t n;
@@ -1954,8 +1967,13 @@ spool_flatfile_read_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const o
             json += chunk;   // up to a NUL in the data, as sge_dstring_append() did
             json_read = true;
          }
-         object = spool_json_read_object(answer_list, descr, fields, fields_out,
-                                         json_read ? json.c_str() : nullptr);
+         // CS-3483: an empty file was passed on as nullptr, which the JSON parser dereferenced -> an empty file, or
+         // one of white space only, is an error that names the file
+         if (json_read && json.find_first_not_of(" \t\r\n") != std::string::npos) {
+            object = spool_json_read_object(answer_list, descr, fields, fields_out, json.c_str());
+         } else {
+            ocs_spool_json_empty_input(answer_list, filepath);
+         }
       }
       if (my_fields != nullptr) {
          spool_free_spooling_fields(my_fields);
@@ -2599,7 +2617,7 @@ FF_DEBUG("after parsing object");
  * @param filepath file to open if `file` == nullptr
  * @param content if not nullptr, the text to read instead of a file
  *
- * @return the list read on success, else nullptr
+ * @return the list read on success, else nullptr; an empty JSON input is an error (CS-3483)
  *
  * The input may hold a key of a unique field twice, written by an earlier
  * version or typed by a user. The debug checks for duplicate keys are
@@ -2670,7 +2688,6 @@ spool_flatfile_read_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs
          list = spool_json_read_list(answer_list, descr, fields, fields_out, content);
       } else {
          std::string json;
-         // an empty file is passed on as nullptr, as the dstring this replaces did
          bool json_read = false;
          char chunk[4097];
          size_t n;
@@ -2679,7 +2696,13 @@ spool_flatfile_read_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs
             json += chunk;   // up to a NUL in the data, as sge_dstring_append() did
             json_read = true;
          }
-         list = spool_json_read_list(answer_list, descr, fields, fields_out, json_read ? json.c_str() : nullptr);
+         // CS-3483: an empty file was passed on as nullptr, which the JSON parser dereferenced -> an empty file, or
+         // one of white space only, is an error that names the file
+         if (json_read && json.find_first_not_of(" \t\r\n") != std::string::npos) {
+            list = spool_json_read_list(answer_list, descr, fields, fields_out, json.c_str());
+         } else {
+            ocs_spool_json_empty_input(answer_list, filepath);
+         }
       }
       if (my_fields != nullptr) {
          spool_free_spooling_fields(my_fields);

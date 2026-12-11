@@ -2145,14 +2145,20 @@ spool_json_populate_members(const ocs::tom::RawElement ep, const spooling_field 
  * @param descr        descriptor of the element to build
  * @param fields       spooling fields describing the object
  * @param fields_out   if non-null, receives the set of field ids found
- * @param json_text    the JSON document text
- * @return the owner of the parsed element, empty on a JSON syntax error or a malformed field (answer_list set)
+ * @param json_text    the JSON document text; nullptr is invalid input
+ * @return the owner of the parsed element, empty on missing text, a JSON syntax error or a malformed field
+ *         (answer_list set)
  */
 ocs::tom::RawElementPtr
 spool_json_read_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::FieldDescr *descr,
                        const spooling_field *fields, int fields_out[], const char *json_text) {
    DENTER(JSON_LAYER);
 
+   // CS-3483: Parse() dereferences its argument, a missing text is invalid input
+   if (json_text == nullptr) {
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_FLATFILE_INVALIDJSON);
+      DRETURN(ocs::tom::RawElementPtr());
+   }
    rapidjson::Document doc;
    doc.Parse(json_text);
    if (doc.HasParseError() || !doc.IsObject()) {
@@ -2178,15 +2184,20 @@ spool_json_read_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::
  * @param descr        descriptor of the list elements
  * @param fields       spooling fields describing the elements
  * @param fields_out   if non-null, receives the set of field ids found (from element 0)
- * @param json_text    the JSON document text
- * @return the owner of the parsed list, empty on a JSON syntax error, a document without an array member or a
- *         malformed field (answer_list set)
+ * @param json_text    the JSON document text; nullptr is invalid input
+ * @return the owner of the parsed list, empty on missing text, a JSON syntax error, a document without an array
+ *         member or a malformed field (answer_list set)
  */
 ocs::tom::RawListPtr
 spool_json_read_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::FieldDescr *descr,
                      const spooling_field *fields, int fields_out[], const char *json_text) {
    DENTER(JSON_LAYER);
 
+   // CS-3483: Parse() dereferences its argument, a missing text is invalid input
+   if (json_text == nullptr) {
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_FLATFILE_INVALIDJSON);
+      DRETURN(ocs::tom::RawListPtr());
+   }
    rapidjson::Document doc;
    doc.Parse(json_text);
    if (doc.HasParseError() || !doc.IsObject()) {
