@@ -73,6 +73,8 @@ namespace ocs::comm {
 #define CL_DEFINE_MESSAGE_TIMEOUT                    3600   ///< Discard a received message the application never took - an hour, because taking it is the application's business
 #define CL_DEFINE_GET_CLIENT_CONNECTION_DATA_TIMEOUT 60     ///< Give up on a client that connected but never sent its CM
 #define CL_DEFINE_DELETE_MESSAGES_TIMEOUT_AFTER_CCRM 60     ///< How long unread messages survive after the connection closed
+/// Time to write a queued CCM when timeouts are ignored, e.g. after SIGTERM
+#define CL_DEFINE_CCM_WRITE_IGNORED_TIMEOUTS         2
 #define CL_DEFINE_SYNCHRON_RECEIVE_TIMEOUT           60     ///< How long a synchronous receive waits
 #define CL_DEFINE_CLIENT_CONNECTION_LIFETIME         600    ///< Cut a client off after this much silence
 #define CL_DEFINE_MESSAGE_DUP_LOG_TIMEOUT            30     ///< Within this window a repeated application error is marked as a duplicate instead of logged again
