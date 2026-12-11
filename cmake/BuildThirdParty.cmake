@@ -42,6 +42,18 @@ set(PROJECT_3RDPARTY_BERKELEYDB_VERSION "5.3.28")
 set(PROJECT_3RDPARTY_JEMALLOC_VERSION "5.4.0")
 set(PROJECT_3RDPARTY_HWLOC_VERSION "2.10.0")
 
+# ankerl::unordered_dense, the hash tables of the list indices of libs/tom (CS-3469): two headers, kept
+# unchanged in source/3rdparty/unordered_dense (upstream tag v4.11.0, commit below) with their LICENSE, so
+# that every build compiles the same version, also with WITH_OS_3RDPARTY. An update replaces the headers
+# and the LICENSE file there, the version and the commit here, and the license text in
+# source/dist/3rd_party/3rd_party_licscopyrights.md. The SBOM (cmake/Sbom.cmake) lists it from these.
+# sha256 of the headers: unordered_dense.h 5203ebf3549b58f03fdf5f15f76260733b0078aca63899cf92bdac69791e7215,
+# stl.h 9c73df6ca10fa117169a6de9c524429fa6e7e1776d589242ce18096d145473c7
+set(PROJECT_3RDPARTY_UNORDERED_DENSE_VERSION "4.11.0")
+set(PROJECT_3RDPARTY_UNORDERED_DENSE_COMMIT "93dba42748add0675a5c3071c5a12f53fa53b1d6")
+set(PROJECT_3RDPARTY_UNORDERED_DENSE_INCLUDE_DIR
+    "${CMAKE_CURRENT_LIST_DIR}/../source/3rdparty/unordered_dense/include")
+
 # The patches applied to berkeleydb, from source/3rdparty/berkeleydb, as <file>=<CVE it resolves>
 # - security fixes the distributions apply to 5.3.28 as well. Oracle no longer fixes 5.x, and the
 # later versions are under the AGPL. The SBOM (cmake/Sbom.cmake) lists them with their CVE.

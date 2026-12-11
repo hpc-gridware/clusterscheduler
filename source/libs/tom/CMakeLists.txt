@@ -26,6 +26,9 @@ add_library(tom STATIC)
 # the list library calls the utility library, so it is linked after it (CS-3088)
 target_link_libraries(tom PUBLIC uti)
 target_include_directories(tom PUBLIC ${SGE_INCLUDES})
+# ankerl::unordered_dense, used inside detail/ocs_Hash.cc only; as system headers, so that warnings in them do
+# not fail the build
+target_include_directories(tom SYSTEM PRIVATE ${PROJECT_3RDPARTY_UNORDERED_DENSE_INCLUDE_DIR})
 
 target_sources(tom PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/detail/ocs_Hash.cc

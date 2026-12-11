@@ -266,18 +266,18 @@ function(sbom_collect_components)
                          SCOPE "required" LINKAGE "header-only" PROVIDED_BY "product")
    endif ()
 
-   # Compiled into the module test test_tom_hash_perf only, which is installed into testbin: scope
-   # "excluded", the CycloneDX scope of a component that is used for tests and is not part of the
-   # product at runtime. The headers are kept in the source tree (test/libs/tom/3rdparty/ankerl),
-   # also with WITH_OS_3RDPARTY. The NVD has no CPE for it (checked 2026-12-11), so none is given.
-   if (INSTALL_SGE_TEST)
-      sbom_add_component(BOM_REF "unordered_dense" NAME "unordered_dense" VERSION "4.11.0"
-                         DESCRIPTION "hash map, only in the module test test_tom_hash_perf"
-                         LICENSE "MIT"
-                         PURL "pkg:github/martinus/unordered_dense@v4.11.0"
-                         VCS "https://github.com/martinus/unordered_dense.git"
-                         SCOPE "excluded" LINKAGE "header-only" PROVIDED_BY "product")
-   endif ()
+   # The hash tables of the list indices (libs/tom, CS-3469), compiled into every binary. The headers
+   # are kept in the source tree (source/3rdparty/unordered_dense), also with WITH_OS_3RDPARTY. The
+   # NVD has no CPE for it (checked 2026-12-11), so none is given.
+   set(ud_version ${PROJECT_3RDPARTY_UNORDERED_DENSE_VERSION})
+   set(description "ankerl::unordered_dense, the hash tables of the list indices, tag v${ud_version},")
+   string(APPEND description " commit ${PROJECT_3RDPARTY_UNORDERED_DENSE_COMMIT}")
+   sbom_add_component(BOM_REF "unordered_dense" NAME "unordered_dense" VERSION "${ud_version}"
+                      DESCRIPTION "${description}"
+                      LICENSE "MIT"
+                      PURL "pkg:github/martinus/unordered_dense@v${ud_version}"
+                      VCS "https://github.com/martinus/unordered_dense.git"
+                      SCOPE "required" LINKAGE "header-only" PROVIDED_BY "product")
 
    if (WITH_SPOOL_BERKELEYDB)
       if (WITH_OS_3RDPARTY)

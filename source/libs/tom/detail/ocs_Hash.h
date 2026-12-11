@@ -37,16 +37,16 @@
  * @brief Hash tables over list fields
  */
 
+#include <cstddef>
 #include <cstdint>
 
 #include "uti/sge_dstring.h"
-#include "uti/sge_htable.h"
 
 #include "tom/ocs_Types.h"
 #include "tom/detail/ocs_HashP.h"
 
 namespace ocs::tom::detail {
-   tom_htable hash_create(const ocs::tom::FieldDescr *dp, int pos, int size);
+   tom_htable hash_create(const ocs::tom::FieldDescr *dp, int pos, std::size_t reserve);
 
    tom_htable hash_build(const ocs::tom::ListData *lp, int pos);
 

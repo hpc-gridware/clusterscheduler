@@ -27,6 +27,7 @@
 #include <cstring>
 #include <iterator>
 #include <string>
+#include <utility>
 
 #include "uti/ocs_Bootstrap.h"
 #include "uti/ocs_Pattern.h"
@@ -610,6 +611,22 @@ namespace ocs::tom {
       sge_free(&slot);
       slot = value;
       ocs::tom::detail::hash_insert_changed(ep, pos);
+   }
+
+   char *exchange_string(ocs::tom::ElementData *ep, const int pos, char *value) {
+      char *&slot = ocs::tom::detail::value(ep, pos).str;
+      if (value == slot) {
+         return value;
+      }
+      const bool hashed = elem_hash_table(ep, pos) != nullptr;
+      if (hashed) {
+         ocs::tom::detail::hash_remove(ep, pos);
+      }
+      char *old_value = std::exchange(slot, value);
+      if (hashed) {
+         ocs::tom::detail::hash_insert_changed(ep, pos);
+      }
+      return old_value;
    }
 
    void store_hashed_number(ocs::tom::ElementData *ep, const int pos, const std::uint64_t value) {

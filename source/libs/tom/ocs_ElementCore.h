@@ -267,6 +267,24 @@ namespace ocs::tom {
    void store_string_adopted(ocs::tom::ElementData *ep, int pos, char *value);
 
    /**
+    * @brief Put a string into a string field without copying it and take out the one held, maintaining the hash
+    *        table
+    *
+    * The core of ocs::tom::exchange<F>() and Element<T>::exchange<F>() of a string field. The hash table of a
+    * string field refers to the value inside the element (CS-3469), so the element leaves the field's table
+    * before the value is handed out and enters it again with the new value; a unique table that holds the new
+    * value for another element is dropped then (ocs::tom::detail::hash_insert_changed()). Unlike a setter, the
+    * value is not checked for uniqueness. Out of memory while the element enters the table again ends the
+    * process (std::bad_alloc is not caught in the product), so the swap is not undone.
+    *
+    * @param ep the element, which holds the field
+    * @param pos the field's position, of type String
+    * @param value the new value from malloc(), or nullptr; taken over by the field
+    * @return the value held before, now owned by the caller; @p value itself when the field holds it already
+    */
+   [[nodiscard]] char *exchange_string(ocs::tom::ElementData *ep, int pos, char *value);
+
+   /**
     * @brief Store a number into a hashed field, maintaining the hash table
     *
     * Unhashed number fields are stored inline by the typed setters; a hashed

@@ -70,6 +70,7 @@ test/libs/tom/core/test_tom_core_pack_format.cc           # bytes handed to a pa
 test/libs/tom/core/test_tom_core_stats.cc                 # bytes handed to a pack buffer
 test/libs/tom/test_tom_raw_ops.cc                         # pack buffer bytes, TOM strings, open_memstream() buffer
 test/libs/tom/core/test_tom_core_descr.cc                 # the test's own c_alloc() descriptor copies
+test/libs/tom/core/test_tom_core_hash_keys.cc             # strings handed to string fields, freed memory reused
 test/libs/tom/test_tom_free.cc                            # TOM string exchange API
 test/libs/tom/test_tom_hash_perf.cc                       # counting operator new/delete, measures table memory
 test/libs/tom/test_tom_handles.cc                         # TOM string exchange API

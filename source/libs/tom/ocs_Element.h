@@ -1621,7 +1621,7 @@ namespace ocs::tom {
        * @brief Put a string into a string field without copying it and take out the one held, as std::exchange()
        *        and lXchgString() do
        *
-       * Neither string is copied and the hash table of a list holding the element is not touched, as before.
+       * Neither string is copied. The hash table of a list holding the element follows the new value (CS-3469).
        *
        * @tparam F a string field of this object type
        * @param str the new string, allocated with malloc(), which the element takes over; may be nullptr
@@ -1633,9 +1633,9 @@ namespace ocs::tom {
       template <auto F>
          requires FieldOf<F, T> && (FieldTraits<F>::type == FieldType::String)
       [[nodiscard]] char *exchange(char *str) const {
-         // the slot first: it checks the handle, and E1[E2] evaluates E1 (which reads through ep_) before E2
-         const int slot = this->template present_slot<F>();
-         return std::exchange(this->ep_->cont[slot].str, str);
+         // the slot first: it checks the handle and that the element holds the field
+         [[maybe_unused]] const int slot = this->template present_slot<F>();
+         return exchange_string(this->ep_, FieldTraits<F>::pos, str);
       }
 
       /**

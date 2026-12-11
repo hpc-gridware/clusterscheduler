@@ -1087,10 +1087,8 @@ namespace ocs::tom {
       if (pos < 0) {
          return -1;
       }
-      char *&held = ocs::tom::detail::value(ep, pos).str;
-      if (*str != held) {
-         std::swap(*str, held);
-      }
+      // through the core, which keeps the field's hash table in step (CS-3469)
+      *str = exchange_string(ep, pos, *str);
       return 0;
    }
 

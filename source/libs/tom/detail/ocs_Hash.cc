@@ -40,8 +40,14 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <new>
 #include <string>
+#include <string_view>
+#include <type_traits>
+#include <variant>
+
+#include <ankerl/unordered_dense.h>
 
 /* do not compile in monitoring code */
 #ifndef NO_SGE_COMPILE_DEBUG
@@ -69,23 +75,31 @@
 
 /**
  * @defgroup tom_hash Hash tables of the lists
- * @brief An abstraction layer between the lists and the hash tables in libuti
+ * @brief An abstraction layer between the lists and their hash tables
  *
  * A field marked #MT_HASH gets a hash table over its values, so looking an
  * element up by that field does not have to walk the list.
  *
- * libuti's hash tables store one value per key. The lists need **non unique** keys
- * as well, so for those the table stores a pointer to a chain of
+ * The tables are ankerl::unordered_dense maps (open addressing, Robin Hood
+ * hashing, CS-3469). A table stores one value per key. The lists need **non
+ * unique** keys as well, so for those the table stores a pointer to a chain of
  * @ref _non_unique_hash nodes rather than to the element itself. The wrapper
  * functions here hide that difference: insert, remove and search behave the
  * same whether the field was declared #MT_UNIQUE or not.
  *
+ * Keys: a number is stored by value. A string (#MT_STRING) is stored as a
+ * std::string_view on the value inside the element, without a copy; so an
+ * element leaves the table before such a value changes or is freed (the
+ * setters call ocs::tom::detail::hash_remove() first, freeing an element calls
+ * ocs::tom::detail::hash_remove_elem()), and the view of a non unique key moves
+ * to another element of its chain when the element it refers to leaves
+ * (ocs::tom::detail::hash_remove()). A host name (#MT_HOST) is compared in its
+ * normalised form (ocs::tom::detail::hash_key()), which the element does not
+ * hold, so it is stored as a std::string copy.
+ *
  * @see @ref mt_field_attributes
  */
 
-
-/// A new hash table is created with 2^#TOM_MIN_HASH_SIZE buckets
-#define TOM_MIN_HASH_SIZE 4
 
 // the file-local part of the hash layer; the functions are defined below with their qualified names
 namespace ocs::tom::detail {
@@ -140,7 +154,6 @@ namespace ocs::tom::detail {
 
    static tom_hash_slot *hash_publish_slots(const ocs::tom::ListData *lp);
 
-   static void hash_delete_non_unique_chain(htable table, const void *key, const void **data);
 } // namespace ocs::tom::detail
 
 /// One node of the chain a non unique hash key maps to; see @ref _non_unique_hash
@@ -164,18 +177,187 @@ struct _non_unique_hash {
    const void *data;      ///< the element this node stands for
 };
 
+namespace ocs::tom::detail {
+   /// The hash of string and host keys: ankerl's wyhash, transparent so that a lookup needs no std::string
+   struct StringKeyHash {
+      using is_transparent = void; ///< lookups with a std::string_view
+      using is_avalanching = void; ///< wyhash mixes all bits, ankerl adds no mixing step
+
+      /**
+       * @brief Hash a key
+       * @param key the key
+       * @return the hash
+       */
+      std::size_t operator()(const std::string_view key) const noexcept {
+         return ankerl::unordered_dense::hash<std::string_view>{}(key);
+      }
+   };
+
+   /// Keys of an #MT_UINT32 field, by value
+   using Uint32Keys = ankerl::unordered_dense::map<std::uint32_t, const void *>;
+
+   /// Keys of an #MT_UINT64 field, by value
+   using Uint64Keys = ankerl::unordered_dense::map<std::uint64_t, const void *>;
+
+   /// Keys of an #MT_STRING field: views on the values inside the elements
+   using StringKeys = ankerl::unordered_dense::map<std::string_view, const void *, StringKeyHash, std::equal_to<>>;
+
+   /// Keys of an #MT_HOST field: copies of the normalised host names
+   using HostKeys = ankerl::unordered_dense::map<std::string, const void *, StringKeyHash, std::equal_to<>>;
+
+   /// The key table of one field, by the type of the field
+   using KeyTable = std::variant<Uint32Keys, Uint64Keys, StringKeys, HostKeys>;
+
+   /// Maps an element of a non unique table to its chain node
+   using ChainTable = ankerl::unordered_dense::map<const void *, non_unique_hash *>;
+} // namespace ocs::tom::detail
+
 /**
  * @brief A hash table of a list: the key table, plus the chains for non unique keys
+ *
+ * Lookups run under the read lock of the list from several threads at once: they use only the const
+ * find() of the maps, which writes nothing.
  */
 struct _tom_htable {
-   htable ht;   ///< maps a field value to an element, or to a @ref non_unique_header
-   htable nuht; ///< maps an element back to its chain node, so removal need not search
-   int pos;            ///< descriptor position of the field the table is built on, for diagnostics
+   ocs::tom::detail::KeyTable keys;   ///< maps a field value to an element, or to a @ref non_unique_header
+   ocs::tom::detail::ChainTable nuht; ///< maps an element back to its chain node; used by a non unique table only
+   bool unique = true; ///< the field is #MT_UNIQUE: keys map to elements, nuht stays empty
+   int pos = -1;       ///< descriptor position of the field the table is built on
 #ifdef OCS_TOM_STATS
-   int nm;             ///< the field the table is built on, for the statistics
-   bool looked_up;     ///< the table was looked up at least once, for the statistics
+   int nm = 0;              ///< the field the table is built on, for the statistics
+   bool looked_up = false;  ///< the table was looked up at least once, for the statistics
 #endif
 };
+
+namespace ocs::tom::detail {
+   /**
+    * @brief The key as a key table of type Map takes it
+    * @tparam Map one of the types of #KeyTable
+    * @param key the key as ocs::tom::detail::hash_key() gives it: pointer to the number, or to the characters
+    * @return the number, or a view on the characters (which are NUL-terminated)
+    */
+   template <typename Map>
+   static auto table_key(const void *key) {
+      if constexpr (std::is_same_v<Map, Uint32Keys>) {
+         return *static_cast<const std::uint32_t *>(key);
+      } else if constexpr (std::is_same_v<Map, Uint64Keys>) {
+         return *static_cast<const std::uint64_t *>(key);
+      } else {
+         return std::string_view(static_cast<const char *>(key));
+      }
+   }
+
+   /**
+    * @brief Look a key up in the key table
+    * @param ht the table
+    * @param key the key, see table_key()
+    * @return the element or chain head stored under the key, or nullptr
+    */
+   static const void *key_find(const _tom_htable *ht, const void *key) {
+      return std::visit([key](const auto &keys) -> const void * {
+         using Map = std::decay_t<decltype(keys)>;
+         const auto it = keys.find(table_key<Map>(key));
+         return it != keys.end() ? it->second : nullptr;
+      }, ht->keys);
+   }
+
+   /**
+    * @brief Store an element or chain head under a key
+    *
+    * A key that is there already gets the new value; a string key is then set from @p key, so that the view
+    * refers to the value of the element stored now. The views are equal in content, so hash and place stay.
+    *
+    * @param ht the table
+    * @param key the key, see table_key(); for a string the value inside the element
+    * @param data the element or chain head
+    */
+   static void key_store(_tom_htable *ht, const void *key, const void *data) {
+      std::visit([key, data](auto &keys) {
+         using Map = std::decay_t<decltype(keys)>;
+         auto [it, inserted] = keys.try_emplace(table_key<Map>(key), data);
+         if (!inserted) {
+            if constexpr (std::is_same_v<Map, StringKeys>) {
+               it->first = table_key<Map>(key);
+            }
+            it->second = data;
+         }
+      }, ht->keys);
+   }
+
+   /**
+    * @brief Remove a key from the key table
+    * @param ht the table
+    * @param key the key, see table_key()
+    */
+   static void key_erase(_tom_htable *ht, const void *key) {
+      std::visit([key](auto &keys) {
+         using Map = std::decay_t<decltype(keys)>;
+         keys.erase(table_key<Map>(key));
+      }, ht->keys);
+   }
+
+   /**
+    * @brief Number of keys in the key table
+    * @param ht the table
+    * @return the number
+    */
+   static std::size_t key_count(const _tom_htable *ht) {
+      return std::visit([](const auto &keys) { return keys.size(); }, ht->keys);
+   }
+
+   /**
+    * @brief Number of buckets of the key table
+    * @param ht the table
+    * @return the number
+    */
+   static std::size_t key_buckets(const _tom_htable *ht) {
+      return std::visit([](const auto &keys) { return keys.bucket_count(); }, ht->keys);
+   }
+
+   /**
+    * @brief Free the chain of every key of a non unique table, as the table is freed
+    * @param ht the table
+    */
+   static void key_free_chains(_tom_htable *ht) {
+      std::visit([](auto &keys) {
+         for (auto &entry : keys) {
+            auto *head = static_cast<non_unique_header *>(const_cast<void *>(entry.second));
+            for (non_unique_hash *nuh = head->first; nuh != nullptr;) {
+               non_unique_hash *del = nuh;
+               nuh = nuh->next;
+               ocs::uti::destroy(del);
+            }
+            ocs::uti::destroy(head);
+         }
+      }, ht->keys);
+   }
+
+   /**
+    * @brief Let the string key of a chain refer to the value of another element of the chain
+    *
+    * The key of a non unique #MT_STRING table is a view on the value of one element of its chain, the one that
+    * created the chain. Before that element leaves the chain - its value is about to change or to be freed - the
+    * key is set to the value of the element that is now first in the chain, without allocating.
+    *
+    * @param ht the table, of an #MT_STRING field
+    * @param key the value of the element that leaves
+    * @param head the chain, with the leaving element unlinked already and at least one element left
+    */
+   static void key_rebind(_tom_htable *ht, const void *key, non_unique_header *head) {
+      auto *keys = std::get_if<StringKeys>(&ht->keys);
+      if (keys == nullptr) {
+         return;
+      }
+      const auto it = keys->find(table_key<StringKeys>(key));
+      if (it == keys->end() || it->first.data() != static_cast<const char *>(key)) {
+         // the key refers to another element, which stays
+         return;
+      }
+      // the value of the new first element is equal to the key, so hash and place in the table stay
+      const auto *first = static_cast<const ocs::tom::ElementData *>(head->first->data);
+      it->first = std::string_view(ocs::tom::detail::value(first, ht->pos).str);
+   }
+} // namespace ocs::tom::detail
 
 /**
  * @brief Count a hash table that is about to be freed (CS-2993)
@@ -189,84 +371,62 @@ void ocs::tom::detail::hash_count_free([[maybe_unused]] const tom_htable ht) {
 /**
  * @brief Create a new hash table
  *
- * Creates a new hash table for a certain descriptor and returns the
- * hash description (lHash) for it.
- * The initial size of the hashtable can be specified.
- * This allows for optimization of the hashtable, as resize operations
- * can be minimized when the final hashtable size is known at creation time,
- * e.g. when copying complete lists.
+ * Creates a new, empty hash table for a field of a descriptor. Room for the
+ * number of elements known in advance can be reserved, so that the table does
+ * not grow while it is filled, e.g. when a whole list is hashed: a unique
+ * table reserves a key per element; a non unique one reserves the entries
+ * from element to chain node only, its keys are the distinct values, whose
+ * number is not known.
  *
  * @param dp descriptor of the list the table is for
  * @param pos position of the hashed field in @p dp
- * @param size initial size of hashtable will be 2^size
- *
- * @return initialized hash description
+ * @param reserve number of elements the table will hold; 0 reserves nothing
+ * @return the new table, or nullptr for a field type that cannot be hashed
  */
-tom_htable ocs::tom::detail::hash_create(const ocs::tom::FieldDescr *dp, const int pos, int size) {
+tom_htable ocs::tom::detail::hash_create(const ocs::tom::FieldDescr *dp, const int pos, const std::size_t reserve) {
    const ocs::tom::FieldDescr *descr = &dp[pos];
-   htable ht = nullptr;   /* hash table for keys */
-   htable nuht = nullptr;   /* hash table for non unique access */
-   tom_htable ret = nullptr;
-
-   /* if no size is given, use default value */
-   if (size == 0) {
-      size = TOM_MIN_HASH_SIZE;
+   const int type = mt_get_type(descr->mt);
+   if (type != MT_STRING && type != MT_HOST && type != MT_UINT32 && type != MT_UINT64) {
+      return nullptr;
    }
 
-   /* create hash table for object keys */
-   switch (mt_get_type(descr->mt)) {
+   auto *ret = ocs::uti::create<_tom_htable>();
+   switch (type) {
       case MT_STRING:
-         ht = sge_htable_create(size, dup_func_string, ocs_htable_release_string,
-                                hash_func_string, hash_compare_string);
+         ret->keys.emplace<ocs::tom::detail::StringKeys>();
          break;
       case MT_HOST:
-         ht = sge_htable_create(size, dup_func_string, ocs_htable_release_string,
-                                hash_func_string, hash_compare_string);
+         ret->keys.emplace<ocs::tom::detail::HostKeys>();
          break;
       case MT_UINT32:
-         ht = sge_htable_create(size, dup_func_uint32_t, ocs_htable_release_uint32_t,
-                                hash_func_uint32_t, hash_compare_uint32_t);
-         break;
-      case MT_UINT64:
-         ht = sge_htable_create(size, dup_func_uint64_t, ocs_htable_release_uint64_t,
-                                hash_func_uint64_t, hash_compare_uint64_t);
+         ret->keys.emplace<ocs::tom::detail::Uint32Keys>();
          break;
       default:
-         ht = nullptr;
+         ret->keys.emplace<ocs::tom::detail::Uint64Keys>();
          break;
    }
+   ret->unique = mt_is_unique(descr->mt);
+   ret->pos = pos;
 
-   /* (optionally) create hash table for non unique hash access */
-   if (ht != nullptr) {
-      if (!mt_is_unique(descr->mt)) {
-         nuht = sge_htable_create(size, dup_func_pointer, ocs_htable_release_pointer,
-                                  hash_func_pointer, hash_compare_pointer);
-         if (nuht == nullptr) {
-            sge_htable_destroy(ht);
-            ht = nullptr;
-         }
-      }
-   }
-
-   /* hashtables OK? Then create tom_htable */
-   if (ht != nullptr) {
+   if (reserve > 0) {
       try {
-         ret = ocs::uti::create<_tom_htable>();
-      } catch (...) {
-         if (nuht != nullptr) {
-            sge_htable_destroy(nuht);
+         if (ret->unique) {
+            std::visit([reserve](auto &keys) { keys.reserve(reserve); }, ret->keys);
+         } else {
+            ret->nuht.reserve(reserve);
          }
-         sge_htable_destroy(ht);
+      } catch (...) {
+         ocs::uti::destroy(ret);
          throw;
       }
-      ret->ht = ht;
-      ret->nuht = nuht;
-      ret->pos = pos;
-      TOM_STATS_CODE(ret->nm = descr->nm; ret->looked_up = false;)
-      TOM_STATS_FIELD(descr->nm, HASH_CREATE, 1);
-      TOM_STATS_FIELD(descr->nm, HASH_BUCKET_B, (sizeof(void *) << size) * (nuht != nullptr ? 2 : 1));
    }
-
+   TOM_STATS_CODE(ret->nm = descr->nm;)
+   TOM_STATS_FIELD(descr->nm, HASH_CREATE, 1);
+   // the bucket arrays of both tables only (8 bytes a bucket: distance and fingerprint, value index); the entries
+   // are not counted
+   TOM_STATS_FIELD(descr->nm, HASH_BUCKET_B,
+                   (ocs::tom::detail::key_buckets(ret) + ret->nuht.bucket_count()) *
+                      sizeof(ankerl::unordered_dense::bucket_type::standard));
    return ret;
 }
 
@@ -347,7 +507,7 @@ tom_hash_slot *ocs::tom::detail::hash_publish_slots(const ocs::tom::ListData *lp
 tom_htable ocs::tom::detail::hash_build(const ocs::tom::ListData *lp, const int pos) {
    char host_key[CL_MAXHOSTNAMELEN + 1];
 
-   tom_htable ht = ocs::tom::detail::hash_create(lp->descr, pos, hash_compute_size(lp->nelem));
+   tom_htable ht = ocs::tom::detail::hash_create(lp->descr, pos, lp->nelem);
    if (ht != nullptr) {
       const int mt = lp->descr[pos].mt;
       const bool unique = mt_is_unique(mt);
@@ -355,13 +515,18 @@ tom_htable ocs::tom::detail::hash_build(const ocs::tom::ListData *lp, const int 
          void *key = ocs::tom::detail::hash_key(ep, pos, host_key);
          if (unique && key != nullptr) {
             // a unique key held twice: the table is not published, every later lookup builds it again and throws
-            if (const void *stored = nullptr; sge_htable_lookup(ht->ht, key, &stored) == True) {
+            if (ocs::tom::detail::key_find(ht, key) != nullptr) {
                const std::string text = ocs::tom::key_text(mt, key);
                ocs::tom::detail::hash_destroy(&ht);
                ocs::tom::throw_duplicate_key(lp->descr[pos].nm, lp->descr, text, lp->name());
             }
          }
-         ocs::tom::detail::hash_insert(ep, key, ht, unique);
+         try {
+            ocs::tom::detail::hash_insert(ep, key, ht, unique);
+         } catch (...) {
+            ocs::tom::detail::hash_destroy(&ht);
+            throw;
+         }
       }
    }
    return ht;
@@ -518,8 +683,11 @@ void ocs::tom::set_thread_host_hash_threshold(const std::uint32_t n) {
  * insert after a change drops the table instead (#ocs::tom::detail::hash_insert_changed),
  * both since N-H-18 (CS-3052). So a unique insert is a plain store.
  *
+ * A non unique key gets a chain; the element is appended to it, so the chain
+ * holds its elements in the order they were inserted.
+ *
  * @param ep the element to be stored in a hash list
- * @param key the hash key, from #ocs::tom::detail::hash_key
+ * @param key the hash key, from #ocs::tom::detail::hash_key; for a string the value inside @p ep
  * @param ht the table to insert into
  * @param unique true when the field was declared #MT_UNIQUE
  */
@@ -530,48 +698,57 @@ void ocs::tom::detail::hash_insert(const ocs::tom::ElementData *ep, void *key, t
    TOM_STATS_FIELD(ht->nm, HASH_INSERT, 1);
 
    if (unique) {
-      sge_htable_store(ht->ht, key, ep);
+      ocs::tom::detail::key_store(ht, key, ep);
+      return;
+   }
+
+   auto *head = static_cast<non_unique_header *>(const_cast<void *>(ocs::tom::detail::key_find(ht, key)));
+   if (head != nullptr) {
+      // only an element that is not in the chain yet is appended
+      if (ht->nuht.contains(ep)) {
+         return;
+      }
+      auto *nuh = ocs::uti::create<non_unique_hash>();
+      nuh->data = ep;
+      nuh->prev = head->last;
+      nuh->next = nullptr;
+      try {
+         ht->nuht.try_emplace(ep, nuh);
+      } catch (...) {
+         ocs::uti::destroy(nuh);
+         throw;
+      }
+      nuh->prev->next = nuh;
+      head->last = nuh;
    } else {
-      union {
-         non_unique_header *l;
-         void *p;
-      } head;
-
-      union {
-         non_unique_hash *l;
-         void *p;
-      } nuh;
-
-      head.l = nullptr;
-      nuh.l = nullptr;
-
-      /* do we already have a list of elements with this key? */
-      if (sge_htable_lookup(ht->ht, key, (const void **) &head.p) == True) {
-         /* We only have something to do if ep isn't already stored */
-         if (sge_htable_lookup(ht->nuht, &ep, (const void **) &nuh.p) == False) {
-            nuh.l = ocs::uti::create<non_unique_hash>();
-            nuh.l->data = ep;
-            nuh.l->prev = head.l->last;
-            nuh.l->next = nullptr;
-            nuh.l->prev->next = nuh.l;
-            head.l->last = nuh.l;
-            sge_htable_store(ht->nuht, &ep, nuh.p);
+      // no chain for this key yet
+      head = ocs::uti::create<non_unique_header>();
+      non_unique_hash *nuh = nullptr;
+      try {
+         nuh = ocs::uti::create<non_unique_hash>();
+         nuh->prev = nullptr;
+         nuh->next = nullptr;
+         nuh->data = ep;
+         head->first = nuh;
+         head->last = nuh;
+         if (!ht->nuht.try_emplace(ep, nuh).second) {
+            // the element is in the chain of another key already, which a consistent table cannot hold
+            ocs::uti::destroy(nuh);
+            ocs::uti::destroy(head);
+            return;
          }
-      } else { /* no list of non unique elements for this key, create new */
-         head.l = ocs::uti::create<non_unique_header>();
-         try {
-            nuh.l = ocs::uti::create<non_unique_hash>();
-         } catch (...) {
-            ocs::uti::destroy(head.l);
-            throw;
-         }
-         head.l->first = nuh.l;
-         head.l->last = nuh.l;
-         nuh.l->prev = nullptr;
-         nuh.l->next = nullptr;
-         nuh.l->data = ep;
-         sge_htable_store(ht->ht, key, head.l);
-         sge_htable_store(ht->nuht, &ep, nuh.l);
+      } catch (...) {
+         ocs::uti::destroy(nuh);
+         ocs::uti::destroy(head);
+         throw;
+      }
+      try {
+         ocs::tom::detail::key_store(ht, key, head);
+      } catch (...) {
+         ht->nuht.erase(ep);
+         ocs::uti::destroy(nuh);
+         ocs::uti::destroy(head);
+         throw;
       }
    }
 }
@@ -583,72 +760,67 @@ void ocs::tom::detail::hash_insert(const ocs::tom::ElementData *ep, void *key, t
  * table holds each key for one element only (N-H-18), so the entry under the
  * element's key is its own and a plain delete removes it.
  *
+ * The key is computed from the element's current value, so this is called
+ * before a hashed value changes or is freed. A string key of a non unique
+ * table that refers to the value of @p ep is moved to the element that is
+ * first in the chain afterwards (key_rebind()).
+ *
  * @param ep the element to be removed
  * @param pos position of the data field
  */
 void ocs::tom::detail::hash_remove(const ocs::tom::ElementData *ep, const int pos) {
-   char host_key[CL_MAXHOSTNAMELEN + 1];
-   tom_htable ht;
-   void *key;
-
    if (ep == nullptr || pos < 0) {
       return;
    }
 
    /* only a bound element is hashed, in the tables of the list that holds it */
-   ht = elem_hash_table(ep, pos);
+   const tom_htable ht = elem_hash_table(ep, pos);
    if (ht == nullptr) {
       return;
    }
 
-   key = ocs::tom::detail::hash_key(ep, pos, host_key);
-   if (key != nullptr) {
-      if (mt_is_unique(ep->descr[pos].mt)) {
-         sge_htable_delete(ht->ht, key);
+   char host_key[CL_MAXHOSTNAMELEN + 1];
+   const void *key = ocs::tom::detail::hash_key(ep, pos, host_key);
+   if (key == nullptr) {
+      return;
+   }
+   if (mt_is_unique(ep->descr[pos].mt)) {
+      ocs::tom::detail::key_erase(ht, key);
+      return;
+   }
+
+   auto *head = static_cast<non_unique_header *>(const_cast<void *>(ocs::tom::detail::key_find(ht, key)));
+   if (head == nullptr) {
+      return;
+   }
+   const auto node = ht->nuht.find(ep);
+   if (node == ht->nuht.end()) {
+      // the element is not in the chain of its key
+      return;
+   }
+   non_unique_hash *nuh = node->second;
+   if (head->first == nuh) {
+      head->first = nuh->next;
+      if (head->last == nuh) {
+         head->last = nullptr;
       } else {
-         union {
-            non_unique_header *l;
-            void *p;
-         } head;
-         union {
-            non_unique_hash *l;
-            void *p;
-         } nuh;
-
-         head.l = nullptr;
-         nuh.l = nullptr;
-
-         /* search element in key hashtable */
-         if (sge_htable_lookup(ht->ht, key, (const void **) &head.p) == True) {
-            /* search element in non unique access hashtable */
-            if (sge_htable_lookup(ht->nuht, &ep, (const void **) &nuh.p) == True) {
-               if (head.l->first == nuh.p) {
-                  head.l->first = nuh.l->next;
-                  if (head.l->last == nuh.p) {
-                     head.l->last = nullptr;
-                  } else {
-                     head.l->first->prev = nullptr;
-                  }
-               } else if (head.l->last == nuh.p) {
-                  head.l->last = nuh.l->prev;
-                  head.l->last->next = nullptr;
-               } else {
-                  nuh.l->prev->next = nuh.l->next;
-                  nuh.l->next->prev = nuh.l->prev;
-               }
-
-               sge_htable_delete(ht->nuht, &ep);
-               ocs::uti::destroy(nuh.l);
-            } else {
-               /* JG: TODO: error output */
-            }
-
-            if (head.l->first == nullptr && head.l->last == nullptr) {
-               ocs::uti::destroy(head.l);
-               sge_htable_delete(ht->ht, key);
-            }
-         }
+         head->first->prev = nullptr;
       }
+   } else if (head->last == nuh) {
+      head->last = nuh->prev;
+      head->last->next = nullptr;
+   } else {
+      nuh->prev->next = nuh->next;
+      nuh->next->prev = nuh->prev;
+   }
+   ht->nuht.erase(node);
+   ocs::uti::destroy(nuh);
+
+   if (head->first == nullptr) {
+      ocs::tom::detail::key_erase(ht, key);
+      ocs::uti::destroy(head);
+   } else {
+      ocs::tom::detail::key_rebind(ht, key, head);
    }
 }
 
@@ -678,8 +850,7 @@ void ocs::tom::detail::hash_insert_changed(const ocs::tom::ElementData *ep, cons
    }
    const bool unique = mt_is_unique(ep->descr[pos].mt);
    if (unique) {
-      const void *stored = nullptr;
-      if (sge_htable_lookup(ht->ht, key, &stored) == True && stored != ep) {
+      if (const void *stored = ocs::tom::detail::key_find(ht, key); stored != nullptr && stored != ep) {
          tom_hash_slot *slot = list_hash_slot(elem_list(ep), pos);
          tom_htable dropped = slot->get();
          slot->set(nullptr);
@@ -770,12 +941,6 @@ void ocs::tom::detail::hash_remove_elem(const ocs::tom::ElementData *ep) {
  */
 ocs::tom::ElementData *ocs::tom::detail::hash_first(tom_htable ht, const void *key, bool unique,
                                                     const void **iterator) {
-   union {
-      ocs::tom::ElementData *l;
-      void *p;
-   } ep;
-   ep.l = nullptr;
-
    if (iterator == nullptr) {
       return nullptr;
    }
@@ -787,29 +952,18 @@ ocs::tom::ElementData *ocs::tom::detail::hash_first(tom_htable ht, const void *k
    TOM_STATS_CODE(ht->looked_up = true;)
    TOM_STATS_FIELD(ht->nm, HASH_LOOKUP, 1);
 
+   const void *found = ocs::tom::detail::key_find(ht, key);
    if (unique) {
       *iterator = nullptr;
-      if (sge_htable_lookup(ht->ht, key, (const void **) &ep.p) == True) {
-         return (ocs::tom::ElementData *) ep.p;
-      } else {
-         return nullptr;
-      }
-   } else {
-      union {
-         non_unique_header *l;
-         void *p;
-      } head;
-      head.l = nullptr;
-
-      if (sge_htable_lookup(ht->ht, key, (const void **) &head.p) == True) {
-         ep.p = (ocs::tom::ElementData *) head.l->first->data;
-         *iterator = head.l->first;
-         return (ocs::tom::ElementData *) ep.p;
-      } else {
-         *iterator = nullptr;
-         return nullptr;
-      }
+      return static_cast<ocs::tom::ElementData *>(const_cast<void *>(found));
    }
+   if (found == nullptr) {
+      *iterator = nullptr;
+      return nullptr;
+   }
+   const auto *head = static_cast<const non_unique_header *>(found);
+   *iterator = head->first;
+   return static_cast<ocs::tom::ElementData *>(const_cast<void *>(head->first->data));
 }
 
 /**
@@ -823,8 +977,8 @@ ocs::tom::ElementData *ocs::tom::detail::hash_first(tom_htable ht, const void *k
  *
  * @return object if found, else nullptr
  *
- * @note The order in which objects with the same key are returned is not
- *       defined.
+ * @note Objects with the same key are returned in the order they were
+ *       inserted into the table, which is their order in the list.
  *
  * @see #ocs::tom::detail::hash_first
  */
@@ -848,34 +1002,6 @@ ocs::tom::ElementData *ocs::tom::detail::hash_next(tom_htable ht, const void **i
 }
 
 /**
- * @brief Del list of non unique obj
- *
- * For objects that are stored in a hash table with non unique keys,
- * for each key a linked list of objects is created.
- * This function deletes this linked list for each key in the hash
- * table. It is designed to be called by the function
- * sge_htable_for_each from the libuti hash implementation.
- *
- * @param table hash table in which to delete/free a sublist
- * @param key key of the list to be freed
- * @param data pointer to the sublist
- *
- * @see #sge_htable_for_each_ep
- */
-void ocs::tom::detail::hash_delete_non_unique_chain(htable table, const void *key, const void **data) {
-   auto *head = (non_unique_header *) *data;
-   if (head != nullptr) {
-      non_unique_hash *nuh = head->first;
-      while (nuh != nullptr) {
-         non_unique_hash *del = nuh;
-         nuh = nuh->next;
-         ocs::uti::destroy(del);
-      }
-      ocs::uti::destroy(head);
-   }
-}
-
-/**
  * @brief Free one hash table, the chains of a non unique table included
  *
  * @param htp the table to free; set to nullptr. A nullptr table is ignored.
@@ -886,12 +1012,10 @@ void ocs::tom::detail::hash_destroy(tom_htable *htp) {
       return;
    }
    ocs::tom::detail::hash_count_free(ht);
-   if (ht->nuht != nullptr) {
+   if (!ht->unique) {
       /* a non unique table: delete the chain of every key */
-      sge_htable_for_each_ep(ht->ht, ocs::tom::detail::hash_delete_non_unique_chain);
-      sge_htable_destroy(ht->nuht);
+      ocs::tom::detail::key_free_chains(ht);
    }
-   sge_htable_destroy(ht->ht);
    ocs::uti::destroy(*htp);
 }
 
@@ -1168,12 +1292,13 @@ ocs::tom::detail::hash_statistics(tom_htable ht, dstring *buffer) {
    sge_dstring_clear(buffer);
 
    if (ht != nullptr) {
-      sge_dstring_copy_string(buffer, "Keys:\n");
-      ret = sge_htable_statistics(ht->ht, buffer);
-
-      if (ht->nuht != nullptr) {
-         sge_dstring_append(buffer, "\nNon Unique Hash Access:\n");
-         ret = sge_htable_statistics(ht->nuht, buffer);
+      const std::size_t keys = ocs::tom::detail::key_count(ht);
+      const std::size_t buckets = ocs::tom::detail::key_buckets(ht);
+      ret = sge_dstring_sprintf(buffer, "Keys:\nsize: %zu, %zu entries, load %.2f", buckets, keys,
+                                buckets > 0 ? static_cast<double>(keys) / static_cast<double>(buckets) : 0.0);
+      if (!ht->unique) {
+         ret = sge_dstring_sprintf_append(buffer, "\nNon Unique Hash Access:\nsize: %zu, %zu entries",
+                                          ht->nuht.bucket_count(), ht->nuht.size());
       }
    } else {
       ret = sge_dstring_copy_string(buffer, "no hash table");
