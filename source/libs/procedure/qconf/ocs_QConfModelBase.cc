@@ -22,6 +22,7 @@
  * @brief Resolving a `qconf` read operation and fetching what it asks for
  */
 
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "sgeobj/sge_answer.h"
@@ -1766,12 +1767,14 @@ ocs::QConfModelBase::make_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
          where = ocs_qconf_name_where<E>();
       } else if (kind_ == QConfReadKind::SINGLE_OBJECT_BY_ID) {
          what = ocs::tom::what_all<T>();
-         /* strtoull rather than a conversion of the list library: the argument is whatever the
-          * user typed, and a value that is not a number becomes 0, which matches no
-          * category and is reported as "does not exist" - the wording the hand
-          * written switch produced for a bad id too. */
+         /* The argument is whatever the user typed, and a value that is not a number becomes 0, which
+          * matches no category and is reported as "does not exist" - the wording the hand written
+          * switch produced for a bad id too.
+          * strict (CS-3464): "12x" and a number beyond 32 bit are no number either, strtoull() made the
+          * first 12 and cut the second ("4294967308" to 12). */
          const char *arg = parameter.get_operation().arg(0);
-         requested_id_ = (arg != nullptr) ? static_cast<uint32_t>(strtoull(arg, nullptr, 10)) : 0;
+         uint32_t id = 0;
+         requested_id_ = (arg != nullptr && ocs::uti::parse_number(arg, id)) ? id : 0;
          // nested: FieldTraits of NoName (an entry without a key) must not be instantiated
          if constexpr (E::has_key) {
             if constexpr (ocs::tom::FieldTraits<E::key>::type == ocs::tom::FieldType::Uint32) {
