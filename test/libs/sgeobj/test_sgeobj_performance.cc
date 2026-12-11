@@ -44,6 +44,7 @@
 #include <sge_log.h>
 
 #include "ocs_test_model.h"
+#include "ocs_test_number.h"
 
 /*
  * @todo: make it a C++ program
@@ -280,7 +281,7 @@ delete_jobs() {
  */
 int main(int argc, const char *argv[]) {
    if (argc > 1) {
-      num_jobs = atoi(argv[1]);
+      num_jobs = ocs_test_number<int>(argv[1], "argument 1");
    }
 
    ocs::module_test::install_gcs_model();

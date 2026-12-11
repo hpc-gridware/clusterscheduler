@@ -46,6 +46,7 @@
 
 #include "ocs_module_test.h"
 #include "uti/ocs_strerror.h"
+#include "ocs_test_number.h"
 
 namespace {
 
@@ -134,13 +135,17 @@ namespace {
       unsetenv("SGE_COMMLIB_DEBUG");
 
       int seconds = 3;
-      if (const char *env = getenv("OCS_TEST_LOG_LIST_SECONDS"); env != nullptr && atoi(env) > 0) {
-         seconds = atoi(env);
+      if (const char *env = getenv("OCS_TEST_LOG_LIST_SECONDS"); env != nullptr) {
+         if (const int value = ocs_test_number<int>(env, "OCS_TEST_LOG_LIST_SECONDS"); value > 0) {
+            seconds = value;
+         }
       }
 
       int n_loggers = 8;
-      if (const char *env = getenv("OCS_TEST_LOG_LIST_THREADS"); env != nullptr && atoi(env) > 0) {
-         n_loggers = atoi(env);
+      if (const char *env = getenv("OCS_TEST_LOG_LIST_THREADS"); env != nullptr) {
+         if (const int value = ocs_test_number<int>(env, "OCS_TEST_LOG_LIST_THREADS"); value > 0) {
+            n_loggers = value;
+         }
       }
       std::vector<pthread_t> loggers;
       loggers_stop.store(false);

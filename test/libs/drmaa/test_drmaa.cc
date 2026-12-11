@@ -73,6 +73,7 @@
 
 #include <uti/sge_log.h>
 #include "uti/ocs_strerror.h"
+#include "ocs_test_number.h"
 
 #define JOB_CHUNK 8   ///< how many jobs a test case submits at a time
 #define NTHREADS 3    ///< how many application threads the multi-threaded cases run
@@ -3056,9 +3057,9 @@ static int test(int *argc, char **argv[], int parse_args) {
                continue;
             }
 
-            printf ("Getting job name for job %lu from GDI\n", (unsigned long)atol(jobid));
+            printf ("Getting job name for job %lu from GDI\n", (unsigned long)ocs_test_number<long>(jobid, "job id"));
             {
-               const auto where = ocs::tom::field<JB_job_number>() == static_cast<uint32_t>(atol(jobid));
+               const auto where = ocs::tom::field<JB_job_number>() == ocs_test_number<uint32_t>(jobid, "job id");
                const auto what = ocs::tom::what<JB_job_number, JB_job_name>();
                alp = ocs::gdi::Client::sge_gdi(ocs::gdi::Target::JB_LIST, ocs::gdi::Command::GET,
                                                ocs::gdi::SubCommand::NONE, job_lp, where, what);
@@ -3537,9 +3538,9 @@ static int test(int *argc, char **argv[], int parse_args) {
             drmaa_delete_job_template(jt, nullptr, 0);
             jt = nullptr;
 
-            printf ("Getting job name for job %lu from GDI\n", (unsigned long)atol(jobid));
+            printf ("Getting job name for job %lu from GDI\n", (unsigned long)ocs_test_number<long>(jobid, "job id"));
             {
-               const auto where = ocs::tom::field<JB_job_number>() == static_cast<uint32_t>(atol(jobid));
+               const auto where = ocs::tom::field<JB_job_number>() == ocs_test_number<uint32_t>(jobid, "job id");
                const auto what = ocs::tom::what<JB_job_number, JB_job_name>();
                alp = ocs::gdi::Client::sge_gdi(ocs::gdi::Target::JB_LIST, ocs::gdi::Command::GET,
                                                ocs::gdi::SubCommand::NONE, job_lp, where, what);
@@ -3641,9 +3642,9 @@ static int test(int *argc, char **argv[], int parse_args) {
                continue;
             }
 
-            printf ("Getting job name for job %lu from GDI\n", (unsigned long)atol(jobid));
+            printf ("Getting job name for job %lu from GDI\n", (unsigned long)ocs_test_number<long>(jobid, "job id"));
             {
-               const auto where = ocs::tom::field<JB_job_number>() == static_cast<uint32_t>(atol(jobid));
+               const auto where = ocs::tom::field<JB_job_number>() == ocs_test_number<uint32_t>(jobid, "job id");
                const auto what = ocs::tom::what<JB_job_number, JB_job_name>();
                alp = ocs::gdi::Client::sge_gdi(ocs::gdi::Target::JB_LIST, ocs::gdi::Command::GET,
                                                ocs::gdi::SubCommand::NONE, job_lp, where, what);
@@ -3761,9 +3762,9 @@ static int test(int *argc, char **argv[], int parse_args) {
             drmaa_delete_job_template(jt, nullptr, 0);
             jt = nullptr;
 
-            printf ("Getting job name for job %lu from GDI\n", (unsigned long)atol(jobid));
+            printf ("Getting job name for job %lu from GDI\n", (unsigned long)ocs_test_number<long>(jobid, "job id"));
             {
-               const auto where = ocs::tom::field<JB_job_number>() == static_cast<uint32_t>(atol(jobid));
+               const auto where = ocs::tom::field<JB_job_number>() == ocs_test_number<uint32_t>(jobid, "job id");
                const auto what = ocs::tom::what<JB_job_number, JB_job_name>();
                alp = ocs::gdi::Client::sge_gdi(ocs::gdi::Target::JB_LIST, ocs::gdi::Command::GET,
                                                ocs::gdi::SubCommand::NONE, job_lp, where, what);
@@ -3865,9 +3866,9 @@ static int test(int *argc, char **argv[], int parse_args) {
                continue;
             }
 
-            printf ("Getting job name for job %lu from GDI\n", (unsigned long)atol(jobid));
+            printf ("Getting job name for job %lu from GDI\n", (unsigned long)ocs_test_number<long>(jobid, "job id"));
             {
-               const auto where = ocs::tom::field<JB_job_number>() == static_cast<uint32_t>(atol(jobid));
+               const auto where = ocs::tom::field<JB_job_number>() == ocs_test_number<uint32_t>(jobid, "job id");
                const auto what = ocs::tom::what<JB_job_number, JB_job_name>();
                alp = ocs::gdi::Client::sge_gdi(ocs::gdi::Target::JB_LIST, ocs::gdi::Command::GET,
                                                ocs::gdi::SubCommand::NONE, job_lp, where, what);
@@ -5011,7 +5012,7 @@ static int test(int *argc, char **argv[], int parse_args) {
          if (parse_args) {
             env_job = NEXT_ARGV(argc, argv);
             env_output_path = NEXT_ARGV(argc, argv);
-            length = atoi(NEXT_ARGV(argc, argv));
+            length = ocs_test_number<int>(NEXT_ARGV(argc, argv), "argument");
          }
          if (env_job == nullptr || env_output_path == nullptr || length <= 0) {
             fprintf(stderr, "ST_LONG_ENV needs <env_job> <output_path> <length>\n");
@@ -5785,6 +5786,17 @@ static void report_wrong_job_finish(const char *comment, const char *jobid, int 
    }
 }
 
+/**
+ * @brief Read the task range of the `-t n-m:s` option out of a native specification
+ *
+ * @param command_line the native specification
+ * @param[out] start receives n, 1 without `-t`
+ * @param[out] end receives m
+ * @param[out] incr receives s, 1 when the range has no step or a step that is no positive number
+ * @return true if the text has a `-t n-m[:s]` option, false otherwise or when n or m is no positive number or the
+ *         range has no end; a `-t` option is removed from @p command_line in both cases, and on an error all three
+ *         values are 1
+ */
 static bool extract_array_command(char *command_line, int *start, int *end, int *incr) {
    bool ret = false;
    char *t_option = nullptr;
@@ -5803,7 +5815,11 @@ static bool extract_array_command(char *command_line, int *start, int *end, int 
       ret = true;
       start_value = t_option + 3;
 
-      *start = atoi(start_value);
+      // CS-3464: each number of "-t n-m:s" ends at the next separator, so it is read as a prefix, but a part that
+      // does not start with a digit is an error instead of 0
+      if (!ocs_test_number_prefix(start_value, *start)) {
+         goto error;
+      }
 
       if (*start <= 0) {
          goto error;
@@ -5814,14 +5830,18 @@ static bool extract_array_command(char *command_line, int *start, int *end, int 
       incr_value = strstr(start_value, ":");
 
       if ((end_value != nullptr) && (end_value < end_t_option)) {
-         *end = atoi(end_value+1);
+         if (!ocs_test_number_prefix(end_value + 1, *end)) {
+            goto error;
+         }
 
          if (*end <= 0) {
             goto error;
          }
      
          if ((incr_value != nullptr) && (incr_value < end_t_option)) {
-            *incr = atoi(incr_value+1);
+            if (!ocs_test_number_prefix(incr_value + 1, *incr)) {
+               *incr = 1;
+            }
 
             if (*incr <= 0) {
                *incr = 1;

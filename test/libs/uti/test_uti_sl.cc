@@ -44,6 +44,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_sl.h"
 #include "uti/sge_stdio.h"
+#include "ocs_test_number.h"
 
 static int s_fail = 0;
 
@@ -723,7 +724,7 @@ test_for_each_ep() {
       sge_sl_elem_t *elem;
 
       for_each_sl_locked (elem, list) {
-         sum += atoi((char *)sge_sl_elem_data(elem));
+         sum += ocs_test_number<int>((char *)sge_sl_elem_data(elem), "test data");
       }
    }
    if (sum != 10) {
@@ -965,7 +966,7 @@ test_for_each_sl_unlocked() {
    if (ret) {
       sge_sl_elem_t *elem;
       for_each_sl(elem, list) {
-         sum += atoi((char *)sge_sl_elem_data(elem));
+         sum += ocs_test_number<int>((char *)sge_sl_elem_data(elem), "test data");
       }
       if (sum != 10) {
          fprintf(stderr, "Error: for_each_sl expected sum 10 but got %d\n", sum);

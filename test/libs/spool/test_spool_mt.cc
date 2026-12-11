@@ -56,6 +56,7 @@
 
 #include "spool/sge_spooling.h"
 #include "spool/loader/sge_spooling_loader.h"
+#include "ocs_test_number.h"
 
 static const int loops = 2000;
 
@@ -227,10 +228,10 @@ int main(int argc, char *argv[]) {
    }
 
    url = argv[1];
-   threads = atoi(argv[2]);
+   threads = ocs_test_number<int>(argv[2], "argument 2");
 
    if (argc > 3) {
-      delay = atoi(argv[3]);
+      delay = ocs_test_number<int>(argv[3], "argument 3");
    }
 
    // the threads and their arguments; args stays unchanged while the threads run

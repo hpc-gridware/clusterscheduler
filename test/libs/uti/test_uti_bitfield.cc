@@ -56,6 +56,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_stdlib.h"
+#include "ocs_test_number.h"
 
 #include <sge_log.h>
 
@@ -239,7 +240,7 @@ int main(int argc, char *argv[]) {
 
    /* evaluate commandline args */
    if (argc > 1) {
-      test_bf_loops = atoi(argv[1]);
+      test_bf_loops = ocs_test_number<int>(argv[1], "argument 1");
    }
 
    /* performance benchmark — not a functional test */

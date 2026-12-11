@@ -65,6 +65,7 @@
 #include <ctime>
 
 #include "drmaa.h"
+#include "ocs_test_number.h"
 
 static double
 now_s() {
@@ -121,7 +122,7 @@ submit_jobs(int njobs, const char *sleep_secs, int *failed) {
 int
 main(int argc, char *argv[]) {
    char err[DRMAA_ERROR_STRING_BUFFER];
-   const int njobs = (argc > 1) ? atoi(argv[1]) : 0;
+   const int njobs = (argc > 1) ? ocs_test_number<int>(argv[1], "argument 1") : 0;
    const char *sleep_secs = (argc > 2) ? argv[2] : "5";
    const char *edtime = getenv("SGE_JAPI_EDTIME");
    double t_init, t_run, t_exit, t0;

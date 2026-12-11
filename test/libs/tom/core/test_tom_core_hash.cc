@@ -88,6 +88,7 @@
 #include <sge_log.h>
 
 #include "ocs_test_model.h"
+#include "ocs_test_number.h"
 
 #ifdef TEST_USE_JOBL
 #include "sge_jobL.h"
@@ -529,10 +530,10 @@ int main(int argc, char *argv[]) {
 
    } else {
       // single-scale CLI mode: correctness checks then single benchmark run
-      int num_objects = atoi(argv[1]);
-      int num_names   = atoi(argv[2]);
-      bool uh         = atoi(argv[3]) != 0;
-      bool nuh        = atoi(argv[4]) != 0;
+      int num_objects = ocs_test_number<int>(argv[1], "argument 1");
+      int num_names   = ocs_test_number<int>(argv[2], "argument 2");
+      bool uh         = ocs_test_number<int>(argv[3], "argument 3") != 0;
+      bool nuh        = ocs_test_number<int>(argv[4], "argument 4") != 0;
 
       for (i = 0; i < num_names; i++) {
          names.push_back(random_string(10));

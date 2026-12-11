@@ -52,6 +52,7 @@
 #include <uti/sge_log.h>
 #include <uti/sge_stdlib.h>
 #include "uti/ocs_strerror.h"
+#include "ocs_test_number.h"
 
 /** @name What the benchmark run does, set from the command line
  *
@@ -134,7 +135,7 @@ int main(int argc, char *argv[]) {
             usage();
             return 1;
          }
-         njobs = atoi(argv[i]);
+         njobs = ocs_test_number<int>(argv[i], "-jobs");
          i++; 
 
       } else if (!strcmp("-native", argv[i])) {
@@ -152,7 +153,7 @@ int main(int argc, char *argv[]) {
             return 1;
          }
          i++; 
-         nthreads = atoi(argv[i]);
+         nthreads = ocs_test_number<int>(argv[i], "-threads");
          i++; 
 
       } else if (!strcmp("-quiet", argv[i])) {

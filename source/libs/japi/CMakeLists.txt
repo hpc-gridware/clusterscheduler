@@ -60,7 +60,8 @@ target_link_libraries(${DRMAA_LIB_NAME} PRIVATE
 
 # test binaries
 add_executable(test_drmaa ../../../test/libs/drmaa/test_drmaa.cc)
-target_include_directories(test_drmaa PRIVATE "./")
+# ocs_test_number.h of the module tests (CS-3464)
+target_include_directories(test_drmaa PRIVATE "./" "${CMAKE_SOURCE_DIR}/test/common")
 target_link_libraries(test_drmaa PRIVATE drmaa ${SGE_LIBS})
 
 

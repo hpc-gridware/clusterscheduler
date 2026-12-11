@@ -102,6 +102,7 @@
 #include <ctime>
 
 #include "drmaa.h"
+#include "ocs_test_number.h"
 
 /** @brief What is measured for one job
  *
@@ -161,7 +162,7 @@ int
 main(int argc, char *argv[]) {
    char err[DRMAA_ERROR_STRING_BUFFER];
    const char *sleep_secs = (argc > 1) ? argv[1] : "10";
-   int njobs = (argc > 2) ? atoi(argv[2]) : 5;
+   int njobs = (argc > 2) ? ocs_test_number<int>(argv[2], "argument 2") : 5;
    const char *native_spec = (argc > 3) ? argv[3] : nullptr;
    const char *edtime = getenv("SGE_JAPI_EDTIME");
    const double sleep_d = atof(sleep_secs);

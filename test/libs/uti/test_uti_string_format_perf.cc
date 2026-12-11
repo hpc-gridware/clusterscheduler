@@ -46,6 +46,7 @@
 #include "uti/ocs_string_format.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
+#include "ocs_test_number.h"
 
 namespace {
 
@@ -174,8 +175,9 @@ int
 main(const int argc, char *argv[]) {
    DENTER_MAIN(TOP_LAYER, "test_uti_string_format_perf");
 
-   const auto runs = argc > 1 ? std::max(1, std::atoi(argv[1])) : 7;
-   const auto factor = argc > 2 ? static_cast<size_t>(std::max(1, std::atoi(argv[2]))) : size_t{1};
+   const auto runs = argc > 1 ? std::max(1, ocs_test_number<int>(argv[1], "argument 1")) : 7;
+   const auto factor =
+      argc > 2 ? static_cast<size_t>(std::max(1, ocs_test_number<int>(argv[2], "argument 2"))) : size_t{1};
 
    const std::string long_word(2000, 'w');
    const Text texts[] = {

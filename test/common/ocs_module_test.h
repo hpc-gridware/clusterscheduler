@@ -70,6 +70,7 @@
 #include <unistd.h>
 
 #include "uti/ocs_strerror.h"
+#include "ocs_test_number.h"
 
 namespace ocs::module_test {
 
@@ -455,7 +456,7 @@ namespace ocs::module_test {
          strftime(buf, sizeof(buf), "%Y%m%d-%H%M%S", &tm_buf);
          run_id = buf;
       }
-      record_head(run_id, atoi(attempt.c_str()), label, scenarios);
+      record_head(run_id, ocs_test_number<int>(attempt.c_str(), "TS_REPORT_ATTEMPT"), label, scenarios);
       s.started = true;
       for (const auto &[type, fields] : s.early) {
          record(type.c_str(), fields);
