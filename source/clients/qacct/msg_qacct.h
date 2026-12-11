@@ -41,5 +41,7 @@
 
 #define MSG_QINSTANCE_NOQUEUES   _MESSAGE(2000, _("No queues remaining after -q queue selection"))
 #define MSG_USER_ABORT           _MESSAGE(2001, _("error: aborted by user"))
+// CS-3464: the slot count of -slots is no decimal number
+#define MSG_PARSE_INVALID_SLOTS_MUSTBEUINT _MESSAGE(2002, _("ERROR! invalid slot count, must be an unsigned integer"))
 
 // clang-format on

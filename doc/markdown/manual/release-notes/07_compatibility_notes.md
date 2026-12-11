@@ -721,6 +721,25 @@ hexadecimal or octal number has to fit into 32 bit. The keyword `INFINITY` is un
 
 **If you relied on it**, write `INFINITY` for an unlimited value and positive fields in time values.
 
+## *qacct*: Integer Fields of the Classic Accounting File Are Checked
+
+*qacct* read the integer fields of a record of the classic (colon separated) accounting file, e.g. the job number,
+the times, the exit status, the slots and the *ru_\** values, without checking them: a field that was no number was
+read as 0 and `5x` as 5. Such a record is now reported with "ignoring invalid entry in line ..." and left out, as a
+record with a floating point field that is no number has been since 9.2. Every record that sge_qmaster writes is
+read as before, a negative exit status too, and *ru_maxrss* and *ru_inblock*, which are written as
+floating point numbers, are read up to the decimal point as before.
+
+A job category that contains colons, e.g. `-l h_rt=1:00:00` in an accounting file written by an earlier version or a
+string complex value with a colon, shifted the fields after it: *iow*, *maxvmem* and the advance reservation id were
+read from the wrong fields, and some such records were skipped. These fields are now read from the end of the
+record, so such records are shown with their values.
+
+`qacct -slots` rejects a slot count that is no decimal number with the error "invalid slot count, must be an
+unsigned integer". Before, `qacct -slots abc` showed the records of every slot count.
+
+**If you relied on it**, repair hand-edited accounting records so that every integer field is a decimal number.
+
 ## JSV Settings Moved to *jsv_params*
 
 The server JSV was configured with the attributes *jsv_url* and *jsv_allowed_mod* of the global configuration, and

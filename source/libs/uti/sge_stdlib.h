@@ -43,15 +43,6 @@
 #include <type_traits>
 #include <utility>
 
-/** @def SGE_STRTOU_LONG32
- * @brief parse a decimal string into a 32 bit unsigned long
- */
-#if defined(TARGET_64BIT)
-#  define SGE_STRTOU_LONG32(S) strtoul(S, nullptr, 10)
-#else
-#  define SGE_STRTOU_LONG32(S) strtoul(S, nullptr, 10)
-#endif
-
 char *sge_malloc(size_t size);
 
 void *sge_realloc(void *ptr, size_t size, int do_abort);

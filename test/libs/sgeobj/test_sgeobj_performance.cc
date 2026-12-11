@@ -29,6 +29,7 @@
 #include <chrono>
 
 #include <cinttypes>
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
@@ -57,6 +58,11 @@ int num_jobs = 10;                  ///< how many jobs the benchmark builds
 std::vector<uint32_t> random_array; ///< the ids to look up, in random order, so the measurement is not helped by locality
 ocs::tom::ListData *master_job_list = nullptr;   ///< the list under test
 
+/**
+ * @brief Read the ids of the benchmark, one decimal number per line
+ * @param filename the file written by an earlier run
+ * @return false if the file cannot be opened or a line is no number, true otherwise
+ */
 static bool
 load_rand_file(const char *filename) {
    bool ret = true;
@@ -72,7 +78,12 @@ load_rand_file(const char *filename) {
       for (int i = 0; i < num_jobs; i++) {
          char *str;
          if ((str = fgets(line, sizeof(line), fp)) != nullptr) {
-            random_array[i] = SGE_STRTOU_LONG32(line);
+            // strtoul() made a line that is no number 0 (CS-3464)
+            if (!ocs::uti::parse_number(line, random_array[i])) {
+               fprintf(stderr, "line %d of %s is no number\n", i + 1, filename);
+               ret = false;
+               break;
+            }
          } else {
             fprintf(stderr, "reading line %d of %s failed\n", i + 1, filename);
             break;

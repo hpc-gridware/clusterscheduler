@@ -48,6 +48,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "rapidjson/document.h"
 #include "rapidjson/internal/dtoa.h"
@@ -107,6 +108,7 @@
 #include "msg_common.h"
 #include "msg_history.h"
 #include "msg_qacct.h"
+#include "ocs_qacct_fields.h"
 
 /** @brief The width of each column of the grouped output
  *
@@ -483,7 +485,13 @@ int main(int argc, char **argv) {
             if (*(argv[ii+1]) == '-') {
                options.slotsflag = 1;
             } else {
-               options.slots = SGE_STRTOU_LONG32(argv[++ii]);
+               // strict (CS-3464): strtoul() made "abc" 0, which matched every record, and "5x" 5 -> the slot count
+               // is a decimal number
+               if (!ocs::uti::parse_number(argv[++ii], options.slots)) {
+                  fprintf(stderr, "%s\n", MSG_PARSE_INVALID_SLOTS_MUSTBEUINT);
+                  qacct_usage(stderr);
+                  DRETURN(1);
+               }
             }
          } else {
             options.slotsflag = 1;
@@ -1852,6 +1860,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    };
    static Fields fields;
 
+   // strict (CS-3464): strtoul() read the integer fields, a field that was no number became 0, "5x" 5, a "%f" field
+   // was cut at the point and a time beyond 32 bit was cut -> each number field is read in the format the writer
+   // prints it with (ocs_qacct_fields.h); a field that is no number makes the record invalid
    ocs::uti::Tokenizer tok{line, ":"};
    /**
     * @brief The next field as a C string in a reused buffer
@@ -1933,7 +1944,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
       DRETURN(-1);
    }
 
-   d->job_number = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_u32(pc, d->job_number)) {
+      DRETURN(-1);
+   }
    if (!options->jobflag && (options->job_number || options->job_name != nullptr)) {
       if (((d->job_number != options->job_number) && sge_patternnullcmp(d->job_name, options->job_name))) {
          DRETURN(-2);
@@ -1959,7 +1972,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->priority = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_u32(pc, d->priority)) {
+      DRETURN(-1);
+   }
 
    /*
     * submission_time
@@ -1968,7 +1983,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->submission_time = sge_gmt32_to_gmt64(SGE_STRTOU_LONG32(pc));
+   if (!ocs_qacct_field_time(pc, d->submission_time)) {
+      DRETURN(-1);
+   }
 
    /*
     * start_time
@@ -1977,7 +1994,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->start_time = sge_gmt32_to_gmt64(SGE_STRTOU_LONG32(pc));
+   if (!ocs_qacct_field_time(pc, d->start_time)) {
+      DRETURN(-1);
+   }
    /*
    ** skipping jobs that never ran
    */
@@ -1999,7 +2018,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->end_time = sge_gmt32_to_gmt64(SGE_STRTOU_LONG32(pc));
+   if (!ocs_qacct_field_time(pc, d->end_time)) {
+      DRETURN(-1);
+   }
 
    /*
     * failed
@@ -2008,7 +2029,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->failed = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_u32(pc, d->failed)) {
+      DRETURN(-1);
+   }
 
    /*
     * exit_status
@@ -2017,7 +2040,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->exit_status = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_int_as_u32(pc, d->exit_status)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_wallclock
@@ -2059,7 +2084,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_maxrss = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_double_as_u32(pc, d->ru_maxrss)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_ixrss
@@ -2068,7 +2095,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_ixrss = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_u32(pc, d->ru_ixrss)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_ismrss
@@ -2077,7 +2106,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_ismrss = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_u32(pc, d->ru_ismrss)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_idrss
@@ -2086,7 +2117,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_idrss = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_u32(pc, d->ru_idrss)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_isrss
@@ -2095,7 +2128,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_isrss = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_u32(pc, d->ru_isrss)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_minflt
@@ -2104,7 +2139,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_minflt = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_u32(pc, d->ru_minflt)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_majflt
@@ -2113,7 +2150,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_majflt = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_u32(pc, d->ru_majflt)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_nswap
@@ -2122,7 +2161,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_nswap = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_u32(pc, d->ru_nswap)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_inblock
@@ -2131,7 +2172,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_inblock = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_double_as_u32(pc, d->ru_inblock)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_oublock
@@ -2140,7 +2183,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_oublock = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_u32(pc, d->ru_oublock)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_msgsnd
@@ -2149,7 +2194,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_msgsnd = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_u32(pc, d->ru_msgsnd)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_msgrcv
@@ -2158,7 +2205,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_msgrcv = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_u32(pc, d->ru_msgrcv)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_nsignals
@@ -2167,7 +2216,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_nsignals = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_u32(pc, d->ru_nsignals)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_nvcsw
@@ -2176,7 +2227,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_nvcsw = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_u32(pc, d->ru_nvcsw)) {
+      DRETURN(-1);
+   }
 
    /*
     * ru_nivcsw
@@ -2185,7 +2238,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    if (!pc) {
       DRETURN(-1);
    }
-   d->ru_nivcsw = SGE_STRTOU_LONG32(pc);
+   if (!ocs_qacct_field_u32(pc, d->ru_nivcsw)) {
+      DRETURN(-1);
+   }
 
    /*
     * project
@@ -2225,7 +2280,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    /* slots */
    pc = next_field(fields.number);
    if (pc) {
-      d->slots = SGE_STRTOU_LONG32(pc);
+      if (!ocs_qacct_field_int_as_u32(pc, d->slots)) {
+         DRETURN(-1);
+      }
    } else {
       d->slots = 0;
    }
@@ -2236,7 +2293,9 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
    /* task number */
    pc = next_field(fields.number);
    if (pc) {
-      d->task_number = SGE_STRTOU_LONG32(pc);
+      if (!ocs_qacct_field_u32(pc, d->task_number)) {
+         DRETURN(-1);
+      }
    } else {
       d->task_number = 0;
    }
@@ -2262,34 +2321,45 @@ sge_read_rusage_classic(const std::string_view line, sge_rusage_type *d, sge_qac
       DRETURN(-1);
    }
 
-   /* skip job category */
-   [[maybe_unused]] const auto category = tok.next();
-#if 0
-   while ((pc = next_field(fields.number)) &&
-          strlen(pc) &&
-          pc[strlen(pc)-1] != ' ' &&
-          strcmp(pc, "none")) {
-      /*
-       * The job category field might contain colons (':').
-       * Therefore we have to skip all colons until we find a " :".
-       * Only if the category is "none" then ":" is the real delimiter.
-       */
-      ;
+   // the job category may contain colons, e.g. "-l h_rt=1:00:00" before CS-2014 or a string complex value: after
+   // it come iow, pe_taskid, maxvmem, ar and the submission time of the AR, five fields that contain none; with
+   // more tokens than the category and these five, the surplus belongs to the category (CS-3464), so a record
+   // with colons in its category is read, the old code shifted the following fields; a shorter record of an
+   // older version is read field by field, its missing fields stay 0
+   std::vector<std::string_view> rest;
+   while (const auto token = tok.next()) {
+      rest.push_back(*token);
    }
-#endif
+   constexpr size_t trailing_fields = 5;
+   const size_t first = rest.size() > trailing_fields + 1 ? rest.size() - trailing_fields : 1;
+   /**
+    * @brief The field at a position after the job category as a C string in the number buffer
+    * @param index the position, 0 for iow
+    * @return the field, nullptr when the record ends before it
+    */
+   const auto trailing_field = [&rest, first](const size_t index) -> char * {
+      if (first + index >= rest.size()) {
+         return nullptr;
+      }
+      fields.number.assign(rest[first + index]);
+      return fields.number.data();
+   };
+
    d->iow = 0;
-   if ((pc = next_field(fields.number)) && !ocs::uti::parse_number(pc, d->iow)) {
+   if ((pc = trailing_field(0)) && !ocs::uti::parse_number(pc, d->iow)) {
       DRETURN(-1);
    }
 
-   /* skip pe_taskid */
-   [[maybe_unused]] const auto pe_taskid = tok.next();
+   // trailing_field(1) is the pe_taskid, which qacct does not show
 
    d->maxvmem = 0;
-   if ((pc = next_field(fields.number)) && !ocs::uti::parse_number(pc, d->maxvmem)) {
+   if ((pc = trailing_field(2)) && !ocs::uti::parse_number(pc, d->maxvmem)) {
       DRETURN(-1);
    }
-   d->ar = ((pc = next_field(fields.number))) ? SGE_STRTOU_LONG32(pc) : 0;
+   d->ar = 0;
+   if ((pc = trailing_field(3)) && !ocs_qacct_field_u32(pc, d->ar)) {
+      DRETURN(-1);
+   }
    if ((options->ar_number > 0) && (options->ar_number != d->ar)) {
       DRETURN(-2);
    }

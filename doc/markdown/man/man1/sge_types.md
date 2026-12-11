@@ -248,12 +248,12 @@ The pattern itself should be put inside quotes ('\"') to ensure that clients rec
 
 The task range specifier has the form
 
-    n[-m[:s]][',' n[-m[:s]]]* 
-    n[-m[:s]][' ' n[-m[:s]]]*
+    n[-m[:s]][',' n[-m[:s]]]*
 
-and thus consists of a comma or blank separated list of range specifiers n\[-m\[:s\]\]. The ranges are concatenated 
-to the complete task id range. Each range may be a single number, a simple range of the form n-m or a range with a 
-step size.
+and thus consists of a comma separated list of range specifiers n\[-m\[:s\]\]. The ranges are concatenated to the
+complete task id range. Each range may be a single number, a simple range of the form n-m or a range with a step size.
+n, m and s are decimal numbers up to 4294967295, and s is at least 1. Blanks around a range specifier are ignored,
+but a blank does not separate two ranges: `1-10,20` is a list of two ranges, `1-10 20` is an error.
 
 ## *wc_ar*
 
