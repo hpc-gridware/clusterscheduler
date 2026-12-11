@@ -36,7 +36,9 @@
  * @brief User sets, access lists and departments
  */
 #include <cstring>
+#include <string>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -531,21 +533,19 @@ verify_userset_deletion(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *users
  */
 static bool userset_still_used(const char *u) {
    DENTER(TOP_LAYER);
-   dstring ds = DSTRING_INIT;
    const auto master_rqs_list = ocs::DataStore::master_list<SGE_TYPE_RQS>();
    const auto master_pe_list = ocs::DataStore::master_list<SGE_TYPE_PE>();
    const auto master_ehost_list = ocs::DataStore::master_list<SGE_TYPE_EXECHOST>();
    const auto master_cqueue_list = ocs::DataStore::master_list<SGE_TYPE_CQUEUE>();
 
-   sge_dstring_sprintf(&ds, "@%s", u);
+   std::string group_name;
+   ocs::uti::sprintf_append(group_name, "@%s", u);
 
    for (const auto rqs : master_rqs_list) {
-      if (scope_is_referenced_rqs(rqs, RQR_filter_users, sge_dstring_get_string(&ds))) {
-         sge_dstring_free(&ds);
+      if (scope_is_referenced_rqs(rqs, RQR_filter_users, group_name.c_str())) {
          DRETURN(true);
       }
    }
-   sge_dstring_free(&ds);
 
    for (const auto pe : master_pe_list) {
       if (pe.get<PE_user_list>().find_first<US_name>(u) ||
@@ -863,15 +863,15 @@ int userset_success(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::t
                     const ocs::tom::ConstElement<ocs::tom::US> old_ep, gdi_object_t *object,
                     [[maybe_unused]] ocs_gdi_post_processing *post, monitoring_t *monitor) {
    DENTER(TOP_LAYER);
-   dstring ds = DSTRING_INIT;
    const auto master_rqs_list = ocs::DataStore::master_list<SGE_TYPE_RQS>();
    const char *userset_name = userset.get<US_name>();
 
    /* set consider with categories */
    bool reattach_categories = false;
-   sge_dstring_sprintf(&ds, "@%s", userset_name);
+   std::string group_name;
+   ocs::uti::sprintf_append(group_name, "@%s", userset_name);
    for (const auto rqs : master_rqs_list) {
-      if (scope_is_referenced_rqs(rqs, RQR_filter_users, sge_dstring_get_string(&ds))) {
+      if (scope_is_referenced_rqs(rqs, RQR_filter_users, group_name.c_str())) {
          userset.set<US_consider_with_categories>(true);
          reattach_categories = true;
          break;
@@ -894,6 +894,5 @@ int userset_success(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::t
    sge_add_event(0, old_ep ? sgeE_USERSET_MOD : sgeE_USERSET_ADD, 0, 0,
                  userset_name, nullptr, nullptr, userset, packet->gdi_session);
 
-   sge_dstring_free(&ds);
    DRETURN(0);
 }

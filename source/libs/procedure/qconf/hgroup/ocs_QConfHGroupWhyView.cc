@@ -23,8 +23,10 @@
  */
 
 #include <cstdarg>
+#include <string>
+#include <string_view>
 
-#include "uti/sge_dstring.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 
@@ -41,20 +43,18 @@
  * same thing for the library.
  *
  * @param out buffer to write to
- * @param fmt the message, a printf format
+ * @param fmt the message, a printf format; nullptr appends nothing
+ * @param ... the arguments of @p fmt
  */
 static void
 hgroup_msg(ocs::OutputBuffer &out, const char *fmt, ...) {
+   std::string buffer;
    va_list ap;
    va_start(ap, fmt);
-   dstring buffer = DSTRING_INIT;
-   sge_dstring_vsprintf(&buffer, fmt, ap);
+   ocs::uti::vsprintf_append(buffer, fmt, ap);
    va_end(ap);
-   const char *text = sge_dstring_get_string(&buffer);
-   if (text != nullptr) {
-      out.append(text);
-   }
-   sge_dstring_free(&buffer);
+   // an empty text appends nothing
+   out.append(std::string_view(buffer));
 }
 
 /** @brief `qconf -shgrp_why`: word the route the model found

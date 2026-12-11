@@ -40,7 +40,9 @@
 
 #include <cstdio>
 #include <cstring>
+#include <string>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -172,7 +174,6 @@ qinstance_create(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
                  monitoring_t *monitor, const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list,
                  const ocs::tom::List<ocs::tom::CQ> master_cqueue_list) {
    DENTER(TOP_LAYER);
-   dstring buffer = DSTRING_INIT;
    const char *cqueue_name = cqueue.get<CQ_name>();
    const auto centry_list = ocs::DataStore::master_list<SGE_TYPE_CENTRY>();
    const auto master_ehost_list = ocs::DataStore::master_list<SGE_TYPE_EXECHOST>();
@@ -183,9 +184,9 @@ qinstance_create(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
     */
    ret->set<QU_qhostname>(ocs::tom::Host(hostname));
    ret->set<QU_qname>(cqueue_name);
-   sge_dstring_sprintf(&buffer, "%s@%s", cqueue_name, hostname);
-   ret->set<QU_full_name>(sge_dstring_get_string(&buffer));
-   sge_dstring_free(&buffer);
+   std::string full_name;
+   ocs::uti::sprintf_append(full_name, "%s@%s", cqueue_name, hostname);
+   ret->set<QU_full_name>(full_name.c_str());
 
    /*
     * Initialize configuration attributes from CQ
@@ -1083,9 +1084,8 @@ cqueue_success(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::E
 
    /* a copy: the element this name lives on is replaced by the host group
     * path below, and the name is needed after that */
-   dstring name_buffer = DSTRING_INIT;
-   sge_dstring_copy_string(&name_buffer, cqueue.get<CQ_name>());
-   const char *queue_name = sge_dstring_get_string(&name_buffer);
+   // CQ_name is the key of a stored cluster queue and never nullptr (verify_obj_name() in cqueue_mod())
+   const std::string queue_name = cqueue.get<CQ_name>();
 
    cqueue_update_categories(cqueue, old_cqueue, packet->gdi_session);
 
@@ -1167,10 +1167,9 @@ cqueue_success(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::E
     * touch "cqueue" after this point.
     */
    if (hostlist_instruction != nullptr) {
-      cqueue_route_hostlist(packet, task, queue_name, hostlist_instruction.get(), monitor);
+      cqueue_route_hostlist(packet, task, queue_name.c_str(), hostlist_instruction.get(), monitor);
       hostlist_instruction.reset();
    }
-   sge_dstring_free(&name_buffer);
 
    DRETURN(0);
 }
@@ -1241,7 +1240,7 @@ cqueue_spool(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<o
    DENTER(TOP_LAYER);
    int ret = 0;
    const char *name = cqueue.get<CQ_name>();
-   dstring key_dstring = DSTRING_INIT;
+   std::string key;
    bool dbret;
    ocs::tom::ListPtr<ocs::tom::AN> spool_answer_list;
 
@@ -1257,21 +1256,19 @@ cqueue_spool(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<o
       uint32_t tag = qinstance.get<QU_tag>();
 
       if (tag == SGE_QI_TAG_ADD || tag == SGE_QI_TAG_MOD) {
-         const char *key = sge_dstring_sprintf(&key_dstring, "%s/%s", name,
-                                               qinstance.get<QU_qhostname>().c_str());
+         key.clear();
+         ocs::uti::sprintf_append(key, "%s/%s", name, qinstance.get<QU_qhostname>().c_str());
          dbret = spool_write_object(&spool_answer_list, spool_get_default_context(), qinstance,
-                                    key, SGE_TYPE_QINSTANCE);
+                                    key.c_str(), SGE_TYPE_QINSTANCE);
          answer_list_output(&spool_answer_list);
 
          if (!dbret) {
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_PERSISTENCE_WRITE_FAILED_S,
-                                    key);
+                                    key.c_str());
             ret = 1;
          }
       }
    }
-
-   sge_dstring_free(&key_dstring);
 
    DRETURN(ret);
 }
@@ -1303,7 +1300,6 @@ cqueue_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
          if (cqueue != nullptr) {
             ocs::tom::ConstList<ocs::tom::QU> qinstances = cqueue.get<CQ_qinstances>();
             const char *cq_name = cqueue.get<CQ_name>();
-            dstring dir = DSTRING_INIT;
             bool do_del = true;
 
 /* TODO: HP: Trigger recalculation of ssos for all subqueues of this queue */
@@ -1340,21 +1336,18 @@ cqueue_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
                /*
                 * delete QIs
                 */
-               dstring key = DSTRING_INIT;
-               sge_dstring_sprintf(&dir, "%s/%s", QINSTANCES_DIR, cq_name);
+               std::string dir;
+               ocs::uti::sprintf_append(dir, "%s/%s", QINSTANCES_DIR, cq_name);
 
                for (const auto qinstance : qinstances) {
                   const char *qi_name = qinstance.get<QU_qhostname>();
 
-                  sge_dstring_sprintf(&key, "%s/%s", cq_name, qi_name);
                   if (sge_event_spool(answer_list, 0, sgeE_QINSTANCE_DEL,
                                       0, 0, cq_name, qi_name,
                                       nullptr, nullptr, nullptr, nullptr, true, true, packet->gdi_session)) { ;
                   }
                }
-               sge_dstring_free(&key);
-               sge_rmdir(sge_dstring_get_string(&dir), nullptr);
-               sge_dstring_free(&dir);
+               sge_rmdir(dir.c_str(), nullptr);
 
                /*
                 * delete CQ
@@ -1422,7 +1415,7 @@ cqueue_del_all_orphaned(const ocs::tom::Element<ocs::tom::CQ> this_elem, ocs::to
    bool ret = true;
 
    if (this_elem != nullptr) {
-      dstring dir = DSTRING_INIT;
+      std::string dir;
       const char *cq_name = this_elem.get<CQ_name>();
       ocs::tom::List<ocs::tom::QU> qinstance_list = this_elem.get<CQ_qinstances>();
       ocs::tom::Element<ocs::tom::QU> qinstance = nullptr;
@@ -1437,12 +1430,13 @@ cqueue_del_all_orphaned(const ocs::tom::Element<ocs::tom::CQ> this_elem, ocs::to
             /*
              * This qinstance should be deleted. There are not jobs anymore.
              */
-            sge_dstring_sprintf(&dir, "%s/%s", QINSTANCES_DIR, cq_name);
+            dir.clear();
+            ocs::uti::sprintf_append(dir, "%s/%s", QINSTANCES_DIR, cq_name);
             if (sge_event_spool(answer_list, 0, sgeE_QINSTANCE_DEL, 0, 0, cq_name, qi_name,
                                 nullptr, nullptr, nullptr, nullptr, true, true, gdi_session)) {
                qinstance_list.erase(qinstance);
                if (qinstance_list.empty()) {
-                  sge_rmdir(sge_dstring_get_string(&dir), nullptr);
+                  sge_rmdir(dir.c_str(), nullptr);
                }
             }
          }
@@ -1459,18 +1453,18 @@ cqueue_del_all_orphaned(const ocs::tom::Element<ocs::tom::CQ> this_elem, ocs::to
                /*
                 * This qinstance should be deleted. There are not jobs anymore.
                 */
-               sge_dstring_sprintf(&dir, "%s/%s", QINSTANCES_DIR, cq_name);
+               dir.clear();
+               ocs::uti::sprintf_append(dir, "%s/%s", QINSTANCES_DIR, cq_name);
                if (sge_event_spool(answer_list, 0, sgeE_QINSTANCE_DEL, 0, 0, cq_name, qi_name,
                                    nullptr, nullptr, nullptr, nullptr, true, true, gdi_session)) {
                   qinstance_list.erase(qinstance);
                   if (qinstance_list.empty()) {
-                     sge_rmdir(sge_dstring_get_string(&dir), nullptr);
+                     sge_rmdir(dir.c_str(), nullptr);
                   }
                }
             }
          }
       }
-      sge_dstring_free(&dir);
    }
 
    DRETURN(ret);

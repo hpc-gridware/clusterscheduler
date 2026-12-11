@@ -44,6 +44,7 @@
 #include <vector>
 
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_lock.h"
@@ -918,7 +919,7 @@ host_sync_exec_hostgroup(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitor
     */
    {
       ocs::tom::ConstList<ocs::tom::CQ> pending_queues = hgrp.get<HGRP_cqueue_list>();
-      dstring key_dstring = DSTRING_INIT;
+      std::string key;
       ocs::tom::ListPtr<ocs::tom::AN> spool_answer_list;
       bool spool_ok = spool_transaction(&spool_answer_list, spool_get_default_context(), STC_begin);
 
@@ -934,11 +935,11 @@ host_sync_exec_hostgroup(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitor
             const uint32_t tag = qinstance.get<QU_tag>();
 
             if (tag == SGE_QI_TAG_ADD || tag == SGE_QI_TAG_MOD) {
-               const char *key = sge_dstring_sprintf(&key_dstring, "%s/%s", cqname,
-                                                     qinstance.get<QU_qhostname>().c_str());
+               key.clear();
+               ocs::uti::sprintf_append(key, "%s/%s", cqname, qinstance.get<QU_qhostname>().c_str());
 
                if (!spool_write_object(&spool_answer_list, spool_get_default_context(),
-                                       qinstance, key, SGE_TYPE_QINSTANCE)) {
+                                       qinstance, key.c_str(), SGE_TYPE_QINSTANCE)) {
                   answer_list_output(&spool_answer_list);
                   spool_ok = false;
                   break;
@@ -950,7 +951,6 @@ host_sync_exec_hostgroup(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitor
       spool_transaction(&spool_answer_list, spool_get_default_context(),
                         spool_ok ? STC_commit : STC_rollback);
       answer_list_output(&spool_answer_list);
-      sge_dstring_free(&key_dstring);
 
       if (!spool_ok) {
          WARNING(MSG_HGRP_RESERVED_NOSYNC_S, EXEC_HOSTGROUP);

@@ -29,13 +29,13 @@
 #include <vector>
 
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_sharetree.h"
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_STN.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 
@@ -86,15 +86,15 @@ namespace {
     * @return the path, owned by @p buffer
     */
    const char *
-   ancestors_path(const ancestors_t &ancestors, dstring *buffer) {
-      sge_dstring_clear(buffer);
+   ancestors_path(const ancestors_t &ancestors, std::string &buffer) {
+      buffer.clear();
       for (int i = 0; i < ancestors.depth; i++) {
-         sge_dstring_sprintf_append(buffer, "/%s", ancestors.nodes[i].get<STN_name>());
+         ocs::uti::sprintf_append(buffer, "/%s", ancestors.nodes[i].get<STN_name>());
       }
       if (ancestors.depth <= 0) {
-         sge_dstring_copy_string(buffer, "/");
+         buffer = "/";
       }
-      return sge_dstring_get_string(buffer);
+      return buffer.c_str();
    }
 
    /** @brief Read one "path=shares" argument
@@ -135,12 +135,13 @@ namespace {
       DENTER(TOP_LAYER);
 
       int modified = 0;
-      dstring buffer = DSTRING_INIT;
+      std::string buffer;
       for (const auto arg : nodes) {
          std::string path;
          int shares = 0;
          if (!parse_node_shares(arg.get<STN_name>(), path, shares)) {
-            report.problem(sge_dstring_sprintf(&buffer, MSG_ANSWER_XISNOTVALIDSEENODESHARESLIST_S, typed));
+            buffer.clear();
+            report.problem(ocs::uti::sprintf_append(buffer, MSG_ANSWER_XISNOTVALIDSEENODESHARESLIST_S, typed).c_str());
             continue;
          }
 
@@ -177,7 +178,9 @@ namespace {
                   memset(&ancestors, 0, sizeof(ancestors));
                   node = search_named_node_path(root, path.c_str(), &ancestors);
                   if (node != added) {
-                     report.problem(sge_dstring_sprintf(&buffer, MSG_TREE_CANTADDNODEXISNONUNIQUE_S, path.c_str()));
+                     buffer.clear();
+                     report.problem(
+                        ocs::uti::sprintf_append(buffer, MSG_TREE_CANTADDNODEXISNONUNIQUE_S, path.c_str()).c_str());
                      free_ancestors(&ancestors);
                      refused = true;
                      break;
@@ -190,15 +193,16 @@ namespace {
             modified++;
             node.set<STN_shares>(shares);
             report.info(MSG_TREE_SETTING);
-            std::string line = ancestors_path(ancestors, &buffer);
+            std::string line = ancestors_path(ancestors, buffer);
             line += "=" + std::to_string(shares);
             report.info(line.c_str());
          } else {
-            report.problem(sge_dstring_sprintf(&buffer, MSG_TREE_UNABLETOLACATEXINSHARETREE_S, path.c_str()));
+            buffer.clear();
+            report.problem(
+               ocs::uti::sprintf_append(buffer, MSG_TREE_UNABLETOLACATEXINSHARETREE_S, path.c_str()).c_str());
          }
          free_ancestors(&ancestors);
       }
-      sge_dstring_free(&buffer);
 
       DRETURN(modified);
    }
@@ -219,7 +223,7 @@ namespace {
       DENTER(TOP_LAYER);
 
       int modified = 0;
-      dstring buffer = DSTRING_INIT;
+      std::string buffer;
       for (const auto arg : nodes) {
          const char *path = arg.get<STN_name>();
          if (path == nullptr) {
@@ -229,7 +233,8 @@ namespace {
          memset(&ancestors, 0, sizeof(ancestors));
          const auto node = search_named_node_path(root, path, &ancestors);
          if (!node) {
-            report.problem(sge_dstring_sprintf(&buffer, MSG_TREE_UNABLETOLACATEXINSHARETREE_S, path));
+            buffer.clear();
+            report.problem(ocs::uti::sprintf_append(buffer, MSG_TREE_UNABLETOLACATEXINSHARETREE_S, path).c_str());
          } else if (node.get<STN_children>()) {
             report.problem(MSG_TREE_CANTDELNODESWITHCHILD);
          } else if (ancestors.depth <= 0) {
@@ -241,7 +246,7 @@ namespace {
                     (ancestors.depth == 1)
                     ? root : ocs::tom::Element<ocs::tom::STN>::from_typed(ancestors.nodes[ancestors.depth - 2]);
             report.info(MSG_TREE_REMOVING);
-            report.info(ancestors_path(ancestors, &buffer));
+            report.info(ancestors_path(ancestors, buffer));
             const auto siblings = parent.get<STN_children>();
             siblings.erase(node);
             if (siblings.empty()) {
@@ -250,7 +255,6 @@ namespace {
          }
          free_ancestors(&ancestors);
       }
-      sge_dstring_free(&buffer);
 
       DRETURN(modified);
    }

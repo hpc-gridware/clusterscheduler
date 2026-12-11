@@ -36,7 +36,9 @@
  * @brief Handling the end of a job as reported by its execution host
  */
 #include <cstring>
+#include <string>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
@@ -308,7 +310,7 @@ sge_job_exit(const ocs::tom::Element<ocs::tom::JR> jr, const ocs::tom::Element<o
             host_list_locate(master_ehost_list, queueep.get<QU_qhostname>()));
          if (hep) {
             const char *host = hep.get<EH_name>();
-            dstring error = DSTRING_INIT;
+            std::string error;
 
             found_host = true;
 
@@ -320,15 +322,15 @@ sge_job_exit(const ocs::tom::Element<ocs::tom::JR> jr, const ocs::tom::Element<o
 
                   sge_qmaster_qinstance_state_set_error(qinstance, true, gdi_session);
 
-                  sge_dstring_sprintf(&error, MSG_LOG_QERRORBYJOBHOST_SUS, qinstance.get<QU_qname>(), jobid, host);
-                  qinstance_message_add(qinstance, QI_ERROR, sge_dstring_get_string(&error)); 
-                  ERROR(SFNMAX, sge_dstring_get_string(&error));
+                  error.clear();
+                  ocs::uti::sprintf_append(error, MSG_LOG_QERRORBYJOBHOST_SUS, qinstance.get<QU_qname>(), jobid, host);
+                  qinstance_message_add(qinstance, QI_ERROR, error.c_str());
+                  ERROR(SFNMAX, error.c_str());
                   sge_event_spool(&answer_list, 0, sgeE_QINSTANCE_MOD, 0, 0, qinstance.get<QU_qname>(),
                                   qinstance.get<QU_qhostname>(), nullptr, qinstance, nullptr, nullptr, true, true,
                                   gdi_session);
                }
             }
-            sge_dstring_free(&error);
          }
       }
       /*
@@ -336,18 +338,15 @@ sge_job_exit(const ocs::tom::Element<ocs::tom::JR> jr, const ocs::tom::Element<o
       ** is not found in the next statement
       */
       if (general_failure && general_failure != GFSTATE_JOB && !found_host) {
-         dstring error = DSTRING_INIT;
-
-         sge_dstring_sprintf(&error, MSG_LOG_QERRORBYJOBHOST_SUS,
-                             queueep.get<QU_qname>(), jobid, hostname);
+         std::string error;
+         ocs::uti::sprintf_append(error, MSG_LOG_QERRORBYJOBHOST_SUS, queueep.get<QU_qname>(), jobid, hostname);
 
          /* general error -> this queue cant run any job */
          sge_qmaster_qinstance_state_set_error(queueep, true, gdi_session);
-         qinstance_message_add(queueep, QI_ERROR, sge_dstring_get_string(&error));
-         ERROR(SFNMAX, sge_dstring_get_string(&error));
+         qinstance_message_add(queueep, QI_ERROR, error.c_str());
+         ERROR(SFNMAX, error.c_str());
          sge_event_spool(&answer_list, 0, sgeE_QINSTANCE_MOD, 0, 0, queueep.get<QU_qname>(),
                          queueep.get<QU_qhostname>(), nullptr, queueep, nullptr, nullptr, true, true, gdi_session);
-         sge_dstring_free(&error);
       }
 
       gdil_del_all_orphaned(*saved_gdil, &answer_list, gdi_session);

@@ -1735,7 +1735,8 @@ ocs::QStatJobViewPlain::report_task_granted_devices(OutputBuffer &out,
 void ocs::QStatJobViewPlain::report_task_resource_map(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                       const ocs::tom::ConstElement<ocs::tom::JAT> task) {
    DENTER(TOP_LAYER);
-   dstring task_resources = DSTRING_INIT;
+   std::string task_resources;
+   std::string id_buffer;
 
    /* go through all RSMAP resources for the particular task and create a string */
    bool is_first_remap = true;
@@ -1750,26 +1751,23 @@ void ocs::QStatJobViewPlain::report_task_resource_map(OutputBuffer &out, const o
             if (is_first_remap) {
                is_first_remap = false;
             } else {
-               sge_dstring_append(&task_resources, ",");
+               task_resources.push_back(',');
             }
-            sge_dstring_append(&task_resources, name);
-            sge_dstring_append(&task_resources, "=");
-            sge_dstring_append(&task_resources, host);
-            sge_dstring_append(&task_resources, "=");
-            sge_dstring_append(&task_resources, "(");
-            std::string id_buffer;
-            sge_dstring_append(&task_resources, granted_res_get_id_string(id_buffer, ids));
-            sge_dstring_append(&task_resources, ")");
+            task_resources.append(name);
+            task_resources.push_back('=');
+            task_resources.append(host);
+            task_resources.append("=(");
+            id_buffer.clear();
+            task_resources.append(granted_res_get_id_string(id_buffer, ids));
+            task_resources.push_back(')');
          }
       }
    }
    /* print out granted resources */
    uint32_t task_number = task.get<JAT_task_number>();
-   const char *resource_ids = sge_dstring_get_string(&task_resources);
+   // nothing written means no resource map; every entry written contains at least "=(" and is never empty
    out.format("{:<{}} {:>{}}: {}\n", ocs::ascii_width("resource_map"), left_width_short, task_number, mid_width,
-              resource_ids != nullptr ? resource_ids : "NONE");
-
-   sge_dstring_free(&task_resources);
+              !task_resources.empty() ? task_resources.c_str() : "NONE");
    DRETURN_VOID;
 }
 

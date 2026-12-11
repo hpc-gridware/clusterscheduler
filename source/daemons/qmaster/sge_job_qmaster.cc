@@ -47,6 +47,7 @@
 
 #include "uti/ocs_Pattern.h"
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -870,9 +871,7 @@ empty_job_list_filter(const ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::tom
    if (all_users_flag) {
       ERROR(SFNMAX, MSG_SGETEXT_THEREARENOJOBS);
    } else if (user_list_flag) {
-      dstring user_list_string = DSTRING_INIT;
-
-      sge_dstring_sprintf(&user_list_string, "");
+      std::string user_list_string;
 
       if (!user_list.empty()) {
          bool first = true;
@@ -880,35 +879,34 @@ empty_job_list_filter(const ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::tom
 
          for (const auto user : user_list) {
             if (!first) {
-               sge_dstring_append(&user_list_string, ",");
+               user_list_string.push_back(',');
             } else {
                first = false;
             }
             if (umax == 0) {
-               sge_dstring_append(&user_list_string, "...");
+               user_list_string.append("...");
                break;
             }
-            sge_dstring_append(&user_list_string, user.get<ST_name>());
+            // a missing name adds nothing
+            if (const char *user_name = user.get<ST_name>(); user_name != nullptr) {
+               user_list_string.append(user_name);
+            }
             umax--;
          }
       }
       if (jid_flag) {
          if (is_array) {
             if (start == end) {
-               ERROR(MSG_SGETEXT_DOESNOTEXISTTASK_SUS, jobid, start, sge_dstring_get_string(&user_list_string));
+               ERROR(MSG_SGETEXT_DOESNOTEXISTTASK_SUS, jobid, start, user_list_string.c_str());
             } else {
-               ERROR(MSG_SGETEXT_DOESNOTEXISTTASKRANGE_SUUUS, jobid, start, end, step,
-                     sge_dstring_get_string(&user_list_string));
+               ERROR(MSG_SGETEXT_DOESNOTEXISTTASKRANGE_SUUUS, jobid, start, end, step, user_list_string.c_str());
             }
          } else {
-            ERROR(MSG_SGETEXT_DEL_JOB_SS, jobid, sge_dstring_get_string(&user_list_string));
+            ERROR(MSG_SGETEXT_DEL_JOB_SS, jobid, user_list_string.c_str());
          }
       } else {
-         ERROR(MSG_SGETEXT_THEREARENOXFORUSERS_SS, SGE_OBJ_JOB, sge_dstring_get_string(&user_list_string));
+         ERROR(MSG_SGETEXT_THEREARENOXFORUSERS_SS, SGE_OBJ_JOB, user_list_string.c_str());
       }
-
-      sge_dstring_free(&user_list_string);
-
    } else if (all_jobs_flag) {
       ERROR(MSG_SGETEXT_THEREARENOXFORUSERS_SS, SGE_OBJ_JOB, packet->user);
    } else if (jid_flag) {
@@ -1079,8 +1077,6 @@ void job_ja_task_send_abort_mail(const ocs::tom::ConstElement<ocs::tom::JB> job,
                                  const char *rhost,
                                  const char *err_str) {
    DENTER(TOP_LAYER);
-   dstring subject = DSTRING_INIT;
-   dstring body = DSTRING_INIT;
    uint32_t job_id;
    uint32_t ja_task_id;
    const char *job_name = nullptr;
@@ -1094,28 +1090,23 @@ void job_ja_task_send_abort_mail(const ocs::tom::ConstElement<ocs::tom::JB> job,
                      && !(ja_task.get<JAT_state>() & JDELETED);
 
    if (send_abort_mail) {
+      std::string subject;
+      std::string body;
       if (job_is_array(job)) {
-         sge_dstring_sprintf(&subject, MSG_MAIL_TASKKILLEDSUBJ_UUS,
-                             job_id, ja_task_id, job_name);
-         sge_dstring_sprintf(&body, MSG_MAIL_TASKKILLEDBODY_UUSSS,
-                             job_id, ja_task_id, job_name, ruser, rhost);
+         ocs::uti::sprintf_append(subject, MSG_MAIL_TASKKILLEDSUBJ_UUS, job_id, ja_task_id, job_name);
+         ocs::uti::sprintf_append(body, MSG_MAIL_TASKKILLEDBODY_UUSSS, job_id, ja_task_id, job_name, ruser, rhost);
       } else {
-         sge_dstring_sprintf(&subject, MSG_MAIL_JOBKILLEDSUBJ_US,
-                             job_id, job_name);
-         sge_dstring_sprintf(&body, MSG_MAIL_JOBKILLEDBODY_USSS,
-                             job_id, job_name, ruser, rhost);
+         ocs::uti::sprintf_append(subject, MSG_MAIL_JOBKILLEDSUBJ_US, job_id, job_name);
+         ocs::uti::sprintf_append(body, MSG_MAIL_JOBKILLEDBODY_USSS, job_id, job_name, ruser, rhost);
       }
       if (err_str != nullptr) {
-         sge_dstring_append(&body, "\n");
-         sge_dstring_append(&body, MSG_MAIL_BECAUSE);
-         sge_dstring_append(&body, err_str);
+         body.push_back('\n');
+         body.append(MSG_MAIL_BECAUSE);
+         body.append(err_str);
       }
-      mail_to_users(QMASTER, users, sge_dstring_get_string(&subject),
-                sge_dstring_get_string(&body), "job abortion");
+      mail_to_users(QMASTER, users, subject.c_str(), body.c_str(), "job abortion");
    }
 
-   sge_dstring_free(&subject);
-   sge_dstring_free(&body);
    DRETURN_VOID;
 }
 
@@ -1260,10 +1251,9 @@ job_set_deleted_by(const ocs::tom::Element<ocs::tom::JAT> ja_task, const char *u
    DENTER(TOP_LAYER);
 
    if (ja_task && user != nullptr && host != nullptr) {
-      DSTRING_STATIC(buffer, MAX_STRING_SIZE);
-
-      sge_dstring_sprintf(&buffer, "%s@%s", user, host);
-      ja_task_set_deleted_by(ja_task, sge_dstring_get_string(&buffer));
+      std::string buffer;
+      ocs::uti::sprintf_append(buffer, "%s@%s", user, host);
+      ja_task_set_deleted_by(ja_task, buffer.c_str());
    }
 
    DRETURN_VOID;
@@ -4809,11 +4799,10 @@ job_ja_task_debit(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::tom
                                                  slots, master_task, do_per_host_booking, nullptr) > 0;
             }
             if (bookings > 0) {
-               DSTRING_STATIC(buffer, 32);
+               std::string buffer;
+               ocs::uti::append_number(buffer, ar_id);
                /* this info is not spooled */
-               sge_dstring_sprintf(&buffer, sge_u32, ar_id);
-               sge_add_event(0, sgeE_AR_MOD, ar_id, 0, sge_dstring_get_string(&buffer), nullptr, nullptr, ar,
-                             gdi_session);
+               sge_add_event(0, sgeE_AR_MOD, ar_id, 0, buffer.c_str(), nullptr, nullptr, ar, gdi_session);
             }
          }
       }

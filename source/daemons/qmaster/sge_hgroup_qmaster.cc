@@ -39,8 +39,10 @@
 #include <cstdio>
 #include <cctype>
 #include <cstring>
+#include <string>
 
 #include "uti/ocs_Pattern.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_component.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_hostname.h"
@@ -104,7 +106,7 @@ hgroup_rollback(ocs::tom::Element<ocs::tom::HGRP> this_elem);
  */
 static bool
 hgroup_nesting_that_contains(const ocs::tom::ConstList<ocs::tom::HR> current, const char *hostname,
-                             const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, dstring *groups) {
+                             const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, std::string &groups) {
    DENTER(TOP_LAYER);
 
    bool found = false;
@@ -119,9 +121,9 @@ hgroup_nesting_that_contains(const ocs::tom::ConstList<ocs::tom::HR> current, co
 
       if (hgroup_contains_host(nested, hostname, master_hgroup_list)) {
          if (found) {
-            sge_dstring_append(groups, ", ");
+            groups.append(", ");
          }
-         sge_dstring_append(groups, entry);
+         groups.append(entry);
          found = true;
       }
    }
@@ -225,16 +227,15 @@ hgroup_reserved_delta_is_strict(const ocs::tom::ConstElement<ocs::tom::HGRP> hgr
           * submit host through a nested group. Name the group that grants it,
           * and point at the command that can change the nesting.
           */
-         dstring nesting = DSTRING_INIT;
+         std::string nesting;
 
-         if (hgroup_nesting_that_contains(current, name, master_hgroup_list, &nesting)) {
-            ERROR(MSG_HGRP_RESERVED_NESTED_SSS, name, group, sge_dstring_get_string(&nesting));
+         if (hgroup_nesting_that_contains(current, name, master_hgroup_list, nesting)) {
+            ERROR(MSG_HGRP_RESERVED_NESTED_SSS, name, group, nesting.c_str());
          } else {
             ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, del_name, name);
          }
          answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
          ret = false;
-         sge_dstring_free(&nesting);
       }
    }
 
@@ -636,7 +637,7 @@ hgroup_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs
          }
 
          bool is_referenced_by_cqueue = false;
-         dstring referencing_queues = DSTRING_INIT;
+         std::string referencing_queues;
 
          if (ret) {
             for (const auto cqueue : master_cqueue_list) {
@@ -653,10 +654,13 @@ hgroup_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs
 
                   is_referenced_by_cqueue = true;
 
-                  if (sge_dstring_strlen(&referencing_queues) > 0) {
-                     sge_dstring_append(&referencing_queues, ", ");
+                  if (!referencing_queues.empty()) {
+                     referencing_queues.append(", ");
                   }
-                  sge_dstring_append(&referencing_queues, cqueue.get<CQ_name>());
+                  // a missing name adds nothing
+                  if (const char *cqueue_name = cqueue.get<CQ_name>(); cqueue_name != nullptr) {
+                     referencing_queues.append(cqueue_name);
+                  }
 
                   /*
                    * Find CQs lists of referenced hosts before and after
@@ -846,7 +850,7 @@ hgroup_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs
                   answer_list_add_sprintf(answer_list, STATUS_OK, ANSWER_QUALITY_WARNING,
                                           MSG_MATCHER_IN_QUEUE_GROUP_SSS,
                                           group_name != nullptr ? group_name : "", member_name,
-                                          sge_dstring_get_string(&referencing_queues));
+                                          referencing_queues.c_str());
                }
                if (is_admin) {
                   answer_list_add_sprintf(answer_list, STATUS_OK, ANSWER_QUALITY_WARNING,
@@ -872,8 +876,6 @@ hgroup_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs
          if (ret && is_referenced_by_cqueue) {
             ret &= host_list_add_missing_href(packet, task, master_ehost_list, answer_list, add_hosts.get(), monitor);
          }
-
-         sge_dstring_free(&referencing_queues);
       }
    }
 
@@ -1252,7 +1254,7 @@ hgroup_spool(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<o
    bool dbret;
    const char *name = this_elem.get<HGRP_name>();
    ocs::tom::ConstList<ocs::tom::CQ> cqueue_list = this_elem.get<HGRP_cqueue_list>();
-   dstring key_dstring = DSTRING_INIT;
+   std::string key;
    ocs::tom::ListPtr<ocs::tom::AN> spool_answer_list;
 
    /* start a transaction for spooling of all affected objects */
@@ -1275,15 +1277,15 @@ hgroup_spool(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<o
             uint32_t tag = qinstance.get<QU_tag>();
 
             if (tag == SGE_QI_TAG_ADD || tag == SGE_QI_TAG_MOD) {
-               const char *key = sge_dstring_sprintf(&key_dstring, "%s/%s", cqname,
-                                                     qinstance.get<QU_qhostname>().c_str());
+               key.clear();
+               ocs::uti::sprintf_append(key, "%s/%s", cqname, qinstance.get<QU_qhostname>().c_str());
                dbret = spool_write_object(&spool_answer_list, spool_get_default_context(),
-                                          qinstance, key, SGE_TYPE_QINSTANCE);
+                                          qinstance, key.c_str(), SGE_TYPE_QINSTANCE);
                answer_list_output(&spool_answer_list);
 
                if (!dbret) {
                   answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                          MSG_PERSISTENCE_WRITE_FAILED_S, key);
+                                          MSG_PERSISTENCE_WRITE_FAILED_S, key.c_str());
                   tmp_ret = false;
                   break;
                }
@@ -1291,8 +1293,6 @@ hgroup_spool(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<o
          }
       }
    }
-
-   sge_dstring_free(&key_dstring);
 
    if (tmp_ret) {
       dbret = spool_write_object(&spool_answer_list, spool_get_default_context(),

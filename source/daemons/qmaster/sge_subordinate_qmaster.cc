@@ -37,7 +37,9 @@
  */
 
 #include <cstring>
+#include <string>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -686,7 +688,7 @@ get_slotwise_sos_sub_tree_qinstances(const ocs::tom::Element<ocs::tom::QU> qinst
    for (const auto so : so_list) {
       const char *so_name = nullptr;
       const char *so_full_name = nullptr;
-      dstring dstr_so_full_name = DSTRING_INIT;
+      std::string so_full_name_buffer;
       ssos_qinstance_t *ssos_qinstance = nullptr;
 
       /* if it is slotwise subordinated, get the pointer to this qinstance list elem */
@@ -696,13 +698,12 @@ get_slotwise_sos_sub_tree_qinstances(const ocs::tom::Element<ocs::tom::QU> qinst
             const char *host_name = nullptr;
 
             host_name = qinstance.get<QU_qhostname>();
-            sge_dstring_sprintf(&dstr_so_full_name, "%s@%s", so_name, host_name);
-            so_full_name = sge_dstring_get_string(&dstr_so_full_name);
+            ocs::uti::sprintf_append(so_full_name_buffer, "%s@%s", so_name, host_name);
+            so_full_name = so_full_name_buffer.c_str();
          } else {
             so_full_name = so_name;
          }
          sub_qinstance = cqueue_list_locate_qinstance(master_cqueue_list, so_full_name);
-         sge_dstring_free(&dstr_so_full_name);
 
          if (sub_qinstance != nullptr) {
             ssos_qinstance = new ssos_qinstance_t;

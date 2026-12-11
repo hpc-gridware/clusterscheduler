@@ -47,6 +47,7 @@
 #include <utility>
 
 #include "uti/ocs_Exception.h"
+#include "uti/ocs_string_format.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_lock.h"
@@ -2249,17 +2250,16 @@ ocs_gdi_add_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPt
    }
 
    /* get and verify the primary key */
-   char ds_buffer[256];
-   dstring buffer;
-   sge_dstring_init(&buffer, ds_buffer, sizeof(ds_buffer));
+   // holds the text of a numeric key, name points into it until the end of the function
+   std::string buffer;
    const char *name;
    ocs::tom::Element<T> old_obj;
    // read access to the slot, as master_list() gives it; the object found is changed further on
    const auto master_list = ocs::DataStore::master_list_rw<H::list_type>(true);
    if constexpr (key_type == ocs::tom::FieldType::Uint32) {
       const uint32_t id = request.template get<key>();
-      sge_dstring_sprintf(&buffer, sge_u32, id);
-      name = sge_dstring_get_string(&buffer);
+      ocs::uti::append_number(buffer, id);
+      name = buffer.c_str();
       old_obj = master_list.template find_first<key>(id);
    } else if constexpr (key_type == ocs::tom::FieldType::Host) {
       const auto host = request.template get<key>();

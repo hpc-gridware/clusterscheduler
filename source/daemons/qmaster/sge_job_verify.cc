@@ -45,6 +45,7 @@
 
 #include "sge.h"
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_bootstrap_env.h"
 #include "uti/sge_log.h"
 #include "uti/sge_monitor.h"
@@ -791,10 +792,9 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
     * with a script, empty for one without (interactive jobs).
     */
    if (jep.get<JB_script_file>()) {
-      dstring string = DSTRING_INIT;
-      sge_dstring_sprintf(&string, "%s/" sge_u32, EXEC_DIR, jep.get<JB_job_number>());
-      jep.set<JB_exec_file>(sge_dstring_get_string(&string));
-      sge_dstring_free(&string);
+      std::string exec_file;
+      ocs::uti::sprintf_append(exec_file, "%s/" sge_u32, EXEC_DIR, jep.get<JB_job_number>());
+      jep.set<JB_exec_file>(exec_file.c_str());
    } else {
       jep.set<JB_exec_file>(nullptr);
    }

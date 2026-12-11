@@ -45,6 +45,7 @@
 
 #include "uti/ocs_Pattern.h"
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -210,7 +211,6 @@ ar_initialize_timer(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, monitoring_t *
          te_add_event(ev);
          te_free_event(&ev);
       } else {
-         dstring buffer = DSTRING_INIT;
          uint32_t ar_id = ar.get<AR_id>();
 
          sge_ar_state_set_running(ar);
@@ -224,14 +224,12 @@ ar_initialize_timer(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, monitoring_t *
                                         now);
          ocs::ReportingFileWriter::create_ar_acct_records(nullptr, ar, now);
 
-         sge_dstring_sprintf(&buffer, sge_u32, ar_id);
+         std::string buffer;
+         ocs::uti::append_number(buffer, ar_id);
 
          ar_master_list.erase(ar);
 
-         spool_delete_object(answer_list, spool_get_default_context(),
-                             SGE_TYPE_AR, sge_dstring_get_string(&buffer));
-
-         sge_dstring_free(&buffer);
+         spool_delete_object(answer_list, spool_get_default_context(), SGE_TYPE_AR, buffer.c_str());
       }
    }
    DRETURN_VOID;
@@ -458,18 +456,16 @@ int ar_spool(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<o
    DENTER(TOP_LAYER);
 
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
-   dstring buffer = DSTRING_INIT;
+   std::string buffer;
 
-   sge_dstring_sprintf(&buffer, sge_u32, ar.get<AR_id>());
-   bool dbret = spool_write_object(&answer_list, spool_get_default_context(), ar,
-                                   sge_dstring_get_string(&buffer), SGE_TYPE_AR);
+   ocs::uti::append_number(buffer, ar.get<AR_id>());
+   bool dbret = spool_write_object(&answer_list, spool_get_default_context(), ar, buffer.c_str(), SGE_TYPE_AR);
    answer_list_output(&answer_list);
 
    if (!dbret) {
       answer_list_add_sprintf(alpp, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                              MSG_PERSISTENCE_WRITE_FAILED_S, sge_dstring_get_string(&buffer));
+                              MSG_PERSISTENCE_WRITE_FAILED_S, buffer.c_str());
    }
-   sge_dstring_free(&buffer);
 
    DRETURN(dbret ? 0 : 1);
 }
@@ -572,13 +568,11 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
 
    bool removed_one = false;
    bool has_manager_privileges = false;
-   dstring buffer = DSTRING_INIT;
    ocs::tom::Where<ocs::tom::AR> ar_where;
 
    if (!ep) {
       CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-      sge_dstring_free(&buffer);
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -586,7 +580,6 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
    if (!ep.has<ID_str>()) {
       CRITICAL(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<ID_str>::info.name, __func__);
       answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-      sge_dstring_free(&buffer);
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -600,7 +593,6 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
          if (is_pattern && !manop_is_manager(packet)) {
             ERROR(MSG_SGETEXT_MUST_BE_MGR_TO_SS, packet->user, "modify all advance reservations");
             answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-            sge_dstring_free(&buffer);
             DRETURN(STATUS_EUNKNOWN);
          }
 
@@ -642,7 +634,6 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
          }
 
          if (error) {
-            sge_dstring_free(&buffer);
             DRETURN(STATUS_EUNKNOWN);
          }
       }
@@ -655,7 +646,6 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
    if (id_str == nullptr && !user_list) {
       CRITICAL(MSG_SGETEXT_SPECIFYUSERORID_S, SGE_OBJ_AR);
       answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-      sge_dstring_free(&buffer);
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -724,35 +714,35 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
 
    if (!removed_one) {
       if (id_str != nullptr) {
-         sge_dstring_sprintf(&buffer, "%s", id_str);
-         ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, SGE_OBJ_AR, sge_dstring_get_string(&buffer));
+         ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, SGE_OBJ_AR, id_str);
       } else {
+         std::string buffer;
          bool first = true;
          int umax = 5;
 
-         sge_dstring_sprintf(&buffer, "%s", "");
          for (const auto user : user_list) {
             if (!first) {
-               sge_dstring_append(&buffer, ",");
+               buffer.push_back(',');
             } else {
                first = false;
             }
             if (umax == 0) {
-               sge_dstring_append(&buffer, "...");
+               buffer.append("...");
                break;
             }
-            sge_dstring_append(&buffer, user.get<ST_name>());
+            // a missing name adds nothing
+            if (const char *user_name = user.get<ST_name>(); user_name != nullptr) {
+               buffer.append(user_name);
+            }
             umax--;
          }
-         ERROR(MSG_SGETEXT_THEREARENOXFORUSERS_SS, SGE_OBJ_AR, sge_dstring_get_string(&buffer));
+         ERROR(MSG_SGETEXT_THEREARENOXFORUSERS_SS, SGE_OBJ_AR, buffer.c_str());
       }
 
       answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
-      sge_dstring_free(&buffer);
       DRETURN(STATUS_EEXIST);
    }
 
-   sge_dstring_free(&buffer);
    DRETURN(0);
 }
 
@@ -1573,8 +1563,9 @@ ar_add_consumable(const ocs::tom::Element<typename ocs::tom::FieldTraits<F>::Typ
          // if it already existed, add the doubleval to the existing value and re-create the stringval
          ccobj.template add<CE_doubleval>(doubleval);
          double sum = ccobj.template get<CE_doubleval>();
-         DSTRING_STATIC(dstr, 512);
-         ccobj.template set<CE_stringval>(sge_dstring_sprintf(&dstr, "%f", sum));
+         // "%f" of a double needs at most 317 characters, so the former bound of 512 never cut it
+         std::string stringval_sum;
+         ccobj.template set<CE_stringval>(ocs::uti::sprintf_append(stringval_sum, "%f", sum).c_str());
       }
    }
    DRETURN_VOID;
@@ -1811,7 +1802,7 @@ ar_initialize_resource_booking(const ocs::tom::Element<ocs::tom::AR> ar) {
    const auto master_centry_list = ocs::DataStore::master_list<SGE_TYPE_CENTRY>();
    const auto master_cqueue_list = ocs::DataStore::master_list<SGE_TYPE_CQUEUE>();
    const auto master_exechost_list = ocs::DataStore::master_list<SGE_TYPE_EXECHOST>();
-   dstring buffer = DSTRING_INIT;
+   std::string buffer;
 
    // the reduced layouts of the reserved queues and hosts, built once for the life of the process
    const auto queue_layout = ocs::tom::layout<QU_qhostname, QU_qname, QU_full_name, QU_job_slots,
@@ -1898,7 +1889,8 @@ ar_initialize_resource_booking(const ocs::tom::Element<ocs::tom::AR> ar) {
                   }
                   doubleval = request_or_default;
                }
-               const char *stringval = sge_dstring_sprintf(&buffer, "%f", doubleval);
+               buffer.clear();
+               const char *stringval = ocs::uti::sprintf_append(buffer, "%f", doubleval).c_str();
                ar_add_consumable<EH_consumable_config_list>(global_host, master_global_host, cr, cr_name, doubleval,
                                                             stringval);
                ar_add_consumable<EH_consumable_config_list>(host, master_host, cr, cr_name, doubleval, stringval);
@@ -1928,39 +1920,45 @@ ar_initialize_resource_booking(const ocs::tom::Element<ocs::tom::AR> ar) {
       /* initialize QU_state */
       if (qinstance_state_is_ambiguous(master_queue)) {
          ar.add<AR_qi_errors>(1);
-         sge_dstring_sprintf(&buffer, "reserved queue %s is %s", queue_name,
-                             qinstance_state_as_string(QI_AMBIGUOUS));
-         qinstance_set_error(queue, QI_AMBIGUOUS, sge_dstring_get_string(&buffer), true);
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "reserved queue %s is %s", queue_name,
+                                  qinstance_state_as_string(QI_AMBIGUOUS));
+         qinstance_set_error(queue, QI_AMBIGUOUS, buffer.c_str(), true);
       }
       if (qinstance_state_is_alarm(master_queue)) {
          ar.add<AR_qi_errors>(1);
-         sge_dstring_sprintf(&buffer, "reserved queue %s is %s", queue_name,
-                             qinstance_state_as_string(QI_ALARM));
-         qinstance_set_error(queue, QI_ALARM, sge_dstring_get_string(&buffer), true);
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "reserved queue %s is %s", queue_name,
+                                  qinstance_state_as_string(QI_ALARM));
+         qinstance_set_error(queue, QI_ALARM, buffer.c_str(), true);
       }
       if (qinstance_state_is_suspend_alarm(master_queue)) {
          ar.add<AR_qi_errors>(1);
-         sge_dstring_sprintf(&buffer, "reserved queue %s is %s", queue_name,
-                             qinstance_state_as_string(QI_SUSPEND_ALARM));
-         qinstance_set_error(queue, QI_SUSPEND_ALARM, sge_dstring_get_string(&buffer), true);
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "reserved queue %s is %s", queue_name,
+                                  qinstance_state_as_string(QI_SUSPEND_ALARM));
+         qinstance_set_error(queue, QI_SUSPEND_ALARM, buffer.c_str(), true);
       }
       if (qinstance_state_is_manual_disabled(master_queue)) {
          ar.add<AR_qi_errors>(1);
-         sge_dstring_sprintf(&buffer, "reserved queue %s is %s", queue_name,
-                             qinstance_state_as_string(QI_DISABLED));
-         qinstance_set_error(queue, QI_DISABLED, sge_dstring_get_string(&buffer), true);
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "reserved queue %s is %s", queue_name,
+                                  qinstance_state_as_string(QI_DISABLED));
+         qinstance_set_error(queue, QI_DISABLED, buffer.c_str(), true);
       }
       if (qinstance_state_is_unknown(master_queue)) {
          ar.add<AR_qi_errors>(1);
-         sge_dstring_sprintf(&buffer, "reserved queue %s is %s", queue_name,
-                             qinstance_state_as_string(QI_UNKNOWN));
-         qinstance_set_error(queue, QI_UNKNOWN, sge_dstring_get_string(&buffer), true);
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "reserved queue %s is %s", queue_name,
+                                  qinstance_state_as_string(QI_UNKNOWN));
+         qinstance_set_error(queue, QI_UNKNOWN, buffer.c_str(), true);
       }
       if (qinstance_state_is_error(master_queue)) {
          ar.add<AR_qi_errors>(1);
-         sge_dstring_sprintf(&buffer, "reserved queue %s is %s", queue_name,
-                             qinstance_state_as_string(QI_ERROR));
-         qinstance_set_error(queue, QI_ERROR, sge_dstring_get_string(&buffer), true);
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "reserved queue %s is %s", queue_name,
+                                  qinstance_state_as_string(QI_ERROR));
+         qinstance_set_error(queue, QI_ERROR, buffer.c_str(), true);
       }
 
       is_master_queue = false;
@@ -1986,8 +1984,6 @@ ar_initialize_resource_booking(const ocs::tom::Element<ocs::tom::AR> ar) {
    ar.set<AR_granted_resources_list>(std::move(granted_resources_list));
    ar.set<AR_reserved_queues>(std::move(queue_list));
    ar.set<AR_reserved_hosts>(std::move(host_list));
-
-   sge_dstring_free(&buffer);
 
    DRETURN_VOID;
 }
@@ -2261,7 +2257,8 @@ sge_ar_list_set_error_state(const ocs::tom::List<ocs::tom::AR> ar_list, const ch
                             const bool set_error, const uint64_t gdi_session) {
    DENTER(TOP_LAYER);
 
-   dstring buffer = DSTRING_INIT;
+   // the text is only read when set_error is true; qinstance_set_error() ignores it otherwise
+   std::string buffer;
 
    for (const auto ar : ar_list) {
       const auto qinstance = ar.get<AR_reserved_queues>().find_first<QU_full_name>(qname);
@@ -2272,14 +2269,15 @@ sge_ar_list_set_error_state(const ocs::tom::List<ocs::tom::AR> ar_list, const ch
 
          if (set_error) {
             new_errors = old_errors + 1;
-            sge_dstring_sprintf(&buffer, MSG_AR_RESERVEDQUEUEHASERROR_SS, qname,
-                                qinstance_state_as_string(error_type));
+            buffer.clear();
+            ocs::uti::sprintf_append(buffer, MSG_AR_RESERVEDQUEUEHASERROR_SS, qname,
+                                     qinstance_state_as_string(error_type));
          } else {
             new_errors = old_errors - 1;
          }
          ar.set<AR_qi_errors>(new_errors);
 
-         qinstance_set_error(qinstance, error_type, sge_dstring_get_string(&buffer), set_error);
+         qinstance_set_error(qinstance, error_type, buffer.c_str(), set_error);
 
          /* update states */
          if (old_errors == 0 || new_errors == 0) {
@@ -2295,7 +2293,6 @@ sge_ar_list_set_error_state(const ocs::tom::List<ocs::tom::AR> ar_list, const ch
       }
    }
 
-   sge_dstring_free(&buffer);
    DRETURN_VOID;
 }
 

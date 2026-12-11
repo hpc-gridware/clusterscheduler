@@ -35,7 +35,7 @@
 #include "sgeobj/tom/ocs_tom_US.h"
 #include "sgeobj/tom/ocs_tom_HGRP.h"
 #include "sgeobj/tom/ocs_tom_HR.h"
-#include "uti/sge_dstring.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 
@@ -154,7 +154,7 @@ qconf_member_from_procedure(ocs::gdi::Packet *packet, ocs::gdi::Task *task, moni
 
    const bool add = (parameter.get_arg(ocs::QConfActionParameter::ARG_ADD) == ocs::QConfActionParameter::ARG_TRUE);
    bool all_ok = true;
-   dstring buffer = DSTRING_INIT;
+   std::string buffer;
 
    const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
    for (const auto list_arg : *lists) {
@@ -162,7 +162,9 @@ qconf_member_from_procedure(ocs::gdi::Packet *packet, ocs::gdi::Task *task, moni
       const auto stored = master_userset_list.find_first<US_name>(list_name);
 
       if (stored == nullptr && !add) {
-         add_answer(answer_list, STATUS_EEXIST, sge_dstring_sprintf(&buffer, MSG_ACL_ACLDOESNOTEXIST_S, list_name));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, MSG_ACL_ACLDOESNOTEXIST_S, list_name);
+         add_answer(answer_list, STATUS_EEXIST, buffer.c_str());
          all_ok = false;
          continue;
       }
@@ -213,33 +215,31 @@ qconf_member_from_procedure(ocs::gdi::Packet *packet, ocs::gdi::Task *task, moni
          const char *user_name = user_arg.get<UE_name>();
          const auto carried = changed->find_first<UE_name>(user_name);
          uint32_t status;
-         const char *text;
+         buffer.clear();
          if (!carried) {
             status = add ? STATUS_EEXIST : STATUS_EEXIST + 1;
-            text = sge_dstring_sprintf(&buffer, add ? MSG_ACL_USERINACL_SS : MSG_ACL_USERNOTINACL_SS, user_name,
-                                       list_name);
+            ocs::uti::sprintf_append(buffer, add ? MSG_ACL_USERINACL_SS : MSG_ACL_USERNOTINACL_SS, user_name,
+                                     list_name);
          } else {
             changed->erase(carried);
             status = write_status;
             if (status == STATUS_OK) {
-               text = sge_dstring_sprintf(&buffer, add ? MSG_ACL_ADDTOACL_SS : MSG_ACL_DELFROMACL_SS, user_name,
-                                          list_name);
+               ocs::uti::sprintf_append(buffer, add ? MSG_ACL_ADDTOACL_SS : MSG_ACL_DELFROMACL_SS, user_name,
+                                        list_name);
             } else if (!why.empty()) {
-               text = sge_dstring_copy_string(&buffer, why.c_str());
+               buffer = why;
             } else {
-               text = sge_dstring_sprintf(&buffer, add ? MSG_ACL_CANTADDTOACL_SS : MSG_ACL_CANTDELFROMACL_SS,
-                                          user_name, list_name);
+               ocs::uti::sprintf_append(buffer, add ? MSG_ACL_CANTADDTOACL_SS : MSG_ACL_CANTDELFROMACL_SS, user_name,
+                                        list_name);
             }
          }
          if (status != STATUS_OK) {
             all_ok = false;
          }
-         add_answer(answer_list, status, text);
+         add_answer(answer_list, status, buffer.c_str());
       }
       changed.reset();
    }
-
-   sge_dstring_free(&buffer);
 
    DRETURN(all_ok);
 }
@@ -290,10 +290,9 @@ qconf_hgroup_member_from_procedure(ocs::gdi::Packet *packet, ocs::gdi::Task *tas
       DRETURN(false);
    }
    if (group != ADMIN_HOSTGROUP && group != SUBMIT_HOSTGROUP) {
-      dstring buffer = DSTRING_INIT;
-      answer_list_add(answer_list, sge_dstring_sprintf(&buffer, MSG_QCONF_HGROUPMEMBERNOTRESERVED_S, group.c_str()),
-                      STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
-      sge_dstring_free(&buffer);
+      std::string buffer;
+      ocs::uti::sprintf_append(buffer, MSG_QCONF_HGROUPMEMBERNOTRESERVED_S, group.c_str());
+      answer_list_add(answer_list, buffer.c_str(), STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
       DRETURN(false);
    }
 

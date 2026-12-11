@@ -40,8 +40,10 @@
 
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <type_traits>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
@@ -267,12 +269,12 @@ qinstance_modify_attribute(const ocs::tom::Element<ocs::tom::QU> this_elem,
                                                             hostname, matching_host_or_group, matching_group,
                                                             is_ambiguous, master_hgroup_list);
                uint32_t slots_value = 0;
-               dstring buffer = DSTRING_INIT;
 
                if (slots_lookup.entry) {
                   slots_value = slots_lookup.entry.get<AULNG_value>();
                }
-               sge_dstring_sprintf(&buffer, sge_u32, slots_value);
+               std::string buffer;
+               ocs::uti::append_number(buffer, slots_value);
 
                if (!value_list) {
                   created_value = ocs::tom::ListPtr<ocs::tom::CE>::create("");
@@ -280,8 +282,7 @@ qinstance_modify_attribute(const ocs::tom::Element<ocs::tom::QU> this_elem,
                }
                slots_ce = value_list.emplace_back<CE_name>(SGE_ATTR_SLOTS);
                slots_ce.set<CE_doubleval>(slots_value);
-               slots_ce.set<CE_stringval>(sge_dstring_get_string(&buffer));
-               sge_dstring_free(&buffer);
+               slots_ce.set<CE_stringval>(buffer.c_str());
             }
 
             if (object_list_has_differences(old_value, answer_list, value_list)) {

@@ -23,6 +23,7 @@
  */
 
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "sgeobj/sge_answer.h"
@@ -741,17 +742,17 @@ cqueue_json_type_complex_overrides(const ocs::tom::Element<ocs::tom::CQ> cqueue,
  * is why `-sobjl exechost user_lists '*'` answers for every host although none of
  * them has a user list.
  *
- * @param value the dstring the caller filled
- * @return its contents, or `NONE` when it stayed empty
+ * @param value the text the caller filled; set to `NONE` when nothing was written
+ * @param written whether the caller wrote anything into @p value, also an empty text: a list holding one empty
+ *                name gives "" and not `NONE`
+ * @return its contents, owned by @p value
  */
 static const char *
-sobjl_value_or_none(dstring *value) {
-   const char *text = sge_dstring_get_string(value);
-   if (text == nullptr) {
-      sge_dstring_copy_string(value, "NONE");
-      text = sge_dstring_get_string(value);
+sobjl_value_or_none(std::string &value, const bool written) {
+   if (!written) {
+      value = "NONE";
    }
-   return text;
+   return value.c_str();
 }
 
 /** @brief Name the execution hosts `-sobjl exechost` matched (CS-2819)
@@ -794,67 +795,69 @@ ocs::QConfModelBase::collect_exechost_matches(ocs::tom::ListPtr<ocs::tom::AN> *a
       }
 
       if (!already_handled && fnmatch(attr, SGE_ATTR_LOAD_SCALING, 0) == 0) {
-         dstring value = DSTRING_INIT;
+         std::string value;
+         auto written = false;
          for (const auto ep : elem.get<EH_scaling_list>()) {
-            sge_dstring_sprintf_append(&value, "%s=%.10g", ep.get<HS_name>(), ep.get<HS_value>());
+            written = true;
+            ocs::uti::sprintf_append(value, "%s=%.10g", ep.get<HS_name>(), ep.get<HS_value>());
             if (ep.next() != nullptr) {
-               sge_dstring_append(&value, ",");
+               value.push_back(',');
             }
          }
-         if (fnmatch(val, sobjl_value_or_none(&value), 0) == 0) {
+         if (fnmatch(val, sobjl_value_or_none(value, written), 0) == 0) {
             filtered_names_.emplace_back(hostname);
             already_handled = true;
          }
-         sge_dstring_free(&value);
       }
 
       if (!already_handled && fnmatch(attr, SGE_ATTR_COMPLEX_VALUES, 0) == 0) {
-         dstring value = DSTRING_INIT;
+         std::string value;
+         auto written = false;
          for (const auto ep : elem.get<EH_consumable_config_list>()) {
-            sge_dstring_sprintf_append(&value, "%s=", ep.get<CE_name>());
-            if (ep.get<CE_stringval>() != nullptr) {
-               sge_dstring_append(&value, ep.get<CE_stringval>());
+            written = true;
+            ocs::uti::sprintf_append(value, "%s=", ep.get<CE_name>());
+            if (const char *stringval = ep.get<CE_stringval>(); stringval != nullptr) {
+               value.append(stringval);
             } else {
                /* the hand written switch read this double field with lGetString
                 * and printed it as %f, which is a type error and undefined
                 * behaviour; the branch is only reached when a complex value has
                 * no string form, which is why it survived (CS-2819) */
-               sge_dstring_sprintf_append(&value, "%f", ep.get<CE_doubleval>());
+               ocs::uti::sprintf_append(value, "%f", ep.get<CE_doubleval>());
             }
             if (ep.next() != nullptr) {
-               sge_dstring_append(&value, ",");
+               value.push_back(',');
             }
          }
-         if (fnmatch(val, sobjl_value_or_none(&value), 0) == 0) {
+         if (fnmatch(val, sobjl_value_or_none(value, written), 0) == 0) {
             filtered_names_.emplace_back(hostname);
             already_handled = true;
          }
-         sge_dstring_free(&value);
       }
 
       if (!already_handled && fnmatch(attr, SGE_ATTR_LOAD_VALUES, 0) == 0) {
-         dstring value = DSTRING_INIT;
+         std::string value;
+         auto written = false;
          for (const auto ep : elem.get<EH_load_list>()) {
-            sge_dstring_sprintf_append(&value, "%s=%s", ep.get<HL_name>(), ep.get<HL_value>());
+            written = true;
+            ocs::uti::sprintf_append(value, "%s=%s", ep.get<HL_name>(), ep.get<HL_value>());
             if (ep.next() != nullptr) {
-               sge_dstring_append(&value, ",");
+               value.push_back(',');
             }
          }
-         if (fnmatch(val, sobjl_value_or_none(&value), 0) == 0) {
+         if (fnmatch(val, sobjl_value_or_none(value, written), 0) == 0) {
             filtered_names_.emplace_back(hostname);
             already_handled = true;
          }
-         sge_dstring_free(&value);
       }
 
       if (!already_handled && fnmatch(attr, SGE_ATTR_PROCESSORS, 0) == 0) {
-         dstring value = DSTRING_INIT;
-         sge_dstring_sprintf(&value, "%d", static_cast<int>(elem.get<EH_processors>()));
-         if (fnmatch(val, sge_dstring_get_string(&value), 0) == 0) {
+         std::string value;
+         ocs::uti::append_number(value, static_cast<int>(elem.get<EH_processors>()));
+         if (fnmatch(val, value.c_str(), 0) == 0) {
             filtered_names_.emplace_back(hostname);
             already_handled = true;
          }
-         sge_dstring_free(&value);
       }
 
       for (const auto &[attr_name, user_lists] : {std::pair{SGE_ATTR_USER_LISTS, elem.get<EH_acl>()},
@@ -862,18 +865,23 @@ ocs::QConfModelBase::collect_exechost_matches(ocs::tom::ListPtr<ocs::tom::AN> *a
          if (already_handled || fnmatch(attr, attr_name, 0) != 0) {
             continue;
          }
-         dstring value = DSTRING_INIT;
+         std::string value;
+         auto written = false;
          for (const auto ep : user_lists) {
-            sge_dstring_append(&value, ep.get<US_name>());
+            // a missing name adds nothing
+            if (const char *list_name = ep.get<US_name>(); list_name != nullptr) {
+               value.append(list_name);
+               written = true;
+            }
             if (ep.next() != nullptr) {
-               sge_dstring_append(&value, " ");
+               value.push_back(' ');
+               written = true;
             }
          }
-         if (fnmatch(val, sobjl_value_or_none(&value), 0) == 0) {
+         if (fnmatch(val, sobjl_value_or_none(value, written), 0) == 0) {
             filtered_names_.emplace_back(hostname);
             already_handled = true;
          }
-         sge_dstring_free(&value);
       }
    }
 

@@ -40,11 +40,18 @@ target_include_directories(test_procedure_qstat_summary PRIVATE "./")
 target_link_libraries(test_procedure_qstat_summary PRIVATE procedure sched gdi sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_procedure_qstat_summary COMMAND test_procedure_qstat_summary)
 
+add_executable(test_procedure_qstat_resource_map test_procedure_qstat_resource_map.cc)
+target_include_directories(test_procedure_qstat_resource_map PRIVATE "./")
+target_link_libraries(test_procedure_qstat_resource_map PRIVATE procedure sched gdi sgeobj tom comm commlists uti
+                      ${SGE_LIBS})
+add_test(NAME test_procedure_qstat_resource_map COMMAND test_procedure_qstat_resource_map)
+
 if (INSTALL_SGE_TEST)
    install(TARGETS test_procedure_qquota_json DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_procedure_qrstat_json DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_procedure_qquota_plain DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_procedure_qstat_summary DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_procedure_qstat_resource_map DESTINATION testbin/${SGE_ARCH})
 endif ()
 
 add_executable(test_procedure_reduction test_procedure_reduction.cc)

@@ -37,8 +37,10 @@
  */
 
 #include <ctime>
+#include <string>
 
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_mtutil.h"
@@ -403,7 +405,7 @@ ocs::ClassicReportingFileWriter::create_new_job_record(ocs::tom::ListPtr<ocs::to
    bool ret = true;
 
    if (do_joblog && job != nullptr) {
-      dstring job_dstring = DSTRING_INIT;
+      std::string job_record;
 
       uint32_t job_number, priority;
       uint64_t submission_time;
@@ -419,34 +421,33 @@ ocs::ClassicReportingFileWriter::create_new_job_record(ocs::tom::ListPtr<ocs::to
       department = job.get_or_empty<JB_department>();
       account = job.get_or_empty<JB_account>();
 
-      sge_dstring_sprintf(&job_dstring,
-                          sge_u64"%c"
-                          sge_u32"%c"
-                          "%d%c"
-                          "%s%c"
-                          "%s%c"
-                          "%s%c"
-                          "%s%c"
-                          "%s%c"
-                          "%s%c"
-                          "%s%c"
-                          sge_u32
-                          "\n",
-                          submission_time, REPORTING_DELIMITER,
-                          job_number, REPORTING_DELIMITER,
-                          -1, REPORTING_DELIMITER, /* means: no ja_task yet */
-                          NONE_STR, REPORTING_DELIMITER,
-                          job_name, REPORTING_DELIMITER,
-                          owner, REPORTING_DELIMITER,
-                          group, REPORTING_DELIMITER,
-                          project, REPORTING_DELIMITER,
-                          department, REPORTING_DELIMITER,
-                          account, REPORTING_DELIMITER,
-                          priority);
+      ocs::uti::sprintf_append(job_record,
+                               sge_u64"%c"
+                               sge_u32"%c"
+                               "%d%c"
+                               "%s%c"
+                               "%s%c"
+                               "%s%c"
+                               "%s%c"
+                               "%s%c"
+                               "%s%c"
+                               "%s%c"
+                               sge_u32
+                               "\n",
+                               submission_time, REPORTING_DELIMITER,
+                               job_number, REPORTING_DELIMITER,
+                               -1, REPORTING_DELIMITER, /* means: no ja_task yet */
+                               NONE_STR, REPORTING_DELIMITER,
+                               job_name, REPORTING_DELIMITER,
+                               owner, REPORTING_DELIMITER,
+                               group, REPORTING_DELIMITER,
+                               project, REPORTING_DELIMITER,
+                               department, REPORTING_DELIMITER,
+                               account, REPORTING_DELIMITER,
+                               priority);
 
       /* write record to reporting buffer */
-      create_record("new_job", sge_dstring_get_string(&job_dstring));
-      sge_dstring_free(&job_dstring);
+      create_record("new_job", job_record.c_str());
    }
 
    DRETURN(ret);
@@ -482,7 +483,7 @@ ocs::ClassicReportingFileWriter::create_job_log(ocs::tom::ListPtr<ocs::tom::AN> 
    bool ret = true;
 
    if (do_joblog && job != nullptr) {
-      dstring job_dstring = DSTRING_INIT;
+      std::string job_record;
 
       uint32_t job_id;
       int ja_task_id = -1;
@@ -538,31 +539,30 @@ ocs::ClassicReportingFileWriter::create_job_log(ocs::tom::ListPtr<ocs::tom::AN> 
       department = job.get_or_empty<JB_department>();
       account = job.get_or_empty<JB_account>();
 
-      sge_dstring_sprintf(&job_dstring,
-                          sge_u64 "%c%s%c" sge_u32 "%c%d%c%s%c%s%c%s%c%s%c" sge_u32 "%c" sge_u32 "%c" sge_u64
-                          "%c%s%c%s%c%s%c%s%c%s%c%s%c%s\n",
-                          (uint64_t)sge_gmt64_to_time_t(event_time), REPORTING_DELIMITER,
-                          event, REPORTING_DELIMITER,
-                          job_id, REPORTING_DELIMITER,
-                          ja_task_id, REPORTING_DELIMITER,
-                          pe_task_id, REPORTING_DELIMITER,
-                          state, REPORTING_DELIMITER,
-                          user, REPORTING_DELIMITER,
-                          host, REPORTING_DELIMITER,
-                          state_time, REPORTING_DELIMITER,
-                          priority, REPORTING_DELIMITER,
-                          submission_time, REPORTING_DELIMITER,
-                          job_name, REPORTING_DELIMITER,
-                          owner, REPORTING_DELIMITER,
-                          group, REPORTING_DELIMITER,
-                          project, REPORTING_DELIMITER,
-                          department, REPORTING_DELIMITER,
-                          account, REPORTING_DELIMITER,
-                          message);
+      ocs::uti::sprintf_append(job_record,
+                               sge_u64 "%c%s%c" sge_u32 "%c%d%c%s%c%s%c%s%c%s%c" sge_u32 "%c" sge_u32 "%c" sge_u64
+                               "%c%s%c%s%c%s%c%s%c%s%c%s%c%s\n",
+                               (uint64_t)sge_gmt64_to_time_t(event_time), REPORTING_DELIMITER,
+                               event, REPORTING_DELIMITER,
+                               job_id, REPORTING_DELIMITER,
+                               ja_task_id, REPORTING_DELIMITER,
+                               pe_task_id, REPORTING_DELIMITER,
+                               state, REPORTING_DELIMITER,
+                               user, REPORTING_DELIMITER,
+                               host, REPORTING_DELIMITER,
+                               state_time, REPORTING_DELIMITER,
+                               priority, REPORTING_DELIMITER,
+                               submission_time, REPORTING_DELIMITER,
+                               job_name, REPORTING_DELIMITER,
+                               owner, REPORTING_DELIMITER,
+                               group, REPORTING_DELIMITER,
+                               project, REPORTING_DELIMITER,
+                               department, REPORTING_DELIMITER,
+                               account, REPORTING_DELIMITER,
+                               message);
       /* write record to reporting buffer */
-      DPRINTF((sge_dstring_get_string(&job_dstring)));
-      create_record("job_log", sge_dstring_get_string(&job_dstring));
-      sge_dstring_free(&job_dstring);
+      DPRINTF("%s", job_record.c_str());
+      create_record("job_log", job_record.c_str());
    }
 
    DRETURN(ret);
@@ -965,24 +965,22 @@ ocs::ClassicReportingFileWriter::create_new_ar_record(ocs::tom::ListPtr<ocs::tom
    bool ret = true;
    const char *owner = ar.get<AR_owner>();
 
-   dstring dstr = DSTRING_INIT;
-   sge_dstring_sprintf_append(&dstr,
-                              sge_u64 "%c"
-                              SFN "%c"
-                              sge_u64 "%c"
-                              sge_u32"%c"
-                              "%s\n",
-                              (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
-                              "new_ar", REPORTING_DELIMITER,
-                              (uint64_t)sge_gmt64_to_time_t(ar.get<AR_submission_time>()), REPORTING_DELIMITER,
-                              ar.get<AR_id>(), REPORTING_DELIMITER,
-                              (owner != nullptr) ? owner : "");
+   std::string record;
+   ocs::uti::sprintf_append(record,
+                            sge_u64 "%c"
+                            SFN "%c"
+                            sge_u64 "%c"
+                            sge_u32"%c"
+                            "%s\n",
+                            (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
+                            "new_ar", REPORTING_DELIMITER,
+                            (uint64_t)sge_gmt64_to_time_t(ar.get<AR_submission_time>()), REPORTING_DELIMITER,
+                            ar.get<AR_id>(), REPORTING_DELIMITER,
+                            (owner != nullptr) ? owner : "");
    // @todo use create_record
    ocs::uti::ScopedMutex buffer_lock(typeid(*this).name(), &buffer_mutex);
-   buffer += sge_dstring_get_string(&dstr);
+   buffer += record;
    buffer_lock.unlock();
-
-   sge_dstring_free(&dstr);
 
    DRETURN(ret);
 }

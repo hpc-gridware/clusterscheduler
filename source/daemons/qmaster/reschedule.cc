@@ -35,13 +35,14 @@
 /** @file
  * @brief Rescheduling the jobs of a host that stopped answering
  */
+#include <cstdio>
 #include <cstring>
 #include <string>
 
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_bitfield.h"
 #include "uti/sge_component.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -645,13 +646,13 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
             // Setting it on the pseudo_jr (and not on JAT_joker) confines the marker to this
             // single acct write so it does not leak into the next run of the same ja_task.
             {
-               DSTRING_STATIC(dstr_deleted_by, MAX_STRING_SIZE);
+               std::string deleted_by;
                if (caller_user != nullptr && caller_host != nullptr) {
-                  sge_dstring_sprintf(&dstr_deleted_by, "%s@%s", caller_user, caller_host);
+                  ocs::uti::sprintf_append(deleted_by, "%s@%s", caller_user, caller_host);
                } else {
-                  sge_dstring_sprintf(&dstr_deleted_by, "qmaster@%s", component_get_qualified_hostname());
+                  ocs::uti::sprintf_append(deleted_by, "qmaster@%s", component_get_qualified_hostname());
                }
-               pseudo_jr->set<JR_deleted_by>(sge_dstring_get_string(&dstr_deleted_by));
+               pseudo_jr->set<JR_deleted_by>(deleted_by.c_str());
             }
 
             sge_job_exit(*pseudo_jr, jep, this_jatep, monitor, gdi_session);
