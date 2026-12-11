@@ -493,6 +493,25 @@ namespace ocs {
       DRETURN(ret);
    }
 
+   /** @brief Write the "state" member of a queue or queue_consumable record
+    *
+    * The state letters of a queue instance, as qstat prints them. All of them can be set at once, so the
+    * text is not bounded by a buffer (CS-3474: a 10 byte buffer kept only the first 9 letters).
+    *
+    * @param writer the writer of the record
+    * @param queue  the queue instance (`QU`)
+    */
+   static void
+   write_queue_state(rapidjson::Writer<rapidjson::StringBuffer> &writer,
+                     const ocs::tom::ConstElement<ocs::tom::QU> queue) {
+      dstring state = DSTRING_INIT;
+      if (qinstance_state_append_to_dstring(queue, &state)) {
+         const char *text = sge_dstring_get_string(&state);
+         write_json(writer, "state", text != nullptr ? text : "");
+      }
+      sge_dstring_free(&state);
+   }
+
    /** @brief Write a queue record with the state of a queue instance
     * @param answer_list receives error messages
     * @param queue the queue instance (`QU`), may be an empty handle
@@ -521,10 +540,7 @@ namespace ocs {
          write_json(writer, "hostname", static_cast<const char *>(queue.get<QU_qhostname>()));
          write_json(writer, "report_time", report_time);
 
-         DSTRING_STATIC(dstr, 10);
-         if (qinstance_state_append_to_dstring(queue, &dstr)) {
-            write_json(writer, "state", sge_dstring_get_string(&dstr));
-         }
+         write_queue_state(writer, queue);
 
          writer.EndObject();
          create_record(stringBuffer);
@@ -569,10 +585,7 @@ namespace ocs {
          write_json(writer, "hostname", static_cast<const char *>(queue.get<QU_qhostname>()));
          write_json(writer, "report_time", report_time);
 
-         DSTRING_STATIC(dstr, 10);
-         if (qinstance_state_append_to_dstring(queue, &dstr)) {
-            write_json(writer, "state", sge_dstring_get_string(&dstr));
-         }
+         write_queue_state(writer, queue);
 
          if (write_consumables(writer,
                            queue.get<QU_resource_utilization>(),

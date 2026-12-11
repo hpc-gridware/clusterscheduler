@@ -121,8 +121,8 @@ target_include_directories(test_qmaster_job_add_timing PRIVATE "./" "../../../so
 target_link_libraries(test_qmaster_job_add_timing PRIVATE uti ${SGE_LIBS})
 add_test(NAME test_qmaster_job_add_timing COMMAND test_qmaster_job_add_timing)
 
-add_executable(test_qmaster_calendar
-      test_qmaster_calendar.cc
+# The qmaster sources which test_qmaster_calendar and test_qmaster_json_reporting link, compiled once for both
+add_library(test_qmaster_objects OBJECT
         ../../../source/daemons/qmaster/ocs_CategoryQmaster.cc
         ../../../source/daemons/qmaster/ocs_FinishedJob.cc
         ../../../source/daemons/qmaster/ocs_SharetreeUsage.cc
@@ -185,6 +185,15 @@ add_executable(test_qmaster_calendar
       ../../../source/common/sge_options.cc
       ../../../source/common/sig_handlers.cc
       ../../../source/common/usage.cc)
+target_include_directories(test_qmaster_objects PRIVATE "./")
+target_link_libraries(
+        test_qmaster_objects
+        PRIVATE daemonscommon ${SPOOLING_LIBS} procedure spoolc_static spool sched mir evc evm sgeobj gdi tom comm commlists uti
+        ${SGE_LIBS} ${GPERFTOOLS_PROFILER})
+
+add_executable(test_qmaster_calendar
+      test_qmaster_calendar.cc
+      $<TARGET_OBJECTS:test_qmaster_objects>)
 target_include_directories(test_qmaster_calendar PRIVATE "./")
 target_link_libraries(
         test_qmaster_calendar
@@ -207,6 +216,18 @@ target_include_directories(test_qmaster_rsmap_request_params PRIVATE "./" "../..
 target_link_libraries(test_qmaster_rsmap_request_params PRIVATE sched sgeobj gdi tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_qmaster_rsmap_request_params COMMAND test_qmaster_rsmap_request_params)
 
+# CS-3474: the queue records of the JSON reporting file carry the full queue state
+add_executable(test_qmaster_json_reporting
+      test_qmaster_json_reporting.cc
+      $<TARGET_OBJECTS:test_qmaster_objects>)
+target_include_directories(test_qmaster_json_reporting PRIVATE "./" "../../../source/daemons/qmaster")
+# the same libraries in the same order as test_qmaster_calendar, see there
+target_link_libraries(
+        test_qmaster_json_reporting
+        PRIVATE daemonscommon ${SPOOLING_LIBS} procedure spoolc_static spool sched mir evc evm sgeobj gdi tom comm commlists uti
+        ${SGE_LIBS} ${GPERFTOOLS_PROFILER})
+add_test(NAME test_qmaster_json_reporting COMMAND test_qmaster_json_reporting)
+
 # test client of the testsuite check bugs/jira_cs/3135, needs a running cluster, no ctest
 add_executable(test_qmaster_foreign_requests test_qmaster_foreign_requests.cc)
 target_include_directories(test_qmaster_foreign_requests PRIVATE "./")
@@ -227,5 +248,6 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_qmaster_calendar DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_job_add_timing DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_rsmap_request_params DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_qmaster_json_reporting DESTINATION testbin/${SGE_ARCH})
 endif ()
 
