@@ -849,81 +849,70 @@ ocs::ClassicReportingFileWriter::create_host_consumable_record(lList **answer_li
    DRETURN(ret);
 }
 
-/****** qmaster/reporting/create_sharelog_record() ***************
-*  NAME
-*     create_sharelog_record() -- dump sharetree usage
-*
-*  SYNOPSIS
-*     bool
-*     create_sharelog_record(lList **answer_list)
-*
-*  FUNCTION
-*     ???
-*
-*  INPUTS
-*     lList **answer_list   - used to return error messages
-*     monitoring_t *monitor - monitors the use of the global lock
-*
-*  RESULT
-*     bool -  true on success, false on error
-*
-*  NOTES
-*     MT-NOTE: create_sharelog_record() is most probably MT safe
-*              (depends on sge_sharetree_print with uncertain MT safety)
-*******************************************************************************/
-void
-ocs::ClassicReportingFileWriter::create_sharelog_record(monitoring_t *monitor) {
-   const lList *master_stree_list = *ocs::DataStore::get_master_list(SGE_TYPE_SHARETREE);
-   const lList *master_user_list = *ocs::DataStore::get_master_list(SGE_TYPE_USER);
-   const lList *master_userset_list = *ocs::DataStore::get_master_list(SGE_TYPE_USERSET);
-   const lList *master_project_list = *ocs::DataStore::get_master_list(SGE_TYPE_PROJECT);
-
+/**
+ * @brief Render the share tree usage as classic sharelog records
+ *
+ * Takes `LOCK_GLOBAL` for reading, so it must be called without any writer mutex held (CS-3509).
+ *
+ * @param monitor monitors the use of the global lock
+ * @return the sharelog records as they go into the reporting file; empty when there is no share tree
+ *
+ * @note MT-NOTE: render_sharelog() is most probably MT safe
+ *       (depends on sge_sharetree_print with uncertain MT safety)
+ */
+std::string
+ocs::ClassicReportingFileWriter::render_sharelog(monitoring_t *monitor) {
    DENTER(TOP_LAYER);
 
-   if (sharelog_interval > 0) {
-      /* only create sharelog entries if we have a sharetree */
-      if (lGetNumberOfElem(master_stree_list) > 0) {
-         dstring prefix_dstring = DSTRING_INIT;
-         dstring data_dstring = DSTRING_INIT;
-         format_t format;
-         char delim[2];
-         delim[0] = REPORTING_DELIMITER;
-         delim[1] = '\0';
+   std::string ret;
 
-         /* we need a prefix containing the reporting file std fields */
-         sge_dstring_sprintf(&prefix_dstring, sge_u64 "%csharelog%c", (u_long64)sge_gmt64_to_time_t(sge_get_gmt64()),
-                             REPORTING_DELIMITER, REPORTING_DELIMITER);
+   /* only create sharelog entries if we have a sharetree */
+   MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_READ), monitor);
+   const lList *master_stree_list = *ocs::DataStore::get_master_list(SGE_TYPE_SHARETREE);
+   if (lGetNumberOfElem(master_stree_list) > 0) {
+      const lList *master_user_list = *ocs::DataStore::get_master_list(SGE_TYPE_USER);
+      const lList *master_userset_list = *ocs::DataStore::get_master_list(SGE_TYPE_USERSET);
+      const lList *master_project_list = *ocs::DataStore::get_master_list(SGE_TYPE_PROJECT);
+      dstring data_dstring = DSTRING_INIT;
+      format_t format;
+      char delim[2];
+      delim[0] = REPORTING_DELIMITER;
+      delim[1] = '\0';
 
-         /* define output format */
-         format.name_format = false;
-         format.delim = delim;
-         format.line_delim = "\n";
-         format.rec_delim = "";
-         format.str_format = "%s";
-         format.field_names = nullptr;
-         format.format_times = false;
-         format.line_prefix = "sharelog";
+      /* define output format */
+      format.name_format = false;
+      format.delim = delim;
+      format.line_delim = "\n";
+      format.rec_delim = "";
+      format.str_format = "%s";
+      format.field_names = nullptr;
+      format.format_times = false;
+      format.line_prefix = "sharelog";
 
-         /* dump the sharetree data */
-         MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_READ), monitor);
+      /* dump the sharetree data */
+      sge_sharetree_print(&data_dstring, nullptr, master_stree_list, master_user_list, master_project_list,
+                          master_userset_list,
+                          true, false, nullptr, &format);
+      SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);
 
-         sge_sharetree_print(&data_dstring, nullptr, master_stree_list, master_user_list, master_project_list,
-                             master_userset_list,
-                             true, false, nullptr, &format);
-
-         SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);
-
-         /* write data to reporting buffer */
-         // @todo use create_record
-         sge_mutex_lock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
-         buffer += sge_dstring_get_string(&data_dstring);
-         sge_mutex_unlock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
-
-         /* cleanup */
-         sge_dstring_free(&prefix_dstring);
-         sge_dstring_free(&data_dstring);
+      const char *data = sge_dstring_get_string(&data_dstring);
+      if (data != nullptr) {
+         ret = data;
       }
+      sge_dstring_free(&data_dstring);
+   } else {
+      SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);
    }
+
+   DRETURN(ret);
+}
+
+/** @brief The function that renders the share tree snapshot in the classic format
+ * @return render_sharelog()
+ */
+ocs::ReportingFileWriter::SharelogRenderer
+ocs::ClassicReportingFileWriter::get_sharelog_renderer() const {
+   return &ClassicReportingFileWriter::render_sharelog;
 }
 
 /*

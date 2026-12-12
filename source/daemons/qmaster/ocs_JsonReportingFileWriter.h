@@ -79,8 +79,11 @@ namespace ocs {
       bool
       create_ar_acct_record(lList **answer_list, const lListElem *ar, u_long64 report_time) override;
 
-      void
-      create_sharelog_record(monitoring_t *monitor) override;
+      [[nodiscard]] SharelogRenderer
+      get_sharelog_renderer() const override;
+
+      static std::string
+      render_sharelog(monitoring_t *monitor);
 
       // non virtual functions
       void
