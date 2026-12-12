@@ -261,63 +261,92 @@ void answer_print_text(const ocs::tom::ConstElement<ocs::tom::AN> answer,
 }
 
 /**
- * @brief Copy answer to dstring without newline
+ * @brief Append the text of an answer up to its first newline
  *
- * Copy answer text into dstring without newline character.
+ * @param out the string to append to; its content is kept
+ * @param answer AN element; for an empty handle #MSG_ANSWERWITHOUTDIAG is appended
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_answer_text_append() is MT safe
+ */
+std::string &ocs_answer_text_append(std::string &out, const ocs::tom::ConstElement<ocs::tom::AN> answer) {
+   if (!answer) {
+      out.append(MSG_ANSWERWITHOUTDIAG);
+   } else {
+      const char *s = answer.get<AN_text>();
+      if (const char *t = strchr(s, '\n'); t != nullptr) {
+         out.append(s, t - s);
+      } else {
+         out.append(s);
+      }
+   }
+   return out;
+}
+
+/**
+ * @brief Append the texts of an answer list, each ending with a newline
+ *
+ * @param out the string to append to; its content is kept
+ * @param alp AN list; for an empty one #MSG_ANSWERWITHOUTDIAG is appended, without a newline
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_answer_list_text_append() is MT safe
+ */
+std::string &ocs_answer_list_text_append(std::string &out, const ocs::tom::ConstList<ocs::tom::AN> alp) {
+   if (alp.empty()) {
+      out.append(MSG_ANSWERWITHOUTDIAG);
+   } else {
+      for (const auto aep : alp) {
+         const char *s = aep.get<AN_text>();
+         out.append(s);
+         if (strchr(s, '\n') == nullptr) {
+            out.push_back('\n');
+         }
+      }
+   }
+   return out;
+}
+
+/**
+ * @brief Copy answer to dstring without newline, a bridge over ocs_answer_text_append()
+ *
+ * Goes with its last caller in libs/japi (CS-3463). For an empty handle the dstring is replaced by
+ * #MSG_ANSWERWITHOUTDIAG, otherwise the text is appended.
  *
  * @param answer AN element
- * @param diag destination dstring
+ * @param diag destination dstring, may be nullptr
+ * @return nothing
  *
  * @note MT-NOTE: answer_to_dstring() is MT safe
  */
 void answer_to_dstring(const ocs::tom::ConstElement<ocs::tom::AN> answer, dstring *diag) {
    if (diag) {
+      std::string text;
+      ocs_answer_text_append(text, answer);
       if (!answer) {
-         sge_dstring_copy_string(diag, MSG_ANSWERWITHOUTDIAG);
+         sge_dstring_copy_string(diag, text.c_str());
       } else {
-         const char *s, *t;
-         s = answer.get<AN_text>();
-         if ((t=strchr(s, '\n'))) {
-            sge_dstring_sprintf_append(diag, "%.*s", t-s, s); 
-         }
-         else {
-            sge_dstring_append(diag, s);
-         }   
+         sge_dstring_append(diag, text.c_str());
       }
    }
 }
 
 /**
- * @brief Copy answer to dstring without newline
+ * @brief Replace a dstring by the texts of an answer list, a bridge over ocs_answer_list_text_append()
  *
- * Copy answer list text into dstring with each element separated by a
- * newline character.
+ * Goes with its last caller in libs/japi (CS-3463).
  *
  * @param alp AN list
- * @param diag destination dstring
+ * @param diag destination dstring, may be nullptr
+ * @return nothing
  *
  * @note MT-NOTE: answer_list_to_dstring() is MT safe
  */
 void answer_list_to_dstring(const ocs::tom::ConstList<ocs::tom::AN> alp, dstring *diag) {
-   DENTER(ANSWER_LAYER);
    if (diag) {
-      const ocs::tom::ConstList<ocs::tom::AN> answers = alp;
-      if (answers.empty()) {
-         sge_dstring_copy_string(diag, MSG_ANSWERWITHOUTDIAG);
-      } else {
-         sge_dstring_clear(diag);
-         
-         for (const auto aep : answers) {
-            const char *s = aep.get<AN_text>();
-            sge_dstring_append(diag, s);
-
-            if (strchr(s, '\n') == nullptr) {
-               sge_dstring_append_char(diag, '\n');
-            }
-         }
-      }
+      std::string text;
+      sge_dstring_copy_string(diag, ocs_answer_list_text_append(text, alp).c_str());
    }
-   DRETURN_VOID;
 }
 
 /**

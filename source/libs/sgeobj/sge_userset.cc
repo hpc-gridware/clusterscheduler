@@ -195,33 +195,49 @@ int userset_validate_entries(const ocs::tom::ConstElement<ocs::tom::US> userset,
 
 
 /**
- * @brief Render userset type bits as their names
+ * @brief Append the names of userset type bits
  *
- * Appends the names of the set bits, separated by blanks. Nothing is appended
- * when no bit with a name is set; the caller decides what stands for such a
- * value (the spooled form is the plain number then).
+ * Appends the names of the set bits, separated by blanks. Nothing is appended when no bit with a name is set;
+ * the caller decides what stands for such a value (the spooled form is the plain number then).
  *
+ * @param out the string to append to; its content is kept
  * @param type the bit field (`US_type`)
- * @param[out] buffer receives the names, appended
- * @return the buffer's text, or nullptr if no name was appended
+ * @return true if a name was appended, false if none was
+ *
+ * @note MT-NOTE: ocs_userset_type_append() is MT safe
  *
  * @see #ocs_userset_type_parse
  */
-const char *ocs_userset_type_append_to_dstring(const uint32_t type, dstring *buffer) {
-   DENTER(TOP_LAYER);
-
+bool ocs_userset_type_append(std::string &out, const uint32_t type) {
    bool append = false;
 
    for (int i = 0; userset_types[i] != nullptr; i++) {
       if ((type & (1 << i)) != 0) {
          if (append) {
-            sge_dstring_append(buffer, " ");
+            out.push_back(' ');
          }
-         sge_dstring_append(buffer, userset_types[i]);
+         out.append(userset_types[i]);
          append = true;
       }
    }
-   DRETURN(append ? sge_dstring_get_string(buffer) : nullptr);
+   return append;
+}
+
+/**
+ * @brief Append the names of userset type bits to a dstring, a bridge over ocs_userset_type_append()
+ *
+ * Goes with its last caller (CS-3463).
+ *
+ * @param type the bit field (`US_type`)
+ * @param[out] buffer receives the names, appended
+ * @return the buffer's text, or nullptr if no name was appended
+ */
+const char *ocs_userset_type_append_to_dstring(const uint32_t type, dstring *buffer) {
+   std::string text;
+   if (!ocs_userset_type_append(text, type)) {
+      return nullptr;
+   }
+   return sge_dstring_append(buffer, text.c_str());
 }
 
 
@@ -261,33 +277,52 @@ std::pair<bool, uint32_t> ocs_userset_type_parse(ocs::tom::ListPtr<ocs::tom::AN>
 
 
 /**
- * @brief Render a userset list as a blank separated list of names
+ * @brief Append the names of a userset list, separated by a blank
+ *
+ * @param out the string to append to; its content is kept
+ * @param this_list the usersets to render (US), may be an empty handle; `NONE` for no entries
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_userset_list_append() is MT safe
+ */
+std::string &ocs_userset_list_append(std::string &out, const ocs::tom::ConstList<ocs::tom::US> this_list) {
+   DENTER(BASIS_LAYER);
+
+   bool printed = false;
+
+   for (const auto elem : this_list) {
+      if (const char *name = elem.get<US_name>(); name != nullptr) {
+         out.append(name);
+      }
+      if (elem.next()) {
+         out.push_back(' ');
+      }
+      printed = true;
+   }
+   if (!printed) {
+      out.append("NONE");
+   }
+   DRETURN(out);
+}
+
+/**
+ * @brief Append the names of a userset list to a dstring, a bridge over ocs_userset_list_append()
+ *
+ * Goes with its last caller (CS-3463).
  *
  * @param this_list the usersets to render (US), may be an empty handle
  * @param[out] string receives the text, appended
  * @return the resulting text, nullptr if @p string is nullptr
  */
 const char *userset_list_append_to_dstring(const ocs::tom::ConstList<ocs::tom::US> this_list, dstring *string) {
-   DENTER(BASIS_LAYER);
-
    const char *ret = nullptr;
 
    if (string != nullptr) {
-      bool printed = false;
-
-      for (const auto elem : this_list) {
-         sge_dstring_append(string, elem.get<US_name>());
-         if (elem.next()) {
-            sge_dstring_append(string, " ");
-         }
-         printed = true;
-      }
-      if (!printed) {
-         sge_dstring_append(string, "NONE");
-      }
+      std::string text;
+      sge_dstring_append(string, ocs_userset_list_append(text, this_list).c_str());
       ret = sge_dstring_get_string(string);
    }
-   DRETURN(ret);
+   return ret;
 }
 
 

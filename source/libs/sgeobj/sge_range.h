@@ -39,6 +39,8 @@
  * @see sge_range.cc
  */
 
+#include <string>
+
 #include "uti/sge_dstring.h"
 
 #include "tom/ocs_Element.h"
@@ -94,9 +96,17 @@ range_parse_get_ids(const char *value, int step_allowed, uint32_t &start, uint32
  * range list
  */
 
+std::string &ocs_range_list_append(std::string &out, ocs::tom::ConstList<ocs::tom::RN> this_list, bool ignore_step,
+                                   bool comma_as_separator, bool print_always_as_range);
+std::string ocs_range_list_text(ocs::tom::ConstList<ocs::tom::RN> this_list, bool ignore_step,
+                                bool comma_as_separator, bool print_always_as_range);
+std::string &ocs_range_append(std::string &out, uint32_t start, uint32_t end, int step, bool ignore_step,
+                              bool use_comma_as_separator, bool print_always_as_range);
+
+// bridges for the callers that still write into a dstring (CS-3463): ja_task_list_print_to_string() and
+// libs/procedure/qstat (process_job()) for the list, libs/japi for the single range
 void range_list_print_to_string(ocs::tom::ConstList<ocs::tom::RN> this_list, dstring *string, bool ignore_step,
                                 bool comma_as_separator, bool print_always_as_range);
-
 void range_to_dstring(uint32_t start, uint32_t end, int step,
                       dstring *dyn_taskrange_str, int ignore_step,
                       bool use_comma_as_separator, bool print_always_as_range);

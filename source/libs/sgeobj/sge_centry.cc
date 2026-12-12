@@ -57,6 +57,7 @@
 #include <string>
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
@@ -556,37 +557,39 @@ bool centry_is_referenced(const ocs::tom::ConstElement<ocs::tom::CE> centry,
 
 
 /**
- * @brief Print to dstring
+ * @brief Append the value of a complex entry as its type is written
  *
- * Print resource string (memory, time) to dstring.
+ * A time as `h:mm:ss`, a memory size with its unit, anything else in the `%f` format, see ocs_double_append().
+ *
+ * @param out the string to append to; its content is kept
+ * @param this_elem CE element, may be an empty handle, nothing is appended then
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_centry_resource_append() is MT safe
+ */
+std::string &ocs_centry_resource_append(std::string &out, const ocs::tom::ConstElement<ocs::tom::CE> this_elem) {
+   if (this_elem) {
+      ocs_double_append(out, this_elem.get<CE_doubleval>(),
+                        static_cast<ocs::CEntry::Type>(this_elem.get<CE_valtype>()));
+   }
+   return out;
+}
+
+/**
+ * @brief Append the value of a complex entry to a dstring, a bridge over ocs_centry_resource_append()
+ *
+ * Goes with its last caller (CS-3463).
  *
  * @param this_elem CE element, may be an empty handle
- * @param string dynamic string
- *
+ * @param string dynamic string, may be nullptr
  * @return always true
- *
- * @note MT-NOTE: centry_print_resource_to_dstring() is MT safe
  */
 bool centry_print_resource_to_dstring(const ocs::tom::ConstElement<ocs::tom::CE> this_elem, dstring *string) {
-   DENTER(CENTRY_LAYER);
-
    if (this_elem && string != nullptr) {
-      const auto type = static_cast<ocs::CEntry::Type>(this_elem.get<CE_valtype>());
-      const double val = this_elem.get<CE_doubleval>();
-
-      switch (type) {
-         case ocs::CEntry::Type::TIME:
-            double_print_time_to_dstring(val, string);
-            break;
-         case ocs::CEntry::Type::MEM:
-            double_print_memory_to_dstring(val, string);
-            break;
-         default:
-            double_print_to_dstring(val, string);
-            break;
-      }
+      std::string text;
+      sge_dstring_append(string, ocs_centry_resource_append(text, this_elem).c_str());
    }
-   DRETURN(true);
+   return true;
 }
 
 
@@ -900,37 +903,54 @@ bool centry_list_are_queues_requestable(const ocs::tom::ConstList<ocs::tom::CE> 
 }
 
 /**
- * @brief Render a complex entry list into a dstring
+ * @brief Append a complex entry list as `name=value` pairs, separated by commas
  *
- * @param this_list the entries to render, CE, may be an empty handle
- * @param[out] string receives the text, appended; `NONE` for no entries
- * @return the resulting text, or nullptr when @p string is nullptr
+ * @param out the string to append to; its content is kept
+ * @param this_list the entries to render, CE, may be an empty handle; `NONE` for no entries
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_centry_list_append() is MT safe
  */
-const char *centry_list_append_to_dstring(const ocs::tom::ConstList<ocs::tom::CE> this_list, dstring *string) {
+std::string &ocs_centry_list_append(std::string &out, const ocs::tom::ConstList<ocs::tom::CE> this_list) {
    DENTER(CENTRY_LAYER);
 
+   bool printed = false;
+
+   for (const auto elem : this_list) {
+      if (printed) {
+         out.push_back(',');
+      }
+      // "%s" keeps the "(null)" glibc prints for an entry without a name
+      ocs::uti::sprintf_append(out, "%s=", elem.get<CE_name>());
+      if (const char *value = elem.get<CE_stringval>(); value != nullptr) {
+         out.append(value);
+      }
+      printed = true;
+   }
+   if (!printed) {
+      out.append("NONE");
+   }
+   DRETURN(out);
+}
+
+/**
+ * @brief Append a complex entry list to a dstring, a bridge over ocs_centry_list_append()
+ *
+ * Goes with its last caller (CS-3463).
+ *
+ * @param this_list the entries to render, CE, may be an empty handle
+ * @param[out] string receives the text, appended; may be nullptr
+ * @return the text of @p string, or nullptr when @p string is nullptr
+ */
+const char *centry_list_append_to_dstring(const ocs::tom::ConstList<ocs::tom::CE> this_list, dstring *string) {
    const char *ret = nullptr;
 
    if (string != nullptr) {
-      bool printed = false;
-
-      for (const auto elem : this_list) {
-         if (printed) {
-            sge_dstring_append(string, ",");
-         }
-         sge_dstring_sprintf_append(string, "%s=", elem.get<CE_name>());
-         if (elem.get<CE_stringval>() != nullptr) {
-            sge_dstring_append(string, elem.get<CE_stringval>());
-         }
-         printed = true;
-      }
-      if (!printed) {
-         sge_dstring_append(string, "NONE");
-      }
+      std::string text;
+      sge_dstring_append(string, ocs_centry_list_append(text, this_list).c_str());
       ret = sge_dstring_get_string(string);
    }
-
-   DRETURN(ret);
+   return ret;
 }
 
 

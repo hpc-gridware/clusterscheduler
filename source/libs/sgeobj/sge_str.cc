@@ -56,43 +56,61 @@
 #define STR_LAYER BASIS_LAYER
 
 /**
- * @brief Append strings to dstring
+ * @brief Append the strings of a list
  *
- * Append the strings contained in "this_list" to the dstring
- * "string". Separate them by the character contained in
- * "delimiter".
- * If "this_list" is nullptr or contains no elements, "NONE" will
- * be added to the dstring.
+ * Appends the strings contained in @p this_list, separated by @p delimiter. If @p this_list is an empty handle
+ * or contains no elements, `NONE` is appended. A string that is nullptr appends nothing, the delimiter after it
+ * is written all the same.
  *
+ * @param out the string to append to; its content is kept
  * @param this_list ST list, may be empty
- * @param string dynamic string
  * @param delimiter delimiter
+ * @return @p out
  *
- * @return pointer to the given "string"-buffer
+ * @note MT-NOTE: ocs_str_list_append() is MT safe
  *
  * @see #str_list_parse_from_string
  */
+std::string &
+ocs_str_list_append(std::string &out, const ocs::tom::ConstList<ocs::tom::ST> this_list, const char delimiter) {
+   DENTER(STR_LAYER);
+   bool printed = false;
+
+   for (const auto elem : this_list) {
+      if (const char *name = elem.get<ST_name>(); name != nullptr) {
+         out.append(name);
+      }
+      if (elem.next() != nullptr) {
+         out.push_back(delimiter);
+      }
+      printed = true;
+   }
+   if (!printed) {
+      out.append("NONE");
+   }
+   DRETURN(out);
+}
+
+/**
+ * @brief Append the strings of a list to a dstring, a bridge over ocs_str_list_append()
+ *
+ * Goes with its last caller (CS-3463).
+ *
+ * @param this_list ST list, may be empty
+ * @param string dynamic string, may be nullptr
+ * @param delimiter delimiter
+ * @return the text of @p string, nullptr if @p string is nullptr
+ */
 const char *
 str_list_append_to_dstring(const ocs::tom::ConstList<ocs::tom::ST> this_list, dstring *string, const char delimiter) {
-   DENTER(STR_LAYER);
    const char *ret = nullptr;
 
    if (string != nullptr) {
-      bool printed = false;
-
-      for (const auto elem : this_list) {
-         sge_dstring_append(string, elem.get<ST_name>());
-         if (elem.next() != nullptr) {
-            sge_dstring_sprintf_append(string, "%c", delimiter);
-         }
-         printed = true;
-      }
-      if (!printed) {
-         sge_dstring_append(string, "NONE");
-      }
+      std::string text;
+      sge_dstring_append(string, ocs_str_list_append(text, this_list, delimiter).c_str());
       ret = sge_dstring_get_string(string);
    }
-   DRETURN(ret);
+   return ret;
 }
 
 

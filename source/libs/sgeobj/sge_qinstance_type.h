@@ -41,6 +41,7 @@
  */
 
 #include <cstdint>
+#include <string>
 #include <utility>
 
 #include "uti/sge_dstring.h"
@@ -64,9 +65,15 @@ inline constexpr const char *const queue_types[] = {
    nullptr
 };
 
-const char *
-qtype_append_to_dstring(uint32_t dtype, dstring *string);
+std::string &
+ocs_qtype_append(std::string &out, uint32_t qtype);
 
+std::string &
+ocs_qinstance_qtype_append(std::string &out, uint32_t qtype);
+
+// bridges for ocs_object_append_symbolic() in sge_object.cc, which still writes into a dstring (CS-3463)
+const char *
+qtype_append_to_dstring(uint32_t qtype, dstring *string);
 const char *
 ocs_qinstance_qtype_append_to_dstring(uint32_t qtype, dstring *string);
 
@@ -81,6 +88,9 @@ bool qinstance_is_checkpointing_queue(ocs::tom::ConstElement<ocs::tom::QU> this_
 
 bool qinstance_is_parallel_queue(ocs::tom::ConstElement<ocs::tom::QU> this_elem);
 
+std::string &ocs_qinstance_print_qtype_append(std::string &out, ocs::tom::ConstElement<ocs::tom::QU> this_elem,
+                                              bool only_first_char);
+// bridge for qhost and qstat until they are converted (CS-3463)
 bool qinstance_print_qtype_to_dstring(ocs::tom::ConstElement<ocs::tom::QU> this_elem, dstring *string,
                                       bool only_first_char);
 

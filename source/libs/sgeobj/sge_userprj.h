@@ -40,6 +40,8 @@
  */
 
 #include "tom/ocs_Types.h"
+#include <string>
+
 #include "uti/sge_dstring.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
@@ -122,6 +124,9 @@ enum {
    UPP_long_term_usage_POS                 ///< position of `UPP_long_term_usage`
 };
 
+std::string &ocs_prj_list_append(std::string &out, ocs::tom::ConstList<ocs::tom::PR> this_list);
+
+// bridge for ocs_object_append_field() in sge_object.cc, which still writes into a dstring (CS-3463)
 const char *prj_list_append_to_dstring(ocs::tom::ConstList<ocs::tom::PR> this_list, dstring *string);
 
 bool prj_list_do_all_exist(ocs::tom::ConstList<ocs::tom::PR> this_list, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,

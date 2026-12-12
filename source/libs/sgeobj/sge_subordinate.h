@@ -39,6 +39,8 @@
  * @see sge_subordinate.cc
  */
 
+#include <string>
+
 #include "uti/sge_dstring.h"
 
 #include "tom/ocs_Element.h"
@@ -61,6 +63,9 @@
 
 bool tst_sos(int used, int total, ocs::tom::ConstElement<ocs::tom::SO> so);
 
+std::string &ocs_so_list_append(std::string &out, ocs::tom::ConstList<ocs::tom::SO> this_list);
+
+// bridge for ocs_object_append_field() in sge_object.cc, which still writes into a dstring (CS-3463)
 const char *so_list_append_to_dstring(ocs::tom::ConstList<ocs::tom::SO> this_list, dstring *string);
 
 bool so_list_add(ocs::tom::ListPtr<ocs::tom::SO> &this_list, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,

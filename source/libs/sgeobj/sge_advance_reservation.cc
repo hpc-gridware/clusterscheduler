@@ -388,41 +388,43 @@ ar_get_string_from_event(ar_state_event_t event) {
 }
 
 /**
- * @brief Writes the ar state as letter combination
+ * @brief The letter qrstat and the reporting write for an AR state
  *
- * This function writes the given state of a advance reservation as
- * letter into the given dstring. The letter will be appended at the and.
+ * @param state ar state
+ * @return the letter, `u` for an unknown state; a string literal, it lives as long as the program
+ *
+ * @note MT-NOTE: ocs_ar_state_letter() is MT safe
+ */
+const char *ocs_ar_state_letter(const ar_state_t state) {
+   switch (state) {
+      case AR_WAITING:
+         return "w";
+      case AR_RUNNING:
+         return "r";
+      case AR_EXITED:
+         return "x";
+      case AR_DELETED:
+         return "d";
+      case AR_ERROR:
+         return "E";
+      case AR_WARNING:
+         return "W";
+      default:
+         return "u";
+   }
+}
+
+/**
+ * @brief Append the letter of an AR state to a dstring, a bridge over ocs_ar_state_letter()
+ *
+ * Goes with its last caller (CS-3463).
  *
  * @param state ar state
  * @param state_as_string dstring
- *
- * @note MT-NOTE: ar_get_string_from_event() is MT safe
+ * @return nothing
  */
-void ar_state2dstring(ar_state_t state, dstring *state_as_string) {
-   const char *letter = "u";
-   switch (state) {
-      case AR_WAITING:
-         letter = "w";
-         break;
-      case AR_RUNNING:
-         letter = "r";
-         break;
-      case AR_EXITED:
-         letter = "x";
-         break;
-      case AR_DELETED:
-         letter = "d";
-         break;
-      case AR_ERROR:
-         letter = "E";
-         break;
-      case AR_WARNING:
-         letter = "W";
-         break;
-      default:
-         break;
-   }
-   sge_dstring_append(state_as_string, letter);
+void ar_state2dstring(const ar_state_t state, dstring *state_as_string) {
+   sge_dstring_append(state_as_string, ocs_ar_state_letter(state));
 }
 
 /**

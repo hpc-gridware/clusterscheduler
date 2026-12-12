@@ -44,6 +44,7 @@
 
 #include <cstring>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 
@@ -117,71 +118,80 @@ bool tst_sos(const int used, const int total, const ocs::tom::ConstElement<ocs::
 
 
 /**
- * @brief Render a subordinate list as an administrator writes it
+ * @brief Append a subordinate list as an administrator writes it
  *
+ * A slot wise relation as `slots=<n>(<queue>:<seq_no>:<action>, ...)`, a queue instance wise one as
+ * `<queue>[=<threshold>][,] ...`; `NONE` for no relations.
+ *
+ * @param out the string to append to; its content is kept
  * @param this_list the subordinate relations to render, may be an empty handle
- * @param[out] string receives the text, appended
- * @return the resulting text
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_so_list_append() is MT safe
  */
-const char *so_list_append_to_dstring(const ocs::tom::ConstList<ocs::tom::SO> this_list, dstring *string) {
+std::string &ocs_so_list_append(std::string &out, const ocs::tom::ConstList<ocs::tom::SO> this_list) {
    DENTER(BASIS_LAYER);
 
+   bool printed = false;
+   ocs::tom::ConstElement<ocs::tom::SO> so;
+
+   if (this_list && (so = this_list.front())) {
+      if (const uint32_t slots_sum = so.get<SO_slots_sum>(); slots_sum > 0) {
+         // slot-wise suspend on subordinate
+         out.append("slots=");
+         ocs::uti::append_number(out, slots_sum).push_back('(');
+
+         for (const auto elem : this_list) {
+            // "%s" keeps the "(null)" glibc prints for a relation without a queue name
+            ocs::uti::sprintf_append(out, "%s:" sge_u32 ":%s%s", elem.get<SO_name>(), elem.get<SO_seq_no>(),
+                                     elem.get<SO_action>() == SO_ACTION_LR ? "lr" : "sr", elem.next() ? ", " : "");
+         }
+         out.push_back(')');
+         printed = true;
+      } else {
+         // queue instance-wise suspend on subordinate
+         for (const auto elem : this_list) {
+            if (printed) {
+               out.push_back(' ');
+            }
+            if (const char *name = elem.get<SO_name>(); name != nullptr) {
+               out.append(name);
+            }
+            if (const uint32_t threshold = elem.get<SO_threshold>(); threshold != 0) {
+               out.push_back('=');
+               ocs::uti::append_number(out, threshold);
+               if (elem.next()) {
+                  out.push_back(',');
+               }
+            }
+            printed = true;
+         }
+      }
+   }
+   if (!printed) {
+      out.append("NONE");
+   }
+   DRETURN(out);
+}
+
+/**
+ * @brief Append a subordinate list to a dstring, a bridge over ocs_so_list_append()
+ *
+ * Goes with its last caller (CS-3463).
+ *
+ * @param this_list the subordinate relations to render, may be an empty handle
+ * @param[out] string receives the text, appended; may be nullptr
+ * @return the resulting text, nullptr if @p string is nullptr
+ */
+const char *so_list_append_to_dstring(const ocs::tom::ConstList<ocs::tom::SO> this_list, dstring *string) {
    const char *ret = nullptr;
 
    if (string != nullptr) {
-      bool printed = false;
-      ocs::tom::ConstElement<ocs::tom::SO> so;
-      uint32_t slots_sum = 0;
-
-      if (this_list && (so = this_list.front())) {
-         slots_sum = so.get<SO_slots_sum>();
-
-         if (slots_sum > 0) {
-            /*
-             * slot-wise suspend on subordinate
-             */
-            sge_dstring_sprintf_append(string, "slots=" sge_u32"(", slots_sum);
-
-            for (const auto elem : this_list) {
-               const char *action_str = "sr";
-
-               if (elem.get<SO_action>() == SO_ACTION_LR) {
-                  action_str = "lr";
-               }
-
-               sge_dstring_sprintf_append(string, "%s:" sge_u32":%s%s",
-                  elem.get<SO_name>(),
-                  elem.get<SO_seq_no>(),
-                  action_str,
-                  elem.next() ? ", " : "");
-            }
-            sge_dstring_sprintf_append(string, ")");
-            printed = true;
-         } else {
-            /*
-             * queue instance-wise suspend on subordinate
-             */
-            for (const auto elem : this_list) {
-               if (printed) {
-                  sge_dstring_append (string, " ");
-               }
-               
-               sge_dstring_append(string, elem.get<SO_name>());
-               if (elem.get<SO_threshold>()) {
-                  sge_dstring_sprintf_append(string, "=" sge_u32"%s",
-                                             elem.get<SO_threshold>(),
-                                             elem.next() ? "," : "");
-               }
-               printed = true;
-            }
-         }
-      }
-      if (!printed) {
-         sge_dstring_append(string, "NONE");
-      }
+      std::string text;
+      sge_dstring_append(string, ocs_so_list_append(text, this_list).c_str());
       ret = sge_dstring_get_string(string);
    }
-   DRETURN(ret);
+   return ret;
 }
 
 

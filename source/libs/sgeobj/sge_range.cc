@@ -52,6 +52,7 @@
 
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -360,39 +361,82 @@ uint32_t range_get_number_of_ids(const ocs::tom::ConstElement<ocs::tom::RN> this
 }
 
 /**
- * @brief Print range list into the string
+ * @brief Append a range list
  *
- * Print all ranges given in 'this_list' into the dynamic 'string'.
- * If 'this_list' is nullptr then the word "UNDEFINED" will be added
- * to 'string'. If 'ignore_step' is 'true' then the stepsize of all
- * ranges will be suppressed.
+ * Appends all ranges given in @p this_list, separated by commas. For an empty handle the word `UNDEFINED` is
+ * appended. If @p ignore_step is true, the step size of all ranges is suppressed. See ocs_range_append() for the
+ * comma in front of the first range.
+ *
+ * @param out the string to append to; its content is kept
+ * @param this_list RN list, may be an empty handle
+ * @param ignore_step ignore step for printing
+ * @param comma_as_separator use the format 1,2,3 instead of 1-2:
+ * @param print_always_as_range even if the range has only one id
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_range_list_append() is MT safe
+ */
+std::string &ocs_range_list_append(std::string &out, const ocs::tom::ConstList<ocs::tom::RN> this_list,
+                                   const bool ignore_step, const bool comma_as_separator,
+                                   const bool print_always_as_range) {
+   DENTER(RANGE_LAYER);
+   if (this_list) {
+      for (const auto range : this_list) {
+         uint32_t start, end, step;
+
+         range_get_all_ids(range, &start, &end, &step);
+         ocs_range_append(out, start, end, step, ignore_step, comma_as_separator, print_always_as_range);
+      }
+   } else {
+      out.append("UNDEFINED");
+   }
+   DRETURN(out);
+}
+
+/**
+ * @brief Render a range list, see ocs_range_list_append()
+ *
+ * @param this_list RN list, may be an empty handle
+ * @param ignore_step ignore step for printing
+ * @param comma_as_separator use the format 1,2,3 instead of 1-2:
+ * @param print_always_as_range even if the range has only one id
+ * @return the text; empty for a list without ranges
+ *
+ * @note MT-NOTE: ocs_range_list_text() is MT safe
+ */
+std::string ocs_range_list_text(const ocs::tom::ConstList<ocs::tom::RN> this_list, const bool ignore_step,
+                                const bool comma_as_separator, const bool print_always_as_range) {
+   std::string out;
+   ocs_range_list_append(out, this_list, ignore_step, comma_as_separator, print_always_as_range);
+   return out;
+}
+
+/**
+ * @brief Append a range list to a dstring, a bridge over ocs_range_list_append()
+ *
+ * Goes with its last caller (CS-3463). A list without ranges appends nothing, so the text of an untouched
+ * dynamic dstring stays nullptr, as before.
  *
  * @param this_list RN list, may be an empty handle
  * @param string dynamic string; nothing happens for nullptr
  * @param ignore_step ignore step for printing
  * @param comma_as_separator use the format 1,2,3 instead of 1-2:
  * @param print_always_as_range even if the range has only one id
- *
- * @note string will be modified
+ * @return nothing
  */
 void range_list_print_to_string(const ocs::tom::ConstList<ocs::tom::RN> this_list, dstring *string,
                                 const bool ignore_step, const bool comma_as_separator,
                                 const bool print_always_as_range) {
-   DENTER(RANGE_LAYER);
    if (string != nullptr) {
-      if (this_list) {
-         for (const auto range : this_list) {
-            uint32_t start, end, step;
-
-            range_get_all_ids(range, &start, &end, &step);
-            range_to_dstring(start, end, step, string, ignore_step,
-                             comma_as_separator, print_always_as_range);
-         }
-      } else {
-         sge_dstring_append(string, "UNDEFINED");
+      // ocs_range_append() puts a comma in front of a range when its string is not empty; a one character stand-in
+      // for what the dstring holds already gives the first range the comma it got before, and is cut off again
+      std::string text(string->length > 0 ? "-" : "");
+      const size_t held = text.size();
+      ocs_range_list_append(text, this_list, ignore_step, comma_as_separator, print_always_as_range);
+      if (text.size() > held) {
+         sge_dstring_append(string, text.c_str() + held);
       }
    }
-   DRETURN_VOID;
 }
 
 
@@ -1245,22 +1289,25 @@ void range_list_calculate_intersection_set(ocs::tom::ListPtr<ocs::tom::RN> &rang
 
 
 /**
- * @brief Appends a range to a dynamic string
+ * @brief Append a range
  *
- * Appends a range to a dynamic string.
+ * When @p out is not empty, a comma is appended first. This looks at the whole content of @p out, not only at
+ * what an enclosing ocs_range_list_append() wrote, as range_to_dstring() always did.
  *
+ * @param out the string to append to; its content is kept
  * @param start min id
  * @param end max id
  * @param step step size
- * @param dyn_taskrange_str dynamic string
  * @param ignore_step ignore step for output
  * @param use_comma_as_separator use a comma instead of '-' and ':' for separation
  * @param print_always_as_range even if the range has only one id
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_range_append() is MT safe
  */
-void range_to_dstring(uint32_t start, uint32_t end, int step,
-                      dstring *dyn_taskrange_str, int ignore_step,
-                      bool use_comma_as_separator, bool print_always_as_range) {
-   char tail[256] = "";
+std::string &ocs_range_append(std::string &out, const uint32_t start, const uint32_t end, const int step,
+                              const bool ignore_step, const bool use_comma_as_separator,
+                              const bool print_always_as_range) {
    char to_char = '-';
    char step_char = ':';
 
@@ -1268,24 +1315,50 @@ void range_to_dstring(uint32_t start, uint32_t end, int step,
       to_char = ',';
       step_char = ',';
    }
-   if (dyn_taskrange_str->length > 0) {
-      sge_dstring_append(dyn_taskrange_str, ",");
+   if (!out.empty()) {
+      out.push_back(',');
    }
 
    if (start == end && !print_always_as_range) {
-      snprintf(tail, sizeof(tail), sge_u32, start);
+      ocs::uti::append_number(out, start);
    } else if (start == end && print_always_as_range) {
-      snprintf(tail, sizeof(tail), sge_u32 "%c" sge_u32, start, to_char, end);
+      ocs::uti::append_number(out, start).push_back(to_char);
+      ocs::uti::append_number(out, end);
    } else if (start + step == end) {
-      snprintf(tail, sizeof(tail), sge_u32 "," sge_u32, start, end);
+      ocs::uti::append_number(out, start).push_back(',');
+      ocs::uti::append_number(out, end);
    } else {
-      if (ignore_step) {
-         snprintf(tail, sizeof(tail), sge_u32 "%c" sge_u32, start, to_char, end);
-      } else {
-         snprintf(tail, sizeof(tail), sge_u32 "%c" sge_u32 "%c%d", start, to_char, end, step_char, step);
+      ocs::uti::append_number(out, start).push_back(to_char);
+      ocs::uti::append_number(out, end);
+      if (!ignore_step) {
+         out.push_back(step_char);
+         ocs::uti::append_number(out, step);
       }
    }
-   sge_dstring_append(dyn_taskrange_str, tail);
+   return out;
+}
+
+/**
+ * @brief Append a range to a dstring, a bridge over ocs_range_append()
+ *
+ * Goes with its last caller in libs/japi (CS-3463).
+ *
+ * @param start min id
+ * @param end max id
+ * @param step step size
+ * @param dyn_taskrange_str dynamic string, a comma is appended first if it is not empty
+ * @param ignore_step ignore step for output
+ * @param use_comma_as_separator use a comma instead of '-' and ':' for separation
+ * @param print_always_as_range even if the range has only one id
+ * @return nothing
+ */
+void range_to_dstring(const uint32_t start, const uint32_t end, const int step, dstring *dyn_taskrange_str,
+                      const int ignore_step, const bool use_comma_as_separator, const bool print_always_as_range) {
+   // a one character stand-in for what the dstring holds already gives the range the comma it got before
+   std::string text(dyn_taskrange_str->length > 0 ? "-" : "");
+   const size_t held = text.size();
+   ocs_range_append(text, start, end, step, ignore_step != 0, use_comma_as_separator, print_always_as_range);
+   sge_dstring_append(dyn_taskrange_str, text.c_str() + held);
 }
 
 /**

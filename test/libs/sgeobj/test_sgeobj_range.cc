@@ -886,6 +886,77 @@ static void test_range_parse_strict() {
 }
 
 // ---------------------------------------------------------------------------
+// ocs_range_append / ocs_range_list_append and their dstring bridges  [T112–T125]
+//
+// Pins the text of a range and of a range list, the comma that a range gets
+// when the string is not empty, and that the bridges leave the text of an
+// untouched dstring nullptr when there is nothing to append (CS-3463).
+// ---------------------------------------------------------------------------
+
+/**
+ * @brief Build a range list from (start, end, step) triples, without compressing them
+ * @param ranges the triples
+ * @return the list
+ */
+static ocs::tom::ListPtr<ocs::tom::RN>
+make_ranges(const std::initializer_list<std::initializer_list<uint32_t>> ranges) {
+   auto rl = ocs::tom::ListPtr<ocs::tom::RN>::create("");
+   for (const auto &triple : ranges) {
+      const auto *v = triple.begin();
+      auto range = ocs::tom::ElementPtr<ocs::tom::RN>::create();
+      range_set_all_ids(*range, v[0], v[1], v[2]);
+      rl->push_back(std::move(range));
+   }
+   return rl;
+}
+
+/**
+ * @brief The text of ranges and range lists [T112-T125]
+ * @return nothing
+ */
+static void test_range_print() {
+   printf("\n--- ocs_range_append / ocs_range_list_append ---\n");
+
+   std::string out;
+   CHECK(112, "single id", ocs_range_append(out, 5, 5, 1, false, false, false) == "5");
+   out.clear();
+   CHECK(113, "single id always as range", ocs_range_append(out, 5, 5, 1, false, false, true) == "5-5");
+   out.clear();
+   CHECK(114, "two ids one step apart", ocs_range_append(out, 1, 3, 2, false, false, false) == "1,3");
+   out.clear();
+   CHECK(115, "range with step", ocs_range_append(out, 1, 9, 2, false, false, false) == "1-9:2");
+   out.clear();
+   CHECK(116, "range, step ignored", ocs_range_append(out, 1, 9, 2, true, false, false) == "1-9");
+   out.clear();
+   CHECK(117, "range, comma as separator", ocs_range_append(out, 1, 9, 2, false, true, false) == "1,9,2");
+   out = "x";
+   CHECK(118, "a string that is not empty gets a comma first",
+         ocs_range_append(out, 5, 5, 1, false, false, false) == "x,5");
+
+   const auto rl = make_ranges({{1, 3, 1}, {7, 7, 1}});
+   CHECK(119, "list of two ranges", ocs_range_list_text(rl, true, false, false) == "1-3,7");
+   CHECK(120, "empty handle", ocs_range_list_text(ocs::tom::ConstList<ocs::tom::RN>(), true, false, false) ==
+                              "UNDEFINED");
+   const auto empty = ocs::tom::ListPtr<ocs::tom::RN>::create("");
+   CHECK(121, "list without ranges", ocs_range_list_text(empty, true, false, false).empty());
+
+   dstring ds = DSTRING_INIT;
+   range_list_print_to_string(empty, &ds, true, false, false);
+   CHECK(122, "bridge: nothing appended leaves the text nullptr", sge_dstring_get_string(&ds) == nullptr);
+   range_list_print_to_string(rl, &ds, true, false, false);
+   CHECK(123, "bridge: list onto an empty dstring",
+         sge_dstring_get_string(&ds) != nullptr && std::string(sge_dstring_get_string(&ds)) == "1-3,7");
+   sge_dstring_copy_string(&ds, "x");
+   range_list_print_to_string(rl, &ds, true, false, false);
+   CHECK(124, "bridge: list onto a dstring holding text gets a comma first",
+         std::string(sge_dstring_get_string(&ds)) == "x,1-3,7");
+   sge_dstring_copy_string(&ds, "a");
+   range_to_dstring(5, 5, 1, &ds, false, false, false);
+   CHECK(125, "bridge: single range onto a dstring holding text", std::string(sge_dstring_get_string(&ds)) == "a,5");
+   sge_dstring_free(&ds);
+}
+
+// ---------------------------------------------------------------------------
 
 /**
  * @brief Run the checks of the range module
@@ -918,6 +989,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_range_list_parse_extended();
    test_range_list_move_first_n_ids();
    test_range_parse_strict();
+   test_range_print();
 
    printf("\n%s — %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;

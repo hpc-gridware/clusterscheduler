@@ -852,37 +852,68 @@ bool href_list_resolve_hostnames(const ocs::tom::List<ocs::tom::HR> this_list,
 
 
 /**
- * @brief Print href-list to dstring
+ * @brief Append the names of a host reference list, separated by a blank
  *
- * Print href-list to dstring, the names separated by a blank.
+ * @param out the string to append to; its content is kept
+ * @param this_list HR list, may be an empty handle
+ * @return false for an empty handle, nothing is appended then; true otherwise, also for a list without
+ *         entries, which appends nothing
+ *
+ * @note MT-NOTE: ocs_href_list_append() is MT safe
+ */
+bool ocs_href_list_append(std::string &out, const ocs::tom::ConstList<ocs::tom::HR> this_list) {
+   DENTER(HOSTREF_LAYER);
+
+   if (!this_list) {
+      DRETURN(false);
+   }
+   bool is_first = true;
+   for (const auto href : this_list) {
+      if (!is_first) {
+         out.push_back(' ');
+      }
+      if (const char *name = href.get<HR_name>(); name != nullptr) {
+         out.append(name);
+      }
+      is_first = false;
+   }
+   DRETURN(true);
+}
+
+/**
+ * @brief Render the names of a host reference list, see ocs_href_list_append()
+ *
+ * @param this_list HR list, may be an empty handle
+ * @return the names separated by a blank; empty for an empty handle or a list without entries
+ *
+ * @note MT-NOTE: ocs_href_list_text() is MT safe
+ */
+std::string ocs_href_list_text(const ocs::tom::ConstList<ocs::tom::HR> this_list) {
+   std::string out;
+   ocs_href_list_append(out, this_list);
+   return out;
+}
+
+/**
+ * @brief Append the names of a host reference list to a dstring, a bridge over ocs_href_list_append()
+ *
+ * Goes with its last caller (CS-3463). A list without entries appends nothing, so the text of an untouched
+ * dynamic dstring stays nullptr, as before.
  *
  * @param this_list HR list, may be an empty handle
  * @param string dynamic string
- *
- * @return Error state true  - Success false - Error (an empty handle or no string)
+ * @return false for an empty handle or a nullptr string, true otherwise
  */
 bool href_list_append_to_dstring(const ocs::tom::ConstList<ocs::tom::HR> this_list, dstring *string) {
-   DENTER(HOSTREF_LAYER);
-
-   const char *const delim = " ";
-   bool ret = true;
-
-   if (this_list && string != nullptr) {
-      bool is_first = true;
-
-      for (const auto href : this_list) {
-         const char *name = href.get<HR_name>();
-
-         if (!is_first) {
-            sge_dstring_append(string, delim);
-         }
-         sge_dstring_append(string, name);
-         is_first = false;
-      }
-   } else {
-      ret = false;
+   if (string == nullptr) {
+      return false;
    }
-   DRETURN(ret);
+   std::string text;
+   const bool ret = ocs_href_list_append(text, this_list);
+   if (!text.empty()) {
+      sge_dstring_append(string, text.c_str());
+   }
+   return ret;
 }
 
 

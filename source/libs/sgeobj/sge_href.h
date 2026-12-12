@@ -39,6 +39,8 @@
  * @see sge_href.cc
  */
 
+#include <string>
+
 #include "uti/sge_dstring.h"
 
 #include "tom/ocs_Element.h"
@@ -58,6 +60,10 @@ bool href_list_remove_existing(ocs::tom::ListPtr<ocs::tom::HR> &this_list, ocs::
 
 bool href_list_has_member(ocs::tom::ConstList<ocs::tom::HR> this_list, const char *host_or_group);
 
+bool ocs_href_list_append(std::string &out, ocs::tom::ConstList<ocs::tom::HR> this_list);
+std::string ocs_href_list_text(ocs::tom::ConstList<ocs::tom::HR> this_list);
+
+// bridge for the flatfile spooling, whose buffer is still a dstring (CS-3463, step 2.9)
 bool href_list_append_to_dstring(ocs::tom::ConstList<ocs::tom::HR> this_list, dstring *string);
 
 bool href_list_compare(ocs::tom::ConstList<ocs::tom::HR> this_list, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,

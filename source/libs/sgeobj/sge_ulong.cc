@@ -52,6 +52,7 @@
 #include <climits>
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge.h"               // INFINITY_STR
 #include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
@@ -68,223 +69,294 @@
 
 #include <cinttypes>
 
-/// Debug layer the value parsing and printing traces are written to
-#define ULONG_LAYER TOP_LAYER
-
 /**
- * @brief Render a double as the literal `infinity` when it is infinite
+ * @brief Append the literal `INFINITY` when a double is infinite
  *
- * Nothing is written for a finite value, so the type specific printers call
- * this first and only render the number themselves when it returns false.
+ * Nothing is appended for a finite value, so the type specific printers call this first and only render the
+ * number themselves when it returns false.
  *
+ * @param out the string to append to; its content is kept
  * @param value the value to render
- * @param[out] string receives the text, appended
- * @return true when the value was infinite and something was written
+ * @return true when the value was infinite and `INFINITY` was appended
  *
- * @note MT-NOTE: double_print_infinity_to_dstring() is MT safe
+ * @note MT-NOTE: ocs_double_infinity_append() is MT safe
  */
-bool double_print_infinity_to_dstring(double value, dstring *string) {
-   DENTER(ULONG_LAYER);
-
-   bool ret = true;
-
-   if (string != nullptr) {
-      if (value == DBL_MAX) {
-         // CS-2318: display unlimited as the canonical uppercase INFINITY_STR,
-         // consistent with the stored token (cqueue defaults, default_duration) and
-         // qconf/JSON output. Parsing stays case-insensitive, so old input works.
-         sge_dstring_append(string, INFINITY_STR);
-      } else {
-         ret = false;
-      }
+bool ocs_double_infinity_append(std::string &out, const double value) {
+   if (value == DBL_MAX) {
+      // CS-2318: display unlimited as the canonical uppercase INFINITY_STR,
+      // consistent with the stored token (cqueue defaults, default_duration) and
+      // qconf/JSON output. Parsing stays case-insensitive, so old input works.
+      out.append(INFINITY_STR);
+      return true;
    }
-   DRETURN(ret);
+   return false;
 }
 
-/*
-* NOTES
-*     MT-NOTE: double_print_time_to_dstring() is MT safe
-*/
 /**
- * @brief Render a double as a time span as `h:mm:ss`
+ * @brief Append a double as a time span, `[d:]hh:mm:ss`, optionally with microseconds
  *
- * @param value the value to render
- * @param[out] string receives the text, appended
- * @return true when something was written
+ * @param out the string to append to; its content is kept
+ * @param value the value to render, in seconds
+ * @param with_microseconds true to append the fractional part as `.uuuuuu`
+ * @return @p out
  *
- * @note MT-NOTE: double_print_time_to_dstring() is MT safe
+ * @note MT-NOTE: ocs_double_time_append() is MT safe
  */
-bool double_print_time_to_dstring(double value, dstring *string) {
+std::string &ocs_double_time_append(std::string &out, double value, const bool with_microseconds) {
+   if (!ocs_double_infinity_append(out, value)) {
+      constexpr uint32_t minute_in_seconds = 60;
+      constexpr uint32_t hour_in_seconds = minute_in_seconds * 60;
+      constexpr uint32_t day_in_seconds = hour_in_seconds * 24;
+
+      const int days = value / day_in_seconds;
+      int seconds = value - days * day_in_seconds;
+      const int hours = seconds / hour_in_seconds;
+      seconds -= hours * hour_in_seconds;
+      const int minutes = seconds / minute_in_seconds;
+      seconds -= minutes * minute_in_seconds;
+
+      if (days > 0) {
+         ocs::uti::sprintf_append(out, "%d:%02d:%02d:%02d", days, hours, minutes, seconds);
+      } else {
+         ocs::uti::sprintf_append(out, "%2.2d:%2.2d:%2.2d", hours, minutes, seconds);
+      }
+
+      if (with_microseconds) {
+         const int microseconds = int((value - floor(value)) * 1000000.0);
+         ocs::uti::sprintf_append(out, ".%06d", microseconds);
+      }
+   }
+   return out;
+}
+
+/**
+ * @brief Render a double as a time span, see ocs_double_time_append()
+ *
+ * @param value the value to render, in seconds
+ * @param with_microseconds true to append the fractional part as `.uuuuuu`
+ * @return the text
+ *
+ * @note MT-NOTE: ocs_double_time() is MT safe
+ */
+std::string ocs_double_time(const double value, const bool with_microseconds) {
+   std::string out;
+   ocs_double_time_append(out, value, with_microseconds);
+   return out;
+}
+
+/**
+ * @brief Append a double as a memory size with its unit suffix, e.g. `4.000G`
+ *
+ * @param out the string to append to; its content is kept
+ * @param value the value to render, in bytes
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_double_memory_append() is MT safe
+ */
+std::string &ocs_double_memory_append(std::string &out, double value) {
+   if (!ocs_double_infinity_append(out, value)) {
+      constexpr double kilo_byte = 1024;
+      constexpr double mega_byte = kilo_byte * 1024;
+      constexpr double giga_byte = mega_byte * 1024;
+      const double absolute_value = fabs(value);
+      char unit = '\0';
+
+      if (absolute_value >= giga_byte) {
+         value /= giga_byte;
+         unit = 'G';
+      } else if (absolute_value >= mega_byte) {
+         value /= mega_byte;
+         unit = 'M';
+      } else if (absolute_value >= kilo_byte) {
+         value /= kilo_byte;
+         unit = 'K';
+      }
+      if (unit != '\0') {
+         ocs::uti::sprintf_append(out, "%.3f%c", value, unit);
+      } else {
+         ocs::uti::sprintf_append(out, "%.3f", absolute_value);
+      }
+   }
+   return out;
+}
+
+/**
+ * @brief Render a double as a memory size, see ocs_double_memory_append()
+ *
+ * @param value the value to render, in bytes
+ * @return the text
+ *
+ * @note MT-NOTE: ocs_double_memory() is MT safe
+ */
+std::string ocs_double_memory(const double value) {
+   std::string out;
+   ocs_double_memory_append(out, value);
+   return out;
+}
+
+/**
+ * @brief Append a double as an int
+ *
+ * @param out the string to append to; its content is kept
+ * @param value the value to render
+ * @return false if the value is out of range for an int, `integer_overflow` is appended then; true otherwise
+ *
+ * @note MT-NOTE: ocs_double_int_append() is MT safe
+ */
+bool ocs_double_int_append(std::string &out, const double value) {
+   if (!ocs_double_infinity_append(out, value)) {
+      constexpr double min_as_dbl = INT_MIN;
+      constexpr double max_as_dbl = INT_MAX;
+
+      if (value > max_as_dbl || value < min_as_dbl) {
+         out.append("integer_overflow");
+         return false;
+      }
+      ocs::uti::append_number(out, static_cast<int>(value));
+   }
+   return true;
+}
+
+/**
+ * @brief Append a double in the `%f` format
+ *
+ * @param out the string to append to; its content is kept
+ * @param value the value to render
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_double_append() is MT safe
+ */
+std::string &ocs_double_append(std::string &out, const double value) {
+   if (!ocs_double_infinity_append(out, value)) {
+      ocs::uti::sprintf_append(out, "%f", value);
+   }
+   return out;
+}
+
+/**
+ * @brief Append a double the way its resource type is written
+ *
+ * A time as ocs_double_time_append() without microseconds, a memory size as ocs_double_memory_append(),
+ * anything else as ocs_double_append().
+ *
+ * @param out the string to append to; its content is kept
+ * @param value the value to render
+ * @param type the resource type deciding the format
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_double_append() is MT safe
+ */
+std::string &ocs_double_append(std::string &out, const double value, const ocs::CEntry::Type type) {
+   switch (type) {
+      case ocs::CEntry::Type::TIME:
+         return ocs_double_time_append(out, value);
+      case ocs::CEntry::Type::MEM:
+         return ocs_double_memory_append(out, value);
+      default:
+         return ocs_double_append(out, value);
+   }
+}
+
+/**
+ * @brief Append a time span to a dstring, a bridge over ocs_double_time_append()
+ *
+ * Goes with its last caller (CS-3463).
+ *
+ * @param value the value to render, in seconds
+ * @param[out] string receives the text, appended; nothing happens for nullptr
+ * @return true
+ */
+bool double_print_time_to_dstring(const double value, dstring *string) {
    return double_print_time_to_dstring(value, string, false);
 }
 
 /**
- * @brief Render a double as a time span, optionally with microseconds
+ * @brief Append a time span to a dstring, a bridge over ocs_double_time_append()
  *
- * @param value the value to render
- * @param[out] string receives the text, appended
+ * Goes with its last caller (CS-3463).
+ *
+ * @param value the value to render, in seconds
+ * @param[out] string receives the text, appended; nothing happens for nullptr
  * @param with_microseconds true to append the fractional part
- * @return true when something was written
- *
- * @note MT-NOTE: double_print_time_to_dstring() is MT safe
+ * @return true
  */
-bool double_print_time_to_dstring(double value, dstring *string, bool with_microseconds) {
-   DENTER(ULONG_LAYER);
-
-   bool ret = true;
-
+bool double_print_time_to_dstring(const double value, dstring *string, const bool with_microseconds) {
    if (string != nullptr) {
-      if (!double_print_infinity_to_dstring(value, string)) {
-         const uint32_t minute_in_seconds = 60;
-         const uint32_t hour_in_seconds = minute_in_seconds * 60;
-         const uint32_t day_in_seconds = hour_in_seconds * 24;
-         int seconds, minutes, hours, days;
-
-         days = value / day_in_seconds;
-         seconds = value - days * day_in_seconds;
-         hours = seconds / hour_in_seconds;
-         seconds -= hours * hour_in_seconds;
-         minutes = seconds / minute_in_seconds;
-         seconds -= minutes * minute_in_seconds;
-
-         if (days > 0) {
-            sge_dstring_sprintf_append(string, "%d:%02d:%02d:%02d",
-                                       days, hours, minutes, seconds);
-         } else {
-            sge_dstring_sprintf_append(string, "%2.2d:%2.2d:%2.2d",
-                                       hours, minutes, seconds);
-         }
-
-         if (with_microseconds) {
-            int microseconds = int((value - floor(value)) * 1000000.0);
-            sge_dstring_sprintf_append(string, ".%06d", microseconds);
-         }
-      }
+      std::string text;
+      sge_dstring_append(string, ocs_double_time_append(text, value, with_microseconds).c_str());
    }
-   DRETURN(ret); 
+   return true;
 }
 
-/*
-* NOTES
-*     MT-NOTE: double_print_memory_to_dstring() is MT safe
-*/
 /**
- * @brief Render a double as a memory size with its unit suffix, e.g. `4.000G`
+ * @brief Append a memory size to a dstring, a bridge over ocs_double_memory_append()
+ *
+ * Goes with its last caller (CS-3463).
+ *
+ * @param value the value to render, in bytes
+ * @param[out] string receives the text, appended; nothing happens for nullptr
+ * @return true
+ */
+bool double_print_memory_to_dstring(const double value, dstring *string) {
+   if (string != nullptr) {
+      std::string text;
+      sge_dstring_append(string, ocs_double_memory_append(text, value).c_str());
+   }
+   return true;
+}
+
+/**
+ * @brief Append a double as an int to a dstring, a bridge over ocs_double_int_append()
+ *
+ * Goes with its last caller (CS-3463).
  *
  * @param value the value to render
- * @param[out] string receives the text, appended
- * @return true when something was written
- *
- * @note MT-NOTE: double_print_memory_to_dstring() is MT safe
+ * @param[out] string receives the text, appended; nothing happens for nullptr
+ * @return false if the value is out of range for an int, true otherwise and for nullptr
  */
-bool double_print_memory_to_dstring(double value, dstring *string) {
-   DENTER(ULONG_LAYER);
-
+bool double_print_int_to_dstring(const double value, dstring *string) {
    bool ret = true;
-
    if (string != nullptr) {
-      if (!double_print_infinity_to_dstring(value, string)) {
-         const double kilo_byte = 1024;
-         const double mega_byte = kilo_byte * 1024;
-         const double giga_byte = mega_byte * 1024;
-         double absolute_value = fabs(value); 
-         char unit = '\0';
-
-         if (absolute_value >= giga_byte) {
-            value /= giga_byte;
-            unit = 'G';
-         } else if (absolute_value >= mega_byte) {
-            value /= mega_byte;
-            unit = 'M';
-         } else if (absolute_value >= kilo_byte) {
-            value /= kilo_byte;
-            unit = 'K';
-         }
-         if (unit != '\0') {
-            sge_dstring_sprintf_append(string, "%.3f%c", value, unit);
-         } else {
-            sge_dstring_sprintf_append(string, "%.3f", absolute_value);
-         }
-      } 
+      std::string text;
+      ret = ocs_double_int_append(text, value);
+      sge_dstring_append(string, text.c_str());
    }
-   DRETURN(ret);
+   return ret;
 }
 
 /**
- * @brief Print a double into a dstring as an int
+ * @brief Append a double in the `%f` format to a dstring, a bridge over ocs_double_append()
  *
- * Print a double into a dstring as an int.
- *
- * @param value the value to print
- * @param string the dstring to receive the value
- *
- * @return returns false if value is out of range for an int
- *
- * @note MT-NOTE: double_print_int_to_dstring() is MT safe
- */
-bool double_print_int_to_dstring(double value, dstring *string) {
-   DENTER(ULONG_LAYER);
-
-   bool ret = true;
-
-   if (string != nullptr) {
-      if (!double_print_infinity_to_dstring(value, string)) {
-         const double min_as_dbl = INT_MIN;
-         const double max_as_dbl = INT_MAX;
-
-         if (value > max_as_dbl || value < min_as_dbl) {
-            sge_dstring_append(string, "integer_overflow");
-            DRETURN(false);
-         }
-     
-         sge_dstring_sprintf_append(string, "%d", (int)value);
-      } 
-   }
-   DRETURN(ret);
-}
-
-/**
- * @brief Print a double into a dstring
- *
- * Print a double into a dstring.
- *
- * @param value the value to print
- * @param string the dstring to receive the value
- *
- * @return returns false if something goes wrong
- *
- * @note MT-NOTE: double_print_to_dstring() is MT safe
- */
-bool double_print_to_dstring(double value, dstring *string) {
-   DENTER(ULONG_LAYER);
-
-   bool ret = true;
-
-   if (string != nullptr) {
-      if (!double_print_infinity_to_dstring(value, string)) {
-         sge_dstring_sprintf_append(string, "%f", value);
-      } 
-   }
-   DRETURN(ret);
-}
-
-/**
- * @brief Render a double the way its resource type is written
+ * Goes with its last caller (CS-3463).
  *
  * @param value the value to render
- * @param[out] string receives the text, appended
+ * @param[out] string receives the text, appended; nothing happens for nullptr
+ * @return true
+ */
+bool double_print_to_dstring(const double value, dstring *string) {
+   if (string != nullptr) {
+      std::string text;
+      sge_dstring_append(string, ocs_double_append(text, value).c_str());
+   }
+   return true;
+}
+
+/**
+ * @brief Append a double the way its resource type is written to a dstring, a bridge over ocs_double_append()
+ *
+ * Goes with its last caller (CS-3463).
+ *
+ * @param value the value to render
+ * @param[out] string receives the text, appended; nothing happens for nullptr
  * @param type the resource type deciding the format
- * @return true when something was written
+ * @return true
  */
-bool double_print_to_dstring(double value, dstring *string, ocs::CEntry::Type type) {
-   switch (type) {
-      case ocs::CEntry::Type::TIME:
-         return double_print_time_to_dstring(value, string);
-      case ocs::CEntry::Type::MEM:
-         return double_print_memory_to_dstring(value, string);
-      default:
-         return double_print_to_dstring(value, string);
+bool double_print_to_dstring(const double value, dstring *string, const ocs::CEntry::Type type) {
+   if (string != nullptr) {
+      std::string text;
+      sge_dstring_append(string, ocs_double_append(text, value, type).c_str());
    }
+   return true;
 }
 
 /**

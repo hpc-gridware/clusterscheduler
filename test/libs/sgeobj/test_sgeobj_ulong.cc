@@ -22,6 +22,7 @@
  * @brief Unit tests for ulong in `libs/sgeobj`
  */
 
+#include <cfloat>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -346,6 +347,44 @@ test_parse_task_concurrency() {
 // ---------------------------------------------------------------------------
 
 /**
+ * @brief The text of times, memory sizes and numbers [T40–T53] (CS-3463)
+ *
+ * Pins what ocs_double_*_append() and the dstring bridges over them write, so the move from dstring to
+ * std::string cannot change the text unnoticed.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_double_print() {
+   CHECK(40, "time below a day", ocs_double_time(3661) == "01:01:01");
+   CHECK(41, "time above a day", ocs_double_time(90061) == "1:01:01:01");
+   CHECK(42, "time with microseconds", ocs_double_time(1.5, true) == "00:00:01.500000");
+   CHECK(43, "time infinity", ocs_double_time(DBL_MAX) == "INFINITY");
+   CHECK(44, "memory in G", ocs_double_memory(4294967296.0) == "4.000G");
+   CHECK(45, "memory in K", ocs_double_memory(1536) == "1.500K");
+   CHECK(46, "memory without unit", ocs_double_memory(100) == "100.000");
+   std::string out;
+   CHECK(47, "int in range", ocs_double_int_append(out, 42.7) && out == "42");
+   out.clear();
+   CHECK(48, "int out of range", !ocs_double_int_append(out, 1e12) && out == "integer_overflow");
+   out.clear();
+   CHECK(49, "plain double", ocs_double_append(out, 1.5) == "1.500000");
+   out.clear();
+   CHECK(50, "typed time", ocs_double_append(out, 60, ocs::CEntry::Type::TIME) == "00:01:00");
+   out = "x=";
+   CHECK(51, "typed memory appends", ocs_double_append(out, 1048576, ocs::CEntry::Type::MEM) == "x=1.000M");
+
+   CHECK(52, "bridge: nullptr dstring", double_print_to_dstring(1.5, nullptr));
+   dstring ds = DSTRING_INIT;
+   sge_dstring_copy_string(&ds, "x");
+   double_print_time_to_dstring(1.5, &ds, true);
+   CHECK(53, "bridge: appends to the dstring", strcmp(sge_dstring_get_string(&ds), "x00:00:01.500000") == 0);
+   sge_dstring_free(&ds);
+}
+
+// ---------------------------------------------------------------------------
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -399,5 +438,14 @@ int main(int argc, char *argv[]) {
         "parse values with trailing characters, empty texts, negative values and values out of range"},
        "the valid values are accepted, everything else is rejected with an error answer naming the text",
        {}, {32, 33, 34, 35, 36, 37, 38, 39}, test_parse_task_concurrency},
+      {"ULONG-07", "text of times, memory sizes and numbers (CS-3463)",
+       "ocs_double_time_append(), ocs_double_memory_append(), ocs_double_int_append(), ocs_double_append() and "
+       "the dstring bridges over them write the same text the dstring functions wrote",
+       {"render times below and above a day, with microseconds and infinity",
+        "render memory sizes with and without a unit",
+        "render an int in and out of range, a plain double and typed values",
+        "append through the dstring bridges"},
+       "every text is as pinned, the bridges append to the dstring and accept nullptr",
+       {}, {40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53}, test_double_print},
    });
 }

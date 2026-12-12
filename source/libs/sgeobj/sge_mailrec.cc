@@ -236,33 +236,49 @@ int mailrec_unparse(const ocs::tom::ConstList<ocs::tom::MR> head, char *mail_str
 }
 
 /**
- * @brief Render the mail options as the letters a user writes
+ * @brief Append the mail options as the letters a user writes
+ *
+ * @param out the string to append to; its content is kept
+ * @param opt the mail option bit field
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_mailopt_append() is MT safe
+ */
+std::string &ocs_mailopt_append(std::string &out, const uint32_t opt) {
+   if (VALID(MAIL_AT_ABORT, opt)) {
+      out.push_back('a');
+   }
+   if (VALID(MAIL_AT_BEGINNING, opt)) {
+      out.push_back('b');
+   }
+   if (VALID(MAIL_AT_EXIT, opt)) {
+      out.push_back('e');
+   }
+   if (VALID(NO_MAIL, opt)) {
+      out.push_back('n');
+   }
+   if (VALID(MAIL_AT_SUSPENSION, opt)) {
+      out.push_back('s');
+   }
+   return out;
+}
+
+/**
+ * @brief Append the mail options to a dstring, a bridge over ocs_mailopt_append()
+ *
+ * Goes with its last caller (CS-3463). Nothing is appended when no option bit is set, so the text of an
+ * untouched dynamic dstring stays nullptr, as before.
  *
  * @param opt the mail option bit field
  * @param[out] string receives the letters, appended
- * @return true when something was written
+ * @return true
  */
-bool sge_mailopt_to_dstring(uint32_t opt, dstring *string) {
-   DENTER(TOP_LAYER);
-
-   bool success = true;
-
-   if (VALID(MAIL_AT_ABORT, opt)) {
-      sge_dstring_append_char(string, 'a');
-   } 
-   if (VALID(MAIL_AT_BEGINNING, opt)) {
-      sge_dstring_append_char(string, 'b');
-   } 
-   if (VALID(MAIL_AT_EXIT, opt)) {
-      sge_dstring_append_char(string, 'e');
-   } 
-   if (VALID(NO_MAIL, opt)) {
-      sge_dstring_append_char(string, 'n');
-   } 
-   if (VALID(MAIL_AT_SUSPENSION, opt)) {
-      sge_dstring_append_char(string, 's');
-   } 
-   DRETURN(success);
+bool sge_mailopt_to_dstring(const uint32_t opt, dstring *string) {
+   std::string text;
+   if (!ocs_mailopt_append(text, opt).empty()) {
+      sge_dstring_append(string, text.c_str());
+   }
+   return true;
 }
 
 /***********************************************************************/

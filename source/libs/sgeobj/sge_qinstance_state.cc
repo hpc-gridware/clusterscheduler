@@ -391,29 +391,53 @@ qinstance_state_from_string(const char* sstate,
 
 
 /**
- * @brief Render every set state bit as the letters qstat prints
+ * @brief Append every set state bit as the letters qstat prints
+ *
+ * @param out the string to append to; its content is kept
+ * @param this_elem the queue instance to read
+ * @return @p out; nothing is appended for a queue instance without a state bit
+ *
+ * @note MT-NOTE: ocs_qinstance_state_append() is MT safe
+ *
+ * @see #qinstance_state_as_string
+ */
+std::string &ocs_qinstance_state_append(std::string &out, const ocs::tom::ConstElement<ocs::tom::QU> this_elem) {
+   for (int i = 0; states[i] != 0; i++) {
+      if (qinstance_has_state(this_elem, states[i])) {
+         out.push_back(letters[i]);
+      }
+   }
+   return out;
+}
+
+/**
+ * @brief Render every set state bit as the letters qstat prints, see ocs_qinstance_state_append()
+ *
+ * @param this_elem the queue instance to read
+ * @return the letters, empty for a queue instance without a state bit
+ *
+ * @note MT-NOTE: ocs_qinstance_state() is MT safe
+ */
+std::string ocs_qinstance_state(const ocs::tom::ConstElement<ocs::tom::QU> this_elem) {
+   std::string out;
+   ocs_qinstance_state_append(out, this_elem);
+   return out;
+}
+
+/**
+ * @brief Append the state letters to a dstring, a bridge over ocs_qinstance_state_append()
+ *
+ * Goes with its last caller (CS-3463). As before, the text of the dstring is not nullptr afterwards, also when
+ * no letter was appended.
  *
  * @param this_elem the queue instance to read
  * @param[out] string receives the letters, appended
  * @return always true
- *
- * @see #qinstance_state_as_string
  */
 bool qinstance_state_append_to_dstring(const ocs::tom::ConstElement<ocs::tom::QU> this_elem, dstring *string) {
-   DENTER(QINSTANCE_STATE_LAYER);
-
-   bool ret = true;
-   int i = 0;
-
-   while (states[i] != 0) {
-      if (qinstance_has_state(this_elem, states[i])) {
-         sge_dstring_append_char(string, letters[i]);
-      }
-      i++;
-   }
-   sge_dstring_sprintf_append(string, "%c", '\0');
-
-   DRETURN(ret);
+   std::string text;
+   sge_dstring_append(string, ocs_qinstance_state_append(text, this_elem).c_str());
+   return true;
 }
 
 

@@ -78,111 +78,128 @@ qinstance_has_type(const ocs::tom::ConstElement<ocs::tom::QU> this_elem, const u
 }
 
 /**
- * @brief Creates qtype bitmask as string
+ * @brief Append the names of queue type bits, as the cluster queue attribute is written
  *
- * This functions expects a "qtype" bitmask. Each bit represents a
- * certain queue type. If it is set to 1 the corresponding type name
- * will be appended to "string". If no bit is 1 than "NONE" will be
- * appended to "string".
+ * The names of the set bits are separated by a blank; if no bit is set, `NONE` is appended.
  *
+ * @param out the string to append to; its content is kept
  * @param qtype bitmask
- * @param string string
+ * @return @p out
  *
- * @return pointer to the internal buffer of string
- *
- * @note MT-NOTE: qtype_append_to_dstring() is MT safe
+ * @note MT-NOTE: ocs_qtype_append() is MT safe
  */
-const char *
-qtype_append_to_dstring(uint32_t qtype, dstring *string) {
-   DENTER(QINSTANCE_TYPE_LAYER);
+std::string &
+ocs_qtype_append(std::string &out, const uint32_t qtype) {
+   uint32_t bitmask = 1;
+   bool qtype_defined = false;
 
-   const char *ret = nullptr;
-
-   if (string != nullptr) {
-      const char *const *ptr = nullptr;
-      uint32_t bitmask = 1;
-      bool qtype_defined = false;
-
-      for (ptr = queue_types; *ptr != nullptr; ptr++) {
-         if (bitmask & qtype) {
-            if (qtype_defined) {
-               sge_dstring_append(string, " ");
-            }
-            sge_dstring_append(string, *ptr);
-            qtype_defined = true;
+   for (const char *const *ptr = queue_types; *ptr != nullptr; ptr++) {
+      if (bitmask & qtype) {
+         if (qtype_defined) {
+            out.push_back(' ');
          }
-         bitmask <<= 1;
-      };
-      if (!qtype_defined) {
-         sge_dstring_append(string, "NONE");
+         out.append(*ptr);
+         qtype_defined = true;
       }
-      ret = sge_dstring_get_string(string);
+      bitmask <<= 1;
    }
-   DRETURN(ret);
+   if (!qtype_defined) {
+      out.append("NONE");
+   }
+   return out;
 }
 
 /**
- * @brief Render queue type bits as the queue instance's own type field is written
+ * @brief Append the names of queue type bits to a dstring, a bridge over ocs_qtype_append()
  *
- * Each name of a set bit is followed by a blank, so the text of a queue with
- * types ends with a blank; without a bit `NONE` is appended. This is the long
- * form of qinstance_print_qtype_to_dstring() and the spooled form of
- * `QU_qtype`; the cluster queue attribute (`AQTLIST_value`) is written without
- * the trailing blank by qtype_append_to_dstring().
+ * Goes with its last caller (CS-3463).
+ *
+ * @param qtype bitmask
+ * @param string dynamic string, may be nullptr
+ * @return the text of @p string, nullptr if @p string is nullptr
+ */
+const char *
+qtype_append_to_dstring(const uint32_t qtype, dstring *string) {
+   const char *ret = nullptr;
+
+   if (string != nullptr) {
+      std::string text;
+      ret = sge_dstring_append(string, ocs_qtype_append(text, qtype).c_str());
+   }
+   return ret;
+}
+
+/**
+ * @brief Append the names of queue type bits, as the queue instance's own type field is written
+ *
+ * Each name of a set bit is followed by a blank, so the text of a queue with types ends with a blank; without a
+ * bit `NONE` is appended. This is the long form of ocs_qinstance_print_qtype_append() and the spooled form of
+ * `QU_qtype`; the cluster queue attribute (`AQTLIST_value`) is written without the trailing blank by
+ * ocs_qtype_append().
+ *
+ * @param out the string to append to; its content is kept
+ * @param qtype the bit field
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_qinstance_qtype_append() is MT safe
+ */
+std::string &
+ocs_qinstance_qtype_append(std::string &out, const uint32_t qtype) {
+   uint32_t bitmask = 1;
+   bool qtype_defined = false;
+
+   for (const char *const *ptr = queue_types; *ptr != nullptr; ptr++) {
+      if (bitmask & qtype) {
+         qtype_defined = true;
+         out.append(*ptr).push_back(' ');
+      }
+      bitmask <<= 1;
+   }
+   if (!qtype_defined) {
+      out.append("NONE");
+   }
+   return out;
+}
+
+/**
+ * @brief Append the names of queue type bits to a dstring, a bridge over ocs_qinstance_qtype_append()
+ *
+ * Goes with its last caller (CS-3463).
  *
  * @param qtype the bit field
- * @param[out] string receives the text, appended
+ * @param[out] string receives the text, appended; may be nullptr
  * @return the resulting text, nullptr if @p string is nullptr
- *
- * @note MT-NOTE: ocs_qinstance_qtype_append_to_dstring() is MT safe
  */
 const char *
 ocs_qinstance_qtype_append_to_dstring(const uint32_t qtype, dstring *string) {
-   DENTER(QINSTANCE_TYPE_LAYER);
-
    const char *ret = nullptr;
 
    if (string != nullptr) {
-      uint32_t bitmask = 1;
-      bool qtype_defined = false;
-
-      for (const char *const *ptr = queue_types; *ptr != nullptr; ptr++) {
-         if (bitmask & qtype) {
-            qtype_defined = true;
-            sge_dstring_sprintf_append(string, "%s ", *ptr);
-         }
-         bitmask <<= 1;
-      }
-      if (!qtype_defined) {
-         sge_dstring_append(string, "NONE");
-      }
-      ret = sge_dstring_get_string(string);
+      std::string text;
+      ret = sge_dstring_append(string, ocs_qinstance_qtype_append(text, qtype).c_str());
    }
-   DRETURN(ret);
+   return ret;
 }
 
 /**
- * @brief Render a queue's type as qstat prints it
+ * @brief Append a queue's type as qstat prints it
  *
- * The abbreviated form additionally shows `P` for a parallel queue and `C` for
- * a checkpointing one, which the long form does not - those two are derived
- * from references, not from the stored bits. The long form is
- * ocs_qinstance_qtype_append_to_dstring() of the queue's bits.
+ * The abbreviated form additionally shows `P` for a parallel queue and `C` for a checkpointing one, which the
+ * long form does not - those two are derived from references, not from the stored bits. The long form is
+ * ocs_qinstance_qtype_append() of the queue's bits.
  *
- * @param this_elem the queue instance to read, may be an empty handle
- * @param[out] string receives the text, appended
+ * @param out the string to append to; its content is kept
+ * @param this_elem the queue instance to read, may be an empty handle, nothing is appended then
  * @param only_first_char true for the one letter per type form, false for the names
- * @return always true
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_qinstance_print_qtype_append() is MT safe
  */
-bool qinstance_print_qtype_to_dstring(const ocs::tom::ConstElement<ocs::tom::QU> this_elem, dstring *string,
-                                      const bool only_first_char) {
-   DENTER(QINSTANCE_TYPE_LAYER);
-
-   bool ret = true;
-
-   if (this_elem && string != nullptr) {
+std::string &ocs_qinstance_print_qtype_append(std::string &out, const ocs::tom::ConstElement<ocs::tom::QU> this_elem,
+                                              const bool only_first_char) {
+   if (this_elem) {
       if (!only_first_char) {
-         ocs_qinstance_qtype_append_to_dstring(this_elem.get<QU_qtype>(), string);
+         ocs_qinstance_qtype_append(out, this_elem.get<QU_qtype>());
       } else {
          uint32_t bitmask = 1;
          bool qtype_defined = false;
@@ -190,24 +207,44 @@ bool qinstance_print_qtype_to_dstring(const ocs::tom::ConstElement<ocs::tom::QU>
          for (const char *const *ptr = queue_types; *ptr != nullptr; ptr++) {
             if (bitmask & this_elem.get<QU_qtype>()) {
                qtype_defined = true;
-               sge_dstring_sprintf_append(string, "%c", (*ptr)[0]);
+               out.push_back((*ptr)[0]);
             }
             bitmask <<= 1;
          }
          if (qinstance_is_parallel_queue(this_elem)) {
-            sge_dstring_sprintf_append(string, "%c", 'P');
+            out.push_back('P');
             qtype_defined = true;
          }
          if (qinstance_is_checkpointing_queue(this_elem)) {
-            sge_dstring_sprintf_append(string, "%c", 'C');
+            out.push_back('C');
             qtype_defined = true;
          }
          if (!qtype_defined) {
-            sge_dstring_append(string, "N");
+            out.push_back('N');
          }
       }
    }
-   DRETURN(ret);
+   return out;
+}
+
+
+/**
+ * @brief Append a queue's type as qstat prints it to a dstring, a bridge over ocs_qinstance_print_qtype_append()
+ *
+ * Goes with its last caller (CS-3463).
+ *
+ * @param this_elem the queue instance to read, may be an empty handle
+ * @param[out] string receives the text, appended; may be nullptr
+ * @param only_first_char true for the one letter per type form, false for the names
+ * @return always true
+ */
+bool qinstance_print_qtype_to_dstring(const ocs::tom::ConstElement<ocs::tom::QU> this_elem, dstring *string,
+                                      const bool only_first_char) {
+   if (this_elem && string != nullptr) {
+      std::string text;
+      sge_dstring_append(string, ocs_qinstance_print_qtype_append(text, this_elem, only_first_char).c_str());
+   }
+   return true;
 }
 
 

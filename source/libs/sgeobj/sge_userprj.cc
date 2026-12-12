@@ -56,36 +56,52 @@
 #include "tom/ocs_List.h"
 
 /**
- * @brief Append prj from list to dstring
+ * @brief Append the names of a project list, separated by a blank
  *
- * Append all projects in list lp to dstring string.
+ * @param out the string to append to; its content is kept
+ * @param this_list PR list, may be an empty handle; `NONE` for no entries
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_prj_list_append() is MT safe
+ */
+std::string &ocs_prj_list_append(std::string &out, const ocs::tom::ConstList<ocs::tom::PR> this_list) {
+   DENTER(BASIS_LAYER);
+
+   bool printed = false;
+
+   for (const auto elem : this_list) {
+      if (const char *name = elem.get<PR_name>(); name != nullptr) {
+         out.append(name);
+      }
+      if (elem.next()) {
+         out.push_back(' ');
+      }
+      printed = true;
+   }
+   if (!printed) {
+      out.append("NONE");
+   }
+   DRETURN(out);
+}
+
+/**
+ * @brief Append the names of a project list to a dstring, a bridge over ocs_prj_list_append()
+ *
+ * Goes with its last caller (CS-3463).
  *
  * @param this_list PR list, may be an empty handle
- * @param string dstring to append to
- *
+ * @param string dstring to append to, may be nullptr
  * @return nullptr or resulting string of dstring
  */
 const char *prj_list_append_to_dstring(const ocs::tom::ConstList<ocs::tom::PR> this_list, dstring *string) {
-   DENTER(BASIS_LAYER);
-
    const char *ret = nullptr;
 
    if (string != nullptr) {
-      bool printed = false;
-
-      for (const auto elem : this_list) {
-         sge_dstring_append(string, elem.get<PR_name>());
-         if (elem.next()) {
-            sge_dstring_append(string, " ");
-         }
-         printed = true;
-      }
-      if (!printed) {
-         sge_dstring_append(string, "NONE");
-      }
+      std::string text;
+      sge_dstring_append(string, ocs_prj_list_append(text, this_list).c_str());
       ret = sge_dstring_get_string(string);
    }
-   DRETURN(ret);
+   return ret;
 }
 
 

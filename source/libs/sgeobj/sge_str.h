@@ -39,6 +39,8 @@
  * @see sge_str.cc
  */
 
+#include <string>
+
 #include "uti/sge_uidgid.h"
 
 #include "tom/ocs_Types.h"
@@ -50,6 +52,9 @@
 #include "sgeobj/tom/ocs_tom_STU.h"
 #include "sgeobj/sge_answer.h"
 
+std::string &ocs_str_list_append(std::string &out, ocs::tom::ConstList<ocs::tom::ST> this_list, char delimiter);
+
+// bridge for ocs_object_append_field() in sge_object.cc, which still writes into a dstring (CS-3463)
 const char *str_list_append_to_dstring(ocs::tom::ConstList<ocs::tom::ST> this_list, dstring *string, char delimiter);
 
 ocs::tom::ListPtr<ocs::tom::ST> str_list_parse_from_string(const char *string, const char *delimitor);

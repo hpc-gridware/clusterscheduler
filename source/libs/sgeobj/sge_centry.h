@@ -39,6 +39,8 @@
  * @see sge_centry.cc
  */
 
+#include <string>
+
 #include "sgeobj/tom/ocs_tom_SCT.h"
 #include "sgeobj/tom/ocs_tom_REF.h"
 #include "sgeobj/tom/ocs_tom_CT.h"
@@ -179,6 +181,9 @@ bool centry_is_referenced(ocs::tom::ConstElement<ocs::tom::CE> centry, ocs::tom:
                           ocs::tom::ConstList<ocs::tom::EH> master_exechost_list,
                           ocs::tom::ConstList<ocs::tom::RQS> master_rqs_list);
 
+std::string &ocs_centry_resource_append(std::string &out, ocs::tom::ConstElement<ocs::tom::CE> this_elem);
+
+// bridge for the classic reporting in qmaster, whose record buffer is still a dstring (CS-3463, step 2.10)
 bool centry_print_resource_to_dstring(ocs::tom::ConstElement<ocs::tom::CE> this_elem, dstring *string);
 
 ocs::tom::ConstElement<ocs::tom::CE> centry_list_locate(ocs::tom::ConstList<ocs::tom::CE> this_list, const char *name);
@@ -203,6 +208,9 @@ void centry_list_fill_config(ocs::tom::List<ocs::tom::CE> centry_list,
 
 bool centry_list_are_queues_requestable(ocs::tom::ConstList<ocs::tom::CE> this_list);
 
+std::string &ocs_centry_list_append(std::string &out, ocs::tom::ConstList<ocs::tom::CE> this_list);
+
+// bridge for ocs_object_append_field() in sge_object.cc, which still writes into a dstring (CS-3463)
 const char *centry_list_append_to_dstring(ocs::tom::ConstList<ocs::tom::CE> this_list, dstring *string);
 
 int centry_list_append_to_string(ocs::tom::List<ocs::tom::CE> this_list, char *buff, uint32_t max_len);
