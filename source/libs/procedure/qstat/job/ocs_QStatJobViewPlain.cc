@@ -1086,19 +1086,16 @@ void ocs::QStatJobViewPlain::report_script_ptr(OutputBuffer &out, const ocs::tom
  * @brief Report the parallel environment and the slot range requested, as plain text
  * @param out buffer to write to
  * @param job the job
+ * @return nothing
  */
 void ocs::QStatJobViewPlain::report_pe(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    if (job.has<JB_pe>()) {
       if (const char *pe = job.get<JB_pe>()) {
-         dstring range_string = DSTRING_INIT;
-
-         range_list_print_to_string(job.get<JB_pe_range>(), &range_string, true, false, false);
-         // an empty range string is nullptr and prints nothing, as the stream skipped it
+         // a list without ranges prints nothing behind "range: "
          out.format("{:<{}} {} range: ", ocs::ascii_width("parallel_environment:"), left_width, pe)
-            .append(sge_dstring_get_string(&range_string))
+            .append(ocs_range_list_text(job.get<JB_pe_range>(), true, false, false))
             .append('\n');
-         sge_dstring_free(&range_string);
       }
    }
    DRETURN_VOID;
@@ -1525,6 +1522,7 @@ void ocs::QStatJobViewPlain::report_task_state(OutputBuffer &out, const ocs::tom
  * @param out buffer to write to
  * @param job the job
  * @param task the array task the row is about
+ * @return nothing
  */
 void ocs::QStatJobViewPlain::report_task_usage(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                const ocs::tom::ConstElement<ocs::tom::JAT> task) {
@@ -1541,46 +1539,25 @@ void ocs::QStatJobViewPlain::report_task_usage(OutputBuffer &out, const ocs::tom
    accumulate_usage(task, usage);
 
    // Show data
-   DSTRING_STATIC(wallclock_string, 32);
-   DSTRING_STATIC(cpu_string, 32);
-   DSTRING_STATIC(vmem_string, 32);
-   DSTRING_STATIC(maxvmem_string, 32);
-   DSTRING_STATIC(rss_string, 32);
-   DSTRING_STATIC(maxrss_string, 32);
-   DSTRING_STATIC(iow_string, 32);
-
-   double_print_time_to_dstring(usage.wallclock, &wallclock_string, true);
-   double_print_time_to_dstring(usage.cpu, &cpu_string, true);
-   double_print_memory_to_dstring(usage.vmem, &vmem_string);
-   double_print_memory_to_dstring(usage.maxvmem, &maxvmem_string);
-   double_print_memory_to_dstring(usage.rss, &rss_string);
-   double_print_memory_to_dstring(usage.maxrss, &maxrss_string);
-   double_print_time_to_dstring(usage.iow, &iow_string, true);
+   const std::string vmem_string = ocs_double_memory(usage.vmem);
+   const std::string maxvmem_string = ocs_double_memory(usage.maxvmem);
+   const std::string rss_string = ocs_double_memory(usage.rss);
+   const std::string maxrss_string = ocs_double_memory(usage.maxrss);
 
    const uint32_t task_number = task.get<JAT_task_number>();
    out.format("{:<{}} {:>{}}: ", ocs::ascii_width("usage"), left_width_short, task_number, mid_width);
    out.format(
       "wallclock={},cpu={},mem={:<5.5f} GBs,io={:<5.5f},ioops={:.0f},iow={},vmem={},maxvmem={},rss={},maxrss={}",
-      sge_dstring_get_string(&wallclock_string), sge_dstring_get_string(&cpu_string),
-      usage.mem, usage.io, usage.ioops, sge_dstring_get_string(&iow_string),
-      (usage.vmem == 0.0) ? "N/A" : sge_dstring_get_string(&vmem_string),
-      (usage.maxvmem == 0.0) ? "N/A" : sge_dstring_get_string(&maxvmem_string),
-      (usage.rss == 0.0) ? "N/A" : sge_dstring_get_string(&rss_string),
-      (usage.maxrss == 0.0) ? "N/A" : sge_dstring_get_string(&maxrss_string));
+      ocs_double_time(usage.wallclock, true), ocs_double_time(usage.cpu, true),
+      usage.mem, usage.io, usage.ioops, ocs_double_time(usage.iow, true),
+      (usage.vmem == 0.0) ? "N/A" : vmem_string.c_str(),
+      (usage.maxvmem == 0.0) ? "N/A" : maxvmem_string.c_str(),
+      (usage.rss == 0.0) ? "N/A" : rss_string.c_str(),
+      (usage.maxrss == 0.0) ? "N/A" : maxrss_string.c_str());
 
    if (usage.have_mem_details) {
-      DSTRING_STATIC(pss_string, 32);
-      DSTRING_STATIC(maxpss_string, 32);
-      DSTRING_STATIC(pmem_string, 32);
-      DSTRING_STATIC(smem_string, 32);
-
-      double_print_memory_to_dstring(usage.pss, &pss_string);
-      double_print_memory_to_dstring(usage.maxpss, &maxpss_string);
-      double_print_memory_to_dstring(usage.pmem, &pmem_string);
-      double_print_memory_to_dstring(usage.smem, &smem_string);
-      out.format(",pss={},maxpss={},pmem={},smem={}",
-                 sge_dstring_get_string(&pss_string), sge_dstring_get_string(&maxpss_string),
-                 sge_dstring_get_string(&pmem_string), sge_dstring_get_string(&smem_string));
+      out.format(",pss={},maxpss={},pmem={},smem={}", ocs_double_memory(usage.pss), ocs_double_memory(usage.maxpss),
+                 ocs_double_memory(usage.pmem), ocs_double_memory(usage.smem));
    }
    out.append('\n');
    DRETURN_VOID;

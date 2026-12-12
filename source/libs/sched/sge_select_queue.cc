@@ -7012,11 +7012,14 @@ parallel_rc_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::Const
                 */
                result = DISPATCH_MISSING_ATTR;
             } else if (!isRQ) {
-               DSTRING_STATIC(dstr, 1024);
-               const char *req_str = centry_list_append_to_dstring(requests, &dstr);
+               // schedd_mes_add() bounds the whole message by MAXMSGLEN, so the text needs no limit of its own;
+               // the buffer is kept per thread and reused, so this path, which runs for every request that does not
+               // fit, allocates only until the buffer is large enough
+               static thread_local std::string req_str;
+               req_str.clear();
                schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
-                              SCHEDD_INFO_CANNOTRUNINQUEUE_SSS, req_str, object_name,
-                              sge_dstring_get_string(&reason));
+                              SCHEDD_INFO_CANNOTRUNINQUEUE_SSS, ocs_centry_list_append(req_str, requests).c_str(),
+                              object_name, sge_dstring_get_string(&reason));
             }
             // @todo CS-601 do we want to untag in other situations, e.g. global requests do not match: untag all?
          }

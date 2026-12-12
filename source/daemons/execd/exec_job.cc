@@ -1859,10 +1859,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
    // Write processor set
    {
-      dstring range_string = DSTRING_INIT;
-      range_list_print_to_string(*processor_set, &range_string, true, false, false);
-      fprintf(fp, "processors=%s\n", sge_dstring_get_string(&range_string));
-      sge_dstring_free(&range_string);
+      fprintf(fp, "processors=%s\n", ocs_range_list_text(*processor_set, true, false, false).c_str());
    }
 
    // Write binding info

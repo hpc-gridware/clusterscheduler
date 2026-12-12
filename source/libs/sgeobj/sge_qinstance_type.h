@@ -90,7 +90,4 @@ bool qinstance_is_parallel_queue(ocs::tom::ConstElement<ocs::tom::QU> this_elem)
 
 std::string &ocs_qinstance_print_qtype_append(std::string &out, ocs::tom::ConstElement<ocs::tom::QU> this_elem,
                                               bool only_first_char);
-// bridge for qhost and qstat until they are converted (CS-3463)
-bool qinstance_print_qtype_to_dstring(ocs::tom::ConstElement<ocs::tom::QU> this_elem, dstring *string,
-                                      bool only_first_char);
 

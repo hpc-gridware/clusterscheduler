@@ -142,6 +142,14 @@ ocs::QRStatViewJSON::report_ar_node_time(OutputBuffer &out, const char *name, ui
    DRETURN_VOID;
 }
 
+/**
+ * @brief Report the state of an advance reservation as its letter
+ *
+ * @param out buffer to write to
+ * @param name the name of the attribute
+ * @param state the AR state (`ar_state_t`)
+ * @return nothing
+ */
 void
 ocs::QRStatViewJSON::report_ar_node_state(OutputBuffer &out, const char *name, uint32_t state) {
    DENTER(TOP_LAYER);
@@ -150,10 +158,8 @@ ocs::QRStatViewJSON::report_ar_node_state(OutputBuffer &out, const char *name, u
    } else {
       first_ar_attr = false;
    }
-   DSTRING_STATIC(state_string, 32);
-   ar_state2dstring(static_cast<ar_state_t>(state), &state_string);
    out.indent(indent).append(raw2quotedJSON(name)).append(": ")
-      .append(raw2quotedJSON(sge_dstring_get_string(&state_string)));
+      .append(raw2quotedJSON(ocs_ar_state_letter(static_cast<ar_state_t>(state))));
    DRETURN_VOID;
 }
 

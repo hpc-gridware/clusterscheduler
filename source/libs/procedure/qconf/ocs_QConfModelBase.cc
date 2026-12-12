@@ -1001,17 +1001,17 @@ ocs::QConfModelBase::collect_cqueue_matches(ocs::tom::ListPtr<ocs::tom::AN> *ans
       }
 
       if (!already_handled && fnmatch(attr, SGE_ATTR_HOST_LIST, 0) == 0) {
-         dstring value = DSTRING_INIT;
+         std::string value;
          if (const auto hostref_list = cqueue.get<CQ_hostlist>(); hostref_list != nullptr) {
-            href_list_append_to_dstring(hostref_list, &value);
+            // a list without entries gives the empty text, which used to reach fnmatch() as nullptr
+            ocs_href_list_append(value, hostref_list);
          } else {
-            sge_dstring_copy_string(&value, "NONE");
+            value = "NONE";
          }
-         if (handle_cqueue && fnmatch(val, sge_dstring_get_string(&value), 0) == 0) {
+         if (handle_cqueue && fnmatch(val, value.c_str(), 0) == 0) {
             filtered_names_.emplace_back(cqueue_name);
             already_handled = true;
          }
-         sge_dstring_free(&value);
       }
 
       if (!already_handled) {

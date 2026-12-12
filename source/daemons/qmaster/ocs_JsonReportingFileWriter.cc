@@ -500,16 +500,12 @@ namespace ocs {
     *
     * @param writer the writer of the record
     * @param queue  the queue instance (`QU`)
+    * @return nothing
     */
    static void
    write_queue_state(rapidjson::Writer<rapidjson::StringBuffer> &writer,
                      const ocs::tom::ConstElement<ocs::tom::QU> queue) {
-      dstring state = DSTRING_INIT;
-      if (qinstance_state_append_to_dstring(queue, &state)) {
-         const char *text = sge_dstring_get_string(&state);
-         write_json(writer, "state", text != nullptr ? text : "");
-      }
-      sge_dstring_free(&state);
+      write_json(writer, "state", ocs_qinstance_state(queue).c_str());
    }
 
    /** @brief Write a queue record with the state of a queue instance
@@ -715,9 +711,7 @@ namespace ocs {
          write_json(writer, "ar_submission_time", ar.get<AR_submission_time>());
          write_json(writer, "ar_number", ar.get<AR_id>());
 
-         DSTRING_STATIC(dstr_state, 10);
-         ar_state2dstring((ar_state_t) ar.get<AR_state>(), &dstr_state);
-         write_json(writer, "ar_state", sge_dstring_get_string(&dstr_state));
+         write_json(writer, "ar_state", ocs_ar_state_letter(static_cast<ar_state_t>(ar.get<AR_state>())));
 
          write_json(writer, "ar_event", ar_get_string_from_event(event));
          write_json(writer, "ar_message", ar_description);
@@ -956,9 +950,8 @@ namespace ocs {
                utilization_print_to_dstring(cep, &dstr);
                write_json(writer, "utilization", sge_dstring_get_string(&dstr));
 
-               sge_dstring_clear(&dstr);
-               centry_print_resource_to_dstring(tep, &dstr);
-               write_json(writer, "capacity", sge_dstring_get_string(&dstr));
+               std::string capacity;
+               write_json(writer, "capacity", ocs_centry_resource_append(capacity, tep).c_str());
 
                writer.EndObject();
             }

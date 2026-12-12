@@ -118,13 +118,18 @@ void ocs::QRStatViewXML::report_ar_node_time(OutputBuffer &out, const char *name
    DRETURN_VOID;
 }
 
+/**
+ * @brief Report the state of an advance reservation as its letter
+ *
+ * @param out buffer to write to
+ * @param name the name of the attribute
+ * @param state the AR state (`ar_state_t`)
+ * @return nothing
+ */
 void ocs::QRStatViewXML::report_ar_node_state(OutputBuffer &out, const char *name, uint32_t state) {
    DENTER(TOP_LAYER);
-   dstring state_string = DSTRING_INIT;
-   ar_state2dstring((ar_state_t)state, &state_string);
-   out.append("      <").append(name).append(">").append(sge_dstring_get_string(&state_string)).append("</")
-      .append(name).append(">\n");
-   sge_dstring_free(&state_string);
+   out.append("      <").append(name).append(">").append(ocs_ar_state_letter(static_cast<ar_state_t>(state)))
+      .append("</").append(name).append(">\n");
    DRETURN_VOID;
 }
 

@@ -1263,6 +1263,7 @@ void ocs::QStatJobViewJSON::report_script_ptr(OutputBuffer &out, const ocs::tom:
  * @brief Report the parallel environment and the slot range requested, as JSON
  * @param out buffer to write to
  * @param job the job
+ * @return nothing
  */
 void ocs::QStatJobViewJSON::report_pe(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
@@ -1273,8 +1274,7 @@ void ocs::QStatJobViewJSON::report_pe(OutputBuffer &out, const ocs::tom::ConstEl
    if (pe_name == nullptr) {
       DRETURN_VOID;
    }
-   dstring range_string = DSTRING_INIT;
-   range_list_print_to_string(job.get<JB_pe_range>(), &range_string, true, false, false);
+   const std::string range_string = ocs_range_list_text(job.get<JB_pe_range>(), true, false, false);
 
    if (first_attribute) {
       out.append("\n");
@@ -1286,12 +1286,10 @@ void ocs::QStatJobViewJSON::report_pe(OutputBuffer &out, const ocs::tom::ConstEl
    indent++;
 
    out.indent(indent).append("\"name\": ").append(raw2quotedJSON(pe_name)).append(",\n");
-   out.indent(indent).append("\"range\": ").append(raw2quotedJSON(sge_dstring_get_string(&range_string))).append("\n");
+   out.indent(indent).append("\"range\": ").append(raw2quotedJSON(range_string)).append("\n");
 
    indent--;
    out.indent(indent).append("}");
-
-   sge_dstring_free(&range_string);
    DRETURN_VOID;
 }
 

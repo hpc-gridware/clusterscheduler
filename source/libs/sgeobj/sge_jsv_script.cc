@@ -52,6 +52,7 @@
 #include <optional>
 #include <string>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_io.h"
 #include "uti/sge_log.h"
@@ -1304,11 +1305,9 @@ jsv_send_resource_list(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::Lis
                        const char *prefix, const char *name, const ocs::tom::ConstList<ocs::tom::CE> resource_list) {
    DENTER(TOP_LAYER);
    if (resource_list) {
-      dstring buffer = DSTRING_INIT;
-      sge_dstring_sprintf(&buffer, "%s %s ", prefix, name);
-      centry_list_append_to_dstring(resource_list, &buffer);
-      jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
-      sge_dstring_free(&buffer);
+      std::string buffer;
+      ocs::uti::sprintf_append(buffer, "%s %s ", prefix, name);
+      jsv_send_command(jsv, answer_list, ocs_centry_list_append(buffer, resource_list).c_str());
    }
    DRETURN(true);
 }

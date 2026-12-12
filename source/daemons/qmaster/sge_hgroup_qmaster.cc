@@ -964,21 +964,14 @@ hgroup_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
                                            master_cqueue_list, &href_list, &qref_list);
             if (ret) {
                if (href_list != nullptr) {
-                  dstring string = DSTRING_INIT;
-
-                  href_list_append_to_dstring(href_list.get(), &string);
-                  ERROR(MSG_HGROUP_REFINHGOUP_SS, name, sge_dstring_get_string(&string));
+                  ERROR(MSG_HGROUP_REFINHGOUP_SS, name, ocs_href_list_text(href_list.get()).c_str());
                   answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
-                  sge_dstring_free(&string);
                   ret = false;
                }
                if (qref_list != nullptr) {
-                  dstring string = DSTRING_INIT;
-
-                  str_list_append_to_dstring(qref_list.get(), &string, ' ');
-                  ERROR(MSG_CQUEUE_REFINHGOUP_SS, name, sge_dstring_get_string(&string));
+                  std::string queues;
+                  ERROR(MSG_CQUEUE_REFINHGOUP_SS, name, ocs_str_list_append(queues, qref_list.get(), ' ').c_str());
                   answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
-                  sge_dstring_free(&string);
                   ret = false;
                }
             }

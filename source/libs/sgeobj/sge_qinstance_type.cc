@@ -229,26 +229,6 @@ std::string &ocs_qinstance_print_qtype_append(std::string &out, const ocs::tom::
 
 
 /**
- * @brief Append a queue's type as qstat prints it to a dstring, a bridge over ocs_qinstance_print_qtype_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param this_elem the queue instance to read, may be an empty handle
- * @param[out] string receives the text, appended; may be nullptr
- * @param only_first_char true for the one letter per type form, false for the names
- * @return always true
- */
-bool qinstance_print_qtype_to_dstring(const ocs::tom::ConstElement<ocs::tom::QU> this_elem, dstring *string,
-                                      const bool only_first_char) {
-   if (this_elem && string != nullptr) {
-      std::string text;
-      sge_dstring_append(string, ocs_qinstance_print_qtype_append(text, this_elem, only_first_char).c_str());
-   }
-   return true;
-}
-
-
-/**
  * @brief Parse a queue type list as the queue instance's own type field takes it
  *
  * An empty or missing value is no type, it is not an error. The bit parser

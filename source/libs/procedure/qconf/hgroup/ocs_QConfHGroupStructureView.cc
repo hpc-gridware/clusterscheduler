@@ -136,26 +136,22 @@ ocs::QConfHGroupStructureView::show_resolved(OutputBuffer &out, const ocs::tom::
    ocs::tom::ListPtr<ocs::tom::HR> sub_host_list;
    ocs::tom::ListPtr<ocs::tom::HR> sub_hgroup_list;
    ocs::tom::ListPtr<ocs::tom::HR> sub_matcher_list;
-   dstring string = DSTRING_INIT;
 
    hgroup_find_all_references(hgroup, &answer_list, hgroup_list, &sub_host_list, &sub_hgroup_list,
                               &sub_matcher_list);
    href_list_make_uniq(*sub_host_list, &answer_list);
-   href_list_append_to_dstring(*sub_host_list, &string);
-   if (sge_dstring_get_string(&string) != nullptr) {
-      out.append(sge_dstring_get_string(&string)).append("\n");
+   // no line for a group without hosts
+   if (const std::string hosts = ocs_href_list_text(*sub_host_list); !hosts.empty()) {
+      out.append(hosts).append("\n");
    }
 
    if (sub_matcher_list != nullptr) {
-      dstring matchers = DSTRING_INIT;
-
       href_list_make_uniq(*sub_matcher_list, &answer_list);
-      href_list_append_to_dstring(*sub_matcher_list, &matchers);
-      out.append("matchers: ").append(hgroup_text(sge_dstring_get_string(&matchers))).append("\n");
-      sge_dstring_free(&matchers);
+      // a list without entries prints the "(null)" marker of hgroup_text(), as it always did
+      const std::string matchers = ocs_href_list_text(*sub_matcher_list);
+      out.append("matchers: ").append(hgroup_text(matchers.empty() ? nullptr : matchers.c_str())).append("\n");
    }
 
-   sge_dstring_free(&string);
    keep_errors(answer_list);   // CS-3229
 
    DRETURN_VOID;

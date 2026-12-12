@@ -638,14 +638,8 @@ void ocs::QStatDefaultController::process_job(OutputBuffer &out, const ocs::tom:
       }
 
       if (job.get<JB_pe>()) {
-         dstring range_string = DSTRING_INIT;
-
-         range_list_print_to_string(job.get<JB_pe_range>(),
-                                    &range_string, true, false, false);
-
-         view.report_requested_pe(out, job.get<JB_pe>(), sge_dstring_get_string(&range_string));
-
-         sge_dstring_free(&range_string);
+         view.report_requested_pe(out, job.get<JB_pe>(),
+                                  ocs_range_list_text(job.get<JB_pe_range>(), true, false, false).c_str());
       }
 
       if (jatep.get<JAT_granted_pe>()) {
@@ -1366,9 +1360,8 @@ ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::El
                             MAX_STRING_SIZE - 1, "suspend");
    }
 
-   DSTRING_STATIC(type_string, 32);
-   qinstance_print_qtype_to_dstring(queue, &type_string, true);
-   summary.queue_type = sge_dstring_get_string(&type_string);
+   summary.queue_type.clear();
+   ocs_qinstance_print_qtype_append(summary.queue_type, queue, true);
    summary.resv_slots = qinstance_slots_reserved_now(queue);
    summary.used_slots = qinstance_slots_used(queue);
    summary.total_slots = (int)queue.get<QU_job_slots>();
@@ -1382,9 +1375,8 @@ ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::El
       summary.arch.clear();         // absent → empty (was nullptr)
    }
 
-   DSTRING_STATIC(state_string, 32);
-   qinstance_state_append_to_dstring(queue, &state_string);
-   summary.state = sge_dstring_get_string(&state_string);
+   summary.state.clear();
+   ocs_qinstance_state_append(summary.state, queue);
    // the load of a host in unknown state is outdated
    if (summary.state.find('u') != std::string::npos) {
       summary.has_load_value = false;

@@ -2331,8 +2331,6 @@ reaper_sendmail(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::
    const char *q, *h, *u;
    ocs::tom::ConstElement<ocs::tom::UA> ep;
    const char *pe_task_id_str;
-   dstring cpu_string = DSTRING_INIT;
-   dstring maxvmem_string = DSTRING_INIT;
    const char *qualified_hostname = component_get_qualified_hostname();
 
    ocs::tom::ConstList<ocs::tom::MR> mail_users = jep.get<JB_mail_list>();
@@ -2390,43 +2388,36 @@ reaper_sendmail(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::
    if ((ep=jr.find_first_in<JR_usage, UA_name>("exit_status")))
       exit_status = (int)ep.get<UA_value>();
    
-   double_print_time_to_dstring(ru_cpu, &cpu_string, true);
-   double_print_memory_to_dstring(ru_maxvmem, &maxvmem_string);
+   const std::string cpu_string = ocs_double_time(ru_cpu, true);
+   const std::string maxvmem_string = ocs_double_memory(ru_maxvmem);
 
 	/* send job exit mail only for master task */ 
    if ((VALID(MAIL_AT_EXIT, mail_options)) && !failed && !pe_task_id_str) {
-      dstring utime_string = DSTRING_INIT;
-      dstring stime_string = DSTRING_INIT;
-      dstring wtime_string = DSTRING_INIT;
-
       DPRINTF("mail VALID at EXIT\n");
-      double_print_time_to_dstring(ru_utime, &utime_string, true);
-      double_print_time_to_dstring(ru_stime, &stime_string, true);
-      double_print_time_to_dstring(ru_wallclock, &wtime_string, true);
+      const std::string utime_string = ocs_double_time(ru_utime, true);
+      const std::string stime_string = ocs_double_time(ru_stime, true);
+      const std::string wtime_string = ocs_double_time(ru_wallclock, true);
       if (job_is_array(jep)) {
          snprintf(sge_mail_subj, sizeof(sge_mail_subj), MSG_MAIL_SUBJECT_JA_TASK_COMP_UUS,
                   jobid, taskid, jep.get<JB_job_name>());
          snprintf(sge_mail_body, sizeof(sge_mail_body), MSG_MAIL_BODY_COMP_SSSSSSSSSSSI, sge_mail_subj, u, q, h,
-                 sge_mail_start, sge_mail_end, sge_dstring_get_string(&utime_string),
-                 sge_dstring_get_string(&stime_string), sge_dstring_get_string(&wtime_string),
-                 (ru_cpu     == 0.0) ? "NA":sge_dstring_get_string(&cpu_string),
-                 (ru_maxvmem == 0.0) ? "NA":sge_dstring_get_string(&maxvmem_string),
+                 sge_mail_start, sge_mail_end, utime_string.c_str(),
+                 stime_string.c_str(), wtime_string.c_str(),
+                 (ru_cpu     == 0.0) ? "NA":cpu_string.c_str(),
+                 (ru_maxvmem == 0.0) ? "NA":maxvmem_string.c_str(),
                  exit_status);
       } else {
          snprintf(sge_mail_subj, sizeof(sge_mail_subj), MSG_MAIL_SUBJECT_JOB_COMP_US,
                   jobid, jep.get<JB_job_name>());
          snprintf(sge_mail_body, sizeof(sge_mail_body), MSG_MAIL_BODY_COMP_SSSSSSSSSSSI, sge_mail_subj, u, q, h,
-                  sge_mail_start, sge_mail_end, sge_dstring_get_string(&utime_string),
-                  sge_dstring_get_string(&stime_string), sge_dstring_get_string(&wtime_string),
-                  (ru_cpu     == 0.0) ? "NA":sge_dstring_get_string(&cpu_string),
-                  (ru_maxvmem == 0.0) ? "NA":sge_dstring_get_string(&maxvmem_string),
+                  sge_mail_start, sge_mail_end, utime_string.c_str(),
+                  stime_string.c_str(), wtime_string.c_str(),
+                  (ru_cpu     == 0.0) ? "NA":cpu_string.c_str(),
+                  (ru_maxvmem == 0.0) ? "NA":maxvmem_string.c_str(),
                   exit_status);
       }
 
       mail_to_users(EXECD, mail_users, sge_mail_subj, sge_mail_body, MSG_MAIL_TYPE_COMP);
-      sge_dstring_free(&utime_string);
-      sge_dstring_free(&stime_string);
-      sge_dstring_free(&wtime_string);
    }
 
    if (((VALID(MAIL_AT_ABORT, mail_options)) 
@@ -2463,24 +2454,22 @@ reaper_sendmail(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::
                      taskid, jep.get<JB_job_name>(), action);
             snprintf(sge_mail_body, sizeof(sge_mail_body), MSG_MAIL_BODY_STATE_SSSSSSSSSSSSS, sge_mail_subj, exitstr,
                      sge_sig2str(signo), u, q, h, sge_mail_start, sge_mail_end,
-                     (ru_cpu     == 0.0) ? "NA":sge_dstring_get_string(&cpu_string),
-                     (ru_maxvmem == 0.0) ? "NA":sge_dstring_get_string(&maxvmem_string),
+                     (ru_cpu     == 0.0) ? "NA":cpu_string.c_str(),
+                     (ru_maxvmem == 0.0) ? "NA":maxvmem_string.c_str(),
                      get_sstate_description(failed), err_str, comment);
          } else {
             snprintf(sge_mail_subj, sizeof(sge_mail_subj), MSG_MAIL_SUBJECT_JOB_STATE_USS,
                      jobid, jep.get<JB_job_name>(), action);
             snprintf(sge_mail_body, sizeof(sge_mail_body), MSG_MAIL_BODY_STATE_SSSSSSSSSSSSS, sge_mail_subj, exitstr,
                      sge_sig2str(signo), u, q, h, sge_mail_start, sge_mail_end,
-                     (ru_cpu     == 0.0) ? "NA":sge_dstring_get_string(&cpu_string),
-                     (ru_maxvmem == 0.0) ? "NA":sge_dstring_get_string(&maxvmem_string),
+                     (ru_cpu     == 0.0) ? "NA":cpu_string.c_str(),
+                     (ru_maxvmem == 0.0) ? "NA":maxvmem_string.c_str(),
                      get_sstate_description(failed), err_str, comment);
          }
          mail_to_users(EXECD, mail_users, sge_mail_subj, sge_mail_body, MSG_MAIL_TYPE_STATE);
       }
    }
 
-   sge_dstring_free(&cpu_string);
-   sge_dstring_free(&maxvmem_string);
    DRETURN();
 }
 

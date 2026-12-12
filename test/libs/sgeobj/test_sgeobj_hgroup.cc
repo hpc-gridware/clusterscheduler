@@ -951,6 +951,7 @@ same_host_set(const ocs::tom::ConstList<ocs::tom::HR> a, const ocs::tom::ConstLi
  * @param expected what the oracle says
  * @param got what the product says
  * @param what which path produced it
+ * @return nothing
  */
 static void
 dump_mismatch(const ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list, const char *name,
@@ -958,21 +959,11 @@ dump_mismatch(const ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list, const char 
               const char *what) {
    printf("      mismatch in %s for %s\n", what, name);
    for (const ocs::tom::ConstElement<ocs::tom::HGRP> hgroup : hgroup_list) {
-      dstring members = DSTRING_INIT;
-
-      href_list_append_to_dstring(hgroup.get<HGRP_host_list>(), &members);
       printf("        %-14s = %s\n", hgroup.get<HGRP_name>().c_str(),
-             sge_dstring_get_string(&members));
-      sge_dstring_free(&members);
+             ocs_href_list_text(hgroup.get<HGRP_host_list>()).c_str());
    }
-   dstring a = DSTRING_INIT;
-   dstring b = DSTRING_INIT;
-   href_list_append_to_dstring(expected, &a);
-   href_list_append_to_dstring(got, &b);
-   printf("        expected = %s\n        got      = %s\n",
-          sge_dstring_get_string(&a), sge_dstring_get_string(&b));
-   sge_dstring_free(&a);
-   sge_dstring_free(&b);
+   printf("        expected = %s\n        got      = %s\n", ocs_href_list_text(expected).c_str(),
+          ocs_href_list_text(got).c_str());
 }
 
 /**

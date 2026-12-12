@@ -54,6 +54,7 @@
  * @see sge_job.h
  */
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <unistd.h>
@@ -2352,17 +2353,12 @@ bool sge_unparse_pe_dstring(dstring *category_str, const ocs::tom::ConstElement<
          DPRINTF("Job has parallel environment with no ranges\n");
          DRETURN(false);
       } else {
-         dstring range_string = DSTRING_INIT;
-
-         range_list_print_to_string(range_list, &range_string, true, false, false);
          sge_dstring_append(category_str, option);
          sge_dstring_append_char(category_str, ' ');
          sge_dstring_append(category_str, pe_name);
          sge_dstring_append_char(category_str, ' ');
-         sge_dstring_append_dstring(category_str, &range_string);
+         sge_dstring_append(category_str, ocs_range_list_text(range_list, true, false, false).c_str());
          sge_dstring_append_char(category_str, ' ');
-
-         sge_dstring_free(&range_string);
       }
 
    }
@@ -4045,9 +4041,8 @@ job_add_ce_list_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JRS> 
       sge_dstring_append_char(dstr, ' ');
       sge_dstring_append(dstr, opt);
       sge_dstring_append_char(dstr, ' ');
-      dstring local_dstr = DSTRING_INIT;
-      job_add_str_to_command_line(dstr, centry_list_append_to_dstring(ce_list, &local_dstr));
-      sge_dstring_free(&local_dstr);
+      std::string resources;
+      job_add_str_to_command_line(dstr, ocs_centry_list_append(resources, ce_list).c_str());
    }
 
    DRETURN(ret);
@@ -4401,9 +4396,11 @@ job_get_effective_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, d
    job_add_ulong_opt_to_command_line<JB_priority>(job, dstr, "-p", -1024);
    if (job_add_str_opt_to_command_line<JB_pe>(job, dstr, "-pe")) {
       sge_dstring_append_char(dstr, ' ');
-      DSTRING_STATIC(dstr_pe, 64);
-      range_list_print_to_string(job.get<JB_pe_range>(), &dstr_pe, true, false, false);
-      sge_dstring_append_dstring(dstr, &dstr_pe);
+      std::string pe_range = ocs_range_list_text(job.get<JB_pe_range>(), true, false, false);
+      // the range used to be formatted into a fixed buffer of 63 characters; keep that limit until it is decided
+      // whether a longer range is to be written in full
+      pe_range.resize(std::min<size_t>(pe_range.size(), 63));
+      sge_dstring_append(dstr, pe_range.c_str());
    }
    uint32_t pty = job.get<JB_pty>();
    if (pty < 2) { // 2 means: do not specify it but use the default for the client

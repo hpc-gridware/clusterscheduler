@@ -198,14 +198,10 @@ ocs::QRStatController::process_request(QRStatParameter &parameter, QRStatModelBa
             view.report_exec_queue_list_finish(out_);
          }
          if (ar.get<AR_pe>() != nullptr) {
-            dstring pe_range_string = DSTRING_INIT;
-
-            range_list_print_to_string(ar.get<AR_pe_range>(), &pe_range_string, true, false, false);
+            const std::string pe_range_string = ocs_range_list_text(ar.get<AR_pe_range>(), true, false, false);
             view.report_granted_parallel_environment_start(out_);
-            view.report_granted_parallel_environment_node(out_, ar.get<AR_pe>(),
-                                                          sge_dstring_get_string(&pe_range_string));
+            view.report_granted_parallel_environment_node(out_, ar.get<AR_pe>(), pe_range_string.c_str());
             view.report_granted_parallel_environment_finish(out_);
-            sge_dstring_free(&pe_range_string);
          }
          if (ar.get<AR_allocation_rule>() != nullptr) {
             view.report_ar_node_string(out_, "allocation_rule", ar.get<AR_allocation_rule>());

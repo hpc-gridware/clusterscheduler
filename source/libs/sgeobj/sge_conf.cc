@@ -1982,12 +1982,13 @@ static const char *ocs_conf_str_or_none(const std::optional<std::string> &value)
 /**
  * @brief Print the master configuration, in debug mode only
  *
- * @note
- * MT-NOTE: sge_show_conf() is MT safe.
+ * @return nothing
+ *
+ * @note MT-NOTE: sge_show_conf() is MT safe.
  */
 void sge_show_conf() {
    DENTER(BASIS_LAYER);
-   dstring dstr = DSTRING_INIT;
+   std::string list_text;
 
    // prevent logging function from writing to stderr but log into log file
    int old_verbose = log_state_get_log_verbose();
@@ -2042,21 +2043,20 @@ void sge_show_conf() {
    INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.qmaster_params), "qmaster_params");
    INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.execd_params), "execd_params");
 
-   userset_list_append_to_dstring(ocs::tom::ConstList<ocs::tom::US>(Master_Config.user_lists), &dstr);
-   INFO(MSG_CONF_USING_SS, sge_dstring_get_string(&dstr), "user_lists");
-   sge_dstring_clear(&dstr);
+   ocs_userset_list_append(list_text, ocs::tom::ConstList<ocs::tom::US>(Master_Config.user_lists));
+   INFO(MSG_CONF_USING_SS, list_text.c_str(), "user_lists");
+   list_text.clear();
 
-   userset_list_append_to_dstring(ocs::tom::ConstList<ocs::tom::US>(Master_Config.xuser_lists), &dstr);
-   INFO(MSG_CONF_USING_SS, sge_dstring_get_string(&dstr), "xuser_lists");
-   sge_dstring_clear(&dstr);
+   ocs_userset_list_append(list_text, ocs::tom::ConstList<ocs::tom::US>(Master_Config.xuser_lists));
+   INFO(MSG_CONF_USING_SS, list_text.c_str(), "xuser_lists");
+   list_text.clear();
 
-   prj_list_append_to_dstring(ocs::tom::ConstList<ocs::tom::PR>(Master_Config.projects), &dstr);
-   INFO(MSG_CONF_USING_SS, sge_dstring_get_string(&dstr), "projects");
-   sge_dstring_clear(&dstr);
+   ocs_prj_list_append(list_text, ocs::tom::ConstList<ocs::tom::PR>(Master_Config.projects));
+   INFO(MSG_CONF_USING_SS, list_text.c_str(), "projects");
+   list_text.clear();
 
-   prj_list_append_to_dstring(ocs::tom::ConstList<ocs::tom::PR>(Master_Config.xprojects), &dstr);
-   INFO(MSG_CONF_USING_SS, sge_dstring_get_string(&dstr), "xprojects");
-   sge_dstring_clear(&dstr);
+   ocs_prj_list_append(list_text, ocs::tom::ConstList<ocs::tom::PR>(Master_Config.xprojects));
+   INFO(MSG_CONF_USING_SS, list_text.c_str(), "xprojects");
 
    INFO(MSG_CONF_USING_SS, ocs_conf_str_or_none(Master_Config.topology_file), "topology_file");
 
@@ -2064,8 +2064,6 @@ void sge_show_conf() {
 
    // reset to original setting
    log_state_set_log_verbose(old_verbose);
-
-   sge_dstring_free(&dstr);
 
    DRETURN_VOID;
 }

@@ -4458,12 +4458,9 @@ static int sge_delete_all_tasks_of_job(const ocs::gdi::Packet *packet, ocs::tom:
 
       if (range_list && showmessage) {
          if (range_list_get_number_of_ids(range_list.get()) > 1) {
-            dstring tid_string = DSTRING_INIT;
-
             range_list_sort_uniq_compress(range_list.get(), nullptr, true);
-            range_list_print_to_string(range_list.get(), &tid_string, false, false, false);
-            INFO(MSG_JOB_DELETETASKS_SSU, packet->user, sge_dstring_get_string(&tid_string), job_number);
-            sge_dstring_free(&tid_string);
+            INFO(MSG_JOB_DELETETASKS_SSU, packet->user,
+                 ocs_range_list_text(range_list.get(), false, false, false).c_str(), job_number);
          } else {
             uint32_t task_id = range_list_get_first_id(range_list.get(), nullptr);
 

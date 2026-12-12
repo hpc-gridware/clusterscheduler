@@ -415,19 +415,6 @@ const char *ocs_ar_state_letter(const ar_state_t state) {
 }
 
 /**
- * @brief Append the letter of an AR state to a dstring, a bridge over ocs_ar_state_letter()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param state ar state
- * @param state_as_string dstring
- * @return nothing
- */
-void ar_state2dstring(const ar_state_t state, dstring *state_as_string) {
-   sge_dstring_append(state_as_string, ocs_ar_state_letter(state));
-}
-
-/**
  * @brief Has AR errors?
  *
  * Check if one of the reserved queues is in state where jobs can not be

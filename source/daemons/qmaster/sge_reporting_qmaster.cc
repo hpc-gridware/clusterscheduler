@@ -1013,13 +1013,13 @@ ocs::ClassicReportingFileWriter::create_ar_attribute_record(ocs::tom::ListPtr<oc
    const char *pe_name;
    const char *ar_name;
    const char *ar_account;
-   dstring ar_granted_resources = DSTRING_INIT;
+   std::string ar_granted_resources;
    dstring dstr = DSTRING_INIT;
 
    pe_name = ar.get<AR_pe>();
    ar_name = ar.get<AR_name>();
    ar_account = ar.get<AR_account>();
-   centry_list_append_to_dstring(ar.get<AR_resource_list>(), &ar_granted_resources);
+   ocs_centry_list_append(ar_granted_resources, ar.get<AR_resource_list>());
    sge_dstring_sprintf_append(&dstr,
                               sge_u64 "%c"
                               SFN "%c"
@@ -1042,14 +1042,13 @@ ocs::ClassicReportingFileWriter::create_ar_attribute_record(ocs::tom::ListPtr<oc
                               (uint64_t)sge_gmt64_to_time_t(ar.get<AR_start_time>()), REPORTING_DELIMITER,
                               (uint64_t)sge_gmt64_to_time_t(ar.get<AR_end_time>()), REPORTING_DELIMITER,
                               (pe_name != nullptr) ? pe_name : "", REPORTING_DELIMITER,
-                              sge_dstring_get_string(&ar_granted_resources));
+                              ar_granted_resources.c_str());
 
    // @todo use create_record
    ocs::uti::ScopedMutex buffer_lock(typeid(*this).name(), &buffer_mutex);
    buffer += sge_dstring_get_string(&dstr);
    buffer_lock.unlock();
 
-   sge_dstring_free(&ar_granted_resources);
    sge_dstring_free(&dstr);
 
    DRETURN(ret);
@@ -1079,10 +1078,8 @@ ocs::ClassicReportingFileWriter::create_ar_log_record(ocs::tom::ListPtr<ocs::tom
    DENTER(TOP_LAYER);
 
    bool ret = true;
-   dstring state_string = DSTRING_INIT;
    dstring dstr = DSTRING_INIT;
 
-   ar_state2dstring((ar_state_t) ar.get<AR_state>(), &state_string);
    sge_dstring_sprintf_append(&dstr,
                               sge_u64 "%c"
                               SFN "%c"
@@ -1097,7 +1094,7 @@ ocs::ClassicReportingFileWriter::create_ar_log_record(ocs::tom::ListPtr<ocs::tom
                               (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
                               (uint64_t)sge_gmt64_to_time_t(ar.get<AR_submission_time>()), REPORTING_DELIMITER,
                               ar.get<AR_id>(), REPORTING_DELIMITER,
-                              sge_dstring_get_string(&state_string), REPORTING_DELIMITER,
+                              ocs_ar_state_letter(static_cast<ar_state_t>(ar.get<AR_state>())), REPORTING_DELIMITER,
                               ar_get_string_from_event(event), REPORTING_DELIMITER,
                               (ar_description != nullptr) ? ar_description : "");
 
@@ -1106,7 +1103,6 @@ ocs::ClassicReportingFileWriter::create_ar_log_record(ocs::tom::ListPtr<ocs::tom
    buffer += sge_dstring_get_string(&dstr);
    buffer_lock.unlock();
 
-   sge_dstring_free(&state_string);
    sge_dstring_free(&dstr);
 
    DRETURN(ret);

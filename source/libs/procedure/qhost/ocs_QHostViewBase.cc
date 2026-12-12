@@ -317,13 +317,9 @@ ocs::QHostViewBase::show_host_queues(OutputBuffer &out, const ocs::tom::ConstEle
             ** qtype
             */
             {
-               dstring type_string = DSTRING_INIT;
-
-               // @todo ostringstream
-               qinstance_print_qtype_to_dstring(qep, &type_string, true);
+               std::string type_string;
                report_handler.queue_value(out, qname, "{:<5.5} ", "qtype_string",
-                                          sge_dstring_get_string(&type_string));
-               sge_dstring_free(&type_string);
+                                          ocs_qinstance_print_qtype_append(type_string, qep, true).c_str());
             }
 
             // show reserved/used/tota slots
@@ -346,14 +342,7 @@ ocs::QHostViewBase::show_host_queues(OutputBuffer &out, const ocs::tom::ConstEle
                                   model.get_job_load_adjustments(), false)) {
                qinstance_state_set_suspend_alarm(qep, true);
             }
-            {
-               dstring state_string = DSTRING_INIT;
-
-               // @todo ostringstream
-               qinstance_state_append_to_dstring(qep, &state_string);
-               report_handler.queue_value(out, qname, "{}", "state_string", sge_dstring_get_string(&state_string));
-               sge_dstring_free(&state_string);
-            }
+            report_handler.queue_value(out, qname, "{}", "state_string", ocs_qinstance_state(qep).c_str());
 
             // Closing tag of CR/LF
             report_handler.queue_end(out);

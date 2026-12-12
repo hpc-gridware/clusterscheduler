@@ -51,7 +51,7 @@
 #include "sgeobj/sge_object.h"           /* object_get_type_name, the symbolic value renderer */
 #include "sgeobj/sge_attr.h"             /* HOSTREF_DEFAULT ("@/") */
 #include "sgeobj/sge_centry.h"           /* CE / CE_* for complex-value typing */
-#include "sgeobj/sge_ulong.h"            /* double_print_to_dstring (compact time/mem) */
+#include "sgeobj/sge_ulong.h"            /* ocs_double_append (compact time/mem) */
 #include "uti/sge_time.h"                /* ocs_ctime64 / sge_gmt32_to_gmt64 (ISO date-time) */
 #include <ctime>                         /* struct tm, mktime (ISO date-time parse) */
 #include "sgeobj/sge_conf.h"             /* config_param_list_type (config list params) */
@@ -254,6 +254,7 @@ spool_json_write_scalar_value(rapidjson::PrettyWriter<rapidjson::StringBuffer> &
  * @param writer  pretty-printer to emit into
  * @param dval    the numeric value
  * @param type    the complex entry type that selects the rendering
+ * @return nothing
  */
 static void
 spool_json_write_typed_number(rapidjson::PrettyWriter<rapidjson::StringBuffer> &writer,
@@ -264,10 +265,9 @@ spool_json_write_typed_number(rapidjson::PrettyWriter<rapidjson::StringBuffer> &
    }
    const bool compact = (ocs_json_value_format_opt == OCS_JSON_VALUES_COMPACT);
    if (compact && (type == ocs::CEntry::Type::TIME || type == ocs::CEntry::Type::MEM)) {
-      dstring buf = DSTRING_INIT;
-      double_print_to_dstring(dval, &buf, type);
-      writer.String(sge_dstring_get_string(&buf));
-      sge_dstring_free(&buf);
+      std::string buf;
+      ocs_double_append(buf, dval, type);
+      writer.String(buf.c_str(), static_cast<rapidjson::SizeType>(buf.size()));
    } else if (type == ocs::CEntry::Type::DOUBLE) {
       writer.Double(dval);
    } else {

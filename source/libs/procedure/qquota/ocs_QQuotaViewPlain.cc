@@ -23,9 +23,10 @@
  */
 
 #include <format>
+#include <string>
 
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_dstring.h"
+#include "uti/ocs_string_format.h"
 #include "uti/ocs_FormatText.h"
 
 #include "sgeobj/sge_ulong.h"
@@ -115,32 +116,39 @@ ocs::QQuotaViewPlain::report_limit_rule_finished(OutputBuffer &out) {
    DRETURN_VOID;
 }
 
+/**
+ * @brief Report the limit of a resource and what of it is used, as `<resource>=[<used>/]<max>`
+ *
+ * @param out buffer to write to
+ * @param resource the name of the resource
+ * @param type the type of the resource, deciding how memory and time values are written
+ * @param max the limit
+ * @param used what of the limit is used; 0 omits the part
+ * @return nothing
+ */
 void
 ocs::QQuotaViewPlain::report_resource_value(OutputBuffer &out, const char *resource, CEntry::Type type, uint64_t max,
                                             uint64_t used) {
    DENTER(TOP_LAYER);
    // Format memory and time values human-readably by attribute type (e.g. memory ->
    // "4.000G", time -> "01:00:00"); everything else is a whole uint64, printed as a plain
-   // integer - NOT via double_print_to_dstring()'s "%f", which would render slots=10 as
+   // integer - NOT via ocs_double_append()'s "%f", which would render slots=10 as
    // "10.000000". Do not truncate the field (the previous "{:<20.20}" cut a large value
    // like 4294967296 to "42949672", making a 4 GiB limit look like ~43 million) (CS-2348).
-   auto value_to_dstring = [type](uint64_t v, dstring *target) {
+   auto value_append = [type](std::string &target, const uint64_t v) {
       if (type == CEntry::Type::MEM || type == CEntry::Type::TIME) {
-         double_print_to_dstring(static_cast<double>(v), target, type);
+         ocs_double_append(target, static_cast<double>(v), type);
       } else {
-         sge_dstring_sprintf(target, sge_u64, v);
+         ocs::uti::append_number(target, v);
       }
    };
-   DSTRING_STATIC(max_str, 64);
-   value_to_dstring(max, &max_str);
-   std::string text;
-   if (used == 0) {
-      text = std::format("{}={}", resource, sge_dstring_get_string(&max_str));
-   } else {
-      DSTRING_STATIC(used_str, 64);
-      value_to_dstring(used, &used_str);
-      text = std::format("{}={}/{}", resource, sge_dstring_get_string(&used_str), sge_dstring_get_string(&max_str));
+   std::string text(resource != nullptr ? resource : "");
+   text.push_back('=');
+   if (used != 0) {
+      value_append(text, used);
+      text.push_back('/');
    }
+   value_append(text, max);
    out.format("{:<20} ", ocs::ascii_width(text));
    DRETURN_VOID;
 }

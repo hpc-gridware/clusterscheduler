@@ -116,8 +116,6 @@ const char *
 ar_get_string_from_event(ar_state_event_t event);
 
 const char *ocs_ar_state_letter(ar_state_t state);
-// bridge for qrstat and the reporting until they are converted (CS-3463)
-void ar_state2dstring(ar_state_t state, dstring *state_as_string);
 
 bool sge_ar_has_errors(ocs::tom::ConstElement<ocs::tom::AR> ar);
 

@@ -958,23 +958,22 @@ static void
 format_availability(char *text, const char *dom_str, const char *name, const ocs::CEntry::Type type,
                     const double value) {
    DENTER(TOP_LAYER);
-   dstring resource_string = DSTRING_INIT;
+   std::string resource_string;
    switch (type) {
       case ocs::CEntry::Type::BOOL:
-         sge_dstring_copy_string(&resource_string, value > 0 ? "true" : "false");
+         resource_string = value > 0 ? "true" : "false";
          break;
       case ocs::CEntry::Type::MEM:
-         double_print_memory_to_dstring(value, &resource_string);
+         ocs_double_memory_append(resource_string, value);
          break;
       case ocs::CEntry::Type::TIME:
-         double_print_time_to_dstring(value, &resource_string, true);
+         ocs_double_time_append(resource_string, value, true);
          break;
       default:
-         double_print_to_dstring(value, &resource_string);
+         ocs_double_append(resource_string, value);
          break;
    }
-   snprintf(text, STR_LEN_AVAIL_TEXT, "%s:%s=%s", dom_str, name, sge_dstring_get_string(&resource_string));
-   sge_dstring_free(&resource_string);
+   snprintf(text, STR_LEN_AVAIL_TEXT, "%s:%s=%s", dom_str, name, resource_string.c_str());
    DRETURN_VOID;
 }
 

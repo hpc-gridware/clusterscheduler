@@ -300,15 +300,8 @@ int sge_job_slot_request(const ocs::tom::ConstElement<ocs::tom::JB> job,
 
    n = pe_urgency_slots(pep, urgency_slot_setting, range_list); 
 
-   {
-      char pe_range_str[1024];
-      dstring pe_range;
-      sge_dstring_init(&pe_range, pe_range_str, sizeof(pe_range_str));
-      range_list_print_to_string(range_list, &pe_range, true, false, false);
-      DPRINTF("slot request assumed for static urgency is %d for %s PE range due to "
-          "PE's \"%s\" setting \"%s\"\n", n, pe_range_str, pep.get<PE_name>(), 
-          urgency_slot_setting);
-   }
+   DPRINTF("slot request assumed for static urgency is %d for %s PE range due to PE's \"%s\" setting \"%s\"\n", n,
+           ocs_range_list_text(range_list, true, false, false).c_str(), pep.get<PE_name>(), urgency_slot_setting);
 
    DRETURN(n);
 }

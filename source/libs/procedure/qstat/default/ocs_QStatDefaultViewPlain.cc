@@ -552,6 +552,12 @@ void ocs::QStatDefaultViewPlain::report_sub_tasks_started(OutputBuffer &out) {
    DRETURN_VOID;
 }
 
+/**
+ * @brief Report one sub task row: task id, state and the usage of the task, as plain text
+ * @param out buffer to write to
+ * @param summary the sub task
+ * @return nothing
+ */
 void ocs::QStatDefaultViewPlain::report_sub_task(OutputBuffer &out, task_summary_t *summary) {
    DENTER(TOP_LAYER);
 
@@ -559,9 +565,7 @@ void ocs::QStatDefaultViewPlain::report_sub_task(OutputBuffer &out, task_summary
    out.format("{:>5.5} ", ocs::ascii_width(summary->state));
 
    if (summary->has_cpu_usage) {
-      DSTRING_STATIC(resource_string, 32);
-      double_print_time_to_dstring(summary->cpu_usage, &resource_string, true);
-      out.format("{:>10.10} ", ocs::ascii_width(sge_dstring_get_string(&resource_string)));
+      out.format("{:>10.10} ", ocs::ascii_width(ocs_double_time(summary->cpu_usage, true)));
    } else {
       out.format("{:>10.10} ", ocs::ascii_width(summary->is_running? "NA" : ""));
    }
