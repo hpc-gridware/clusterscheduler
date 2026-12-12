@@ -3417,7 +3417,9 @@ int cl_com_malloc_poll_array(cl_com_poll_t *poll_handle, unsigned long nr_of_mal
  *
  * On the client side it sends the CM and reads the CRM. Only a CRM that admits the connection and names the local
  * host hands over the component id and the parameters (CS-3462); a refusing CRM, one without `<rdata>` (CS-3461)
- * or a host mismatch leaves the connection #CL_CLOSING and still returns #CL_RETVAL_OK.
+ * or a host mismatch leaves the connection #CL_CLOSING and still returns #CL_RETVAL_OK. Each of them pushes an
+ * application error: the denial of the service, #CL_RETVAL_CONNECT_ERROR for a missing `<rdata>`, and
+ * #CL_RETVAL_LOCAL_HOSTNAME_ERROR with both host names for a mismatch (CS-3470).
  *
  * @param connection_list the handle's connections
  * @param connection_list_lock the caller's guard of @p connection_list, which holds it
@@ -4450,6 +4452,12 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          if (cl_com_compare_hosts(crm_message->rdata->comp_host.c_str(),
                                   connection->local->comp_host.c_str()) != CL_RETVAL_OK) {
             CL_LOG(CL_LOG_ERROR, "host names are not resolved equal");
+            // reported like the other refusals of a CRM; a CRM that denied the connection was reported above (CS-3470)
+            if (connection->connection_state == CL_CONNECTED) {
+               snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_REMOTE_RESOLVED_LOCAL_HOSTNAME_X_NOT_Y_SS,
+                        crm_message->rdata->comp_host.c_str(), connection->local->comp_host.c_str());
+               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, tmp_buffer);
+            }
             connection->connection_state = CL_CLOSING;  /* That was it */
             connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
          }

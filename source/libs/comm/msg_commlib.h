@@ -103,6 +103,7 @@
 #define MSG_CL_COMMLIB_CANT_SWITCH_THREAD_MODE_WITH_EXISTING_HANDLES _MESSAGE(85065, _("can't switch commlib thread mode while communication handles are defined"))
 #define MSG_CL_COMMLIB_SSL_ERROR_NR_AND_TEXT_USS      _MESSAGE(85066, _("[ID=" sge_u32 "] in module " SFQ ": " SFQ))
 #define MSG_CL_COMMLIB_CANNOT_DUP_SOCKET_FD           _MESSAGE(85067, _("cannot dup socket fd to be larger or equal 3"))
+#define MSG_CL_TCP_FW_REMOTE_RESOLVED_LOCAL_HOSTNAME_X_NOT_Y_SS _MESSAGE(85068, _("service resolved the local host as " SFQ ", which is not equal to local resolved host name " SFQ))
 
 #define MSG_CL_COMMLIB_SSL_ERROR_151441508            _MESSAGE(85500, _("certificate file contains a bad certificate"))
 #define MSG_CL_COMMLIB_SSL_ERROR_33558541             _MESSAGE(85501, _("please check the permissions of the pem certificate file"))

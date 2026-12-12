@@ -32,6 +32,9 @@
  *
  * CRMRDATA-03/04 (CS-3462): a CRM with `<rdata>` and parameters hands over the service's component id and the
  * parameters only when it admits the client; a refusing one leaves both as they were.
+ *
+ * CRMRDATA-05 (CS-3462, CS-3470): a CRM whose `<rdata>` names another host than the client's is refused like the
+ * others, with CL_RETVAL_LOCAL_HOSTNAME_ERROR and both host names in the text of the application error.
  */
 
 #include <atomic>
@@ -282,7 +285,7 @@ test_connected_with_rdata_and_params() {
 }
 
 /**
- * @brief An admitting CRM that names another host than the client's takes over nothing [T10-T11]
+ * @brief An admitting CRM that names another host than the client's takes over nothing [T10-T12]
  * @return nothing; CHECK records the results
  */
 static void
@@ -293,6 +296,12 @@ test_connected_with_other_host() {
    CHECK(10, "the service answered the client with an admitting CRM that names another host", ran);
    CHECK(11, "the client closes the connection, keeps component id 0 and does not take over the parameter",
          client_comp_id == 0 && !ocs_test_parameter_set());
+   std::string own_host;
+   const bool own_resolved = cl_com_gethostname(&own_host, nullptr, nullptr, nullptr) == CL_RETVAL_OK;
+   CHECK(12, "the client reports CL_RETVAL_LOCAL_HOSTNAME_ERROR naming both hosts (CS-3470)",
+         client_error == CL_RETVAL_LOCAL_HOSTNAME_ERROR &&
+         reported_info.find("crm-rdata.invalid") != std::string::npos && own_resolved &&
+         reported_info.find(own_host) != std::string::npos);
    cl_com_remove_parameter_list_value(TEST_PARAMETER);
 }
 
@@ -333,12 +342,13 @@ int main(int argc, char *argv[]) {
        {"as CRMRDATA-03, the CRM admits the connection"},
        "the client takes over component id 7 and the parameter",
        {}, {8, 9}, test_connected_with_rdata_and_params},
-      {"CRMRDATA-05", "a connect response naming another host takes over nothing (CS-3462)",
-       "the client's host check refuses a CRM whose <rdata> names another host; the id and the parameters of that "
-       "CRM are not taken over either",
+      {"CRMRDATA-05", "a connect response naming another host is refused and takes over nothing (CS-3462, CS-3470)",
+       "the client's host check refuses a CRM whose <rdata> names another host and reports it as application "
+       "error; the id and the parameters of that CRM are not taken over either",
        {"as CRMRDATA-04, the <rdata> names a host that does not resolve"},
-       "the client keeps component id 0, the parameter is not set",
-       {}, {10, 11}, test_connected_with_other_host},
+       "the client reports CL_RETVAL_LOCAL_HOSTNAME_ERROR with both host names, keeps component id 0, the parameter "
+       "is not set",
+       {}, {10, 11, 12}, test_connected_with_other_host},
    });
 
    cl_com_cleanup_commlib();
