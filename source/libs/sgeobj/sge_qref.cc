@@ -143,7 +143,7 @@ qref_list_resolve_cqueue_names(const ocs::tom::ConstList<ocs::tom::QR> cq_qref_l
  *
  * @param cq_qref_list QR list of cluster queue names, may be an empty handle
  * @param answer_list AN list
- * @param host_or_hgroup the host pattern
+ * @param hostname_pattern the host pattern
  * @param qref_list in-out: QR list receiving the references, created with the first reference
  * @param found_something set to true when a reference was added
  * @param cqueue_list CQ master list
@@ -152,7 +152,7 @@ qref_list_resolve_cqueue_names(const ocs::tom::ConstList<ocs::tom::QR> cq_qref_l
  */
 static bool
 qref_list_resolve_qinstance_names(const ocs::tom::ConstList<ocs::tom::QR> cq_qref_list,
-                                  ocs::tom::ListPtr<ocs::tom::AN> *answer_list, dstring *host_or_hgroup,
+                                  ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *hostname_pattern,
                                   ocs::tom::ListPtr<ocs::tom::QR> &qref_list,
                                   bool *found_something,
                                   const ocs::tom::ConstList<ocs::tom::CQ> cqueue_list) {
@@ -162,7 +162,6 @@ qref_list_resolve_qinstance_names(const ocs::tom::ConstList<ocs::tom::QR> cq_qre
    for (const auto cq_qref : cq_qref_list) {
       const char *cqueue_name = cq_qref.get<QR_name>();
       const auto cqueue = cqueue_list.find_first<CQ_name>(cqueue_name);
-      const char *hostname_pattern = sge_dstring_get_string(host_or_hgroup);
       const auto qinstance_list = cqueue.get<CQ_qinstances>();
       const auto qi_ref_list = qinstance_list_find_matching(qinstance_list, answer_list, hostname_pattern);
 
@@ -179,14 +178,13 @@ qref_list_resolve_qinstance_names(const ocs::tom::ConstList<ocs::tom::QR> cq_qre
 /**
  * @brief Resolve a host group pattern of a queue reference into queue references
  *
- * Finds the host groups of @p hgroup_list matching the pattern in
- * @p host_or_hgroup and adds, for every cluster queue of @p cq_qref_list,
- * either the queue instance on each host the groups resolve to
- * (@p resolve_qdomain) or one `<cqueue>@<hgroup>` reference per group.
+ * Finds the host groups of @p hgroup_list matching @p hgroup_pattern and adds, for every cluster queue of
+ * @p cq_qref_list, either the queue instance on each host the groups resolve to (@p resolve_qdomain) or one
+ * `<cqueue>@<hgroup>` reference per group.
  *
  * @param cq_qref_list QR list of cluster queue names, may be an empty handle
  * @param answer_list AN list
- * @param host_or_hgroup the host group pattern
+ * @param hgroup_pattern the host group pattern
  * @param qref_list in-out: QR list receiving the references, created with the first reference
  * @param found_something set to true when a reference was added
  * @param cqueue_list CQ master list
@@ -197,7 +195,7 @@ qref_list_resolve_qinstance_names(const ocs::tom::ConstList<ocs::tom::QR> cq_qre
  */
 static bool
 qref_list_resolve_qdomain_names(const ocs::tom::ConstList<ocs::tom::QR> cq_qref_list,
-                                ocs::tom::ListPtr<ocs::tom::AN> *answer_list, dstring *host_or_hgroup,
+                                ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *hgroup_pattern,
                                 ocs::tom::ListPtr<ocs::tom::QR> &qref_list,
                                 bool *found_something,
                                 const ocs::tom::ConstList<ocs::tom::CQ> cqueue_list,
@@ -208,9 +206,9 @@ qref_list_resolve_qdomain_names(const ocs::tom::ConstList<ocs::tom::QR> cq_qref_
    bool ret = true;
    // receives the host group search result, created with the first match
    ocs::tom::ListPtr<ocs::tom::HR> href_list;
-   dstring buffer = DSTRING_INIT;
+   // reused for every reference
+   std::string buffer;
 
-   const char *hgroup_pattern = sge_dstring_get_string(host_or_hgroup);
    /*
     * Find all hostgroups which match 'hgroup_pattern'
     * Possibly resolve them.
@@ -231,21 +229,24 @@ qref_list_resolve_qdomain_names(const ocs::tom::ConstList<ocs::tom::QR> cq_qref_
             const auto qinstance = qinstance_list.find_first<QU_qhostname>(ocs::tom::Host(hostname));
 
             if (qinstance) {
-               const char *qinstance_name = qinstance_get_name(qinstance, &buffer);
-
-               qref_list_append(qref_list, qinstance_name);
+               buffer.clear();
+               qref_list_append(qref_list, ocs_qinstance_name_append(buffer, qinstance).c_str());
                *found_something = true;
             }
          } else {
             const char *hgroup_name = href.get<HR_name>();
-            const char *qinstance_name = sge_dstring_sprintf(&buffer, SFN "@" SFN, cqueue_name, hgroup_name);
-
-            qref_list_append(qref_list, qinstance_name);
+            // printed with SFN before: each part is cut at 100 characters, and a missing name keeps the text glibc
+            // printed for a nullptr; the cut is kept (CS-3463)
+            const char *cqueue_part = cqueue_name != nullptr ? cqueue_name : "(null)";
+            const char *hgroup_part = hgroup_name != nullptr ? hgroup_name : "(null)";
+            buffer.assign(cqueue_part, strnlen(cqueue_part, 100));
+            buffer.push_back('@');
+            buffer.append(hgroup_part, strnlen(hgroup_part, 100));
+            qref_list_append(qref_list, buffer.c_str());
             *found_something = true;
          }
       }
    }
-   sge_dstring_free(&buffer);
    DRETURN(ret);
 }
 
@@ -335,8 +336,8 @@ bool qref_list_resolve(const ocs::tom::ConstList<ocs::tom::QR> src_qref_list,
    DENTER(QREF_LAYER);
 
    bool ret = true;
-   dstring cqueue_name = DSTRING_INIT;
-   dstring host_or_hgroup = DSTRING_INIT;
+   std::string cqueue_name;
+   std::string host_or_hgroup;
 
    if (src_qref_list) {
       *found_something = false;
@@ -349,14 +350,15 @@ bool qref_list_resolve(const ocs::tom::ConstList<ocs::tom::QR> src_qref_list,
           * Find all existing parts of the qref-pattern
           */
          const char *name = qref_pattern.get<QR_name>();
-         if (!cqueue_name_split(name, &cqueue_name, &host_or_hgroup,
-                           &has_hostname, &has_domain)) {
+         if (!ocs_cqueue_name_split(name, cqueue_name, host_or_hgroup, &has_hostname, &has_domain)) {
             /* we've got an syntax error */
             answer_list_add_sprintf(answer_list, STATUS_ESYNTAX,
                ANSWER_QUALITY_ERROR, MSG_CQUEUE_NOQMATCHING_S, name);
             continue;
          }
-         const char *cq_pattern = sge_dstring_get_string(&cqueue_name);
+         // a pattern without a cluster queue part (`@host`) matches no cluster queue, as for the first pattern;
+         // the reused dstring gave "" for later ones (CS-3463)
+         const char *cq_pattern = cqueue_name.empty() ? nullptr : cqueue_name.c_str();
 
          const auto cq_ref_list = cqueue_list_find_all_matching_references(cqueue_list, answer_list, cq_pattern);
 
@@ -365,13 +367,13 @@ bool qref_list_resolve(const ocs::tom::ConstList<ocs::tom::QR> src_qref_list,
           */
          if (has_domain) {
             ret &= qref_list_resolve_qdomain_names(*cq_ref_list, answer_list,
-                                                   &host_or_hgroup, qref_list,
+                                                   host_or_hgroup.c_str(), qref_list,
                                                    &tmp_found_something,
                                                    cqueue_list, hgroup_list,
                                                    resolve_qdomain);
          } else if (has_hostname) {
             ret &= qref_list_resolve_qinstance_names(*cq_ref_list, answer_list,
-                                                     &host_or_hgroup, qref_list,
+                                                     host_or_hgroup.c_str(), qref_list,
                                                      &tmp_found_something,
                                                      cqueue_list);
          } else {
@@ -387,8 +389,6 @@ bool qref_list_resolve(const ocs::tom::ConstList<ocs::tom::QR> src_qref_list,
       }
    }
 
-   sge_dstring_free(&host_or_hgroup);
-   sge_dstring_free(&cqueue_name);
    DRETURN(ret);
 }
 
@@ -791,24 +791,24 @@ std::string
 ocs_qref_resolved_name(const char *name) {
    DENTER(TOP_LAYER);
    std::string ret = name != nullptr ? name : "";
-   dstring cqueue_name = DSTRING_INIT;
-   dstring host_or_hgroup = DSTRING_INIT;
+   std::string cqueue_name;
+   std::string host_or_hgroup;
    bool has_hostname;
    bool has_domain;
 
-   if (name != nullptr && cqueue_name_split(name, &cqueue_name, &host_or_hgroup, &has_hostname, &has_domain)) {
-      const char *unresolved_name = sge_dstring_get_string(&host_or_hgroup);
-      if (has_hostname && !ocs::is_expression(unresolved_name)) {
+   if (name != nullptr && ocs_cqueue_name_split(name, cqueue_name, host_or_hgroup, &has_hostname, &has_domain)) {
+      // a host part was found if has_hostname is set, so the name is not empty
+      if (has_hostname && !ocs::is_expression(host_or_hgroup.c_str())) {
+         // the buffer size getuniquehostname() requires
          char resolved_name[CL_MAXHOSTNAMELEN+1];
-         if (getuniquehostname(unresolved_name, resolved_name, 0) == CL_RETVAL_OK) {
-            const char *cqueue = sge_dstring_get_string(&cqueue_name);
-            ret = std::string(sge_dstring_strlen(&cqueue_name) == 0 ? "" : cqueue) + "@" + resolved_name;
+         if (getuniquehostname(host_or_hgroup.c_str(), resolved_name, 0) == CL_RETVAL_OK) {
+            ret = cqueue_name;
+            ret.push_back('@');
+            ret.append(resolved_name);
          }
       }
    }
 
-   sge_dstring_free(&cqueue_name);
-   sge_dstring_free(&host_or_hgroup);
    DRETURN(ret);
 }
 

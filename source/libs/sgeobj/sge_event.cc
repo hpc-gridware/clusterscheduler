@@ -39,6 +39,7 @@
  */
 
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 
@@ -62,25 +63,30 @@
 #include "msg_common.h"
 
 /**
- * @brief Render an event for logging and for `qconf -secl`
+ * @brief Append the text of an event, for logging and for `qconf -secl`
  *
+ * @param out the string to append to; its content is kept
  * @param event the event to render
- * @param[out] buffer receives the text
- * @return the rendered text, i.e. the buffer's content
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_event_text_append() is MT safe
  *
  * @see @ref evc
  */
-const char *event_text(const ocs::tom::ConstElement<ocs::tom::ET> event, dstring *buffer) {
+std::string &
+ocs_event_text_append(std::string &out, const ocs::tom::ConstElement<ocs::tom::ET> event) {
    DENTER(TOP_LAYER);
    int n=0;
-   dstring id_dstring = DSTRING_INIT;
 
    const uint32_t number = event.get<ET_number>();
    const uint32_t type = event.get<ET_type>();
    const uint32_t intkey = event.get<ET_intkey>();
    const uint32_t intkey2 = event.get<ET_intkey2>();
-   const char *strkey = event.get<ET_strkey>();
-   const char *strkey2 = event.get<ET_strkey2>();
+   // the keys are printed with %s, so a missing key keeps the text glibc printed for a nullptr
+   const char *strkey = event.get<ET_strkey>() != nullptr ? event.get<ET_strkey>() : "(null)";
+   const char *strkey2 = event.get<ET_strkey2>() != nullptr ? event.get<ET_strkey2>() : "(null)";
+   // the pe task id of the job events, nullptr if there is none
+   const char *pe_task_id = event.get<ET_strkey>();
    // the objects of the event; their type depends on the event type, so the list is untyped
    const ocs::tom::ConstRawList lp = event.get<ET_new_version>();
    n = static_cast<int>(lp.size());
@@ -91,136 +97,136 @@ const char *event_text(const ocs::tom::ConstElement<ocs::tom::ET> event, dstring
 
    /* -------------------- */
    case sgeE_CALENDAR_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "CALENDAR", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "CALENDAR", n);
       break;
    case sgeE_CALENDAR_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "CALENDAR", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "CALENDAR", strkey);
       break;
    case sgeE_CALENDAR_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "CALENDAR", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "CALENDAR", strkey);
       break;
    case sgeE_CALENDAR_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "CALENDAR", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "CALENDAR", strkey);
       break;
 
    /* -------------------- */
    case sgeE_CKPT_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI,  number, "CKPT", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI,  number, "CKPT", n);
       break;
    case sgeE_CKPT_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "CKPT", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "CKPT", strkey);
       break;
    case sgeE_CKPT_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "CKPT", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "CKPT", strkey);
       break;
    case sgeE_CKPT_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "CKPT", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "CKPT", strkey);
       break;
 
    /* -------------------- */
    case sgeE_CONFIG_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "CONFIG", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "CONFIG", n);
       break;
    case sgeE_CONFIG_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "CONFIG", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "CONFIG", strkey);
       break;
    case sgeE_CONFIG_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "CONFIG", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "CONFIG", strkey);
       break;
    case sgeE_CONFIG_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "CONFIG", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "CONFIG", strkey);
       break;
 
    /* -------------------- */
    case sgeE_EXECHOST_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "EXECHOST", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "EXECHOST", n);
       break;
    case sgeE_EXECHOST_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "EXECHOST", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "EXECHOST", strkey);
       break;
    case sgeE_EXECHOST_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "EXECHOST", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "EXECHOST", strkey);
       break;
    case sgeE_EXECHOST_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "EXECHOST", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "EXECHOST", strkey);
       break;
 
    /* -------------------- */
    case sgeE_JATASK_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "JATASK",
-                          job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "JATASK",
+                               ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
    case sgeE_JATASK_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "JATASK",
-                          job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "JATASK",
+                               ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
    case sgeE_JATASK_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "JATASK",
-                          job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "JATASK",
+                               ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
 
    /* -------------------- */
    case sgeE_PETASK_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "PETASK",
-                          job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "PETASK",
+                               ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
    case sgeE_PETASK_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "PETASK",
-                          job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "PETASK",
+                               ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
 #if 0      
    /* JG: we'll have it soon ;-) */
    case sgeE_PETASK_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "PETASK",
-                          job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "PETASK",
+                               ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
 #endif
 
    /* -------------------- */
    case sgeE_JOB_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "JOB", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "JOB", n);
       break;
    case sgeE_JOB_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "JOB",
-                          job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "JOB",
+                               ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
    case sgeE_JOB_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "JOB",
-                          job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "JOB",
+                               ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
    case sgeE_JOB_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "JOB",
-                          job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "JOB",
+                               ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
    case sgeE_JOB_USAGE:
-      sge_dstring_sprintf(buffer, MSG_EVENT_JOBXUSAGE_US, 
-         number, job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_JOBXUSAGE_US, 
+         number, ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
    case sgeE_JOB_FINAL_USAGE:
-      sge_dstring_sprintf(buffer, MSG_EVENT_JOBXFINALUSAGE_US, 
-         number, job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_JOBXFINALUSAGE_US, 
+         number, ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
 
    case sgeE_JOB_FINISH:
-      sge_dstring_sprintf(buffer, MSG_EVENT_JOBXFINISH_US, 
-         number, job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_JOBXFINISH_US, 
+         number, ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
 
    /* -------------------- */
    case sgeE_JOB_SCHEDD_INFO_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "JOB_SCHEDD_INFO", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "JOB_SCHEDD_INFO", n);
       break;
    case sgeE_JOB_SCHEDD_INFO_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "JOB_SCHEDD_INFO",
-                          job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "JOB_SCHEDD_INFO",
+                               ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
    case sgeE_JOB_SCHEDD_INFO_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "JOB_SCHEDD_INFO",
-                          job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "JOB_SCHEDD_INFO",
+                               ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
    case sgeE_JOB_SCHEDD_INFO_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "JOB_SCHEDD_INFO",
-                          job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "JOB_SCHEDD_INFO",
+                               ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
 
    /* -------------------- */
@@ -228,7 +234,7 @@ const char *event_text(const ocs::tom::ConstElement<ocs::tom::ET> event, dstring
       {
          // a sharetree event carries the tree, STN
          const ocs::tom::ConstList<ocs::tom::STN> tree(lp);
-         sge_dstring_sprintf(buffer, MSG_EVENT_SHARETREEXNODESYLEAFS_UII, number,
+         ocs::uti::sprintf_append(out, MSG_EVENT_SHARETREEXNODESYLEAFS_UII, number,
             tree.count_nodes<STN_children>(),
             tree.count_leaves<STN_children>());
       }
@@ -236,224 +242,254 @@ const char *event_text(const ocs::tom::ConstElement<ocs::tom::ET> event, dstring
 
    /* -------------------- */
    case sgeE_PE_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "PE", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "PE", n);
       break;
    case sgeE_PE_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "PE", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "PE", strkey);
       break;
    case sgeE_PE_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "PE", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "PE", strkey);
       break;
    case sgeE_PE_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "PE", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "PE", strkey);
       break;
 
    /* -------------------- */
    case sgeE_PROJECT_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "PROJECT", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "PROJECT", n);
       break;
    case sgeE_PROJECT_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "PROJECT", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "PROJECT", strkey);
       break;
    case sgeE_PROJECT_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "PROJECT", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "PROJECT", strkey);
       break;
    case sgeE_PROJECT_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "PROJECT", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "PROJECT", strkey);
       break;
 
    /* -------------------- */
    case sgeE_QMASTER_GOES_DOWN:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MESSAGE_US, number, "QMASTER GOES DOWN");
+      ocs::uti::sprintf_append(out, MSG_EVENT_MESSAGE_US, number, "QMASTER GOES DOWN");
       break;
 
    /* -------------------- */
    case sgeE_ACK_TIMEOUT:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MESSAGE_US, number, "ACK TIMEOUT");
+      ocs::uti::sprintf_append(out, MSG_EVENT_MESSAGE_US, number, "ACK TIMEOUT");
       break;
 
    /* -------------------- */
    case sgeE_CQUEUE_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "CLUSTER QUEUE", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "CLUSTER QUEUE", n);
       break;
    case sgeE_CQUEUE_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "CLUSTER QUEUE", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "CLUSTER QUEUE", strkey);
       break;
    case sgeE_CQUEUE_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "CLUSTER QUEUE", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "CLUSTER QUEUE", strkey);
       break;
    case sgeE_CQUEUE_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "CLUSTER QUEUE", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "CLUSTER QUEUE", strkey);
       break;
 
    /* -------------------- */
    case sgeE_QINSTANCE_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDQINSTANCE_USS, number, strkey, strkey2);
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDQINSTANCE_USS, number, strkey, strkey2);
       break;
    case sgeE_QINSTANCE_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELQINSTANCE_USS, number, strkey, strkey2);
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELQINSTANCE_USS, number, strkey, strkey2);
       break;
    case sgeE_QINSTANCE_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODQINSTANCE_USS, number, strkey, strkey2);
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODQINSTANCE_USS, number, strkey, strkey2);
       break;
    case sgeE_QINSTANCE_USOS:
-      sge_dstring_sprintf(buffer, MSG_EVENT_UNSUSPENDQUEUEXONSUBORDINATE_US, number, strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_UNSUSPENDQUEUEXONSUBORDINATE_US, number, strkey);
       break;
    case sgeE_QINSTANCE_SOS:
-      sge_dstring_sprintf(buffer, MSG_EVENT_SUSPENDQUEUEXONSUBORDINATE_US, number, strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_SUSPENDQUEUEXONSUBORDINATE_US, number, strkey);
       break;
 
    /* -------------------- */
    case sgeE_SCHED_CONF:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MESSAGE_US, number, "SCHEDULER CONFIG");
+      ocs::uti::sprintf_append(out, MSG_EVENT_MESSAGE_US, number, "SCHEDULER CONFIG");
       break;
 
    /* -------------------- */
    case sgeE_SCHEDDMONITOR:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MESSAGE_US, number, "TRIGGER SCHEDULER MONITORING");
+      ocs::uti::sprintf_append(out, MSG_EVENT_MESSAGE_US, number, "TRIGGER SCHEDULER MONITORING");
       break;
 
    /* -------------------- */
    case sgeE_SHUTDOWN:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MESSAGE_US, number, "SHUTDOWN");
+      ocs::uti::sprintf_append(out, MSG_EVENT_MESSAGE_US, number, "SHUTDOWN");
       break;
 
    /* -------------------- */
 
    /* -------------------- */
    case sgeE_USER_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "USER", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "USER", n);
       break;
    case sgeE_USER_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "USER", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "USER", strkey);
       break;
    case sgeE_USER_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "USER", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "USER", strkey);
       break;
    case sgeE_USER_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "USER", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "USER", strkey);
       break;
 
    /* -------------------- */
    case sgeE_USERSET_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "USER SET", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "USER SET", n);
       break;
    case sgeE_USERSET_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "USER SET", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "USER SET", strkey);
       break;
    case sgeE_USERSET_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "USER SET", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "USER SET", strkey);
       break;
    case sgeE_USERSET_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "USER SET", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "USER SET", strkey);
       break;
 
    /* -------------------- */
    case sgeE_HGROUP_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "HOST GROUP", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "HOST GROUP", n);
       break;
    case sgeE_HGROUP_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "HOST GROUP", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "HOST GROUP", strkey);
       break;
    case sgeE_HGROUP_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "HOST GROUP", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "HOST GROUP", strkey);
       break;
    case sgeE_HGROUP_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "HOST GROUP", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "HOST GROUP", strkey);
       break;
 
    /* -------------------- */
    case sgeE_CENTRY_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "COMPLEX ENTRY", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "COMPLEX ENTRY", n);
       break;
    case sgeE_CENTRY_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "COMPLEX ENTRY", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "COMPLEX ENTRY", strkey);
       break;
    case sgeE_CENTRY_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "COMPLEX ENTRY", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "COMPLEX ENTRY", strkey);
       break;
    case sgeE_CENTRY_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "COMPLEX ENTRY", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "COMPLEX ENTRY", strkey);
       break;
 
    /* -------------------- */
    case sgeE_RQS_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "RESOURCE QUOTA", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "RESOURCE QUOTA", n);
       break;
    case sgeE_RQS_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "RESOURCE QUOTA", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "RESOURCE QUOTA", strkey);
       break;
    case sgeE_RQS_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "RESOURCE QUOTA", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "RESOURCE QUOTA", strkey);
       break;
    case sgeE_RQS_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "RESOURCE QUOTA", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "RESOURCE QUOTA", strkey);
       break;
 
    /* -------------------- */
    case sgeE_AR_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "ADVANCE RESERVATION", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "ADVANCE RESERVATION", n);
       break;
    case sgeE_AR_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USU, number, "ADVANCE RESERVATION", intkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USU, number, "ADVANCE RESERVATION", intkey);
       break;
    case sgeE_AR_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USU, number, "ADVANCE RESERVATION", intkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USU, number, "ADVANCE RESERVATION", intkey);
       break;
    case sgeE_AR_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USU, number, "ADVANCE RESERVATION", intkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USU, number, "ADVANCE RESERVATION", intkey);
       break;
 
    /* -------------------- */
    case sgeE_CATEGORY_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "CATEGORY", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "CATEGORY", n);
       break;
    case sgeE_CATEGORY_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USU, number, "CATEGORY", intkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USU, number, "CATEGORY", intkey);
       break;
    case sgeE_CATEGORY_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USU, number, "CATEGORY", intkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USU, number, "CATEGORY", intkey);
       break;
    case sgeE_CATEGORY_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USU, number, "CATEGORY", intkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USU, number, "CATEGORY", intkey);
       break;
 
    /* -------------------- */
    case sgeE_RL_LIST:
-      sge_dstring_sprintf(buffer, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "ROLE", n);
+      ocs::uti::sprintf_append(out, MSG_EVENT_OBJECTLISTXELEMENTS_USI, number, "ROLE", n);
       break;
    case sgeE_RL_ADD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_ADDOBJECTX_USS, number, "ROLE", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_ADDOBJECTX_USS, number, "ROLE", strkey);
       break;
    case sgeE_RL_DEL:
-      sge_dstring_sprintf(buffer, MSG_EVENT_DELOBJECTX_USS, number, "ROLE", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "ROLE", strkey);
       break;
    case sgeE_RL_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "ROLE", strkey);
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "ROLE", strkey);
       break;
 
    /* -------------------- */
    case sgeE_JOB_URGENCY_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "JOB_URGENCY",
-                          job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "JOB_URGENCY",
+                               ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
    case sgeE_JOB_TICKETS_MOD:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MODOBJECTX_USS, number, "JOB_TICKETS",
-                          job_get_id_string(intkey, intkey2, strkey, &id_dstring));
+      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "JOB_TICKETS",
+                               ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
 
    /* -------------------- */
    default:
-      sge_dstring_sprintf(buffer, MSG_EVENT_MESSAGE_US, number, "????????");
+      ocs::uti::sprintf_append(out, MSG_EVENT_MESSAGE_US, number, "????????");
       break;
    }
 
-   uint64_t unique_id = event.get<ET_unique_id>();
-   sge_dstring_sprintf_append(buffer, " (# " sge_u64 ")", unique_id);
+   out.append(" (# ");
+   ocs::uti::append_number(out, event.get<ET_unique_id>());
+   out.push_back(')');
 
-   sge_dstring_free(&id_dstring);
+   DRETURN(out);
+}
 
-   DRETURN(sge_dstring_get_string(buffer));
+/**
+ * @brief The text of an event, for logging and for `qconf -secl`
+ *
+ * A thin wrapper of ocs_event_text_append(); never keep a c_str() of the result.
+ *
+ * @param event the event to render
+ * @return the text
+ *
+ * @note MT-NOTE: ocs_event_text() is MT safe
+ */
+std::string
+ocs_event_text(const ocs::tom::ConstElement<ocs::tom::ET> event) {
+   std::string out;
+   ocs_event_text_append(out, event);
+   return out;
+}
+
+/**
+ * @brief Write the text of an event into a dstring, a bridge over ocs_event_text_append()
+ *
+ * Goes with its last caller (CS-3463).
+ *
+ * @param event the event to render
+ * @param[out] buffer receives the text, overwritten
+ * @return the text of @p buffer
+ */
+const char *event_text(const ocs::tom::ConstElement<ocs::tom::ET> event, dstring *buffer) {
+   std::string text;
+   return sge_dstring_copy_string(buffer, ocs_event_text_append(text, event).c_str());
 }
 
 

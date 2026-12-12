@@ -23,6 +23,8 @@
  * @brief Job categories, grouping jobs with identical scheduling requirements
  */
 
+#include <string>
+
 #include "tom/ocs_Types.h"
 
 #include "uti/sge_dstring.h"
@@ -42,6 +44,10 @@ namespace ocs {
 
    public:
       static uint32_t get_next_id(ocs::tom::ConstList<ocs::tom::CT> master_category_list);
+      static void build_string(std::string &category_str, ocs::tom::Element<ocs::tom::JB> job,
+                               ocs::tom::ConstList<ocs::tom::US> acl_list, ocs::tom::ConstList<ocs::tom::PR> prj_list,
+                               ocs::tom::ConstList<ocs::tom::RQS> rqs_list);
+      // bridge for the callers that still write into a dstring (CS-3463)
       static void build_string(dstring *category_str, ocs::tom::Element<ocs::tom::JB> job,
                                ocs::tom::ConstList<ocs::tom::US> acl_list, ocs::tom::ConstList<ocs::tom::PR> prj_list,
                                ocs::tom::ConstList<ocs::tom::RQS> rqs_list);

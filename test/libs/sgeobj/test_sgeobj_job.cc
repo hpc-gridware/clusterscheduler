@@ -34,19 +34,24 @@
 
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/sge_answer.h"
+#include "sgeobj/sge_event.h"
 #include "sgeobj/sge_ja_task.h"
 #include "sgeobj/sge_job.h"
 #include "sgeobj/sge_mailrec.h"
 #include "sgeobj/sge_range.h"
+#include "sgeobj/tom/ocs_tom_ET.h"
+#include "sgeobj/tom/ocs_tom_ST.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_Raw.h"
 
 #include "ocs_test_model.h"
+#include "symbols.h"
 
 // ---------------------------------------------------------------------------
 // Test infrastructure
@@ -249,6 +254,141 @@ test_suspend_remote() {
 }
 
 /**
+ * @brief The id strings and spooling keys of jobs and tasks (CS-3463)
+ *
+ * The expectations are those of the former dstring implementations job_get_id_string(), job_get_key(),
+ * job_get_job_key() and jobscript_get_key(): an id string is empty for job id 0, a key prints the ids with `%d`.
+ */
+static void
+test_id_strings_and_keys() {
+   printf("\n--- job id strings and spooling keys ---\n");
+
+   CHECK(28, "id string of a job", ocs_job_id_string(5, 0, "ignored") == "5");
+   CHECK(29, "id string of an array task", ocs_job_id_string(5, 3, nullptr) == "5.3");
+   CHECK(30, "id string of a pe task", ocs_job_id_string(5, 3, "1.host") == "5.3 task 1.host");
+   CHECK(31, "id string of job id 0 is empty", ocs_job_id_string(0, 3, "x").empty());
+   std::string out = "job ";
+   CHECK(32, "ocs_job_id_string_append() keeps the content",
+         ocs_job_id_string_append(out, 4294967295U, 1, nullptr) == "job 4294967295.1");
+   DSTRING_STATIC(buffer, 64);
+   const char *bridge = job_get_id_string(0, 0, nullptr, &buffer);
+   CHECK(33, "the bridge job_get_id_string() gives an empty text, not nullptr, for job id 0",
+         bridge != nullptr && *bridge == '\0');
+
+   CHECK(34, "key of a job", ocs_job_key(5, 0, "ignored") == "5" && ocs_job_job_key(5) == "5");
+   CHECK(35, "key of an array task and of a pe task",
+         ocs_job_key(5, 3, nullptr) == "5.3" && ocs_job_key(5, 3, "1.host") == "5.3 1.host");
+   CHECK(36, "a key prints an id above INT_MAX as a negative number, as %d did",
+         ocs_job_key(2147483648U, 4294967295U, nullptr) == "-2147483648.-1" &&
+            ocs_job_job_key(4294967295U) == "-1");
+   CHECK(37, "the key bridges give nullptr without a buffer and the key with one",
+         job_get_key(5, 3, nullptr, nullptr) == nullptr && job_get_job_key(5, nullptr) == nullptr &&
+            strcmp(job_get_key(5, 3, "x", &buffer), "5.3 x") == 0);
+
+   auto job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
+   job->set<JB_job_number>(123);
+   job->set<JB_exec_file>("job_scripts/123");
+   CHECK(38, "key of a job script", ocs_jobscript_key(*job) == "JOBSCRIPT:123.job_scripts/123");
+   CHECK(39, "the bridge jobscript_get_key() gives the same key",
+         strcmp(jobscript_get_key(*job, &buffer), "JOBSCRIPT:123.job_scripts/123") == 0);
+
+   std::string letters;
+   ocs_job_verify_attr_append(letters, ERROR_VERIFY);
+   ocs_job_verify_attr_append(letters, WARNING_VERIFY);
+   ocs_job_verify_attr_append(letters, JUST_VERIFY);
+   ocs_job_verify_attr_append(letters, POKE_VERIFY);
+   ocs_job_verify_attr_append(letters, 4711);
+   CHECK(40, "verification levels are the letters e, w, v, p, and n for anything else", letters == "ewvpn");
+
+   // the pe task id was printed with SFN, which cuts at 100 characters
+   const std::string long_pe_task_id(150, 'p');
+   CHECK(48, "the pe task id of an id string is cut at 100 characters, as SFN did",
+         ocs_job_id_string(5, 3, long_pe_task_id.c_str()) == "5.3 task " + std::string(100, 'p'));
+}
+
+/**
+ * @brief The effective submit command line of a job with many attributes (CS-3463)
+ *
+ * The expectation follows the former dstring implementation option by option: the order of the options, the
+ * quoting of words with whitespace, the priority offset and the 63 character limit of the pe range.
+ */
+static void
+test_effective_command_line() {
+   printf("\n--- effective command line ---\n");
+
+   auto job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
+   job->set<JB_account>("acct");
+   job->set<JB_ar>(7);
+   job->set<JB_checkpoint_name>("ck");
+   job->set<JB_checkpoint_attr>(CHECKPOINT_AT_SHUTDOWN);
+   job->set<JB_checkpoint_interval>(60);
+   job->set<JB_mail_options>(MAIL_AT_ABORT | MAIL_AT_EXIT);
+   auto [rc, mail_list] = mailrec_parse("user@host");
+   job->set<JB_mail_list>(std::move(mail_list));
+   job->set<JB_job_name>("my job");
+   job->set<JB_project>("prj");
+   job->set<JB_pe>("mpi");
+   set_ranges<JB_pe_range>(*job, "2-4");
+   job->set<JB_sync_options>(SYNC_NO);
+   job->set<JB_script_file>("script.sh");
+   auto args = ocs::tom::ListPtr<ocs::tom::ST>::create("args");
+   args->emplace_back<ST_name>("a b");
+   args->emplace_back<ST_name>("c");
+   job->set<JB_job_args>(std::move(args));
+
+   const char *expected = "qsub -A acct -ar 7 -ckpt ck -c s60 -m ae -M user@host -N 'my job' -P prj -p -1024 "
+                          "-pe mpi 2-4 -pty no -r yes script.sh 'a b' c";
+   const std::string line = ocs_job_effective_command_line(*job, "qsub");
+   CHECK(41, "the command line names every attribute in the order of the dstring implementation",
+         rc == 0 && line == expected);
+   if (line != expected) {
+      printf("      got <%s>\n", line.c_str());
+   }
+   std::string out = "> ";
+   CHECK(42, "ocs_job_effective_command_line_append() keeps the content",
+         ocs_job_effective_command_line_append(out, *job, "qsub") == std::string("> ") + expected);
+   dstring dstr = DSTRING_INIT;
+   sge_dstring_copy_string(&dstr, "old content");
+   CHECK(43, "the bridge job_get_effective_command_line() overwrites the dstring",
+         strcmp(job_get_effective_command_line(*job, &dstr, "qsub"), expected) == 0);
+   sge_dstring_free(&dstr);
+}
+
+/**
+ * @brief The text of an event (CS-3463)
+ *
+ * The expectations are those of the former dstring implementation of event_text().
+ */
+static void
+test_event_text() {
+   printf("\n--- event text ---\n");
+
+   auto event = ocs::tom::ElementPtr<ocs::tom::ET>::create();
+   event->set<ET_unique_id>(9);
+   event->set<ET_number>(3);
+   event->set<ET_type>(sgeE_JOB_ADD);
+   event->set<ET_intkey>(5);
+   event->set<ET_intkey2>(2);
+   CHECK(44, "a job event names the task id and the unique id", ocs_event_text(*event) == "3. EVENT ADD JOB 5.2 (# 9)");
+
+   event->set<ET_type>(sgeE_PETASK_ADD);
+   event->set<ET_strkey>("1.host");
+   CHECK(45, "a pe task event names the pe task",
+         ocs_event_text(*event) == "3. EVENT ADD PETASK 5.2 task 1.host (# 9)");
+
+   event->set<ET_type>(sgeE_QINSTANCE_ADD);
+   event->set<ET_strkey2>("host1");
+   std::string out = "> ";
+   CHECK(46, "ocs_event_text_append() keeps the content",
+         ocs_event_text_append(out, *event) == "> 3. EVENT ADD QUEUE INSTANCE 1.host@host1 (# 9)");
+
+   DSTRING_STATIC(buffer, 128);
+   event->set<ET_type>(sgeE_EVENTSIZE);
+   CHECK(47, "the bridge event_text() overwrites the dstring, an unknown type is ????????",
+         strcmp(event_text(*event, &buffer), "3. EVENT ???????? (# 9)") == 0);
+}
+
+/**
  * @brief Entry point
  * @param argc unused
  * @param argv unused
@@ -262,6 +402,9 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_parse_jobtasks();
    test_exec_file_is_valid();
    test_suspend_remote();
+   test_id_strings_and_keys();
+   test_effective_command_line();
+   test_event_text();
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;

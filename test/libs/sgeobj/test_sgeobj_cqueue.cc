@@ -30,17 +30,21 @@
  */
 
 #include <cstdio>
+#include <cstring>
+#include <string>
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_cqueue.h"
 #include "sgeobj/sge_cqueue_verify.h"
+#include "sgeobj/sge_qinstance.h"
 #include "sgeobj/ocs_cqueue_attributes.h"
 #include "sgeobj/sge_pe.h"
 #include "sgeobj/sge_range.h"
 #include "sgeobj/sge_str.h"
 #include "sgeobj/tom/ocs_tom_CQ.h"
+#include "sgeobj/tom/ocs_tom_QU.h"
 #include "sgeobj/tom/ocs_tom_US.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
@@ -180,6 +184,86 @@ test_slots_limit() {
 }
 
 /**
+ * @brief Run ocs_cqueue_name_split() and its dstring bridge on one name and compare against the expectation
+ *
+ * @param id the id of the first of the two checks
+ * @param name the name to split
+ * @param ret the expected return value
+ * @param cqueue the expected cluster queue part
+ * @param host the expected host part
+ * @param has_hostname the expected host flag
+ * @param has_domain the expected domain flag
+ */
+static void
+check_name_split(const int id, const char *name, const bool ret, const char *cqueue, const char *host,
+                 const bool has_hostname, const bool has_domain) {
+   std::string cqueue_part = "stale";
+   std::string host_part = "stale";
+   bool is_host = !has_hostname;
+   bool is_domain = !has_domain;
+   const bool got = ocs_cqueue_name_split(name, cqueue_part, host_part, &is_host, &is_domain);
+   std::string label = std::string("ocs_cqueue_name_split(\"") + name + "\")";
+   CHECK(id, label.c_str(), got == ret && cqueue_part == cqueue && host_part == host && is_host == has_hostname &&
+                               is_domain == has_domain);
+
+   // the bridge: a part that is not in the name leaves the text of an unwritten dstring nullptr
+   dstring cqueue_buffer = DSTRING_INIT;
+   dstring host_buffer = DSTRING_INIT;
+   const bool bridge_got = cqueue_name_split(name, &cqueue_buffer, &host_buffer, nullptr, nullptr);
+   const char *bridge_cqueue = sge_dstring_get_string(&cqueue_buffer);
+   const char *bridge_host = sge_dstring_get_string(&host_buffer);
+   label = std::string("cqueue_name_split(\"") + name + "\") gives nullptr for a missing part";
+   CHECK(id + 1, label.c_str(),
+         bridge_got == ret && (*cqueue == '\0' ? bridge_cqueue == nullptr : strcmp(bridge_cqueue, cqueue) == 0) &&
+            (*host == '\0' ? bridge_host == nullptr : strcmp(bridge_host, host) == 0));
+   sge_dstring_free(&cqueue_buffer);
+   sge_dstring_free(&host_buffer);
+}
+
+/**
+ * @brief The parts of a queue instance name and the full name of a queue instance (CS-3463)
+ *
+ * The expectations are those of the former dstring implementation of cqueue_name_split() and
+ * qinstance_get_name().
+ */
+static void
+test_name_split() {
+   printf("\n--- ocs_cqueue_name_split / ocs_qinstance_name ---\n");
+
+   check_name_split(16, "all.q", true, "all.q", "", false, false);
+   check_name_split(18, "all.q@host1", true, "all.q", "host1", true, false);
+   check_name_split(20, "all.q@@hgrp", true, "all.q", "@hgrp", false, true);
+   check_name_split(22, "@host1", true, "", "host1", true, false);
+   check_name_split(24, "all.q@", false, "all.q", "", false, false);
+   check_name_split(26, "all.q@@", false, "all.q", "", false, false);
+   check_name_split(28, "a@b@c", true, "a", "b@c", true, false);
+
+   // nullptr leaves both parts as they are
+   std::string cqueue_part = "keep";
+   std::string host_part = "keep";
+   bool is_host = true;
+   bool is_domain = true;
+   CHECK(30, "a nullptr name returns true, leaves the parts and clears the flags",
+         ocs_cqueue_name_split(nullptr, cqueue_part, host_part, &is_host, &is_domain) && cqueue_part == "keep" &&
+            host_part == "keep" && !is_host && !is_domain);
+
+   auto qinstance = ocs::tom::ElementPtr<ocs::tom::QU>::create();
+   qinstance->set<QU_qname>("all.q");
+   qinstance->set<QU_qhostname>(ocs::tom::Host("host1"));
+   std::string name = "x ";
+   CHECK(31, "ocs_qinstance_name() is <cqueue>@<host>", ocs_qinstance_name(*qinstance) == "all.q@host1");
+   CHECK(32, "ocs_qinstance_name_append() keeps the content", ocs_qinstance_name_append(name, *qinstance) ==
+                                                                  "x all.q@host1");
+   CHECK(33, "an empty handle appends nothing",
+         ocs_qinstance_name(ocs::tom::ConstElement<ocs::tom::QU>()).empty());
+   DSTRING_STATIC(buffer, 64);
+   CHECK(34, "the bridge qinstance_get_name() gives the same text",
+         strcmp(qinstance_get_name(*qinstance, &buffer), "all.q@host1") == 0);
+   CHECK(35, "the bridge gives nullptr for an empty handle",
+         qinstance_get_name(ocs::tom::ConstElement<ocs::tom::QU>(), &buffer) == nullptr);
+}
+
+/**
  * @brief Entry point
  * @return 0 when every check passed, 1 otherwise
  */
@@ -195,6 +279,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
 
    test_purge_default_entry();
    test_slots_limit();
+   test_name_split();
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;

@@ -437,6 +437,20 @@ const char *job_get_env_string(ocs::tom::ConstElement<ocs::tom::JB> job, const c
 
 void job_check_correct_id_sublists(ocs::tom::Element<ocs::tom::JB> job, ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
 
+std::string &ocs_job_id_string_append(std::string &out, uint32_t job_id, uint32_t ja_task_id,
+                                      const char *pe_task_id);
+std::string ocs_job_id_string(uint32_t job_id, uint32_t ja_task_id, const char *pe_task_id);
+
+std::string &ocs_job_job_key_append(std::string &out, uint32_t job_id);
+std::string ocs_job_job_key(uint32_t job_id);
+
+std::string &ocs_job_key_append(std::string &out, uint32_t job_id, uint32_t ja_task_id, const char *pe_task_id);
+std::string ocs_job_key(uint32_t job_id, uint32_t ja_task_id, const char *pe_task_id);
+
+std::string &ocs_jobscript_key_append(std::string &out, ocs::tom::ConstElement<ocs::tom::JB> jep);
+std::string ocs_jobscript_key(ocs::tom::ConstElement<ocs::tom::JB> jep);
+
+// bridges for the callers that still write into a dstring (CS-3463)
 const char *job_get_id_string(uint32_t job_id, uint32_t ja_task_id,
                               const char *pe_task_id, dstring *buffer);
 
@@ -479,24 +493,24 @@ bool job_get_contribution_by_scope(ocs::tom::ConstElement<ocs::tom::JB> job, con
 
 void adjust_slave_task_debit_slots(ocs::tom::ConstElement<ocs::tom::PE> pe, int &slave_debit_slots);
 
-/* unparse functions */
-bool sge_unparse_string_option_dstring(dstring *category_str, const char *value, const char *option);
+/* unparse functions, they append the parts of the category string */
+std::string &ocs_unparse_string_option_append(std::string &out, const char *value, const char *option);
 
-bool sge_unparse_ulong_option_dstring(dstring *category_str, uint32_t value, const char *option);
+std::string &ocs_unparse_ulong_option_append(std::string &out, uint32_t value, const char *option);
 
-bool sge_unparse_binding_dstring(dstring *category_str, ocs::tom::ConstElement<ocs::tom::BN> binding_elem);
+std::string &ocs_unparse_binding_append(std::string &out, ocs::tom::ConstElement<ocs::tom::BN> binding_elem);
 
-bool sge_unparse_pe_dstring(dstring *category_str, ocs::tom::ConstElement<ocs::tom::JB> job, const char *option);
+std::string &ocs_unparse_pe_append(std::string &out, ocs::tom::ConstElement<ocs::tom::JB> job, const char *option);
 
-bool sge_unparse_resource_list_dstring(dstring *category_str, ocs::tom::List<ocs::tom::CE> resource_list,
-                                       const char *option);
+std::string &ocs_unparse_resource_list_append(std::string &out, ocs::tom::List<ocs::tom::CE> resource_list,
+                                              const char *option);
 
-bool sge_unparse_queue_list_dstring(dstring *category_str, ocs::tom::List<ocs::tom::QR> queue_list,
-                                    const char *option);
+std::string &ocs_unparse_queue_list_append(std::string &out, ocs::tom::List<ocs::tom::QR> queue_list,
+                                           const char *option);
 
-bool sge_unparse_acl_dstring(dstring *category_str, const char *owner, const char *group,
-                             ocs::tom::ConstList<ocs::tom::ST> grp_list, ocs::tom::ConstList<ocs::tom::US> acl_list,
-                             const char *option);
+std::string &ocs_unparse_acl_append(std::string &out, const char *owner, const char *group,
+                                    ocs::tom::ConstList<ocs::tom::ST> grp_list,
+                                    ocs::tom::ConstList<ocs::tom::US> acl_list, const char *option);
 
 bool job_verify(ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                 bool do_structure_verify);
@@ -519,9 +533,14 @@ bool job_set_owner_and_group(ocs::tom::Element<ocs::tom::JB> job, uint32_t uid, 
 std::string
 job_get_ckpt_attr(uint32_t op);
 
+// bridge for sge_jsv_script.cc, whose command buffer is still a dstring (CS-3463)
 bool
 job_get_ckpt_attr(uint32_t op, dstring *string);
 
+std::string &
+ocs_job_verify_attr_append(std::string &out, uint32_t op);
+
+// bridge for sge_jsv_script.cc, whose command buffer is still a dstring (CS-3463)
 bool
 job_get_verify_attr(uint32_t op, dstring *string);
 
@@ -628,6 +647,12 @@ void job_set_master_hard_queue_list(ocs::tom::Element<ocs::tom::JB> job,
 const char *job_get_allocation_rule(ocs::tom::ConstElement<ocs::tom::JB> job, uint32_t scope);
 void job_set_allocation_rule(ocs::tom::Element<ocs::tom::JB> job, const char *allocation_rule, uint32_t scope);
 
+std::string &
+ocs_job_effective_command_line_append(std::string &out, ocs::tom::ConstElement<ocs::tom::JB> job, const char *client);
+std::string
+ocs_job_effective_command_line(ocs::tom::ConstElement<ocs::tom::JB> job, const char *client);
+
+// bridge for the callers that still write into a dstring (CS-3463)
 const char *
 job_get_effective_command_line(ocs::tom::ConstElement<ocs::tom::JB> job, dstring *dstr, const char *client);
 

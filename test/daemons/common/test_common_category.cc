@@ -394,7 +394,7 @@ end:
 /**
  * @brief Build the category string for a test entry and compare it against the expected one
  * @param t the test entry
- * @param expected the expected category string, or nullptr
+ * @param expected the expected category string; nullptr never matches
  * @return true on a match
  */
 static bool run_test(const data_entry_t *t, const char *expected) {
@@ -408,19 +408,18 @@ static bool run_test(const data_entry_t *t, const char *expected) {
    auto project_list = (t->project != nullptr) ? test_create_project(t->project) : ocs::tom::ListPtr<ocs::tom::PR>();
    auto rqs_list     = (t->rqs != nullptr) ? test_create_rqs() : ocs::tom::ListPtr<ocs::tom::RQS>();
 
-   dstring category_str = DSTRING_INIT;
-   ocs::Category::build_string(&category_str, *job_elem, access_list, project_list, rqs_list);
+   std::string category_str = "stale";
+   ocs::Category::build_string(category_str, *job_elem, access_list, project_list, rqs_list);
 
-   const char *got = sge_dstring_get_string(&category_str);
-   bool ok = (expected != nullptr && got != nullptr && strcmp(expected, got) == 0)
-          || (expected == nullptr && got == nullptr);
+   // the category string is never empty without requests, it is "-" then
+   const char *got = category_str.c_str();
+   const bool ok = expected != nullptr && strcmp(expected, got) == 0;
 
    if (!ok) {
       printf("expected: <%s>\n", expected != nullptr ? expected : "<nullptr>");
-      printf("got     : <%s>\n", got      != nullptr ? got      : "<nullptr>");
+      printf("got     : <%s>\n", got);
    }
 
-   sge_dstring_free(&category_str);
    return ok;
 }
 
@@ -440,10 +439,8 @@ static std::string build_mem_cat(const char *val) {
    ocs::tom::ListPtr<ocs::tom::AN> al;
    centry_fill_and_check(e, &al, false, false);
    al.reset();
-   dstring cat = DSTRING_INIT;
-   sge_unparse_resource_list_dstring(&cat, *req, "-scope global -hard -l");
-   std::string result(sge_dstring_get_string(&cat) ? sge_dstring_get_string(&cat) : "");
-   sge_dstring_free(&cat);
+   std::string result;
+   ocs_unparse_resource_list_append(result, *req, "-scope global -hard -l");
    return result;
 }
 
@@ -496,6 +493,9 @@ int main(int /*argc*/, char * /*argv*/[]) {
    // T20: 1k (1000 bytes) and 1K (1024 bytes) differ → distinct category strings
    CHECK(id++, "mem_free=1k and mem_free=1K produce distinct categories",
          build_mem_cat("1k") != build_mem_cat("1K"));
+   // CS-3463: the canonical value is printed as %.0f did, and the unparse function leaves its trailing blank
+   CHECK(id++, "mem_free=1K is rendered as mem_free=1024 with a trailing blank",
+         build_mem_cat("1K") == "-scope global -hard -l mem_free=1024 ");
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    DRETURN(s_fail == 0 ? 0 : 1);

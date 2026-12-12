@@ -158,26 +158,66 @@ ocs::tom::Element<ocs::tom::QU> qinstance_list_locate(const ocs::tom::List<ocs::
 }
 
 /**
- * @brief Returns the fullname of a qinstance object
+ * @brief Append the full name of a qinstance object
+ *
+ * Appends `<cluster queue>@<host>`, each part cut at 100 characters as the former `SFN` format did.
+ *
+ * @param out the string to append to; its content is kept
+ * @param this_elem QU element, may be an empty handle, which appends nothing
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_qinstance_name_append() is MT safe
+ */
+std::string &
+ocs_qinstance_name_append(std::string &out, const ocs::tom::ConstElement<ocs::tom::QU> this_elem) {
+   if (this_elem) {
+      // printed with SFN before: each part is cut at 100 characters, and a missing part keeps the text glibc
+      // printed for a nullptr; the cut is kept (CS-3463)
+      const char *qname = this_elem.get<QU_qname>();
+      const char *hostname = this_elem.get<QU_qhostname>().c_str();
+      qname = qname != nullptr ? qname : "(null)";
+      hostname = hostname != nullptr ? hostname : "(null)";
+      out.append(qname, strnlen(qname, 100));
+      out.push_back('@');
+      out.append(hostname, strnlen(hostname, 100));
+   }
+   return out;
+}
+
+/**
+ * @brief The full name of a qinstance object
+ *
+ * A thin wrapper of ocs_qinstance_name_append(); never keep a c_str() of the result.
+ *
+ * @param this_elem QU element, may be an empty handle, which gives an empty string
+ * @return the name
+ *
+ * @note MT-NOTE: ocs_qinstance_name() is MT safe
+ */
+std::string
+ocs_qinstance_name(const ocs::tom::ConstElement<ocs::tom::QU> this_elem) {
+   std::string out;
+   ocs_qinstance_name_append(out, this_elem);
+   return out;
+}
+
+/**
+ * @brief Write the full name of a qinstance object into a dstring, a bridge over ocs_qinstance_name_append()
+ *
+ * Goes with its last caller (CS-3463).
  *
  * @param this_elem QU element, may be an empty handle
- * @param string_buffer dynamic string buffer
- *
- * @return pointer to the internal string buffer of "string_buffer", or nullptr if an argument is missing
- *
- * @note MT-NOTE: qinstance_get_name() is MT safe
+ * @param string_buffer receives the name, overwritten
+ * @return the text of @p string_buffer, or nullptr if an argument is missing (the dstring is then untouched)
  */
 const char *qinstance_get_name(const ocs::tom::ConstElement<ocs::tom::QU> this_elem, dstring *string_buffer) {
    const char *ret = nullptr;
-
    if (this_elem && string_buffer != nullptr) {
-      ret = sge_dstring_sprintf(string_buffer, SFN "@" SFN,
-                                this_elem.get<QU_qname>(),
-                                this_elem.get<QU_qhostname>().c_str());
+      std::string text;
+      ret = sge_dstring_copy_string(string_buffer, ocs_qinstance_name_append(text, this_elem).c_str());
    }
    return ret;
 }
-
 
 /**
  * @brief Increase the qinstance queue version
@@ -1031,8 +1071,8 @@ bool
 qinstance_verify_full_name(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *full_name) {
    bool ret = true;
 
-   dstring cqueue_name = DSTRING_INIT;
-   dstring host_domain = DSTRING_INIT;
+   std::string cqueue_name;
+   std::string host_domain;
    bool has_hostname, has_domain;
 
    if (full_name == nullptr) {
@@ -1043,8 +1083,7 @@ qinstance_verify_full_name(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const c
 
    /* split the queue instance name and verify its components */
    if (ret) {
-      if (!cqueue_name_split(full_name, &cqueue_name, &host_domain,
-                             &has_hostname, &has_domain)) {
+      if (!ocs_cqueue_name_split(full_name, cqueue_name, host_domain, &has_hostname, &has_domain)) {
          /* report syntax error */
          answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
                                  MSG_INVALID_QINSTANCE_NAME_S, full_name);
@@ -1054,7 +1093,8 @@ qinstance_verify_full_name(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const c
 
    /* the cqueue name */
    if (ret) {
-      if (verify_obj_name(answer_list, sge_dstring_get_string(&cqueue_name),
+      // a name without a cluster queue part (`@host`) is checked as nullptr, as the untouched dstring gave it
+      if (verify_obj_name(answer_list, cqueue_name.empty() ? nullptr : cqueue_name.c_str(),
                           MAX_VERIFY_STRING, "cluster queue") != STATUS_OK) {
          ret = false;
       }
@@ -1063,9 +1103,9 @@ qinstance_verify_full_name(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const c
    /* the hostname or host group */
    if (ret) {
       if (has_hostname) {
-         ret = verify_host_name(answer_list, sge_dstring_get_string(&host_domain));
+         ret = verify_host_name(answer_list, host_domain.c_str());
       } else if (has_domain) {
-         if (verify_obj_name(answer_list, sge_dstring_get_string(&host_domain) + 1,
+         if (verify_obj_name(answer_list, host_domain.c_str() + 1,
                              MAX_VERIFY_STRING, "host domain") != STATUS_OK) {
             ret = false;
          }
@@ -1075,9 +1115,6 @@ qinstance_verify_full_name(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const c
          ret = false;
       }
    }
-
-   sge_dstring_free(&cqueue_name);
-   sge_dstring_free(&host_domain);
 
    return ret;
 }

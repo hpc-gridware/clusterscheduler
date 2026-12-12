@@ -39,6 +39,10 @@
  * @see sge_feature.cc
  */
 
+#include <string>
+
+#include "uti/sge_dstring.h"
+
 /// Which form of the product name is wanted
 typedef enum {
    FS_SHORT,         ///< the abbreviated name
@@ -48,4 +52,8 @@ typedef enum {
    FS_LONG_VERSION   ///< the full name with the version
 } featureset_product_name_id_t;
 
-const char*     feature_get_product_name(featureset_product_name_id_t style, dstring *buffer);
+std::string &ocs_feature_product_name_append(std::string &out, featureset_product_name_id_t style);
+std::string ocs_feature_product_name(featureset_product_name_id_t style);
+
+// bridge for the callers that still write into a dstring (CS-3463)
+const char *feature_get_product_name(featureset_product_name_id_t style, dstring *buffer);

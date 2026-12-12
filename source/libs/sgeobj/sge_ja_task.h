@@ -41,6 +41,8 @@
 
 #include <utility>
 
+#include <string>
+
 #include "uti/sge_dstring.h"
 
 #include "tom/ocs_Element.h"
@@ -66,6 +68,9 @@ void ja_task_set_deleted_by(ocs::tom::Element<ocs::tom::JAT> ja_task, const char
 
 const char *ja_task_get_deleted_by(ocs::tom::ConstElement<ocs::tom::JAT> ja_task);
 
+std::string &ocs_ja_task_list_append(std::string &out, ocs::tom::ConstList<ocs::tom::JAT> ja_task_list);
+
+// bridge for the callers that still write into a dstring (CS-3463)
 void ja_task_list_print_to_string(ocs::tom::ConstList<ocs::tom::JAT> ja_task_list, dstring *range_string);
 
 [[nodiscard]] ocs::tom::ListPtr<ocs::tom::JAT>

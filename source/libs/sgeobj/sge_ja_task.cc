@@ -127,15 +127,20 @@ ocs::tom::Element<ocs::tom::PET> ja_task_search_pe_task(const ocs::tom::Element<
 }
 
 /**
- * @brief Print task id ranges into string
+ * @brief Append the task id ranges of a list of array tasks
  *
- * The ids of all tasks contained in 'ja_task_list' will be printed
- * into 'range_string'.
+ * The ids of all tasks contained in @p ja_task_list are appended as compressed ranges, e.g. `1-3,5`. As with
+ * ocs_range_list_append(), a comma precedes the first range when @p out is not empty, and a list without tasks
+ * appends `UNDEFINED`.
  *
+ * @param out the string to append to; its content is kept
  * @param ja_task_list JAT list, may be an empty handle
- * @param range_string dynamic string
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_ja_task_list_append() is MT safe
  */
-void ja_task_list_print_to_string(const ocs::tom::ConstList<ocs::tom::JAT> ja_task_list, dstring *range_string) {
+std::string &
+ocs_ja_task_list_append(std::string &out, const ocs::tom::ConstList<ocs::tom::JAT> ja_task_list) {
    DENTER(TOP_LAYER);
 
    ocs::tom::ListPtr<ocs::tom::RN> range_list;
@@ -146,8 +151,26 @@ void ja_task_list_print_to_string(const ocs::tom::ConstList<ocs::tom::JAT> ja_ta
       range_list_insert_id(range_list, nullptr, tid);
    }
    range_list_sort_uniq_compress(*range_list, nullptr, true);
+   ocs_range_list_append(out, *range_list, false, false, false);
+   DRETURN(out);
+}
+
+/**
+ * @brief Append the task id ranges of a list of array tasks to a dstring, a bridge over ocs_ja_task_list_append()
+ *
+ * Goes with its last caller (CS-3463).
+ *
+ * @param ja_task_list JAT list, may be an empty handle
+ * @param range_string dynamic string, appended
+ */
+void ja_task_list_print_to_string(const ocs::tom::ConstList<ocs::tom::JAT> ja_task_list, dstring *range_string) {
+   ocs::tom::ListPtr<ocs::tom::RN> range_list;
+
+   for (const auto ja_task : ja_task_list) {
+      range_list_insert_id(range_list, nullptr, ja_task.get<JAT_task_number>());
+   }
+   range_list_sort_uniq_compress(*range_list, nullptr, true);
    range_list_print_to_string(*range_list, range_string, false, false, false);
-   DRETURN_VOID;
 }
 
 /**

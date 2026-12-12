@@ -271,21 +271,19 @@ bool ar_validate(const ocs::tom::Element<ocs::tom::AR> ar, ocs::tom::ListPtr<ocs
       }
 
       if (is_spool) {
-         dstring cqueue_buffer = DSTRING_INIT;
-         dstring hostname_buffer = DSTRING_INIT;
+         std::string cqueue_buffer;
+         std::string hostname_buffer;
          for (ocs::tom::Element<ocs::tom::JG> jg : ar.get<AR_granted_slots>()){
-            const char *hostname = nullptr;
             const char *qname = jg.get<JG_qname>();
             bool has_hostname = false;
             bool has_domain = false;
 
-            cqueue_name_split(qname, &cqueue_buffer, &hostname_buffer,
-                              &has_hostname, &has_domain);
-            hostname = sge_dstring_get_string(&hostname_buffer);
+            ocs_cqueue_name_split(qname, cqueue_buffer, hostname_buffer, &has_hostname, &has_domain);
+            // a name without a host part gives no host, as for the first entry; the reused dstring gave "" for
+            // later ones (CS-3463)
+            const char *hostname = hostname_buffer.empty() ? nullptr : hostname_buffer.c_str();
             jg.set<JG_qhostname>(ocs::tom::Host(hostname));
          }
-         sge_dstring_free(&cqueue_buffer);
-         sge_dstring_free(&hostname_buffer);
       }
       /*   AR_type,  SGE_ULONG     */
       /*   AR_state, SGE_ULONG               state of the AR */

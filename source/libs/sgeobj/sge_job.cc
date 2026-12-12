@@ -67,6 +67,7 @@
 #include <utility>
 
 #include "uti/ocs_Pattern.h"
+#include "uti/ocs_string_format.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge.h"
 #include "uti/sge_bitfield.h"
@@ -923,10 +924,7 @@ int job_list_add_job(ocs::tom::ListData **job_list, const char *name, const ocs:
    // the slot holds a job list; the master list and the spooling lists are not checked again
    const auto list = ocs::tom::List<ocs::tom::JB>::from_typed(*job_list);
    if (check && list && list.find_first<JB_job_number>(job.get<JB_job_number>())) {
-      dstring id_dstring = DSTRING_INIT;
-      ERROR(MSG_JOB_JOBALREADYEXISTS_S,
-            job_get_id_string(job.get<JB_job_number>(), 0, nullptr, &id_dstring));
-      sge_dstring_free(&id_dstring);
+      ERROR(MSG_JOB_JOBALREADYEXISTS_S, ocs_job_id_string(job.get<JB_job_number>(), 0, nullptr).c_str());
       DRETURN(-1);
    }
 
@@ -1443,43 +1441,77 @@ void job_check_correct_id_sublists(const ocs::tom::Element<ocs::tom::JB> job,
 
 
 /**
- * @brief Get an id string for a job/jatask/petask
+ * @brief Append the id string of a job, an array task or a pe task
  *
- * Returns an id string for a certain job, ja task or pe task.
- * The function should be used in any code that outputs ids, e.g.
- * in error strings to ensure we have the same output format
- * everywhere. If the ja_task_id is 0, only the job id is output.
- * The formats are plain format strings, not messages: they are never translated, and a
- * message lookup per call is measurable in the scheduler (CS-3266).
+ * The function should be used in any code that outputs ids, e.g. in error strings, to ensure we have the same
+ * output format everywhere: `<job>`, `<job>.<task>` or `<job>.<task> task <pe task>`. If @p ja_task_id is 0,
+ * only the job id is appended; if @p job_id is 0, nothing is appended. The pe task id is cut at 100 characters.
+ * The formats are plain format strings, not messages: they are never translated, and a message lookup per call
+ * is measurable in the scheduler (CS-3266).
+ *
+ * @param out the string to append to; its content is kept
+ * @param job_id the job id, 0 appends nothing
+ * @param ja_task_id the ja task id or 0 to output only job_id
+ * @param pe_task_id optionally the pe task id, may be nullptr
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_job_id_string_append() is MT safe
+ */
+std::string &
+ocs_job_id_string_append(std::string &out, const uint32_t job_id, const uint32_t ja_task_id,
+                         const char *pe_task_id) {
+   if (job_id != 0) {
+      ocs::uti::append_number(out, job_id);
+      if (ja_task_id != 0) {
+         out.push_back('.');
+         ocs::uti::append_number(out, ja_task_id);
+         if (pe_task_id != nullptr) {
+            // the pe task id was printed with SFN, i.e. cut at 100 characters; the cut is kept (CS-3463)
+            out.append(" task ");
+            out.append(pe_task_id, strnlen(pe_task_id, 100));
+         }
+      }
+   }
+   return out;
+}
+
+/**
+ * @brief The id string of a job, an array task or a pe task
+ *
+ * A thin wrapper of ocs_job_id_string_append() for one-time use in a message; never keep a c_str() of the
+ * result.
+ *
+ * @param job_id the job id, 0 gives an empty string
+ * @param ja_task_id the ja task id or 0 to output only job_id
+ * @param pe_task_id optionally the pe task id, may be nullptr
+ * @return the id string
+ *
+ * @note MT-NOTE: ocs_job_id_string() is MT safe
+ */
+std::string
+ocs_job_id_string(const uint32_t job_id, const uint32_t ja_task_id, const char *pe_task_id) {
+   std::string out;
+   ocs_job_id_string_append(out, job_id, ja_task_id, pe_task_id);
+   return out;
+}
+
+/**
+ * @brief Write the id string of a job, an array task or a pe task into a dstring, a bridge over
+ *        ocs_job_id_string_append()
+ *
+ * Goes with its last caller (CS-3463). The dstring is overwritten; for @p job_id 0 it holds an empty text,
+ * never nullptr, as before.
  *
  * @param job_id the job id
  * @param ja_task_id the ja task id or 0 to output only job_id
  * @param pe_task_id optionally the pe task id
- * @param buffer a buffer to be used for printing the id string
- *
- * @return pointer to a static buffer. It is valid until the next call of the function.
- *
- * @note MT-NOTE: job_get_id_string() is MT safe
+ * @param buffer the dstring to write to
+ * @return the text of @p buffer
  */
 const char *job_get_id_string(uint32_t job_id, uint32_t ja_task_id,
                               const char *pe_task_id, dstring *buffer) {
-   DENTER(TOP_LAYER);
-
-   if (job_id == 0) {
-      sge_dstring_sprintf(buffer, "");
-   } else {
-      if (ja_task_id == 0) {
-         sge_dstring_sprintf(buffer, sge_u32, job_id);
-      } else {
-         if (pe_task_id == nullptr) {
-            sge_dstring_sprintf(buffer, sge_u32 "." sge_u32, job_id, ja_task_id);
-         } else {
-            sge_dstring_sprintf(buffer, sge_u32 "." sge_u32 " task " SFN, job_id, ja_task_id, pe_task_id);
-         }
-      }
-   }
-
-   DRETURN(sge_dstring_get_string(buffer));
+   std::string text;
+   return sge_dstring_copy_string(buffer, ocs_job_id_string_append(text, job_id, ja_task_id, pe_task_id).c_str());
 }
 
 /**
@@ -1661,8 +1693,8 @@ int job_check_qsh_display(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::t
                           const bool output_warning) {
    DENTER(TOP_LAYER);
 
-   dstring id_dstring = DSTRING_INIT;
-   const char *id_str = job_get_id_string(job.get<JB_job_number>(), 0, nullptr, &id_dstring);
+   const std::string id_string = ocs_job_id_string(job.get<JB_job_number>(), 0, nullptr);
+   const char *id_str = id_string.c_str();
    int ret = STATUS_OK;
 
    /* check for existence of DISPLAY */
@@ -1700,7 +1732,6 @@ int job_check_qsh_display(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::t
       }
    }
 
-   sge_dstring_free(&id_dstring);
    DRETURN(ret);
 }
 
@@ -1739,67 +1770,129 @@ int job_check_owner(const ocs::gdi::Packet *packet, const uint32_t job_id,
 
 
 /**
- * @brief Create a unique key
+ * @brief Append the spooling key of a job
  *
- * Creates a unique key consisting of the job_id.
- * The job id can reread by calling job_parse_key().
+ * The key is the job id. It is printed as a signed 32 bit number, as `%d` did, so an id above INT_MAX is written
+ * as a negative number; job_parse_key() reads it back.
  *
+ * @param out the string to append to; its content is kept
  * @param job_id job id
- * @param[out] buffer receives the key; nothing is written when it is nullptr
+ * @return @p out
  *
- * @return pointer to a static buffer containing the key. The result is only valid until the next call of the function.
+ * @note MT-NOTE: ocs_job_job_key_append() is MT safe
  *
- * @note MT-NOTE: job_get_job_key() is MT safe
- *
- * @see #job_get_key, #job_parse_key
+ * @see #ocs_job_key_append, #job_parse_key
  */
-const char *job_get_job_key(uint32_t job_id, dstring *buffer) {
-   DENTER(TOP_LAYER);
-
-   const char *ret = nullptr;
-   if (buffer != nullptr) {
-      ret = sge_dstring_sprintf(buffer, "%d", job_id);
-   }
-
-   DRETURN(ret);
+std::string &
+ocs_job_job_key_append(std::string &out, const uint32_t job_id) {
+   return ocs::uti::append_number(out, static_cast<int32_t>(job_id));
 }
 
 /**
- * @brief Create a unique key
+ * @brief The spooling key of a job
  *
- * Creates a unique key consisting of job_id, ja_task_id and
- * pe_task_id. This key can again be split into its components
- * by a call to job_parse_key().
+ * A thin wrapper of ocs_job_job_key_append(); never keep a c_str() of the result.
+ *
+ * @param job_id job id
+ * @return the key
+ *
+ * @note MT-NOTE: ocs_job_job_key() is MT safe
+ */
+std::string
+ocs_job_job_key(const uint32_t job_id) {
+   std::string out;
+   ocs_job_job_key_append(out, job_id);
+   return out;
+}
+
+/**
+ * @brief Write the spooling key of a job into a dstring, a bridge over ocs_job_job_key_append()
+ *
+ * Goes with its last caller (CS-3463).
+ *
+ * @param job_id job id
+ * @param[out] buffer receives the key, overwritten; nothing is written when it is nullptr
+ * @return the text of @p buffer, nullptr if @p buffer is nullptr
+ */
+const char *job_get_job_key(uint32_t job_id, dstring *buffer) {
+   const char *ret = nullptr;
+   if (buffer != nullptr) {
+      std::string text;
+      ret = sge_dstring_copy_string(buffer, ocs_job_job_key_append(text, job_id).c_str());
+   }
+   return ret;
+}
+
+/**
+ * @brief Append the spooling key of a job, an array task or a pe task
+ *
+ * The key is `<job>`, `<job>.<task>` or `<job>.<task> <pe task>`; job_parse_key() splits it into its components
+ * again. The ids are printed as signed 32 bit numbers, as `%d` did, so an id above INT_MAX is written as a
+ * negative number.
+ *
+ * @param out the string to append to; its content is kept
+ * @param job_id job id
+ * @param ja_task_id ja task id, 0 for the job key alone
+ * @param pe_task_id pe task id, may be nullptr
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_job_key_append() is MT safe
+ *
+ * @see #job_parse_key
+ */
+std::string &
+ocs_job_key_append(std::string &out, const uint32_t job_id, const uint32_t ja_task_id, const char *pe_task_id) {
+   ocs::uti::append_number(out, static_cast<int32_t>(job_id));
+   if (ja_task_id != 0) {
+      out.push_back('.');
+      ocs::uti::append_number(out, static_cast<int32_t>(ja_task_id));
+      if (pe_task_id != nullptr) {
+         out.push_back(' ');
+         out.append(pe_task_id);
+      }
+   }
+   return out;
+}
+
+/**
+ * @brief The spooling key of a job, an array task or a pe task
+ *
+ * A thin wrapper of ocs_job_key_append(); never keep a c_str() of the result.
+ *
+ * @param job_id job id
+ * @param ja_task_id ja task id, 0 for the job key alone
+ * @param pe_task_id pe task id, may be nullptr
+ * @return the key
+ *
+ * @note MT-NOTE: ocs_job_key() is MT safe
+ */
+std::string
+ocs_job_key(const uint32_t job_id, const uint32_t ja_task_id, const char *pe_task_id) {
+   std::string out;
+   ocs_job_key_append(out, job_id, ja_task_id, pe_task_id);
+   return out;
+}
+
+/**
+ * @brief Write the spooling key of a job, an array task or a pe task into a dstring, a bridge over
+ *        ocs_job_key_append()
+ *
+ * Goes with its last caller (CS-3463).
  *
  * @param job_id job id
  * @param ja_task_id ja task id
  * @param pe_task_id pe task id
- * @param buffer dstring buffer used to generate the key
- *
- * @return pointer to the key, stored within buffer
- *
- * @note MT-NOTE: job_get_key() is MT safe
- *
- * @see #job_parse_key
+ * @param buffer receives the key, overwritten; nothing is written when it is nullptr
+ * @return the text of @p buffer, nullptr if @p buffer is nullptr
  */
 const char *job_get_key(uint32_t job_id, uint32_t ja_task_id,
                         const char *pe_task_id, dstring *buffer) {
-   DENTER(TOP_LAYER);
-
    const char *ret = nullptr;
    if (buffer != nullptr) {
-      if (ja_task_id == 0) {
-         ret = sge_dstring_sprintf(buffer, "%d", job_id);
-      } else if (pe_task_id != nullptr) {
-         ret = sge_dstring_sprintf(buffer, "%d.%d %s",
-                                   job_id, ja_task_id, pe_task_id);
-      } else {
-         ret = sge_dstring_sprintf(buffer, "%d.%d",
-                                   job_id, ja_task_id);
-      }
+      std::string text;
+      ret = sge_dstring_copy_string(buffer, ocs_job_key_append(text, job_id, ja_task_id, pe_task_id).c_str());
    }
-
-   DRETURN(ret);
+   return ret;
 }
 
 /**
@@ -1820,7 +1913,7 @@ terminate_key_token(const std::string_view token) {
 /**
  * @brief Parse the decimal id at the start of a token of a key
  *
- * job_get_key() prints the ids with "%d", so an id above INT_MAX is written as a negative number; it is
+ * ocs_job_key_append() prints the ids as `%d` did, so an id above INT_MAX is written as a negative number; it is
  * parsed as int32_t and converted back, as atoi() did.
  *
  * @param token the token
@@ -1834,9 +1927,9 @@ parse_key_id(const std::string_view token) {
 }
 
 /**
- * @brief Parse a key generated by job_get_key()
+ * @brief Parse a key generated by ocs_job_key_append()
  *
- * Parse a key generated by job_get_key() and split it into its
+ * Parse a key generated by ocs_job_key_append() and split it into its
  * components.
  *
  * @param key key to be parsed; the pe task id is terminated in it
@@ -1882,40 +1975,69 @@ bool job_parse_key(char *key, uint32_t *job_id, uint32_t *ja_task_id,
 }
 
 /**
- * @brief Create a unique key
+ * @brief Append the spooling key of a job script
  *
- * Creates a unique key consisting of job_id and jobscript name
- * This key can again be split into its components
- * by a call to jobscript_parse_key()
+ * The key is `JOBSCRIPT:<job id>.<exec file>`; jobscript_parse_key() splits it into its components again.
  *
+ * @param out the string to append to; its content is kept
  * @param jep the job whose id and script name make up the key
- * @param[out] buffer receives the key
+ * @return @p out
  *
- * @return pointer to a static buffer containing the key. The result is only valid until the next call of the function.
- *
- * @note MT-NOTE: jobscript_get_key() is MT safe
+ * @note MT-NOTE: ocs_jobscript_key_append() is MT safe
  *
  * @see #jobscript_parse_key
  */
-const char *jobscript_get_key(const ocs::tom::ConstElement<ocs::tom::JB> jep, dstring *buffer) {
-   DENTER(TOP_LAYER);
-
-   const char *ret = nullptr;
-
-   if (buffer != nullptr) {
-      ret = sge_dstring_sprintf(buffer, "%s:" sge_u32 ".%s",
-                                object_type_get_name(SGE_TYPE_JOBSCRIPT),
-                                jep.get<JB_job_number>(), jep.get<JB_exec_file>());
-   }
-   DRETURN(ret);
+std::string &
+ocs_jobscript_key_append(std::string &out, const ocs::tom::ConstElement<ocs::tom::JB> jep) {
+   // the exec file is printed with %s, so a job without one keeps the text glibc printed for a nullptr
+   const char *exec_file = jep.get<JB_exec_file>();
+   out.append(object_type_get_name(SGE_TYPE_JOBSCRIPT));
+   out.push_back(':');
+   ocs::uti::append_number(out, jep.get<JB_job_number>());
+   out.push_back('.');
+   out.append(exec_file != nullptr ? exec_file : "(null)");
+   return out;
 }
 
-
+/**
+ * @brief The spooling key of a job script
+ *
+ * A thin wrapper of ocs_jobscript_key_append(); never keep a c_str() of the result.
+ *
+ * @param jep the job whose id and script name make up the key
+ * @return the key
+ *
+ * @note MT-NOTE: ocs_jobscript_key() is MT safe
+ */
+std::string
+ocs_jobscript_key(const ocs::tom::ConstElement<ocs::tom::JB> jep) {
+   std::string out;
+   ocs_jobscript_key_append(out, jep);
+   return out;
+}
 
 /**
- * @brief Parse a key generated by jobscript_get_key()
+ * @brief Write the spooling key of a job script into a dstring, a bridge over ocs_jobscript_key_append()
  *
- * Parse a key generated by jobscript_get_key()
+ * Goes with its last caller (CS-3463).
+ *
+ * @param jep the job whose id and script name make up the key
+ * @param[out] buffer receives the key, overwritten; nothing is written when it is nullptr
+ * @return the text of @p buffer, nullptr if @p buffer is nullptr
+ */
+const char *jobscript_get_key(const ocs::tom::ConstElement<ocs::tom::JB> jep, dstring *buffer) {
+   const char *ret = nullptr;
+   if (buffer != nullptr) {
+      std::string text;
+      ret = sge_dstring_copy_string(buffer, ocs_jobscript_key_append(text, jep).c_str());
+   }
+   return ret;
+}
+
+/**
+ * @brief Parse a key generated by ocs_jobscript_key_append()
+ *
+ * Parse a key generated by ocs_jobscript_key_append()
  *
  * @param key key to be parsed; both parts are terminated in it, they point into it
  * @param exec_file exec_file name to unlink
@@ -1962,7 +2084,7 @@ bool ocs_job_exec_file_is_valid(const char *exec_file, const uint32_t job_id) {
 /**
  * @brief Check the script file name taken from a job script spooling key
  *
- * The key built by jobscript_get_key() and split by jobscript_parse_key() is `JOBSCRIPT:<job id>` plus the
+ * The key built by ocs_jobscript_key_append() and split by jobscript_parse_key() is `JOBSCRIPT:<job id>` plus the
  * script file name. The job id is taken from the key and the name checked with ocs_job_exec_file_is_valid().
  *
  * @param db_key the first part of the key, `JOBSCRIPT:<job id>`
@@ -2197,22 +2319,25 @@ adjust_slave_task_debit_slots(const ocs::tom::ConstElement<ocs::tom::PE> pe, int
 }
 
 /**
- * @brief Creates a string from the access lists and user
+ * @brief Append the access lists that contain the job owner, as part of the category string
  *
- * @param category_str target string
+ * Appends `<option> <acl>,<acl>,... ` for the access lists that are considered with categories and contain the
+ * owner; nothing when there is none. An access list without a name contributes nothing but its comma.
+ *
+ * @param out the category string to append to; its content is kept
  * @param owner job owner
  * @param group group owner
  * @param grp_list the owner's supplementary groups (ST)
  * @param acl_list a list of all access lists (US)
- * @param option string option to put in infront of the generated string
+ * @param option string option to put in front of the generated string
+ * @return @p out
  *
- * @return true, if everything was fine
- *
- * @note MT-NOTE: sge_unparse_acl_dstring() is MT safe
+ * @note MT-NOTE: ocs_unparse_acl_append() is MT safe
  */
-bool sge_unparse_acl_dstring(dstring *category_str, const char *owner, const char *group,
-                             const ocs::tom::ConstList<ocs::tom::ST> grp_list,
-                             const ocs::tom::ConstList<ocs::tom::US> acl_list, const char *option) {
+std::string &
+ocs_unparse_acl_append(std::string &out, const char *owner, const char *group,
+                       const ocs::tom::ConstList<ocs::tom::ST> grp_list,
+                       const ocs::tom::ConstList<ocs::tom::US> acl_list, const char *option) {
    DENTER(TOP_LAYER);
 
    bool first = true;
@@ -2221,39 +2346,40 @@ bool sge_unparse_acl_dstring(dstring *category_str, const char *owner, const cha
       if (elem.get<US_consider_with_categories>() &&
           sge_contained_in_access_list(owner, group, grp_list, elem)) {
          if (first) {
-            sge_dstring_append(category_str, option);
-            sge_dstring_append_char(category_str, ' ');
+            out.append(option);
+            out.push_back(' ');
             first = false;
          } else {
-            sge_dstring_append_char(category_str, ',');
+            out.push_back(',');
          }
-         sge_dstring_append(category_str, elem.get<US_name>());
+         if (const char *name = elem.get<US_name>(); name != nullptr) {
+            out.append(name);
+         }
       }
    }
    if (!first) {
-      sge_dstring_append_char(category_str, ' ');
+      out.push_back(' ');
    }
 
-   DRETURN(true);
+   DRETURN(out);
 }
 
 
 /**
- * @brief Creates a string from a queue name list
+ * @brief Append the queue requests, as part of the category string
  *
- * The list is sorted by queue name first, so two jobs requesting the same
- * queues in a different order end up in the same category.
+ * The list is sorted by queue name first, so two jobs requesting the same queues in a different order end up in
+ * the same category. Appends `<option> <queue>,<queue>,... `; a list without elements appends a single blank.
  *
- * @param category_str target string
+ * @param out the category string to append to; its content is kept
  * @param queue_list the queue requests to render (QR), sorted in place; an empty handle appends nothing
- * @param option string option to put in infront of the generated string
+ * @param option string option to put in front of the generated string
+ * @return @p out
  *
- * @return true, if everything was fine
- *
- * @note MT-NOTE: sge_unparse_queue_list_dstring() is MT safe
+ * @note MT-NOTE: ocs_unparse_queue_list_append() is MT safe
  */
-bool sge_unparse_queue_list_dstring(dstring *category_str, const ocs::tom::List<ocs::tom::QR> queue_list,
-                                    const char *option) {
+std::string &
+ocs_unparse_queue_list_append(std::string &out, const ocs::tom::List<ocs::tom::QR> queue_list, const char *option) {
    DENTER(TOP_LAYER);
 
    if (queue_list) {
@@ -2262,46 +2388,50 @@ bool sge_unparse_queue_list_dstring(dstring *category_str, const ocs::tom::List<
       bool first = true;
       for (const auto sub_elem : queue_list) {
          if (first) {
-            sge_dstring_append(category_str, option);
-            sge_dstring_append_char(category_str, ' ');
+            out.append(option);
+            out.push_back(' ');
             first = false;
          } else {
-            sge_dstring_append_char(category_str, ',');
+            out.push_back(',');
          }
-         sge_dstring_append(category_str, sub_elem.get<QR_name>());
+         if (const char *name = sub_elem.get<QR_name>(); name != nullptr) {
+            out.append(name);
+         }
       }
-      sge_dstring_append_char(category_str, ' ');
+      out.push_back(' ');
    }
 
-   DRETURN(true);
+   DRETURN(out);
 }
 
 /**
- * @brief Creates a string from resource requests
+ * @brief Append the resource requests, as part of the category string
  *
- * @param category_str target string
+ * Appends `<option> <name>=<value>,... `; a list without elements appends a single blank.
+ *
+ * @param out the category string to append to; its content is kept
  * @param resource_list the resource requests to render (CE), sorted in place; an empty handle appends nothing
- * @param option string option to put in infront of the generated string
+ * @param option string option to put in front of the generated string
+ * @return @p out
  *
- * @return true, if everything was fine
- *
- * @note MT-NOTE: sge_unparse_resource_list_dstring() is MT safe
+ * @note MT-NOTE: ocs_unparse_resource_list_append() is MT safe
  */
-bool sge_unparse_resource_list_dstring(dstring *category_str, const ocs::tom::List<ocs::tom::CE> resource_list,
-                                       const char *option) {
+std::string &
+ocs_unparse_resource_list_append(std::string &out, const ocs::tom::List<ocs::tom::CE> resource_list,
+                                 const char *option) {
    DENTER(TOP_LAYER);
 
    if (resource_list) {
       resource_list.sort<ocs::tom::asc<CE_name>>();
 
-       bool first = true;
-       for (const auto sub_elem : resource_list) {
+      bool first = true;
+      for (const auto sub_elem : resource_list) {
          if (first) {
-            sge_dstring_append(category_str, option);
-            sge_dstring_append(category_str, " ");
+            out.append(option);
+            out.push_back(' ');
             first = false;
          } else {
-            sge_dstring_append(category_str, ",");
+            out.push_back(',');
          }
          /* CS-2014: the category has to be identical for requests that differ
           * only in the notation they were written with -- "-l h_vmem=1G" and
@@ -2313,131 +2443,139 @@ bool sge_unparse_resource_list_dstring(dstring *category_str, const ocs::tom::Li
           * CE_stringval, the stored value, and plain client output has to show
           * the value as the user wrote it.
           */
+         const char *name = sub_elem.get<CE_name>();
          switch (static_cast<ocs::CEntry::Type>(sub_elem.get<CE_valtype>())) {
             case ocs::CEntry::Type::MEM:
             case ocs::CEntry::Type::TIME:
-               sge_dstring_sprintf_append(category_str, "%s=%.0f",
-                                          sub_elem.get<CE_name>(),
-                                          sub_elem.get<CE_doubleval>());
+               // printed with %s before, so a request without a name keeps the text glibc printed for a nullptr
+               out.append(name != nullptr ? name : "(null)");
+               out.push_back('=');
+               ocs::uti::append_number(out, sub_elem.get<CE_doubleval>(), std::chars_format::fixed, 0);
                break;
             default:
-               sge_dstring_append(category_str, sub_elem.get<CE_name>());
-               sge_dstring_append(category_str, "=");
-               sge_dstring_append(category_str, sub_elem.get<CE_stringval>());
+               if (name != nullptr) {
+                  out.append(name);
+               }
+               out.push_back('=');
+               if (const char *value = sub_elem.get<CE_stringval>(); value != nullptr) {
+                  out.append(value);
+               }
                break;
          }
       }
-      sge_dstring_append(category_str, " ");
+      out.push_back(' ');
    }
 
-   DRETURN(true);
+   DRETURN(out);
 }
 
 /**
- * @brief Creates a string from a pe request
+ * @brief Append the parallel environment request, as part of the category string
  *
- * @param category_str target string
+ * Appends `<option> <pe> <range> `; nothing when the job requests no parallel environment, and nothing (with a
+ * debug message) for a parallel environment without ranges.
+ *
+ * @param out the category string to append to; its content is kept
  * @param job the job, holding JB_pe and JB_pe_range
- * @param option string option to put in infront of the generated string
+ * @param option string option to put in front of the generated string
+ * @return @p out
  *
- * @return true, if everything was fine; false for a parallel environment without ranges
- *
- * @note MT-NOTE: sge_unparse_pe_dstring() is MT safe
+ * @note MT-NOTE: ocs_unparse_pe_append() is MT safe
  */
-bool sge_unparse_pe_dstring(dstring *category_str, const ocs::tom::ConstElement<ocs::tom::JB> job, const char *option) {
+std::string &
+ocs_unparse_pe_append(std::string &out, const ocs::tom::ConstElement<ocs::tom::JB> job, const char *option) {
    DENTER(TOP_LAYER);
 
    if (const char *pe_name = job.get<JB_pe>(); pe_name != nullptr) {
       const auto range_list = job.get<JB_pe_range>();
       if (!range_list) {
          DPRINTF("Job has parallel environment with no ranges\n");
-         DRETURN(false);
       } else {
-         sge_dstring_append(category_str, option);
-         sge_dstring_append_char(category_str, ' ');
-         sge_dstring_append(category_str, pe_name);
-         sge_dstring_append_char(category_str, ' ');
-         sge_dstring_append(category_str, ocs_range_list_text(range_list, true, false, false).c_str());
-         sge_dstring_append_char(category_str, ' ');
+         out.append(option);
+         out.push_back(' ');
+         out.append(pe_name);
+         out.push_back(' ');
+         // a fresh string: ocs_range_list_append() puts a comma in front of the first range when it appends to text
+         out.append(ocs_range_list_text(range_list, true, false, false));
+         out.push_back(' ');
       }
-
    }
 
-   DRETURN(true);
+   DRETURN(out);
 }
 
 /**
- * @brief Copies a string into a dstring
+ * @brief Append a string option, as part of the category string
  *
- * Copies a string into a dstring. Used for category string building
+ * Appends `<option> <value> `.
  *
- * @param category_str target string
+ * @param out the category string to append to; its content is kept
  * @param value the value of the string attribute, e.g. the job's JB_project; nullptr appends nothing
- * @param option string option to put in in front of the generated string
+ * @param option string option to put in front of the generated string
+ * @return @p out
  *
- * @return always true
+ * @note MT-NOTE: ocs_unparse_string_option_append() is MT safe
  *
- * @note MT-NOTE: sge_unparse_string_option_dstring() is MT safe
- *
- * @see #sge_unparse_ulong_option_dstring
+ * @see #ocs_unparse_ulong_option_append
  */
-bool sge_unparse_string_option_dstring(dstring *category_str, const char *value, const char *option) {
+std::string &
+ocs_unparse_string_option_append(std::string &out, const char *value, const char *option) {
    DENTER(TOP_LAYER);
    if (value != nullptr) {
-      sge_dstring_append(category_str, option);
-      sge_dstring_append_char(category_str, ' ');
-      sge_dstring_append(category_str, value);
-      sge_dstring_append_char(category_str, ' ');
+      out.append(option);
+      out.push_back(' ');
+      out.append(value);
+      out.push_back(' ');
    }
-   DRETURN(true);
+   DRETURN(out);
 }
 
 /**
- * @brief Copies a number into a dstring
+ * @brief Append a number option, as part of the category string
  *
- * Copies a number into a dstring. Used for category string building
+ * Appends `<option> <value> `.
  *
- * @param category_str target string
+ * @param out the category string to append to; its content is kept
  * @param value the value of the number attribute, e.g. the job's JB_ar; 0 appends nothing
  * @param option string option to put in front of the generated string
+ * @return @p out
  *
- * @return always true
+ * @note MT-NOTE: ocs_unparse_ulong_option_append() is MT safe
  *
- * @note MT-NOTE: sge_unparse_ulong_option_dstring() is MT safe
- *
- * @see #sge_unparse_string_option_dstring
+ * @see #ocs_unparse_string_option_append
  */
-bool
-sge_unparse_ulong_option_dstring(dstring *category_str, const uint32_t value, const char *option) {
+std::string &
+ocs_unparse_ulong_option_append(std::string &out, const uint32_t value, const char *option) {
    DENTER(TOP_LAYER);
 
    if (value != 0) {
-      sge_dstring_append(category_str, option);
-      sge_dstring_append_char(category_str, ' ');
-      sge_dstring_sprintf_append(category_str, sge_u32, value);
-      sge_dstring_append_char(category_str, ' ');
+      out.append(option);
+      out.push_back(' ');
+      ocs::uti::append_number(out, value);
+      out.push_back(' ');
    }
-   DRETURN(true);
+   DRETURN(out);
 }
 
 /**
- * @brief Append a job's binding request in the form the user typed it
+ * @brief Append a job's binding request in the form the user typed it, as part of the category string
  *
  * Nothing is appended when the job has no binding request.
  *
- * @param[out] category_str receives the `-binding` switch and its value
+ * @param out the category string to append to; its content is kept
  * @param binding_elem the job's binding request (JB_binding), may be an empty handle
- * @return always true
+ * @return @p out
  */
-bool sge_unparse_binding_dstring(dstring *category_str, const ocs::tom::ConstElement<ocs::tom::BN> binding_elem) {
+std::string &
+ocs_unparse_binding_append(std::string &out, const ocs::tom::ConstElement<ocs::tom::BN> binding_elem) {
    DENTER(TOP_LAYER);
    if (binding_elem) {
       std::string binding_switches_str;
       ocs::BindingIo::binding_print_to_string(binding_elem, binding_switches_str, true);
-      sge_dstring_append(category_str, binding_switches_str.c_str());
-      sge_dstring_append_char(category_str, ' ');
+      out.append(binding_switches_str);
+      out.push_back(' ');
    }
-   DRETURN(true);
+   DRETURN(out);
 }
 
 static ocs::tom::ConstList<ocs::tom::CX>
@@ -3197,7 +3335,9 @@ job_get_ckpt_attr(const uint32_t op) {
 }
 
 /**
- * @brief Write the checkpointing occasions into a dstring
+ * @brief Write the checkpointing occasions into a dstring, a bridge over job_get_ckpt_attr()
+ *
+ * Goes with its last caller, sge_jsv_script.cc (CS-3463).
  *
  * @param op the `JB_checkpoint_attr` bit field
  * @param[out] string receives the letters, appended
@@ -3210,29 +3350,43 @@ bool job_get_ckpt_attr(uint32_t op, dstring *string) {
 }
 
 /**
- * @brief Write the verification level as the letter a user wrote
+ * @brief Append the verification level as the letter a user wrote
+ *
+ * @param out the string to append to; its content is kept
+ * @param op one of the `*_VERIFY` values
+ * @return @p out; an unknown value appends `n`
+ *
+ * @note MT-NOTE: ocs_job_verify_attr_append() is MT safe
+ */
+std::string &
+ocs_job_verify_attr_append(std::string &out, const uint32_t op) {
+   char letter = 'n';
+   if (ERROR_VERIFY == op) {
+      letter = 'e';
+   } else if (WARNING_VERIFY == op) {
+      letter = 'w';
+   } else if (JUST_VERIFY == op) {
+      letter = 'v';
+   } else if (POKE_VERIFY == op) {
+      letter = 'p';
+   }
+   out.push_back(letter);
+   return out;
+}
+
+/**
+ * @brief Write the verification level as the letter a user wrote, a bridge over ocs_job_verify_attr_append()
+ *
+ * Goes with its last caller, sge_jsv_script.cc (CS-3463).
  *
  * @param op one of the `*_VERIFY` values
  * @param[out] string receives the letter, appended; an unknown value yields `n`
  * @return always true
  */
-bool job_get_verify_attr(uint32_t op, dstring *string) {
-   DENTER(TOP_LAYER);
-
-   bool success = true;
-
-   if (ERROR_VERIFY == op) {
-      sge_dstring_append_char(string, 'e');
-   } else if (WARNING_VERIFY == op) {
-      sge_dstring_append_char(string, 'w');
-   } else if (JUST_VERIFY == op) {
-      sge_dstring_append_char(string, 'v');
-   } else if (POKE_VERIFY == op) {
-      sge_dstring_append_char(string, 'p');
-   } else {
-      sge_dstring_append_char(string, 'n');
-   }
-   DRETURN(success);
+bool job_get_verify_attr(const uint32_t op, dstring *string) {
+   std::string letter;
+   sge_dstring_append(string, ocs_job_verify_attr_append(letter, op).c_str());
+   return true;
 }
 
 bool
@@ -3882,29 +4036,42 @@ const char *job_get_allocation_rule(const ocs::tom::ConstElement<ocs::tom::JB> j
 }
 
 
+/**
+ * @brief Append a word to a command line, quoted if it holds whitespace or a pattern character
+ *
+ * @param[out] out the command line to append to
+ * @param str the word, nullptr appends nothing
+ */
 static void
-job_add_str_to_command_line(dstring *dstr, const char *str) {
+job_add_str_to_command_line(std::string &out, const char *str) {
    if (str != nullptr) {
       bool do_quote = sge_has_whitespace(str) || ocs::is_pattern(str);
       if (do_quote) {
-         sge_dstring_append_char(dstr, '\'');
+         out.push_back('\'');
       }
-      sge_dstring_append(dstr, str);
+      out.append(str);
       if (do_quote) {
-         sge_dstring_append_char(dstr, '\'');
+         out.push_back('\'');
       }
    }
 }
 
+/**
+ * @brief Append an option and its value to a command line, each preceded by a blank
+ *
+ * @param[out] out the command line to append to
+ * @param opt the option, nullptr appends none
+ * @param value the value, nullptr appends none
+ */
 static void
-job_add_opt_to_comand_line(dstring *dstr, const char *opt, const char *value) {
+job_add_opt_to_comand_line(std::string &out, const char *opt, const char *value) {
    if (opt != nullptr) {
-      sge_dstring_append_char(dstr, ' ');
-      sge_dstring_append(dstr, opt);
+      out.push_back(' ');
+      out.append(opt);
    }
    if (value != nullptr) {
-      sge_dstring_append_char(dstr, ' ');
-      sge_dstring_append(dstr, value);
+      out.push_back(' ');
+      out.append(value);
    }
 }
 
@@ -3913,24 +4080,24 @@ job_add_opt_to_comand_line(dstring *dstr, const char *opt, const char *value) {
  *
  * @tparam F the boolean field of the job
  * @param job the job (JB)
- * @param[out] dstr the command line to append to
+ * @param[out] out the command line to append to
  * @param opt the option, e.g. `-j`
  * @param print_value the field value for which the option is appended
  * @return true if the option was appended
  */
 template <auto F>
 static bool
-job_add_bool_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, dstring *dstr, const char *opt,
+job_add_bool_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, std::string &out, const char *opt,
                                  const bool print_value) {
    DENTER(TOP_LAYER);
    bool ret = false;
    const bool b = job.get<F>();
    if (b == print_value) {
       ret = true;
-      sge_dstring_append_char(dstr, ' ');
-      sge_dstring_append(dstr, opt);
-      sge_dstring_append_char(dstr, ' ');
-      sge_dstring_append(dstr, b ? "yes" : "no");
+      out.push_back(' ');
+      out.append(opt);
+      out.push_back(' ');
+      out.append(b ? "yes" : "no");
    }
 
    DRETURN(ret);
@@ -3941,14 +4108,14 @@ job_add_bool_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job,
  *
  * @tparam F the ulong field of the job
  * @param job the job (JB)
- * @param[out] dstr the command line to append to
+ * @param[out] out the command line to append to
  * @param opt the option, e.g. `-js`, or nullptr for the value alone
  * @param offset added to the field value before it is printed
  * @return true if the option was appended, which it is unless the value is 0
  */
 template <auto F>
 static bool
-job_add_ulong_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, dstring *dstr, const char *opt,
+job_add_ulong_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, std::string &out, const char *opt,
                                   const long offset) {
    DENTER(TOP_LAYER);
    bool ret = false;
@@ -3956,10 +4123,11 @@ job_add_ulong_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job
    if (l != 0) {
       ret = true;
       if (opt != nullptr) {
-         sge_dstring_append_char(dstr, ' ');
-         sge_dstring_append(dstr, opt);
+         out.push_back(' ');
+         out.append(opt);
       }
-      sge_dstring_sprintf_append(dstr, " %ld", l);
+      out.push_back(' ');
+      ocs::uti::append_number(out, l);
    }
 
    DRETURN(ret);
@@ -3970,24 +4138,24 @@ job_add_ulong_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job
  *
  * @tparam F the ulong64 time field of the job
  * @param job the job (JB)
- * @param[out] dstr the command line to append to
+ * @param[out] out the command line to append to
  * @param opt the option, e.g. `-a`, or nullptr for the value alone
  * @return always true
  */
 template <auto F>
 static bool
-job_add_time_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, dstring *dstr, const char *opt) {
+job_add_time_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, std::string &out, const char *opt) {
    DENTER(TOP_LAYER);
    bool ret = true;
    const uint64_t time64 = job.get<F>();
    if (time64 != 0) {
       ret = true;
       if (opt != nullptr) {
-         sge_dstring_append_char(dstr, ' ');
-         sge_dstring_append(dstr, opt);
+         out.push_back(' ');
+         out.append(opt);
       }
-      sge_dstring_append_char(dstr, ' ');
-      sge_dstring_append(dstr, ocs_ctime64_date_time(time64).c_str());
+      out.push_back(' ');
+      out.append(ocs_ctime64_date_time(time64));
    }
 
    DRETURN(ret);
@@ -3998,24 +4166,24 @@ job_add_time_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job,
  *
  * @tparam F the string field of the job
  * @param job the job (JB)
- * @param[out] dstr the command line to append to
+ * @param[out] out the command line to append to
  * @param opt the option, e.g. `-N`, or nullptr for the value alone
  * @return true if the option was appended, which it is unless the field is nullptr
  */
 template <auto F>
 static bool
-job_add_str_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, dstring *dstr, const char *opt) {
+job_add_str_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, std::string &out, const char *opt) {
    DENTER(TOP_LAYER);
    bool ret = false;
    const char *str = job.get<F>();
    if (str != nullptr) {
       ret = true;
       if (opt != nullptr) {
-         sge_dstring_append_char(dstr, ' ');
-         sge_dstring_append(dstr, opt);
+         out.push_back(' ');
+         out.append(opt);
       }
-      sge_dstring_append_char(dstr, ' ');
-      job_add_str_to_command_line(dstr, str);
+      out.push_back(' ');
+      job_add_str_to_command_line(out, str);
    }
 
    DRETURN(ret);
@@ -4026,23 +4194,23 @@ job_add_str_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, 
  *
  * @tparam F the CE list field of the request set
  * @param scope_ep the request set (JRS)
- * @param[out] dstr the command line to append to
+ * @param[out] out the command line to append to
  * @param opt the option, e.g. `-hard -l`
  * @return true if the option was appended, which it is unless the list is nullptr
  */
 template <auto F>
 static bool
-job_add_ce_list_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JRS> scope_ep, dstring *dstr,
+job_add_ce_list_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JRS> scope_ep, std::string &out,
                                     const char *opt) {
    DENTER(TOP_LAYER);
    bool ret = false;
    if (const auto ce_list = scope_ep.get<F>(); ce_list) {
       ret = true;
-      sge_dstring_append_char(dstr, ' ');
-      sge_dstring_append(dstr, opt);
-      sge_dstring_append_char(dstr, ' ');
+      out.push_back(' ');
+      out.append(opt);
+      out.push_back(' ');
       std::string resources;
-      job_add_str_to_command_line(dstr, ocs_centry_list_append(resources, ce_list).c_str());
+      job_add_str_to_command_line(out, ocs_centry_list_append(resources, ce_list).c_str());
    }
 
    DRETURN(ret);
@@ -4054,29 +4222,31 @@ job_add_ce_list_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JRS> 
  * @tparam F the list field of the element
  * @tparam LF the string field of the list's elements that is printed
  * @param ep the element holding the list
- * @param[out] dstr the command line to append to
+ * @param[out] out the command line to append to
  * @param opt the option, e.g. `-hold_jid`
  * @return true if the option was appended, which it is unless the list is nullptr
  */
 template <auto F, auto LF>
 static bool
 job_add_list_opt_to_command_line(const ocs::tom::ConstElement<typename ocs::tom::FieldTraits<F>::Type> ep,
-                                 dstring *dstr, const char *opt) {
+                                 std::string &out, const char *opt) {
    DENTER(TOP_LAYER);
    bool ret = false;
    if (const auto lp = ep.template get<F>(); lp) {
       ret = true;
-      sge_dstring_append_char(dstr, ' ');
-      sge_dstring_append(dstr, opt);
-      sge_dstring_append_char(dstr, ' ');
+      out.push_back(' ');
+      out.append(opt);
+      out.push_back(' ');
       bool first = true;
       for (const auto list_ep : lp) {
          if (first) {
             first = false;
          } else {
-            sge_dstring_append_char(dstr, ',');
+            out.push_back(',');
          }
-         sge_dstring_append(dstr, list_ep.template get<LF>());
+         if (const char *name = list_ep.template get<LF>(); name != nullptr) {
+            out.append(name);
+         }
       }
    }
 
@@ -4088,36 +4258,36 @@ job_add_list_opt_to_command_line(const ocs::tom::ConstElement<typename ocs::tom:
  *
  * @tparam F the PN list field of the job
  * @param job the job (JB)
- * @param[out] dstr the command line to append to
+ * @param[out] out the command line to append to
  * @param opt the option, e.g. `-o`
  * @return true if the option was appended, which it is unless the list is nullptr
  */
 template <auto F>
 static bool
-job_add_host_str_list_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, dstring *dstr,
+job_add_host_str_list_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, std::string &out,
                                           const char *opt) {
    DENTER(TOP_LAYER);
    bool ret = false;
    if (const auto lp = job.get<F>(); lp) {
       ret = true;
-      sge_dstring_append_char(dstr, ' ');
-      sge_dstring_append(dstr, opt);
-      sge_dstring_append_char(dstr, ' ');
+      out.push_back(' ');
+      out.append(opt);
+      out.push_back(' ');
       bool first = true;
       for (const auto ep : lp) {
          if (first) {
             first = false;
          } else {
-            sge_dstring_append_char(dstr, ',');
+            out.push_back(',');
          }
          const char *host = ep.template get<PN_host>();
          const char *str = ep.template get<PN_path>();
          if (str != nullptr) {
             if (host != nullptr) {
-               sge_dstring_append(dstr, host);
-               sge_dstring_append_char(dstr, ':');
+               out.append(host);
+               out.push_back(':');
             }
-            sge_dstring_append(dstr, str);
+            out.append(str);
          }
       }
    }
@@ -4130,14 +4300,14 @@ job_add_host_str_list_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom:
  *
  * @tparam F the VA list field of the job
  * @param job the job (JB)
- * @param[out] dstr the command line to append to
+ * @param[out] out the command line to append to
  * @param opt the option, e.g. `-v`
  * @param filter entries whose name starts with it are skipped, nullptr for none
  * @return true if the option was appended, which it is when at least one entry was printed
  */
 template <auto F>
 static bool
-job_add_name_value_list_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, dstring *dstr,
+job_add_name_value_list_opt_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, std::string &out,
                                             const char *opt, const char *filter = nullptr) {
    DENTER(TOP_LAYER);
    bool ret = false;
@@ -4152,21 +4322,21 @@ job_add_name_value_list_opt_to_command_line(const ocs::tom::ConstElement<ocs::to
          if (first) {
             first = false;
             // if we get here for the first time then print the option string
-            sge_dstring_append_char(dstr, ' ');
-            sge_dstring_append(dstr, opt);
-            sge_dstring_append_char(dstr, ' ');
+            out.push_back(' ');
+            out.append(opt);
+            out.push_back(' ');
             ret = true;
          } else {
             // additional variable, print the separator
-            sge_dstring_append_char(dstr, ',');
+            out.push_back(',');
          }
          if (name != nullptr) {
-            sge_dstring_append(dstr, name);
-            sge_dstring_append_char(dstr, '=');
+            out.append(name);
+            out.push_back('=');
 
             const char *value = ep.template get<VA_value>();
             if (value != nullptr) {
-               sge_dstring_append(dstr, value);
+               out.append(value);
             }
          }
       }
@@ -4179,15 +4349,16 @@ job_add_name_value_list_opt_to_command_line(const ocs::tom::ConstElement<ocs::to
  * @brief Append the request lists of one request set to a command line
  *
  * @param scope_ep the request set (JRS)
- * @param[out] dstr the command line to append to
+ * @param[out] out the command line to append to
  */
 static void
-job_add_resource_set_list_scope_to_command_line(const ocs::tom::ConstElement<ocs::tom::JRS> scope_ep, dstring *dstr) {
+job_add_resource_set_list_scope_to_command_line(const ocs::tom::ConstElement<ocs::tom::JRS> scope_ep,
+                                                std::string &out) {
    DENTER(TOP_LAYER);
-   job_add_ce_list_opt_to_command_line<JRS_hard_resource_list>(scope_ep, dstr, "-hard -l");
-   job_add_ce_list_opt_to_command_line<JRS_soft_resource_list>(scope_ep, dstr, "-soft -l");
-   job_add_list_opt_to_command_line<JRS_hard_queue_list, QR_name>(scope_ep, dstr, "-hard -q");
-   job_add_list_opt_to_command_line<JRS_soft_queue_list, QR_name>(scope_ep, dstr, "-soft -q");
+   job_add_ce_list_opt_to_command_line<JRS_hard_resource_list>(scope_ep, out, "-hard -l");
+   job_add_ce_list_opt_to_command_line<JRS_soft_resource_list>(scope_ep, out, "-soft -l");
+   job_add_list_opt_to_command_line<JRS_hard_queue_list, QR_name>(scope_ep, out, "-hard -q");
+   job_add_list_opt_to_command_line<JRS_soft_queue_list, QR_name>(scope_ep, out, "-soft -q");
    DRETURN_VOID;
 }
 
@@ -4283,71 +4454,75 @@ job_scope_name(const ocs::tom::ConstElement<ocs::tom::JRS> scope_ep) {
  * @brief Append the request sets of a job to a command line
  *
  * @param job the job (JB)
- * @param[out] dstr the command line to append to
+ * @param[out] out the command line to append to
  */
 static void
-job_add_resource_set_list_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, dstring *dstr) {
+job_add_resource_set_list_to_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, std::string &out) {
    const auto request_set_list = job.get<JB_request_set_list>();
    if (request_set_list) {
       for (const auto scope_ep : request_set_list) {
-         job_add_opt_to_comand_line(dstr, "-scope", job_scope_name(scope_ep));
+         job_add_opt_to_comand_line(out, "-scope", job_scope_name(scope_ep));
          const char *allocation_rule = scope_ep.get<JRS_allocation_rule>();
          if (allocation_rule != nullptr) {
-            job_add_opt_to_comand_line(dstr, "-par", allocation_rule);
+            job_add_opt_to_comand_line(out, "-par", allocation_rule);
          }
-         job_add_resource_set_list_scope_to_command_line(scope_ep, dstr);
+         job_add_resource_set_list_scope_to_command_line(scope_ep, out);
       }
    }
 }
 
 /**
- * @brief Generate the command line that submits an identical job
+ * @brief Append the command line that submits an identical job
  *
  * Based on the attributes of the job object the function generates a command line
  * which can be used to submit an identical job (if no sge_request files and/or JSV are active).
- * The command line is stored in the given dstring.
  *
+ * @param[out] out     the string to append the command line to; its content is kept
  * @param[in] job      job used as template for the command line (JB)
- * @param[in] dstr     dstring which will contain the command line
- * @param[in] client   client name, this will become the first word in the command line
- * @return the command line as string
+ * @param[in] client   client name, this will become the first word in the command line; nullptr appends none
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_job_effective_command_line_append() is MT safe
  */
-const char *
-job_get_effective_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, dstring *dstr, const char *client) {
+std::string &
+ocs_job_effective_command_line_append(std::string &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
+                                      const char *client) {
    DENTER(TOP_LAYER);
    // the submit client name
-   sge_dstring_copy_string(dstr, client);
+   if (client != nullptr) {
+      out.append(client);
+   }
 
    // the submit options
-   job_add_str_opt_to_command_line<JB_account>(job, dstr, "-A");
-   job_add_time_opt_to_command_line<JB_execution_time>(job, dstr, "-a");
+   job_add_str_opt_to_command_line<JB_account>(job, out, "-A");
+   job_add_time_opt_to_command_line<JB_execution_time>(job, out, "-a");
    // -ac is covered by -sc
-   job_add_ulong_opt_to_command_line<JB_ar>(job, dstr, "-ar", 0);
+   job_add_ulong_opt_to_command_line<JB_ar>(job, out, "-ar", 0);
    if (JOB_TYPE_IS_BINARY(job.get<JB_type>())) {
-      job_add_opt_to_comand_line(dstr, "-b", "yes");
+      job_add_opt_to_comand_line(out, "-b", "yes");
    }
 
    // -btype, -bunit, -bstrategy, -bstart, -bstop, -bamount ...
    if (const auto binding = job.get<JB_binding>(); binding) {
       std::string binding_str;
       ocs::BindingIo::binding_print_to_string(binding, binding_str, true);
-      sge_dstring_append_char(dstr, ' ');
-      sge_dstring_append(dstr, binding_str.c_str());
+      out.push_back(' ');
+      out.append(binding_str);
    }
 
-   job_add_str_opt_to_command_line<JB_directive_prefix>(job, dstr, "-C");
+   job_add_str_opt_to_command_line<JB_directive_prefix>(job, out, "-C");
 
    // checkpointing
-   if (job_add_str_opt_to_command_line<JB_checkpoint_name>(job, dstr, "-ckpt")) {
+   if (job_add_str_opt_to_command_line<JB_checkpoint_name>(job, out, "-ckpt")) {
       u_long ckpt_attr = job.get<JB_checkpoint_attr>();
       u_long ckpt_interval = job.get<JB_checkpoint_interval>();
       if (ckpt_attr != 0 || ckpt_interval != 0) {
-         sge_dstring_append(dstr, " -c ");
+         out.append(" -c ");
          if (ckpt_attr != 0) {
-            job_get_ckpt_attr(ckpt_attr, dstr);
+            out.append(job_get_ckpt_attr(ckpt_attr));
          }
          if (ckpt_interval != 0) {
-            sge_dstring_sprintf_append(dstr, sge_u32, ckpt_interval);
+            ocs::uti::append_number(out, ckpt_interval);
          }
       }
    }
@@ -4355,59 +4530,64 @@ job_get_effective_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, d
    // -clear is not reflected in the job object
    // -cwd is covered by -wd
    // -dc is not reflected in the job object
-   job_add_time_opt_to_command_line<JB_deadline>(job, dstr, "-dl");
-   job_add_host_str_list_opt_to_command_line<JB_stderr_path_list>(job, dstr, "-e");
-   job_add_host_str_list_opt_to_command_line<JB_stdout_path_list>(job, dstr, "-o");
-   job_add_host_str_list_opt_to_command_line<JB_stdin_path_list>(job, dstr, "-i");
-   job_add_list_opt_to_command_line<JB_jid_request_list, JRE_job_name>(job, dstr, "-hold_jid");
-   job_add_list_opt_to_command_line<JB_ja_ad_request_list, JRE_job_name>(job, dstr, "-hold_jid_ad");
-   job_add_bool_opt_to_command_line<JB_merge_stderr>(job, dstr, "-j", true);
-   job_add_ulong_opt_to_command_line<JB_jobshare>(job, dstr, "-js", 0);
+   job_add_time_opt_to_command_line<JB_deadline>(job, out, "-dl");
+   job_add_host_str_list_opt_to_command_line<JB_stderr_path_list>(job, out, "-e");
+   job_add_host_str_list_opt_to_command_line<JB_stdout_path_list>(job, out, "-o");
+   job_add_host_str_list_opt_to_command_line<JB_stdin_path_list>(job, out, "-i");
+   job_add_list_opt_to_command_line<JB_jid_request_list, JRE_job_name>(job, out, "-hold_jid");
+   job_add_list_opt_to_command_line<JB_ja_ad_request_list, JRE_job_name>(job, out, "-hold_jid_ad");
+   job_add_bool_opt_to_command_line<JB_merge_stderr>(job, out, "-j", true);
+   job_add_ulong_opt_to_command_line<JB_jobshare>(job, out, "-js", 0);
    // -jsv is not reflected in the job object
 
    uint32_t mailopt = job.get<JB_mail_options>();
    if (mailopt > 0) {
-      sge_dstring_sprintf_append(dstr, " -m ");
-      sge_dstring_append_mailopt(dstr, mailopt);
+      out.append(" -m ");
+      ocs_mailopt_append(out, mailopt);
    }
    if (const auto mail_list = job.get<JB_mail_list>(); mail_list) {
-      sge_dstring_append_char(dstr, ' ');
-      sge_dstring_append(dstr, "-M");
-      sge_dstring_append_char(dstr, ' ');
+      out.push_back(' ');
+      out.append("-M");
+      out.push_back(' ');
       bool first = true;
       for (const auto ep : mail_list) {
          if (first) {
             first = false;
          } else {
-            sge_dstring_append_char(dstr, ',');
+            out.push_back(',');
          }
-         sge_dstring_sprintf_append(dstr, "%s@%s", ep.get<MR_user>(), ep.get<MR_host>());
+         // printed with %s before, so a missing part keeps the text glibc printed for a nullptr
+         const char *user = ep.get<MR_user>();
+         const char *host = ep.get<MR_host>();
+         out.append(user != nullptr ? user : "(null)");
+         out.push_back('@');
+         out.append(host != nullptr ? host : "(null)");
       }
    }
 
    if (job.get<JB_notify>()) {
-      job_add_opt_to_comand_line(dstr, "-notify", nullptr);
+      job_add_opt_to_comand_line(out, "-notify", nullptr);
    }
    if (JOB_TYPE_IS_IMMEDIATE(job.get<JB_type>())) {
-      job_add_opt_to_comand_line(dstr, "-now", "yes");
+      job_add_opt_to_comand_line(out, "-now", "yes");
    }
-   job_add_str_opt_to_command_line<JB_job_name>(job, dstr, "-N");
-   job_add_str_opt_to_command_line<JB_project>(job, dstr, "-P");
-   job_add_ulong_opt_to_command_line<JB_priority>(job, dstr, "-p", -1024);
-   if (job_add_str_opt_to_command_line<JB_pe>(job, dstr, "-pe")) {
-      sge_dstring_append_char(dstr, ' ');
+   job_add_str_opt_to_command_line<JB_job_name>(job, out, "-N");
+   job_add_str_opt_to_command_line<JB_project>(job, out, "-P");
+   job_add_ulong_opt_to_command_line<JB_priority>(job, out, "-p", -1024);
+   if (job_add_str_opt_to_command_line<JB_pe>(job, out, "-pe")) {
+      out.push_back(' ');
       std::string pe_range = ocs_range_list_text(job.get<JB_pe_range>(), true, false, false);
       // the range used to be formatted into a fixed buffer of 63 characters; keep that limit until it is decided
       // whether a longer range is to be written in full
       pe_range.resize(std::min<size_t>(pe_range.size(), 63));
-      sge_dstring_append(dstr, pe_range.c_str());
+      out.append(pe_range);
    }
    uint32_t pty = job.get<JB_pty>();
    if (pty < 2) { // 2 means: do not specify it but use the default for the client
-      job_add_opt_to_comand_line(dstr, "-pty", pty == 0 ? "no" : "yes");
+      job_add_opt_to_comand_line(out, "-pty", pty == 0 ? "no" : "yes");
    }
    if (const ocs::Ternary suspend_remote = ocs_job_get_suspend_remote(job); suspend_remote != ocs::Ternary::Unset) {
-      job_add_opt_to_comand_line(dstr, "-suspend_remote", suspend_remote == ocs::Ternary::Yes ? "yes" : "no");
+      job_add_opt_to_comand_line(out, "-suspend_remote", suspend_remote == ocs::Ternary::Yes ? "yes" : "no");
    }
 
    // -sync <options_flags>
@@ -4415,47 +4595,87 @@ job_get_effective_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, d
    uint32_t sync_options = job.get<JB_sync_options>();
    if (sync_options != SYNC_NO) {
       std::string sync_flags = job_get_sync_options_string(job);
-      job_add_opt_to_comand_line(dstr, "-sync", sync_flags.c_str());
+      job_add_opt_to_comand_line(out, "-sync", sync_flags.c_str());
    }
 
-   job_add_bool_opt_to_command_line<JB_reserve>(job, dstr, "-R", true);
+   job_add_bool_opt_to_command_line<JB_reserve>(job, out, "-R", true);
    if (job.get<JB_restart>() == 2) {
-      job_add_opt_to_comand_line(dstr, "-r", "no");
+      job_add_opt_to_comand_line(out, "-r", "no");
    } else {
-      job_add_opt_to_comand_line(dstr, "-r", "yes");
+      job_add_opt_to_comand_line(out, "-r", "yes");
    }
    // the context as the job will have it, also before the qmaster applied the instructions (CS-3058)
    if (!job_get_context_change(job)) {
-      job_add_name_value_list_opt_to_command_line<JB_context>(job, dstr, "-sc");
+      job_add_name_value_list_opt_to_command_line<JB_context>(job, out, "-sc");
    } else {
       auto context_job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
       context_job->set<JB_context>(ocs_context_get_effective(job));
-      job_add_name_value_list_opt_to_command_line<JB_context>(*context_job, dstr, "-sc");
+      job_add_name_value_list_opt_to_command_line<JB_context>(*context_job, out, "-sc");
    }
-   job_add_host_str_list_opt_to_command_line<JB_shell_list>(job, dstr, "-shell");
+   job_add_host_str_list_opt_to_command_line<JB_shell_list>(job, out, "-shell");
    // -sync is not part of the job - it is only client behaviour
    // -t option
    if (job_is_array(job)) {
       const auto [start, end, step] = job_get_submit_task_ids(job);
-      sge_dstring_sprintf_append(dstr, " -t " sge_u32 "-" sge_u32 ":" sge_u32, start, end, step);
+      out.append(" -t ");
+      ocs::uti::append_number(out, start);
+      out.push_back('-');
+      ocs::uti::append_number(out, end);
+      out.push_back(':');
+      ocs::uti::append_number(out, step);
    }
-   job_add_ulong_opt_to_command_line<JB_ja_task_concurrency>(job, dstr, "-tc", 0);
-   job_add_name_value_list_opt_to_command_line<JB_env_list>(job, dstr, "-v", VAR_PREFIX);
+   job_add_ulong_opt_to_command_line<JB_ja_task_concurrency>(job, out, "-tc", 0);
+   job_add_name_value_list_opt_to_command_line<JB_env_list>(job, out, "-v", VAR_PREFIX);
    // -w has no effect on the later job execution
-   job_add_str_opt_to_command_line<JB_cwd>(job, dstr, "-wd");
+   job_add_str_opt_to_command_line<JB_cwd>(job, out, "-wd");
    // -@ is not reflected in the job object
 
    // requests
-   job_add_resource_set_list_to_command_line(job, dstr);
+   job_add_resource_set_list_to_command_line(job, out);
 
    // command line to execute
-   job_add_str_opt_to_command_line<JB_script_file>(job, dstr, nullptr);
+   job_add_str_opt_to_command_line<JB_script_file>(job, out, nullptr);
    for (const auto ep : job.get<JB_job_args>()) {
-      sge_dstring_append_char(dstr, ' ');
-      job_add_str_to_command_line(dstr, ep.get<ST_name>());
+      out.push_back(' ');
+      job_add_str_to_command_line(out, ep.get<ST_name>());
    }
 
-   DRETURN(sge_dstring_get_string(dstr));
+   DRETURN(out);
+}
+
+/**
+ * @brief The command line that submits an identical job
+ *
+ * A thin wrapper of ocs_job_effective_command_line_append().
+ *
+ * @param[in] job      job used as template for the command line (JB)
+ * @param[in] client   client name, this will become the first word in the command line
+ * @return the command line
+ *
+ * @note MT-NOTE: ocs_job_effective_command_line() is MT safe
+ */
+std::string
+ocs_job_effective_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, const char *client) {
+   std::string out;
+   ocs_job_effective_command_line_append(out, job, client);
+   return out;
+}
+
+/**
+ * @brief Write the command line that submits an identical job into a dstring, a bridge over
+ *        ocs_job_effective_command_line_append()
+ *
+ * Goes with its last caller (CS-3463).
+ *
+ * @param[in] job      job used as template for the command line (JB)
+ * @param[out] dstr    receives the command line, overwritten
+ * @param[in] client   client name, this will become the first word in the command line
+ * @return the text of @p dstr
+ */
+const char *
+job_get_effective_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, dstring *dstr, const char *client) {
+   std::string text;
+   return sge_dstring_copy_string(dstr, ocs_job_effective_command_line_append(text, job, client).c_str());
 }
 
 /**
@@ -4468,9 +4688,7 @@ job_get_effective_command_line(const ocs::tom::ConstElement<ocs::tom::JB> job, d
  * @param[in] client   client name, this will become the first word in the command line
  */
 void job_set_command_line(const ocs::tom::Element<ocs::tom::JB> job, const char *client) {
-   dstring dstr = DSTRING_INIT;
-   job.set<JB_submission_command_line>(job_get_effective_command_line(job, &dstr, client));
-   sge_dstring_free(&dstr);
+   job.set<JB_submission_command_line>(ocs_job_effective_command_line(job, client).c_str());
 }
 
 

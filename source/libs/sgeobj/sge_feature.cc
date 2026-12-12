@@ -48,57 +48,87 @@
 #include "ocs_build_id.h"
 
 /**
- * @brief Get product name string
+ * @brief Append the product name
  *
- * This function will return a text string containing the
- * product name. The return value depends on the style
- * parameter. An invalid style value will automatically be
- * interpreted as FS_SHORT. A build id, if the build was given one,
- * is appended in parentheses (see ocs_build_id.h).
+ * The text depends on the style parameter. An invalid style value is interpreted as FS_SHORT. A build id, if the
+ * build was given one, is appended in parentheses (see ocs_build_id.h).
  *
- * @param style FS_SHORT         = return short name FS_LONG          = return long name FS_VERSION       = return version FS_SHORT_VERSION = return short name and version FS_LONG_VERSION  = return long name and version
- * @param buffer buffer provided by caller the string returned by this function points to this buffer
+ * @param out the string to append to; its content is kept
+ * @param style FS_SHORT = short name, FS_LONG = long name, FS_VERSION = version, FS_SHORT_VERSION = short name
+ *              and version, FS_LONG_VERSION = long name and version
+ * @return @p out
  *
- * @return string
- *
- * @note MT-NOTE: feature_get_product_name() is MT safe
+ * @note MT-NOTE: ocs_feature_product_name_append() is MT safe
  */
-const char *feature_get_product_name(featureset_product_name_id_t style, dstring *buffer) {
+std::string &
+ocs_feature_product_name_append(std::string &out, const featureset_product_name_id_t style) {
    DENTER(TOP_LAYER);
 
-   const char *ret = nullptr;
-   const std::string short_name = ocs::Version::get_short_product_name();
-   const std::string long_name = ocs::Version::get_long_product_name();
-   const std::string version = ocs::Version::get_version_string();
-
    switch (style) {
-      case FS_SHORT:
-         ret = sge_dstring_copy_string(buffer, short_name.c_str());
-         break;
-
       case FS_LONG:
-         ret = sge_dstring_copy_string(buffer, long_name.c_str());
+         out.append(ocs::Version::get_long_product_name());
          break;
 
       case FS_VERSION:
-         ret = sge_dstring_copy_string(buffer, version.c_str());
+         out.append(ocs::Version::get_version_string());
          break;
 
+      // name and version were printed with SFN, i.e. cut at 100 characters, which neither reaches
       case FS_SHORT_VERSION:
-         ret = sge_dstring_sprintf(buffer, "" SFN " " SFN "", short_name.c_str(), version.c_str());
+         out.append(ocs::Version::get_short_product_name(), 0, 100);
+         out.push_back(' ');
+         out.append(ocs::Version::get_version_string(), 0, 100);
          break;
 
       case FS_LONG_VERSION:
-         ret = sge_dstring_sprintf(buffer, "" SFN " " SFN "", long_name.c_str(), version.c_str());
+         out.append(ocs::Version::get_long_product_name(), 0, 100);
+         out.push_back(' ');
+         out.append(ocs::Version::get_version_string(), 0, 100);
          break;
 
+      case FS_SHORT:
       default:
-         ret = sge_dstring_copy_string(buffer, short_name.c_str());
+         out.append(ocs::Version::get_short_product_name());
          break;
    }
    if constexpr (sizeof(CMAKE_BUILD_ID) > 1) {
-      ret = sge_dstring_sprintf_append(buffer, " (%s)", CMAKE_BUILD_ID);
+      out.append(" (");
+      out.append(CMAKE_BUILD_ID);
+      out.push_back(')');
    }
 
-   DRETURN(ret);
+   DRETURN(out);
+}
+
+/**
+ * @brief The product name
+ *
+ * A thin wrapper of ocs_feature_product_name_append(); never keep a c_str() of the result.
+ *
+ * @param style see ocs_feature_product_name_append()
+ * @return the product name
+ *
+ * @note MT-NOTE: ocs_feature_product_name() is MT safe
+ */
+std::string
+ocs_feature_product_name(const featureset_product_name_id_t style) {
+   std::string out;
+   ocs_feature_product_name_append(out, style);
+   return out;
+}
+
+/**
+ * @brief Write the product name into a dstring, a bridge over ocs_feature_product_name_append()
+ *
+ * Goes with its last caller (CS-3463).
+ *
+ * @param style see ocs_feature_product_name_append()
+ * @param buffer receives the product name, overwritten
+ * @return the text of @p buffer
+ *
+ * @note MT-NOTE: feature_get_product_name() is MT safe
+ */
+const char *feature_get_product_name(const featureset_product_name_id_t style, dstring *buffer) {
+   std::string text;
+   return sge_dstring_copy_string(buffer, ocs_feature_product_name_append(text, style).c_str());
 }

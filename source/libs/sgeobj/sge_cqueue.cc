@@ -127,31 +127,36 @@
  * `all.q@hostname`  all.q        hostname     true          false
  * `all.q@@hgrp`     all.q        `@hgrp`        false         true
  *
- * @param name CQ/QD or QI name
- * @param cqueue_name CQ part of the name
- * @param host_domain host or hostgroup or nothing
- * @param has_hostname is "host_domain" a hostname
- * @param has_domain if "host_domain" a hostgroup
+ * A part that is not in the name is left empty; with the former dstring outputs it was nullptr when the dstring
+ * had not been written before. On a syntax error (`q@` or `q@@`) the parts hold what was read up to the error.
  *
- * @return error state always true  - success
+ * @param name CQ/QD or QI name; nullptr leaves both parts untouched and returns true
+ * @param[out] cqueue_name CQ part of the name, its previous content is replaced
+ * @param[out] host_domain host or hostgroup or nothing, its previous content is replaced
+ * @param[out] has_hostname is "host_domain" a hostname, may be nullptr
+ * @param[out] has_domain if "host_domain" a hostgroup, may be nullptr
+ * @return false if the name ends with `@` or `@@`, else true
+ *
+ * @note MT-NOTE: ocs_cqueue_name_split() is MT safe
  */
-bool cqueue_name_split(const char *name,
-                       dstring *cqueue_name, dstring *host_domain,
-                       bool *has_hostname, bool *has_domain) {
+bool ocs_cqueue_name_split(const char *name, std::string &cqueue_name, std::string &host_domain,
+                           bool *has_hostname, bool *has_domain) {
    DENTER(CQUEUE_LAYER);
 
    bool ret = true;
 
-   if (has_hostname)
+   if (has_hostname != nullptr) {
       *has_hostname = false;
-   if (has_domain)
+   }
+   if (has_domain != nullptr) {
       *has_domain = false;
+   }
 
-   if (name != nullptr && cqueue_name != nullptr && host_domain != nullptr ) {
+   if (name != nullptr) {
       bool at_skiped = false;
 
-      sge_dstring_clear(cqueue_name);
-      sge_dstring_clear(host_domain);
+      cqueue_name.clear();
+      host_domain.clear();
 
       while (*name != '\0') {
          if (!at_skiped && *name == '@') {
@@ -166,27 +171,69 @@ bool cqueue_name_split(const char *name,
                   ret = false;
                   break;
                }
-               if (has_domain)
+               if (has_domain != nullptr) {
                   *has_domain = true;
-               if (has_hostname)
+               }
+               if (has_hostname != nullptr) {
                   *has_hostname = false;
+               }
             } else {
-               if (has_domain)
+               if (has_domain != nullptr) {
                   *has_domain = false;
-               if (has_hostname)
+               }
+               if (has_hostname != nullptr) {
                   *has_hostname = true;
+               }
             }
-            continue; 
+            continue;
          }
          if (!at_skiped) {
-            sge_dstring_append_char(cqueue_name, name[0]);
+            cqueue_name.push_back(name[0]);
          } else {
-            sge_dstring_append_char(host_domain, name[0]);
+            host_domain.push_back(name[0]);
          }
          name++;
       }
    }
    DRETURN(ret);
+}
+
+/**
+ * @brief Get the CQ and host part of a QI name into dstrings, a bridge over ocs_cqueue_name_split()
+ *
+ * Goes with its last caller (CS-3463). A part that is not in the name leaves its dstring cleared, so the text of
+ * a dstring that was not written before stays nullptr, as before.
+ *
+ * @param name CQ/QD or QI name
+ * @param cqueue_name CQ part of the name
+ * @param host_domain host or hostgroup or nothing
+ * @param has_hostname is "host_domain" a hostname
+ * @param has_domain if "host_domain" a hostgroup
+ * @return false if the name ends with `@` or `@@`, else true
+ */
+bool cqueue_name_split(const char *name, dstring *cqueue_name, dstring *host_domain,
+                       bool *has_hostname, bool *has_domain) {
+   if (name == nullptr || cqueue_name == nullptr || host_domain == nullptr) {
+      if (has_hostname != nullptr) {
+         *has_hostname = false;
+      }
+      if (has_domain != nullptr) {
+         *has_domain = false;
+      }
+      return true;
+   }
+   std::string cqueue_part;
+   std::string host_part;
+   const bool ret = ocs_cqueue_name_split(name, cqueue_part, host_part, has_hostname, has_domain);
+   sge_dstring_clear(cqueue_name);
+   sge_dstring_clear(host_domain);
+   if (!cqueue_part.empty()) {
+      sge_dstring_append(cqueue_name, cqueue_part.c_str());
+   }
+   if (!host_part.empty()) {
+      sge_dstring_append(host_domain, host_part.c_str());
+   }
+   return ret;
 }
 
 /**
@@ -977,8 +1024,8 @@ bool cqueue_xattr_pre_gdi(ocs::tom::ListData *this_list, ocs::tom::ListPtr<ocs::
    DENTER(CQUEUE_LAYER);
 
    bool ret = true;
-   dstring cqueue_name = DSTRING_INIT;
-   dstring host_domain = DSTRING_INIT;
+   std::string cqueue_name;
+   std::string host_domain;
 
    if (this_list != nullptr) {
       // qconf builds the requests as cluster queues, so the check passes
@@ -991,8 +1038,7 @@ bool cqueue_xattr_pre_gdi(ocs::tom::ListData *this_list, ocs::tom::ListPtr<ocs::
          bool has_hostname = false;
          bool has_domain = false;
 
-         if (!cqueue_name_split(name, &cqueue_name, &host_domain,
-                           &has_hostname, &has_domain)) {
+         if (!ocs_cqueue_name_split(name, cqueue_name, host_domain, &has_hostname, &has_domain)) {
             answer_list_add_sprintf(answer_list, STATUS_ESYNTAX,
                ANSWER_QUALITY_ERROR, MSG_CQUEUE_NOQMATCHING_S, name);
             requests.push_back(std::move(cqueue));
@@ -1004,14 +1050,17 @@ bool cqueue_xattr_pre_gdi(ocs::tom::ListData *this_list, ocs::tom::ListPtr<ocs::
             /*
              * Change QI/QD name to CQ name
              */
-            cqueue->set<CQ_name>(sge_dstring_get_string(&cqueue_name));
+            // a name without a cluster queue part (`@host`) gets no name, as for the first request; the reused
+            // dstring gave "" for later ones (CS-3463)
+            cqueue->set<CQ_name>(cqueue_name.empty() ? nullptr : cqueue_name.c_str());
 
             /*
              * Make sure that there is only a default entry
              * and change that default entry to be a QD/QI entry
              */
             const auto request = *cqueue;
-            const char *domain = sge_dstring_get_string(&host_domain);
+            // not empty: a host or domain part was found
+            const char *domain = host_domain.c_str();
 
             ret = ocs_for_each_cqueue_attr_while([request, answer_list, domain](const auto &attr) {
                using E = ocs_cqueue_attr_t<decltype(attr)>;
@@ -1031,8 +1080,6 @@ bool cqueue_xattr_pre_gdi(ocs::tom::ListData *this_list, ocs::tom::ListPtr<ocs::
       }
    }
 
-   sge_dstring_free(&host_domain);
-   sge_dstring_free(&cqueue_name);
    DRETURN(ret);
 }
 
@@ -1193,14 +1240,15 @@ cqueue_list_locate_qinstance_msg(const ocs::tom::ConstList<ocs::tom::CQ> cqueue_
    ocs::tom::ConstElement<ocs::tom::QU> ret = nullptr;
 
    if (full_name != nullptr) {
-      dstring cqueue_name_buffer = DSTRING_INIT;
-      dstring host_domain_buffer = DSTRING_INIT;
+      std::string cqueue_name_buffer;
+      std::string host_domain_buffer;
       bool has_hostname = false;
       bool has_domain = false;
 
-      cqueue_name_split(full_name, &cqueue_name_buffer, &host_domain_buffer, &has_hostname, &has_domain);
-      const char *cqueue_name = sge_dstring_get_string(&cqueue_name_buffer);
-      const char *hostname = sge_dstring_get_string(&host_domain_buffer);
+      ocs_cqueue_name_split(full_name, cqueue_name_buffer, host_domain_buffer, &has_hostname, &has_domain);
+      // a missing part is nullptr, as the text of the untouched dstrings was
+      const char *cqueue_name = cqueue_name_buffer.empty() ? nullptr : cqueue_name_buffer.c_str();
+      const char *hostname = host_domain_buffer.empty() ? nullptr : host_domain_buffer.c_str();
       const auto cqueue = cqueue_list.find_first<CQ_name>(cqueue_name);
       if (cqueue) {
          const auto qinstance_list = cqueue.get<CQ_qinstances>();
@@ -1212,8 +1260,6 @@ cqueue_list_locate_qinstance_msg(const ocs::tom::ConstList<ocs::tom::CQ> cqueue_
                   hostname != nullptr ? hostname : "<null>", (int)has_hostname, (int)has_domain);
          }
       }
-      sge_dstring_free(&cqueue_name_buffer);
-      sge_dstring_free(&host_domain_buffer);
    } else {
       if (raise_error) {
          ERROR(SFNMAX, MSG_CQUEUE_FULLNAMEISNULL);
