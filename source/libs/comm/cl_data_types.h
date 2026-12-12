@@ -548,6 +548,9 @@ typedef struct cl_com_handle {
     * the choice of the connection to close only, not memory safety. */
    cl_com_connection_t *last_receive_message_connection;
    long shutdown_timeout;                      ///< How long the shutdown may take
+   /** When timeouts are ignored, still wait for the CCRM of the connections opened by this handle,
+    * see cl_com_set_wait_for_ccrm_ignored_timeouts() */
+   bool wait_for_ccrm_ignored_timeouts;
    cl_com_connection_t *service_handler;       ///< The listening connection, when #service_provider is set
    struct timeval start_time;                  ///< When the handle was created
    struct timeval last_statistic_update_time;  ///< Service thread: when the statistics were last recalculated

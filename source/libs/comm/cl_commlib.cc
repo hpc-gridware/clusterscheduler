@@ -1525,6 +1525,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    new_handle->select_usec_timeout = usec_rest;
    new_handle->synchron_receive_timeout = CL_DEFINE_SYNCHRON_RECEIVE_TIMEOUT;  /* default from old commlib */
    new_handle->do_shutdown = 0;  /* no shutdown till now */
+   new_handle->wait_for_ccrm_ignored_timeouts = false;
    new_handle->max_connection_count_reached = false;
    new_handle->max_connection_count_found_connection_to_close = false;
 
@@ -1965,29 +1966,28 @@ static void ocs_commlib_flush_send_queue(cl_com_handle_t *handle,
 }
 
 /**
- * Maximum time in milliseconds cl_commlib_shutdown_handle() waits for queued connection close
- * messages (CCM) to be written when timeouts are ignored, e.g. after SIGTERM. One second longer
- * than the time a single connection gets for it, so that the connections are closed by their
- * own timeout.
+ * Maximum time in milliseconds cl_commlib_shutdown_handle() waits for the close handshakes when
+ * timeouts are ignored, e.g. after SIGTERM. One second longer than the time a single connection
+ * gets for it, so that the connections are closed by their own timeout.
  */
 static constexpr int64_t CL_SHUTDOWN_CCM_WRITE_WAIT_MS =
    (CL_DEFINE_CCM_WRITE_IGNORED_TIMEOUTS + 1) * 1000;
 
 /**
- * @brief Check whether a connection close message (CCM) is queued, but not yet written.
+ * @brief Check whether a close handshake still has to be waited for when timeouts are ignored.
  *
- * A message connection stays in the sub state CL_COM_SENDING_CCM until the CCM has been
- * written to the socket, then it changes to CL_COM_WAIT_FOR_CCRM.
+ * See cl_com_close_handshake_pending(): a connection close message (CCM) is queued, but not yet
+ * written, or the handle waits for the close response message (CCRM) of a connection it opened.
  *
  * @param handle the commlib handle, the connection list must not be locked by the caller
- * @return true if at least one connected message connection still has to write its CCM
+ * @return true if at least one connected message connection has a pending close handshake
  */
-static bool cl_commlib_ccm_write_pending(cl_com_handle_t *handle) {
+static bool cl_commlib_close_handshake_pending(cl_com_handle_t *handle) {
    const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
    for (const cl_com_connection_t *connection : handle->connection_list->connections(lock)) {
       if (connection->data_flow_type == CL_CM_CT_MESSAGE &&
           connection->connection_state == CL_CONNECTED &&
-          connection->connection_sub_state == CL_COM_SENDING_CCM) {
+          cl_com_close_handshake_pending(handle, connection)) {
          return true;
       }
    }
@@ -2047,7 +2047,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
    }
 
    /* wait for empty connection list */
-   int64_t ccm_write_deadline_ms = 0;
+   int64_t handshake_deadline_ms = 0;
    while (!connection_list_empty) {
       bool have_message_connections = false;
       connection_list_empty = true;
@@ -2206,21 +2206,23 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       if (cl_com_get_ignore_timeouts_flag()) {
          /*
           * Timeouts are ignored (e.g. after SIGTERM): don't wait for the close response
-          * messages (CCRM). But the queued CCMs have to be written before the threads are
+          * messages (CCRM) in general, a peer sends it only after its application has read
+          * all messages. But the queued CCMs have to be written before the threads are
           * stopped and the connections are closed. Otherwise the peer sees an abrupt close
           * instead of an orderly one, e.g. sge_qmaster sets an execution host to unknown
-          * only after max_unheard.
+          * only after max_unheard. A handle can ask to wait for the CCRM of the connections
+          * it opened, see cl_com_set_wait_for_ccrm_ignored_timeouts().
           */
          const int64_t now_ms = static_cast<int64_t>(now.tv_sec) * 1000 + now.tv_usec / 1000;
-         if (ccm_write_deadline_ms == 0) {
-            ccm_write_deadline_ms = now_ms + CL_SHUTDOWN_CCM_WRITE_WAIT_MS;
+         if (handshake_deadline_ms == 0) {
+            handshake_deadline_ms = now_ms + CL_SHUTDOWN_CCM_WRITE_WAIT_MS;
          }
-         if (!cl_commlib_ccm_write_pending(handle)) {
-            CL_LOG(CL_LOG_INFO, "timeouts are ignored, all CCMs are written, not waiting for CCRM");
+         if (!cl_commlib_close_handshake_pending(handle)) {
+            CL_LOG(CL_LOG_INFO, "timeouts are ignored, close handshakes done as far as needed");
             break;
          }
-         if (now_ms >= ccm_write_deadline_ms) {
-            CL_LOG(CL_LOG_WARNING, "timeouts are ignored, stop waiting for CCMs to be written");
+         if (now_ms >= handshake_deadline_ms) {
+            CL_LOG(CL_LOG_WARNING, "timeouts are ignored, stop waiting for close handshakes");
             break;
          }
          if (cl_com_create_threads == CL_RW_THREAD) {
@@ -3065,6 +3067,50 @@ int cl_com_set_synchron_receive_timeout(cl_com_handle_t *handle, int timeout) {
    return CL_RETVAL_OK;
 }
 
+/**
+ * @brief Let the shutdown of a handle wait for the close response messages (CCRM) even when
+ *        timeouts are ignored, e.g. after SIGTERM.
+ *
+ * Only connections which were opened by this handle are waited for, at most
+ * CL_DEFINE_CCM_WRITE_IGNORED_TIMEOUTS seconds. Connections from clients of the handle are
+ * closed as soon as their CCM is written, so a client which is slow to answer cannot delay the
+ * shutdown. Waiting for the CCRM makes sure that the peer has processed the CCM, and the socket
+ * is read until then, so the close cannot end in a reset because of unread data.
+ *
+ * @param handle the commlib handle
+ * @param wait true to wait for the CCRM, false (the default) to wait only until the CCM is written
+ * @return #CL_RETVAL_OK, or #CL_RETVAL_PARAMS if handle is nullptr
+ */
+int cl_com_set_wait_for_ccrm_ignored_timeouts(cl_com_handle_t *handle, bool wait) {
+   if (handle == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   handle->wait_for_ccrm_ignored_timeouts = wait;
+   return CL_RETVAL_OK;
+}
+
+/**
+ * @brief Check whether the close handshake of a connection still has to be waited for when
+ *        timeouts are ignored.
+ *
+ * This is the case while the connection close message (CCM) is queued, but not yet written
+ * (sub state CL_COM_SENDING_CCM), and, if the handle waits for the CCRM (see
+ * cl_com_set_wait_for_ccrm_ignored_timeouts()), while a connection opened by the handle waits
+ * for the close response message (sub state CL_COM_WAIT_FOR_CCRM).
+ *
+ * @param handle the commlib handle of the connection
+ * @param connection a connected message connection
+ * @return true if the close handshake of the connection still has to be waited for
+ */
+bool cl_com_close_handshake_pending(const cl_com_handle_t *handle,
+                                    const cl_com_connection_t *connection) {
+   if (connection->connection_sub_state == CL_COM_SENDING_CCM) {
+      return true;
+   }
+   return handle->wait_for_ccrm_ignored_timeouts && connection->was_opened &&
+          connection->connection_sub_state == CL_COM_WAIT_FOR_CCRM;
+}
+
 /** @brief The port this handle connects to
  * @param handle the handle
  * @param port receives the port, 0 when this is a service
@@ -3406,7 +3452,10 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
              connection->connection_sub_state != CL_COM_DONE) {
             return_value = cl_commlib_handle_connection_read(connection, connection_list_lock);
             if (return_value != CL_RETVAL_OK) {
-               if (ignore_timeouts ||
+               // a partly read message does not close a connection whose close handshake is
+               // pending, see cl_com_close_handshake_pending(), it is closed after its close
+               // time
+               if ((ignore_timeouts && !cl_com_close_handshake_pending(handle, connection)) ||
                    (return_value != CL_RETVAL_UNCOMPLETE_READ &&
                     return_value != CL_RETVAL_SELECT_ERROR)) {
                   connection->connection_state = CL_CLOSING;
@@ -3448,7 +3497,10 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
              connection->connection_sub_state != CL_COM_DONE) {
             return_value = cl_commlib_handle_connection_write(connection);
             if (return_value != CL_RETVAL_OK) {
-               if (ignore_timeouts ||
+               // a partly written message does not close a connection whose close handshake is
+               // pending, see cl_com_close_handshake_pending(), it is closed after its close
+               // time
+               if ((ignore_timeouts && !cl_com_close_handshake_pending(handle, connection)) ||
                    (return_value != CL_RETVAL_UNCOMPLETE_WRITE &&
                     return_value != CL_RETVAL_SELECT_ERROR)) {
                   connection->connection_state = CL_CLOSING;
@@ -7685,7 +7737,11 @@ static void *cl_com_handle_read_thread(void *t_conf) {
                                  connection->remote->comp_name.c_str(),
                                  connection->remote->comp_id);
                         cl_commlib_push_application_error(CL_LOG_ERROR, return_value, tmp_string);
-                     } else if (cl_com_get_ignore_timeouts_flag()) {
+                     } else if (cl_com_get_ignore_timeouts_flag() &&
+                                !cl_com_close_handshake_pending(handle, connection)) {
+                        // timeouts are ignored, but a partly read message does not close a
+                        // connection whose close handshake is pending, see
+                        // cl_com_close_handshake_pending(), it is closed after its close time
                         connection->connection_state = CL_CLOSING;
                         connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
@@ -8052,7 +8108,11 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                                        connection->remote->comp_name.c_str(),
                                        connection->remote->comp_id);
                               cl_commlib_push_application_error(CL_LOG_ERROR, return_value, tmp_string);
-                           } else if (cl_com_get_ignore_timeouts_flag()) {
+                           } else if (cl_com_get_ignore_timeouts_flag() &&
+                                      !cl_com_close_handshake_pending(handle, connection)) {
+                              // timeouts are ignored, but a partly written message does not
+                              // close a connection whose close handshake is pending, see
+                              // cl_com_close_handshake_pending(), it is closed after its close time
                               connection->connection_state = CL_CLOSING;
                               connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            }
