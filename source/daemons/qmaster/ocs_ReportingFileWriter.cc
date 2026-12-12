@@ -68,11 +68,17 @@ namespace ocs {
    std::vector<std::string> ReportingFileWriter::online_usage_vars;
    bool ReportingFileWriter::sync_write = false;
 
-   // We have two mutexes to protec access to the writers and the configuration parameters.
-   // Make sure to use the mutexes in the right order, i.e., always lock the writer_mutex before
-   // the config_mutex; otherwise we might end up in a deadlock situation.
-   // This order is required as in the writing functions we loop over all writers (need to lock them),
-   // and in the writers doing their work we might need to access the configuration parameters.
+   // Lock order (CS-3509): LOCK_GLOBAL -> writer_mutex -> buffer_mutex -> config_mutex -> LOCK_MASTER_CONF.
+   // A thread may take a lock further right while holding one further left, never the other way round:
+   // - Worker threads call the static create_*_records() functions while they hold LOCK_GLOBAL (often for
+   //   writing), so nothing that runs under writer_mutex, buffer_mutex or config_mutex may acquire LOCK_GLOBAL.
+   //   Data that needs LOCK_GLOBAL, like the share tree for the sharelog, is collected before writer_mutex is
+   //   taken (see trigger_all()).
+   // - The writing functions loop over all writers under writer_mutex, and the writers then lock their
+   //   buffer_mutex and may read the configuration parameters under config_mutex.
+   // - The mconf_get_*() functions take LOCK_MASTER_CONF; they may be called under any of the mutexes.
+   // - Timed events (te_*()) must not be added or deleted under these mutexes: the timer thread calls
+   //   reporting_trigger_handler() -> trigger_all(), which takes writer_mutex.
 
    // protecting the writers array
    pthread_mutex_t ReportingFileWriter::writer_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -151,16 +157,49 @@ namespace ocs {
     * - writing of the sharelog
     * - flushing of data
     *
+    * The share tree snapshot for the sharelog needs `LOCK_GLOBAL`, which must not be acquired while
+    * writer_mutex is held (CS-3509, see the lock order at the mutex definitions). So this works in three steps:
+    * ask every writer under writer_mutex whether a snapshot is due, render the due snapshots without
+    * writer_mutex, then hand them to the writers and run their other periodic actions under writer_mutex again.
+    * A writer replaced in between gets the snapshot of its slot, which has the same format; a writer whose
+    * snapshot is still due afterwards returns a trigger time in the past and is served on the next call.
+    * Records that worker threads write while the snapshot is rendered may precede the sharelog lines in the
+    * file, although their time stamps are later.
+    *
     * @param monitor monitor is used for recording the time required for acquiring a lock
     * (for writing the sharelog)
     * @return timestamp of the next trigger operation
     */
    uint64_t ReportingFileWriter::trigger_all(monitoring_t *monitor) {
-      uint64_t next_trigger = std::numeric_limits<uint64_t>::max();
+      const uint64_t now = sge_get_gmt64();
 
+      // which writers want a share tree snapshot
+      std::array<SharelogRenderer, NUM_WRITERS> renderers{};
       ocs::uti::ScopedMutex writer_lock(writer_mutex_name.c_str(), &writer_mutex);
-      for (auto w: writers) {
+      for (size_t i = 0; i < NUM_WRITERS; i++) {
+         if (writers[i] != nullptr) {
+            renderers[i] = writers[i]->get_due_sharelog_renderer(now);
+         }
+      }
+      writer_lock.unlock();
+
+      // render the snapshots without writer_mutex; the renderers take LOCK_GLOBAL for reading
+      std::array<std::optional<std::string>, NUM_WRITERS> sharelogs{};
+      for (size_t i = 0; i < NUM_WRITERS; i++) {
+         if (renderers[i] != nullptr) {
+            sharelogs[i] = renderers[i](monitor);
+         }
+      }
+
+      // hand out the snapshots and run the other periodic actions, e.g. flushing
+      uint64_t next_trigger = std::numeric_limits<uint64_t>::max();
+      writer_lock.lock();
+      for (size_t i = 0; i < NUM_WRITERS; i++) {
+         auto *w = writers[i];
          if (w != nullptr) {
+            if (sharelogs[i].has_value()) {
+               w->add_sharelog(*sharelogs[i], now);
+            }
             uint64_t next = w->trigger(monitor);
             if (next < next_trigger) {
                next_trigger = next;
@@ -280,12 +319,15 @@ namespace ocs {
          sync_write = new_sync_write;
          config_lock.unlock();
 
-         // now configure all active Writers
+         // now configure all active Writers; under writer_mutex, as the timer thread reads their state in
+         // trigger_all()
+         writer_lock.lock();
          for (auto w: writers) {
             if (w != nullptr) {
                w->update_config();
             }
          }
+         writer_lock.unlock();
 
          // delete the existing timer and set up a new immediate one
          // which will update the next trigger time

@@ -833,72 +833,75 @@ ocs::ClassicReportingFileWriter::create_host_consumable_record(ocs::tom::ListPtr
 }
 
 /**
- * @brief Dump sharetree usage
+ * @brief Render the share tree usage as classic sharelog records
+ *
+ * Takes `LOCK_GLOBAL` for reading, so it must be called without any writer mutex held (CS-3509).
  *
  * @param monitor monitors the use of the global lock
+ * @return the sharelog records as they go into the reporting file; empty when there is no share tree
  *
- * @note MT-NOTE: create_sharelog_record() is most probably MT safe
+ * @note MT-NOTE: render_sharelog() is most probably MT safe
  *       (depends on sge_sharetree_print with uncertain MT safety)
  */
-void
-ocs::ClassicReportingFileWriter::create_sharelog_record(monitoring_t *monitor) {
+std::string
+ocs::ClassicReportingFileWriter::render_sharelog(monitoring_t *monitor) {
    DENTER(TOP_LAYER);
 
-   if (sharelog_interval > 0) {
-      dstring prefix_dstring = DSTRING_INIT;
-      dstring data_dstring = DSTRING_INIT;
-      format_t format;
-      char delim[2];
-      delim[0] = REPORTING_DELIMITER;
-      delim[1] = '\0';
+   std::string ret;
+   dstring data_dstring = DSTRING_INIT;
+   format_t format;
+   char delim[2];
+   delim[0] = REPORTING_DELIMITER;
+   delim[1] = '\0';
 
-      /* we need a prefix containing the reporting file std fields */
-      sge_dstring_sprintf(&prefix_dstring, sge_u64 "%csharelog%c", (uint64_t)sge_gmt64_to_time_t(sge_get_gmt64()),
-                          REPORTING_DELIMITER, REPORTING_DELIMITER);
+   /* define output format */
+   format.name_format = false;
+   format.delim = delim;
+   format.line_delim = "\n";
+   format.rec_delim = "";
+   format.str_format = "%s";
+   format.field_names = nullptr;
+   format.format_times = false;
+   format.line_prefix = "sharelog";
 
-      /* define output format */
-      format.name_format = false;
-      format.delim = delim;
-      format.line_delim = "\n";
-      format.rec_delim = "";
-      format.str_format = "%s";
-      format.field_names = nullptr;
-      format.format_times = false;
-      format.line_prefix = "sharelog";
+   /* dump the sharetree data - only create sharelog entries if we have a sharetree */
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_READ, monitor);
 
-      /* dump the sharetree data - only create sharelog entries if we have a sharetree */
-      ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_READ, monitor);
+   const auto master_stree_list = ocs::DataStore::master_list<SGE_TYPE_SHARETREE>();
+   const bool has_sharetree = !master_stree_list.empty();
+   if (has_sharetree) {
+      // read lock: sge_sharetree_print() takes the lists writable for the usage decay, which it does not
+      // do here (decay_usage false)
+      const auto master_user_list = ocs::DataStore::master_list_rw<SGE_TYPE_USER>(true);
+      const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
+      const auto master_project_list = ocs::DataStore::master_list_rw<SGE_TYPE_PROJECT>(true);
 
-      const auto master_stree_list = ocs::DataStore::master_list<SGE_TYPE_SHARETREE>();
-      const bool has_sharetree = !master_stree_list.empty();
-      if (has_sharetree) {
-         // read lock: sge_sharetree_print() takes the lists writable for the usage decay, which it does not
-         // do here (decay_usage false)
-         const auto master_user_list = ocs::DataStore::master_list_rw<SGE_TYPE_USER>(true);
-         const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
-         const auto master_project_list = ocs::DataStore::master_list_rw<SGE_TYPE_PROJECT>(true);
-
-         sge_sharetree_print(&data_dstring, nullptr, master_stree_list, master_user_list, master_project_list,
-                             master_userset_list,
-                             true, false, nullptr, &format);
-      }
-
-      global_lock.unlock();
-
-      if (has_sharetree) {
-         /* write data to reporting buffer */
-         // @todo use create_record
-         ocs::uti::ScopedMutex buffer_lock(typeid(*this).name(), &buffer_mutex);
-         buffer += sge_dstring_get_string(&data_dstring);
-         buffer_lock.unlock();
-      }
-
-      /* cleanup */
-      sge_dstring_free(&prefix_dstring);
-      sge_dstring_free(&data_dstring);
+      sge_sharetree_print(&data_dstring, nullptr, master_stree_list, master_user_list, master_project_list,
+                          master_userset_list,
+                          true, false, nullptr, &format);
    }
 
-   DRETURN_VOID;
+   global_lock.unlock();
+
+   if (has_sharetree) {
+      const char *data = sge_dstring_get_string(&data_dstring);
+      if (data != nullptr) {
+         ret = data;
+      }
+   }
+
+   /* cleanup */
+   sge_dstring_free(&data_dstring);
+
+   DRETURN(ret);
+}
+
+/** @brief The function that renders the share tree snapshot in the classic format
+ * @return render_sharelog()
+ */
+ocs::ReportingFileWriter::SharelogRenderer
+ocs::ClassicReportingFileWriter::get_sharelog_renderer() const {
+   return &ClassicReportingFileWriter::render_sharelog;
 }
 
 /** @brief Append the requested load values as a comma separated `name=value` list

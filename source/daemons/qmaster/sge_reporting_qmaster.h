@@ -139,8 +139,11 @@ namespace ocs {
       create_ar_acct_record(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, ocs::tom::ConstElement<ocs::tom::AR> ar,
                             uint64_t report_time) override;
 
-      void
-      create_sharelog_record(monitoring_t *monitor) override;
+      [[nodiscard]] SharelogRenderer
+      get_sharelog_renderer() const override;
+
+      static std::string
+      render_sharelog(monitoring_t *monitor);
 
       // non virtual functions
       static void

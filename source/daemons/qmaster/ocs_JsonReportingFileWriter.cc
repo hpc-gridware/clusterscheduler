@@ -800,53 +800,66 @@ namespace ocs {
       DRETURN_VOID;
    }
 
-   /** @brief Write the share tree usage as sharelog records
+   /** @brief Render the share tree usage as JSON sharelog records
     *
-    * Written only when a sharelog interval is configured and a share tree exists.
+    * Takes `LOCK_GLOBAL` for reading, so it must be called without any writer mutex held (CS-3509).
     *
     * @param monitor monitor of the calling thread; the time spent waiting for the global lock is booked in it
+    * @return the sharelog records, newline terminated, as they go into the reporting file; empty when there is
+    *         no share tree
     */
-   void
-   JsonReportingFileWriter::create_sharelog_record(monitoring_t *monitor) {
+   std::string
+   JsonReportingFileWriter::render_sharelog(monitoring_t *monitor) {
       DENTER(TOP_LAYER);
 
-      if (sharelog_interval > 0) {
-         // only create sharelog entries if we have a sharetree
-         ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_READ, monitor);
-         const auto master_stree_list = ocs::DataStore::master_list<SGE_TYPE_SHARETREE>();
-         if (master_stree_list.empty()) {
-            global_lock.unlock();
-         } else {
-            rapidjson::StringBuffer stringBuffer;
+      std::string ret;
 
-            // read lock: sge_sharetree_print() takes the lists writable for the usage decay, which it does not
-            // do here (decay_usage false)
-            const auto master_user_list = ocs::DataStore::master_list_rw<SGE_TYPE_USER>(true);
-            const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
-            const auto master_project_list = ocs::DataStore::master_list_rw<SGE_TYPE_PROJECT>(true);
+      // only create sharelog entries if we have a sharetree
+      ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_READ, monitor);
+      const auto master_stree_list = ocs::DataStore::master_list<SGE_TYPE_SHARETREE>();
+      if (master_stree_list.empty()) {
+         global_lock.unlock();
+      } else {
+         rapidjson::StringBuffer stringBuffer;
 
-            /* define output format */
-            format_t format;
-            format.name_format = true;
-            format.delim = nullptr;
-            format.line_delim = "\n";
-            format.rec_delim = "";
-            format.str_format = "%s";
-            format.field_names = nullptr;
-            format.format_times = false;
-            format.line_prefix = "sharelog";
+         // read lock: sge_sharetree_print() takes the lists writable for the usage decay, which it does not
+         // do here (decay_usage false)
+         const auto master_user_list = ocs::DataStore::master_list_rw<SGE_TYPE_USER>(true);
+         const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
+         const auto master_project_list = ocs::DataStore::master_list_rw<SGE_TYPE_PROJECT>(true);
 
-            /* dump the sharetree data */
-            sge_sharetree_print(nullptr, &stringBuffer, master_stree_list, master_user_list, master_project_list,
-                                master_userset_list,
-                                true, false, nullptr, &format);
+         /* define output format */
+         format_t format;
+         format.name_format = true;
+         format.delim = nullptr;
+         format.line_delim = "\n";
+         format.rec_delim = "";
+         format.str_format = "%s";
+         format.field_names = nullptr;
+         format.format_times = false;
+         format.line_prefix = "sharelog";
 
-            global_lock.unlock();
-            create_record(stringBuffer);
-         }
+         /* dump the sharetree data */
+         sge_sharetree_print(nullptr, &stringBuffer, master_stree_list, master_user_list, master_project_list,
+                             master_userset_list,
+                             true, false, nullptr, &format);
+
+         global_lock.unlock();
+
+         // the same as create_record() appends
+         stringBuffer.Put('\n');
+         ret = stringBuffer.GetString();
       }
 
-      DRETURN_VOID;
+      DRETURN(ret);
+   }
+
+   /** @brief The function that renders the share tree snapshot as JSON
+    * @return render_sharelog()
+    */
+   ReportingFileWriter::SharelogRenderer
+   JsonReportingFileWriter::get_sharelog_renderer() const {
+      return &JsonReportingFileWriter::render_sharelog;
    }
 
    /** @brief Write a host's load values as a JSON object

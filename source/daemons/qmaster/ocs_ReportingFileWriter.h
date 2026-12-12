@@ -66,6 +66,12 @@ namespace ocs {
     *
     * @see ocs_ReportingFileWriter.h for why every event has both a static and
     *      a virtual function.
+    *
+    * Lock order (CS-3509): `LOCK_GLOBAL` -> #writer_mutex -> #buffer_mutex -> #config_mutex -> `LOCK_MASTER_CONF`.
+    * A thread may take a lock further right while holding one further left, never the other way round.
+    * Worker threads call the static `create_*_records()` functions while they hold `LOCK_GLOBAL`, so no code
+    * running under one of these mutexes may acquire `LOCK_GLOBAL`. Data that is only accessible under
+    * `LOCK_GLOBAL`, such as the share tree for the sharelog, is collected before #writer_mutex is taken.
     */
    class ReportingFileWriter {
       /** @brief The writers qmaster keeps open, and the size of that array */
@@ -82,23 +88,30 @@ namespace ocs {
       bool write_comment_header;   ///< Whether this file starts with a comment describing its columns
       // @todo: do we need to use a mutex for accessing all these config values?
       static std::array<ReportingFileWriter *,NUM_WRITERS> writers;   ///< The writers, indexed by the enum above
-      static pthread_mutex_t writer_mutex;      ///< Guards #writers
+      static pthread_mutex_t writer_mutex;      ///< Guards #writers and the writers' state; see the lock order above
       static std::string writer_mutex_name;     ///< Its name, for the lock monitoring
       static std::string reporting_params;      ///< The `reporting_params` configuration, as last read
 
    protected:
       std::string filename;            ///< The file this writer appends to
       std::string buffer;              ///< Records written but not yet flushed
-      pthread_mutex_t buffer_mutex;    ///< Guards #buffer
+      pthread_mutex_t buffer_mutex;    ///< Guards #buffer; taken after #writer_mutex, before #config_mutex
       uint64_t config_flush_time;      ///< How often the configuration says to flush
       uint64_t next_flush_time;        ///< When this writer next flushes
       static std::vector<std::pair<std::string, std::string>> usage_pattern_list;   ///< Which usage values to record, parsed
       static std::vector<std::string> online_usage_vars;   ///< Which usage values to record while a job still runs
       static bool sync_write;          ///< Whether a record is written straight through rather than buffered
-      static pthread_mutex_t config_mutex;   ///< Guards the configuration above
+      static pthread_mutex_t config_mutex;   ///< Guards the configuration above; innermost of the writer mutexes
       static std::string config_mutex_name;  ///< Its name, for the lock monitoring
 
    public:
+      /** @brief Renders a share tree snapshot in one writer's format
+       *
+       * Called without any writer mutex held; it takes `LOCK_GLOBAL` for reading itself. Returns the text to append
+       * to the writer's buffer, which is empty when there is no share tree.
+       */
+      using SharelogRenderer = std::string (*)(monitoring_t *monitor);
+
       /** @brief Build a writer for one file
        * @param filename the file to append to
        * @param do_write_comment_header whether to start it with a column header
@@ -197,6 +210,26 @@ namespace ocs {
       virtual bool flush();
 
       virtual uint64_t trigger(monitoring_t *monitor);
+
+      /** @brief Tell whether this writer wants a share tree snapshot now
+       *
+       * Called with #writer_mutex held.
+       *
+       * @param now the current time
+       * @return the function rendering the snapshot in this writer's format, or nullptr when none is due
+       */
+      [[nodiscard]] virtual SharelogRenderer
+      get_due_sharelog_renderer([[maybe_unused]] uint64_t now) const { return nullptr; }
+
+      /** @brief Take a share tree snapshot rendered by the function get_due_sharelog_renderer() returned
+       *
+       * Called with #writer_mutex held.
+       *
+       * @param data the rendered snapshot; empty when there is no share tree
+       * @param now the time the snapshot was asked for; the next one falls due one interval later
+       */
+      virtual void
+      add_sharelog([[maybe_unused]] const std::string &data, [[maybe_unused]] uint64_t now) {}
 
       virtual void update_config();
 
