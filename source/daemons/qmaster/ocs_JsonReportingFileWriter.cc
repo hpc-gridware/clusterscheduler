@@ -402,6 +402,30 @@ namespace ocs {
       DRETURN(ret);
    }
 
+   /** @brief Write the "state" member of a queue or queue_consumable record
+    *
+    * The state letters of a queue instance, as qstat prints them. All of them can be set at once, so the
+    * text is not bounded by a buffer (CS-3474: a 10 byte buffer kept only the first 9 letters).
+    *
+    * @param writer the writer of the record
+    * @param queue  the queue instance (QU_Type)
+    */
+   static void
+   write_queue_state(rapidjson::Writer<rapidjson::StringBuffer> &writer, const lListElem *queue) {
+      dstring state = DSTRING_INIT;
+      if (qinstance_state_append_to_dstring(queue, &state)) {
+         const char *text = sge_dstring_get_string(&state);
+         write_json(writer, "state", text != nullptr ? text : "");
+      }
+      sge_dstring_free(&state);
+   }
+
+   /** @brief Write a queue record with the state of a queue instance
+    * @param answer_list receives error messages
+    * @param queue the queue instance (QU_Type), may be nullptr
+    * @param report_time the time to stamp the record with
+    * @return true on success, false for a nullptr queue
+    */
    bool
    JsonReportingFileWriter::create_queue_record(lList **answer_list, const lListElem *queue, u_long64 report_time) {
       bool ret = true;
@@ -422,10 +446,7 @@ namespace ocs {
          write_json(writer, "hostname", lGetHost(queue, QU_qhostname));
          write_json(writer, "report_time", report_time);
 
-         DSTRING_STATIC(dstr, 10);
-         if (qinstance_state_append_to_dstring(queue, &dstr)) {
-            write_json(writer, "state", sge_dstring_get_string(&dstr));
-         }
+         write_queue_state(writer, queue);
 
          writer.EndObject();
          create_record(stringBuffer);
@@ -435,6 +456,17 @@ namespace ocs {
 
    }
 
+   /** @brief Write a queue_consumable record with the consumables of a queue instance
+    *
+    * The record is written only when at least one consumable is logged.
+    *
+    * @param answer_list receives error messages
+    * @param host the host of the queue instance (EH_Type), may be nullptr
+    * @param queue the queue instance (QU_Type), may be nullptr
+    * @param job the job that changed the consumables (JB_Type), may be nullptr
+    * @param report_time the time to stamp the record with
+    * @return true on success, false for a nullptr host or queue
+    */
    bool
    JsonReportingFileWriter::create_queue_consumable_record(lList **answer_list, const lListElem *host,
                                                            const lListElem *queue,
@@ -457,10 +489,7 @@ namespace ocs {
          write_json(writer, "hostname", lGetHost(queue, QU_qhostname));
          write_json(writer, "report_time", report_time);
 
-         DSTRING_STATIC(dstr, 10);
-         if (qinstance_state_append_to_dstring(queue, &dstr)) {
-            write_json(writer, "state", sge_dstring_get_string(&dstr));
-         }
+         write_queue_state(writer, queue);
 
          if (write_consumables(writer,
                            lGetList(queue, QU_resource_utilization),
