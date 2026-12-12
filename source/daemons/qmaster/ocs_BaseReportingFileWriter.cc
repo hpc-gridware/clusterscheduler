@@ -18,22 +18,28 @@
  ***************************************************************************/
 /*___INFO__MARK_END_NEW__*/
 
+#include <typeinfo>
+
+#include "uti/sge_mtutil.h"
 #include "uti/sge_time.h"
 
 #include "ocs_BaseReportingFileWriter.h"
 
 namespace ocs {
 
+   /** @brief Run the periodic actions of this writer
+    *
+    * The sharelog itself is not written here: trigger_all() renders it outside of writer_mutex and hands it in
+    * through add_sharelog() before calling this function (CS-3509).
+    *
+    * @param monitor the thread monitoring
+    * @return when this writer wants to be triggered next
+    */
    u_long64 BaseReportingFileWriter::trigger(monitoring_t *monitor) {
-      u_long64 now = sge_get_gmt64();
       u_long64 next_trigger = U_LONG64_MAX;
 
-      // trigger sharelog
+      // next sharelog
       if (sharelog_interval > 0) {
-         if (next_sharelog <= now) {
-            create_sharelog_record(monitor);
-            next_sharelog = now + sharelog_interval;
-         }
          next_trigger = next_sharelog;
       }
 
@@ -46,6 +52,38 @@ namespace ocs {
       return next_trigger;
    }
 
+   /** @brief Tell whether a share tree snapshot is due
+    * @param now the current time
+    * @return the renderer of this writer's format when a snapshot is due, else nullptr
+    */
+   ReportingFileWriter::SharelogRenderer
+   BaseReportingFileWriter::get_due_sharelog_renderer(const u_long64 now) const {
+      if (sharelog_interval > 0 && next_sharelog <= now) {
+         return get_sharelog_renderer();
+      }
+      return nullptr;
+   }
+
+   /** @brief Append a rendered share tree snapshot and schedule the next one
+    *
+    * The snapshot is dropped when the sharelog was switched off since it was asked for.
+    *
+    * @param data the rendered snapshot; empty when there is no share tree
+    * @param now the time the snapshot was asked for
+    */
+   void BaseReportingFileWriter::add_sharelog(const std::string &data, const u_long64 now) {
+      if (sharelog_interval == 0) {
+         return;
+      }
+      if (!data.empty()) {
+         sge_mutex_lock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+         buffer += data;
+         sge_mutex_unlock(typeid(*this).name(), __func__, __LINE__, &buffer_mutex);
+      }
+      next_sharelog = now + sharelog_interval;
+   }
+
+   /** @brief Re-read the reporting configuration into this writer */
    void BaseReportingFileWriter::update_config() {
       ReportingFileWriter::update_config();
       do_joblog = mconf_get_do_joblog();

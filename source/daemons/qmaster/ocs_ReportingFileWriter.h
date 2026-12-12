@@ -34,6 +34,14 @@
 #include "sge_job_qmaster.h"
 
 namespace ocs {
+   /** @brief Base of the accounting, reporting and monitoring file writers
+    *
+    * Lock order (CS-3509): `LOCK_GLOBAL` -> #writer_mutex -> #buffer_mutex -> #config_mutex -> `LOCK_MASTER_CONF`.
+    * A thread may take a lock further right while holding one further left, never the other way round.
+    * Worker threads call the static `create_*_records()` functions while they hold `LOCK_GLOBAL`, so no code
+    * running under one of these mutexes may acquire `LOCK_GLOBAL`. Data that is only accessible under
+    * `LOCK_GLOBAL`, such as the share tree for the sharelog, is collected before #writer_mutex is taken.
+    */
    class ReportingFileWriter {
       enum {
          CLASSIC_ACCOUNTING = 0,
@@ -48,21 +56,28 @@ namespace ocs {
       bool write_comment_header;
       // @todo: do we need to use a mutex for accessing all these config values?
       static std::array<ReportingFileWriter *,NUM_WRITERS> writers;
-      static pthread_mutex_t writer_mutex;
+      static pthread_mutex_t writer_mutex;   ///< Guards #writers and the writers' state; see the lock order above
       static std::string writer_mutex_name;
       static std::string reporting_params;
 
    protected:
       std::string filename;
       std::string buffer;
-      pthread_mutex_t buffer_mutex;
+      pthread_mutex_t buffer_mutex;   ///< Guards #buffer; taken after #writer_mutex, before #config_mutex
       u_long64 config_flush_time;
       u_long64 next_flush_time;
       static std::vector<std::pair<std::string, std::string>> usage_pattern_list;
-      static pthread_mutex_t config_mutex;
+      static pthread_mutex_t config_mutex;   ///< Guards the configuration; innermost of the writer mutexes
       static std::string config_mutex_name;
 
    public:
+      /** @brief Renders a share tree snapshot in one writer's format
+       *
+       * Called without any writer mutex held; it takes `LOCK_GLOBAL` for reading itself. Returns the text to append
+       * to the writer's buffer, which is empty when there is no share tree.
+       */
+      using SharelogRenderer = std::string (*)(monitoring_t *monitor);
+
       explicit ReportingFileWriter(std::string filename, bool do_write_comment_header)
               : write_comment_header(do_write_comment_header), filename(std::move(filename)),
               buffer_mutex(PTHREAD_MUTEX_INITIALIZER), config_flush_time(0), next_flush_time(0) {
@@ -128,6 +143,27 @@ namespace ocs {
       // Object methods
       virtual bool flush();
       virtual u_long64 trigger(monitoring_t *monitor);
+
+      /** @brief Tell whether this writer wants a share tree snapshot now
+       *
+       * Called with #writer_mutex held.
+       *
+       * @param now the current time
+       * @return the function rendering the snapshot in this writer's format, or nullptr when none is due
+       */
+      [[nodiscard]] virtual SharelogRenderer
+      get_due_sharelog_renderer([[maybe_unused]] u_long64 now) const { return nullptr; }
+
+      /** @brief Take a share tree snapshot rendered by the function get_due_sharelog_renderer() returned
+       *
+       * Called with #writer_mutex held.
+       *
+       * @param data the rendered snapshot; empty when there is no share tree
+       * @param now the time the snapshot was asked for; the next one falls due one interval later
+       */
+      virtual void
+      add_sharelog([[maybe_unused]] const std::string &data, [[maybe_unused]] u_long64 now) {}
+
       virtual void update_config();
       void update_config_flush_time(u_long64 new_flush_time);
 

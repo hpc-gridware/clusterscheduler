@@ -39,9 +39,18 @@ namespace ocs {
       u_long64
       trigger(monitoring_t *monitor) override;
 
+      [[nodiscard]] SharelogRenderer
+      get_due_sharelog_renderer(u_long64 now) const override;
+
+      void
+      add_sharelog(const std::string &data, u_long64 now) override;
+
       void update_config() override;
 
-      virtual void
-      create_sharelog_record(monitoring_t *monitor) = 0;
+      /** @brief The function that renders a share tree snapshot in this writer's format
+       * @return the renderer; it must not depend on the writer object, as it runs without writer_mutex
+       */
+      [[nodiscard]] virtual SharelogRenderer
+      get_sharelog_renderer() const = 0;
    };
 }
