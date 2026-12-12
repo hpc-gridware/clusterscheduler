@@ -127,7 +127,7 @@ static void sighandler_ping(int sig);
 static int pipe_signal = 0;
 static int hup_signal = 0;
 #endif
-static int do_shutdown = 0;
+static volatile sig_atomic_t do_shutdown = 0;  // set by sighandler_ping()
 
 static void sighandler_ping(int sig) {
    if (sig == SIGPIPE) {
