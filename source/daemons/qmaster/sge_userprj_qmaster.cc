@@ -334,7 +334,8 @@ sge_del_userprj(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lListElem *up_ep
    }
 
    /* ensure this u/p object is not referenced in actual share tree */
-   if (getNode(*ocs::DataStore::get_master_list(SGE_TYPE_SHARETREE), name, user ? STT_USER : STT_PROJECT, 0)) {
+   if (getNode(*ocs::DataStore::get_master_list(SGE_TYPE_SHARETREE), name, user ? STT_USER : STT_PROJECT,
+               *ocs::DataStore::get_master_list(SGE_TYPE_PROJECT))) {
       ERROR(MSG_SGETEXT_CANT_DELETE_UP_IN_SHARE_TREE_SS, user ? MSG_OBJ_USER : MSG_OBJ_PRJ, name);
       answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
       DRETURN(STATUS_EEXIST);

@@ -48,7 +48,7 @@ int
 update_sharetree(lList *dst, const lList *src);
 
 lListElem *
-getNode(const lList *share_tree, const char *name, int node_type, int recurse);
+getNode(const lList *share_tree, const char *name, int node_type, const lList *project_list);
 
 int
 check_sharetree(lList **alpp, lListElem *node, const lList *user_list, const lList *project_list, lListElem *project,

@@ -429,23 +429,32 @@ update_sharetree(lList *dst, const lList *src) {
    DRETURN(0);
 }
 
-/* seek user/prj node (depends on node_type STT_USER|STT_PROJECT) in actual share tree */
+/** @brief Find the share tree node that refers to a given user or project
+ *
+ * Users and projects are separate name spaces, so a node with the given name only matches when it refers to an
+ * object of the requested type. The type follows the rule the share tree itself applies
+ * (ocs::ShareTree::set_node_project_flag()): a node refers to a project if a project of its name exists, otherwise
+ * it refers to a user. The search descends the whole tree.
+ *
+ * @param share_tree the share tree (`STN`) to search, may be nullptr
+ * @param name the user or project name to look for
+ * @param node_type `STT_USER` or `STT_PROJECT`, the type of object `name` stands for
+ * @param project_list the known projects (`PR`), may be nullptr
+ * @return the first node referring to the object, or nullptr if the tree holds no such node
+ */
 lListElem *
-getNode(const lList *share_tree, const char *name, int node_type, int recurse) {
-   lListElem *tmp;
-   lListElem *node;
-
+getNode(const lList *share_tree, const char *name, const int node_type, const lList *project_list) {
    DENTER(TOP_LAYER);
 
-   if (!share_tree || !lFirst(share_tree)) {
-      DRETURN(nullptr);
-   }
-
+   lListElem *node;
    for_each_rw (node, share_tree) {
       if (!strcmp(name, lGetString(node, STN_name))) {
-         DRETURN(node);
+         const bool is_project = prj_list_locate(project_list, name) != nullptr;
+         if (is_project == (node_type == STT_PROJECT)) {
+            DRETURN(node);
+         }
       }
-      if ((tmp = getNode(lGetList(node, STN_children), name, node_type, 1))) {
+      if (lListElem *tmp = getNode(lGetList(node, STN_children), name, node_type, project_list); tmp != nullptr) {
          DRETURN(tmp);
       }
    }
