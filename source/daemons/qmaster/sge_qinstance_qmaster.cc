@@ -573,8 +573,9 @@ qinstance_change_state_on_command(const ocs::tom::Element<ocs::tom::QU> this_ele
    DENTER(TOP_LAYER);
 
    bool ret = true;
-   dstring buffer = DSTRING_INIT;
-   const char *qinstance_name = qinstance_get_name(this_elem, &buffer);
+   const std::string qinstance_name_buffer = ocs_qinstance_name(this_elem);
+   // nullptr for an empty handle, as qinstance_get_name() gave it
+   const char *qinstance_name = this_elem ? qinstance_name_buffer.c_str() : nullptr;
    change_state_t transitions[] = {
            {QI_DO_CLEARERROR, ~QI_ERROR, qinstance_state_is_error, true, sge_qmaster_qinstance_state_set_error, false},
            {QI_DO_ENABLE, ~QI_DISABLED, qinstance_state_is_manual_disabled, true,
@@ -694,7 +695,6 @@ qinstance_change_state_on_command(const ocs::tom::Element<ocs::tom::QU> this_ele
       WARNING(MSG_QINSTANCE_STATENOTMODPERM_S, qinstance_name);
       answer_list_add(answer_list, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
    }
-   sge_dstring_free(&buffer);
    DRETURN(ret);
 }
 

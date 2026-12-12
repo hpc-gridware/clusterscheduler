@@ -149,10 +149,7 @@ int do_signal_queue(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, sge_pack_buf
                if (master_q) {
                   qnm =  master_q.get<QU_full_name>();
                   if (strcmp(qname, qnm) == 0) {
-                     char tmpstr[SGE_PATH_MAX];
-
                      /* job signaling triggerd by a queue signal */
-                     snprintf(tmpstr, sizeof(tmpstr), "%s (%s)", sge_sig2str(signal), qnm);
                      /* if the queue gets suspended and the job is already suspended
                         we do not deliver a signal */
                      if (signal == SGE_SIGSTOP) {
@@ -473,10 +470,7 @@ int sge_kill(int pid, uint32_t sge_signal, uint32_t job_id, uint32_t ja_task_id,
 
    int sig;
    int direct_signal;   /* deliver per signal or per file */
-   char id_buffer[MAX_STRING_SIZE];
-   dstring id_dstring;
-
-   sge_dstring_init(&id_dstring, id_buffer, MAX_STRING_SIZE);
+   const std::string id_string = ocs_job_id_string(job_id, ja_task_id, pe_task_id);
 
    if (!pid) {
       DPRINTF("sge_kill won't kill pid 0!\n");
@@ -543,13 +537,13 @@ int sge_kill(int pid, uint32_t sge_signal, uint32_t job_id, uint32_t ja_task_id,
          close(ffd);
          if (wn == (ssize_t)rl) {
             DPRINTF("queued %s via signal_pipe FIFO for job " SFN "\n", sge_sig2str(sge_signal),
-                    job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
+                    id_string.c_str());
             DRETURN(0);
          }
          /* short/failed write (EAGAIN/EPIPE/...): do not block the execd -
           * let the shepherd-liveness check + qmaster resend handle it. */
          DPRINTF("signal_pipe FIFO write for job " SFN " failed - falling back\n",
-                 job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
+                 id_string.c_str());
          goto CheckShepherdStillRunning;
       } else if (errno != ENOENT && errno != ENXIO) {
          /* unexpected open error: don't block - shepherd-liveness check +
@@ -561,7 +555,7 @@ int sge_kill(int pid, uint32_t sge_signal, uint32_t job_id, uint32_t ja_task_id,
    }
 
    DPRINTF("signalling job/task " SFN ", pid " pid_t_fmt " with %d\n",
-           job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), pid, sig);
+           id_string.c_str(), pid, sig);
    if (!direct_signal) {
       FILE *fp;
 
@@ -600,7 +594,7 @@ CheckShepherdStillRunning:
          sge_sig_handler_dead_children = 1; /* maybe we've lost a SIGCHLD */
          DRETURN(0);
       } else {
-         WARNING(MSG_JOB_DELIVERSIGNAL_ISSIS, sig, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring),
+         WARNING(MSG_JOB_DELIVERSIGNAL_ISSIS, sig, id_string.c_str(),
                  sge_sig2str(sge_signal), pid, ocs_strerror(errno));
          DRETURN(-2);
       }

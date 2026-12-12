@@ -905,7 +905,7 @@ int main(int argc, char **argv) {
     */
    shepherd_trace_exit();
 
-   if (shepherd_trace("starting up %s", feature_get_product_name(FS_VERSION, &ds)) != 0) {
+   if (shepherd_trace("starting up %s", ocs_feature_product_name(FS_VERSION).c_str()) != 0) {
       shepherd_error(1, "can't write to \"trace\" file");
    }
 

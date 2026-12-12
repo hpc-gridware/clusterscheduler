@@ -1135,19 +1135,17 @@ bool ocs::ClassicReportingFileWriter::create_ar_acct_record(ocs::tom::ListPtr<oc
    for (ocs::tom::ConstElement<ocs::tom::JG> elem : ar.get<AR_granted_slots>()) {
       const char *queue_name = elem.get<JG_qname>();
       uint32_t slots = elem.get<JG_slots>();
-      dstring cqueue_name = DSTRING_INIT;
-      dstring host_or_hgroup = DSTRING_INIT;
+      std::string cqueue_name;
+      std::string host_or_hgroup;
 
-      if (!cqueue_name_split(queue_name, &cqueue_name, &host_or_hgroup, nullptr, nullptr)) {
+      if (!ocs_cqueue_name_split(queue_name, cqueue_name, host_or_hgroup, nullptr, nullptr)) {
          ret = false;
          continue;
       }
 
-      create_single_ar_acct_record(&dstr, ar, sge_dstring_get_string(&cqueue_name),
-                                   sge_dstring_get_string(&host_or_hgroup), slots, report_time);
-
-      sge_dstring_free(&cqueue_name);
-      sge_dstring_free(&host_or_hgroup);
+      // a missing part is nullptr, as the text of the fresh dstrings was
+      create_single_ar_acct_record(&dstr, ar, cqueue_name.empty() ? nullptr : cqueue_name.c_str(),
+                                   host_or_hgroup.empty() ? nullptr : host_or_hgroup.c_str(), slots, report_time);
    }
 
    // @todo use create_record

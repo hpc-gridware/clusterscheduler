@@ -925,9 +925,7 @@ spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const oc
    switch (format) {
       case SP_FORM_ASCII:
          if (print_header) {
-            dstring ds = DSTRING_INIT;
-            sge_spoolmsg_append(&char_buffer, COMMENT_CHAR, feature_get_product_name(FS_VERSION, &ds));
-            sge_dstring_free(&ds);
+            sge_spoolmsg_append(&char_buffer, COMMENT_CHAR, ocs_feature_product_name(FS_VERSION).c_str());
          }
 
          if (instr->show_field_header) {
@@ -1100,9 +1098,7 @@ spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
    switch (format) {
       case SP_FORM_ASCII:
          if (print_header) {
-            dstring ds = DSTRING_INIT;
-            sge_spoolmsg_append(&char_buffer, COMMENT_CHAR, feature_get_product_name(FS_VERSION, &ds));
-            sge_dstring_free(&ds);
+            sge_spoolmsg_append(&char_buffer, COMMENT_CHAR, ocs_feature_product_name(FS_VERSION).c_str());
          }
 
          if (!spool_flatfile_write_object_fields(answer_list, object, 

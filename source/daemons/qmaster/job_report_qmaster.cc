@@ -272,11 +272,9 @@ void process_job_report(const ocs::tom::Element<ocs::tom::REP> report, const ocs
       jrl.sort<ocs::tom::desc<JR_pe_task_id_str>>();
    }
 
-   // buffer for job / ja-task / pe-task ID string (used in debug and logging messages
-   char job_id_buffer[MAX_STRING_SIZE];
-   dstring job_id_dstring;
+   // buffer for job / ja-task / pe-task ID string (used in debug and logging messages), reused for every report
+   std::string job_id_buffer;
    const char *job_id_string;
-   sge_dstring_init(&job_id_dstring, job_id_buffer, sizeof(job_id_buffer));
 
    /*
    ** now check all job reports found in step 1 are 
@@ -315,7 +313,8 @@ void process_job_report(const ocs::tom::Element<ocs::tom::REP> report, const ocs
       }
 
       /* build a job_id_string once - we need it in many places */
-      job_id_string = job_get_id_string(jobid, jataskid, pe_task_id_str, &job_id_dstring);
+      job_id_buffer.clear();
+      job_id_string = ocs_job_id_string_append(job_id_buffer, jobid, jataskid, pe_task_id_str).c_str();
 
       /* handle protocol to execd for all jobs which are
          already finished and maybe rescheduled */

@@ -156,24 +156,6 @@ ocs_ja_task_list_append(std::string &out, const ocs::tom::ConstList<ocs::tom::JA
 }
 
 /**
- * @brief Append the task id ranges of a list of array tasks to a dstring, a bridge over ocs_ja_task_list_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param ja_task_list JAT list, may be an empty handle
- * @param range_string dynamic string, appended
- */
-void ja_task_list_print_to_string(const ocs::tom::ConstList<ocs::tom::JAT> ja_task_list, dstring *range_string) {
-   ocs::tom::ListPtr<ocs::tom::RN> range_list;
-
-   for (const auto ja_task : ja_task_list) {
-      range_list_insert_id(range_list, nullptr, ja_task.get<JAT_task_number>());
-   }
-   range_list_sort_uniq_compress(*range_list, nullptr, true);
-   range_list_print_to_string(*range_list, range_string, false, false, false);
-}
-
-/**
  * @brief Split off the group of equally stated tasks the first task belongs to
  *
  * All tasks of the list - not only those at its front - that share the first

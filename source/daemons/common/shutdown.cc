@@ -68,14 +68,12 @@ void starting_up() {
    uint32_t old_ll = log_state_get_log_level();
    log_state_set_log_level(LOG_INFO);
    
-   DSTRING_STATIC(ds1, 256);
-   feature_get_product_name(FS_VERSION, &ds1);
+   std::string version = ocs_feature_product_name(FS_VERSION);
    std::string security_mode = ocs::Bootstrap::get_security_modes();
    if (security_mode != NONE_STR) {
-      sge_dstring_sprintf_append(&ds1, " (%s)", security_mode.c_str());
+      version.append(" (").append(security_mode).push_back(')');
    }
-   DSTRING_STATIC(ds2, 256);
-   INFO(MSG_STARTUP_STARTINGUP_SSS, feature_get_product_name(FS_SHORT, &ds2), sge_dstring_get_string(&ds1), sge_get_arch());
+   INFO(MSG_STARTUP_STARTINGUP_SSS, ocs_feature_product_name(FS_SHORT).c_str(), version.c_str(), sge_get_arch());
 
 
    // log if we are using Munge
@@ -111,19 +109,18 @@ void sge_shutdown(int i) {
    DENTER(TOP_LAYER);
 
    uint32_t old_ll = log_state_get_log_level();
-   DSTRING_STATIC(ds, 256);
-   feature_get_product_name(FS_VERSION, &ds);
+   std::string version = ocs_feature_product_name(FS_VERSION);
    std::string security_mode = ocs::Bootstrap::get_security_modes();
    if (security_mode != NONE_STR) {
-      sge_dstring_sprintf_append(&ds, " (%s)", security_mode.c_str());
+      version.append(" (").append(security_mode).push_back(')');
    }
 
    log_state_set_log_level(LOG_INFO);
 
    if (i != 0) {
-      INFO(MSG_SHADOWD_CONTROLLEDSHUTDOWN_SI, sge_dstring_get_string(&ds), i);
+      INFO(MSG_SHADOWD_CONTROLLEDSHUTDOWN_SI, version.c_str(), i);
    } else {
-      INFO(MSG_SHADOWD_CONTROLLEDSHUTDOWN_S, sge_dstring_get_string(&ds));
+      INFO(MSG_SHADOWD_CONTROLLEDSHUTDOWN_S, version.c_str());
    }
 
    log_state_set_log_level(old_ll);

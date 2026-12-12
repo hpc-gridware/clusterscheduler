@@ -282,7 +282,7 @@ int centry_fill_and_check(const ocs::tom::Element<ocs::tom::CE> this_elem, ocs::
           * show a normalized value, and only when it is asked for.
           *
           * The normalization therefore belongs to the one place that needs a
-          * canonical form: sge_unparse_resource_list_dstring() in sge_job.cc,
+          * canonical form: ocs_unparse_resource_list_append() in sge_job.cc,
           * which builds the category string from CE_doubleval.
           *
           * CE_doubleval is set above for every numeric type, so anything that

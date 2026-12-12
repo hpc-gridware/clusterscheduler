@@ -199,44 +199,6 @@ bool ocs_cqueue_name_split(const char *name, std::string &cqueue_name, std::stri
 }
 
 /**
- * @brief Get the CQ and host part of a QI name into dstrings, a bridge over ocs_cqueue_name_split()
- *
- * Goes with its last caller (CS-3463). A part that is not in the name leaves its dstring cleared, so the text of
- * a dstring that was not written before stays nullptr, as before.
- *
- * @param name CQ/QD or QI name
- * @param cqueue_name CQ part of the name
- * @param host_domain host or hostgroup or nothing
- * @param has_hostname is "host_domain" a hostname
- * @param has_domain if "host_domain" a hostgroup
- * @return false if the name ends with `@` or `@@`, else true
- */
-bool cqueue_name_split(const char *name, dstring *cqueue_name, dstring *host_domain,
-                       bool *has_hostname, bool *has_domain) {
-   if (name == nullptr || cqueue_name == nullptr || host_domain == nullptr) {
-      if (has_hostname != nullptr) {
-         *has_hostname = false;
-      }
-      if (has_domain != nullptr) {
-         *has_domain = false;
-      }
-      return true;
-   }
-   std::string cqueue_part;
-   std::string host_part;
-   const bool ret = ocs_cqueue_name_split(name, cqueue_part, host_part, has_hostname, has_domain);
-   sge_dstring_clear(cqueue_name);
-   sge_dstring_clear(host_domain);
-   if (!cqueue_part.empty()) {
-      sge_dstring_append(cqueue_name, cqueue_part.c_str());
-   }
-   if (!host_part.empty()) {
-      sge_dstring_append(host_domain, host_part.c_str());
-   }
-   return ret;
-}
-
-/**
  * @brief Returns the cluster queue part of a queue
  *
  * Returns the cluster queue part of a queue instance name: everything before the first '@', or the whole name

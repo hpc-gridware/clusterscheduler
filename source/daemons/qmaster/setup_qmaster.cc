@@ -667,12 +667,12 @@ is_qmaster_already_running(const char *qmaster_spool_dir) {
  * subordinate or by a calendar.
  *
  * @param jep the job (JB)
- * @param cqueue_name buffer for the cluster queue name
- * @param host_domain buffer for the host or host group name
+ * @param cqueue_name buffer for the cluster queue name, reused by the caller
+ * @param host_domain buffer for the host or host group name, reused by the caller
  */
 static void
-sge_propagate_queue_suspension(const ocs::tom::Element<ocs::tom::JB> jep, dstring *cqueue_name,
-                               dstring *host_domain) {
+sge_propagate_queue_suspension(const ocs::tom::Element<ocs::tom::JB> jep, std::string &cqueue_name,
+                               std::string &host_domain) {
    DENTER(TOP_LAYER);
 
    const auto master_cqueue_list = ocs::DataStore::master_list<SGE_TYPE_CQUEUE>();
@@ -682,16 +682,18 @@ sge_propagate_queue_suspension(const ocs::tom::Element<ocs::tom::JB> jep, dstrin
 
       for (const auto gdil_ep : jatep.get<JAT_granted_destin_identifier_list>()) {
 
-         if (!cqueue_name_split(gdil_ep.get<JG_qname>(), cqueue_name, host_domain, nullptr, nullptr)) {
+         if (!ocs_cqueue_name_split(gdil_ep.get<JG_qname>(), cqueue_name, host_domain, nullptr, nullptr)) {
             continue;
          }
 
-         const auto cq = master_cqueue_list.find_first<CQ_name>(sge_dstring_get_string(cqueue_name));
+         // a missing part is looked up as nullptr, as for the first entry; the reused dstrings gave "" for later
+         // ones (CS-3463)
+         const auto cq = master_cqueue_list.find_first<CQ_name>(cqueue_name.empty() ? nullptr : cqueue_name.c_str());
          if (!cq) {
             continue;
          }
          const auto qi = cq.get<CQ_qinstances>().find_first<QU_qhostname>(
-                 ocs::tom::Host(sge_dstring_get_string(host_domain)));
+                 ocs::tom::Host(host_domain.empty() ? nullptr : host_domain.c_str()));
          if (!qi) {
             continue;
          }
@@ -1262,8 +1264,9 @@ setup_qmaster() {
    answer_list_output(&answer_list);
 
    {
-      dstring cqueue_name = DSTRING_INIT;
-      dstring host_domain = DSTRING_INIT;
+      // reused for every job
+      std::string cqueue_name;
+      std::string host_domain;
 
       const auto master_centry_list = ocs::DataStore::master_list<SGE_TYPE_CENTRY>();
       const auto master_suser_list = ocs::DataStore::master_list_rw<SGE_TYPE_SUSER>();
@@ -1293,12 +1296,10 @@ setup_qmaster() {
 
          /* need to update JSUSPENDED_ON_SUBORDINATE since task spooling is not
             triggered upon queue un/-suspension */
-         sge_propagate_queue_suspension(jep, &cqueue_name, &host_domain);
+         sge_propagate_queue_suspension(jep, cqueue_name, host_domain);
 
          clear_deferred_starts(jep);
       }
-      sge_dstring_free(&cqueue_name);
-      sge_dstring_free(&host_domain);
    }
 
    /*
@@ -1512,11 +1513,10 @@ ocs_qmaster_repair_spooled_object(const ocs::tom::RawElement ep, const sge_objec
  *
  * @tparam E the entry of the object type in #ocs_object_types
  * @param[in,out] unrepaired receives one entry per repeated key that is not repaired
- * @param job_key a buffer for the spool key of a job
  */
 template <typename E>
 static void
-ocs_qmaster_repair_master_list(std::string &unrepaired, [[maybe_unused]] dstring *job_key) {
+ocs_qmaster_repair_master_list(std::string &unrepaired) {
    DENTER(TOP_LAYER);
    using T = typename E::type;
    for (const auto ep : ocs::DataStore::master_list_rw<E::value>()) {
@@ -1532,7 +1532,7 @@ ocs_qmaster_repair_master_list(std::string &unrepaired, [[maybe_unused]] dstring
 
       std::string key;
       if constexpr (std::is_same_v<T, ocs::tom::JB>) {
-         key = job_get_key(ep.template get<JB_job_number>(), 0, nullptr, job_key);
+         key = ocs_job_key(ep.template get<JB_job_number>(), 0, nullptr);
       } else if constexpr (E::value == SGE_TYPE_SCHEDD_CONF) {
          key = "schedd_conf";
       } else {
@@ -1580,8 +1580,8 @@ ocs_qmaster_check_unique_keys(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    };
    for (const sge_object_type type : spooled_types) {
       // dispatched once per type, every spooled type carries objects; the master list is walked typed
-      ocs_with_object_type(type, [&unrepaired, &entry](const auto &type_entry) {
-         ocs_qmaster_repair_master_list<ocs_object_type_entry_t<decltype(type_entry)>>(unrepaired, &entry);
+      ocs_with_object_type(type, [&unrepaired](const auto &type_entry) {
+         ocs_qmaster_repair_master_list<ocs_object_type_entry_t<decltype(type_entry)>>(unrepaired);
       });
    }
    sge_dstring_free(&entry);

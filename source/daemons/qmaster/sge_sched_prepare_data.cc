@@ -458,8 +458,7 @@ sge_process_job_event_after([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unuse
       const auto master_job_list = ocs::DataStore::master_list_rw<SGE_TYPE_JOB>(true);
       job = master_job_list.find_first<JB_job_number>(job_id);
       if (!job) {
-         DSTRING_STATIC(id_dstring, 64);
-         ERROR(MSG_CANTFINDJOBINMASTERLIST_S, job_get_id_string(job_id, 0, nullptr, &id_dstring));
+         ERROR(MSG_CANTFINDJOBINMASTERLIST_S, ocs_job_id_string(job_id, 0, nullptr).c_str());
          DRETURN(SGE_EMA_FAILURE);
       }
    }

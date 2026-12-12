@@ -55,5 +55,5 @@ typedef enum {
 std::string &ocs_feature_product_name_append(std::string &out, featureset_product_name_id_t style);
 std::string ocs_feature_product_name(featureset_product_name_id_t style);
 
-// bridge for the callers that still write into a dstring (CS-3463)
+// bridge for libs/japi, deferred with CS-3262 (CS-3463)
 const char *feature_get_product_name(featureset_product_name_id_t style, dstring *buffer);

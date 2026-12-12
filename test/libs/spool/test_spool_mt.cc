@@ -83,14 +83,11 @@ static bool add_job(int job_id) {
    // the data store slot itself: a list created for an empty slot belongs to the data store, not to a local
    const auto master_job_list = ocs::DataStore::master_list_create<SGE_TYPE_JOB>("");
 
+   std::string key_buffer;
    const char *key;
-   dstring key_dstring;
-   char key_buffer[100];
-
-   sge_dstring_init(&key_dstring, key_buffer, sizeof(key_buffer));
 
    const auto job = master_job_list.emplace_back<JB_job_number>(job_id);
-   key = job_get_key(job_id, 0, nullptr, &key_dstring);
+   key = ocs_job_key_append(key_buffer, job_id, 0, nullptr).c_str();
 #if LOCAL_TRANSACTION
    spool_transaction(&answer_list, spool_get_default_context(),
                      STC_begin); 
@@ -122,13 +119,10 @@ static bool del_job(int job_id) {
    bool del_ok;
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
 
+   std::string key_buffer;
    const char *key;
-   dstring key_dstring;
-   char key_buffer[100];
 
-   sge_dstring_init(&key_dstring, key_buffer, sizeof(key_buffer));
-
-   key = job_get_key(job_id, 0, nullptr, &key_dstring);
+   key = ocs_job_key_append(key_buffer, job_id, 0, nullptr).c_str();
 #if LOCAL_TRANSACTION
    spool_transaction(&answer_list, spool_get_default_context(),
                      STC_begin); 

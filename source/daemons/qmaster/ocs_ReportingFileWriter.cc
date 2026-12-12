@@ -797,11 +797,11 @@ namespace ocs {
           tm_last_intermediate.tm_hour < tm_now.tm_hour ||
 #endif
           tm_last_intermediate.tm_yday < tm_now.tm_yday || tm_last_intermediate.tm_year < tm_now.tm_year) {
+         // asctime_r() needs at least 26 bytes
          char timebuffer[100];
-         DSTRING_STATIC(buffer_dstring, 100);
          INFO(MSG_REPORTING_INTERMEDIATE_SS,
-              job_get_key(job.get<JB_job_number>(), ja_task.get<JAT_task_number>(),
-                          pe_task != nullptr ? pe_task.get<PET_id>() : nullptr, &buffer_dstring),
+              ocs_job_key(job.get<JB_job_number>(), ja_task.get<JAT_task_number>(),
+                          pe_task != nullptr ? pe_task.get<PET_id>() : nullptr).c_str(),
               asctime_r(&tm_now, timebuffer));
          ret = true;
       }
@@ -861,9 +861,7 @@ namespace ocs {
 
          /* write comment if necessary */
          if (ret && write_comment) {
-            DSTRING_STATIC(version_dstring, MAX_STRING_SIZE);
-            const char *version_string = feature_get_product_name(FS_VERSION, &version_dstring);
-            if (sge_spoolmsg_write(fp, COMMENT_CHAR, version_string) != 0) {
+            if (sge_spoolmsg_write(fp, COMMENT_CHAR, ocs_feature_product_name(FS_VERSION).c_str()) != 0) {
                ERROR(MSG_ERRORWRITINGFILE_SS, filename.c_str(), ocs_strerror(errno));
                ret = false;
             }

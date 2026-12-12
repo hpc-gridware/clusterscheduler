@@ -74,18 +74,14 @@ print_event([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused]] const sge_ob
             [[maybe_unused]] void *clientdata) {
    DENTER(TOP_LAYER);
 
-   char buffer[1024];
    sge_pack_buffer pb;
-   dstring buffer_wrapper;
 
    events++;
    ocs::tom::try_init_buffer(&pb, 0, true, false);
    event.pack(pb);
    events_size += pb.bytes_used;
 
-   sge_dstring_init(&buffer_wrapper, buffer, sizeof(buffer));
-
-   printf("%s\n", event_text(event, &buffer_wrapper));
+   printf("%s\n", ocs_event_text(event).c_str());
 
    DRETURN(SGE_EMA_OK);
 }

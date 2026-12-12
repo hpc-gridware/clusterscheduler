@@ -70,9 +70,6 @@ const char *ja_task_get_deleted_by(ocs::tom::ConstElement<ocs::tom::JAT> ja_task
 
 std::string &ocs_ja_task_list_append(std::string &out, ocs::tom::ConstList<ocs::tom::JAT> ja_task_list);
 
-// bridge for the callers that still write into a dstring (CS-3463)
-void ja_task_list_print_to_string(ocs::tom::ConstList<ocs::tom::JAT> ja_task_list, dstring *range_string);
-
 [[nodiscard]] ocs::tom::ListPtr<ocs::tom::JAT>
 ja_task_list_split_group(ocs::tom::ListPtr<ocs::tom::JAT> &ja_task_list);
 

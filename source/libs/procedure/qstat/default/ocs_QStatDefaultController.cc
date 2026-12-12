@@ -973,6 +973,8 @@ void ocs::QStatDefaultController::process_jobs_pending_state(OutputBuffer &out, 
    int FoundTasks;
    int count = 0;
    dstring dyn_task_str = DSTRING_INIT;
+   // reused for every task group
+   std::string task_ranges;
 
    auto nxt = model.get_job_list().front();
    while (nxt != nullptr) {
@@ -1045,8 +1047,10 @@ void ocs::QStatDefaultController::process_jobs_pending_state(OutputBuffer &out, 
           FoundTasks &&
           ja_task_list) {
          while (const auto task_group = ja_task_list_split_group(ja_task_list)) {
-            sge_dstring_clear(&dyn_task_str);
-            ja_task_list_print_to_string(*task_group, &dyn_task_str);
+            // the task group is never empty, so the ranges are never an empty text; process_job() still takes the
+            // dstring (CS-3463)
+            task_ranges.clear();
+            sge_dstring_copy_string(&dyn_task_str, ocs_ja_task_list_append(task_ranges, *task_group).c_str());
 
             if (count == 0) {
                view.report_pending_jobs_started(out, parameter);
@@ -1086,6 +1090,8 @@ void ocs::QStatDefaultController::process_jobs_finished_state(OutputBuffer &out,
    DENTER(TOP_LAYER);
    int count = 0;
    dstring dyn_task_str = DSTRING_INIT;
+   // reused for every task group
+   std::string task_ranges;
 
    /* CS-1908 U7: render finished ja_tasks only when the caller opted in via
     * qstat -s f (QSTAT_DISPLAY_FINISHED bit) or an all-states filter. Prior
@@ -1137,8 +1143,10 @@ void ocs::QStatDefaultController::process_jobs_finished_state(OutputBuffer &out,
 
       if ((parameter.group_opt_ & GROUP_NO_TASK_GROUPS) == 0 && FoundTasks && ja_task_list != nullptr) {
          while (const auto task_group = ja_task_list_split_group(ja_task_list)) {
-            sge_dstring_clear(&dyn_task_str);
-            ja_task_list_print_to_string(*task_group, &dyn_task_str);
+            // the task group is never empty, so the ranges are never an empty text; process_job() still takes the
+            // dstring (CS-3463)
+            task_ranges.clear();
+            sge_dstring_copy_string(&dyn_task_str, ocs_ja_task_list_append(task_ranges, *task_group).c_str());
 
             if (count == 0) {
                view.report_finished_jobs_started(out, parameter);

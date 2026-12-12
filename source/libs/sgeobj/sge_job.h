@@ -450,16 +450,9 @@ std::string ocs_job_key(uint32_t job_id, uint32_t ja_task_id, const char *pe_tas
 std::string &ocs_jobscript_key_append(std::string &out, ocs::tom::ConstElement<ocs::tom::JB> jep);
 std::string ocs_jobscript_key(ocs::tom::ConstElement<ocs::tom::JB> jep);
 
-// bridges for the callers that still write into a dstring (CS-3463)
+// bridge for clients/qsh, which waits for CS-3262 (CS-3463)
 const char *job_get_id_string(uint32_t job_id, uint32_t ja_task_id,
                               const char *pe_task_id, dstring *buffer);
-
-const char *job_get_job_key(uint32_t job_id, dstring *buffer);
-
-const char *job_get_key(uint32_t job_id, uint32_t ja_task_id,
-                        const char *pe_task_id, dstring *buffer);
-
-const char *jobscript_get_key(ocs::tom::ConstElement<ocs::tom::JB> jep, dstring *buffer);
 
 char *jobscript_parse_key(char *key,const char **exec_file);
 
@@ -651,10 +644,6 @@ std::string &
 ocs_job_effective_command_line_append(std::string &out, ocs::tom::ConstElement<ocs::tom::JB> job, const char *client);
 std::string
 ocs_job_effective_command_line(ocs::tom::ConstElement<ocs::tom::JB> job, const char *client);
-
-// bridge for the callers that still write into a dstring (CS-3463)
-const char *
-job_get_effective_command_line(ocs::tom::ConstElement<ocs::tom::JB> job, dstring *dstr, const char *client);
 
 void job_set_command_line(ocs::tom::Element<ocs::tom::JB> job, const char *client);
 

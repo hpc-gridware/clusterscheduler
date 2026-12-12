@@ -238,22 +238,17 @@ namespace {
  */
 static void
 test_event_text() {
-   char buffer[256];
-   dstring text;
-
    const auto urgency = ocs_test_urgency(1.0);
    const auto urgency_event =
       ocs_test_event<ocs::tom::JUR>(sgeE_JOB_URGENCY_MOD, JOB_ID, 0, *urgency);
-   sge_dstring_init(&text, buffer, sizeof(buffer));
-   const std::string urgency_text = event_text(*urgency_event, &text);
+   const std::string urgency_text = ocs_event_text(*urgency_event);
    CHECK(1, "the text of sgeE_JOB_URGENCY_MOD names the event and the job",
          urgency_text.find("JOB_URGENCY") != std::string::npos && urgency_text.find("4711") != std::string::npos);
 
    const auto tickets = ocs_test_tickets(1.0);
    const auto tickets_event =
       ocs_test_event<ocs::tom::JTIX>(sgeE_JOB_TICKETS_MOD, JOB_ID, 2, *tickets);
-   sge_dstring_init(&text, buffer, sizeof(buffer));
-   const std::string tickets_text = event_text(*tickets_event, &text);
+   const std::string tickets_text = ocs_event_text(*tickets_event);
    CHECK(2, "the text of sgeE_JOB_TICKETS_MOD names the event, the job and the task",
          tickets_text.find("JOB_TICKETS") != std::string::npos &&
          tickets_text.find("4711.2") != std::string::npos);
@@ -697,7 +692,7 @@ main(int argc, char *argv[]) {
 
    const int ret = ocs::module_test::run(argc, argv, {
       {"PRIOEV-01", "the priority data events have texts (CS-913)",
-       "event_text() renders sgeE_JOB_URGENCY_MOD and sgeE_JOB_TICKETS_MOD with their keys",
+       "ocs_event_text() renders sgeE_JOB_URGENCY_MOD and sgeE_JOB_TICKETS_MOD with their keys",
        {"build both events", "render them"},
        "the texts name the event type, the job and, for the task event, the task",
        {}, {1, 2}, test_event_text},

@@ -95,8 +95,6 @@ ocs::tom::Element<ocs::tom::QU> qinstance_list_locate(ocs::tom::List<ocs::tom::Q
 
 std::string &ocs_qinstance_name_append(std::string &out, ocs::tom::ConstElement<ocs::tom::QU> this_elem);
 std::string ocs_qinstance_name(ocs::tom::ConstElement<ocs::tom::QU> this_elem);
-// bridge for the callers that still write into a dstring (CS-3463)
-const char *qinstance_get_name(ocs::tom::ConstElement<ocs::tom::QU> this_elem, dstring *string_buffer);
 
 /**
  * @brief Tag a list of qinstances

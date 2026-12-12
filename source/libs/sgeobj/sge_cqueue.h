@@ -80,11 +80,6 @@ bool
 ocs_cqueue_name_split(const char *name, std::string &cqueue_name, std::string &host_domain, bool *has_hostname,
                       bool *has_domain);
 
-// bridge for the callers that still write into a dstring (CS-3463)
-bool
-cqueue_name_split(const char *name, dstring *cqueue_name, dstring *host_domain,
-                  bool *has_hostname, bool *has_domain);
-
 std::string cqueue_get_name_from_qinstance(const char *queue_instance);
 
 [[nodiscard]] ocs::tom::ElementPtr<ocs::tom::CQ> cqueue_create(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,

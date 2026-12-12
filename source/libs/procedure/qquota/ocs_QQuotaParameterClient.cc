@@ -75,11 +75,7 @@ ocs::QQuotaParameterClient::show_usage(FILE *fp) {
       DRETURN(false);
    }
 
-   char buffer[256];
-   dstring ds;
-   sge_dstring_init(&ds, buffer, sizeof(buffer));
-
-   fprintf(fp, "%s\n", feature_get_product_name(FS_SHORT_VERSION, &ds));
+   fprintf(fp, "%s\n", ocs_feature_product_name(FS_SHORT_VERSION).c_str());
    fprintf(fp, "%s qquota [options]\n", MSG_SRC_USAGE);
    fprintf(fp, "  [-ectx client|server]                %s\n", MSG_COMMON_exec_ctx_OPT_USAGE);
    fprintf(fp, "  [-fmt plain|json|xml]                %s\n", MSG_COMMON_format_OPT_USAGE);

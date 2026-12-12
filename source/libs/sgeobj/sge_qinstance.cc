@@ -202,24 +202,6 @@ ocs_qinstance_name(const ocs::tom::ConstElement<ocs::tom::QU> this_elem) {
 }
 
 /**
- * @brief Write the full name of a qinstance object into a dstring, a bridge over ocs_qinstance_name_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param this_elem QU element, may be an empty handle
- * @param string_buffer receives the name, overwritten
- * @return the text of @p string_buffer, or nullptr if an argument is missing (the dstring is then untouched)
- */
-const char *qinstance_get_name(const ocs::tom::ConstElement<ocs::tom::QU> this_elem, dstring *string_buffer) {
-   const char *ret = nullptr;
-   if (this_elem && string_buffer != nullptr) {
-      std::string text;
-      ret = sge_dstring_copy_string(string_buffer, ocs_qinstance_name_append(text, this_elem).c_str());
-   }
-   return ret;
-}
-
-/**
  * @brief Increase the qinstance queue version
  *
  * Increase the queue version of the given qinstance "this_elem".

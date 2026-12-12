@@ -623,22 +623,20 @@ int main(int argc, char **argv) {
    }
 
    {
-      dstring cqueue_name = DSTRING_INIT;
-      dstring host_or_hgroup = DSTRING_INIT;
+      // only the flags are of interest, the parts are thrown away
+      std::string cqueue_name;
+      std::string host_or_hgroup;
       const char *name = nullptr;
       bool has_hostname = false;
       bool has_domain = true;
 
       for (const auto qref_pattern : *queueref_list) {
          name = qref_pattern.get<QR_name>();
-         cqueue_name_split(name, &cqueue_name, &host_or_hgroup,
-                           &has_hostname, &has_domain);
+         ocs_cqueue_name_split(name, cqueue_name, host_or_hgroup, &has_hostname, &has_domain);
          if (has_domain) {
             break;
          }
       }
-      sge_dstring_free(&cqueue_name);
-      sge_dstring_free(&host_or_hgroup);
 
       /* the user did not specify a queue domain, therefor we need no information
          from the qmaster, but we have to work on the user input and generate the
@@ -1337,29 +1335,17 @@ static void calc_column_sizes(const ocs::tom::ConstElement<ocs::tom::QAJ> ep, sg
 }
 
 
-/*
-** NAME
-**   qacct_usage
-** PARAMETER
-**   none
-** RETURN
-**   none
-** EXTERNAL
-**   none
-** DESCRIPTION
-**   displays usage for qacct client
-**   note that the other clients use a common function
-**   for this. output was adapted to a similar look.
-*/
+/**
+ * @brief Print the usage of qacct
+ *
+ * The other clients use a common function for this; the output was adapted to a similar look.
+ *
+ * @param err_fp the stream to print to
+ */
 static void qacct_usage(FILE *err_fp) {
    DENTER(TOP_LAYER);
 
-   dstring ds;
-   char buffer[256];
-
-   sge_dstring_init(&ds, buffer, sizeof(buffer));
-
-   fprintf(err_fp, "%s\n", feature_get_product_name(FS_SHORT_VERSION, &ds));
+   fprintf(err_fp, "%s\n", ocs_feature_product_name(FS_SHORT_VERSION).c_str());
 
    fprintf(err_fp, "%s qacct [options]\n", MSG_HISTORY_USAGE);
    fprintf(err_fp, " [-ar [ar_id]]                     %s\n", MSG_HISTORY_ar_OPT_USAGE);

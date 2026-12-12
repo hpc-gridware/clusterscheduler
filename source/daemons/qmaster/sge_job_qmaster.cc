@@ -1465,24 +1465,22 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
          // job is written, because building it sorts the queue and resource request lists of the job
          bool category_changed = false;
          if ((trigger & (PRIO_EVENT | MOD_EVENT)) > 0) {
-            dstring category_str = DSTRING_INIT;
-            ocs::Category::build_string(&category_str, new_job, ocs::DataStore::master_list<SGE_TYPE_USERSET>(),
+            std::string category_str;
+            ocs::Category::build_string(category_str, new_job, ocs::DataStore::master_list<SGE_TYPE_USERSET>(),
                                         ocs::DataStore::master_list<SGE_TYPE_PROJECT>(),
                                         ocs::DataStore::master_list<SGE_TYPE_RQS>());
-            const char *cat_str = sge_dstring_get_string(&category_str);
+            const char *cat_str = category_str.c_str();
 
             // CS-3149: a job whose category does not exist is not detached but only attached anew, instead of
             // reading the string of an empty handle
             const auto old_category =
                ocs::DataStore::master_list<SGE_TYPE_CATEGORY>().find_first<CT_id>(new_job.get<JB_category_id>());
             category_changed = !old_category || sge_strnullcmp(old_category.get<CT_str>(), cat_str) != 0;
-            sge_dstring_free(&category_str);
          }
 
          /* all job modifications to be saved on disk must be made in new_job */
-         dstring buffer = DSTRING_INIT;
          bool dbret = spool_write_object(&answer_list, spool_get_default_context(), new_job,
-                                         job_get_key(jobid, 0, nullptr, &buffer), SGE_TYPE_JOB);
+                                         ocs_job_key(jobid, 0, nullptr).c_str(), SGE_TYPE_JOB);
          answer_list_output(&answer_list);
          if (!dbret) {
             // roll back the spooling transaction
@@ -1491,11 +1489,9 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
 
             ERROR(MSG_JOB_NOALTERNOWRITE_U, jobid);
             answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
-            sge_dstring_free(&buffer);
             tmp_alp.reset();
             DRETURN(STATUS_EDISK);
          }
-         sge_dstring_free(&buffer);
 
          // CS-3363: the resources move to the changed request only once it is written, so that a rejected
          // modification leaves the debits of the running tasks untouched; a verification (-w v) changes nothing
@@ -4026,15 +4022,13 @@ bool spool_write_script(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint
    DENTER(TOP_LAYER);
 
    bool ret = true;
-   dstring buffer = DSTRING_INIT;
 
    PROF_START_MEASUREMENT(SGE_PROF_JOBSCRIPT);
    /* The whole job object is needed for spooling classic */
    ret = spool_write_object(answer_list, spool_get_default_context(),
-                            jep, jobscript_get_key(jep, &buffer),
+                            jep, ocs_jobscript_key(jep).c_str(),
                             SGE_TYPE_JOBSCRIPT);
    PROF_STOP_MEASUREMENT(SGE_PROF_JOBSCRIPT);
-   sge_dstring_free(&buffer);
 
    DRETURN(ret);
 }
@@ -4059,12 +4053,11 @@ bool spool_read_script(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint3
    DENTER(TOP_LAYER);
 
    bool ret = true;
-   dstring buffer = DSTRING_INIT;
    PROF_START_MEASUREMENT(SGE_PROF_JOBSCRIPT);
    // the spooling layer reads a job script as an STU element, so the type is known without a check
    auto script_el = ocs::tom::ElementPtr<ocs::tom::STU>::from_typed(
            spool_read_object(answer_list, spool_get_default_context(), SGE_TYPE_JOBSCRIPT,
-                             jobscript_get_key(jep, &buffer)));
+                             ocs_jobscript_key(jep).c_str()));
    PROF_STOP_MEASUREMENT(SGE_PROF_JOBSCRIPT);
    /* The spooled out structure must be restored */
    if (script_el) {
@@ -4081,7 +4074,6 @@ bool spool_read_script(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint3
    } else {
       ret = false;
    }
-   sge_dstring_free(&buffer);
    DRETURN(ret);
 }
 
@@ -4106,12 +4098,10 @@ bool spool_delete_script(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uin
    DENTER(TOP_LAYER);
 
    bool ret = true;
-   dstring buffer = DSTRING_INIT;
    PROF_START_MEASUREMENT(SGE_PROF_JOBSCRIPT);
    ret = spool_delete_object(answer_list, spool_get_default_context(),
-                             SGE_TYPE_JOBSCRIPT, jobscript_get_key(jep, &buffer));
+                             SGE_TYPE_JOBSCRIPT, ocs_jobscript_key(jep).c_str());
    PROF_STOP_MEASUREMENT(SGE_PROF_JOBSCRIPT);
-   sge_dstring_free(&buffer);
    jep.set<JB_exec_file>(nullptr);
    jep.set<JB_script_file>(nullptr);
    jep.set<JB_script_size>(0);
@@ -4303,14 +4293,12 @@ static int sge_delete_all_tasks_of_job(const ocs::gdi::Packet *packet, ocs::tom:
 
       if (deleted_unenrolled_tasks) {
          if (existing_tasks > *deleted_tasks) {
-            dstring buffer = DSTRING_INIT;
             /* write only the common part - pass only the jobid, no jatask or petask id */
             ocs::tom::ListPtr<ocs::tom::AN> answer_list;
             spool_write_object(&answer_list, spool_get_default_context(),
-                               job, job_get_job_key(job_number, &buffer),
+                               job, ocs_job_job_key(job_number).c_str(),
                                SGE_TYPE_JOB);
             answer_list_output(&answer_list);
-            sge_dstring_free(&buffer);
          }
       }
 

@@ -1036,22 +1036,21 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
 
    SGE_STRUCT_STAT sb;
 
-   DSTRING_STATIC(id_dstring, MAX_STRING_SIZE);
-
    job_id = job.get<JB_job_number>();
    ja_task_id = ja_task.get<JAT_task_number>();
    if (pe_task) {
       pe_task_id = pe_task.get<PET_id>();
    }
+   const std::string id_string = ocs_job_id_string(job_id, ja_task_id, pe_task_id);
 
 #if defined(SOLARIS) || defined(LINUX) || defined(FREEBSD) || defined(DARWIN)
    // Check if the addgrpid file exists,
    // this means that the shepherd has started the job.
    const std::string addgrpid_path = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, ADDGRPID);
-   DPRINTF("Registering job %s with PTF\n", job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
+   DPRINTF("Registering job %s with PTF\n", id_string.c_str());
 
    if (SGE_STAT(addgrpid_path.c_str(), &sb) && errno == ENOENT) {
-      DPRINTF("still waiting for addgrpid of job %s\n", job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
+      DPRINTF("still waiting for addgrpid of job %s\n", id_string.c_str());
       DRETURN(1);
    }  
 
@@ -1069,7 +1068,7 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
    // strict (CS-3423): the id was spooled by the execd itself; a missing or damaged one is an error of this task
    // instead of an exception that terminated the execd (std::stoul() threw, a nullptr crashed it)
    if (addgrpid_str == nullptr || !ocs::uti::parse_number(addgrpid_str, addgrpid)) {
-      ERROR(MSG_JOB_NOREGISTERPTF_SS, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring),
+      ERROR(MSG_JOB_NOREGISTERPTF_SS, id_string.c_str(),
             "invalid additional group id");
       DRETURN(1);
    }
@@ -1078,7 +1077,7 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
    FILE *fp;
    if (!(fp = fopen(addgrpid_path.c_str(), "r"))) {
       ERROR(MSG_EXECD_NOADDGIDOPEN_SSS, addgrpid_path.c_str(),
-            job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), ocs_strerror(errno));
+            id_string.c_str(), ocs_strerror(errno));
       DRETURN(-1);
    }
 
@@ -1136,7 +1135,7 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
 
       DPRINTF("Register job with AddGrpId " gid_t_fmt " and systemd scope " SFN " at PTF\n", addgrpid, scope_str != nullptr ? scope_str : "null");
       if ((ptf_error = ptf_job_started(addgrpid, pe_task_id, job, ja_task_id, scope_str, usage_collection))) {
-         ERROR(MSG_JOB_NOREGISTERPTF_SS, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), ptf_errstr(ptf_error));
+         ERROR(MSG_JOB_NOREGISTERPTF_SS, id_string.c_str(), ptf_errstr(ptf_error));
          DRETURN(1);
       }
    }
@@ -1148,17 +1147,17 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
    if (jr) {
       jr.set<JR_osjobid>(addgrpid_str);
    }
-   DPRINTF("job %s: addgrpid = %s\n", job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), addgrpid_str);
+   DPRINTF("job %s: addgrpid = %s\n", id_string.c_str(), addgrpid_str);
 }
 #else
    /* read osjobid if possible */
    const std::string osjobid_path = ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, OSJOBID);
 
-   DPRINTF(("Registering job %s with PTF\n", job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring)));
+   DPRINTF(("Registering job %s with PTF\n", id_string.c_str()));
 
    if (SGE_STAT(osjobid_path.c_str(), &sb) && errno == ENOENT) {
       DPRINTF(("still waiting for osjobid of job %s\n",
-            job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring)));
+            id_string.c_str()));
       DRETURN(1);
    }
 
@@ -1172,14 +1171,14 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
    }
    // strict (CS-3423), as the additional group id above
    if (osjobid_str == nullptr || !ocs::uti::parse_number(osjobid_str, osjobid)) {
-      ERROR(MSG_JOB_NOREGISTERPTF_SS, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring),
+      ERROR(MSG_JOB_NOREGISTERPTF_SS, id_string.c_str(),
             "invalid os job id");
       DRETURN(1);
    }
 #else
    if (!(fp=fopen(osjobid_path.c_str(), "r"))) {
       ERROR(MSG_EXECD_NOOSJOBIDOPEN_SSS, osjobid_path.c_str(),
-            job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), ocs_strerror(errno));
+            id_string.c_str(), ocs_strerror(errno));
       DRETURN(-1);
    }
 
@@ -1193,7 +1192,7 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
    {
       int ptf_error;
       if ((ptf_error = ptf_job_started(osjobid, pe_task_id, job, ja_task_id))) {
-         ERROR(MSG_JOB_NOREGISTERPTF_SS,  job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), ptf_errstr(ptf_error));
+         ERROR(MSG_JOB_NOREGISTERPTF_SS,  id_string.c_str(), ptf_errstr(ptf_error));
          DRETURN(-1);
       }
    }
@@ -1204,7 +1203,7 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
       if (jr)
          ocs::tom::set<JR_osjobid>(jr, osjobid_str);
       DPRINTF(("job %s: osjobid = %s\n",
-               job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring),
+               id_string.c_str(),
                osjobid_str));
    }
 #endif

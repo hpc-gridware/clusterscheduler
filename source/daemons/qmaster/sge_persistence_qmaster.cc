@@ -36,7 +36,11 @@
  * @brief Spooling an object and announcing the change as one operation
  */
 
+#include <cstring>
+#include <string>
+
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_component.h"
@@ -239,7 +243,8 @@ sge_event_spool(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, uint64_t timestamp
    sge_object_type object_type;
    ocs::tom::ElementData *element = nullptr;
    bool do_delete = false;
-   dstring buffer = DSTRING_INIT;
+   // holds the key when it is built; written at most once, so key stays valid
+   std::string buffer;
 
    /*for testing a fixed gid_error, this has been introduced. We need it to slowdown*/
    /*the spooling mechanism, to simulate the situation where this error appears*/
@@ -312,13 +317,13 @@ sge_event_spool(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, uint64_t timestamp
       case sgeE_JATASK_ADD:
       case sgeE_JATASK_DEL:
       case sgeE_JATASK_MOD:
-         key = job_get_key(intkey1, intkey2, strkey, &buffer);
+         key = ocs_job_key_append(buffer, intkey1, intkey2, strkey).c_str();
          element = sub_object1;
          object_type = SGE_TYPE_JATASK;
          break;
       case sgeE_PETASK_ADD:
       case sgeE_PETASK_DEL:
-         key = job_get_key(intkey1, intkey2, strkey, &buffer);
+         key = ocs_job_key_append(buffer, intkey1, intkey2, strkey).c_str();
          element = sub_object2;
          object_type = SGE_TYPE_PETASK;
          break;
@@ -329,7 +334,7 @@ sge_event_spool(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, uint64_t timestamp
       case sgeE_JOB_USAGE:
       case sgeE_JOB_FINAL_USAGE:
       case sgeE_JOB_FINISH:
-         key = job_get_key(intkey1, intkey2, strkey, &buffer);
+         key = ocs_job_key_append(buffer, intkey1, intkey2, strkey).c_str();
          element = object;
          object_type = SGE_TYPE_JOB;
          break;
@@ -337,7 +342,7 @@ sge_event_spool(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, uint64_t timestamp
       case sgeE_JOB_SCHEDD_INFO_ADD:
       case sgeE_JOB_SCHEDD_INFO_DEL:
       case sgeE_JOB_SCHEDD_INFO_MOD:
-         key = job_get_key(intkey1, intkey2, strkey, &buffer);
+         key = ocs_job_key_append(buffer, intkey1, intkey2, strkey).c_str();
          element = object;
          object_type = SGE_TYPE_JOB_SCHEDD_INFO;
          break;
@@ -383,8 +388,16 @@ sge_event_spool(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, uint64_t timestamp
       case sgeE_QINSTANCE_MOD:
       case sgeE_QINSTANCE_SOS:
       case sgeE_QINSTANCE_USOS:
-         sge_dstring_sprintf(&buffer, SFN "/" SFN, strkey, strkey2);
-         key = sge_dstring_get_string(&buffer);
+         // printed with SFN before: each part is cut at 100 characters, and a missing key keeps the text glibc
+         // printed for a nullptr; the cut is kept, although other writers build this key uncut (CS-3463)
+         {
+            const char *cqueue_part = strkey != nullptr ? strkey : "(null)";
+            const char *host_part = strkey2 != nullptr ? strkey2 : "(null)";
+            buffer.append(cqueue_part, strnlen(cqueue_part, 100));
+            buffer.push_back('/');
+            buffer.append(host_part, strnlen(host_part, 100));
+         }
+         key = buffer.c_str();
          element = object;
          object_type = SGE_TYPE_QINSTANCE;
          break;
@@ -436,7 +449,7 @@ sge_event_spool(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, uint64_t timestamp
       case sgeE_AR_ADD:
       case sgeE_AR_DEL:
       case sgeE_AR_MOD:
-         key = sge_dstring_sprintf(&buffer, sge_u32, intkey1);
+         key = ocs::uti::append_number(buffer, intkey1).c_str();
          element = object;
          object_type = SGE_TYPE_AR;
          break;
@@ -544,8 +557,6 @@ sge_event_spool(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, uint64_t timestamp
          }
       }
    }
-
-   sge_dstring_free(&buffer);
 
    DRETURN(ret);
 }

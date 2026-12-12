@@ -429,11 +429,9 @@ main(int argc, char **argv) {
                      if (!compare_qmaster_names(bootstrap_get_act_qmaster_file(), oldqmaster) &&
                          !shadowd_is_old_master_enrolled(sge_test_heartbeat, sge_get_qmaster_port(nullptr), oldqmaster) &&
                          (latest_heartbeat == heartbeat)) {
-                        char qmaster_name[256];
-
-                        strcpy(qmaster_name, SGE_PREFIX);
-                        strcat(qmaster_name, to_cstr(QMASTER));
-                        DPRINTF("qmaster_name: " SFN "\n", qmaster_name);
+                        // SGE_PREFIX and the program name are constants, no fixed buffer needed
+                        std::string qmaster_name = std::string(SGE_PREFIX) + to_cstr(QMASTER);
+                        DPRINTF("qmaster_name: " SFN "\n", qmaster_name.c_str());
 
                         /*
                          * open logfile as admin user for initial qmaster/schedd
@@ -452,7 +450,7 @@ main(int argc, char **argv) {
                         }
 
                         sge_switch2start_user();
-                        ret = startprog(out, err, nullptr, binpath, qmaster_name, nullptr);
+                        ret = startprog(out, err, nullptr, binpath, qmaster_name.data(), nullptr);
                         sge_switch2admin_user();
                         if (ret) {
                            ERROR(SFNMAX, MSG_SHADOWD_CANTSTARTQMASTER);
@@ -626,24 +624,24 @@ host_in_file(const char *host, const char *file) {
    DRETURN(ret);
 }
 
-/*---------------------------------------------------------------------
- * parse_cmdline_shadowd
- *---------------------------------------------------------------------*/
+/**
+ * @brief Parse the command line of sge_shadowd; `-help` prints the usage
+ *
+ * @param argc the number of arguments
+ * @param argv the arguments
+ * @return 1 when the usage was printed (`-help`), else 0
+ */
 static int
 parse_cmdline_shadowd(int argc, char **argv) {
    DENTER(TOP_LAYER);
 
-   dstring ds;
-   char buffer[256];
-
-   sge_dstring_init(&ds, buffer, sizeof(buffer));
    /*
    ** -help
    */
    if ((argc == 2) && !strcmp(argv[1], "-help")) {
 #define PRINTITD(o, d) print_option_syntax(stdout,o,d)
 
-      fprintf(stdout, "%s\n", feature_get_product_name(FS_SHORT_VERSION, &ds));
+      fprintf(stdout, "%s\n", ocs_feature_product_name(FS_SHORT_VERSION).c_str());
 
       fprintf(stdout, "%s sge_shadowd [options]\n", MSG_GDI_USAGE_USAGESTRING);
 

@@ -367,7 +367,7 @@ typedef bool (*evm_ack_func_t)(
 std::string &ocs_event_text_append(std::string &out, ocs::tom::ConstElement<ocs::tom::ET> event);
 std::string ocs_event_text(ocs::tom::ConstElement<ocs::tom::ET> event);
 
-// bridge for the callers that still write into a dstring (CS-3463)
+// bridge for libs/japi, deferred with CS-3262 (CS-3463)
 const char *event_text(ocs::tom::ConstElement<ocs::tom::ET> event, dstring *buffer);
 
 bool event_client_verify(ocs::tom::ConstElement<ocs::tom::EV> event_client,

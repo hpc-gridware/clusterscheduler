@@ -51,27 +51,17 @@
 #include "ocs_client_parse.h"
 #include "uti/sge_bootstrap_files.h"
 
-/****
- **** qstat_usage (static)
- ****
- **** displays usage of qstat on file fp.
- **** Is what nullptr, full usage will be displayed.
- ****
- **** Returns always 1.
- ****
- **** If what is a pointer to an option-string,
- **** only usage for that option will be displayed.
- ****   ** not implemented yet! **
- ****/
+/**
+ * @brief Print the usage of qstat, or of qselect in its mode
+ *
+ * @param fp the stream to print to
+ * @param what nullptr for the full usage; the usage of a single option is not implemented
+ * @return always 1
+ */
 int ocs::QStatParameterClient::qstat_usage(FILE *fp, char *what) {
-   dstring ds;
-   char buffer[256];
-
    bool qselect_mode = output_mode_ == OutputMode::QSELECT;
 
-   sge_dstring_init(&ds, buffer, sizeof(buffer));
-
-   fprintf(fp, "%s\n", feature_get_product_name(FS_SHORT_VERSION, &ds));
+   fprintf(fp, "%s\n", ocs_feature_product_name(FS_SHORT_VERSION).c_str());
 
    if(!what) {
       /* display full usage */

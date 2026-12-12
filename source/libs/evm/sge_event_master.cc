@@ -2470,8 +2470,6 @@ void sge_event_master_send_events(const ocs::tom::Element<ocs::tom::REP> report,
       if (now > (event_client.get<EV_last_heard_from>() + sge_gmt32_to_gmt64(timeout))) {
          ocs::tom::Element<ocs::tom::ET> new_event;
          uint32_t tmp_cur_event_nr = 0;
-         dstring buffer_wrapper;
-         char buffer[256];
 
          DPRINTF("EVC timeout (%d s) (part 1/2)\n", timeout);
          WARNING(MSG_COM_ACKTIMEOUT4EV_ISUSIS, (int) timeout, event_client.get<EV_name>(),
@@ -2500,8 +2498,7 @@ void sge_event_master_send_events(const ocs::tom::Element<ocs::tom::REP> report,
          event_client.set<EV_next_number>(tmp_cur_event_nr + 1);
 
          /* We log the new added sgeE_ACK_TIMEOUT event */
-         sge_dstring_init(&buffer_wrapper, buffer, sizeof(buffer));
-         DPRINTF("%d %s\n", ec_id, event_text(new_event, &buffer_wrapper));
+         DPRINTF("%d %s\n", ec_id, ocs_event_text(new_event).c_str());
 
          /* Set next send time to now, we want to deliver it */
          event_client.set<EV_next_send_time>(now);
@@ -2983,8 +2980,6 @@ static void add_list_event_direct(const ocs::tom::Element<ocs::tom::EV> event_cl
    ocs::tom::RawListPtr clp;
    const auto type = static_cast<ev_event>(event->get<ET_type>());
    subscription_t *subscription = nullptr;
-   char buffer[1024];
-   dstring buffer_wrapper;
    const ocs::tom::WhereData *selection = nullptr;
    const ocs::tom::WhatData *fields = nullptr;
    const ocs::tom::FieldDescr *descr = nullptr;
@@ -3008,8 +3003,6 @@ static void add_list_event_direct(const ocs::tom::Element<ocs::tom::EV> event_cl
 
    /* if the total updates blocked the client, we have to unblock this list */
    blockEvents(event_client, type, false);
-
-   sge_dstring_init(&buffer_wrapper, buffer, sizeof(buffer));
 
    /* Pull out payload for selecting */
    lp = take_event_payload(event.get());
@@ -3105,7 +3098,7 @@ static void add_list_event_direct(const ocs::tom::Element<ocs::tom::EV> event_cl
    /* chain in new event */
    const auto added = events.push_back(std::move(ep));
 
-   DPRINTF("%d %s\n", event_client.get<EV_id>(), event_text(added, &buffer_wrapper));
+   DPRINTF("%d %s\n", event_client.get<EV_id>(), ocs_event_text(added).c_str());
 
    /* check if event clients wants flushing */
    subscription = (subscription_t *)event_client.get<EV_sub_array>();

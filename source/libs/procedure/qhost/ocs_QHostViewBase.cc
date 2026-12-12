@@ -132,7 +132,7 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
                   sizeof(arch_string));
       sge_dstring_clear(&rs);
    } else {
-      strcpy(arch_string, "-");
+      sge_strlcpy(arch_string, "-", sizeof(arch_string));
    }
 
    // num_proc
@@ -143,7 +143,7 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
       sge_strlcpy(num_proc, np_str, sizeof(num_proc));
       sge_dstring_clear(&rs);
    } else {
-      strcpy(num_proc, "-");
+      sge_strlcpy(num_proc, "-", sizeof(num_proc));
    }
 
    // nsoc (sockets)
@@ -154,7 +154,7 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
       sge_strlcpy(socket, socket_str, sizeof(socket));
       sge_dstring_clear(&rs);
    } else {
-      strcpy(socket, "-");
+      sge_strlcpy(socket, "-", sizeof(socket));
    }
 
    // nthr (threads)
@@ -165,7 +165,7 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
       sge_strlcpy(thread, threads_str, sizeof(thread));
       sge_dstring_clear(&rs);
    } else {
-      strcpy(thread, "-");
+      sge_strlcpy(thread, "-", sizeof(thread));
    }
 
    // ncor (cores)
@@ -176,7 +176,7 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
       sge_strlcpy(core, cores_str, sizeof(core));
       sge_dstring_clear(&rs);
    } else {
-      strcpy(core, "-");
+      sge_strlcpy(core, "-", sizeof(core));
    }
 
    // load_avg
@@ -187,7 +187,7 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
       reformat_double_string(load_avg, sizeof(load_avg), "%.2f%c", load_str);
       sge_dstring_clear(&rs);
    } else {
-      strcpy(load_avg, "-");
+      sge_strlcpy(load_avg, "-", sizeof(load_avg));
    }
 
    // mem_total
@@ -198,7 +198,7 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
       reformat_double_string(mem_total, sizeof(mem_total), "%.1f%c", mem_total_str);
       sge_dstring_clear(&rs);
    } else {
-      strcpy(mem_total, "-");
+      sge_strlcpy(mem_total, "-", sizeof(mem_total));
    }
 
    // mem_used
@@ -209,7 +209,7 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
       reformat_double_string(mem_used, sizeof(mem_used), "%.1f%c", mem_used_str);
       sge_dstring_clear(&rs);
    } else {
-      strcpy(mem_used, "-");
+      sge_strlcpy(mem_used, "-", sizeof(mem_used));
    }
 
    // swap_total
@@ -220,7 +220,7 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
       reformat_double_string(swap_total, sizeof(swap_total), "%.1f%c", swap_total_str);
       sge_dstring_clear(&rs);
    } else {
-      strcpy(swap_total, "-");
+      sge_strlcpy(swap_total, "-", sizeof(swap_total));
    }
 
    // swap_used
@@ -231,7 +231,7 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
       reformat_double_string(swap_used, sizeof(swap_used), "%.1f%c", swap_used_str);
       sge_dstring_clear(&rs);
    } else {
-      strcpy(swap_used, "-");
+      sge_strlcpy(swap_used, "-", sizeof(swap_used));
    }
 
 
@@ -459,14 +459,17 @@ ocs::QHostViewBase::show_host_resources(OutputBuffer &out, const ocs::tom::Const
  * @param result_size size of that buffer
  * @param format the format to apply
  * @param old_string the value as it was formatted before
+ * @return nothing; the result is cut to @p result_size (the callers pass 20 bytes, which only a value of
+ *         more than 10^16 exabytes exceeds)
  */
-void ocs::QHostViewBase::reformat_double_string(char *new_string, const size_t result_size, const char *format, const char *old_string) {
+void ocs::QHostViewBase::reformat_double_string(char *new_string, const size_t result_size, const char *format,
+                                               const char *old_string) {
    DENTER(TOP_LAYER);
 
    double dval;
    if (parse_ulong_val(&dval, nullptr, CEntry::Type::MEM, old_string)) {
       if (dval == DBL_MAX) {
-         std::strcpy(new_string, INFINITY_STR);   // CS-2318: canonical uppercase token
+         sge_strlcpy(new_string, INFINITY_STR, result_size);   // CS-2318: canonical uppercase token
       } else {
          static const char units[] = { '\0', 'K', 'M', 'G', 'T', 'P', 'E' };
 
@@ -482,7 +485,7 @@ void ocs::QHostViewBase::reformat_double_string(char *new_string, const size_t r
          std::snprintf(new_string, result_size, format, dval, units[unit_index]);
       }
    } else {
-      std::strcpy(new_string, "?");
+      sge_strlcpy(new_string, "?", result_size);
    }
 
    DRETURN_VOID;
@@ -533,12 +536,12 @@ ocs::QHostViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstElement<ocs
    const char *queue_name = nullptr;
    int tsk_ext;
    u_long tickets, otickets, stickets, ftickets;
-   dstring queue_name_buffer = DSTRING_INIT;
+   std::string queue_name_buffer;
    uint32_t jid = job.get<JB_job_number>();
    const auto pe_list = model.get_pe_list();
 
    if (qep != nullptr) {
-      queue_name = qinstance_get_name(qep, &queue_name_buffer);
+      queue_name = ocs_qinstance_name_append(queue_name_buffer, qep).c_str();
    }
 
    sge_ext = ((full_listing & QSTAT_DISPLAY_EXTENDED) == QSTAT_DISPLAY_EXTENDED);
@@ -949,7 +952,6 @@ ocs::QHostViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstElement<ocs
    }
 
    report_handler.job_end(out);
-   sge_dstring_free(&queue_name_buffer);
 
    DRETURN_VOID;
 }

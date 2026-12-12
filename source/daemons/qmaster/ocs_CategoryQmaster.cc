@@ -235,9 +235,9 @@ ocs::CategoryQmaster::attach_job(const ocs::tom::Element<ocs::tom::JB> job,
    const auto category_list = DataStore::master_list_create<SGE_TYPE_CATEGORY>("master category list");
 
    // build the category string
-   dstring category_str = DSTRING_INIT;
-   Category::build_string(&category_str, job, master_userset_list, master_project_list, master_rqs_list);
-   const char *cat_str = sge_dstring_get_string(&category_str);
+   std::string category_str;
+   Category::build_string(category_str, job, master_userset_list, master_project_list, master_rqs_list);
+   const char *cat_str = category_str.c_str();
 
    // get the category or create a new one
    bool is_new = false;
@@ -247,7 +247,6 @@ ocs::CategoryQmaster::attach_job(const ocs::tom::Element<ocs::tom::JB> job,
       category.set<CT_id>(Category::get_next_id(category_list));
       is_new = true;
    }
-   sge_dstring_free(&category_str);
 
    // Increase the reference count
    category.set<CT_refcount>(category.get<CT_refcount>() + 1);

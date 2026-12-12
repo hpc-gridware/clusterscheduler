@@ -478,8 +478,7 @@ sge_write_rusage(dstring *buffer, rapidjson::Writer<rapidjson::StringBuffer> *wr
       /* try to find the pe_task */
       pe_task = ja_task.get<JAT_task_list>().find_first<PET_id>(pe_task_id);
       if (!pe_task) {
-         DSTRING_STATIC(err_buffer, MAX_STRING_SIZE);
-         ERROR(MSG_GOTUSAGEREPORTFORUNKNOWNPETASK_S, job_get_id_string(job_id, ja_task_id, pe_task_id, &err_buffer));
+         ERROR(MSG_GOTUSAGEREPORTFORUNKNOWNPETASK_S, ocs_job_id_string(job_id, ja_task_id, pe_task_id).c_str());
          DRETURN(false);
       }
 
@@ -524,13 +523,11 @@ sge_write_rusage(dstring *buffer, rapidjson::Writer<rapidjson::StringBuffer> *wr
    }
 
    /* figure out queue name and host name */
-   DSTRING_STATIC(cqueue, MAX_STRING_SIZE);
-   DSTRING_STATIC(hname, MAX_STRING_SIZE);
-
-   cqueue_name_split(jr.get<JR_queue_name>(), &cqueue, &hname, nullptr, nullptr);
-
-   const std::string qname{sge_dstring_get_string(&cqueue)};
-   const std::string hostname{sge_dstring_get_string(&hname)};
+   // the static dstrings gave an empty text for a missing part and cut a part at MAX_STRING_SIZE, which no
+   // queue or host name reaches
+   std::string qname;
+   std::string hostname;
+   ocs_cqueue_name_split(jr.get<JR_queue_name>(), qname, hostname, nullptr, nullptr);
 
    /* get submission_time, start_time, end_time */
    end_time = usage_list_get_ulong64_usage(usage_list, "end_time", 0);

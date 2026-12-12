@@ -145,7 +145,7 @@ static int read_dusage(ocs::tom::Element<ocs::tom::JR> jr, const char *jobdir, u
 static void build_derived_final_usage(ocs::tom::Element<ocs::tom::JR> jr, uint32_t job_id, uint32_t ja_task_id,
                                       const char *pe_task_id);
 
-static void examine_job_task_from_file(int startup, char *dir, ocs::tom::Element<ocs::tom::JB> jep,
+static void examine_job_task_from_file(int startup, const char *dir, ocs::tom::Element<ocs::tom::JB> jep,
                                        ocs::tom::ConstElement<ocs::tom::JAT> jatep,
                                        ocs::tom::ConstElement<ocs::tom::PET> petep, const std::vector<pid_t> &pids);
 
@@ -416,8 +416,7 @@ static void unregister_from_ptf(const uint32_t job_id, const uint32_t ja_task_id
          }
       }
 
-      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-      WARNING(MSG_JOB_REAPINGJOBXPTFCOMPLAINSY_SS, job_get_id_string(job_id, ja_task_id, pe_task_id, &dstr_error),
+      WARNING(MSG_JOB_REAPINGJOBXPTFCOMPLAINSY_SS, ocs_job_id_string(job_id, ja_task_id, pe_task_id).c_str(),
               ptf_errstr(ptf_error));
    } else {
       if (usage) {
@@ -515,11 +514,10 @@ reaper_finish_job_scope(const ocs::tom::Element<ocs::tom::JR> jr, const ocs::tom
       std::string deleted_by;
       ocs::uti::sprintf_append(deleted_by, "oom-killer@%s", component_get_qualified_hostname());
       jr.set<JR_deleted_by>(deleted_by.c_str());
-      DSTRING_STATIC(id_dstr, MAX_STRING_SIZE);
       const char *pe_task_id = petep != nullptr ? petep.get<PET_id>() : nullptr;
       WARNING(MSG_EXECD_OOMKILLED_SS,
-              job_get_id_string(jep.get<JB_job_number>(), jatep.get<JAT_task_number>(),
-                                pe_task_id, &id_dstr), scope.c_str());
+              ocs_job_id_string(jep.get<JB_job_number>(), jatep.get<JAT_task_number>(), pe_task_id).c_str(),
+              scope.c_str());
    }
 #endif
 
@@ -556,16 +554,11 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
    std::string jobdir;
    std::string fname;
 
-   char id_buffer[MAX_STRING_SIZE];
-   dstring id_dstring;
-
    SGE_STRUCT_STAT statbuf;
    std::string error; // the general error of the job, any length (CS-3409)
    FILE *fp;
    uint32_t job_id, job_pid, ckpt_arena, general_failure = 0, ja_task_id;
    const char *pe_task_id = nullptr;
-
-   sge_dstring_init(&id_dstring, id_buffer, MAX_STRING_SIZE);
 
    if (!jr) {
       CRITICAL(SFNMAX, MSG_JOB_CLEANUPJOBCALLEDWITHINVALIDPARAMETERS);
@@ -575,8 +568,9 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
    job_id = jr.get<JR_job_number>();
    ja_task_id = jr.get<JR_ja_task_number>();
    pe_task_id = jr.get<JR_pe_task_id_str>();
+   const std::string id_string = ocs_job_id_string(job_id, ja_task_id, pe_task_id);
 
-   DPRINTF("cleanup for job %s\n", job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
+   DPRINTF("cleanup for job %s\n", id_string.c_str());
 
 #ifdef COMPILE_DC
    unregister_from_ptf(job_id, ja_task_id, pe_task_id, jr);
@@ -598,7 +592,7 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
       /* This never should happen, cause if we cant create this directory on
          startup we report the job finish immediately */
       ERROR(MSG_JOB_CANTFINDDIRXFORREAPINGJOBYZ_SS, jobdir.c_str(),
-            job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
+            id_string.c_str());
       DRETURN(-1);        /* nothing can be done without information */
    }
 
@@ -610,7 +604,7 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
          that the execd dies just after making the jobs active directory. 
          The pain with this case is, that we have not much information
          to report this job to qmaster. */
-      ERROR(MSG_JOB_CANTREADCONFIGFILEFORJOBXY_S, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
+      ERROR(MSG_JOB_CANTREADCONFIGFILEFORJOBXY_S, id_string.c_str());
       jr.set<JR_failed>(ESSTATE_NO_CONFIG);
       jr.set<JR_err_str>((char *) MSG_SHEPHERD_EXECDWENTDOWNDURINGJOBSTART);
 
@@ -645,7 +639,7 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
       }
 
       error = ocs_sprintf(MSG_STATUS_ABNORMALTERMINATIONOFSHEPHERDFORJOBXY_S,
-               job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
+               id_string.c_str());
       ERROR(SFNMAX, error.c_str());
  
       /* 
@@ -659,7 +653,7 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
       FCLOSE_IGNORE_ERROR(fp);
       if (!status_read) {
          error = ocs_sprintf(MSG_STATUS_ABNORMALTERMINATIONFOSHEPHERDFORJOBXYEXITSTATEFILEISEMPTY_S,
-                  job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
+                  id_string.c_str());
          ERROR(SFNMAX, error.c_str());
          /* 
           * If shepherd died through signal assume job was started, else
@@ -710,7 +704,7 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
       else if (feof(fp)) {
          DPRINTF("empty error file\n");
       } else {
-         ERROR(MSG_JOB_CANTREADERRORFILEFORJOBXY_S, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
+         ERROR(MSG_JOB_CANTREADERRORFILEFORJOBXY_S, id_string.c_str());
       }      
       FCLOSE_IGNORE_ERROR(fp);
    } else {
@@ -729,7 +723,7 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
    */
    if (read_dusage(jr, jobdir.c_str(), job_id, ja_task_id, pe_task_id, failed)) {
       if (error.empty()) {
-         error = ocs_sprintf(MSG_JOB_CANTREADUSAGEFILEFORJOBXY_S, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
+         error = ocs_sprintf(MSG_JOB_CANTREADUSAGEFILEFORJOBXY_S, id_string.c_str());
       }
       
       ERROR(SFNMAX, error.c_str());
@@ -753,7 +747,7 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
 
          /* Job died through a signal */
          error = ocs_sprintf(MSG_JOB_WXDIEDTHROUGHSIGNALYZ_SSI,
-                  job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring),
+                  id_string.c_str(),
                   sge_sys_sig2str(signo), signo);
 
          DPRINTF("%s\n", error.c_str());
@@ -804,7 +798,7 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
             FCLOSE_IGNORE_ERROR(fp);
          } else {
             job_pid = 0;
-            ERROR(MSG_JOB_CANTOPENJOBPIDFILEFORJOBXY_S, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
+            ERROR(MSG_JOB_CANTOPENJOBPIDFILEFORJOBXY_S, id_string.c_str());
          }
       } else {
          job_pid = 0;
@@ -826,12 +820,12 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
    /* failed */
    jr.set<JR_failed>(failed);
    DPRINTF("job report for job " SFN ": failed = %ld\n",
-            job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), failed);
+            id_string.c_str(), failed);
    /* err_str */
    if (!error.empty()) {
       jr.set<JR_err_str>(error.c_str());
       DPRINTF("job report for job " SFN ": err_str = %s\n",
-               job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), error.c_str());
+               id_string.c_str(), error.c_str());
    }
 
    /* the queue instance the failure is attributed to, for the administrator mail */
@@ -952,7 +946,7 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
    
    jr.set<JR_general_failure>(general_failure);
    DPRINTF("job report for job " SFN ": general_failure = %ld\n",
-           job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring), general_failure);
+           id_string.c_str(), general_failure);
 
    DRETURN(0);
 }
@@ -1016,7 +1010,6 @@ void remove_acked_job_exit(const uint32_t job_id, const uint32_t ja_task_id, con
    DENTER(TOP_LAYER);
    char *exec_file, *script_file, *tmpdir, *job_owner, *qname;
    std::string jobdir;
-   char fname[SGE_PATH_MAX];
    SGE_STRUCT_STAT statbuf;
    // out parameters of execd_get_job_ja_task(); the objects belong to the execd's job list
    ocs::tom::Element<ocs::tom::JB> jep_found;
@@ -1220,8 +1213,8 @@ void remove_acked_job_exit(const uint32_t job_id, const uint32_t ja_task_id, con
             ERROR(MSG_SHEPHERD_CANTFINDACTIVEJOBSDIRXFORREAPINGJOBY_SU, jobdir.c_str(), job_id);
          } else {
             /*** read config file written by exec_job ***/ 
-            snprintf(fname, sizeof(fname), "%s/config", jobdir.c_str());
-            if (read_config(fname)) {
+            const std::string fname = jobdir + "/config";
+            if (read_config(fname.c_str())) {
                /* This should happen very rarely. exec_job() should avoid this 
                   condition as far as possible. One possibility for this case is, 
                   that the execd dies just after making the jobs active directory. 
@@ -1514,10 +1507,10 @@ cleanup_jobs_and_states(bool startup, const std::vector<pid_t> &shepherd_pids) {
                ERROR(MSG_SHEPHERD_FOUNDACTIVEJOBDIRXWHILEMISSINGJOBDIRREMOVING_S, job_directory);
             }
 
-            char path[SGE_PATH_MAX];
-            snprintf(path, sizeof(path), ACTIVE_DIR"/%s", job_directory);
-            ocs_rmdir(path);
-            INFO("removed active jobs directory %s", path);
+            std::string path = ACTIVE_DIR "/";
+            path.append(job_directory);
+            ocs_rmdir(path.c_str());
+            INFO("removed active jobs directory %s", path.c_str());
          }
       } else {
          // here we have a job and task that is still in the job list
@@ -1525,14 +1518,16 @@ cleanup_jobs_and_states(bool startup, const std::vector<pid_t> &shepherd_pids) {
          // by syncing state via job report with qmaster
          const ocs::tom::Element<ocs::tom::JB> jep(jep_found);
          const ocs::tom::ConstElement<ocs::tom::JAT> ja_task(ja_task_found);
-         char dir[SGE_PATH_MAX];
+         // reused for every task
+         std::string dir;
          if (ja_task.get<JAT_status>() != JSLAVE) {
-            snprintf(dir, sizeof(dir), "%s/%s", ACTIVE_DIR, job_directory);
-            examine_job_task_from_file(startup, dir, jep, ja_task, nullptr, shepherd_pids);
+            ocs::uti::sprintf_append(dir, "%s/%s", ACTIVE_DIR, job_directory);
+            examine_job_task_from_file(startup, dir.c_str(), jep, ja_task, nullptr, shepherd_pids);
          }
          for (const auto pe_task : ja_task.get<JAT_task_list>()) {
-            snprintf(dir, sizeof(dir), "%s/%s/%s", ACTIVE_DIR, job_directory, pe_task.get<PET_id>());
-            examine_job_task_from_file(startup, dir, jep, ja_task, pe_task, shepherd_pids);
+            dir.clear();
+            ocs::uti::sprintf_append(dir, "%s/%s/%s", ACTIVE_DIR, job_directory, pe_task.get<PET_id>());
+            examine_job_task_from_file(startup, dir.c_str(), jep, ja_task, pe_task, shepherd_pids);
          }
       }
    }
@@ -1799,7 +1794,7 @@ clean_up_old_jobs(bool startup) {
  * @return nothing
  */
 static void
-examine_job_task_from_file(const int startup, char *dir, const ocs::tom::Element<ocs::tom::JB> jep,
+examine_job_task_from_file(const int startup, const char *dir, const ocs::tom::Element<ocs::tom::JB> jep,
                            const ocs::tom::ConstElement<ocs::tom::JAT> jatep,
                            const ocs::tom::ConstElement<ocs::tom::PET> petep, const std::vector<pid_t> &pids) {
    DENTER(TOP_LAYER);
@@ -1808,7 +1803,7 @@ examine_job_task_from_file(const int startup, char *dir, const ocs::tom::Element
    bool shepherd_alive;  /* true -> this shepherd is in the process table */
    FILE *fp = nullptr;
    SGE_STRUCT_STAT statbuf;
-   char fname[SGE_PATH_MAX];
+   std::string fname;
    pid_t pid;           /* pid of shepherd */
    uint32_t jobid, jataskid;
    const char *pe_task_id_str = nullptr;
@@ -1836,8 +1831,8 @@ examine_job_task_from_file(const int startup, char *dir, const ocs::tom::Element
    }
    
    /* Look for pid of shepherd */
-   snprintf(fname, sizeof(fname), "%s/pid", dir);
-   if (!(fp = fopen(fname, "r"))) {
+   fname.append(dir).append("/pid");
+   if (!(fp = fopen(fname.c_str(), "r"))) {
       /* Is it 
             1. a job started before startup of execd
                In this case the job was started by the old execd 
@@ -1847,7 +1842,7 @@ examine_job_task_from_file(const int startup, char *dir, const ocs::tom::Element
                In this case the shepherd had not enough time 
                to write the pid file -> No Logging */
       if (startup && startup_time >= jatep.get<JAT_start_time>()) {
-         ERROR(MSG_SHEPHERD_CANTREADPIDFILEXFORJOBYSTARTTIMEZX_SSSS, fname, dir,
+         ERROR(MSG_SHEPHERD_CANTREADPIDFILEXFORJOBYSTARTTIMEZX_SSSS, fname.c_str(), dir,
                ocs_ctime64(jatep.get<JAT_start_time>()).c_str(), ocs_strerror(errno));
          /* seek job report for this job - it must be contained in job report
             If this is a newly started execd we can assume the execd was broken
@@ -1870,7 +1865,7 @@ examine_job_task_from_file(const int startup, char *dir, const ocs::tom::Element
          shepherd usually just had not enough time for writing the pid file 
          if these warnings do appear frequently one might consider having
          execd (and thus the shepherds) do local spooling instead of via NFS */
-      WARNING(MSG_SHEPHERD_CANTREADPIDFROMPIDFILEXFORJOBY_SS, fname, dir);
+      WARNING(MSG_SHEPHERD_CANTREADPIDFROMPIDFILEXFORJOBY_SS, fname.c_str(), dir);
       FCLOSE_IGNORE_ERROR(fp);
       DRETURN_VOID;
    }
@@ -1964,23 +1959,21 @@ read_dusage(const ocs::tom::Element<ocs::tom::JR> jr, const char *jobdir, const 
             const uint32_t jataskid, const char *pe_task_id, const int failed) {
    DENTER(TOP_LAYER);
 
-   char pid_file[SGE_PATH_MAX];
+   const std::string pid_file = std::string(jobdir) + "/pid";
    FILE *fp;
    uint32_t pid;
 
    pid = 0xffffffff;
 
-   snprintf(pid_file, sizeof(pid_file), "%s/pid", jobdir);
-
    if (failed != ESSTATE_NO_PID) {
-      fp = fopen(pid_file, "r");
+      fp = fopen(pid_file.c_str(), "r");
       if (fp != nullptr) {
          if (!ocs_read_number(fp, pid)) {
             ERROR(MSG_EXECD_ERRORREADINGPIDOFJOB_UU, jobid, jataskid);
          }
          FCLOSE(fp);
       } else {
-         ERROR(MSG_SHEPHERD_CANTOPENPIDFILEXFORJOBYZ_SUU, pid_file, jobid, jataskid);
+         ERROR(MSG_SHEPHERD_CANTOPENPIDFILEXFORJOBYZ_SUU, pid_file.c_str(), jobid, jataskid);
       }
    }
 
@@ -2000,9 +1993,8 @@ read_dusage(const ocs::tom::Element<ocs::tom::JR> jr, const char *jobdir, const 
    ** if we have an error already
    */
    if (!failed || (failed > SSTATE_BEFORE_JOB)) {
-      char usage_file[SGE_PATH_MAX];
-      snprintf(usage_file, sizeof(usage_file), "%s/usage", jobdir);
-      fp = fopen(usage_file, "r");
+      const std::string usage_file = std::string(jobdir) + "/usage";
+      fp = fopen(usage_file.c_str(), "r");
       if (fp) {
          uint32_t wait_status;
 
@@ -2063,7 +2055,7 @@ read_dusage(const ocs::tom::Element<ocs::tom::JR> jr, const char *jobdir, const 
             usage_list.push_back(std::move(parsed));
          }
       } else {
-         ERROR(MSG_SHEPHERD_CANTOPENUSAGEFILEXFORJOBYZX_SUUS, usage_file, jobid, jataskid, ocs_strerror(errno));
+         ERROR(MSG_SHEPHERD_CANTOPENUSAGEFILEXFORJOBYZX_SUUS, usage_file.c_str(), jobid, jataskid, ocs_strerror(errno));
          DRETURN(-1);
       }
    }
@@ -2320,10 +2312,12 @@ reaper_sendmail(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::
    DENTER(TOP_LAYER);
 
    uint32_t mail_options;
-   char sge_mail_subj[1024];
-   char sge_mail_body[10*2048];
-   char sge_mail_start[128];
-   char sge_mail_end[128];
+   // the texts were fixed buffers of 1024 (subject), 20480 (body) and 128 bytes (times) that cut a long job name
+   // or error text silently; no mailer needs these limits
+   std::string sge_mail_subj;
+   std::string sge_mail_body;
+   std::string sge_mail_start;
+   std::string sge_mail_end;
    uint32_t jobid, taskid, failed;
    double ru_utime, ru_stime, ru_wallclock;
    double ru_cpu = 0.0, ru_maxvmem = 0.0;
@@ -2351,14 +2345,14 @@ reaper_sendmail(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::
     */
 
    if ((ep=jr.find_first_in<JR_usage, UA_name>("start_time")))
-      ocs_ctime64_to(sge_mail_start, sizeof(sge_mail_start), ep.get<UA_value>());
+      ocs_ctime64_append(sge_mail_start, ep.get<UA_value>());
    else   
-      strcpy(sge_mail_start, MSG_MAIL_UNKNOWN_NAME);
+      sge_mail_start = MSG_MAIL_UNKNOWN_NAME;
 
    if ((ep=jr.find_first_in<JR_usage, UA_name>("end_time")))
-      ocs_ctime64_to(sge_mail_end, sizeof(sge_mail_end), ep.get<UA_value>());
+      ocs_ctime64_append(sge_mail_end, ep.get<UA_value>());
    else   
-      strcpy(sge_mail_end, MSG_MAIL_UNKNOWN_NAME);
+      sge_mail_end = MSG_MAIL_UNKNOWN_NAME;
 
    if ((ep=jr.find_first_in<JR_usage, UA_name>("ru_utime")))
       ru_utime = ep.get<UA_value>(); 
@@ -2388,6 +2382,8 @@ reaper_sendmail(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::
    if ((ep=jr.find_first_in<JR_usage, UA_name>("exit_status")))
       exit_status = (int)ep.get<UA_value>();
    
+   // printed with %s, so a job without a name keeps the text glibc printed for a nullptr
+   const char *job_name = jep.get<JB_job_name>() != nullptr ? jep.get<JB_job_name>() : "(null)";
    const std::string cpu_string = ocs_double_time(ru_cpu, true);
    const std::string maxvmem_string = ocs_double_memory(ru_maxvmem);
 
@@ -2398,31 +2394,32 @@ reaper_sendmail(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::
       const std::string stime_string = ocs_double_time(ru_stime, true);
       const std::string wtime_string = ocs_double_time(ru_wallclock, true);
       if (job_is_array(jep)) {
-         snprintf(sge_mail_subj, sizeof(sge_mail_subj), MSG_MAIL_SUBJECT_JA_TASK_COMP_UUS,
-                  jobid, taskid, jep.get<JB_job_name>());
-         snprintf(sge_mail_body, sizeof(sge_mail_body), MSG_MAIL_BODY_COMP_SSSSSSSSSSSI, sge_mail_subj, u, q, h,
-                 sge_mail_start, sge_mail_end, utime_string.c_str(),
-                 stime_string.c_str(), wtime_string.c_str(),
-                 (ru_cpu     == 0.0) ? "NA":cpu_string.c_str(),
-                 (ru_maxvmem == 0.0) ? "NA":maxvmem_string.c_str(),
-                 exit_status);
+         ocs::uti::sprintf_append(sge_mail_subj, MSG_MAIL_SUBJECT_JA_TASK_COMP_UUS,
+                                  jobid, taskid, job_name);
+         ocs::uti::sprintf_append(sge_mail_body, MSG_MAIL_BODY_COMP_SSSSSSSSSSSI, sge_mail_subj.c_str(), u, q, h,
+                                  sge_mail_start.c_str(), sge_mail_end.c_str(), utime_string.c_str(),
+                                  stime_string.c_str(), wtime_string.c_str(),
+                                  (ru_cpu     == 0.0) ? "NA":cpu_string.c_str(),
+                                  (ru_maxvmem == 0.0) ? "NA":maxvmem_string.c_str(),
+                                  exit_status);
       } else {
-         snprintf(sge_mail_subj, sizeof(sge_mail_subj), MSG_MAIL_SUBJECT_JOB_COMP_US,
-                  jobid, jep.get<JB_job_name>());
-         snprintf(sge_mail_body, sizeof(sge_mail_body), MSG_MAIL_BODY_COMP_SSSSSSSSSSSI, sge_mail_subj, u, q, h,
-                  sge_mail_start, sge_mail_end, utime_string.c_str(),
-                  stime_string.c_str(), wtime_string.c_str(),
-                  (ru_cpu     == 0.0) ? "NA":cpu_string.c_str(),
-                  (ru_maxvmem == 0.0) ? "NA":maxvmem_string.c_str(),
-                  exit_status);
+         ocs::uti::sprintf_append(sge_mail_subj, MSG_MAIL_SUBJECT_JOB_COMP_US,
+                                  jobid, job_name);
+         ocs::uti::sprintf_append(sge_mail_body, MSG_MAIL_BODY_COMP_SSSSSSSSSSSI, sge_mail_subj.c_str(), u, q, h,
+                                  sge_mail_start.c_str(), sge_mail_end.c_str(), utime_string.c_str(),
+                                  stime_string.c_str(), wtime_string.c_str(),
+                                  (ru_cpu     == 0.0) ? "NA":cpu_string.c_str(),
+                                  (ru_maxvmem == 0.0) ? "NA":maxvmem_string.c_str(),
+                                  exit_status);
       }
 
-      mail_to_users(EXECD, mail_users, sge_mail_subj, sge_mail_body, MSG_MAIL_TYPE_COMP);
+      mail_to_users(EXECD, mail_users, sge_mail_subj.c_str(), sge_mail_body.c_str(), MSG_MAIL_TYPE_COMP);
    }
 
    if (((VALID(MAIL_AT_ABORT, mail_options)) 
        || (VALID(MAIL_AT_EXIT, mail_options))) && 
        (failed || jr.get<JR_general_failure>()==GFSTATE_JOB)) {
+      // a decimal int, far below the 256 bytes of the buffer
       char exitstr[256];
       const char *err_str;
       const char *action, *comment = "";
@@ -2446,27 +2443,30 @@ reaper_sendmail(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::
       if (!(err_str=jr.get<JR_err_str>()))
          err_str = MSG_UNKNOWNREASON;
 
+      // the exit mail above may have been written already, the texts were overwritten by snprintf() before
+      sge_mail_subj.clear();
+      sge_mail_body.clear();
       DPRINTF("MAIL VALID at ABORT\n");
       snprintf(exitstr, sizeof(exitstr), "%d", exit_status);
       if (pe_task_id_str == nullptr) {
          if (job_is_array(jep)) {
-            snprintf(sge_mail_subj, sizeof(sge_mail_subj), MSG_MAIL_SUBJECT_JA_TASK_STATE_UUSS, jobid,
-                     taskid, jep.get<JB_job_name>(), action);
-            snprintf(sge_mail_body, sizeof(sge_mail_body), MSG_MAIL_BODY_STATE_SSSSSSSSSSSSS, sge_mail_subj, exitstr,
-                     sge_sig2str(signo), u, q, h, sge_mail_start, sge_mail_end,
-                     (ru_cpu     == 0.0) ? "NA":cpu_string.c_str(),
-                     (ru_maxvmem == 0.0) ? "NA":maxvmem_string.c_str(),
-                     get_sstate_description(failed), err_str, comment);
+            ocs::uti::sprintf_append(sge_mail_subj, MSG_MAIL_SUBJECT_JA_TASK_STATE_UUSS, jobid,
+                                     taskid, job_name, action);
+            ocs::uti::sprintf_append(sge_mail_body, MSG_MAIL_BODY_STATE_SSSSSSSSSSSSS, sge_mail_subj.c_str(), exitstr,
+                                     sge_sig2str(signo), u, q, h, sge_mail_start.c_str(), sge_mail_end.c_str(),
+                                     (ru_cpu     == 0.0) ? "NA":cpu_string.c_str(),
+                                     (ru_maxvmem == 0.0) ? "NA":maxvmem_string.c_str(),
+                                     get_sstate_description(failed), err_str, comment);
          } else {
-            snprintf(sge_mail_subj, sizeof(sge_mail_subj), MSG_MAIL_SUBJECT_JOB_STATE_USS,
-                     jobid, jep.get<JB_job_name>(), action);
-            snprintf(sge_mail_body, sizeof(sge_mail_body), MSG_MAIL_BODY_STATE_SSSSSSSSSSSSS, sge_mail_subj, exitstr,
-                     sge_sig2str(signo), u, q, h, sge_mail_start, sge_mail_end,
-                     (ru_cpu     == 0.0) ? "NA":cpu_string.c_str(),
-                     (ru_maxvmem == 0.0) ? "NA":maxvmem_string.c_str(),
-                     get_sstate_description(failed), err_str, comment);
+            ocs::uti::sprintf_append(sge_mail_subj, MSG_MAIL_SUBJECT_JOB_STATE_USS,
+                                     jobid, job_name, action);
+            ocs::uti::sprintf_append(sge_mail_body, MSG_MAIL_BODY_STATE_SSSSSSSSSSSSS, sge_mail_subj.c_str(), exitstr,
+                                     sge_sig2str(signo), u, q, h, sge_mail_start.c_str(), sge_mail_end.c_str(),
+                                     (ru_cpu     == 0.0) ? "NA":cpu_string.c_str(),
+                                     (ru_maxvmem == 0.0) ? "NA":maxvmem_string.c_str(),
+                                     get_sstate_description(failed), err_str, comment);
          }
-         mail_to_users(EXECD, mail_users, sge_mail_subj, sge_mail_body, MSG_MAIL_TYPE_STATE);
+         mail_to_users(EXECD, mail_users, sge_mail_subj.c_str(), sge_mail_body.c_str(), MSG_MAIL_TYPE_STATE);
       }
    }
 

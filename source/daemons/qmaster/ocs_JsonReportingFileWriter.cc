@@ -741,16 +741,16 @@ namespace ocs {
          for (ocs::tom::ConstElement<ocs::tom::JG> ep : ar.get<AR_granted_slots>()) {
             const char *qinstance_name = ep.get<JG_qname>();
             uint32_t slots = ep.get<JG_slots>();
-            DSTRING_STATIC(dstr_cqueue, MAX_STRING_SIZE);
-            DSTRING_STATIC(dstr_host, MAX_STRING_SIZE);
+            // the static dstrings gave an empty text for a missing part, and no name reaches MAX_STRING_SIZE
+            std::string cqueue_name;
+            std::string hostname;
 
-            if (!cqueue_name_split(qinstance_name, &dstr_cqueue, &dstr_host, nullptr, nullptr)) {
+            if (!ocs_cqueue_name_split(qinstance_name, cqueue_name, hostname, nullptr, nullptr)) {
                ret = false;
                continue;
             }
 
-            create_single_ar_acct_record(ar, sge_dstring_get_string(&dstr_cqueue),
-                                         sge_dstring_get_string(&dstr_host), slots, report_time);
+            create_single_ar_acct_record(ar, cqueue_name.c_str(), hostname.c_str(), slots, report_time);
          }
       }
 

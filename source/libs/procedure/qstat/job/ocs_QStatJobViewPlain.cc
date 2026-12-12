@@ -466,10 +466,8 @@ void ocs::QStatJobViewPlain::report_effective_submit_cmd_line(OutputBuffer &out,
          // the command is the first word of the command line
          ocs::uti::Tokenizer tok{str, " "};
          if (const std::optional<std::string> command = tok.next_string()) {
-            dstring dstr_cmd = DSTRING_INIT;
             out.format("{:<{}} {}\n", ocs::ascii_width("effective_submit_cmd_line:"), left_width,
-                       job_get_effective_command_line(job, &dstr_cmd, command->c_str()));
-            sge_dstring_free(&dstr_cmd);
+                       ocs_job_effective_command_line(job, command->c_str()));
          }
       }
    }

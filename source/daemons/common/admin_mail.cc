@@ -163,10 +163,12 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
                            const char *job_owner, const uint32_t qversion) {
    DENTER(TOP_LAYER);
 
-   char sge_mail_subj[1024];
-   char sge_mail_start[128];
-   char sge_mail_end[128];
-   char str_general[MAX_STRING_SIZE] = "";
+   // the texts were fixed buffers of 1024 (subject, with the configurable mail tag), 128 (times) and
+   // MAX_STRING_SIZE bytes (general failure) that cut silently; no mailer needs these limits
+   std::string sge_mail_subj;
+   std::string sge_mail_start;
+   std::string sge_mail_end;
+   std::string str_general;
    uint32_t jobid, jataskid, failed, general;
    const char *q;
    ocs::tom::ConstElement<ocs::tom::UA> ep;
@@ -181,10 +183,6 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
    } shepherd_files[3];
    int i;
    std::string sge_mail_body_total;
-   dstring ds;
-   char buffer[256];
-
-   sge_dstring_init(&ds, buffer, sizeof(buffer));
 
    const std::optional<std::string> administrator_mail = mconf_get_administrator_mail();
    if (!administrator_mail) {
@@ -198,14 +196,14 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
       q = MSG_MAIL_UNKNOWN_NAME;
    }
    if ((ep=jr.find_first_in<JR_usage, UA_name>("start_time"))) {
-      ocs_ctime64_to(sge_mail_start, sizeof(sge_mail_start), ep.get<UA_value>());
+      ocs_ctime64_append(sge_mail_start, ep.get<UA_value>());
    } else {
-      sge_strlcpy(sge_mail_start, MSG_MAIL_UNKNOWN_NAME, sizeof(sge_mail_start));
+      sge_mail_start = MSG_MAIL_UNKNOWN_NAME;
    }
    if ((ep=jr.find_first_in<JR_usage, UA_name>("end_time"))) {
-      ocs_ctime64_to(sge_mail_end, sizeof(sge_mail_end), ep.get<UA_value>());
+      ocs_ctime64_append(sge_mail_end, ep.get<UA_value>());
    } else {
-      sge_strlcpy(sge_mail_end, MSG_MAIL_UNKNOWN_NAME, sizeof(sge_mail_end));
+      sge_mail_end = MSG_MAIL_UNKNOWN_NAME;
    }
 
    jobid = jr.get<JR_job_number>();
@@ -259,27 +257,27 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
       if (jr.get<JR_pe_task_id_str>() == nullptr) {
           /* This is a regular job */
           if (general == GFSTATE_QUEUE) {
-             snprintf(str_general, sizeof(str_general), MSG_GFSTATE_QUEUE_S, q);
+             ocs::uti::sprintf_append(str_general, MSG_GFSTATE_QUEUE_S, q);
           } else if (general == GFSTATE_HOST) {
              const char *s = strchr(q, '@');
              if (s != nullptr) {
                s++;
-               snprintf(str_general, sizeof(str_general), MSG_GFSTATE_HOST_S, s);
+               ocs::uti::sprintf_append(str_general, MSG_GFSTATE_HOST_S, s);
              } else {
-               snprintf(str_general, sizeof(str_general), MSG_GFSTATE_HOST_S, MSG_MAIL_UNKNOWN_NAME);
+               ocs::uti::sprintf_append(str_general, MSG_GFSTATE_HOST_S, MSG_MAIL_UNKNOWN_NAME);
              }
           } else if (general == GFSTATE_JOB) {
              if (is_array) {
-                snprintf(str_general, sizeof(str_general), MSG_GFSTATE_JOB_UU, jobid, jataskid);
+                ocs::uti::sprintf_append(str_general, MSG_GFSTATE_JOB_UU, jobid, jataskid);
              } else {
-                snprintf(str_general, sizeof(str_general), MSG_GFSTATE_JOB_U, jobid);
+                ocs::uti::sprintf_append(str_general, MSG_GFSTATE_JOB_U, jobid);
              }
           } else {
-             sge_strlcpy(str_general, MSG_NONE, sizeof(str_general));
+             str_general = MSG_NONE;
           }
       } else {
           /* This is a pe task */
-          snprintf(str_general, sizeof(str_general), MSG_GFSTATE_PEJOB_U, jobid);
+          ocs::uti::sprintf_append(str_general, MSG_GFSTATE_PEJOB_U, jobid);
       }
 
       // the mail tag and the space separating it from the subject; NONE (any case) and an empty tag mean no prefix
@@ -290,19 +288,19 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
       }
 
       if (is_array) {
-         snprintf(sge_mail_subj, sizeof(sge_mail_subj), MSG_MAIL_SUBJECT_SSUU, mail_tag.c_str(),
-                  feature_get_product_name(FS_SHORT_VERSION, &ds), jobid, jataskid);
+         ocs::uti::sprintf_append(sge_mail_subj, MSG_MAIL_SUBJECT_SSUU, mail_tag.c_str(),
+                                  ocs_feature_product_name(FS_SHORT_VERSION).c_str(), jobid, jataskid);
       } else {
-         snprintf(sge_mail_subj, sizeof(sge_mail_subj), MSG_MAIL_SUBJECT_SSU, mail_tag.c_str(),
-                  feature_get_product_name(FS_SHORT_VERSION, &ds), jobid);
+         ocs::uti::sprintf_append(sge_mail_subj, MSG_MAIL_SUBJECT_SSU, mail_tag.c_str(),
+                                  ocs_feature_product_name(FS_SHORT_VERSION).c_str(), jobid);
       }
 
       // formatted straight into the growing body, the error text is never cut off (CS-3409)
       ocs::uti::sprintf_append(sge_mail_body_total,
               MSG_MAIL_BODY_USSSSSSS,
               jobid,
-              str_general,
-              job_owner, q, sge_mail_start, sge_mail_end,
+              str_general.c_str(),
+              job_owner, q, sge_mail_start.c_str(), sge_mail_end.c_str(),
               get_sstate_description(failed),
               err_str);
       /*
@@ -342,7 +340,7 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
          }
       }
 
-      mail_to_users(progid, *lp_mail, sge_mail_subj, sge_mail_body_total.c_str(), MSG_MAIL_TYPE_ADMIN);
+      mail_to_users(progid, *lp_mail, sge_mail_subj.c_str(), sge_mail_body_total.c_str(), MSG_MAIL_TYPE_ADMIN);
    }
    DRETURN_VOID;
 FCLOSE_ERROR:

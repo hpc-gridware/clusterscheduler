@@ -144,7 +144,8 @@ static bool update_jobs() {
  */
 static bool spool_data() {
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
-   dstring key_ds = DSTRING_INIT;
+   // reused for every key
+   std::string key_ds;
    const char *key;
    int num_total = 0;
 
@@ -155,12 +156,14 @@ static bool spool_data() {
    for (const ocs::tom::ConstElement<ocs::tom::JB> job : ocs::DataStore::master_list<SGE_TYPE_JOB>()) {
       ocs::tom::ConstList<ocs::tom::JAT> ja_tasks = job.get<JB_ja_tasks>();
       if (ja_tasks == nullptr || ja_tasks.size() == 0) {
-         key = job_get_key(job.get<JB_job_number>(), 0, nullptr, &key_ds);
+         key_ds.clear();
+         key = ocs_job_key_append(key_ds, job.get<JB_job_number>(), 0, nullptr).c_str();
          spool_write_object(&answer_list, context, job, key, SGE_TYPE_JOB);
          num_total++;
       } else {
          for (const ocs::tom::ConstElement<ocs::tom::JAT> ja_task : ja_tasks) {
-            key = job_get_key(job.get<JB_job_number>(), ja_task.get<JAT_task_number>(), nullptr, &key_ds);
+            key_ds.clear();
+            key = ocs_job_key_append(key_ds, job.get<JB_job_number>(), ja_task.get<JAT_task_number>(), nullptr).c_str();
             spool_write_object(&answer_list, context, ja_task, key, SGE_TYPE_JATASK);
             num_total++;
          }
@@ -168,7 +171,6 @@ static bool spool_data() {
       answer_list_output(&answer_list);
    }
 
-   sge_dstring_free(&key_ds);
 
    printf("==> spooled %d objects in total\n", num_total);
 

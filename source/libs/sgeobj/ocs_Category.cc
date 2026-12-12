@@ -204,24 +204,3 @@ ocs::Category::build_string(std::string &category_str, const ocs::tom::Element<o
    DRETURN_VOID;
 }
 
-/**
- * @brief Build the job category string into a dstring, a bridge over the std::string form
- *
- * Goes with its last caller (CS-3463).
- *
- * @param category_str   The target dstring, receives the category, appended
- * @param job            The job for the category creating (JB, possibly reduced)
- * @param acl_list       Global access list (US), may be an empty handle
- * @param prj_list       Project list (PR), may be an empty handle
- * @param rqs_list       Resource quota set list (RQS), may be an empty handle
- */
-void
-ocs::Category::build_string(dstring *category_str, const ocs::tom::Element<ocs::tom::JB> job,
-                            const ocs::tom::ConstList<ocs::tom::US> acl_list,
-                            const ocs::tom::ConstList<ocs::tom::PR> prj_list,
-                            const ocs::tom::ConstList<ocs::tom::RQS> rqs_list) {
-   std::string text;
-   build_string(text, job, acl_list, prj_list, rqs_list);
-   sge_dstring_append(category_str, text.c_str());
-}
-

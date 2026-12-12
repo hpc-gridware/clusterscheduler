@@ -1933,12 +1933,8 @@ sge_execd_startedup(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::t
    DENTER(TOP_LAYER);
 
    ocs::tom::Element<ocs::tom::EH> hep;
-   dstring ds;
-   char buffer[256];
    const auto master_ehost_list = ocs::DataStore::master_list_rw<SGE_TYPE_EXECHOST>();
    const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
-
-   sge_dstring_init(&ds, buffer, sizeof(buffer));
 
    if (!host || !ruser || !rhost) {
       CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
@@ -2010,7 +2006,7 @@ sge_execd_startedup(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::t
    }
 
    DPRINTF("=====>STARTING_UP: %s %s on >%s< is starting up\n",
-           feature_get_product_name(FS_SHORT_VERSION, &ds), "execd", rhost);
+           ocs_feature_product_name(FS_SHORT_VERSION).c_str(), "execd", rhost);
 
    INFO(MSG_LOG_REGISTER_SS, "execd", rhost);
    answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_ERROR);

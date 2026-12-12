@@ -267,7 +267,8 @@ sge_callback_result spool_event_before([[maybe_unused]] sge_evc_class_t *evc, co
 
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
    ocs::tom::ConstRawElement ep;
-   dstring buffer = DSTRING_INIT;
+   // reused for every key
+   std::string buffer;
 
    const auto context = spool_get_default_context();
 
@@ -342,7 +343,8 @@ sge_callback_result spool_event_before([[maybe_unused]] sge_evc_class_t *evc, co
                const auto new_ep = new_list.find_first(key_nm, old.get<uint32_t>(key_nm));
                if (new_ep == nullptr) {
                   const char *job_key;
-                  job_key = job_get_key(old.get<uint32_t>(key_nm), 0, nullptr, &buffer);
+                  buffer.clear();
+                  job_key = ocs_job_key_append(buffer, old.get<uint32_t>(key_nm), 0, nullptr).c_str();
                   /* object not contained in new list, delete it */
                   spool_delete_object(&answer_list, context, type, job_key);
                   answer_list_output(&answer_list);
@@ -360,7 +362,8 @@ sge_callback_result spool_event_before([[maybe_unused]] sge_evc_class_t *evc, co
                if(old_ep == nullptr ||
                   spool_compare_objects(&answer_list, context, type, ep, old_ep))  {
                   const char *job_key;
-                  job_key = job_get_key(ep.get<uint32_t>(key_nm), 0, nullptr, &buffer);
+                  buffer.clear();
+                  job_key = ocs_job_key_append(buffer, ep.get<uint32_t>(key_nm), 0, nullptr).c_str();
                   spool_write_object(&answer_list, context, ep, job_key, type);
                   answer_list_output(&answer_list);
                }
@@ -399,7 +402,8 @@ sge_callback_result spool_event_before([[maybe_unused]] sge_evc_class_t *evc, co
                   ja_task_id = event.get<ET_intkey2>();
                   pe_task_id = event.get<ET_strkey>();
 
-                  job_key = job_get_key(job_id, ja_task_id, pe_task_id, &buffer);
+                  buffer.clear();
+                  job_key = ocs_job_key_append(buffer, job_id, ja_task_id, pe_task_id).c_str();
                   spool_delete_object(&answer_list, context, type, job_key);
                   answer_list_output(&answer_list);
                }
@@ -411,7 +415,8 @@ sge_callback_result spool_event_before([[maybe_unused]] sge_evc_class_t *evc, co
 
                   job_id = event.get<ET_intkey>();
 
-                  job_key = job_get_key(job_id, 0, nullptr, &buffer);
+                  buffer.clear();
+                  job_key = ocs_job_key_append(buffer, job_id, 0, nullptr).c_str();
                   spool_delete_object(&answer_list, context, type, job_key);
                   answer_list_output(&answer_list);
                }
@@ -422,7 +427,6 @@ sge_callback_result spool_event_before([[maybe_unused]] sge_evc_class_t *evc, co
       }
    }
 
-   sge_dstring_free(&buffer);
    DRETURN(SGE_EMA_OK);
 }
 
@@ -444,7 +448,8 @@ spool_event_after([[maybe_unused]] sge_evc_class_t *evc, const sge_object_type t
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
    ocs::tom::ConstRawElement ep;
    const char *key;
-   dstring buffer = DSTRING_INIT;
+   // reused for every key
+   std::string buffer;
 
    const auto context = spool_get_default_context();
 
@@ -551,7 +556,8 @@ spool_event_after([[maybe_unused]] sge_evc_class_t *evc, const sge_object_type t
                   pe_task_id = event.get<ET_strkey>();
 
                   ep = master_job_list.find_first<JB_job_number>(job_id);
-                  job_key = job_get_key(job_id, ja_task_id, pe_task_id, &buffer);
+                  buffer.clear();
+                  job_key = ocs_job_key_append(buffer, job_id, ja_task_id, pe_task_id).c_str();
                   spool_write_object(&answer_list, context, ep, job_key, type);
                   answer_list_output(&answer_list);
                }
@@ -566,7 +572,6 @@ spool_event_after([[maybe_unused]] sge_evc_class_t *evc, const sge_object_type t
          break;
    }
 
-   sge_dstring_free(&buffer);
 
    DRETURN(ret);
 }

@@ -929,11 +929,9 @@ sge_c_job_ack(const char *host, const char *commproc, const uint32_t ack_tag,
          DPRINTF("JOB " sge_u32 ": SIGNAL ACK\n", ack_ulong);
          jatep.set<JAT_pending_signal>(0);
          te_delete_one_time_event(TYPE_SIGNAL_RESEND_EVENT, ack_ulong, ack_ulong2, nullptr);
-         dstring buffer = DSTRING_INIT;
          spool_write_object(&answer_list, spool_get_default_context(), jep,
-                            job_get_key(jep.get<JB_job_number>(), ack_ulong2, nullptr, &buffer),
+                            ocs_job_key(jep.get<JB_job_number>(), ack_ulong2, nullptr).c_str(),
                             SGE_TYPE_JOB);
-         sge_dstring_free(&buffer);
          answer_list_output(&answer_list);
 
          break;
@@ -941,21 +939,21 @@ sge_c_job_ack(const char *host, const char *commproc, const uint32_t ack_tag,
 
       case ACK_SIGQUEUE: {
          const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
-         dstring host_domain = DSTRING_INIT;
-         dstring cqueue_name = DSTRING_INIT;
-         cqueue_name_split(ack_str, &cqueue_name, &host_domain, nullptr, nullptr);
+         std::string host_domain;
+         std::string cqueue_name;
+         ocs_cqueue_name_split(ack_str, cqueue_name, host_domain, nullptr, nullptr);
 
+         // a missing part is looked up as nullptr, as the text of the unwritten dstrings was
          const ocs::tom::Element<ocs::tom::CQ> cqueue =
-                 master_cqueue_list.find_first<CQ_name>(sge_dstring_get_string(&cqueue_name));
-         sge_dstring_free(&cqueue_name);
+                 master_cqueue_list.find_first<CQ_name>(cqueue_name.empty() ? nullptr : cqueue_name.c_str());
 
          ocs::tom::Element<ocs::tom::QU> qinstance = nullptr;
          if (cqueue != nullptr) {
             const ocs::tom::List<ocs::tom::QU> qinstance_list = cqueue.get<CQ_qinstances>();
 
-            qinstance = qinstance_list.find_first<QU_qhostname>(ocs::tom::Host(sge_dstring_get_string(&host_domain)));
+            qinstance = qinstance_list.find_first<QU_qhostname>(
+               ocs::tom::Host(host_domain.empty() ? nullptr : host_domain.c_str()));
          }
-         sge_dstring_free(&host_domain);
 
          if (qinstance == nullptr) {
             ERROR(MSG_COM_ACK_QUEUE_SS, host, ack_str);

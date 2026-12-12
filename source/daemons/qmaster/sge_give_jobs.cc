@@ -2272,7 +2272,6 @@ sge_bury_ja_task([[maybe_unused]] const char *sge_root, ocs::tom::ElementData *r
        */
       {
          ocs::tom::ListPtr<ocs::tom::AN> answer_list;
-         dstring buffer = DSTRING_INIT;
 
          spool_transaction(&answer_list, spool_get_default_context(), STC_begin);
 
@@ -2286,9 +2285,8 @@ sge_bury_ja_task([[maybe_unused]] const char *sge_root, ocs::tom::ElementData *r
          }
 
          spool_delete_object(&answer_list, spool_get_default_context(), SGE_TYPE_JOB,
-                             job_get_key(job_id, 0, nullptr, &buffer));
+                             ocs_job_key(job_id, 0, nullptr).c_str());
          answer_list_output(&answer_list);
-         sge_dstring_free(&buffer);
 
          spool_transaction(&answer_list, spool_get_default_context(), STC_commit);
       }
@@ -2326,21 +2324,17 @@ sge_bury_ja_task([[maybe_unused]] const char *sge_root, ocs::tom::ElementData *r
        */
       if (is_enrolled) {
          ocs::tom::ListPtr<ocs::tom::AN> answer_list;
-         dstring buffer = DSTRING_INIT;
          spool_delete_object(&answer_list, spool_get_default_context(),
-                             SGE_TYPE_JOB, job_get_key(job_id, ja_task_id, nullptr, &buffer));
+                             SGE_TYPE_JOB, ocs_job_key(job_id, ja_task_id, nullptr).c_str());
          answer_list_output(&answer_list);
-         sge_dstring_free(&buffer);
          job.get<JB_ja_tasks>().erase(ja_task);
       } else {
          job_delete_not_enrolled_ja_task(job, nullptr, ja_task_id);
          if (spool_job) {
             ocs::tom::ListPtr<ocs::tom::AN> answer_list;
-            dstring buffer = DSTRING_INIT;
             spool_write_object(&answer_list, spool_get_default_context(), job,
-                               job_get_key(job_id, ja_task_id, nullptr, &buffer), SGE_TYPE_JOB);
+                               ocs_job_key(job_id, ja_task_id, nullptr).c_str(), SGE_TYPE_JOB);
             answer_list_output(&answer_list);
-            sge_dstring_free(&buffer);
          }
       }
    }
@@ -2460,17 +2454,17 @@ gdil_del_all_orphaned(const ocs::tom::ListData *gdil_list, ocs::tom::ListPtr<ocs
    bool ret = true;
    const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
 
-   dstring cqueue_name = DSTRING_INIT;
-   dstring host_name = DSTRING_INIT;
+   std::string cqueue_name;
+   std::string host_name;
    bool has_hostname, has_domain;
    // the caller passes the granted list of an advance reservation, checked here once
    for (const auto gdil_ep : ocs::tom::ConstList<ocs::tom::JG>(gdil_list)) {
-      cqueue_name_split(gdil_ep.get<JG_qname>(), &cqueue_name, &host_name, &has_hostname, &has_domain);
-      ret &= cqueue_list_del_all_orphaned(master_cqueue_list, alpp, sge_dstring_get_string(&cqueue_name),
-                                          sge_dstring_get_string(&host_name), gdi_session);
+      ocs_cqueue_name_split(gdil_ep.get<JG_qname>(), cqueue_name, host_name, &has_hostname, &has_domain);
+      // a missing part is passed as an empty name: nullptr means "every cluster queue" / "every host" there. The
+      // reused dstrings gave nullptr only before their first write and "" after it (CS-3463)
+      ret &= cqueue_list_del_all_orphaned(master_cqueue_list, alpp, cqueue_name.c_str(), host_name.c_str(),
+                                          gdi_session);
    }
-   sge_dstring_free(&cqueue_name);
-   sge_dstring_free(&host_name);
 
    DRETURN(ret);
 }

@@ -1428,31 +1428,24 @@ ocs::QConfModelBase::make_cqueue_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answe
 
    ocs::tom::Where<ocs::tom::CQ> cqueue_where;
    for (const auto qref_pattern : *qref_pattern_list_) {
-      dstring cqueue_name = DSTRING_INIT;
-      dstring host_domain = DSTRING_INIT;
+      std::string cqueue_name;
+      std::string host_domain;
       bool has_hostname;
       bool has_domain;
       const char *name = qref_pattern.get<QR_name>();
 
-      if (!cqueue_name_split(name, &cqueue_name, &host_domain, &has_hostname, &has_domain)) {
+      if (!ocs_cqueue_name_split(name, cqueue_name, host_domain, &has_hostname, &has_domain)) {
          answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
                                  MSG_CQUEUE_NOQMATCHING_S, name);
-         sge_dstring_free(&cqueue_name);
-         sge_dstring_free(&host_domain);
          DRETURN(false);
       }
-      const char *cqueue_name_str = sge_dstring_get_string(&cqueue_name);
-      if (cqueue_name_str == nullptr) {
+      // the fresh dstring stayed nullptr when the name had no cluster queue part (`@host`), or was nullptr
+      if (cqueue_name.empty()) {
          answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
                                  MSG_CQUEUE_NAMENOTCORRECT_SS, name, name);
-         sge_dstring_free(&cqueue_name);
-         sge_dstring_free(&host_domain);
          DRETURN(false);
       }
-      cqueue_where |= ocs::tom::field<CQ_name>().like(cqueue_name_str);
-
-      sge_dstring_free(&cqueue_name);
-      sge_dstring_free(&host_domain);
+      cqueue_where |= ocs::tom::field<CQ_name>().like(cqueue_name.c_str());
    }
 
    if (!fetch_hgroups(answer_list)) {
@@ -1496,18 +1489,18 @@ ocs::QConfModelBase::make_cqueue_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answe
     * before. */
    bool matched_all = true;
    for (const auto qref_pattern : *qref_pattern_list_) {
-      dstring cqueue_name = DSTRING_INIT;
-      dstring host_domain = DSTRING_INIT;
+      std::string cqueue_name;
+      std::string host_domain;
       bool has_hostname;
       bool has_domain;
       const char *name = qref_pattern.get<QR_name>();
 
       /* split again rather than remember: the filter loop above threw the parts
        * away, and splitting is pure string work on a handful of references */
-      (void) cqueue_name_split(name, &cqueue_name, &host_domain, &has_hostname, &has_domain);
+      static_cast<void>(ocs_cqueue_name_split(name, cqueue_name, host_domain, &has_hostname, &has_domain));
 
-      const auto qref_list = cqueue_list_find_all_matching_references(cqueues, nullptr,
-                                                                      sge_dstring_get_string(&cqueue_name));
+      // the first loop refused a reference without a cluster queue part, so it is not empty here
+      const auto qref_list = cqueue_list_find_all_matching_references(cqueues, nullptr, cqueue_name.c_str());
 
       CQueueOutput group;
       if (has_domain || has_hostname) {
@@ -1519,7 +1512,7 @@ ocs::QConfModelBase::make_cqueue_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answe
       if (has_domain) {
          ocs::tom::ListPtr<ocs::tom::HR> href_list;
          hgroup_list_find_matching_and_resolve(*hgroup_list_, nullptr,
-                                               sge_dstring_get_string(&host_domain), &href_list);
+                                               host_domain.c_str(), &href_list);
          for (const auto qref : *qref_list) {
             const auto cqueue = cqueues.find_first<CQ_name>(qref.get<QR_name>());
             if (cqueue == nullptr) {
@@ -1538,7 +1531,7 @@ ocs::QConfModelBase::make_cqueue_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answe
             }
          }
       } else if (has_hostname) {
-         const char *h_pattern = sge_dstring_get_string(&host_domain);
+         const char *h_pattern = host_domain.c_str();
          const bool is_expr = is_expression(h_pattern);
          for (const auto qref : *qref_list) {
             const auto cqueue = cqueues.find_first<CQ_name>(qref.get<QR_name>());
@@ -1573,8 +1566,6 @@ ocs::QConfModelBase::make_cqueue_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answe
       }
       cqueue_output_.push_back(std::move(group));
 
-      sge_dstring_free(&cqueue_name);
-      sge_dstring_free(&host_domain);
    }
 
    /* CS-2957: a reference that matched nothing is reported, and what the others

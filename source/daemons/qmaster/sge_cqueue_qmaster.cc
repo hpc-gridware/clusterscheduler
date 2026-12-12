@@ -719,7 +719,8 @@ cqueue_mod_qinstances(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
                       const ocs::tom::List<ocs::tom::CQ> master_cqueue_list) {
    DENTER(TOP_LAYER);
 
-   dstring buffer = DSTRING_INIT;
+   // reused for every queue instance
+   std::string buffer;
    bool ret = true;
    const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
    const auto master_ar_list = ocs::DataStore::master_list<SGE_TYPE_AR>();
@@ -729,7 +730,8 @@ cqueue_mod_qinstances(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
        * Try to find changes for all qinstances ...
        */
       for (const auto qinstance : cqueue.get<CQ_qinstances>()) {
-         const char *qinstance_name = qinstance_get_name(qinstance, &buffer);
+         buffer.clear();
+         const char *qinstance_name = ocs_qinstance_name_append(buffer, qinstance).c_str();
          bool is_ambiguous = qinstance_state_is_ambiguous(qinstance);
          bool is_del = (qinstance.get<QU_tag>() == SGE_QI_TAG_DEL) ? true : false;
          bool will_be_ambiguous = false;
@@ -838,7 +840,6 @@ cqueue_mod_qinstances(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
          }
       }
    }
-   sge_dstring_free(&buffer);
 
    DRETURN(ret);
 }

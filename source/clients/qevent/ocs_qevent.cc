@@ -141,12 +141,7 @@ print_event([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused]] const sge_ob
             [[maybe_unused]] void *clientdata) {
    DENTER(TOP_LAYER);
 
-   char buffer[1024];
-   dstring buffer_wrapper;
-
-   sge_dstring_init(&buffer_wrapper, buffer, sizeof(buffer));
-
-   fprintf(stdout, "%s\n", event_text(event, &buffer_wrapper));
+   fprintf(stdout, "%s\n", ocs_event_text(event).c_str());
    fflush(stdout);
 
    DRETURN(SGE_EMA_OK);
@@ -193,12 +188,7 @@ print_jatask_event([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused]] const
                    [[maybe_unused]] void *client_data) {
    DENTER(TOP_LAYER);
 
-   char buffer[1024];
-   dstring buffer_wrapper;
-
-   sge_dstring_init(&buffer_wrapper, buffer, sizeof(buffer));
-
-   DPRINTF("%s\n", event_text(et, &buffer_wrapper));
+   DPRINTF("%s\n", ocs_event_text(et).c_str());
    if (et.has<ET_type>()) {
       uint32_t event_type = et.get<ET_type>();
       uint64_t timestamp = et.get<ET_timestamp>();
@@ -340,6 +330,7 @@ static void qevent_start_trigger_script(const int qevent_event, const char* scri
    uint32_t jobid, taskid;
    const char* event_name;
    int pid;
+   // written in the child between fork() and exec(), so fixed stack buffers; a decimal uint32_t fits
    char buffer[MAX_STRING_SIZE];
    char buffer2[MAX_STRING_SIZE];
 
@@ -390,13 +381,11 @@ static void qevent_start_trigger_script(const int qevent_event, const char* scri
    exit(1);
 }
 
+/**
+ * @brief Print the usage of qevent to stdout
+ */
 static void qevent_show_usage() {
-   dstring ds;
-   char buffer[256];
-
-   sge_dstring_init(&ds, buffer, sizeof(buffer));
-
-   fprintf(stdout, "%s\n", feature_get_product_name(FS_SHORT_VERSION, &ds));
+   fprintf(stdout, "%s\n", ocs_feature_product_name(FS_SHORT_VERSION).c_str());
    fprintf(stdout, "%s\n", MSG_SRC_USAGE );
 
    fprintf(stdout,"qevent [-h|-help] -ts|-testsuite\n");

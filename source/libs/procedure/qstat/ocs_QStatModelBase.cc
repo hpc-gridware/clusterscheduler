@@ -877,13 +877,14 @@ int ocs::QStatModelBase::select_by_qref_list(const ocs::tom::List<ocs::tom::CQ> 
 
    if (cqueue_list != nullptr && queueref_list != nullptr) {
       for (const auto qref : *queueref_list) {
-         dstring cqueue_buffer = DSTRING_INIT;
-         dstring hostname_buffer = DSTRING_INIT;
+         std::string cqueue_buffer;
+         std::string hostname_buffer;
 
          if (const char *full_name = qref.get<QR_name>();
-             cqueue_name_split(full_name, &cqueue_buffer, &hostname_buffer, nullptr, nullptr)) {
-            const char *cqueue_name = sge_dstring_get_string(&cqueue_buffer);
-            const char *hostname = sge_dstring_get_string(&hostname_buffer);
+             ocs_cqueue_name_split(full_name, cqueue_buffer, hostname_buffer, nullptr, nullptr)) {
+            // a missing part is nullptr, as the text of the fresh dstrings was
+            const char *cqueue_name = cqueue_buffer.empty() ? nullptr : cqueue_buffer.c_str();
+            const char *hostname = hostname_buffer.empty() ? nullptr : hostname_buffer.c_str();
 
             if (const auto cqueue = cqueue_list.find_first<CQ_name>(cqueue_name); cqueue != nullptr) {
                const auto qinstance_list = cqueue.get<CQ_qinstances>();
@@ -894,9 +895,6 @@ int ocs::QStatModelBase::select_by_qref_list(const ocs::tom::List<ocs::tom::CQ> 
                }
             }
          }
-
-         sge_dstring_free(&cqueue_buffer);
-         sge_dstring_free(&hostname_buffer);
       }
 
       for (const auto cqueue : cqueue_list) {

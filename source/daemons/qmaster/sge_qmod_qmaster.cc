@@ -163,8 +163,9 @@ sge_gdi_qmod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monit
    uint32_t jobid;
    uint32_t start = 0, end = 0, step = 0;
    int alltasks;
-   dstring cqueue_buffer = DSTRING_INIT;
-   dstring hostname_buffer = DSTRING_INIT;
+   // reused for every queue reference
+   std::string cqueue_buffer;
+   std::string hostname_buffer;
    const auto master_hgroup_list = ocs::DataStore::master_list<SGE_TYPE_HGROUP>();
    const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
    const auto master_job_list = ocs::DataStore::master_list<SGE_TYPE_JOB>();
@@ -274,11 +275,13 @@ sge_gdi_qmod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monit
                const char *hostname = nullptr;
 
                full_name = qref.get<QR_name>();
-               if (!cqueue_name_split(full_name, &cqueue_buffer, &hostname_buffer, nullptr, nullptr)) {
+               if (!ocs_cqueue_name_split(full_name, cqueue_buffer, hostname_buffer, nullptr, nullptr)) {
                   continue;
                }
-               cqueue_name = sge_dstring_get_string(&cqueue_buffer);
-               hostname = sge_dstring_get_string(&hostname_buffer);
+               // a missing part is nullptr, as for the first reference; the reused dstrings gave "" for later ones
+               // (CS-3463)
+               cqueue_name = cqueue_buffer.empty() ? nullptr : cqueue_buffer.c_str();
+               hostname = hostname_buffer.empty() ? nullptr : hostname_buffer.c_str();
                const ocs::tom::Element<ocs::tom::CQ> cqueue = master_cqueue_list.find_first<CQ_name>(cqueue_name);
                const ocs::tom::List<ocs::tom::QU> qinstance_list = cqueue.get<CQ_qinstances>();
                const auto qinstance = qinstance_list.find_first<QU_qhostname>(ocs::tom::Host(hostname));
@@ -482,9 +485,6 @@ sge_gdi_qmod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monit
          answer_list_add(&alp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
       }
    }
-
-   sge_dstring_free(&cqueue_buffer);
-   sge_dstring_free(&hostname_buffer);
 
    task->answer_list = std::move(alp);
 

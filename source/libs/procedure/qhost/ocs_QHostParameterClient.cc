@@ -87,9 +87,7 @@ ocs::QHostParameterClient::show_usage(FILE *fp) {
       DRETURN(false);
    }
 
-   DSTRING_STATIC(ds, 256);
-
-   fprintf(fp, "%s\n", feature_get_product_name(FS_SHORT_VERSION, &ds));
+   fprintf(fp, "%s\n", ocs_feature_product_name(FS_SHORT_VERSION).c_str());
 
    fprintf(fp,"%s qhost [options]\n", MSG_SRC_USAGE);
 

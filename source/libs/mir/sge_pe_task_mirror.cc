@@ -83,29 +83,23 @@ pe_task_update_master_list_usage([[maybe_unused]] const ocs::tom::List<ocs::tom:
 
    const auto job = ocs::DataStore::master_list_rw<SGE_TYPE_JOB>().find_first<JB_job_number>(job_id);
    if (!job) {
-      dstring id_dstring = DSTRING_INIT;
-      ERROR(MSG_JOB_CANTFINDJOBFORUPDATEIN_SS, job_get_id_string(job_id, 0, nullptr, &id_dstring), __func__);
-      sge_dstring_free(&id_dstring);
+      ERROR(MSG_JOB_CANTFINDJOBFORUPDATEIN_SS, ocs_job_id_string(job_id, 0, nullptr).c_str(), __func__);
       DRETURN(SGE_EMA_FAILURE);
    }
    
    // an array task of the job (JAT), fetched with its fixed type
    const auto ja_task = ocs::tom::Element<ocs::tom::JAT>(job_search_task(job, nullptr, ja_task_id));
    if (!ja_task) {
-      dstring id_dstring = DSTRING_INIT;
-      ERROR(MSG_JOB_CANTFINDJATASKFORUPDATEIN_SS, job_get_id_string(job_id, ja_task_id, nullptr, &id_dstring),
+      ERROR(MSG_JOB_CANTFINDJATASKFORUPDATEIN_SS, ocs_job_id_string(job_id, ja_task_id, nullptr).c_str(),
             __func__);
-      sge_dstring_free(&id_dstring);
       DRETURN(SGE_EMA_FAILURE);
    }
 
    // a parallel task of the array task (PET), fetched with its fixed type
    const auto pe_task = ocs::tom::Element<ocs::tom::PET>(ja_task_search_pe_task(ja_task, pe_task_id));
    if (!pe_task) {
-      dstring id_dstring = DSTRING_INIT;
-      ERROR(MSG_JOB_CANTFINDPETASKFORUPDATEIN_SS, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring),
+      ERROR(MSG_JOB_CANTFINDPETASKFORUPDATEIN_SS, ocs_job_id_string(job_id, ja_task_id, pe_task_id).c_str(),
             __func__);
-      sge_dstring_free(&id_dstring);
       DRETURN(SGE_EMA_FAILURE);
    }
 
@@ -148,10 +142,6 @@ pe_task_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused
    // the scaled usage of the parallel task, kept across a modify event
    ocs::tom::ListPtr<ocs::tom::UA> usage;
 
-   char id_buffer[MAX_STRING_SIZE];
-   dstring id_dstring;
-
-   sge_dstring_init(&id_dstring, id_buffer, MAX_STRING_SIZE);
 
    const uint32_t job_id = event.get<ET_intkey>();
    const uint32_t ja_task_id = event.get<ET_intkey2>();
@@ -159,14 +149,14 @@ pe_task_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused
 
    const auto job = ocs::DataStore::master_list_rw<SGE_TYPE_JOB>().find_first<JB_job_number>(job_id);
    if (!job) {
-      ERROR(MSG_JOB_CANTFINDJOBFORUPDATEIN_SS, job_get_id_string(job_id, 0, nullptr, &id_dstring), __func__);
+      ERROR(MSG_JOB_CANTFINDJOBFORUPDATEIN_SS, ocs_job_id_string(job_id, 0, nullptr).c_str(), __func__);
       DRETURN(SGE_EMA_FAILURE);
    }
 
    // an array task of the job (JAT), fetched with its fixed type
    const auto ja_task = ocs::tom::Element<ocs::tom::JAT>(job_search_task(job, nullptr, ja_task_id));
    if (!ja_task) {
-      ERROR(MSG_JOB_CANTFINDJATASKFORUPDATEIN_SS, job_get_id_string(job_id, ja_task_id, nullptr, &id_dstring),
+      ERROR(MSG_JOB_CANTFINDJATASKFORUPDATEIN_SS, ocs_job_id_string(job_id, ja_task_id, nullptr).c_str(),
             __func__);
       DRETURN(SGE_EMA_FAILURE);
    }
@@ -180,7 +170,7 @@ pe_task_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused
        * - PET_scaled_usage - it is maintained by JOB_USAGE events
        */
       if (!pe_task) {
-         ERROR(MSG_JOB_CANTFINDPETASKFORUPDATEIN_SS, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring),
+         ERROR(MSG_JOB_CANTFINDPETASKFORUPDATEIN_SS, ocs_job_id_string(job_id, ja_task_id, pe_task_id).c_str(),
                __func__);
          DRETURN(SGE_EMA_FAILURE);
       }
@@ -188,8 +178,8 @@ pe_task_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused
    }
 
    // a list created for an array task without one goes into JAT_task_list
-   if (ocs_mirror_update_sub_list<JAT_task_list>(ja_task, pe_task, job_get_id_string(job_id, ja_task_id, pe_task_id,
-                                                                                     &id_dstring),
+   if (ocs_mirror_update_sub_list<JAT_task_list>(ja_task, pe_task,
+                                                 ocs_job_id_string(job_id, ja_task_id, pe_task_id).c_str(),
                                                  action, event) != SGE_EM_OK) {
       DRETURN(SGE_EMA_FAILURE);
    }
@@ -198,7 +188,7 @@ pe_task_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused
    if (action == SGE_EMA_MOD) {
       pe_task = ocs::tom::Element<ocs::tom::PET>(ja_task_search_pe_task(ja_task, pe_task_id));
       if (!pe_task) {
-         ERROR(MSG_JOB_CANTFINDPETASKFORUPDATEIN_SS, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring),
+         ERROR(MSG_JOB_CANTFINDPETASKFORUPDATEIN_SS, ocs_job_id_string(job_id, ja_task_id, pe_task_id).c_str(),
                __func__);
          DRETURN(SGE_EMA_FAILURE);
       }

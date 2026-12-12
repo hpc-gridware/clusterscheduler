@@ -383,10 +383,8 @@ void ocs::QStatJobViewJSON::report_effective_submit_cmd_line(OutputBuffer &out,
       } else {
          out.append(",\n");
       }
-      dstring dstr_cmd = DSTRING_INIT;
       out.indent(indent).append("\"effective_submit_cmd_line\": ")
-         .append(raw2quotedJSON(job_get_effective_command_line(job, &dstr_cmd, command->c_str())));
-      sge_dstring_free(&dstr_cmd);
+         .append(raw2quotedJSON(ocs_job_effective_command_line(job, command->c_str())));
    }
    DRETURN_VOID;
 }

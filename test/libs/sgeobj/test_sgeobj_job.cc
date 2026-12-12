@@ -234,19 +234,18 @@ test_suspend_remote() {
    CHECK(23, "a new job has -suspend_remote not specified",
          ocs_job_get_suspend_remote(*job) == ocs::Ternary::Unset);
 
-   DSTRING_STATIC(dstr, 1024);
    CHECK(24, "the command line of a job without the option does not name it",
-         strstr(job_get_effective_command_line(*job, &dstr, "qrsh"), "-suspend_remote") == nullptr);
+         ocs_job_effective_command_line(*job, "qrsh").find("-suspend_remote") == std::string::npos);
 
    ocs_job_set_suspend_remote(*job, ocs::Ternary::Yes);
    const bool yes = ocs_job_get_suspend_remote(*job) == ocs::Ternary::Yes;
    CHECK(25, "yes is stored and shown as -suspend_remote yes",
-         yes && strstr(job_get_effective_command_line(*job, &dstr, "qrsh"), " -suspend_remote yes") != nullptr);
+         yes && ocs_job_effective_command_line(*job, "qrsh").find(" -suspend_remote yes") != std::string::npos);
 
    ocs_job_set_suspend_remote(*job, ocs::Ternary::No);
    const bool no = ocs_job_get_suspend_remote(*job) == ocs::Ternary::No;
    CHECK(26, "no is stored and shown as -suspend_remote no",
-         no && strstr(job_get_effective_command_line(*job, &dstr, "qrsh"), " -suspend_remote no") != nullptr);
+         no && ocs_job_effective_command_line(*job, "qrsh").find(" -suspend_remote no") != std::string::npos);
 
    ocs_job_set_suspend_remote(*job, ocs::Ternary::Unset);
    CHECK(27, "unset is stored as 0, the value of a job that never had the option",
@@ -281,16 +280,17 @@ test_id_strings_and_keys() {
    CHECK(36, "a key prints an id above INT_MAX as a negative number, as %d did",
          ocs_job_key(2147483648U, 4294967295U, nullptr) == "-2147483648.-1" &&
             ocs_job_job_key(4294967295U) == "-1");
-   CHECK(37, "the key bridges give nullptr without a buffer and the key with one",
-         job_get_key(5, 3, nullptr, nullptr) == nullptr && job_get_job_key(5, nullptr) == nullptr &&
-            strcmp(job_get_key(5, 3, "x", &buffer), "5.3 x") == 0);
+   std::string key = "key ";
+   CHECK(37, "ocs_job_key_append() and ocs_job_job_key_append() keep the content",
+         ocs_job_key_append(key, 5, 3, "x") == "key 5.3 x" && ocs_job_job_key_append(key, 7) == "key 5.3 x7");
 
    auto job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
    job->set<JB_job_number>(123);
    job->set<JB_exec_file>("job_scripts/123");
    CHECK(38, "key of a job script", ocs_jobscript_key(*job) == "JOBSCRIPT:123.job_scripts/123");
-   CHECK(39, "the bridge jobscript_get_key() gives the same key",
-         strcmp(jobscript_get_key(*job, &buffer), "JOBSCRIPT:123.job_scripts/123") == 0);
+   std::string script_key = "> ";
+   CHECK(39, "ocs_jobscript_key_append() keeps the content",
+         ocs_jobscript_key_append(script_key, *job) == "> JOBSCRIPT:123.job_scripts/123");
 
    std::string letters;
    ocs_job_verify_attr_append(letters, ERROR_VERIFY);
@@ -347,11 +347,8 @@ test_effective_command_line() {
    std::string out = "> ";
    CHECK(42, "ocs_job_effective_command_line_append() keeps the content",
          ocs_job_effective_command_line_append(out, *job, "qsub") == std::string("> ") + expected);
-   dstring dstr = DSTRING_INIT;
-   sge_dstring_copy_string(&dstr, "old content");
-   CHECK(43, "the bridge job_get_effective_command_line() overwrites the dstring",
-         strcmp(job_get_effective_command_line(*job, &dstr, "qsub"), expected) == 0);
-   sge_dstring_free(&dstr);
+   CHECK(43, "without a client name the command line starts with the first option",
+         ocs_job_effective_command_line(*job, nullptr) == std::string(expected).substr(4));
 }
 
 /**

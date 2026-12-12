@@ -259,25 +259,20 @@ FILE *fp
  */
 void sge_usage(ProgName prog_number, FILE *fp) {
    DENTER(TOP_LAYER);
-  char namebuf[128];
-  dstring ds;
-  char buffer[256];
   const char *prog_name = to_cstr(prog_number);
   
 #define PRINTITD(o,d) print_option_syntax(fp,o,d)
 #define PRINTIT(o) print_option_syntax(fp,o,nullptr)
 #define MARK(n) mark_argument_syntax(n)
 
-   sge_dstring_init(&ds, buffer, sizeof(buffer));
-
-   fprintf(fp, "%s\n", feature_get_product_name(FS_SHORT_VERSION, &ds));
+   fprintf(fp, "%s\n", ocs_feature_product_name(FS_SHORT_VERSION).c_str());
    
+   // a pointer to the name instead of an unbounded strcpy() into a 128 byte buffer
+   const char *namebuf = prog_name;
    if (!strcmp(prog_name, "execd"))
-      strcpy(namebuf, "sge_execd");
+      namebuf = "sge_execd";
    else if (!strcmp(prog_name, "qmaster"))
-      strcpy(namebuf, "sge_qmaster");
-   else
-      strcpy(namebuf, prog_name);
+      namebuf = "sge_qmaster";
          
    if (VALID_OPT(JOB_ID_OPR, prog_number)) {
       fprintf(fp, "%s %s [options] %s\n", MSG_GDI_USAGE_USAGESTRING , namebuf, MSG_GDI_USAGE_JOB_ID_OPR);

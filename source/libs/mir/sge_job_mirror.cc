@@ -195,9 +195,7 @@ static bool job_update_master_list_usage(const ocs::tom::List<ocs::tom::JB> job_
    pe_task_id = event.get<ET_strkey>();
 
    if(ja_task_id == 0) {
-      dstring id_dstring = DSTRING_INIT;
-      ERROR(MSG_JOB_RECEIVEDINVALIDUSAGEEVENTFORJOB_S, job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
-      sge_dstring_free(&id_dstring);
+      ERROR(MSG_JOB_RECEIVEDINVALIDUSAGEEVENTFORJOB_S, ocs_job_id_string(job_id, ja_task_id, pe_task_id).c_str());
       ret = false;
    }
 
@@ -249,10 +247,6 @@ job_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused]] c
    // the urgency of the job, kept across a modify event: only sgeE_JOB_URGENCY_MOD changes it (CS-913)
    ocs::tom::ElementPtr<ocs::tom::JUR> urgency;
    bool keep_urgency = false;
-   char id_buffer[MAX_STRING_SIZE];
-   dstring id_dstring;
-
-   sge_dstring_init(&id_dstring, id_buffer, MAX_STRING_SIZE);
 
    const uint32_t job_id = event.get<ET_intkey>();
    const auto job = ocs::DataStore::master_list_rw<SGE_TYPE_JOB>().find_first<JB_job_number>(job_id);
@@ -269,7 +263,7 @@ job_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused]] c
       }
 
       if (!job) {
-         ERROR(MSG_JOB_CANTFINDJOBFORUPDATEIN_SS, job_get_id_string(job_id, 0, nullptr, &id_dstring),
+         ERROR(MSG_JOB_CANTFINDJOBFORUPDATEIN_SS, ocs_job_id_string(job_id, 0, nullptr).c_str(),
                "job_update_master_list");
          DRETURN(SGE_EMA_FAILURE);
       }
@@ -336,7 +330,7 @@ job_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused]] c
       }
    }
 
-   if (ocs_mirror_update_data_store_list<SGE_TYPE_JOB>(job, job_get_id_string(job_id, 0, nullptr, &id_dstring),
+   if (ocs_mirror_update_data_store_list<SGE_TYPE_JOB>(job, ocs_job_id_string(job_id, 0, nullptr).c_str(),
                                                        action, event) != SGE_EM_OK) {
       DRETURN(SGE_EMA_FAILURE);
    }
@@ -346,7 +340,7 @@ job_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused]] c
       /* we have to search the replaced job */
       const auto new_job = ocs::DataStore::master_list_rw<SGE_TYPE_JOB>().find_first<JB_job_number>(job_id);
       if (!new_job) {
-         ERROR(MSG_JOB_CANTFINDJOBFORUPDATEIN_SS, job_get_id_string(job_id, 0, nullptr, &id_dstring),
+         ERROR(MSG_JOB_CANTFINDJOBFORUPDATEIN_SS, ocs_job_id_string(job_id, 0, nullptr).c_str(),
                "job_update_master_list");
          DRETURN(SGE_EMA_FAILURE);
       }
@@ -360,7 +354,7 @@ job_update_master_list([[maybe_unused]] sge_evc_class_t *evc, [[maybe_unused]] c
    if (keep_urgency) {
       const auto new_job = ocs::DataStore::master_list_rw<SGE_TYPE_JOB>().find_first<JB_job_number>(job_id);
       if (!new_job) {
-         ERROR(MSG_JOB_CANTFINDJOBFORUPDATEIN_SS, job_get_id_string(job_id, 0, nullptr, &id_dstring),
+         ERROR(MSG_JOB_CANTFINDJOBFORUPDATEIN_SS, ocs_job_id_string(job_id, 0, nullptr).c_str(),
                "job_update_master_list");
          DRETURN(SGE_EMA_FAILURE);
       }

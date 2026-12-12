@@ -52,7 +52,7 @@
 #include "sge_job_qmaster.h"
 #include "msg_qmaster.h"
 
-/** @brief The prefix of the spooling key of a job script, as jobscript_get_key() builds it */
+/** @brief The prefix of the spooling key of a job script, as ocs_jobscript_key_append() builds it */
 static constexpr const char *JOBSCRIPT_KEY_PREFIX = "JOBSCRIPT:";
 
 /**

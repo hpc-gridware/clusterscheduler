@@ -1702,34 +1702,30 @@ sge_mirror_process_event(sge_evc_class_t *evc, mirror_description *mirror_base,
    DENTER(TOP_LAYER);
 
    sge_callback_result ret;
-   char buffer[1024];
-   dstring buffer_wrapper;
-
-   sge_dstring_init(&buffer_wrapper, buffer, sizeof(buffer));
 
    // CS-2859: SGE_PRODUCE_MIRROR_CALLBACK_ERROR fails callbacks on purpose, to test that a
    // client whose lists no longer agree with the qmaster's asks for a total update. The event is
    // not mirrored either, so the lists really do fall behind, as they do in the real case.
    if (mir_produce_callback_failure()) {
-      ERROR(MSG_MIRROR_CALLBACKFAILED_S, event_text(event, &buffer_wrapper));
+      ERROR(MSG_MIRROR_CALLBACKFAILED_S, ocs_event_text(event).c_str());
       DRETURN(SGE_EM_CALLBACK_FAILED);
    }
 
 /* DEBUG */
-   DPRINTF("%s\n", event_text(event, &buffer_wrapper));
+   DPRINTF("%s\n", ocs_event_text(event).c_str());
 
    /* Skip events whose filtered-out hierarchy root we never mirrored, before any
     * callback runs - keeps a partial mirror silent and symmetric (no before/
     * default/after fires, no dirty key recorded). */
    if (mir_event_root_unmirrored(type, action, event)) {
-      DPRINTF("ignoring %s: filtered-out parent not mirrored\n", event_text(event, &buffer_wrapper));
+      DPRINTF("ignoring %s: filtered-out parent not mirrored\n", ocs_event_text(event).c_str());
       DRETURN(SGE_EM_OK);
    }
 
    if (mirror_base[type].callback_before != nullptr) {
       ret = mirror_base[type].callback_before(evc, type, action, event, mirror_base[type].client_data);
       if (ret == SGE_EMA_FAILURE) {
-         ERROR(MSG_MIRROR_CALLBACKFAILED_S, event_text(event, &buffer_wrapper));
+         ERROR(MSG_MIRROR_CALLBACKFAILED_S, ocs_event_text(event).c_str());
          DRETURN(SGE_EM_CALLBACK_FAILED);
       } else if (ret == SGE_EMA_IGNORE) {
          DRETURN(SGE_EM_OK);
@@ -1739,7 +1735,7 @@ sge_mirror_process_event(sge_evc_class_t *evc, mirror_description *mirror_base,
    if (mirror_base[type].callback_default != nullptr) {
       ret = mirror_base[type].callback_default(evc, type, action, event, nullptr);
       if (ret == SGE_EMA_FAILURE) {
-         ERROR(MSG_MIRROR_CALLBACKFAILED_S, event_text(event, &buffer_wrapper));
+         ERROR(MSG_MIRROR_CALLBACKFAILED_S, ocs_event_text(event).c_str());
          DRETURN(SGE_EM_CALLBACK_FAILED);
       } else if (ret == SGE_EMA_IGNORE) {
          DRETURN(SGE_EM_OK);
@@ -1749,7 +1745,7 @@ sge_mirror_process_event(sge_evc_class_t *evc, mirror_description *mirror_base,
    if (mirror_base[type].callback_after != nullptr) {
       ret = mirror_base[type].callback_after(evc, type, action, event, mirror_base[type].client_data);
       if (ret == SGE_EMA_FAILURE) {
-         ERROR(MSG_MIRROR_CALLBACKFAILED_S, event_text(event, &buffer_wrapper));
+         ERROR(MSG_MIRROR_CALLBACKFAILED_S, ocs_event_text(event).c_str());
          DRETURN(SGE_EM_CALLBACK_FAILED);
       }
    }
