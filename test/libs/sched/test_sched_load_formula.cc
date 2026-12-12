@@ -63,13 +63,38 @@ int main(int argc, char *argv[])
       {"$num_proc-2", 2}, 
       {"$num_proc+0.1", 4.1}, 
       {"1+$num_proc+0.1", 5.1}, 
+      // CS-3472: complexes whose names strtod() reads as inf or nan, numbers starting with a point or with an
+      // exponent
+      {"infiniband", 2},
+      {"num_proc+infiniband", 6},
+      {"nanoseconds", 3},
+      {"num_proc*.5", 2},
+      {"num_proc*1e1", 40},
       {nullptr, 0}
+   };
+
+   // CS-3472: formulas the scheduler evaluates to the error load value instead of nan, inf or a value that
+   // ignores part of the formula
+   const char *error_value_test[] = {
+      "num_proc*nan",
+      "num_proc*inf",
+      "num_proc+nan",
+      "num_proc*1e999",
+      "4x+num_proc",
+      "num_proc*.",
+      "num_proc*2abc",
+      "num_proc*2*3",
+      nullptr
    };
 
    filter_test_t negativ_test[] = {
       {"2*num_proc", 0}, 
       {"2,0+num_proc", 0}, 
       {"none", 0}, 
+      // CS-3472: weights and terms the scheduler cannot evaluate
+      {"num_proc*nan", 0},
+      {"num_proc*inf", 0},
+      {"num_proc+nan", 0},
       {nullptr, 0}
    };
 
@@ -90,9 +115,23 @@ int main(int argc, char *argv[])
    lSetDouble(centry, CE_doubleval, 4);
    lAppendElem(centry_list, centry);
 
+   // complexes whose names strtod() reads as "inf" and "nan" (CS-3472)
+   lListElem *ib_centry = lCreateElem(CE_Type);
+   lSetString(ib_centry, CE_name, "infiniband");
+   lSetString(ib_centry, CE_stringval, "2");
+   lSetDouble(ib_centry, CE_doubleval, 2);
+   lAppendElem(centry_list, ib_centry);
+   lListElem *ns_centry = lCreateElem(CE_Type);
+   lSetString(ns_centry, CE_name, "nanoseconds");
+   lSetString(ns_centry, CE_stringval, "3");
+   lSetDouble(ns_centry, CE_doubleval, 3);
+   lAppendElem(centry_list, ns_centry);
+
    /* set up host */
    host_centry_list = lCreateList("", CE_Type);
    lAppendElem(host_centry_list, lCopyElem(centry));
+   lAppendElem(host_centry_list, lCopyElem(ib_centry));
+   lAppendElem(host_centry_list, lCopyElem(ns_centry));
    host = lCreateElem(EH_Type);
    lSetList(host, EH_consumable_config_list, host_centry_list);
 
@@ -123,6 +162,33 @@ int main(int argc, char *argv[])
       }
       lFreeList(&answer_list);
    }
+
+   for (i = 0; error_value_test[i] != nullptr; i++) {
+      const double val = scaled_mixed_load(error_value_test[i], nullptr, host, centry_list);
+      if (val != ERROR_LOAD_VAL) {
+         printf("load_formula \"%s\" evaluated to %f instead of the error load value\n", error_value_test[i], val);
+         neg_tests_failed++;
+      }
+   }
+
+   // CS-3472: a complex named like a number word is read as that complex also as a weight, which the scheduler
+   // evaluates although the validator takes only numbers as weights
+   {
+      const double val = scaled_mixed_load("num_proc*infiniband", nullptr, host, centry_list);
+      if (val != 8) {
+         printf("load_formula \"num_proc*infiniband\" evaluated to %f instead of 8\n", val);
+         pos_tests_failed++;
+      }
+   }
+
+   // CS-3472: without a complex list, as for a configuration read from the spool, a weight "nan" stored by an
+   // earlier version is still read rather than refused
+   if (!validate_load_formula("num_proc*nan", &answer_list, nullptr, "load_formula")) {
+      printf("load_formula \"num_proc*nan\" was refused without a complex list\n");
+      answer_list_output(&answer_list);
+      pos_tests_failed++;
+   }
+   lFreeList(&answer_list);
 
    lFreeList(&centry_list);
    lFreeElem(&host);

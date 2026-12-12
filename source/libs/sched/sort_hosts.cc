@@ -31,8 +31,11 @@
  *
  ************************************************************************/
 /*___INFO__MARK_END__*/
+#include <cctype>
+#include <cmath>
 #include <cstring>
 #include <cstdlib>
+#include <string>
 
 #if !defined(DARWIN) && !defined(FREEBSD)
 #   include <malloc.h>
@@ -77,6 +80,49 @@ enum {
 
 /* prototypes */
 static int get_load_value(double *dvalp, lListElem *global, lListElem *host, const lList *centry_list, const char *attrname);
+
+/**
+ * @brief Reads one operand of a load formula term, either a number or the name of a complex
+ *
+ * An operand is a number only when it starts with a digit or a point; the number is read as a prefix,
+ * the operator after it ends it. Everything else is the name of a complex, which ends at the next
+ * operator or at the end of the term.
+ *
+ * @param[in]  text        the operand, followed by an operator or the end of the term
+ * @param[out] end         receives the first character after the operand
+ * @param[out] val         receives the value of the operand
+ * @param[in]  global      the global host (`EH_Type`), may be nullptr
+ * @param[in]  host        the host (`EH_Type`)
+ * @param[in]  centry_list the complex entry list (`CE_Type`)
+ *
+ * @return true if the operand has a value, false if a number is malformed or not finite, or the host
+ *         has no value for the complex
+ */
+static bool
+ocs_load_formula_operand(const char *const text, const char **const end, double *const val, lListElem *global,
+                         lListElem *host, const lList *centry_list) {
+   // strict (CS-3472): strtod() was tried on every operand, so a complex named "infiniband" or "nancy" was read
+   // as the number inf or nan and the formula failed on the rest of its name, and a weight "nan" or "inf" made
+   // the load nan or inf -> only an operand starting with a digit or a point is a number, and it must be finite
+   if (std::isdigit(static_cast<unsigned char>(text[0])) != 0 || text[0] == '.') {
+      char *number_end = nullptr;
+      const double number = strtod(text, &number_end);
+      if (number_end == text || !std::isfinite(number)) {
+         return false;
+      }
+      *val = number;
+      *end = number_end;
+      return true;
+   }
+
+   const size_t length = strcspn(text, load_ops);
+   const std::string name(text, length);
+   if (get_load_value(val, global, host, centry_list, name.c_str()) != 0) {
+      return false;
+   }
+   *end = text + length;
+   return true;
+}
 
 /*************************************************************************
 
@@ -126,38 +172,29 @@ int sort_host_list(lList *hl, const lList *centry_list)
 }
 
 
-/*************************************************************************
-   scaled_mixed_load:
-
-   purpose:
-      compute scaled and weighted load for a particular host according
-      to a load formula and that host's load and load scaling lists.
-
-   return value:
-      load value to be used for sorting the host list. in case of
-      errors, a value of ERROR_LOAD_VAL is returned thereby ensuring
-      that hosts with incorrect load reporting are considered heavily
-      loaded.
-
-   input parameters:
-      load_list      : the host's load list  -> to be passed further
-      scaling_list   : the host's load scaling list   -> to be passed
-                       further
-      host_cplx      : the entries list of the host complex -> to be
-                       passed further
-      lc_factor      : factor that is used to implement load correction: 
-                       0 means no load correction, 
-                       n load correction for n new jobs
-*************************************************************************/
+/**
+ * @brief Computes the scaled and weighted load of one host
+ *
+ * Evaluates a load formula, e.g. the load_formula of the scheduler configuration or a dynamic limit of a
+ * resource quota set, for a host from its load values, consumables and complex values.
+ *
+ * @param load_formula the formula (containing no blanks)
+ * @param global       the global host (`EH_Type`), may be nullptr
+ * @param host         the host (`EH_Type`)
+ * @param centry_list  the complex entry list (`CE_Type`)
+ *
+ * @return the load value the host list is sorted by, or #ERROR_LOAD_VAL on error - which sorts a host with
+ *         incorrect load reporting to the end instead of to the front; also for an operand that is a number
+ *         not starting with a digit or a point, not finite, or followed by text (CS-3472)
+ */
 double scaled_mixed_load(const char* load_formula, lListElem *global,
                          lListElem *host, const lList *centry_list)
 {
    char *cp = nullptr;
    char *tf = nullptr;
-   char *ptr = nullptr;
-   char *ptr2 = nullptr;
-   char *par_name = nullptr;
-   char *op_ptr=nullptr;
+   const char *ptr = nullptr;
+   const char *ptr2 = nullptr;
+   const char *op_ptr = nullptr;
 
    double val=0, val2=0;
    double load=0;
@@ -186,16 +223,9 @@ double scaled_mixed_load(const char* load_formula, lListElem *global,
       /* ---------------------------------------- */
       /* get scaled load value                    */
       /* determine 1st components value           */
-      if (!(val = strtod(cp, &ptr)) && ptr == cp) {
-         /* it is not an integer ==> it's got to be a load value */
-         if (!(par_name = sge_delim_str(cp, &ptr, load_ops)) ||
-               get_load_value(&val, global, host, centry_list, par_name)) {
-            sge_free(&par_name);
-            sge_free(&tf);
-
-            DRETURN(ERROR_LOAD_VAL);
-         }
-         sge_free(&par_name);
+      if (!ocs_load_formula_operand(cp, &ptr, &val, global, host, centry_list)) {
+         sge_free(&tf);
+         DRETURN(ERROR_LOAD_VAL);
       }
 
       /* ---------------------------------------- */
@@ -203,7 +233,7 @@ double scaled_mixed_load(const char* load_formula, lListElem *global,
       /* *ptr now contains the delimiting character for val */
       if (*ptr) {
          /* if the delimiter is not \0 it's got to be a operator -> find it */
-         if (!(op_ptr=strchr((char *)load_ops, (int) *ptr))) {
+         if (!(op_ptr = strchr(load_ops, *ptr))) {
             sge_free(&tf);
             DRETURN(ERROR_LOAD_VAL);
          }
@@ -213,15 +243,11 @@ double scaled_mixed_load(const char* load_formula, lListElem *global,
          /* look for a weightening factors  */
          /* determine 2nd component's value */
          ptr++;
-         if (!(val2 = strtod(ptr,&ptr2)) && ptr2 == ptr) {
-            /* it is not an integer ==> it's got to be a load value */
-            if (!(par_name = sge_delim_str(ptr,nullptr,load_ops)) ||
-               get_load_value(&val2, global, host, centry_list, par_name)) {
-               sge_free(&par_name);
-               sge_free(&tf);
-               DRETURN(ERROR_LOAD_VAL);
-            }
-            sge_free(&par_name);
+         // strict (CS-3472): text after the second operand was ignored ("num_proc*2abc" gave 8, "a*2*3" dropped
+         // "*3") -> it is an error, as the validator refuses such a term anyway
+         if (!ocs_load_formula_operand(ptr, &ptr2, &val2, global, host, centry_list) || *ptr2 != '\0') {
+            sge_free(&tf);
+            DRETURN(ERROR_LOAD_VAL);
          }
 
          /* ------------------------------- */
