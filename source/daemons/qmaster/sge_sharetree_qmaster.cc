@@ -395,28 +395,32 @@ check_sharetree(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<o
    DRETURN(0);
 }
 
-/** @brief Find the user or project node with a given name in a share tree
+/** @brief Find the share tree node that refers to a given user or project
  *
- * @param share_tree the share tree (`STN`) to search
- * @param name the node name to look for
- * @param node_type `STT_USER` or `STT_PROJECT`; meant to restrict the match, but not evaluated
- * @param recurse meant to restrict the descent, but not evaluated: the search always descends
- * @return the node, or an empty handle if the tree is empty or holds no such node
+ * Users and projects are separate name spaces, so a node with the given name only matches when it refers to an
+ * object of the requested type. The type follows the rule the share tree itself applies
+ * (ocs::ShareTree::set_node_project_flag()): a node refers to a project if a project of its name exists, otherwise
+ * it refers to a user. The search descends the whole tree.
+ *
+ * @param share_tree the share tree (`STN`) to search, may be an empty handle
+ * @param name the user or project name to look for
+ * @param node_type `STT_USER` or `STT_PROJECT`, the type of object `name` stands for
+ * @param project_list the known projects (`PR`), may be an empty handle
+ * @return the first node referring to the object, or an empty handle if the tree holds no such node
  */
 ocs::tom::ConstElement<ocs::tom::STN>
 getNode(const ocs::tom::ConstList<ocs::tom::STN> share_tree, const char *name, const int node_type,
-        const int recurse) {
+        const ocs::tom::ConstList<ocs::tom::PR> project_list) {
    DENTER(TOP_LAYER);
-
-   if (share_tree.empty()) {
-      DRETURN(nullptr);
-   }
 
    for (const auto node : share_tree) {
       if (!strcmp(name, node.get<STN_name>())) {
-         DRETURN(node);
+         const bool is_project = static_cast<bool>(project_list.find_first<PR_name>(name));
+         if (is_project == (node_type == STT_PROJECT)) {
+            DRETURN(node);
+         }
       }
-      if (const auto tmp = getNode(node.get<STN_children>(), name, node_type, 1); tmp) {
+      if (const auto tmp = getNode(node.get<STN_children>(), name, node_type, project_list); tmp) {
          DRETURN(tmp);
       }
    }
