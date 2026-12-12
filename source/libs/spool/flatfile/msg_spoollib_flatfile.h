@@ -68,5 +68,7 @@
 #define MSG_SPOOL_UNSAFE_KEY_S               _MESSAGE(62026, _("refusing to spool object with unsafe key " SFQ " (must be a relative path whose components are not empty and do not start with '.')"))
 #define MSG_SPOOL_CANNOT_RESTRICT_MODE_SS    _MESSAGE(62027, _("cannot restrict the permissions of " SFQ " to the owner: " SFN))
 #define MSG_RSMAP_TOOMANYIDS_SSUU            _MESSAGE(62028, _("RSMAP " SFQ " value " SFQ " has amount " sge_u32 ", which exceeds the limit of " sge_u32 " ids"))
+// CS-3484: the first field of an object is a number field without a value
+#define MSG_FLATFILE_NOVALUE_S               _MESSAGE(62029, _("attribute " SFQ " has no value"))
 
 // clang-format on

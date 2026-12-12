@@ -1794,6 +1794,23 @@ _spool_flatfile_read_object(lList **answer_list, const lDescr *descr,
    return object;
 }
 
+/**
+ * @brief Read the fields of one object from the current scanner input into an element
+ *
+ * Creates the element in @p object when it is nullptr, before the first field is read. A field without a value
+ * of an unsigned number type is reported instead of being converted from a null text (CS-3484).
+ *
+ * @param answer_list receives the messages
+ * @param object the element to fill, an element of a list read before; nullptr to create one
+ * @param descr the descriptor of the element
+ * @param root the root of a share tree while its children are read, else nullptr
+ * @param instr the layout
+ * @param fields the rows that may occur, terminated by a `NoName` row
+ * @param fields_out receives the fields read
+ * @param token the current scanner token, advanced while reading
+ * @param end_token characters ending the object, nullptr for none
+ * @param parse_values whether to parse the attribute values
+ */
 static void
 _spool_flatfile_read_live_object(lList **answer_list, lListElem **object,
                                  const lDescr *descr, lListElem *root,
@@ -2061,6 +2078,15 @@ FF_DEBUG("detected end_token");
          if (fields[field_index].read_func == nullptr) {
                         
             if(type == lUlongT) {            
+               // CS-3484: the buffer has no text at all (nullptr) when the field is empty and no field before it
+               // in this object collected text, e.g. the first field "id " at the end of a file, and strtod()
+               // dereferenced the null pointer -> such a field is reported as having no value
+               if (sge_dstring_get_string(&buffer) == nullptr) {
+                  answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_FLATFILE_NOVALUE_S,
+                                          fields[field_index].name);
+                  stop = true;
+                  continue;
+               }
                char *end_ptr = nullptr;
                double dbl_value;
                

@@ -34,6 +34,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <unistd.h>
 
 #include <sys/stat.h>
@@ -84,6 +85,7 @@ static int SPOOL_perm_test();
 static int SPOOL_key_safe_test();
 static int SPOOL_dir_perm_test();
 static int SPOOL_restrict_existing_test();
+static int AR_empty_first_number_test();
 
 typedef int (*func)();
 
@@ -114,6 +116,7 @@ int main(int argc, char** argv)
                                SPOOL_key_safe_test,
                                SPOOL_dir_perm_test,
                                SPOOL_restrict_existing_test,
+                               AR_empty_first_number_test,
                                nullptr };
 
    DENTER_MAIN(TOP_LAYER, "test_ff_cl");   
@@ -2981,5 +2984,82 @@ static int AR_test() {
    sge_free(&file2);
    
    answer_list_output(&alp);   
+   return ret;
+}
+
+/**
+ * @brief Writes a text to a new file
+ * @param path the file
+ * @param text the content
+ * @return true if the file was written
+ */
+static bool
+write_text_file(const char *path, const char *text) {
+   FILE *fp = fopen(path, "w");
+   if (fp == nullptr) {
+      return false;
+   }
+   const bool written = fputs(text, fp) >= 0;
+   return fclose(fp) == 0 && written;
+}
+
+/**
+ * @brief An object whose first field is a number field without a value is reported, not converted from a null
+ *        text (CS-3484)
+ *
+ * The advance reservation is the object whose first field, `id`, is an unsigned number. The scanner yields no
+ * text for it only when the name and its delimiter end the file: "id" followed by a newline is a syntax error of
+ * its own.
+ *
+ * @return 0 if all checks held, 1 otherwise
+ */
+static int
+AR_empty_first_number_test() {
+   int ret = 0;
+   char empty_id[64];
+   char with_id[64];
+   snprintf(empty_id, sizeof(empty_id), "/tmp/test_spool_ar_empty.%ld", static_cast<long>(getpid()));
+   snprintf(with_id, sizeof(with_id), "/tmp/test_spool_ar_id.%ld", static_cast<long>(getpid()));
+   if (!write_text_file(empty_id, "id ") || !write_text_file(with_id, "id 5\nname ar1\n")) {
+      printf("AR_empty_first_number_test: cannot write the temporary files\n");
+      unlink(empty_id);
+      unlink(with_id);
+      return 1;
+   }
+
+   lList *alp = nullptr;
+   lListElem *ep = spool_flatfile_read_object(&alp, AR_Type, nullptr, AR_fields, nullptr, true, &qconf_sfi,
+                                              SP_FORM_ASCII, nullptr, empty_id);
+   bool found = false;
+   const lListElem *aep;
+   for_each_ep(aep, alp) {
+      const char *text = lGetString(aep, AN_text);
+      if (text != nullptr && strstr(text, "\"id\" has no value") != nullptr) {
+         found = true;
+      }
+   }
+   if (ep != nullptr || !found) {
+      printf("AR_empty_first_number_test: an empty first number field is not rejected with \"has no value\"\n");
+      answer_list_output(&alp);
+      ret = 1;
+   }
+   lFreeElem(&ep);
+   lFreeList(&alp);
+
+   ep = spool_flatfile_read_object(&alp, AR_Type, nullptr, AR_fields, nullptr, true, &qconf_sfi, SP_FORM_ASCII,
+                                   nullptr, with_id);
+   if (ep == nullptr || lGetUlong(ep, AR_id) != 5) {
+      printf("AR_empty_first_number_test: the first number field with a value does not read\n");
+      answer_list_output(&alp);
+      ret = 1;
+   }
+   lFreeElem(&ep);
+   lFreeList(&alp);
+
+   unlink(empty_id);
+   unlink(with_id);
+   if (ret == 0) {
+      printf("AR_empty_first_number_test: ok\n");
+   }
    return ret;
 }

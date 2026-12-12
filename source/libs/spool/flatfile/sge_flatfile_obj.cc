@@ -731,9 +731,23 @@ spooling_field *sge_build_EH_field_list(bool spool, bool to_stdout,
    return fields;
 }
 
+/**
+ * @brief Reads the queue_sort_method of the scheduler configuration
+ *
+ * @param ep     the scheduler configuration (SC_Type)
+ * @param nm     the field, SC_queue_sort_method
+ * @param buffer the text of the value, `load` or `seqno`; anything else, also no text (nullptr), leaves the field
+ *               as it is
+ * @param alp    receives messages for the caller, unused here
+ * @return 1
+ */
 static int read_SC_queue_sort_method(lListElem *ep, int nm,
                                      const char *buffer, lList **alp)
 {
+   // CS-3484: the reader hands over nullptr for a field without text, strncasecmp() would dereference it
+   if (buffer == nullptr) {
+      return 1;
+   }
    if (!strncasecmp(buffer, "load", 4)) {
       lSetUlong(ep, nm, QSM_LOAD);
    } else if (!strncasecmp(buffer, "seqno", 5)) {
