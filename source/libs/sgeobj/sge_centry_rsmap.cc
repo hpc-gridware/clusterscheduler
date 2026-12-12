@@ -673,12 +673,12 @@ centry_rsmap_resolve_request_properties(const lListElem *centry, const lList *ma
  */
 bool
 centry_rsmap_request_is_job_scope(const lListElem *centry) {
-   DSTRING_STATIC(scope, 32);
+   std::string scope;
 
-   if (!centry_rsmap_get_request_param(centry, RSMAP_REQUEST_PARAM_SCOPE, &scope)) {
+   if (!centry_rsmap_get_request_param(centry, RSMAP_REQUEST_PARAM_SCOPE, scope)) {
       return false;
    }
-   return strcmp(sge_dstring_get_string(&scope), RSMAP_REQUEST_PARAM_SCOPE_JOB) == 0;
+   return scope == RSMAP_REQUEST_PARAM_SCOPE_JOB;
 }
 
 /**
@@ -699,13 +699,17 @@ centry_rsmap_request_is_job_scope(const lListElem *centry) {
  * asks for a parameter, so this does not report errors - a malformed list simply has no
  * parameters to find.
  *
- * @param centry  the request
+ * The value is returned whole, however long it is: an id= expression or the name of a
+ * characteristic in same= has no length limit, and a shortened one would be a different
+ * constraint (CS-3473).
+ *
+ * @param centry  the request (CE_Type)
  * @param param   name of the parameter, e.g. RSMAP_REQUEST_PARAM_SAME
- * @param value   filled in with the value if the parameter is present; untouched otherwise
+ * @param value   replaced by the value if the parameter is present; untouched otherwise
  * @return        true if the parameter is present
  */
 bool
-centry_rsmap_get_request_param(const lListElem *centry, const char *param, dstring *value) {
+centry_rsmap_get_request_param(const lListElem *centry, const char *param, std::string &value) {
    const char *s = lGetString(centry, CE_stringval);
 
    if (s == nullptr || param == nullptr) {
@@ -735,8 +739,7 @@ centry_rsmap_get_request_param(const lListElem *centry, const char *param, dstri
             }
             ++end;
          }
-         sge_dstring_clear(value);
-         sge_dstring_sprintf(value, "%.*s", (int)(end - v), v);
+         value.assign(v, end - v);
          return true;
       }
 

@@ -6113,44 +6113,32 @@ const lList *centry_list
    DRETURN(ret);
 }
 
-/****** sge_select_queue/ri_time_by_slots() ******************************************
-*  NAME
-*     ri_time_by_slots() -- Determine availability time through slot number
-*
-*  SYNOPSIS
-*     int ri_time_by_slots(lListElem *rep, lList *load_attr, lList
-*     *config_attr, lList *actual_attr, lList *centry_list, lListElem *queue,
-*     char *reason, int reason_size, bool allow_non_requestable, int slots,
-*     u_long32 layer, double lc_factor)
-*
-*  FUNCTION
-*     Checks for one level, if one request is fulfilled or not.
-*
-*     With reservation scheduling the earliest start time due to
-*     availability of the resource instance is determined by ensuring
-*     non-consumable resource requests are fulfilled or by finding the
-*     earliest time utilization of a consumable resource is below the
-*     threshold required for the request.
-*
-*  INPUTS
-*     sge_assignment_t *a       - assignment object that holds job specific scheduling relevant data
-*     lListElem *rep            - requested attribute
-*     lList *load_attr          - list of load attributes or null on queue level
-*     lList *config_attr        - list of user defined attributes (CE_Type)
-*     lList *actual_attr        - usage of user consumables (RUE_Type)
-*     lListElem *queue          - the current queue, or null on host level
-*     dstring *reason           - target for error message
-*     bool allow_non_requestable - allow none requestable attributes?
-*     int slots                 - the number of slotes the job is looking for?
-*     u_long32 layer            - the current layer
-*     double lc_factor          - load correction factor
-*     u_long64 *start_time      - in/out argument for start time
-*     const char *object_name   - name of the object used for monitoring purposes
-*
-*  RESULT
-*     dispatch_t -
-*
-*******************************************************************************/
+/**
+ * @brief Determines the availability time of one request through the slot number
+ *
+ * Checks for one level whether one request is fulfilled or not. With reservation scheduling the earliest start
+ * time due to the availability of the resource instance is determined by ensuring non-consumable resource
+ * requests are fulfilled or by finding the earliest time the utilization of a consumable resource is below the
+ * threshold required for the request. A resource map request with same=, id= or characteristics is refined by
+ * the time enough instances of one group are free; its same= and id= values are used whole (CS-3473).
+ *
+ * @param a                     assignment object that holds the job specific scheduling relevant data
+ * @param rep                   the requested attribute (CE_Type)
+ * @param load_attr             list of load attributes, or nullptr on queue level
+ * @param config_attr           list of user defined attributes (CE_Type)
+ * @param actual_attr           usage of user consumables (RUE_Type)
+ * @param host                  the current host (EH_Type)
+ * @param queue                 the current queue, or nullptr on host level
+ * @param reason                target for an error message
+ * @param allow_non_requestable allow non requestable attributes?
+ * @param slots                 the number of slots the job is looking for
+ * @param layer                 the current layer
+ * @param lc_factor             load correction factor
+ * @param start_time            in/out argument for the start time
+ * @param object_name           name of the object used for monitoring purposes
+ * @param binding_inuse         the binding in use on the host
+ * @return the dispatch result
+ */
 dispatch_t
 ri_time_by_slots(const sge_assignment_t *a, lListElem *rep, const lList *load_attr, const lList *config_attr,
                  const lList *actual_attr, const lListElem *host, const lListElem *queue, dstring *reason, bool allow_non_requestable,
@@ -6270,12 +6258,12 @@ ri_time_by_slots(const sge_assignment_t *a, lListElem *rep, const lList *load_at
          // answer: the aggregate says when enough shares are free, not when enough shares of
          // one card are. The aggregate stays authoritative for the amount and this refines it,
          // so the answer is the later of the two.
-         DSTRING_STATIC(same_key, 64);
-         DSTRING_STATIC(id_key, 256);
+         std::string same_key;
+         std::string id_key;
          const bool same_given = lGetUlong(rep, CE_valtype) == TYPE_RSMAP &&
-                                 centry_rsmap_get_request_param(rep, RSMAP_REQUEST_PARAM_SAME, &same_key);
+                                 centry_rsmap_get_request_param(rep, RSMAP_REQUEST_PARAM_SAME, same_key);
          const bool id_given = lGetUlong(rep, CE_valtype) == TYPE_RSMAP &&
-                               centry_rsmap_get_request_param(rep, RSMAP_REQUEST_PARAM_ID, &id_key);
+                               centry_rsmap_get_request_param(rep, RSMAP_REQUEST_PARAM_ID, id_key);
          lList *required_props = nullptr;
          const bool props_given = lGetUlong(rep, CE_valtype) == TYPE_RSMAP &&
                                   centry_rsmap_resolve_request_properties(rep, a->centry_list,
@@ -6283,18 +6271,16 @@ ri_time_by_slots(const sge_assignment_t *a, lListElem *rep, const lList *load_at
          if (same_given || id_given || props_given) {
             const auto group_amount = static_cast<u_long32>(request * slots);
             u_long64 group_when = utilization_rsmap_below(capacitiy_el, actual_el,
-                                                          same_given ? sge_dstring_get_string(&same_key) : nullptr,
+                                                          same_given ? same_key.c_str() : nullptr,
                                                           group_amount,
-                                                          id_given ? sge_dstring_get_string(&id_key) : nullptr,
+                                                          id_given ? id_key.c_str() : nullptr,
                                                           required_props);
             if (group_when == U_LONG64_MAX) {
                // the request can never be served here, so there is nothing to wait for
                if (same_given) {
-                  sge_dstring_sprintf(reason, MSG_SCHEDD_SAMEIDNOTFULLFILLED_SS, attrname,
-                                      sge_dstring_get_string(&same_key));
+                  sge_dstring_sprintf(reason, MSG_SCHEDD_SAMEIDNOTFULLFILLED_SS, attrname, same_key.c_str());
                } else if (id_given) {
-                  sge_dstring_sprintf(reason, MSG_SCHEDD_IDNOTFULLFILLED_SS, attrname,
-                                      sge_dstring_get_string(&id_key));
+                  sge_dstring_sprintf(reason, MSG_SCHEDD_IDNOTFULLFILLED_SS, attrname, id_key.c_str());
                } else {
                   sge_dstring_sprintf(reason, MSG_SCHEDD_CHARNOTFULLFILLED_S, attrname);
                }
@@ -6821,7 +6807,9 @@ static int
 rsmap_same_slots(sge_assignment_t *a, const lList *total_list,
                           const lList *rue_list, dstring *reason) {
    int max_slots = INT_MAX;
-   DSTRING_STATIC(param, 64);
+   // declared outside the loops so that their capacity is reused from one request to the next
+   std::string same_param;
+   std::string id_param;
 
    const lListElem *jrs;
    for_each_ep (jrs, lGetList(a->job, JB_request_set_list)) {
@@ -6830,9 +6818,8 @@ rsmap_same_slots(sge_assignment_t *a, const lList *total_list,
          if (lGetUlong(req, CE_valtype) != TYPE_RSMAP) {
             continue;
          }
-         DSTRING_STATIC(id_param, 256);
-         const bool has_same = centry_rsmap_get_request_param(req, RSMAP_REQUEST_PARAM_SAME, &param);
-         const bool has_id = centry_rsmap_get_request_param(req, RSMAP_REQUEST_PARAM_ID, &id_param);
+         const bool has_same = centry_rsmap_get_request_param(req, RSMAP_REQUEST_PARAM_SAME, same_param);
+         const bool has_id = centry_rsmap_get_request_param(req, RSMAP_REQUEST_PARAM_ID, id_param);
 
          // A parameter which is not a reserved word names a characteristic the instances have
          // to carry. Resolved once here rather than once per instance, because the comparison
@@ -6843,8 +6830,8 @@ rsmap_same_slots(sge_assignment_t *a, const lList *total_list,
          if (!has_same && !has_id && !has_props) {
             continue;
          }
-         const char *same_key = has_same ? sge_dstring_get_string(&param) : nullptr;
-         const char *id_expr = has_id ? sge_dstring_get_string(&id_param) : nullptr;
+         const char *same_key = has_same ? same_param.c_str() : nullptr;
+         const char *id_expr = has_id ? id_param.c_str() : nullptr;
 
          const char *name = lGetString(req, CE_name);
 

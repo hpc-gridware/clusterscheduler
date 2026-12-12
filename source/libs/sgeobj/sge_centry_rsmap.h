@@ -19,6 +19,8 @@
  ***************************************************************************/
 /*___INFO__MARK_END_NEW__*/
 
+#include <string>
+
 #include "basis_types.h"
 #include "cull/cull_list.h"
 #include "uti/sge_dstring.h"
@@ -53,8 +55,7 @@ bool centry_rsmap_request_is_job_scope(const lListElem *centry);
 bool centry_rsmap_check_request_params(lList **answer_list, const lListElem *centry,
                                        const lList *master_centry_list);
 
-bool centry_rsmap_get_request_param(const lListElem *centry, const char *param,
-                                    dstring *value);
+bool centry_rsmap_get_request_param(const lListElem *centry, const char *param, std::string &value);
 
 
 bool centry_rsmap_resolve_request_properties(const lListElem *centry,
