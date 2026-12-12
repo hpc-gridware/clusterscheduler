@@ -19,33 +19,32 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief Compares the hash table of libuti (sge_htable) with std::unordered_map and ankerl::unordered_dense
+ * @brief Compares std::unordered_map with ankerl::unordered_dense, the table of the TOM hash indices
  *
- * The hash indices of the typed object model (tom/detail/ocs_Hash.cc) are built on sge_htable: a chained table
- * with one allocation per entry plus a copy of the key. This test measures the operations the indices use, with the
- * key shapes and sizes of a cluster, for three tables:
+ * The hash indices of the typed object model (tom/detail/ocs_Hash.cc) are built on ankerl::unordered_dense since
+ * CS-3469; until then they used a chained table of libuti with one allocation per entry plus a copy of the key,
+ * which was removed with CS-3491. This test measures the operations the indices use, with the key shapes and sizes
+ * of a cluster, for two tables:
  *
- * - `sge`: sge_htable with the dup, hash and compare functions that ocs_Hash.cc passes,
  * - `std`: std::unordered_map (node based, one allocation per entry),
  * - `dense`: ankerl::unordered_dense::map 4.11.0 (open addressing, Robin Hood with backward shift deletion,
  *   values in one dense vector).
  *
  * Each table is measured with its own hash and, so that the table structure alone is compared, with the hash of
- * the others: `sge` = hash_func_string()/hash_func_uint32_t(), `std` = std::hash, `wy` = ankerl's wyhash. A hash
- * that does not declare itself avalanching (sge, std) gets ankerl's mixing step on top inside `dense`; without it
- * the sequential job ids would all fall into one bucket there.
+ * the other: `std` = std::hash, `wy` = ankerl's wyhash. A hash that does not declare itself avalanching (std) gets
+ * ankerl's mixing step on top inside `dense`; without it the sequential job ids would all fall into one bucket
+ * there.
  *
  * Non unique keys (fields hashed without #MT_UNIQUE, looked up with find_first/find_next) are modelled per table
- * the natural way: `sge` exactly as ocs_Hash.cc does it (key table to a chain head, a second table from the element
- * to its chain node), `std` as std::unordered_multimap, `dense` as a map from the key to a std::vector of elements.
+ * the natural way: `std` as std::unordered_multimap, `dense` as a map from the key to a std::vector of elements.
  *
- * String keys reach the tables as in production: ocs_Hash.cc gets a `const char *` (hash_key()), so std and dense
- * are handed a string_view built from the C string and pay its strlen(), as a drop-in replacement would.
+ * String keys reach the tables as in production: ocs_Hash.cc gets a `const char *` (hash_key()), so both tables
+ * are handed a string_view built from the C string and pay its strlen().
  *
- * The non unique tables always start empty, also those of sge, which hash_build() would presize.
+ * The non unique tables always start empty, where hash_build() would presize them.
  *
- * The non unique remove differs in kind: sge finds the chain node through its element table in O(1), std and dense
- * search the elements of the key, O(elements per key); the data set `mhost1000` shows what that costs.
+ * The non unique remove searches the elements of the key, O(elements per key); the data set `mhost1000` shows
+ * what that costs. ocs_Hash.cc finds the chain node through a second table from the element in O(1) instead.
  *
  * `std` with the functors of this file does not cache the hash code in its nodes (libstdc++ treats a user hash as
  * fast); a default std::unordered_map<std::string> with std::hash<std::string> would cache it, 8 bytes per node more.
@@ -95,8 +94,6 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
-
-#include "uti/sge_htable.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -310,8 +307,8 @@ namespace {
    /**
     * @brief The view a lookup passes for a key: a string_view for a string, the value for an integer
     *
-    * Built from the C string, as ocs_Hash.cc has only a `const char *`: the strlen() is paid here as it would be
-    * by a replacement of sge_htable, whose hash and compare stop at the NUL instead.
+    * Built from the C string, as ocs_Hash.cc has only a `const char *`: the strlen() is paid here as it is by the
+    * key tables of ocs_Hash.cc.
     *
     * @param key the stored key
     * @return the view, NUL-terminated
@@ -328,29 +325,6 @@ namespace {
    std::uint32_t key_view(const std::uint32_t key) {
       return key;
    }
-
-   /// The hash functions of libuti that ocs_Hash.cc passes to sge_htable, as a functor for the other tables
-   struct SgeHash {
-      using is_transparent = void; ///< lookups with a string_view, no temporary std::string
-
-      /**
-       * @brief hash_func_string() of a string key
-       * @param key the key; must be NUL-terminated, which holds because every view covers a whole std::string
-       * @return the hash, zero-extended
-       */
-      std::size_t operator()(const std::string_view key) const noexcept {
-         return static_cast<std::uint32_t>(hash_func_string(key.data()));
-      }
-
-      /**
-       * @brief hash_func_uint32_t() of an integer key: the key itself
-       * @param key the key
-       * @return the hash
-       */
-      std::size_t operator()(const std::uint32_t key) const noexcept {
-         return static_cast<std::uint32_t>(hash_func_uint32_t(&key));
-      }
-   };
 
    /// std::hash, transparent for strings
    struct StdHash {
@@ -399,192 +373,10 @@ namespace {
       }
    };
 
-   /**
-    * @brief wyhash of a NUL-terminated string, in the signature sge_htable takes
-    * @param key the string
-    * @return the low bits of the hash; sge_htable uses only the low bits
-    */
-   int wy_hash_func_string(const void *key) {
-      return static_cast<int>(WyHash{}(std::string_view(static_cast<const char *>(key))));
-   }
-
-   /**
-    * @brief wyhash mix of a uint32_t, in the signature sge_htable takes
-    * @param key pointer to the integer
-    * @return the low bits of the hash
-    */
-   int wy_hash_func_uint32_t(const void *key) {
-      return static_cast<int>(WyHash{}(*static_cast<const std::uint32_t *>(key)));
-   }
-
-   /// The hash function signature of sge_htable
-   using SgeHashFunc = int (*)(const void *);
-
-   /// The functions ocs_Hash.cc gives sge_htable for a key type, and how a key is passed to it
-   template <typename K>
-   struct SgeKeyFuncs;
-
-   /// The functions for an #MT_STRING or #MT_HOST field
-   template <>
-   struct SgeKeyFuncs<std::string> {
-      static constexpr auto dup = dup_func_string;              ///< copies the key
-      static constexpr auto release = ocs_htable_release_string; ///< frees the copy
-      static constexpr auto hash = hash_func_string;             ///< the hash of libuti
-      static constexpr auto compare = hash_compare_string;       ///< strcmp()
-      static constexpr auto wy_hash = wy_hash_func_string;       ///< wyhash in the same signature
-
-      /**
-       * @brief The key as sge_htable takes it
-       * @param key the key
-       * @return pointer to the characters
-       */
-      static const void *arg(const std::string &key) {
-         return key.c_str();
-      }
-   };
-
-   /// The functions for an #MT_UINT32 field
-   template <>
-   struct SgeKeyFuncs<std::uint32_t> {
-      static constexpr auto dup = dup_func_uint32_t;              ///< copies the key
-      static constexpr auto release = ocs_htable_release_uint32_t; ///< frees the copy
-      static constexpr auto hash = hash_func_uint32_t;             ///< the identity
-      static constexpr auto compare = hash_compare_uint32_t;       ///< three-way compare
-      static constexpr auto wy_hash = wy_hash_func_uint32_t;       ///< wyhash in the same signature
-
-      /**
-       * @brief The key as sge_htable takes it
-       * @param key the key
-       * @return pointer to the key
-       */
-      static const void *arg(const std::uint32_t &key) {
-         return &key;
-      }
-   };
-
    /// What a pass over all entries returns, so that the pass cannot be optimised away and can be checked
    struct IterResult {
       std::size_t count = 0; ///< entries seen
       std::uintptr_t sum = 0; ///< sum of the stored pointers
-   };
-
-   /// The accumulator of the sge_htable_for_each_ep() callbacks, which take no user data
-   IterResult sge_iter_result;
-
-   /**
-    * @brief sge_htable_for_each_ep() callback of a unique table: counts one entry
-    * @param table the table (unused)
-    * @param key the key (unused)
-    * @param data the stored pointer
-    */
-   void sge_iter_unique([[maybe_unused]] htable table, [[maybe_unused]] const void *key, const void **data) {
-      sge_iter_result.count++;
-      sge_iter_result.sum += reinterpret_cast<std::uintptr_t>(*data);
-   }
-
-   /**
-    * @brief The initial size exponent of an sge_htable as ocs_Hash.cc chooses it
-    * @param reserve number of entries known in advance (hash_build()), 0 for an empty list
-    * @return the exponent: TOM_MIN_HASH_SIZE (4) without a reserve, else hash_compute_size()
-    */
-   int sge_initial_size(const std::size_t reserve) {
-      return reserve == 0 ? 4 : hash_compute_size(static_cast<int>(reserve));
-   }
-
-   // ------------------------------------------------------------------------------------------------------------
-   // unique tables
-   // ------------------------------------------------------------------------------------------------------------
-
-   /**
-    * @brief sge_htable used like the unique index of ocs_Hash.cc
-    * @tparam K key type
-    */
-   template <typename K>
-   class SgeMap {
-      using F = SgeKeyFuncs<K>; ///< the functions for K
-      htable ht_;               ///< the table
-
-   public:
-      /**
-       * @brief Create the table
-       * @param hash the hash function
-       * @param reserve number of entries known in advance, 0 for none
-       */
-      SgeMap(const SgeHashFunc hash, const std::size_t reserve)
-         : ht_(sge_htable_create(sge_initial_size(reserve), F::dup, F::release, hash, F::compare)) {
-      }
-
-      /// Not copyable: the object owns the table
-      SgeMap(const SgeMap &) = delete;
-
-      /// Not assignable: the object owns the table
-      SgeMap &operator=(const SgeMap &) = delete;
-
-      /**
-       * @brief Free the table and the key copies
-       */
-      ~SgeMap() {
-         sge_htable_destroy(ht_);
-      }
-
-      /**
-       * @brief Store an entry
-       * @param key the key, copied by the table
-       * @param value the value
-       */
-      void insert(const K &key, const void *value) {
-         sge_htable_store(ht_, F::arg(key), value);
-      }
-
-      /**
-       * @brief Store an entry whose key must be new, as hash_build() and hash_insert_changed() do: lookup, then store
-       * @param key the key
-       * @param value the value
-       * @return true when stored, false when the key was there already
-       */
-      bool insert_unique(const K &key, const void *value) {
-         if (const void *stored = nullptr; sge_htable_lookup(ht_, F::arg(key), &stored) == True) {
-            return false;
-         }
-         sge_htable_store(ht_, F::arg(key), value);
-         return true;
-      }
-
-      /**
-       * @brief Look a key up
-       * @param key the key
-       * @return the value, or nullptr
-       */
-      [[nodiscard]] const void *find(const K &key) const {
-         const void *data = nullptr;
-         return sge_htable_lookup(ht_, F::arg(key), &data) == True ? data : nullptr;
-      }
-
-      /**
-       * @brief Remove an entry
-       * @param key the key
-       */
-      void erase(const K &key) {
-         sge_htable_delete(ht_, F::arg(key));
-      }
-
-      /**
-       * @brief Number of entries
-       * @return the number
-       */
-      [[nodiscard]] std::size_t size() const {
-         return static_cast<std::size_t>(sge_htable_get_size(ht_));
-      }
-
-      /**
-       * @brief Visit all entries
-       * @return count and pointer sum
-       */
-      [[nodiscard]] IterResult iterate() const {
-         sge_iter_result = {};
-         sge_htable_for_each_ep(ht_, sge_iter_unique);
-         return sge_iter_result;
-      }
    };
 
    /**
@@ -609,7 +401,7 @@ namespace {
 
       /**
        * @brief Store an entry
-       * @param key the key, copied into the table like sge_htable copies it
+       * @param key the key, copied into the table
        * @param value the value
        */
       void insert(const K &key, const void *value) {
@@ -679,179 +471,6 @@ namespace {
    // ------------------------------------------------------------------------------------------------------------
    // non unique tables
    // ------------------------------------------------------------------------------------------------------------
-
-   /// A chain node of a non unique key, as struct _non_unique_hash in ocs_Hash.cc
-   struct ChainNode {
-      ChainNode *prev = nullptr;  ///< previous node
-      ChainNode *next = nullptr;  ///< next node
-      const void *data = nullptr; ///< the element
-   };
-
-   /// The head of the chain of one non unique key, as non_unique_header in ocs_Hash.cc
-   struct ChainHead {
-      ChainNode *first = nullptr; ///< first node
-      ChainNode *last = nullptr;  ///< last node
-   };
-
-   /**
-    * @brief sge_htable_for_each_ep() callback of a non unique table: counts the elements of one chain
-    * @param table the table (unused)
-    * @param key the key (unused)
-    * @param data the chain head
-    */
-   void sge_iter_chain([[maybe_unused]] htable table, [[maybe_unused]] const void *key, const void **data) {
-      for (const ChainNode *node = static_cast<const ChainHead *>(*data)->first; node != nullptr; node = node->next) {
-         sge_iter_result.count++;
-         sge_iter_result.sum += reinterpret_cast<std::uintptr_t>(node->data);
-      }
-   }
-
-   /**
-    * @brief sge_htable_for_each_ep() callback that frees one chain, as hash_delete_non_unique_chain()
-    * @param table the table (unused)
-    * @param key the key (unused)
-    * @param data the chain head
-    */
-   void sge_free_chain([[maybe_unused]] htable table, [[maybe_unused]] const void *key, const void **data) {
-      auto *head = static_cast<ChainHead *>(const_cast<void *>(*data));
-      for (ChainNode *node = head->first; node != nullptr;) {
-         ChainNode *del = node;
-         node = node->next;
-         delete del;
-      }
-      delete head;
-   }
-
-   /**
-    * @brief The non unique index exactly as ocs_Hash.cc builds it: key table to chain head, element table to node
-    * @tparam K key type
-    */
-   template <typename K>
-   class SgeMulti {
-      using F = SgeKeyFuncs<K>; ///< the functions for K
-      htable ht_;               ///< key to ChainHead
-      htable nuht_;             ///< element pointer to ChainNode
-
-   public:
-      /**
-       * @brief Create the two tables
-       * @param hash the hash function of the key table; the element table keeps hash_func_pointer()
-       */
-      explicit SgeMulti(const SgeHashFunc hash)
-         : ht_(sge_htable_create(sge_initial_size(0), F::dup, F::release, hash, F::compare)),
-           nuht_(sge_htable_create(sge_initial_size(0), dup_func_pointer, ocs_htable_release_pointer, hash_func_pointer,
-                                   hash_compare_pointer)) {
-      }
-
-      /// Not copyable: the object owns the table
-      SgeMulti(const SgeMulti &) = delete;
-
-      /// Not assignable: the object owns the table
-      SgeMulti &operator=(const SgeMulti &) = delete;
-
-      /**
-       * @brief Free the chains and both tables
-       */
-      ~SgeMulti() {
-         sge_htable_for_each_ep(ht_, sge_free_chain);
-         sge_htable_destroy(nuht_);
-         sge_htable_destroy(ht_);
-      }
-
-      /**
-       * @brief Add an element under a key, as hash_insert() for a non unique field
-       * @param key the key
-       * @param ep the element
-       */
-      void insert(const K &key, const void *ep) {
-         const void *found = nullptr;
-         if (sge_htable_lookup(ht_, F::arg(key), &found) == True) {
-            if (const void *known = nullptr; sge_htable_lookup(nuht_, &ep, &known) == False) {
-               auto *head = static_cast<ChainHead *>(const_cast<void *>(found));
-               auto *node = new ChainNode{head->last, nullptr, ep};
-               node->prev->next = node;
-               head->last = node;
-               sge_htable_store(nuht_, &ep, node);
-            }
-         } else {
-            auto *node = new ChainNode{nullptr, nullptr, ep};
-            auto *head = new ChainHead{node, node};
-            sge_htable_store(ht_, F::arg(key), head);
-            sge_htable_store(nuht_, &ep, node);
-         }
-      }
-
-      /**
-       * @brief Visit all elements of a key, as hash_first() and hash_next()
-       * @param key the key
-       * @return count and pointer sum of the elements
-       */
-      [[nodiscard]] IterResult visit(const K &key) const {
-         IterResult result;
-         const void *found = nullptr;
-         if (sge_htable_lookup(ht_, F::arg(key), &found) == True) {
-            for (const ChainNode *node = static_cast<const ChainHead *>(found)->first; node != nullptr;
-                 node = node->next) {
-               result.count++;
-               result.sum += reinterpret_cast<std::uintptr_t>(node->data);
-            }
-         }
-         return result;
-      }
-
-      /**
-       * @brief Remove one element, as hash_remove() for a non unique field
-       * @param key the element's key
-       * @param ep the element
-       */
-      void remove(const K &key, const void *ep) {
-         const void *found = nullptr;
-         if (sge_htable_lookup(ht_, F::arg(key), &found) == True) {
-            auto *head = static_cast<ChainHead *>(const_cast<void *>(found));
-            if (const void *known = nullptr; sge_htable_lookup(nuht_, &ep, &known) == True) {
-               auto *node = static_cast<ChainNode *>(const_cast<void *>(known));
-               if (head->first == node) {
-                  head->first = node->next;
-                  if (head->last == node) {
-                     head->last = nullptr;
-                  } else {
-                     head->first->prev = nullptr;
-                  }
-               } else if (head->last == node) {
-                  head->last = node->prev;
-                  head->last->next = nullptr;
-               } else {
-                  node->prev->next = node->next;
-                  node->next->prev = node->prev;
-               }
-               sge_htable_delete(nuht_, &ep);
-               delete node;
-            }
-            if (head->first == nullptr && head->last == nullptr) {
-               delete head;
-               sge_htable_delete(ht_, F::arg(key));
-            }
-         }
-      }
-
-      /**
-       * @brief Number of elements
-       * @return the number
-       */
-      [[nodiscard]] std::size_t size() const {
-         return static_cast<std::size_t>(sge_htable_get_size(nuht_));
-      }
-
-      /**
-       * @brief Visit all elements
-       * @return count and pointer sum
-       */
-      [[nodiscard]] IterResult iterate() const {
-         sge_iter_result = {};
-         sge_htable_for_each_ep(ht_, sge_iter_chain);
-         return sge_iter_result;
-      }
-   };
 
    /**
     * @brief Non unique keys in std::unordered_multimap
@@ -1010,7 +629,7 @@ namespace {
    // data sets
    // ------------------------------------------------------------------------------------------------------------
 
-   /// Stands for a list element: the tables store its address, the element table of sge hashes it
+   /// Stands for a list element: the tables store its address
    struct FakeElement {
       std::array<std::byte, 256> payload; ///< an arbitrary size of the order of a small list element
    };
@@ -1482,14 +1101,9 @@ namespace {
     */
    template <typename K>
    void run_unique(const Config &cfg, const UniqueData<K> &data) {
-      using F = SgeKeyFuncs<K>;
-      bench_unique(cfg, "sge", "sge", data, [](const std::size_t r) { return SgeMap<K>(F::hash, r); });
-      bench_unique(cfg, "sge", "wy", data, [](const std::size_t r) { return SgeMap<K>(F::wy_hash, r); });
       bench_unique(cfg, "std", "std", data, [](const std::size_t r) { return StdMap<K, StdHash>(r); });
-      bench_unique(cfg, "std", "sge", data, [](const std::size_t r) { return StdMap<K, SgeHash>(r); });
       bench_unique(cfg, "std", "wy", data, [](const std::size_t r) { return StdMap<K, WyHash>(r); });
       bench_unique(cfg, "dense", "wy", data, [](const std::size_t r) { return DenseMap<K, WyHash>(r); });
-      bench_unique(cfg, "dense", "sge", data, [](const std::size_t r) { return DenseMap<K, SgeHash>(r); });
    }
 
    /**
@@ -1498,14 +1112,9 @@ namespace {
     * @param data the data set
     */
    void run_multi(const Config &cfg, const MultiData &data) {
-      using F = SgeKeyFuncs<std::string>;
-      bench_multi(cfg, "sge", "sge", data, [] { return SgeMulti<std::string>(F::hash); });
-      bench_multi(cfg, "sge", "wy", data, [] { return SgeMulti<std::string>(F::wy_hash); });
       bench_multi(cfg, "std", "std", data, [] { return StdMulti<std::string, StdHash>(); });
-      bench_multi(cfg, "std", "sge", data, [] { return StdMulti<std::string, SgeHash>(); });
       bench_multi(cfg, "std", "wy", data, [] { return StdMulti<std::string, WyHash>(); });
       bench_multi(cfg, "dense", "wy", data, [] { return DenseMulti<std::string, WyHash>(); });
-      bench_multi(cfg, "dense", "sge", data, [] { return DenseMulti<std::string, SgeHash>(); });
    }
 
    /**

@@ -75,9 +75,9 @@ target_include_directories(test_tom_raw_build PRIVATE "./")
 target_link_libraries(test_tom_raw_build PRIVATE sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_tom_raw_build COMMAND test_tom_raw_build)
 
-# sge_htable, the former table of the TOM hash indices, against std::unordered_map and ankerl::unordered_dense,
-# the table they use since CS-3469 (source/3rdparty/unordered_dense, see cmake/BuildThirdParty.cmake); a
-# measurement, run by module_test_performance, the default run takes seconds
+# std::unordered_map against ankerl::unordered_dense, the table of the TOM hash indices since CS-3469
+# (source/3rdparty/unordered_dense, see cmake/BuildThirdParty.cmake); a measurement, run by
+# module_test_performance, the default run takes seconds
 add_executable(test_tom_hash_perf test_tom_hash_perf.cc)
 # the third-party headers as system headers, so that warnings in them do not fail the build
 target_include_directories(test_tom_hash_perf SYSTEM PRIVATE ${PROJECT_3RDPARTY_UNORDERED_DENSE_INCLUDE_DIR})

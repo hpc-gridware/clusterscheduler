@@ -50,7 +50,6 @@ set(LIBRARY_SOURCES
         sge_getloadavg.cc
         ocs_gperf.cc
         sge_hostname.cc
-        sge_htable.cc
         sge_io.cc
         sge_language.cc
         sge_loadmem.cc
