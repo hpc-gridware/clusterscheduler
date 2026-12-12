@@ -84,7 +84,26 @@ int main(int argc, char *argv[])
       "num_proc*.",
       "num_proc*2abc",
       "num_proc*2*3",
+      // CS-3479: a division by 0, a bit operator on a negative operand or one beyond 64 bit, an infinite result
+      "num_proc/0",
+      "num_proc/zero",
+      "num_proc+zero/0",
+      "neg&1",
+      "num_proc|1e30",
+      "num_proc*1e308",
       nullptr
+   };
+
+   // CS-3479: the division and the bit operators, these on 64 bit (big = 2^33 was cut to 32 bit before)
+   const double big = 8589934592.0;
+   const filter_test_t value_test[] = {
+      {"num_proc/2", 2},
+      {"num_proc&6", 4},
+      {"num_proc^5", 1},
+      {"big|1", big + 1},
+      {"big&big", big},
+      {"big^1", big + 1},
+      {nullptr, 0}
    };
 
    filter_test_t negativ_test[] = {
@@ -127,11 +146,28 @@ int main(int argc, char *argv[])
    lSetDouble(ns_centry, CE_doubleval, 3);
    lAppendElem(centry_list, ns_centry);
 
+   // complexes for the division and the bit operators (CS-3479): zero = 0, big = 2^33, neg = -1
+   const struct {
+      const char *name;
+      const char *text;
+      double value;
+   } more_centries[] = {{"zero", "0", 0.0}, {"big", "8589934592", big}, {"neg", "-1", -1.0}};
+   for (const auto &more : more_centries) {
+      lListElem *more_centry = lCreateElem(CE_Type);
+      lSetString(more_centry, CE_name, more.name);
+      lSetString(more_centry, CE_stringval, more.text);
+      lSetDouble(more_centry, CE_doubleval, more.value);
+      lAppendElem(centry_list, more_centry);
+   }
+
    /* set up host */
    host_centry_list = lCreateList("", CE_Type);
    lAppendElem(host_centry_list, lCopyElem(centry));
    lAppendElem(host_centry_list, lCopyElem(ib_centry));
    lAppendElem(host_centry_list, lCopyElem(ns_centry));
+   for (const auto &more : more_centries) {
+      lAppendElem(host_centry_list, lCopyElem(lGetElemStr(centry_list, CE_name, more.name)));
+   }
    host = lCreateElem(EH_Type);
    lSetList(host, EH_consumable_config_list, host_centry_list);
 
@@ -168,6 +204,15 @@ int main(int argc, char *argv[])
       if (val != ERROR_LOAD_VAL) {
          printf("load_formula \"%s\" evaluated to %f instead of the error load value\n", error_value_test[i], val);
          neg_tests_failed++;
+      }
+   }
+
+   for (i = 0; value_test[i].formula != nullptr; i++) {
+      const double val = scaled_mixed_load(value_test[i].formula, nullptr, host, centry_list);
+      if (val != value_test[i].value) {
+         printf("load_formula \"%s\" evaluated to %f instead of %f\n", value_test[i].formula, val,
+                value_test[i].value);
+         pos_tests_failed++;
       }
    }
 
