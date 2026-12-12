@@ -1524,7 +1524,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    new_handle->select_sec_timeout = sec_param;
    new_handle->select_usec_timeout = usec_rest;
    new_handle->synchron_receive_timeout = CL_DEFINE_SYNCHRON_RECEIVE_TIMEOUT;  /* default from old commlib */
-   new_handle->do_shutdown = 0;  /* no shutdown till now */
+   new_handle->do_shutdown.store(0, std::memory_order_relaxed);  // no shutdown till now, not published yet
    new_handle->wait_for_ccrm_ignored_timeouts = false;
    new_handle->max_connection_count_reached = false;
    new_handle->max_connection_count_found_connection_to_close = false;
@@ -2028,7 +2028,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
    ocs::comm::HandleList::Lock handle_list_lock = cl_com_handle_list->lock();
 
    CL_LOG(CL_LOG_INFO, "shutting down handle ...");
-   if (handle->do_shutdown == 0) {
+   if (handle->do_shutdown.load(std::memory_order_acquire) == 0) {
       /* wait for connection close response message from each connection */
       /* get current timeout time */
       gettimeofday(&now, nullptr);
@@ -2041,9 +2041,11 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
    send_queue_lock.unlock();
 
    if (return_for_messages) {
-      handle->do_shutdown = 1; /* stop accepting new connections , don't delete any messages */
+      // stop accepting new connections, don't delete any messages
+      handle->do_shutdown.store(1, std::memory_order_release);
    } else {
-      handle->do_shutdown = 2; /* stop accepting new connections , return not handled response messages in cl_commlib_receive_message() */
+      // stop accepting new connections, return not handled response messages in cl_commlib_receive_message()
+      handle->do_shutdown.store(2, std::memory_order_release);
    }
 
    /* wait for empty connection list */
@@ -5634,7 +5636,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                   } else {
                      /* never return a message with response id  when response_mid is 0 */
                      if (candidate->message_response_id != 0) {
-                        if (handle->do_shutdown != 2) {
+                        if (handle->do_shutdown.load(std::memory_order_acquire) != 2) {
                            CL_LOG_INT(CL_LOG_INFO, "message response id is set for this message:",
                                       (int) candidate->message_response_id);
                            message_match = 0;
@@ -6869,7 +6871,7 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
       return CL_RETVAL_UNKNOWN_ENDPOINT;
    }
 
-   if (handle->do_shutdown != 0) {
+   if (handle->do_shutdown.load(std::memory_order_acquire) != 0) {
       CL_LOG(CL_LOG_WARNING, "handle is going down, don't send message");
       return CL_RETVAL_HANDLE_SHUTDOWN_IN_PROGRESS;
    }

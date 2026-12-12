@@ -359,7 +359,8 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
       snprintf(help, sizeof(help), "%s (t@%ld/pid=%ld)", thread_config->thread_name.c_str(),
                (unsigned long) pthread_self(), (unsigned long) getpid());
       list->append(ocs_cl_log_list_make_entry(help, line, function_name, module_name, thread_config->thread_id,
-                                              thread_config->thread_state, log_type, log_text, log_param));
+                                              thread_config->thread_state.load(std::memory_order_relaxed), log_type,
+                                              log_text, log_param));
       if (list->flush_type() == CL_LOG_IMMEDIATE) {
          list->flush();
       }

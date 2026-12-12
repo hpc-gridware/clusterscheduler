@@ -43,6 +43,7 @@
 #include <cerrno>
 #include <cstring>
 #include <cstdlib>
+#include <memory>
 #include <sys/time.h>
 #include <pthread.h>
 
@@ -373,7 +374,10 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
    // copied before the reset, in case name points into the settings; out of memory terminates the process
    // (CS-3105), here and below
    std::string thread_name{name};
-   *thread_config = cl_thread_settings_t{};
+   // the atomic thread_state makes the settings neither copyable nor movable (CS-3471): destroying and
+   // constructing them in place releases what they owned and resets every member, like assigning fresh settings
+   std::destroy_at(thread_config);
+   std::construct_at(thread_config);
 
    thread_config->thread_name = std::move(thread_name);
 
@@ -390,7 +394,8 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
    }
    thread_config->thread_event_condition.reset(event_condition);
 
-   thread_config->thread_state = CL_THREAD_STARTING;
+   // published to the new thread by pthread_create()
+   thread_config->thread_state.store(CL_THREAD_STARTING, std::memory_order_relaxed);
 
    thread_config->thread_cleanup_func = cleanup_func;
    thread_config->thread_user_data = user_data;
@@ -433,7 +438,8 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
 
 
       /* wait for thread startup condition variable set */
-      while (thread_config->thread_state == CL_THREAD_STARTING) {
+      // pairs with the release store of cl_thread_func_startup(): what the thread initialised before is visible
+      while (thread_config->thread_state.load(std::memory_order_acquire) == CL_THREAD_STARTING) {
          cl_thread_wait_for_thread_condition(thread_config->thread_startup_condition.get(), 0, 100 * 1000);
          retry++;
          if (retry > 60) {
@@ -442,7 +448,7 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
       }
    } else {
       /* this is creator thread setting */
-      thread_config->thread_state = CL_THREAD_CREATOR;
+      thread_config->thread_state.store(CL_THREAD_CREATOR, std::memory_order_relaxed);
       if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
          CL_LOG_STR(CL_LOG_ERROR, "cl_thread_set_thre_config() error for thread ->",
                     thread_config->thread_name.c_str());
@@ -587,7 +593,7 @@ int cl_thread_wait_for_event(cl_thread_settings_t *thread_config, long sec, long
    }
 
    thread_config->thread_event_count = thread_config->thread_event_count + 1;
-   thread_config->thread_state = CL_THREAD_WAITING;
+   thread_config->thread_state.store(CL_THREAD_WAITING, std::memory_order_release);
 #if CL_DO_THREAD_DEBUG
    CL_LOG(CL_LOG_DEBUG, "cl_thread_wait_for_event() start waiting ...");
 #endif
@@ -595,7 +601,7 @@ int cl_thread_wait_for_event(cl_thread_settings_t *thread_config, long sec, long
 
    ret = cl_thread_wait_for_thread_condition(thread_config->thread_event_condition.get(), sec, micro_sec);
 
-   thread_config->thread_state = CL_THREAD_RUNNING;
+   thread_config->thread_state.store(CL_THREAD_RUNNING, std::memory_order_release);
 #if CL_DO_THREAD_DEBUG
    CL_LOG(CL_LOG_DEBUG, "cl_thread_wait_for_event() wake up");
 #endif
@@ -615,7 +621,7 @@ const char *cl_thread_get_state(cl_thread_settings_t *thread_config) {
       return "got no thread config";
    }
 
-   return cl_thread_convert_state_id(thread_config->thread_state);
+   return cl_thread_convert_state_id(thread_config->thread_state.load(std::memory_order_relaxed));
 }
 
 /** @brief Turn a thread state into the letter that is shown for it
@@ -757,7 +763,8 @@ int cl_thread_func_startup(cl_thread_settings_t *thread_config) {
    ret_val = cl_thread_trigger_thread_condition(thread_config->thread_startup_condition.get(), 0);
 
    if (ret_val == CL_RETVAL_OK) {
-      thread_config->thread_state = CL_THREAD_RUNNING;
+      // releases the creator polling in cl_thread_setup()
+      thread_config->thread_state.store(CL_THREAD_RUNNING, std::memory_order_release);
    }
    CL_LOG(CL_LOG_DEBUG, "cl_thread_func_startup() done");
    return ret_val;
@@ -804,7 +811,7 @@ int cl_thread_func_cleanup(cl_thread_settings_t *thread_config) {
    if (thread_config == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-   thread_config->thread_state = CL_THREAD_EXIT;
+   thread_config->thread_state.store(CL_THREAD_EXIT, std::memory_order_release);
    CL_LOG(CL_LOG_DEBUG, "cl_thread_func_cleanup() called");
    cl_thread_unset_thread_config();
    return CL_RETVAL_OK;
@@ -816,10 +823,11 @@ int cl_thread_func_cleanup(cl_thread_settings_t *thread_config) {
  * state correct in the cancelled case.
  *
  * @param thread_config the thread's settings
+ * @return nothing
  */
 void cl_thread_default_cleanup_function(cl_thread_settings_t *thread_config) {
    if (thread_config != nullptr) {
-      thread_config->thread_state = CL_THREAD_CANCELED;
+      thread_config->thread_state.store(CL_THREAD_CANCELED, std::memory_order_release);
       CL_LOG(CL_LOG_INFO, "cl_thread_default_cleanup_function() called");
       /*  There is no need to unset thread config - This can result in
        *  unexpected cl_log_list - logging output.

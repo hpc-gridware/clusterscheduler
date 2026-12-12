@@ -3334,7 +3334,7 @@ int cl_com_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_com_ha
       /* for read select calls we have to check if max. conneciton count is reached or
          handle is going down ... */
       if (select_mode == CL_RW_SELECT || select_mode == CL_R_SELECT) {
-         if (handle->do_shutdown != 0 || handle->max_connection_count_reached) {
+         if (handle->do_shutdown.load(std::memory_order_acquire) != 0 || handle->max_connection_count_reached) {
             service_connection = nullptr;
          }
       }

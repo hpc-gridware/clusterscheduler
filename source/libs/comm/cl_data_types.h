@@ -68,6 +68,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cinttypes>
 #include <memory>
 #include <optional>
@@ -537,7 +538,12 @@ typedef struct cl_com_handle {
 
    /** @name Service state
     * @{ */
-   int do_shutdown;                            ///< Set when this handle is shutting down
+   /** @brief Set when this handle is shutting down: 1 keeps the received messages, 2 returns unsolicited response
+    *         messages to the application
+    *
+    * Written by cl_commlib_shutdown_handle() with release, read by the I/O threads and the send and receive paths
+    * of other application threads with acquire, none of which holds a common lock with the writer (CS-3471). */
+   std::atomic<int> do_shutdown{0};
    bool max_connection_count_reached;          ///< #max_open_connections is exhausted
    bool max_connection_count_found_connection_to_close;   ///< A closable connection was found while the limit was reached
    /** @brief The connection `cl_commlib_receive_message()` delivered the latest message from

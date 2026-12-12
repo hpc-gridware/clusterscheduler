@@ -34,6 +34,7 @@
  ************************************************************************/
 /*___INFO__MARK_END__*/
 
+#include <atomic>
 #include <memory>
 #include <string>
 
@@ -158,7 +159,14 @@ struct cl_thread_settings_type {
    struct timeval thread_last_cancel_test_time{};
    std::string thread_name;       ///< Name of the thread, as it appears in logs and in `qping -info`
    int thread_id{0};              ///< Id of the thread
-   int thread_state{0};           ///< One of the `CL_THREAD_*` states
+   /** @brief One of the `CL_THREAD_*` states
+    *
+    * Written by the thread itself and read by others: cl_thread_setup() polls it until the new thread has left
+    * #CL_THREAD_STARTING. The thread stores every state with release, cl_thread_setup() loads it with acquire, so
+    * whatever state it sees, it sees what the thread initialised before; the creator's own stores and the readers
+    * that only print the state are relaxed (CS-3471). The atomic makes the struct neither copyable
+    * nor movable, so cl_thread_setup() resets the settings by destroying and constructing them in place. */
+   std::atomic<int> thread_state{0};
    unsigned long thread_event_count{0};   ///< How often #cl_thread_wait_for_event has returned
    ocs::comm::LogList *thread_log_list{nullptr};   ///< The log list to append to, may be nullptr
    std::unique_ptr<pthread_t> thread_pointer;   ///< The pthread itself; empty for the settings of a creator thread
