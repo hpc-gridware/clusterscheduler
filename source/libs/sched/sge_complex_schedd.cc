@@ -113,42 +113,30 @@ void monitor_dominance(char *str, u_long32 mask) {
    *str++ = '\0';
 }
 
-/****** sge_select_queue/get_attribute() ***************************************
-*  NAME
-*     get_attribute() -- looks for an attribute, but only for one level (for host, global, or queue)
-*
-*  SYNOPSIS
-*     static lListElem* get_attribute(const char *attrname, lList *config_attr, 
-*     lList *actual_attr, lList *load_attr, lList *centry_list, lListElem 
-*     *queue, lListElem *rep, u_long32 layer, double lc_factor, dstring *reason) 
-*
-*  FUNCTION
-*     Extracts the attribute specified with 'attrname' and finds the
-*     more important one, if it is defined multiple times on the same 
-*     level. It only cares about one level.
-*     If the attribute is a consumable, one can specify a point in time and a duration.
-*     This will get the caller the min amount of that resource during the time frame.
-*
-*  INPUTS
-*     const char *attrname - attribute name one is looking for 
-*     lList *config_attr   - user defined attributes (CE_Type), this is
-*                            a host's / queue's complex_values list:
-*                            EH_consumable_config_list, QU_consumable_config_list
-*     lList *actual_attr   - current usage of consumables (RUE_Type)
-*     lList *load_attr     - load attributes 
-*     lList *centry_list   - the system wide attribute configuration 
-*     lListElem *queue     - the current queue, or nullptr, if one works on hosts
-*     u_long32 layer       - the current layer 
-*     double lc_factor     - the load correction value 
-*     dstring *reason      - space for error messages or nullptr
-*     bool zero_utilization - ???
-*     u_long32 start_time  - begin of the time interval, one asks for the resource
-*     u_long32 duration    - the duration the interval
-*
-*  RESULT
-*     static lListElem* - the element one was looking for or nullptr
-*
-*******************************************************************************/
+/**
+ * @brief Looks for an attribute, but only for one level (for host, global or queue)
+ *
+ * Finds the attribute named @p attrname and the more important one if it is defined several times on the same
+ * level. It only cares about one level. For a consumable a point in time and a duration can be given, the caller
+ * then gets the minimum amount of that resource during the time frame; the amount is also stored as text in
+ * CE_pj_stringval, whole, however large it is (CS-3476).
+ *
+ * @param attrname         the attribute name one is looking for
+ * @param config_attr      user defined attributes (CE_Type), a host's or queue's complex_values list:
+ *                         EH_consumable_config_list, QU_consumable_config_list
+ * @param actual_attr      current usage of consumables (RUE_Type)
+ * @param load_attr        load attributes (HL_Type)
+ * @param centry_list      the system wide attribute configuration (CE_Type)
+ * @param load_adjustments the job load adjustments of the scheduler configuration (CE_Type)
+ * @param queue            the current queue, or nullptr if one works on hosts
+ * @param layer            the current layer
+ * @param lc_factor        the load correction value
+ * @param reason           space for error messages, or nullptr
+ * @param zero_utilization true to take the consumable as unused
+ * @param start_time       begin of the time interval one asks for the resource
+ * @param duration         the duration of the interval
+ * @return the complex entry (CE_Type) one was looking for, owned by the caller, or nullptr
+ */
 lListElem *
 get_attribute(const char *attrname, const lList *config_attr, const lList *actual_attr, const lList *load_attr,
               const lList *centry_list, const lList *load_adjustments, const lListElem *queue, u_long32 layer,
@@ -182,7 +170,6 @@ get_attribute(const char *attrname, const lList *config_attr, const lList *actua
       if (sconf_get_qs_state() == QS_STATE_FULL) {
          const lListElem *actual_el;
          if (actual_attr != nullptr && (actual_el = lGetElemStr(actual_attr, RUE_name, attrname))) {
-            DSTRING_STATIC(ds, 20);
             ocs::TopologyString binding_inuse;
             double utilized = zero_utilization ? 0 : utilization_max(nullptr, nullptr, actual_el, start_time, duration, 0.0, 0.0, 0.0, false, binding_inuse);
             double pj_doubleval;
@@ -202,7 +189,10 @@ get_attribute(const char *attrname, const lList *config_attr, const lList *actua
                   break;
             }
             lSetDouble(cplx_el, CE_pj_doubleval, pj_doubleval);
-            lSetString(cplx_el, CE_pj_stringval, sge_dstring_sprintf(&ds, "%8.3f", pj_doubleval));
+            // a capacity of 10^15 and more needs more than 19 characters, it must not be cut short (CS-3476)
+            dstring pj_stringval = DSTRING_INIT;
+            lSetString(cplx_el, CE_pj_stringval, sge_dstring_sprintf(&pj_stringval, "%8.3f", pj_doubleval));
+            sge_dstring_free(&pj_stringval);
          } else {
             sge_dstring_sprintf(reason, MSG_ATTRIB_ACTUALELEMENTTOATTRIBXMISSING_S, attrname);
             lFreeElem(&cplx_el);
