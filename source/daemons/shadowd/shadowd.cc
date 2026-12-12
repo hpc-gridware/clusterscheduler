@@ -157,6 +157,16 @@ shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, cha
 }
 
 /*----------------------------------------------------------------------------*/
+
+/**
+ * @brief Entry point of the shadow daemon
+ *
+ * Watches the qmaster heartbeat and takes over as qmaster when this host is the next candidate.
+ *
+ * @param argc number of command line arguments
+ * @param argv the command line arguments
+ * @return the exit status
+ */
 int
 main(int argc, char **argv) {
    int heartbeat = 0;
@@ -167,8 +177,6 @@ main(int argc, char **argv) {
 /*    const char *cp; */
    char err_str[MAX_STRING_SIZE];
    char shadowd_pidfile[SGE_PATH_MAX];
-   dstring ds;
-   char buffer[256];
    pid_t shadowd_pid;
 
 #if 1
@@ -190,7 +198,6 @@ main(int argc, char **argv) {
 
    DENTER_MAIN(TOP_LAYER, "sge_shadowd");
 
-   sge_dstring_init(&ds, buffer, sizeof(buffer));
    /* initialize recovery control variables */
    {
       char *s;

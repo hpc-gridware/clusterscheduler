@@ -362,25 +362,17 @@ int shepherd_trace(const char *format, ...)
    return ret;
 }
 
-/****** shepherd_error ********************************************************
-*  NAME
-*     shepherd_error() -- Write a line to the error file and exit program.
-*
-*  SYNOPSIS
-*     void shepherd_error(bool do_exit, const char *format, ...)
-*
-*  FUNCTION
-*     Writes a line to the error file, preceding it with a
-*     date, time, uid and pid stamp, and exits the program. stops execution.
-*
-*  INPUTS
-*     do_exit: If true, this function calls exit(2).
-*     format: The format string of the line to be written to the error file.
-*     ...: The parameters to the format string. See printf(3c).
-*
-*  RESULT
-*     void - none
-*******************************************************************************/
+/** @brief Write a line to the error file, and optionally end the shepherd
+ *
+ * The message goes to the trace file as well, so the trace stays a complete account. The line is preceded with
+ * a date, time, uid and pid stamp, also on stderr in the foreground, where the stamp is set even when the error
+ * file cannot be opened. The exit status written is #shepherd_state.
+ *
+ * @param do_exit If true, this function calls exit(2).
+ * @param format The format string of the line to be written to the error file.
+ * @param ... The parameters to the format string. See printf(3c).
+ * @return nothing; does not return when do_exit is set
+ */
 void shepherd_error(int do_exit, const char *format, ...)
 {
    dstring     ds;
@@ -412,10 +404,11 @@ void shepherd_error(int do_exit, const char *format, ...)
 	if (shepherd_error_fp == nullptr) {
 		shepherd_error_fp = shepherd_trace_init_intern(st_error);
 	}
+   // the header also prefixes the message on stderr, so it is set even when the error file cannot be opened
+   sge_dstring_init(&ds, buffer, sizeof(buffer));
+   snprintf(header_str, sizeof(header_str), "%s [" uid_t_fmt ":" pid_t_fmt "]: ", sge_ctime64(0, &ds), geteuid(),
+            getpid());
 	if (shepherd_error_fp != nullptr) {
-      sge_dstring_init(&ds, buffer, sizeof(buffer));
-      snprintf(header_str, sizeof(header_str), "%s [" uid_t_fmt ":" pid_t_fmt "]: ", sge_ctime64(0, &ds), geteuid(), getpid());
-
       sh_str2file(header_str, sge_dstring_get_string(&message), shepherd_error_fp);
    }
 
@@ -720,15 +713,15 @@ static int sh_str2file(const char *header_str, const char *str, FILE* fp)
        */
       if (ret_fp < 0) {
          sge_dstring_init(&ds, buffer, sizeof(buffer));
-         sge_dstring_sprintf(&ds, "fprintf(%x,%s,%s) failed: %s", 
-                             fp, header_str?header_str:"<null>", 
+         sge_dstring_sprintf(&ds, "fprintf(%p,%s,%s) failed: %s",
+                             static_cast<void *>(fp), header_str?header_str:"<null>", 
                              str?str:"<null>", strerror(errno));
          shepherd_panic(buffer);
       }
       if(ret_fl != 0) {
          sge_dstring_init(&ds, buffer, sizeof(buffer));
-         sge_dstring_sprintf(&ds, "fflush(%x) failed: %s", 
-                             fp, strerror(errno));
+         sge_dstring_sprintf(&ds, "fflush(%p) failed: %s",
+                             static_cast<void *>(fp), strerror(errno));
          shepherd_panic(buffer);
       }
 	}

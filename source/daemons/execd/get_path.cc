@@ -259,37 +259,24 @@ expand_path(dstring *dstr_exp_path, const char *in_path, u_long32 job_id, u_long
    DRETURN(sge_dstring_get_string(dstr_exp_path));
 }
 
-/****** execd/fileio/sge_make_ja_task_active_dir() *********************************
-*  NAME
-*     sge_make_ja_task_active_dir() -- create a jatask's active job directory
-*
-*  SYNOPSIS
-*     const char* sge_make_ja_task_active_dir(const lListElem *job, 
-*                                             const lListElem *ja_task, 
-*                                             dstring *err_str) 
-*
-*  FUNCTION
-*     Creates the active jobs sub directory for a job array task.
-*     If it already exists (because the task has been restarted)
-*     and the execd is configured to keep the active job directories
-*     (execd_param KEEP_ACTIVE), it is renamed to <old_name>.n, where
-*     n is a number from 0 to 9. If a job is restarted more than 10 times,
-*     the old active job dir will be removed and only the first 10 be kept.
-*
-*  INPUTS
-*     const lListElem *job     - job object
-*     const lListElem *ja_task - ja task object
-*     dstring *err_str         - optional buffer to hold error strings. If it is
-*                                nullptr, errors are output.
-*
-*  RESULT
-*     const char* - the path of the jobs/jatasks active job directory, or nullptr if
-*                   the function call failed.
-*
-*  SEE ALSO
-*     execd/fileio/sge_get_active_job_file_path()
-*     execd/fileio/sge_make_pe_task_active_dir()
-*******************************************************************************/
+/**
+ * @brief Create a jatask's active job directory
+ *
+ * Creates the active jobs sub directory for a job array task.
+ * If it already exists (because the task has been restarted)
+ * and the execd is configured to keep the active job directories
+ * (execd_param KEEP_ACTIVE), it is renamed to `old_name`.n, where
+ * n is a number from 0 to 9. If a job is restarted more than 10 times,
+ * the old active job dir will be removed and only the first 10 be kept.
+ *
+ * @param job the job (JB_Type)
+ * @param ja_task the array task (JAT_Type)
+ * @param err_str optional buffer to hold error strings. If it is nullptr, errors are output.
+ *
+ * @return the path of the jobs/jatasks active job directory, or nullptr if the function call failed.
+ *
+ * @see sge_get_active_job_file_path(), sge_make_pe_task_active_dir()
+ */
 const char *sge_make_ja_task_active_dir(const lListElem *job, const lListElem *ja_task, dstring *err_str)
 {
    static dstring path_buffer = DSTRING_INIT;
@@ -342,7 +329,7 @@ const char *sge_make_ja_task_active_dir(const lListElem *job, const lListElem *j
                if (err_str != nullptr) {
                   sge_dstring_sprintf(err_str, MSG_FILE_RMDIR_SS, path, sge_dstring_get_string(&error_string));
                } else {
-                  ERROR(MSG_FILE_RMDIR_SS, path, SGE_EVENT);
+                  ERROR(MSG_FILE_RMDIR_SS, path, sge_dstring_get_string(&error_string));
                   DRETURN(nullptr);
                }
             }

@@ -912,7 +912,17 @@ write_failed_info(u_long32 job_id, u_long32 ja_task_id, const char *pe_task_id, 
                    sge_dstring_get_string(&dstr_filename), 0600);
 }
 
-/* ------------------------- */
+/** @brief Delete a finished job's directory once qmaster has acknowledged it
+ *
+ * Not before: the active_jobs directory is the only record of what happened,
+ * and a report that never arrives has to be sendable again.
+ *
+ * @param job_id the job
+ * @param ja_task_id the array task
+ * @param pe_task_id the PE task, or nullptr
+ * @param jr the job report that was acknowledged (JR_Type)
+ * @return nothing
+ */
 void remove_acked_job_exit(u_long32 job_id, u_long32 ja_task_id, const char *pe_task_id, lListElem *jr)
 {
    DENTER(TOP_LAYER);
@@ -1014,8 +1024,8 @@ void remove_acked_job_exit(u_long32 job_id, u_long32 ja_task_id, const char *pe_
 
       /* remove job/task active dir */
       if (do_rm_active_dir) {
-         DPRINTF("removing active dir: %s\n", sge_dstring_get_string(&jobdir));
          sge_get_active_job_file_path(&jobdir, job_id, ja_task_id, pe_task_id, nullptr);
+         DPRINTF("removing active dir: %s\n", sge_dstring_get_string(&jobdir));
          if (sge_rmdir(sge_dstring_get_string(&jobdir), &err_str)) {
             ERROR(MSG_FILE_CANTREMOVEDIRECTORY_SS, sge_dstring_get_string(&jobdir), err_str_buffer);
          }
