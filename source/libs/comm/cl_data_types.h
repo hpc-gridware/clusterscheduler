@@ -347,6 +347,8 @@ typedef struct cl_com_handle {
    bool max_connection_count_found_connection_to_close; /* set if we found a connection to close when max_connection_count_reached is set */
    cl_com_connection_t *last_receive_message_connection;  /* this is the last connection from connection list, where cl_comlib_receive_message() was called */
    long shutdown_timeout;                   /* used when shutting down handle */
+   bool wait_for_ccrm_ignored_timeouts;     /* when timeouts are ignored, still wait for the CCRM
+                                               of connections opened by this handle */
    cl_com_connection_t *service_handler;    /* service handler of this handle */
    struct timeval start_time;
    struct timeval last_statistic_update_time;      /* used in service thread */

@@ -87,6 +87,9 @@ cl_com_handle_t *cl_com_get_handle(const char *component_name,
 
 /* commlib parameter functions */
 int cl_com_set_synchron_receive_timeout(cl_com_handle_t *handle, int timeout);
+int cl_com_set_wait_for_ccrm_ignored_timeouts(cl_com_handle_t *handle, bool wait);
+bool cl_com_close_handshake_pending(const cl_com_handle_t *handle,
+                                    const cl_com_connection_t *connection);
 
 int cl_com_set_handle_fds(cl_com_handle_t *handle, int **fd_array, unsigned long *fd_count_back);
 

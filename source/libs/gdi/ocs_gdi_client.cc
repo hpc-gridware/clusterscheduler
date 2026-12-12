@@ -327,6 +327,9 @@ int gdi_client_prepare_enroll(lList **answer_list) {
                                           1,
                                           0);
             cl_com_set_auto_close_mode(handle, CL_CM_AC_ENABLED);
+            // sge_qmaster sets the host to unknown at once only when it has processed the CCM of
+            // a stopped sge_execd, so wait for its CCRM even after SIGTERM (CS-3496)
+            cl_com_set_wait_for_ccrm_ignored_timeouts(handle, true);
             if (handle == nullptr) {
                if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
                   ERROR(MSG_GDI_CANT_GET_COM_HANDLE_SSUUS, qualified_hostname, component_get_component_name(), sge_u32c(my_component_id), sge_u32c(sge_execd_port), cl_get_error_text(cl_ret));
