@@ -39,6 +39,10 @@
  * @see sge_resource_quota.cc
  */
 
+#include <string>
+
+#include "uti/sge_dstring.h"
+
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
@@ -82,6 +86,10 @@ enum {
 ocs::tom::ElementPtr<ocs::tom::RQRF> rqs_parse_filter_from_string(const char *buffer,
                                                                   ocs::tom::ListPtr<ocs::tom::AN> *alp);
 
+bool ocs_rqs_filter_append(std::string &out, ocs::tom::ConstElement<ocs::tom::RQRF> filter,
+                           ocs::tom::ListPtr<ocs::tom::AN> *alp);
+
+// bridge for the flatfile writer in libs/spool, which still writes into a dstring (CS-3463, step 2.9)
 bool rqs_append_filter_to_dstring(ocs::tom::ConstElement<ocs::tom::RQRF> filter, dstring *buffer,
                                   ocs::tom::ListPtr<ocs::tom::AN> *alp);
 
@@ -94,11 +102,15 @@ ocs::tom::Element<ocs::tom::RQR> rqs_rule_locate(ocs::tom::List<ocs::tom::RQR> l
 
 bool rqs_xattr_pre_gdi(ocs::tom::ListData *this_list, ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
 
+bool ocs_rqs_rue_name(std::string &name, ocs::tom::ConstElement<ocs::tom::RQR> rule, const char *user,
+                      const char *project, const char *host, const char *queue, const char *pe);
+
+// bridge for libs/sched, which still writes into a dstring (CS-3463, step 2.8)
 bool rqs_get_rue_string(dstring *name, ocs::tom::ConstElement<ocs::tom::RQR> rule, const char *user,
                         const char *project, const char *host, const char *queue, const char *pe);
 
 int rqs_debit_rule_usage(ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::ConstElement<ocs::tom::PE> pe,
-                         ocs::tom::Element<ocs::tom::RQR> rule, dstring *rue_name, int slots,
+                         ocs::tom::Element<ocs::tom::RQR> rule, const char *rue_name, int slots,
                          ocs::tom::ConstList<ocs::tom::CE> centry_list, const char *obj_name, bool is_master_task,
                          bool do_per_host_booking);
 
@@ -108,6 +120,24 @@ int rqs_debit_consumable(ocs::tom::Element<ocs::tom::RQS> rqs, ocs::tom::ConstEl
                          ocs::tom::ConstList<ocs::tom::HGRP> hgrp_list, int slots, bool is_master_task,
                          bool do_per_host_booking);
 
+ocs::tom::Element<ocs::tom::RQR> ocs_rqs_matching_rule(ocs::tom::ConstElement<ocs::tom::RQS> rqs, const char *user,
+                                                       const char *group,
+                                                       ocs::tom::ConstList<ocs::tom::ST> grp_list,
+                                                       const char *project, const char *pe, const char *host,
+                                                       const char *queue,
+                                                       ocs::tom::ConstList<ocs::tom::US> userset_list,
+                                                       ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list,
+                                                       std::string &rule_name);
+
+ocs::tom::Element<ocs::tom::RQR> ocs_rqs_matching_rule(ocs::tom::ConstElement<ocs::tom::RQS> rqs, const char *user,
+                                                       const char *group,
+                                                       ocs::tom::ConstList<ocs::tom::ST> grp_list,
+                                                       const char *project, const char *pe, const char *host,
+                                                       const char *queue,
+                                                       ocs::tom::ConstList<ocs::tom::US> userset_list,
+                                                       ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list);
+
+// bridge for libs/sched, which still writes into a dstring (CS-3463, step 2.8)
 ocs::tom::Element<ocs::tom::RQR> rqs_get_matching_rule(ocs::tom::ConstElement<ocs::tom::RQS> rqs, const char *user,
                                                        const char *group,
                                                        ocs::tom::ConstList<ocs::tom::ST> grp_list,

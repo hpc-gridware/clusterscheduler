@@ -370,14 +370,15 @@ spool_json_is_ce_list(const ocs::tom::ConstRawList list) {
  * @param writer  pretty-printer to emit into
  * @param object  element holding the field; it holds the field
  * @param ops     the record of the field
+ * @return nothing
  */
 static void
 spool_json_write_symbolic_value(rapidjson::PrettyWriter<rapidjson::StringBuffer> &writer,
                                 const ocs::tom::ConstRawElement object, const ocs_spool_field_ops &ops) {
-   dstring buf = DSTRING_INIT;
-   const char *s = ocs_object_append_symbolic(&buf, ops.symbolic, object.get<std::uint32_t>(ops.nm));
-   s != nullptr ? writer.String(s) : writer.Null();
-   sge_dstring_free(&buf);
+   std::string buf;
+   // no word, the kind none, is written as null, as the nullptr of the dstring form was
+   ocs_object_append_symbolic(buf, ops.symbolic, object.get<std::uint32_t>(ops.nm)) ? writer.String(buf.c_str())
+                                                                                     : writer.Null();
 }
 
 /**

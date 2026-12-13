@@ -47,6 +47,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <tuple>
 #include <utility>
 
@@ -272,7 +273,7 @@ bool hgroup_contains_host(const ocs::tom::ConstElement<ocs::tom::HGRP> hgroup, c
 }
 
 
-/// How deep hgroup_why() follows group references before it gives up
+/// How deep ocs_hgroup_why() follows group references before it gives up
 static constexpr int HGROUP_WHY_MAX_NESTING = 32;
 
 /**
@@ -282,13 +283,13 @@ static constexpr int HGROUP_WHY_MAX_NESTING = 32;
  * @param hostname the host in question
  * @param master_hgroup_list the groups its references resolve against (HGRP)
  * @param depth how deep the recursion already is
- * @param[out] group receives the name of the group the entry was found in
+ * @param[out] group receives the name of the group the entry was found in, replacing its content
  *
  * @return true when the host is named somewhere below @p hgroup
  */
 static bool
 hgroup_why_named(const ocs::tom::ConstElement<ocs::tom::HGRP> hgroup, const char *hostname,
-                 const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, const int depth, dstring *group) {
+                 const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, const int depth, std::string &group) {
    if (!hgroup || depth > HGROUP_WHY_MAX_NESTING) {
       // A cycle is refused when a group is written, so this is a guard and not
       // a case - but a diagnostic command must return whatever it is given.
@@ -304,7 +305,7 @@ hgroup_why_named(const ocs::tom::ConstElement<ocs::tom::HGRP> hgroup, const char
 
       if (ocs::classify_member(name) == ocs::MemberClass::LITERAL_HOST &&
           sge_hostcmp(name, hostname) == 0) {
-         sge_dstring_copy_string(group, hgroup.get<HGRP_name>());
+         group.assign(hgroup.get<HGRP_name>());
          return true;
       }
    }
@@ -331,30 +332,33 @@ hgroup_why_named(const ocs::tom::ConstElement<ocs::tom::HGRP> hgroup, const char
  * @param hostname the host in question, already resolved by the caller
  * @param master_hgroup_list the groups its references resolve against (HGRP)
  * @param[out] group receives the group the entry was found in, empty when that
- *        is @p hgroup itself
- * @param[out] detail receives the matcher on the matcher route, empty otherwise
+ *        is @p hgroup itself; left as it is for an empty handle or no host
+ * @param[out] detail receives the matcher on the matcher route, empty otherwise;
+ *        left as it is for an empty handle or no host
  *
  * @return the route, or ocs::Matcher::Route::NOT_A_MEMBER
+ *
+ * @note MT-NOTE: ocs_hgroup_why() is MT safe
  */
 ocs::Matcher::Route
-hgroup_why(const ocs::tom::ConstElement<ocs::tom::HGRP> hgroup, const char *hostname,
-           const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, dstring *group, dstring *detail) {
+ocs_hgroup_why(const ocs::tom::ConstElement<ocs::tom::HGRP> hgroup, const char *hostname,
+               const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, std::string &group,
+               std::string &detail) {
    DENTER(HGROUP_LAYER);
 
-   if (!hgroup || hostname == nullptr || group == nullptr || detail == nullptr) {
+   if (!hgroup || hostname == nullptr) {
       DRETURN(ocs::Matcher::Route::NOT_A_MEMBER);
    }
 
-   sge_dstring_clear(group);
-   sge_dstring_clear(detail);
+   group.clear();
+   detail.clear();
 
    if (hgroup_why_named(hgroup, hostname, master_hgroup_list, 0, group)) {
-      const char *found_in = sge_dstring_get_string(group);
       const char *asked = hgroup.get<HGRP_name>();
 
       // the group is reported only when it is not the one that was asked
-      if (found_in != nullptr && asked != nullptr && strcmp(found_in, asked) == 0) {
-         sge_dstring_clear(group);
+      if (!group.empty() && asked != nullptr && strcmp(group.c_str(), asked) == 0) {
+         group.clear();
          DRETURN(ocs::Matcher::Route::LITERAL);
       }
       DRETURN(ocs::Matcher::Route::GROUP_REFERENCE);
@@ -367,11 +371,10 @@ hgroup_why(const ocs::tom::ConstElement<ocs::tom::HGRP> hgroup, const char *host
            ocs::Matcher::why(hgroup, hostname, master_hgroup_list, group, detail);
 
    if (route == ocs::Matcher::Route::MATCHER) {
-      const char *found_in = sge_dstring_get_string(group);
       const char *asked = hgroup.get<HGRP_name>();
 
-      if (found_in != nullptr && asked != nullptr && strcmp(found_in, asked) == 0) {
-         sge_dstring_clear(group);
+      if (!group.empty() && asked != nullptr && strcmp(group.c_str(), asked) == 0) {
+         group.clear();
       }
    }
 
@@ -506,34 +509,48 @@ bool hgroup_is_queue_group(const char *name) {
 }
 
 /**
- * @brief The name of the host group carrying a cluster queue's host list
+ * @brief Append the name of the host group carrying a cluster queue's host list
  *
  * CS-2677. The name is derived and stored nowhere: neither object carries a
  * field pointing at the other, which is what keeps the two from disagreeing.
  *
- * @param cqueue_name name of the cluster queue
- * @param buffer receives the name
+ * @param out the string to append to; its content is kept
+ * @param cqueue_name name of the cluster queue; nullptr appends nothing
  *
- * @return the name, or nullptr if either argument is missing
+ * @return @p out
  *
- * @note MT-NOTE: hgroup_queue_group_name() is MT safe
+ * @note MT-NOTE: ocs_hgroup_queue_group_name_append() is MT safe
  */
-const char *
-hgroup_queue_group_name(const char *cqueue_name, dstring *buffer) {
-   if (cqueue_name == nullptr || buffer == nullptr) {
-      return nullptr;
+std::string &
+ocs_hgroup_queue_group_name_append(std::string &out, const char *cqueue_name) {
+   if (cqueue_name != nullptr) {
+      out.append(QUEUE_HOSTGROUP_PREFIX).append(cqueue_name);
    }
-   sge_dstring_clear(buffer);
-   sge_dstring_append(buffer, QUEUE_HOSTGROUP_PREFIX);
-   sge_dstring_append(buffer, cqueue_name);
+   return out;
+}
 
-   return sge_dstring_get_string(buffer);
+/**
+ * @brief The name of the host group carrying a cluster queue's host list
+ *
+ * A thin wrapper of ocs_hgroup_queue_group_name_append(); never keep a c_str() of the result.
+ *
+ * @param cqueue_name name of the cluster queue
+ *
+ * @return the name, empty if @p cqueue_name is nullptr
+ *
+ * @note MT-NOTE: ocs_hgroup_queue_group_name() is MT safe
+ */
+std::string
+ocs_hgroup_queue_group_name(const char *cqueue_name) {
+   std::string out;
+   ocs_hgroup_queue_group_name_append(out, cqueue_name);
+   return out;
 }
 
 /**
  * @brief The cluster queue a queue host group belongs to
  *
- * CS-2677, the other direction of hgroup_queue_group_name(). N-T-5 rests on
+ * CS-2677, the other direction of ocs_hgroup_queue_group_name(). N-T-5 rests on
  * it: a host group change finds the queues it affects by asking each of them
  * whether it names the group, and a queue host group is named by no host list,
  * its own included. The relation is carried by the name, and the lookup has to

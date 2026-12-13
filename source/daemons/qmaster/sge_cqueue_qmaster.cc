@@ -502,8 +502,8 @@ static bool
 cqueue_hgroup_create(ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *cqueue_name) {
    DENTER(TOP_LAYER);
 
-   dstring name_buffer = DSTRING_INIT;
-   const char *name = hgroup_queue_group_name(cqueue_name, &name_buffer);
+   const std::string name_buffer = ocs_hgroup_queue_group_name(cqueue_name);
+   const char *name = name_buffer.c_str();
    bool ret = true;
 
    if (ocs::DataStore::master_list<SGE_TYPE_HGROUP>().find_first<HGRP_name>(ocs::tom::Host(name)) != nullptr) {
@@ -543,7 +543,6 @@ cqueue_hgroup_create(ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::tom::AN> *
       hgroup_send_referencee_events(referencees.get(), hgroup_list, packet->gdi_session);
    }
 
-   sge_dstring_free(&name_buffer);
    DRETURN(ret);
 }
 
@@ -565,8 +564,8 @@ static bool
 cqueue_hgroup_delete(ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *cqueue_name) {
    DENTER(TOP_LAYER);
 
-   dstring name_buffer = DSTRING_INIT;
-   const char *name = hgroup_queue_group_name(cqueue_name, &name_buffer);
+   const std::string name_buffer = ocs_hgroup_queue_group_name(cqueue_name);
+   const char *name = name_buffer.c_str();
    const auto master_hgroup_list = ocs::DataStore::master_list_rw<SGE_TYPE_HGROUP>();
    const ocs::tom::Element<ocs::tom::HGRP> hgroup = master_hgroup_list.find_first<HGRP_name>(ocs::tom::Host(name));
    bool ret = true;
@@ -582,7 +581,6 @@ cqueue_hgroup_delete(ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::tom::AN> *
       }
    }
 
-   sge_dstring_free(&name_buffer);
    DRETURN(ret);
 }
 
@@ -667,8 +665,8 @@ cqueue_route_hostlist(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const char
                       const ocs::tom::ConstList<ocs::tom::HR> href_list, monitoring_t *monitor) {
    DENTER(TOP_LAYER);
 
-   dstring name_buffer = DSTRING_INIT;
-   const char *group_name = hgroup_queue_group_name(cqueue_name, &name_buffer);
+   const std::string name_buffer = ocs_hgroup_queue_group_name(cqueue_name);
+   const char *group_name = name_buffer.c_str();
    gdi_object_t *hgroup_object = get_gdi_object(ocs::gdi::Target::HGRP_LIST);
    auto instructions = ocs::tom::ElementPtr<ocs::tom::HGRP>::create();
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
@@ -692,7 +690,6 @@ cqueue_route_hostlist(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const char
    }
    answer_list.reset();
    instructions.reset();
-   sge_dstring_free(&name_buffer);
 
    DRETURN(status == STATUS_OK);
 }

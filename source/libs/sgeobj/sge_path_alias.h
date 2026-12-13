@@ -39,6 +39,8 @@
  * @see sge_path_alias.cc
  */
 
+#include <string>
+
 #include "uti/sge_dstring.h"
 
 #include "tom/ocs_List.h"
@@ -55,6 +57,13 @@
 int path_alias_list_initialize(ocs::tom::ListPtr<ocs::tom::PA> &path_alias_list, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
                                const char *cell_root, const char *user, const char *host);
 
+std::string &
+ocs_path_alias_append(std::string &out, ocs::tom::ConstList<ocs::tom::PA> path_aliases, const char *inpath,
+                      const char *myhost);
+std::string
+ocs_path_alias(ocs::tom::ConstList<ocs::tom::PA> path_aliases, const char *inpath, const char *myhost);
+
+// bridge for sge_exec_job() in execd, which still writes into a dstring (CS-3463, step 2.10)
 int path_alias_list_get_path(ocs::tom::ConstList<ocs::tom::PA> path_aliases, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
                              const char *inpath, const char *myhost,
                              dstring *outpath);

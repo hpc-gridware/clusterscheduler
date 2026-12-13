@@ -24,6 +24,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "uti/ocs_Pattern.h"
 #include "uti/sge_rmon_macros.h"
@@ -624,6 +625,67 @@ int main(int /*argc*/, char * /*argv*/[]) {
       CHECK(id++, "a complex that appears nowhere is not referenced", !referenced("mem_free"));
       CHECK(id++, "a complex whose name is a prefix of the one in the formula is not referenced",
             !referenced("num"));
+   }
+
+   // the formatters, pinned as their dstring forms wrote them (CS-3463)
+   {
+      std::string out = "x";
+      const auto expanded = rqs_parse_filter_from_string("{a,!b}", nullptr);
+      CHECK(id++, "an expanding filter is written in braces, an excluded name with !, appended",
+            ocs_rqs_filter_append(out, *expanded, nullptr) && out == "x{a,!b}");
+
+      out.clear();
+      const auto plain = rqs_parse_filter_from_string("a,b", nullptr);
+      CHECK(id++, "a plain filter is written without braces", ocs_rqs_filter_append(out, *plain, nullptr) &&
+                                                             out == "a,b");
+
+      out.clear();
+      CHECK(id++, "no filter writes nothing",
+            !ocs_rqs_filter_append(out, ocs::tom::ConstElement<ocs::tom::RQRF>(), nullptr) && out.empty());
+   }
+   {
+      // the expanding filters count per name, the others are left empty; order user/project/pe/queue/host
+      const filter_t f = {"{*}", nullptr, "project1", "{*}", "{*}", "{*}"};
+      auto rule = build_rule(f);
+      std::string name = "old";
+      CHECK(id++, "the rue name names the expanding filters and leaves the others empty",
+            ocs_rqs_rue_name(name, *rule, "user1", "project1", "host1", "all.q", "pe1") &&
+            name == "user1//pe1/all.q/host1/");
+      name = "kept";
+      CHECK(id++, "an empty rule gives no rue name and leaves the string as it was",
+            !ocs_rqs_rue_name(name, ocs::tom::ConstElement<ocs::tom::RQR>(), "u", "p", "h", "q", "pe") &&
+            name == "kept");
+   }
+   {
+      auto rqs = ocs::tom::ElementPtr<ocs::tom::RQS>::create();
+      rqs->set<RQS_name>("set1");
+      auto rules = ocs::tom::ListPtr<ocs::tom::RQR>::create("");
+      const filter_t user9 = {"user9", nullptr, nullptr, nullptr, nullptr, nullptr};
+      auto named_rule = build_rule(user9);
+      named_rule->set<RQR_name>("first");
+      rules->push_back(std::move(named_rule));
+      const filter_t user1 = {"user1", nullptr, nullptr, nullptr, nullptr, nullptr};
+      rules->push_back(build_rule(user1));
+      rqs->set<RQS_rule>(std::move(rules));
+
+      /**
+       * @brief Ask the set for the rule of a user
+       * @param user the user of the request
+       * @param rule_name receives the name of the rule
+       * @return true if a rule matched
+       */
+      auto match = [&](const char *user, std::string &rule_name) {
+         return static_cast<bool>(ocs_rqs_matching_rule(*rqs, user, "staff", ocs::tom::ConstList<ocs::tom::ST>(),
+                                                        "p", "pe", "host1", "all.q", *userset_list, *hgroup_list,
+                                                        rule_name));
+      };
+
+      std::string rule_name = "old";
+      CHECK(id++, "a matching rule without a name is named by its position",
+            match("user1", rule_name) && rule_name == "set1/2");
+      CHECK(id++, "a matching rule with a name is named by it", match("user9", rule_name) && rule_name == "set1/first");
+      rule_name = "kept";
+      CHECK(id++, "without a match the rule name is left as it was", !match("user5", rule_name) && rule_name == "kept");
    }
 
    hgroup_list.reset();

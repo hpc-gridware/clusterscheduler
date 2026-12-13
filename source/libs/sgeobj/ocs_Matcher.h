@@ -23,9 +23,9 @@
  * @brief Host group members that describe a set of hosts instead of naming one
  */
 
-#include "tom/ocs_Types.h"
+#include <string>
 
-#include "uti/sge_dstring.h"
+#include "tom/ocs_Types.h"
 
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
@@ -74,7 +74,7 @@ namespace ocs {
       };
 
       static bool prepare(const char *member, ocs::tom::ConstElement<ocs::tom::HGRP> hgroup, bool introducing,
-                          dstring *out, ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
+                          std::string &out, ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
 
       static bool expand(ocs::tom::ConstList<ocs::tom::HR> member_list, ocs::tom::ConstList<ocs::tom::HR> candidates,
                          ocs::tom::ListPtr<ocs::tom::HR> &hosts, ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
@@ -86,7 +86,8 @@ namespace ocs {
                                      ocs::tom::ConstElement<ocs::tom::HGRP> after);
 
       static Route why(ocs::tom::ConstElement<ocs::tom::HGRP> hgroup, const char *hostname,
-                       ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, dstring *group, dstring *detail);
+                       ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, std::string &group,
+                       std::string &detail);
 
       static bool report_ineffective(ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list,
                                      ocs::tom::ListPtr<ocs::tom::AN> *answer_list);

@@ -197,8 +197,8 @@ object_get_name(const ocs::tom::FieldDescr *descr);
 const char *
 object_get_type_name(ocs::tom::ConstRawElement object);
 
-const char *
-object_get_name_prefix(const ocs::tom::FieldDescr *descr, dstring *buffer);
+std::string
+ocs_object_name_prefix(const ocs::tom::FieldDescr *descr);
 
 /**
  * @brief The fields whose value is written as a word rather than in the default form of the field's type
@@ -256,6 +256,11 @@ struct ocs_object_parsed_symbol {
    std::uint32_t value;   ///< the value to store
 };
 
+bool
+ocs_object_append_symbolic(std::string &out, ocs_object_symbolic kind, std::uint32_t value);
+
+// bridge for the spooling walker ocs_spool_append_value() in libs/spool, which still writes into a dstring
+// (CS-3463, step 2.9)
 const char *
 ocs_object_append_symbolic(dstring *buffer, ocs_object_symbolic kind, std::uint32_t value);
 
@@ -303,8 +308,8 @@ concept OcsAttrValueField =
 
 template <auto F>
    requires OcsAttrValueField<F>
-const char *
-ocs_object_append_field(ocs::tom::ConstElement<typename ocs::tom::FieldTraits<F>::Type> ep, dstring *buffer);
+std::string &
+ocs_object_append_field(std::string &out, ocs::tom::ConstElement<typename ocs::tom::FieldTraits<F>::Type> ep);
 
 template <auto F>
    requires OcsAttrValueField<F>

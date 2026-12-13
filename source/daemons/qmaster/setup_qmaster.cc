@@ -1146,10 +1146,12 @@ setup_qmaster() {
     */
    {
       const auto master_hgroup_list = ocs::DataStore::master_list_rw<SGE_TYPE_HGROUP>();
-      dstring name_buffer = DSTRING_INIT;
+      // one buffer for all queues, it keeps its capacity
+      std::string name_buffer;
 
       for (const auto cqueue : ocs::DataStore::master_list<SGE_TYPE_CQUEUE>()) {
-         const char *group_name = hgroup_queue_group_name(cqueue.get<CQ_name>(), &name_buffer);
+         name_buffer.clear();
+         const char *group_name = ocs_hgroup_queue_group_name_append(name_buffer, cqueue.get<CQ_name>()).c_str();
 
          if (master_hgroup_list.find_first<HGRP_name>(ocs::tom::Host(group_name))) {
             continue;
@@ -1162,13 +1164,11 @@ setup_qmaster() {
              !spool_write_object(&answer_list, spooling_context, hgrp.get(), group_name, SGE_TYPE_HGROUP)) {
             answer_list_output(&answer_list);
             CRITICAL(MSG_HGRP_RESERVED_NOSEED_S, group_name);
-            sge_dstring_free(&name_buffer);
             DRETURN(-1);
          }
          master_hgroup_list.push_back(std::move(hgrp));
          INFO(MSG_SGETEXT_ADDEDTOLIST_SSSS, "qmaster", "local", group_name, "host group entry");
       }
-      sge_dstring_free(&name_buffer);
 
       /* the seeded groups are empty, so no resolution changed -- but they must
        * carry a cache like every other group (CS-2451) */

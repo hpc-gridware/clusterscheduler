@@ -84,26 +84,6 @@ std::string &ocs_prj_list_append(std::string &out, const ocs::tom::ConstList<ocs
    DRETURN(out);
 }
 
-/**
- * @brief Append the names of a project list to a dstring, a bridge over ocs_prj_list_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param this_list PR list, may be an empty handle
- * @param string dstring to append to, may be nullptr
- * @return nullptr or resulting string of dstring
- */
-const char *prj_list_append_to_dstring(const ocs::tom::ConstList<ocs::tom::PR> this_list, dstring *string) {
-   const char *ret = nullptr;
-
-   if (string != nullptr) {
-      std::string text;
-      sge_dstring_append(string, ocs_prj_list_append(text, this_list).c_str());
-      ret = sge_dstring_get_string(string);
-   }
-   return ret;
-}
-
 
 /**
  * @brief Is every project of a list defined?

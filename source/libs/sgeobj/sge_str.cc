@@ -91,28 +91,6 @@ ocs_str_list_append(std::string &out, const ocs::tom::ConstList<ocs::tom::ST> th
    DRETURN(out);
 }
 
-/**
- * @brief Append the strings of a list to a dstring, a bridge over ocs_str_list_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param this_list ST list, may be empty
- * @param string dynamic string, may be nullptr
- * @param delimiter delimiter
- * @return the text of @p string, nullptr if @p string is nullptr
- */
-const char *
-str_list_append_to_dstring(const ocs::tom::ConstList<ocs::tom::ST> this_list, dstring *string, const char delimiter) {
-   const char *ret = nullptr;
-
-   if (string != nullptr) {
-      std::string text;
-      sge_dstring_append(string, ocs_str_list_append(text, this_list, delimiter).c_str());
-      ret = sge_dstring_get_string(string);
-   }
-   return ret;
-}
-
 
 /**
  * @brief Parse a list of strings
@@ -128,7 +106,7 @@ str_list_append_to_dstring(const ocs::tom::ConstList<ocs::tom::ST> this_list, ds
  *
  * @note MT-NOTE: str_list_parse_from_string() is MT safe
  *
- * @see #str_list_append_to_dstring
+ * @see #ocs_str_list_append
  */
 ocs::tom::ListPtr<ocs::tom::ST> str_list_parse_from_string(const char *string, const char *delimitor) {
    DENTER(STR_LAYER);

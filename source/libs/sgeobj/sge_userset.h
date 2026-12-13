@@ -106,15 +106,9 @@ int userset_list_validate_access(ocs::tom::ConstList<ocs::tom::ARA> acl_list, oc
 
 bool ocs_userset_type_append(std::string &out, uint32_t type);
 
-// bridge for ocs_object_append_symbolic() in sge_object.cc, which still writes into a dstring (CS-3463)
-const char *ocs_userset_type_append_to_dstring(uint32_t type, dstring *buffer);
-
 std::pair<bool, uint32_t> ocs_userset_type_parse(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *value);
 
 std::string &ocs_userset_list_append(std::string &out, ocs::tom::ConstList<ocs::tom::US> this_list);
-
-// bridge for ocs_object_append_field() in sge_object.cc, which still writes into a dstring (CS-3463)
-const char *userset_list_append_to_dstring(ocs::tom::ConstList<ocs::tom::US> this_list, dstring *string);
 
 int sge_contained_in_access_list(const char *user, const char *group, const ocs::tom::ListData *grp_list,
                                  ocs::tom::ConstElement<ocs::tom::US> acl);

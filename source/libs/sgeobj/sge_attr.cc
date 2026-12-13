@@ -45,6 +45,7 @@
  */
 
 #include <cstring>
+#include <string>
 
 #include "uti/ocs_Pattern.h"
 #include "uti/ocs_Tokenizer.h"
@@ -277,19 +278,19 @@ ocs_attr_list_ops<A>::find_href(const ocs::tom::ConstList<A> this_list, ocs::tom
 /**
  * @brief Render a per host attribute list as an administrator writes it
  *
- * See ocs_attr_list_append_to_dstring(), which calls it. The value is rendered by the typed
+ * See ocs_attr_list_append(), which calls it. The value is rendered by the typed
  * ocs_object_append_field() of the attribute's value field.
  *
  * @tparam A the attribute type
+ * @param[out] out receives the text, appended
  * @param this_list the attribute list to render, may be an empty handle
- * @param[out] string receives the text, appended
- * @return true
+ * @return @p out
  *
- * @note MT-NOTE: ocs_attr_list_ops::append_to_dstring() is MT safe
+ * @note MT-NOTE: ocs_attr_list_ops::append() is MT safe
  */
 template <OcsHostAttr A>
-bool
-ocs_attr_list_ops<A>::append_to_dstring(const ocs::tom::ConstList<A> this_list, dstring *string) {
+std::string &
+ocs_attr_list_ops<A>::append(std::string &out, const ocs::tom::ConstList<A> this_list) {
    DENTER(HOSTATTR_LAYER);
 
    constexpr auto href_f = ocs_attr_traits<A>::href;
@@ -297,11 +298,11 @@ ocs_attr_list_ops<A>::append_to_dstring(const ocs::tom::ConstList<A> this_list, 
    bool found_default = false;
    bool found_group = false;
    bool found_host = false;
-   dstring host_string = DSTRING_INIT;
+   std::string host_string;
 
    if (const auto def = this_list.template find_first<href_f>(ocs::tom::Host(HOSTREF_DEFAULT)); def) {
       found_default = true;
-      ocs_object_append_field<value_f>(def, string);
+      ocs_object_append_field<value_f>(out, def);
    }
 
    for (const auto attr : this_list) {
@@ -310,40 +311,40 @@ ocs_attr_list_ops<A>::append_to_dstring(const ocs::tom::ConstList<A> this_list, 
       if (href == nullptr || (found_default && !strcmp(href, HOSTREF_DEFAULT))) {
          continue;
       } else {
-         dstring *ds; /* will be reference to the corresponding dstring container */
+         // the host group entries go straight into the output, the host entries are collected behind them
+         std::string *target;
 
          if (ocs::is_hgroup_name(href)) {
-            ds = string;
+            target = &out;
             if (found_group || found_default) {
-               sge_dstring_append_char(ds, ',');
+               target->push_back(',');
             }
             found_group = true;
          } else {
-            ds = &host_string;
+            target = &host_string;
             if (found_host) {
-               sge_dstring_append_char(ds, ',');
+               target->push_back(',');
             }
             found_host = true;
          }
 
-         sge_dstring_append_char(ds, '[');
-         sge_dstring_append(ds, href);
-         sge_dstring_append_char(ds, '=');
-         ocs_object_append_field<value_f>(attr, ds);
-         sge_dstring_append_char(ds, ']');
+         target->push_back('[');
+         target->append(href);
+         target->push_back('=');
+         ocs_object_append_field<value_f>(*target, attr);
+         target->push_back(']');
       }
    }
    if (found_host) {
       if (found_default || found_group) {
-         sge_dstring_append_char(string, ',');
+         out.push_back(',');
       }
-      sge_dstring_append_dstring(string, &host_string);
+      out.append(host_string);
    }
    if (!found_default && !found_group && !found_host) {
-      sge_dstring_append(string, "NONE");
+      out.append("NONE");
    }
-   sge_dstring_free(&host_string);
-   DRETURN(true);
+   DRETURN(out);
 }
 
 /**

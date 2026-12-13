@@ -751,19 +751,12 @@ ocs_check_jsv_params(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *value) {
          if (entry.empty()) {
             ret = false;
          } else if (strcasecmp(entry.c_str(), NONE_STR) != 0) {
-            dstring input = DSTRING_INIT;
-            dstring type = DSTRING_INIT;
-            dstring user = DSTRING_INIT;
-            dstring path = DSTRING_INIT;
+            std::optional<std::string> type;
+            std::optional<std::string> user;
+            std::string path;
 
-            sge_dstring_append(&input, entry.c_str());
-            const bool url_ok = jsv_url_parse(&input, alpp, &type, &user, &path, false);
-            sge_dstring_free(&input);
-            sge_dstring_free(&type);
-            sge_dstring_free(&user);
-            sge_dstring_free(&path);
-            if (!url_ok) {
-               // the answer is written by jsv_url_parse
+            if (!ocs_jsv_url_parse(entry.c_str(), alpp, type, user, path, false)) {
+               // the answer is written by ocs_jsv_url_parse
                DRETURN(false);
             }
          }

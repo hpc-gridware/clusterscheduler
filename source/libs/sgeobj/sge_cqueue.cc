@@ -50,7 +50,7 @@
 #include <type_traits>
 
 #include "uti/ocs_Pattern.h"
-#include "uti/sge_dstring.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -266,11 +266,8 @@ ocs::tom::ConstList<ocs::tom::HR> cqueue_get_hostlist(const ocs::tom::ConstEleme
    if (!cqueue) {
       return nullptr;
    }
-   dstring name_buffer = DSTRING_INIT;
-   const char *group_name = hgroup_queue_group_name(cqueue.get<CQ_name>(), &name_buffer);
-   const auto hgroup = master_hgroup_list.find_first<HGRP_name>(ocs::tom::Host(group_name));
-
-   sge_dstring_free(&name_buffer);
+   const std::string group_name = ocs_hgroup_queue_group_name(cqueue.get<CQ_name>());
+   const auto hgroup = master_hgroup_list.find_first<HGRP_name>(ocs::tom::Host(group_name.c_str()));
 
    if (!hgroup) {
       return nullptr;
@@ -356,14 +353,11 @@ bool cqueue_is_href_referenced(const ocs::tom::ConstElement<ocs::tom::CQ> this_e
           * "@@<queue>", and no host list names that group -- its own included.
           * The relation is carried by the name, so the name is what is asked.
           */
-         dstring group_buffer = DSTRING_INIT;
-         const char *own_group = hgroup_queue_group_name(this_elem.get<CQ_name>(),
-                                                         &group_buffer);
+         const std::string own_group = ocs_hgroup_queue_group_name(this_elem.get<CQ_name>());
 
-         if (own_group != nullptr && strcmp(own_group, href_name) == 0) {
+         if (!own_group.empty() && strcmp(own_group.c_str(), href_name) == 0) {
             ret = true;
          }
-         sge_dstring_free(&group_buffer);
 
          /*
           * ... or is it contained on one of the attribute lists
@@ -405,12 +399,8 @@ static bool cqueue_is_hgroup_referenced(const ocs::tom::ConstElement<ocs::tom::C
           * Is it the host group carrying this queue's host list ... (N-T-5,
           * see cqueue_is_href_referenced() for why this is a name comparison)
           */
-         dstring group_buffer = DSTRING_INIT;
-         const char *own_group = hgroup_queue_group_name(this_elem.get<CQ_name>(),
-                                                         &group_buffer);
-         const bool is_own_group = (own_group != nullptr && strcmp(own_group, name) == 0);
-
-         sge_dstring_free(&group_buffer);
+         const std::string own_group = ocs_hgroup_queue_group_name(this_elem.get<CQ_name>());
+         const bool is_own_group = (!own_group.empty() && strcmp(own_group.c_str(), name) == 0);
 
          if (is_own_group) {
             ret = true;
@@ -1337,13 +1327,14 @@ bool cqueue_purge_host(const ocs::tom::Element<ocs::tom::CQ> this_elem, ocs::tom
  * @param used_hosts the hosts of the queue's host list, resolved
  * @param answer_list receives error messages, may be nullptr
  * @param master_hgroup_list the host groups
- * @param[out] ds receives the human readable report, appended
+ * @param[out] report receives the human readable report, appended
+ * @return nothing
  */
 template <OcsHostAttr A>
 static void
 ocs_cqueue_sick_attr(const ocs::tom::ConstList<A> attr_list, const char *attr_name, const char *cqueue_name,
                      const ocs::tom::ConstList<ocs::tom::HR> used_hosts, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                     const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, dstring *ds) {
+                     const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, std::string &report) {
    DENTER(TOP_LAYER);
 
    /*
@@ -1374,9 +1365,9 @@ ocs_cqueue_sick_attr(const ocs::tom::ConstList<A> attr_list, const char *attr_na
 
             if (!add_hosts->empty()) {
                DTRACE;
-               sge_dstring_sprintf_append(ds, MSG_CQUEUE_DEFOVERWRITTEN_SSSSS, attr_name, name, cqueue_name, name,
-                                          cqueue_name);
-               sge_dstring_append(ds, "\n");
+               ocs::uti::sprintf_append(report, MSG_CQUEUE_DEFOVERWRITTEN_SSSSS, attr_name, name, cqueue_name, name,
+                                        cqueue_name);
+               report.push_back('\n');
             }
          } else {
             DTRACE;
@@ -1388,8 +1379,8 @@ ocs_cqueue_sick_attr(const ocs::tom::ConstList<A> attr_list, const char *attr_na
           */ 
          if (!href_list_has_member(used_hosts, name)) {
             DTRACE;
-            sge_dstring_sprintf_append(ds, MSG_CQUEUE_UNUSEDATTRSETTING_SS, attr_name, name, cqueue_name);
-            sge_dstring_append(ds, "\n");
+            ocs::uti::sprintf_append(report, MSG_CQUEUE_UNUSEDATTRSETTING_SS, attr_name, name, cqueue_name);
+            report.push_back('\n');
          } else {
             DTRACE;
          }
@@ -1410,11 +1401,14 @@ ocs_cqueue_sick_attr(const ocs::tom::ConstList<A> attr_list, const char *attr_na
  * @param cqueue the cluster queue to inspect (CQ)
  * @param[out] answer_list receives error messages
  * @param master_hgroup_list the host groups, needed to resolve the host list
- * @param[out] ds receives the human readable report
+ * @param[out] report receives the human readable report, appended
  * @return true when the queue could be inspected
+ *
+ * @note MT-NOTE: ocs_cqueue_sick_append() is MT safe
  */
-bool cqueue_sick(const ocs::tom::ConstElement<ocs::tom::CQ> cqueue, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                 const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, dstring *ds) {
+bool ocs_cqueue_sick_append(std::string &report, const ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
+                            ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+                            const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list) {
    DENTER(TOP_LAYER);
 
    bool ret = true;
@@ -1440,7 +1434,7 @@ bool cqueue_sick(const ocs::tom::ConstElement<ocs::tom::CQ> cqueue, ocs::tom::Li
       const ocs::tom::ConstList<ocs::tom::HR> resolved_hosts = *used_hosts;
       ocs_for_each_cqueue_attr([&](const auto &attr) {
          ocs_cqueue_sick_attr(cqueue.get<ocs_cqueue_attr_t<decltype(attr)>::cqueue_field>(), attr.name,
-                              cqueue_name, resolved_hosts, answer_list, master_hgroup_list, ds);
+                              cqueue_name, resolved_hosts, answer_list, master_hgroup_list, report);
       });
    }
    

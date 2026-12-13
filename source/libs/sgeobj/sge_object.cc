@@ -53,6 +53,7 @@
 
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
@@ -541,6 +542,55 @@ namespace {
  * field's spooling record. A userset type without a bit of a name is written as the plain number, as it
  * always was.
  *
+ * @param[out] out receives the text, appended
+ * @param kind the kind of the field, not ocs_object_symbolic::none
+ * @param value the field's value
+ * @return true when a text was appended, false for ocs_object_symbolic::none (the dstring form returned nullptr)
+ *
+ * @note MT-NOTE: ocs_object_append_symbolic() is MT safe
+ */
+bool
+ocs_object_append_symbolic(std::string &out, const ocs_object_symbolic kind, const uint32_t value) {
+   DENTER(OBJECT_LAYER);
+
+   bool ret = true;
+   switch (kind) {
+      case ocs_object_symbolic::ce_valtype:
+         out.append(map_type2str(static_cast<ocs::CEntry::Type>(value)));
+         break;
+      case ocs_object_symbolic::ce_relop:
+         out.append(map_op2str(value));
+         break;
+      case ocs_object_symbolic::ce_requestable:
+         out.append(map_req2str(value));
+         break;
+      case ocs_object_symbolic::ce_consumable:
+         out.append(map_consumable2str(value));
+         break;
+      case ocs_object_symbolic::qinstance_type:
+         ocs_qinstance_qtype_append(out, value);
+         break;
+      case ocs_object_symbolic::userset_type:
+         if (!ocs_userset_type_append(out, value)) {
+            ocs::uti::append_number(out, value);
+         }
+         break;
+      case ocs_object_symbolic::attr_queue_type:
+         ocs_qtype_append(out, value);
+         break;
+      case ocs_object_symbolic::none:
+         ret = false;
+         break;
+   }
+   DRETURN(ret);
+}
+
+/**
+ * @brief Append a value of a field that is written as a word to a dstring, a bridge over
+ *        ocs_object_append_symbolic(std::string &, ...)
+ *
+ * Goes with its last caller, the spooling walker ocs_spool_append_value() in libs/spool (CS-3463, step 2.9).
+ *
  * @param[out] buffer receives the text, appended
  * @param kind the kind of the field, not ocs_object_symbolic::none
  * @param value the field's value
@@ -550,38 +600,11 @@ namespace {
  */
 const char *
 ocs_object_append_symbolic(dstring *buffer, const ocs_object_symbolic kind, const uint32_t value) {
-   DENTER(OBJECT_LAYER);
-
-   const char *ret = nullptr;
-   switch (kind) {
-      case ocs_object_symbolic::ce_valtype:
-         ret = sge_dstring_append(buffer, map_type2str(static_cast<ocs::CEntry::Type>(value)));
-         break;
-      case ocs_object_symbolic::ce_relop:
-         ret = sge_dstring_append(buffer, map_op2str(value));
-         break;
-      case ocs_object_symbolic::ce_requestable:
-         ret = sge_dstring_append(buffer, map_req2str(value));
-         break;
-      case ocs_object_symbolic::ce_consumable:
-         ret = sge_dstring_append(buffer, map_consumable2str(value));
-         break;
-      case ocs_object_symbolic::qinstance_type:
-         ret = ocs_qinstance_qtype_append_to_dstring(value, buffer);
-         break;
-      case ocs_object_symbolic::userset_type:
-         ret = ocs_userset_type_append_to_dstring(value, buffer);
-         if (ret == nullptr) {
-            ret = sge_dstring_sprintf_append(buffer, sge_u32, value);
-         }
-         break;
-      case ocs_object_symbolic::attr_queue_type:
-         ret = qtype_append_to_dstring(value, buffer);
-         break;
-      case ocs_object_symbolic::none:
-         break;
+   std::string text;
+   if (!ocs_object_append_symbolic(text, kind, value)) {
+      return nullptr;
    }
-   DRETURN(ret);
+   return sge_dstring_append(buffer, text.c_str());
 }
 
 /**
@@ -867,9 +890,9 @@ ocs_object_parse_double(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char
  * `TRUE`/`FALSE`, a string or `NONE` for an unset one. The text is appended, without quotes.
  *
  * @tparam F the field
- * @param ep the element, may be an empty handle
- * @param[out] buffer receives the text, appended
- * @return the buffer's text, nullptr for an empty handle
+ * @param[out] out receives the text, appended
+ * @param ep the element, may be an empty handle, nothing is appended then
+ * @return @p out
  *
  * @note MT-NOTE: ocs_object_append_field() is MT safe
  *
@@ -877,8 +900,8 @@ ocs_object_parse_double(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char
  */
 template <auto F>
    requires OcsAttrValueField<F>
-const char *
-ocs_object_append_field(const ocs::tom::ConstElement<typename ocs::tom::FieldTraits<F>::Type> ep, dstring *buffer) {
+std::string &
+ocs_object_append_field(std::string &out, const ocs::tom::ConstElement<typename ocs::tom::FieldTraits<F>::Type> ep) {
    DENTER(OBJECT_LAYER);
 
    using ocs::tom::FieldType;
@@ -886,39 +909,34 @@ ocs_object_append_field(const ocs::tom::ConstElement<typename ocs::tom::FieldTra
    constexpr ocs_object_symbolic kind = ocs_object_symbolic_of(static_cast<int>(F));
    constexpr int nm = static_cast<int>(F);
 
-   const char *ret = nullptr;
    if (ep) {
       if constexpr (kind != ocs_object_symbolic::none) {
-         ret = ocs_object_append_symbolic(buffer, kind, ep.template get<F>());
+         ocs_object_append_symbolic(out, kind, ep.template get<F>());
       } else if constexpr (nm == ASTRLIST_value) {
-         ret = str_list_append_to_dstring(ep.template get<F>(), buffer, ' ');
+         ocs_str_list_append(out, ep.template get<F>(), ' ');
       } else if constexpr (nm == AUSRLIST_value) {
-         ret = userset_list_append_to_dstring(ep.template get<F>(), buffer);
+         ocs_userset_list_append(out, ep.template get<F>());
       } else if constexpr (nm == APRJLIST_value) {
-         ret = prj_list_append_to_dstring(ep.template get<F>(), buffer);
+         ocs_prj_list_append(out, ep.template get<F>());
       } else if constexpr (nm == ACELIST_value) {
-         ret = centry_list_append_to_dstring(ep.template get<F>(), buffer);
+         ocs_centry_list_append(out, ep.template get<F>());
       } else if constexpr (nm == ASOLIST_value) {
-         ret = so_list_append_to_dstring(ep.template get<F>(), buffer);
-      } else if constexpr (type == FieldType::Uint32) {
-         ret = sge_dstring_sprintf_append(buffer, sge_u32, ep.template get<F>());
-      } else if constexpr (type == FieldType::Uint64) {
-         ret = sge_dstring_sprintf_append(buffer, sge_u64, ep.template get<F>());
-      } else if constexpr (type == FieldType::Int32) {
-         ret = sge_dstring_sprintf_append(buffer, "%d", ep.template get<F>());
+         ocs_so_list_append(out, ep.template get<F>());
+      } else if constexpr (type == FieldType::Uint32 || type == FieldType::Uint64 || type == FieldType::Int32) {
+         ocs::uti::append_number(out, ep.template get<F>());
       } else if constexpr (type == FieldType::Int64) {
-         ret = sge_dstring_sprintf_append(buffer, "%ld", static_cast<long>(ep.template get<F>()));
+         ocs::uti::append_number(out, static_cast<long>(ep.template get<F>()));
       } else if constexpr (type == FieldType::Double) {
-         ret = sge_dstring_sprintf_append(buffer, "%lf", ep.template get<F>());
+         ocs::uti::sprintf_append(out, "%lf", ep.template get<F>());
       } else if constexpr (type == FieldType::Bool) {
-         ret = sge_dstring_append(buffer, ep.template get<F>() ? TRUE_STR : FALSE_STR);
+         out.append(ep.template get<F>() ? TRUE_STR : FALSE_STR);
       } else {
          static_assert(type == FieldType::String, "a field of the cluster queue attributes has no other type");
          const char *str = ep.template get<F>();
-         ret = sge_dstring_append(buffer, str != nullptr ? str : NONE_STR);
+         out.append(str != nullptr ? str : NONE_STR);
       }
    }
-   DRETURN(ret);
+   DRETURN(out);
 }
 
 /**
@@ -1007,21 +1025,21 @@ ocs_object_parse_field(const ocs::tom::Element<typename ocs::tom::FieldTraits<F>
 }
 
 /// @cond
-template const char *ocs_object_append_field<ASTR_value>(ocs::tom::ConstElement<ocs::tom::ASTR>, dstring *);
-template const char *ocs_object_append_field<AULNG_value>(ocs::tom::ConstElement<ocs::tom::AULNG>, dstring *);
-template const char *ocs_object_append_field<ABOOL_value>(ocs::tom::ConstElement<ocs::tom::ABOOL>, dstring *);
-template const char *ocs_object_append_field<ATIME_value>(ocs::tom::ConstElement<ocs::tom::ATIME>, dstring *);
-template const char *ocs_object_append_field<AMEM_value>(ocs::tom::ConstElement<ocs::tom::AMEM>, dstring *);
-template const char *ocs_object_append_field<AINTER_value>(ocs::tom::ConstElement<ocs::tom::AINTER>, dstring *);
-template const char *ocs_object_append_field<AQTLIST_value>(ocs::tom::ConstElement<ocs::tom::AQTLIST>, dstring *);
-template const char *ocs_object_append_field<ASTRLIST_value>(ocs::tom::ConstElement<ocs::tom::ASTRLIST>,
-                                                             dstring *);
-template const char *ocs_object_append_field<AUSRLIST_value>(ocs::tom::ConstElement<ocs::tom::AUSRLIST>,
-                                                             dstring *);
-template const char *ocs_object_append_field<APRJLIST_value>(ocs::tom::ConstElement<ocs::tom::APRJLIST>,
-                                                             dstring *);
-template const char *ocs_object_append_field<ACELIST_value>(ocs::tom::ConstElement<ocs::tom::ACELIST>, dstring *);
-template const char *ocs_object_append_field<ASOLIST_value>(ocs::tom::ConstElement<ocs::tom::ASOLIST>, dstring *);
+template std::string &ocs_object_append_field<ASTR_value>(std::string &, ocs::tom::ConstElement<ocs::tom::ASTR>);
+template std::string &ocs_object_append_field<AULNG_value>(std::string &, ocs::tom::ConstElement<ocs::tom::AULNG>);
+template std::string &ocs_object_append_field<ABOOL_value>(std::string &, ocs::tom::ConstElement<ocs::tom::ABOOL>);
+template std::string &ocs_object_append_field<ATIME_value>(std::string &, ocs::tom::ConstElement<ocs::tom::ATIME>);
+template std::string &ocs_object_append_field<AMEM_value>(std::string &, ocs::tom::ConstElement<ocs::tom::AMEM>);
+template std::string &ocs_object_append_field<AINTER_value>(std::string &, ocs::tom::ConstElement<ocs::tom::AINTER>);
+template std::string &ocs_object_append_field<AQTLIST_value>(std::string &, ocs::tom::ConstElement<ocs::tom::AQTLIST>);
+template std::string &ocs_object_append_field<ASTRLIST_value>(std::string &,
+                                                                ocs::tom::ConstElement<ocs::tom::ASTRLIST>);
+template std::string &ocs_object_append_field<AUSRLIST_value>(std::string &,
+                                                                ocs::tom::ConstElement<ocs::tom::AUSRLIST>);
+template std::string &ocs_object_append_field<APRJLIST_value>(std::string &,
+                                                                ocs::tom::ConstElement<ocs::tom::APRJLIST>);
+template std::string &ocs_object_append_field<ACELIST_value>(std::string &, ocs::tom::ConstElement<ocs::tom::ACELIST>);
+template std::string &ocs_object_append_field<ASOLIST_value>(std::string &, ocs::tom::ConstElement<ocs::tom::ASOLIST>);
 
 template bool ocs_object_parse_field<ASTR_value>(ocs::tom::Element<ocs::tom::ASTR>,
                                                  ocs::tom::ListPtr<ocs::tom::AN> *, const char *);
@@ -1171,47 +1189,38 @@ object_get_primary_key(const ocs::tom::FieldDescr *descr) {
  * the object type (e.g. "QU_" for the QU).
  *
  * @code
- * object_get_name_prefix(ocs::tom::QU::descriptor.e, buffer) = "QU_"
- * object_get_name_prefix(ocs::tom::JB::descriptor.e, buffer) = "JB_"
+ * ocs_object_name_prefix(ocs::tom::QU::descriptor.e) = "QU_"
+ * ocs_object_name_prefix(ocs::tom::JB::descriptor.e) = "JB_"
  * @endcode
  *
- * @param descr object type to use
- * @param buffer buffer that is used to return the result
+ * @param descr object type to use, may be nullptr
  *
- * @return the prefix or nullptr, if an error occurred
+ * @return the prefix, empty if there is none (the dstring form returned nullptr then)
  *
- * @note The function relies on object_get_primary_key. This function only
- *       is implemented for some object types.
- *       For types not handled in object_get_primary_key, nullptr will be
- *       returned.
+ * @note MT-NOTE: ocs_object_name_prefix() is MT safe
  *
  * @see #object_get_primary_key
  */
-const char *
-object_get_name_prefix(const ocs::tom::FieldDescr *descr, dstring *buffer) {
-   int nm;
-
-   if (descr == nullptr || buffer == nullptr) {
-      return nullptr;
+std::string
+ocs_object_name_prefix(const ocs::tom::FieldDescr *descr) {
+   if (descr == nullptr) {
+      return {};
    }
 
-   nm = descr[0].nm;
+   const int nm = descr[0].nm;
 
    if (nm != NoName) {
       // an unknown field gives a text without an underscore ("nm <number>"), so no prefix
       const char *name = ocs::tom::field_name(nm);
 
       if (name != nullptr) {
-         const char *underscore = strchr(name, '_');
-
-         if (underscore != nullptr) {
-            sge_dstring_sprintf(buffer, "%.*s", static_cast<int>(underscore - name + 1), name);
-            return sge_dstring_get_string(buffer);
+         if (const char *underscore = strchr(name, '_'); underscore != nullptr) {
+            return {name, static_cast<size_t>(underscore - name + 1)};
          }
       }
    }
 
-   return nullptr;
+   return {};
 }
 
 /**

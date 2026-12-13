@@ -42,7 +42,6 @@
 #include "sgeobj/tom/ocs_tom_HR.h"
 #include "sgeobj/tom/ocs_tom_US.h"
 #include "uti/sge.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 
@@ -136,11 +135,9 @@ qconf_purge_from_procedure(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monit
    }
    uint32_t hostlist_before = 0;
    if (hostlist_wanted) {
-      dstring group_name = DSTRING_INIT;
-      const char *group_key = hgroup_queue_group_name(queue_name, &group_name);
+      const std::string group_key = ocs_hgroup_queue_group_name(queue_name);
       const auto hgroup_list = ocs::DataStore::master_list<SGE_TYPE_HGROUP>();
-      const auto group = hgroup_list.find_first<HGRP_name>(ocs::tom::Host(group_key));
-      sge_dstring_free(&group_name);
+      const auto group = hgroup_list.find_first<HGRP_name>(ocs::tom::Host(group_key.c_str()));
       if (group) {
          copy->set<CQ_hostlist>(group.get<HGRP_host_list>().clone(""));
       }

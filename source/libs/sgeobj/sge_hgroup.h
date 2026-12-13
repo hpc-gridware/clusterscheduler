@@ -39,9 +39,8 @@
  * @see sge_hgroup.cc
  */
 
+#include <string>
 #include <tuple>
-
-#include "uti/sge_dstring.h"
 
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
@@ -137,9 +136,9 @@ bool hgroup_contains_host(ocs::tom::ConstElement<ocs::tom::HGRP> hgroup, const c
  *
  * @return the route, or ocs::Matcher::Route::NOT_A_MEMBER
  */
-ocs::Matcher::Route hgroup_why(ocs::tom::ConstElement<ocs::tom::HGRP> hgroup, const char *hostname,
-                               ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, dstring *group,
-                               dstring *detail);
+ocs::Matcher::Route ocs_hgroup_why(ocs::tom::ConstElement<ocs::tom::HGRP> hgroup, const char *hostname,
+                                   ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, std::string &group,
+                                   std::string &detail);
 
 /**
  * @brief Split a member list into its three classes (CS-2680, N-I-14)
@@ -182,10 +181,11 @@ bool hgroup_is_system_maintained(const char *name);
  * predicate is what refuses an administrative create or delete. */
 bool hgroup_is_queue_group(const char *name);
 
-/* CS-2677: the name of the host group carrying the host list of "cqueue_name",
- * written into "buffer", which is also returned */
-const char *
-hgroup_queue_group_name(const char *cqueue_name, dstring *buffer);
+/* CS-2677: the name of the host group carrying the host list of "cqueue_name" */
+std::string &
+ocs_hgroup_queue_group_name_append(std::string &out, const char *cqueue_name);
+std::string
+ocs_hgroup_queue_group_name(const char *cqueue_name);
 
 /* CS-2677: the cluster queue a queue host group belongs to, or nullptr when
  * "name" is not one. The relation is carried by the name and by nothing else --

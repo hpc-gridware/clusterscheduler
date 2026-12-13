@@ -29,7 +29,6 @@
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_event.h"
 #include "sgeobj/sge_host.h"
-#include "uti/sge_dstring.h"
 #include "sgeobj/sge_hgroup.h"
 #include "sgeobj/sge_cqueue.h"
 #include "sgeobj/ocs_cqueue_attributes.h"
@@ -662,22 +661,13 @@ ocs::QConfModelBase::make_hgroup_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answe
       probe->set<HR_name>(ocs::tom::Host(parameter.get_operation().arg(1)));
       ocs_resolve_host<HR_name>(*probe);
 
-      dstring found_in = DSTRING_INIT;
-      dstring matcher = DSTRING_INIT;
-      hgroup_why_.route = hgroup_why(hgroup, probe->get<HR_name>(),
-                                     ocs::tom::ConstList<ocs::tom::HGRP>(object_list_.get().raw()), &found_in,
-                                     &matcher);
+      // "no group to report" and "no matcher" are emptiness
+      hgroup_why_.found_in.clear();
+      hgroup_why_.matcher.clear();
+      hgroup_why_.route = ocs_hgroup_why(hgroup, probe->get<HR_name>(),
+                                         ocs::tom::ConstList<ocs::tom::HGRP>(object_list_.get().raw()),
+                                         hgroup_why_.found_in, hgroup_why_.matcher);
       hgroup_why_.host = static_cast<const char *>(probe->get<HR_name>());
-
-      /* a cleared dstring hands back an empty string rather than nothing once it
-       * has held a value, so "no group to report" is emptiness and not nullptr */
-      const char *in = sge_dstring_get_string(&found_in);
-      hgroup_why_.found_in = (in != nullptr) ? in : "";
-      const char *m = sge_dstring_get_string(&matcher);
-      hgroup_why_.matcher = (m != nullptr) ? m : "";
-
-      sge_dstring_free(&found_in);
-      sge_dstring_free(&matcher);
       probe.reset();
 
       if (hgroup_why_.route == Matcher::Route::NOT_A_MEMBER) {
@@ -913,9 +903,9 @@ sobjl_match_cqueue_attr(const ocs::tom::ConstList<A> attribute_list, const char 
    DENTER(TOP_LAYER);
 
    bool matched = false;
-   /* one dstring for the whole attribute, not one per entry - the
+   /* one string for the whole attribute, not one per entry - the
     * accumulation this produces is the behaviour of CS-2832 */
-   dstring value = DSTRING_INIT;
+   std::string value;
 
    for (const auto attribute : attribute_list) {
       const char *host_hgroup = attribute.template get<ocs_attr_traits<A>::href>();
@@ -924,9 +914,9 @@ sobjl_match_cqueue_attr(const ocs::tom::ConstList<A> attribute_list, const char 
       const bool is_qinstance = !is_domain && !is_cqueue;
 
       /* the value alone, as a default entry renders */
-      ocs_object_append_field<ocs_attr_traits<A>::value>(attribute, &value);
+      ocs_object_append_field<ocs_attr_traits<A>::value>(value, attribute);
 
-      if (fnmatch(val, sge_dstring_get_string(&value), 0) == 0) {
+      if (fnmatch(val, value.c_str(), 0) == 0) {
          if (handle_cqueue && is_cqueue) {
             filtered_names.emplace_back(cqueue_name);
          } else if ((handle_domain && is_domain) || (handle_qinstance && is_qinstance)) {
@@ -937,7 +927,6 @@ sobjl_match_cqueue_attr(const ocs::tom::ConstList<A> attribute_list, const char 
          break;
       }
    }
-   sge_dstring_free(&value);
    DRETURN(matched);
 }
 
@@ -1334,18 +1323,15 @@ ocs::QConfModelBase::make_sick_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answer_
 
    /* CS-2677: join the host lists back on, from the groups fetched above. Without
     * it every queue's host list is empty - since CS-2677 it lives in the queue's
-    * own "@@<queue>" host group - and cqueue_sick() then reports every attribute
+    * own "@@<queue>" host group - and ocs_cqueue_sick_append() then reports every attribute
     * overridden for a host as unused, which is the whole of its output. */
    const auto cqueues = ocs::tom::List<ocs::tom::CQ>(object_list_.get().raw());
    cqueue_list_fill_hostlist(cqueues, *hgroup_list_);
 
-   dstring ds = DSTRING_INIT;
+   sick_report_.clear();
    for (const auto cqueue : cqueues) {
-      cqueue_sick(cqueue, answer_list, *hgroup_list_, &ds);
+      ocs_cqueue_sick_append(sick_report_, cqueue, answer_list, *hgroup_list_);
    }
-   const char *text = sge_dstring_get_string(&ds);
-   sick_report_ = (text != nullptr) ? text : "";
-   sge_dstring_free(&ds);
 
    if (!sick_report_.empty()) {
       answer_list_add_sprintf(answer_list, STATUS_EEXIST, ANSWER_QUALITY_END, "%s", "");

@@ -105,7 +105,8 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
                               QHostViewBase &report_handler) {
    DENTER(TOP_LAYER);
    char *s, host_print[CL_MAXHOSTNAMELEN+1] = "";
-   dstring rs = DSTRING_INIT;
+   // one buffer for all values, it keeps its capacity
+   std::string rs;
    uint32_t dominant = 0;
    bool ignore_fqdn = ocs::Bootstrap::get_ignore_fqdn();
    const char *host = hep.get<EH_name>();
@@ -125,12 +126,24 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
                                    name, centry_list, load_adjustments, DISPATCH_TIME_NOW, 0);
    };
 
+   /**
+    * @brief The dominant value of an attribute as text, in @p rs, which is cleared first
+    * @param lep the attribute (CE)
+    * @param dbl_value receives the value as a double, may be nullptr
+    * @param uint64_value receives the value as an unsigned integer, may be nullptr
+    * @return the text, nullptr for a string attribute without a value, as the dstring form returned
+    */
+   const auto dominant_value = [&](const ocs::tom::ConstElement<ocs::tom::CE> lep, double *dbl_value,
+                                   uint64_t *uint64_value) -> const char * {
+      rs.clear();
+      return ocs_centry_dominant_value_append(rs, lep, dominant, dbl_value, uint64_value) ? rs.c_str() : nullptr;
+   };
+
    // arch
    char arch_string[80];
    if (const auto lep = host_attribute(LOAD_ATTR_ARCH); lep != nullptr) {
-      sge_strlcpy(arch_string, sge_get_dominant_stringval(*lep, &dominant, &rs, nullptr, nullptr),
+      sge_strlcpy(arch_string, dominant_value(*lep, nullptr, nullptr),
                   sizeof(arch_string));
-      sge_dstring_clear(&rs);
    } else {
       sge_strlcpy(arch_string, "-", sizeof(arch_string));
    }
@@ -139,9 +152,8 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
    char num_proc[20];
    uint64_t num_proc_value = 0;
    if (const auto lep = host_attribute(LOAD_ATTR_NUM_PROC); lep != nullptr) {
-      const char *np_str = sge_get_dominant_stringval(*lep, &dominant, &rs, nullptr, &num_proc_value);
+      const char *np_str = dominant_value(*lep, nullptr, &num_proc_value);
       sge_strlcpy(num_proc, np_str, sizeof(num_proc));
-      sge_dstring_clear(&rs);
    } else {
       sge_strlcpy(num_proc, "-", sizeof(num_proc));
    }
@@ -150,9 +162,8 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
    char socket[20];
    uint64_t sockets_value = 0;
    if (const auto lep = host_attribute(LOAD_ATTR_SOCKETS); lep != nullptr) {
-      const char *socket_str = sge_get_dominant_stringval(*lep, &dominant, &rs, nullptr, &sockets_value);
+      const char *socket_str = dominant_value(*lep, nullptr, &sockets_value);
       sge_strlcpy(socket, socket_str, sizeof(socket));
-      sge_dstring_clear(&rs);
    } else {
       sge_strlcpy(socket, "-", sizeof(socket));
    }
@@ -161,9 +172,8 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
    char thread[20];
    uint64_t threads_value = 0;
    if (const auto lep = host_attribute(LOAD_ATTR_THREADS); lep != nullptr) {
-      const char *threads_str = sge_get_dominant_stringval(*lep, &dominant, &rs, nullptr, &threads_value);
+      const char *threads_str = dominant_value(*lep, nullptr, &threads_value);
       sge_strlcpy(thread, threads_str, sizeof(thread));
-      sge_dstring_clear(&rs);
    } else {
       sge_strlcpy(thread, "-", sizeof(thread));
    }
@@ -172,9 +182,8 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
    char core[20];
    uint64_t cores_value = 0;
    if (const auto lep = host_attribute(LOAD_ATTR_CORES); lep != nullptr) {
-      const char *cores_str = sge_get_dominant_stringval(*lep, &dominant, &rs, nullptr, &cores_value);
+      const char *cores_str = dominant_value(*lep, nullptr, &cores_value);
       sge_strlcpy(core, cores_str, sizeof(core));
-      sge_dstring_clear(&rs);
    } else {
       sge_strlcpy(core, "-", sizeof(core));
    }
@@ -183,9 +192,8 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
    char load_avg[20];
    double load_avg_value = 0.0;
    if (const auto lep = host_attribute("load_avg"); lep != nullptr) {
-      const char *load_str = sge_get_dominant_stringval(*lep, &dominant, &rs, &load_avg_value, nullptr);
+      const char *load_str = dominant_value(*lep, &load_avg_value, nullptr);
       reformat_double_string(load_avg, sizeof(load_avg), "%.2f%c", load_str);
-      sge_dstring_clear(&rs);
    } else {
       sge_strlcpy(load_avg, "-", sizeof(load_avg));
    }
@@ -194,9 +202,8 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
    char mem_total[20];
    uint64_t mem_total_value = 0;
    if (const auto lep = host_attribute("mem_total"); lep != nullptr) {
-      const char *mem_total_str = sge_get_dominant_stringval(*lep, &dominant, &rs, nullptr, &mem_total_value);
+      const char *mem_total_str = dominant_value(*lep, nullptr, &mem_total_value);
       reformat_double_string(mem_total, sizeof(mem_total), "%.1f%c", mem_total_str);
-      sge_dstring_clear(&rs);
    } else {
       sge_strlcpy(mem_total, "-", sizeof(mem_total));
    }
@@ -205,9 +212,8 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
    char mem_used[20];
    uint64_t mem_used_value = 0;
    if (const auto lep = host_attribute("mem_used"); lep != nullptr) {
-      const char *mem_used_str = sge_get_dominant_stringval(*lep, &dominant, &rs, nullptr, &mem_used_value);
+      const char *mem_used_str = dominant_value(*lep, nullptr, &mem_used_value);
       reformat_double_string(mem_used, sizeof(mem_used), "%.1f%c", mem_used_str);
-      sge_dstring_clear(&rs);
    } else {
       sge_strlcpy(mem_used, "-", sizeof(mem_used));
    }
@@ -216,9 +222,8 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
    char swap_total[20];
    uint64_t swap_total_value = 0;
    if (const auto lep = host_attribute("swap_total"); lep != nullptr) {
-      const char *swap_total_str = sge_get_dominant_stringval(*lep, &dominant, &rs, nullptr, &swap_total_value);
+      const char *swap_total_str = dominant_value(*lep, nullptr, &swap_total_value);
       reformat_double_string(swap_total, sizeof(swap_total), "%.1f%c", swap_total_str);
-      sge_dstring_clear(&rs);
    } else {
       sge_strlcpy(swap_total, "-", sizeof(swap_total));
    }
@@ -227,9 +232,8 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
    char swap_used[20];
    uint64_t swap_used_value = 0;
    if (const auto lep = host_attribute("swap_used"); lep != nullptr) {
-      const char *swap_used_str = sge_get_dominant_stringval(*lep, &dominant, &rs, nullptr, &swap_used_value);
+      const char *swap_used_str = dominant_value(*lep, nullptr, &swap_used_value);
       reformat_double_string(swap_used, sizeof(swap_used), "%.1f%c", swap_used_str);
-      sge_dstring_clear(&rs);
    } else {
       sge_strlcpy(swap_used, "-", sizeof(swap_used));
    }
@@ -271,8 +275,6 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
       report_handler.host_value(out, "{:>7.7} ", "swap_total", swap_total);
       report_handler.host_value(out, "{:>7.7} ", "swap_used", swap_used);
    }
-
-   sge_dstring_free(&rs);
 
    DRETURN_VOID;
 }
@@ -381,7 +383,8 @@ ocs::QHostViewBase::show_host_resources(OutputBuffer &out, const ocs::tom::Const
    DENTER(TOP_LAYER);
 
    char dom[5];
-   dstring resource_string = DSTRING_INIT;
+   // one buffer for all resources, it keeps its capacity
+   std::string resource_string;
    uint32_t dominant;
    int first = 1;
    const auto ehl = model.get_exec_host_list();
@@ -416,12 +419,13 @@ ocs::QHostViewBase::show_host_resources(OutputBuffer &out, const ocs::tom::Const
          }
       }
 
-      sge_dstring_clear(&resource_string);
+      resource_string.clear();
 
-      // get the dominant value of the resource for this host
+      // get the dominant value of the resource for this host; nullptr for a string resource without a value
       uint64_t uint64_value = 0;
       double double_value = 0.0;
-      const char *s = sge_get_dominant_stringval(rep, &dominant, &resource_string, &double_value, &uint64_value);
+      const char *s = ocs_centry_dominant_value_append(resource_string, rep, dominant, &double_value, &uint64_value)
+                         ? resource_string.c_str() : nullptr;
 
       // find current usage for m_topology
       std::string details;
@@ -448,7 +452,6 @@ ocs::QHostViewBase::show_host_resources(OutputBuffer &out, const ocs::tom::Const
          report_handler.resource_value(out, dom, rep.get<CE_name>(), uint64_value, details_str, as_string);
       }
    }
-   sge_dstring_free(&resource_string);
 
    DRETURN_VOID;
 }

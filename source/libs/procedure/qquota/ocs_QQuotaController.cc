@@ -23,6 +23,7 @@
  */
 
 #include <cstdint>
+#include <string>
 
 #include "fnmatch.h"
 
@@ -277,8 +278,9 @@ void ocs::QQuotaController::process_request(QQuotaParameter &parameter, QQuotaMo
                                     const char *rue_name = rue_elem.get<RUE_name>();
                                     char *cp = nullptr;
                                     stringT user, project, pe, queue, host;
-                                    dstring limit_str = DSTRING_INIT;
-                                    dstring value_str = DSTRING_INIT;
+                                    // scratch for the texts of the values, which are not printed, only the numbers are
+                                    std::string limit_str;
+                                    std::string value_str;
                                     qquota_filter_t qf = { nullptr, nullptr, nullptr, nullptr, nullptr };
 
                                     /* check user name */
@@ -372,19 +374,18 @@ void ocs::QQuotaController::process_request(QQuotaParameter &parameter, QQuotaMo
                                           scaled_mixed_load(limit.get<RQRL_value>(), global_host, exec_host,
                                                             model.get_centry_list(),
                                                             model.get_job_load_adjustments()));
-                                       sge_dstring_sprintf(&limit_str, sge_u64, limit_value);
 
                                     } else {
                                        raw_centry.set<CE_pj_doubleval>(limit.get<RQRL_dvalue>());
-                                       sge_get_dominant_stringval(raw_centry, &dominant, &limit_str, nullptr,
-                                                                  &limit_value);
+                                       ocs_centry_dominant_value_append(limit_str, raw_centry, dominant, nullptr,
+                                                                        &limit_value);
                                     }
 
                                     u_int64_t value_value;
                                     raw_centry.set<CE_pj_doubleval>(
                                                                    rue_elem.get<RUE_utilized_now>());
-                                    sge_get_dominant_stringval(raw_centry, &dominant, &value_str, nullptr,
-                                                               &value_value);
+                                    ocs_centry_dominant_value_append(value_str, raw_centry, dominant, nullptr,
+                                                                     &value_value);
 
                                     qf.user = user;
                                     qf.project = project;
@@ -393,9 +394,6 @@ void ocs::QQuotaController::process_request(QQuotaParameter &parameter, QQuotaMo
                                     qf.host = host;
                                     qquota_print_out_rule(out_, rqs, rule, limit_name, centry_type, value_value,
                                                           limit_value, qf, *printed_rules, view);
-
-                                    sge_dstring_free(&limit_str);
-                                    sge_dstring_free(&value_str);
                                  }
                               } else {
                                  /* static values */

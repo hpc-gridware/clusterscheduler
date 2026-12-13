@@ -40,6 +40,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
@@ -232,11 +233,11 @@ int main(int /*argc*/, char * /*argv*/[]) {
       sge_dstring_clear(&buffer);
       value = ocs_spool_append_value(*ocs_spool_field_ops_of(QU_qtype), qinstance.get(), &alp, &buffer);
       // written as ocs_object_append_symbolic() writes a queue type: each name followed by a blank
-      DSTRING_STATIC(expected, 64);
-      const char *const expected_word = ocs_object_append_symbolic(&expected, ocs_object_symbolic::qinstance_type, BQ);
+      std::string expected_word;
+      const bool has_word = ocs_object_append_symbolic(expected_word, ocs_object_symbolic::qinstance_type, BQ);
       CHECK(id, "symbolic field: BATCH parsed into the BQ bit and written back as BATCH",
             ok && qinstance->get<QU_qtype>() == static_cast<std::uint32_t>(BQ) &&
-            value != nullptr && expected_word != nullptr && strcmp(value, expected_word) == 0); id++;
+            value != nullptr && has_word && strcmp(value, expected_word.c_str()) == 0); id++;
       alp.reset();
 
       // T11: a number that does not parse is refused and leaves the field as it was

@@ -44,8 +44,6 @@
 #include <string>
 #include <utility>
 
-#include "uti/sge_dstring.h"
-
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_QU.h"
 #include "sgeobj/sge_answer.h"
@@ -70,12 +68,6 @@ ocs_qtype_append(std::string &out, uint32_t qtype);
 
 std::string &
 ocs_qinstance_qtype_append(std::string &out, uint32_t qtype);
-
-// bridges for ocs_object_append_symbolic() in sge_object.cc, which still writes into a dstring (CS-3463)
-const char *
-qtype_append_to_dstring(uint32_t qtype, dstring *string);
-const char *
-ocs_qinstance_qtype_append_to_dstring(uint32_t qtype, dstring *string);
 
 std::pair<bool, uint32_t>
 ocs_qinstance_qtype_parse(const char *value);

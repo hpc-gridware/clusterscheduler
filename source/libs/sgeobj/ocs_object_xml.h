@@ -41,6 +41,7 @@
 
 #include <cstdio>
 #include <ostream>
+#include <string>
 #include <utility>
 
 #include "sgeobj/tom/ocs_tom_XMLA.h"
@@ -91,5 +92,5 @@ ocs::tom::Element<ocs::tom::XMLE> xml_append_Attr_I(ocs::tom::List<ocs::tom::XML
                                                     int value);
 ocs::tom::Element<ocs::tom::XMLE> xml_append_Attr_U(ocs::tom::List<ocs::tom::XMLE> attributeList, const char *name,
                                                     uint32_t value);
-bool escape_string(const char *string, dstring *target);
+bool ocs_xml_escape_append(std::string &target, const char *string);
 

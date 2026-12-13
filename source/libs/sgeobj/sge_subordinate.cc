@@ -43,9 +43,9 @@
  */
 
 #include <cstring>
+#include <string>
 
 #include "uti/ocs_string_format.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "tom/ocs_Types.h"
@@ -174,26 +174,6 @@ std::string &ocs_so_list_append(std::string &out, const ocs::tom::ConstList<ocs:
    DRETURN(out);
 }
 
-/**
- * @brief Append a subordinate list to a dstring, a bridge over ocs_so_list_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param this_list the subordinate relations to render, may be an empty handle
- * @param[out] string receives the text, appended; may be nullptr
- * @return the resulting text, nullptr if @p string is nullptr
- */
-const char *so_list_append_to_dstring(const ocs::tom::ConstList<ocs::tom::SO> this_list, dstring *string) {
-   const char *ret = nullptr;
-
-   if (string != nullptr) {
-      std::string text;
-      sge_dstring_append(string, ocs_so_list_append(text, this_list).c_str());
-      ret = sge_dstring_get_string(string);
-   }
-   return ret;
-}
-
 
 /**
  * @brief Add one subordinate relation to a list
@@ -262,7 +242,7 @@ bool so_list_add(ocs::tom::ListPtr<ocs::tom::SO> &this_list,
 }
 
 /**
- * @brief Resolve a generic list of subordinates into their
+ * @brief Resolve a generic list of subordinates into their queue instances
  *
  * Goes through every entry in the so_list, retrieves the corresponding
  * cqueue, gets the qinstance for hostname from the cqueue, and adds the
@@ -318,16 +298,16 @@ bool so_list_resolve(const ocs::tom::ConstList<ocs::tom::SO> so_list, ocs::tom::
             }
          }
          if (cq_name && strcmp(cq_name, cq_name_str) == 0){
-            dstring buffer = DSTRING_INIT;
+            std::string buffer;
             uint32_t threshold     = so.get<SO_threshold>();
             uint32_t slots_sum     = so.get<SO_slots_sum>();
             uint32_t seq_no        = so.get<SO_seq_no>();
             uint32_t action        = so.get<SO_action>();
             
-            qinstance_name = sge_dstring_sprintf(&buffer, "%s@%s", cq_name, hostname);
+            ocs::uti::sprintf_append(buffer, "%s@%s", cq_name, hostname);
+            qinstance_name = buffer.c_str();
             so_list_add(resolved_so_list, answer_list, qinstance_name, threshold,
                         slots_sum, seq_no, action);
-            sge_dstring_free(&buffer);
          }
       }
    }

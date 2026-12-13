@@ -1280,6 +1280,7 @@ int job_initialize_id_lists(const ocs::tom::Element<ocs::tom::JB> job, ocs::tom:
  * @param path_alias_list PA list
  * @param unqualified_hostname the submit host without its domain
  * @param qualified_hostname the submit host including its domain
+ * @return nothing
  */
 void job_initialize_env(const ocs::tom::Element<ocs::tom::JB> job, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                         const ocs::tom::ConstList<ocs::tom::PA> path_alias_list,
@@ -1287,7 +1288,8 @@ void job_initialize_env(const ocs::tom::Element<ocs::tom::JB> job, ocs::tom::Lis
                         const char *qualified_hostname) {
    DENTER(TOP_LAYER);
 
-   dstring buffer = DSTRING_INIT;
+   // one buffer for all variable names, it keeps its capacity
+   std::string buffer;
 
    // the environment is taken out of the job and put back at the end
    auto env_list = job.exchange<JB_env_list>(nullptr);
@@ -1300,8 +1302,8 @@ void job_initialize_env(const ocs::tom::Element<ocs::tom::JB> job, ocs::tom::Lis
 
    while (env_name[++i] != nullptr) {
       const char *env_value = sge_getenv(env_name[i]);
-      const char *env_var = sge_dstring_sprintf(&buffer, "%s%s%s", VAR_PREFIX, "O_", env_name[i]);
-      var_list_set_string(env_list, env_var, env_value);
+      buffer.assign(VAR_PREFIX).append("O_").append(env_name[i]);
+      var_list_set_string(env_list, buffer.c_str(), env_value);
    }
 
    // Add TERM to the job environment.
@@ -1327,11 +1329,10 @@ void job_initialize_env(const ocs::tom::Element<ocs::tom::JB> job, ocs::tom::Lis
    if (getcwd(tmp_str, sizeof(tmp_str)) == nullptr) {
       answer_list_add(answer_list, MSG_ANSWER_GETCWDFAILED, STATUS_EDISK, ANSWER_QUALITY_ERROR);
    } else {
-      path_alias_list_get_path(path_alias_list, nullptr, tmp_str, qualified_hostname, &buffer);
-      var_list_set_string(env_list, VAR_PREFIX "O_WORKDIR", sge_dstring_get_string(&buffer));
+      var_list_set_string(env_list, VAR_PREFIX "O_WORKDIR",
+                          ocs_path_alias(path_alias_list, tmp_str, qualified_hostname).c_str());
    }
 
-   sge_dstring_free(&buffer);
    static_cast<void>(job.exchange<JB_env_list>(std::move(env_list)));
 
    DRETURN_VOID;

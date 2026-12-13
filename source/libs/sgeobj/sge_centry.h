@@ -210,9 +210,6 @@ bool centry_list_are_queues_requestable(ocs::tom::ConstList<ocs::tom::CE> this_l
 
 std::string &ocs_centry_list_append(std::string &out, ocs::tom::ConstList<ocs::tom::CE> this_list);
 
-// bridge for ocs_object_append_field() in sge_object.cc, which still writes into a dstring (CS-3463)
-const char *centry_list_append_to_dstring(ocs::tom::ConstList<ocs::tom::CE> this_list, dstring *string);
-
 int centry_list_append_to_string(ocs::tom::List<ocs::tom::CE> this_list, char *buff, uint32_t max_len);
 
 [[nodiscard]] ocs::tom::ListPtr<ocs::tom::CE>
@@ -241,8 +238,8 @@ bool load_formula_is_centry_referenced(const char *load_formula, ocs::tom::Const
 
 uint64_t ocs_centry_value_to_uint64(double value);
 
-const char *sge_get_dominant_stringval(ocs::tom::ConstElement<ocs::tom::CE> rep, uint32_t *dominant_p,
-                                       dstring *resource_string_p, double *dbl_value, uint64_t *uint64_value);
+bool ocs_centry_dominant_value_append(std::string &out, ocs::tom::ConstElement<ocs::tom::CE> rep, uint32_t &dominant,
+                                      double *dbl_value, uint64_t *uint64_value);
 
 int slot_signum(int slots);
 bool consumable_do_booking(uint32_t consumable, bool is_master_task, bool do_per_host_booking);

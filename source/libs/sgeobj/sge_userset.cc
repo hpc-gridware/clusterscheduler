@@ -42,8 +42,10 @@
  */
 #include <cstdio>
 #include <fnmatch.h>
+#include <string>
 
 #include "uti/ocs_Pattern.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -223,23 +225,6 @@ bool ocs_userset_type_append(std::string &out, const uint32_t type) {
    return append;
 }
 
-/**
- * @brief Append the names of userset type bits to a dstring, a bridge over ocs_userset_type_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param type the bit field (`US_type`)
- * @param[out] buffer receives the names, appended
- * @return the buffer's text, or nullptr if no name was appended
- */
-const char *ocs_userset_type_append_to_dstring(const uint32_t type, dstring *buffer) {
-   std::string text;
-   if (!ocs_userset_type_append(text, type)) {
-      return nullptr;
-   }
-   return sge_dstring_append(buffer, text.c_str());
-}
-
 
 /**
  * @brief Parse a userset type from its names
@@ -254,7 +239,7 @@ const char *ocs_userset_type_append_to_dstring(const uint32_t type, dstring *buf
  *
  * @note MT-NOTE: ocs_userset_type_parse() is MT safe
  *
- * @see #ocs_userset_type_append_to_dstring
+ * @see #ocs_userset_type_append
  */
 std::pair<bool, uint32_t> ocs_userset_type_parse(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *value) {
    DENTER(TOP_LAYER);
@@ -305,26 +290,6 @@ std::string &ocs_userset_list_append(std::string &out, const ocs::tom::ConstList
    DRETURN(out);
 }
 
-/**
- * @brief Append the names of a userset list to a dstring, a bridge over ocs_userset_list_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param this_list the usersets to render (US), may be an empty handle
- * @param[out] string receives the text, appended
- * @return the resulting text, nullptr if @p string is nullptr
- */
-const char *userset_list_append_to_dstring(const ocs::tom::ConstList<ocs::tom::US> this_list, dstring *string) {
-   const char *ret = nullptr;
-
-   if (string != nullptr) {
-      std::string text;
-      sge_dstring_append(string, ocs_userset_list_append(text, this_list).c_str());
-      ret = sge_dstring_get_string(string);
-   }
-   return ret;
-}
-
 
 /**
  * @brief Find a group name in a userset's entry list
@@ -341,8 +306,9 @@ static bool find_name_as_group(const char *group_name_without_prefix,
    DENTER(TOP_LAYER);
    bool found = false;
 
-   dstring group_entry = DSTRING_INIT;
-   const char *group = sge_dstring_sprintf(&group_entry, "@%s", group_name_without_prefix);
+   std::string group_entry;
+   ocs::uti::sprintf_append(group_entry, "@%s", group_name_without_prefix);
+   const char *group = group_entry.c_str();
    if (user_group_list.find_first<UE_name>(group)) {
       found = true;
    } else if (ocs::is_pattern(group_name_without_prefix)) {
@@ -354,7 +320,6 @@ static bool find_name_as_group(const char *group_name_without_prefix,
          }
       }
    }
-   sge_dstring_free(&group_entry);
    DRETURN(found);
 }
 

@@ -26,12 +26,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include <string>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "uti/ocs_Bootstrap.h"
 #include "uti/ocs_Pattern.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_hostname.h"
 #include "uti/ocs_Alloc.h"
 #include "uti/sge_time.h"
@@ -1322,21 +1322,6 @@ test_match_cache() {
 // The diagnostic walk
 // ---------------------------------------------------------------------------
 
-/** @brief Did the walk leave this dstring without a value?
- *
- * A cleared dstring hands back an empty string rather than nothing once it has
- * held a value, so "nothing to report" is emptiness, not nullptr.
- *
- * @param ds the dstring to inspect
- * @return true when it carries no value
- */
-static bool
-is_empty(const dstring *ds) {
-   const char *s = sge_dstring_get_string(const_cast<dstring *>(ds));
-
-   return s == nullptr || s[0] == '\0';
-}
-
 /*
  * CS-2686, N-I-7. Which route makes a host a member - the question "qconf
  * -shgrp_why" asks, and the one the definition stops answering by inspection
@@ -1356,26 +1341,26 @@ test_why() {
    add_group(hgroup_list, "@mid", mid);
    ocs::tom::Element<ocs::tom::HGRP> group = add_group(hgroup_list, "@top", top);
 
-   dstring found_in = DSTRING_INIT;
-   dstring detail = DSTRING_INIT;
+   std::string found_in;
+   std::string detail;
 
    // T117: named in the group that was asked. The group is not reported then -
    // it is the one in the question.
    CHECK(117, "a literal member of the group itself is reported as such",
-         hgroup_why(group, "node001", hgroup_list, &found_in, &detail) ==
+         ocs_hgroup_why(group, "node001", hgroup_list, found_in, detail) ==
                  ocs::Matcher::Route::LITERAL &&
-         is_empty(&found_in));
+         found_in.empty());
 
    // T118-T119: named in a group it reaches, directly and transitively; the
    // group that holds the entry is named, not the one in between
    CHECK(118, "a literal member of a referenced group names that group",
-         hgroup_why(group, "node005", hgroup_list, &found_in, &detail) ==
+         ocs_hgroup_why(group, "node005", hgroup_list, found_in, detail) ==
                  ocs::Matcher::Route::GROUP_REFERENCE &&
-         strcmp(sge_dstring_get_string(&found_in), "@mid") == 0);
+         found_in == "@mid");
    CHECK(119, "and so does one two levels down",
-         hgroup_why(group, "node009", hgroup_list, &found_in, &detail) ==
+         ocs_hgroup_why(group, "node009", hgroup_list, found_in, detail) ==
                  ocs::Matcher::Route::GROUP_REFERENCE &&
-         strcmp(sge_dstring_get_string(&found_in), "@leaf") == 0);
+         found_in == "@leaf");
 
    // T120-T121: the matcher route, of the group itself and of one it reaches -
    // and the edition boundary. A build without the extensions carries the same
@@ -1383,27 +1368,27 @@ test_why() {
    // that build no group ever comes to hold one.
 #ifdef WITH_EXTENSIONS
    CHECK(120, "a matcher of the group is reported with the matcher itself",
-         hgroup_why(group, "gpu999", hgroup_list, &found_in, &detail) ==
+         ocs_hgroup_why(group, "gpu999", hgroup_list, found_in, detail) ==
                  ocs::Matcher::Route::MATCHER &&
-         strcmp(sge_dstring_get_string(&detail), "host:gpu*") == 0 &&
-         is_empty(&found_in));
+         detail == "host:gpu*" &&
+         found_in.empty());
    CHECK(121, "a matcher of a referenced group names that group too",
-         hgroup_why(group, "login07", hgroup_list, &found_in, &detail) ==
+         ocs_hgroup_why(group, "login07", hgroup_list, found_in, detail) ==
                  ocs::Matcher::Route::MATCHER &&
-         strcmp(sge_dstring_get_string(&detail), "host:login*") == 0 &&
-         strcmp(sge_dstring_get_string(&found_in), "@leaf") == 0);
+         detail == "host:login*" &&
+         found_in == "@leaf");
 #else
    CHECK(120, "without the extensions a matcher explains nothing",
-         hgroup_why(group, "gpu999", hgroup_list, &found_in, &detail) ==
+         ocs_hgroup_why(group, "gpu999", hgroup_list, found_in, detail) ==
                  ocs::Matcher::Route::NOT_A_MEMBER);
    CHECK(121, "and neither does one of a referenced group",
-         hgroup_why(group, "login07", hgroup_list, &found_in, &detail) ==
+         ocs_hgroup_why(group, "login07", hgroup_list, found_in, detail) ==
                  ocs::Matcher::Route::NOT_A_MEMBER);
 #endif
 
    // T122: a host nothing explains
    CHECK(122, "a host no route reaches is not a member",
-         hgroup_why(group, "storage01", hgroup_list, &found_in, &detail) ==
+         ocs_hgroup_why(group, "storage01", hgroup_list, found_in, detail) ==
                  ocs::Matcher::Route::NOT_A_MEMBER);
 
    // T123: the order is the rule. "gpu001" is both named in the group and fitted
@@ -1415,19 +1400,17 @@ test_why() {
       ocs::tom::Element<ocs::tom::HGRP> g = add_group(list, "@both", both);
 
       CHECK(123, "a host that is named and also matched is reported as named",
-            hgroup_why(g, "gpu001", list, &found_in, &detail) ==
+            ocs_hgroup_why(g, "gpu001", list, found_in, detail) ==
                     ocs::Matcher::Route::LITERAL);
    }
 
    // T124: the degenerate arguments
    CHECK(124, "a missing group or host has no route",
-         hgroup_why(ocs::tom::ConstElement<ocs::tom::HGRP>(), "node001", hgroup_list, &found_in, &detail) ==
+         ocs_hgroup_why(ocs::tom::ConstElement<ocs::tom::HGRP>(), "node001", hgroup_list, found_in, detail) ==
                  ocs::Matcher::Route::NOT_A_MEMBER &&
-         hgroup_why(group, nullptr, hgroup_list, &found_in, &detail) ==
+         ocs_hgroup_why(group, nullptr, hgroup_list, found_in, detail) ==
                  ocs::Matcher::Route::NOT_A_MEMBER);
 
-   sge_dstring_free(&found_in);
-   sge_dstring_free(&detail);
    hgroup_list.reset();
 
    // T125: a cycle terminates. Writing one is refused, so this is a guard - but
@@ -1437,15 +1420,33 @@ test_why() {
       const char *const b_members[] = {"@cycle_a", nullptr};
       ocs::tom::ListPtr<ocs::tom::HGRP> cyclic;
       ocs::tom::Element<ocs::tom::HGRP> a = add_group(cyclic, "@cycle_a", a_members);
-      dstring g = DSTRING_INIT;
-      dstring d = DSTRING_INIT;
+      std::string g;
+      std::string d;
 
       add_group(cyclic, "@cycle_b", b_members);
       CHECK(125, "a cycle terminates and finds no route",
-            hgroup_why(a, "node001", cyclic, &g, &d) == ocs::Matcher::Route::NOT_A_MEMBER);
-      sge_dstring_free(&g);
-      sge_dstring_free(&d);
+            ocs_hgroup_why(a, "node001", cyclic, g, d) == ocs::Matcher::Route::NOT_A_MEMBER);
    }
+}
+
+/**
+ * @brief The name of a queue host group, pinned as the dstring form wrote it (CS-3463)
+ *
+ * @return nothing
+ */
+static void
+test_queue_group_name() {
+   printf("\n--- queue group name ---\n");
+
+   // T133: the prefix and the queue name
+   CHECK(133, "the queue host group of all.q is @@all.q", ocs_hgroup_queue_group_name("all.q") == "@@all.q");
+
+   // T134: appended, the content before is kept
+   std::string out = "x";
+   CHECK(134, "the name is appended", ocs_hgroup_queue_group_name_append(out, "q") == "x@@q");
+
+   // T135: without a queue name nothing; the dstring form returned nullptr
+   CHECK(135, "no queue name gives no name", ocs_hgroup_queue_group_name(nullptr).empty());
 }
 
 /**
@@ -1586,6 +1587,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_generated_trees();
    test_match_cache();
    test_why();
+   test_queue_group_name();
    test_split_members();
    test_find_all_referencees();
    teardown_bootstrap();

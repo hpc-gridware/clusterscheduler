@@ -57,7 +57,7 @@
  */
 bool
 ocs::Matcher::prepare(const char *member, const ocs::tom::ConstElement<ocs::tom::HGRP> hgroup, const bool introducing,
-                      dstring *out, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+                      std::string &out, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
 
    answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_MATCHER_NOTSUPPORTED);
@@ -142,7 +142,8 @@ ocs::Matcher::cache_carries_over(const ocs::tom::ConstElement<ocs::tom::HGRP> be
  */
 ocs::Matcher::Route
 ocs::Matcher::why(const ocs::tom::ConstElement<ocs::tom::HGRP> hgroup, const char *hostname,
-                  const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, dstring *group, dstring *detail) {
+                  const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, std::string &group,
+                  std::string &detail) {
    DENTER(TOP_LAYER);
    DRETURN(Route::NOT_A_MEMBER);
 }

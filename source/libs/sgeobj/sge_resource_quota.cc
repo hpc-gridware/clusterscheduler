@@ -48,6 +48,7 @@
 #include <fnmatch.h>
 
 #include "uti/ocs_Pattern.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_rmon_macros.h"
@@ -164,20 +165,21 @@ ocs::tom::ElementPtr<ocs::tom::RQRF> rqs_parse_filter_from_string(const char *bu
 
 
 /**
- * @brief RQRF Element to string
+ * @brief Append the text of a resource quota filter, as it is spooled
  *
- * Converts a RQRF element to string for spooling
+ * The names of the scope, then the excluded names with a leading `!`, separated by commas and enclosed in braces
+ * for an expanding filter.
  *
- * @param filter Element to be converted (RQRF), may be an empty handle
- * @param buffer buffer for the element string
- * @param alp answer_list
+ * @param[out] out receives the text, appended
+ * @param filter the filter (RQRF), may be an empty handle, nothing is appended then
+ * @param alp answer list, unused
  *
  * @return true if at least one name was written, false otherwise
  *
- * @note MT-NOTE: rqs_append_filter_to_dstring() is MT safe
+ * @note MT-NOTE: ocs_rqs_filter_append() is MT safe
  */
-bool rqs_append_filter_to_dstring(const ocs::tom::ConstElement<ocs::tom::RQRF> filter, dstring *buffer,
-                                  ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+bool ocs_rqs_filter_append(std::string &out, const ocs::tom::ConstElement<ocs::tom::RQRF> filter,
+                           [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
    DENTER(TOP_LAYER);
 
    bool first = true;
@@ -190,35 +192,64 @@ bool rqs_append_filter_to_dstring(const ocs::tom::ConstElement<ocs::tom::RQRF> f
    const bool expand = filter.get<RQRF_expand>();
 
    if (expand) {
-      sge_dstring_append_char(buffer, '{');
+      out.push_back('{');
    }
 
    for (const auto scope : filter.get<RQRF_scope>()) {
       ret = true;
       if (!first) {
-         sge_dstring_append_char(buffer, ',');
+         out.push_back(',');
       } else {
          first = false;
       }
-      sge_dstring_append(buffer, scope.get<ST_name>());
+      if (const char *name = scope.get<ST_name>(); name != nullptr) {
+         out.append(name);
+      }
    }
 
    for (const auto scope : filter.get<RQRF_xscope>()) {
       ret = true;
       if (!first) {
-         sge_dstring_append_char(buffer, ',');
+         out.push_back(',');
       } else {
          first = false;
       }
-      sge_dstring_append_char(buffer, '!');
-      sge_dstring_append(buffer, scope.get<ST_name>());
+      out.push_back('!');
+      if (const char *name = scope.get<ST_name>(); name != nullptr) {
+         out.append(name);
+      }
    }
 
    if (expand) {
-      sge_dstring_append_char(buffer, '}');
+      out.push_back('}');
    }
 
    DRETURN(ret);
+}
+
+/**
+ * @brief Append the text of a resource quota filter to a dstring, a bridge over ocs_rqs_filter_append()
+ *
+ * Goes with its last caller, the flatfile writer of the resource quota rules in libs/spool (CS-3463, step 2.9).
+ *
+ * @param filter the filter (RQRF), may be an empty handle
+ * @param[out] buffer receives the text, appended
+ * @param alp answer list, unused
+ *
+ * @return true if at least one name was written, false otherwise
+ *
+ * @note MT-NOTE: rqs_append_filter_to_dstring() is MT safe
+ */
+bool rqs_append_filter_to_dstring(const ocs::tom::ConstElement<ocs::tom::RQRF> filter, dstring *buffer,
+                                  ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+   std::string text;
+   const bool ret = ocs_rqs_filter_append(text, filter, alp);
+
+   // the text of an expanding filter without names is "{}" and was appended as well
+   if (!text.empty()) {
+      sge_dstring_append(buffer, text.c_str());
+   }
+   return ret;
 }
 
 
@@ -641,7 +672,7 @@ bool rqs_xattr_pre_gdi(ocs::tom::ListData *this_list, ocs::tom::ListPtr<ocs::tom
  * may result in the rue name
  *   user1///all.q//
  *
- * @param name out: rue_name
+ * @param[out] name receives the rue name, replacing its content; left as it is for an empty rule
  * @param rule resource quota rule (RQR), may be an empty handle
  * @param user user name
  * @param project project name
@@ -654,59 +685,86 @@ bool rqs_xattr_pre_gdi(ocs::tom::ListData *this_list, ocs::tom::ListPtr<ocs::tom
  *
  * @return false for an empty rule, true otherwise
  *
- * @note MT-NOTE: rqs_get_rue_string() is MT safe
+ * @note MT-NOTE: ocs_rqs_rue_name() is MT safe
  */
-bool rqs_get_rue_string(dstring *name, const ocs::tom::ConstElement<ocs::tom::RQR> rule, const char *user,
-                        const char *project, const char *host, const char *queue, const char *pe) {
+bool ocs_rqs_rue_name(std::string &name, const ocs::tom::ConstElement<ocs::tom::RQR> rule, const char *user,
+                      const char *project, const char *host, const char *queue, const char *pe) {
    DENTER(BASIS_LAYER);
 
    if (!rule) {
       DRETURN(false);
    }
 
-   sge_dstring_clear(name);
+   name.clear();
 
    if (const auto filter = rule.get<RQR_filter_users>()) {
       if (user != nullptr && filter.get<RQRF_expand>()) {
-         sge_dstring_append(name, user);
+         name.append(user);
       }
    }
-   sge_dstring_append(name, "/");
+   name.push_back('/');
 
    if (const auto filter = rule.get<RQR_filter_projects>()) {
       if (project != nullptr && filter.get<RQRF_expand>()) {
-         sge_dstring_append(name, project);
+         name.append(project);
       }
    }
-   sge_dstring_append(name, "/");
+   name.push_back('/');
 
    if (const auto filter = rule.get<RQR_filter_pes>()) {
       if (pe != nullptr && filter.get<RQRF_expand>()) {
-         sge_dstring_append(name, pe);
+         name.append(pe);
       }
    }
-   sge_dstring_append(name, "/");
+   name.push_back('/');
 
    if (const auto filter = rule.get<RQR_filter_queues>()) {
       if (queue != nullptr && filter.get<RQRF_expand>()) {
-         sge_dstring_append(name, queue);
+         name.append(queue);
       }
    }
-   sge_dstring_append(name, "/");
+   name.push_back('/');
 
    if (const auto filter = rule.get<RQR_filter_hosts>()) {
       if (host != nullptr && filter.get<RQRF_expand>()) {
          // sge_hostcpy() writes at most CL_MAXHOSTNAMELEN bytes; the buffer had 10240 (CS-3409)
          char buffer[CL_MAXHOSTNAMELEN];
          sge_hostcpy(buffer, host);
-         sge_dstring_append(name, buffer);
+         name.append(buffer);
       }
    }
-   sge_dstring_append(name, "/");
+   name.push_back('/');
 
-   DPRINTF("rue_name: %s\n", sge_dstring_get_string(name));
+   DPRINTF("rue_name: %s\n", name.c_str());
 
    DRETURN(true);
+}
+
+/**
+ * @brief Creates a rue name in a dstring, a bridge over ocs_rqs_rue_name()
+ *
+ * Goes with its last caller in libs/sched (CS-3463, step 2.8).
+ *
+ * @param[out] name receives the rue name, replacing its content; left as it is for an empty rule
+ * @param rule resource quota rule (RQR), may be an empty handle
+ * @param user user name
+ * @param project project name
+ * @param host host name
+ * @param queue queue name
+ * @param pe pe name
+ *
+ * @return false for an empty rule, true otherwise
+ *
+ * @note MT-NOTE: rqs_get_rue_string() is MT safe
+ */
+bool rqs_get_rue_string(dstring *name, const ocs::tom::ConstElement<ocs::tom::RQR> rule, const char *user,
+                        const char *project, const char *host, const char *queue, const char *pe) {
+   std::string text;
+   if (!ocs_rqs_rue_name(text, rule, user, project, host, queue, pe)) {
+      return false;
+   }
+   sge_dstring_copy_string(name, text.c_str());
+   return true;
 }
 
 /**
@@ -759,19 +817,17 @@ int rqs_debit_consumable(const ocs::tom::Element<ocs::tom::RQS> rqs, const ocs::
       pe_name = pe.get<PE_name>();
    }
 
-   const auto rule = rqs_get_matching_rule(rqs, username, groupname, grp_list, project, pe_name, hostname,
-                                           qname.c_str(), acl_list, hgrp_list, nullptr);
+   const auto rule = ocs_rqs_matching_rule(rqs, username, groupname, grp_list, project, pe_name, hostname,
+                                           qname.c_str(), acl_list, hgrp_list);
 
    if (rule) {
       /* debit usage */
-      dstring rue_name = DSTRING_INIT;
+      std::string rue_name;
 
-      rqs_get_rue_string(&rue_name, rule, username, project, hostname, qname.c_str(), pe_name);
+      ocs_rqs_rue_name(rue_name, rule, username, project, hostname, qname.c_str(), pe_name);
 
-      mods = rqs_debit_rule_usage(job, pe, rule, &rue_name, slots, centry_list, rqs.get<RQS_name>(),
+      mods = rqs_debit_rule_usage(job, pe, rule, rue_name.c_str(), slots, centry_list, rqs.get<RQS_name>(),
                                   is_master_task, do_per_host_booking);
-
-      sge_dstring_free(&rue_name);
    }
 
    DRETURN(mods);
@@ -779,9 +835,7 @@ int rqs_debit_consumable(const ocs::tom::Element<ocs::tom::RQS> rqs, const ocs::
 
 
 /**
- * @brief Found relevant rule for job request
- *
- * This function searches in a resource quota set the relevant rule.
+ * @brief Find the first rule of a resource quota set that matches a job request
  *
  * The rule comes back mutable although the set is read only, as the raw code
  * did: the callers debit usage in it or set its dynamical limits.
@@ -796,7 +850,128 @@ int rqs_debit_consumable(const ocs::tom::Element<ocs::tom::RQS> rqs, const ocs::
  * @param queue queue name
  * @param userset_list master user set list (US)
  * @param hgroup_list master host group list (HGRP)
- * @param rule_name out: name or matching rule
+ * @param[out] index receives the position of the rule in the set, counted from 1; written only on a match
+ *
+ * @return the matching rule, an empty handle if no rule matches
+ */
+static ocs::tom::Element<ocs::tom::RQR>
+rqs_find_matching_rule(const ocs::tom::ConstElement<ocs::tom::RQS> rqs, const char *user, const char *group,
+                       const ocs::tom::ConstList<ocs::tom::ST> grp_list, const char *project, const char *pe,
+                       const char *host, const char *queue, const ocs::tom::ConstList<ocs::tom::US> userset_list,
+                       const ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list, int &index) {
+   DENTER(BASIS_LAYER);
+
+   int i = 0;
+
+   for (const auto rule : rqs.get<RQS_rule>()) {
+      i++;
+
+      if (!rqs_is_matching_rule(rule, user, group, grp_list, project, pe, host, queue, userset_list, hgroup_list)) {
+         continue;
+      }
+      index = i;
+      /* if all filter object matches this is our rule */
+      DRETURN(ocs::tom::Element<ocs::tom::RQR>::from_typed(const_cast<ocs::tom::ElementData *>(rule.raw())));
+   }
+   DRETURN(nullptr);
+}
+
+/**
+ * @brief Find the relevant rule for a job request and its name
+ *
+ * This function searches in a resource quota set the relevant rule. Its name is `<set>/<rule>`, or
+ * `<set>/<position>` for a rule without a name.
+ *
+ * @param rqs rule set (RQS)
+ * @param user user name
+ * @param group the user's primary group
+ * @param grp_list the user's supplementary groups (ST), may be an empty handle
+ * @param project project name
+ * @param pe pe name
+ * @param host host name
+ * @param queue queue name
+ * @param userset_list master user set list (US)
+ * @param hgroup_list master host group list (HGRP)
+ * @param[out] rule_name receives the name of the matching rule, replacing its content; left as it is without a
+ *             match
+ *
+ * @return the matching rule, an empty handle if no rule matches
+ *
+ * @note MT-NOTE: ocs_rqs_matching_rule() is MT safe
+ */
+ocs::tom::Element<ocs::tom::RQR> ocs_rqs_matching_rule(const ocs::tom::ConstElement<ocs::tom::RQS> rqs,
+                                                       const char *user, const char *group,
+                                                       const ocs::tom::ConstList<ocs::tom::ST> grp_list,
+                                                       const char *project, const char *pe, const char *host,
+                                                       const char *queue,
+                                                       const ocs::tom::ConstList<ocs::tom::US> userset_list,
+                                                       const ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list,
+                                                       std::string &rule_name) {
+   DENTER(BASIS_LAYER);
+
+   int index = 0;
+   const auto rule = rqs_find_matching_rule(rqs, user, group, grp_list, project, pe, host, queue, userset_list,
+                                            hgroup_list, index);
+   if (rule) {
+      // the literal formats through sprintf_append, so that an unset set name is written as "(null)" as before
+      rule_name.clear();
+      if (rule.get<RQR_name>()) {
+         DPRINTF("Using resource quota %s\n", rule.get<RQR_name>());
+         ocs::uti::sprintf_append(rule_name, "%s/%s", rqs.get<RQS_name>(), rule.get<RQR_name>());
+      } else {
+         DPRINTF("Using resource quota %d\n", index);
+         ocs::uti::sprintf_append(rule_name, "%s/%d", rqs.get<RQS_name>(), index);
+      }
+   }
+   DRETURN(rule);
+}
+
+/**
+ * @brief Find the relevant rule for a job request, without its name
+ *
+ * @param rqs rule set (RQS)
+ * @param user user name
+ * @param group the user's primary group
+ * @param grp_list the user's supplementary groups (ST), may be an empty handle
+ * @param project project name
+ * @param pe pe name
+ * @param host host name
+ * @param queue queue name
+ * @param userset_list master user set list (US)
+ * @param hgroup_list master host group list (HGRP)
+ *
+ * @return the matching rule, an empty handle if no rule matches
+ *
+ * @note MT-NOTE: ocs_rqs_matching_rule() is MT safe
+ */
+ocs::tom::Element<ocs::tom::RQR> ocs_rqs_matching_rule(const ocs::tom::ConstElement<ocs::tom::RQS> rqs,
+                                                       const char *user, const char *group,
+                                                       const ocs::tom::ConstList<ocs::tom::ST> grp_list,
+                                                       const char *project, const char *pe, const char *host,
+                                                       const char *queue,
+                                                       const ocs::tom::ConstList<ocs::tom::US> userset_list,
+                                                       const ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list) {
+   int index = 0;
+   return rqs_find_matching_rule(rqs, user, group, grp_list, project, pe, host, queue, userset_list, hgroup_list,
+                                 index);
+}
+
+/**
+ * @brief Find the relevant rule for a job request, its name into a dstring; a bridge over ocs_rqs_matching_rule()
+ *
+ * Goes with its last caller in libs/sched (CS-3463, step 2.8).
+ *
+ * @param rqs rule set (RQS)
+ * @param user user name
+ * @param group the user's primary group
+ * @param grp_list the user's supplementary groups (ST), may be an empty handle
+ * @param project project name
+ * @param pe pe name
+ * @param host host name
+ * @param queue queue name
+ * @param userset_list master user set list (US)
+ * @param hgroup_list master host group list (HGRP)
+ * @param[out] rule_name receives the name of the matching rule, replacing its content; may be nullptr
  *
  * @return the matching rule, an empty handle if no rule matches
  *
@@ -810,27 +985,16 @@ ocs::tom::Element<ocs::tom::RQR> rqs_get_matching_rule(const ocs::tom::ConstElem
                                                        const ocs::tom::ConstList<ocs::tom::US> userset_list,
                                                        const ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list,
                                                        dstring *rule_name) {
-   DENTER(BASIS_LAYER);
-
-   int i = 0;
-
-   for (const auto rule : rqs.get<RQS_rule>()) {
-      i++;
-
-      if (!rqs_is_matching_rule(rule, user, group, grp_list, project, pe, host, queue, userset_list, hgroup_list)) {
-         continue;
-      }
-      if (rule.get<RQR_name>()) {
-         DPRINTF("Using resource quota %s\n", rule.get<RQR_name>());
-         sge_dstring_sprintf(rule_name, "%s/%s", rqs.get<RQS_name>(), rule.get<RQR_name>());
-      } else {
-         DPRINTF("Using resource quota %d\n", i);
-         sge_dstring_sprintf(rule_name, "%s/%d", rqs.get<RQS_name>(), i);
-      }
-      /* if all filter object matches this is our rule */
-      DRETURN(ocs::tom::Element<ocs::tom::RQR>::from_typed(const_cast<ocs::tom::ElementData *>(rule.raw())));
+   if (rule_name == nullptr) {
+      return ocs_rqs_matching_rule(rqs, user, group, grp_list, project, pe, host, queue, userset_list, hgroup_list);
    }
-   DRETURN(nullptr);
+   std::string name;
+   const auto rule = ocs_rqs_matching_rule(rqs, user, group, grp_list, project, pe, host, queue, userset_list,
+                                           hgroup_list, name);
+   if (rule) {
+      sge_dstring_copy_string(rule_name, name.c_str());
+   }
+   return rule;
 }
 
 /**
@@ -852,9 +1016,8 @@ ocs::tom::Element<ocs::tom::RQR> rqs_get_matching_rule(const ocs::tom::ConstElem
  *
  * @note MT-NOTE: rqs_debit_rule_usage() is MT safe
  */
-// @todo: pass rue_name as const char *
 int rqs_debit_rule_usage(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::tom::ConstElement<ocs::tom::PE> pe,
-                         const ocs::tom::Element<ocs::tom::RQR> rule, dstring *rue_name, const int slots,
+                         const ocs::tom::Element<ocs::tom::RQR> rule, const char *rue_name, const int slots,
                          const ocs::tom::ConstList<ocs::tom::CE> centry_list, const char *obj_name,
                          const bool is_master_task, const bool do_per_host_booking) {
    DENTER(TOP_LAYER);
@@ -875,9 +1038,9 @@ int rqs_debit_rule_usage(const ocs::tom::ConstElement<ocs::tom::JB> job, const o
          continue;
       }
 
-      auto rue_elem = limit.find_first_in_rw<RQRL_usage, RUE_name>(sge_dstring_get_string(rue_name));
+      auto rue_elem = limit.find_first_in_rw<RQRL_usage, RUE_name>(rue_name);
       if (!rue_elem) {
-         rue_elem = limit.emplace_back_in<RQRL_usage, RUE_name>(sge_dstring_get_string(rue_name));
+         rue_elem = limit.emplace_back_in<RQRL_usage, RUE_name>(rue_name);
          /* RUE_utilized_now is implicitly set to zero */
       }
 
@@ -891,7 +1054,7 @@ int rqs_debit_rule_usage(const ocs::tom::ConstElement<ocs::tom::JB> job, const o
          bool tmp_ret = job_get_contribution_by_scope(job, centry_name, &dval, centry, JRS_SCOPE_GLOBAL);
          if (tmp_ret) {
             DPRINTF("debiting %f of %s on rqs %s for %s %d slots\n", dval, centry_name,
-                    obj_name, sge_dstring_get_string(rue_name), debit_slots);
+                    obj_name, rue_name, debit_slots);
             if (dval != 0.0) {
                rue_elem.add<RUE_utilized_now>(debit_slots * dval);
                mods++;
@@ -909,7 +1072,7 @@ int rqs_debit_rule_usage(const ocs::tom::ConstElement<ocs::tom::JB> job, const o
                tmp_ret = job_get_contribution_by_scope(job, centry_name, &dval, centry, JRS_SCOPE_MASTER);
                if (tmp_ret) {
                   DPRINTF("debiting %f of %s on rqs %s for %s %d slots\n", dval, centry_name,
-                          obj_name, sge_dstring_get_string(rue_name), slot_signum(debit_slots));
+                          obj_name, rue_name, slot_signum(debit_slots));
                   if (dval != 0.0) {
                      // book it for one slot (the master task)
                      rue_elem.add<RUE_utilized_now>(slot_signum(debit_slots) * dval);
@@ -937,7 +1100,7 @@ int rqs_debit_rule_usage(const ocs::tom::ConstElement<ocs::tom::JB> job, const o
                }
                if (tmp_ret && dval != 0.0) {
                   DPRINTF("debiting %f of %s on rqs %s for %s %d slots\n", dval, centry_name,
-                           obj_name, sge_dstring_get_string(rue_name), slave_debit_slots);
+                           obj_name, rue_name, slave_debit_slots);
                   // book it for the remaining slave tasks
                   slave_debit_slots = consumable_get_debit_slots(consumable, slave_debit_slots);
                   rue_elem.add<RUE_utilized_now>(slave_debit_slots * dval);
@@ -951,7 +1114,7 @@ int rqs_debit_rule_usage(const ocs::tom::ConstElement<ocs::tom::JB> job, const o
          if (!did_booking && centry.get<CE_relop>() == CMPLXEXCL_OP) {
             dval = 1.0;
             DPRINTF("debiting (non-exclusive) %f of %s on rqs %s for %s %d slots\n", dval, centry_name,
-                    obj_name, sge_dstring_get_string(rue_name), debit_slots);
+                    obj_name, rue_name, debit_slots);
             rue_elem.add<RUE_utilized_now_nonexclusive>(debit_slots * dval);
             mods++;
          }

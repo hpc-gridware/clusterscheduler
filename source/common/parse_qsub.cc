@@ -41,6 +41,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <unistd.h>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -1230,10 +1231,9 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_cmdline(const uint32_t prog_number, co
       /* "-jsv path_name" */
 
       if (!strcmp("-jsv", *sp)) {
-         dstring input = DSTRING_INIT;
-         dstring type = DSTRING_INIT;
-         dstring user = DSTRING_INIT;
-         dstring path = DSTRING_INIT;
+         std::optional<std::string> type;
+         std::optional<std::string> user;
+         std::string path;
          bool success;
 
          /* next field is path_name */
@@ -1246,12 +1246,7 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_cmdline(const uint32_t prog_number, co
 
          DPRINTF("\"-jsv %s\"\n", *sp);
 
-         sge_dstring_append(&input, *sp);
-         success = jsv_url_parse(&input, &answer, &type, &user, &path, true);
-         sge_dstring_free(&input);
-         sge_dstring_free(&type);
-         sge_dstring_free(&user);
-         sge_dstring_free(&path);
+         success = ocs_jsv_url_parse(*sp, &answer, type, user, path, true);
          if (success) {
             auto path_list = ocs::tom::ListPtr<ocs::tom::PN>::create("");
             const auto elem = path_list->emplace_back<PN_path>(*sp);
@@ -1265,7 +1260,7 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_cmdline(const uint32_t prog_number, co
                DRETURN(answer);
             }
          } else {
-            /* answer is filled in jsv_url_parse */
+            /* answer is filled in ocs_jsv_url_parse */
             DRETURN(answer);
          }
 

@@ -373,48 +373,43 @@ int path_alias_list_initialize(ocs::tom::ListPtr<ocs::tom::PA> &path_alias_list,
 
 
 /**
- * @brief Map path according alias table
+ * @brief Append a path mapped according to an alias table
  *
- * "path_aliases" is used to map "inpath" for the host "myhost"
- * into its alias path which will be written into the buffer
- * "outpath" of size "outmax".
+ * "path_aliases" is used to map "inpath" for the host "myhost" into its alias path. Every entry whose origin
+ * starts the path, and whose exec host is `*` or "myhost", replaces that leading part by its translation; the
+ * entries are applied one after the other to the result of the ones before.
  *
  * The exec host of an entry is resolved in place, although the list is
  * passed as a constant one: ocs_resolve_host() writes through a writable handle of the entry.
  *
+ * @param[out] out receives the mapped path, appended
  * @param path_aliases alias table (PA), may be an empty handle
- * @param alpp AN list pointer, unused
- * @param inpath input path
+ * @param inpath input path; nullptr appends nothing
  * @param myhost hostname
- * @param outpath result path
  *
- * @return return state 0 - OK
+ * @return @p out
  *
- * @note MT-NOTE: path_alias_list_get_path() is MT safe
+ * @note MT-NOTE: ocs_path_alias_append() is MT safe
  */
-int path_alias_list_get_path(const ocs::tom::ConstList<ocs::tom::PA> path_aliases,
-                             [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alpp,
-                             const char *inpath, const char *myhost,
-                             dstring *outpath) {
+std::string &
+ocs_path_alias_append(std::string &out, const ocs::tom::ConstList<ocs::tom::PA> path_aliases, const char *inpath,
+                      const char *myhost) {
    DENTER(TOP_LAYER);
-   const char *origin;
-   const char *translation;
-   const char *exec_host;
-   dstring the_path = DSTRING_INIT;
 
-   sge_dstring_copy_string(outpath, inpath);
-   sge_dstring_copy_dstring(&the_path, outpath); 
+   if (inpath == nullptr) {
+      DRETURN(out);
+   }
+
+   std::string the_path{inpath};
 
    if (!path_aliases.empty()) {
       for (const auto pap : path_aliases) {
-         size_t orign_str_len = 0; 
-         origin = pap.get<PA_origin>();
-         orign_str_len = strlen(origin);
-         exec_host = pap.get<PA_exec_host>();
-         translation = pap.get<PA_translation>();
+         const char *origin = pap.get<PA_origin>();
+         const size_t orign_str_len = strlen(origin);
+         const char *exec_host = pap.get<PA_exec_host>();
+         const char *translation = pap.get<PA_translation>();
 
-         if (strncmp(origin, sge_dstring_get_string(&the_path), 
-             orign_str_len )) {
+         if (strncmp(origin, the_path.c_str(), orign_str_len) != 0) {
             /* path leaders aren't the same ==> no match */
             continue;
          }
@@ -439,27 +434,70 @@ int path_alias_list_get_path(const ocs::tom::ConstList<ocs::tom::PA> path_aliase
 
          }
  
-         /* copy the alias as leading part of cwd */
-         sge_dstring_copy_string(outpath, translation);
- 
-         /* now append the trailer of the original cwd */
-         {  
-            const char *path = sge_dstring_get_string(&the_path);
-            sge_dstring_append(outpath, path + orign_str_len );
-         }
+         /* the alias as leading part of cwd, then the trailer of the original cwd; the strncmp() above made
+          * sure the path is at least as long as the origin */
+         std::string aliased{translation != nullptr ? translation : ""};
+         aliased.append(the_path, orign_str_len);
 
-         DPRINTF("Path " SFQ " has been aliased to " SFQ "\n", inpath, sge_dstring_get_string(outpath));
+         DPRINTF("Path " SFQ " has been aliased to " SFQ "\n", inpath, aliased.c_str());
  
          /* and we have to start all over again for subsequent aliases */
-         sge_dstring_copy_dstring(&the_path, outpath);
+         the_path = std::move(aliased);
       }
    } else {
       DPRINTF("\"path_aliases\" containes no elements\n");
    }
 
-   sge_dstring_free(&the_path);
+   out.append(the_path);
+   DRETURN(out);
+}
 
-   DRETURN(0);
+/**
+ * @brief A path mapped according to an alias table
+ *
+ * A thin wrapper of ocs_path_alias_append(); never keep a c_str() of the result.
+ *
+ * @param path_aliases alias table (PA), may be an empty handle
+ * @param inpath input path; nullptr gives the empty string
+ * @param myhost hostname
+ *
+ * @return the mapped path
+ *
+ * @note MT-NOTE: ocs_path_alias() is MT safe
+ */
+std::string
+ocs_path_alias(const ocs::tom::ConstList<ocs::tom::PA> path_aliases, const char *inpath, const char *myhost) {
+   std::string out;
+   ocs_path_alias_append(out, path_aliases, inpath, myhost);
+   return out;
+}
+
+/**
+ * @brief Map a path according to an alias table into a dstring, a bridge over ocs_path_alias_append()
+ *
+ * Goes with its last caller, sge_exec_job() in execd (CS-3463, step 2.10).
+ *
+ * @param path_aliases alias table (PA), may be an empty handle
+ * @param alpp AN list pointer, unused
+ * @param inpath input path
+ * @param myhost hostname
+ * @param[out] outpath receives the mapped path, replacing its content
+ *
+ * @return return state 0 - OK
+ *
+ * @note MT-NOTE: path_alias_list_get_path() is MT safe
+ */
+int path_alias_list_get_path(const ocs::tom::ConstList<ocs::tom::PA> path_aliases,
+                             [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alpp,
+                             const char *inpath, const char *myhost,
+                             dstring *outpath) {
+   if (inpath == nullptr) {
+      sge_dstring_copy_string(outpath, nullptr);
+   } else {
+      std::string text;
+      sge_dstring_copy_string(outpath, ocs_path_alias_append(text, path_aliases, inpath, myhost).c_str());
+   }
+   return 0;
 }
 
 /**

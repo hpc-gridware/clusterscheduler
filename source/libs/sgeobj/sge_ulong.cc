@@ -289,42 +289,6 @@ bool double_print_time_to_dstring(const double value, dstring *string, const boo
 }
 
 /**
- * @brief Append a memory size to a dstring, a bridge over ocs_double_memory_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param value the value to render, in bytes
- * @param[out] string receives the text, appended; nothing happens for nullptr
- * @return true
- */
-bool double_print_memory_to_dstring(const double value, dstring *string) {
-   if (string != nullptr) {
-      std::string text;
-      sge_dstring_append(string, ocs_double_memory_append(text, value).c_str());
-   }
-   return true;
-}
-
-/**
- * @brief Append a double as an int to a dstring, a bridge over ocs_double_int_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param value the value to render
- * @param[out] string receives the text, appended; nothing happens for nullptr
- * @return false if the value is out of range for an int, true otherwise and for nullptr
- */
-bool double_print_int_to_dstring(const double value, dstring *string) {
-   bool ret = true;
-   if (string != nullptr) {
-      std::string text;
-      ret = ocs_double_int_append(text, value);
-      sge_dstring_append(string, text.c_str());
-   }
-   return ret;
-}
-
-/**
  * @brief Append a double in the `%f` format to a dstring, a bridge over ocs_double_append()
  *
  * Goes with its last caller (CS-3463).

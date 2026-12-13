@@ -41,8 +41,8 @@
 
 
 #include <cstdint>
-
-#include "uti/sge_dstring.h"
+#include <optional>
+#include <string>
 
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
@@ -53,9 +53,9 @@
 /// The JSV runs in a submit client rather than in qmaster
 #define JSV_CONTEXT_CLIENT "client"
 
-bool        
-jsv_url_parse(dstring *jsv_url_str, ocs::tom::ListPtr<ocs::tom::AN> *answer_list, dstring *type, 
-              dstring *user, dstring *path, bool in_client);
+bool
+ocs_jsv_url_parse(const char *jsv_url, ocs::tom::ListPtr<ocs::tom::AN> *answer_list, std::optional<std::string> &type,
+                  std::optional<std::string> &user, std::string &path, bool in_client);
 
 bool
 jsv_send_command(ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,

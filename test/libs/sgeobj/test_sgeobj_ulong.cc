@@ -32,6 +32,7 @@
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/sge_answer.h"
+#include "sgeobj/sge_centry.h"
 #include "sgeobj/msg_sgeobjlib.h"
 #include "sgeobj/sge_ulong.h"
 #include "tom/ocs_Element.h"
@@ -385,6 +386,58 @@ test_double_print() {
 // ---------------------------------------------------------------------------
 
 /**
+ * @brief The text of the dominant value of a resource [T54–T58] (CS-3463)
+ *
+ * Pins what ocs_centry_dominant_value_append() writes, the value of the job's request when the request is not
+ * the template value, the value of the resource otherwise, in the format of the resource's type.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_dominant_value() {
+   auto ce = ocs::tom::ElementPtr<ocs::tom::CE>::create();
+   uint32_t dominant = 0;
+   uint64_t u64 = 0;
+
+   ce->set<CE_valtype>(static_cast<uint32_t>(ocs::CEntry::Type::MEM));
+   ce->set<CE_pj_dominant>(DOMINANT_TYPE_VALUE);
+   ce->set<CE_dominant>(DOMINANT_LAYER_HOST | DOMINANT_TYPE_LOAD);
+   ce->set<CE_doubleval>(1048576.0);
+   std::string out = "x=";
+   CHECK(54, "the resource's memory value, appended, with its dominance and number",
+         ocs_centry_dominant_value_append(out, *ce, dominant, nullptr, &u64) && out == "x=1.000M" &&
+         dominant == (DOMINANT_LAYER_HOST | DOMINANT_TYPE_LOAD) && u64 == 1048576);
+
+   ce->set<CE_valtype>(static_cast<uint32_t>(ocs::CEntry::Type::TIME));
+   ce->set<CE_pj_dominant>(DOMINANT_LAYER_QUEUE | DOMINANT_TYPE_FIXED);
+   ce->set<CE_pj_doubleval>(60.0);
+   out.clear();
+   double dbl = 0.0;
+   CHECK(55, "the job's time value when its request is not the template value",
+         ocs_centry_dominant_value_append(out, *ce, dominant, &dbl, nullptr) && out == "00:01:00" &&
+         dominant == (DOMINANT_LAYER_QUEUE | DOMINANT_TYPE_FIXED) && dbl == 60.0);
+
+   ce->set<CE_valtype>(static_cast<uint32_t>(ocs::CEntry::Type::INT));
+   ce->set<CE_pj_doubleval>(42.0);
+   out.clear();
+   CHECK(56, "an int value", ocs_centry_dominant_value_append(out, *ce, dominant, nullptr, nullptr) && out == "42");
+
+   ce->set<CE_valtype>(static_cast<uint32_t>(ocs::CEntry::Type::STR));
+   ce->set<CE_pj_dominant>(DOMINANT_TYPE_VALUE);
+   ce->set<CE_stringval>("abc");
+   out = "x=";
+   CHECK(57, "a string value, appended", ocs_centry_dominant_value_append(out, *ce, dominant, nullptr, &u64) &&
+                                         out == "x=abc" && u64 == 0);
+
+   ce->set<CE_stringval>(nullptr);
+   out = "kept";
+   CHECK(58, "a string resource without a value appends nothing and says so",
+         !ocs_centry_dominant_value_append(out, *ce, dominant, nullptr, nullptr) && out == "kept");
+}
+
+// ---------------------------------------------------------------------------
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -447,5 +500,14 @@ int main(int argc, char *argv[]) {
         "append through the dstring bridges"},
        "every text is as pinned, the bridges append to the dstring and accept nullptr",
        {}, {40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53}, test_double_print},
+      {"ULONG-08", "text of the dominant value of a resource (CS-3463)",
+       "ocs_centry_dominant_value_append() writes the value that applies in the format of the resource's type, as "
+       "sge_get_dominant_stringval() did",
+       {"render the resource's memory value and the job's time value",
+        "render an int value and a string value",
+        "render a string resource without a value"},
+       "every text is as pinned and appended, the dominance and the numbers are reported, the string resource "
+       "without a value appends nothing and gives false",
+       {}, {54, 55, 56, 57, 58}, test_dominant_value},
    });
 }

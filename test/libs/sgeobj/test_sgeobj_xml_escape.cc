@@ -21,8 +21,6 @@
 #include <sstream>
 #include <string>
 
-#include "uti/sge_dstring.h"
-
 #include "sgeobj/ocs_EscapedString.h"
 #include "sgeobj/ocs_object_xml.h"
 #include "sgeobj/tom/ocs_tom_all.h"
@@ -33,7 +31,7 @@
 /**
  * @brief Escape a string with ocs::xml_escaped()
  *
- * escape_string() and streaming an ocs::EscapedString must give the same text, a
+ * ocs_xml_escape_append() and streaming an ocs::EscapedString must give the same text, a
  * difference is returned as the result to make the check fail.
  *
  * @param text the text to escape
@@ -43,17 +41,14 @@ static std::string
 escaped(const char *text) {
    const std::string result = ocs::xml_escaped(text);
 
-   dstring buffer = DSTRING_INIT;
-   escape_string(text, &buffer);
-   const char *text_escaped = sge_dstring_get_string(&buffer);
-   const std::string result_dstring = text_escaped != nullptr ? text_escaped : "";
-   sge_dstring_free(&buffer);
+   std::string result_append;
+   ocs_xml_escape_append(result_append, text);
 
    std::ostringstream stream;
    stream << ocs::EscapedString(text);
 
-   if (result_dstring != result || stream.str() != result) {
-      return "escape_string() gives \"" + result_dstring + "\", EscapedString \"" + stream.str() +
+   if (result_append != result || stream.str() != result) {
+      return "ocs_xml_escape_append() gives \"" + result_append + "\", EscapedString \"" + stream.str() +
              "\", xml_escaped() \"" + result + "\"";
    }
    return result;
@@ -89,9 +84,12 @@ test_xml_escape_valid() {
                  "\xC3\xA4 \xE2\x82\xAC \xF0\x9F\x98\x80");
    check_escaped(5, "DEL is unchanged", "a\x7F" "b", "a\x7F" "b");
 
-   dstring buffer = DSTRING_INIT;
-   CHECK(6, "nullptr is not escaped", !escape_string(nullptr, &buffer));
-   sge_dstring_free(&buffer);
+   std::string buffer = "kept";
+   CHECK(6, "nullptr is not escaped", !ocs_xml_escape_append(buffer, nullptr) && buffer == "kept");
+
+   // T7: the escaped text is appended, as sge_dstring_append() appended it
+   std::string appended = "a";
+   CHECK(7, "the escaped text is appended", ocs_xml_escape_append(appended, "<") && appended == "a&lt;");
 }
 
 static void
@@ -242,9 +240,11 @@ int main(int argc, char *argv[]) {
        {"escape ASCII text with and without special characters",
         "escape tab, newline, carriage return and DEL",
         "escape UTF-8 sequences of 2, 3 and 4 bytes",
-        "pass nullptr"},
-       "the special characters are entities, everything else is unchanged, nullptr is rejected",
-       {}, {1, 2, 3, 4, 5, 6}, test_xml_escape_valid},
+        "pass nullptr",
+        "append to a string that holds text"},
+       "the special characters are entities, everything else is unchanged, nullptr is rejected, the escaped text "
+       "is appended",
+       {}, {1, 2, 3, 4, 5, 6, 7}, test_xml_escape_valid},
       {"XMLESC-02", "XML escaping of bytes XML does not allow (CS-3416)",
        "the XML escaping writes a byte that is not part of valid UTF-8 as character reference "
        "and control characters, U+FFFE and U+FFFF as U+FFFD, so the output is well-formed",

@@ -157,5 +157,6 @@ ocs::tom::Element<ocs::tom::QU> cqueue_list_locate_qinstance(ocs::tom::List<ocs:
 bool cqueue_purge_host(ocs::tom::Element<ocs::tom::CQ> this_elem, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                        ocs::tom::ConstList<ocs::tom::US> attr_list, const char *hgroup_or_hostname);
 
-bool cqueue_sick(ocs::tom::ConstElement<ocs::tom::CQ> cqueue, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                 ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, dstring *ds);
+bool ocs_cqueue_sick_append(std::string &report, ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
+                            ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+                            ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list);

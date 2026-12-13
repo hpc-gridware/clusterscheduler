@@ -63,6 +63,7 @@
 #include <ctime>
 #include <future>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -889,6 +890,61 @@ test_env_empty_value() {
 }
 
 /**
+ * @brief How a JSV URL is split into type, user and path, pinned as the dstring form split it (CS-3463)
+ *
+ * The path `none` passes the check for an executable file, so the split can be checked without one.
+ *
+ * @return nothing
+ */
+static void
+test_url_parse() {
+   printf("\n--- ocs_jsv_url_parse ---\n");
+
+   /**
+    * @brief Parse a URL in the qmaster context
+    * @param url the URL
+    * @param type receives the type
+    * @param user receives the user
+    * @param path receives the path
+    * @return what ocs_jsv_url_parse() returned
+    */
+   const auto parse = [](const char *url, std::optional<std::string> &type, std::optional<std::string> &user,
+                         std::string &path) {
+      ocs::tom::ListPtr<ocs::tom::AN> answer_list;
+      return ocs_jsv_url_parse(url, &answer_list, type, user, path, false);
+   };
+
+   {
+      std::optional<std::string> type, user;
+      std::string path;
+      CHECK(87, "a bare path has neither type nor user",
+            parse("none", type, user, path) && !type && !user && path == "none");
+   }
+   {
+      std::optional<std::string> type, user;
+      std::string path;
+      CHECK(88, "type, user and path, trailing blanks stripped",
+            parse("script :root @none ", type, user, path) && type == "script" && user == "root" && path == "none");
+   }
+   {
+      std::optional<std::string> type, user;
+      std::string path;
+      CHECK(89, "a separator at the start of its part gives no type and no user",
+            parse(":@none", type, user, path) && !type && !user && path == "none");
+   }
+   {
+      std::optional<std::string> type, user;
+      std::string path;
+      CHECK(90, "a type other than script is refused", !parse("lib:none", type, user, path) && type == "lib");
+   }
+   {
+      std::optional<std::string> type, user;
+      std::string path = "old";
+      CHECK(91, "nullptr parses nothing and succeeds", parse(nullptr, type, user, path) && path == "old");
+   }
+}
+
+/**
  * @brief Entry point
  * @return 0 when every check passed, 1 otherwise
  */
@@ -912,6 +968,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_number_params();
    test_suspend_remote();
    test_env_empty_value();
+   test_url_parse();
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;

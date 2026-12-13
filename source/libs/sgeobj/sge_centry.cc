@@ -933,33 +933,13 @@ std::string &ocs_centry_list_append(std::string &out, const ocs::tom::ConstList<
    DRETURN(out);
 }
 
-/**
- * @brief Append a complex entry list to a dstring, a bridge over ocs_centry_list_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param this_list the entries to render, CE, may be an empty handle
- * @param[out] string receives the text, appended; may be nullptr
- * @return the text of @p string, or nullptr when @p string is nullptr
- */
-const char *centry_list_append_to_dstring(const ocs::tom::ConstList<ocs::tom::CE> this_list, dstring *string) {
-   const char *ret = nullptr;
-
-   if (string != nullptr) {
-      std::string text;
-      sge_dstring_append(string, ocs_centry_list_append(text, this_list).c_str());
-      ret = sge_dstring_get_string(string);
-   }
-   return ret;
-}
-
 
 /**
  * @brief Render a complex entry list into a fixed size buffer
  *
  * The list is sorted by CE_name first.
  *
- * @todo CLEANUP: should be replaced by centry_list_append_to_dstring()
+ * @todo CLEANUP: should be replaced by ocs_centry_list_append()
  *
  * @param this_list the entries to render, CE, may be an empty handle
  * @param[out] buff receives the text, may be nullptr
@@ -1873,92 +1853,60 @@ ocs_centry_value_to_uint64(const double value) {
 }
 
 /**
- * @brief The value of a resource together with where it came from
+ * @brief Append the value of a resource and report where it came from
  *
- * A resource can be defined at several layers; this reports the value that
- * actually applies and, through `dominant_p`, which layer and kind it came
+ * A resource can be defined at several layers; this appends the value that
+ * actually applies and reports, through `dominant`, which layer and kind it came
  * from - see the `DOMINANT_*` bits.
  *
+ * @param[out] out receives the value as text, appended
  * @param rep the resource element to read (CE)
- * @param[out] dominant_p receives the `DOMINANT_*` bits
- * @param[out] resource_string_p receives the value as text
+ * @param[out] dominant receives the `DOMINANT_*` bits
  * @param[out] dbl_value receives the value as a double, may be nullptr
  * @param[out] uint64_value receives the value as an unsigned integer, clamped by ocs_centry_value_to_uint64(), may
  *                          be nullptr
- * @return the value as text
+ * @return false if the resource is of a string type and has no value (nothing is appended then; the dstring form
+ *         returned nullptr), true otherwise
+ *
+ * @note MT-NOTE: ocs_centry_dominant_value_append() is MT safe
  */
-const char *sge_get_dominant_stringval(const ocs::tom::ConstElement<ocs::tom::CE> rep, uint32_t *dominant_p,
-                                       dstring *resource_string_p, double *dbl_value, uint64_t *uint64_value) {
+bool ocs_centry_dominant_value_append(std::string &out, const ocs::tom::ConstElement<ocs::tom::CE> rep,
+                                      uint32_t &dominant, double *dbl_value, uint64_t *uint64_value) {
    DENTER(TOP_LAYER);
 
-   const char *s = nullptr;
+   bool ret = true;
+   // the value of the job's request when there is one, the value of the resource otherwise
+   const bool use_pj = !(rep.get<CE_pj_dominant>() & DOMINANT_TYPE_VALUE);
+   dominant = use_pj ? rep.get<CE_pj_dominant>() : rep.get<CE_dominant>();
+
    double val = 0;
    switch (static_cast<ocs::CEntry::Type>(rep.get<CE_valtype>())) {
       case ocs::CEntry::Type::HOST:
       case ocs::CEntry::Type::STR:
       case ocs::CEntry::Type::CSTR:
       case ocs::CEntry::Type::RESTR:
-         if (!(rep.get<CE_pj_dominant>() & DOMINANT_TYPE_VALUE)) {
-            *dominant_p = rep.get<CE_pj_dominant>();
-            s = rep.get<CE_pj_stringval>();
+         if (const char *s = use_pj ? rep.get<CE_pj_stringval>() : rep.get<CE_stringval>(); s != nullptr) {
+            out.append(s);
          } else {
-            *dominant_p = rep.get<CE_dominant>();
-            s = rep.get<CE_stringval>();
+            ret = false;
          }
          break;
       case ocs::CEntry::Type::TIME:
-         if (!(rep.get<CE_pj_dominant>() & DOMINANT_TYPE_VALUE)) {
-            val = rep.get<CE_pj_doubleval>();
-            *dominant_p = rep.get<CE_pj_dominant>();
-            double_print_time_to_dstring(val, resource_string_p);
-            s = sge_dstring_get_string(resource_string_p);
-         } else {
-            val = rep.get<CE_doubleval>();
-            *dominant_p = rep.get<CE_dominant>();
-            double_print_time_to_dstring(val, resource_string_p);
-            s = sge_dstring_get_string(resource_string_p);
-         }
+         val = use_pj ? rep.get<CE_pj_doubleval>() : rep.get<CE_doubleval>();
+         ocs_double_time_append(out, val);
          break;
       case ocs::CEntry::Type::MEM:
-         if (!(rep.get<CE_pj_dominant>() & DOMINANT_TYPE_VALUE)) {
-            val = rep.get<CE_pj_doubleval>();
-            *dominant_p = rep.get<CE_pj_dominant>();
-            double_print_memory_to_dstring(val, resource_string_p);
-            s = sge_dstring_get_string(resource_string_p);
-         } else {
-            val = rep.get<CE_doubleval>();
-            *dominant_p = rep.get<CE_dominant>();
-            double_print_memory_to_dstring(val, resource_string_p);
-            s = sge_dstring_get_string(resource_string_p);
-         }
+         val = use_pj ? rep.get<CE_pj_doubleval>() : rep.get<CE_doubleval>();
+         ocs_double_memory_append(out, val);
          break;
       case ocs::CEntry::Type::INT:
       case ocs::CEntry::Type::RSMAP:
-         if (!(rep.get<CE_pj_dominant>() & DOMINANT_TYPE_VALUE)) {
-            val = rep.get<CE_pj_doubleval>();
-            *dominant_p = rep.get<CE_pj_dominant>();
-            double_print_int_to_dstring(val, resource_string_p);
-            s = sge_dstring_get_string(resource_string_p);
-         } else {
-            val = rep.get<CE_doubleval>();
-
-            *dominant_p = rep.get<CE_dominant>();
-            double_print_int_to_dstring(val, resource_string_p);
-            s = sge_dstring_get_string(resource_string_p);
-         }
+         val = use_pj ? rep.get<CE_pj_doubleval>() : rep.get<CE_doubleval>();
+         ocs_double_int_append(out, val);
          break;
       default:
-         if (!(rep.get<CE_pj_dominant>() & DOMINANT_TYPE_VALUE)) {
-            val = rep.get<CE_pj_doubleval>();
-            *dominant_p = rep.get<CE_pj_dominant>();
-            double_print_to_dstring(val, resource_string_p);
-            s = sge_dstring_get_string(resource_string_p);
-         } else {
-            val = rep.get<CE_doubleval>();
-            *dominant_p = rep.get<CE_dominant>();
-            double_print_to_dstring(val, resource_string_p);
-            s = sge_dstring_get_string(resource_string_p);
-         }
+         val = use_pj ? rep.get<CE_pj_doubleval>() : rep.get<CE_doubleval>();
+         ocs_double_append(out, val);
          break;
    }
    if (dbl_value != nullptr) {
@@ -1969,7 +1917,7 @@ const char *sge_get_dominant_stringval(const ocs::tom::ConstElement<ocs::tom::CE
       *uint64_value = ocs_centry_value_to_uint64(val);
    }
 
-   DRETURN(s);
+   DRETURN(ret);
 }
 
 

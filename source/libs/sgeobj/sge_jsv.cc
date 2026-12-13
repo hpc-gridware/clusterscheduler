@@ -50,12 +50,12 @@
 #include <cstring>
 #include <ctime>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "uti/ocs_FaultPoint.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_parse_number.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
@@ -475,99 +475,124 @@ jsv_stop(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr<ocs::tom:
 }
 
 /**
+ * @brief Strip trailing spaces and tabs
+ *
+ * What sge_dstring_strip_trailing_blanks() did to each part of a JSV URL.
+ *
+ * @param[in,out] text the text to strip
+ * @return nothing
+ */
+static void
+jsv_strip_trailing_blanks(std::string &text) {
+   while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) {
+      text.pop_back();
+   }
+}
+
+/**
  * @brief Parses a JSV URL
  *
- * This function parses the given 'jsv_url' and fills the dstring 'type',
- * 'user' and 'path' with the parsed elements. If one of the elements was
- * not specified with the JSV URL then the corresponding variable will
- * not be changed.
+ * This function parses the given 'jsv_url' and fills 'type', 'user' and 'path' with the parsed elements.
+ * A type or a user that is not specified with the JSV URL leaves the corresponding variable unchanged.
  * A JSV URL has following format:
  *    jsi_url := client_jsv_url | server_jsv_url ;
  *    server_jsi_url := [ type ":" ] [ user "@" ] path ;
  *    client_jsi_url := [ type ":" ] path ;
+ * The type ends at the first ':', the user at the first '@' after it; a separator at the very start of its part
+ * gives no type or no user. Trailing blanks of each part are stripped silently.
  * Within client JSVs it is not allowed to specify a user. This function
  * has to be used with value 'true' for the parameter 'in_client'.
  * If an error happens during parsing then this function will fill
  * 'answer_list' with a corresponding message and the function will
- * return with value 'false' otherwiese 'true' will be returned.
+ * return with value 'false' otherwise 'true' will be returned.
  *
- * @param jsv_url dstring containing a JSV url
+ * @param jsv_url the JSV URL; nullptr parses nothing and succeeds
  * @param answer_list answer_list
- * @param type "script"
- * @param user specified username or nullptr
- * @param path absolute path to a script or binary
+ * @param[out] type receives the type, e.g. "script", if the URL names one
+ * @param[out] user receives the user name, if the URL names one
+ * @param[out] path receives the absolute path to a script or binary, replacing its content
  * @param in_client true in commandline clients false within qmaster
  *
  * @return error state true  - success false - error
  *
- * @note MT-NOTE: jsv_url_parse() is MT safe
+ * @note MT-NOTE: ocs_jsv_url_parse() is MT safe
  */
-bool jsv_url_parse(dstring *jsv_url, ocs::tom::ListPtr<ocs::tom::AN> *answer_list, dstring *type,
-                   dstring *user, dstring *path, bool in_client) {
+bool ocs_jsv_url_parse(const char *jsv_url, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+                       std::optional<std::string> &type, std::optional<std::string> &user, std::string &path,
+                       const bool in_client) {
    DENTER(TOP_LAYER);
 
    bool success = true;
 
    if (jsv_url != nullptr) {
-      dstring tmp = DSTRING_INIT;
-      const char *t, *u, *p;
-
       /*
        * string till the first ':' is the type. then the user name follows
        * till the '@' character and after that we have the path name.
        * strip also white space at the and of each token silently.
-       */ 
-      sge_dstring_split(jsv_url, ':', type, &tmp);
-      sge_dstring_split(&tmp, '@', user, path);
-      sge_dstring_free(&tmp);
-      sge_dstring_strip_trailing_blanks(type);
-      sge_dstring_strip_trailing_blanks(user);
-      sge_dstring_strip_trailing_blanks(path);
-      t = sge_dstring_get_string(type);
-      u = sge_dstring_get_string(user);
-      p = sge_dstring_get_string(path);
+       */
+      const std::string_view url{jsv_url};
+      std::string_view rest = url;
+      if (const size_t colon = url.find(':'); colon != std::string_view::npos) {
+         if (colon > 0) {
+            type.emplace(url.substr(0, colon));
+         }
+         rest = url.substr(colon + 1);
+      }
+      std::string_view path_part = rest;
+      if (const size_t at = rest.find('@'); at != std::string_view::npos) {
+         if (at > 0) {
+            user.emplace(rest.substr(0, at));
+         }
+         path_part = rest.substr(at + 1);
+      }
+      path.assign(path_part);
+
+      if (type) {
+         jsv_strip_trailing_blanks(*type);
+      }
+      if (user) {
+         jsv_strip_trailing_blanks(*user);
+      }
+      jsv_strip_trailing_blanks(path);
+
+      const char *t = type ? type->c_str() : nullptr;
+      const char *u = user ? user->c_str() : nullptr;
+      // the path is always there, possibly empty, as it was with the dstring
+      const char *p = path.c_str();
 
       DPRINTF("type = %s\n", t != nullptr? t : "<null>");
       DPRINTF("u = %s\n", u != nullptr ? u : "<null>");
-      DPRINTF("p = %s\n", p != nullptr ? p : "<null>");
+      DPRINTF("p = %s\n", p);
 
       /*
        * either the type is not specified (the type "script" is used)
        * or "script" has to be specified. In future we might support 
        * "sharedlib" or others 
        */
-      if ((t == nullptr) ||
-          (t != nullptr && strcmp(t, "script") == 0)) {
-
+      if (t == nullptr || strcmp(t, "script") == 0) {
          if (in_client && u != nullptr) {
             answer_list_add_sprintf(answer_list, STATUS_EEXIST, 
                                     ANSWER_QUALITY_ERROR, MSG_JSV_USER_S);
          } else {
-            if (p != nullptr) {
-               if ((sge_is_file(p) && sge_is_executable(p)) || strcasecmp("none", p) == 0) {
-                  if (u != nullptr) {
-                     struct passwd pw_struct;
-                     const int size = get_pw_buffer_size();
-                     // only the result pointer is checked, the strings in the buffer are not used
-                     std::vector<char> buffer(size);
-                     const struct passwd *pw = sge_getpwnam_r(u, &pw_struct, buffer.data(), size);
-                     if (pw == nullptr) {
-                        answer_list_add_sprintf(answer_list, STATUS_EEXIST, ANSWER_QUALITY_ERROR,  
-                                                 MSG_JSV_USER_EXIST_S, u);
-                        success = false;
-                     }
-                  } else {
-                     /* we have only type and a path this is ok because user is optional */
-                     success = true;
+            if ((sge_is_file(p) && sge_is_executable(p)) || strcasecmp("none", p) == 0) {
+               if (u != nullptr) {
+                  struct passwd pw_struct;
+                  const int size = get_pw_buffer_size();
+                  // only the result pointer is checked, the strings in the buffer are not used
+                  std::vector<char> buffer(size);
+                  const struct passwd *pw = sge_getpwnam_r(u, &pw_struct, buffer.data(), size);
+                  if (pw == nullptr) {
+                     answer_list_add_sprintf(answer_list, STATUS_EEXIST, ANSWER_QUALITY_ERROR,  
+                                              MSG_JSV_USER_EXIST_S, u);
+                     success = false;
                   }
                } else {
-                  answer_list_add_sprintf(answer_list, STATUS_EEXIST, ANSWER_QUALITY_ERROR,
-                                          MSG_JSV_FILE_EXEC_S, p);
-                  success = false;
+                  /* we have only type and a path this is ok because user is optional */
+                  success = true;
                }
             } else {
                answer_list_add_sprintf(answer_list, STATUS_EEXIST, ANSWER_QUALITY_ERROR,
-                                       MSG_JSV_URL_S, sge_dstring_get_string(jsv_url));
+                                       MSG_JSV_FILE_EXEC_S, p);
                success = false;
             }
          }
@@ -599,8 +624,6 @@ bool jsv_send_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::List
    DENTER(TOP_LAYER);
 
    bool ret = true;
-   dstring buffer = DSTRING_INIT;
-   const char *new_message = nullptr;
 
    // CS-3301: a protocol line ends at the first line break. A value of the job containing one
    // would let the submitting user add protocol lines of his choice (PARAM USER, BEGIN, ...),
@@ -611,11 +634,10 @@ bool jsv_send_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::List
       DRETURN(false);
    }
 
-   sge_dstring_sprintf(&buffer, "%s\n", message);
-   new_message = sge_dstring_get_string(&buffer);
+   std::string new_message{message};
+   new_message.push_back('\n');
    DPRINTF("JSV(%s) >> %s\n", jsv.get<JSV_context>(), message);
-   ret = jsv_send_data(jsv, answer_list, new_message, strlen(new_message));
-   sge_dstring_free(&buffer);
+   ret = jsv_send_data(jsv, answer_list, new_message.c_str(), new_message.size());
    DRETURN(ret);
 }
 
@@ -648,32 +670,22 @@ bool jsv_list_add(const char *name, const char *context, ocs::tom::ListPtr<ocs::
 
    bool ret = true;
    if (strcasecmp("none", jsv_url) != 0) {
-      dstring input = DSTRING_INIT;
-      dstring type = DSTRING_INIT;
-      dstring user = DSTRING_INIT;
-      dstring path = DSTRING_INIT; 
-      bool in_client = false;
+      std::optional<std::string> type;
+      std::optional<std::string> user;
+      std::string path;
+      const bool in_client = strcmp(context, JSV_CONTEXT_CLIENT) == 0;
 
-      sge_dstring_append(&input, jsv_url);
-      in_client = (strcmp(context, JSV_CONTEXT_CLIENT) == 0) ? true : false;
       // CS-3318: a JSV is created only from a URL that could be parsed
-      if (!jsv_url_parse(&input, answer_list, &type, &user, &path, in_client)) {
+      if (!ocs_jsv_url_parse(jsv_url, answer_list, type, user, path, in_client)) {
          ret = false;
       } else {
-         const auto new_jsv = jsv_create(name, context, answer_list, jsv_url,
-                                         sge_dstring_get_string(&type),
-                                         sge_dstring_get_string(&user),
-                                         sge_dstring_get_string(&path));
+         // a part the URL does not name is nullptr, as the untouched dstring gave it
+         const auto new_jsv = jsv_create(name, context, answer_list, jsv_url, type ? type->c_str() : nullptr,
+                                         user ? user->c_str() : nullptr, path.c_str());
          if (!new_jsv) {
             ret = false;
          }
       }
-
-      /* cleanup */
-      sge_dstring_free(&input);
-      sge_dstring_free(&type);
-      sge_dstring_free(&user);
-      sge_dstring_free(&path);
    }
 
    DRETURN(ret);
@@ -838,12 +850,11 @@ bool jsv_list_update(const char *name, const char *context,
          const auto jsvs = list.find_all<JSV_context>(context);
          for (auto jsv_next = jsvs.begin(); ret && jsv_next != jsvs.end();) {
             const auto jsv = *jsv_next;
-            dstring input = DSTRING_INIT;
-            dstring type = DSTRING_INIT;
-            dstring user = DSTRING_INIT;
-            dstring path = DSTRING_INIT; 
+            std::optional<std::string> type;
+            std::optional<std::string> user;
+            std::string path;
+            bool parsed_here = false;
             const char *old_jsv_url = nullptr;
-            bool in_client = false;
 
             /* position pointer to the next element */
             ++jsv_next;
@@ -866,15 +877,16 @@ bool jsv_list_update(const char *name, const char *context,
                 */
                if (strcasecmp(jsv_url, "none") != 0) {
                   if (not_parsed) {
-                     sge_dstring_append(&input, jsv_url);
-                     in_client = (strcmp(context, JSV_CONTEXT_CLIENT) == 0) ? true : false;
-                     jsv_url_parse(&input, answer_list, &type, &user, &path, in_client);
+                     const bool in_client = strcmp(context, JSV_CONTEXT_CLIENT) == 0;
+                     ocs_jsv_url_parse(jsv_url, answer_list, type, user, path, in_client);
+                     parsed_here = true;
                      not_parsed = false;
                   }
 
-                  jsv.set<JSV_type>(sge_dstring_get_string(&type));
-                  jsv.set<JSV_user>(sge_dstring_get_string(&user));
-                  jsv.set<JSV_command>(sge_dstring_get_string(&path));
+                  // a part that was not parsed in this pass is nullptr, as the untouched dstrings gave it
+                  jsv.set<JSV_type>(type ? type->c_str() : nullptr);
+                  jsv.set<JSV_user>(user ? user->c_str() : nullptr);
+                  jsv.set<JSV_command>(parsed_here ? path.c_str() : nullptr);
                   jsv.set<JSV_url>(jsv_url);
                   INFO(MSG_JSV_SETTING_S, context);
                   to_stop.push_back(jsv);
@@ -901,12 +913,6 @@ bool jsv_list_update(const char *name, const char *context,
              * independent if the jsv was modified or deleted - don't create it below
              */
             already_exists = true;
-   
-            /* cleanup */
-            sge_dstring_free(&input);
-            sge_dstring_free(&type);
-            sge_dstring_free(&user);
-            sge_dstring_free(&path);
          }
 
          jsv_lock.unlock();

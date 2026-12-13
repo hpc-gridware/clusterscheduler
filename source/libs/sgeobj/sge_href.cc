@@ -813,18 +813,16 @@ bool href_list_resolve_hostnames(const ocs::tom::List<ocs::tom::HR> this_list,
                break;
 
             case ocs::MemberClass::MATCHER: {
-               dstring prepared = DSTRING_INIT;
+               std::string prepared;
 
-               if (ocs::Matcher::prepare(name, hgroup, introducing, &prepared, answer_list)) {
-                  const char *stored = sge_dstring_get_string(&prepared);
-
-                  if (stored != nullptr) {
-                     href.set<HR_name>(ocs::tom::Host(stored));
+               if (ocs::Matcher::prepare(name, hgroup, introducing, prepared, answer_list)) {
+                  // an accepted matcher always has a prefix and a payload, so the check never fails
+                  if (!prepared.empty()) {
+                     href.set<HR_name>(ocs::tom::Host(prepared.c_str()));
                   }
                } else {
                   ret = false;
                }
-               sge_dstring_free(&prepared);
                break;
             }
 
@@ -958,30 +956,34 @@ bool href_list_remove_existing(ocs::tom::ListPtr<ocs::tom::HR> &this_list, ocs::
  * output if this_list exists.
  *
  * @param this_list HR list, may be an empty handle
- * @param prefix prefix string
+ * @param prefix prefix string, may be nullptr
+ * @return nothing
  */
 void href_list_debug_print(const ocs::tom::ConstList<ocs::tom::HR> this_list, const char *prefix) {
    DENTER(TOP_LAYER);
 
-   dstring message = DSTRING_INIT;
+   std::string message;
    bool is_first_hostname = true;
 
    for (const auto href : this_list) {
       const char *hostname = href.get<HR_name>();
 
       if (is_first_hostname) {
-         sge_dstring_copy_string(&message, prefix);
+         if (prefix != nullptr) {
+            message.assign(prefix);
+         }
          is_first_hostname = false;
       } else {
-         sge_dstring_append(&message, ", ");
+         message.append(", ");
       }
-      sge_dstring_append(&message, hostname);
+      if (hostname != nullptr) {
+         message.append(hostname);
+      }
    }
    if (!is_first_hostname) {
-      sge_dstring_append(&message, "\n");
-      DPRINTF(SFNMAX, sge_dstring_get_string(&message));
+      message.push_back('\n');
+      DPRINTF(SFNMAX, message.c_str());
    }
-   sge_dstring_free(&message);
    DRETURN_VOID;
 }
 

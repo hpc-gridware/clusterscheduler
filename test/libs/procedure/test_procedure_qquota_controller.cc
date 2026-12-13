@@ -228,7 +228,8 @@ int main(int /*argc*/, char * /*argv*/[]) {
       CHECK(id++, "QQUOTA-CTRL: dynamic limit that cannot be evaluated -> slots=9999", contains(out, "slots=9999"));
    }
    {
-      // a static negative limit of a consumable went through the same undefined cast in sge_get_dominant_stringval()
+      // a static negative limit of a consumable went through the same undefined cast in the dominant value of a
+      // resource, now ocs_centry_dominant_value_append()
       std::string out = run_slots_limit(parameter, "-5", false);
       CHECK(id++, "QQUOTA-CTRL: negative static limit -> slots=0", contains(out, "slots=0"));
       CHECK(id++, "QQUOTA-CTRL: negative static limit is no huge number", !contains(out, "1844674407"));

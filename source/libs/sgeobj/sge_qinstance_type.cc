@@ -110,26 +110,6 @@ ocs_qtype_append(std::string &out, const uint32_t qtype) {
 }
 
 /**
- * @brief Append the names of queue type bits to a dstring, a bridge over ocs_qtype_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param qtype bitmask
- * @param string dynamic string, may be nullptr
- * @return the text of @p string, nullptr if @p string is nullptr
- */
-const char *
-qtype_append_to_dstring(const uint32_t qtype, dstring *string) {
-   const char *ret = nullptr;
-
-   if (string != nullptr) {
-      std::string text;
-      ret = sge_dstring_append(string, ocs_qtype_append(text, qtype).c_str());
-   }
-   return ret;
-}
-
-/**
  * @brief Append the names of queue type bits, as the queue instance's own type field is written
  *
  * Each name of a set bit is followed by a blank, so the text of a queue with types ends with a blank; without a
@@ -159,26 +139,6 @@ ocs_qinstance_qtype_append(std::string &out, const uint32_t qtype) {
       out.append("NONE");
    }
    return out;
-}
-
-/**
- * @brief Append the names of queue type bits to a dstring, a bridge over ocs_qinstance_qtype_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param qtype the bit field
- * @param[out] string receives the text, appended; may be nullptr
- * @return the resulting text, nullptr if @p string is nullptr
- */
-const char *
-ocs_qinstance_qtype_append_to_dstring(const uint32_t qtype, dstring *string) {
-   const char *ret = nullptr;
-
-   if (string != nullptr) {
-      std::string text;
-      ret = sge_dstring_append(string, ocs_qinstance_qtype_append(text, qtype).c_str());
-   }
-   return ret;
 }
 
 /**

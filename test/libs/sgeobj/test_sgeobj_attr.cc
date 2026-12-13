@@ -25,6 +25,7 @@
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <string>
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
@@ -469,6 +470,43 @@ static void test_ocs_attr_list_find_href() {
 // ---------------------------------------------------------------------------
 
 /**
+ * @brief The rendered form of a per host attribute list, pinned as the dstring form wrote it (CS-3463)
+ *
+ * The default value first, then the host group entries, then the host entries, whatever the order of the list;
+ * `NONE` for an empty list; the text is appended to what the string held.
+ *
+ * @return nothing
+ */
+static void test_ocs_attr_list_append() {
+   printf("\n--- ocs_attr_list_append ---\n");
+
+   {
+      auto attrs = ocs::tom::ListPtr<ocs::tom::ASTR>::create("attrs");
+      attrs->push_back(make_astr("hostA", "a"));
+      attrs->push_back(make_astr("@grp", "g"));
+      attrs->push_back(make_astr(HOSTREF_DEFAULT, "def"));
+      attrs->push_back(make_astr("hostB", "b"));
+
+      std::string out = "x=";
+      ocs_attr_list_append(out, ocs::tom::ConstList<ocs::tom::ASTR>(*attrs));
+      CHECK(15, "default, groups, hosts", out == "x=def,[@grp=g],[hostA=a],[hostB=b]");
+   }
+   {
+      auto attrs = ocs::tom::ListPtr<ocs::tom::ASTR>::create("attrs");
+      attrs->push_back(make_astr("hostA", "a"));
+
+      std::string out;
+      ocs_attr_list_append(out, ocs::tom::ConstList<ocs::tom::ASTR>(*attrs));
+      CHECK(16, "a host entry alone has no leading comma", out == "[hostA=a]");
+   }
+   {
+      std::string out;
+      ocs_attr_list_append(out, ocs::tom::ConstList<ocs::tom::ASTR>());
+      CHECK(17, "an empty list is NONE", out == "NONE");
+   }
+}
+
+/**
  * @brief Run the checks of the queue attribute module
  * @param argc unused
  * @param argv unused
@@ -486,6 +524,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
 
    test_ocs_attr_list_find();
    test_ocs_attr_list_find_href();
+   test_ocs_attr_list_append();
 
    printf("\n%s — %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;

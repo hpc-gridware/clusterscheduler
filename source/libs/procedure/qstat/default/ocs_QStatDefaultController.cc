@@ -23,6 +23,7 @@
  */
 
 #include <limits>
+#include <string>
 
 #include "uti/sge_bitfield.h"
 #include "uti/sge_log.h"
@@ -1427,7 +1428,8 @@ ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::El
 
    /* view (selected) resources of queue in case of -F [attr,attr,..] */
    if (((parameter.show_ & QSTAT_DISPLAY_QRESOURCES))) {
-      dstring resource_string = DSTRING_INIT;
+      // one buffer for all resources, it keeps its capacity
+      std::string resource_string;
 
       const auto rlp = queue_complexes2scheduler(queue, model.get_exechost_list(), model.get_centry_list(),
                                                  model.get_job_load_adjustments());
@@ -1447,10 +1449,12 @@ ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::El
             }
          }
 
-         sge_dstring_clear(&resource_string);
+         resource_string.clear();
          char dom[5];
          uint32_t dominant = 0;
-         const char *s = sge_get_dominant_stringval(rep, &dominant, &resource_string, nullptr, nullptr);
+         // nullptr for a string resource without a value, as the dstring form returned
+         const char *s = ocs_centry_dominant_value_append(resource_string, rep, dominant, nullptr, nullptr)
+                            ? resource_string.c_str() : nullptr;
          monitor_dominance(dom, dominant);
 
          std::string details;
@@ -1470,8 +1474,6 @@ ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::El
       if (in_resource_list) {
          view.report_queue_resource_finished(out, "");
       }
-
-      sge_dstring_free(&resource_string);
 
    }
 

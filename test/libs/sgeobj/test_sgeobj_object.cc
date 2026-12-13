@@ -188,31 +188,27 @@ static void test_object_get_name() {
 }
 
 // ---------------------------------------------------------------------------
-// object_get_name_prefix — field name prefix  [T15–T18]
+// ocs_object_name_prefix — field name prefix  [T15–T18]
 //
 // Derives the prefix string from the first attribute in the descriptor
 // (e.g. QU_qname → "QU_", JB_job_number → "JB_").
-// Returns nullptr when either argument is nullptr.
+// Returns an empty string for a nullptr descriptor.
 // ---------------------------------------------------------------------------
 
-static void test_object_get_name_prefix() {
-   printf("\n--- object_get_name_prefix ---\n");
-
-   dstring buf = DSTRING_INIT;
+static void test_ocs_object_name_prefix() {
+   printf("\n--- ocs_object_name_prefix ---\n");
 
    // T15: QU first attribute is QU_qname → prefix "QU_"
-   CHECK(15, "QU → \"QU_\"",              strcmp(object_get_name_prefix(ocs::tom::QU::descriptor.e, &buf), "QU_") == 0);
+   CHECK(15, "QU → \"QU_\"",              ocs_object_name_prefix(ocs::tom::QU::descriptor.e) == "QU_");
 
    // T16: JB first attribute is JB_job_number → prefix "JB_"
-   CHECK(16, "JB → \"JB_\"",              strcmp(object_get_name_prefix(ocs::tom::JB::descriptor.e, &buf), "JB_") == 0);
+   CHECK(16, "JB → \"JB_\"",              ocs_object_name_prefix(ocs::tom::JB::descriptor.e) == "JB_");
 
-   // T17: nullptr descriptor → nullptr
-   CHECK(17, "nullptr descr → nullptr",        object_get_name_prefix(nullptr, &buf) == nullptr);
+   // T17: nullptr descriptor → no prefix (the dstring form returned nullptr)
+   CHECK(17, "nullptr descr → empty",          ocs_object_name_prefix(nullptr).empty());
 
-   // T18: nullptr buffer → nullptr
-   CHECK(18, "nullptr buffer → nullptr",       object_get_name_prefix(ocs::tom::JB::descriptor.e, nullptr) == nullptr);
-
-   sge_dstring_free(&buf);
+   // T18: the dstring form refused a nullptr buffer; the std::string form has none, the second call gives the same
+   CHECK(18, "a second call gives the same",   ocs_object_name_prefix(ocs::tom::JB::descriptor.e) == "JB_");
 }
 
 // ---------------------------------------------------------------------------
@@ -1030,17 +1026,16 @@ static bool ocs_attr_value_round_trip(const char *input, const char *expected) {
       std::string buffer{text};
       auto attr = ocs::tom::ElementPtr<T>::create();
       ocs::tom::ListPtr<ocs::tom::AN> alp;
-      dstring written = DSTRING_INIT;
+      std::string written;
 
       ok = ocs_object_parse_field<F>(attr.get(), &alp, buffer.data());
-      const char *result = ok ? ocs_object_append_field<F>(attr.get(), &written) : nullptr;
+      const char *result = ok ? ocs_object_append_field<F>(written, attr.get()).c_str() : nullptr;
       ok = result != nullptr && strcmp(result, expected) == 0;
       if (!ok) {
          printf("   %s: \"%s\" written as \"%s\", expected \"%s\"\n", ocs::tom::field_name(static_cast<int>(F)), text,
                 result != nullptr ? result : "<parse error>", expected);
       }
 
-      sge_dstring_free(&written);
       text = expected;
    }
    return ok;
@@ -1351,7 +1346,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_object_get_subtype();
    test_object_get_primary_key();
    test_object_get_name();
-   test_object_get_name_prefix();
+   test_ocs_object_name_prefix();
    test_object_type_get_name();
    test_object_name_get_type();
    test_object_type_get_descr_and_key();

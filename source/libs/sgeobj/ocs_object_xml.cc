@@ -50,7 +50,7 @@
 #include <ostream>
 #include <string>
 
-#include "uti/sge_dstring.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
@@ -76,7 +76,7 @@ static void lWriteElemXML_(ocs::tom::ConstRawElement ep, int nesting_level, ocs:
 static void lWriteListXML_(ocs::tom::ConstRawList lp, int nesting_level, ocs::OutputBuffer &out,
                            const char *entry_name = nullptr);
 
-static bool lAttributesToString_(ocs::tom::ConstList<ocs::tom::XMLA> attr_list, dstring *attr);
+static bool lAttributesToString_(ocs::tom::ConstList<ocs::tom::XMLA> attr_list, std::string &attr);
 
 static void lWriteXMLHead_(ocs::tom::ConstElement<ocs::tom::XMLH> ep, int nesting_level, ocs::OutputBuffer &out);
 
@@ -227,11 +227,14 @@ ocs::tom::ElementPtr<ocs::tom::XMLH> ocs_xml_create_head(const char *name,
  * @param[in,out] xml_elem the element to add to
  * @param name the attribute name
  * @param value the value, rendered with `%f`
+ * @return nothing
  */
 void xml_addAttributeD(const ocs::tom::Element<ocs::tom::XMLE> xml_elem, const char *name, const double value) {
    DENTER(TOM_LAYER);
-   DSTRING_STATIC(string, 512);
-   xml_addAttribute(xml_elem, name, sge_dstring_sprintf(&string, "%f", value));
+   // %f of a double has at most 317 characters, the 512 bytes of the former static buffer never cut it
+   std::string string;
+   ocs::uti::sprintf_append(string, "%f", value);
+   xml_addAttribute(xml_elem, name, string.c_str());
    DRETURN_VOID;
 }
 
@@ -247,7 +250,8 @@ void xml_addAttributeD(const ocs::tom::Element<ocs::tom::XMLE> xml_elem, const c
  * @tparam T the object type of the element, deduced
  * @param[in,out] xml_elem the element to add to
  * @param name the attribute name
- * @param value the value
+ * @param value the value; nullptr gives an empty value
+ * @return nothing
  */
 template <auto F, ocs::tom::ObjectType T>
 static void ocs_xml_add_attribute(const ocs::tom::Element<T> xml_elem, const char *name, const char *value) {
@@ -259,15 +263,15 @@ static void ocs_xml_add_attribute(const ocs::tom::Element<T> xml_elem, const cha
       DRETURN_VOID;
    }
 
-   dstring mod_value = DSTRING_INIT;
-   const bool is_mod_value = escape_string(value, &mod_value);
+   // a nullptr value leaves the string empty, which is the value stored then
+   std::string mod_value;
+   ocs_xml_escape_append(mod_value, value);
 
    auto attr_elem = ocs::tom::ElementPtr<ocs::tom::XMLA>::create();
    attr_elem->set<XMLA_Name>(name);
-   attr_elem->set<XMLA_Value>((is_mod_value ? sge_dstring_get_string(&mod_value) : ""));
+   attr_elem->set<XMLA_Value>(mod_value.c_str());
    xml_elem.template get_or_create<F>("Attributes").push_back(std::move(attr_elem));
 
-   sge_dstring_free(&mod_value);
    DRETURN_VOID;
 }
 
@@ -314,6 +318,7 @@ void xml_addAttribute(const ocs::tom::Element<ocs::tom::XMLE> xml_elem, const ch
  * @param entry_name the tag of the entries that are no XML elements, nullptr for the list name
  *
  * @note MT-NOTE: is thread safe, works only on the objects which are passed in
+ * @return nothing
  */
 static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_level,
                            ocs::OutputBuffer &out, const char *entry_name) {
@@ -321,7 +326,8 @@ static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_le
    char indent[128];
    int i;
    bool is_XML_elem = false;
-   dstring attr = DSTRING_INIT;
+   // one buffer for all entries, it keeps its capacity
+   std::string attr;
    bool is_attr = false;
 
 
@@ -347,8 +353,8 @@ static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_le
       ocs::tom::ConstElement<ocs::tom::XMLE> xml_elem;
       if (ocs::tom::has<XMLE_Attribute>(ep.raw())) {
          xml_elem = ocs::tom::ConstElement<ocs::tom::XMLE>(ep.raw());
-         sge_dstring_clear(&attr);
-         is_attr = lAttributesToString_(xml_elem.get<XMLE_Attribute>(), &attr);
+         attr.clear();
+         is_attr = lAttributesToString_(xml_elem.get<XMLE_Attribute>(), attr);
          is_XML_elem = true;
       }
       
@@ -357,13 +363,13 @@ static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_le
          const ocs::tom::ConstElement<ocs::tom::XMLA> elem = xml_elem.get_as<XMLE_Element, ocs::tom::XMLA>();
          if (elem.get<XMLA_Value>() != nullptr){
             out.append(indent).append('<').append(elem.get<XMLA_Name>())
-               .append(is_attr ? sge_dstring_get_string(&attr) : "").append('>');
+               .append(is_attr ? attr.c_str() : "").append('>');
             out.append(elem.get<XMLA_Value>());
             lWriteListXML_(xml_elem.get<XMLE_List>(), nesting_level + 1, out);
             out.append("</").append(elem.get<XMLA_Name>()).append(">\n");
          } else {
             out.append(indent).append('<').append(elem.get<XMLA_Name>())
-               .append(is_attr ? sge_dstring_get_string(&attr) : "").append(">\n");
+               .append(is_attr ? attr.c_str() : "").append(">\n");
             lWriteListXML_(xml_elem.get<XMLE_List>(), nesting_level + 1, out);
             out.append(indent).append("</").append(elem.get<XMLA_Name>()).append(">\n");
          }
@@ -375,13 +381,11 @@ static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_le
          if (!xml_is_element_name(listName)) {
             listName = "element";
          }
-         out.append(indent).append('<').append(listName).append(is_attr ? sge_dstring_get_string(&attr) : "")
-            .append(">\n");
+         out.append(indent).append('<').append(listName).append(is_attr ? attr.c_str() : "").append(">\n");
          lWriteElemXML_(ep, nesting_level + 1, out);
          out.append(indent).append("</").append(listName).append(">\n");
       }
    }
-   sge_dstring_free(&attr);
    DRETURN_VOID;
 }
 
@@ -485,17 +489,15 @@ static void ocs_xml_write_field_value(const ocs::tom::ConstRawElement ep, const 
          }
       } break;
       case ocs::tom::FieldType::String: {
-         dstring string = DSTRING_INIT;
-         if (escape_string(ep.get<const char *>(nm), &string)) {
-            out.append(sge_dstring_get_string(&string));
-            sge_dstring_free(&string);
+         std::string string;
+         if (ocs_xml_escape_append(string, ep.get<const char *>(nm))) {
+            out.append(string);
          }
       } break;
       case ocs::tom::FieldType::Host: {
-         dstring string = DSTRING_INIT;
-         if (escape_string(ep.get<ocs::tom::Host>(nm).c_str(), &string)) {
-            out.append(sge_dstring_get_string(&string));
-            sge_dstring_free(&string);
+         std::string string;
+         if (ocs_xml_escape_append(string, ep.get<ocs::tom::Host>(nm).c_str())) {
+            out.append(string);
          }
       } break;
       case ocs::tom::FieldType::List:
@@ -541,6 +543,7 @@ static void ocs_xml_write_field_value(const ocs::tom::ConstRawElement ep, const 
  * @param ep the element, of any type; an empty handle writes nothing
  * @param nesting_level indentation depth
  * @param out the buffer to append to
+ * @return nothing
  */
 static void lWriteElemXML_(const ocs::tom::ConstRawElement ep, const int nesting_level, ocs::OutputBuffer &out) {
    DENTER(TOM_LAYER);
@@ -569,18 +572,16 @@ static void lWriteElemXML_(const ocs::tom::ConstRawElement ep, const int nesting
    } else if (ocs::tom::has<XMLE_Attribute>(ep.raw())) {
       const ocs::tom::ConstElement<ocs::tom::XMLE> xml_elem(ep.raw());
       if (xml_elem.get<XMLE_Print>()) {
-         dstring attr = DSTRING_INIT;
+         std::string attr;
          // an element to be printed holds the name and the value of its tag
          const ocs::tom::ConstElement<ocs::tom::XMLA> elem = xml_elem.get_as<XMLE_Element, ocs::tom::XMLA>();
-         const bool is_attr = lAttributesToString_(xml_elem.get<XMLE_Attribute>(), &attr);
+         const bool is_attr = lAttributesToString_(xml_elem.get<XMLE_Attribute>(), attr);
 
          out.append(space).append('<').append(elem.get<XMLA_Name>())
-            .append(is_attr ? sge_dstring_get_string(&attr) : "").append('>');
+            .append(is_attr ? attr.c_str() : "").append('>');
          out.append(elem.get<XMLA_Value>());
          lWriteListXML_(xml_elem.get<XMLE_List>(), nesting_level + 1, out);
          out.append("</").append(elem.get<XMLA_Name>()).append(">\n");
-
-         sge_dstring_free(&attr);
       } else{
          lWriteElemXML_(xml_elem.get<XMLE_Element>(), nesting_level, out);
          lWriteListXML_(xml_elem.get<XMLE_List>(), nesting_level, out);
@@ -655,17 +656,11 @@ ocs::tom::Element<ocs::tom::XMLE> xml_append_Attr_D8(const ocs::tom::List<ocs::t
 ocs::tom::Element<ocs::tom::XMLE> xml_append_Attr_S(const ocs::tom::List<ocs::tom::XMLE> attributeList,
                                                     const char *name, const char *value) {
    DENTER(TOM_LAYER);
-   dstring string = DSTRING_INIT;
-   ocs::tom::Element<ocs::tom::XMLE> xml_Elem;
-   
-   if (escape_string(value, &string)) {
-      xml_Elem = append_Attr_S(attributeList, name, sge_dstring_get_string(&string));
-      sge_dstring_free(&string);
-   } else {
-      xml_Elem = append_Attr_S(attributeList, name, "");
-   }
+   // a nullptr value leaves the string empty, which is the value appended then
+   std::string string;
+   ocs_xml_escape_append(string, value);
 
-   DRETURN(xml_Elem);
+   DRETURN(append_Attr_S(attributeList, name, string.c_str()));
 }
 
 /**
@@ -705,14 +700,10 @@ ocs::tom::Element<ocs::tom::XMLE> xml_append_Attr_U(const ocs::tom::List<ocs::to
  *
  * @param attr_list the attributes; may be an empty handle
  * @param[out] attr receives ` name="value"` per attribute, appended
- * @return true when there was an attribute to render, false for none or a missing @p attr
+ * @return true when there was an attribute to render, false for none
  */
-static bool lAttributesToString_(const ocs::tom::ConstList<ocs::tom::XMLA> attr_list, dstring *attr) {
+static bool lAttributesToString_(const ocs::tom::ConstList<ocs::tom::XMLA> attr_list, std::string &attr) {
    DENTER(TOM_LAYER);
-   if (attr == nullptr) {
-      DRETURN(false);
-   }
-
    if (attr_list.empty()) {
       DRETURN(false);
    }
@@ -720,7 +711,8 @@ static bool lAttributesToString_(const ocs::tom::ConstList<ocs::tom::XMLA> attr_
       const char *name = attr_elem.get<XMLA_Name>();
       const char *value = attr_elem.get<XMLA_Value>();
 
-      sge_dstring_sprintf_append(attr, " %s=\"%s\"", name, value);
+      // literal format through sprintf_append, so that an unset name or value is written as "(null)" as before
+      ocs::uti::sprintf_append(attr, " %s=\"%s\"", name, value);
    }
    DRETURN(true);
 }
@@ -731,6 +723,7 @@ static bool lAttributesToString_(const ocs::tom::ConstList<ocs::tom::XMLA> attr_
  * @param ep the document head; an empty handle writes nothing
  * @param nesting_level indentation depth of the nested elements, less one
  * @param out the buffer to append to
+ * @return nothing
  */
 static void lWriteXMLHead_(const ocs::tom::ConstElement<ocs::tom::XMLH> ep, const int nesting_level,
                            ocs::OutputBuffer &out) {
@@ -740,8 +733,8 @@ static void lWriteXMLHead_(const ocs::tom::ConstElement<ocs::tom::XMLH> ep, cons
       DRETURN_VOID;
    }
 
-   dstring attr = DSTRING_INIT;
-   const bool is_attr = lAttributesToString_(ep.get<XMLH_Attribute>(), &attr);
+   std::string attr;
+   const bool is_attr = lAttributesToString_(ep.get<XMLH_Attribute>(), attr);
 
    out.append(ep.get<XMLH_Version>()).append('\n');
 
@@ -751,11 +744,10 @@ static void lWriteXMLHead_(const ocs::tom::ConstElement<ocs::tom::XMLH> ep, cons
    }
 
    const char *name = ep.get<XMLH_Name>();
-   out.append('<').append(name).append(' ').append(is_attr ? sge_dstring_get_string(&attr) : "").append(">\n");
+   out.append('<').append(name).append(' ').append(is_attr ? attr.c_str() : "").append(">\n");
    lWriteListXML_(ep.get<XMLH_Element>(), nesting_level +1, out);
    out.append("</").append(name).append(">\n");
 
-   sge_dstring_free(&attr);
    DRETURN_VOID;
 }
 
@@ -784,29 +776,24 @@ static ocs::tom::Element<ocs::tom::XMLE> append_Attr_S(const ocs::tom::List<ocs:
 }
 
 /**
- * @brief Replace the characters XML reserves with their entities
+ * @brief Append a text with the characters XML reserves replaced by their entities
  *
  * Bytes XML does not allow are replaced as well, see ocs::xml_escape_to() (CS-3416).
  *
- * @param string the text to escape; nullptr yields false
- * @param[out] target receives the escaped text
- * @return true when something was written
+ * @param[out] target receives the escaped text, appended
+ * @param string the text to escape; nullptr appends nothing and yields false
+ * @return true when @p string was escaped, an empty one included
+ *
+ * @note MT-NOTE: ocs_xml_escape_append() is MT safe
  */
-bool escape_string(const char *string, dstring *target){
+bool ocs_xml_escape_append(std::string &target, const char *string) {
    DENTER(TOM_LAYER);
 
-   if (target == nullptr) {
-      DPRINTF("no target string in excape_string()\n");
-      ocs::TerminationManager::trigger_abort();
-   }
-
-   if (string == nullptr){
+   if (string == nullptr) {
       DRETURN(false);
    }
 
-   std::string escaped;
-   ocs::xml_escape_to(string, escaped);
-   sge_dstring_append(target, escaped.c_str());
+   ocs::xml_escape_to(string, target);
    DRETURN(true);
 }
 

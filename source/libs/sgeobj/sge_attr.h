@@ -44,6 +44,10 @@
  * @see sge_attr.cc
  */
 
+#include <string>
+
+#include "uti/sge_dstring.h"
+
 #include "sgeobj/tom/ocs_tom_ASTRING.h"
 #include "sgeobj/sge_answer.h"
 
@@ -259,8 +263,8 @@ struct ocs_attr_list_ops {
    find_href(ocs::tom::ConstList<A> this_list, ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *hostname,
              bool *found);
 
-   static bool
-   append_to_dstring(ocs::tom::ConstList<A> this_list, dstring *string);
+   static std::string &
+   append(std::string &out, ocs::tom::ConstList<A> this_list);
 
    static bool
    parse_from_string(ocs::tom::ListPtr<A> &this_list, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
@@ -319,6 +323,23 @@ ocs_attr_list_find_href(const ocs::tom::ConstList<A> this_list, ocs::tom::ListPt
  * `NONE` for a list without entries.
  *
  * @tparam A the attribute type, deduced from the list
+ * @param[out] out receives the text, appended
+ * @param this_list the attribute list, may be an empty handle
+ * @return @p out
+ */
+template <OcsHostAttr A>
+std::string &
+ocs_attr_list_append(std::string &out, const ocs::tom::ConstList<A> this_list) {
+   return ocs_attr_list_ops<A>::append(out, this_list);
+}
+
+/**
+ * @brief Render a per host attribute list into a dstring, a bridge over ocs_attr_list_append()
+ *
+ * Goes with its last caller, the flatfile writer of the cluster queue attributes in libs/spool (CS-3463,
+ * step 2.9).
+ *
+ * @tparam A the attribute type, deduced from the list
  * @param this_list the attribute list, may be an empty handle
  * @param[out] string receives the text, appended
  * @return true
@@ -326,7 +347,9 @@ ocs_attr_list_find_href(const ocs::tom::ConstList<A> this_list, ocs::tom::ListPt
 template <OcsHostAttr A>
 bool
 ocs_attr_list_append_to_dstring(const ocs::tom::ConstList<A> this_list, dstring *string) {
-   return ocs_attr_list_ops<A>::append_to_dstring(this_list, string);
+   std::string text;
+   sge_dstring_append(string, ocs_attr_list_append(text, this_list).c_str());
+   return true;
 }
 
 /**
