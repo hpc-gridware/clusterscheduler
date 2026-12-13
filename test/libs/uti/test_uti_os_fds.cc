@@ -22,9 +22,13 @@
  * @brief Unit tests for os fds in `libs/uti`
  */
 
+#include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <string>
+#include <system_error>
 #include <vector>
 
 #include <fcntl.h>
@@ -82,22 +86,35 @@ test_close_stdin(int *id) {
 #endif
 }
 
-// Open num_fds files in test_dir; keep every (num_fds/10)th one plus stdin/stdout/stderr.
-// Verify that the kept fds are still open after sge_close_all_fds.
+/**
+ * @brief Close many fds but a few and verify that exactly those stay open
+ *
+ * Opens @p num_fds files in @p test_dir, keeps every (num_fds/10)th one plus stdin, stdout and stderr, and
+ * checks after sge_close_all_fds() that the kept fds are open and no others. A file that cannot be opened is
+ * a failure of its own, so a missing directory cannot make the test check fewer fds than it claims.
+ *
+ * @param id the number of the next check, advanced by every check
+ * @param test_dir the directory the files are created in, owned by this run
+ * @param num_fds the number of files to open, at least 10
+ */
 static void
-test_close_many_fds(int *id, const std::filesystem::path &test_dir, int num_fds) {
+test_close_many_fds(int *id, const std::filesystem::path &test_dir, const int num_fds) {
    printf("\n--- close_all_fds with %d open fds ---\n", num_fds);
 
    std::vector<int> keep_list{STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO};
-   int modulo = num_fds / 10;
+   const int modulo = num_fds / 10;
+   int open_failures = 0;
 
    for (int i = 0; i < num_fds; ++i) {
-      std::filesystem::path file_path = test_dir / std::to_string(i);
-      int fd = open(file_path.c_str(), O_RDWR | O_CREAT, S_IRUSR | S_IWUSR);
-      if (fd >= 0 && i % modulo == 0) {
+      const std::filesystem::path file_path = test_dir / std::to_string(i);
+      const int fd = open(file_path.c_str(), O_RDWR | O_CREAT, S_IRUSR | S_IWUSR);
+      if (fd < 0) {
+         ++open_failures;
+      } else if (i % modulo == 0) {
          keep_list.push_back(fd);
       }
    }
+   CHECK(*id, "all files in the test directory could be opened", open_failures == 0); (*id)++;
 
    // sge_close_all_fds takes a raw array
    int keep_open[20];
@@ -113,7 +130,7 @@ test_close_many_fds(int *id, const std::filesystem::path &test_dir, int num_fds)
 
 #if defined(LINUX) || defined(SOLARIS)
    std::set still_open = get_all_fds();
-   // T05: all fds in keep_list are still open
+   // all fds in keep_list are still open
    bool all_kept = true;
    for (auto fd : keep_list) {
       if (still_open.find(fd) == still_open.end()) {
@@ -121,7 +138,7 @@ test_close_many_fds(int *id, const std::filesystem::path &test_dir, int num_fds)
       }
    }
    CHECK(*id, "all kept fds still open after close_all_fds", all_kept); (*id)++;
-   // T06: no extra fds snuck in (exactly keep_count fds are open)
+   // no extra fds snuck in (exactly keep_count fds are open)
    CHECK(*id, "no extra fds open after close_all_fds", still_open.size() == static_cast<size_t>(keep_count)); (*id)++;
 
    // close the kept non-standard fds
@@ -142,6 +159,17 @@ test_close_many_fds(int *id, const std::filesystem::path &test_dir, int num_fds)
 #endif
 }
 
+/**
+ * @brief Run the fd tests
+ *
+ * Without an argument the files go into a directory of their own, made by mkdtemp() under the temp
+ * directory, so that concurrent runs on one host (gates of several workspaces) cannot remove each
+ * other's files.
+ *
+ * @param argc number of arguments
+ * @param argv argv[1], if given, is an existing directory to create the files in; it is not removed
+ * @return 0 if every check passed, else 1
+ */
 int main(int argc, char *argv[]) {
    DENTER_MAIN(TOP_LAYER, "test_uti_os_fds");
    int id = 1;
@@ -158,15 +186,26 @@ int main(int argc, char *argv[]) {
    if (argc > 1) {
       test_dir = std::filesystem::path(argv[1]);
    } else {
-      test_dir = std::filesystem::temp_directory_path() / "test_uti_os_fds";
-      std::filesystem::create_directories(test_dir);
+      std::error_code ec;
+      std::string pattern = (std::filesystem::temp_directory_path(ec) / "test_uti_os_fds.XXXXXX").string();
+      if (ec || mkdtemp(pattern.data()) == nullptr) {
+         printf("FAIL  cannot create a temporary directory from %s: %s\n", pattern.c_str(),
+                ec ? ec.message().c_str() : strerror(errno));
+         DRETURN(1);
+      }
+      test_dir = pattern;
    }
 
-   // T05/T06 (Linux/Solaris) or T05 (other): close_all_fds with many open fds
+   // close_all_fds with many open fds
    test_close_many_fds(&id, test_dir, 1000);
 
    if (argc <= 1) {
-      std::filesystem::remove_all(test_dir);
+      std::error_code ec;
+      std::filesystem::remove_all(test_dir, ec);
+      if (ec) {
+         printf("FAIL  cannot remove %s: %s\n", test_dir.c_str(), ec.message().c_str());
+         ++s_fail;
+      }
    }
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
