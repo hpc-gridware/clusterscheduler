@@ -28,11 +28,14 @@
  * grammar, and the negative cases the reader must reject at syntax time
  * (validation is a separate layer; not exercised here). */
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <sys/wait.h>
 #include <unistd.h>
@@ -323,6 +326,162 @@ test_reject_amount_above_limit() {
    T_ASSERT(read_bounded("1048577(A 0-1048575)", false, 0, nullptr));
    T_ASSERT(read_bounded("4(0-3)", true, 4, "3"));
    return 0;
+}
+
+/**
+ * @brief Read a value and report how long the reader took
+ *
+ * @param input the value
+ * @param[out] ce receives the complex entry the value was read into
+ * @param[out] alp receives the answer list of the reader
+ * @return the seconds the reader took; @p ce holds no map if it refused the value
+ */
+static double
+ocs_read_timed(const char *const input, ocs::tom::ElementPtr<ocs::tom::CE> &ce, ocs::tom::ListPtr<ocs::tom::AN> &alp) {
+   ce = make_rsmap_ce("gpu");
+   alp.reset();
+   const auto start = std::chrono::steady_clock::now();
+   static_cast<void>(run_reader(*ce, input, &alp));
+   return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+/**
+ * @brief Whether a map holds the given ids in the given order with the given amounts
+ *
+ * @param rm the map
+ * @param expect the ids and their amounts, in the order of the list
+ * @return true if @p rm holds exactly these elements
+ */
+static bool
+ocs_map_is(const ocs::tom::ConstList<ocs::tom::RESL> rm,
+           const std::initializer_list<std::pair<const char *, uint32_t>> expect) {
+   if (rm == nullptr || rm.size() != expect.size()) {
+      return false;
+   }
+   auto it = expect.begin();
+   for (const ocs::tom::ConstElement<ocs::tom::RESL> resl : rm) {
+      const char *const value = resl.get<RESL_value>();
+      if (value == nullptr || strcmp(value, it->first) != 0 || resl.get<RESL_amount>() != it->second) {
+         return false;
+      }
+      ++it;
+   }
+   return true;
+}
+
+/**
+ * @brief The largest ranges a value may hold are read in linear time (CS-3486)
+ *
+ * store_resl() searched the ids stored so far for every new id, so a range of n ids took O(n^2) string comparisons:
+ * "1048576(0-1048575)", valid at the upper bound of MAX_RSMAP_IDS, ran for hours. Read in a child bounded by
+ * alarm(); the bound is generous for a Debug or sanitizer build, the old reader exceeded it by orders of magnitude.
+ * Besides the time it checks that every id is stored once, in the order of the range, and that an id given twice
+ * by overlapping ranges counts 2.
+ *
+ * @return 0 if every assertion held, 1 otherwise
+ */
+static int
+test_large_range_linear_time() {
+   T_START("large_range_linear_time");
+   fflush(stdout);
+   fflush(stderr);
+   const pid_t pid = fork();
+   T_ASSERT(pid >= 0);
+   if (pid == 0) {
+      alarm(60);
+      ocs::tom::ElementPtr<ocs::tom::CE> ce;
+      ocs::tom::ListPtr<ocs::tom::AN> alp;
+      const double all = ocs_read_timed("1048576(0-1048575)", ce, alp);
+      bool ok = alp == nullptr;
+      ocs::tom::ConstList<ocs::tom::RESL> rm = ce->get<CE_resource_map_list>();
+      ok = ok && rm != nullptr && rm.size() == 1048576;
+      uint32_t expect = 0;
+      for (const ocs::tom::ConstElement<ocs::tom::RESL> resl : rm) {
+         ok = ok && resl.get<RESL_value>() != nullptr && std::to_string(expect) == resl.get<RESL_value>() &&
+              resl.get<RESL_amount>() == 1;
+         ++expect;
+      }
+      printf("1048576(0-1048575): %.3f s\n", all);
+
+      const double twice = ocs_read_timed("1048576(0-524287 0-524287)", ce, alp);
+      ok = ok && alp == nullptr;
+      rm = ce->get<CE_resource_map_list>();
+      ok = ok && rm != nullptr && rm.size() == 524288;
+      expect = 0;
+      for (const ocs::tom::ConstElement<ocs::tom::RESL> resl : rm) {
+         ok = ok && resl.get<RESL_value>() != nullptr && std::to_string(expect) == resl.get<RESL_value>() &&
+              resl.get<RESL_amount>() == 2;
+         ++expect;
+      }
+      printf("1048576(0-524287 0-524287): %.3f s\n", twice);
+      fflush(stdout);
+      _exit(ok ? 0 : 1);
+   }
+   int status = 0;
+   T_ASSERT(waitpid(pid, &status, 0) == pid);
+   if (WIFSIGNALED(status)) {
+      fprintf(stderr, "reading the largest ranges was killed by signal %d\n", WTERMSIG(status));
+   }
+   T_ASSERT(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+   return 0;
+}
+
+/**
+ * @brief Overlapping ranges and repeated single ids fold into one element per id with its count (CS-3486)
+ *
+ * The elements stay in the order in which their ids first appear, whether an id comes from a range or stands alone.
+ *
+ * @return 0 if every assertion held, 1 otherwise
+ */
+static int
+test_overlapping_ranges_and_repeated_ids() {
+   T_START("overlapping_ranges_and_repeated_ids");
+   ocs::tom::ElementPtr<ocs::tom::CE> ce;
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+
+   static_cast<void>(ocs_read_timed("10(0-3 2-4 3 A A)", ce, alp));
+   T_ASSERT(alp == nullptr);
+   T_ASSERT(ocs_map_is(ce->get<CE_resource_map_list>(), {{"0", 1}, {"1", 1}, {"2", 2}, {"3", 3}, {"4", 1}, {"A", 2}}));
+
+   static_cast<void>(ocs_read_timed("5(B 0-1 B 1)", ce, alp));
+   T_ASSERT(alp == nullptr);
+   T_ASSERT(ocs_map_is(ce->get<CE_resource_map_list>(), {{"B", 2}, {"0", 1}, {"1", 2}}));
+
+   // the amount counts every id as given, the elements only the distinct ones
+   static_cast<void>(ocs_read_timed("4(0-3 2-4 3 A A)", ce, alp));
+   T_ASSERT(alp && !alp->empty());
+   T_ASSERT(ce->get<CE_resource_map_list>() == nullptr);
+   alp.reset();
+
+#if defined(WITH_EXTENSIONS)
+   // a repeated annotated id keeps one property list; a bare id of a range later on conflicts with it
+   static_cast<void>(ocs_read_timed("3(2[a=b] 2[a=b] 1)", ce, alp));
+   T_ASSERT(alp == nullptr);
+   T_ASSERT(ocs_map_is(ce->get<CE_resource_map_list>(), {{"2", 2}, {"1", 1}}));
+   T_ASSERT(ce->get<CE_resource_map_list>().find_first<RESL_value>("2").get<RESL_properties>().size() == 1);
+
+   static_cast<void>(ocs_read_timed("3(1-2 2[a=b])", ce, alp));
+   T_ASSERT(alp && !alp->empty());
+   T_ASSERT(ce->get<CE_resource_map_list>() == nullptr);
+   alp.reset();
+#endif
+   return 0;
+}
+
+/**
+ * @brief Read one value and print how long the reader took, for a measurement by hand (CS-3486)
+ *
+ * @param input the value
+ * @return EXIT_SUCCESS if the reader accepted the value, EXIT_FAILURE otherwise
+ */
+static int
+ocs_time_value(const char *const input) {
+   ocs::tom::ElementPtr<ocs::tom::CE> ce;
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+   const double seconds = ocs_read_timed(input, ce, alp);
+   const ocs::tom::ConstList<ocs::tom::RESL> rm = ce->get<CE_resource_map_list>();
+   printf("%s: %.3f s, %zu ids%s\n", input, seconds, rm.size(), rm != nullptr ? "" : " (refused)");
+   return rm != nullptr ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 /* ------------------------------------------------------------------ */
@@ -856,13 +1015,20 @@ test_characteristics_rejected_in_ocs() {
 
 /**
  * @brief Run the checks of the flatfile spooling of resource maps
- * @param argc unused
- * @param argv unused
+ *
+ * With `-time <value>` it only reads the value and prints how long that took.
+ *
+ * @param argc the number of arguments
+ * @param argv the arguments: none, or `-time <value>`
  * @return EXIT_SUCCESS if every check holds; a failed check exits with 1
  */
-int main(int, char **) {
+int main(int argc, char **argv) {
    DENTER_MAIN(TOP_LAYER, "test_ff_rsmap");
    ocs::module_test::install_gcs_model();
+
+   if (argc == 3 && strcmp(argv[1], "-time") == 0) {
+      DRETURN(ocs_time_value(argv[2]));
+   }
 
    /* base grammar - available in both OCS and GCS */
    test_bare_ids();
@@ -875,6 +1041,8 @@ int main(int, char **) {
    test_reject_amount_with_rest();
    test_range_at_uint32_max();
    test_reject_amount_above_limit();
+   test_overlapping_ranges_and_repeated_ids();
+   test_large_range_linear_time();
 
 #if defined(WITH_EXTENSIONS)
    /* per-instance characteristics - GCS only */
