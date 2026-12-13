@@ -43,6 +43,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
@@ -93,3 +94,7 @@ jsv_is_enabled(const char *context);
 bool
 jsv_list_update(const char *name, const char *context,
                 ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *jsv_url);
+
+/// for module tests only: type, user and command of each JSV of a context (CS-3535)
+std::vector<std::string>
+ocs_jsv_list_describe(const char *context);

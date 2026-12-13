@@ -820,6 +820,10 @@ bool jsv_list_remove_all() {
  * elements of a context belong to the thread of that context, no other thread changes or removes them
  * in the meantime; an element of a JSV that is switched off is removed after its process was stopped.
  *
+ * CS-3535: every JSV of the context whose URL changes gets type, user and command of the new URL. A new
+ * URL that cannot be parsed leaves the JSVs unchanged, the answer list holds the reason and false is
+ * returned; the JSVs of the context are then not looked at further.
+ *
  * @return error state true  - success false - error
  *
  * @note MT-NOTE: jsv_list_update() is not MT safe
@@ -845,7 +849,11 @@ bool jsv_list_update(const char *name, const char *context,
       std::vector<ocs::tom::Element<ocs::tom::JSV>> to_stop;
       std::vector<ocs::tom::Element<ocs::tom::JSV>> to_remove;
       {
+         // CS-3535: the URL is the same for every JSV of the context, it is parsed once for all of them
          bool not_parsed = true;
+         std::optional<std::string> type;
+         std::optional<std::string> user;
+         std::string path;
          bool use_old_url = (jsv_url == nullptr) ? true : false;
 
          ocs::uti::ScopedMutex jsv_lock("jsv_list", &jsv_mutex);
@@ -855,10 +863,6 @@ bool jsv_list_update(const char *name, const char *context,
          const auto jsvs = list.find_all<JSV_context>(context);
          for (auto jsv_next = jsvs.begin(); ret && jsv_next != jsvs.end();) {
             const auto jsv = *jsv_next;
-            std::optional<std::string> type;
-            std::optional<std::string> user;
-            std::string path;
-            bool parsed_here = false;
             const char *old_jsv_url = nullptr;
 
             /* position pointer to the next element */
@@ -883,15 +887,22 @@ bool jsv_list_update(const char *name, const char *context,
                if (strcasecmp(jsv_url, "none") != 0) {
                   if (not_parsed) {
                      const bool in_client = strcmp(context, JSV_CONTEXT_CLIENT) == 0;
-                     ocs_jsv_url_parse(jsv_url, answer_list, type, user, path, in_client);
-                     parsed_here = true;
                      not_parsed = false;
+                     /*
+                      * CS-3535: a URL that cannot be parsed changes no JSV, the answer list holds the reason.
+                      * The URL is the same for all JSVs of the context and this is the first one that
+                      * needs it, so no JSV was changed before.
+                      */
+                     if (!ocs_jsv_url_parse(jsv_url, answer_list, type, user, path, in_client)) {
+                        ret = false;
+                        break;
+                     }
                   }
 
-                  // a part that was not parsed in this pass is nullptr, as the untouched dstrings gave it
+                  // a part the URL does not name is nullptr
                   jsv.set<JSV_type>(type ? type->c_str() : nullptr);
                   jsv.set<JSV_user>(user ? user->c_str() : nullptr);
-                  jsv.set<JSV_command>(parsed_here ? path.c_str() : nullptr);
+                  jsv.set<JSV_command>(path.c_str());
                   jsv.set<JSV_url>(jsv_url);
                   INFO(MSG_JSV_SETTING_S, context);
                   to_stop.push_back(jsv);
@@ -942,6 +953,28 @@ bool jsv_list_update(const char *name, const char *context,
       }
    }
    DRETURN(ret);
+}
+
+/**
+ * @brief Describe the JSVs of a context, for the module tests (CS-3535)
+ *
+ * Each JSV of 'context' gives one string "<type> <user> <command>", a part that is not set is "-".
+ *
+ * @param context the context of the JSVs
+ * @return one description per JSV, in list order
+ *
+ * @note MT-NOTE: ocs_jsv_list_describe() is MT safe
+ */
+std::vector<std::string> ocs_jsv_list_describe(const char *context) {
+   std::vector<std::string> result;
+   const auto part = [](const char *value) { return value != nullptr ? value : "-"; };
+
+   ocs::uti::ScopedMutex jsv_lock("jsv_list", &jsv_mutex);
+   for (const auto jsv : ocs::tom::List<ocs::tom::JSV>(jsv_list).find_all<JSV_context>(context)) {
+      result.push_back(std::string{part(jsv.get<JSV_type>())} + " " + part(jsv.get<JSV_user>()) + " " +
+                       part(jsv.get<JSV_command>()));
+   }
+   return result;
 }
 
 /**

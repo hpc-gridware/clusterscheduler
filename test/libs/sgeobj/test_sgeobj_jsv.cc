@@ -54,7 +54,8 @@
  * and reads the answer of a job up to its RESULT line also after rejecting one of its lines. The answer is
  * therefore written to a pipe only after START arrived, and starts with STARTED.
  *
- * CS-3536: a client JSV with a user was accepted, and an '@' inside the path split off a user.
+ * CS-3535: of several JSVs of one context only the first got the parts of a new URL, and a URL with an error
+ * was stored. CS-3536: a client JSV with a user was accepted, and an '@' inside the path split off a user.
  */
 
 #include <cstdio>
@@ -988,6 +989,45 @@ test_url_parse() {
 }
 
 /**
+ * @brief Every JSV of a context gets the parts of a new URL, a URL with an error changes none (CS-3535)
+ *
+ * Only the first JSV of the context got type, user and command, the others kept no command. The result of
+ * the parse was not checked, so a URL with an error was stored all the same. The JSVs are never started.
+ *
+ * @return nothing
+ */
+static void
+test_list_update() {
+   printf("\n--- jsv_list_update ---\n");
+   const char *context = "test_list_update";
+   ocs::tom::ListPtr<ocs::tom::AN> answer_list;
+
+   const bool added = jsv_list_add("first", context, &answer_list, "/bin/sh") &&
+                      jsv_list_add("second", context, &answer_list, "/bin/sh");
+   CHECK(95, "two JSVs in one context", added && ocs_jsv_list_describe(context).size() == 2);
+
+   const bool updated = jsv_list_update("jsv", context, &answer_list, "script:root@/bin/true");
+   auto described = ocs_jsv_list_describe(context);
+   for (const auto &line : described) {
+      printf("      %s\n", line.c_str());
+   }
+   CHECK(96, "a new URL reaches every JSV of the context",
+         updated && described.size() == 2 && described[0] == "script root /bin/true" &&
+         described[1] == "script root /bin/true");
+
+   answer_list.reset();
+   const bool refused = !jsv_list_update("jsv", context, &answer_list, "/no/such/jsv");
+   described = ocs_jsv_list_describe(context);
+   CHECK(97, "a URL with an error is reported and changes no JSV",
+         refused && answer_list_has_error(&answer_list) && described.size() == 2 &&
+         described[0] == "script root /bin/true" && described[1] == "script root /bin/true");
+
+   jsv_list_remove("first", context);
+   jsv_list_remove("second", context);
+   CHECK(98, "the JSVs of the context are removed", ocs_jsv_list_describe(context).empty());
+}
+
+/**
  * @brief Entry point
  * @return 0 when every check passed, 1 otherwise
  */
@@ -1012,6 +1052,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_suspend_remote();
    test_env_empty_value();
    test_url_parse();
+   test_list_update();
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;
