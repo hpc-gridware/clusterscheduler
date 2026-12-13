@@ -1397,9 +1397,10 @@ ocs_cqueue_sick_attr(const ocs::tom::ConstList<A> attr_list, const char *attr_na
  * queue's host list.
  *
  * The attribute lists are walked through #ocs_cqueue_attributes.
+ * CS-3537: the errors of resolving the host lists reach the caller's answer list, a local one shadowed it.
  *
  * @param cqueue the cluster queue to inspect (CQ)
- * @param[out] answer_list receives error messages
+ * @param[out] answer_list receives error messages, may be nullptr
  * @param master_hgroup_list the host groups, needed to resolve the host list
  * @param[out] report receives the human readable report, appended
  * @return true when the queue could be inspected
@@ -1422,8 +1423,7 @@ bool ocs_cqueue_sick_append(std::string &report, const ocs::tom::ConstElement<oc
       const char *cqueue_name = cqueue.get<CQ_name>();
       ocs::tom::ListPtr<ocs::tom::HR> used_hosts;
       ocs::tom::ListPtr<ocs::tom::HR> used_groups;
-      ocs::tom::ListPtr<ocs::tom::AN> *answer_list = nullptr;
-      
+
       /*
        * resolve href list of cqueue
        */

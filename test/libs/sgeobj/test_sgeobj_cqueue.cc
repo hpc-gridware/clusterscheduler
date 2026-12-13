@@ -42,7 +42,9 @@
 #include "sgeobj/sge_pe.h"
 #include "sgeobj/sge_range.h"
 #include "sgeobj/sge_str.h"
+#include "sgeobj/tom/ocs_tom_AULNG.h"
 #include "sgeobj/tom/ocs_tom_CQ.h"
+#include "sgeobj/tom/ocs_tom_HGRP.h"
 #include "sgeobj/tom/ocs_tom_QU.h"
 #include "sgeobj/tom/ocs_tom_US.h"
 #include "tom/ocs_Element.h"
@@ -183,6 +185,36 @@ test_slots_limit() {
 }
 
 /**
+ * @brief The sick report of a queue goes to the report, its errors to the caller's answer list (CS-3537)
+ *
+ * A local answer list shadowed the parameter, so errors of resolving the host lists were lost. Those errors
+ * (out of memory, an invalid name) cannot be provoked here; the check pins that the caller's answer list is
+ * used and stays free of errors for a queue that can be resolved, while the report holds the warning.
+ */
+static void
+test_sick_report() {
+   printf("\n--- ocs_cqueue_sick_append ---\n");
+
+   auto cqueue = make_template_queue("sick.q");
+   CHECK(28, "template queue created", static_cast<bool>(cqueue));
+   if (!cqueue) {
+      return;
+   }
+   // a host setting for a host that is not in the (empty) host list is never used
+   cqueue->get<CQ_seq_no>().emplace_back<AULNG_href>(ocs::tom::Host("unused.example.com"));
+   auto hgroups = ocs::tom::ListPtr<ocs::tom::HGRP>::create("hgroups");
+
+   std::string report;
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+   const bool ok = ocs_cqueue_sick_append(report, *cqueue, &alp, *hgroups);
+   printf("      report: %s", report.c_str());
+   CHECK(29, "the unused host setting is reported", ok && report.find("unused.example.com") != std::string::npos &&
+                                                       report.find("sick.q") != std::string::npos);
+   CHECK(30, "the caller's answer list holds no error", !answer_list_has_error(&alp));
+   CHECK(31, "a nullptr answer list is accepted", ocs_cqueue_sick_append(report, *cqueue, nullptr, *hgroups));
+}
+
+/**
  * @brief Run ocs_cqueue_name_split() on one name and compare against the expectation
  *
  * The parts start with stale content and the flags with the opposite of the expectation, so the check also
@@ -270,6 +302,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_purge_default_entry();
    test_slots_limit();
    test_name_split();
+   test_sick_report();
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;

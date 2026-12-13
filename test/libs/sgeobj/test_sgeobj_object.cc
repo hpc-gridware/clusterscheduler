@@ -27,6 +27,7 @@
 #include <cstring>
 #include <string>
 #include <span>
+#include <sstream>
 #include <type_traits>
 #include <vector>
 
@@ -38,6 +39,7 @@
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/ocs_object_type.h"
 #include "sgeobj/msg_sgeobjlib.h"
+#include "sgeobj/ocs_object_xml.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_centry.h"
 #include "sgeobj/sge_object.h"
@@ -58,6 +60,7 @@
 #include "sgeobj/tom/ocs_tom_ST.h"
 #include "sgeobj/tom/ocs_tom_UE.h"
 #include "sgeobj/tom/ocs_tom_VA.h"
+#include "sgeobj/tom/ocs_tom_XMLE.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_ElementCore.h"
 #include "tom/ocs_PackCore.h"
@@ -1317,6 +1320,43 @@ static void test_object_parse_unsigned_strict() {
 }
 
 /**
+ * @brief XML of a list whose entries differ in attributes and in printing (CS-3537)
+ *
+ * Each entry of the list is written with its own tag and its own attributes only: an entry without
+ * attributes takes nothing over from the entry before, an entry that is not printed itself is wrapped into
+ * the list's name, and the entry after it is written with its own tag again.
+ *
+ * @return nothing
+ */
+static void test_xml_list_entries_independent() {
+   printf("\n--- lWriteListXML_: entries independent ---\n");
+
+   auto entries = ocs::tom::ListPtr<ocs::tom::XMLE>::create("entries");
+   const auto first = xml_append_Attr_S(*entries, "first", "v1");
+   xml_addAttribute(first, "a", "1");
+   xml_append_Attr_S(*entries, "second", "v2");
+   // an entry that is not printed itself: wrapped into the list name, its nested list inside
+   auto nested = ocs::tom::ListPtr<ocs::tom::XMLE>::create("nested");
+   xml_append_Attr_S(*nested, "third", "v3");
+   auto hidden = ocs::tom::ElementPtr<ocs::tom::XMLE>::create();
+   hidden->set<XMLE_Print>(false);
+   hidden->set<XMLE_List>(std::move(nested));
+   entries->push_back(std::move(hidden));
+   xml_append_Attr_S(*entries, "fourth", "v4");
+
+   auto outer = ocs::tom::ElementPtr<ocs::tom::XMLE>::create();
+   outer->set<XMLE_Print>(false);
+   outer->set<XMLE_List>(std::move(entries));
+
+   std::ostringstream os;
+   lWriteElemXMLTo(*outer, os);
+   printf("%s", os.str().c_str());
+   CHECK(146, "every entry has its own tag and attributes, an entry not printed is wrapped into the list name",
+         os.str() == "<first a=\"1\">v1</first>\n<second>v2</second>\n<entries>\n  <third>v3</third>\n</entries>\n"
+                     "<fourth>v4</fourth>\n");
+}
+
+/**
  * @brief Run the checks of the object utility functions
  * @param argc unused
  * @param argv unused
@@ -1372,6 +1412,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_object_list_add_unique_layouts();
    test_object_parse_numbers_strict();
    test_object_parse_unsigned_strict();
+   test_xml_list_entries_independent();
 
    queue.reset();
    st_list.reset();
