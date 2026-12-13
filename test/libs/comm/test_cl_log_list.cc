@@ -48,7 +48,10 @@
  *   - LOG-06 two threads that log and flush at the same time get their batches written in log order;
  *   - LOG-07 a flush function that logs and flushes itself neither deadlocks nor recurses;
  *   - LOG-08 a thread that logs and flushes while the list is cleaned up loses no message and never reaches the
- *     flush function after the cleanup.
+ *     flush function after the cleanup;
+ *   - LOG-09 an application thread drops a message below the global list's level without the global log list
+ *     mutex, even while another thread flushes that list, and the unlocked level copy follows level changes and
+ *     the cleanup (CS-3532).
  *
  * The test's flush function copies the messages, so the checks see exactly what the commlib queued.
  */
@@ -790,6 +793,123 @@ namespace {
       CHECK(73, "no flush function call starts after the cleanup returned", flushes_after_cleanup == 0);
    }
 
+   /** @brief Set by the flush function of LOG-09 once it holds the batch with the message "block" */
+   std::atomic<bool> blocking_entered{false};
+
+   /** @brief Set by LOG-09 to let the flush function return */
+   std::atomic<bool> blocking_release{false};
+
+   /** @brief Whether every dropped message of LOG-09 returned CL_RETVAL_OK */
+   std::atomic<bool> dropped_ok{false};
+
+   /** @brief The result of the last application thread log call of LOG-09 */
+   std::atomic<int> foreign_result{CL_RETVAL_OK};
+
+   /**
+    * @brief The flush function of LOG-09: captures the batch and, for the message "block", waits for the release
+    *
+    * It runs in a flush of the global list by an application thread, which holds the global log list mutex for the
+    * whole flush. The wait ends after 10 s at the latest, so that a failed check cannot hang the test.
+    *
+    * @param entries the messages in the order they were logged
+    * @return CL_RETVAL_OK
+    */
+   int
+   blocking_flush(const std::vector<ocs::comm::LogEntry> &entries) {
+      const bool block = std::any_of(entries.begin(), entries.end(),
+                                     [](const ocs::comm::LogEntry &entry) { return entry.message == "block"; });
+      if (block) {
+         blocking_entered = true;
+         for (int i = 0; i < 1000 && !blocking_release; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+         }
+      }
+      return capture_flush(entries);
+   }
+
+   /**
+    * @brief Log one WARNING message from a new application thread and wait for it
+    * @param text the message
+    * @return the result of CL_LOG in that thread
+    */
+   int
+   log_from_application_thread(const char *text) {
+      std::thread([text] { foreign_result = CL_LOG(CL_LOG_WARNING, text); }).join();
+      return foreign_result;
+   }
+
+   /**
+    * @brief LOG-09: an application thread checks the level of the global list without the mutex
+    * @return nothing
+    */
+   void
+   test_unlocked_level_check() {
+      ocs::comm::LogList *list = nullptr;
+      take_flushed();
+      blocking_entered = false;
+      blocking_release = false;
+      if (cl_log_list_setup(&list, "unlocked", 0, CL_LOG_FLUSHED, blocking_flush) != CL_RETVAL_OK) {
+         CHECK(81, "a dropped message does not wait for the global log list mutex held by a flush", false);
+         CHECK(82, "the dropped messages are not queued", false);
+         CHECK(83, "a level change of the global list reaches the unlocked check: dropped at CL_LOG_OFF, queued as "
+                   "\"unknown\" at CL_LOG_WARNING", false);
+         CHECK(84, "after the cleanup an application thread gets CL_RETVAL_LOG_NO_LOGLIST", false);
+         return;
+      }
+
+      // an application thread flushes the global list and holds its mutex until the release
+      std::thread flusher([] {
+         CL_LOG(CL_LOG_WARNING, "block");
+         cl_log_list_flush();
+      });
+      for (int i = 0; i < 500 && !blocking_entered; ++i) {
+         std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      dropped_ok = false;
+      const bool dropped_done = blocking_entered && run_with_deadline([] {
+         bool ok = true;
+         for (int i = 0; i < 10000; ++i) {
+            ok = ok && CL_LOG(CL_LOG_INFO, "dropped") == CL_RETVAL_OK;
+            ok = ok && CL_LOG_INT(CL_LOG_INFO, "dropped", i) == CL_RETVAL_OK;
+         }
+         dropped_ok = ok;
+      }, 5);
+      CHECK(81, "a dropped message does not wait for the global log list mutex held by a flush",
+            dropped_done && dropped_ok);
+      CHECK(82, "the dropped messages are not queued", list->size() == 0);
+      blocking_release = true;
+      flusher.join();
+      take_flushed();
+
+      // cost of a dropped message, for information only
+      std::thread([] {
+         const auto start = std::chrono::steady_clock::now();
+         for (int i = 0; i < 1000000; ++i) {
+            CL_LOG(CL_LOG_INFO, "dropped");
+         }
+         const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() -
+                                                                               start).count();
+         printf("      a dropped message of an application thread costs %.1f ns\n", static_cast<double>(ns) / 1e6);
+      }).join();
+
+      // the unlocked level copy follows the level of the global list
+      cl_log_list_set_log_level(list, CL_LOG_OFF);
+      const int off_result = log_from_application_thread("at off");
+      const bool off_dropped = list->size() == 0;
+      cl_log_list_set_log_level(list, CL_LOG_WARNING);
+      const int on_result = log_from_application_thread("at warning");
+      cl_log_list_flush();
+      const std::vector<Message> got = take_flushed();
+      CHECK(83, "a level change of the global list reaches the unlocked check: dropped at CL_LOG_OFF, queued as "
+                "\"unknown\" at CL_LOG_WARNING", off_result == CL_RETVAL_OK && off_dropped &&
+                on_result == CL_RETVAL_OK && got.size() == 1 && got[0].message == "at warning" &&
+                starts_with(got[0].thread_name, "unknown"));
+
+      const bool cleaned = cl_log_list_cleanup(&list) == CL_RETVAL_OK;
+      CHECK(84, "after the cleanup an application thread gets CL_RETVAL_LOG_NO_LOGLIST",
+            cleaned && log_from_application_thread("after cleanup") == CL_RETVAL_LOG_NO_LOGLIST);
+   }
+
 } // namespace
 
 /** @brief Run the scenarios
@@ -857,5 +977,14 @@ main(int argc, char *argv[]) {
         "clean up the list meanwhile"},
        "the cleanup returns, every message queued before it is written once and in order, no flush after it",
        {}, {71, 72, 73}, test_flush_during_cleanup},
+      {"LOG-09", "unlocked level check of application threads (CS-3532)",
+       "an application thread drops a message below the level of the global list without system call and without "
+       "the global log list mutex; the unlocked level copy follows level changes and the cleanup",
+       {"set up a CL_LOG_FLUSHED list whose flush function blocks for a message \"block\"",
+        "let an application thread log \"block\" and flush, so it holds the global log list mutex",
+        "log 20000 INFO messages from another application thread", "release the flush",
+        "log from application threads at CL_LOG_OFF, at CL_LOG_WARNING and after the cleanup"},
+       "the INFO messages return within 5 s and are not queued, the level changes and the cleanup are seen",
+       {}, {81, 82, 83, 84}, test_unlocked_level_check},
    });
 }

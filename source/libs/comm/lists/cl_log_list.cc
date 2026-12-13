@@ -43,6 +43,7 @@
 #include <cstdlib>
 #include <unistd.h>
 
+#include <atomic>
 #include <string>
 #include <utility>
 #include <vector>
@@ -57,6 +58,29 @@
 static pthread_mutex_t global_cl_log_list_mutex = PTHREAD_MUTEX_INITIALIZER;
 /** @brief The log list of application threads: the one set up last and not cleaned up yet */
 static ocs::comm::LogList *global_cl_log_list = nullptr;
+
+/** @brief Marks #global_cl_log_level when there is no #global_cl_log_list */
+static constexpr int OCS_CL_LOG_NO_GLOBAL_LIST = -1;
+/** @brief Level of #global_cl_log_list, or #OCS_CL_LOG_NO_GLOBAL_LIST
+ *
+ * Only written while #global_cl_log_list_mutex is held, together with #global_cl_log_list or its level. An
+ * application thread reads it without the mutex to drop a message that the global list would not take, without a
+ * system call and without the mutex; it never dereferences the list for that.
+ */
+static std::atomic<int> global_cl_log_level{OCS_CL_LOG_NO_GLOBAL_LIST};
+
+/** @brief Unlocked check whether the global log list may take a message of a level
+ *
+ * Reads #global_cl_log_level only. A level changed concurrently may be seen late, as with the locked check; a
+ * message that passes here is checked again under #global_cl_log_list_mutex before it is queued.
+ *
+ * @param log_type the level of the message
+ * @return true if there is a global log list and its level is not #CL_LOG_OFF and at least @p log_type
+ */
+static bool ocs_cl_log_list_global_may_pass(const cl_log_t log_type) {
+   const int level = global_cl_log_level.load(std::memory_order_relaxed);
+   return level != OCS_CL_LOG_NO_GLOBAL_LIST && level != CL_LOG_OFF && level >= log_type;
+}
 
 /** @brief The default flush function: write a batch of log messages to stdout
  * @param entries the messages in the order they were logged
@@ -107,6 +131,9 @@ static int ocs_cl_log_list_check_level(const cl_log_t log_type, bool &do_log) {
       /* TODO: This happens to threads of application which have not started commlib setup function. A thread
        *       config should be provided for these threads, or the application should use commlib threads
        *       ( lists/thread module ) */
+      if (!ocs_cl_log_list_global_may_pass(log_type)) {
+         return CL_RETVAL_OK;  // the global list would not take it, no need for the mutex
+      }
       ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
       if (global_cl_log_list != nullptr) {
          do_log = global_cl_log_list->passes(log_type);
@@ -175,6 +202,9 @@ const char *cl_log_list_convert_type_id(cl_log_t id) {  /* CR check */
  *
  * The environment variable `SGE_COMMLIB_DEBUG` overrides @p new_log_level.
  *
+ * When @p list_p is the global log list, the level copy that application threads check without the mutex is
+ * updated as well, under #global_cl_log_list_mutex.
+ *
  * @param list_p the log list
  * @param new_log_level the new level
  * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for a missing list or a level out of range
@@ -197,6 +227,12 @@ int cl_log_list_set_log_level(ocs::comm::LogList *list_p, cl_log_t new_log_level
 
    CL_LOG_STR(CL_LOG_INFO, "setting loglevel to", cl_log_list_convert_type_id(log_level));
    list_p->set_level(log_level);
+   {
+      ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
+      if (list_p == global_cl_log_list) {
+         global_cl_log_level.store(list_p->level(), std::memory_order_relaxed);
+      }
+   }
    return CL_RETVAL_OK;
 }
 
@@ -265,6 +301,7 @@ int cl_log_list_setup(ocs::comm::LogList **list_p, const char *creator_name, int
    {
       ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
       global_cl_log_list = list;
+      global_cl_log_level.store(list->level(), std::memory_order_relaxed);
    }
 
    return CL_RETVAL_OK;
@@ -296,6 +333,7 @@ int cl_log_list_cleanup(ocs::comm::LogList **list_p) {          /* CR check */
       ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
       if (global_cl_log_list == list) {
          global_cl_log_list = nullptr;
+         global_cl_log_level.store(OCS_CL_LOG_NO_GLOBAL_LIST, std::memory_order_relaxed);
       }
    }
 
@@ -325,7 +363,8 @@ int cl_log_list_cleanup(ocs::comm::LogList **list_p) {          /* CR check */
  * Behind #CL_LOG. Appends and returns; with #CL_LOG_IMMEDIATE the list is flushed right after, otherwise
  * nothing is written here, so a thread holding a connection lock never blocks on the log file. Called from
  * inside a flush function, the message is only queued in the list being flushed (for an application thread) or
- * in the thread's own list, and written by the next flush.
+ * in the thread's own list, and written by the next flush. An application thread first checks the level copy
+ * of the global list without the mutex, so a message below the level costs neither getpid() nor the mutex.
  *
  * @param log_type the level
  * @param line the source line the message came from
@@ -367,11 +406,11 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
       return CL_RETVAL_OK;
    }
 
-   snprintf(help, sizeof(help), "unknown (t@%ld/pid=%ld)", (unsigned long) pthread_self(), (unsigned long) getpid());
-
    if (ocs::comm::LogList *flushing = ocs::comm::LogList::current_flush(); flushing != nullptr) {
       // logged by a flush function: only queued, the flushing thread may hold global_cl_log_list_mutex already
       if (flushing->passes(log_type)) {
+         snprintf(help, sizeof(help), "unknown (t@%ld/pid=%ld)", (unsigned long) pthread_self(),
+                  (unsigned long) getpid());
          flushing->append(ocs_cl_log_list_make_entry(help, line, function_name, module_name, -1, -1, log_type,
                                                      log_text, log_param));
       }
@@ -383,6 +422,15 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
     *  commlib setup function. A thread config should be provided for these
     *  threads, or the application should use commlib threads ( lists/thread module )
     */
+   // unlocked fast path: a message the global list would not take costs neither getpid() nor the mutex
+   const int global_level = global_cl_log_level.load(std::memory_order_relaxed);
+   if (global_level == OCS_CL_LOG_NO_GLOBAL_LIST) {
+      return CL_RETVAL_LOG_NO_LOGLIST;
+   }
+   if (global_level == CL_LOG_OFF || global_level < log_type) {
+      return CL_RETVAL_OK;  /* message log doesn't match current log level or is switched off */
+   }
+
    // held until the message is queued and, with CL_LOG_IMMEDIATE, flushed
    ocs::uti::ScopedMutex log_list_mutex_lock("global_cl_log_list_mutex", &global_cl_log_list_mutex);
    if (global_cl_log_list == nullptr) {
@@ -391,6 +439,7 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
    if (!global_cl_log_list->passes(log_type)) {
       return CL_RETVAL_OK;  /* message log doesn't match current log level or is switched off */
    }
+   snprintf(help, sizeof(help), "unknown (t@%ld/pid=%ld)", (unsigned long) pthread_self(), (unsigned long) getpid());
    global_cl_log_list->append(ocs_cl_log_list_make_entry(help, line, function_name, module_name, -1, -1, log_type,
                                                          log_text, log_param));
    if (global_cl_log_list->flush_type() == CL_LOG_IMMEDIATE) {
