@@ -499,7 +499,8 @@ jsv_strip_trailing_blanks(std::string &text) {
  *    server_jsi_url := [ type ":" ] [ user "@" ] path ;
  *    client_jsi_url := [ type ":" ] path ;
  * The type ends at the first ':', the user at the first '@' after it; a separator at the very start of its part
- * gives no type or no user. Trailing blanks of each part are stripped silently.
+ * gives no type or no user. A ':' or '@' behind the first '/' is part of the absolute path, not a separator.
+ * Trailing blanks of each part are stripped silently.
  * Within client JSVs it is not allowed to specify a user. This function
  * has to be used with value 'true' for the parameter 'in_client'.
  * If an error happens during parsing then this function will fill
@@ -529,17 +530,19 @@ bool ocs_jsv_url_parse(const char *jsv_url, ocs::tom::ListPtr<ocs::tom::AN> *ans
        * string till the first ':' is the type. then the user name follows
        * till the '@' character and after that we have the path name.
        * strip also white space at the and of each token silently.
+       * CS-3536: the path is absolute, so a separator is one only in front of the first '/'.
+       * A ':' or '@' inside the path belongs to the path.
        */
       const std::string_view url{jsv_url};
       std::string_view rest = url;
-      if (const size_t colon = url.find(':'); colon != std::string_view::npos) {
+      if (const size_t colon = url.find(':'); colon != std::string_view::npos && colon < url.find('/')) {
          if (colon > 0) {
             type.emplace(url.substr(0, colon));
          }
          rest = url.substr(colon + 1);
       }
       std::string_view path_part = rest;
-      if (const size_t at = rest.find('@'); at != std::string_view::npos) {
+      if (const size_t at = rest.find('@'); at != std::string_view::npos && at < rest.find('/')) {
          if (at > 0) {
             user.emplace(rest.substr(0, at));
          }
@@ -571,8 +574,10 @@ bool ocs_jsv_url_parse(const char *jsv_url, ocs::tom::ListPtr<ocs::tom::AN> *ans
        */
       if (t == nullptr || strcmp(t, "script") == 0) {
          if (in_client && u != nullptr) {
+            // CS-3536: a client JSV runs as the submit user, a user in its URL is an error
             answer_list_add_sprintf(answer_list, STATUS_EEXIST, 
                                     ANSWER_QUALITY_ERROR, MSG_JSV_USER_S);
+            success = false;
          } else {
             if ((sge_is_file(p) && sge_is_executable(p)) || strcasecmp("none", p) == 0) {
                if (u != nullptr) {

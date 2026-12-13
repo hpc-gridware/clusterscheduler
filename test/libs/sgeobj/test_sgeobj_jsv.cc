@@ -53,6 +53,8 @@
  * CS-3415: qmaster discards what a JSV wrote before START and the PARAM, ENV and RESULT lines before STARTED,
  * and reads the answer of a job up to its RESULT line also after rejecting one of its lines. The answer is
  * therefore written to a pipe only after START arrived, and starts with STARTED.
+ *
+ * CS-3536: a client JSV with a user was accepted, and an '@' inside the path split off a user.
  */
 
 #include <cstdio>
@@ -69,6 +71,7 @@
 
 #include <fcntl.h>
 
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -893,6 +896,7 @@ test_env_empty_value() {
  * @brief How a JSV URL is split into type, user and path, pinned as the dstring form split it (CS-3463)
  *
  * The path `none` passes the check for an executable file, so the split can be checked without one.
+ * CS-3536: a client JSV with a user is refused, and a ':' or '@' inside the path is no separator.
  *
  * @return nothing
  */
@@ -941,6 +945,45 @@ test_url_parse() {
       std::optional<std::string> type, user;
       std::string path = "old";
       CHECK(91, "nullptr parses nothing and succeeds", parse(nullptr, type, user, path) && path == "old");
+   }
+   {
+      // CS-3536: the error message alone did not reject the URL
+      ocs::tom::ListPtr<ocs::tom::AN> answer_list;
+      std::optional<std::string> type, user;
+      std::string path;
+      const bool ok = ocs_jsv_url_parse("script:root@none", &answer_list, type, user, path, true);
+      CHECK(92, "a client JSV with a user is refused", !ok && answer_list_has_error(&answer_list));
+   }
+   {
+      std::optional<std::string> type, user;
+      std::string path;
+      CHECK(93, "a server JSV with type, user and absolute path",
+            parse("script:root@/bin/sh", type, user, path) && type == "script" && user == "root" &&
+            path == "/bin/sh");
+   }
+   {
+      // CS-3536: an '@' or ':' behind the first '/' is part of the path
+      char dir_template[] = "/tmp/test_sgeobj_jsv_XXXXXX";
+      const char *dir = mkdtemp(dir_template);
+      const std::string sub = std::string{dir != nullptr ? dir : "/nonexistent"} + "/a:b@c";
+      const std::string script = sub + "/x";
+      bool created = false;
+      if (dir != nullptr && mkdir(sub.c_str(), 0700) == 0) {
+         if (FILE *fp = fopen(script.c_str(), "w"); fp != nullptr) {
+            fputs("#!/bin/sh\n", fp);
+            fclose(fp);
+            created = chmod(script.c_str(), 0700) == 0;
+         }
+      }
+      std::optional<std::string> type, user;
+      std::string path;
+      CHECK(94, "a ':' and an '@' inside the path give neither type nor user",
+            created && parse(script.c_str(), type, user, path) && !type && !user && path == script);
+      unlink(script.c_str());
+      rmdir(sub.c_str());
+      if (dir != nullptr) {
+         rmdir(dir);
+      }
    }
 }
 
