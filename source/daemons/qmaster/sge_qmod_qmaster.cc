@@ -43,7 +43,7 @@
 
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_parse_number.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -701,7 +701,7 @@ sge_change_job_state(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::
          break;
 
       case QI_DO_CLEARERROR:
-         if (VALID(JERROR, jatep.get<JAT_state>())) {
+         if (ocs::uti::has_all(jatep.get<JAT_state>(), JERROR)) {
             jatep.set<JAT_state>(jatep.get<JAT_state>() & ~JERROR);
             ja_task_message_trash_all_of_type_X(jatep, 1);
 
@@ -874,7 +874,7 @@ qmod_job_suspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
    if (jep.get<JB_checkpoint_attr>() & CHECKPOINT_SUSPEND)
       migrate_on_suspend = true;
 
-   if (VALID(JSUSPENDED, jatep.get<JAT_state>())) {
+   if (ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED)) {
       /* this job is already suspended or lives in a suspended queue */
       if (force && queueep) {
          /* here force means to send the suspend signal again
@@ -908,8 +908,8 @@ qmod_job_suspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
       ** may be the queue is suspended, than the job might not be
       */
       state = jatep.get<JAT_state>();
-      CLEARBIT(JRUNNING, state);
-      SETBIT(JSUSPENDED, state);
+      state = ocs::uti::clear_bits(state, JRUNNING);
+      state = ocs::uti::set_bits(state, JSUSPENDED);
       jatep.set<JAT_state>(state);
       if (migrate_on_suspend) {
          jatep.set<JAT_stop_initiate_time>(now);
@@ -943,8 +943,8 @@ qmod_job_suspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
          }
 
          state = jatep.get<JAT_state>();
-         CLEARBIT(JRUNNING, state);
-         SETBIT(JSUSPENDED, state);
+         state = ocs::uti::clear_bits(state, JRUNNING);
+         state = ocs::uti::set_bits(state, JSUSPENDED);
          jatep.set<JAT_state>(state);
          if (migrate_on_suspend) {
             jatep.set<JAT_stop_initiate_time>(now);
@@ -962,8 +962,8 @@ qmod_job_suspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
             answer_list_add(answer, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
 
             state = jatep.get<JAT_state>();
-            CLEARBIT(JRUNNING, state);
-            SETBIT(JSUSPENDED, state);
+            state = ocs::uti::clear_bits(state, JRUNNING);
+            state = ocs::uti::set_bits(state, JSUSPENDED);
             jatep.set<JAT_state>(state);
             if (migrate_on_suspend) {
                jatep.set<JAT_stop_initiate_time>(now);
@@ -1009,8 +1009,8 @@ qmod_job_unsuspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::to
    jataskid = jatep.get<JAT_task_number>();
 
    /* admin suspend may not override suspend from threshold */
-   if (VALID(JSUSPENDED_ON_THRESHOLD, jatep.get<JAT_state>())) {
-      if (VALID(JSUSPENDED, jatep.get<JAT_state>())) {
+   if (ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED_ON_THRESHOLD)) {
+      if (ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED)) {
          if (job_is_array(jep)) {
             INFO(MSG_JOB_RMADMSUSPENDTASK_SSUU, packet->user, packet->host, jobid, jataskid);
          } else {
@@ -1019,7 +1019,7 @@ qmod_job_unsuspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::to
          answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
 
          state = jatep.get<JAT_state>();
-         CLEARBIT(JSUSPENDED, state);
+         state = ocs::uti::clear_bits(state, JSUSPENDED);
          jatep.set<JAT_state>(state);
          sge_event_spool(answer, 0, sgeE_JATASK_MOD,
                          jobid, jataskid, nullptr, nullptr, nullptr,
@@ -1040,7 +1040,7 @@ qmod_job_unsuspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::to
       }
    }
 
-   if (VALID(JRUNNING, jatep.get<JAT_state>())) {
+   if (ocs::uti::has_all(jatep.get<JAT_state>(), JRUNNING)) {
       /* this job is already running */
       if (force && queueep) {
          /*
@@ -1099,8 +1099,8 @@ qmod_job_unsuspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::to
          }
 
          state = jatep.get<JAT_state>();
-         SETBIT(JRUNNING, state);
-         CLEARBIT(JSUSPENDED, state);
+         state = ocs::uti::set_bits(state, JRUNNING);
+         state = ocs::uti::clear_bits(state, JSUSPENDED);
          jatep.set<JAT_state>(state);
          sge_event_spool(answer, 0, sgeE_JATASK_MOD,
                          jobid, jataskid, nullptr, nullptr, nullptr,
@@ -1116,8 +1116,8 @@ qmod_job_unsuspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::to
             answer_list_add(answer, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_ERROR);
 
             state = jatep.get<JAT_state>();
-            SETBIT(JRUNNING, state);
-            CLEARBIT(JSUSPENDED, state);
+            state = ocs::uti::set_bits(state, JRUNNING);
+            state = ocs::uti::clear_bits(state, JSUSPENDED);
             jatep.set<JAT_state>(state);
             sge_event_spool(answer, 0, sgeE_JATASK_MOD,
                             jobid, jataskid, nullptr, nullptr, nullptr,
@@ -1487,7 +1487,7 @@ signal_slave_tasks_of_job(const int how, const ocs::tom::Element<ocs::tom::JB> j
    /* do not signal slave tasks in case of checkpointing jobs with
       STOP/CONT when suspending means migration */
    if ((how == SGE_SIGCONT || how == SGE_SIGSTOP) &&
-       ISSET(jep.get<JB_checkpoint_attr>(), CHECKPOINT_SUSPEND)) {
+       ocs::uti::has_all(jep.get<JB_checkpoint_attr>(), CHECKPOINT_SUSPEND)) {
       DPRINTF("omit signaling - checkpoint script does action for whole job\n");
       DRETURN_VOID;
    }

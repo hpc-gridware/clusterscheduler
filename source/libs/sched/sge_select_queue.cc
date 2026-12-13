@@ -55,7 +55,7 @@
 #include "uti/ocs_string_format.h"
 #include "uti/ocs_Pattern.h"
 #include "uti/sge.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
@@ -325,8 +325,8 @@ print_tagged4schedule(const ocs::tom::ConstElement<ocs::tom::QU> qinstance) {
    if (DPRINTF_IS_ACTIVE) {
       if (qinstance != nullptr) {
          uint32_t bitmask = qinstance.get<QU_tagged4schedule>();
-         const char *master = ISSET(bitmask, TAG4SCHED_MASTER) ? " MASTER" : "";
-         const char *slave = ISSET(bitmask, TAG4SCHED_SLAVE) ? " SLAVE" : "";
+         const char *master = ocs::uti::has_all(bitmask, TAG4SCHED_MASTER) ? " MASTER" : "";
+         const char *slave = ocs::uti::has_all(bitmask, TAG4SCHED_SLAVE) ? " SLAVE" : "";
 
          DPRINTF("      QU_tagged4schedule: %s%s\n", master, slave);
       } else {

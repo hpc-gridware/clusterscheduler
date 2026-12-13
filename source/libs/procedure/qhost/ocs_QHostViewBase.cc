@@ -30,7 +30,7 @@
 #include <string>
 
 #include "uti/sge.h"               // INFINITY_STR
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_profiling.h"
@@ -1006,7 +1006,8 @@ ocs::QHostViewBase::show_jobs_per_queue(OutputBuffer &out, const ocs::tom::Const
          //   DRETURN(1);
          //}
 
-         if (ISSET(jstate, JSUSPENDED_ON_SUBORDINATE) || ISSET(jstate, JSUSPENDED_ON_SLOTWISE_SUBORDINATE)) {
+         if (ocs::uti::has_all(jstate, JSUSPENDED_ON_SUBORDINATE) ||
+             ocs::uti::has_all(jstate, JSUSPENDED_ON_SLOTWISE_SUBORDINATE)) {
             jatep.set<JAT_state>(jstate & ~JRUNNING);
          }
 

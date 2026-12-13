@@ -26,7 +26,7 @@
 #include <sstream>
 #include <vector>
 
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "tom/ocs_Types.h"
@@ -260,7 +260,7 @@ uint32_t ocs::QStatJobViewBase::count_pending_tasks(const ocs::tom::ConstElement
 
    if (job.has<JB_ja_tasks>()) {
       for (const ocs::tom::ConstElement<ocs::tom::JAT> ja_task : job.get<JB_ja_tasks>()) {
-         if (ja_task.get<JAT_status>() == JIDLE && !ISSET(ja_task.get<JAT_state>(), JERROR)) {
+         if (ja_task.get<JAT_status>() == JIDLE && !ocs::uti::has_all(ja_task.get<JAT_state>(), JERROR)) {
             pending++;
          }
       }

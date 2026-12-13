@@ -53,7 +53,7 @@
 #include "uti/ocs_OpenSSL.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/config_file.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_bootstrap_env.h"
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_log.h"
@@ -731,7 +731,7 @@ clear_deferred_starts(const ocs::tom::Element<ocs::tom::JB> jep) {
    for (const auto jatep : jep.get<JB_ja_tasks>()) {
       uint32_t state = jatep.get<JAT_state>();
       if (state & JDEFERRED_REQ) {
-         CLEARBIT(JDEFERRED_REQ, state);
+         state = ocs::uti::clear_bits(state, JDEFERRED_REQ);
          jatep.set<JAT_state>(state);
       }
    }

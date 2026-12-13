@@ -37,7 +37,7 @@
  */
 #include <cstring>
 
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -378,7 +378,7 @@ void process_job_report(const ocs::tom::Element<ocs::tom::REP> report, const ocs
                       * (TYPE_SIGNAL_RESEND_EVENT), but this can take up to one
                       * minute - better send a kill signal immediately.
                       */
-                     if (ISSET(jatep.get<JAT_state>(), JDELETED)) {
+                     if (ocs::uti::has_all(jatep.get<JAT_state>(), JDELETED)) {
                         DPRINTF("Received report from " sge_u32"." sge_u32
                                 " which is already in \"deleted\" state. "
                                 "==> send kill signal\n", jobid, jataskid);
@@ -721,7 +721,7 @@ void process_job_report(const ocs::tom::Element<ocs::tom::REP> report, const ocs
                               // the job was already deleted because of a task whose report came
                               // first but tells no cause
                               job_report_take_over_deleted_by(jatep, jr);
-                              if (!ISSET(jatep.get<JAT_state>(), JDELETED)) {
+                              if (!ocs::uti::has_all(jatep.get<JAT_state>(), JDELETED)) {
                                  // the job is deleted because the master task failed
                                  job_mark_job_as_deleted(jep, jatep);
                                  ERROR(MSG_JOB_MASTERTASKFAILED_S, job_id_string);
@@ -853,7 +853,7 @@ void process_job_report(const ocs::tom::Element<ocs::tom::REP> report, const ocs
                               // well - also when the job was already deleted because of a task
                               // whose report came first but tells no cause
                               job_report_take_over_deleted_by(jatep, jr);
-                              if (!ISSET(jatep.get<JAT_state>(), JDELETED)) {
+                              if (!ocs::uti::has_all(jatep.get<JAT_state>(), JDELETED)) {
                                  // the job is deleted because the pe task failed
                                  job_mark_job_as_deleted(jep, jatep);
                                  ERROR(MSG_JOB_JOBTASKFAILED_S, job_id_string);

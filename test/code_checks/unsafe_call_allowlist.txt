@@ -62,8 +62,6 @@ test/libs/tom/core/test_tom_core_hash.cc  srand                  # single-thread
 test/libs/tom/core/test_tom_core_lookup.cc  setenv               # single-threaded module test, starts no thread
 test/libs/tom/test_tom_soft_path.cc  setenv                      # single-threaded module test, starts no thread
 test/libs/uti/test_uti_authinfo.cc  sge_setenv                   # single-threaded module test, starts no thread
-test/libs/uti/test_uti_bitfield.cc  rand                         # single-threaded module test, starts no thread
-test/libs/uti/test_uti_bitfield.cc  srand                        # single-threaded module test, starts no thread
 test/libs/uti/test_uti_dstring.cc  setenv                        # single-threaded module test, starts no thread
 test/libs/uti/test_uti_dstring.cc  unsetenv                      # single-threaded module test, starts no thread
 test/libs/uti/test_uti_rmon.cc  setenv                           # single-threaded module test, starts no thread

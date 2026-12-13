@@ -45,7 +45,7 @@
 
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_ScopedLock.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_bootstrap_env.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_lock.h"
@@ -872,7 +872,7 @@ sge_job_resend_event_handler(te_event_t anEvent, monitoring_t *monitor) {
    if (mconf_get_simulate_execds()) {
       int runtime = sge_job_resend_event_handler_sim_job_runtime(now, jep, jatep);
 
-      if (ISSET(jatep.get<JAT_state>(), JDELETED)) {
+      if (ocs::uti::has_all(jatep.get<JAT_state>(), JDELETED)) {
          // job has been deleted
          // delete other timers for this job/jatask
          te_delete_one_time_event(TYPE_JOB_RESEND_EVENT, jobid, jataskid, nullptr);

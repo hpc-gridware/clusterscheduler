@@ -42,7 +42,6 @@ set(LIBRARY_SOURCES
         ocs_Topo.cc
         ocs_cond.cc
         sge_arch.cc
-        sge_bitfield.cc
         sge_bootstrap_env.cc
         sge_bootstrap_files.cc
         sge_component.cc

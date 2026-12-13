@@ -41,7 +41,7 @@
 
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_string_format.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_component.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_lock.h"
@@ -593,7 +593,7 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
          } else {
             sge_strlcpy(mail_action, MSG_RU_PUSHEDR, sizeof(mail_action));
          }
-         if (VALID(MAIL_AT_ABORT, mail_options)) {
+         if (ocs::uti::has_all(mail_options, MAIL_AT_ABORT)) {
             char mail_subject[1024];
             char mail_body[1024];
 
@@ -623,12 +623,12 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
             // the next report of the job from its host. A host which is unknown does not report,
             // waiting for it would block the job, e.g. after qmod -r of the jobs of a host which
             // went down.
-            SETBIT(JDEFERRED_REQ, state);
+            state = ocs::uti::set_bits(state, JDEFERRED_REQ);
          } else {
             /*
              * Paranoia ...
              */
-            CLEARBIT(JDEFERRED_REQ, state);
+            state = ocs::uti::clear_bits(state, JDEFERRED_REQ);
          }
          this_jatep.set<JAT_state>(state);
 
@@ -816,7 +816,7 @@ reschedule_clear_deferred_start(const ocs::tom::Element<ocs::tom::JB> jep, const
       uint32_t task_number = jatep.get<JAT_task_number>();
 
       DPRINTF("RU: deferred start of " sge_u32 "." sge_u32 " ends\n", job_number, task_number);
-      CLEARBIT(JDEFERRED_REQ, state);
+      state = ocs::uti::clear_bits(state, JDEFERRED_REQ);
       jatep.set<JAT_state>(state);
 
       ocs::tom::ListPtr<ocs::tom::AN> answer_list;

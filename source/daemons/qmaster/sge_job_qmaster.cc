@@ -48,7 +48,7 @@
 #include "uti/ocs_Pattern.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_string_format.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
@@ -1086,7 +1086,7 @@ void job_ja_task_send_abort_mail(const ocs::tom::ConstElement<ocs::tom::JB> job,
    job_name = job.get<JB_job_name>();
    job_id = job.get<JB_job_number>();
    const auto users = job.get<JB_mail_list>();
-   send_abort_mail = VALID(MAIL_AT_ABORT, job.get<JB_mail_options>())
+   send_abort_mail = ocs::uti::has_all(job.get<JB_mail_options>(), MAIL_AT_ABORT)
                      && !(ja_task.get<JAT_state>() & JDELETED);
 
    if (send_abort_mail) {
@@ -1221,7 +1221,7 @@ void job_mark_job_as_deleted(const ocs::tom::Element<ocs::tom::JB> j, const ocs:
    if (j && t) {
 
       uint32_t state = t.get<JAT_state>();
-      SETBIT(JDELETED, state);
+      state = ocs::uti::set_bits(state, JDELETED);
       t.set<JAT_state>(state);
       t.set<JAT_stop_initiate_time>(sge_get_gmt64());
 

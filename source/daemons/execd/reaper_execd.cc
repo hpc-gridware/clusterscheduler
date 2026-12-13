@@ -56,7 +56,7 @@
 
 #include "uti/config_file.h"
 #include "uti/ocs_Tokenizer.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_bootstrap_env.h"
 #include "uti/sge_io.h"
 #include "uti/sge_log.h"
@@ -1180,7 +1180,7 @@ void remove_acked_job_exit(const uint32_t job_id, const uint32_t ja_task_id, con
           */
          if (jatep.get<JAT_task_list>().empty()) {
             const auto jr = get_job_report(job_id, ja_task_id, nullptr);
-            if (jr != nullptr && jr.get<JR_state>() == JSLAVE && ISSET(jatep.get<JAT_state>(), JDELETED)) {
+            if (jr != nullptr && jr.get<JR_state>() == JSLAVE && ocs::uti::has_all(jatep.get<JAT_state>(), JDELETED)) {
                add_usage(jr, "exit_status", nullptr, 0);
                flush_job_report(jr);
             }
@@ -2388,7 +2388,7 @@ reaper_sendmail(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::
    const std::string maxvmem_string = ocs_double_memory(ru_maxvmem);
 
 	/* send job exit mail only for master task */ 
-   if ((VALID(MAIL_AT_EXIT, mail_options)) && !failed && !pe_task_id_str) {
+   if (ocs::uti::has_all(mail_options, MAIL_AT_EXIT) && !failed && !pe_task_id_str) {
       DPRINTF("mail VALID at EXIT\n");
       const std::string utime_string = ocs_double_time(ru_utime, true);
       const std::string stime_string = ocs_double_time(ru_stime, true);
@@ -2416,8 +2416,7 @@ reaper_sendmail(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::
       mail_to_users(EXECD, mail_users, sge_mail_subj.c_str(), sge_mail_body.c_str(), MSG_MAIL_TYPE_COMP);
    }
 
-   if (((VALID(MAIL_AT_ABORT, mail_options)) 
-       || (VALID(MAIL_AT_EXIT, mail_options))) && 
+   if ((ocs::uti::has_all(mail_options, MAIL_AT_ABORT) || ocs::uti::has_all(mail_options, MAIL_AT_EXIT)) &&
        (failed || jr.get<JR_general_failure>()==GFSTATE_JOB)) {
       // a decimal int, far below the 256 bytes of the buffer
       char exitstr[256];

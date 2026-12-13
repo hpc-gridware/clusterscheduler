@@ -42,7 +42,7 @@
 #include <vector>
 
 #include "uti/ocs_Tokenizer.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
@@ -245,19 +245,19 @@ int mailrec_unparse(const ocs::tom::ConstList<ocs::tom::MR> head, char *mail_str
  * @note MT-NOTE: ocs_mailopt_append() is MT safe
  */
 std::string &ocs_mailopt_append(std::string &out, const uint32_t opt) {
-   if (VALID(MAIL_AT_ABORT, opt)) {
+   if (ocs::uti::has_all(opt, MAIL_AT_ABORT)) {
       out.push_back('a');
    }
-   if (VALID(MAIL_AT_BEGINNING, opt)) {
+   if (ocs::uti::has_all(opt, MAIL_AT_BEGINNING)) {
       out.push_back('b');
    }
-   if (VALID(MAIL_AT_EXIT, opt)) {
+   if (ocs::uti::has_all(opt, MAIL_AT_EXIT)) {
       out.push_back('e');
    }
-   if (VALID(NO_MAIL, opt)) {
+   if (ocs::uti::has_all(opt, NO_MAIL)) {
       out.push_back('n');
    }
-   if (VALID(MAIL_AT_SUSPENSION, opt)) {
+   if (ocs::uti::has_all(opt, MAIL_AT_SUSPENSION)) {
       out.push_back('s');
    }
    return out;

@@ -42,7 +42,7 @@
 #include <pthread.h>
 
 #include "uti/ocs_ScopedLock.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
@@ -1337,14 +1337,14 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
 
             INFO(MSG_JOB_SUSPTQ_UUS, jobid, task_number, qnm);
 
-            if (!ISSET(jatp.get<JAT_state>(), JSUSPENDED)) {
+            if (!ocs::uti::has_all(jatp.get<JAT_state>(), JSUSPENDED)) {
                sge_signal_queue(SGE_SIGSTOP, queueep, jep, jatp, monitor);
                state = jatp.get<JAT_state>();
-               CLEARBIT(JRUNNING, state);
+               state = ocs::uti::clear_bits(state, JRUNNING);
                jatp.set<JAT_state>(state);
             }
             state = jatp.get<JAT_state>();
-            SETBIT(JSUSPENDED_ON_THRESHOLD, state);
+            state = ocs::uti::set_bits(state, JSUSPENDED_ON_THRESHOLD);
             jatp.set<JAT_state>(state);
 
             {
@@ -1388,14 +1388,14 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
 
             INFO(MSG_JOB_UNSUSPOT_UUS, jobid, task_number, qnm);
 
-            if (!ISSET(jatp.get<JAT_state>(), JSUSPENDED)) {
+            if (!ocs::uti::has_all(jatp.get<JAT_state>(), JSUSPENDED)) {
                sge_signal_queue(SGE_SIGCONT, queueep, jep, jatp, monitor);
                state = jatp.get<JAT_state>();
-               SETBIT(JRUNNING, state);
+               state = ocs::uti::set_bits(state, JRUNNING);
                jatp.set<JAT_state>(state);
             }
             state = jatp.get<JAT_state>();
-            CLEARBIT(JSUSPENDED_ON_THRESHOLD, state);
+            state = ocs::uti::clear_bits(state, JSUSPENDED_ON_THRESHOLD);
             jatp.set<JAT_state>(state);
             {
                ocs::tom::ListPtr<ocs::tom::AN> answer_list;

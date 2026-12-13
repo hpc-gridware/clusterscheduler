@@ -25,7 +25,7 @@
 #include <limits>
 #include <string>
 
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
@@ -222,8 +222,8 @@ ocs::QStatDefaultController::process_jobs_in_queue(OutputBuffer &out, const ocs:
       for (const auto jatep : jlep.get<JB_ja_tasks>()) {
          uint32_t jstate = jatep.get<JAT_state>();
 
-         if (ISSET(jstate, JSUSPENDED_ON_SUBORDINATE) ||
-             ISSET(jstate, JSUSPENDED_ON_SLOTWISE_SUBORDINATE)) {
+         if (ocs::uti::has_all(jstate, JSUSPENDED_ON_SUBORDINATE) ||
+             ocs::uti::has_all(jstate, JSUSPENDED_ON_SLOTWISE_SUBORDINATE)) {
             jatep.set<JAT_state>(jstate & ~JRUNNING);
          }
 
@@ -1011,8 +1011,8 @@ void ocs::QStatDefaultController::process_jobs_pending_state(OutputBuffer &out, 
          }
 
          if (!(jatep.get<JAT_suitable>() & TAG_FOUND_IT) &&
-            VALID(JQUEUED, jatep.get<JAT_state>()) &&
-            !VALID(JFINISHED, jatep.get<JAT_status>())) {
+            ocs::uti::has_all(jatep.get<JAT_state>(), JQUEUED) &&
+            !ocs::uti::has_all(jatep.get<JAT_status>(), JFINISHED)) {
             jatep.set<JAT_suitable>(
             jatep.get<JAT_suitable>()|TAG_FOUND_IT);
 

@@ -43,7 +43,7 @@
 #include <string>
 
 #include "uti/ocs_string_format.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_signal.h"
@@ -1120,20 +1120,20 @@ cqueue_success(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::E
                for (const auto ja_task : job.get<JB_ja_tasks>()) {
                   uint32_t state = ja_task.get<JAT_state>();
 
-                  if (ISSET(state, JSUSPENDED_ON_THRESHOLD)) {
+                  if (ocs::uti::has_all(state, JSUSPENDED_ON_THRESHOLD)) {
                      /* this does most likely not work with pe jobs, which run in different queues.
                         Issue: 831*/
                      const char *queue_name = ja_task.get<JAT_granted_destin_identifier_list>().front().get<JG_qname>();
 
                      if (!strcmp(queue_name, full_name)) {
 
-                        if (!ISSET(state, JSUSPENDED)) {
+                        if (!ocs::uti::has_all(state, JSUSPENDED)) {
                            sge_signal_queue(SGE_SIGCONT, qinstance, job, ja_task, monitor);
-                           SETBIT(JRUNNING, state);
+                           state = ocs::uti::set_bits(state, JRUNNING);
                            is_qinstance_mod = true;
                         }
 
-                        CLEARBIT(JSUSPENDED_ON_THRESHOLD, state);
+                        state = ocs::uti::clear_bits(state, JSUSPENDED_ON_THRESHOLD);
 
                         ja_task.set<JAT_state>(state);
 

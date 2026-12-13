@@ -66,7 +66,7 @@
 #endif
 
 #include "uti/ocs_Tokenizer.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
@@ -1145,7 +1145,7 @@ static int start_child(
       ckpt_info.type = 0;
    }
 
-   if (ISSET(ckpt_info.type, CKPT_REST_KERNEL) && strcmp(childname, "job") == 0) {
+   if (ocs::uti::has_all(ckpt_info.type, CKPT_REST_KERNEL) && strcmp(childname, "job") == 0) {
       set_ckpt_restart_command(childname, ckpt_info.type, rest_command);
       shepherd_trace("restarting job from checkpoint arena");
 
@@ -1309,7 +1309,7 @@ static int start_child(
       if (ckpt_info.type != 0 && !signalled_ckpt_job) {
          unlink("checkpointed");
          shepherd_trace("%s exited due to signal but not due to checkpoint", childname);
-         if (ISSET(ckpt_info.type, CKPT_KERNEL)) {
+         if (ocs::uti::has_all(ckpt_info.type, CKPT_KERNEL)) {
             shepherd_trace("starting ckpt clean command");
             start_clean_command(clean_command.data());
          }
@@ -1342,7 +1342,7 @@ static int start_child(
       if (ckpt_info.type != 0 && !signalled_ckpt_job) {
          shepherd_trace("checkpointing job exited normally");
          unlink("checkpointed");
-         if (ISSET(ckpt_info.type, CKPT_KERNEL)) {
+         if (ocs::uti::has_all(ckpt_info.type, CKPT_KERNEL)) {
             shepherd_trace("starting ckpt clean command");
             start_clean_command(clean_command.data());
          }
@@ -2699,7 +2699,7 @@ int fd_std_err             /* fd of stderr. -1 if not set */
    rest_ckpt_interval = p_ckpt_info->interval;
 
    /* Write info that we already have a checkpoint in the arena */
-   if (ISSET(p_ckpt_info->type, CKPT_REST_KERNEL)) {
+   if (ocs::uti::has_all(p_ckpt_info->type, CKPT_REST_KERNEL)) {
       inArena = 1;
       create_checkpointed_file(1);
    } else {

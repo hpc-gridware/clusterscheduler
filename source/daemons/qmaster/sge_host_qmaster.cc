@@ -45,7 +45,7 @@
 
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_string_format.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
@@ -1580,7 +1580,7 @@ notify(const ocs::tom::Element<ocs::tom::EH> lel, ocs::gdi::Packet *packet, ocs:
             if (gdil != nullptr) {
                if (sge_hostcmp(gdil.front().get<JG_qhostname>(), hostname) == 0) {
                   /*   send mail to users if requested                  */
-                  if (VALID(MAIL_AT_ABORT, mail_options) && !(jatep.get<JAT_state>() & JDELETED)) {
+                  if (ocs::uti::has_all(mail_options, MAIL_AT_ABORT) && !(jatep.get<JAT_state>() & JDELETED)) {
                      uint32_t jep_JB_job_number;
                      const char *jep_JB_job_name;
 
@@ -1596,7 +1596,7 @@ notify(const ocs::tom::Element<ocs::tom::EH> lel, ocs::gdi::Packet *packet, ocs:
 
                   /* this job has the killed exechost as master host */
                   uint32_t state = jatep.get<JAT_state>();
-                  SETBIT(JDELETED, state);
+                  state = ocs::uti::set_bits(state, JDELETED);
                   jatep.set<JAT_state>(state);
 
                   /* spool job and propagate state change to event clients */

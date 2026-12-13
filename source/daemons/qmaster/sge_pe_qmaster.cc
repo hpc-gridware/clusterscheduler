@@ -40,7 +40,7 @@
 #include <initializer_list>
 
 #include "uti/config_file.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -389,8 +389,8 @@ debit_all_jobs_from_pes(const ocs::tom::List<ocs::tom::PE> pe_list) {
          if (jep.get<JB_pe>() != nullptr) { /* is job  parallel */
             int slots = 0;
             for (const auto jatep : jep.get<JB_ja_tasks>()) {
-               if ((ISSET(jatep.get<JAT_status>(), JRUNNING) ||      /* is job running  */
-                    ISSET(jatep.get<JAT_status>(), JTRANSFERING)) && /* or transfering  */
+               if ((ocs::uti::has_all(jatep.get<JAT_status>(), JRUNNING) ||      /* is job running  */
+                    ocs::uti::has_all(jatep.get<JAT_status>(), JTRANSFERING)) && /* or transfering  */
                    !sge_strnullcmp(pe_name, jatep.get<JAT_granted_pe>())) {/* this pe         */
                   slots += sge_granted_slots(jatep.get<JAT_granted_destin_identifier_list>());
                }

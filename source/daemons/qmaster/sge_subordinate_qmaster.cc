@@ -40,7 +40,7 @@
 #include <string>
 
 #include "uti/ocs_string_format.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_signal.h"
@@ -140,10 +140,10 @@ slotwise_x_on_subordinate(const ocs::tom::Element<ocs::tom::QU> qinstance_where_
          state = jatep.get<JAT_state>();
 
          if (suspend) {
-            SETBIT(JSUSPENDED_ON_SLOTWISE_SUBORDINATE, state);
+            state = ocs::uti::set_bits(state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE);
             DPRINTF("Setting status JSUSPENDED_ON_SLOTWISE_SUBORDINATE for job %lu.%lu\n", job_id, task_id);
          } else {
-            CLEARBIT(JSUSPENDED_ON_SLOTWISE_SUBORDINATE, state);
+            state = ocs::uti::clear_bits(state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE);
             DPRINTF("Clearing status JSUSPENDED_ON_SLOTWISE_SUBORDINATE for job %lu.%lu\n", job_id, task_id);
          }
          jatep.set<JAT_state>(state);
@@ -390,12 +390,12 @@ is_ssos(const bool only_ssos, const ocs::tom::ConstElement<ocs::tom::JAT> task) 
    if (task) {
       state = task.get<JAT_state>();
       if (only_ssos) {
-         ret = (bool) (!ISSET(state, JSUSPENDED) &&
-                       !ISSET(state, JSUSPENDED_ON_THRESHOLD) &&
-                       !ISSET(state, JSUSPENDED_ON_SUBORDINATE) &&
-                       ISSET(state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE));
+         ret = !ocs::uti::has_all(state, JSUSPENDED) &&
+               !ocs::uti::has_all(state, JSUSPENDED_ON_THRESHOLD) &&
+               !ocs::uti::has_all(state, JSUSPENDED_ON_SUBORDINATE) &&
+               ocs::uti::has_all(state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE);
       } else {
-         ret = (bool) ISSET(state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE);
+         ret = ocs::uti::has_all(state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE);
       }
    }
    return ret;
@@ -773,14 +773,14 @@ count_running_jobs_in_slotwise_sos_tree(sge_sl_list_t *qinstances_in_slotwise_so
                state = task.get<JAT_state>();
                status = task.get<JAT_status>();
 
-               if (ISSET(state, JRUNNING) &&
-                   !ISSET(state, JSUSPENDED) &&
-                   !ISSET(state, JSUSPENDED_ON_THRESHOLD) &&
-                   !ISSET(state, JSUSPENDED_ON_SUBORDINATE) &&
-                   !ISSET(state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE) &&
-                   !ISSET(state, JDELETED) &&
-                   !ISSET(status, JEXITING) &&
-                   !ISSET(status, JFINISHED)) {
+               if (ocs::uti::has_all(state, JRUNNING) &&
+                   !ocs::uti::has_all(state, JSUSPENDED) &&
+                   !ocs::uti::has_all(state, JSUSPENDED_ON_THRESHOLD) &&
+                   !ocs::uti::has_all(state, JSUSPENDED_ON_SUBORDINATE) &&
+                   !ocs::uti::has_all(state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE) &&
+                   !ocs::uti::has_all(state, JDELETED) &&
+                   !ocs::uti::has_all(status, JEXITING) &&
+                   !ocs::uti::has_all(status, JFINISHED)) {
                   /* The current task is in state JRUNNING and not suspended in
                    * any way. 
                    * Check if the qinstance name where the current task is
@@ -814,9 +814,9 @@ count_running_jobs_in_slotwise_sos_tree(sge_sl_list_t *qinstances_in_slotwise_so
                      }
                   }
                } else if (!suspend &&
-                          ISSET(state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE) &&
-                          !ISSET(state, JDELETED) &&
-                          !ISSET(status, JEXITING)) {
+                          ocs::uti::has_all(state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE) &&
+                          !ocs::uti::has_all(state, JDELETED) &&
+                          !ocs::uti::has_all(status, JEXITING)) {
 
                   /* We have to remember all tasks that are slotwise suspended,
                    * even if they are also manually or by threshold or queue

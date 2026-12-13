@@ -84,4 +84,3 @@ test/libs/spool/test_spool_bdb_roundtrip.cc               # Berkeley DB DB_DBT_M
 test/libs/uti/test_uti_authinfo.cc                        # component_get_auth_info() results, uti group arrays
 test/libs/uti/test_uti_uidgid.cc                          # group arrays of the uti C producers
 test/libs/uti/test_uti_munge.cc                           # munge C memory
-test/libs/uti/test_uti_bitfield.cc                        # the test's own c_alloc() array of bitfields

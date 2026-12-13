@@ -70,7 +70,7 @@
 #include "uti/ocs_string_format.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
@@ -1580,52 +1580,52 @@ void job_get_state_string(char *str, uint32_t op) {
 
    int count = 0;
 
-   if (VALID(JDELETED, op)) {
+   if (ocs::uti::has_all(op, JDELETED)) {
       str[count++] = DISABLED_SYM;
    }
 
-   if (VALID(JERROR, op)) {
+   if (ocs::uti::has_all(op, JERROR)) {
       str[count++] = ERROR_SYM;
    }
 
-   if (VALID(JSUSPENDED_ON_SUBORDINATE, op) ||
-       VALID(JSUSPENDED_ON_SLOTWISE_SUBORDINATE, op)) {
+   if (ocs::uti::has_all(op, JSUSPENDED_ON_SUBORDINATE) ||
+       ocs::uti::has_all(op, JSUSPENDED_ON_SLOTWISE_SUBORDINATE)) {
       str[count++] = SUSPENDED_ON_SUBORDINATE_SYM;
    }
 
-   if (VALID(JSUSPENDED_ON_THRESHOLD, op)) {
+   if (ocs::uti::has_all(op, JSUSPENDED_ON_THRESHOLD)) {
       str[count++] = SUSPENDED_ON_THRESHOLD_SYM;
    }
 
-   if (VALID(JHELD, op)) {
+   if (ocs::uti::has_all(op, JHELD)) {
       str[count++] = HELD_SYM;
    }
 
-   if (VALID(JMIGRATING, op)) {
+   if (ocs::uti::has_all(op, JMIGRATING)) {
       str[count++] = RESTARTING_SYM;
    }
 
-   if (VALID(JQUEUED, op)) {
+   if (ocs::uti::has_all(op, JQUEUED)) {
       str[count++] = QUEUED_SYM;
    }
 
-   if (VALID(JRUNNING, op)) {
+   if (ocs::uti::has_all(op, JRUNNING)) {
       str[count++] = RUNNING_SYM;
    }
 
-   if (VALID(JSUSPENDED, op)) {
+   if (ocs::uti::has_all(op, JSUSPENDED)) {
       str[count++] = SUSPENDED_SYM;
    }
 
-   if (VALID(JTRANSFERING, op)) {
+   if (ocs::uti::has_all(op, JTRANSFERING)) {
       str[count++] = TRANSISTING_SYM;
    }
 
-   if (VALID(JWAITING, op)) {
+   if (ocs::uti::has_all(op, JWAITING)) {
       str[count++] = WAITING_SYM;
    }
 
-   if (VALID(JEXITING, op)) {
+   if (ocs::uti::has_all(op, JEXITING)) {
       str[count++] = EXITING_SYM;
    }
 
@@ -1634,7 +1634,7 @@ void job_get_state_string(char *str, uint32_t op) {
     * JFINISHED so retained rows render as 'f' rather than the transient 'x'
     * (JEXITING) the pre-retention world used. Bit is disjoint from every
     * real JAT_state bit, so this check does not fire on any legacy state. */
-   if (VALID(JFINISHED_DISPLAY, op)) {
+   if (ocs::uti::has_all(op, JFINISHED_DISPLAY)) {
       str[count++] = FINISHED_SYM;
    }
 
@@ -3262,16 +3262,16 @@ std::string
 job_get_ckpt_attr(const uint32_t op) {
    DENTER(TOP_LAYER);
    std::string letters;
-   if (VALID(CHECKPOINT_AT_MINIMUM_INTERVAL, op)) {
+   if (ocs::uti::has_all(op, CHECKPOINT_AT_MINIMUM_INTERVAL)) {
       letters += CHECKPOINT_AT_MINIMUM_INTERVAL_SYM;
    }
-   if (VALID(CHECKPOINT_AT_SHUTDOWN, op)) {
+   if (ocs::uti::has_all(op, CHECKPOINT_AT_SHUTDOWN)) {
       letters += CHECKPOINT_AT_SHUTDOWN_SYM;
    }
-   if (VALID(CHECKPOINT_SUSPEND, op)) {
+   if (ocs::uti::has_all(op, CHECKPOINT_SUSPEND)) {
       letters += CHECKPOINT_SUSPEND_SYM;
    }
-   if (VALID(NO_CHECKPOINT, op)) {
+   if (ocs::uti::has_all(op, NO_CHECKPOINT)) {
       letters += NO_CHECKPOINT_SYM;
    }
    DRETURN(letters);
@@ -4818,9 +4818,9 @@ jatask_combine_state_and_status_for_output(const ocs::tom::ConstElement<ocs::tom
    }
 
    // correct running state if the job is suspended (remove the 'r')
-   if (ISSET(state, JSUSPENDED_ON_SUBORDINATE) ||
-       ISSET(state, JSUSPENDED) ||
-       ISSET(state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE)) {
+   if (ocs::uti::has_all(state, JSUSPENDED_ON_SUBORDINATE) ||
+       ocs::uti::has_all(state, JSUSPENDED) ||
+       ocs::uti::has_all(state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE)) {
       state &= ~JRUNNING;
    }
 

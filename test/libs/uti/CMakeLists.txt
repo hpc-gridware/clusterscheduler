@@ -26,10 +26,11 @@ target_include_directories(test_uti_alloc PRIVATE "./")
 target_link_libraries(test_uti_alloc PRIVATE uti commlists ${SGE_LIBS})
 add_test(NAME test_uti_alloc COMMAND test_uti_alloc)
 
-add_executable(test_uti_bitfield test_uti_bitfield.cc)
-target_include_directories(test_uti_bitfield PRIVATE "./")
-target_link_libraries(test_uti_bitfield PRIVATE uti commlists ${SGE_LIBS})
-add_test(NAME test_uti_bitfield COMMAND test_uti_bitfield)
+# CS-3525: the flag functions of uti/ocs_Bits.h
+add_executable(test_uti_bits test_uti_bits.cc)
+target_include_directories(test_uti_bits PRIVATE "./")
+target_link_libraries(test_uti_bits PRIVATE uti commlists ${SGE_LIBS})
+add_test(NAME test_uti_bits COMMAND test_uti_bits)
 
 # No add_test() for test_uti_bootstrap: it reads the bootstrap file of the installation
 # SGE_ROOT and SGE_CELL point at, so it needs a caller that prepares one. The testsuite
@@ -324,7 +325,7 @@ if (NOT ENABLE_LONG_TESTS)
 endif ()
 
 if (INSTALL_SGE_TEST)
-   install(TARGETS test_uti_bitfield DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_uti_bits DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_bootstrap DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_cpus DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_cpp_features test_uti_cpp_features_module DESTINATION testbin/${SGE_ARCH})

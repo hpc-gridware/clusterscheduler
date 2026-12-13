@@ -46,7 +46,7 @@
 #include "uti/ocs_Pattern.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_string_format.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
@@ -2051,7 +2051,7 @@ sge_ar_remove_all_jobs(uint32_t ar_id, int forced, monitoring_t *monitor, uint64
                 * if task is already in status deleted and was signaled
                 * only recently and deletion is not forced, do nothing
                 */
-               if (ISSET(tmp_task.get<JAT_status>(), JFINISHED)) {
+               if (ocs::uti::has_all(tmp_task.get<JAT_status>(), JFINISHED)) {
                   continue;
                }
 
@@ -2061,7 +2061,7 @@ sge_ar_remove_all_jobs(uint32_t ar_id, int forced, monitoring_t *monitor, uint64
                   sge_commit_job(jep, tmp_task, nullptr, COMMIT_ST_FINISHED_FAILED_EE,
                                  COMMIT_DEFAULT | COMMIT_NEVER_RAN, monitor, gdi_session);
                } else {
-                  if (!ISSET(tmp_task.get<JAT_state>(), JDELETED)) {
+                  if (!ocs::uti::has_all(tmp_task.get<JAT_state>(), JDELETED)) {
                      // @todo CS-1093 we simply mark the job as deleted. When the next job report comes in for it
                      //       this will trigger a "... reports running job ... that was not supposed to be there..."
                      //       message (MSG_JOB_REPORTRUNFALSE_SUUSS) and the job will be signalled then.
@@ -2323,7 +2323,7 @@ sge_ar_send_mail(const ocs::tom::ConstElement<ocs::tom::AR> ar, const int type) 
    const char *mail_type = nullptr;
    std::string time_str;
 
-   if (!VALID(type, ar.get<AR_mail_options>())) {
+   if (!ocs::uti::has_all(ar.get<AR_mail_options>(), type)) {
       sge_dstring_append_mailopt(&buffer, type);
       DPRINTF("mailopt %s was not requested\n", sge_dstring_get_string(&buffer));
       sge_dstring_free(&subject);

@@ -57,7 +57,7 @@
 #include "uti/ocs_Systemd.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_arch.h"
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_bootstrap_env.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_hostname.h"
@@ -2212,7 +2212,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
    /* send mail to users if requested */
    if (petep == nullptr) {
-      if (VALID(MAIL_AT_BEGINNING, jep.get<JB_mail_options>())) {
+      if (ocs::uti::has_all(jep.get<JB_mail_options>(), MAIL_AT_BEGINNING)) {
          std::string subject;
          std::string body;
          const std::string start_time = ocs_ctime64(jatep.get<JAT_start_time>());

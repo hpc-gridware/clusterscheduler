@@ -39,7 +39,7 @@
 #include <cstring>
 #include <fcntl.h>
 
-#include "uti/sge_bitfield.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_signal.h"
@@ -154,7 +154,7 @@ int do_signal_queue(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, sge_pack_buf
                         we do not deliver a signal */
                      if (signal == SGE_SIGSTOP) {
                         qinstance_state_set_manual_suspended(master_q, true);
-                        if (!VALID(JSUSPENDED, jatep.get<JAT_state>())) {
+                        if (!ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED)) {
                            if (jep.get<JB_checkpoint_attr>()& CHECKPOINT_SUSPEND) {
                               INFO(MSG_JOB_INITMIGRSUSPQ_U, jep.get<JB_job_number>());
                               signal = SGE_MIGRATE;
@@ -168,7 +168,7 @@ int do_signal_queue(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, sge_pack_buf
                            we do not deliver a signal */
                         if (signal == SGE_SIGCONT) {
                            qinstance_state_set_manual_suspended(master_q, false);
-                           if (!VALID(JSUSPENDED, jatep.get<JAT_state>())) {
+                           if (!ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED)) {
                               if ( sge_execd_deliver_signal(signal, jep, jatep) == 0) {
                                  sge_send_suspend_mail(signal,master_q ,jep, jatep);
                               }
@@ -317,7 +317,7 @@ void sge_send_suspend_mail(const uint32_t signal, const ocs::tom::ConstElement<o
    mail_options = jep.get<JB_mail_options>();
 
    /* only if mail at suspendsion is enabled */
-   if (VALID(MAIL_AT_SUSPENSION, mail_options)) {
+   if (ocs::uti::has_all(mail_options, MAIL_AT_SUSPENSION)) {
        ocs::tom::ConstList<ocs::tom::MR> mail_users      = nullptr;
 
        uint32_t jobid         = 0;
@@ -635,11 +635,11 @@ CheckShepherdStillRunning:
       DPRINTF("sending %s to job " sge_u32 "." sge_u32 "\n", sge_sig2str(signal), jobid, jataskid);
       if (signal == SGE_SIGCONT) {
          state = jatep.get<JAT_state>();
-         if (ISSET(state, JSUSPENDED)) {
+         if (ocs::uti::has_all(state, JSUSPENDED)) {
             suspend_change = 1;
          }
-         CLEARBIT(JSUSPENDED, state);
-         SETBIT(JRUNNING, state);
+         state = ocs::uti::clear_bits(state, JSUSPENDED);
+         state = ocs::uti::set_bits(state, JRUNNING);
          jatep.set<JAT_state>(state);
 
          /* If the one of the queues is suspended
@@ -661,11 +661,11 @@ CheckShepherdStillRunning:
             getridofjob = sge_execd_deliver_signal(signal, jep, jatep);
          } else if (signal == SGE_SIGSTOP) {
             state = jatep.get<JAT_state>();
-            if (!ISSET(state, JSUSPENDED)) {
+            if (!ocs::uti::has_all(state, JSUSPENDED)) {
                suspend_change = 1;
             }
-            SETBIT(JSUSPENDED, state);
-            CLEARBIT(JRUNNING, state);
+            state = ocs::uti::set_bits(state, JSUSPENDED);
+            state = ocs::uti::clear_bits(state, JRUNNING);
             jatep.set<JAT_state>(state);
 
             /* if this is a stop signal for a job
@@ -690,7 +690,7 @@ CheckShepherdStillRunning:
              * store job termination reason until it gets reaped later on.
              */
                state = jatep.get<JAT_state>();
-               SETBIT(JDELETED, state);
+               state = ocs::uti::set_bits(state, JDELETED);
                jatep.set<JAT_state>(state);
                DPRINTF("SIGKILL of job " sge_u32 "\n", jobid);
             }
