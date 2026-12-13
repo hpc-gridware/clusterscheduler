@@ -62,10 +62,8 @@
 /// default monitoring type compiled into this translation unit
 #define DEBUG RMON_LOCAL
 
-/** @brief Monitoring state and buffer sizing */
+/** @brief Buffer sizing */
 enum {
-    RMON_NONE = 0,       ///< monitoring off
-    RMON_LOCAL = 1,      ///< monitoring on
     RMON_BUF_SIZE = 5120 ///< size of the buffer used for monitoring messages
 };
 
@@ -76,7 +74,7 @@ monitoring_level RMON_DEBUG_ON_STORAGE = {{0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L}};
 
 static const char *empty = "    ";
 
-static u_long mtype = RMON_NONE;
+u_long rmon_mtype = RMON_NONE;
 static FILE *rmon_fp;
 
 static void mwrite(char *message, const char *thread_name, int thread_id);
@@ -149,33 +147,54 @@ static void rmon_helper_key_destroy(void *ctx) {
  *
  * It is safe to call the remaining RMON functions, like 'rmon_menter()' or
  * 'rmon_mexit()', from within multiple threads. 'rmon_mopen()' is the only
- * RMON function which does change the critical global variables ('mtype',
- * 'rmon_fp' and 'RMON_DEBUG_ON'). 'rmon_menter()' and 'rmon_mexit()' are used by
- * the macro 'DENTER' and ,'DRETURN'/'DRETURN_VOID' respectively.
+ * RMON function which does change the critical global variables 'rmon_fp' and
+ * 'RMON_DEBUG_ON'; 'rmon_mtype' is also switched by 'rmon_disable()' and
+ * 'rmon_enable()'. Both globals are read without a lock by the inline
+ * 'rmon_condition()'. 'rmon_menter()' and 'rmon_mexit()' are called through
+ * ocs::uti::TraceScope, which the macro 'DENTER' creates: its constructor
+ * writes the entry, its destructor the exit, so 'DRETURN'/'DRETURN_VOID' are
+ * plain returns.
  */
 
+// rmon_condition() is inline in sge_rmon_monitoring_level.h
+
 /**
- * @brief Check monitoring condition
+ * @brief Write the entry of a function, labelled with the calling thread
  *
- * Check whether monitoring should be enabled for the given combination of
- * 'layer' and 'rmon_class'.
+ * What DENTER wrote inline before CS-3533.
  *
- * @param layer monitor layer
- * @param rmon_class monitor class
- *
- * @return do monitor 0 - do not monitor
- *
- * @note MT-NOTE: 'rmon_condition()' is MT safe with exceptions. See introduction!
+ * @param name name of the function or program
+ * @param with_thread true to look up the component's thread name and id, false to write none
  */
-int rmon_condition(int layer, int rmon_class) {
-    int ret_val;
-/// @cond   function local shorthand, undefined again a few lines below
-#define MLGETL(s, i) ((s)->ml[i]) /* for the sake of speed */
-/// @endcond
-    ret_val = ((mtype != RMON_NONE) && (rmon_class & MLGETL(&RMON_DEBUG_ON, layer))) ? 1 : 0;
-    return ret_val;
-#undef MLGETL
-} /* rmon_condition() */
+void
+ocs::uti::TraceScope::write_enter(const char *const name, const bool with_thread) {
+   const char *thread_name = with_thread ? component_get_thread_name() : nullptr;
+   rmon_menter(name, thread_name, thread_name != nullptr ? component_get_thread_id() : -1);
+}
+
+/**
+ * @brief Write the exit of a function, labelled with the calling thread
+ *
+ * What DRETURN wrote inline before CS-3533. The thread name is looked up again, it may have been set since the
+ * entry. Called from the destructor of TraceScope, also while an exception unwinds the stack, so nothing may
+ * escape: an exception thrown while writing (e.g. std::bad_alloc) drops the exit record instead of terminating
+ * the process.
+ *
+ * @param func name of the function
+ * @param file source file of the DENTER
+ * @param line source line of the DENTER
+ * @param with_thread true to look up the component's thread name and id, false to write none
+ */
+void
+ocs::uti::TraceScope::write_exit(const char *const func, const char *const file, const int line,
+                                 const bool with_thread) {
+   try {
+      const char *thread_name = with_thread ? component_get_thread_name() : nullptr;
+      rmon_mexit(func, file, line, thread_name, thread_name != nullptr ? component_get_thread_id() : -1);
+   } catch (...) {
+      // a trace record is not worth a std::terminate() from a destructor
+   }
+}
 
 /**
  * @brief Check if monitoring is enabled
@@ -189,17 +208,17 @@ int rmon_condition(int layer, int rmon_class) {
  * @note MT-NOTE: 'rmon_is_enabled()' is MT safe with exceptions. See introduction!
  */
 int rmon_is_enabled() {
-    return ((mtype == RMON_LOCAL) ? 1 : 0);
+    return ((rmon_mtype == RMON_LOCAL) ? 1 : 0);
 }
 
 /** @brief Switch monitoring off for this process */
 void rmon_disable() {
-   mtype = RMON_NONE;
+   rmon_mtype = RMON_NONE;
 }
 
 /** @brief Switch monitoring on for this process */
 void rmon_enable() {
-   mtype = RMON_LOCAL;
+   rmon_mtype = RMON_LOCAL;
 }
 
 
@@ -228,7 +247,7 @@ void rmon_mopen() {
     if (ret != 0) {
         exit(-1);
     }
-    mtype = RMON_LOCAL;
+    rmon_mtype = RMON_LOCAL;
 }
 
 /**

@@ -62,6 +62,37 @@ struct monitoring_level {
    u_long ml[N_LAYER]; ///< one bitmask of message classes per layer, indexed by the `*_LAYER` constants
 };
 
+/// State of monitoring in a process, the values of #rmon_mtype
+enum : u_long {
+   RMON_NONE = 0,  ///< monitoring off
+   RMON_LOCAL = 1  ///< monitoring on
+};
+
+/// whether monitoring is on in this process (#RMON_LOCAL) or off (#RMON_NONE), set by rmon_mopen(),
+/// rmon_enable() and rmon_disable(); read without a lock, see the MT notes in sge_rmon_macros.cc
+extern u_long rmon_mtype;
+
+/// currently enabled debug classes per layer, read without a lock like #rmon_mtype
+extern monitoring_level RMON_DEBUG_ON;
+
+/**
+ * @brief Check whether a debug class is switched on for a layer
+ *
+ * Inline, because every DENTER, DPRINTF and DTRACE asks it, also while tracing is off. While it was a function
+ * in another translation unit, each of them cost a call and the compiler had to assume that the call changes
+ * global memory. Always inlined, also in Debug builds.
+ *
+ * @param layer debug layer, one of the `*_LAYER` constants
+ * @param debug_class debug class, #TRACE or #INFOPRINT
+ * @return 1 if monitoring is on and @p debug_class is switched on for @p layer, else 0
+ *
+ * @note MT-NOTE: rmon_condition() is MT safe with exceptions, see the introduction in sge_rmon_macros.cc
+ */
+[[gnu::always_inline]] inline int
+rmon_condition(const int layer, const int debug_class) {
+   return (rmon_mtype != RMON_NONE && (static_cast<u_long>(debug_class) & RMON_DEBUG_ON.ml[layer]) != 0) ? 1 : 0;
+}
+
 int rmon_mliszero(const monitoring_level *);
 
 void rmon_mlclr(monitoring_level *);

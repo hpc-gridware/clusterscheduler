@@ -42,6 +42,7 @@
 #include <sys/types.h>
 
 #include "uti/sge_rmon_monitoring_level.h"
+#include "uti/ocs_TraceScope.h"
 #include "uti/sge_component.h"
 
 #include "comm/cl_commlib.h"
@@ -54,6 +55,8 @@
 
 /** @brief Open monitoring and trace entry into a program's main function
  *
+ * Opens monitoring with rmon_mopen() and then works like #DENTER, with @p program as the name in the entry.
+ *
  * @param layer debug layer this translation unit belongs to
  * @param program name used in the trace output
  */
@@ -61,95 +64,49 @@
    static const char *SGE_FUNC = program; \
    static const int xaybzc = layer; \
    rmon_mopen(); \
-   if (rmon_condition(xaybzc, TRACE)) { \
-      const char *__thread_name = component_get_thread_name(); \
-      int __thread_id = component_get_thread_id(); \
-      if (__thread_name != nullptr) { \
-         rmon_menter (SGE_FUNC, __thread_name, __thread_id); \
-      } else { \
-         rmon_menter (SGE_FUNC, nullptr, -1); \
-      } \
-   } \
-   void()
+   const ocs::uti::TraceScope ocs_trace_scope_(xaybzc, SGE_FUNC, __func__, __FILE__, __LINE__, true)
 
-/** @brief Trace entry into a function
+/** @brief Trace entry into a function, and its exit when the function is left
  *
- * Must be the first statement of the function, and must be paired with
- * #DRETURN or #DRETURN_VOID on every return path.
+ * Must be the first statement of the function. It creates an ocs::uti::TraceScope, which writes the entry if
+ * #TRACE is switched on for the layer and the matching exit when the function is left in any way, so
+ * #DRETURN and #DRETURN_VOID are plain returns.
  *
  * @param layer debug layer this translation unit belongs to
  */
 #define DENTER(layer) \
    static const int xaybzc = layer; \
-   if (rmon_condition(xaybzc, TRACE)) { \
-      const char *__thread_name = component_get_thread_name(); \
-      int __thread_id = component_get_thread_id(); \
-      if (__thread_name != nullptr) { \
-         rmon_menter (__func__, __thread_name, __thread_id); \
-      } else { \
-         rmon_menter (__func__, nullptr, -1); \
-      } \
-   } \
-   void()
+   const ocs::uti::TraceScope ocs_trace_scope_(xaybzc, __func__, __func__, __FILE__, __LINE__, true)
 
-/** @brief As #DENTER, but without opening a new trace level
+/** @brief As #DENTER, but without the thread name in the output
+ *
+ * For functions that the thread name lookup calls itself.
  *
  * @param layer debug layer this translation unit belongs to
  */
 #define DENTER_(layer) \
    static const int xaybzc = layer; \
-   if (rmon_condition(xaybzc, TRACE)) { \
-      rmon_menter (__func__, nullptr, -1); \
-   } \
-   void()
+   const ocs::uti::TraceScope ocs_trace_scope_(xaybzc, __func__, __func__, __FILE__, __LINE__, false)
 
-/** @brief Trace the exit of a function and return @p ret
+/** @brief Return @p ret; a plain return, the TraceScope of #DENTER writes the exit
  *
  * @param ret the value to return
  */
-#define DRETURN(ret) \
-   if (rmon_condition(xaybzc, TRACE)) { \
-      const char *__thread_name = component_get_thread_name(); \
-      int __thread_id = component_get_thread_id(); \
-      if (__thread_name != nullptr) { \
-         rmon_mexit(__func__, __FILE__, __LINE__, __thread_name, __thread_id); \
-      } else { \
-         rmon_mexit(__func__, __FILE__, __LINE__, nullptr, -1); \
-      } \
-   } \
-   return ret
+#define DRETURN(ret) return ret
 
-/** @brief As #DRETURN, but without closing a trace level
+/** @brief As #DRETURN; the exit is written as the #DENTER_ asked for
  *
  * @param ret the value to return
  */
-#define DRETURN_(ret) \
-   if (rmon_condition(xaybzc, TRACE)) { \
-      rmon_mexit(__func__, __FILE__, __LINE__, nullptr, -1); \
-   } \
-   return ret
+#define DRETURN_(ret) return ret
 
-/** @brief Trace the exit of a void function and return
+/** @brief Return from a void function; a plain return, the TraceScope of #DENTER writes the exit
  */
-#define DRETURN_VOID \
-   if (rmon_condition(xaybzc, TRACE)) { \
-      const char *__thread_name = component_get_thread_name(); \
-      int __thread_id = component_get_thread_id(); \
-      if (__thread_name != nullptr) { \
-         rmon_mexit(__func__, __FILE__, __LINE__, __thread_name, __thread_id); \
-      } else { \
-         rmon_mexit(__func__, __FILE__, __LINE__, nullptr, -1); \
-      } \
-   } \
-   return
+#define DRETURN_VOID return
 
-/** @brief As #DRETURN_VOID, but without closing a trace level
+/** @brief As #DRETURN_VOID; the exit is written as the #DENTER_ asked for
  */
-#define DRETURN_VOID_ \
-   if (rmon_condition(xaybzc, TRACE)) { \
-      rmon_mexit(__func__, __FILE__, __LINE__, nullptr, -1); \
-   } \
-   return
+#define DRETURN_VOID_ return
 
 /** @brief Trace that execution reached this point
  */
@@ -214,21 +171,24 @@
 
 #else /* NO_SGE_COMPILE_DEBUG */
 
-#define DENTER_MAIN( layer, program )
-#define DENTER(layer)
+#define DENTER_MAIN(layer, program) void()
+#define DENTER(layer) void()
+#define DENTER_(layer) void()
 #define DRETURN(x) return x
+#define DRETURN_(x) return x
 #define DRETURN_VOID return
-#define DTRACE
-#define DPRINTF(...)
-#define TRACEON
-#define ISTRACE
+#define DRETURN_VOID_ return
+#define DTRACE void()
+#define DTRACE_ void()
+#define DPRINTF(...) void()
+#define DPRINTF_(...) void()
+#define DPRINTF_IS_ACTIVE 0
+#define TRACEON 0
+#define ISTRACE 0
 
 #endif /* NO_SGE_COMPILE_DEBUG */
 
-/// currently enabled debug classes per layer
-extern monitoring_level RMON_DEBUG_ON;
-
-int rmon_condition(int layer, int debug_class);
+// RMON_DEBUG_ON and the inline rmon_condition() are declared in sge_rmon_monitoring_level.h
 
 int rmon_is_enabled();
 /// switch monitoring off for this process

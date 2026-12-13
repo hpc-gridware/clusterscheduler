@@ -19,11 +19,15 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief Module test of the debug tracing (rmon) with every layer switched on
+ * @brief Module test of the debug tracing (rmon): every layer switched on, and balanced entry and exit records
  */
 
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 #include <fcntl.h>
 #include <sys/wait.h>
@@ -113,6 +117,290 @@ test_trace_all_layers() {
 }
 
 /**
+ * @brief Traced function with three return paths
+ *
+ * @param i selects the return path
+ * @return 1, 2 or 3
+ */
+static int
+rmon_t_multi_return(const int i) {
+   DENTER(TOP_LAYER);
+   if (i == 0) {
+      DRETURN(1);
+   }
+   if (i == 1) {
+      DRETURN(2);
+   }
+   DRETURN(3);
+}
+
+/**
+ * @brief Traced void function with an early return
+ *
+ * @param early true to take the early return
+ */
+static void
+rmon_t_void(const bool early) {
+   DENTER(TOP_LAYER);
+   if (early) {
+      DRETURN_VOID;
+   }
+   DPRINTF("late return\n");
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Traced void function that ends without DRETURN_VOID; the exit is written all the same
+ */
+static void
+rmon_t_fall_off() {
+   DENTER(TOP_LAYER);
+   DPRINTF("no DRETURN_VOID\n");
+}
+
+/**
+ * @brief Traced function that leaves through an exception
+ *
+ * @return nothing, it always throws
+ */
+static int
+rmon_t_throw() {
+   DENTER(TOP_LAYER);
+   throw std::runtime_error("leave through an exception");
+}
+
+/**
+ * @brief Traced function of the `_` variant, without the thread name
+ *
+ * @param i selects the return path
+ * @return @p i plus 1 or plus 2
+ */
+static int
+rmon_t_underscore(const int i) {
+   DENTER_(TOP_LAYER);
+   if (i == 0) {
+      DRETURN_(i + 1);
+   }
+   DRETURN_(i + 2);
+}
+
+/**
+ * @brief Traced function whose return expression calls another traced function
+ *
+ * @return the value of rmon_t_multi_return(2)
+ */
+static int
+rmon_t_outer() {
+   DENTER(TOP_LAYER);
+   DRETURN(rmon_t_multi_return(2));
+}
+
+/**
+ * @brief Traced function entered with tracing on that switches monitoring off before it returns
+ *
+ * The exit has to be written all the same, or the trace would be unbalanced.
+ */
+static void
+rmon_t_switch_off() {
+   DENTER(TOP_LAYER);
+   rmon_disable();
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Traced function entered with monitoring off that switches it on before it returns
+ *
+ * Neither entry nor exit may be written.
+ */
+static void
+rmon_t_switch_on() {
+   DENTER(TOP_LAYER);
+   rmon_enable();
+   DRETURN_VOID;
+}
+
+/**
+ * @brief The traced part of the balance check, run in a child process
+ *
+ * @return 0 when it got through
+ */
+static int
+balanced_child_main() {
+   DENTER_MAIN(TOP_LAYER, "test_uti_rmon_balance");
+   int sum = 0;
+   for (int i = 0; i < 3; ++i) {
+      sum += rmon_t_multi_return(i);
+   }
+   rmon_t_void(true);
+   rmon_t_void(false);
+   rmon_t_fall_off();
+   try {
+      sum += rmon_t_throw();
+   } catch (const std::runtime_error &) {
+      sum += 10;
+   }
+   sum += rmon_t_underscore(0) + rmon_t_underscore(1);
+   sum += rmon_t_outer();
+   rmon_t_switch_off();
+   rmon_t_switch_on();
+   DRETURN(sum == 1 + 2 + 3 + 10 + 1 + 3 + 3 ? 0 : 1);
+}
+
+/**
+ * @brief Run balanced_child_main() in a child process and return the lines of its trace
+ *
+ * @param debug_level value for `SGE_DEBUG_LEVEL`, or nullptr to leave it unset
+ * @param lines receives the lines of the trace output
+ * @return true if the child exited with 0 and its trace file could be read
+ */
+static bool
+run_balanced_child(const char *debug_level, std::vector<std::string> &lines) {
+   char path[] = "/tmp/test_uti_rmon_XXXXXX";
+   const int fd = mkstemp(path);
+   if (fd < 0) {
+      perror("mkstemp");
+      return false;
+   }
+   close(fd);
+
+   const pid_t pid = fork();
+   if (pid < 0) {
+      perror("fork");
+      unlink(path);
+      return false;
+   }
+   if (pid == 0) {
+      if (debug_level != nullptr) {
+         setenv("SGE_DEBUG_LEVEL", debug_level, 1);
+      } else {
+         unsetenv("SGE_DEBUG_LEVEL");
+      }
+      setenv("SGE_DEBUG_TARGET", path, 1);
+      setenv("SGE_ND", "1", 1);
+      unsetenv("SGE_DEBUG_THREAD_NAME_PATTERN");
+      _exit(balanced_child_main());
+   }
+
+   int status = 0;
+   const bool waited = waitpid(pid, &status, 0) == pid;
+   std::ifstream in(path);
+   for (std::string line; std::getline(in, line);) {
+      lines.push_back(line);
+   }
+   unlink(path);
+   if (!waited) {
+      perror("waitpid");
+      return false;
+   }
+   if (WIFSIGNALED(status)) {
+      printf("   child was killed by signal %d\n", WTERMSIG(status));
+   }
+   return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+/**
+ * @brief Count the trace lines that contain a text
+ *
+ * @param lines the trace
+ * @param text the text to look for
+ * @return the number of lines containing @p text
+ */
+static int
+count_lines(const std::vector<std::string> &lines, const std::string &text) {
+   int n = 0;
+   for (const auto &line : lines) {
+      if (line.find(text) != std::string::npos) {
+         ++n;
+      }
+   }
+   return n;
+}
+
+/**
+ * @brief Index of the first trace line that contains a text
+ *
+ * @param lines the trace
+ * @param text the text to look for
+ * @return the index, or -1 if no line contains @p text
+ */
+static int
+first_line(const std::vector<std::string> &lines, const std::string &text) {
+   for (size_t i = 0; i < lines.size(); ++i) {
+      if (lines[i].find(text) != std::string::npos) {
+         return static_cast<int>(i);
+      }
+   }
+   return -1;
+}
+
+/**
+ * @brief Check that a function wrote the expected number of entries and as many exits
+ *
+ * @param lines the trace
+ * @param func the function name
+ * @param expected the number of calls whose entry and exit have to be in the trace
+ * @return true if both counts equal @p expected
+ */
+static bool
+balanced(const std::vector<std::string> &lines, const std::string &func, const int expected) {
+   const int enter = count_lines(lines, "--> " + func + "() {");
+   const int exit = count_lines(lines, "<-- " + func + "() ");
+   if (enter != expected || exit != expected) {
+      printf("   %s: %d entries, %d exits, expected %d of each\n", func.c_str(), enter, exit, expected);
+      return false;
+   }
+   return true;
+}
+
+/**
+ * @brief Entry and exit records stay balanced on every way out of a function (CS-3533)
+ */
+static void
+test_trace_balanced() {
+   std::vector<std::string> lines;
+   const bool ok = run_balanced_child("1 0 0 0 0 0 0 0", lines);
+   CHECK(3, "the traced child exits with 0", ok);
+   CHECK(4, "three return paths and the call from rmon_t_outer write four entries and four exits",
+         balanced(lines, "rmon_t_multi_return", 4));
+   CHECK(5, "an early and a late DRETURN_VOID write two entries and two exits", balanced(lines, "rmon_t_void", 2));
+   CHECK(6, "a void function without DRETURN_VOID writes its exit", balanced(lines, "rmon_t_fall_off", 1));
+   CHECK(7, "a function left through an exception writes its exit", balanced(lines, "rmon_t_throw", 1));
+   CHECK(8, "DENTER_ and DRETURN_ write two entries and two exits", balanced(lines, "rmon_t_underscore", 2));
+   CHECK(9, "a function that switches monitoring off still writes its exit", balanced(lines, "rmon_t_switch_off", 1));
+   CHECK(10, "a function entered with monitoring off writes neither entry nor exit",
+         balanced(lines, "rmon_t_switch_on", 0));
+   CHECK(11, "DENTER_MAIN writes the program name on entry and the function name on exit",
+         count_lines(lines, "--> test_uti_rmon_balance() {") == 1 &&
+         count_lines(lines, "<-- balanced_child_main() ") == 1);
+   const int outer_enter = first_line(lines, "--> rmon_t_outer() {");
+   const int outer_exit = first_line(lines, "<-- rmon_t_outer() ");
+   int last_inner_exit = -1;
+   for (size_t i = 0; i < lines.size(); ++i) {
+      if (lines[i].find("<-- rmon_t_multi_return() ") != std::string::npos) {
+         last_inner_exit = static_cast<int>(i);
+      }
+   }
+   CHECK(12, "the exit is written after the return expression was evaluated",
+         balanced(lines, "rmon_t_outer", 1) && outer_enter >= 0 && outer_enter < last_inner_exit &&
+         last_inner_exit < outer_exit);
+}
+
+/**
+ * @brief Nothing is written while tracing is off (CS-3533)
+ */
+static void
+test_trace_off() {
+   std::vector<std::string> unset;
+   CHECK(13, "without SGE_DEBUG_LEVEL the child exits with 0", run_balanced_child(nullptr, unset));
+   CHECK(14, "without SGE_DEBUG_LEVEL nothing is written", unset.empty());
+   std::vector<std::string> info_only;
+   CHECK(15, "with only INFOPRINT on the child exits with 0", run_balanced_child("2 0 0 0 0 0 0 0", info_only));
+   CHECK(16, "with only INFOPRINT on no entry and no exit is written",
+         count_lines(info_only, "--> ") == 0 && count_lines(info_only, "<-- ") == 0 &&
+         count_lines(info_only, "late return") == 1);
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -126,5 +414,16 @@ int main(int argc, char *argv[]) {
         "do the same with SGE_DEBUG_THREAD_NAME_PATTERN set"},
        "both children exit with 0",
        {}, {1, 2}, test_trace_all_layers},
+      {"RMON-02", "balanced trace records (CS-3533)",
+       "DENTER writes the exit through a scope object on every way out of the function",
+       {"run traced functions with several returns, an exception, the `_` variants and a switch of monitoring",
+        "in a child process with TRACE on for the top layer, and read its trace file"},
+       "every function has as many exits as entries, and the exit follows the return expression",
+       {}, {3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, test_trace_balanced},
+      {"RMON-03", "no trace records while tracing is off (CS-3533)",
+       "DENTER and DRETURN write nothing unless TRACE is on for the layer",
+       {"run the same child without SGE_DEBUG_LEVEL and with only INFOPRINT on"},
+       "the trace file has no entries and no exits",
+       {}, {13, 14, 15, 16}, test_trace_off},
    });
 }
