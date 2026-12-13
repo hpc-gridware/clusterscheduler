@@ -888,7 +888,7 @@ qconf_copy_fields(const spooling_field *fields) {
       n++;
    }
 
-   ocs::uti::c_ptr<spooling_field[]> copy{ocs::uti::c_alloc<spooling_field>(n + 1)};
+   ocs::uti::c_ptr<spooling_field[]> copy{ocs::uti::c_alloc_uninit<spooling_field>(n + 1)};
    memcpy(copy.get(), fields, sizeof(spooling_field) * (n + 1));
    return copy;
 }

@@ -43,11 +43,12 @@ ocs::OutputBuffer::OutputBuffer(const std::size_t capacity) {
 /** @brief Grow the block so that a text of a size and its NUL fit
  *
  * At least doubles the block, so that appending piece by piece costs amortised constant time per byte. The
- * text moves into a new block from ocs::uti::c_alloc(); the old block is freed.
+ * text moves into a new block from ocs::uti::c_alloc_uninit(); the old block is freed. The block is not zeroed:
+ * only the first size_ bytes are ever read, and they are copied or appended before.
  *
  * @param size the length the text is to reach
  * @throw std::bad_alloc if the size would overflow; the block and the text are unchanged then. Out of memory
- *        aborts the process, as in c_alloc().
+ *        aborts the process, as in c_alloc_uninit().
  */
 void
 ocs::OutputBuffer::grow(const std::size_t size) {
@@ -59,7 +60,7 @@ ocs::OutputBuffer::grow(const std::size_t size) {
    if (capacity <= size) {
       capacity = size + 1;
    }
-   ocs::uti::c_ptr<char> block{ocs::uti::c_alloc<char>(capacity)};
+   ocs::uti::c_ptr<char> block{ocs::uti::c_alloc_uninit<char>(capacity)};
    if (size_ > 0) {
       std::memcpy(block.get(), data_.get(), size_);
    }

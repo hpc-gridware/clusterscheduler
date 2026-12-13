@@ -12,6 +12,7 @@ source/3rdparty/                                          # third-party code
 source/libs/uti/ocs_Alloc.cc                              # cores of c_alloc(), c_alloc_uninit(), c_realloc()
 source/libs/uti/ocs_Alloc.h                               # c_free() and free_deleter of ocs::uti::c_ptr
 source/libs/uti/ocs_ByteBuffer.cc                         # the C heap block of ocs::ByteBuffer (pack buffer, commlib)
+source/libs/uti/ocs_OutputBuffer.cc                       # text block handed to TOM string fields, not zeroed
 source/libs/uti/sge_stdlib.cc                             # sge_putenv() env string
 source/libs/uti/sge_dstring.cc                            # dynamic dstring buffer, vsnprintf() scratch buffers
 
@@ -39,6 +40,7 @@ source/libs/tom/ocs_ListCore.cc                           # string field values 
 source/libs/tom/ocs_SelectCore.cc                         # condition strings (FieldValue union)
 source/daemons/qmaster/sge_job_qmaster.cc                 # TOM string exchanged out of an element
 source/libs/spool/sge_spooling_utilities.cc               # field arrays of the c_alloc() builders, strdup() names
+source/libs/procedure/qconf/ocs_QConfObject.cc            # copy of a C field list, filled by memcpy()
 source/libs/spool/flatfile/sge_spooling_flatfile_scanner.cc # flex allocators
 source/libs/uti/ocs_TerminationManager.cc                 # __cxa_demangle() needs a malloc() buffer
 

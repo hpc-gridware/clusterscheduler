@@ -440,7 +440,6 @@ struct hostent *sge_gethostbyname(const char *name, int *system_error_retval) {
       struct hostent *help_he = nullptr;
 
       he = ocs::uti::c_alloc<hostent>();
-      memset(he, 0, sizeof(struct hostent));
       /* On Solaris, this function returns the pointer to my struct on success
        * and nullptr on failure. */
       help_he = gethostbyname_r(name, he, buffer, 4096, &l_errno);
@@ -528,9 +527,6 @@ struct hostent *sge_copy_hostent(struct hostent *orig) {
    struct hostent *copy = ocs::uti::c_alloc<hostent>();
    char **p = nullptr;
    int count = 0;
-
-   /* reset the malloced memory */
-   memset(copy, 0, sizeof(struct hostent));
 
    /* Easy stuff first */
    copy->h_name = strdup(orig->h_name);
@@ -653,7 +649,6 @@ struct hostent *sge_gethostbyaddr(const struct in_addr *addr, int *system_error_
       char buffer[4096];
       struct hostent *help_he = nullptr;
       he = ocs::uti::c_alloc<hostent>();
-      memset(he, 0, sizeof(struct hostent));
 
       /* On Solaris, this function returns the pointer to my struct on success
        * and nullptr on failure. */

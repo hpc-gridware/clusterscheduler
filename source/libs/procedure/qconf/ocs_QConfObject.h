@@ -856,7 +856,7 @@ ocs_qconf_parse_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, spooling_fi
  * The copy is shallow: `align_list` only writes `width` of the top level, and
  * everything else in the struct is a pointer to static data.
  *
- * The rows are trivial, so the copy stays C memory from c_alloc(); the owner
+ * The rows are trivial, so the copy stays C memory from c_alloc_uninit(); the owner
  * releases it with `free()` on every path.
  *
  * @param fields the list to copy, terminated by `nm == NoName`, may be nullptr
