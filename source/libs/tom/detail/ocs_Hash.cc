@@ -339,17 +339,19 @@ namespace ocs::tom::detail {
    /**
     * @brief The key as a key table of type Map takes it
     * @tparam Map one of the types of #KeyTable
-    * @param key the key as ocs::tom::detail::hash_key() gives it: pointer to the number, or to the characters
-    * @return the number, or a view on the characters (which are NUL-terminated)
+    * @param key the key as ocs::tom::detail::hash_key() gives it: pointer to the number, or to the characters,
+    *        with their length if known
+    * @return the number, or a view on the characters (which are NUL-terminated); measured only without a length
     */
    template <typename Map>
-   static auto table_key(const void *key) {
+   static auto table_key(const HashKey key) {
       if constexpr (std::is_same_v<Map, Uint32Keys>) {
-         return *static_cast<const std::uint32_t *>(key);
+         return *static_cast<const std::uint32_t *>(key.ptr);
       } else if constexpr (std::is_same_v<Map, Uint64Keys>) {
-         return *static_cast<const std::uint64_t *>(key);
+         return *static_cast<const std::uint64_t *>(key.ptr);
       } else {
-         return std::string_view(static_cast<const char *>(key));
+         const auto *chars = static_cast<const char *>(key.ptr);
+         return key.len != HashKey::unknown ? std::string_view(chars, key.len) : std::string_view(chars);
       }
    }
 
@@ -360,13 +362,14 @@ namespace ocs::tom::detail {
     * characters only once. Only for find and erase: a stored key must be a view on the value of its element.
     *
     * @tparam Map one of the types of #KeyTable
-    * @param key the key as ocs::tom::detail::hash_key() gives it: pointer to the number, or to the characters
+    * @param key the key as ocs::tom::detail::hash_key() gives it: pointer to the number, or to the characters,
+    *        with their length if known
     * @return the number, a CStringKey for an #MT_STRING table, or a view on the characters for an #MT_HOST table
     */
    template <typename Map>
-   static auto lookup_key(const void *key) {
+   static auto lookup_key(const HashKey key) {
       if constexpr (std::is_same_v<Map, StringKeys>) {
-         return CStringKey{static_cast<const char *>(key)};
+         return CStringKey{static_cast<const char *>(key.ptr)};
       } else {
          return table_key<Map>(key);
       }
@@ -378,7 +381,7 @@ namespace ocs::tom::detail {
     * @param key the key, see lookup_key()
     * @return the element or chain head stored under the key, or nullptr
     */
-   static const void *key_find(const _tom_htable *ht, const void *key) {
+   static const void *key_find(const _tom_htable *ht, const HashKey key) {
       return std::visit([key](const auto &keys) -> const void * {
          using Map = std::decay_t<decltype(keys)>;
          const auto it = keys.find(lookup_key<Map>(key));
@@ -396,7 +399,7 @@ namespace ocs::tom::detail {
     * @param key the key, see table_key(); for a string the value inside the element
     * @param data the element or chain head
     */
-   static void key_store(_tom_htable *ht, const void *key, const void *data) {
+   static void key_store(_tom_htable *ht, const HashKey key, const void *data) {
       std::visit([key, data](auto &keys) {
          using Map = std::decay_t<decltype(keys)>;
          auto [it, inserted] = keys.try_emplace(table_key<Map>(key), data);
@@ -414,7 +417,7 @@ namespace ocs::tom::detail {
     * @param ht the table
     * @param key the key, see lookup_key()
     */
-   static void key_erase(_tom_htable *ht, const void *key) {
+   static void key_erase(_tom_htable *ht, const HashKey key) {
       std::visit([key](auto &keys) {
          using Map = std::decay_t<decltype(keys)>;
          keys.erase(lookup_key<Map>(key));
@@ -468,13 +471,13 @@ namespace ocs::tom::detail {
     * @param key the value of the element that leaves
     * @param head the chain, with the leaving element unlinked already and at least one element left
     */
-   static void key_rebind(_tom_htable *ht, const void *key, non_unique_header *head) {
+   static void key_rebind(_tom_htable *ht, const HashKey key, non_unique_header *head) {
       auto *keys = std::get_if<StringKeys>(&ht->keys);
       if (keys == nullptr) {
          return;
       }
       const auto it = keys->find(lookup_key<StringKeys>(key));
-      if (it == keys->end() || it->first.data() != static_cast<const char *>(key)) {
+      if (it == keys->end() || it->first.data() != static_cast<const char *>(key.ptr)) {
          // the key refers to another element, which stays
          return;
       }
@@ -637,11 +640,11 @@ tom_htable ocs::tom::detail::hash_build(const ocs::tom::ListData *lp, const int 
       const int mt = lp->descr[pos].mt;
       const bool unique = mt_is_unique(mt);
       for (const ocs::tom::ElementData *ep = lp->first; ep != nullptr; ep = ep->next) {
-         void *key = ocs::tom::detail::hash_key(ep, pos, host_key);
-         if (unique && key != nullptr) {
+         const HashKey key = ocs::tom::detail::hash_key(ep, pos, host_key);
+         if (unique && key.ptr != nullptr) {
             // a unique key held twice: the table is not published, every later lookup builds it again and throws
             if (ocs::tom::detail::key_find(ht, key) != nullptr) {
-               const std::string text = ocs::tom::key_text(mt, key);
+               const std::string text = ocs::tom::key_text(mt, key.ptr);
                ocs::tom::detail::hash_destroy(&ht);
                ocs::tom::throw_duplicate_key(lp->descr[pos].nm, lp->descr, text, lp->name());
             }
@@ -816,8 +819,9 @@ void ocs::tom::set_thread_host_hash_threshold(const std::uint32_t n) {
  * @param ht the table to insert into
  * @param unique true when the field was declared #MT_UNIQUE
  */
-void ocs::tom::detail::hash_insert(const ocs::tom::ElementData *ep, void *key, tom_htable ht, bool unique) {
-   if (ht == nullptr || ep == nullptr || key == nullptr) {
+void ocs::tom::detail::hash_insert(const ocs::tom::ElementData *ep, const HashKey key, tom_htable ht,
+                                   const bool unique) {
+   if (ht == nullptr || ep == nullptr || key.ptr == nullptr) {
       return;
    }
    TOM_STATS_FIELD(ht->nm, HASH_INSERT, 1);
@@ -905,8 +909,8 @@ void ocs::tom::detail::hash_remove(const ocs::tom::ElementData *ep, const int po
    }
 
    char host_key[CL_MAXHOSTNAMELEN + 1];
-   const void *key = ocs::tom::detail::hash_key(ep, pos, host_key);
-   if (key == nullptr) {
+   const HashKey key = ocs::tom::detail::hash_key(ep, pos, host_key);
+   if (key.ptr == nullptr) {
       return;
    }
    if (mt_is_unique(ep->descr[pos].mt)) {
@@ -969,8 +973,8 @@ void ocs::tom::detail::hash_insert_changed(const ocs::tom::ElementData *ep, cons
       return;
    }
    char host_key[CL_MAXHOSTNAMELEN + 1];
-   void *key = ocs::tom::detail::hash_key(ep, pos, host_key);
-   if (key == nullptr) {
+   const HashKey key = ocs::tom::detail::hash_key(ep, pos, host_key);
+   if (key.ptr == nullptr) {
       return;
    }
    const bool unique = mt_is_unique(ep->descr[pos].mt);
@@ -1064,13 +1068,13 @@ void ocs::tom::detail::hash_remove_elem(const ocs::tom::ElementData *ep) {
  *
  * @see #ocs::tom::detail::hash_next
  */
-ocs::tom::ElementData *ocs::tom::detail::hash_first(tom_htable ht, const void *key, bool unique,
+ocs::tom::ElementData *ocs::tom::detail::hash_first(tom_htable ht, const HashKey key, bool unique,
                                                     const void **iterator) {
    if (iterator == nullptr) {
       return nullptr;
    }
 
-   if (ht == nullptr || key == nullptr) {
+   if (ht == nullptr || key.ptr == nullptr) {
       *iterator = nullptr;
       return nullptr;
    }
@@ -1363,12 +1367,13 @@ int ocs::tom::detail::hash_new(ocs::tom::ListData *lp, int nm, bool unique) {
  *
  * @param ep the element
  * @param pos position of the field in the descriptor
- * @param host_key scratch buffer used when the field is a host name, which is
- *        normalised before hashing
- * @return the key, pointing either into @p ep or into @p host_key
+ * @param host_key scratch buffer of CL_MAXHOSTNAMELEN + 1 characters used when the field is a host name, which
+ *        is normalised before hashing
+ * @return the key, pointing either into @p ep or into @p host_key, with the length for a host name; a key with
+ *         a nullptr for an unset string or host
  */
-void *ocs::tom::detail::hash_key(const ocs::tom::ElementData *ep, int pos, char *host_key) {
-   void *key = nullptr;
+ocs::tom::detail::HashKey ocs::tom::detail::hash_key(const ocs::tom::ElementData *ep, int pos, char *host_key) {
+   HashKey key;
 
    const ocs::tom::FieldDescr *descr = &(ep->descr[pos]);
    const ocs::tom::FieldValue &value = ocs::tom::detail::value(ep, pos);
@@ -1388,9 +1393,8 @@ void *ocs::tom::detail::hash_key(const ocs::tom::ElementData *ep, int pos, char 
 
       case MT_HOST:
          if (value.host != nullptr && host_key != nullptr) {
-            sge_hostcpy(host_key, value.host);
-            sge_strtoupper(host_key, CL_MAXHOSTNAMELEN);
-            key = host_key;
+            const std::size_t len = ocs_hostcpy_upper(host_key, value.host);
+            key = HashKey{host_key, len};
          }
          break;
 

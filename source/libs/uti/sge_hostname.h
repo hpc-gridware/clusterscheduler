@@ -75,6 +75,8 @@ int sge_hostmatch_pattern(const char *pattern, const char *host);
 
 void sge_hostcpy(char *dst, const char *raw);
 
+std::size_t ocs_hostcpy_upper(char *dst, const char *raw);
+
 /* resolver library wrappers */
 struct hostent *sge_gethostbyname_retry(const char *name);
 

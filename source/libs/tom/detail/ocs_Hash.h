@@ -46,6 +46,26 @@
 #include "tom/detail/ocs_HashP.h"
 
 namespace ocs::tom::detail {
+   /**
+    * @brief The key of a hash table lookup or entry: the value as the table takes it, with its length if known
+    *
+    * The length is given for a host key, which ocs_hostcpy_upper() measures while it normalises the name; a
+    * key without it is measured where its table needs the length. A pointer converts to a key of unknown length.
+    */
+   struct HashKey {
+      static constexpr std::size_t unknown = static_cast<std::size_t>(-1); ///< the length is not known
+
+      const void *ptr = nullptr; ///< pointer to the number, or to the NUL-terminated characters
+      std::size_t len = unknown; ///< number of characters of a string or host key, or #unknown
+
+      /**
+       * @brief A key
+       * @param key pointer to the number, or to the NUL-terminated characters
+       * @param length the number of characters, or #unknown
+       */
+      constexpr HashKey(const void *key = nullptr, const std::size_t length = unknown) : ptr(key), len(length) {}
+   };
+
    tom_htable hash_create(const ocs::tom::FieldDescr *dp, int pos, std::size_t reserve);
 
    tom_htable hash_build(const ocs::tom::ListData *lp, int pos);
@@ -62,7 +82,7 @@ namespace ocs::tom::detail {
 
    int hash_new_check(ocs::tom::ListData *lp, int nm, bool unique);
 
-   void hash_insert(const ocs::tom::ElementData *ep, void *key, tom_htable ht, bool unique);
+   void hash_insert(const ocs::tom::ElementData *ep, HashKey key, tom_htable ht, bool unique);
 
    void hash_insert_changed(const ocs::tom::ElementData *ep, int pos);
 
@@ -72,7 +92,7 @@ namespace ocs::tom::detail {
 
    void hash_remove_elem(const ocs::tom::ElementData *ep);
 
-   ocs::tom::ElementData *hash_first(tom_htable ht, const void *key, bool unique, const void **iterator);
+   ocs::tom::ElementData *hash_first(tom_htable ht, HashKey key, bool unique, const void **iterator);
 
    ocs::tom::ElementData *hash_next(tom_htable ht, const void **iterator);
 
@@ -82,7 +102,7 @@ namespace ocs::tom::detail {
 
    void hash_free_slots(ocs::tom::ListData *lp);
 
-   void *hash_key(const ocs::tom::ElementData *ep, int pos, char *host_key);
+   HashKey hash_key(const ocs::tom::ElementData *ep, int pos, char *host_key);
 
    const char *hash_statistics(tom_htable ht, dstring *buffer);
 

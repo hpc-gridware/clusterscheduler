@@ -45,7 +45,9 @@
 #include "ocs_module_test.h"
 #include "ocs_test_model.h"
 #include "tom/ocs_Types.h"
+#include "uti/sge_hostname.h"
 #include "uti/sge_stdlib.h"
+#include "uti/sge_string.h"
 #include "ocs_test_cell.h"
 
 using namespace ocs::tom;
@@ -546,6 +548,56 @@ test_string_lookup() {
 }
 
 /**
+ * @brief The host key comes from one normalising copy, equal to sge_hostcpy() plus sge_strtoupper() (CS-3529)
+ *
+ * The private cell sets ignore_fqdn and no default domain, so a host name is cut at its first dot, while a host
+ * group and a matcher are passed through whole; both are upper-cased.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_host_key() {
+   const std::vector<std::string> names{
+      "", "host-1", "HOST-1", "host-1.example.com", "Host-1.Example.COM", "@allhosts", "@Grp.Sub",
+      "host:gpu*.a.example.com", "host:GPU*.B.example.com", "ip:10.0.0.1", "h\xe9st.x",
+      std::string(CL_MAXHOSTNAMELEN - 1, 'c'), std::string(CL_MAXHOSTNAMELEN, 'd'),
+      std::string(CL_MAXHOSTNAMELEN + 20, 'e'), std::string(CL_MAXHOSTNAMELEN - 3, 'f') + ".example.com",
+      "@" + std::string(CL_MAXHOSTNAMELEN + 5, 'g')};
+   bool same = true;
+   for (const std::string &name : names) {
+      char expected[CL_MAXHOSTNAMELEN + 1];
+      char got[CL_MAXHOSTNAMELEN + 1];
+      sge_hostcpy(expected, name.c_str());
+      sge_strtoupper(expected, CL_MAXHOSTNAMELEN);
+      const std::size_t len = ocs_hostcpy_upper(got, name.c_str());
+      if (std::strcmp(expected, got) != 0 || len != std::strlen(got)) {
+         printf("ocs_hostcpy_upper(\"%s\") gives \"%s\" of length %zu, expected \"%s\"\n", name.c_str(), got, len,
+                expected);
+         same = false;
+      }
+   }
+   CHECK(30, "ocs_hostcpy_upper() copies short names, FQDNs, groups, matchers and over-long names as sge_hostcpy() "
+             "and sge_strtoupper() do, and gives the length", same);
+
+   char untouched[] = "abc";
+   CHECK(31, "a nullptr argument gives 0 and leaves the destination as it is",
+         ocs_hostcpy_upper(untouched, nullptr) == 0 && std::strcmp(untouched, "abc") == 0 &&
+         ocs_hostcpy_upper(nullptr, "x") == 0);
+
+   // the table holds the keys from hash_key(), the lookup builds its key with the length
+   auto hosts = make_hosts(LONG_LIST);
+   Element<EH> seventh = hosts->front();
+   for (int i = 1; i < 7; i++) {
+      seventh = seventh.next();
+   }
+   CHECK(32, "a host table finds a name in another case and as FQDN, and misses a name it is a prefix of",
+         hosts->find_first<EH_name>(Host{"HOST-7.Example.COM"}).raw() == seventh.raw() &&
+         hosts->find_first<EH_name>(Host{"host-7"}).raw() == seventh.raw() &&
+         !hosts->find_first<EH_name>(Host{"host-77"}) && !hosts->find_first<EH_name>(Host{"host-"}) &&
+         has_table(hosts.get(), EH_name));
+}
+
+/**
  * @brief Run the scenarios
  * @param argc argument count
  * @param argv arguments
@@ -609,5 +661,13 @@ int main(int argc, char *argv[]) {
         "append an entry with an empty name, look it up; erase a name by key and look up its prefix"},
        "stored keys are found, every other key misses; the empty name is found once stored; the table stays",
        {}, {27, 28, 29}, test_string_lookup},
+      {"UNIQUE-07", "host key",
+       "the key of a host table comes from one normalising copy that gives its length",
+       {"normalise short names, FQDNs, host groups, matchers, upper case, names at and over the length limit and "
+        "the empty name with ocs_hostcpy_upper() and with sge_hostcpy() plus sge_strtoupper()",
+        "pass nullptr", "look host names up in a list above the threshold in another case, as FQDN and as prefix"},
+       "both normalisations are equal and the length is that of the copy; nullptr gives 0; lookups find the host "
+       "in every form and miss the prefix",
+       {}, {30, 31, 32}, test_host_key},
    });
 }

@@ -757,6 +757,74 @@ void sge_free_hostent(struct hostent **he_to_del) {
    sge_free(he_to_del);
 }
 
+namespace {
+   /**
+    * @brief Copy a host name up to a stop character, bounded, and terminate the copy
+    * @tparam Upper whether each character is converted with toupper(), exactly as sge_strtoupper() converts it
+    * @param dst the destination, with room for @p max_len + 1 characters
+    * @param src the source, NUL-terminated
+    * @param max_len the most characters copied
+    * @param stop a character that ends the copy before it, or '\0' for none
+    * @return the number of characters copied, the length of the copy
+    */
+   template <bool Upper>
+   std::size_t host_copy(char *dst, const char *src, const std::size_t max_len, const char stop = '\0') {
+      std::size_t i = 0;
+      for (; i < max_len && src[i] != '\0' && src[i] != stop; ++i) {
+         if constexpr (Upper) {
+            dst[i] = static_cast<char>(toupper(src[i]));
+         } else {
+            dst[i] = src[i];
+         }
+      }
+      dst[i] = '\0';
+      return i;
+   }
+
+   /**
+    * @brief The normalisation of sge_hostcpy(), optionally upper-cased while copying
+    * @tparam Upper whether the copy is upper-cased, giving what sge_strtoupper() makes of the sge_hostcpy() result
+    * @param dst the destination, with room for CL_MAXHOSTNAMELEN characters
+    * @param raw the host name, not nullptr
+    * @return the length of the copy, at most CL_MAXHOSTNAMELEN - 1
+    */
+   template <bool Upper>
+   std::size_t hostcpy_impl(char *dst, const char *raw) {
+      constexpr std::size_t N = CL_MAXHOSTNAMELEN;
+
+      // A host group name and a matcher are not host names and are passed through
+      // untouched. For the matcher this is what keeps two of them distinguishable:
+      // the hash key of a host field is built from this function's result, so
+      // truncating "gpu*.a.example.com" and "gpu*.b.example.com" at their first dot
+      // would give both the same key, and looking one up would find the other.
+      if (ocs::is_hgroup_name(raw) || ocs::is_matcher(raw)) {
+         return host_copy<Upper>(dst, raw, N - 1);
+      }
+
+      const bool ignore_fqdn = ocs::Bootstrap::get_ignore_fqdn();
+      const char *default_domain = ocs::Bootstrap::get_default_domain();
+      const bool have_default_domain = default_domain && SGE_STRCASECMP(default_domain, NONE_STR) != 0;
+
+      if (ignore_fqdn) {
+         // only up to the first dot (or the full string if there is none), bounded
+         return host_copy<Upper>(dst, raw, N - 1, '.');
+      }
+
+      if (have_default_domain && std::strchr(raw, '.') == nullptr) {
+         // append ".<default_domain>" if there is room
+         std::size_t len = host_copy<Upper>(dst, raw, N - 1);
+         if (len + 1 < N) {
+            dst[len++] = '.';
+            len += host_copy<Upper>(dst + len, default_domain, N - len - 1);
+         }
+         return len;
+      }
+
+      // default: just copy
+      return host_copy<Upper>(dst, raw, N - 1);
+   }
+} // namespace
+
 /**
  * @brief Strcpy() for hostnames
  *
@@ -766,66 +834,36 @@ void sge_free_hostent(struct hostent **he_to_del) {
  *    - Hostnames may be used as they are.
  *    - straight strcpy() for hostgroup names
  *
- * @param dst possibly modified hostname
+ * @param dst possibly modified hostname, with room for CL_MAXHOSTNAMELEN characters
  * @param raw hostname
  *
- * @see #sge_hostcmp, #sge_hostmatch
+ * @see #sge_hostcmp, #sge_hostmatch, #ocs_hostcpy_upper
  */
 void sge_hostcpy(char *dst, const char *raw) {
    if (!dst || !raw) {
       return;
    }
+   hostcpy_impl<false>(dst, raw);
+}
 
-   constexpr size_t N = CL_MAXHOSTNAMELEN;
-
-   // A host group name and a matcher are not host names and are passed through
-   // untouched. For the matcher this is what keeps two of them distinguishable:
-   // the hash key of a host field is built from this function's result, so
-   // truncating "gpu*.a.example.com" and "gpu*.b.example.com" at their first dot
-   // would give both the same key, and looking one up would find the other.
-   if (ocs::is_hgroup_name(raw) || ocs::is_matcher(raw)) {
-      sge_strlcpy(dst, raw, N);
-      return;
+/**
+ * @brief sge_hostcpy() and sge_strtoupper() in one pass, giving the length
+ *
+ * The result is byte for byte that of sge_hostcpy(dst, raw) followed by sge_strtoupper(dst, CL_MAXHOSTNAMELEN),
+ * the normalised form a host field's hash key has; the characters are converted while they are copied, and the
+ * length comes with them, so that the key needs no further pass.
+ *
+ * @param dst the destination, with room for CL_MAXHOSTNAMELEN characters
+ * @param raw the host name
+ * @return the length of the copy, at most CL_MAXHOSTNAMELEN - 1; 0 with @p dst untouched if an argument is nullptr
+ *
+ * @see #sge_hostcpy
+ */
+std::size_t ocs_hostcpy_upper(char *dst, const char *raw) {
+   if (!dst || !raw) {
+      return 0;
    }
-
-   const bool ignore_fqdn = ocs::Bootstrap::get_ignore_fqdn();
-   const char* default_domain = ocs::Bootstrap::get_default_domain();
-   const bool have_default_domain = default_domain && SGE_STRCASECMP(default_domain, NONE_STR) != 0;
-
-   // Find first '.' once (raw scan only once)
-   const char* dot = std::strchr(raw, '.');
-
-   if (ignore_fqdn) {
-      // copy only up to dot (or full string if no dot), bounded
-      size_t len = dot ? static_cast<size_t>(dot - raw) : std::strlen(raw);
-      if (len >= N) {
-         len = N - 1;
-      }
-      std::memcpy(dst, raw, len);
-      dst[len] = '\0';
-      return;
-   }
-
-   if (have_default_domain && !dot) {
-      // Append ".<default_domain>" without snprintf
-      size_t raw_len = std::strlen(raw);
-      if (raw_len >= N) {
-         raw_len = N - 1;
-      }
-      std::memcpy(dst, raw, raw_len);
-      dst[raw_len] = '\0';
-
-      // add '.' + domain if there is room
-      if (raw_len + 1 < N) {
-         dst[raw_len] = '.';
-         dst[raw_len + 1] = '\0';
-         sge_strlcpy(dst + raw_len + 1, default_domain, N - (raw_len + 1));
-      }
-      return;
-   }
-
-   // Default: just copy
-   sge_strlcpy(dst, raw, N);
+   return hostcpy_impl<true>(dst, raw);
 }
 
 /**

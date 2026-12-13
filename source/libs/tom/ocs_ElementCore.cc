@@ -58,19 +58,18 @@ namespace ocs::tom {
        * @brief The hash key of a new value, normalised like ocs::tom::detail::hash_key() normalises the stored one
        * @param mt the field's multitype
        * @param value the new value, as for check_unique_on_set()
-       * @param host_key buffer for a normalised host name
-       * @return the key, or nullptr for an unset string or host
+       * @param host_key buffer of CL_MAXHOSTNAMELEN + 1 characters for a normalised host name
+       * @return the key, with its length for a host name; a key with a nullptr for an unset string or host
        */
-      const void *key_of_value(const int mt, const void *value, char *host_key) {
+      ocs::tom::detail::HashKey key_of_value(const int mt, const void *value, char *host_key) {
          if (mt_get_type(mt) == MT_HOST) {
             if (value == nullptr) {
-               return nullptr;
+               return {};
             }
-            sge_hostcpy(host_key, static_cast<const char *>(value));
-            sge_strtoupper(host_key, CL_MAXHOSTNAMELEN);
-            return host_key;
+            const std::size_t len = ocs_hostcpy_upper(host_key, static_cast<const char *>(value));
+            return {host_key, len};
          }
-         return value;
+         return {value};
       }
 
       /**
@@ -102,11 +101,11 @@ namespace ocs::tom {
        * @param lp the list
        * @param pos the field's position
        * @param self the element the key belongs to, which is not counted
-       * @param key the key, normalised
+       * @param key the key, normalised, not nullptr
        * @return the other element, or nullptr
        */
       const ocs::tom::ElementData *find_other(const ocs::tom::ListData *lp, const int pos,
-                                              const ocs::tom::ElementData *self, const void *key) {
+                                              const ocs::tom::ElementData *self, const ocs::tom::detail::HashKey key) {
          if (const tom_htable ht = ocs::tom::detail::hash_lookup_table(lp, pos); ht != nullptr) {
             const void *iterator = nullptr;
             const ocs::tom::ElementData *found = ocs::tom::detail::hash_first(ht, key, true, &iterator);
@@ -118,8 +117,8 @@ namespace ocs::tom {
             if (ep == self) {
                continue;
             }
-            const void *other = ocs::tom::detail::hash_key(ep, pos, host_key);
-            if (other != nullptr && keys_equal(mt, other, key)) {
+            const ocs::tom::detail::HashKey other = ocs::tom::detail::hash_key(ep, pos, host_key);
+            if (other.ptr != nullptr && keys_equal(mt, other.ptr, key.ptr)) {
                return ep;
             }
          }
@@ -180,8 +179,8 @@ namespace ocs::tom {
                }
             } else {
                char host_key[CL_MAXHOSTNAMELEN + 1];
-               const void *key = ocs::tom::detail::hash_key(ep, pos, host_key);
-               throw_duplicate_key(lp->descr[pos].nm, lp->descr, key != nullptr ? key_text(mt, key) : "",
+               const ocs::tom::detail::HashKey key = ocs::tom::detail::hash_key(ep, pos, host_key);
+               throw_duplicate_key(lp->descr[pos].nm, lp->descr, key.ptr != nullptr ? key_text(mt, key.ptr) : "",
                                    lp->name());
             }
          }
@@ -199,14 +198,15 @@ namespace ocs::tom {
        * @tparam Match the type of the comparison
        * @param lp the list, not nullptr
        * @param pos the field's position
-       * @param hash_key the value as the table stores it (a normalised host name, a pointer to the number)
+       * @param hash_key the value as the table stores it (a pointer to the number, or the characters)
        * @param match whether an element holds the value, for the linear search
        * @param iterator the lookup's state, for the old ...Next functions
        * @return the element, or nullptr
        * @throw FieldException with reason DuplicateKey, naming type, field, key and list
        */
       template <typename Match>
-      ocs::tom::ElementData *search_first(const ocs::tom::ListData *lp, const int pos, const void *hash_key,
+      ocs::tom::ElementData *search_first(const ocs::tom::ListData *lp, const int pos,
+                                          const ocs::tom::detail::HashKey hash_key,
                                           Match match,
                               const void **iterator) {
          if (const tom_htable ht = ocs::tom::detail::hash_lookup_table(lp, pos); ht != nullptr) {
@@ -336,10 +336,9 @@ namespace ocs::tom {
          // did, only the key of the path taken is built, a host lookup being among the most frequent ones
          if (const tom_htable ht = ocs::tom::detail::hash_lookup_table(lp, pos); ht != nullptr) {
             char host_key[CL_MAXHOSTNAMELEN + 1];
-            sge_hostcpy(host_key, value);
-            sge_strtoupper(host_key, CL_MAXHOSTNAMELEN);
+            const std::size_t len = ocs_hostcpy_upper(host_key, value);
             *iterator = nullptr;
-            return ocs::tom::detail::hash_first(ht, host_key, mt_is_unique(lp->descr[pos].mt), iterator);
+            return ocs::tom::detail::hash_first(ht, {host_key, len}, mt_is_unique(lp->descr[pos].mt), iterator);
          }
          char wanted[CL_MAXHOSTNAMELEN + 1];
          sge_hostcpy(wanted, value);
@@ -429,9 +428,9 @@ namespace ocs::tom {
          if (!mt_do_hashing(mt) || !mt_is_unique(mt) || ep->descr[pos].off == TOM_ABSENT) {
             continue;
          }
-         const void *key = ocs::tom::detail::hash_key(ep, static_cast<int>(pos), host_key);
-         if (key != nullptr && find_other(lp, static_cast<int>(pos), ep, key) != nullptr) {
-            throw_duplicate_key(descr[pos].nm, descr, key_text(mt, key), lp->name());
+         const ocs::tom::detail::HashKey key = ocs::tom::detail::hash_key(ep, static_cast<int>(pos), host_key);
+         if (key.ptr != nullptr && find_other(lp, static_cast<int>(pos), ep, key) != nullptr) {
+            throw_duplicate_key(descr[pos].nm, descr, key_text(mt, key.ptr), lp->name());
          }
       }
    }
@@ -449,9 +448,9 @@ namespace ocs::tom {
          return;
       }
       char host_key[CL_MAXHOSTNAMELEN + 1];
-      const void *key = key_of_value(mt, value, host_key);
-      if (key != nullptr && find_other(lp, pos, ep, key) != nullptr) {
-         throw_duplicate_key(ep->descr[pos].nm, ep->descr, key_text(mt, key), lp->name());
+      const ocs::tom::detail::HashKey key = key_of_value(mt, value, host_key);
+      if (key.ptr != nullptr && find_other(lp, pos, ep, key) != nullptr) {
+         throw_duplicate_key(ep->descr[pos].nm, ep->descr, key_text(mt, key.ptr), lp->name());
       }
    }
 
