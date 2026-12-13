@@ -176,7 +176,7 @@ add_test(NAME test_uti_strerror COMMAND test_uti_strerror)
 # the flags of test_uti_alloc as part of the build, which fails if one compiles or fails with another error than the
 # one it names; test_uti_alloc holds the correct uses.
 string(TOUPPER "${CMAKE_BUILD_TYPE}" build_type_upper)
-foreach (name sge_free_of_pointer sge_free_of_void_pointer c_free_of_rvalue c_free_of_non_pointer)
+foreach (name c_free_of_rvalue c_free_of_non_pointer)
    set(stamp ${CMAKE_CURRENT_BINARY_DIR}/compile_fail_${name}.stamp)
    add_custom_command(OUTPUT ${stamp}
            COMMAND ${CMAKE_COMMAND}

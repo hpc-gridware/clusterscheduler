@@ -171,8 +171,8 @@ definitions. Some dependencies may be optional for a platform that can be enable
 The directory `test/code_checks` holds checks of the source code itself. Each one fails on a site that its
 allowlist does not cover and on an allowlist entry that covers no site any more:
 
-* `check_c_alloc_sites`: the C allocation functions (`malloc()`, `free()`, `strdup()`, `sge_free()`, ...) only in
-  the files of `c_alloc_allowlist.txt`.
+* `check_c_alloc_sites`: the C allocation functions (`malloc()`, `free()`, `strdup()`, `ocs::uti::c_free()`, ...)
+  only in the files of `c_alloc_allowlist.txt`.
 * `check_raw_locks`: manual lock calls (`sge_mutex_lock()`, `pthread_mutex_lock()`, `SGE_LOCK()`, ...) only in the
   files of `raw_lock_allowlist.txt` or on a line with the marker `OCS_RAW_LOCK: <reason>`, and no guard declared
   inside a `MONITOR_WAIT_TIME()` argument. See the chapter *Locking*.

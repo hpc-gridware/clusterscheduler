@@ -5,7 +5,7 @@ C allocation functions in files that are not in allowlist.txt:
    source/plain.cc:7: std::free(p);                       // reported
    source/plain.cc:8: ::free(p);                          // reported
    source/plain.cc:9: std::unique_ptr<char, decltype(&std::free)> u(p, &std::free);   // reported
-   source/plain.cc:11: sge_free(&p);                       // reported
+   source/plain.cc:11: sge_strdup(s);                      // reported
    source/plain.cc:12: ocs::uti::c_free(p);                // reported
    source/plain.cc:13: c_realloc(q, 2);                    // reported
    source/plain.cc:15: p = ocs::uti::c_alloc_uninit<char *>(3);   // reported, template arguments

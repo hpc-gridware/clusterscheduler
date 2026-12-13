@@ -1,5 +1,5 @@
-# Files that may call malloc, calloc, realloc, free, strdup, sge_malloc, sge_realloc, sge_strdup or sge_free, or their
-# replacements ocs::uti::c_alloc_uninit, c_realloc and c_free.
+# Files that may call malloc, calloc, realloc, free, strdup, sge_strdup or the C allocation functions
+# ocs::uti::c_alloc_uninit, c_realloc and c_free.
 # Checked by check_c_alloc_sites.awk (ctest check_c_alloc_sites). One path per line, relative to the
 # repository root, then '#' and the reason; a path ending in '/' covers the directory. Everything else uses
 # new/delete, the ocs::uti helpers (create, destroy, c_alloc, c_ptr) or owning C++ types (CS-3105).
@@ -12,8 +12,7 @@ source/3rdparty/                                          # third-party code
 source/libs/uti/ocs_Alloc.cc                              # cores of c_alloc(), c_alloc_uninit(), c_realloc()
 source/libs/uti/ocs_Alloc.h                               # c_free() and free_deleter of ocs::uti::c_ptr
 source/libs/uti/ocs_ByteBuffer.cc                         # the C heap block of ocs::ByteBuffer (pack buffer, commlib)
-source/libs/uti/sge_stdlib.cc                             # sge_malloc/realloc, c_calloc; sge_putenv() env string
-source/libs/uti/sge_stdlib.h                              # their declarations, sge_free(), free_deleter of ocs::uti::c_ptr
+source/libs/uti/sge_stdlib.cc                             # sge_putenv() env string
 source/libs/uti/sge_dstring.cc                            # dynamic dstring buffer, vsnprintf() scratch buffers
 
 # --- code after fork() and before exec(), signal handler and IJS thread surroundings ---
@@ -56,7 +55,7 @@ source/utilbin/work.cc                                    # allocates memory on 
 # --- module tests ---
 test/libs/uti/test_uti_alloc.cc                           # tests the C allocation functions
 test/libs/uti/test_uti_stdlib.cc                          # tests the helpers
-test/libs/uti/compile_fail/                               # sge_free() and c_free() calls that must not compile
+test/libs/uti/compile_fail/                               # c_free() calls that must not compile
 test/libs/uti/test_uti_thread_local.cc                    # the test's own TLS destructor releases with free()
 test/libs/uti/test_uti_profiling.cc                       # measures malloc() in a thread on purpose
 test/misc/test_valgrind.cc                                # deliberate double free, not built

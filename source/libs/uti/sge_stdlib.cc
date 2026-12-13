@@ -33,97 +33,15 @@
 /*___INFO__MARK_END__*/
 
 /** @file
- * @brief Memory allocation wrappers and process exit handling
+ * @brief Wrappers for reading and changing the environment
  */
 
-#include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
-#include "uti/msg_utilib.h"
 #include "uti/sge_dstring.h"
-#include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
-#include "uti/ocs_TerminationManager.h"
-
-/**
- * @brief Replacement for malloc()
- *
- * Allocates a memory block. Initilizes the block (0). Aborts in case
- * of error.
- *
- * @param size size in bytes
- *
- * @return pointer to memory block
- *
- * @note MT-NOTE: sge_malloc() is MT safe
- *
- * @deprecated Only for the files listed in `test/code_checks/c_alloc_allowlist.txt` (ctest
- *             check_c_alloc_sites), whose memory is exchanged with C code or not converted yet. New C++
- *             code uses RAII: owning C++ types such as std::string, std::vector or std::unique_ptr.
- *             Replacements in sge_stdlib.h: ocs::uti::create<T>() and ocs::uti::create_array<T>() for
- *             objects and arrays released with ocs::uti::destroy() / ocs::uti::destroy_array(),
- *             ocs::uti::c_alloc<T>() for a trivial struct that is still freed as C memory or handed to C code,
- *             and ocs::uti::c_ptr<T> to own the result.
- */
-char *sge_malloc(size_t size) {
-   DENTER_(BASIS_LAYER);
-
-   if (!size) {
-      DRETURN_(nullptr);
-   }
-
-   char *cp = (char *) malloc(size);
-   if (!cp) {
-      CRITICAL(SFNMAX, MSG_MEMORY_MALLOCFAILED);
-      ocs::TerminationManager::trigger_abort();
-   }
-
-   DRETURN_(cp);
-}
-
-/**
- * @brief Replacement for realloc
- *
- * Reallocates a memory block. Aborts in case of an error.
- *
- * @param ptr pointer to a memory block
- * @param size new size
- * @param do_abort do abort when realloc fails?
- *
- * @return pointer to the (new) memory block
- *
- * @note MT-NOTE: sge_realloc() is MT safe
- *
- * @deprecated Only for the files listed in `test/code_checks/c_alloc_allowlist.txt` (ctest
- *             check_c_alloc_sites), whose memory is exchanged with C code or not converted yet. New C++
- *             code uses RAII: owning C++ types such as std::string, std::vector or std::unique_ptr.
- *             Replacements: std::vector<T>::resize() or std::string for a buffer that grows, and
- *             ocs::uti::c_ptr<T> (sge_stdlib.h) for a C block whose owner must release it with `free()`.
- */
-void *sge_realloc(void *ptr, size_t size, int do_abort) {
-   DENTER_(BASIS_LAYER);
-
-   /* if new size is 0, just free the currently allocated memory */
-   if (size == 0) {
-      sge_free(&ptr);
-      DRETURN_(nullptr);
-   }
-
-   void *cp = realloc(ptr, size);
-   if (cp == nullptr) {
-      CRITICAL(SFNMAX, MSG_MEMORY_REALLOCFAILED);
-      if (do_abort) {
-         ocs::TerminationManager::trigger_abort();
-      } else {
-         sge_free(&ptr);
-      }
-   }
-
-   DRETURN_(cp);
-}
 
 /**
  * @brief Get an environment variable

@@ -8,7 +8,7 @@ void plain(char *s) {
    ::free(p);                          // reported
    std::unique_ptr<char, decltype(&std::free)> u(p, &std::free);   // reported
    char *q = &free;                    // a plain &free: not reported
-   sge_free(&p);                       // reported
+   sge_strdup(s);                      // reported
    ocs::uti::c_free(p);                // reported
    c_realloc(q, 2);                    // reported
    ns::c_free(p);                      // another namespace: not reported

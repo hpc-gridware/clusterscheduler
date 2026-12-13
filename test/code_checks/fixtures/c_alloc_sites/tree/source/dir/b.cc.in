@@ -1,1 +1,1 @@
-void d2() { sge_malloc(1); }
+void d2() { p = ocs::uti::c_alloc_uninit<char>(1); }

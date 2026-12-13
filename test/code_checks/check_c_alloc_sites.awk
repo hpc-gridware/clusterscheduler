@@ -23,9 +23,9 @@
 #   sh run_code_check.sh c_alloc_sites <scan_root> source,test <allowlist>
 #
 # Scans every C/C++ file (.c .cc .cpp .h .hh .hpp) below <scan_root>/<dir> for calls of malloc, calloc, realloc,
-# free, strdup (and the other C allocators listed in 'names'), sge_malloc, sge_realloc, sge_strdup and sge_free
-# (also as std::/:: and &std::free deleters), and the C allocation functions c_alloc_uninit, c_realloc and c_free
-# of uti/ocs_Alloc.h (also as ocs::uti::, with template arguments). New code allocates with new/delete, the ocs::uti helpers (create,
+# free, strdup (and the other C allocators listed in 'names'), sge_strdup (also as std::/:: and &std::free
+# deleters) and the C allocation functions c_alloc_uninit, c_realloc and c_free of uti/ocs_Alloc.h (also as
+# ocs::uti::, with template arguments). New code allocates with new/delete, the ocs::uti helpers (create,
 # destroy, c_alloc, c_ptr) or owning C++ types.
 #
 # The allowlist names one path per line, relative to <scan_root>, followed by '#' and the reason; a path ending
@@ -46,7 +46,7 @@
 
 BEGIN {
    names = "malloc|calloc|realloc|reallocarray|valloc|aligned_alloc|posix_memalign|free|strdup|strndup|asprintf"
-   names = names "|vasprintf|sge_malloc|sge_realloc|sge_strdup|sge_free|c_alloc_uninit|c_realloc|c_free"
+   names = names "|vasprintf|sge_strdup|c_alloc_uninit|c_realloc|c_free"
    if (MODE == "patterns") {
       n = split(names, name_list, "|")
       for (i = 1; i <= n; i++) {
