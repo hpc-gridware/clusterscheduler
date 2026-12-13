@@ -35,7 +35,7 @@ source/libs/gdi/ocs_gdi_ClientServerBase.cc               # group array from the
 source/libs/gdi/ocs_gdi_Packet.cc                         # group array from the uti C producer
 
 # --- C memory by API contract ---
-source/libs/tom/ocs_ElementCore.cc                        # string field values, exchanged with callers that sge_free
+source/libs/tom/ocs_ElementCore.cc                        # string field values, exchanged with callers that c_free
 source/libs/tom/ocs_ListCore.cc                           # string field values of copied elements
 source/libs/tom/ocs_SelectCore.cc                         # condition strings (FieldValue union)
 source/daemons/qmaster/sge_job_qmaster.cc                 # TOM string exchanged out of an element
@@ -48,7 +48,7 @@ source/dist/mpi/examples/testmpi.c                        # C example program
 source/libs/japi/howto/example.c                          # C example program
 source/libs/jdrmaa/com_sun_grid_drmaa_SessionImpl.c       # C (JNI)
 source/daemons/common/pdc.cc                              # Darwin sysctl buffers, PDC_STANDALONE sgeview arrays
-source/libs/uti/sge_getloadavg.cc                         # Solaris only: kstat arrays grown with sge_realloc()
+source/libs/uti/sge_getloadavg.cc                         # Solaris only: kstat arrays grown with c_realloc()
 source/libs/uti/sge_loadmem.cc                            # Solaris only: variable-size struct swaptable
 source/libs/uti/sge_smf.cc                                # Solaris only: strdup() SMF state, callers in this file
 source/utilbin/work.cc                                    # allocates memory on purpose (load generator)

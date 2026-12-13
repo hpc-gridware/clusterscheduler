@@ -65,7 +65,7 @@
 #include "comm/ocs_FdList.h"
 #include "comm/msg_commlib.h"
 
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_log.h"
 #include "uti/sge_os.h"
 #include "uti/sge_unistd.h"

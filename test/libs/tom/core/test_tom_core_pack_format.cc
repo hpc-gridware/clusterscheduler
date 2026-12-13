@@ -61,7 +61,7 @@
 #include "tom/ocs_PackCore.h"
 #include "tom/ocs_Raw.h"
 
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "ocs_module_test.h"
 #include "ocs_test_model.h"
@@ -204,7 +204,7 @@ static bytes pack(const std::function<void(sge_pack_buffer *)> &pack) {
  * @return true if the buffer was set up and unpack threw nothing
  */
 static bool unpack(const uint8_t *data, const size_t size, const std::function<void(sge_pack_buffer *)> &unpack) {
-   char *buf = sge_malloc(size);
+   char *buf = ocs::uti::c_alloc_uninit<char>(size);
    memcpy(buf, data, size);
    sge_pack_buffer pb;
    bool ok = ocs::tom::try_init_buffer_from(&pb, buf, static_cast<std::uint32_t>(size), false) == PACK_SUCCESS;

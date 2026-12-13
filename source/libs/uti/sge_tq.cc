@@ -39,13 +39,13 @@
 #include "ocs_ScopedLock.h"
 #include "ocs_cond.h"
 #include "sge_tq.h"
+#include "uti/ocs_Alloc.h"
 
 
 #include "sge_log.h"
 #include "sge_mtutil.h"
 #include "sge_rmon_macros.h"
 #include "sge_sl.h"
-#include "sge_stdlib.h"
 #include "sge_thread_ctrl.h"
 
 #include "msg_common.h"

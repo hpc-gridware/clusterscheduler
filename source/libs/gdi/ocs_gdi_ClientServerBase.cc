@@ -38,6 +38,7 @@
 
 #include <arpa/inet.h>
 
+#include "uti/ocs_Alloc.h"
 #include "uti/ocs_Bootstrap.h"
 #include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
@@ -735,7 +736,7 @@ check_sender(sge_pack_buffer *pb, std::string &error, const bool local_uid_gid, 
       int amount;
       ocs_grp_elem_t *grp_array;
       if (ocs_get_groups(pb->username, pb->gid, &amount, &grp_array, error)) {
-         sge_free(&pb->grp_array);
+         ocs::uti::c_free(pb->grp_array);
          pb->grp_amount = amount;
          pb->grp_array = grp_array;
       } else {

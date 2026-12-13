@@ -28,13 +28,14 @@
 #include <utility>
 #include <vector>
 
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_stdlib.h"
 
 #include "ocs_module_test.h"
 
 namespace {
 
-   /** @brief A plain C struct: trivial, an aggregate, what sge_malloc() allocates today */
+   /** @brief A plain C struct: trivial, an aggregate, what c_alloc() allocates */
    struct plain_t {
       int number;
       double value;
@@ -171,7 +172,7 @@ test_delete() {
 }
 
 /**
- * @brief c_alloc() returns zeroed C memory for n elements that sge_free() releases
+ * @brief c_alloc() returns zeroed C memory for n elements that c_free() releases
  */
 static void
 test_c_alloc() {
@@ -184,8 +185,8 @@ test_c_alloc() {
 
    plain_t *one = ocs::uti::c_alloc<plain_t>();
    CHECK(20, "c_alloc<plain_t>() returns zeroed memory", one != nullptr && all_zero(one, sizeof(*one)));
-   sge_free(&one);
-   CHECK(21, "sge_free() releases it and nulls the pointer", one == nullptr);
+   ocs::uti::c_free(one);
+   CHECK(21, "c_free() releases it and nulls the pointer", one == nullptr);
 
    plain_t *many = ocs::uti::c_alloc<plain_t>(n);
    CHECK(22, "c_alloc<plain_t>(100) zeroes all 100 elements",
@@ -193,7 +194,7 @@ test_c_alloc() {
    many[n - 1].number = 1; // the last element is writable
    free(many);
 
-   CHECK(23, "c_alloc<int>(0) returns nullptr like sge_malloc(0)", ocs::uti::c_alloc<int>(0) == nullptr);
+   CHECK(23, "c_alloc<int>(0) returns nullptr", ocs::uti::c_alloc<int>(0) == nullptr);
 }
 
 /**
@@ -270,16 +271,16 @@ int main(int argc, char *argv[]) {
        "all members, the padding and the elements that get no argument are zero, the arguments arrive",
        {}, {1, 2, 7, 3, 4, 5, 6}, test_new},
       {"STDLIB-02", "destroy() and destroy_array() (CS-3105)",
-       "deleting runs the destructors and leaves the pointer nullptr, like sge_free()",
+       "deleting runs the destructors and leaves the pointer nullptr, like c_free()",
        {"delete one counted object twice", "delete an array of 5 counted objects twice",
         "delete through a pointer to const"},
        "the destructors run once each, the pointer is nullptr, the second call does nothing",
        {}, {10, 11, 12, 13, 14, 15, 16, 17}, test_delete},
       {"STDLIB-03", "c_alloc() (CS-3105)",
        "c_alloc() gives zeroed C memory for n elements of a trivial type",
-       {"allocate one and 100 plain structs on a dirtied heap", "release them with sge_free() and free()",
+       {"allocate one and 100 plain structs on a dirtied heap", "release them with c_free() and free()",
         "allocate 0 elements"},
-       "the memory is zero, sge_free() nulls the pointer, 0 elements give nullptr",
+       "the memory is zero, c_free() nulls the pointer, 0 elements give nullptr",
        {}, {20, 21, 22, 23}, test_c_alloc},
       {"STDLIB-04", "c_ptr (CS-3105)",
        "c_ptr owns memory from C library calls and releases it with free()",

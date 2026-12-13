@@ -43,7 +43,7 @@
 #include <pthread.h>
 
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include <sge_log.h>
 
@@ -98,6 +98,11 @@ struct thread_result_t {
    bool after_yield_correct; ///< it still did after yielding to another thread
 };
 
+/**
+ * @brief First thread: store a value in the thread-local slot and check it before and after yielding
+ * @param args the thread_result_t to fill
+ * @return nullptr
+ */
 static void *
 t1_main(void *args) {
    DENTER(TOP_LAYER);
@@ -107,7 +112,7 @@ t1_main(void *args) {
    result->pre_init_null = (pthread_getspecific(thread_local_key) == nullptr);
 
    // initialize TLS
-   char *data = static_cast<char *>(sge_malloc(100));
+   char *data = ocs::uti::c_alloc_uninit<char>(100);
    SGE_ASSERT(data != nullptr);
    snprintf(data, 100, "Thread 1");
    pthread_setspecific(thread_local_key, data);
@@ -124,6 +129,11 @@ t1_main(void *args) {
    DRETURN(nullptr);
 }
 
+/**
+ * @brief Second thread: like t1_main(), with its own value, running at the same time
+ * @param args the thread_result_t to fill
+ * @return nullptr
+ */
 static void *
 t2_main(void *args) {
    DENTER(TOP_LAYER);
@@ -131,7 +141,7 @@ t2_main(void *args) {
 
    result->pre_init_null = (pthread_getspecific(thread_local_key) == nullptr);
 
-   char *data = static_cast<char *>(sge_malloc(100));
+   char *data = ocs::uti::c_alloc_uninit<char>(100);
    SGE_ASSERT(data != nullptr);
    snprintf(data, 100, "Thread 2");
    pthread_setspecific(thread_local_key, data);
@@ -153,14 +163,19 @@ struct two_key_result_t {
    bool keys_differ;    ///< the two are distinct pointers, so the keys do not alias
 };
 
+/**
+ * @brief Store different values under two keys and check that they stay apart
+ * @param args the two_key_result_t to fill
+ * @return nullptr
+ */
 static void *
 two_key_thread_main(void *args) {
    DENTER(TOP_LAYER);
    auto *result = static_cast<two_key_result_t *>(args);
 
    // set different values on each key and verify they are independent
-   char *v1 = static_cast<char *>(sge_malloc(100));
-   char *v2 = static_cast<char *>(sge_malloc(100));
+   char *v1 = ocs::uti::c_alloc_uninit<char>(100);
+   char *v2 = ocs::uti::c_alloc_uninit<char>(100);
    SGE_ASSERT(v1 != nullptr && v2 != nullptr);
    snprintf(v1, 100, "key1-value");
    snprintf(v2, 100, "key2-value");
@@ -177,12 +192,17 @@ two_key_thread_main(void *args) {
    DRETURN(nullptr);
 }
 
+/**
+ * @brief Store a value and overwrite it with nullptr, so that the destructor must not run at thread exit
+ * @param args unused
+ * @return nullptr
+ */
 static void *
 null_setspecific_thread_main(void * /*args*/) {
    DENTER(TOP_LAYER);
 
    // allocate and record the pointer, then null out the key before exit
-   char *data = static_cast<char *>(sge_malloc(100));
+   char *data = ocs::uti::c_alloc_uninit<char>(100);
    SGE_ASSERT(data != nullptr);
    snprintf(data, 100, "will-be-nulled");
    null_test_data = data;
@@ -194,6 +214,12 @@ null_setspecific_thread_main(void * /*args*/) {
    DRETURN(nullptr);
 }
 
+/**
+ * @brief Module-test entry point of the thread-local storage tests
+ * @param argc unused
+ * @param argv unused
+ * @return 0 if all checks pass, 1 otherwise
+ */
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_uti_thread_local");
    int id = 1;
@@ -250,7 +276,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
 
    printf("\n--- main thread can use TLS ---\n");
    {
-      char *main_data = static_cast<char *>(sge_malloc(100));
+      char *main_data = ocs::uti::c_alloc_uninit<char>(100);
       SGE_ASSERT(main_data != nullptr);
       snprintf(main_data, 100, "main-thread");
       pthread_setspecific(thread_local_key, main_data);

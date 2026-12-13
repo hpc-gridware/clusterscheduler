@@ -37,7 +37,7 @@
 #include "uti/sge_string.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_bootstrap_env.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "sgeobj/ocs_Version.h"
 #include "sgeobj/sge_answer.h"
@@ -182,6 +182,10 @@ ocs::gdi::Packet::Packet()
    DRETURN_VOID;
 }
 
+/**
+ * @brief Destroy the packet with its tasks, its mutex and condition, and the supplementary group array unless the
+ *        packet only borrows it (internal request)
+ */
 ocs::gdi::Packet::~Packet() {
    DENTER(TOP_LAYER);
 
@@ -193,7 +197,7 @@ ocs::gdi::Packet::~Packet() {
    // in case of internal requests we borrow the supplementary groups from the component module
    // do not free them!
    if (!is_intern_request) {
-      sge_free(&grp_array);
+      ocs::uti::c_free(grp_array);
    }
    DRETURN_VOID;
 }

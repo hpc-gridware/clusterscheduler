@@ -55,6 +55,7 @@
 #  include <libutil.h>
 #endif
 
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
@@ -179,31 +180,19 @@ ptym_open(char *pts_name, uid_t uid) {
 
 #endif
 
-/****** uti/pty/ptys_open() ****************************************************
-*  NAME
-*     ptys_open() -- Opens a pty slave device.
-*
-*  SYNOPSIS
-*     int ptys_open(int fdm, char *pts_name)
-*
-*  FUNCTION
-*     Opens a pty slave device that matches to a given pty master device.
-*
-*  INPUTS
-*     int fdm        - File descriptor of the pty master device.
-*     char *pts_name - The name of the master slave device.
-*
-*  RESULT
-*     int - File descriptor of the pty slave device.
-*           -1 in case of error.
-*
-*  NOTES
-*     MT-NOTE: ptys_open() is not MT safe
-*
-*  SEE ALSO
-*     pty/ptym_open
-*******************************************************************************/
 #if defined(DARWIN)
+/**
+ * @brief Open a pty slave device
+ *
+ * Opens the pty slave device that matches a given pty master device.
+ *
+ * @param fdm file descriptor of the pty master device
+ * @param pts_name the name of the pty slave device
+ * @return file descriptor of the pty slave device, -1 in case of error
+ *
+ * @note MT-NOTE: ptys_open() is not MT safe
+ * @see ptym_open()
+ */
 static int
 ptys_open(int fdm, char *pts_name) {
    struct group gr_struct{};
@@ -214,7 +203,7 @@ ptys_open(int fdm, char *pts_name) {
    size_t gr_buffer_size;
 
    gr_buffer_size = get_group_buffer_size();
-   gr_buffer = sge_malloc(gr_buffer_size);
+   gr_buffer = ocs::uti::c_alloc_uninit<char>(gr_buffer_size);
 
    if (getgrnam_r("tty", &gr_struct, gr_buffer, gr_buffer_size, &grptr) == 0) {
       gid = grptr->gr_gid;
@@ -222,7 +211,7 @@ ptys_open(int fdm, char *pts_name) {
       gid = -1;      /* group tty is not in the group file */
    }
 
-   sge_free(&gr_buffer);
+   ocs::uti::c_free(gr_buffer);
 
    /* following two functions don't work unless we're root */
    chown(pts_name, getuid(), gid);
@@ -236,6 +225,18 @@ ptys_open(int fdm, char *pts_name) {
 }
 #else
 
+/**
+ * @brief Open a pty slave device
+ *
+ * Opens the pty slave device that matches a given pty master device.
+ *
+ * @param fdm file descriptor of the pty master device
+ * @param pts_name the name of the pty slave device
+ * @return file descriptor of the pty slave device, -1 in case of error
+ *
+ * @note MT-NOTE: ptys_open() is not MT safe
+ * @see ptym_open()
+ */
 static int
 ptys_open(int fdm, char *pts_name) {
    int fds;

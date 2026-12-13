@@ -54,6 +54,7 @@
 #include "sgeobj/tom/ocs_tom_NSV.h"
 #include "sgeobj/tom/ocs_tom_ST.h"
 #include "sgeobj/tom/ocs_tom_VA.h"
+#include "uti/ocs_Alloc.h"
 
 /**
  * @brief The attributes of a job template, both scalar and vector ones

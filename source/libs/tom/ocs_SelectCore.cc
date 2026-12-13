@@ -29,7 +29,7 @@
 
 #include "uti/ocs_TerminationManager.h"
 #include "uti/sge_hostname.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_string.h"
 
 #include "tom/detail/ocs_Hash.h"
@@ -712,7 +712,7 @@ namespace ocs::tom {
                case MT_STRING:
                case MT_HOST:
                   // the union holds a string and a host at the same place
-                  sge_free(&(cp->operand.cmp.val.str));
+                  ocs::uti::c_free(cp->operand.cmp.val.str);
                   break;
                case MT_LIST:
                   free_where(cp->operand.cmp.val.cp);

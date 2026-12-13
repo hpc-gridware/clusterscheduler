@@ -49,7 +49,7 @@
 #include <vector>
 
 #include "uti/ocs_ScopedLock.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "comm/lists/cl_lists.h"
 #include "comm/lists/cl_util.h"

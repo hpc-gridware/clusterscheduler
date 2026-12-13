@@ -54,7 +54,7 @@
 #include "uti/sge_stdio.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/ocs_strerror.h"
 
 #include <algorithm>
@@ -71,10 +71,19 @@
 
 static void addenv(const char *, const char *);
 
+/**
+ * @brief Put "key=value" into the environment
+ *
+ * The string is allocated with ocs::uti::c_alloc_uninit() and handed to `putenv()`, which makes it part of the
+ * environment, so it is never released. Called in the sge_peopen() child.
+ *
+ * @param key the name of the variable
+ * @param value its value
+ */
 static void addenv(const char *key, const char *value) {
    char *str;
 
-   str = sge_malloc(strlen(key) + strlen(value) + 2);
+   str = ocs::uti::c_alloc_uninit<char>(strlen(key) + strlen(value) + 2);
    if (!str) {
       return;
    }
@@ -84,7 +93,7 @@ static void addenv(const char *key, const char *value) {
    strcat(str, value);
 
    putenv(str);
-   /* there is intentionally no sge_free(&str) */
+   /* there is intentionally no ocs::uti::c_free(str) */
 }
 
 /**

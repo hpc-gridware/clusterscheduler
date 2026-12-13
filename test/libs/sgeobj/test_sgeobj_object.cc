@@ -33,7 +33,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_component.h"
 #include "uti/sge_dstring.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/ocs_object_type.h"
@@ -751,7 +751,7 @@ static void test_spooled_job_of_shorter_type() {
    sge_pack_buffer pb;
    if (ocs::tom::try_init_buffer(&pb, 1024, false, false) == PACK_SUCCESS) {
       if (pack_job_as_shorter(&pb, *job, 4)) {
-         char *buf = sge_malloc(pb.bytes_used);
+         char *buf = ocs::uti::c_alloc_uninit<char>(pb.bytes_used);
          memcpy(buf, pb.bytes.data(), pb.bytes_used);
          sge_pack_buffer in;
          if (ocs::tom::try_init_buffer_from(&in, buf, pb.bytes_used, false) == PACK_SUCCESS) {
@@ -799,7 +799,7 @@ static int pack_roundtrip(const ocs::tom::ConstElement<ocs::tom::PACK> ep,
          packed = false;
       }
       if (packed) {
-         char *buf = sge_malloc(pb.bytes_used);
+         char *buf = ocs::uti::c_alloc_uninit<char>(pb.bytes_used);
          memcpy(buf, pb.bytes.data(), pb.bytes_used);
          sge_pack_buffer in;
          if (ocs::tom::try_init_buffer_from(&in, buf, pb.bytes_used, false) == PACK_SUCCESS) {
@@ -1123,7 +1123,7 @@ static bool unpack_verify_roundtrip(const ocs::tom::ConstRawElement ep, const oc
          packed = false;
       }
       if (packed) {
-         char *buf = sge_malloc(pb.bytes_used);
+         char *buf = ocs::uti::c_alloc_uninit<char>(pb.bytes_used);
          memcpy(buf, pb.bytes.data(), pb.bytes_used);
          sge_pack_buffer in;
          // the buffer takes buf over on every path, also when the header is refused

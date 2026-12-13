@@ -68,6 +68,7 @@
 #include "uti/sge_stdio.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_stdlib.h"
 
 #include "sgeobj/sge_answer.h"
@@ -540,14 +541,14 @@ static int get_remote_exit_code(int sock) {
 /**
  * @brief Quote an argument
  *
- * Encloses the contents of string arg into  quotes ('').
- * Memory for the new string is allocated using malloc.
+ * Encloses the contents of string arg into quotes ('').
+ * Memory for the new string is allocated with ocs::uti::c_alloc_uninit().
  * It is in the responsibility of the user to free this memory.
  *
  * @code
  * const char *quoted = quote_argument("test");
  * printf("%s\n", quoted);
- * sge_free(&quoted);
+ * ocs::uti::c_free(quoted);
  * @endcode
  *
  * @param arg the argument string to quote
@@ -556,10 +557,7 @@ static int get_remote_exit_code(int sock) {
  *
  * @note Function might be moved to some library, same code is used in other
  *       modules.
- *
- *       ***************************************************************************
  */
-
 static const char *quote_argument(const char *arg) {
    DENTER(TOP_LAYER);
 
@@ -570,7 +568,7 @@ static const char *quote_argument(const char *arg) {
    }
 
    size_t new_arg_size = strlen(arg) + 3;
-   new_arg = sge_malloc(new_arg_size);
+   new_arg = ocs::uti::c_alloc_uninit<char>(new_arg_size);
 
    if (new_arg == nullptr) {
       ERROR(SFNMAX, MSG_QSH_MALLOCFAILED);

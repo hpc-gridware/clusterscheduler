@@ -27,7 +27,7 @@
  *
  * The headline scenario is CS-2346: the supplementary-group count is read from
  * the client-controlled auth_info and sized an allocation with only a ">0"
- * guard - a huge count forced a multi-TB sge_malloc (DoS) and wrapped on 32-bit.
+ * guard - a huge count forced a multi-TB allocation (DoS) and wrapped on 32-bit.
  * The fix caps the count at the OS maximum (sge_sysconf(SGE_SYSCONF_NGROUPS_MAX))
  * before allocating. The remaining cases cover the parser's other branches
  * (field parsing, malformed/short/over-long inputs) for coverage.
@@ -47,6 +47,7 @@
 #include "uti/sge_component.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_rmon_macros.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
@@ -88,7 +89,7 @@ static std::string join_authinfo(const std::vector<std::string> &fields) {
    return s;
 }
 
-/** @brief Result of a parse() call; @p grp must be sge_free()d by the caller. */
+/** @brief Result of a parse() call; @p grp must be released by the caller with ocs::uti::c_free(). */
 struct parse_result_t {
    bool ret;                ///< the call succeeded
    uid_t uid;               ///< the uid it decoded
@@ -198,8 +199,8 @@ static bool check_munge_not_loaded() {
       alarm(0);
       ocs_rmdir(root.c_str());
       const bool ok = !r.ret && encoded == nullptr && encoded_again == nullptr;
-      sge_free(&encoded);
-      sge_free(&encoded_again);
+      ocs::uti::c_free(encoded);
+      ocs::uti::c_free(encoded_again);
       _exit(ok ? 0 : 1);
    }
    int status = 0;
@@ -262,7 +263,7 @@ static bool check_groups_error_does_not_deadlock(const bool through_auth_info) {
       alarm(30);
       if (through_auth_info) {
          char *encoded = component_get_auth_info();
-         sge_free(&encoded);
+         ocs::uti::c_free(encoded);
       } else {
          int amount = -1;
          ocs_grp_elem_t *grp_array = nullptr;
@@ -479,7 +480,7 @@ static bool check_group_lookup_error_aborts() {
    return run_in_child([](const std::string &) {
       ocs_component_set_user_lookup_funcs(nullptr, missing_getgrgid);
       char *encoded = component_get_auth_info();
-      sge_free(&encoded);
+      ocs::uti::c_free(encoded);
       return 0;
    }, ChildEnd::ABORT, true);
 }
@@ -528,7 +529,7 @@ static bool check_bootstrap_error_does_not_deadlock() {
    return run_in_child([](const std::string &root) {
       unlink((root + "/default/common/bootstrap").c_str());
       char *encoded = component_get_auth_info();
-      sge_free(&encoded);
+      ocs::uti::c_free(encoded);
       return 0;
    }, ChildEnd::EXIT_1, false);
 }
@@ -590,13 +591,13 @@ int main(int /*argc*/, char * /*argv*/[]) {
             r.grp != nullptr &&
             r.grp[0].id == 100 && strcmp(r.grp[0].name, "grpA") == 0 &&
             r.grp[1].id == 200 && strcmp(r.grp[1].name, "grpB") == 0);
-      sge_free(&r.grp);
+      ocs::uti::c_free(r.grp);
    }
    {
       // amount == 0: valid request with no supplementary groups, no allocation
       parse_result_t r = parse({"0", "0", "root", "root", "0"});
       CHECK(id++, "amount 0 accepted, no group array", r.ret && r.amount == 0 && r.grp == nullptr);
-      sge_free(&r.grp);
+      ocs::uti::c_free(r.grp);
    }
 
    printf("\n--- AUTHINFO: group count above NGROUPS_MAX cap (CS-2346) ---\n");
@@ -615,75 +616,75 @@ int main(int /*argc*/, char * /*argv*/[]) {
       parse_result_t r = parse(fields);
       CHECK(id++, "over-cap count rejected (would be accepted without the cap)", !r.ret);
       CHECK(id++, "no group array retained for rejected count", r.grp == nullptr);
-      sge_free(&r.grp);
+      ocs::uti::c_free(r.grp);
    }
 
    printf("\n--- AUTHINFO: malformed / inconsistent input rejected ---\n");
    {
       parse_result_t r = parse({"notauid", "0", "u", "g", "0"});
       CHECK(id++, "non-numeric uid rejected", !r.ret);
-      sge_free(&r.grp);
+      ocs::uti::c_free(r.grp);
    }
    {
       parse_result_t r = parse({"0", "notagid", "u", "g", "0"});
       CHECK(id++, "non-numeric gid rejected", !r.ret);
-      sge_free(&r.grp);
+      ocs::uti::c_free(r.grp);
    }
    {
       // too few tokens (no count field) -> "old client" rejection
       parse_result_t r = parse({"0", "0", "u"});
       CHECK(id++, "too few tokens rejected", !r.ret);
-      sge_free(&r.grp);
+      ocs::uti::c_free(r.grp);
    }
    {
       // declared count (3) does not match the supplied group tokens (2 pairs)
       parse_result_t r = parse({"0", "0", "u", "g", "3", "10", "a", "20", "b"});
       CHECK(id++, "count larger than supplied groups rejected", !r.ret);
-      sge_free(&r.grp);
+      ocs::uti::c_free(r.grp);
    }
    {
       // more group tokens than the declared count (1) -> "too many IDs"
       parse_result_t r = parse({"0", "0", "u", "g", "1", "10", "a", "20", "b"});
       CHECK(id++, "more groups than declared count rejected", !r.ret);
-      sge_free(&r.grp);
+      ocs::uti::c_free(r.grp);
    }
    {
       // non-numeric supplementary gid in the group list
       parse_result_t r = parse({"0", "0", "u", "g", "1", "notagid", "a"});
       CHECK(id++, "non-numeric supplementary gid rejected", !r.ret);
-      sge_free(&r.grp);
+      ocs::uti::c_free(r.grp);
    }
 
    printf("\n--- AUTHINFO: trailing text and overflow in the numbers (CS-3423) ---\n");
    {
       parse_result_t r = parse({"1001x", "0", "u", "g", "0"});
       CHECK(id++, "uid with trailing text rejected", !r.ret);
-      sge_free(&r.grp);
+      ocs::uti::c_free(r.grp);
    }
    {
       parse_result_t r = parse({"0", "2002 7", "u", "g", "0"});
       CHECK(id++, "gid with trailing text rejected", !r.ret);
-      sge_free(&r.grp);
+      ocs::uti::c_free(r.grp);
    }
    {
       parse_result_t r = parse({"4294967296", "0", "u", "g", "0"});
       CHECK(id++, "uid out of range rejected", !r.ret);
-      sge_free(&r.grp);
+      ocs::uti::c_free(r.grp);
    }
    {
       parse_result_t r = parse({"0", "0", "u", "g", "1abc", "10", "a"});
       CHECK(id++, "group count with trailing text rejected", !r.ret && r.grp == nullptr);
-      sge_free(&r.grp);
+      ocs::uti::c_free(r.grp);
    }
    {
       parse_result_t r = parse({"0", "0", "u", "g", "99999999999", "10", "a"});
       CHECK(id++, "group count out of range rejected", !r.ret && r.grp == nullptr);
-      sge_free(&r.grp);
+      ocs::uti::c_free(r.grp);
    }
    {
       parse_result_t r = parse({"0", "0", "u", "g", "1", "10;", "a"});
       CHECK(id++, "supplementary gid with trailing text rejected", !r.ret);
-      sge_free(&r.grp);
+      ocs::uti::c_free(r.grp);
    }
 
    ocs_rmdir(private_root.c_str());

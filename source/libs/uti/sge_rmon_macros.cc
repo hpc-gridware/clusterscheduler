@@ -52,7 +52,7 @@
 #include "uti/ocs_DebugParam.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_TerminationManager.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include <sge_time.h>
 

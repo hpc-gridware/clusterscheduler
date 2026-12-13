@@ -72,6 +72,7 @@
 #include "tom/ocs_Select.h"
 #include "tom/ocs_SelectCore.h"
 #include "tom/ocs_Descr.h"
+#include "uti/ocs_Alloc.h"
 
 #include "ocs_module_test.h"
 #include "ocs_test_model.h"
@@ -2368,11 +2369,11 @@ core_code(Call &&call) {
 /**
  * @brief A copy of the bytes of a buffer in memory of its own, as a buffer to read takes it over
  * @param pb the buffer whose bytes are copied
- * @return the copy, allocated with sge_malloc()
+ * @return the copy, allocated with ocs::uti::c_alloc_uninit()
  */
 static char *
 copy_bytes(const sge_pack_buffer &pb) {
-   char *copy = sge_malloc(pb.bytes_used > 0 ? pb.bytes_used : 1);
+   char *copy = ocs::uti::c_alloc_uninit<char>(pb.bytes_used > 0 ? pb.bytes_used : 1);
    std::memcpy(copy, pb.bytes.data(), pb.bytes_used);
    return copy;
 }
@@ -2444,7 +2445,7 @@ test_try_init() {
    ocs::tom::try_get_str(&new_in, &str);
    from = from && number == 7 && str != nullptr && std::strcmp(str, "x") == 0 &&
           !ocs::tom::buffer_has_unread(&new_in);
-   sge_free(&str);
+   ocs::uti::c_free(str);
    ocs::tom::clear_buffer(&old_in);
    ocs::tom::clear_buffer(&new_in);
 
@@ -2541,7 +2542,7 @@ test_try_get() {
                      ocs::tom::try_get_str(&new_in, &new_null) == PACK_SUCCESS && new_number == 42 &&
                      new_double == 2.5 && new_str != nullptr && std::strcmp(new_str, "abc") == 0 &&
                      new_null == nullptr;
-   sge_free(&new_str);
+   ocs::uti::c_free(new_str);
 
    // at the end of the buffer: PACK_FORMAT, the numbers are set to 0, the string stays as it was - as the old
    // functions did

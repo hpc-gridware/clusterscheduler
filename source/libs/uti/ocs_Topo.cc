@@ -29,9 +29,9 @@
 #include "ocs_Topo.h"
 #include "sge.h"
 #include "sge_rmon_macros.h"
-#include "sge_stdlib.h"
 #include "sge_unistd.h"
 #include "ocs_parse_number.h"
+#include "uti/ocs_Alloc.h"
 
 #include "sgeobj/ocs_TopologyString.h"
 

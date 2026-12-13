@@ -26,7 +26,7 @@
 #include <cstring>
 #include <initializer_list>
 
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_uidgid.h"
 
 #include "sgeobj/tom/ocs_tom_all.h"
@@ -140,10 +140,14 @@ make_packet(const char *user, const char *group, std::initializer_list<const cha
    return packet;
 }
 
+/**
+ * @brief Free a packet made by the test together with its supplementary group array
+ * @param packet address of the packet; nullptr afterwards
+ */
 static void
 free_packet(ocs::gdi::Packet **packet) {
    if (*packet != nullptr) {
-      sge_free(&(*packet)->grp_array);
+      ocs::uti::c_free((*packet)->grp_array);
       delete *packet;
       *packet = nullptr;
    }

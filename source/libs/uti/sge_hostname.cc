@@ -63,7 +63,7 @@
 #include "uti/sge_time.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge.h"
 
 /// how often a name service lookup is retried before giving up
@@ -449,10 +449,10 @@ struct hostent *sge_gethostbyname(const char *name, int *system_error_retval) {
        * exit this code block, we make a deep copy to return. */
       if (help_he != nullptr) {
          struct hostent *new_he = sge_copy_hostent(he);
-         sge_free(&he);
+         ocs::uti::c_free(he);
          he = new_he;
       } else {
-         sge_free(&he);
+         ocs::uti::c_free(he);
       }
    }
 #endif
@@ -545,7 +545,7 @@ struct hostent *sge_copy_hostent(struct hostent *orig) {
 
    DPRINTF("%d names in h_addr_list\n", count);
 
-   copy->h_addr_list = (char **) sge_malloc(sizeof(char *) * (count + 1));
+   copy->h_addr_list = ocs::uti::c_alloc_uninit<char *>(count + 1);
 
    /* Copy the entries */
    count = 0;
@@ -557,7 +557,7 @@ struct hostent *sge_copy_hostent(struct hostent *orig) {
       int tmp_size = sizeof (in_addr_t);
 #endif
       /* struct in_addr */
-      copy->h_addr_list[count] = sge_malloc(tmp_size);
+      copy->h_addr_list[count] = ocs::uti::c_alloc_uninit<char>(tmp_size);
       memcpy(copy->h_addr_list[count++], *p, tmp_size);
    }
 
@@ -571,14 +571,14 @@ struct hostent *sge_copy_hostent(struct hostent *orig) {
 
    DPRINTF("%d names in h_aliases\n", count);
 
-   copy->h_aliases = (char **) sge_malloc(sizeof(char *) * (count + 1));
+   copy->h_aliases = ocs::uti::c_alloc_uninit<char *>(count + 1);
 
    /* Copy the entries */
    count = 0;
    for (p = orig->h_aliases; *p != 0; p++) {
       int tmp_size = (strlen(*p) + 1) * sizeof(char);
 
-      copy->h_aliases[count] = sge_malloc(tmp_size);
+      copy->h_aliases[count] = ocs::uti::c_alloc_uninit<char>(tmp_size);
       memcpy(copy->h_aliases[count++], *p, tmp_size);
    }
 
@@ -663,10 +663,10 @@ struct hostent *sge_gethostbyaddr(const struct in_addr *addr, int *system_error_
        * exit this code block, we make a deep copy to return. */
       if (help_he != nullptr) {
          struct hostent *new_he = sge_copy_hostent(help_he);
-         sge_free(&he);
+         ocs::uti::c_free(he);
          he = new_he;
       } else {
-         sge_free(&he);
+         ocs::uti::c_free(he);
       }
    }
 #endif
@@ -728,17 +728,17 @@ void sge_free_hostent(struct hostent **he_to_del) {
    he = *he_to_del;
 
    /* free unique host name */
-   sge_free(&(he->h_name));
+   ocs::uti::c_free(he->h_name);
    he->h_name = nullptr;
 
    /* free host aliases */
    if (he->h_aliases != nullptr) {
       help = he->h_aliases;
       while (*help != nullptr) {
-         sge_free(help);
+         ocs::uti::c_free(*help);
          help++;
       }
-      sge_free(&(he->h_aliases));
+      ocs::uti::c_free(he->h_aliases);
    }
    he->h_aliases = nullptr;
 
@@ -746,15 +746,15 @@ void sge_free_hostent(struct hostent **he_to_del) {
    if (he->h_addr_list != nullptr) {
       help = he->h_addr_list;
       while (*help) {
-         sge_free(help);
+         ocs::uti::c_free(*help);
          help++;
       }
-      sge_free(&(he->h_addr_list));
+      ocs::uti::c_free(he->h_addr_list);
    }
    he->h_addr_list = nullptr;
 
    /* free hostent struct */
-   sge_free(he_to_del);
+   ocs::uti::c_free(*he_to_del);
 }
 
 namespace {

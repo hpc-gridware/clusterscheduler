@@ -52,7 +52,7 @@
 #include "uti/sge_io.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/ocs_strerror.h"
 
 #include "sge.h"
@@ -278,6 +278,15 @@ if (nk == -1) { \
 if (nk != ok)\
   goto kcid_changed;
 
+/**
+ * @brief Read the load averages and the CPU states from the Solaris kstat interface
+ *
+ * Opens the kstat chain on the first call and grows the per-CPU arrays with ocs::uti::c_realloc() when the
+ * number of CPUs grows.
+ *
+ * @param avenrun receives the 1, 5 and 15 minute load averages in the kstat fixed point format
+ * @return the number of CPUs found, -1 on an error
+ */
 int kupdate(int avenrun[3]) {
    kstat_t *ks;
    kid_t nkcid;
@@ -356,8 +365,8 @@ int kupdate(int avenrun[3]) {
       kn = (kstat_named_t *)kstat_data_lookup(ks, "ncpus");
       if (kn && kn->value.ui32 > ncpus) {
          ncpus = kn->value.ui32;
-         cpu_ks = (kstat_t **)sge_realloc(cpu_ks, ncpus * sizeof(kstat_t *), 1);
-         cpu_stat = (cpu_stat_t *)sge_realloc(cpu_stat, ncpus * sizeof(cpu_stat_t), 1);
+         ocs::uti::c_realloc(cpu_ks, ncpus);
+         ocs::uti::c_realloc(cpu_stat, ncpus);
       }
 
       for (ks = kc->kc_chain; ks; ks = ks->ks_next) {

@@ -76,6 +76,7 @@
 #include <vector>
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_xml_parsing.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/ocs_ByteBuffer.h"
 #include "uti/ocs_OpenSSL.h"
 
@@ -657,8 +658,8 @@ typedef struct cl_com_fd_data_type {
  *
  * The payload is owned by the message (CS-3262): a message is made with
  * cl_com_create_message() (ocs::uti::create()) and freed with
- * cl_com_free_message() (ocs::uti::destroy()), never with sge_malloc() or
- * sge_free(), because the payload has a destructor. Whoever wants to keep the
+ * cl_com_free_message() (ocs::uti::destroy()), never with c_alloc() or
+ * c_free(), because the payload has a destructor. Whoever wants to keep the
  * bytes beyond the message moves them out, e.g. into a pack buffer.
  */
 typedef struct cl_com_message_type {

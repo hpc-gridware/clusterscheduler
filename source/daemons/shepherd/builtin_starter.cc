@@ -53,6 +53,7 @@
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_string.h"
 #include "uti/sge_stdio.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_signal.h"
 #include "uti/sge_os.h"
@@ -333,7 +334,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
                   target_user ? target_user : "<nullptr>");
 
    size = get_pw_buffer_size();
-   buffer = sge_malloc(size);
+   buffer = ocs::uti::c_alloc_uninit<char>(size);
    int lookup_error = 0;
    pw = sge_getpwnam_r(target_user, &pw_struct, buffer, size, &lookup_error);
    if (pw == nullptr) {
@@ -892,7 +893,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
                  is_interactive, is_qlogin, is_rsh, is_rlogin, str_title,
                  use_starter_method);
 
-   sge_free(&buffer);
+   ocs::uti::c_free(buffer);
 }
 
 /** @brief The loader and interpreter variables a foreign procedure must not inherit
@@ -1028,20 +1029,13 @@ FCLOSE_ERROR:
    return 1;
 }
 
-/****** Shepherd/setup_environment() *******************************************
-*  NAME
-*     setup_environment () -- Set up the internal environment
-*
-*  SYNOPSIS
-*     void setup_environment()
-*
-*  FUNCTION
-*     This function initializes the variables used to store the internal
-*     environment.
-*
-*  NOTES
-*      MT-NOTE: setup_environment() is not MT safe
-*******************************************************************************/
+/**
+ * @brief Set up the internal environment
+ *
+ * Initializes the variables used to store the internal environment.
+ *
+ * @note MT-NOTE: setup_environment() is not MT safe
+ */
 static void setup_environment() {
    /* Bugfix: Issuezilla 1300
     * Because this fix could break pre-existing installations, it was made
@@ -1053,7 +1047,7 @@ static void setup_environment() {
          int index = 0;
 
          while (shepherd_env[index] != nullptr) {
-            sge_free(&(shepherd_env[index]));
+            ocs::uti::c_free(shepherd_env[index]);
             shepherd_env[index] = nullptr;
             index++;
          }
@@ -1101,7 +1095,7 @@ int sge_set_env_value(const char *name, const char *value) {
       } else if (shepherd_env_index < MAX_NUMBER_OF_ENV_VARS) {
          /* entry = name + value + '=' + '\0' */
          entry_size = strlen(name) + strlen(value) + 2;
-         entry = sge_malloc(sizeof (char) * entry_size);
+         entry = ocs::uti::c_alloc_uninit<char>(entry_size);
 
          if (entry != nullptr) {
             snprintf(entry, entry_size, "%s=%s", name, value);
@@ -1182,7 +1176,7 @@ static char **disassemble_proc_args(const char *script_file, char **preargs, int
       return nullptr;
 
    /* malloc new argv */
-   args = (char **)sge_malloc((n_preargs + n_procargs + extra_args + 1)*sizeof(char *));
+   args = ocs::uti::c_alloc_uninit<char *>(n_preargs + n_procargs + extra_args + 1);
    if (!args)
       return nullptr;
 
@@ -1207,8 +1201,8 @@ static char **disassemble_proc_args(const char *script_file, char **preargs, int
  *
  * @param preargs the arguments in front of the job arguments, terminated by nullptr; may be nullptr
  * @param extra_args the number of additional free slots at the end of the vector
- * @return the vector, terminated by nullptr and allocated with sge_malloc(); nullptr if it would be empty or
- *         the allocation failed
+ * @return the vector, terminated by nullptr and allocated with ocs::uti::c_alloc_uninit(); nullptr if it would be
+ *         empty or the allocation failed
  */
 static char **read_job_args(char **preargs, int extra_args) {
    int n_preargs = 0;
@@ -1233,7 +1227,7 @@ static char **read_job_args(char **preargs, int extra_args) {
       return nullptr;
 
    /* malloc new argv */
-   args = (char **)sge_malloc((n_preargs + n_job_args + extra_args + 1)*sizeof(char *));
+   args = ocs::uti::c_alloc_uninit<char *>(n_preargs + n_job_args + extra_args + 1);
    if (!args)
       return nullptr;
 
@@ -1894,31 +1888,15 @@ static void start_qlogin_job(const char *shell_path) {
    execle(shell_path, minusname, nullptr, sge_get_environment());
 }
 
-/****** builtin_starter/start_qrsh_job() ***************************************
-*  NAME
-*     start_qrsh_job() -- starts the "qrsh <command>" job
-*
-*  SYNOPSIS
-*     static void start_qrsh_job()
-*
-*  FUNCTION
-*     Prepares the argument list and starts the qrsh <command> job, i.e.
-*     usually starts the qrsh_starter binary. If this function succeeds, it
-*     doesn't return, because it execs the job. If it returns, an error occurred.
-*
-*  INPUTS
-*     void - no input
-*
-*  RESULT
-*     void - no result. If this function succeeds, it doesn't return, because
-*            it execs the job.
-*
-*  NOTES
-*     MT-NOTE: start_qrsh_job() is not MT safe
-*
-*  SEE ALSO
-*     builtin_starter/start_qlogin_job()
-*******************************************************************************/
+/**
+ * @brief Start the "qrsh <command>" job
+ *
+ * Prepares the argument list and starts the qrsh <command> job, i.e. usually the qrsh_starter binary. If this
+ * function succeeds, it does not return, because it execs the job. If it returns, an error occurred.
+ *
+ * @note MT-NOTE: start_qrsh_job() is not MT safe
+ * @see start_qlogin_job()
+ */
 static void start_qrsh_job() {
    /* TODO: RFE: Make a minimal qrsh_starter for new IJS */
    const char *sge_root = nullptr;
@@ -1935,7 +1913,7 @@ static void start_qrsh_job() {
    nargs = count_command(command);
 
    if (nargs > 0) {
-      buf = sge_malloc(strlen(command)+2049);
+      buf = ocs::uti::c_alloc_uninit<char>(strlen(command)+2049);
 
       sge_root = sge_get_root_dir(0, nullptr, 0, 1);
       arch = sge_get_arch();

@@ -28,7 +28,7 @@
 
 #include "uti/ocs_Munge.h"
 #include "uti/sge_dstring.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "basis_types.h"
 
@@ -72,7 +72,7 @@ test_munge() {
 
    // decode a second time, must be rejected; the payload of the first decode is freed before it is overwritten
    if (ret) {
-      sge_free(&decoded_payload);
+      ocs::uti::c_free(decoded_payload);
       int decoded_len{0};
       uid_t uid{0};
       gid_t gid{0};
@@ -88,8 +88,8 @@ test_munge() {
       }
    }
 
-   sge_free(&cred);
-   sge_free(&decoded_payload);
+   ocs::uti::c_free(cred);
+   ocs::uti::c_free(decoded_payload);
 
    return ret;
 }

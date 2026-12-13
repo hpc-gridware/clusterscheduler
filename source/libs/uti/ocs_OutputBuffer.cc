@@ -29,6 +29,7 @@
 
 #include <unistd.h>
 
+#include "uti/ocs_Alloc.h"
 #include "uti/ocs_OutputBuffer.h"
 
 /** @brief An empty buffer with room for a text of a known size
@@ -68,10 +69,10 @@ ocs::OutputBuffer::grow(const std::size_t size) {
 
 /** @brief Give the text away as a NUL-terminated C string, without a copy
  *
- * Made for ocs::tom::Element::adopt(), which hands the string to a field that frees it with sge_free(). The
+ * Made for ocs::tom::Element::adopt(), which hands the string to a field that frees it with ocs::uti::c_free(). The
  * buffer is empty afterwards and can be used again; it allocates a new block then.
  *
- * @return the text, NUL terminated, owned by the caller and to be freed with sge_free() or held in an
+ * @return the text, NUL terminated, owned by the caller and to be freed with ocs::uti::c_free() or held in an
  *         ocs::uti::c_ptr; a freshly allocated "" if the buffer is empty (it keeps its block then), never nullptr.
  *         Out of memory aborts the process, as in c_alloc().
  */

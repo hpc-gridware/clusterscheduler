@@ -23,7 +23,7 @@
  */
 
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "sgeobj/sge_hgroup.h"
 #include "sgeobj/tom/ocs_tom_HR.h"

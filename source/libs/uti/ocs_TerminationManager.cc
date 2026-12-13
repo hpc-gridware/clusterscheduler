@@ -42,7 +42,7 @@
 #include "uti/ocs_TerminationManager.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include <rapidjson/stream.h>
 
@@ -118,8 +118,8 @@ ocs::TerminationManager::get_stacktrace(bool demangle_names, int skip_frames) {
    // raw output or demangled function names?
    if (demangle_names) {
       size_t fnc_size = 256;
-      // C memory, not new: __cxa_demangle() might realloc() the buffer. Plain malloc(), not sge_malloc(), whose
-      // out-of-memory abort would come back here for the stack trace.
+      // C memory, not new: __cxa_demangle() might realloc() the buffer. Plain malloc(), not
+      // ocs::uti::c_alloc_uninit(), whose out-of-memory abort would come back here for the stack trace.
       ocs::uti::c_ptr<char> fnc_name{static_cast<char *>(malloc(fnc_size))};
       if (fnc_name == nullptr) {
          return "";

@@ -49,8 +49,8 @@
 #include "ocs_module_test.h"
 #include "ocs_test_model.h"
 #include "tom/ocs_Types.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_hostname.h"
-#include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
 #include "ocs_test_cell.h"
 

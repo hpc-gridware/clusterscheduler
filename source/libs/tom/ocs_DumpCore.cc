@@ -45,7 +45,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
 #include "uti/ocs_strerror.h"
@@ -1066,7 +1066,8 @@ namespace ocs::tom {
       }
       const auto size = static_cast<std::size_t>(statbuf.st_size);
       // C memory: the pack buffer takes it over and releases it with free()
-      ocs::uti::c_ptr<char> buf(static_cast<SGE_OFF_T>(size) == statbuf.st_size ? sge_malloc(size) : nullptr);
+      ocs::uti::c_ptr<char> buf(static_cast<SGE_OFF_T>(size) == statbuf.st_size ? ocs::uti::c_alloc_uninit<char>(size)
+                                                                                 : nullptr);
       if (buf == nullptr) {
          CRITICAL(SFNMAX, MSG_TOM_MALLOCFAILURE);
          throw ocs::RuntimeException(MSG_TOM_MALLOCFAILURE);

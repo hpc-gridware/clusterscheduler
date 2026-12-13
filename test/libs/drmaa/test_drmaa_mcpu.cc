@@ -42,9 +42,9 @@
 #include <cstdlib>
 #include <vector>
 #include "drmaa.h"
+#include "uti/ocs_Alloc.h"
 
 #include <uti/sge_log.h>
-#include <uti/sge_stdlib.h>
 
 #define CELL "default"           ///< the cell the test submits into
 #define WD "/tmp"                 ///< the working directory the jobs run in

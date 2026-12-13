@@ -47,6 +47,7 @@
 
 #include "basis_types.h"
 
+#include "uti/ocs_Alloc.h"
 #include "uti/sge.h"
 #include "uti/sge_dstring.h"
 
@@ -267,7 +268,7 @@ inline constexpr std::array<unsigned, ocs_spool_table_size<Table>> ocs_spool_nee
  * @param needs the variant bits each row needs
  * @param size the number of rows without the terminator
  * @param variant the variant bits the caller has
- * @return the selected rows and the terminator, allocated with sge_malloc()
+ * @return the selected rows and the terminator, allocated with ocs::uti::c_alloc()
  */
 spooling_field *ocs_spool_select_rows(const spooling_field *view, const unsigned *needs, size_t size,
                                       unsigned variant);
@@ -279,7 +280,7 @@ spooling_field *ocs_spool_select_rows(const spooling_field *view, const unsigned
  *
  * @tparam Table the table
  * @param variant the variant bits
- * @return the rows and the terminating row, to be freed with #spool_free_spooling_fields or sge_free()
+ * @return the rows and the terminating row, to be freed with #spool_free_spooling_fields or ocs::uti::c_free()
  */
 template <const auto &Table>
 spooling_field *ocs_spool_select(const unsigned variant) {

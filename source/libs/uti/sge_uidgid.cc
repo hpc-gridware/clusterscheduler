@@ -78,7 +78,7 @@
 #include "uti/sge_stdio.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/ocs_strerror.h"
 
 #include <cinttypes>
@@ -1408,7 +1408,7 @@ ocs_get_groups(int *const amount, ocs_grp_elem_t **const grp_array, std::string 
    }
 
    // fetch group names and store them with corresponding IDs in the array to be returned
-   // the array is C memory: it is handed on to the component data and the packbuffers, released with sge_free()
+   // the array is C memory: it is handed on to the component data and the packbuffers, released with ocs::uti::c_free()
    auto array = ocs::uti::c_alloc<ocs_grp_elem_t>(grp_ids);
    // reused by every lookup, ocs_getgrgid_r() sizes it on the first one
    std::vector<char> buffer;
@@ -1491,7 +1491,7 @@ ocs_get_groups(const char *user, gid_t gid, int *amount, ocs_grp_elem_t **grp_ar
    }
 
    // fetch group names and store them with corresponding IDs in the array to be returned
-   // the array is C memory: it is handed on to the packbuffers, released with sge_free()
+   // the array is C memory: it is handed on to the packbuffers, released with ocs::uti::c_free()
    auto array = ocs::uti::c_alloc<ocs_grp_elem_t>(num_group_ids);
    for (int i = 0; i < num_group_ids; i++) {
       // try to get the name

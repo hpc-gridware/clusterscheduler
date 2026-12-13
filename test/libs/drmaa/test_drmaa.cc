@@ -60,7 +60,7 @@
 #include "uti/sge_rmon_monitoring_level.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_string.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_unistd.h"
 
 #include "sgeobj/sge_job.h"
@@ -666,11 +666,16 @@ static void init_jobids(const char *jobids[], int size) {
    }
 }
 
+/**
+ * @brief Free the job ids of an array and set them to nullptr
+ * @param jobids the job ids, nullptr entries are skipped
+ * @param size number of entries
+ */
 static void free_jobids(const char *jobids[], int size) {
    int i = 0;
    for (i = 0; i < size; i++) {
       if (jobids[i] != nullptr) {
-         sge_free(&(jobids[i]));
+         ocs::uti::c_free(jobids[i]);
       }
    }
 }
@@ -1436,7 +1441,7 @@ static int test(int *argc, char **argv[], int parse_args) {
                return 1;
             }
             printf("waited job \"%s\"\n", all_jobids[pos]);
-            sge_free(&(all_jobids[pos]));
+            ocs::uti::c_free(all_jobids[pos]);
          }
 
          free_jobids(all_jobids, size_all_jobids);
@@ -1654,7 +1659,7 @@ static int test(int *argc, char **argv[], int parse_args) {
                return 1;
             }
             printf("waited job \"%s\"\n", all_jobids[pos]);
-            sge_free(&(all_jobids[pos]));
+            ocs::uti::c_free(all_jobids[pos]);
          }
          free_jobids(all_jobids, size_all_jobids);
 
@@ -5877,15 +5882,26 @@ error:
    return ret;
 }
 
+/**
+ * @brief Free a job run sequence made by job_run_sequence_parse()
+ * @param order the groups, terminated by nullptr; the array itself is freed too
+ */
 static void free_order(int **order) {
    int i = 0;
    while (order[i] != nullptr) {
-      sge_free(&(order[i]));
+      ocs::uti::c_free(order[i]);
       i++;
    }
-   sge_free(&order);
+   ocs::uti::c_free(order);
 }
 
+/**
+ * @brief Submit jobs on hold, release them at once and check that they finish in the expected order
+ * @param njobs number of jobs
+ * @param job the job specifications
+ * @param jsr_str the expected job run sequence, e.g. "0,2-1": groups separated by '-', jobs of a group by ','
+ * @return 0 if the jobs finished in the expected order, -1 otherwise
+ */
 static int test_dispatch_order_njobs(int njobs, test_job_t job[], const char *jsr_str) {
    char diagnosis[DRMAA_ERROR_STRING_BUFFER];
    const char *all_jobids[10];
@@ -5989,7 +6005,7 @@ static int test_dispatch_order_njobs(int njobs, test_job_t job[], const char *js
          }
 
          /* nullptr-ify finished ones */
-         sge_free(&(all_jobids[pos]));
+         ocs::uti::c_free(all_jobids[pos]);
 
          if (--nwait == 0) {
             printf("waited for last job\n");
@@ -6080,7 +6096,7 @@ static int **job_run_sequence_parse(const char *jrs_str) {
 
    printf("parsing sequence: \"%s\"\n", jrs_str);
 
-   sequence = (int **)sge_malloc(sizeof(int *)*(GROUP_CHUNK+1));
+   sequence = ocs::uti::c_alloc_uninit<int *>(GROUP_CHUNK + 1);
 
    /* groups are delimited by dashes '-' */
    for (const std::string_view group_str : ocs::uti::Tokens(jrs_str, "-")) {
@@ -6091,20 +6107,20 @@ static int **job_run_sequence_parse(const char *jrs_str) {
    
       if (++groups_used > groups_total) {
          groups_total += GROUP_CHUNK;
-         sequence = (int **)sge_realloc(sequence, sizeof(int *) * (groups_total + 1), 1);
+         ocs::uti::c_realloc(sequence, groups_total + 1);
       }
 
       numbers_total = NUMBER_CHUNK;
       numbers_used = 0;
 
-      group = (int *)sge_malloc(sizeof(int) * (NUMBER_CHUNK + 1));
+      group = ocs::uti::c_alloc_uninit<int>(NUMBER_CHUNK + 1);
       SGE_ASSERT(group != nullptr);
 
       /* sequence numbers within a group are delimited by comma ',' */
       for (const std::string_view s : ocs::uti::Tokens(group_str, ",")) {
          if (++numbers_used > numbers_total) {
             numbers_total += NUMBER_CHUNK;
-            group = (int *)sge_realloc(group, sizeof(int) * (numbers_total + 1), 1);
+            ocs::uti::c_realloc(group, numbers_total + 1);
          }
          printf("%.*s ", static_cast<int>(s.size()), s.data());
          int number = 0;

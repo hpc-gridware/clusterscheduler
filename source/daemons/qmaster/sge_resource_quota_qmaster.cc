@@ -499,7 +499,7 @@ filter_diff_usersets_or_projects_scope(const ocs::tom::ConstList<ocs::tom::ST> f
 
       if (strcmp("*", scope) == 0) {
          /* 
-          * that looks strange: list is simply sge_free()'d 
+          * that looks strange: list is simply freed 
           * however this is no bug since any entry contained 
           * in the old scope_ref list will be also in the new one 
           */

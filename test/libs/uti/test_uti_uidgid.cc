@@ -49,7 +49,7 @@
 #include "uti/sge_component.h"
 #include "uti/sge_string.h"
 #include "uti/sge_uidgid.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_rmon_macros.h"
 
 #include <sge_log.h>
@@ -142,7 +142,7 @@ static int print_groups(const char *user) {
          fprintf(stderr, "ocs_get_groups(1) failed: %s\n", error_str.c_str());
          ret = EXIT_FAILURE;
       }
-      sge_free(&grp_array);
+      ocs::uti::c_free(grp_array);
    }
 
    std::string error_str;
@@ -154,7 +154,7 @@ static int print_groups(const char *user) {
       fprintf(stderr, "ocs_get_groups(2) failed: %s\n", error_str.c_str());
       ret = EXIT_FAILURE;
    }
-   sge_free(&grp_array);
+   ocs::uti::c_free(grp_array);
 
    DRETURN(ret);
 }
@@ -290,7 +290,7 @@ int main(int argc, char *argv[]) {
       // (getgrouplist) returns the user's configured groups. These legitimately
       // differ when a group membership changed after the session began, or under
       // su/sudo/containers - so an equality assertion would be environment-fragile.
-      sge_free(&grp_array2);
+      ocs::uti::c_free(grp_array2);
    }
 
    printf("\n--- ocs_id_append ---\n");
@@ -308,7 +308,7 @@ int main(int argc, char *argv[]) {
       CHECK(id, "ocs_id_append with 0 groups contains NONE and keeps what was there",
             idstr.find("NONE") != std::string::npos && idstr.starts_with("prefix uid=")); id++;
    }
-   sge_free(&grp_array1);
+   ocs::uti::c_free(grp_array1);
 
    printf("\n--- buffer ownership ---\n");
    // T25: the cached overload of sge_gid2group keeps a name that is set for the same gid

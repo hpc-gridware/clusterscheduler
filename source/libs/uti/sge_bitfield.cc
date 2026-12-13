@@ -40,7 +40,7 @@
 #include <cstring>
 
 #include "uti/sge_bitfield.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include <sge_log.h>
 

@@ -38,7 +38,7 @@
 
 #include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/sge_answer.h"
@@ -232,7 +232,7 @@ test_select_pack_bytes() {
  */
 static bool
 read_buffer_of(const sge_pack_buffer *from, const size_t size, sge_pack_buffer *to) {
-   auto *bytes = static_cast<char *>(sge_malloc(size));
+   auto *bytes = ocs::uti::c_alloc_uninit<char>(size);
    memcpy(bytes, from->bytes.data(), size);
    return ocs::tom::try_init_buffer_from(to, bytes, static_cast<uint32_t>(size), false) == PACK_SUCCESS;
 }

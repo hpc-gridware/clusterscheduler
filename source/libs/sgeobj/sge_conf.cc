@@ -82,7 +82,7 @@
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
 

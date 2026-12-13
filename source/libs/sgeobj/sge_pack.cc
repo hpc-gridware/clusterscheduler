@@ -42,7 +42,7 @@
 
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "tom/ocs_Types.h"
 #include "tom/ocs_PackCore.h"
@@ -120,7 +120,7 @@ bool ocs_where_from_elem(const ocs::tom::ConstElement<ocs::tom::PACK> where, ocs
       const int size = hex != nullptr ? ocs::tom::hex_to_bytes(hex, &buffer) : 0;
       if (size <= 0) {
          // the bytes of a bad digit belong to the caller as well
-         sge_free(&buffer);
+         ocs::uti::c_free(buffer);
          ERROR(SFNMAX, MSG_PACK_INVALIDPACKDATA);
       } else if ((pack_ret = ocs::tom::try_init_buffer_from(&pb, buffer, size, false)) == PACK_SUCCESS) {
          try {
@@ -194,7 +194,7 @@ bool ocs_what_from_elem(const ocs::tom::ConstElement<ocs::tom::PACK> what, ocs::
       const int size = hex != nullptr ? ocs::tom::hex_to_bytes(hex, &buffer) : 0;
       if (size <= 0) {
          // the bytes of a bad digit belong to the caller as well
-         sge_free(&buffer);
+         ocs::uti::c_free(buffer);
          ERROR(SFNMAX, MSG_PACK_INVALIDPACKDATA);
       } else if ((pack_ret = ocs::tom::try_init_buffer_from(&pb, buffer, size, false)) == PACK_SUCCESS) {
          try {

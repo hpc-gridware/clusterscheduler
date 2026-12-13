@@ -25,7 +25,7 @@
 #include <new>
 #include <vector>
 
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_string.h"
 
 #include "tom/detail/ocs_SortElems.h"

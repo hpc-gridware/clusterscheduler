@@ -33,7 +33,7 @@
 #include "uti/ocs_Pattern.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_hostname.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_time.h"
 
 #include "sgeobj/sge_answer.h"
@@ -1170,7 +1170,7 @@ round_trip(const ocs::tom::ConstElement<ocs::tom::HGRP> ep) {
       packed = false;
    }
    if (packed) {
-      char *buf = sge_malloc(pb.bytes_used);
+      char *buf = ocs::uti::c_alloc_uninit<char>(pb.bytes_used);
       sge_pack_buffer copy_pb;
 
       if (buf != nullptr) {

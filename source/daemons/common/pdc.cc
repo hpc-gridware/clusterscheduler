@@ -127,7 +127,7 @@ int main(int argc, char *argv[]) {
 #include "uti/sge_language.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_uidgid.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/ocs_parse_number.h"
 
 #include "tom/ocs_Types.h"
@@ -277,7 +277,7 @@ int sup_grp_in_proc;     ///< Whether /proc lists supplementary groups; see sup_
          return;
       }
       // owns the process table, malloc() aligns it for struct kinfo_proc
-      std::unique_ptr<char, decltype(&std::free)> buffer{sge_malloc(bufSize), &std::free};
+      std::unique_ptr<char, decltype(&std::free)> buffer{ocs::uti::c_alloc_uninit<char>(bufSize), &std::free};
       if (buffer == nullptr) {
          return;
       }
@@ -519,7 +519,7 @@ static int psRetrieveOSJobData() {
          DRETURN(-1);
       }
       // owns the process table, malloc() aligns it for struct kinfo_proc
-      std::unique_ptr<char, decltype(&std::free)> buffer{sge_malloc(bufSize), &std::free};
+      std::unique_ptr<char, decltype(&std::free)> buffer{ocs::uti::c_alloc_uninit<char>(bufSize), &std::free};
       if (buffer == nullptr) {
          DPRINTF("malloc() failed\n");
          DRETURN(-1);
@@ -1042,6 +1042,13 @@ print_process_data(psProc_t *proc) {
    printf("\tpd_stime=%8.3f\n", proc->pd_stime);
 }
 
+/**
+ * @brief Entry point of the standalone data collector (PDC_STANDALONE), prints the job and process data or writes
+ *        it in the sgeview export format
+ * @param argc argument count
+ * @param argv argument vector, see the usage text
+ * @return exit status of the program
+ */
 int main(int argc, char **argv) {
    char sgeview_bar_title[256] = "";  
    char sgeview_window_title[256] = ""; 
@@ -1183,12 +1190,9 @@ int main(int argc, char **argv) {
       int num_samples = 1000;
       int use_winsize = 0;
 
-      curr_cpu = (double *)sge_malloc(numjobs * sizeof(double));
-      memset(curr_cpu, 0, numjobs*sizeof(double));
-      prev_cpu = (double *)sge_malloc(numjobs * sizeof(double));
-      memset(prev_cpu, 0, numjobs*sizeof(double));
-      diff_cpu = (double *)sge_malloc(numjobs * sizeof(double));
-      memset(diff_cpu, 0, numjobs*sizeof(double));
+      curr_cpu = ocs::uti::c_alloc<double>(numjobs);
+      prev_cpu = ocs::uti::c_alloc<double>(numjobs);
+      diff_cpu = ocs::uti::c_alloc<double>(numjobs);
 
       printf("%s\n", MSG_SGE_GROSVIEWEXPORTFILE );
       printf("=14 3\n");  /* arbsize */
@@ -1314,10 +1318,10 @@ int main(int argc, char **argv) {
       }
 
       if (stat) {
-         sge_free(&stat);
+         ocs::uti::c_free(stat);
       }
       if (sys) {
-         sge_free(&sys);
+         ocs::uti::c_free(sys);
       }
       if (killjob && (!forcekill || activeprocs == 0))
          break;

@@ -43,6 +43,7 @@
 #include "ocs_TerminationManager.h"
 #include "sge_log.h"
 #include "sge_mtutil.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_strerror.h"
@@ -600,7 +601,7 @@ static void component_ts0_destroy_user(component_user_type_t user_type) {
    delete component_ts0_data.users[user_type].encoded_auth_info;
    component_ts0_data.users[user_type].encoded_auth_info = nullptr;
    if (component_ts0_data.users[user_type].supplementary_grp_initialized) {
-      sge_free(&component_ts0_data.users[user_type].grp_array);
+      ocs::uti::c_free(component_ts0_data.users[user_type].grp_array);
    }
 }
 
@@ -1516,7 +1517,7 @@ component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char 
                      // The count is attacker-controlled and arrives pre-auth. Cap it at the OS
                      // supplementary-group maximum (the client builds the list from getgroups(),
                      // so this never rejects a legitimate request) before sizing the allocation -
-                     // otherwise a tiny request declaring a huge count forces a multi-TB sge_malloc
+                     // otherwise a tiny request declaring a huge count forces a multi-TB allocation
                      // (pre-auth DoS) and, on a 32-bit size_t, *amount * sizeof() wraps to an
                      // undersized buffer that the loop below overruns (CWE-789/CWE-190, CS-2346).
                      if (static_cast<uint32_t>(*amount) > sge_sysconf(SGE_SYSCONF_NGROUPS_MAX)) {
@@ -1582,7 +1583,9 @@ component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char 
 
    if (!ret) {
       // cleanup in case of errors
-      sge_free(grp_array);
+      if (grp_array != nullptr) {
+         ocs::uti::c_free(*grp_array);
+      }
    } else {
       // show information in debug output
       if (DPRINTF_IS_ACTIVE) {

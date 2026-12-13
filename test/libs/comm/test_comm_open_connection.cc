@@ -69,7 +69,7 @@
 #include "comm/ocs_ConnectionList.h"
 #include "comm/lists/cl_log_list.h"
 #include "uti/ocs_FaultPoint.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "ocs_module_test.h"
 

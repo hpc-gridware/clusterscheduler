@@ -47,7 +47,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_string.h"
 #include "uti/sge_uidgid.h"
 
@@ -245,7 +245,7 @@ namespace ocs::tom {
          pb->bytes.reserve(initial_size);
       } catch (const std::bad_alloc &) {
          ERROR(MSG_TOM_NOTENOUGHMEMORY_D, static_cast<int>(initial_size));
-         sge_free(&(pb->auth_info));
+         ocs::uti::c_free(pb->auth_info);
          fail(PACK_ENOMEM, "initializing a pack buffer");
       }
       pb->cur_ptr = pb->bytes.data();
@@ -313,8 +313,8 @@ namespace ocs::tom {
       if (pb != nullptr) {
          pb->bytes.clear();
          pb->cur_ptr = nullptr;
-         sge_free(&pb->auth_info);
-         sge_free(&pb->grp_array);
+         ocs::uti::c_free(pb->auth_info);
+         ocs::uti::c_free(pb->grp_array);
          free_descr_table(pb);
       }
    }
@@ -397,7 +397,7 @@ namespace ocs::tom {
       if (in == nullptr) {
          return nullptr;
       }
-      // C memory: the string becomes a field value, which is released with sge_free()
+      // C memory: the string becomes a field value, which is released with ocs::uti::c_free()
       auto *str = static_cast<char *>(malloc(len + 1));
       if (str == nullptr) {
          fail(PACK_ENOMEM, "unpacking a string");
@@ -412,7 +412,7 @@ namespace ocs::tom {
          return nullptr;
       }
       need_bytes(pb, size, "unpacking bytes");
-      char *buf = sge_malloc(size);
+      char *buf = ocs::uti::c_alloc_uninit<char>(size);
       if (buf == nullptr) {
          fail(PACK_ENOMEM, "unpacking bytes");
       }
@@ -706,10 +706,10 @@ namespace ocs::tom {
             ocs::tom::FieldValue &value = cp[f.slot];
             switch (mt_get_type(descr[f.pos].mt)) {
                case MT_STRING:
-                  sge_free(&(value.str));
+                  ocs::uti::c_free(value.str);
                   break;
                case MT_HOST:
-                  sge_free(&(value.host));
+                  ocs::uti::c_free(value.host);
                   break;
                case MT_LIST:
                   free_list(value.glp);
@@ -1922,8 +1922,7 @@ namespace ocs::tom {
    int hex_to_bytes(const char *hex, char **bytes) {
       static constexpr char digits[] = "0123456789ABCDEF";
       const int size = static_cast<int>(strlen(hex) / 2);
-      *bytes = sge_malloc(size);
-      memset(*bytes, 0, size);
+      *bytes = ocs::uti::c_alloc<char>(static_cast<size_t>(size));
       int lower_part = 0;
       int upper_part = 0;
       for (int i = 0; i < size; i++) {

@@ -39,13 +39,19 @@
 #include <cstring>
 
 #include "drmaa.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include <uti/sge_log.h>
 
 static drmaa_job_template_t *create_job_template(const char *job_path,
                                                  const char *job_cat);
 
+/**
+ * @brief Run the regression test for issue 1768
+ * @param argc argument count
+ * @param argv argument vector: the job path and the job category
+ * @return 0 if the test passed
+ */
 int main(int argc, char *argv[]) {
    char diagnosis[DRMAA_ERROR_STRING_BUFFER + 1];
    char jobid[DRMAA_JOBNAME_BUFFER + 1];
@@ -77,10 +83,10 @@ int main(int argc, char *argv[]) {
    /* Make sure the next available block of memory contains something other than
     * nullptr. */
    buffer_size = 256 * sizeof(void*);
-   buffer = sge_malloc(buffer_size);
+   buffer = ocs::uti::c_alloc_uninit<char>(buffer_size);
    SGE_ASSERT(buffer != nullptr);
    memset(buffer, 255, buffer_size);
-   sge_free(&buffer);
+   ocs::uti::c_free(buffer);
    
    drmaa_errno = drmaa_run_job(jobid, DRMAA_JOBNAME_BUFFER, jt, diagnosis,
                                DRMAA_ERROR_STRING_BUFFER);

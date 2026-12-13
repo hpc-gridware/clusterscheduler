@@ -44,7 +44,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_sl.h"
 #include "uti/sge_string.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_log.h"
 
 /** @brief Count the arguments a string would split into
@@ -286,7 +286,7 @@ int convert_arg_list_to_vector(
         char ***pargs) {
    sge_sl_elem_t *pelem;
    auto count = sge_sl_get_elem_count(sl_args);
-   *pargs = (char **) sge_malloc((count + 1) * sizeof(char *));
+   *pargs = ocs::uti::c_alloc_uninit<char *>(count + 1);
 
    int i = 0;
    for_each_sl(pelem, sl_args) {

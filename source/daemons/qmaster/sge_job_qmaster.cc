@@ -57,7 +57,7 @@
 #include "uti/sge_signal.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/sge_stdio.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
 #include "uti/ocs_strerror.h"
@@ -4068,7 +4068,7 @@ bool spool_read_script(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint3
       // the job owns the string now; what the script element gives back is that string
       static_cast<void>(script_el->exchange<STU_name>(nullptr));
       // the job held no script before; should it have held one, it is freed here instead of leaking
-      sge_free(&previous);
+      ocs::uti::c_free(previous);
       script_el.reset();
       jep.set<JB_script_size>(len);
    } else {

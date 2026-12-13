@@ -51,7 +51,7 @@
 #include <csignal>
 
 #include "uti/ocs_parse_number.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
 #include "uti/ocs_strerror.h"
@@ -134,6 +134,12 @@ static void usage(int exit_code) {
    exit(exit_code);
 }
 
+/**
+ * @brief Entry point of the load generator: allocates, touches and burns what the options ask for
+ * @param argc argument count
+ * @param argv argument vector, see usage()
+ * @return 0 on success, 1 if memory could not be allocated
+ */
 int main(int argc, char *argv[]) {
    int i;
    char *kmp = nullptr, *mmp = nullptr, *tmp = nullptr; /* pointers for mallocing */
@@ -325,7 +331,7 @@ int main(int argc, char *argv[]) {
 
    if (malloc_kb) {
       printf("going to alloce %d kb via malloc\n", malloc_kb); fflush(stdout);
-      if (!(kmp = sge_malloc(1024*malloc_kb))) {
+      if (!(kmp = ocs::uti::c_alloc_uninit<char>(1024*malloc_kb))) {
          printf("failed getting %d kb mem via malloc\n", malloc_kb); fflush(stdout);
          return 1;
       } else {
@@ -334,7 +340,7 @@ int main(int argc, char *argv[]) {
    }
    if (malloc_mb) { 
       printf("going to alloce %d mb via malloc\n", malloc_mb); fflush(stdout);
-      if (!(mmp = sge_malloc(1024*1024*malloc_mb))) {
+      if (!(mmp = ocs::uti::c_alloc_uninit<char>(1024*1024*malloc_mb))) {
          printf("failed getting %d mb mem via malloc\n", malloc_mb); fflush(stdout);
          return 1;
       } else {
@@ -345,7 +351,7 @@ int main(int argc, char *argv[]) {
    if (touch_mb) {
       printf("going to alloc and write %d mb\n", touch_mb); fflush(stdout);
       size_t size = static_cast<size_t>(touch_mb) * 1024 * 1024;
-      tmp = static_cast<char *>(sge_malloc(size));
+      tmp = ocs::uti::c_alloc_uninit<char>(size);
       if (tmp == nullptr) {
          printf("failed getting %d mb mem via malloc\n", touch_mb); fflush(stdout);
          return 1;
@@ -389,11 +395,11 @@ int main(int argc, char *argv[]) {
    if (out>=0)
       close(out);
    if (kmp)
-      sge_free(&kmp);
+      ocs::uti::c_free(kmp);
    if (mmp)
-      sge_free(&mmp);
+      ocs::uti::c_free(mmp);
    if (tmp)
-      sge_free(&tmp);
+      ocs::uti::c_free(tmp);
 
    return 0;
 }

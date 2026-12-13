@@ -55,7 +55,7 @@
 #include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_bitfield.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "ocs_test_number.h"
 
 #include <sge_log.h>
@@ -225,6 +225,12 @@ static void test_word_boundary(int *id) {
    bf = sge_bitfield_free(bf);
 }
 
+/**
+ * @brief Module-test entry point of the bitfield functions
+ * @param argc argument count
+ * @param argv argument vector
+ * @return 0 if all checks pass, 1 otherwise
+ */
 int main(int argc, char *argv[]) {
    DENTER_MAIN(TOP_LAYER, "test_uti_bitfield");
 
@@ -361,7 +367,7 @@ int main(int argc, char *argv[]) {
       );
    }
 
-   sge_free(&b1);
-   sge_free(&b2);
+   ocs::uti::c_free(b1);
+   ocs::uti::c_free(b2);
    DRETURN(s_fail == 0 ? 0 : 1);
 }

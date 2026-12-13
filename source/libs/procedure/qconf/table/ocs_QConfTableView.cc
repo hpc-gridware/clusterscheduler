@@ -23,7 +23,7 @@
  */
 
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "spool/flatfile/ocs_spool_json.h"
 #include "spool/flatfile/sge_flatfile.h"

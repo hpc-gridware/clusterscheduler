@@ -46,7 +46,7 @@
 
 #include "uti/sge_profiling.h"
 #include "uti/sge_string.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 /** @brief Do test
  * @return non-zero or true when the case passed
@@ -559,7 +559,7 @@ void *do_malloc(void *p) {
 
    for (i = 0; i < count; i++) {
       text = strdup("malloc thread");
-      sge_free(&text);
+      ocs::uti::c_free(text);
    }
 
    PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM1);

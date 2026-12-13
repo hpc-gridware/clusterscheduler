@@ -63,7 +63,7 @@
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
 #include "uti/ocs_TerminationManager.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "tom/ocs_Types.h"
 

@@ -35,7 +35,7 @@
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_string.h"
 
 #include "tom/detail/ocs_Hash.h"
@@ -589,10 +589,10 @@ namespace ocs::tom {
       }
 
       if (is_host) {
-         sge_free(&(ocs::tom::detail::value(ep, pos).host));
+         ocs::uti::c_free(ocs::tom::detail::value(ep, pos).host);
          ocs::tom::detail::value(ep, pos).host = new_value;
       } else {
-         sge_free(&(ocs::tom::detail::value(ep, pos).str));
+         ocs::uti::c_free(ocs::tom::detail::value(ep, pos).str);
          ocs::tom::detail::value(ep, pos).str = new_value;
       }
 
@@ -610,21 +610,21 @@ namespace ocs::tom {
       }
       // same text: keep the old value, as store_string() does, and free the new one
       if (value != nullptr && slot != nullptr && strcmp(value, slot) == 0) {
-         sge_free(&value);
+         ocs::uti::c_free(value);
          return;
       }
 
       try {
          check_unique_on_set(ep, pos, value);
       } catch (...) {
-         sge_free(&value);
+         ocs::uti::c_free(value);
          throw;
       }
 
       if (elem_hash_table(ep, pos) != nullptr) {
          ocs::tom::detail::hash_remove(ep, pos);
       }
-      sge_free(&slot);
+      ocs::uti::c_free(slot);
       slot = value;
       ocs::tom::detail::hash_insert_changed(ep, pos);
    }

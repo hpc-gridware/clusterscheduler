@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "tom/detail/ocs_Hash.h"
 #include "tom/detail/ocs_ListP.h"
@@ -269,12 +269,12 @@ namespace ocs::tom {
                break;
             case MT_STRING:
                if (value.str != nullptr) {
-                  sge_free(&(value.str));
+                  ocs::uti::c_free(value.str);
                }
                break;
             case MT_HOST:
                if (value.host != nullptr) {
-                  sge_free(&(value.host));
+                  ocs::uti::c_free(value.host);
                }
                break;
             case MT_LIST:

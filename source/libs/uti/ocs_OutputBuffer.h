@@ -35,7 +35,7 @@
  * @endcode
  *
  * The block is C memory from ocs::uti::c_alloc(), so that release() can hand it to a field of the object model,
- * which frees its strings with sge_free() (CS-3332 3.1). A `std::string` cannot give its memory away.
+ * which frees its strings with ocs::uti::c_free() (CS-3332 3.1). A `std::string` cannot give its memory away.
  *
  * Numbers go through std::format, which does not depend on a locale (no `L` in a spec). That is what the views
  * printed before: no stream of a procedure was imbued and no program sets the global C++ locale.
@@ -48,7 +48,7 @@
 #include <string_view>
 #include <type_traits>
 
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 namespace ocs {
    /** @brief Text buffer of a stored procedure's output
@@ -57,7 +57,7 @@ namespace ocs {
     *
     * The text lives in one block from ocs::uti::c_alloc() with room for a terminating NUL, which release() writes.
     * A length that would overflow throws std::bad_alloc and leaves the text as it was; running out of memory
-    * aborts the process, as c_alloc() and sge_malloc() do.
+    * aborts the process, as c_alloc() and c_alloc_uninit() do.
     */
    class OutputBuffer {
    public:

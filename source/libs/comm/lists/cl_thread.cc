@@ -50,7 +50,7 @@
 #include "uti/ocs_cond.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_component.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "comm/lists/cl_lists.h"
 

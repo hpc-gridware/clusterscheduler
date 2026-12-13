@@ -36,7 +36,7 @@
  *
  * The memory is C heap memory (`malloc()`, `realloc()`, `free()`), used only inside this type: `realloc()` lets a
  * large block grow without a copy where the C library can (glibc moves mmapped blocks with `mremap()`), and during
- * the transition adopt() and release() exchange blocks with code that still frees them with sge_free().
+ * the transition adopt() and release() exchange blocks with code that still frees them with ocs::uti::c_free().
  *
  * Out of memory throws `std::bad_alloc` and leaves the buffer as it was. Unlike ocs::uti::c_alloc() nothing aborts
  * here: the caller decides, e.g. the pack code reports PACK_ENOMEM; commlib turns it into CL_RETVAL_MALLOC for the

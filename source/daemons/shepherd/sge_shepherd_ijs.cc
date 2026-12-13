@@ -73,7 +73,7 @@
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_string_format.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_pty.h"
 #include "uti/sge_io.h"
@@ -1604,7 +1604,7 @@ static bool attempt_reconnect_grace_period() {
       DSTRING_STATIC(old_err, MAX_STRING_SIZE);
       comm_shutdown_connection(old_handle, COMM_SERVER, old_hostname, &old_err);
       retire_x11_channels();
-      sge_free(&old_hostname);
+      ocs::uti::c_free(old_hostname);
       cl_com_set_synchron_receive_timeout(g_comm_handle, 1);
 
       // CS-2145: apply the new client's PTY winsize *before* SIGCONT so the job resumes
@@ -2484,7 +2484,7 @@ int close_parent_loop(int exit_status) {
       shepherd_trace("parent: error in comm_cleanup_lib(): %d", ret);
    }
 
-   sge_free(&g_hostname);
+   ocs::uti::c_free(g_hostname);
    shepherd_trace("parent: leaving close_parent_loop()");
    return 0;
 }

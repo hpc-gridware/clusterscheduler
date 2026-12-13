@@ -60,7 +60,7 @@
 #include "tom/ocs_Raw.h"
 #include "tom/ocs_SelectCore.h"
 
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_string.h"
 
 #include "ocs_module_test.h"
@@ -141,7 +141,7 @@ static const ocs::tom::FieldDescr RED_A_SWAPPED[] = {{TD_name, MT_STRING | MT_IS
 /**
  * @brief A plain heap copy of a descriptor, as a builder would produce it
  * @param dp the entries, terminated by MT_END
- * @return the copy, to be freed with sge_free()
+ * @return the copy, to be freed with ocs::uti::c_free()
  */
 static ocs::tom::FieldDescr *heap_copy(const ocs::tom::FieldDescr *dp) {
    int n = 0;
@@ -210,8 +210,8 @@ static void test_intern() {
    ocs::tom::release_descr(a3);
    ocs::tom::release_descr(b);
    ocs::tom::release_descr(s);
-   sge_free(&built1);
-   sge_free(&built2);
+   ocs::uti::c_free(built1);
+   ocs::uti::c_free(built2);
 }
 
 /** @brief DESCR-03: reference counts and release, also concurrently */
@@ -417,7 +417,7 @@ static void test_full_static() {
    auto free_ep = ocs::tom::RawElementPtr::create(TD_Type);
    ocs::tom::FieldDescr *heap = heap_copy(TD_Type);
    auto from_copy = ocs::tom::RawListPtr::create(heap, ocs::tom::Hashing::On, "from copy");
-   sge_free(&heap);
+   ocs::uti::c_free(heap);
    ocs::tom::RawListPtr copied = lp->clone();
    ocs::tom::RawListPtr unpacked = pack_unpack(lp.get());
    ocs::tom::RawElementPtr dechained = lp->take(lp->front());
@@ -609,7 +609,7 @@ static void test_type_ref() {
          first_word_of_packed(TD_Type, MT_SPOOL) == 4 &&
          first_word_of_packed(reduced, 0) == TOM_PACK_DESCR_TABLE_DEF);
    ocs::tom::release_descr(reduced);
-   sge_free(&heap);
+   ocs::uti::c_free(heap);
 
    ocs::tom::RawListPtr lp = make_list(3);
    ocs::tom::RawListPtr unpacked = pack_unpack(lp.get());

@@ -47,7 +47,7 @@
 #include "tom/ocs_ListCore.h"
 #include "tom/ocs_Raw.h"
 #include "tom/ocs_Types.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "ocs_test_model.h"
 #include "ocs_test_cell.h"
@@ -160,7 +160,7 @@ static std::vector<const ocs::tom::ElementData *> linear(const ocs::tom::ConstRa
 static std::vector<char *> clobber(const std::size_t length) {
    std::vector<char *> blocks;
    for (int i = 0; i < 64; i++) {
-      auto *block = static_cast<char *>(sge_malloc(length + 1));
+      auto *block = ocs::uti::c_alloc_uninit<char>(length + 1);
       std::memset(block, 'X', length);
       block[length] = '\0';
       blocks.push_back(block);
@@ -189,7 +189,7 @@ static bool finds_clobbered(const ocs::tom::ConstRawList lp, const std::size_t l
  */
 static void release_clobber(std::vector<char *> &blocks) {
    for (char *&block : blocks) {
-      sge_free(&block);
+      ocs::uti::c_free(block);
    }
    blocks.clear();
 }
@@ -374,7 +374,7 @@ static void test_exchange(const bool unique, const int base) {
    char *mine = strdup("value-exchanged");
    check(base + 1, "the exchange succeeds", ocs::tom::exchange<TEST_string>(elems[0], &mine) == 0 &&
                                                   mine != nullptr && std::strcmp(mine, old_value) == 0);
-   sge_free(&mine);
+   ocs::uti::c_free(mine);
    auto blocks = clobber(std::strlen(old_value));
    for (std::uint32_t i = 100; i < 400; i++) {
       auto ep = ocs::tom::RawElementPtr::create(ocs::tom::TEST::descriptor.e);

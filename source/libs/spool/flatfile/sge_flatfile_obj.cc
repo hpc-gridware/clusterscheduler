@@ -49,7 +49,7 @@
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_time.h"
 
 #include "sgeobj/sge_answer.h"
@@ -787,7 +787,7 @@ spooling_field *const RQS_spool_fields = ocs_spool_view_rows<ocs_spool_RQS_spool
  * @param needs the variant bits each row needs
  * @param size the number of rows, without the terminating one
  * @param variant the variant bits the caller selects
- * @return the selected rows and the terminating row, allocated with sge_malloc()
+ * @return the selected rows and the terminating row, allocated with ocs::uti::c_alloc()
  */
 spooling_field *ocs_spool_select_rows(const spooling_field *view, const unsigned *needs, const size_t size,
                                       const unsigned variant) {

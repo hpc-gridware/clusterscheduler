@@ -63,7 +63,7 @@
 #include "uti/sge_io.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/ocs_FaultPoint.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_Tokenizer.h"
@@ -638,7 +638,7 @@ __attribute__((format(printf, 1, 2))) static std::string ocs_format_text(const c
 
 /** @brief Allocate an empty message, without a payload
  *
- * Out of memory terminates the process, as sge_malloc() did (CS-3105).
+ * Out of memory terminates the process (CS-3105).
  *
  * @param message receives it; must point at nullptr. Free it with cl_com_free_message()
  * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if @p message is nullptr or points at a message

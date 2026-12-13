@@ -22,7 +22,7 @@
 
 #include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "tom/ocs_Types.h"
 

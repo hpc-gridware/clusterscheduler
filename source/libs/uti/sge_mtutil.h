@@ -39,7 +39,7 @@
 
 #include <pthread.h>
 #include "uti/ocs_TerminationManager.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/ocs_strerror.h"
 
 /**
@@ -51,7 +51,7 @@
  * `pthread_setspecific()`. A failing `pthread_setspecific()` aborts the process.
  *
  * The destructor registered with `pthread_key_create()` for `_key` must release the data with
- * `ocs::uti::destroy()`, never with `free()` or sge_free().
+ * `ocs::uti::destroy()`, never with `free()` or `ocs::uti::c_free()`.
  *
  * @param type type of the thread local data
  * @param _variable name of the variable that is declared and receives the pointer

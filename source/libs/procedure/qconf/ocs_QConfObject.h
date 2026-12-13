@@ -80,7 +80,7 @@
 #include "sgeobj/sge_answer.h"
 
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 /** @brief Builds the field list one call renders or parses with
  *

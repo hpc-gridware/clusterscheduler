@@ -28,7 +28,7 @@
 
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
 #include "sgeobj/sge_answer.h"

@@ -27,6 +27,7 @@
 #include <system_error>
 
 #include "ocs_Systemd.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/ocs_strerror.h"
 
 namespace ocs::uti {
@@ -74,7 +75,6 @@ namespace ocs::uti {
 #include "sge_bootstrap_env.h"
 #include "sge_log.h"
 #include "sge_rmon_macros.h"
-#include "sge_stdlib.h"
 #include "sge_time.h"
 
 #include "msg_utilib.h"

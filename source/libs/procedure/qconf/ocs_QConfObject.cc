@@ -56,7 +56,7 @@
 
 #include <cstring>
 
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "ocs_QConfObject.h"
 #include "msg_qconf.h"

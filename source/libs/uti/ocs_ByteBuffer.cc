@@ -28,6 +28,7 @@
 #include <cstring>
 #include <new>
 
+#include "uti/ocs_Alloc.h"
 #include "uti/ocs_ByteBuffer.h"
 
 namespace {
@@ -61,8 +62,8 @@ ocs::ByteBuffer::copy_of(const void *const bytes, const std::size_t size) {
 
 /** @brief Take over a block of C heap memory
  *
- * The bridge from code that still allocates with `malloc()`, `realloc()`, sge_malloc() or ocs::uti::c_alloc(), e.g.
- * a commlib message payload or a Berkeley DB record. The buffer frees the block from now on.
+ * The bridge from code that still allocates with `malloc()`, `realloc()`, ocs::uti::c_alloc_uninit() or
+ * ocs::uti::c_alloc(), e.g. a commlib message payload or a Berkeley DB record. The buffer frees the block from now on.
  *
  * @param block the block, from the C heap; nullptr gives an empty buffer without a block (a @p size is then a
  *        caller error and ignored), a block of size and capacity 0 is freed right away
@@ -88,10 +89,10 @@ ocs::ByteBuffer::adopt(char *const block, const std::size_t size, const std::siz
 
 /** @brief Give the block away
  *
- * The bridge to code that still frees with `free()` or sge_free(). Since commlib takes an ocs::ByteBuffer
+ * The bridge to code that still frees with `free()` or ocs::uti::c_free(). Since commlib takes an ocs::ByteBuffer
  * (CS-3262) nothing in the product uses it. The buffer is empty and without a block afterwards.
  *
- * @return the block, to be freed by the caller with `free()` or sge_free(); nullptr if the buffer held none
+ * @return the block, to be freed by the caller with `free()` or ocs::uti::c_free(); nullptr if the buffer held none
  */
 char *
 ocs::ByteBuffer::release() noexcept {

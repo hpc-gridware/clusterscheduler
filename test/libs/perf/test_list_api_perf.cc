@@ -91,7 +91,7 @@ namespace ocs::tom {
    using SortOrderData = lSortOrder;
 } // namespace ocs::tom
 #endif
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 // ---------------------------------------------------------------------------------------------------------------
 // harness
@@ -2899,7 +2899,7 @@ static void op_reduced_elem(Fixture &f, const Form form) {
       ocs::tom::ElementData *ep = lCreateElem(descr);
       g_sink += ep != nullptr ? 1 : 0;
       lFreeElem(&ep);
-      sge_free(&descr);
+      ocs::uti::c_free(descr);
    });
    lFreeWhat(&what);
 #endif
@@ -3475,7 +3475,7 @@ static void op_unpack_jobs_100(Fixture &f, const Form form) {
       });
    } else {
       run("unpack_jobs_100", [&](std::uint64_t) {
-         char *buf = sge_malloc(bytes.size());
+         char *buf = ocs::uti::c_alloc_uninit<char>(bytes.size());
          memcpy(buf, bytes.data(), bytes.size());
          sge_pack_buffer pb;
          ocs::tom::init_buffer_from(&pb, buf, static_cast<std::uint32_t>(bytes.size()), false);
@@ -3494,7 +3494,7 @@ static void op_unpack_jobs_100(Fixture &f, const Form form) {
       clear_packbuffer(&pb);
    }
    run("unpack_jobs_100", [&](std::uint64_t) {
-      char *buf = sge_malloc(bytes.size());
+      char *buf = ocs::uti::c_alloc_uninit<char>(bytes.size());
       memcpy(buf, bytes.data(), bytes.size());
       sge_pack_buffer pb;
       init_packbuffer_from_buffer(&pb, buf, static_cast<u_long32>(bytes.size()), false);

@@ -46,7 +46,7 @@
 #include "uti/sge.h"
 
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_string.h"
 
 #include "sgeobj/sge_answer.h"
@@ -324,10 +324,10 @@ spool_free_spooling_fields(spooling_field *fields) {
          }
 
          if (fields[i].name != nullptr && fields[i].free_name) {
-            sge_free(&(fields[i].name));
+            ocs::uti::c_free(fields[i].name);
          }
       }
-      sge_free(&fields);
+      ocs::uti::c_free(fields);
    }
 
    return nullptr;

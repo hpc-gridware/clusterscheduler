@@ -37,6 +37,7 @@
 
 #include "tom/ocs_Types.h"
 #include "tom/ocs_PackBuffer.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/sge_dstring.h"
 #include "uti/ocs_Exception.h"
 
@@ -205,7 +206,7 @@ namespace ocs::tom {
    /**
     * @brief Read a string; an empty one is read as nullptr
     * @param pb the buffer
-    * @return the string, owned by the caller and freed with sge_free(), or nullptr
+    * @return the string, owned by the caller and freed with ocs::uti::c_free(), or nullptr
     * @throw PackException with PACK_BADARG if @p pb is null, PACK_FORMAT if the buffer ends before the
     *        terminator, PACK_ENOMEM
     */
@@ -215,7 +216,7 @@ namespace ocs::tom {
     * @brief Read bytes as they are
     * @param pb the buffer
     * @param size how many
-    * @return the bytes, owned by the caller and freed with sge_free(), or nullptr for 0 bytes
+    * @return the bytes, owned by the caller and freed with ocs::uti::c_free(), or nullptr for 0 bytes
     * @throw PackException with PACK_BADARG if @p pb is null, PACK_FORMAT if the buffer ends before them,
     *        PACK_ENOMEM
     */
@@ -398,7 +399,8 @@ namespace ocs::tom {
    /**
     * @brief The bytes of a text written by bytes_to_hex(), as getByteArray() read them
     * @param hex the text, not null
-    * @param[out] bytes receives the bytes, allocated with sge_malloc() and owned by the caller, also on a bad digit
+    * @param[out] bytes receives the bytes, allocated with ocs::uti::c_alloc() and owned by the caller, also on a bad
+    *                   digit
     * @return the number of bytes; for a bad digit the negative of its position, -1 counted from the second digit
     *         of a byte
     */
@@ -505,7 +507,7 @@ namespace ocs::tom {
    /**
     * @brief Read a string, returning the code instead of throwing; an empty one is read as nullptr
     * @param pb the buffer
-    * @param[out] str receives the string, owned by the caller and freed with sge_free(); left as it was on an
+    * @param[out] str receives the string, owned by the caller and freed with ocs::uti::c_free(); left as it was on an
     *        error
     * @return PACK_SUCCESS, PACK_BADARG, PACK_FORMAT or PACK_ENOMEM
     * @see Old form: unpackstr()

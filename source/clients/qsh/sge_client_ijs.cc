@@ -66,7 +66,7 @@
 #include "uti/sge_io.h"
 #include "uti/sge_pty.h"
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/ocs_strerror.h"
 
 #include "sge_ijs_comm.h"
@@ -1907,7 +1907,7 @@ int force_ijs_server_shutdown(COMM_HANDLE **phandle,
 
    /* This will remove the handle */
    ret = comm_shutdown_connection(*phandle, COMM_CLIENT, g_hostname, p_err_msg);
-   sge_free(&g_hostname);
+   ocs::uti::c_free(g_hostname);
    if (ret != COMM_RETVAL_OK) {
       DPRINTF("comm_shutdown_connection() failed: %s (%d)\n", sge_dstring_get_string(p_err_msg), ret);
       ret = 2;

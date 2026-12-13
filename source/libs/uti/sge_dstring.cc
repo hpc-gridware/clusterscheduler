@@ -37,6 +37,7 @@
  */
 
 #include <limits>
+#include <cstdlib>
 #include <cstring>
 #include <cstdio>
 
@@ -49,15 +50,30 @@
 #endif
 
 #include "symbols.h"
+#include "uti/msg_utilib.h"
+#include "uti/ocs_TerminationManager.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
-#include "uti/sge_stdlib.h"
 
 #include <sge_log.h>
 
 /// growth step in bytes when a dynamic buffer has to be enlarged
 #define REALLOC_CHUNK   1024
+
+/**
+ * @brief Log a failed allocation and abort the process
+ *
+ * The dstring code calls `malloc()`, `realloc()` and `free()` directly until it is removed (CS-3531); this is the
+ * out-of-memory path the former allocation wrappers took.
+ *
+ * @param message the message to log, #MSG_MEMORY_MALLOCFAILED or #MSG_MEMORY_REALLOCFAILED
+ */
+static void
+dstring_out_of_memory(const char *message) {
+   CRITICAL(SFNMAX, message);
+   ocs::TerminationManager::trigger_abort();
+}
 
 /// debug layer used by every DENTER/DPRINTF in this file
 #define DSTRING_LAYER BASIS_LAYER
@@ -110,7 +126,10 @@ sge_dstring_vsprintf_copy_append(dstring *sb, const sge_dstring_copy_append_f fu
        */
       if (vsnprintf_ret == -1) {
          size_t dyn_size = 2 * BUFSIZ;
-         char *dyn_buffer = sge_malloc(dyn_size);
+         auto *dyn_buffer = static_cast<char *>(malloc(dyn_size));
+         if (dyn_buffer == nullptr) {
+            dstring_out_of_memory(MSG_MEMORY_MALLOCFAILED);
+         }
 
          while (vsnprintf_ret == -1 && dyn_buffer != nullptr) {
             va_copy(ap_copy, ap);
@@ -119,12 +138,18 @@ sge_dstring_vsprintf_copy_append(dstring *sb, const sge_dstring_copy_append_f fu
 
             if (vsnprintf_ret == -1) {
                dyn_size *= 2;
-               dyn_buffer = (char *)sge_realloc(dyn_buffer, dyn_size, 0);
+               // no abort here: out of memory makes the formatting fail, the old buffer is released
+               auto *grown = static_cast<char *>(realloc(dyn_buffer, dyn_size));
+               if (grown == nullptr) {
+                  CRITICAL(SFNMAX, MSG_MEMORY_REALLOCFAILED);
+                  free(dyn_buffer);
+               }
+               dyn_buffer = grown;
             }
          }
          if (dyn_buffer != nullptr) {
             ret = function(sb, dyn_buffer);
-            sge_free(&dyn_buffer);
+            free(dyn_buffer);
          } else {
             /* error: no memory */
             ret = nullptr;
@@ -132,14 +157,17 @@ sge_dstring_vsprintf_copy_append(dstring *sb, const sge_dstring_copy_append_f fu
       } else if (vsnprintf_ret >= BUFSIZ) {
          char *dyn_buffer = nullptr;
 
-         dyn_buffer = sge_malloc((vsnprintf_ret + 1) * sizeof(char));
+         dyn_buffer = static_cast<char *>(malloc(vsnprintf_ret + 1));
+         if (dyn_buffer == nullptr) {
+            dstring_out_of_memory(MSG_MEMORY_MALLOCFAILED);
+         }
          if (dyn_buffer != nullptr) {
             va_copy(ap_copy, ap);
             vsnprintf(dyn_buffer, vsnprintf_ret + 1, format, ap_copy);
             va_end(ap_copy);
 
             ret = function(sb, dyn_buffer);
-            sge_free(&dyn_buffer);
+            free(dyn_buffer);
          } else {
             /* error: no memory */
             ret = nullptr;
@@ -151,7 +179,15 @@ sge_dstring_vsprintf_copy_append(dstring *sb, const sge_dstring_copy_append_f fu
    return ret;
 }
 
-
+/**
+ * @brief Grow the dynamic buffer of a dstring by at least @p request bytes
+ *
+ * The growth is rounded up to a multiple of #REALLOC_CHUNK. A dstring without a buffer gets a new, empty one.
+ * Out of memory aborts the process.
+ *
+ * @param sb the dstring, not static
+ * @param request number of bytes needed in addition to the current size
+ */
 static void
 sge_dstring_allocate(dstring *sb, size_t request) {
    /* always request multiples of REALLOC_CHUNK */
@@ -163,9 +199,16 @@ sge_dstring_allocate(dstring *sb, size_t request) {
 
    /* allocate memory */
    if (sb->s != nullptr) {
-      sb->s = (char *)sge_realloc(sb->s, sb->size * sizeof(char), 1);
+      auto *grown = static_cast<char *>(realloc(sb->s, sb->size));
+      if (grown == nullptr) {
+         dstring_out_of_memory(MSG_MEMORY_REALLOCFAILED);
+      }
+      sb->s = grown;
    } else {
-      sb->s = sge_malloc(sb->size * sizeof(char));
+      sb->s = static_cast<char *>(malloc(sb->size));
+      if (sb->s == nullptr) {
+         dstring_out_of_memory(MSG_MEMORY_MALLOCFAILED);
+      }
       SGE_ASSERT(sb->s != nullptr);
       sb->s[0] = '\0';
    }
@@ -540,7 +583,7 @@ const char *sge_dstring_copy_dstring(dstring *sb1, const dstring *sb2) {
 }
 
 /**
- * @brief Sge_free() for dstring's
+ * @brief Release the dynamic buffer of a dstring
  *
  * Frees a dynamically allocated string
  *
@@ -550,7 +593,8 @@ const char *sge_dstring_copy_dstring(dstring *sb1, const dstring *sb2) {
  */
 void sge_dstring_free(dstring *sb) {
    if (sb != nullptr && !sb->is_static && sb->s != nullptr) {
-      sge_free(&(sb->s));
+      free(sb->s);
+      sb->s = nullptr;
       sb->size = 0;
       sb->length = 0;
    }

@@ -32,7 +32,7 @@
 #include <utility>
 
 #include "uti/ocs_ByteBuffer.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "ocs_module_test.h"
 

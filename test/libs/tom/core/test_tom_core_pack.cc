@@ -77,7 +77,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_string.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/ocs_strerror.h"
 
 #include "msg_common.h"
@@ -304,7 +304,7 @@ static int unpack_list_code(sge_pack_buffer *pb, ocs::tom::RawListPtr &lp) {
  */
 static int copy_for_reading(const sge_pack_buffer *from, sge_pack_buffer *to) {
    const std::size_t used = ocs::tom::buffer_used(from);
-   char *buf = sge_malloc(used);
+   char *buf = ocs::uti::c_alloc_uninit<char>(used);
    SGE_ASSERT(buf != nullptr);
    memcpy(buf, from->bytes.data(), used);
    return ocs::tom::try_init_buffer_from(to, buf, static_cast<std::uint32_t>(used), false);
@@ -375,7 +375,7 @@ static int unpackstr_at_guard(const size_t remaining) {
    const int ret = ocs::tom::try_get_str(&pb, &out);
    [[maybe_unused]] char *const borrowed = pb.bytes.release();
    if (ret == PACK_SUCCESS) {
-      sge_free(&out);
+      ocs::uti::c_free(out);
    }
    munmap(region, 2 * ps);
    return ret;
@@ -595,7 +595,7 @@ int main(int argc, char *argv[]) {
             n == (int)sizeof(bytes));
       CHECK(22, "hex_to_bytes round-trip yields original bytes",
             decoded != nullptr && memcmp(decoded, bytes, sizeof(bytes)) == 0);
-      sge_free(&decoded);
+      ocs::uti::c_free(decoded);
 
       // CHECK 23 removed: hex_to_bytes(), the counterpart of getByteArray, takes no null text (CS-3103)
    }
@@ -615,7 +615,7 @@ int main(int argc, char *argv[]) {
       [[maybe_unused]] char *const borrowed = pb.bytes.release();
       CHECK(24, "try_get_str valid string round-trips",
             ret == PACK_SUCCESS && out != nullptr && strcmp(out, "hello") == 0);
-      sge_free(&out);
+      ocs::uti::c_free(out);
 
       // case A: 0 bytes remaining -> must reject without reading cur_ptr[0]
       CHECK(25, "try_get_str with 0 bytes left returns PACK_FORMAT (no OOB read)",

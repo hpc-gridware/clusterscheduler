@@ -44,7 +44,7 @@
 #include "uti/sge_mtutil.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_sl.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "msg_common.h"
 
@@ -109,7 +109,7 @@ sge_sl_elem_create(sge_sl_elem_t **elem, void *data) {
  *    destroy(void **data_ptr) {
  *       char *string = *(char **) data_ptr;
  *
- *       sge_free(&string);
+ *       ocs::uti::c_free(string);
  *       return true;
  *    }
  * @endcode
@@ -511,7 +511,7 @@ sge_sl_create(sge_sl_list_t **list) {
  *    destroy(void **data_ptr) {
  *       char *string = *(char **) data_ptr;
  *
- *       sge_free(&string);
+ *       ocs::uti::c_free(string);
  *       return true;
  *    }
  * @endcode

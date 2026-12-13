@@ -52,6 +52,7 @@
 #include <vector>
 
 #include "sgeobj/sge_conf.h"
+#include "uti/ocs_Alloc.h"
 
 #include "err_trace.h"
 #include "exec_ifm.h"

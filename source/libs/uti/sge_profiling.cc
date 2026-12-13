@@ -55,7 +55,7 @@
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
 #include "uti/ocs_TerminationManager.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 /** @brief Maps a thread id to its name, and remembers whether it profiles
  *

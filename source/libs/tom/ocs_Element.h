@@ -56,7 +56,7 @@
 #include "tom/ocs_SelectCore.h"
 #include "tom/ocs_SoftPath.h"
 #include "uti/ocs_Exception.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 namespace ocs::tom {
 
@@ -1422,7 +1422,7 @@ namespace ocs::tom {
        * or freed before an exception leaves adopt().
        *
        * @tparam F the field number, of this object type, a String or Host field
-       * @param owned the new value from malloc() (to be freed with sge_free()), or nullptr to unset the field
+       * @param owned the new value from malloc() (to be freed with ocs::uti::c_free()), or nullptr to unset the field
        * @throw FieldException with reason EmptyHandle if the handle is empty, AbsentField if the reduced element
        *        does not hold the field; in a debug build also with reason DuplicateKey when another element of
        *        the list holds the value of a unique field. @p owned is freed in each case.
@@ -1625,7 +1625,7 @@ namespace ocs::tom {
        *
        * @tparam F a string field of this object type
        * @param str the new string, allocated with malloc(), which the element takes over; may be nullptr
-       * @return the string held before, now owned by the caller (free it with sge_free()); nullptr if the field
+       * @return the string held before, now owned by the caller (free it with ocs::uti::c_free()); nullptr if the field
        *         held none. Passing the string the field holds gives it back and leaves the field unchanged.
        * @throw FieldException with reason EmptyHandle if the handle is empty, AbsentField if the reduced element
        *        does not hold the field; nothing is changed then and @p str stays with the caller

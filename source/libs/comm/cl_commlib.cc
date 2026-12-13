@@ -61,7 +61,7 @@
 #include "uti/sge_signal.h"
 #include "uti/sge_log.h"
 #include "uti/sge_time.h"
-#include "uti/sge_stdlib.h"
+#include "uti/ocs_Alloc.h"
 
 #include "comm/cl_commlib.h"
 #include "comm/ocs_HandleList.h"
@@ -3743,7 +3743,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
          /* set last transfer time of connection */
          memcpy(&connection->last_transfer_time, &message->message_receive_time, sizeof(struct timeval));
 
-         // a zero length read is refused as before, when sge_malloc(0) returned nullptr; out of memory closes
+         // a zero length read is refused as before, when a 0 byte allocation returned nullptr; out of memory closes
          // the connection like every receive payload (CS-3262)
          if (size == 0 || ocs_cl_com_resize_peer_sized(message->payload, size) != CL_RETVAL_OK) {
             cl_com_free_message(&message);
@@ -3919,7 +3919,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
          message->message_tag = mih_message->tag;
          message->message_response_id = mih_message->rid;
          mih_message.reset();
-         // A zero length payload is refused as before, when sge_malloc(0) returned nullptr; no sender makes one.
+         // A zero length payload is refused as before, when a 0 byte allocation returned nullptr; no sender makes one.
          // The size is the one the peer announced (up to CL_DEFINE_MAX_MESSAGE_LENGTH): out of memory closes this
          // connection instead of ending the daemon (CS-3262). The message stays in the received list in state
          // CL_MS_RCV_MIH with an empty payload and is freed when the connection is closed.
@@ -5885,7 +5885,7 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
  * @param size the length of the text, without the terminating NUL; more than 0
  * @param format the printf() format of the message, e.g. #CL_AM_MESSAGE
  * @param ... its arguments
- * @return the payload of @p size bytes; out of memory terminates the process as sge_malloc() did
+ * @return the payload of @p size bytes; out of memory terminates the process
  */
 [[gnu::format(printf, 2, 3)]] static ocs::ByteBuffer
 cl_commlib_format_payload(const unsigned long size, const char *format, ...) {

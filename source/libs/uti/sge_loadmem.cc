@@ -47,6 +47,7 @@
 #endif
 
 #include "uti/msg_utilib.h"
+#include "uti/ocs_Alloc.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/sge_io.h"
@@ -154,6 +155,11 @@ char *argv[]
 #include <sys/types.h>
 #include <fcntl.h>
 
+/**
+ * @brief Get the memory and swap values of the host (Solaris)
+ * @param mem_info receives the memory values in MB
+ * @return 0 on success, -1 on an error
+ */
 int sge_loadmem(sge_mem_info_t *mem_info) {
    DENTER(TOP_LAYER);
 
@@ -222,7 +228,7 @@ int sge_loadmem(sge_mem_info_t *mem_info) {
    /* fill in the results */
    total = t;
    fr = f;
-   sge_free(&swt);
+   ocs::uti::c_free(swt);
    mem_info->swap_total = page2M(total);
    mem_info->swap_free = page2M(fr);
 
