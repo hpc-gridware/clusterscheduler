@@ -67,9 +67,9 @@ namespace ocs::tom {
                return {};
             }
             const std::size_t len = ocs_hostcpy_upper(host_key, static_cast<const char *>(value));
-            return {host_key, len};
+            return ocs::tom::detail::HashKey{host_key, len};
          }
-         return {value};
+         return ocs::tom::detail::HashKey{value};
       }
 
       /**
@@ -318,16 +318,26 @@ namespace ocs::tom {
       requires KeyFieldType<T>
    ocs::tom::ElementData *lookup_first(const ocs::tom::ListData *lp, const int pos, const KeyArgOf<T> value,
                                        const void **iterator) {
+      if constexpr (T == FieldType::String || T == FieldType::Host) {
+         // no element holds a null name: neither the table nor the linear search is asked
+         if (value == nullptr) {
+            *iterator = nullptr;
+            return nullptr;
+         }
+      }
       if constexpr (T == FieldType::Uint32) {
-         return search_first(lp, pos, &value, [pos, value](const ocs::tom::ElementData *ep) {
+         const ocs::tom::detail::HashKey key{&value};
+         return search_first(lp, pos, key, [pos, value](const ocs::tom::ElementData *ep) {
             return ocs::tom::detail::value(ep, pos).ul == value;
          }, iterator);
       } else if constexpr (T == FieldType::Uint64) {
-         return search_first(lp, pos, &value, [pos, value](const ocs::tom::ElementData *ep) {
+         const ocs::tom::detail::HashKey key{&value};
+         return search_first(lp, pos, key, [pos, value](const ocs::tom::ElementData *ep) {
             return ocs::tom::detail::value(ep, pos).ul64 == value;
          }, iterator);
       } else if constexpr (T == FieldType::String) {
-         return search_first(lp, pos, value, [pos, value](const ocs::tom::ElementData *ep) {
+         const ocs::tom::detail::HashKey key{value};
+         return search_first(lp, pos, key, [pos, value](const ocs::tom::ElementData *ep) {
             const char *s = ocs::tom::detail::value(ep, pos).str;
             return s != nullptr && strcmp(s, value) == 0;
          }, iterator);
@@ -336,9 +346,9 @@ namespace ocs::tom {
          // did, only the key of the path taken is built, a host lookup being among the most frequent ones
          if (const tom_htable ht = ocs::tom::detail::hash_lookup_table(lp, pos); ht != nullptr) {
             char host_key[CL_MAXHOSTNAMELEN + 1];
-            const std::size_t len = ocs_hostcpy_upper(host_key, value);
+            const ocs::tom::detail::HashKey key{host_key, ocs_hostcpy_upper(host_key, value)};
             *iterator = nullptr;
-            return ocs::tom::detail::hash_first(ht, {host_key, len}, mt_is_unique(lp->descr[pos].mt), iterator);
+            return ocs::tom::detail::hash_first(ht, key, mt_is_unique(lp->descr[pos].mt), iterator);
          }
          char wanted[CL_MAXHOSTNAMELEN + 1];
          sge_hostcpy(wanted, value);
@@ -353,6 +363,13 @@ namespace ocs::tom {
       requires KeyFieldType<T>
    ocs::tom::ElementData *lookup_next(const ocs::tom::ListData *lp, const int pos, const KeyArgOf<T> value,
                                       const void **iterator) {
+      if constexpr (T == FieldType::String || T == FieldType::Host) {
+         // no element holds a null name, as lookup_first() answers
+         if (value == nullptr) {
+            *iterator = nullptr;
+            return nullptr;
+         }
+      }
       if constexpr (T == FieldType::Uint32) {
          return search_next(lp, pos, [pos, value](const ocs::tom::ElementData *ep) {
             return ocs::tom::detail::value(ep, pos).ul == value;

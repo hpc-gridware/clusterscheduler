@@ -50,7 +50,8 @@ namespace ocs::tom::detail {
     * @brief The key of a hash table lookup or entry: the value as the table takes it, with its length if known
     *
     * The length is given for a host key, which ocs_hostcpy_upper() measures while it normalises the name; a
-    * key without it is measured where its table needs the length. A pointer converts to a key of unknown length.
+    * key without it is measured where its table needs the length. A key is always built explicitly, so that a
+    * host name cannot become a key without its normalisation.
     */
    struct HashKey {
       static constexpr std::size_t unknown = static_cast<std::size_t>(-1); ///< the length is not known
@@ -58,12 +59,15 @@ namespace ocs::tom::detail {
       const void *ptr = nullptr; ///< pointer to the number, or to the NUL-terminated characters
       std::size_t len = unknown; ///< number of characters of a string or host key, or #unknown
 
+      /** @brief No key: a nullptr, which stands for an unset string or host */
+      constexpr HashKey() = default;
+
       /**
        * @brief A key
        * @param key pointer to the number, or to the NUL-terminated characters
        * @param length the number of characters, or #unknown
        */
-      constexpr HashKey(const void *key = nullptr, const std::size_t length = unknown) : ptr(key), len(length) {}
+      constexpr explicit HashKey(const void *key, const std::size_t length = unknown) : ptr(key), len(length) {}
    };
 
    tom_htable hash_create(const ocs::tom::FieldDescr *dp, int pos, std::size_t reserve);

@@ -1380,15 +1380,15 @@ ocs::tom::detail::HashKey ocs::tom::detail::hash_key(const ocs::tom::ElementData
 
    switch (mt_get_type(descr->mt)) {
       case MT_UINT32:
-         key = (void *) &(value.ul);
+         key = HashKey{&value.ul};
          break;
 
       case MT_UINT64:
-         key = (void *) &(value.ul64);
+         key = HashKey{&value.ul64};
          break;
 
       case MT_STRING:
-         key = value.str;
+         key = HashKey{value.str};
          break;
 
       case MT_HOST:
@@ -1399,7 +1399,6 @@ ocs::tom::detail::HashKey ocs::tom::detail::hash_key(const ocs::tom::ElementData
          break;
 
       default:
-         key = nullptr;
          break;
    }
 

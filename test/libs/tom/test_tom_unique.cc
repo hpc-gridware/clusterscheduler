@@ -32,7 +32,11 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
+
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/tom/ocs_tom_all.h"
@@ -595,6 +599,96 @@ test_host_key() {
          hosts->find_first<EH_name>(Host{"host-7"}).raw() == seventh.raw() &&
          !hosts->find_first<EH_name>(Host{"host-77"}) && !hosts->find_first<EH_name>(Host{"host-"}) &&
          has_table(hosts.get(), EH_name));
+
+   // the core lookups answer a null name themselves, with and without a table, and reset the iterator
+   bool null_misses = true;
+   for (const std::uint32_t n : {SHORT_LIST, LONG_LIST}) {
+      auto host_list = make_hosts(n);
+      auto entry_list = make_entries(n);
+      const int host_pos = field_pos(host_list->raw()->descr, EH_name);
+      const int name_pos = field_pos(entry_list->raw()->descr, UE_name);
+      const void *iterator = &null_misses;
+      null_misses = null_misses &&
+                    lookup_first<FieldType::Host>(host_list->raw(), host_pos, nullptr, &iterator) == nullptr &&
+                    iterator == nullptr;
+      iterator = &null_misses;
+      null_misses = null_misses &&
+                    lookup_first<FieldType::String>(entry_list->raw(), name_pos, nullptr, &iterator) == nullptr &&
+                    iterator == nullptr;
+      iterator = host_list->front().raw();
+      null_misses = null_misses &&
+                    lookup_next<FieldType::Host>(host_list->raw(), host_pos, nullptr, &iterator) == nullptr &&
+                    iterator == nullptr;
+      iterator = entry_list->front().raw();
+      null_misses = null_misses &&
+                    lookup_next<FieldType::String>(entry_list->raw(), name_pos, nullptr, &iterator) == nullptr &&
+                    iterator == nullptr;
+   }
+   CHECK(34, "the core lookups of a null host or string name find nothing and reset the iterator, below and above "
+             "the hash threshold", null_misses);
+}
+
+/// The default domain check passed in its child process, see default_domain_failures()
+static bool default_domain_ok = false;
+
+/**
+ * @brief Compare both host name normalisations in a cell with a default domain and ignore_fqdn false (CS-3529)
+ *
+ * A process reads the bootstrap once, so this runs in a child forked before the test reads its own cell. A short
+ * name gets the domain appended as far as CL_MAXHOSTNAMELEN allows, an FQDN, a host group and a matcher stay.
+ *
+ * @return the number of names on which sge_hostcpy() does not give the expected text, or on which
+ *         ocs_hostcpy_upper() differs from sge_hostcpy() plus sge_strtoupper() or in its length; -1 if the cell
+ *         cannot be created
+ */
+static int
+default_domain_failures() {
+   const ocs::test::PrivateCell cell("test_tom_unique_domain", "none", false, "example.com");
+   if (!cell.ok()) {
+      return -1;
+   }
+   constexpr std::size_t N = CL_MAXHOSTNAMELEN;
+   // the name and what sge_hostcpy() makes of it
+   const std::vector<std::pair<std::string, std::string>> cases{
+      {"host-1", "host-1.example.com"},
+      {"Host-1", "Host-1.example.com"},
+      {"host-1.example.org", "host-1.example.org"},
+      {"", ".example.com"},
+      {"@grp", "@grp"},
+      {"host:gpu*", "host:gpu*"},
+      {std::string(N - 1, 'a'), std::string(N - 1, 'a')},
+      {std::string(N - 2, 'b'), std::string(N - 2, 'b') + "."},
+      {std::string(N - 3, 'c'), std::string(N - 3, 'c') + ".e"},
+      {std::string(N - 12, 'd'), std::string(N - 12, 'd') + ".example.co"},
+      {std::string(N - 13, 'e'), std::string(N - 13, 'e') + ".example.com"},
+      {std::string(N + 10, 'f'), std::string(N - 1, 'f')}};
+   int failures = 0;
+   for (const auto &[name, normalised] : cases) {
+      char expected[CL_MAXHOSTNAMELEN + 1];
+      char got[CL_MAXHOSTNAMELEN + 1];
+      sge_hostcpy(expected, name.c_str());
+      const bool copy_ok = normalised == expected;
+      sge_strtoupper(expected, CL_MAXHOSTNAMELEN);
+      const std::size_t len = ocs_hostcpy_upper(got, name.c_str());
+      if (!copy_ok || std::strcmp(expected, got) != 0 || len != std::strlen(got)) {
+         printf("default domain: \"%s\" gives \"%s\" of length %zu, expected \"%s\" (upper \"%s\")\n",
+                name.c_str(), got, len, normalised.c_str(), expected);
+         failures++;
+      }
+   }
+   return failures;
+}
+
+/**
+ * @brief Report the default domain check, which ran in a child before the scenarios
+ *
+ * @return nothing; CHECK records the result
+ */
+static void
+test_default_domain() {
+   CHECK(33, "with a default domain and ignore_fqdn false, ocs_hostcpy_upper() equals sge_hostcpy() plus "
+             "sge_strtoupper(): a short name gets the domain up to the length limit, an FQDN, group and matcher stay",
+         default_domain_ok);
 }
 
 /**
@@ -604,6 +698,17 @@ test_host_key() {
  * @return the exit code of the module test framework
  */
 int main(int argc, char *argv[]) {
+   // CS-3529: the default domain branch needs a bootstrap of its own; a child checks it before this process reads one
+   fflush(stdout);
+   if (const pid_t child = fork(); child == 0) {
+      const int failures = default_domain_failures();
+      fflush(stdout);
+      _exit(failures == 0 ? 0 : 1);
+   } else if (child > 0) {
+      int status = 0;
+      default_domain_ok = waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+   }
+
    // CS-3493: a private cell with the bootstrap file, so that the test needs no installed one
    const ocs::test::PrivateCell cell("test_tom_unique");
    if (!cell.ok()) {
@@ -665,9 +770,16 @@ int main(int argc, char *argv[]) {
        "the key of a host table comes from one normalising copy that gives its length",
        {"normalise short names, FQDNs, host groups, matchers, upper case, names at and over the length limit and "
         "the empty name with ocs_hostcpy_upper() and with sge_hostcpy() plus sge_strtoupper()",
-        "pass nullptr", "look host names up in a list above the threshold in another case, as FQDN and as prefix"},
+        "pass nullptr", "look host names up in a list above the threshold in another case, as FQDN and as prefix",
+        "look up a null host and string name with the core lookups, first and next, below and above the threshold"},
        "both normalisations are equal and the length is that of the copy; nullptr gives 0; lookups find the host "
-       "in every form and miss the prefix",
-       {}, {30, 31, 32}, test_host_key},
+       "in every form and miss the prefix; a null name finds nothing and resets the iterator",
+       {}, {30, 31, 32, 34}, test_host_key},
+      {"UNIQUE-08", "default domain",
+       "the host key normalisation with a default domain and ignore_fqdn false",
+       {"in a child process with its own cell, normalise short names, an FQDN, a host group, a matcher and names "
+        "near and over the length limit with ocs_hostcpy_upper() and with sge_hostcpy() plus sge_strtoupper()"},
+       "sge_hostcpy() appends the domain as far as there is room, both normalisations are equal, the length fits",
+       {}, {33}, test_default_domain},
    });
 }

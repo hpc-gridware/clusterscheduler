@@ -200,7 +200,7 @@ static bool pack_unpack_list(const ocs::tom::ListData *lp, ocs::tom::RawListPtr 
 static const ocs::tom::ElementData *table_str(const ocs::tom::ListData *lp, int nm, const char *key) {
    const int pos = ocs::tom::field_pos(lp->descr, nm);
    const void *iterator = nullptr;
-   return ocs::tom::detail::hash_first(ocs::tom::detail::hash_lookup_table(lp, pos), key,
+   return ocs::tom::detail::hash_first(ocs::tom::detail::hash_lookup_table(lp, pos), ocs::tom::detail::HashKey{key},
                                        mt_is_unique(lp->descr[pos].mt), &iterator);
 }
 
@@ -219,7 +219,7 @@ static const ocs::tom::ElementData *table_str(const ocs::tom::ListData *lp, int 
 static const ocs::tom::ElementData *table_ulong(const ocs::tom::ListData *lp, int nm, uint32_t key) {
    const int pos = ocs::tom::field_pos(lp->descr, nm);
    const void *iterator = nullptr;
-   return ocs::tom::detail::hash_first(ocs::tom::detail::hash_lookup_table(lp, pos), &key,
+   return ocs::tom::detail::hash_first(ocs::tom::detail::hash_lookup_table(lp, pos), ocs::tom::detail::HashKey{&key},
                                        mt_is_unique(lp->descr[pos].mt), &iterator);
 }
 

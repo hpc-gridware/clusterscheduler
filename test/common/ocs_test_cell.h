@@ -43,8 +43,8 @@ namespace ocs::test {
    /**
     * @brief A throwaway SGE_ROOT below $TMPDIR (default /tmp) with the cell `default` and a bootstrap file
     *
-    * The constructor creates the directory, writes the nine mandatory bootstrap entries with fixed values
-    * (no default domain, ignore_fqdn true, classic spooling, security off) and points SGE_ROOT and SGE_CELL
+    * The constructor creates the directory, writes the nine mandatory bootstrap entries (by default no default
+    * domain, ignore_fqdn true, classic spooling, security off) and points SGE_ROOT and SGE_CELL
     * at it, also when they were set before. The destructor removes the directory, in the process that
     * created it only, so a forked child that leaves main() does not remove it under its parent. A process that
     * ends without returning from main() (abort, a signal, a ctest timeout) leaves the directory behind.
@@ -54,10 +54,14 @@ namespace ocs::test {
       /**
        * @brief Create the cell and point SGE_ROOT and SGE_CELL at it
        *
-       * @param name          prefix of the directory name below $TMPDIR, normally the name of the test
-       * @param security_mode value of the bootstrap's security_mode entry
+       * @param name           prefix of the directory name below $TMPDIR, normally the name of the test
+       * @param security_mode  value of the bootstrap's security_mode entry
+       * @param ignore_fqdn    value of the bootstrap's ignore_fqdn entry
+       * @param default_domain value of the bootstrap's default_domain entry, "none" for none
        */
-      explicit PrivateCell(const char *name, const char *security_mode = "none") : creator_(getpid()) {
+      explicit PrivateCell(const char *name, const char *security_mode = "none", const bool ignore_fqdn = true,
+                           const char *default_domain = "none")
+         : creator_(getpid()) {
          const char *tmp_dir = getenv("TMPDIR");
          std::string templ = std::string(tmp_dir != nullptr && *tmp_dir != '\0' ? tmp_dir : "/tmp") + "/" + name +
                              "_XXXXXX";
@@ -77,8 +81,8 @@ namespace ocs::test {
          }
          // the nine entries Bootstrap requires
          fprintf(fp, "admin_user        none\n");
-         fprintf(fp, "default_domain    none\n");
-         fprintf(fp, "ignore_fqdn       true\n");
+         fprintf(fp, "default_domain    %s\n", default_domain);
+         fprintf(fp, "ignore_fqdn       %s\n", ignore_fqdn ? "true" : "false");
          fprintf(fp, "spooling_method   classic\n");
          fprintf(fp, "spooling_lib      libspoolc\n");
          fprintf(fp, "spooling_params   %s/default/spool\n", root_.c_str());

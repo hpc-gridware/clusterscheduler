@@ -550,7 +550,7 @@ namespace ocs::tom {
     * @tparam T the field type: Uint32, Uint64, String or Host
     * @param lp the list, not nullptr
     * @param pos the field's position in the list's descriptor
-    * @param value the value; a string or host name not nullptr
+    * @param value the value; a null string or host name finds nothing and leaves the iterator nullptr
     * @param iterator the lookup's state, for #lookup_next
     * @return the element, or nullptr
     * @throw FieldException with reason DuplicateKey, naming type, field, key and list
@@ -569,7 +569,7 @@ namespace ocs::tom {
     * @tparam T the field type: Uint32, Uint64, String or Host
     * @param lp the list, not nullptr
     * @param pos the field's position in the list's descriptor
-    * @param value the value; a string or host name not nullptr
+    * @param value the value; a null string or host name finds nothing and leaves the iterator nullptr
     * @param iterator the lookup's state; nullptr gives no element
     * @return the element, or nullptr
     */
