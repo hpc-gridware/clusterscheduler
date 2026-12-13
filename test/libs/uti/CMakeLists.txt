@@ -20,6 +20,12 @@
 
 # test/libs/uti
 
+# CS-3531: the C allocation functions of uti/ocs_Alloc.h
+add_executable(test_uti_alloc test_uti_alloc.cc)
+target_include_directories(test_uti_alloc PRIVATE "./")
+target_link_libraries(test_uti_alloc PRIVATE uti commlists ${SGE_LIBS})
+add_test(NAME test_uti_alloc COMMAND test_uti_alloc)
+
 add_executable(test_uti_bitfield test_uti_bitfield.cc)
 target_include_directories(test_uti_bitfield PRIVATE "./")
 target_link_libraries(test_uti_bitfield PRIVATE uti commlists ${SGE_LIBS})
@@ -166,24 +172,24 @@ target_include_directories(test_uti_strerror PRIVATE "./")
 target_link_libraries(test_uti_strerror PRIVATE uti commlists ${SGE_LIBS})
 add_test(NAME test_uti_strerror COMMAND test_uti_strerror)
 
-# CS-3348: sge_free() accepts only the address of a pointer. Each source of compile_fail/ is compiled with the flags
-# of test_uti_stdlib as part of the build, which fails if one compiles or fails with another error than the one it
-# names; test_uti_stdlib holds the correct uses.
+# CS-3348, CS-3531: ocs::uti::c_free() accepts only a named pointer. Each source of compile_fail/ is compiled with
+# the flags of test_uti_alloc as part of the build, which fails if one compiles or fails with another error than the
+# one it names; test_uti_alloc holds the correct uses.
 string(TOUPPER "${CMAKE_BUILD_TYPE}" build_type_upper)
-foreach (name sge_free_of_pointer sge_free_of_void_pointer)
+foreach (name sge_free_of_pointer sge_free_of_void_pointer c_free_of_rvalue c_free_of_non_pointer)
    set(stamp ${CMAKE_CURRENT_BINARY_DIR}/compile_fail_${name}.stamp)
    add_custom_command(OUTPUT ${stamp}
            COMMAND ${CMAKE_COMMAND}
                    -DCOMPILER=${CMAKE_CXX_COMPILER}
                    "-DFLAGS=${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${build_type_upper}}"
                    -DSTANDARD=${CMAKE_CXX_STANDARD}
-                   "-DINCLUDES=$<TARGET_PROPERTY:test_uti_stdlib,INCLUDE_DIRECTORIES>"
-                   "-DDEFINES=$<TARGET_PROPERTY:test_uti_stdlib,COMPILE_DEFINITIONS>"
+                   "-DINCLUDES=$<TARGET_PROPERTY:test_uti_alloc,INCLUDE_DIRECTORIES>"
+                   "-DDEFINES=$<TARGET_PROPERTY:test_uti_alloc,COMPILE_DEFINITIONS>"
                    -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/${name}.cc
                    -DSTAMP=${stamp}
                    -P ${CMAKE_SOURCE_DIR}/test/libs/tom/expect_compile_failure.cmake
            DEPENDS compile_fail/${name}.cc ${CMAKE_SOURCE_DIR}/test/libs/tom/expect_compile_failure.cmake
-                   test_uti_stdlib
+                   test_uti_alloc
            COMMENT "Checking that compile_fail/${name}.cc does not compile"
            VERBATIM)
    add_custom_target(test_uti_compile_fail_${name} ALL DEPENDS ${stamp})
@@ -343,6 +349,7 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_uti_string_format DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_string_format_perf DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_rmon DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_uti_alloc DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_stdlib DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_strerror DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_config_file DESTINATION testbin/${SGE_ARCH})

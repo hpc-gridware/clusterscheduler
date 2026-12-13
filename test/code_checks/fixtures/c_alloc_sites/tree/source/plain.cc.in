@@ -9,6 +9,12 @@ void plain(char *s) {
    std::unique_ptr<char, decltype(&std::free)> u(p, &std::free);   // reported
    char *q = &free;                    // a plain &free: not reported
    sge_free(&p);                       // reported
+   ocs::uti::c_free(p);                // reported
+   c_realloc(q, 2);                    // reported
+   ns::c_free(p);                      // another namespace: not reported
+   p = ocs::uti::c_alloc_uninit<char *>(3);   // reported, template arguments
+   uti::c_free(p);                     // reported, short qualification
+   ::ocs::uti::c_free(q);              // reported, global qualification
    my_free(p);                         // a longer name: not reported
    const char *t = "free(p)";          // string literal: not reported
    // free(p) in a comment: not reported

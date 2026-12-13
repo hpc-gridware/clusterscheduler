@@ -24,7 +24,8 @@
 #
 # Scans every C/C++ file (.c .cc .cpp .h .hh .hpp) below <scan_root>/<dir> for calls of malloc, calloc, realloc,
 # free, strdup (and the other C allocators listed in 'names'), sge_malloc, sge_realloc, sge_strdup and sge_free
-# (also as std::/:: and &std::free deleters). New code allocates with new/delete, the ocs::uti helpers (create,
+# (also as std::/:: and &std::free deleters), and the C allocation functions c_alloc_uninit, c_realloc and c_free
+# of uti/ocs_Alloc.h (also as ocs::uti::, with template arguments). New code allocates with new/delete, the ocs::uti helpers (create,
 # destroy, c_alloc, c_ptr) or owning C++ types.
 #
 # The allowlist names one path per line, relative to <scan_root>, followed by '#' and the reason; a path ending
@@ -45,7 +46,7 @@
 
 BEGIN {
    names = "malloc|calloc|realloc|reallocarray|valloc|aligned_alloc|posix_memalign|free|strdup|strndup|asprintf"
-   names = names "|vasprintf|sge_malloc|sge_realloc|sge_strdup|sge_free"
+   names = names "|vasprintf|sge_malloc|sge_realloc|sge_strdup|sge_free|c_alloc_uninit|c_realloc|c_free"
    if (MODE == "patterns") {
       n = split(names, name_list, "|")
       for (i = 1; i <= n; i++) {
@@ -58,10 +59,12 @@ BEGIN {
    call_re = "(^|[^A-Za-z0-9_.>:])(" names ")[ \t]*\\("
    # std::free(, ::free( ...
    qual_re = "(^|[^A-Za-z0-9_])(std)?::(malloc|calloc|realloc|free|strdup|strndup|aligned_alloc)[ \t]*\\("
+   # c_free(, uti::c_free(, ::ocs::uti::c_free(, ocs::uti::c_alloc_uninit<char>( ... (CS-3531)
+   ocs_re = "(^|[^A-Za-z0-9_.>:])((::)?ocs::)?(uti::)?(c_alloc_uninit|c_realloc|c_free)[ \t]*(<[^;]*>)?[ \t]*\\("
    # &std::free / &::free handed over as a deleter (a plain &free is too often the address of a variable)
    addr_re = "&[ \t]*(std::|::)free([^A-Za-z0-9_]|$)"
    # the test for a file covered by a directory entry
-   any_re = "(^|[^A-Za-z0-9_])(" names ")[ \t]*\\("
+   any_re = "(^|[^A-Za-z0-9_])(" names ")[ \t]*(<[^;]*>)?[ \t]*\\("
    any_addr_re = "&[ \t]*(std::|::)free"
 
    read_path_allowlist()
@@ -111,7 +114,7 @@ BEGIN {
       sub(/^[^"]*\*\//, " ", code)
       sub(/\/\/.*$/, "", code)
       sub(/\/\*.*$/, "", code)
-      if (code ~ call_re || code ~ qual_re || code ~ addr_re) {
+      if (code ~ call_re || code ~ qual_re || code ~ ocs_re || code ~ addr_re) {
          if (covered != "") {
             # one site is enough to show that the entry is still needed
             used[covered] = 1
