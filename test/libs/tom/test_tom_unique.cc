@@ -513,6 +513,39 @@ test_adopt() {
 }
 
 /**
+ * @brief A string lookup scans the key once and still matches only the exact key (CS-3529)
+ *
+ * The table hashes and compares the NUL-terminated key without measuring it first: a key that is a prefix of a
+ * stored one, or that a stored one is a prefix of, must miss, and an empty key must match only an empty value.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_string_lookup() {
+   // u1 to u40 above the threshold, the table built by the first lookup
+   auto entries = make_entries(LONG_LIST);
+   const bool hits = entries->find_first<UE_name>("u1").raw() == entries->front().raw() &&
+                     entries->find_first<UE_name>("u40").raw() == entries->back().raw() &&
+                     has_table(entries.get(), UE_name);
+   CHECK(27, "a string key is found, also one that is a prefix of other stored keys", hits);
+
+   // "u" and "u4" are prefixes of stored keys, "u400" and "u1x" have a stored key as prefix
+   const bool misses = !entries->find_first<UE_name>("u") && !entries->find_first<UE_name>("u400") &&
+                       !entries->find_first<UE_name>("u1x") && !entries->find_first<UE_name>("") &&
+                       entries->find_first<UE_name>("u4").raw() == entries->front().next().next().next().raw();
+   CHECK(28, "a key that is a prefix of a stored key, has one as prefix, or is empty misses unless stored itself",
+         misses);
+
+   // an empty value is a key of its own; erasing u10 by key leaves its prefix u1 in place
+   entries->emplace_back<UE_name>("");
+   const std::size_t erased = entries->erase<UE_name>("u10");
+   CHECK(29, "an empty value is found under the empty key; erase by key removes the exact key only",
+         entries->find_first<UE_name>("").raw() == entries->back().raw() && erased == 1 &&
+         !entries->find_first<UE_name>("u10") && entries->find_first<UE_name>("u1").raw() == entries->front().raw() &&
+         entries->find_first<UE_name>("u11") && has_table(entries.get(), UE_name) && entries->size() == LONG_LIST);
+}
+
+/**
  * @brief Run the scenarios
  * @param argc argument count
  * @param argv arguments
@@ -569,5 +602,12 @@ int main(int argc, char *argv[]) {
        "the block itself is stored and found through the table; an equal text keeps the old one; refusals throw "
        "and free the string, nothing leaks under the address sanitizer",
        {}, {21, 22, 23, 24, 25, 26}, test_adopt},
+      {"UNIQUE-06", "string lookup",
+       "a string lookup reads the key once and matches only the exact key",
+       {"look up stored names in a list above the threshold, among them one that is a prefix of others",
+        "look up keys that are a prefix of a stored key, that have a stored key as prefix, and the empty key",
+        "append an entry with an empty name, look it up; erase a name by key and look up its prefix"},
+       "stored keys are found, every other key misses; the empty name is found once stored; the table stays",
+       {}, {27, 28, 29}, test_string_lookup},
    });
 }

@@ -38,8 +38,11 @@
  * @brief Hash tables over list fields
  */
 
+#include <bit>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <new>
 #include <string>
@@ -178,8 +181,111 @@ struct _non_unique_hash {
 };
 
 namespace ocs::tom::detail {
-   /// The hash of string and host keys: ankerl's wyhash, transparent so that a lookup needs no std::string
+   /**
+    * @brief The lookup key of an #MT_STRING key table: the NUL-terminated value, not yet measured
+    *
+    * StringKeyEqual compares it with a stored key by strncmp() and never needs its length, and StringKeyHash
+    * measures it only where it hashes it.
+    */
+   struct CStringKey {
+      const char *str; ///< the NUL-terminated characters, never nullptr
+   };
+
+   /**
+    * @brief The hash of string keys, transparent for a CStringKey
+    *
+    * The key is read as big endian 64 bit words, each folded into the hash by one multiplication; a key of fewer
+    * than 8 bytes is its own hash. Both overloads give the same hash for the same characters. The hash is not marked as
+    * avalanching, so ankerl mixes its result once more; this function only has to be cheap on the short names
+    * that are keys, cheaper than wyhash, and to keep them apart.
+    */
    struct StringKeyHash {
+      using is_transparent = void; ///< lookups with a CStringKey or a std::string_view
+
+      static constexpr std::uint64_t fold_mul = UINT64_C(0x9e3779b97f4a7c15); ///< odd multiplier of the fold
+
+      /**
+       * @brief Hash a key of known length
+       * @param key the key
+       * @return the hash
+       */
+      std::size_t operator()(const std::string_view key) const noexcept {
+         std::uint64_t h = 0;
+         std::uint64_t w = 0;
+         std::size_t n = 0;
+         // full words, loaded big endian so that the first byte is the most significant one
+         for (; n + 8 <= key.size(); n += 8) {
+            std::uint64_t word;
+            std::memcpy(&word, key.data() + n, sizeof(word));
+            if constexpr (std::endian::native == std::endian::little) {
+               word = __builtin_bswap64(word);
+            }
+            h = (h ^ word) * fold_mul;
+         }
+         // the rest of fewer than 8 bytes, in the same big endian order
+         for (; n < key.size(); ++n) {
+            w = (w << 8) | static_cast<unsigned char>(key[n]);
+         }
+         return static_cast<std::size_t>(h ^ w);
+      }
+
+      /**
+       * @brief Hash a NUL-terminated key
+       *
+       * The key is measured with strlen() first: the vectorised scan plus the word-wise hash is faster than one
+       * byte-wise pass that tests every byte for the NUL (measured with test_list_api_perf, CS-3529).
+       *
+       * @param key the key
+       * @return the hash, equal to the one of a std::string_view on the same characters
+       */
+      std::size_t operator()(const CStringKey key) const noexcept {
+         return (*this)(std::string_view(key.str));
+      }
+   };
+
+   /**
+    * @brief The equality of string keys, transparent for a CStringKey
+    *
+    * The stored keys are views on NUL-terminated values. A CStringKey is compared without measuring it first and
+    * without reading past its NUL.
+    */
+   struct StringKeyEqual {
+      using is_transparent = void; ///< lookups with a CStringKey or a std::string_view
+
+      /**
+       * @brief Compare two views
+       * @param a one key
+       * @param b the other key
+       * @return true if the characters are equal
+       */
+      bool operator()(const std::string_view a, const std::string_view b) const noexcept {
+         return a == b;
+      }
+
+      /**
+       * @brief Compare a NUL-terminated key with a view
+       * @param a the NUL-terminated key
+       * @param b the view
+       * @return true if @p a has exactly the characters of @p b
+       */
+      bool operator()(const CStringKey a, const std::string_view b) const noexcept {
+         // strncmp() stops at the NUL of a, so a[b.size()] is read only if a is at least that long
+         return std::strncmp(a.str, b.data(), b.size()) == 0 && a.str[b.size()] == '\0';
+      }
+
+      /**
+       * @brief Compare a view with a NUL-terminated key
+       * @param a the view
+       * @param b the NUL-terminated key
+       * @return true if @p b has exactly the characters of @p a
+       */
+      bool operator()(const std::string_view a, const CStringKey b) const noexcept {
+         return (*this)(b, a);
+      }
+   };
+
+   /// The hash of host keys: ankerl's wyhash, transparent so that a lookup needs no std::string
+   struct HostKeyHash {
       using is_transparent = void; ///< lookups with a std::string_view
       using is_avalanching = void; ///< wyhash mixes all bits, ankerl adds no mixing step
 
@@ -200,10 +306,10 @@ namespace ocs::tom::detail {
    using Uint64Keys = ankerl::unordered_dense::map<std::uint64_t, const void *>;
 
    /// Keys of an #MT_STRING field: views on the values inside the elements
-   using StringKeys = ankerl::unordered_dense::map<std::string_view, const void *, StringKeyHash, std::equal_to<>>;
+   using StringKeys = ankerl::unordered_dense::map<std::string_view, const void *, StringKeyHash, StringKeyEqual>;
 
    /// Keys of an #MT_HOST field: copies of the normalised host names
-   using HostKeys = ankerl::unordered_dense::map<std::string, const void *, StringKeyHash, std::equal_to<>>;
+   using HostKeys = ankerl::unordered_dense::map<std::string, const void *, HostKeyHash, std::equal_to<>>;
 
    /// The key table of one field, by the type of the field
    using KeyTable = std::variant<Uint32Keys, Uint64Keys, StringKeys, HostKeys>;
@@ -248,15 +354,34 @@ namespace ocs::tom::detail {
    }
 
    /**
+    * @brief The key as a lookup in a key table of type Map takes it
+    *
+    * Like table_key(), but a string key of an #MT_STRING table stays a CStringKey, so that the lookup reads its
+    * characters only once. Only for find and erase: a stored key must be a view on the value of its element.
+    *
+    * @tparam Map one of the types of #KeyTable
+    * @param key the key as ocs::tom::detail::hash_key() gives it: pointer to the number, or to the characters
+    * @return the number, a CStringKey for an #MT_STRING table, or a view on the characters for an #MT_HOST table
+    */
+   template <typename Map>
+   static auto lookup_key(const void *key) {
+      if constexpr (std::is_same_v<Map, StringKeys>) {
+         return CStringKey{static_cast<const char *>(key)};
+      } else {
+         return table_key<Map>(key);
+      }
+   }
+
+   /**
     * @brief Look a key up in the key table
     * @param ht the table
-    * @param key the key, see table_key()
+    * @param key the key, see lookup_key()
     * @return the element or chain head stored under the key, or nullptr
     */
    static const void *key_find(const _tom_htable *ht, const void *key) {
       return std::visit([key](const auto &keys) -> const void * {
          using Map = std::decay_t<decltype(keys)>;
-         const auto it = keys.find(table_key<Map>(key));
+         const auto it = keys.find(lookup_key<Map>(key));
          return it != keys.end() ? it->second : nullptr;
       }, ht->keys);
    }
@@ -287,12 +412,12 @@ namespace ocs::tom::detail {
    /**
     * @brief Remove a key from the key table
     * @param ht the table
-    * @param key the key, see table_key()
+    * @param key the key, see lookup_key()
     */
    static void key_erase(_tom_htable *ht, const void *key) {
       std::visit([key](auto &keys) {
          using Map = std::decay_t<decltype(keys)>;
-         keys.erase(table_key<Map>(key));
+         keys.erase(lookup_key<Map>(key));
       }, ht->keys);
    }
 
@@ -348,7 +473,7 @@ namespace ocs::tom::detail {
       if (keys == nullptr) {
          return;
       }
-      const auto it = keys->find(table_key<StringKeys>(key));
+      const auto it = keys->find(lookup_key<StringKeys>(key));
       if (it == keys->end() || it->first.data() != static_cast<const char *>(key)) {
          // the key refers to another element, which stays
          return;
