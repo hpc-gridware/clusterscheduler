@@ -36,6 +36,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include "uti/ocs_strerror.h"
 #include "uti/sge_os.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
@@ -190,7 +191,7 @@ int main(int argc, char *argv[]) {
       std::string pattern = (std::filesystem::temp_directory_path(ec) / "test_uti_os_fds.XXXXXX").string();
       if (ec || mkdtemp(pattern.data()) == nullptr) {
          printf("FAIL  cannot create a temporary directory from %s: %s\n", pattern.c_str(),
-                ec ? ec.message().c_str() : strerror(errno));
+                ec ? ec.message().c_str() : ocs_strerror(errno));
          DRETURN(1);
       }
       test_dir = pattern;
