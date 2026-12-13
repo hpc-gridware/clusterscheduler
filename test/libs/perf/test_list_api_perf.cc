@@ -277,11 +277,14 @@ static constexpr std::uint32_t miss_u32 = 0x7fffffff;
 /// a 64 bit key no element holds
 static constexpr std::uint64_t miss_u64 = 0x7fffffffffffffffULL;
 
-/// a string key no element holds
-static const char *const miss_str = "missing";
+// The miss keys live on the heap like the hit keys: a literal placed near a page end makes glibc's vector strcmp
+// take its page-cross path, so the timings would depend on where the linker puts the literal.
 
-/// a host name no element holds
-static const char *const miss_host = "missing.example.com";
+/// a string key no element holds, on the heap (never freed)
+static const std::string &miss_str = *new std::string("missing");
+
+/// a host name no element holds, on the heap (never freed)
+static const std::string &miss_host = *new std::string("missing.example.com");
 
 /// the size of a list or sub-list
 enum class Size {
@@ -1871,8 +1874,8 @@ static void op_find(Fixture &f, const Form form, const Kind kind, const Size siz
    const std::string op = op_name("find", kind, size, hit ? "hit" : "miss");
    const std::size_t idx = hit_of(size);
    const bool s = size == Size::Short;
-   const char *str = hit ? g_names[idx].c_str() : miss_str;
-   const char *host = hit ? g_hosts[idx].c_str() : miss_host;
+   const char *str = hit ? g_names[idx].c_str() : miss_str.c_str();
+   const char *host = hit ? g_hosts[idx].c_str() : miss_host.c_str();
    const std::uint32_t u32 = hit ? static_cast<std::uint32_t>(idx + 1) : miss_u32;
    const std::uint64_t u64 = hit ? base_u64 + idx : miss_u64;
 #if OCS_PERF_TOM
@@ -2186,8 +2189,8 @@ static void op_sub_find(Fixture &f, const Form form, const Kind kind, const Size
    const std::string op = op_name("sub_find", kind, size, hit ? "hit" : "miss");
    const std::size_t idx = hit_of(size);
    const bool s = size == Size::Short;
-   const char *str = hit ? g_vars[idx].c_str() : miss_str;
-   const char *host = hit ? g_hosts[idx].c_str() : miss_host;
+   const char *str = hit ? g_vars[idx].c_str() : miss_str.c_str();
+   const char *host = hit ? g_hosts[idx].c_str() : miss_host.c_str();
    const std::uint32_t u32 = hit ? static_cast<std::uint32_t>(idx + 1) : miss_u32;
    const std::uint64_t u64 = hit ? base_u64 + idx : miss_u64;
 #if OCS_PERF_TOM
