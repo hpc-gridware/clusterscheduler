@@ -165,7 +165,7 @@ main(int argc, char *argv[]) {
    int njobs = (argc > 2) ? ocs_test_number<int>(argv[2], "argument 2") : 5;
    const char *native_spec = (argc > 3) ? argv[3] : nullptr;
    const char *edtime = getenv("SGE_JAPI_EDTIME");
-   const double sleep_d = atof(sleep_secs);
+   const double sleep_d = ocs_test_number<double>(sleep_secs, "argument 1");
    drmaa_job_template_t *jt = nullptr;
    const char *args[2];
    double t0, t1, t_all0, t_all1;
@@ -258,9 +258,9 @@ main(int argc, char *argv[]) {
       if (rusage != nullptr) {
          while (drmaa_get_next_attr_value(rusage, attr, sizeof(attr)) == DRMAA_ERRNO_SUCCESS) {
             if (strncmp(attr, "start_time=", 11) == 0) {
-               start_time = to_seconds(atof(attr + 11));
+               start_time = to_seconds(ocs_test_number<double>(attr + 11, "usage value start_time"));
             } else if (strncmp(attr, "end_time=", 9) == 0) {
-               end_time = to_seconds(atof(attr + 9));
+               end_time = to_seconds(ocs_test_number<double>(attr + 9, "usage value end_time"));
             }
          }
          drmaa_release_attr_values(rusage);
