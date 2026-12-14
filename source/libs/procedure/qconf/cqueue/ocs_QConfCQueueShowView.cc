@@ -20,7 +20,7 @@
 
 #include <cstring>
 
-#include "uti/sge_dstring.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_Alloc.h"
 
@@ -68,17 +68,17 @@ cqueue_text(const char *s) noexcept {
  * fallback read `CE_doubleval` from the queue instance rather than from the
  * complex entry, a field that is not in that descriptor, so it printed zero; and
  * the value was appended through a `strdup()` that nothing freed, although
- * sge_dstring_append() copies.
+ * the append copies.
  *
  * A typed field writer; ocs_spool_write_thunk() hangs it into the writer slot of the field.
  *
  * @param qu     the queue instance holding the complex values
- * @param buffer the dstring the field is printed into
+ * @param buffer receives the field, appended
  * @param alp    unused; this writer cannot fail
- * @return true, the value was written
+ * @return #OCS_SPOOL_WRITE_DONE, the value was written
  */
-static bool
-write_QU_consumable_config_list(const ocs::tom::ConstElement<ocs::tom::QU> qu, dstring *buffer,
+static ocs_spool_write_result
+write_QU_consumable_config_list(const ocs::tom::ConstElement<ocs::tom::QU> qu, std::string &buffer,
                                 [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
    DENTER(TOP_LAYER);
    const auto lp = qu.get<QU_consumable_config_list>();
@@ -96,26 +96,26 @@ write_QU_consumable_config_list(const ocs::tom::ConstElement<ocs::tom::QU> qu, d
          if (first) {
             first = false;
          } else {
-            sge_dstring_append(buffer, " ");
+            buffer.push_back(' ');
          }
 
-         sge_dstring_append(buffer, name);
-         sge_dstring_append(buffer, "=");
+         buffer.append(name);
+         buffer.push_back('=');
 
          const char *strval = vep.get<CE_stringval>();
          if (strval != nullptr) {
-            sge_dstring_append(buffer, strval);
+            buffer.append(strval);
          } else {
-            sge_dstring_sprintf_append(buffer, "%f", vep.get<CE_doubleval>());
+            ocs::uti::sprintf_append(buffer, "%f", vep.get<CE_doubleval>());
          }
       }
    }
 
    /* CR 6433628: NONE rather than an empty value when there are none */
    if (!has_elems) {
-      sge_dstring_append(buffer, NONE_STR);
+      buffer.append(NONE_STR);
    }
-   DRETURN(true);
+   DRETURN(OCS_SPOOL_WRITE_DONE);
 }
 
 /** @brief Give the complex_values field of a QU field list its own writer
@@ -169,10 +169,10 @@ ocs::QConfCQueueShowView::write_qinstance_list(OutputBuffer &out, ocs::tom::List
       (output_format_ == ProcedureParameter::OutputFormat::JSON) ? SP_FORM_JSON : SP_FORM_ASCII;
 
    if (format == SP_FORM_JSON) {
-      dstring json = DSTRING_INIT;
-      spool_json_write_typed_list(answer_list, qi_list, fields, "qinstance", &json);
-      out.append(cqueue_text(sge_dstring_get_string(&json)));
-      sge_dstring_free(&json);
+      std::string json;
+      // a failed write appends nothing, which printed as `(null)` before and still does
+      spool_json_write_typed_list(answer_list, qi_list, fields, "qinstance", json);
+      out.append(cqueue_text(json.empty() ? nullptr : json.c_str()));
    } else {
       bool is_first = true;
       for (const auto qi : qi_list) {

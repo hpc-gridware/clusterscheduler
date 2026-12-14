@@ -42,7 +42,7 @@
 
 #include <db.h>
 
-#include "uti/sge_dstring.h"
+#include <string>
 
 /** @name How often the housekeeping runs
  *
@@ -127,8 +127,8 @@ bdb_set_next_checkpoint(bdb_info info, const uint64_t next);
 void 
 bdb_set_recover(bdb_info info, bool recover);
 
-const char *
-bdb_get_dbname(bdb_info info, dstring *buffer);
+std::string
+ocs_bdb_dbname(bdb_info info);
 
 void
 bdb_lock_info(bdb_info info);

@@ -103,10 +103,7 @@ std::string ocs_range_list_text(ocs::tom::ConstList<ocs::tom::RN> this_list, boo
 std::string &ocs_range_append(std::string &out, uint32_t start, uint32_t end, int step, bool ignore_step,
                               bool use_comma_as_separator, bool print_always_as_range);
 
-// bridges for the callers that still write into a dstring (CS-3463): libs/procedure/qstat (process_job()) for the
-// list, libs/japi for the single range
-void range_list_print_to_string(ocs::tom::ConstList<ocs::tom::RN> this_list, dstring *string, bool ignore_step,
-                                bool comma_as_separator, bool print_always_as_range);
+// bridge for the caller that still writes into a dstring (CS-3463): libs/japi
 void range_to_dstring(uint32_t start, uint32_t end, int step,
                       dstring *dyn_taskrange_str, int ignore_step,
                       bool use_comma_as_separator, bool print_always_as_range);

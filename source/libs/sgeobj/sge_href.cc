@@ -893,29 +893,6 @@ std::string ocs_href_list_text(const ocs::tom::ConstList<ocs::tom::HR> this_list
 }
 
 /**
- * @brief Append the names of a host reference list to a dstring, a bridge over ocs_href_list_append()
- *
- * Goes with its last caller (CS-3463). A list without entries appends nothing, so the text of an untouched
- * dynamic dstring stays nullptr, as before.
- *
- * @param this_list HR list, may be an empty handle
- * @param string dynamic string
- * @return false for an empty handle or a nullptr string, true otherwise
- */
-bool href_list_append_to_dstring(const ocs::tom::ConstList<ocs::tom::HR> this_list, dstring *string) {
-   if (string == nullptr) {
-      return false;
-   }
-   std::string text;
-   const bool ret = ocs_href_list_append(text, this_list);
-   if (!text.empty()) {
-      sge_dstring_append(string, text.c_str());
-   }
-   return ret;
-}
-
-
-/**
  * @brief Removes entries from list
  *
  * Removes all entries contained in "list" will be removed from

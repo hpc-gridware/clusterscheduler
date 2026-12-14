@@ -940,16 +940,17 @@ static void test_range_print() {
    const auto empty = ocs::tom::ListPtr<ocs::tom::RN>::create("");
    CHECK(121, "list without ranges", ocs_range_list_text(empty, true, false, false).empty());
 
+   // the task id column of qstat (CS-3463): a cleared buffer, then the list appended
+   out.clear();
+   CHECK(122, "list without ranges onto an empty string appends nothing",
+         ocs_range_list_append(out, empty, false, false, false).empty());
+   CHECK(123, "list onto an empty string, the step written as qstat shows it",
+         ocs_range_list_append(out, rl, false, false, false) == "1-3:1,7");
+   out = "x";
+   CHECK(124, "list onto a string holding text gets a comma first",
+         ocs_range_list_append(out, rl, true, false, false) == "x,1-3,7");
+
    dstring ds = DSTRING_INIT;
-   range_list_print_to_string(empty, &ds, true, false, false);
-   CHECK(122, "bridge: nothing appended leaves the text nullptr", sge_dstring_get_string(&ds) == nullptr);
-   range_list_print_to_string(rl, &ds, true, false, false);
-   CHECK(123, "bridge: list onto an empty dstring",
-         sge_dstring_get_string(&ds) != nullptr && std::string(sge_dstring_get_string(&ds)) == "1-3,7");
-   sge_dstring_copy_string(&ds, "x");
-   range_list_print_to_string(rl, &ds, true, false, false);
-   CHECK(124, "bridge: list onto a dstring holding text gets a comma first",
-         std::string(sge_dstring_get_string(&ds)) == "x,1-3,7");
    sge_dstring_copy_string(&ds, "a");
    range_to_dstring(5, 5, 1, &ds, false, false, false);
    CHECK(125, "bridge: single range onto a dstring holding text", std::string(sge_dstring_get_string(&ds)) == "a,5");

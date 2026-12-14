@@ -884,8 +884,8 @@ void ocs::QStatJobViewJSON::report_request_set_list(OutputBuffer &out, const ocs
 void ocs::QStatJobViewJSON::report_mail_options(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    if (const uint32_t mail_options = job.get<JB_mail_options>()) {
-      dstring mailopt = DSTRING_INIT;
-      sge_dstring_append_mailopt(&mailopt, mail_options);
+      std::string mailopt;
+      ocs_mailopt_append(mailopt, mail_options);
 
       if (first_attribute) {
          out.append("\n");
@@ -893,8 +893,7 @@ void ocs::QStatJobViewJSON::report_mail_options(OutputBuffer &out, const ocs::to
       } else {
          out.append(",\n");
       }
-      out.indent(indent).append("\"mail_options\": ").append(raw2quotedJSON(sge_dstring_get_string(&mailopt)));
-      sge_dstring_free(&mailopt);
+      out.indent(indent).append("\"mail_options\": ").append(raw2quotedJSON(mailopt));
    }
    DRETURN_VOID;
 }

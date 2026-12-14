@@ -85,14 +85,10 @@ ocs::QConfHGroupShowViewJSON::show_object(OutputBuffer &out, const ocs::tom::Con
    const ocs::uti::c_ptr<spooling_field[]> owned_fields{owned ? fields : nullptr};
 
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   dstring document = DSTRING_INIT;
-   if (spool_json_write_object_ex(&alp, hgroup, fields, derived, &document)) {
-      const char *text = sge_dstring_get_string(&document);
-      if (text != nullptr) {
-         out.append(text);
-      }
+   std::string document;
+   if (spool_json_write_object_ex(&alp, hgroup, fields, derived, document)) {
+      out.append(document);
    }
-   sge_dstring_free(&document);
    keep_errors(alp);
 
    DRETURN_VOID;

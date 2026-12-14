@@ -586,28 +586,6 @@ ocs_object_append_symbolic(std::string &out, const ocs_object_symbolic kind, con
 }
 
 /**
- * @brief Append a value of a field that is written as a word to a dstring, a bridge over
- *        ocs_object_append_symbolic(std::string &, ...)
- *
- * Goes with its last caller, the spooling walker ocs_spool_append_value() in libs/spool (CS-3463, step 2.9).
- *
- * @param[out] buffer receives the text, appended
- * @param kind the kind of the field, not ocs_object_symbolic::none
- * @param value the field's value
- * @return the buffer's text, nullptr for ocs_object_symbolic::none
- *
- * @note MT-NOTE: ocs_object_append_symbolic() is MT safe
- */
-const char *
-ocs_object_append_symbolic(dstring *buffer, const ocs_object_symbolic kind, const uint32_t value) {
-   std::string text;
-   if (!ocs_object_append_symbolic(text, kind, value)) {
-      return nullptr;
-   }
-   return sge_dstring_append(buffer, text.c_str());
-}
-
-/**
  * @brief Parse a value of a field that is written as a word, see #ocs_object_symbolic
  *
  * Shared by the typed ocs_object_parse_field() and by the spooling walkers. What a failure reports and stores

@@ -89,10 +89,6 @@ ocs::tom::ElementPtr<ocs::tom::RQRF> rqs_parse_filter_from_string(const char *bu
 bool ocs_rqs_filter_append(std::string &out, ocs::tom::ConstElement<ocs::tom::RQRF> filter,
                            ocs::tom::ListPtr<ocs::tom::AN> *alp);
 
-// bridge for the flatfile writer in libs/spool, which still writes into a dstring (CS-3463, step 2.9)
-bool rqs_append_filter_to_dstring(ocs::tom::ConstElement<ocs::tom::RQRF> filter, dstring *buffer,
-                                  ocs::tom::ListPtr<ocs::tom::AN> *alp);
-
 ocs::tom::Element<ocs::tom::RQS> rqs_set_defaults(ocs::tom::Element<ocs::tom::RQS> rqs);
 
 bool rqs_verify_attributes(ocs::tom::Element<ocs::tom::RQS> rqs, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,

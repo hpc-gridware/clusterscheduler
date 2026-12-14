@@ -45,7 +45,6 @@
 #include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
-#include "uti/sge_dstring.h"
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
@@ -145,25 +144,28 @@ int main(int /*argc*/, char * /*argv*/[]) {
       const ocs::tom::FieldDescr *descr = ocs::tom::QU::descriptor.e;
       const auto elem = ocs::tom::ElementPtr<ocs::tom::QU>::create();
       const auto copy = ocs::tom::ElementPtr<ocs::tom::QU>::create();
-      dstring elem_str = DSTRING_INIT;
-      dstring copy_str = DSTRING_INIT;
+      std::string elem_str;
+      std::string copy_str;
       int bad_count = 0;
 
       for (int i = 0; mt_get_type(descr[i].mt) != MT_END; i++) {
          int nm = descr[i].nm;
-         sge_dstring_clear(&elem_str);
-         sge_dstring_clear(&copy_str);
+         elem_str.clear();
+         copy_str.clear();
 
          // the value is converted through the field's spooling record, as the flatfile walkers convert it
          const ocs_spool_field_ops *ops = ocs_spool_field_ops_of(nm);
-         const char *value = ops != nullptr ? ocs_spool_append_value(*ops, elem.get(), &alp, &elem_str) : nullptr;
+         const bool written = ops != nullptr && ocs_spool_append_value(elem_str, *ops, elem.get(), &alp);
+         const char *value = written ? elem_str.c_str() : nullptr;
          alp.reset();
          const char *reread_value = nullptr;
 
          if (value != nullptr) {
             ocs_spool_parse_value(*ops, copy.get(), &alp, value);
             alp.reset();
-            reread_value = ocs_spool_append_value(*ops, copy.get(), &alp, &copy_str);
+            if (ocs_spool_append_value(copy_str, *ops, copy.get(), &alp)) {
+               reread_value = copy_str.c_str();
+            }
             alp.reset();
          }
 
@@ -178,27 +180,25 @@ int main(int /*argc*/, char * /*argv*/[]) {
       CHECK(id, "all QU fields: serialize+parse round-trip is lossless on a default element",
             bad_count == 0); id++;
 
-      sge_dstring_free(&elem_str);
-      sge_dstring_free(&copy_str);
    }
 
    // --- the contract of ocs_spool_append_value / ocs_spool_parse_value ---
    printf("\n--- append/parse contract ---\n");
    {
       const auto qinstance = ocs::tom::ElementPtr<ocs::tom::QU>::create();
-      dstring buffer = DSTRING_INIT;
+      std::string buffer;
 
       // T05: an empty element is reported, nothing is rendered
-      const char *value = ocs_spool_append_value(*ocs_spool_field_ops_of(QU_qname), nullptr, &alp, &buffer);
-      CHECK(id, "append_value: empty element gives nullptr and an error",
-            value == nullptr && answer_list_has_error(&alp)); id++;
+      bool written = ocs_spool_append_value(buffer, *ocs_spool_field_ops_of(QU_qname), nullptr, &alp);
+      CHECK(id, "append_value: empty element gives false, nothing appended and an error",
+            !written && buffer.empty() && answer_list_has_error(&alp)); id++;
       alp.reset();
 
       // T06: a field of another type is reported, nothing is rendered (no exception)
-      sge_dstring_clear(&buffer);
-      value = ocs_spool_append_value(*ocs_spool_field_ops_of(CQ_name), qinstance.get(), &alp, &buffer);
-      CHECK(id, "append_value: field the element does not hold gives nullptr and an error",
-            value == nullptr && answer_list_has_error(&alp)); id++;
+      buffer.clear();
+      written = ocs_spool_append_value(buffer, *ocs_spool_field_ops_of(CQ_name), qinstance.get(), &alp);
+      CHECK(id, "append_value: field the element does not hold gives false, nothing appended and an error",
+            !written && buffer.empty() && answer_list_has_error(&alp)); id++;
       alp.reset();
 
       // T07: parsing into a field of another type is reported and stores nothing (no exception)
@@ -208,36 +208,36 @@ int main(int /*argc*/, char * /*argv*/[]) {
       alp.reset();
 
       // T08: a list field has no plain value: nothing rendered, parsing it is no error and stores nothing
-      sge_dstring_clear(&buffer);
-      value = ocs_spool_append_value(*ocs_spool_field_ops_of(QU_load_thresholds), qinstance.get(), &alp, &buffer);
+      buffer.clear();
+      written = ocs_spool_append_value(buffer, *ocs_spool_field_ops_of(QU_load_thresholds), qinstance.get(), &alp);
       ok = ocs_spool_parse_value(*ocs_spool_field_ops_of(QU_load_thresholds), qinstance.get(), &alp, "NONE");
-      CHECK(id, "list field: append gives nullptr, parse gives true and leaves the list unset",
-            value == nullptr && ok && !answer_list_has_error(&alp) &&
+      CHECK(id, "list field: append gives false, parse gives true and leaves the list unset",
+            !written && buffer.empty() && ok && !answer_list_has_error(&alp) &&
             qinstance->get<QU_load_thresholds>() == nullptr); id++;
       alp.reset();
 
       // T09: a host field: unset is written as NONE, a parsed name is stored as a host and written back
-      sge_dstring_clear(&buffer);
-      value = ocs_spool_append_value(*ocs_spool_field_ops_of(QU_qhostname), qinstance.get(), &alp, &buffer);
-      const bool unset_is_none = value != nullptr && strcmp(value, NONE_STR) == 0;
+      buffer.clear();
+      written = ocs_spool_append_value(buffer, *ocs_spool_field_ops_of(QU_qhostname), qinstance.get(), &alp);
+      const bool unset_is_none = written && buffer == NONE_STR;
       ok = ocs_spool_parse_value(*ocs_spool_field_ops_of(QU_qhostname), qinstance.get(), &alp, "host1");
-      sge_dstring_clear(&buffer);
-      value = ocs_spool_append_value(*ocs_spool_field_ops_of(QU_qhostname), qinstance.get(), &alp, &buffer);
+      buffer.clear();
+      written = ocs_spool_append_value(buffer, *ocs_spool_field_ops_of(QU_qhostname), qinstance.get(), &alp);
       CHECK(id, "host field: unset written as NONE, parsed host stored and written back",
-            unset_is_none && ok && value != nullptr && strcmp(value, "host1") == 0 &&
+            unset_is_none && ok && written && buffer == "host1" &&
             strcmp(qinstance->get<QU_qhostname>().c_str(), "host1") == 0); id++;
       alp.reset();
 
       // T10: a field of a symbolic kind is parsed from and written as its word
       ok = ocs_spool_parse_value(*ocs_spool_field_ops_of(QU_qtype), qinstance.get(), &alp, "BATCH");
-      sge_dstring_clear(&buffer);
-      value = ocs_spool_append_value(*ocs_spool_field_ops_of(QU_qtype), qinstance.get(), &alp, &buffer);
+      buffer.clear();
+      written = ocs_spool_append_value(buffer, *ocs_spool_field_ops_of(QU_qtype), qinstance.get(), &alp);
       // written as ocs_object_append_symbolic() writes a queue type: each name followed by a blank
       std::string expected_word;
       const bool has_word = ocs_object_append_symbolic(expected_word, ocs_object_symbolic::qinstance_type, BQ);
       CHECK(id, "symbolic field: BATCH parsed into the BQ bit and written back as BATCH",
             ok && qinstance->get<QU_qtype>() == static_cast<std::uint32_t>(BQ) &&
-            value != nullptr && has_word && strcmp(value, expected_word.c_str()) == 0); id++;
+            written && has_word && buffer == expected_word); id++;
       alp.reset();
 
       // T11: a number that does not parse is refused and leaves the field as it was
@@ -247,7 +247,6 @@ int main(int /*argc*/, char * /*argv*/[]) {
             !ok && qinstance->get<QU_seq_no>() == 7U); id++;
       alp.reset();
 
-      sge_dstring_free(&buffer);
    }
 
    // --- the default spooling context (CS-3191) ---

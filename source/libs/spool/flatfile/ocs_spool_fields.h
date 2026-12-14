@@ -41,6 +41,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -49,7 +50,6 @@
 
 #include "uti/ocs_Alloc.h"
 #include "uti/sge.h"
-#include "uti/sge_dstring.h"
 
 #include "tom/ocs_Types.h"
 
@@ -100,7 +100,7 @@ struct OcsSpoolField {
    /// a callback parsing the field's value, returns false if the value is rejected
    using read_fn = bool (*)(ocs::tom::Element<type>, const char *, ocs::tom::ListPtr<ocs::tom::AN> *);
    /// a callback rendering the field's value; whether it wrote a value, none, or failed (CS-3229)
-   using write_fn = ocs_spool_write_result (*)(ocs::tom::ConstElement<type>, dstring *,
+   using write_fn = ocs_spool_write_result (*)(ocs::tom::ConstElement<type>, std::string &,
                                                ocs::tom::ListPtr<ocs::tom::AN> *);
 
    /// the field
@@ -152,7 +152,7 @@ int ocs_spool_read_thunk(ocs::tom::ElementData *ep, [[maybe_unused]] const int n
  * @return the #ocs_spool_write_result of the callback
  */
 template <typename T, auto Cb>
-int ocs_spool_write_thunk(const ocs::tom::ElementData *ep, [[maybe_unused]] const int nm, dstring *buffer,
+int ocs_spool_write_thunk(const ocs::tom::ElementData *ep, [[maybe_unused]] const int nm, std::string &buffer,
                           ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    // the walkers call a row's callback only for an element holding the row's field; checked as the old callbacks were
    return Cb(ocs::tom::ConstElement<T>(ep), buffer, answer_list);

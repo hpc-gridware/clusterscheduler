@@ -63,9 +63,6 @@ bool href_list_has_member(ocs::tom::ConstList<ocs::tom::HR> this_list, const cha
 bool ocs_href_list_append(std::string &out, ocs::tom::ConstList<ocs::tom::HR> this_list);
 std::string ocs_href_list_text(ocs::tom::ConstList<ocs::tom::HR> this_list);
 
-// bridge for the flatfile spooling, whose buffer is still a dstring (CS-3463, step 2.9)
-bool href_list_append_to_dstring(ocs::tom::ConstList<ocs::tom::HR> this_list, dstring *string);
-
 bool href_list_compare(ocs::tom::ConstList<ocs::tom::HR> this_list, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                        ocs::tom::ConstList<ocs::tom::HR> list, ocs::tom::ListPtr<ocs::tom::HR> *add_hosts,
                        ocs::tom::ListPtr<ocs::tom::HR> *add_groups, ocs::tom::ListPtr<ocs::tom::HR> *equity_hosts,

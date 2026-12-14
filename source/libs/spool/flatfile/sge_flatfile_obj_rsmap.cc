@@ -480,12 +480,12 @@ store_range(std::string &str_out, long &range_start, long &range_last, uint32_t 
  * The field writer of CE_stringval in the host level complex values.
  *
  * @param centry    the complex entry representing a complex_value
- * @param buffer    string buffer we fill in with the data
+ * @param buffer    receives the text, appended
  * @param alp       for returning errors, unused
  * @return          #OCS_SPOOL_WRITE_DONE, the field always has a text
  */
 ocs_spool_write_result
-write_CE_stringval_host(const ocs::tom::ConstElement<ocs::tom::CE> centry, dstring *buffer,
+write_CE_stringval_host(const ocs::tom::ConstElement<ocs::tom::CE> centry, std::string &buffer,
                         [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
    DENTER(TOP_LAYER);
 
@@ -500,7 +500,7 @@ write_CE_stringval_host(const ocs::tom::ConstElement<ocs::tom::CE> centry, dstri
       double dbl_value = centry.get<CE_doubleval>();
       str_out += std::to_string(dbl_value);
    }
-   sge_dstring_append(buffer, str_out.c_str());
+   buffer.append(str_out);
    str_out.clear();
 
    if (static_cast<ocs::CEntry::Type>(centry.get<CE_valtype>()) == ocs::CEntry::Type::RSMAP) {
@@ -602,9 +602,9 @@ write_CE_stringval_host(const ocs::tom::ConstElement<ocs::tom::CE> centry, dstri
          }
 
          // add the RSMAP entries to the output buffer
-         sge_dstring_append_char(buffer, '(');
-         sge_dstring_append(buffer, str_out.c_str());
-         sge_dstring_append_char(buffer, ')');
+         buffer.push_back('(');
+         buffer.append(str_out);
+         buffer.push_back(')');
       }
    }
 

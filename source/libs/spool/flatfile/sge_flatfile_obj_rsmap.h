@@ -23,8 +23,9 @@
  * @brief Reading and writing the per-instance characteristics of an RSMAP
  */
 
+#include <string>
+
 #include "tom/ocs_Types.h"
-#include "uti/sge_dstring.h"
 #include "sgeobj/sge_answer.h"
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
@@ -56,5 +57,5 @@ bool read_CE_stringval_host(ocs::tom::Element<ocs::tom::CE> centry, const char *
                             ocs::tom::ListPtr<ocs::tom::AN> *alpp);
 
 ocs_spool_write_result
-write_CE_stringval_host(ocs::tom::ConstElement<ocs::tom::CE> centry, dstring *buffer,
+write_CE_stringval_host(ocs::tom::ConstElement<ocs::tom::CE> centry, std::string &buffer,
                         ocs::tom::ListPtr<ocs::tom::AN> *alp);

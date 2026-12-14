@@ -205,8 +205,6 @@ int sge_spoolmsg_write(FILE *file, char comment_char, const char *version);
 int sge_spoolmsg_write(std::ofstream &stream, char comment_char, const char *version);
 
 std::string &ocs_spoolmsg_append(std::string &out, char comment_char, const char *version);
-// bridge for the flatfile spooling, whose buffer is still a dstring (CS-3463, step 2.9)
-void sge_spoolmsg_append(dstring *ds, char comment_char, const char *version);
 
 char *sge_get_confval(const char *conf_val, const char *file);
 

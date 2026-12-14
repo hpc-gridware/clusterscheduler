@@ -49,7 +49,6 @@
 #include "spool/flatfile/sge_flatfile_obj_rsmap.h"
 
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_unistd.h"
 #include "sgeobj/sge_answer.h"
 
@@ -118,11 +117,9 @@ run_reader(const ocs::tom::Element<ocs::tom::CE> ce, const char *input, ocs::tom
  */
 static std::string
 run_writer(const ocs::tom::ConstElement<ocs::tom::CE> ce) {
-   dstring buffer = DSTRING_INIT;
+   std::string out;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   write_CE_stringval_host(ce, &buffer, &alp);
-   std::string out{sge_dstring_get_string(&buffer) == nullptr ? "" : sge_dstring_get_string(&buffer)};
-   sge_dstring_free(&buffer);
+   write_CE_stringval_host(ce, out, &alp);
    alp.reset();
    return out;
 }

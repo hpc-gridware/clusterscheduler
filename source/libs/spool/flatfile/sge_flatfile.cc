@@ -55,6 +55,7 @@
 #define FLATFILE_LAYER BASIS_LAYER
 
 /* system */
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <optional>
@@ -80,6 +81,7 @@
 #include "uti/sge_stdlib.h"
 #include "uti/sge.h"
 #include "uti/ocs_strerror.h"
+#include "uti/ocs_string_format.h"
 
 #include "sgeobj/sge_job.h"
 #include "sgeobj/config.h"
@@ -486,7 +488,7 @@ const spool_flatfile_instr qconf_sub_name_value_comma_braced_sfi =
 };
 
 
-static void spool_flatfile_add_line_breaks (dstring *buffer);
+static void spool_flatfile_add_line_breaks(std::string &buffer);
 
 /** @brief Decide whether long lines are broken
  *
@@ -618,14 +620,14 @@ static bool is_delimiter(int token) {
 
 static bool 
 spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, ocs::tom::ConstRawElement object,
-                                   dstring *buffer, 
+                                   std::string &buffer,
                                    const spool_flatfile_instr *instr,
                                    const spooling_field *fields, bool recurse,
                                    bool root);
 
 static bool
 spool_flatfile_write_list_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, ocs::tom::ConstRawList list,
-                                 dstring *buffer,
+                                 std::string &buffer,
                                  const spool_flatfile_instr *instr,
                                  const spooling_field *fields, bool recurse, const char *list_name);
 
@@ -706,18 +708,18 @@ ocs_spool_row_is_uint32(const spooling_field &field) {
  *
  * Converted by ocs_spool_append_value() through the row's record: a number, a bool, a string or a host name in
  * the default form of its type, a field of a symbolic kind (#ocs_spool_field_ops::symbolic) as a word. A list, an
- * object or a reference field yields nullptr; an element that lacks the field yields nullptr and the old message.
+ * object or a reference field yields false; an element that lacks the field yields false and the old message.
  *
+ * @param[out] out receives the value, appended
  * @param field the row
  * @param object the element
  * @param answer_list receives the messages
- * @param buffer receives the value, appended
- * @return the buffer's text, or nullptr if nothing could be rendered
+ * @return true if a value was appended, false if nothing could be rendered
  */
-static const char *
-ocs_spool_row_append(const spooling_field &field, const ocs::tom::ConstRawElement object,
-                     ocs::tom::ListPtr<ocs::tom::AN> *answer_list, dstring *buffer) {
-   return ocs_spool_append_value(*field.ops, object, answer_list, buffer);
+static bool
+ocs_spool_row_append(std::string &out, const spooling_field &field, const ocs::tom::ConstRawElement object,
+                     ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+   return ocs_spool_append_value(out, *field.ops, object, answer_list);
 }
 
 /**
@@ -817,7 +819,8 @@ bool spool_flatfile_align_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, s
 bool spool_flatfile_align_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ListData *list,
                                spooling_field *fields, int padding) {
    DENTER(FLATFILE_LAYER);
-   dstring buffer = DSTRING_INIT;
+   // reused for every value
+   std::string buffer;
    int i;
 
    SGE_CHECK_POINTER_FALSE(list, answer_list);
@@ -829,15 +832,12 @@ bool spool_flatfile_align_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, con
 
    for (const ocs::tom::ConstRawElement object : ocs::tom::ConstRawList(list)) {
       for (i = 0; fields[i].nm != NoName; i++) {
-         const char *value;
-         
-         sge_dstring_clear(&buffer);
-         value = ocs_spool_row_append(fields[i], object, answer_list, &buffer);
-         fields[i].width = std::max(static_cast<size_t>(fields[i].width), sge_strlen(value) + padding);
+         buffer.clear();
+         // a field without a text form counts as an empty value, as the nullptr of the dstring form did
+         ocs_spool_row_append(buffer, fields[i], object, answer_list);
+         fields[i].width = std::max(static_cast<size_t>(fields[i].width), buffer.size() + padding);
       }
    }
-
-   sge_dstring_free(&buffer);
 
    DRETURN(true);
 }
@@ -884,9 +884,7 @@ spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const oc
                           spool_flatfile_line_breaks line_breaks) {
    DENTER(FLATFILE_LAYER);
 
-   dstring char_buffer = DSTRING_INIT;
-   const void *data = nullptr;
-   size_t data_len  = 0;
+   std::string char_buffer;
    const spooling_field *fields = nullptr;
    spooling_field *my_fields = nullptr;
 
@@ -904,7 +902,6 @@ spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const oc
                                             instr->spool_instr);
       if (my_fields == nullptr) {
          /* message generated in spool_get_fields_to_spool */
-         sge_dstring_free(&char_buffer);
          DRETURN(std::nullopt);
       }
 
@@ -913,7 +910,6 @@ spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const oc
             if (!spool_flatfile_align_list(answer_list, list, my_fields, 0)) {
                /* message generated in spool_flatfile_align_object */
                my_fields = spool_free_spooling_fields(my_fields);
-               sge_dstring_free(&char_buffer);
                DRETURN(std::nullopt);
             }
          }
@@ -925,67 +921,56 @@ spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const oc
    switch (format) {
       case SP_FORM_ASCII:
          if (print_header) {
-            sge_spoolmsg_append(&char_buffer, COMMENT_CHAR, ocs_feature_product_name(FS_VERSION).c_str());
+            ocs_spoolmsg_append(char_buffer, COMMENT_CHAR, ocs_feature_product_name(FS_VERSION).c_str());
          }
 
          if (instr->show_field_header) {
             int i = 0;
             int len = 0;
 
-            sge_dstring_append_char(&char_buffer, COMMENT_CHAR);
-            
+            char_buffer.push_back(COMMENT_CHAR);
+
             for (i = 0; fields[i].nm != NoName; i++) {
                len += fields[i].width + (i?1:0);
-               sge_dstring_sprintf_append(&char_buffer, "%-*s",
-                                          fields[i].width + (i?1:0),
-                                          fields[i].name);
+               ocs::uti::sprintf_append(char_buffer, "%-*s", fields[i].width + (i?1:0), fields[i].name);
             }
 
-            sge_dstring_append_char(&char_buffer, '\n');
-            sge_dstring_append_char(&char_buffer, COMMENT_CHAR);
-            
-            for (i = 0; i < len; i++) {
-               sge_dstring_append_char(&char_buffer, '-');
+            char_buffer.push_back('\n');
+            char_buffer.push_back(COMMENT_CHAR);
+
+            if (len > 0) {
+               char_buffer.append(static_cast<size_t>(len), '-');
             }
-            
-            sge_dstring_append_char(&char_buffer, '\n');
+
+            char_buffer.push_back('\n');
          }
          
-         if (!spool_flatfile_write_list_fields(answer_list, list, &char_buffer, 
-                                              instr, fields, false, nullptr)) {
+         if (!spool_flatfile_write_list_fields(answer_list, list, char_buffer, instr, fields, false, nullptr)) {
             /* in case of errors, messages are in answer_list; nothing is written, so an
              * existing file is kept rather than replaced by a newline (CS-3217) */
-            sge_dstring_clear(&char_buffer); 
+            char_buffer.clear();
             break;
          }
 
          if (instr->record_end != '\n') {
-            sge_dstring_append_char(&char_buffer, '\n');
+            char_buffer.push_back('\n');
          }
-         
+
          if (instr->show_footer) {
-            sge_dstring_append_char(&char_buffer, '#');
-            sge_dstring_append_char(&char_buffer, ' ');
-            sge_dstring_append(&char_buffer, MSG_COMPLEX_STARTSCOMMENTBUTNOSAVE);
-            sge_dstring_append_char(&char_buffer, '\n');
+            char_buffer.append("# ");
+            char_buffer.append(MSG_COMPLEX_STARTSCOMMENTBUTNOSAVE);
+            char_buffer.push_back('\n');
          }
 
          if (!print_header && instr->show_field_names &&
              spool_flatfile_wants_line_breaks(line_breaks)) {
-            spool_flatfile_add_line_breaks(&char_buffer);
+            spool_flatfile_add_line_breaks(char_buffer);
          }
-         
-         data = sge_dstring_get_string(&char_buffer);
-         data_len = sge_dstring_strlen(&char_buffer);
-
          break;
       case SP_FORM_JSON:
          /* CS-2313a: delegate to the JSON module (libs/spool/json) */
-         if (spool_json_write_list(answer_list, list, fields, &char_buffer)) {
-            data     = sge_dstring_get_string(&char_buffer);
-            data_len = sge_dstring_strlen(&char_buffer);
-         } else {
-            sge_dstring_clear(&char_buffer);
+         if (!spool_json_write_list(answer_list, list, fields, char_buffer)) {
+            char_buffer.clear();
          }
          break;
       case SP_FORM_XML:
@@ -994,24 +979,23 @@ spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const oc
                                  ANSWER_QUALITY_ERROR,
                                  MSG_SPOOL_FORMATNOTSUPPORTED_S,
                                  "XML and packed");
+         // nothing is written, the buffer stays empty
+         char_buffer.clear();
          break;
    }
 
-   if (data == nullptr || data_len == 0) {
+   if (char_buffer.empty()) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
                               ANSWER_QUALITY_ERROR, MSG_FLATFILE_NODATATOSPOOL);
-      sge_dstring_free(&char_buffer);
       if(my_fields != nullptr) {
          my_fields = spool_free_spooling_fields(my_fields);
       }
       DRETURN(std::nullopt);
    }
 
-   std::optional<std::string> result = spool_flatfile_write_data(answer_list, data, data_len, destination,
+   std::optional<std::string> result = spool_flatfile_write_data(answer_list, char_buffer.data(),
+                                                                 static_cast<int>(char_buffer.size()), destination,
                                                                  filepath, out_buffer);
-
-   /* cleanup */
-   sge_dstring_free(&char_buffer);
 
    /* if we created our own fields */
    if (my_fields != nullptr) {
@@ -1061,9 +1045,7 @@ spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
                             spool_flatfile_line_breaks line_breaks) {
    DENTER(FLATFILE_LAYER);
 
-   dstring char_buffer = DSTRING_INIT;
-   const void *data = nullptr;
-   size_t data_len  = 0;
+   std::string char_buffer;
    spooling_field *my_fields = nullptr;
 
    if (object == nullptr || instr == nullptr) {
@@ -1098,28 +1080,23 @@ spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
    switch (format) {
       case SP_FORM_ASCII:
          if (print_header) {
-            sge_spoolmsg_append(&char_buffer, COMMENT_CHAR, ocs_feature_product_name(FS_VERSION).c_str());
+            ocs_spoolmsg_append(char_buffer, COMMENT_CHAR, ocs_feature_product_name(FS_VERSION).c_str());
          }
 
-         if (!spool_flatfile_write_object_fields(answer_list, object, 
-                                                &char_buffer, instr, fields_in,
-                                                false, is_root)) {
+         if (!spool_flatfile_write_object_fields(answer_list, object, char_buffer, instr, fields_in, false,
+                                                 is_root)) {
             /* in case of errors, messages are in answer_list; nothing is written, so an
              * existing file is kept rather than replaced by a newline (CS-3217) */
-            sge_dstring_clear(&char_buffer); 
+            char_buffer.clear();
             break;
          }
 
-         sge_dstring_append_char(&char_buffer, '\n');
+         char_buffer.push_back('\n');
 
          if (!print_header && instr->show_field_names &&
              spool_flatfile_wants_line_breaks(line_breaks)) {
-            spool_flatfile_add_line_breaks(&char_buffer);
+            spool_flatfile_add_line_breaks(char_buffer);
          }
-
-         data     = sge_dstring_get_string(&char_buffer);
-         data_len = sge_dstring_strlen(&char_buffer);
-
          break;
       case SP_FORM_JSON: {
          /* CS-2313a: delegate to the JSON module (libs/spool/json). An explicit
@@ -1127,13 +1104,10 @@ spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
           * type cannot be resolved by content (EH shares its name field with AH;
           * SC has no primary key). */
          const bool ok = json_type_name != nullptr
-            ? spool_json_write_typed_object(answer_list, object, fields_in, json_type_name, &char_buffer)
-            : spool_json_write_object(answer_list, object, fields_in, &char_buffer);
-         if (ok) {
-            data     = sge_dstring_get_string(&char_buffer);
-            data_len = sge_dstring_strlen(&char_buffer);
-         } else {
-            sge_dstring_clear(&char_buffer);
+            ? spool_json_write_typed_object(answer_list, object, fields_in, json_type_name, char_buffer)
+            : spool_json_write_object(answer_list, object, fields_in, char_buffer);
+         if (!ok) {
+            char_buffer.clear();
          }
          break;
       }
@@ -1143,13 +1117,14 @@ spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
                                  ANSWER_QUALITY_ERROR,
                                  MSG_SPOOL_FORMATNOTSUPPORTED_S,
                                  "XML and packed");
+         // nothing is written, the buffer stays empty
+         char_buffer.clear();
          break;
    }
 
-   if (data == nullptr || data_len == 0) {
+   if (char_buffer.empty()) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
                               ANSWER_QUALITY_ERROR, MSG_FLATFILE_NODATATOSPOOL);
-      sge_dstring_free(&char_buffer);
       if (my_fields != nullptr) {
          my_fields = spool_free_spooling_fields(my_fields);
          fields_in = nullptr;
@@ -1157,11 +1132,9 @@ spool_flatfile_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
       DRETURN(std::nullopt);
    } 
 
-   std::optional<std::string> result = spool_flatfile_write_data(answer_list, data, data_len, destination,
+   std::optional<std::string> result = spool_flatfile_write_data(answer_list, char_buffer.data(),
+                                                                 static_cast<int>(char_buffer.size()), destination,
                                                                  filepath, out_buffer);
-
-   /* cleanup */
-   sge_dstring_free(&char_buffer);
 
    /* if we created our own fields */
    if (my_fields != nullptr) {
@@ -1495,7 +1468,7 @@ spool_flatfile_write_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const vo
  */
 static bool
 spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ConstRawElement object,
-                                   dstring *buffer,
+                                   std::string &buffer,
                                    const spool_flatfile_instr *instr,
                                    const spooling_field *fields, bool recurse,
                                    bool root) {
@@ -1504,8 +1477,13 @@ spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
    int i;
    bool ret = true;
    bool first_field = true;
-   dstring field_name = DSTRING_INIT;
-   dstring field_buffer = DSTRING_INIT;
+   // reused for every field
+   std::string field_name;
+   std::string field_buffer;
+   std::string value;
+   // whether a field name was written in this call: a sublist is passed the name buffer from then on, also for a
+   // field without a name (empty then), and nullptr before, as the reused dstring gave its text
+   bool field_name_written = false;
 
    int supress_field;
    char field_delimiter;
@@ -1516,7 +1494,6 @@ spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
    bool align_data;
 
    SGE_CHECK_POINTER_FALSE(object.raw(), answer_list);
-   SGE_CHECK_POINTER_FALSE(buffer, answer_list);
    SGE_CHECK_POINTER_FALSE(instr, answer_list);
    SGE_CHECK_POINTER_FALSE(fields, answer_list);
 
@@ -1532,8 +1509,6 @@ spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
    for (i = 0; fields[i].nm != NoName; i++) {
       const int nm = fields[i].nm;
       const char *name = fields[i].name;
-      const char *value = nullptr;
-
 
       /* If this isn't the root node, and this is the field we're supposed to
        * supress, skip it. */
@@ -1549,42 +1524,45 @@ spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
          continue;
       }
 
-      sge_dstring_clear(&field_name);
-      sge_dstring_clear(&field_buffer);
-         
+      field_name.clear();
+      field_buffer.clear();
+
       /* if not first field, output field_delimiter */
       if (!first_field || recurse) {
-         sge_dstring_append_char(&field_buffer, field_delimiter);
-      } 
+         // a NUL delimiter appended nothing to the dstring
+         if (field_delimiter != '\0') {
+            field_buffer.push_back(field_delimiter);
+         }
+      }
 
       /* if show_field_names, output field name */
       if (show_field_names && (name != nullptr)) {
+         field_name_written = true;
 
          /* if record_start_end_newline indent three spaces */
          if (record_start_end_newline) {
-            sge_dstring_append(&field_name, "   ");
+            field_name.append("   ");
          }
 
          /* respect alignment */
          if (fields[i].width > 0) {
-            sge_dstring_sprintf_append(&field_name, "%-*s", fields[0].width,
-                                       name);
+            ocs::uti::sprintf_append(field_name, "%-*s", fields[0].width, name);
          } else {
-            sge_dstring_append(&field_name, name);
+            field_name.append(name);
          }
-         sge_dstring_append_dstring(&field_buffer, &field_name);
+         field_buffer.append(field_name);
 
          /* output name-value delimiter */
          if (name_value_delimiter != '\0') {
-            sge_dstring_append_char(&field_buffer, name_value_delimiter);
+            field_buffer.push_back(name_value_delimiter);
          } else {
-            sge_dstring_append_char(&field_buffer, ' ');
+            field_buffer.push_back(' ');
          }
       }
 
       /* output value */
       if (fields[i].write_func != nullptr) {
-         const int written = fields[i].write_func(object.raw(), nm, &field_buffer, answer_list);
+         const int written = fields[i].write_func(object.raw(), nm, field_buffer, answer_list);
          if (written == OCS_SPOOL_WRITE_FAILED) {
             // CS-3229: an error, not an empty field; the writer gave the reason, this names the field
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
@@ -1621,7 +1599,7 @@ spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                                        ANSWER_QUALITY_WARNING, 
                                        MSG_DONTKNOWHOWTOSPOOLSUBLIST_SS,
                                        ocs::tom::field_name(nm), __func__);
-               sge_dstring_append(&field_buffer, NONE_STR);
+               field_buffer.append(NONE_STR);
             } else {
                continue;
             }
@@ -1635,15 +1613,14 @@ spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
             if (sub_list.empty()) {   // an empty handle as well
                if (name != nullptr) {
                   if (sub_instr->show_empty_fields) {
-                     sge_dstring_append(&field_buffer, NONE_STR);
+                     field_buffer.append(NONE_STR);
                   } else {
                      continue;
                   }
                }
-            } else if (!spool_flatfile_write_list_fields(answer_list, sub_list, 
-                                                    &field_buffer, sub_instr,
-                                                    sub_fields,
-                                                    recurse_field, sge_dstring_get_string(&field_name))) {
+            } else if (!spool_flatfile_write_list_fields(answer_list, sub_list, field_buffer, sub_instr, sub_fields,
+                                                         recurse_field,
+                                                         field_name_written ? field_name.c_str() : nullptr)) {
                // CS-3229: the messages are in the answer list; the sublist was left out before and the object
                // written without it
                answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
@@ -1654,38 +1631,29 @@ spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
             }
          }
       } else {
-         dstring tmp_buffer = DSTRING_INIT;
-
-         value = ocs_spool_row_append(fields[i], object, answer_list, &tmp_buffer);
-         if (value == nullptr) {
+         value.clear();
+         if (!ocs_spool_row_append(value, fields[i], object, answer_list)) {
             // CS-3167: the field has no text form (a list, an object or a reference field), it is left out
             // without a message; the error cases of ocs_spool_append_value() (an empty element, a field the
             // element does not hold) cannot occur here, the element was tested to hold the field above
-            sge_dstring_free(&tmp_buffer);
             continue;
          }
-         if (!show_empty_fields && !strcasecmp(value, NONE_STR)) {
-            sge_dstring_free(&tmp_buffer);
+         if (!show_empty_fields && !strcasecmp(value.c_str(), NONE_STR)) {
             continue;
          } else if (align_data && (fields[i + 1].nm != NoName)) {
             /* If asked to align the data and this isn't the last field, pad with
              * spaces. Testing for i+1 is always valid because the last element
              * is NoName, and we can't get to here if the current element is
              * NoName, i.e. we're at the last element. */
-            sge_dstring_sprintf_append(&field_buffer, "%-*s", fields[i].width,
-                                       value);
+            ocs::uti::sprintf_append(field_buffer, "%-*s", fields[i].width, value.c_str());
          } else {
-            sge_dstring_append(&field_buffer, value);
+            field_buffer.append(value);
          }
-         sge_dstring_free(&tmp_buffer);
       }
-      sge_dstring_append_dstring(buffer, &field_buffer);
+      buffer.append(field_buffer);
 
       first_field = false;
    }
-
-   sge_dstring_free(&field_name);
-   sge_dstring_free(&field_buffer);
 
    DRETURN(ret);
 }
@@ -1699,7 +1667,7 @@ spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
  *
  * @param answer_list receives the messages
  * @param list the list to write, maybe empty (an error)
- * @param buffer receives the text, appended; freed on an error
+ * @param buffer receives the text, appended; cleared on an error
  * @param instr the layout of the list
  * @param fields the rows of the elements, terminated by a `NoName` row
  * @param recurse the list is the share tree's recursion field
@@ -1709,7 +1677,7 @@ spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
  */
 static bool
 spool_flatfile_write_list_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ConstRawList list,
-                                 dstring *buffer,
+                                 std::string &buffer,
                                  const spool_flatfile_instr *instr,
                                  const spooling_field *fields, bool recurse, const char *list_name) {
    DENTER(FLATFILE_LAYER);
@@ -1727,7 +1695,6 @@ spool_flatfile_write_list_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, c
    bool record_start_end_newline;
 
    SGE_CHECK_POINTER_FALSE(list.raw(), answer_list);
-   SGE_CHECK_POINTER_FALSE(buffer, answer_list);
    SGE_CHECK_POINTER_FALSE(instr, answer_list);
 
    field_delimiter = (instr->field_delimiter == '\0')? false: true;
@@ -1749,13 +1716,13 @@ spool_flatfile_write_list_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, c
       /* from second record on write record delimiter */
       if (!first) {
          if (ignore_list_name && list_name != nullptr) {
-            sge_dstring_append(buffer, list_name);
+            buffer.append(list_name);
             if (field_delimiter) {
-               sge_dstring_append_char(buffer, instr->field_delimiter);
+               buffer.push_back(instr->field_delimiter);
             }
          }
          if (record_delimiter) {
-            sge_dstring_append_char(buffer, instr->record_delimiter);
+            buffer.push_back(instr->record_delimiter);
          }
       } else {
          first = false;
@@ -1764,27 +1731,26 @@ spool_flatfile_write_list_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, c
       /* if record_start, output record_start */
       if (record_start) {
          if (record_start_end_newline && !first_start) {
-            sge_dstring_append_char(buffer, '\n');
+            buffer.push_back('\n');
          } else {
             first_start = false;
          }
 
-         sge_dstring_append_char(buffer, instr->record_start);
+         buffer.push_back(instr->record_start);
 
          if (record_start_end_newline) {
-            sge_dstring_append_char(buffer, '\n');
+            buffer.push_back('\n');
          }
       }
          
-      if (!spool_flatfile_write_object_fields(answer_list, ep, buffer, 
-                                              instr, my_fields, false, false)) {
-         sge_dstring_free(buffer); 
+      if (!spool_flatfile_write_object_fields(answer_list, ep, buffer, instr, my_fields, false, false)) {
+         buffer.clear();
          ret = false;
          // CS-3229: the rest of the list was appended to the freed buffer before
          break;
       } else if (record_end) {
          /* if record_end, output record end, else record_delimiter */
-         sge_dstring_append_char(buffer, instr->record_end);
+         buffer.push_back(instr->record_end);
       }
    }
 
@@ -1793,9 +1759,8 @@ spool_flatfile_write_list_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, c
 
       if (ret && instr->recursion_info.recursion_field != NoName) {
          for (const ocs::tom::ConstRawElement ep : list) {
-            if (!spool_flatfile_write_object_fields(answer_list, ep, buffer, 
-                                                    instr, fields, true, false)) {
-               sge_dstring_free(buffer); 
+            if (!spool_flatfile_write_object_fields(answer_list, ep, buffer, instr, fields, true, false)) {
+               buffer.clear();
                ret = false;
                break;
             }
@@ -3027,42 +2992,37 @@ int spool_get_number_of_fields(const spooling_field fields[]) {
  * second word in the first line.  Lines are considered to be demarkated by
  * newlines.
  *
- * @param buffer The output to be split.  The dstring will be cleared, and the new output will be stored in it.
+ * A piece of the input is copied to the output at most `MAX_STRING_SIZE - 1` characters at a time, as through the
+ * fixed buffer this used before; the output is not shortened by that.
+ *
+ * @param buffer The output to be split. It is replaced by the split output.
  */
-static void spool_flatfile_add_line_breaks(dstring *buffer) {
+static void spool_flatfile_add_line_breaks(std::string &buffer) {
    size_t index = 0;
    size_t word = 0;
-   const char *tmp_orig = nullptr;
-   char str_buf[MAX_STRING_SIZE];
    // the continuation and the indentation of the following lines, none while no line is split
    std::optional<std::string> indent_str;
    bool first_line = true;
 
-   tmp_orig = sge_dstring_get_string(buffer);
-   
    /* This happens when qconf -aconf is used. */
-   if (tmp_orig == nullptr) {
+   if (buffer.empty()) {
       return;
    }
-   
-   // a copy, the buffer is cleared and refilled from it
-   const std::string orig{tmp_orig};
-   const char *strp = orig.c_str();
-   
-   sge_dstring_clear(buffer);
 
-   str_buf[0] = '\0';
+   // a copy, the buffer is cleared and refilled from it
+   const std::string orig{buffer};
+   const char *strp = orig.c_str();
+
+   buffer.clear();
 
    /* Loop as long as the string is longer than the max length. */
    while (strlen(strp) > MAX_LINE_LENGTH - word) {
       /* Account for newlines */
       const char *newlp = strchr(strp, '\n');
-      index = (newlp - strp) / sizeof (char);
+      index = (newlp != nullptr) ? static_cast<size_t>(newlp - strp) : 0;
       
       if ((newlp != nullptr) && (index <= MAX_LINE_LENGTH - word)) {
-         strncpy(str_buf, strp, index + 1);
-         str_buf[index + 1] = '\0';
-         sge_dstring_append(buffer, str_buf);
+         buffer.append(strp, index + 1);
 
          strp = newlp + 1;
 
@@ -3084,8 +3044,9 @@ static void spool_flatfile_add_line_breaks(dstring *buffer) {
           * it again, just to be sure. */
          word = 0;
          
-         /* Find the first whitespace or equals */
-         while (!isspace(strp[word]) && (strp[word] != '=')) {
+         /* Find the first whitespace or equals; a line without one ends the word at its end (the search ran past
+          * the end of the text before) */
+         while (strp[word] != '\0' && !isspace(strp[word]) && (strp[word] != '=')) {
             word++;
          }
          
@@ -3105,6 +3066,13 @@ static void spool_flatfile_add_line_breaks(dstring *buffer) {
             strp++;
          }
       }
+
+      // The searches below start at a fixed column. Where the rest of the text is shorter than that - after the
+      // leading spaces were removed, after a cut of MAX_STRING_SIZE - 1 characters, or for a first word of 79 or 80
+      // characters, where the column wraps around - they read past its end before; they start at its last
+      // character now, which changes nothing where the text is long enough.
+      const size_t len = strlen(strp);
+      const size_t last = (len > 0) ? len - 1 : 0;
       
       /* Break on the last available whitespace or comma */
       /* We have to account for the fact that on all lines after the first, the
@@ -3114,7 +3082,7 @@ static void spool_flatfile_add_line_breaks(dstring *buffer) {
        * both cases, we start two charcters from the "end" so that there's
        * room for a space and a backslash. */
       if (first_line) {
-         for (index = MAX_LINE_LENGTH - 2; index > word; index--) {
+         for (index = std::min<size_t>(MAX_LINE_LENGTH - 2, last); index > word; index--) {
             if (isspace(strp[index]) || 
                 ((index < MAX_LINE_LENGTH - 2) && (strp[index] == ','))) {
                break;
@@ -3126,7 +3094,7 @@ static void spool_flatfile_add_line_breaks(dstring *buffer) {
        * second character on the line, since having the first character as a
        * break point is useless. */
       else {
-         for (index = MAX_LINE_LENGTH - word - 2; index >= 1; index--) {
+         for (index = std::min<size_t>(MAX_LINE_LENGTH - word - 2, last); index >= 1; index--) {
             if (isspace(strp[index]) ||
                 ((index < MAX_LINE_LENGTH - word - 2) &&
                  (strp[index] == ','))) {
@@ -3136,20 +3104,16 @@ static void spool_flatfile_add_line_breaks(dstring *buffer) {
       }
       
       if (isspace(strp[index])) {
-         strncpy(str_buf, strp, index);
-         str_buf[index] = '\0';
-         sge_dstring_append(buffer, str_buf);
-         sge_dstring_append(buffer, indent_str->c_str());
+         buffer.append(strp, index);
+         buffer.append(*indent_str);
 
          strp += index + 1;
          
          first_line = false;
          continue;
       } else if (strp[index] == ',') {
-         strncpy(str_buf, strp, index + 1);
-         str_buf[index + 1] = '\0';
-         sge_dstring_append(buffer, str_buf);
-         sge_dstring_append(buffer, indent_str->c_str());
+         buffer.append(strp, index + 1);
+         buffer.append(*indent_str);
 
          strp += index + 1;
          
@@ -3162,7 +3126,7 @@ static void spool_flatfile_add_line_breaks(dstring *buffer) {
           * line length is decreased by the indentation. */
          /* On the first line, we start looking at the end of the line. */
          if (first_line) {
-            index = MAX_LINE_LENGTH - 2;
+            index = std::min<size_t>(MAX_LINE_LENGTH - 2, len);
 
             while ((index < MAX_STRING_SIZE - 1) && (strp[index] != '\0')) {
                if (isspace(strp[index]) || (strp[index] == ',') ||
@@ -3175,7 +3139,7 @@ static void spool_flatfile_add_line_breaks(dstring *buffer) {
          } else {
          /* On later lines, we start looking at the end of the line, adjusted for
           * the amount of space we will indent it. */
-            index = MAX_LINE_LENGTH - word - 2;
+            index = std::min<size_t>(MAX_LINE_LENGTH - word - 2, len);
 
             while ((index < MAX_STRING_SIZE - 1) && (strp[index] != '\0')) {
                if (isspace(strp[index]) || (strp[index] == ',') ||
@@ -3188,9 +3152,7 @@ static void spool_flatfile_add_line_breaks(dstring *buffer) {
          }
 
          if (strp[index] == '\n') {
-            strncpy(str_buf, strp, index + 1);
-            str_buf[index + 1] = '\0';
-            sge_dstring_append(buffer, str_buf);
+            buffer.append(strp, index + 1);
 
             strp += index + 1;
             
@@ -3203,29 +3165,23 @@ static void spool_flatfile_add_line_breaks(dstring *buffer) {
             indent_str.reset();
             continue;
          } else if (isspace (strp[index])) {
-            strncpy(str_buf, strp, index);
-            str_buf[index] = '\0';
-            sge_dstring_append(buffer, str_buf);
-            sge_dstring_append(buffer, indent_str->c_str());
+            buffer.append(strp, index);
+            buffer.append(*indent_str);
 
             strp += index + 1;
             
             first_line = false;
             continue;
          } else if (strp[index] == ',') {
-            strncpy(str_buf, strp, index + 1);
-            str_buf[index + 1] = '\0';
-            sge_dstring_append(buffer, str_buf);
-            sge_dstring_append(buffer, indent_str->c_str());
+            buffer.append(strp, index + 1);
+            buffer.append(*indent_str);
 
             strp += index + 1;
 
             first_line = false;
             continue;
          } else if (index == MAX_STRING_SIZE - 1) {
-            strncpy(str_buf, strp, MAX_STRING_SIZE - 1);
-            str_buf[MAX_STRING_SIZE - 1] = '\0';
-            sge_dstring_append(buffer, str_buf);
+            buffer.append(strp, MAX_STRING_SIZE - 1);
             
             strp += MAX_STRING_SIZE - 1;
             
@@ -3237,5 +3193,5 @@ static void spool_flatfile_add_line_breaks(dstring *buffer) {
       } /* else */
    } /* while */
 
-   sge_dstring_append(buffer, strp);
+   buffer.append(strp);
 }

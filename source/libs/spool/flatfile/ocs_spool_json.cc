@@ -37,7 +37,6 @@
 #include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_string.h"              /* sge_strnullcasecmp */
 #include "uti/sge.h"                     /* NONE_STR */
 #include "uti/sge_parse_num_par.h"       /* parse_ulong_val for typed override values */
@@ -1150,11 +1149,11 @@ spool_json_write_list_array(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
  * @param answer_list  for returning errors
  * @param object       the object to serialize, maybe empty (an error)
  * @param fields       spooling fields describing the object
- * @param out          dstring the JSON document is appended to
+ * @param out          receives the JSON document, appended
  * @return true on success, false on error (answer_list set)
  */
 bool spool_json_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ConstRawElement object,
-                             const spooling_field *fields, dstring *out) {
+                             const spooling_field *fields, std::string &out) {
    return spool_json_write_object_ex(answer_list, object, fields, nullptr, out);
 }
 
@@ -1172,12 +1171,12 @@ bool spool_json_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
  * @param fields       spooling fields describing the object
  * @param derived      derived keys, terminated by an entry whose key is nullptr;
  *                     may be nullptr
- * @param out          dstring the JSON document is appended to
+ * @param out          receives the JSON document, appended
  * @return true on success, false on error (answer_list set)
  */
 bool spool_json_write_object_ex(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ConstRawElement object,
                                 const spooling_field *fields,
-                                const ocs_json_derived_list *derived, dstring *out) {
+                                const ocs_json_derived_list *derived, std::string &out) {
    DENTER(JSON_LAYER);
 
    rapidjson::StringBuffer sb;
@@ -1205,8 +1204,8 @@ bool spool_json_write_object_ex(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, co
    if (!ok) {
       DRETURN(false);
    }
-   sge_dstring_append(out, sb.GetString());
-   sge_dstring_append_char(out, '\n');
+   out.append(sb.GetString());
+   out.push_back('\n');
    DRETURN(true);
 }
 
@@ -1218,11 +1217,11 @@ bool spool_json_write_object_ex(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, co
  * @param answer_list  for returning errors
  * @param list         the list to serialize, maybe empty
  * @param fields       spooling fields describing the elements
- * @param out          dstring the JSON document is appended to
+ * @param out          receives the JSON document, appended
  * @return true on success, false on error (answer_list set)
  */
 bool spool_json_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ConstRawList list,
-                           const spooling_field *fields, dstring *out) {
+                           const spooling_field *fields, std::string &out) {
    DENTER(JSON_LAYER);
 
    rapidjson::StringBuffer sb;
@@ -1244,8 +1243,8 @@ bool spool_json_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const o
    if (!ok) {
       DRETURN(false);
    }
-   sge_dstring_append(out, sb.GetString());
-   sge_dstring_append_char(out, '\n');
+   out.append(sb.GetString());
+   out.push_back('\n');
    DRETURN(true);
 }
 
@@ -1260,11 +1259,11 @@ bool spool_json_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const o
  * @param object       the object to serialize, maybe empty (an error)
  * @param fields       spooling fields describing the object
  * @param type_name    explicit type name for the $id
- * @param out          dstring the JSON document is appended to
+ * @param out          receives the JSON document, appended
  * @return true on success, false on error (answer_list set)
  */
 bool spool_json_write_typed_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ConstRawElement object,
-                                   const spooling_field *fields, const char *type_name, dstring *out) {
+                                   const spooling_field *fields, const char *type_name, std::string &out) {
    DENTER(JSON_LAYER);
 
    rapidjson::StringBuffer sb;
@@ -1279,8 +1278,8 @@ bool spool_json_write_typed_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
    if (!ok) {
       DRETURN(false);
    }
-   sge_dstring_append(out, sb.GetString());
-   sge_dstring_append_char(out, '\n');
+   out.append(sb.GetString());
+   out.push_back('\n');
    DRETURN(true);
 }
 
@@ -1298,12 +1297,12 @@ bool spool_json_write_typed_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
  * @param fields         spooling fields describing the elements
  * @param id_name        type name for the $id (`ocs-qconf-<id_name>.schema.json`)
  * @param envelope_name  the array key wrapping the records
- * @param out            dstring the JSON document is appended to
+ * @param out            receives the JSON document, appended
  * @return true on success, false on error (answer_list set)
  */
 bool spool_json_write_typed_list_ex(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ConstRawList list,
                                     const spooling_field *fields, const char *id_name,
-                                    const char *envelope_name, dstring *out) {
+                                    const char *envelope_name, std::string &out) {
    DENTER(JSON_LAYER);
 
    rapidjson::StringBuffer sb;
@@ -1319,8 +1318,8 @@ bool spool_json_write_typed_list_ex(ocs::tom::ListPtr<ocs::tom::AN> *answer_list
    if (!ok) {
       DRETURN(false);
    }
-   sge_dstring_append(out, sb.GetString());
-   sge_dstring_append_char(out, '\n');
+   out.append(sb.GetString());
+   out.push_back('\n');
    DRETURN(true);
 }
 
@@ -1333,11 +1332,11 @@ bool spool_json_write_typed_list_ex(ocs::tom::ListPtr<ocs::tom::AN> *answer_list
  * @param list         the list to serialize, maybe empty
  * @param fields       spooling fields describing the elements
  * @param type_name    explicit type name for the $id and the array key
- * @param out          dstring the JSON document is appended to
+ * @param out          receives the JSON document, appended
  * @return true on success, false on error (answer_list set)
  */
 bool spool_json_write_typed_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ConstRawList list,
-                                 const spooling_field *fields, const char *type_name, dstring *out) {
+                                 const spooling_field *fields, const char *type_name, std::string &out) {
    return spool_json_write_typed_list_ex(answer_list, list, fields, type_name, type_name, out);
 }
 
@@ -1351,11 +1350,11 @@ bool spool_json_write_typed_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, c
  * @param answer_list  for returning errors
  * @param list         the list of name-bearing elements, maybe empty
  * @param keynm        field id of the name attribute
- * @param out          dstring the JSON document is appended to
+ * @param out          receives the JSON document, appended
  * @return true on success
  */
 bool spool_json_write_name_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ConstRawList list,
-                                const int keynm, dstring *out) {
+                                const int keynm, std::string &out) {
    return spool_json_write_name_list_ex(answer_list, list, keynm, nullptr, out);
 }
 
@@ -1372,11 +1371,11 @@ bool spool_json_write_name_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, co
  * @param list         the list of name-bearing elements, maybe empty
  * @param keynm        field id of the name attribute
  * @param type_name    envelope/$id name, or nullptr to derive it from the first element
- * @param out          dstring the JSON document is appended to
+ * @param out          receives the JSON document, appended
  * @return true on success
  */
 bool spool_json_write_name_list_ex(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ConstRawList list,
-                                   const int keynm, const char *type_name, dstring *out) {
+                                   const int keynm, const char *type_name, std::string &out) {
    DENTER(JSON_LAYER);
 
    rapidjson::StringBuffer sb;
@@ -1422,8 +1421,8 @@ bool spool_json_write_name_list_ex(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
    writer.EndArray();
    writer.EndObject();
 
-   sge_dstring_append(out, sb.GetString());
-   sge_dstring_append_char(out, '\n');
+   out.append(sb.GetString());
+   out.push_back('\n');
    DRETURN(true);
 }
 

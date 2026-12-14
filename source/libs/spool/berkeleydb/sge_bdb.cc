@@ -376,15 +376,11 @@ bool spool_berkeleydb_open_database(ocs::tom::ListPtr<ocs::tom::AN> *answer_list
       env = bdb_get_env(info);
 
       if (env == nullptr) {
-         dstring dbname_dstring = DSTRING_INIT;
-         const char *dbname;
-         
-         dbname = bdb_get_dbname(info, &dbname_dstring);
+         const std::string dbname = ocs_bdb_dbname(info);
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
                                  ANSWER_QUALITY_ERROR, 
                                  MSG_BERKELEY_NOCONNECTIONOPEN_S,
-                                 dbname);
-         sge_dstring_free(&dbname_dstring);
+                                 dbname.c_str());
          ret = false;
       }
 
@@ -478,12 +474,7 @@ bool spool_berkeleydb_close_database(ocs::tom::ListPtr<ocs::tom::AN> *answer_lis
    DB_ENV *env;
 
    /* database name for info or error output */
-   char dbname_buffer[MAX_STRING_SIZE];
-   dstring dbname_dstring = DSTRING_INIT;
-   const char *dbname;
-
-   sge_dstring_init(&dbname_dstring, dbname_buffer, sizeof(dbname_buffer));
-   dbname = bdb_get_dbname(info, &dbname_dstring);
+   const std::string dbname = ocs_bdb_dbname(info);
 
    /* lock the database info, multiple threads might try to close it */
    bdb_lock_info(info); // OCS_RAW_LOCK: the bdb_info mutex is opaque and has no guard yet
@@ -492,7 +483,7 @@ bool spool_berkeleydb_close_database(ocs::tom::ListPtr<ocs::tom::AN> *answer_lis
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
                               ANSWER_QUALITY_ERROR, 
                               MSG_BERKELEY_NOCONNECTIONOPEN_S,
-                              dbname);
+                              dbname.c_str());
       ret = false;
    } else {
       int i;
@@ -528,13 +519,13 @@ bool spool_berkeleydb_close_database(ocs::tom::ListPtr<ocs::tom::AN> *answer_lis
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
                                  ANSWER_QUALITY_ERROR, 
                                  MSG_BERKELEY_COULDNTCLOSEENVIRONMENT_SIS,
-                                 dbname, dbret, db_strerror(dbret));
+                                 dbname.c_str(), dbret, db_strerror(dbret));
          ret = false;
       } else {
         answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
                                 ANSWER_QUALITY_INFO, 
                                 MSG_BERKELEY_CLOSEDDB_S,
-                                dbname);
+                                dbname.c_str());
       }
 
       env = nullptr;
@@ -574,15 +565,11 @@ bool spool_berkeleydb_start_transaction(ocs::tom::ListPtr<ocs::tom::AN> *answer_
    txn = bdb_get_txn(info);
 
    if (env == nullptr) {
-      dstring dbname_dstring = DSTRING_INIT;
-      const char *dbname;
-      
-      dbname = bdb_get_dbname(info, &dbname_dstring);
+      const std::string dbname = ocs_bdb_dbname(info);
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
                               ANSWER_QUALITY_ERROR, 
                               MSG_BERKELEY_NOCONNECTIONOPEN_S,
-                              dbname);
-      sge_dstring_free(&dbname_dstring);
+                              dbname.c_str());
       ret = false;
    } else {
       if (txn != nullptr) {
@@ -635,15 +622,11 @@ bool spool_berkeleydb_end_transaction(ocs::tom::ListPtr<ocs::tom::AN> *answer_li
    txn = bdb_get_txn(info);
 
    if (env == nullptr) {
-      dstring dbname_dstring = DSTRING_INIT;
-      const char *dbname;
-      
-      dbname = bdb_get_dbname(info, &dbname_dstring);
+      const std::string dbname = ocs_bdb_dbname(info);
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
                               ANSWER_QUALITY_ERROR, 
                               MSG_BERKELEY_NOCONNECTIONOPEN_S,
-                              dbname);
-      sge_dstring_free(&dbname_dstring);
+                              dbname.c_str());
       ret = false;
    } else {
       if (txn == nullptr) {
@@ -1801,15 +1784,11 @@ spool_berkeleydb_clear_log(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bdb_inf
    /* check connection */
    env = bdb_get_env(info);
    if (env == nullptr) {
-      dstring dbname_dstring = DSTRING_INIT;
-      const char *dbname;
-   
-      dbname = bdb_get_dbname(info, &dbname_dstring);
+      const std::string dbname = ocs_bdb_dbname(info);
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
                               ANSWER_QUALITY_ERROR, 
                               MSG_BERKELEY_NOCONNECTIONOPEN_S,
-                              dbname);
-      sge_dstring_free(&dbname_dstring);
+                              dbname.c_str());
       ret = false;
    }
 
@@ -1864,15 +1843,11 @@ spool_berkeleydb_checkpoint(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bdb_in
 
       env = bdb_get_env(info);
       if (env == nullptr) {
-      dstring dbname_dstring = DSTRING_INIT;
-      const char *dbname;
-      
-         dbname = bdb_get_dbname(info, &dbname_dstring);
+         const std::string dbname = ocs_bdb_dbname(info);
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
                                  ANSWER_QUALITY_ERROR, 
                                  MSG_BERKELEY_NOCONNECTIONOPEN_S,
-                                 dbname);
-         sge_dstring_free(&dbname_dstring);
+                                 dbname.c_str());
          ret = false;
       }
 

@@ -39,8 +39,7 @@
 
 #include <cstddef>
 #include <cstdint>
-
-#include "uti/sge_dstring.h"
+#include <string>
 
 #include "tom/ocs_Types.h"
 
@@ -180,7 +179,7 @@ typedef struct spooling_field {
    /// Backend hook parsing this attribute out of `buffer`, instead of the default conversion
    int (*read_func) (ocs::tom::ElementData *ep, int nm, const char *buffer, ocs::tom::ListPtr<ocs::tom::AN> *alp);
    /// Backend hook rendering this attribute into `buffer`, returns an #ocs_spool_write_result
-   int (*write_func) (const ocs::tom::ElementData *ep, int nm, dstring *buffer,
+   int (*write_func) (const ocs::tom::ElementData *ep, int nm, std::string &buffer,
                       ocs::tom::ListPtr<ocs::tom::AN> *alp);
    /// The spooling record of the field, nullptr only in the terminating entry
    const ocs_spool_field_ops *ops;
@@ -199,9 +198,9 @@ ocs_spool_type_ops_of(const ocs::tom::FieldDescr *descr);
 const ocs_spool_field_ops *
 ocs_spool_field_ops_of(int nm);
 
-const char *
-ocs_spool_append_value(const ocs_spool_field_ops &ops, ocs::tom::ConstRawElement ep,
-                       ocs::tom::ListPtr<ocs::tom::AN> *answer_list, dstring *buffer);
+bool
+ocs_spool_append_value(std::string &out, const ocs_spool_field_ops &ops, ocs::tom::ConstRawElement ep,
+                       ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
 
 bool
 ocs_spool_parse_value(const ocs_spool_field_ops &ops, ocs::tom::RawElement ep,

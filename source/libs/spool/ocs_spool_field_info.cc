@@ -42,6 +42,7 @@
 #include "tom/ocs_Types.h"
 
 #include "uti/sge.h"
+#include "uti/ocs_string_format.h"
 
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_object.h"
@@ -64,57 +65,67 @@
  * row, and by every other caller that knows a field only by its number (ocs_spool_field_ops_of()). No DENTER, as
  * the walkers' per field helpers have none.
  *
+ * @param[out] out receives the text, appended
  * @param ops the record of the field
  * @param ep the element, maybe empty
  * @param[out] answer_list receives the message for an empty element or an element that does not hold the field
- * @param[out] buffer receives the text, appended
- * @return the buffer's text; nullptr for a list, an object or a reference field, and on an error
+ * @return true if a text was appended (it may be empty for an empty string value); false for a list, an object or
+ *         a reference field, and on an error - the dstring form returned nullptr then
  */
-const char *
-ocs_spool_append_value(const ocs_spool_field_ops &ops, const ocs::tom::ConstRawElement ep,
-                       ocs::tom::ListPtr<ocs::tom::AN> *answer_list, dstring *buffer) {
+bool
+ocs_spool_append_value(std::string &out, const ocs_spool_field_ops &ops, const ocs::tom::ConstRawElement ep,
+                       ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    if (!ep) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_NULLELEMENTPASSEDTO_S,
                               __func__);
-      return nullptr;
+      return false;
    }
    const int nm = ops.nm;
    if (!ep.has(nm)) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_NMNOTINELEMENT_S,
                               ocs::tom::field_name(nm));
-      return nullptr;
+      return false;
    }
    if (!ops.has_value()) {
-      return nullptr;
+      return false;
    }
 
    // the element holds the field, and the value type is the record's field type: the reads cannot throw
    if (ops.symbolic != ocs_object_symbolic::none) {
-      return ocs_object_append_symbolic(buffer, ops.symbolic, ep.get<std::uint32_t>(nm));
+      return ocs_object_append_symbolic(out, ops.symbolic, ep.get<std::uint32_t>(nm));
    }
    switch (ops.type) {
       case ocs::tom::FieldType::Uint32:
-         return sge_dstring_sprintf_append(buffer, sge_u32, ep.get<std::uint32_t>(nm));
+         ocs::uti::append_number(out, ep.get<std::uint32_t>(nm));
+         break;
       case ocs::tom::FieldType::Uint64:
-         return sge_dstring_sprintf_append(buffer, sge_u64, ep.get<std::uint64_t>(nm));
+         ocs::uti::append_number(out, ep.get<std::uint64_t>(nm));
+         break;
       case ocs::tom::FieldType::Int32:
-         return sge_dstring_sprintf_append(buffer, "%d", ep.get<std::int32_t>(nm));
+         ocs::uti::append_number(out, ep.get<std::int32_t>(nm));
+         break;
       case ocs::tom::FieldType::Int64:
-         return sge_dstring_sprintf_append(buffer, "%ld", static_cast<long>(ep.get<std::int64_t>(nm)));
+         ocs::uti::append_number(out, ep.get<std::int64_t>(nm));
+         break;
       case ocs::tom::FieldType::Double:
-         return sge_dstring_sprintf_append(buffer, "%lf", ep.get<double>(nm));
+         ocs::uti::sprintf_append(out, "%lf", ep.get<double>(nm));
+         break;
       case ocs::tom::FieldType::Bool:
-         return sge_dstring_append(buffer, ep.get<bool>(nm) ? TRUE_STR : FALSE_STR);
+         out.append(ep.get<bool>(nm) ? TRUE_STR : FALSE_STR);
+         break;
       case ocs::tom::FieldType::Host: {
          const char *host = ep.get<ocs::tom::Host>(nm).c_str();
-         return sge_dstring_append(buffer, host != nullptr ? host : NONE_STR);
+         out.append(host != nullptr ? host : NONE_STR);
+         break;
       }
       default: {
          // a string, the only other field with a plain value
          const char *text = ep.get<const char *>(nm);
-         return sge_dstring_append(buffer, text != nullptr ? text : NONE_STR);
+         out.append(text != nullptr ? text : NONE_STR);
+         break;
       }
    }
+   return true;
 }
 
 /**

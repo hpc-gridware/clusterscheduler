@@ -65,7 +65,6 @@
 #include "uti/ocs_Bootstrap.h"
 #include "uti/sge.h"
 #include "uti/sge_component.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_io.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_spool.h"
@@ -540,24 +539,22 @@ std::string render_list(const tom::ConstRawList lp, const ListCase &c, const spo
                                 nullptr, false, &buffer, line_breaks_of(form));
       text = buffer.view();
    } else {
-      dstring out = DSTRING_INIT;
+      std::string out;
       switch (c.json) {
          case ListJson::TYPED:
-            spool_json_write_typed_list(&alp, lp, fields, c.json_id, &out);
+            spool_json_write_typed_list(&alp, lp, fields, c.json_id, out);
             break;
          case ListJson::TYPED_EX:
-            spool_json_write_typed_list_ex(&alp, lp, fields, c.json_id, c.json_envelope, &out);
+            spool_json_write_typed_list_ex(&alp, lp, fields, c.json_id, c.json_envelope, out);
             break;
          case ListJson::NAMES:
-            spool_json_write_name_list_ex(&alp, lp, c.name_nm, c.json_id, &out);
+            spool_json_write_name_list_ex(&alp, lp, c.name_nm, c.json_id, out);
             break;
          case ListJson::NONE:
          case ListJson::PLAIN:
             break;
       }
-      const char *s = sge_dstring_get_string(&out);
-      text = (s != nullptr) ? s : "";
-      sge_dstring_free(&out);
+      text = out;
    }
    if (!answers_ok(alp, what)) {
       return "";

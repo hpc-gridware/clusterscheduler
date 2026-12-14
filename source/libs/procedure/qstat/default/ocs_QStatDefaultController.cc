@@ -26,6 +26,7 @@
 #include <string>
 
 #include "uti/ocs_Bits.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
@@ -213,7 +214,8 @@ ocs::QStatDefaultController::process_jobs_in_queue(OutputBuffer &out, const ocs:
    uint32_t jid = 0, old_jid;
    uint32_t jataskid = 0, old_jataskid;
    const char *qnm = queue ? queue.get<QU_full_name>() : nullptr;
-   dstring dyn_task_str = DSTRING_INIT;
+   // reused for every task
+   std::string dyn_task_str;
    bool started = false;
 
    for (const auto jlep : model.get_job_list()) {
@@ -336,9 +338,10 @@ ocs::QStatDefaultController::process_jobs_in_queue(OutputBuffer &out, const ocs:
                               started = true;
                            }
 
-                           sge_dstring_sprintf(&dyn_task_str, sge_u32, jataskid);
+                           dyn_task_str.clear();
+                           ocs::uti::append_number(dyn_task_str, jataskid);
                            process_job(out, jlep, jatep, queue, gdilep, print_jobid,
-                                       (master && different && (i==0))?"MASTER":"SLAVE", &dyn_task_str,
+                                       (master && different && (i==0))?"MASTER":"SLAVE", dyn_task_str,
                                        ProcedureView::add_saturating_int(slots_in_queue, slot_adjust), i,
                                        slots_per_line, parameter, model, view);
                         }
@@ -359,7 +362,6 @@ ocs::QStatDefaultController::process_jobs_in_queue(OutputBuffer &out, const ocs:
       view.report_queue_jobs_finished(out, qnm, parameter);
    }
 
-   sge_dstring_free(&dyn_task_str);
    DRETURN_VOID;
 }
 
@@ -375,7 +377,7 @@ ocs::QStatDefaultController::process_jobs_in_queue(OutputBuffer &out, const ocs:
  * @param gdil_ep the granted destination of the line, an empty handle for a waiting job
  * @param print_jobid whether the line starts with the job id
  * @param master `MASTER` or `SLAVE` for the job distribution view, nullptr otherwise
- * @param dyn_task_str the task id or task id range shown for an array job
+ * @param dyn_task_str the task id or task id range shown for an array job; empty for none
  * @param slots the slots of the job in the queue instance
  * @param slot which of those slots the line stands for
  * @param slots_per_line the slots one line stands for, 0 for the slots the job requests
@@ -388,7 +390,8 @@ void ocs::QStatDefaultController::process_job(OutputBuffer &out, const ocs::tom:
                                               const ocs::tom::ConstElement<ocs::tom::JAT> jatep,
                                               const ocs::tom::ConstElement<ocs::tom::QU> qep,
                                               const ocs::tom::ConstElement<ocs::tom::JG> gdil_ep,
-                                              const bool print_jobid, const char *master, dstring *dyn_task_str,
+                                              const bool print_jobid, const char *master,
+                                              const std::string &dyn_task_str,
                                               const int slots, const int slot, const int slots_per_line,
                                               QStatParameter &parameter, QStatModelBase &model,
                                               QStatDefaultViewBase &view) {
@@ -583,7 +586,8 @@ void ocs::QStatDefaultController::process_job(OutputBuffer &out, const ocs::tom:
    summary.is_array = job_is_array(job);
 
    if (summary.is_array) {
-      summary.task_id = sge_dstring_get_string(dyn_task_str);
+      // an empty text is passed as nullptr, as the untouched dstring gave it (a hold id list without ids)
+      summary.task_id = dyn_task_str.empty() ? nullptr : dyn_task_str.c_str();
    } else {
       summary.task_id = nullptr;
    }
@@ -807,15 +811,13 @@ void ocs::QStatDefaultController::process_job(OutputBuffer &out, const ocs::tom:
       }
 
       if (ocs::tom::ConstElement<ocs::tom::BN> binding_elem = job.get<JB_binding>(); binding_elem != nullptr) {
-         dstring binding_param = DSTRING_INIT;
-
          // all binding specific parameter as one string
          std::string binding_str;
          BindingIo::binding_print_to_string(binding_elem, binding_str);
-         sge_dstring_sprintf(&binding_param, "%s", binding_str.c_str());
 
          view.report_binding_started(out);
-         view.report_binding(out, sge_dstring_get_string(&binding_param));
+         // up to a NUL in the text, as the copy through "%s" was
+         view.report_binding(out, binding_str.c_str());
          view.report_binding_attribute(out, "bamount", binding_elem.get<BN_amount>());
          view.report_binding_attribute(out, "binstance", BindingInstance::to_string(
             static_cast<BindingInstance::Instance>(binding_elem.get<BN_instance>())).c_str());
@@ -832,7 +834,6 @@ void ocs::QStatDefaultController::process_job(OutputBuffer &out, const ocs::tom:
          view.report_binding_attribute(out, "bstop", BindingStop::to_string(
             static_cast<BindingStop::Stop>(binding_elem.get<BN_stop>())).c_str());
          view.report_binding_finished(out);
-         sge_dstring_free(&binding_param);
       }
    }
 
@@ -973,9 +974,8 @@ void ocs::QStatDefaultController::process_jobs_pending_state(OutputBuffer &out, 
    ocs::tom::ListPtr<ocs::tom::JAT> ja_task_list;
    int FoundTasks;
    int count = 0;
-   dstring dyn_task_str = DSTRING_INIT;
-   // reused for every task group
-   std::string task_ranges;
+   // reused for every task and task group
+   std::string dyn_task_str;
 
    auto nxt = model.get_job_list().front();
    while (nxt != nullptr) {
@@ -1023,12 +1023,13 @@ void ocs::QStatDefaultController::process_jobs_pending_state(OutputBuffer &out, 
                if ((parameter.show_ & QSTAT_DISPLAY_PENDING) &&
                    (parameter.group_opt_ & GROUP_NO_TASK_GROUPS) > 0) {
 
-                  sge_dstring_sprintf(&dyn_task_str, sge_u32, jatep.get<JAT_task_number>());
+                  dyn_task_str.clear();
+                  ocs::uti::append_number(dyn_task_str, jatep.get<JAT_task_number>());
 
                   if (count == 0) {
                      view.report_pending_jobs_started(out, parameter);
                   }
-                  process_job(out, jep, jatep, nullptr, nullptr, true, nullptr, &dyn_task_str, 0, 0, 0, parameter,
+                  process_job(out, jep, jatep, nullptr, nullptr, true, nullptr, dyn_task_str, 0, 0, 0, parameter,
                               model, view);
 
                   count++;
@@ -1048,15 +1049,14 @@ void ocs::QStatDefaultController::process_jobs_pending_state(OutputBuffer &out, 
           FoundTasks &&
           ja_task_list) {
          while (const auto task_group = ja_task_list_split_group(ja_task_list)) {
-            // the task group is never empty, so the ranges are never an empty text; process_job() still takes the
-            // dstring (CS-3463)
-            task_ranges.clear();
-            sge_dstring_copy_string(&dyn_task_str, ocs_ja_task_list_append(task_ranges, *task_group).c_str());
+            // the task group is never empty, so the ranges are never an empty text
+            dyn_task_str.clear();
+            ocs_ja_task_list_append(dyn_task_str, *task_group);
 
             if (count == 0) {
                view.report_pending_jobs_started(out, parameter);
             }
-            process_job(out, jep, task_group->front(), nullptr, nullptr, true, nullptr, &dyn_task_str, 0, 0, 0,
+            process_job(out, jep, task_group->front(), nullptr, nullptr, true, nullptr, dyn_task_str, 0, 0, 0,
                         parameter, model, view);
 
             count++;
@@ -1071,7 +1071,6 @@ void ocs::QStatDefaultController::process_jobs_pending_state(OutputBuffer &out, 
       view.report_pending_jobs_finished(out);
    }
 
-   sge_dstring_free(&dyn_task_str);
    DRETURN_VOID;
 }
 
@@ -1090,16 +1089,14 @@ void ocs::QStatDefaultController::process_jobs_finished_state(OutputBuffer &out,
                                                               QStatModelBase &model, QStatDefaultViewBase &view) {
    DENTER(TOP_LAYER);
    int count = 0;
-   dstring dyn_task_str = DSTRING_INIT;
-   // reused for every task group
-   std::string task_ranges;
+   // reused for every task and task group
+   std::string dyn_task_str;
 
    /* CS-1908 U7: render finished ja_tasks only when the caller opted in via
     * qstat -s f (QSTAT_DISPLAY_FINISHED bit) or an all-states filter. Prior
     * to CS-1908 this branch was gated behind the MORE_INFO env-var debug
     * hook. */
    if ((parameter.show_ & QSTAT_DISPLAY_FINISHED) == 0) {
-      sge_dstring_free(&dyn_task_str);
       DRETURN_VOID;
    }
 
@@ -1123,12 +1120,13 @@ void ocs::QStatDefaultController::process_jobs_finished_state(OutputBuffer &out,
           * `f`, JAT-id-range in the ja-task-ID column). Mirrors the pending
           * path's summary-vs-detail fork. */
          if ((parameter.group_opt_ & GROUP_NO_TASK_GROUPS) > 0) {
-            sge_dstring_sprintf(&dyn_task_str, sge_u32, jatep.get<JAT_task_number>());
+            dyn_task_str.clear();
+            ocs::uti::append_number(dyn_task_str, jatep.get<JAT_task_number>());
 
             if (count == 0) {
                view.report_finished_jobs_started(out, parameter);
             }
-            process_job(out, jep, jatep, nullptr, nullptr, true, nullptr, &dyn_task_str, 0, 0, 0, parameter, model,
+            process_job(out, jep, jatep, nullptr, nullptr, true, nullptr, dyn_task_str, 0, 0, 0, parameter, model,
                         view);
 
             count++;
@@ -1144,15 +1142,14 @@ void ocs::QStatDefaultController::process_jobs_finished_state(OutputBuffer &out,
 
       if ((parameter.group_opt_ & GROUP_NO_TASK_GROUPS) == 0 && FoundTasks && ja_task_list != nullptr) {
          while (const auto task_group = ja_task_list_split_group(ja_task_list)) {
-            // the task group is never empty, so the ranges are never an empty text; process_job() still takes the
-            // dstring (CS-3463)
-            task_ranges.clear();
-            sge_dstring_copy_string(&dyn_task_str, ocs_ja_task_list_append(task_ranges, *task_group).c_str());
+            // the task group is never empty, so the ranges are never an empty text
+            dyn_task_str.clear();
+            ocs_ja_task_list_append(dyn_task_str, *task_group);
 
             if (count == 0) {
                view.report_finished_jobs_started(out, parameter);
             }
-            process_job(out, jep, task_group->front(), nullptr, nullptr, true, nullptr, &dyn_task_str, 0, 0, 0,
+            process_job(out, jep, task_group->front(), nullptr, nullptr, true, nullptr, dyn_task_str, 0, 0, 0,
                         parameter, model, view);
 
             count++;
@@ -1164,7 +1161,6 @@ void ocs::QStatDefaultController::process_jobs_finished_state(OutputBuffer &out,
       view.report_finished_jobs_finished(out);
    }
 
-   sge_dstring_free(&dyn_task_str);
    DRETURN_VOID;
 }
 
@@ -1179,7 +1175,8 @@ void ocs::QStatDefaultController::process_jobs_error_state(OutputBuffer &out, QS
                                                            QStatModelBase &model, QStatDefaultViewBase &view) {
    DENTER(TOP_LAYER);
    int count = 0;
-   dstring dyn_task_str = DSTRING_INIT;
+   // reused for every task
+   std::string dyn_task_str;
 
    for (const auto jep : model.get_job_list()) {
       for (const auto jatep : jep.get<JB_ja_tasks>()) {
@@ -1188,12 +1185,13 @@ void ocs::QStatDefaultController::process_jobs_error_state(OutputBuffer &out, QS
 
             if (parameter.get_user_list().empty() ||
                 (!parameter.get_user_list().empty() && (jatep.get<JAT_suitable>()&TAG_SELECT_IT))) {
-               sge_dstring_sprintf(&dyn_task_str, sge_u32, jatep.get<JAT_task_number>());
+               dyn_task_str.clear();
+               ocs::uti::append_number(dyn_task_str, jatep.get<JAT_task_number>());
 
                if (count == 0) {
                    view.report_error_jobs_started(out, parameter);
                }
-               process_job(out, jep, jatep, nullptr, nullptr, true, nullptr, &dyn_task_str, 0, 0, 0, parameter, model,
+               process_job(out, jep, jatep, nullptr, nullptr, true, nullptr, dyn_task_str, 0, 0, 0, parameter, model,
                            view);
 
                count++;
@@ -1205,7 +1203,6 @@ void ocs::QStatDefaultController::process_jobs_error_state(OutputBuffer &out, QS
        view.report_error_jobs_finished(out);
    }
 
-   sge_dstring_free(&dyn_task_str);
    DRETURN_VOID;
 }
 
@@ -1232,7 +1229,8 @@ void ocs::QStatDefaultController::process_jobs_not_enrolled(OutputBuffer &out,
                                                             const int slot, int *count, QStatParameter &parameter,
                                                             QStatModelBase &model, QStatDefaultViewBase &view) {
    DENTER(TOP_LAYER);
-   dstring ja_task_id_string = DSTRING_INIT;
+   // reused for every id list and task
+   std::string ja_task_id_string;
 
    const auto hold_id_lists = job_create_hold_id_lists(job);
    for (const auto &[hold_state, range_list] : hold_id_lists) {
@@ -1252,8 +1250,8 @@ void ocs::QStatDefaultController::process_jobs_not_enrolled(OutputBuffer &out,
       }
       if (range_list && show) {
          if ((parameter.group_opt_ & GROUP_NO_TASK_GROUPS) == 0) {
-            sge_dstring_clear(&ja_task_id_string);
-            range_list_print_to_string(*range_list, &ja_task_id_string, false, false, false);
+            ja_task_id_string.clear();
+            ocs_range_list_append(ja_task_id_string, *range_list, false, false, false);
             first_id = range_list_get_first_id(*range_list, &answer_list);
             if (answer_list_has_error(&answer_list) != 1) {
                const auto ja_task = ocs::tom::ConstElement<ocs::tom::JAT>::from_typed(
@@ -1268,7 +1266,7 @@ void ocs::QStatDefaultController::process_jobs_not_enrolled(OutputBuffer &out,
                if (*count == 0) {
                   view.report_pending_jobs_started(out, parameter);
                }
-               process_job(out, job, ja_task, nullptr, nullptr, print_jobid, master, &ja_task_id_string, slots, slot,
+               process_job(out, job, ja_task, nullptr, nullptr, print_jobid, master, ja_task_id_string, slots, slot,
                            0, parameter, model, view);
                job.exchange<JB_ja_n_h_ids>(std::move(n_h_ids));
                job.exchange<JB_ja_u_h_ids>(std::move(u_h_ids));
@@ -1284,12 +1282,13 @@ void ocs::QStatDefaultController::process_jobs_not_enrolled(OutputBuffer &out,
                for (; start <= end; start += step) {
                   const auto ja_task = ocs::tom::ConstElement<ocs::tom::JAT>::from_typed(
                      job_get_ja_task_template_hold(job, start, hold_state));
-                  sge_dstring_sprintf(&ja_task_id_string, sge_u32, start);
+                  ja_task_id_string.clear();
+                  ocs::uti::append_number(ja_task_id_string, start);
 
                   if (*count == 0) {
                      view.report_pending_jobs_started(out, parameter);
                   }
-                  process_job(out, job, ja_task, nullptr, nullptr, print_jobid, nullptr, &ja_task_id_string, slots,
+                  process_job(out, job, ja_task, nullptr, nullptr, print_jobid, nullptr, ja_task_id_string, slots,
                               slot, 0, parameter, model, view);
                   (*count)++;
                }
@@ -1299,7 +1298,6 @@ void ocs::QStatDefaultController::process_jobs_not_enrolled(OutputBuffer &out,
       answer_list.reset();
    }
 
-   sge_dstring_free(&ja_task_id_string);
    DRETURN_VOID;
 }
 

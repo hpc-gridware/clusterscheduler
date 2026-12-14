@@ -75,12 +75,9 @@ ocs::QConfTableView::show_table(OutputBuffer &out, const ocs::tom::ListData *lis
        * as a "category-list" holding "category" objects, so the enveloped array
        * does not collide with the single record of -scat. An empty list still
        * yields the enveloped empty array, which keeps the output valid JSON. */
-      dstring json = DSTRING_INIT;
-      spool_json_write_typed_list_ex(&alp, list, fields, desc.read.json_list_id,
-                                     desc.json_type_name, &json);
-      const char *text = sge_dstring_get_string(&json);
-      out.append((text != nullptr) ? text : "");
-      sge_dstring_free(&json);
+      std::string json;
+      spool_json_write_typed_list_ex(&alp, list, fields, desc.read.json_list_id, desc.json_type_name, json);
+      out.append(json);
    } else {
       spool_flatfile_write_list(&alp, list, fields, desc.read.list_sfi, SP_DEST_STREAM, format, nullptr, false, &out,
                                 line_breaks_);

@@ -75,7 +75,7 @@ namespace ocs {
                                        QHostViewBase &report_handler);
       virtual void show_job(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                             ocs::tom::ConstElement<ocs::tom::JAT> jatep, ocs::tom::ConstElement<ocs::tom::QU> qep,
-                            int print_jobid, const char *master, dstring *dyn_task_str, uint32_t full_listing,
+                            int print_jobid, const char *master, const std::string &dyn_task_str, uint32_t full_listing,
                             int slots, int slot, const char *indent, uint32_t group_opt, int slots_per_line,
                             int queue_name_length, QHostParameter &parameter, QHostModelBase &model,
                             QHostViewBase &report_handler);

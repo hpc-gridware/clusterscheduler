@@ -828,11 +828,9 @@ void ocs::QStatJobViewPlain::report_mail_options(OutputBuffer &out, const ocs::t
    DENTER(TOP_LAYER);
    if (job.has<JB_mail_options>()) {
       if (const uint32_t mail_options = job.get<JB_mail_options>()) {
-         dstring mailopt = DSTRING_INIT;
-         sge_dstring_append_mailopt(&mailopt, mail_options);
-         out.format("{:<{}} {}\n", ocs::ascii_width("mail_options:"), left_width,
-                    sge_dstring_get_string(&mailopt));
-         sge_dstring_free(&mailopt);
+         std::string mailopt;
+         ocs_mailopt_append(mailopt, mail_options);
+         out.format("{:<{}} {}\n", ocs::ascii_width("mail_options:"), left_width, mailopt);
       }
    }
    DRETURN_VOID;

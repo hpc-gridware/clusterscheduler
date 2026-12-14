@@ -331,21 +331,6 @@ std::string &ocs_spoolmsg_append(std::string &out, const char comment_char, cons
    return out;
 }
 
-/** @brief Append the comment lines at the top of a spool file to a dstring
- *
- * A bridge over ocs_spoolmsg_append() for the flatfile spooling, whose buffer is still a dstring; it goes with
- * the last caller (CS-3463, step 2.9).
- *
- * @param ds the dstring to append to
- * @param comment_char character introducing the comment line
- * @param version version string written into the comment
- * @return nothing
- */
-void sge_spoolmsg_append(dstring *ds, const char comment_char, const char *version) {
-   std::string text;
-   sge_dstring_append(ds, ocs_spoolmsg_append(text, comment_char, version).c_str());
-}
-
 /**
  * @brief Read pid from file
  *

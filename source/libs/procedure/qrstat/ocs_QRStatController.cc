@@ -221,12 +221,10 @@ ocs::QRStatController::process_request(QRStatParameter &parameter, QRStatModelBa
          }
 
          if (ar.get<AR_mail_options>() != 0) {
-            dstring mailopt = DSTRING_INIT;
-
-            sge_dstring_append_mailopt(&mailopt, ar.get<AR_mail_options>());
-            view.report_ar_node_string(out_, "mail_options", sge_dstring_get_string(&mailopt));
-
-            sge_dstring_free(&mailopt);
+            std::string mailopt;
+            ocs_mailopt_append(mailopt, ar.get<AR_mail_options>());
+            // no letter, only unknown bits set, is passed as nullptr as before: the XML view writes an empty element
+            view.report_ar_node_string(out_, "mail_options", mailopt.empty() ? nullptr : mailopt.c_str());
          }
 
          if (ar.get<AR_mail_list>() != nullptr) {

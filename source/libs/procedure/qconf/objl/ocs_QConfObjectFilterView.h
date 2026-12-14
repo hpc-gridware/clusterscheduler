@@ -31,7 +31,6 @@
 #include "tom/ocs_List.h"
 #include "sgeobj/tom/ocs_tom_ST.h"
 #include "spool/flatfile/ocs_spool_json.h"
-#include "uti/sge_dstring.h"
 
 namespace ocs {
    /** @brief `qconf -sobjl`: the names the filter matched, one per line
@@ -84,11 +83,9 @@ namespace ocs {
          }
 
          ocs::tom::ListPtr<ocs::tom::AN> alp;
-         dstring json = DSTRING_INIT;
-         spool_json_write_name_list_ex(&alp, *name_list, ST_name, OBJECT_FILTER_TYPE_NAME, &json);
-         const char *text = sge_dstring_get_string(&json);
-         out.append((text != nullptr) ? text : "");
-         sge_dstring_free(&json);
+         std::string json;
+         spool_json_write_name_list_ex(&alp, *name_list, ST_name, OBJECT_FILTER_TYPE_NAME, json);
+         out.append(json);
          keep_errors(alp);   // CS-3229
       }
 

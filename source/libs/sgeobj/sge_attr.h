@@ -334,25 +334,6 @@ ocs_attr_list_append(std::string &out, const ocs::tom::ConstList<A> this_list) {
 }
 
 /**
- * @brief Render a per host attribute list into a dstring, a bridge over ocs_attr_list_append()
- *
- * Goes with its last caller, the flatfile writer of the cluster queue attributes in libs/spool (CS-3463,
- * step 2.9).
- *
- * @tparam A the attribute type, deduced from the list
- * @param this_list the attribute list, may be an empty handle
- * @param[out] string receives the text, appended
- * @return true
- */
-template <OcsHostAttr A>
-bool
-ocs_attr_list_append_to_dstring(const ocs::tom::ConstList<A> this_list, dstring *string) {
-   std::string text;
-   sge_dstring_append(string, ocs_attr_list_append(text, this_list).c_str());
-   return true;
-}
-
-/**
  * @brief Parse a per host attribute list as an administrator writes it
  *
  * `value{,[<ref>=<value>]}`; the first token without a reference is the default value. The entries are added

@@ -382,23 +382,19 @@ void bdb_set_recover(bdb_info info, bool recover) {
 }
 
 /**
- * @brief Get a meaningfull database name
+ * @brief Get a meaningful database name
  *
- * Return a meaningfull name for a database connection.
- * It contains the database path.
- * A dstring buffer has to be provided by the caller.
+ * Return a meaningful name for a database connection, for messages: the database path.
  *
  * @param info the database object
- * @param buffer buffer to hold the database name
+ * @return the database name, a copy
  *
- * @return the database name
- *
- * @note MT-NOTE: bdb_get_dbname() is MT safe
+ * @note MT-NOTE: ocs_bdb_dbname() is MT safe
  */
-const char *
-bdb_get_dbname(bdb_info info, dstring *buffer) {
-   // the path is a std::string member now and never nullptr
-   return sge_dstring_copy_string(buffer, bdb_get_path(info));
+std::string
+ocs_bdb_dbname(bdb_info info) {
+   // the path is a std::string member and never nullptr
+   return bdb_get_path(info);
 }
 
 /** @brief Take the lock guarding a handle

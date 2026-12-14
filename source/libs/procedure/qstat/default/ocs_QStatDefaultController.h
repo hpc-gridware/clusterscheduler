@@ -23,6 +23,8 @@
  * @brief Controller of plain `qstat`: runs the request and drives the view
  */
 
+#include <string>
+
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
@@ -69,8 +71,8 @@ namespace ocs {
       void process_job(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                        ocs::tom::ConstElement<ocs::tom::JAT> jatep, ocs::tom::ConstElement<ocs::tom::QU> qep,
                        ocs::tom::ConstElement<ocs::tom::JG> gdil_ep, bool print_jobid, const char *master,
-                       dstring *dyn_task_str, int slots, int slot, int slots_per_line, QStatParameter &parameter,
-                       QStatModelBase &model, QStatDefaultViewBase &view);
+                       const std::string &dyn_task_str, int slots, int slot, int slots_per_line,
+                       QStatParameter &parameter, QStatModelBase &model, QStatDefaultViewBase &view);
       void process_subtask(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                            ocs::tom::ConstElement<ocs::tom::JAT> ja_task, ocs::tom::ConstElement<ocs::tom::PET> pe_task,
                            QStatDefaultViewBase &view);

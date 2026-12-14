@@ -64,7 +64,7 @@ namespace {
     */
    int
    failing_writer([[maybe_unused]] const ocs::tom::ElementData *ep, [[maybe_unused]] const int nm,
-                  [[maybe_unused]] dstring *buffer, ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+                  [[maybe_unused]] std::string &buffer, ocs::tom::ListPtr<ocs::tom::AN> *alp) {
       answer_list_add(alp, WRITER_REASON, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
       return OCS_SPOOL_WRITE_FAILED;
    }
@@ -79,7 +79,7 @@ namespace {
     */
    int
    empty_writer([[maybe_unused]] const ocs::tom::ElementData *ep, [[maybe_unused]] const int nm,
-                [[maybe_unused]] dstring *buffer, [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+                [[maybe_unused]] std::string &buffer, [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
       return OCS_SPOOL_WRITE_EMPTY;
    }
 

@@ -260,11 +260,6 @@ struct ocs_object_parsed_symbol {
 bool
 ocs_object_append_symbolic(std::string &out, ocs_object_symbolic kind, std::uint32_t value);
 
-// bridge for the spooling walker ocs_spool_append_value() in libs/spool, which still writes into a dstring
-// (CS-3463, step 2.9)
-const char *
-ocs_object_append_symbolic(dstring *buffer, ocs_object_symbolic kind, std::uint32_t value);
-
 ocs_object_parsed_symbol
 ocs_object_parse_symbolic(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, ocs_object_symbolic kind, const char *value);
 

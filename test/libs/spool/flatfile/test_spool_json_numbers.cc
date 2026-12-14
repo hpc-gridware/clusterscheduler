@@ -34,7 +34,6 @@
 
 #include "uti/ocs_Bootstrap.h"
 #include "uti/sge_component.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "sgeobj/tom/ocs_tom_all.h"
@@ -136,10 +135,9 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test->set<TEST_int>(I32);
    test->set<TEST_long>(I64);
    test->set<TEST_double>(DBL);
-   dstring out = DSTRING_INIT;
-   const bool written = fields != nullptr && spool_json_write_object(&alp, test.get(), fields, &out);
-   const std::string json = written ? sge_dstring_get_string(&out) : "";
-   sge_dstring_free(&out);
+   std::string out;
+   const bool written = fields != nullptr && spool_json_write_object(&alp, test.get(), fields, out);
+   const std::string json = written ? out : "";
    CHECK(1, "a TEST element is written as JSON", written && !json.empty());
 
    bool error = false;

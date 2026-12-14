@@ -22,7 +22,6 @@
  * @brief The JSON rendering of a `qconf` read operation
  */
 
-#include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "spool/flatfile/ocs_spool_json.h"
@@ -61,13 +60,9 @@ ocs::QConfViewJSON::show_name_list(OutputBuffer &out, const ocs::tom::ConstRawLi
    }
 
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   dstring json = DSTRING_INIT;
-   spool_json_write_name_list_ex(&alp, list, key_nm, type_name, &json);
-   const char *text = sge_dstring_get_string(&json);
-   if (text != nullptr) {
-      out.append(text);
-   }
-   sge_dstring_free(&json);
+   std::string json;
+   spool_json_write_name_list_ex(&alp, list, key_nm, type_name, json);
+   out.append(json);
    keep_errors(alp);   // CS-3229
 
    DRETURN_VOID;

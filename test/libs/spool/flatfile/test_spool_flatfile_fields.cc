@@ -33,6 +33,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <string>
 #include <utility>
 #include <unistd.h>
@@ -223,10 +224,9 @@ test_conf_admin_user_without_value() {
    conf->set<CONF_entries>(std::move(entries));
 
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   dstring out = DSTRING_INIT;
-   const bool written = spool_json_write_object(&alp, conf.get(), fields, &out);
-   std::string json = written ? sge_dstring_get_string(&out) : "";
-   sge_dstring_free(&out);
+   std::string out;
+   const bool written = spool_json_write_object(&alp, conf.get(), fields, out);
+   std::string json = written ? out : "";
    print_answers(alp);
 
    const std::string value = "\"test_admin\"";
@@ -446,10 +446,9 @@ test_json_by_name_unknown_word() {
    ce->set<CE_defaultval>("0");
    ce->set<CE_urgency_weight>("0");
 
-   dstring out = DSTRING_INIT;
-   const bool written = spool_json_write_object(&alp, ce.get(), fields, &out);
-   const std::string json = written ? sge_dstring_get_string(&out) : "";
-   sge_dstring_free(&out);
+   std::string out;
+   const bool written = spool_json_write_object(&alp, ce.get(), fields, out);
+   const std::string json = written ? out : "";
    print_answers(alp);
 
    const std::string word = "\"FORCED\"";
@@ -496,9 +495,8 @@ json_read_with_replaced_word(const ocs::tom::ConstRawElement ep, const ocs::tom:
    if (fields == nullptr) {
       return false;
    }
-   dstring out = DSTRING_INIT;
-   std::string json = spool_json_write_object(&alp, ep, fields, &out) ? sge_dstring_get_string(&out) : "";
-   sge_dstring_free(&out);
+   std::string out;
+   std::string json = spool_json_write_object(&alp, ep, fields, out) ? out : "";
    const std::size_t pos = json.find(word);
    bool read = false;
    if (pos != std::string::npos && json.find(word, pos + 1) == std::string::npos) {
@@ -596,6 +594,80 @@ test_conf_auto_user_number() {
 }
 
 /**
+ * @brief Write the queue name of a granted destination as qconf shows it
+ *
+ * @param value the queue name, a long text to be broken into lines
+ * @param line_breaks whether long lines are broken
+ * @return the text written, empty if nothing was written
+ */
+static std::string
+write_qname_line(const std::string &value, const spool_flatfile_line_breaks line_breaks) {
+   const auto *type_ops = ocs_spool_type_ops_of(ocs::tom::JG::descriptor.e);
+   if (type_ops == nullptr) {
+      return {};
+   }
+   spooling_field fields[2] = {};
+   fields[0].nm = JG_qname;
+   fields[0].name = ocs::tom::field_name(JG_qname);
+   fields[0].ops = &type_ops->ops[JG_qname - type_ops->base];
+   fields[1].nm = NoName;
+
+   auto gdil = ocs::tom::ElementPtr<ocs::tom::JG>::create();
+   gdil->set<JG_qname>(value.c_str());
+
+   ocs::OutputBuffer out;
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+   const std::optional<std::string> name = spool_flatfile_write_object(&alp, gdil.get(), true, fields, &qconf_sfi,
+                                                                       SP_DEST_STREAM, SP_FORM_ASCII, nullptr, false,
+                                                                       nullptr, &out, line_breaks);
+   print_answers(alp);
+   return name.has_value() ? std::string(out.view()) : std::string();
+}
+
+/**
+ * @brief Long lines are broken as before the writer's buffer became a std::string (CS-3463)
+ *
+ * The expected texts are the output of the dstring version: a break at a blank, a break after a comma, a word
+ * longer than a line broken at the first blank after it, and a word longer than the former fixed buffer of
+ * MAX_STRING_SIZE - 1 characters, which is written unbroken.
+ */
+static void
+test_write_line_breaks() {
+   std::string words;
+   for (int i = 1; i <= 25; i++) {
+      words += std::format("word{:02d} ", i);
+   }
+   words.pop_back();
+   check("T64", "a long line is broken at blanks",
+         write_qname_line(words, SP_LINE_BREAKS_ON) ==
+            "JG_qname word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 \\\n"
+            "         word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 \\\n"
+            "         word21 word22 word23 word24 word25\n");
+   check("T65", "without line breaks the line is written as it is",
+         write_qname_line(words, SP_LINE_BREAKS_OFF) == "JG_qname " + words + "\n");
+
+   std::string hosts;
+   for (int i = 1; i <= 20; i++) {
+      hosts += std::format("host{:03d},", i);
+   }
+   hosts.pop_back();
+   check("T66", "a long list is broken after commas",
+         write_qname_line(hosts, SP_LINE_BREAKS_ON) ==
+            "JG_qname host001,host002,host003,host004,host005,host006,host007,host008, \\\n"
+            "         host009,host010,host011,host012,host013,host014,host015,host016, \\\n"
+            "         host017,host018,host019,host020\n");
+
+   const std::string long_word(100, 'y');
+   check("T67", "a word longer than a line is broken at the first blank after it",
+         write_qname_line(long_word + " tail end", SP_LINE_BREAKS_ON) ==
+            "JG_qname " + long_word + " \\\n         tail end\n");
+
+   const std::string huge_word(2100, 'x');
+   check("T68", "a word longer than MAX_STRING_SIZE - 1 characters is written unbroken",
+         write_qname_line(huge_word + " end", SP_LINE_BREAKS_ON) == "JG_qname " + huge_word + " end\n");
+}
+
+/**
  * @brief Run the tests
  * @return 0 if all checks held, 1 otherwise
  */
@@ -614,6 +686,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_conf_entry_without_value();
    test_conf_entry_classic();
    test_conf_auto_user_number();
+   test_write_line_breaks();
 
    printf("\n%s: %d failure(s)\n", failures == 0 ? "PASSED" : "FAILED", failures);
    DRETURN(failures == 0 ? 0 : 1);

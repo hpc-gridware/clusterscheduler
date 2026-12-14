@@ -33,7 +33,6 @@
 #include "sgeobj/tom/ocs_tom_EV.h"
 #include "spool/flatfile/ocs_spool_fields.h"
 #include "spool/flatfile/ocs_spool_json.h"
-#include "uti/sge_dstring.h"
 
 #include "../msg_qconf.h"
 
@@ -80,11 +79,9 @@ namespace ocs {
                { NoName,  0, nullptr, false, nullptr, false, nullptr, nullptr, nullptr, nullptr }
             };
             ocs::tom::ListPtr<ocs::tom::AN> alp;
-            dstring json = DSTRING_INIT;
-            spool_json_write_typed_list(&alp, list, ev_fields, "event_clients", &json);
-            const char *text = sge_dstring_get_string(&json);
-            out.append((text != nullptr) ? text : "");
-            sge_dstring_free(&json);
+            std::string json;
+            spool_json_write_typed_list(&alp, list, ev_fields, "event_clients", json);
+            out.append(json);
             keep_errors(alp);   // CS-3229
             return;
          }

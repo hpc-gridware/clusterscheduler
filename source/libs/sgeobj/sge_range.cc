@@ -412,35 +412,6 @@ std::string ocs_range_list_text(const ocs::tom::ConstList<ocs::tom::RN> this_lis
 }
 
 /**
- * @brief Append a range list to a dstring, a bridge over ocs_range_list_append()
- *
- * Goes with its last caller (CS-3463). A list without ranges appends nothing, so the text of an untouched
- * dynamic dstring stays nullptr, as before.
- *
- * @param this_list RN list, may be an empty handle
- * @param string dynamic string; nothing happens for nullptr
- * @param ignore_step ignore step for printing
- * @param comma_as_separator use the format 1,2,3 instead of 1-2:
- * @param print_always_as_range even if the range has only one id
- * @return nothing
- */
-void range_list_print_to_string(const ocs::tom::ConstList<ocs::tom::RN> this_list, dstring *string,
-                                const bool ignore_step, const bool comma_as_separator,
-                                const bool print_always_as_range) {
-   if (string != nullptr) {
-      // ocs_range_append() puts a comma in front of a range when its string is not empty; a one character stand-in
-      // for what the dstring holds already gives the first range the comma it got before, and is cut off again
-      std::string text(string->length > 0 ? "-" : "");
-      const size_t held = text.size();
-      ocs_range_list_append(text, this_list, ignore_step, comma_as_separator, print_always_as_range);
-      if (text.size() > held) {
-         sge_dstring_append(string, text.c_str() + held);
-      }
-   }
-}
-
-
-/**
  * @brief First id contained in the list
  *
  * The first id of the first range element of the list will

@@ -227,31 +227,6 @@ bool ocs_rqs_filter_append(std::string &out, const ocs::tom::ConstElement<ocs::t
    DRETURN(ret);
 }
 
-/**
- * @brief Append the text of a resource quota filter to a dstring, a bridge over ocs_rqs_filter_append()
- *
- * Goes with its last caller, the flatfile writer of the resource quota rules in libs/spool (CS-3463, step 2.9).
- *
- * @param filter the filter (RQRF), may be an empty handle
- * @param[out] buffer receives the text, appended
- * @param alp answer list, unused
- *
- * @return true if at least one name was written, false otherwise
- *
- * @note MT-NOTE: rqs_append_filter_to_dstring() is MT safe
- */
-bool rqs_append_filter_to_dstring(const ocs::tom::ConstElement<ocs::tom::RQRF> filter, dstring *buffer,
-                                  ocs::tom::ListPtr<ocs::tom::AN> *alp) {
-   std::string text;
-   const bool ret = ocs_rqs_filter_append(text, filter, alp);
-
-   // the text of an expanding filter without names is "{}" and was appended as well
-   if (!text.empty()) {
-      sge_dstring_append(buffer, text.c_str());
-   }
-   return ret;
-}
-
 
 /**
  * @brief Set default values to given rqs
