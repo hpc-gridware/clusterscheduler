@@ -34,3 +34,15 @@ add_test(NAME test_execd_load_sensor COMMAND test_execd_load_sensor)
 if (INSTALL_SGE_TEST)
    install(TARGETS test_execd_load_sensor DESTINATION testbin/${SGE_ARCH})
 endif ()
+
+# CS-3542: a job path starting with ~ is expanded without overflowing a stack buffer of sge_execd
+add_executable(test_execd_expand_path
+      test_execd_expand_path.cc
+      ../../../source/daemons/execd/get_path.cc)
+target_include_directories(test_execd_expand_path PRIVATE "./" "../../../source/daemons/execd")
+target_link_libraries(test_execd_expand_path PRIVATE sgeobj tom comm commlists uti ${SGE_LIBS})
+add_test(NAME test_execd_expand_path COMMAND test_execd_expand_path)
+
+if (INSTALL_SGE_TEST)
+   install(TARGETS test_execd_expand_path DESTINATION testbin/${SGE_ARCH})
+endif ()

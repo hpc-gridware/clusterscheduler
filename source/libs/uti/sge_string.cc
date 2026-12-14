@@ -1051,3 +1051,30 @@ ocs_sprintf(const char *const fmt, ...) {
    va_end(ap_copy);
    return ret;
 }
+
+/**
+ * @brief Make a name that a user chose safe for a log entry or an error text
+ *
+ * Keeps at most the first @p max_len characters, replaces every control character (below 0x20 and 0x7f, among
+ * them newline, carriage return, tab and escape) by '?' and appends "..." if the name was cut, so that a user can
+ * neither forge log lines nor flood the log with a long name (CS-3542).
+ *
+ * @param name the name as the user gave it
+ * @param max_len the most characters of @p name that are kept
+ * @return the name for the log entry
+ *
+ * @note MT-NOTE: ocs_log_safe_name() is MT safe
+ */
+std::string
+ocs_log_safe_name(const std::string_view name, const size_t max_len) {
+   std::string out{name.substr(0, max_len)};
+   for (auto &c : out) {
+      if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f) {
+         c = '?';
+      }
+   }
+   if (name.size() > max_len) {
+      out += "...";
+   }
+   return out;
+}

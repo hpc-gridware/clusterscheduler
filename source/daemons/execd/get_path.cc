@@ -39,6 +39,7 @@
 #include <cstring>
 #include <cerrno>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "uti/ocs_string_format.h"
@@ -62,27 +63,35 @@
 #include "get_path.h"
 #include "msg_execd.h"
 
+/** @brief The longest user name a leading `~user` of a job path may have, as LOGIN_NAME_MAX - 1 on Linux */
+static constexpr size_t MAX_TILDE_USER_NAME_LEN = 255;
+
 /**
  * @brief Append the home directory of a user to a path
  * @param exp_path the path the home directory is appended to
  * @param user the user name
+ * @param log_name the name to log for @p user if it is unknown or has no home directory, or nullptr to log
+ *        @p user itself; a name the job owner chose is passed through ocs_log_safe_name() for it
  * @return 1 on success, 0 if the user is unknown or has no home directory (an error is logged)
  */
 static int
-getHomeDir(std::string &exp_path, const char *user) {
+getHomeDir(std::string &exp_path, const char *user, const char *log_name = nullptr) {
    DENTER(TOP_LAYER);
 
    struct passwd pw_struct;
    // buffer of sge_getpwnam_r(), pwd points into it
    std::vector<char> buffer(get_pw_buffer_size());
 
+   if (log_name == nullptr) {
+      log_name = user;
+   }
    const struct passwd *pwd = sge_getpwnam_r(user, &pw_struct, buffer.data(), buffer.size());
    if (pwd == nullptr) {
-      ERROR(MSG_EXECD_INVALIDUSERNAME_S, user);
+      ERROR(MSG_EXECD_INVALIDUSERNAME_S, log_name);
       DRETURN(0);
    }
    if (pwd->pw_dir == nullptr) {
-      ERROR(MSG_EXECD_NOHOMEDIR_S, user);
+      ERROR(MSG_EXECD_NOHOMEDIR_S, log_name);
       DRETURN(0);
    }
 
@@ -201,9 +210,12 @@ bool sge_get_fs_path(const ocs::tom::ConstList<ocs::tom::PN> lp, char *fs_host, 
 
 /** @brief Expand the pseudo variables a user may put in a path
  *
- * `$HOME`, `$USER`, `$JOB_ID`, `$JOB_NAME`, `$HOSTNAME` and `$TASK_ID`. A leading `~` is meant to give a home
- * directory, but that branch is broken (it never resolves `~/` or `~user/`, and `~user` without a `/` overruns
- * a stack buffer).
+ * `$HOME`, `$USER`, `$JOB_ID`, `$JOB_NAME`, `$HOSTNAME` and `$TASK_ID`, and a leading `~` as a shell expands it:
+ * `~` and `~/...` give the home directory of the job owner, `~user` and `~user/...` the home directory of `user`.
+ * A user name that is unknown or longer than #MAX_TILDE_USER_NAME_LEN characters is logged as an error,
+ * shortened and without control characters (see ocs_log_safe_name()), and the path is left as it is, as a
+ * shell does. Before CS-3542 the user name was copied into a stack buffer without a bound, which crashed
+ * sge_execd for `~`, `~user` and long names, and no `~` was ever expanded.
  *
  * @param[out] exp_path receives the expanded path, replacing its content; a nullptr @p in_path gives the empty
  *             string
@@ -213,8 +225,8 @@ bool sge_get_fs_path(const ocs::tom::ConstList<ocs::tom::PN> lp, char *fs_host, 
  * @param job_name the job's name
  * @param user the job owner
  * @param host this host
- * @return true on success; false if the home directory of the job owner is needed but cannot be found (an
- *         error is logged), @p exp_path then holds a partial result
+ * @return true on success; false if the home directory of the job owner is needed (for `~` or `$HOME`) but
+ *         cannot be found (an error is logged), @p exp_path then holds a partial result
  */
 bool
 expand_path(std::string &exp_path, const char *in_path, const uint32_t job_id, const uint32_t ja_task_id,
@@ -223,27 +235,28 @@ expand_path(std::string &exp_path, const char *in_path, const uint32_t job_id, c
 
    char *t;
    const char *s;
-   char tmp[255];
-   
+
    exp_path.clear();
 
    if (in_path) {
       s = in_path;
-      /*
-      ** handle ~/ and ~username/
-      */
+      // a leading ~ or ~user, up to the first '/' or the end of the path (CS-3542)
       if (s[0] == '~') {
-         t = strchr((char *)s, '/');
-         strncpy(tmp, s+1, t-s+1);
-         strcat(tmp, "");
-         if (!strcmp(tmp, "")) {
+         const std::string_view after_tilde{s + 1};
+         const std::string_view name = after_tilde.substr(0, after_tilde.find('/'));
+         if (name.empty()) {
             if (!getHomeDir(exp_path, user)) {
                DRETURN(false);
             }
-            s = s + 2;
-         } else if (!getHomeDir(exp_path, tmp)) {
-            s = t;
+            // keep the '/', if there is one
+            s++;
+         } else if (name.size() > MAX_TILDE_USER_NAME_LEN) {
+            // no user has such a name, the path stays as it is
+            ERROR(MSG_EXECD_INVALIDUSERNAME_S, ocs_log_safe_name(name).c_str());
+         } else if (getHomeDir(exp_path, std::string{name}.c_str(), ocs_log_safe_name(name).c_str())) {
+            s += 1 + name.size();
          }
+         // an unknown user is logged by getHomeDir(), the path stays as it is
       }
       t = strchr((char *)s, '$');
       while (t) {

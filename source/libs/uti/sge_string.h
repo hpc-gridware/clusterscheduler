@@ -117,6 +117,7 @@ int sge_is_valid_filename(const char *fname);
 // C++ only: the JNI code of libs/jdrmaa includes this header from C
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 std::optional<std::string> sge_dirname(const char *name, int delim);
@@ -134,4 +135,5 @@ std::vector<char *> string_list(char *str, const char *delis);
 std::optional<std::string> sge_replace_substring(const char *input, const char *search, const char *replace);
 std::string ocs_env_file_encode_value(const char *value);
 std::string ocs_env_file_decode_value(const char *value);
+std::string ocs_log_safe_name(std::string_view name, size_t max_len = 32);
 #endif

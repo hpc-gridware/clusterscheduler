@@ -521,7 +521,8 @@ uidgid_lookup(F lookup, std::vector<char> *buffer, const int attempts, T **resul
  * @brief Resolve a user name to its uid and primary gid.
  *
  * The lookup is retried on errors of the name service, e.g. NIS or LDAP not reachable,
- * but not when the user does not exist. A failed lookup is logged.
+ * but not when the user does not exist. A failed lookup is logged, with the user name made safe by
+ * ocs_log_safe_name().
  *
  * @param user    user name
  * @param puid    receives the uid, may be nullptr
@@ -542,7 +543,7 @@ sge_user2uid(const char *user, uid_t *puid, gid_t *pgid, const int retries) {
    }, &buffer, retries, &pw);
 
    if (rc != 0) {
-      ERROR(MSG_UIDGID_GETPWNAMFAILED_SS, user, ocs_strerror(rc));
+      ERROR(MSG_UIDGID_GETPWNAMFAILED_SS, ocs_log_safe_name(user).c_str(), ocs_strerror(rc));
       DRETURN(2);
    }
    if (pw == nullptr) {
@@ -561,7 +562,8 @@ sge_user2uid(const char *user, uid_t *puid, gid_t *pgid, const int retries) {
  * @brief Resolve a group name to its gid.
  *
  * The lookup is retried on errors of the name service, e.g. NIS or LDAP not reachable,
- * but not when the group does not exist. A failed lookup is logged.
+ * but not when the group does not exist. A failed lookup is logged, with the group name made safe by
+ * ocs_log_safe_name().
  *
  * @param gname   group name
  * @param gidp    receives the gid, may be nullptr
@@ -581,7 +583,7 @@ sge_group2gid(const char *gname, gid_t *gidp, const int retries) {
    }, &buffer, retries, &gr);
 
    if (rc != 0) {
-      ERROR(MSG_UIDGID_GETGRNAMFAILED_SS, gname, ocs_strerror(rc));
+      ERROR(MSG_UIDGID_GETGRNAMFAILED_SS, ocs_log_safe_name(gname).c_str(), ocs_strerror(rc));
       DRETURN(2);
    }
    if (gr == nullptr) {
@@ -1145,7 +1147,8 @@ sge_add_group(const gid_t add_grp_id, std::string &err_str, const bool skip_sile
  *
  * Wrapper for getpwnam_r(). The lookup is retried up to MAX_NIS_RETRIES times, one second
  * apart, on errors of the name service, e.g. NIS or LDAP not reachable, but not when the
- * user does not exist. A failed lookup is logged with the user name and the error.
+ * user does not exist. A failed lookup is logged with the user name, made safe by ocs_log_safe_name(), and the
+ * error.
  *
  * @param name         user name
  * @param pw           receives the entry
@@ -1172,7 +1175,7 @@ sge_getpwnam_r(const char *name, struct passwd *pw, char *buffer, const size_t b
    }
 
    if (rc != 0) {
-      ERROR(MSG_UIDGID_GETPWNAMFAILED_SS, name, ocs_strerror(rc));
+      ERROR(MSG_UIDGID_GETPWNAMFAILED_SS, ocs_log_safe_name(name).c_str(), ocs_strerror(rc));
    }
 
    /* sometime on failure struct is non nullptr but name is empty */
