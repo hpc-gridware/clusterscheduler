@@ -289,7 +289,12 @@ static void check_correctness(const int num_objects, const int num_names) {
 
    {
       // hash_statistics_append() appends and keeps what the string held; the bucket counts depend on the table
-      // implementation, the rest of the text is pinned
+      // implementation, the rest of the text is pinned. A table is built by the first lookup on its field, not by
+      // hash_new() or by filling the list, so one lookup per field makes both tables exist before they are printed
+      const void *iterator = nullptr;
+      [[maybe_unused]] const ocs::tom::ElementData *by_key = find_key(lp, 0);
+      [[maybe_unused]] const ocs::tom::ElementData *by_name =
+         ocs::tom::lookup_first<ocs::tom::FieldType::String>(lp, pos_string, names[0].c_str(), &iterator);
       const std::string entries = ", " + std::to_string(num_objects) + " entries, load ";
       std::string text = "prefix:";
       ocs::tom::detail::hash_statistics_append(text, list_hash_table(lp.raw(), ocs::tom::field_pos(DESCR, NM_ULONG)));
