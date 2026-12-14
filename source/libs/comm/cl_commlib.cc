@@ -5379,6 +5379,63 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
    return return_value;
 }
 
+/**
+ * @brief tell whether the peer of the connection to an endpoint sends no more messages
+ *
+ * A peer sends no message after its connection close message (CCM). Once the CCM is received,
+ * a response the application still waits for can no longer arrive. The peer itself waits for the
+ * connection close response (CCRM), which is only sent when the application has fetched all
+ * received messages - an application blocked in waiting for the response would keep both sides
+ * waiting until a timeout, e.g. sge_execd in a GDI request and a shutting down sge_qmaster.
+ *
+ * @param handle               the commlib handle
+ * @param un_resolved_hostname host name of the endpoint
+ * @param component_name       component name of the endpoint
+ * @param component_id         component id of the endpoint
+ * @return true if a connection to the endpoint exists and its peer sends no more messages
+ */
+static bool cl_commlib_peer_sends_no_more_messages(cl_com_handle_t *handle,
+                                                   const char *un_resolved_hostname,
+                                                   char *component_name,
+                                                   unsigned long component_id) {
+   if (un_resolved_hostname == nullptr || component_name == nullptr || component_id == 0) {
+      return false;
+   }
+
+   char *unique_hostname = nullptr;
+   struct in_addr in_addr;
+   if (cl_com_cached_gethostbyname(un_resolved_hostname, &unique_hostname, &in_addr,
+                                   nullptr, nullptr) != CL_RETVAL_OK) {
+      return false;
+   }
+
+   bool ret = false;
+   cl_com_endpoint_t receiver;
+   receiver.comp_host = unique_hostname;
+   receiver.comp_name = component_name;
+   receiver.comp_id = component_id;
+   receiver.addr.s_addr = in_addr.s_addr;
+   receiver.hash_id = cl_create_endpoint_string(&receiver);
+   if (receiver.hash_id != nullptr) {
+      cl_raw_list_lock(handle->connection_list);
+      const cl_connection_list_elem_t *elem =
+         cl_connection_list_get_elem_endpoint(handle->connection_list, &receiver);
+      if (elem != nullptr) {
+         const cl_com_connection_t *connection = elem->connection;
+         if (connection->connection_state == CL_CLOSING) {
+            ret = true;
+         } else if (connection->connection_state == CL_CONNECTED) {
+            ret = connection->connection_sub_state == CL_COM_RECEIVED_CCM ||
+                  connection->connection_sub_state == CL_COM_SENDING_CCRM ||
+                  connection->connection_sub_state == CL_COM_DONE;
+         }
+      }
+      cl_raw_list_unlock(handle->connection_list);
+      sge_free(&(receiver.hash_id));
+   }
+   sge_free(&unique_hostname);
+   return ret;
+}
 
 /* receive message from host, component, component id from handle */
 int cl_commlib_receive_message(cl_com_handle_t *handle,
@@ -5418,6 +5475,14 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
    bool done_on_app_condition_triggered = false;
    do {
       leave_reason = CL_RETVAL_OK;
+
+      // When waiting for a response, check the connection before the received messages:
+      // a response which was sent arrived before the peer's CCM and is found by the search below.
+      const bool response_impossible =
+         synchron && response_mid != 0 &&
+         cl_commlib_peer_sends_no_more_messages(handle, un_resolved_hostname, component_name,
+                                                component_id);
+
       /* return if there are no connections in list */
 
       /* If messages_ready_for_read is > 0 there are messages with state CL_MS_READY in receive
@@ -5591,6 +5656,13 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
             }
             cl_raw_list_unlock(handle->send_message_queue);
          }
+      }
+
+      if (response_impossible) {
+         CL_LOG_INT(CL_LOG_WARNING,
+                    "peer sends no more messages, giving up waiting for response to message id",
+                    (int) response_mid);
+         return CL_RETVAL_CONNECTION_GOING_DOWN;
       }
 
       if (synchron) {
