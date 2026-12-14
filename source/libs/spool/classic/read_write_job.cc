@@ -44,6 +44,7 @@
 #include <tuple>
 #include <utility>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_string_format.h"
 #include "uti/ocs_Tokenizer.h"
@@ -356,7 +357,7 @@ int job_write_spool_file(const ocs::tom::Element<ocs::tom::JB> job, const uint32
    DENTER(TOP_LAYER);
 
    int ret = 0;
-   int report_long_delays = flags & SPOOL_WITHIN_EXECD;
+   const bool report_long_delays = ocs::uti::has_all(flags, SPOOL_WITHIN_EXECD);
    uint64_t start = 0;
 
    if (report_long_delays) {
@@ -368,10 +369,10 @@ int job_write_spool_file(const ocs::tom::Element<ocs::tom::JB> job, const uint32
    if (job_is_spooled_as_one_file(job, job_id, ja_taskid, master_pe_list, flags)) {
       ret = job_write_as_single_file(job, ja_taskid, flags);
    } else {
-      if (!(flags & SPOOL_ONLY_JATASK) && !(flags & SPOOL_ONLY_PETASK)) {
+      if (!ocs::uti::has_all(flags, SPOOL_ONLY_JATASK) && !ocs::uti::has_all(flags, SPOOL_ONLY_PETASK)) {
          ret = job_write_common_part(job, ja_taskid, flags);
       }
-      if (!ret && !(flags & SPOOL_IGNORE_TASK_INSTANCES)) {
+      if (!ret && !ocs::uti::has_all(flags, SPOOL_IGNORE_TASK_INSTANCES)) {
          ret = job_write_ja_task_part(job, ja_taskid, pe_task_id, flags);
       }
    }
@@ -406,7 +407,7 @@ static int job_has_to_spool_one_file(const ocs::tom::ConstElement<ocs::tom::JB> 
                                      const ocs::tom::ConstList<ocs::tom::PE> pe_list, const sge_spool_flags_t flags) {
    DENTER(TOP_LAYER);
 
-   if ((flags & SPOOL_WITHIN_EXECD)) {
+   if (ocs::uti::has_all(flags, SPOOL_WITHIN_EXECD)) {
       DRETURN(1);
    }
 
@@ -437,7 +438,7 @@ static int job_is_spooled_as_one_file(const ocs::tom::ConstElement<ocs::tom::JB>
                                       const sge_spool_flags_t flags) {
    DENTER(TOP_LAYER);
 
-   if ((flags & SPOOL_WITHIN_EXECD) != 0) {
+   if (ocs::uti::has_all(flags, SPOOL_WITHIN_EXECD)) {
       DRETURN(1);
    }
 
@@ -521,7 +522,7 @@ static int job_write_ja_task_part(const ocs::tom::Element<ocs::tom::JB> job, con
          next_ja_task = ja_task.next();
       }
 
-      if ((flags & SPOOL_WITHIN_EXECD) ||
+      if (ocs::uti::has_all(flags, SPOOL_WITHIN_EXECD) ||
          job_is_enrolled(job, ja_task.get<JAT_task_number>())) {
          const auto pe_list = ocs::DataStore::master_list<SGE_TYPE_PE>();
          if (job_might_be_tight_parallel(job, pe_list)) {
@@ -601,7 +602,7 @@ static int ja_task_write_to_disk(const ocs::tom::Element<ocs::tom::JAT> ja_task,
                                  const char *pe_task_id, const sge_spool_flags_t flags) {
    DENTER(TOP_LAYER);
 
-   int handle_pe_tasks = flags & SPOOL_HANDLE_PARALLEL_TASKS;
+   const bool handle_pe_tasks = ocs::uti::has_all(flags, SPOOL_HANDLE_PARALLEL_TASKS);
    int ret = 0;
    /* this is a tightly integrated parallel job */
    if (handle_pe_tasks) {
@@ -618,14 +619,14 @@ static int ja_task_write_to_disk(const ocs::tom::Element<ocs::tom::JAT> ja_task,
                         job_id, ja_task_id, nullptr);
 
       /* create task spool directory if necessary */
-      if ((flags & SPOOL_WITHIN_EXECD) ||
+      if (ocs::uti::has_all(flags, SPOOL_WITHIN_EXECD) ||
           strcmp(old_task_spool_dir, task_spool_dir)) {
          strcpy(old_task_spool_dir, task_spool_dir);
          sge_mkdir(task_spool_dir, 0755, false, false);
       }
 
       /* spool ja_task */
-      if (!(flags & SPOOL_ONLY_PETASK)) {
+      if (!ocs::uti::has_all(flags, SPOOL_ONLY_PETASK)) {
          /* we do *not* want to spool the pe_tasks together with the ja_task */
          auto tmp_task_list = ja_task.exchange<JAT_task_list>(nullptr);
          /* spool ja_task to temporary file */
@@ -645,7 +646,7 @@ static int ja_task_write_to_disk(const ocs::tom::Element<ocs::tom::JAT> ja_task,
       }
 
       /* spool pe_task(s) */
-      if (!(flags & SPOOL_ONLY_JATASK)) {
+      if (!ocs::uti::has_all(flags, SPOOL_ONLY_JATASK)) {
          const auto pe_task_list = ja_task.get<JAT_task_list>();
          auto next_pe_task = pe_task_id != nullptr ? pe_task_list.find_first<PET_id>(pe_task_id)
                                                    : pe_task_list.front();
@@ -697,7 +698,7 @@ static int ja_task_write_to_disk(const ocs::tom::Element<ocs::tom::JAT> ja_task,
                         FORMAT_DOT_FILENAME, flags, job_id, ja_task_id, nullptr);
 
       /* create task spool directory if necessary */
-      if ((flags & SPOOL_WITHIN_EXECD) || strcmp(old_task_spool_dir, task_spool_dir)) {
+      if (ocs::uti::has_all(flags, SPOOL_WITHIN_EXECD) || strcmp(old_task_spool_dir, task_spool_dir)) {
          strcpy(old_task_spool_dir, task_spool_dir);
          sge_mkdir(task_spool_dir, 0755, false, false);
       }
@@ -740,7 +741,7 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
    char spool_dir_second[SGE_PATH_MAX] = "";
    char spool_dir_third[SGE_PATH_MAX] = "";
    char spoolpath_common[SGE_PATH_MAX] = "";
-   int within_execd = flags & SPOOL_WITHIN_EXECD;
+   const bool within_execd = ocs::uti::has_all(flags, SPOOL_WITHIN_EXECD);
    int one_file;
    const auto job = ocs::DataStore::master_list<SGE_TYPE_JOB>()
                        .find_first<JB_job_number>(jobid);

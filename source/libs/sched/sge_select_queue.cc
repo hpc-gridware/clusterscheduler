@@ -2818,7 +2818,7 @@ char *sge_load_alarm_reason(const ocs::tom::Element<ocs::tom::QU> qep,
 
          limit_value = tep.get<CE_stringval>();
 
-         if (!(cep.get<CE_pj_dominant>() & DOMINANT_TYPE_VALUE)) {
+         if (!ocs::uti::has_all(cep.get<CE_pj_dominant>(), DOMINANT_TYPE_VALUE)) {
             dom_val = cep.get<CE_pj_dominant>();
             load_value = cep.get<CE_pj_stringval>();
          } else {
@@ -3277,7 +3277,7 @@ static bool interactive_cq_rejected(const ocs::tom::ConstElement<ocs::tom::CQ> c
 
    bool rejected = true;
    for (auto alist : cq.get<CQ_qtype>()) {
-      if ((alist.get<AQTLIST_value>() & IQ)) {
+      if (ocs::uti::has_all(alist.get<AQTLIST_value>(), IQ)) {
          rejected = false;
          break;
       }

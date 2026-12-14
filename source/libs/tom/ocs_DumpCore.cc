@@ -38,6 +38,7 @@
 #define NO_SGE_COMPILE_DEBUG
 #endif
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/sge_io.h"
@@ -827,7 +828,8 @@ namespace ocs::tom {
             }
             for (int i = 0; i < n; i++) {
                if (dp[i].nm == from.nm && dp[i].off != TOM_ABSENT &&
-                   (dp[i].mt & ~(MT_DESCR_INTERNED | MT_IS_REDUCED)) == (from.mt & ~MT_IS_REDUCED)) {
+                   ocs::uti::clear_bits(dp[i].mt, MT_DESCR_INTERNED | MT_IS_REDUCED) ==
+                      ocs::uti::clear_bits(from.mt, MT_IS_REDUCED)) {
                   found[i] = j;
                   break;
                }

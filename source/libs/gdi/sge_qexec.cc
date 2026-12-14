@@ -47,6 +47,7 @@
 #include "tom/ocs_Types.h"
 #include "tom/ocs_PackCore.h"
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
@@ -308,7 +309,7 @@ int sge_qwaittid(sge_tid_t tid, int *status, int options) {
    int ret, rcv_opt = 0;
 
    if (!(options & WNOHANG))
-      rcv_opt |= OPT_SYNCHRON;
+      rcv_opt = ocs::uti::set_bits(rcv_opt, OPT_SYNCHRON);
 
    if (tid != nullptr && !(rt = remote_tasks().find_first<RT_tid>(tid))) {
       snprintf(lasterror, sizeof(lasterror), MSG_GDI_TASKNOTEXIST_S, tid);
@@ -367,13 +368,13 @@ static int rcv_from_execd(int options, ocs::gdi::ClientServerBase::ClientServerB
       strcpy(component_name, to_cstr(EXECD));
 
       ret = ocs::gdi::ClientServerBase::gdi_receive_message(component_name, &from_id, host,
-                                                        &tag, &msg, (options & OPT_SYNCHRON) ? 1 : 0);
+                                                        &tag, &msg, ocs::uti::has_all(options, OPT_SYNCHRON) ? 1 : 0);
 
       if (ret != CL_RETVAL_OK && ret != CL_RETVAL_SYNC_RECEIVE_TIMEOUT) {
          snprintf(lasterror, sizeof(lasterror), MSG_GDI_MESSAGERECEIVEFAILED_SI, cl_get_error_text(ret), ret);
          DRETURN(-1);
       }
-   } while (options & OPT_SYNCHRON && ret == CL_RETVAL_SYNC_RECEIVE_TIMEOUT);
+   } while (ocs::uti::has_all(options, OPT_SYNCHRON) && ret == CL_RETVAL_SYNC_RECEIVE_TIMEOUT);
 
    if (ret == CL_RETVAL_SYNC_RECEIVE_TIMEOUT) {
       DRETURN(1);

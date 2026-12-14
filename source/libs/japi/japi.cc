@@ -84,6 +84,7 @@
 #include <tuple>
 #include <vector>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_cond.h"
@@ -2528,7 +2529,7 @@ int japi_wait(const char *job_id, dstring *waited_job, int *stat,
       job_list_lock.unlock();
 
       /* Build a drmaa_attr_values_t from the rusage list */
-      if ((event_mask & JAPI_JOB_FINISH) && (rusage != nullptr)) {
+      if (ocs::uti::has_all(event_mask, JAPI_JOB_FINISH) && (rusage != nullptr)) {
          char buffer[256];
 
          if (rusagep) {
@@ -2580,7 +2581,7 @@ int japi_wait(const char *job_id, dstring *waited_job, int *stat,
       DRETURN(DRMAA_ERRNO_INVALID_JOB);
    }
 
-   if ((event_mask & JAPI_JOB_FINISH) && (rusage != nullptr) && !got_usage_info) {
+   if (ocs::uti::has_all(event_mask, JAPI_JOB_FINISH) && (rusage != nullptr) && !got_usage_info) {
       japi_standard_error (DRMAA_ERRNO_NO_RUSAGE, diag);
       DRETURN(DRMAA_ERRNO_NO_RUSAGE);
    }
@@ -2625,7 +2626,7 @@ static int japi_wait_retry(const ocs::tom::List<ocs::tom::JJ> japi_job_list, int
    int return_value = JAPI_WAIT_UNFINISHED;
 
    /* seek for job_id in JJ_finished_jobs of all jobs */
-   if (event_mask & JAPI_JOB_FINISH) {
+   if (ocs::uti::has_all(event_mask, JAPI_JOB_FINISH)) {
       if (wait4any) {
          int not_yet_reaped = 0;
 
@@ -2687,7 +2688,7 @@ static int japi_wait_retry(const ocs::tom::List<ocs::tom::JJ> japi_job_list, int
       *wevent = JAPI_JOB_FINISH;
       actual_event = JAPI_JOB_FINISH;
    }
-   else if (event_mask & JAPI_JOB_START) {
+   else if (ocs::uti::has_all(event_mask, JAPI_JOB_START)) {
       if (wait4any) {
          bool still_running = false;
          bool failed = false;
@@ -3014,13 +3015,13 @@ japi_sge_state_to_drmaa_state(const ocs::tom::ConstElement<ocs::tom::JB> job, bo
               jobid, taskid, ja_task_status, ja_task_state, ja_task_hold);
 
       /* ERROR */
-      if (ja_task_state & JERROR) {
+      if (ocs::uti::has_all(ja_task_state, JERROR)) {
          *remote_ps = DRMAA_PS_FAILED;
          DRETURN(DRMAA_ERRNO_SUCCESS);
       }
 
       /* PENDING & HOLD */
-      if ((ja_task_status == JIDLE) || ((ja_task_state & JHELD) != 0)) {
+      if ((ja_task_status == JIDLE) || ocs::uti::has_all(ja_task_state, JHELD)) {
          *remote_ps = DRMAA_PS_SUBSTATE_PENDING;
 
          /*
@@ -3028,7 +3029,7 @@ japi_sge_state_to_drmaa_state(const ocs::tom::ConstElement<ocs::tom::JB> job, bo
           * Others are also user's hold but only this hold state
           * can be released using japi_control().
           */
-         if ((ja_task_hold & MINUS_H_TGT_USER))
+         if (ocs::uti::has_all(ja_task_hold, MINUS_H_TGT_USER))
             *remote_ps |= DRMAA_PS_SUBSTATE_USER_SUSP;
 
          /*
@@ -3037,7 +3038,7 @@ japi_sge_state_to_drmaa_state(const ocs::tom::ConstElement<ocs::tom::JB> job, bo
           * actually are the user's hold but DRMAA user interface does
           * not know these hold * conditions.
           */
-         if ((ja_task_hold & (MINUS_H_TGT_OPERATOR|MINUS_H_TGT_SYSTEM|MINUS_H_TGT_JA_AD)) ||
+         if (ocs::uti::has_any(ja_task_hold, MINUS_H_TGT_OPERATOR|MINUS_H_TGT_SYSTEM|MINUS_H_TGT_JA_AD) ||
              (job.get<JB_execution_time>() > sge_get_gmt64()) ||
              job.get<JB_jid_predecessor_list>())
             *remote_ps |= DRMAA_PS_SUBSTATE_SYSTEM_SUSP;
@@ -3052,7 +3053,7 @@ japi_sge_state_to_drmaa_state(const ocs::tom::ConstElement<ocs::tom::JB> job, bo
        * Only the qmod -s <jobid> suspension is a USER SUSPEND
        * other suspension can be controlled only by the admins.
        */
-      if ((ja_task_state & JSUSPENDED)) {
+      if (ocs::uti::has_all(ja_task_state, JSUSPENDED)) {
          *remote_ps |= DRMAA_PS_SUBSTATE_USER_SUSP;
       }
 
@@ -3063,9 +3064,9 @@ japi_sge_state_to_drmaa_state(const ocs::tom::ConstElement<ocs::tom::JB> job, bo
        *   - suspended because queue is suspended on subordinate
        *   - suspended because queue is suspended by calendar
        */
-      if ((ja_task_state & JSUSPENDED_ON_THRESHOLD) ||
-          (ja_task_state & JSUSPENDED_ON_SUBORDINATE) ||
-          (ja_task_state & JSUSPENDED_ON_SLOTWISE_SUBORDINATE)) {
+      if (ocs::uti::has_all(ja_task_state, JSUSPENDED_ON_THRESHOLD) ||
+          ocs::uti::has_all(ja_task_state, JSUSPENDED_ON_SUBORDINATE) ||
+          ocs::uti::has_all(ja_task_state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE)) {
          *remote_ps |= DRMAA_PS_SUBSTATE_SYSTEM_SUSP;
       }
 
@@ -3115,8 +3116,7 @@ japi_finished_task_state(uint32_t jobid, uint32_t taskid, bool is_array_task, in
    {
       ocs::uti::ScopedMutex job_list_lock("Master_japi_job_list_mutex", &Master_japi_job_list_mutex);
       ocs::tom::ConstElement<ocs::tom::JJ> japi_job = ocs_japi_master_job_list().find_first<JJ_jobid>(jobid);
-      // JOB_TYPE_IS_ARRAY() returns the bit, not a bool
-      bool is_array_job = japi_job != nullptr && JOB_TYPE_IS_ARRAY(japi_job.get<JJ_type>()) != 0;
+      bool is_array_job = japi_job != nullptr && JOB_TYPE_IS_ARRAY(japi_job.get<JJ_type>());
       if (japi_job != nullptr && is_array_task == is_array_job) {
          ocs::tom::ConstElement<ocs::tom::JJAT> japi_task =
             japi_job.find_first_in<JJ_finished_tasks, JJAT_task_id>(taskid);
@@ -4283,7 +4283,7 @@ static int japi_sync_job_tasks(const ocs::tom::Element<ocs::tom::JJ> japi_job,
          if (task != nullptr) {
             DPRINTF("task " sge_u32 "." sge_u32" contained in enrolled task list\n", japi_job.get<JJ_jobid>(), taskid);
 
-            if ((task.get<JAT_status>() & JFINISHED) != 0) {
+            if (ocs::uti::has_all(task.get<JAT_status>(), JFINISHED)) {
                DPRINTF("task " sge_u32 "." sge_u32 " is finished\n", japi_job.get<JJ_jobid>(), taskid);
             }
             /* This is a potentially problematic animal.  DRMAA has a problem
@@ -4291,7 +4291,7 @@ static int japi_sync_job_tasks(const ocs::tom::Element<ocs::tom::JJ> japi_job,
              * should never occur, but if it does, this should be the correct
              * way to handle it.  However, because the code in complex, I'm not
              * 100% certain. */
-            else if ((task.get<JAT_state>() & JERROR) != 0) {
+            else if (ocs::uti::has_all(task.get<JAT_state>(), JERROR)) {
                DPRINTF("task " sge_u32 "." sge_u32 " has failed\n", japi_job.get<JJ_jobid>(), taskid);
             }
             else {

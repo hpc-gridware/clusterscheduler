@@ -155,7 +155,7 @@ int do_signal_queue(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, sge_pack_buf
                      if (signal == SGE_SIGSTOP) {
                         qinstance_state_set_manual_suspended(master_q, true);
                         if (!ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED)) {
-                           if (jep.get<JB_checkpoint_attr>()& CHECKPOINT_SUSPEND) {
+                           if (ocs::uti::has_all(jep.get<JB_checkpoint_attr>(), CHECKPOINT_SUSPEND)) {
                               INFO(MSG_JOB_INITMIGRSUSPQ_U, jep.get<JB_job_number>());
                               signal = SGE_MIGRATE;
                            }
@@ -268,7 +268,7 @@ int sge_execd_deliver_signal(const uint32_t sig, const ocs::tom::ConstElement<oc
    /* Simply apply signal to all subtasks of the job
       except in case of SGE_MIGRATE when there is a
       ckpt env with "migrate on suspend" configured */
-   queue_already_suspended = (jatep.get<JAT_state>()&JSUSPENDED);
+   queue_already_suspended = ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED);
    if (!(sig == SGE_MIGRATE
          && (jep.get<JB_checkpoint_attr>()|CHECKPOINT_SUSPEND))
          && !queue_already_suspended) {
@@ -655,7 +655,7 @@ CheckShepherdStillRunning:
             DPRINTF("Queue is suspended -> do nothing\n");
          }
       } else {
-         if ((signal == SGE_SIGSTOP) && (jep.get<JB_checkpoint_attr>() & CHECKPOINT_SUSPEND)) {
+         if ((signal == SGE_SIGSTOP) && ocs::uti::has_all(jep.get<JB_checkpoint_attr>(), CHECKPOINT_SUSPEND)) {
             INFO(MSG_JOB_INITMIGRSUSPJ_UU, jep.get<JB_job_number>(), jatep.get<JAT_task_number>());
             signal = SGE_MIGRATE;
             getridofjob = sge_execd_deliver_signal(signal, jep, jatep);

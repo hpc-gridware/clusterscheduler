@@ -2,6 +2,7 @@
 
 #include <cstdio>
 
+#include "uti/ocs_Bits.h"
 #include "tom/ocs_PackBuffer.h"
 /*___INFO__MARK_BEGIN__*/
 /*************************************************************************
@@ -190,7 +191,8 @@ namespace ocs::tom {
    constexpr uint64_t descr_hash(const ocs::tom::FieldDescr *e, const size_t n) {
       uint64_t h = 0xcbf29ce484222325ULL;
       for (size_t i = 0; i < n; i++) {
-         for (const uint32_t v : {static_cast<uint32_t>(e[i].nm), static_cast<uint32_t>(e[i].mt & ~MT_DESCR_INTERNED),
+         for (const uint32_t v : {static_cast<uint32_t>(e[i].nm),
+                                  static_cast<uint32_t>(ocs::uti::clear_bits(e[i].mt, MT_DESCR_INTERNED)),
                                   static_cast<uint32_t>(e[i].off)}) {
             for (int b = 0; b < 4; b++) {
                h ^= (v >> (8 * b)) & 0xff;
@@ -231,9 +233,9 @@ namespace ocs::tom {
 } // namespace ocs::tom
 
 #define mt_get_type(mt) ((mt) & 0x000000FF) ///< the @ref _enum_lMultiType out of a field's flags
-#define mt_do_hashing(mt) (((mt) & MT_HASH) ? true : false) ///< is #MT_HASH set on this field?
-#define mt_is_unique(mt) (((mt) & MT_UNIQUE) ? true : false) ///< is #MT_UNIQUE set on this field?
-#define mt_do_transfer(mt) (((mt) & MT_NO_TRANSFER) ? false : true) ///< may the value of this field leave the process? (#MT_NO_TRANSFER not set)
+#define mt_do_hashing(mt) ocs::uti::has_all((mt), MT_HASH) ///< is #MT_HASH set on this field?
+#define mt_is_unique(mt) ocs::uti::has_all((mt), MT_UNIQUE) ///< is #MT_UNIQUE set on this field?
+#define mt_do_transfer(mt) (!ocs::uti::has_all((mt), MT_NO_TRANSFER)) ///< may the value of this field leave the process? (#MT_NO_TRANSFER not set)
 
 #define WHAT_ALL                        -1 ///< ocs::tom::WhatData::pos value meaning "every field of the type"
 #define WHAT_NONE                       -2 ///< ocs::tom::WhatData::pos value meaning "no field at all"

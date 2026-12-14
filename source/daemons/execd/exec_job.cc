@@ -1098,15 +1098,15 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
       /* set script_file */
       JOB_TYPE_CLEAR_IMMEDIATE(jb_now);
-      if (jb_now & JOB_TYPE_QSH) {
+      if (ocs::uti::has_all(jb_now, JOB_TYPE_QSH)) {
          script_file = JOB_TYPE_STR_QSH;
-      } else if (jb_now & JOB_TYPE_QLOGIN) {
+      } else if (ocs::uti::has_all(jb_now, JOB_TYPE_QLOGIN)) {
          script_file = JOB_TYPE_STR_QLOGIN;
-      } else if (jb_now & JOB_TYPE_QRSH) {
+      } else if (ocs::uti::has_all(jb_now, JOB_TYPE_QRSH)) {
          script_file = JOB_TYPE_STR_QRSH;
-      } else if (jb_now & JOB_TYPE_QRLOGIN) {
+      } else if (ocs::uti::has_all(jb_now, JOB_TYPE_QRLOGIN)) {
          script_file = JOB_TYPE_STR_QRLOGIN;
-      } else if (jb_now & JOB_TYPE_BINARY) {
+      } else if (ocs::uti::has_all(jb_now, JOB_TYPE_BINARY)) {
          const char *sfile;
 
          sfile = jep.get<JB_script_file>();
@@ -1594,7 +1594,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       fprintf(fp, "ckpt_dir=%s\n", ep.get<CK_ckpt_dir>());
       fprintf(fp, "ckpt_signal=%s\n", ep.get<CK_signal>());
 
-      if (!(jep.get<JB_checkpoint_attr>() & CHECKPOINT_AT_MINIMUM_INTERVAL)) {
+      if (!ocs::uti::has_all(jep.get<JB_checkpoint_attr>(), CHECKPOINT_AT_MINIMUM_INTERVAL)) {
          interval = 0;
       } else {
          parse_ulong_val(nullptr, &interval, ocs::CEntry::Type::TIME, master_q.get<QU_min_cpu_interval>());

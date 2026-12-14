@@ -43,6 +43,7 @@
 #include <tuple>
 #include <utility>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_string_format.h"
@@ -916,17 +917,17 @@ spooling_field *sge_build_EH_field_list(const bool spool, const bool to_stdout, 
    unsigned variant = 0;
 
    if (spool) {
-      variant |= OCS_SPOOL_V_SPOOL;
+      variant = ocs::uti::set_bits(variant, OCS_SPOOL_V_SPOOL);
    }
    if (more_info) {
-      variant |= OCS_SPOOL_V_MORE_INFO;
+      variant = ocs::uti::set_bits(variant, OCS_SPOOL_V_MORE_INFO);
    }
    if (spool || to_stdout || history) {
-      variant |= OCS_SPOOL_V_LOADS;
+      variant = ocs::uti::set_bits(variant, OCS_SPOOL_V_LOADS);
    }
    // the formatted time; the spool file has the raw one, and the two exclude each other
    if (!spool && to_stdout && more_info) {
-      variant |= OCS_SPOOL_V_SHOW_MORE;
+      variant = ocs::uti::set_bits(variant, OCS_SPOOL_V_SHOW_MORE);
    }
 
    return ocs_spool_select<ocs_spool_EH_table>(variant);

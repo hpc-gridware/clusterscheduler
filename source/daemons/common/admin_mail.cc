@@ -68,6 +68,7 @@
 #include "mail.h"
 #include "msg_common.h"
 #include "msg_daemons_common.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge.h"
 #include "uti/ocs_strerror.h"
 
@@ -221,11 +222,11 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
       int admail_bits = admail_get_bits(failed);
       admail_key_t admail_key{static_cast<int>(failed), q};
 
-      if ((admail_bits & BIT_ADM_NEVER) != 0) {
+      if (ocs::uti::has_all(admail_bits, BIT_ADM_NEVER)) {
          DPRINTF("NEVER SENDING ADMIN MAIL for state %d\n", failed);
          DRETURN_VOID;
       }
-      if ((admail_bits & (BIT_ADM_NEW_CONF | BIT_ADM_QCHANGE)) != 0) {
+      if (ocs::uti::has_any(admail_bits, BIT_ADM_NEW_CONF | BIT_ADM_QCHANGE)) {
          auto it = admail_sent.find(admail_key);
          if (it != admail_sent.end() && it->second.qversion == qversion) {
             DPRINTF("NOT SENDING ADMIN MAIL AGAIN for state %d in queue " SFN
@@ -233,7 +234,7 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
             DRETURN_VOID;
          }
       }
-      if ((admail_bits & BIT_ADM_HOUR) != 0) {
+      if (ocs::uti::has_all(admail_bits, BIT_ADM_HOUR)) {
          auto it = admail_sent.find(admail_key);
          if (it != admail_sent.end() && now - it->second.when < sge_gmt32_to_gmt64(3600)) {
             DPRINTF("NOT SENDING ADMIN MAIL AGAIN for state %d in queue " SFN

@@ -51,6 +51,7 @@
 #include "sgeobj/sge_attr.h"             /* HOSTREF_DEFAULT ("@/") */
 #include "sgeobj/sge_centry.h"           /* CE / CE_* for complex-value typing */
 #include "sgeobj/sge_ulong.h"            /* ocs_double_append (compact time/mem) */
+#include "uti/ocs_Bits.h"
 #include "uti/sge_time.h"                /* ocs_ctime64 / sge_gmt32_to_gmt64 (ISO date-time) */
 #include <ctime>                         /* struct tm, mktime (ISO date-time parse) */
 #include "sgeobj/sge_conf.h"             /* config_param_list_type (config list params) */
@@ -1781,7 +1782,7 @@ spool_json_bitfield_from_array(const rapidjson::Value &v, const char *const *nam
             uint32_t bitmask = 1;
             for (const char *const *ptr = names; *ptr != nullptr; ptr++) {
                if (sge_strnullcasecmp(v[i].GetString(), *ptr) == 0) {
-                  value |= bitmask;
+                  value = ocs::uti::set_bits(value, bitmask);
                   found = true;
                   break;
                }

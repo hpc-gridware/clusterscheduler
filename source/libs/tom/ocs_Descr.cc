@@ -34,6 +34,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
@@ -138,7 +139,8 @@ namespace {
     */
    bool same_entries(const ocs::tom::FieldDescr *a, const ocs::tom::FieldDescr *b, const uint32_t n) {
       for (uint32_t i = 0; i < n; i++) {
-         if (a[i].nm != b[i].nm || (a[i].mt & ~MT_DESCR_INTERNED) != (b[i].mt & ~MT_DESCR_INTERNED) ||
+         if (a[i].nm != b[i].nm ||
+             ocs::uti::clear_bits(a[i].mt, MT_DESCR_INTERNED) != ocs::uti::clear_bits(b[i].mt, MT_DESCR_INTERNED) ||
              a[i].off != b[i].off) {
             return false;
          }
@@ -195,7 +197,7 @@ namespace {
       auto *h = new (mem) tom_descr_header{1, n, np, hash};
       ocs::tom::FieldDescr *e = entries_of(h);
       memcpy(e, dp, (n + 1) * sizeof(ocs::tom::FieldDescr));
-      e[0].mt |= MT_DESCR_INTERNED;
+      e[0].mt = ocs::uti::set_bits(e[0].mt, MT_DESCR_INTERNED);
       if (np < n) {
          auto *rmap = reinterpret_cast<int16_t *>(e + n + 1);
          for (uint32_t pos = 0; pos < n; pos++) {
@@ -253,7 +255,7 @@ namespace {
  * @return true for a counted descriptor, false for a static one, one without header and nullptr
  */
 bool ocs::tom::descr_is_counted(const ocs::tom::FieldDescr *dp) {
-   return dp != nullptr && (dp[0].mt & MT_DESCR_INTERNED) != 0;
+   return dp != nullptr && ocs::uti::has_all(dp[0].mt, MT_DESCR_INTERNED);
 }
 
 /**
@@ -390,7 +392,7 @@ const ocs::tom::FieldDescr *ocs::tom::descr_intern(const ocs::tom::FieldDescr *d
  * @param n their number, without the terminating one
  */
 static void check_full_length(const ocs::tom::FieldDescr *dp, const uint32_t n) {
-   if ((dp[0].mt & MT_IS_REDUCED) == 0 || !ocs::tom::has_model()) {
+   if (!ocs::uti::has_all(dp[0].mt, MT_IS_REDUCED) || !ocs::tom::has_model()) {
       return;
    }
    int pos = 0;
@@ -485,13 +487,13 @@ int ocs::tom::descr_layout(const ocs::tom::FieldDescr *src, const std::vector<bo
          return -1;
       }
       out[pos].nm = src[pos].nm;
-      out[pos].mt = (src[pos].mt & ~MT_DESCR_INTERNED) | MT_IS_REDUCED;
+      out[pos].mt = ocs::uti::clear_bits(src[pos].mt, MT_DESCR_INTERNED) | MT_IS_REDUCED;
       out[pos].off = keep[pos] ? slot++ - static_cast<int>(pos) : TOM_ABSENT;
    }
    out[n] = {NoName, MT_END | MT_IS_REDUCED, 0};
    if (static_cast<uint32_t>(slot) == n) {
       for (uint32_t pos = 0; pos <= n; pos++) {
-         out[pos].mt &= ~MT_IS_REDUCED;
+         out[pos].mt = ocs::uti::clear_bits(out[pos].mt, MT_IS_REDUCED);
       }
    }
    return slot;

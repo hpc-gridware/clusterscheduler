@@ -67,6 +67,7 @@
 #include "sched/sge_complex_schedd.h"
 
 #include "sort_hosts.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge.h"
 
 /** The operators the load formula parser knows, in the order of the LOAD_OP_* values */
@@ -396,7 +397,7 @@ static int get_load_value(double *dvalp, const ocs::tom::ConstElement<ocs::tom::
       DRETURN(1);
    }
 
-   if (cep->get<CE_pj_dominant>() & DOMINANT_TYPE_VALUE) {
+   if (ocs::uti::has_all(cep->get<CE_pj_dominant>(), DOMINANT_TYPE_VALUE)) {
       *dvalp = cep->get<CE_doubleval>();
    } else {
       *dvalp = cep->get<CE_pj_doubleval>();

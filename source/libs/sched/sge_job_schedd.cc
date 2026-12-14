@@ -44,6 +44,7 @@
  */
 #include <cstring>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
 
@@ -541,7 +542,7 @@ void split_jobs(const ocs::tom::List<ocs::tom::JB> job_list, const uint32_t max_
          // sge_qmaster sets JDEFERRED_REQ in JAT_state after qmod -r until the old run is gone,
          // only a pending task waits for it, e.g. a task deleted meanwhile is finished
          if (target == nullptr && result_list[SPLIT_DEFERRED] &&
-             (ja_task_state & JDEFERRED_REQ) && ja_task_status == JIDLE) {
+             ocs::uti::has_all(ja_task_state, JDEFERRED_REQ) && ja_task_status == JIDLE) {
 #ifdef JOB_SPLIT_DEBUG
             DPRINTF("Task " sge_u32 " is in deferred state\n", ja_task_id);
 #endif
@@ -549,7 +550,7 @@ void split_jobs(const ocs::tom::List<ocs::tom::JB> job_list, const uint32_t max_
          } 
 
          if (target == nullptr && result_list[SPLIT_FINISHED] &&
-             (ja_task_status & JFINISHED)) {
+             ocs::uti::has_all(ja_task_status, JFINISHED)) {
 #ifdef JOB_SPLIT_DEBUG
             DPRINTF("Task " sge_u32 " is in finished state\n", ja_task_id);
 #endif
@@ -557,7 +558,7 @@ void split_jobs(const ocs::tom::List<ocs::tom::JB> job_list, const uint32_t max_
          } 
 
          if (target == nullptr && result_list[SPLIT_ERROR] &&
-             (ja_task_state & JERROR)) {
+             ocs::uti::has_all(ja_task_state, JERROR)) {
 #ifdef JOB_SPLIT_DEBUG
             DPRINTF("Task " sge_u32 " is in error state\n", ja_task_id);
 #endif
@@ -581,22 +582,22 @@ void split_jobs(const ocs::tom::List<ocs::tom::JB> job_list, const uint32_t max_
          }
          if (target == nullptr && result_list[SPLIT_PENDING] &&
              (ja_task_status == JIDLE) &&
-             !(ja_task_hold & MINUS_H_TGT_ALL)) {
+             !ocs::uti::has_any(ja_task_hold, MINUS_H_TGT_ALL)) {
 #ifdef JOB_SPLIT_DEBUG
             DPRINTF("Task " sge_u32 " is in pending state\n", ja_task_id);
 #endif
             target = &(target_tasks[SPLIT_PENDING]);
          } 
          if (target == nullptr && result_list[SPLIT_SUSPENDED]) {
-            if ((ja_task_state & JSUSPENDED) ||
-                (ja_task_state & JSUSPENDED_ON_THRESHOLD)) {
+            if (ocs::uti::has_all(ja_task_state, JSUSPENDED) ||
+                ocs::uti::has_all(ja_task_state, JSUSPENDED_ON_THRESHOLD)) {
 #ifdef JOB_SPLIT_DEBUG
                DPRINTF("Task " sge_u32 " is in suspended state\n", ja_task_id);
 #endif
                target = &(target_tasks[SPLIT_SUSPENDED]);
             } else {
-               if ((ja_task.get<JAT_state>() & JSUSPENDED_ON_SUBORDINATE) ||
-                   (ja_task.get<JAT_state>() & JSUSPENDED_ON_SLOTWISE_SUBORDINATE)) {
+               if (ocs::uti::has_all(ja_task.get<JAT_state>(), JSUSPENDED_ON_SUBORDINATE) ||
+                   ocs::uti::has_all(ja_task.get<JAT_state>(), JSUSPENDED_ON_SLOTWISE_SUBORDINATE)) {
 #ifdef JOB_SPLIT_DEBUG
                   DPRINTF("Task " sge_u32 " is in suspended state\n",ja_task_id);
 #endif
@@ -612,7 +613,7 @@ void split_jobs(const ocs::tom::List<ocs::tom::JB> job_list, const uint32_t max_
             target = &(target_tasks[SPLIT_RUNNING]);
          } 
          if (target == nullptr && result_list[SPLIT_HOLD] &&
-             (ja_task_hold & MINUS_H_TGT_ALL)) {
+             ocs::uti::has_any(ja_task_hold, MINUS_H_TGT_ALL)) {
 #ifdef JOB_SPLIT_DEBUG
             DPRINTF("Task " sge_u32 " is in hold state\n", ja_task_id);
 #endif

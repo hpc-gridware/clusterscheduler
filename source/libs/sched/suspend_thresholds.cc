@@ -38,6 +38,7 @@
 #include <cstring>
 #include <ctime>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
@@ -124,7 +125,7 @@ void suspend_job_in_queues(const ocs::tom::List<ocs::tom::QU> susp_queues, const
 
          /* prevent multiple selection of this job */
          ja_task.set<JAT_state>(
-                   ja_task.get<JAT_state>() | JSUSPENDED_ON_THRESHOLD);
+                   ocs::uti::set_bits(ja_task.get<JAT_state>(), JSUSPENDED_ON_THRESHOLD));
       }
 
       if (i==0 && !found) {
@@ -195,7 +196,7 @@ void unsuspend_job_in_queues(const ocs::tom::List<ocs::tom::QU> queue_list, cons
                  jep.get<JB_job_number>(), ja_task.get<JAT_task_number>());
 
          /* prevent multiple selection of this job */
-         ja_task.set<JAT_state>(ja_task.get<JAT_state>() & ~JSUSPENDED_ON_THRESHOLD);
+         ja_task.set<JAT_state>(ocs::uti::clear_bits(ja_task.get<JAT_state>(), JSUSPENDED_ON_THRESHOLD));
       }
       
       if (i==0 && !found) {
@@ -236,8 +237,8 @@ select4suspension(const ocs::tom::List<ocs::tom::JB> job_list, const ocs::tom::C
       /* job running */ 
       for (const auto ja_task : jep.get<JB_ja_tasks>()) {
          const uint32_t jstate = ja_task.get<JAT_state>();
-         if (!(jstate & JRUNNING) || 
-             (jstate & JSUSPENDED) || (jstate & JSUSPENDED_ON_THRESHOLD)) {
+         if (!ocs::uti::has_all(jstate, JRUNNING) || 
+             ocs::uti::has_all(jstate, JSUSPENDED) || ocs::uti::has_all(jstate, JSUSPENDED_ON_THRESHOLD)) {
             continue;
          }
 
@@ -287,7 +288,7 @@ select4unsuspension(const ocs::tom::List<ocs::tom::JB> job_list, const ocs::tom:
       for (const auto ja_task : jep.get<JB_ja_tasks>()) {
          /* job must be suspended */ 
          const uint32_t jstate = ja_task.get<JAT_state>();
-         if (!(jstate & JSUSPENDED_ON_THRESHOLD)) {
+         if (!ocs::uti::has_all(jstate, JSUSPENDED_ON_THRESHOLD)) {
             continue;
          }
 

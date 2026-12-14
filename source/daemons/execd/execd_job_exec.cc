@@ -46,6 +46,7 @@
 #include <cstring>
 #include <string>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_string_format.h"
 #include "uti/ocs_Systemd.h"
 #include "uti/sge_bootstrap_env.h"
@@ -733,7 +734,7 @@ static int handle_task(const ocs::tom::ConstElement<ocs::tom::PETR> petrep, char
    }
 
    /* do not accept the task if job is in deletion */
-   if (jatep.get<JAT_state>() & JDELETED) {
+   if (ocs::uti::has_all(jatep.get<JAT_state>(), JDELETED)) {
       DPRINTF("received task exec request while job is in deletion or exiting\n");
       goto Error;
    }

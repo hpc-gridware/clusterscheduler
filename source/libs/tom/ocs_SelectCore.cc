@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/sge_hostname.h"
 #include "uti/ocs_Alloc.h"
@@ -283,7 +284,7 @@ namespace ocs::tom {
       for (const WhatEntry &entry : entries) {
          ep[i].pos = present_pos(descr, entry.nm);
          ep[i].nm = entry.nm;
-         ep[i].mt = descr[ep[i].pos].mt & ~MT_DESCR_INTERNED;
+         ep[i].mt = ocs::uti::clear_bits(descr[ep[i].pos].mt, MT_DESCR_INTERNED);
          ep[i].ep = entry.sub;
          i++;
       }

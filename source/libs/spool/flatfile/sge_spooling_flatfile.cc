@@ -75,6 +75,7 @@
 #include "sgeobj/tom/ocs_tom_ST.h"
 #include "sgeobj/tom/ocs_tom_STU.h"
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge.h"
 #include "uti/ocs_strerror.h"
 
@@ -1089,7 +1090,7 @@ bool spool_classic_default_write_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_li
 
                /* we only want to spool the job object */
                if (only_job) {
-                  flags |= SPOOL_IGNORE_TASK_INSTANCES;
+                  flags = ocs::uti::set_bits(flags, SPOOL_IGNORE_TASK_INSTANCES);
                }
             } else {
                /* job_write_spool_file takes a job, even if we only want
@@ -1102,9 +1103,9 @@ bool spool_classic_default_write_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_li
                 * to avoid spooling too many files
                 */
                if (object_type == SGE_TYPE_PETASK) {
-                  flags |= SPOOL_ONLY_PETASK;
+                  flags = ocs::uti::set_bits(flags, SPOOL_ONLY_PETASK);
                } else if (object_type == SGE_TYPE_JATASK) {
-                  flags |= SPOOL_ONLY_JATASK;
+                  flags = ocs::uti::set_bits(flags, SPOOL_ONLY_JATASK);
                }
             }
 

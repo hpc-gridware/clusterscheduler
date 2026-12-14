@@ -61,6 +61,7 @@
 #include "tom/ocs_List.h"
 #include "tom/ocs_ListCore.h"
 #include "tom/ocs_SoftPath.h"
+#include "uti/ocs_Bits.h"
 
 namespace ocs::tom {
 
@@ -1242,7 +1243,8 @@ namespace ocs::tom {
        */
       template <auto F, bool Typed>
       int free_or_bits(ocs::tom::ElementData *ep, const std::uint32_t mask) {
-         return free_change_bits<F, Typed>(ep, "ocs::tom::or_bits", [mask](std::uint32_t &ul) { ul |= mask; });
+         return free_change_bits<F, Typed>(ep, "ocs::tom::or_bits",
+                                           [mask](std::uint32_t &ul) { ul = ocs::uti::set_bits(ul, mask); });
       }
 
       /**
@@ -1270,7 +1272,8 @@ namespace ocs::tom {
        */
       template <auto F, bool Typed>
       int free_clear_bits(ocs::tom::ElementData *ep, const std::uint32_t mask) {
-         return free_change_bits<F, Typed>(ep, "ocs::tom::clear_bits", [mask](std::uint32_t &ul) { ul &= ~mask; });
+         return free_change_bits<F, Typed>(ep, "ocs::tom::clear_bits",
+                                           [mask](std::uint32_t &ul) { ul = ocs::uti::clear_bits(ul, mask); });
       }
    } // namespace detail
 

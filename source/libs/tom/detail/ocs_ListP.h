@@ -46,6 +46,8 @@
 #include "tom/ocs_Types.h"
 #include "tom/detail/ocs_HashP.h"
 
+#include "uti/ocs_Bits.h"
+
 /**
  * @defgroup tom_elem_status Element state
  * @brief The state of an element, held in the two low bits of ocs::tom::ElementData::owner
@@ -278,10 +280,10 @@ namespace ocs::tom {
        */
       iterator begin() const {
          // only a reduced descriptor has absent fields (N-B-1)
-         if ((dp_[0].mt & MT_IS_REDUCED) == 0) {
+         if (!ocs::uti::has_all(dp_[0].mt, MT_IS_REDUCED)) {
             return {dp_, nullptr, 0, true};
          }
-         if ((dp_[0].mt & MT_DESCR_INTERNED) != 0) {
+         if (ocs::uti::has_all(dp_[0].mt, MT_DESCR_INTERNED)) {
             const tom_descr_header *h = ocs::tom::descr_header_of(dp_);
             if (h->np < h->n) {
                return {dp_, ocs::tom::descr_rmap(dp_), static_cast<int>(h->np), false};

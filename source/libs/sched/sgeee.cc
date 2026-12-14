@@ -67,6 +67,7 @@
 #include <unistd.h>
 #include <math.h>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_language.h"
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
@@ -765,13 +766,13 @@ job_is_active([[maybe_unused]] const ocs::tom::ConstElement<ocs::tom::JB> job,
    u_long job_status = ja_task.get<JAT_status>();
 #ifdef SGE_INCLUDE_QUEUED_JOBS
    DRETURN((job_status == JIDLE ||
-       job_status & (JRUNNING | JMIGRATING | JQUEUED | JTRANSFERING)) &&
-       !(ja_task.get<JAT_state>()
-         & (JSUSPENDED|JSUSPENDED_ON_THRESHOLD)));
+       ocs::uti::has_any(job_status, JRUNNING | JMIGRATING | JQUEUED | JTRANSFERING)) &&
+       !ocs::uti::has_any(ja_task.get<JAT_state>(),
+                          JSUSPENDED | JSUSPENDED_ON_THRESHOLD));
 #else
-   DRETURN((job_status & (JRUNNING | JMIGRATING | JTRANSFERING)) &&
-       !(ja_task.get<JAT_state>() &
-         (JSUSPENDED|JSUSPENDED_ON_THRESHOLD)));
+   DRETURN(ocs::uti::has_any(job_status, JRUNNING | JMIGRATING | JTRANSFERING) &&
+       !ocs::uti::has_any(ja_task.get<JAT_state>(),
+                          JSUSPENDED | JSUSPENDED_ON_THRESHOLD));
 #endif
 }
 

@@ -52,6 +52,7 @@
 #include <fnmatch.h>
 #include <string>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_string_format.h"
 #include "uti/sge_hostname.h"
@@ -534,7 +535,7 @@ template <auto UsedVal, auto UsedStr, auto UsedDom, auto UnusedVal, auto UnusedS
 static bool ocs_attr_prior_by(const ocs::tom::Element<ocs::tom::CE> upper_el,
                               const ocs::tom::Element<ocs::tom::CE> lower_el, const uint32_t relop) {
    const uint32_t dom = lower_el.get<UsedDom>();
-   if (dom == 0 || (dom & DOMINANT_TYPE_VALUE)) {
+   if (dom == 0 || ocs::uti::has_all(dom, DOMINANT_TYPE_VALUE)) {
       lower_el.set<UsedVal>(lower_el.get<UnusedVal>());
       lower_el.set<UsedStr>(lower_el.get<UnusedStr>());
       lower_el.set<UsedDom>(lower_el.get<UnusedDom>());
@@ -592,7 +593,7 @@ static bool is_attr_prior(const ocs::tom::Element<ocs::tom::CE> upper_el,
       DRETURN(false);
    }   
 
-   if ((dom = upper_el.get<CE_pj_dominant>()) == 0 || (dom & DOMINANT_TYPE_VALUE) ){
+   if ((dom = upper_el.get<CE_pj_dominant>()) == 0 || ocs::uti::has_all(dom, DOMINANT_TYPE_VALUE) ){
       ret = ocs_attr_prior_by<CE_doubleval, CE_stringval, CE_dominant,
                               CE_pj_doubleval, CE_pj_stringval, CE_pj_dominant>(upper_el, lower_el, relop);
    }
@@ -632,7 +633,7 @@ static bool is_attr_prior2(const ocs::tom::Element<ocs::tom::CE> upper_el, const
    bool ret;
    double upper_value;
 
-   if ((dom = upper_el.get<D>()) == 0 || (dom & DOMINANT_TYPE_VALUE) ){
+   if ((dom = upper_el.get<D>()) == 0 || ocs::uti::has_all(dom, DOMINANT_TYPE_VALUE) ){
       DRETURN(false);
    }
 
@@ -1076,7 +1077,7 @@ int compare_complexes(int slots, const ocs::tom::ConstElement<ocs::tom::CE> req_
       }
 
       /* is there a per job limit */
-      if (!(src_cplx.get<CE_pj_dominant>() & (DOMINANT_TYPE_VALUE))) {
+      if (!ocs::uti::has_all(src_cplx.get<CE_pj_dominant>(), DOMINANT_TYPE_VALUE)) {
          /* Actually request matching for utilization attributes 
             fails if request is higher than what we get as per job 
             limit also for attributes marked as consumable.
@@ -1100,9 +1101,9 @@ int compare_complexes(int slots, const ocs::tom::ConstElement<ocs::tom::CE> req_
       }
 
       /* is there a per slot limit */
-      if (!(src_cplx.get<CE_dominant>() & (DOMINANT_TYPE_VALUE)) ||     /* per slot set || */
-              ((src_cplx.get<CE_dominant>() & (DOMINANT_TYPE_VALUE)) && /* (per slot not set && */
-           (src_cplx.get<CE_pj_dominant>() & (DOMINANT_TYPE_VALUE)) &&  /* and per job not set) */
+      if (!ocs::uti::has_all(src_cplx.get<CE_dominant>(), DOMINANT_TYPE_VALUE) ||     /* per slot set || */
+              (ocs::uti::has_all(src_cplx.get<CE_dominant>(), DOMINANT_TYPE_VALUE) && /* (per slot not set && */
+           ocs::uti::has_all(src_cplx.get<CE_pj_dominant>(), DOMINANT_TYPE_VALUE) &&  /* and per job not set) */
             force_existence)) {
 
          src_dl = src_cplx.get<CE_doubleval>();

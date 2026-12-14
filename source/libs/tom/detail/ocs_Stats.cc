@@ -51,6 +51,7 @@
 #include <rapidjson/writer.h>
 #include <rapidjson/stringbuffer.h>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_component.h"
 
 #include "tom/ocs_Types.h"
@@ -365,7 +366,7 @@ namespace ocs::tom::stats {
             ThreadDump &thread = dump[thread_class];
             for (const auto &[key, counters] : table) {
                const int nm = static_cast<int>(static_cast<uint32_t>(key));
-               if ((key & TYPE_BIT) != 0) {
+               if (ocs::uti::has_all(key, TYPE_BIT)) {
                   add_counters(thread.types[stats_type_name(nm)], counters);
                } else {
                   add_counters(thread.fields[stats_type_name(nm)][stats_field_name(nm)], counters);

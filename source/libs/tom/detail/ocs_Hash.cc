@@ -58,6 +58,7 @@
 #define NO_SGE_COMPILE_DEBUG
 #endif
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_string_format.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
@@ -1344,7 +1345,7 @@ int ocs::tom::detail::hash_new(ocs::tom::ListData *lp, int nm, bool unique) {
    /* The descriptor is shared with other lists, or is the static block of the
     * type, so the hashing information goes into a private copy that only this
     * list and its elements hold (copy on write). */
-   const int mt = descr[pos].mt | MT_HASH | (unique ? MT_UNIQUE : 0);
+   const int mt = ocs::uti::set_bits(descr[pos].mt, MT_HASH | (unique ? MT_UNIQUE : 0));
    if (mt != descr[pos].mt) {
       const ocs::tom::FieldDescr *copy = ocs::tom::descr_private(descr);
       if (copy == nullptr) {
@@ -1352,7 +1353,8 @@ int ocs::tom::detail::hash_new(ocs::tom::ListData *lp, int nm, bool unique) {
       }
       // the copy is not registered and nobody holds it yet, so it may still be written; the flags are added, so
       // that the reference count mark the copy carries in its first entry stays
-      const_cast<ocs::tom::FieldDescr *>(copy)[pos].mt |= MT_HASH | (unique ? MT_UNIQUE : 0);
+      auto &copy_mt = const_cast<ocs::tom::FieldDescr *>(copy)[pos].mt;
+      copy_mt = ocs::uti::set_bits(copy_mt, MT_HASH | (unique ? MT_UNIQUE : 0));
       for (ocs::tom::ElementData *ep = lp->first; ep != nullptr; ep = ep->next) {
          ep->descr = copy;
       }

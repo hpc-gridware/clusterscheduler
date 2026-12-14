@@ -70,6 +70,7 @@
 
 #include "comm/commlib.h"
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_Systemd.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/sge_language.h"
@@ -690,7 +691,8 @@ static void ptf_get_usage_from_data_collector() {
 
                /* fill in job completion state */
                osjob.set<JO_state>(jobs->jd_refcnt ?
-                         (job_state & ~JL_JOB_COMPLETE) : (job_state | JL_JOB_COMPLETE));
+                         ocs::uti::clear_bits(job_state, JL_JOB_COMPLETE) :
+                         ocs::uti::set_bits(job_state, JL_JOB_COMPLETE));
 
                /* fill in usage for job */
                const auto usage_collection =
@@ -802,7 +804,7 @@ static void ptf_get_usage_from_data_collector() {
             if (usage) {
                cpu_usage_value += usage.get<UA_value>();
             }
-            if (!(osjob.get<JO_state>() & JL_JOB_COMPLETE)) {
+            if (!ocs::uti::has_all(osjob.get<JO_state>(), JL_JOB_COMPLETE)) {
                active_jobs = 1;
             }
          }
@@ -1131,7 +1133,7 @@ ptf_job_complete(const uint32_t job_id, const uint32_t ja_task_id, const char *p
    /*
     * if job is not complete, go get latest job usage info
     */
-   if (!(ptf_job.get<JL_state>() & JL_JOB_COMPLETE)) {
+   if (!ocs::uti::has_all(ptf_job.get<JL_state>(), JL_JOB_COMPLETE)) {
       // @todo This will get usage for all jobs, not just the one, might be expensive when many jobs finish,
       //       e.g. with short jobs on a big machine.
       //       And does it make sense at all? We get here when a job finished - all its processes / its systemd scope
@@ -1165,7 +1167,7 @@ ptf_job_complete(const uint32_t job_id, const uint32_t ja_task_id, const char *p
     * Mark osjob as complete and see if all tracked osjobs are done
     * Tell data collector to stop collecting data for this job
     */
-   osjob.set<JO_state>(osjob.get<JO_state>() | JL_JOB_DELETED);
+   osjob.set<JO_state>(ocs::uti::set_bits(osjob.get<JO_state>(), JL_JOB_DELETED));
 #ifdef USE_DC
    psIgnoreJob(ptf_get_osjobid(osjob));
 #endif
@@ -1475,7 +1477,7 @@ ptf_get_usage(ocs::tom::ListPtr<ocs::tom::JB> &job_usage_list) {
          uint32_t ja_task_id = osjob.get<JO_ja_task_ID>();
          const char *pe_task_id = osjob.get<JO_task_id_str>();
 
-         if (osjob.get<JO_state>() & JL_JOB_DELETED) {
+         if (ocs::uti::has_all(osjob.get<JO_state>(), JL_JOB_DELETED)) {
             continue;
          }
 

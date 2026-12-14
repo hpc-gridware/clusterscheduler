@@ -36,6 +36,7 @@
  * @brief The client side entry points of the GDI
  */
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_profiling.h"
@@ -154,14 +155,14 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs::gdi::Client::gdi_kill(ocs::tom::ListData *i
    DENTER(GDI_LAYER);
    auto alp = ocs::tom::ListPtr<ocs::tom::AN>::create("answer");
 
-   if (action_flag & MASTER_KILL) {
+   if (ocs::uti::has_all(action_flag, MASTER_KILL)) {
       ocs::tom::ListPtr<ocs::tom::ID> no_data;
       auto tmpalp = ocs::gdi::Client::sge_gdi(ocs::gdi::Target::MASTER_EVENT, ocs::gdi::Command::TRIGGER,
                                               ocs::gdi::SubCommand::NONE, no_data);
       alp->splice(std::move(tmpalp));
    }
 
-   if (action_flag & SCHEDD_KILL) {
+   if (ocs::uti::has_all(action_flag, SCHEDD_KILL)) {
       char buffer[10];
 
       snprintf(buffer, sizeof(buffer), "%d", EV_ID_SCHEDD);
@@ -172,13 +173,13 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs::gdi::Client::gdi_kill(ocs::tom::ListData *i
       alp->splice(std::move(tmpalp));
    }
 
-   if (action_flag & THREAD_START) {
+   if (ocs::uti::has_all(action_flag, THREAD_START)) {
       ocs::tom::ListPtr<ocs::tom::ID> no_own_ids;
       auto tmpalp = ocs_gdi_trigger_ids(ocs::gdi::Target::DUMMY_LIST, no_own_ids, id_list);
       alp->splice(std::move(tmpalp));
    }
 
-   if (action_flag & EVENTCLIENT_KILL) {
+   if (ocs::uti::has_all(action_flag, EVENTCLIENT_KILL)) {
       // without ids of the caller all event clients are killed, with a list of its own (CS-3153)
       ocs::tom::ListPtr<ocs::tom::ID> all_ids;
       if (id_list == nullptr) {
@@ -191,7 +192,7 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs::gdi::Client::gdi_kill(ocs::tom::ListData *i
       alp->splice(std::move(tmpalp));
    }
 
-   if ((action_flag & EXECD_KILL) || (action_flag & JOB_KILL)) {
+   if (ocs::uti::has_all(action_flag, EXECD_KILL) || ocs::uti::has_all(action_flag, JOB_KILL)) {
       ocs::tom::ListPtr<ocs::tom::ID> hosts;
       if (id_list != nullptr) {
          /*
@@ -206,13 +207,13 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs::gdi::Client::gdi_kill(ocs::tom::ListData *i
                hosts = ocs::tom::ListPtr<ocs::tom::ID>::create("");
             }
             const auto hlep = hosts->emplace_back<ID_str>(hep.get<EH_name>());
-            hlep.set<ID_force>((action_flag & JOB_KILL) ? 1 : 0);
+            hlep.set<ID_force>(ocs::uti::has_all(action_flag, JOB_KILL) ? 1 : 0);
          }
       } else {
          hosts = ocs::tom::ListPtr<ocs::tom::ID>::create("kill all hosts");
          auto hlep = ocs::tom::ElementPtr<ocs::tom::ID>::create();
          hlep->set<ID_str>(nullptr);
-         hlep->set<ID_force>((action_flag & JOB_KILL) ? 1 : 0);
+         hlep->set<ID_force>(ocs::uti::has_all(action_flag, JOB_KILL) ? 1 : 0);
          hosts->push_back(std::move(hlep));
       }
       auto tmpalp = sge_gdi(Target::EH_LIST, Command::TRIGGER, SubCommand::NONE, hosts);

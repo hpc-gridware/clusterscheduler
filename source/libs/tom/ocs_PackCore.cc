@@ -42,6 +42,7 @@
 #define NO_SGE_COMPILE_DEBUG
 #endif
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_component.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/sge_log.h"
@@ -1057,8 +1058,8 @@ namespace ocs::tom {
                format_error("a descriptor whose fields are not in type order");
             }
             // a sender never packs the process local reference count flag; clear it anyway
-            dp[i].mt = static_cast<int>(get_uint32(pb)) & ~MT_DESCR_INTERNED;
-            wire_reduced = wire_reduced || (dp[i].mt & MT_IS_REDUCED) != 0;
+            dp[i].mt = ocs::uti::clear_bits(static_cast<int>(get_uint32(pb)), MT_DESCR_INTERNED);
+            wire_reduced = wire_reduced || ocs::uti::has_all(dp[i].mt, MT_IS_REDUCED);
          }
          *wire_n = n;
 
@@ -1172,7 +1173,7 @@ namespace ocs::tom {
          for (const auto f : ocs::tom::present_fields(dp)) {
             // the reference count flag is process local and never leaves the process
             put_uint32(pb, dp[f.pos].nm);
-            put_uint32(pb, dp[f.pos].mt & ~MT_DESCR_INTERNED);
+            put_uint32(pb, ocs::uti::clear_bits(dp[f.pos].mt, MT_DESCR_INTERNED));
          }
       }
 
@@ -1391,7 +1392,7 @@ namespace ocs::tom {
       for (const auto f : ocs::tom::present_fields(descr)) {
          put_uint32(pb, descr[f.pos].nm);
          // the reference count flag is process local and never leaves the process
-         put_uint32(pb, descr[f.pos].mt & ~MT_DESCR_INTERNED);
+         put_uint32(pb, ocs::uti::clear_bits(descr[f.pos].mt, MT_DESCR_INTERNED));
       }
       TOM_STATS_CODE(count_descr(pb, descr->nm, stats_start);)
    }
@@ -1424,7 +1425,7 @@ namespace ocs::tom {
          case WHAT_ALL:
             for (const auto f : ocs::tom::present_fields(descr)) {
                put_uint32(pb, descr[f.pos].nm);
-               put_uint32(pb, descr[f.pos].mt & ~MT_DESCR_INTERNED);
+               put_uint32(pb, ocs::uti::clear_bits(descr[f.pos].mt, MT_DESCR_INTERNED));
             }
             break;
          case WHAT_NONE:
@@ -1435,7 +1436,7 @@ namespace ocs::tom {
             const std::uint32_t reduced = count_what(what, descr) < descr_length(descr) ? MT_IS_REDUCED : 0;
             for (int i = 0; what[i].nm != NoName; i++) {
                put_uint32(pb, what[i].nm);
-               put_uint32(pb, (what[i].mt & ~MT_DESCR_INTERNED) | reduced);
+               put_uint32(pb, ocs::uti::clear_bits(what[i].mt, MT_DESCR_INTERNED) | reduced);
             }
             break;
          }

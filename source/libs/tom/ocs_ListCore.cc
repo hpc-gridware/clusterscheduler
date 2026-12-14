@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "uti/ocs_Alloc.h"
+#include "uti/ocs_Bits.h"
 
 #include "tom/detail/ocs_Hash.h"
 #include "tom/detail/ocs_ListP.h"
@@ -161,9 +162,9 @@ namespace ocs::tom {
       // need be, normalised; creating an element must not walk the fields of a shared one, twice, each time.
       const bool shared = ocs::tom::descr_is_counted(descr) || ocs::tom::descr_static_for(descr[0].nm) == descr;
 #if defined(ENABLE_DEBUG_CHECKS)
-      if (shared && (descr->mt & MT_IS_REDUCED) != 0) {
+      if (shared && ocs::uti::has_all(descr->mt, MT_IS_REDUCED)) {
          for (int i = 0; mt_get_type(descr[i].mt) != MT_END; i++) {
-            if ((descr[i].mt & MT_IS_REDUCED) == 0) {
+            if (!ocs::uti::has_all(descr[i].mt, MT_IS_REDUCED)) {
                abort();
             }
          }
@@ -173,15 +174,15 @@ namespace ocs::tom {
       // every field inherits the reduced flag of the type; a descriptor that does
       // not carry it in every field yet is normalised in a temporary copy
       std::vector<ocs::tom::FieldDescr> normalised;
-      if (!shared && (descr->mt & MT_IS_REDUCED) != 0) {
+      if (!shared && ocs::uti::has_all(descr->mt, MT_IS_REDUCED)) {
          const int n = descr_length(descr);
          for (int i = 0; i <= n; i++) {
-            if ((descr[i].mt & MT_IS_REDUCED) == 0) {
+            if (!ocs::uti::has_all(descr[i].mt, MT_IS_REDUCED)) {
                normalised.assign(descr, descr + n + 1);
                TOM_STATS_TYPE(descr[0].nm, DCOPY_ELEM, 1);
                TOM_STATS_TYPE(descr[0].nm, DCOPY_ELEM_B, sizeof(ocs::tom::FieldDescr) * (n + 1));
                for (int j = 0; j <= n; j++) {
-                  normalised[j].mt |= MT_IS_REDUCED;
+                  normalised[j].mt = ocs::uti::set_bits(normalised[j].mt, MT_IS_REDUCED);
                }
                break;
             }

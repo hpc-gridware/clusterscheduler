@@ -36,6 +36,7 @@
  * @brief Handling qmaster's request to shut this daemon down
  */
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
@@ -76,7 +77,7 @@ int do_kill_execd(ocs::gdi::ClientServerBase::struct_msg_t *aMsg) {
       for (const auto jep : ocs::DataStore::master_list_rw<SGE_TYPE_JOB>()) {
          for (const auto jatep : jep.get<JB_ja_tasks>()) {
             uint32_t sge_signal;
-            if (jep.get<JB_checkpoint_attr>() & CHECKPOINT_AT_SHUTDOWN) {
+            if (ocs::uti::has_all(jep.get<JB_checkpoint_attr>(), CHECKPOINT_AT_SHUTDOWN)) {
                WARNING(MSG_JOB_INITCKPTSHUTDOWN_U, jep.get<JB_job_number>());
                sge_signal = SGE_MIGRATE;
             } else {
