@@ -1087,6 +1087,7 @@ int main(int argc, char **argv) {
  * @param timeout seconds the child may run, 0 for no limit
  * @param ckpt_type the checkpointing type bits of the job (CKPT_*)
  * @param is_interactive_job whether the job is an interactive one
+ *
  * The configuration value "pty" is parsed strictly with ocs::uti::parse_number() (CS-3409): a value with
  * text attached is taken as unset, sscanf() took its number.
  *
@@ -1216,7 +1217,8 @@ static int start_child(
       if (!g_new_interactive_job_support || !is_interactive) {
          shepherd_error(1, "can't fork \"%s\"", childname);
       } else {
-         // a failed fork() itself leaves the text empty; "(null)" was printed before CS-3463
+         // fork_pty() and fork_no_pty() also set the text when fork() itself fails (CS-3543); it was empty
+         // before, and "(null)" was printed before CS-3463
          shepherd_error(1, "can't fork \"%s\": %s", childname, error.c_str());
       }
    }

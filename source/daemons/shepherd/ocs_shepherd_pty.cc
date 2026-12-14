@@ -286,9 +286,9 @@ ptys_open(int fdm, char *pts_name) {
  *        a pipe to separately redirect stderr. To achieve the same behaviour
  *        as rlogin/rsh this is normally disabled; compile with
  *        `-DUSE_PTY_AND_PIPE_ERR` to enable it.
- * @param[out] err_msg Receives an error string in case of error, replacing its content; not set when fork()
- *        itself fails. The child writes it after the fork, which allocates on the heap, as the buffer
- *        of the caller did before CS-3463.
+ * @param[out] err_msg Receives an error string in case of error, replacing its content, also when fork() itself
+ *        fails. The child writes it after the fork, which allocates on the heap, as the buffer of the caller
+ *        did before CS-3463.
  * @return -1 in case of error, 0 in the child process, or the pid of the child
  *         process in the parent process.
  *
@@ -354,7 +354,10 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, std::string &err_msg) {
    }
 #endif
    if ((pid = fork()) < 0) {
+      const int fork_errno = errno;
       close(fdm);
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, "fork() error: %d, %s", fork_errno, ocs_strerror(fork_errno));
       return -1;
    } else if (pid == 0) {     /* child */
       // Create a new session and process group.
@@ -446,9 +449,9 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, std::string &err_msg) {
  * @param[out] fd_pipe_in int[2] array for the two stdin pipe file descriptors
  * @param[out] fd_pipe_out int[2] array for the two stdout pipe file descriptors
  * @param[out] fd_pipe_err int[2] array for the two stderr pipe file descriptors
- * @param[out] err_msg Receives an error string in case of error, replacing its content; not set when fork()
- *        itself fails. The child writes it after the fork, which allocates on the heap, as the buffer
- *        of the caller did before CS-3463.
+ * @param[out] err_msg Receives an error string in case of error, replacing its content, also when fork() itself
+ *        fails. The child writes it after the fork, which allocates on the heap, as the buffer of the caller
+ *        did before CS-3463.
  * @return -1 in case of error, 0 in the child process, or the pid of the child
  *         process in the parent process.
  *
@@ -466,30 +469,32 @@ pid_t fork_no_pty(int *fd_pipe_in, int *fd_pipe_out,
    if (ret == -1) {
       err_msg.clear();
       ocs::uti::sprintf_append(err_msg, "can't create pipe for stdin: %d: %s", errno, ocs_strerror(errno));
-      return -1;
+      DRETURN(-1);
    }
 
    ret = pipe(fd_pipe_out);
    if (ret == -1) {
       err_msg.clear();
       ocs::uti::sprintf_append(err_msg, "can't create pipe for stdout: %d: %s", errno, ocs_strerror(errno));
-      return -1;
+      DRETURN(-1);
    }
 
    ret = pipe(fd_pipe_err);
    if (ret == -1) {
       err_msg.clear();
       ocs::uti::sprintf_append(err_msg, "can't create pipe for stderr: %d: %s", errno, ocs_strerror(errno));
-      return -1;
+      DRETURN(-1);
    }
 
    if ((pid = fork()) < 0) {
-      return -1;
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, "fork() error: %d, %s", errno, ocs_strerror(errno));
+      DRETURN(-1);
    } else if (pid == 0) {     /* child */
       if (setsid() < 0) {
          err_msg.clear();
          ocs::uti::sprintf_append(err_msg, "setsid() error: %d, %s", errno, ocs_strerror(errno));
-         return -1;
+         DRETURN(-1);
       }
 
       /* attach pipes to stdin/stdout/stderr of child */
@@ -498,7 +503,7 @@ pid_t fork_no_pty(int *fd_pipe_in, int *fd_pipe_out,
       if ((dup2(fd_pipe_in[0], STDIN_FILENO)) != STDIN_FILENO) {
          err_msg.clear();
          ocs::uti::sprintf_append(err_msg, "dup2 to stdin error: %d, %s", errno, ocs_strerror(errno));
-         return -1;
+         DRETURN(-1);
       }
       close(fd_pipe_in[0]);
       fd_pipe_in[0] = -1;
@@ -508,17 +513,17 @@ pid_t fork_no_pty(int *fd_pipe_in, int *fd_pipe_out,
       if ((dup2(fd_pipe_out[1], STDOUT_FILENO)) != STDOUT_FILENO) {
          err_msg.clear();
          ocs::uti::sprintf_append(err_msg, "dup2 to stdout error: %d, %s", errno, ocs_strerror(errno));
-         return -1;
+         DRETURN(-1);
       }
       close(fd_pipe_out[1]);
       fd_pipe_out[1] = -1;
 
       close(fd_pipe_err[0]);
-      fd_pipe_out[0] = -1;
+      fd_pipe_err[0] = -1;
       if ((dup2(fd_pipe_err[1], STDERR_FILENO)) != STDERR_FILENO) {
          err_msg.clear();
          ocs::uti::sprintf_append(err_msg, "dup2 to stderr error: %d, %s", errno, ocs_strerror(errno));
-         return -1;
+         DRETURN(-1);
       }
       close(fd_pipe_err[1]);
       fd_pipe_err[1] = -1;
