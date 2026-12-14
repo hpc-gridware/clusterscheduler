@@ -44,8 +44,11 @@
  * That is also what makes a restarted daemon able to pick up jobs it did not
  * start: the state is on disk, not in the daemon.
  */
-bool 
-shepherd_write_pid_file(pid_t pid, dstring *errmsg);
+
+#include <string>
+
+bool
+shepherd_write_pid_file(pid_t pid, std::string &errmsg);
 
 bool
 shepherd_read_qrsh_pid_file(const char *filename, pid_t *qrsh_pid,

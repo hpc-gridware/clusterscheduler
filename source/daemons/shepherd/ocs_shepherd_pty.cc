@@ -44,6 +44,7 @@
 #include <fcntl.h>
 #include <cstring>
 #include <cstdlib>
+#include <string>
 
 #include <termios.h>
 #if defined(DARWIN)
@@ -56,6 +57,7 @@
 #endif
 
 #include "uti/ocs_Alloc.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
@@ -284,14 +286,16 @@ ptys_open(int fdm, char *pts_name) {
  *        a pipe to separately redirect stderr. To achieve the same behaviour
  *        as rlogin/rsh this is normally disabled; compile with
  *        `-DUSE_PTY_AND_PIPE_ERR` to enable it.
- * @param[out] err_msg Receives an error string in case of error.
+ * @param[out] err_msg Receives an error string in case of error, replacing its content; not set when fork()
+ *        itself fails. The child writes it after the fork, which allocates on the heap, as the buffer
+ *        of the caller did before CS-3463.
  * @return -1 in case of error, 0 in the child process, or the pid of the child
  *         process in the parent process.
  *
  * @note MT-NOTE: fork_pty() is not MT safe
  * @see fork_no_pty()
  */
-pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
+pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, std::string &err_msg) {
    pid_t pid;
    int fdm, fds;
    struct termios tio{};
@@ -306,14 +310,16 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
    bool changed_uid = false;
    if (old_euid != SGE_SUPERUSER_UID) {
       if (ocs_seteuid(SGE_SUPERUSER_UID) < 0) {
-         sge_dstring_sprintf(err_msg, "seteuid(root) error: %d, %s", errno, ocs_strerror(errno));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "seteuid(root) error: %d, %s", errno, ocs_strerror(errno));
          return -1;
       }
       changed_uid = true;
    }
 #if defined(FREEBSD) || defined(NETBSD)
    if (openpty(&fdm, &fds, pts_name, nullptr, nullptr) < 0) {
-      sge_dstring_sprintf(err_msg, "can't open master and slave pty: %d, %s", errno, ocs_strerror(errno));
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, "can't open master and slave pty: %d, %s", errno, ocs_strerror(errno));
       if (changed_uid) {
          ocs_seteuid(old_euid);
       }
@@ -321,7 +327,8 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
    }
 #else
    if ((fdm = ptym_open(pts_name, old_euid)) < 0) {
-      sge_dstring_sprintf(err_msg, "can't open master pty \"%s\": %d, %s", pts_name, errno, ocs_strerror(errno));
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, "can't open master pty \"%s\": %d, %s", pts_name, errno, ocs_strerror(errno));
       if (changed_uid) {
          ocs_seteuid(old_euid);
       }
@@ -331,15 +338,17 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
 #endif
    if (changed_uid) {
       if (ocs_seteuid(old_euid) < 0) {
-         sge_dstring_sprintf(err_msg, "seteuid(%d) error: %d, %s", (int) old_euid, errno, ocs_strerror(errno));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "seteuid(%d) error: %d, %s", (int) old_euid, errno, ocs_strerror(errno));
          close(fdm);
          return -1;
       }
    }
 #if defined(USE_PTY_AND_PIPE_ERR)
    if (pipe(fd_pipe_err) == -1) {
-      sge_dstring_sprintf(err_msg, "can't create pipe for stderr: %d, %s",
-                          errno, ocs_strerror(errno));
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, "can't create pipe for stderr: %d, %s",
+                               errno, ocs_strerror(errno));
       close(fdm);
       return -1;
    }
@@ -350,7 +359,8 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
    } else if (pid == 0) {     /* child */
       // Create a new session and process group.
       if ((g_newpgrp = setsid()) < 0) {
-         sge_dstring_sprintf(err_msg, "setsid() error: %d, %s", errno, ocs_strerror(errno));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "setsid() error: %d, %s", errno, ocs_strerror(errno));
          return -1;
       }
 
@@ -359,7 +369,8 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
 #else
       /* Open pty slave */
       if ((fds = ptys_open(fdm, pts_name)) < 0) {
-         sge_dstring_sprintf(err_msg, "can't open slave pty: %d", fds);
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "can't open slave pty: %d", fds);
          return -1;
       }
 #endif
@@ -379,33 +390,38 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
       /* 44BSD way to acquire controlling terminal */
       /* !CIBAUD to avoid doing this under SunOS */
       if (ioctl(fds, TIOCSCTTY, (char *) nullptr) < 0) {
-         sge_dstring_sprintf(err_msg, "TIOCSCTTY error: %d, %s", errno, ocs_strerror(errno));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "TIOCSCTTY error: %d, %s", errno, ocs_strerror(errno));
          return -1;
       }
 #endif
       /* slave becomes stdin/stdout/stderr of child */
       if ((dup2(fds, STDIN_FILENO)) != STDIN_FILENO) {
-         sge_dstring_sprintf(err_msg, "dup2 to stdin error: %d, %s",
-                             errno, ocs_strerror(errno));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "dup2 to stdin error: %d, %s",
+                                  errno, ocs_strerror(errno));
          return -1;
       }
       if ((dup2(fds, STDOUT_FILENO)) != STDOUT_FILENO) {
-         sge_dstring_sprintf(err_msg, "dup2 to stdout error: %d, %s",
-                             errno, ocs_strerror(errno));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "dup2 to stdout error: %d, %s",
+                                  errno, ocs_strerror(errno));
          return -1;
       }
 #if defined(USE_PTY_AND_PIPE_ERR)
       close(fd_pipe_err[0]); fd_pipe_err[0] = -1;
       if ((dup2(fd_pipe_err[1], STDERR_FILENO)) != STDERR_FILENO) {
-         sge_dstring_sprintf(err_msg, "dup2 to stderr error: %d, %s",
-                             errno, ocs_strerror(errno));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "dup2 to stderr error: %d, %s",
+                                  errno, ocs_strerror(errno));
          return -1;
       }
       close(fd_pipe_err[1]); fd_pipe_err[1] = -1;
 #else
       if ((dup2(fds, STDERR_FILENO)) != STDERR_FILENO) {
-         sge_dstring_sprintf(err_msg, "dup2 to stderr error: %d, %s",
-                             errno, ocs_strerror(errno));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "dup2 to stderr error: %d, %s",
+                                  errno, ocs_strerror(errno));
          return -1;
       }
 #endif
@@ -430,7 +446,9 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
  * @param[out] fd_pipe_in int[2] array for the two stdin pipe file descriptors
  * @param[out] fd_pipe_out int[2] array for the two stdout pipe file descriptors
  * @param[out] fd_pipe_err int[2] array for the two stderr pipe file descriptors
- * @param[out] err_msg Receives an error string in case of error.
+ * @param[out] err_msg Receives an error string in case of error, replacing its content; not set when fork()
+ *        itself fails. The child writes it after the fork, which allocates on the heap, as the buffer
+ *        of the caller did before CS-3463.
  * @return -1 in case of error, 0 in the child process, or the pid of the child
  *         process in the parent process.
  *
@@ -438,7 +456,7 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg) {
  * @see fork_pty()
  */
 pid_t fork_no_pty(int *fd_pipe_in, int *fd_pipe_out,
-                  int *fd_pipe_err, dstring *err_msg) {
+                  int *fd_pipe_err, std::string &err_msg) {
    DENTER(TOP_LAYER);
 
    int ret;
@@ -446,19 +464,22 @@ pid_t fork_no_pty(int *fd_pipe_in, int *fd_pipe_out,
 
    ret = pipe(fd_pipe_in);
    if (ret == -1) {
-      sge_dstring_sprintf(err_msg, "can't create pipe for stdin: %d: %s", errno, ocs_strerror(errno));
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, "can't create pipe for stdin: %d: %s", errno, ocs_strerror(errno));
       return -1;
    }
 
    ret = pipe(fd_pipe_out);
    if (ret == -1) {
-      sge_dstring_sprintf(err_msg, "can't create pipe for stdout: %d: %s", errno, ocs_strerror(errno));
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, "can't create pipe for stdout: %d: %s", errno, ocs_strerror(errno));
       return -1;
    }
 
    ret = pipe(fd_pipe_err);
    if (ret == -1) {
-      sge_dstring_sprintf(err_msg, "can't create pipe for stderr: %d: %s", errno, ocs_strerror(errno));
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, "can't create pipe for stderr: %d: %s", errno, ocs_strerror(errno));
       return -1;
    }
 
@@ -466,7 +487,8 @@ pid_t fork_no_pty(int *fd_pipe_in, int *fd_pipe_out,
       return -1;
    } else if (pid == 0) {     /* child */
       if (setsid() < 0) {
-         sge_dstring_sprintf(err_msg, "setsid() error: %d, %s", errno, ocs_strerror(errno));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "setsid() error: %d, %s", errno, ocs_strerror(errno));
          return -1;
       }
 
@@ -474,7 +496,8 @@ pid_t fork_no_pty(int *fd_pipe_in, int *fd_pipe_out,
       close(fd_pipe_in[1]);
       fd_pipe_in[1] = -1;
       if ((dup2(fd_pipe_in[0], STDIN_FILENO)) != STDIN_FILENO) {
-         sge_dstring_sprintf(err_msg, "dup2 to stdin error: %d, %s", errno, ocs_strerror(errno));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "dup2 to stdin error: %d, %s", errno, ocs_strerror(errno));
          return -1;
       }
       close(fd_pipe_in[0]);
@@ -483,7 +506,8 @@ pid_t fork_no_pty(int *fd_pipe_in, int *fd_pipe_out,
       close(fd_pipe_out[0]);
       fd_pipe_out[0] = -1;
       if ((dup2(fd_pipe_out[1], STDOUT_FILENO)) != STDOUT_FILENO) {
-         sge_dstring_sprintf(err_msg, "dup2 to stdout error: %d, %s", errno, ocs_strerror(errno));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "dup2 to stdout error: %d, %s", errno, ocs_strerror(errno));
          return -1;
       }
       close(fd_pipe_out[1]);
@@ -492,7 +516,8 @@ pid_t fork_no_pty(int *fd_pipe_in, int *fd_pipe_out,
       close(fd_pipe_err[0]);
       fd_pipe_out[0] = -1;
       if ((dup2(fd_pipe_err[1], STDERR_FILENO)) != STDERR_FILENO) {
-         sge_dstring_sprintf(err_msg, "dup2 to stderr error: %d, %s", errno, ocs_strerror(errno));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "dup2 to stderr error: %d, %s", errno, ocs_strerror(errno));
          return -1;
       }
       close(fd_pipe_err[1]);

@@ -59,7 +59,6 @@
 #include "uti/sge_arch.h"
 #include "uti/ocs_Bits.h"
 #include "uti/sge_bootstrap_env.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_io.h"
 #include "uti/sge_log.h"
@@ -538,7 +537,8 @@ execd_get_task_limit<QU_s_vmem>(const char *, ocs::CEntry::Type, ocs::tom::Const
  * of all slots of the job on the host, see exec_job_task_limit_is_summed(), it is the sum.
  *
  * @tparam F the limit field of the queue instance, e.g. QU_h_rss
- * @param dstr buffer for a summed up limit
+ * @param limit_text buffer for a summed up limit; its content is replaced then, and the returned text points into
+ *        it until the next call with the same buffer
  * @param limit_name the name of the limit, e.g. h_rss
  * @param type the type of the limit, e.g. ocs::CEntry::Type::MEM
  * @param master_q the queue instance the task is running in
@@ -550,7 +550,7 @@ execd_get_task_limit<QU_s_vmem>(const char *, ocs::CEntry::Type, ocs::tom::Const
  */
 template <auto F>
 static const char *
-sge_exec_job_get_limit(dstring *dstr, const char *limit_name, const ocs::CEntry::Type type,
+sge_exec_job_get_limit(std::string &limit_text, const char *limit_name, const ocs::CEntry::Type type,
                        const ocs::tom::ConstElement<ocs::tom::QU> master_q,
                        const ocs::tom::ConstElement<ocs::tom::JB> jep,
                        const ocs::tom::ConstElement<ocs::tom::JAT> jatep,
@@ -573,10 +573,9 @@ sge_exec_job_get_limit(dstring *dstr, const char *limit_name, const ocs::CEntry:
       if (limit == DBL_MAX) {
          ret = INFINITY_STR;
       } else {
-         // double_print_to_dstring() appends, and dstr is used for all limits of the task
-         sge_dstring_clear(dstr);
-         double_print_to_dstring(limit, dstr, type);
-         ret = sge_dstring_get_string(dstr);
+         // ocs_double_append() appends, and limit_text is used for all limits of the task
+         limit_text.clear();
+         ret = ocs_double_append(limit_text, limit, type).c_str();
       }
       DPRINTF("sge_exec_job_get_limit: sum of limits %s\n", ret);
    } else if (strcasecmp(ret, INFINITY_STR) != 0 &&
@@ -699,8 +698,8 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    const char *cp;
    char *shell;
    const char *cwd = nullptr;
-   char cwd_out_buffer[SGE_PATH_MAX];
-   dstring cwd_out;
+   // holds the text cwd points to once it is mapped; no longer cut at SGE_PATH_MAX - 1 (CS-3463)
+   std::string cwd_out;
 
    ocs::tom::ConstList<ocs::tom::PA> path_aliases = nullptr;
    bool starting_shepherd_ok = true;
@@ -744,10 +743,8 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
    // the environment file, the binary path and the config file, one after the other
    std::string fname;
-   DSTRING_STATIC(dstr_script_file, SGE_PATH_MAX);
-   // @todo initialization shouldn't be necessary, but compiler seems to find a path in which str_script_file is
-   //       not initialized!
-   const char *str_script_file = "";
+   // the script file of the job, empty if there is none; no longer cut at SGE_PATH_MAX - 1 (CS-3463)
+   std::string script_file;
 
    char mail_str[1024];
    const char *shepherd_name;
@@ -784,8 +781,6 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    std::optional<std::string> notify_kill;
    std::optional<std::string> notify_susp;
    std::optional<std::string> shepherd_cmd;
-
-   sge_dstring_init(&cwd_out, cwd_out_buffer, sizeof(cwd_out_buffer));
 
    SGE_ASSERT((jep));
    SGE_ASSERT((jatep));
@@ -837,7 +832,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       DRETURN(-3); /* error only relevant for this user */
    }
 
-   // the path is cut at the size of active_dir_buffer, as the dstring on that buffer did before
+   // the path is cut at the size of active_dir_buffer, as the fixed size buffer did before CS-3463
    sge_strlcpy(active_dir_buffer, ocs_active_job_file_path(job_id, ja_task_id, pe_task_id, nullptr).c_str(),
                sizeof(active_dir_buffer));
 
@@ -1009,16 +1004,17 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    /* 3.) if pe task or job set cwd: do path mapping */
    if (cwd != nullptr) {
       /* path aliasing only for cwd flag set */
-      path_alias_list_get_path(path_aliases, nullptr,
-                               cwd, qualified_hostname,
-                               &cwd_out);
-      cwd = sge_dstring_get_string(&cwd_out);
+      cwd_out = ocs_path_alias(path_aliases, cwd, qualified_hostname);
+      cwd = cwd_out.c_str();
       var_list_set_string(environmentList, "PWD", cwd);
    } else {
       /* 4.) if cwd not set in job: take users home dir
-       *     copy the string as we want to free the pw buffer later
+       *     copy the string as we want to free the pw buffer later; without a home directory cwd stays nullptr
        */
-      cwd = sge_dstring_copy_string(&cwd_out, pw->pw_dir);
+      if (pw->pw_dir != nullptr) {
+         cwd_out = pw->pw_dir;
+         cwd = cwd_out.c_str();
+      }
    }
 
    {
@@ -1068,7 +1064,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
             if (gru_type == ocs::GrantedResources::Type::GRU_RESOURCE_MAP_TYPE) {
                granted_res_get_id_string(id_buffer, gr.get<GRU_resource_map_list>());
             } else {
-               // @todo use function like double_print_*_to_dstring for formatting
+               // @todo use function like ocs_double_append() for formatting
                id_buffer = std::to_string(gr.get<GRU_amount>());
             }
 
@@ -1103,29 +1099,25 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       /* set script_file */
       JOB_TYPE_CLEAR_IMMEDIATE(jb_now);
       if (jb_now & JOB_TYPE_QSH) {
-         str_script_file = sge_dstring_copy_string(&dstr_script_file, JOB_TYPE_STR_QSH);
+         script_file = JOB_TYPE_STR_QSH;
       } else if (jb_now & JOB_TYPE_QLOGIN) {
-         str_script_file = sge_dstring_copy_string(&dstr_script_file, JOB_TYPE_STR_QLOGIN);
+         script_file = JOB_TYPE_STR_QLOGIN;
       } else if (jb_now & JOB_TYPE_QRSH) {
-         str_script_file = sge_dstring_copy_string(&dstr_script_file, JOB_TYPE_STR_QRSH);
+         script_file = JOB_TYPE_STR_QRSH;
       } else if (jb_now & JOB_TYPE_QRLOGIN) {
-         str_script_file = sge_dstring_copy_string(&dstr_script_file, JOB_TYPE_STR_QRLOGIN);
+         script_file = JOB_TYPE_STR_QRLOGIN;
       } else if (jb_now & JOB_TYPE_BINARY) {
          const char *sfile;
 
          sfile = jep.get<JB_script_file>();
          if (sfile != nullptr) {
-            DSTRING_STATIC(dstr_script_file_out, SGE_PATH_MAX);
-            path_alias_list_get_path(jep.get<JB_path_aliases>(), nullptr,
-                                     sfile, qualified_hostname,
-                                     &dstr_script_file_out);
-            str_script_file = sge_dstring_copy_dstring(&dstr_script_file, &dstr_script_file_out);
+            script_file = ocs_path_alias(jep.get<JB_path_aliases>(), sfile, qualified_hostname);
          }
       } else {
          if (jep.get<JB_script_file>() != nullptr) {
             /* JG: TODO: use some function to create path */
-            str_script_file = sge_dstring_sprintf(&dstr_script_file, "%s/%s/" sge_u32, execd_spool_dir, EXEC_DIR,
-                                                  job_id);
+            script_file.clear();
+            ocs::uti::sprintf_append(script_file, "%s/%s/" sge_u32, execd_spool_dir, EXEC_DIR, job_id);
          } else {
             /*
              * This is an error that will be handled in shepherd.
@@ -1133,13 +1125,14 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
              * might become valid and the binary to execute might be the
              * first argument to execute.
              */
-            str_script_file = sge_dstring_copy_string(&dstr_script_file, "none");
+            script_file = "none";
          }
       }
 
       /* set JOB_NAME */
       if (job_name == nullptr) {
-         job_name = sge_basename(str_script_file, PATH_SEPARATOR_CHAR);
+         // points into script_file, which is not changed any more
+         job_name = sge_basename(script_file.c_str(), PATH_SEPARATOR_CHAR);
       }
 
       var_list_set_string(environmentList, "JOB_NAME", job_name);
@@ -1170,7 +1163,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
                   new_qrsh_command.append(token.data(), token.size());
                }
             }
-            // without any token the variable is set to nullptr, as the untouched dstring returned before
+            // without any token the variable is set to nullptr, as before CS-3463
             var_list_set_string(environmentList, var_name, is_first_token ? nullptr : new_qrsh_command.c_str());
          }
       } else {
@@ -1178,18 +1171,14 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
          sfile = var_list_get_string(*environmentList, var_name);
          if (sfile != nullptr) {
-            dstring dstr_script_file_out = DSTRING_INIT;
-
-            path_alias_list_get_path(jep.get<JB_path_aliases>(), nullptr,
-                                     sfile, qualified_hostname,
-                                     &dstr_script_file_out);
-            var_list_set_string(environmentList, var_name, sge_dstring_get_string(&dstr_script_file_out));
-            sge_dstring_free(&dstr_script_file_out);
+            // the mapped path is a new string, sfile points into the environment list that is changed here
+            const std::string script_file_out = ocs_path_alias(jep.get<JB_path_aliases>(), sfile, qualified_hostname);
+            var_list_set_string(environmentList, var_name, script_file_out.c_str());
          }
       }
    }
 
-   var_list_set_string(environmentList, "JOB_SCRIPT", str_script_file);
+   var_list_set_string(environmentList, "JOB_SCRIPT", script_file.c_str());
    fname.clear();
    ocs::uti::sprintf_append(fname, "%s/%s", binary_path, arch);
    var_list_set_string(environmentList, "SGE_BINARY_PATH", fname.c_str());
@@ -1276,7 +1265,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
                 SGE_SHELL, shell_path, SGE_PATH_MAX);
 
    if (shell_path[0] == 0) {
-      strcpy(shell_path, master_q.get<QU_shell>());
+      sge_strlcpy(shell_path, master_q.get<QU_shell>(), sizeof(shell_path));
    }
    var_list_set_string(environmentList, "SHELL", shell_path);
 
@@ -1621,10 +1610,11 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
     * several slots it is already the sum, sge_shepherd applies it as it is.
     */
 #define WRITE_LIMIT(A, T) \
-   fprintf(fp, #A"=%s\n", sge_exec_job_get_limit<QU_##A>(&dstr_limit, #A, T, master_q, jep, jatep, petep, \
+   fprintf(fp, #A"=%s\n", sge_exec_job_get_limit<QU_##A>(limit_text, #A, T, master_q, jep, jatep, petep, \
                                                          qualified_hostname))
    {
-      DSTRING_STATIC(dstr_limit, 512);
+      // a summed up limit, the text of a number, never came near the 512 bytes of the former buffer
+      std::string limit_text;
       WRITE_LIMIT(h_vmem, ocs::CEntry::Type::MEM);
       WRITE_LIMIT(s_vmem, ocs::CEntry::Type::MEM);
 
@@ -1676,23 +1666,21 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
    fprintf(fp, "priority=%s\n", master_q.get<QU_priority>());
    fprintf(fp, "shell_path=%s\n", shell_path);
-   fprintf(fp, "script_file=%s\n", str_script_file);
+   fprintf(fp, "script_file=%s\n", script_file.c_str());
    fprintf(fp, "job_owner=%s\n", jep.get<JB_owner>());
    fprintf(fp, "min_gid=" sge_u32 "\n", mconf_get_min_gid());
    fprintf(fp, "min_uid=" sge_u32 "\n", mconf_get_min_uid());
 
    /* do path substitutions also for cwd */
    {
-      char cwd_buf[SGE_PATH_MAX];
-      dstring dstr_cwd;
-
-      sge_dstring_init(&dstr_cwd, cwd_buf, sizeof(cwd_buf));
-
-      if ((cp = expand_path(&dstr_cwd, cwd, job_id, job_is_array(jep) ? ja_task_id : 0,
-                            jep.get<JB_job_name>(),
-                            jep.get<JB_owner>(),
-                            qualified_hostname))) {
-         cwd = sge_dstring_copy_string(&cwd_out, cp);
+      // no longer cut at SGE_PATH_MAX - 1 (CS-3463); a nullptr cwd expands to the empty string, as before
+      std::string expanded_cwd;
+      if (expand_path(expanded_cwd, cwd, job_id, job_is_array(jep) ? ja_task_id : 0,
+                      jep.get<JB_job_name>(),
+                      jep.get<JB_owner>(),
+                      qualified_hostname)) {
+         cwd_out = std::move(expanded_cwd);
+         cwd = cwd_out.c_str();
       }
       fprintf(fp, "cwd=%s\n", cwd);
    }
@@ -2082,9 +2070,9 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
             if (JOB_TYPE_IS_QRSH(jb_now)) {
                const std::optional<std::string> rsh_daemon_conf = mconf_get_rsh_daemon();
                const char *rsh_daemon = ocs_conf_c_str(rsh_daemon_conf);
-               strcat(daemon, "rshd");
+               sge_strlcat(daemon, "rshd", sizeof(daemon));
                if (strcasecmp(rsh_daemon, NONE_STR) == 0) {
-                  strcat(daemon, " -l");
+                  sge_strlcat(daemon, " -l", sizeof(daemon));
                   fprintf(fp, "rsh_daemon=%s\n", daemon);
                   write_osjob_id = 0; /* will be done by our rshd */
                } else {
@@ -2105,9 +2093,9 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
                if (JOB_TYPE_IS_QRLOGIN(jb_now)) {
                   const std::optional<std::string> rlogin_daemon_conf = mconf_get_rlogin_daemon();
                   const char *rlogin_daemon = ocs_conf_c_str(rlogin_daemon_conf);
-                  strcat(daemon, "rlogind");
+                  sge_strlcat(daemon, "rlogind", sizeof(daemon));
                   if (strcasecmp(rlogin_daemon, NONE_STR) == 0) {
-                     strcat(daemon, " -l");
+                     sge_strlcat(daemon, " -l", sizeof(daemon));
                      fprintf(fp, "rlogin_daemon=%s\n", daemon);
                      write_osjob_id = 0; /* will be done by our rlogind */
                   } else {
@@ -2175,9 +2163,9 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       uint32_t jb_now = jep.get<JB_type>();
       JOB_TYPE_CLEAR_IMMEDIATE(jb_now);            /* batch jobs can also be immediate */
       if (jb_now == 0) {                          /* it is a batch job */
-         if (SGE_STAT(str_script_file, &buf)) {
+         if (SGE_STAT(script_file.c_str(), &buf)) {
             err_str = ocs_sprintf(MSG_EXECD_UNABLETOFINDSCRIPTFILE_SS,
-                     str_script_file, ocs_strerror(errno));
+                     script_file.c_str(), ocs_strerror(errno));
             DRETURN(-2);
          }
       }

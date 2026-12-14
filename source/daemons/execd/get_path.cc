@@ -42,7 +42,6 @@
 #include <vector>
 
 #include "uti/ocs_string_format.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_spool.h"
@@ -65,12 +64,12 @@
 
 /**
  * @brief Append the home directory of a user to a path
- * @param dstr_exp_path the path the home directory is appended to
+ * @param exp_path the path the home directory is appended to
  * @param user the user name
  * @return 1 on success, 0 if the user is unknown or has no home directory (an error is logged)
  */
 static int
-getHomeDir(dstring *dstr_exp_path, const char *user) {
+getHomeDir(std::string &exp_path, const char *user) {
    DENTER(TOP_LAYER);
 
    struct passwd pw_struct;
@@ -87,7 +86,7 @@ getHomeDir(dstring *dstr_exp_path, const char *user) {
       DRETURN(0);
    }
 
-   sge_dstring_append(dstr_exp_path, pwd->pw_dir);
+   exp_path.append(pwd->pw_dir);
 
    DRETURN(1);
 }
@@ -117,10 +116,10 @@ int sge_get_path(const char *qualified_hostname, const ocs::tom::ConstList<ocs::
                  char *pathstr, const size_t pathstr_len) {
    DENTER(TOP_LAYER);
    const char *path = nullptr, *host = nullptr;
-   char exp_path_buf[SGE_PATH_MAX];
-   dstring dstr_exp_path;
+   // the expanded path is no longer cut at SGE_PATH_MAX - 1, it is cut below at pathstr_len, which gives the
+   // same result for the buffers of SGE_PATH_MAX bytes the callers pass
+   std::string exp_path;
 
-   sge_dstring_init(&dstr_exp_path, exp_path_buf, sizeof(exp_path_buf));
    *pathstr = '\0';
 
    /*
@@ -128,16 +127,16 @@ int sge_get_path(const char *qualified_hostname, const ocs::tom::ConstList<ocs::
     */
    const auto ep_pn = lp.find_first<PN_host>(ocs::tom::Host(qualified_hostname));
    if (ep_pn) {
-      path = expand_path(&dstr_exp_path, ep_pn.get<PN_path>(), job_number, ja_task_number, job_name, owner,
-                         qualified_hostname);
+      path = expand_path(exp_path, ep_pn.get<PN_path>(), job_number, ja_task_number, job_name, owner,
+                         qualified_hostname) ? exp_path.c_str() : nullptr;
       host = ep_pn.get<PN_host>();
    } else {
       /* 
        * hostname: wasn't set, look for a default 
        */
       for (const auto ep : lp) {
-         path = expand_path(&dstr_exp_path, ep.get<PN_path>(), job_number, ja_task_number, job_name, owner,
-                            qualified_hostname);
+         path = expand_path(exp_path, ep.get<PN_path>(), job_number, ja_task_number, job_name, owner,
+                            qualified_hostname) ? exp_path.c_str() : nullptr;
          host = ep.get<PN_host>();
          if (host == nullptr) {
             break;
@@ -200,21 +199,25 @@ bool sge_get_fs_path(const ocs::tom::ConstList<ocs::tom::PN> lp, char *fs_host, 
    DRETURN(bFileStaging);
 }
 
-const char *
 /** @brief Expand the pseudo variables a user may put in a path
  *
- * `$HOME`, `$USER`, `$JOB_ID`, `$JOB_NAME`, `$HOSTNAME` and `$TASK_ID`.
+ * `$HOME`, `$USER`, `$JOB_ID`, `$JOB_NAME`, `$HOSTNAME` and `$TASK_ID`. A leading `~` is meant to give a home
+ * directory, but that branch is broken (it never resolves `~/` or `~user/`, and `~user` without a `/` overruns
+ * a stack buffer).
  *
- * @param[out] dstr_exp_path receives the expanded path
- * @param in_path the path as the user gave it
+ * @param[out] exp_path receives the expanded path, replacing its content; a nullptr @p in_path gives the empty
+ *             string
+ * @param in_path the path as the user gave it, or nullptr
  * @param job_id the job
  * @param ja_task_id the array task
  * @param job_name the job's name
  * @param user the job owner
  * @param host this host
- * @return the expanded path
+ * @return true on success; false if the home directory of the job owner is needed but cannot be found (an
+ *         error is logged), @p exp_path then holds a partial result
  */
-expand_path(dstring *dstr_exp_path, const char *in_path, uint32_t job_id, uint32_t ja_task_id,
+bool
+expand_path(std::string &exp_path, const char *in_path, const uint32_t job_id, const uint32_t ja_task_id,
             const char *job_name, const char *user, const char *host) {
    DENTER(TOP_LAYER);
 
@@ -222,7 +225,7 @@ expand_path(dstring *dstr_exp_path, const char *in_path, uint32_t job_id, uint32
    const char *s;
    char tmp[255];
    
-   sge_dstring_clear(dstr_exp_path);
+   exp_path.clear();
 
    if (in_path) {
       s = in_path;
@@ -234,56 +237,56 @@ expand_path(dstring *dstr_exp_path, const char *in_path, uint32_t job_id, uint32
          strncpy(tmp, s+1, t-s+1);
          strcat(tmp, "");
          if (!strcmp(tmp, "")) {
-            if (!getHomeDir(dstr_exp_path, user)) {
-               DRETURN(nullptr);
+            if (!getHomeDir(exp_path, user)) {
+               DRETURN(false);
             }
             s = s + 2;
-         } else if (!getHomeDir(dstr_exp_path, tmp)) {
+         } else if (!getHomeDir(exp_path, tmp)) {
             s = t;
          }
       }
       t = strchr((char *)s, '$');
       while (t) {
-         sge_dstring_nappend(dstr_exp_path, s, t-s);
+         exp_path.append(s, t - s);
          s = t;
          if (!strncmp(t, "$HOME", sizeof("$HOME") - 1)) {
-            if (!getHomeDir(dstr_exp_path, user)) {
-               DRETURN(nullptr);
+            if (!getHomeDir(exp_path, user)) {
+               DRETURN(false);
             }
             s = t + sizeof("$HOME") - 1;
          }
          if (!strncmp(t, "$JOB_ID", sizeof("$JOB_ID") - 1)) {
-            sge_dstring_sprintf_append(dstr_exp_path, sge_u32, job_id);
+            ocs::uti::append_number(exp_path, job_id);
             s = t + sizeof("$JOB_ID") - 1;
          }
          if (ja_task_id) {
             if (!strncmp(t, "$TASK_ID", sizeof("$TASK_ID") - 1)) {
-               sge_dstring_sprintf_append(dstr_exp_path, sge_u32, ja_task_id);
+               ocs::uti::append_number(exp_path, ja_task_id);
                s = t + sizeof("$TASK_ID") - 1;
             }
          }
          if (!strncmp(t, "$JOB_NAME", sizeof("$JOB_NAME") - 1)) {
-            sge_dstring_sprintf_append(dstr_exp_path, "%s", job_name);
+            ocs::uti::sprintf_append(exp_path, "%s", job_name);
             s = t + sizeof("$JOB_NAME") - 1;
          }
          if (!strncmp(t, "$USER", sizeof("$USER") - 1)) {
-            sge_dstring_sprintf_append(dstr_exp_path, "%s", user);
+            ocs::uti::sprintf_append(exp_path, "%s", user);
             s = t + sizeof("$USER") - 1;
          }
          if (!strncmp(t, "$HOSTNAME", sizeof("$HOSTNAME") - 1)) {
-            sge_dstring_sprintf_append(dstr_exp_path, "%s", host);
+            ocs::uti::sprintf_append(exp_path, "%s", host);
             s = t + sizeof("$HOSTNAME") - 1;
          }
          if (*s == '$')  {
-            sge_dstring_append_char(dstr_exp_path, *s);
+            exp_path.push_back(*s);
             s++;
          }
          t = strchr((char *)s, '$');
       }
-      sge_dstring_append(dstr_exp_path, s);
+      exp_path.append(s);
    }
 
-   DRETURN(sge_dstring_get_string(dstr_exp_path));
+   DRETURN(true);
 }
 
 /**
@@ -298,14 +301,16 @@ expand_path(dstring *dstr_exp_path, const char *in_path, uint32_t job_id, uint32
  *
  * @param job the job, or an empty handle
  * @param ja_task the array task, or an empty handle
- * @param err_str optional buffer to hold error strings. If it is nullptr, errors are output.
+ * @param[out] err_str receives the error text, replacing its content; it is cleared first and stays empty if
+ *             nothing went wrong or if @p job or @p ja_task is an empty handle. A failed removal of the old
+ *             directory is only reported here, the directory is still created then.
  *
  * @return the path of the jobs/jatasks active job directory, or nullptr if the function call failed.
  *
  * @see `ocs_active_job_file_path()`, #sge_make_pe_task_active_dir
  */
 const char *sge_make_ja_task_active_dir(const ocs::tom::ConstElement<ocs::tom::JB> job,
-                                        const ocs::tom::ConstElement<ocs::tom::JAT> ja_task, dstring *err_str) {
+                                        const ocs::tom::ConstElement<ocs::tom::JAT> ja_task, std::string &err_str) {
    DENTER(TOP_LAYER);
 
    // the returned path points into this buffer, it stays valid until the next call; allocated once and never
@@ -314,11 +319,8 @@ const char *sge_make_ja_task_active_dir(const ocs::tom::ConstElement<ocs::tom::J
    const char *path;
    int result;
 
+   err_str.clear();
 
-   if (err_str != nullptr) {
-      sge_dstring_clear(err_str);
-   }
-   
    if (!job || !ja_task) {
       DRETURN(nullptr);
    }
@@ -351,12 +353,8 @@ const char *sge_make_ja_task_active_dir(const ocs::tom::ConstElement<ocs::tom::J
             DPRINTF("could not rename old active job dir " SFN " - removing it\n", path);
 
             if (ocs_rmdir(path, error_string)) {
-               if (err_str != nullptr) {
-                  sge_dstring_sprintf(err_str, MSG_FILE_RMDIR_SS, path, error_string.c_str());
-               } else {
-                  ERROR(MSG_FILE_RMDIR_SS, path, error_string.c_str());
-                  DRETURN(nullptr);
-               }
+               err_str.clear();
+               ocs::uti::sprintf_append(err_str, MSG_FILE_RMDIR_SS, path, error_string.c_str());
             }
          }
 
@@ -366,11 +364,8 @@ const char *sge_make_ja_task_active_dir(const ocs::tom::ConstElement<ocs::tom::J
 
    if (result == -1) {
       /* error creating directory */
-      if (err_str != nullptr) {
-         sge_dstring_sprintf(err_str, MSG_FILE_CREATEDIR_SS, path, ocs_strerror(errno));
-      } else {
-         ERROR(MSG_FILE_CREATEDIR_SS, path, ocs_strerror(errno));
-      }
+      err_str.clear();
+      ocs::uti::sprintf_append(err_str, MSG_FILE_CREATEDIR_SS, path, ocs_strerror(errno));
       DRETURN(nullptr);
    }
 
@@ -385,15 +380,16 @@ const char *sge_make_ja_task_active_dir(const ocs::tom::ConstElement<ocs::tom::J
  * @param job the job, or an empty handle
  * @param ja_task the array task, or an empty handle
  * @param pe_task the pe task, or an empty handle
- * @param err_str optional buffer to hold error strings. If it is nullptr, errors are output.
  *
- * @return the path of the jobs/jatasks active job directory, or nullptr if the function call failed.
+ * @return the path of the jobs/jatasks active job directory, or nullptr if the function call failed; a failure
+ *         to create the directory is logged (the optional error buffer, which no caller passed, is gone since
+ *         CS-3463)
  *
  * @see `ocs_active_job_file_path()`, #sge_make_ja_task_active_dir
  */
 const char *sge_make_pe_task_active_dir(const ocs::tom::ConstElement<ocs::tom::JB> job,
                                         const ocs::tom::ConstElement<ocs::tom::JAT> ja_task,
-                                        const ocs::tom::ConstElement<ocs::tom::PET> pe_task, dstring *err_str) {
+                                        const ocs::tom::ConstElement<ocs::tom::PET> pe_task) {
    DENTER(TOP_LAYER);
 
    // the returned path points into this buffer, it stays valid until the next call; allocated once and never
@@ -401,10 +397,6 @@ const char *sge_make_pe_task_active_dir(const ocs::tom::ConstElement<ocs::tom::J
    static std::string &path_buffer = *new std::string;
    const char *path;
 
-   if(err_str != nullptr) {
-      sge_dstring_clear(err_str);
-   }
-  
    if (!job || !ja_task || !pe_task) {
       DRETURN(nullptr);
    }
@@ -417,11 +409,7 @@ const char *sge_make_pe_task_active_dir(const ocs::tom::ConstElement<ocs::tom::J
    /* try to create it */
    if (sge_mkdir(path, 0755, false, false) == -1) {
       /* error creating directory */
-      if(err_str != nullptr) {
-         sge_dstring_sprintf(err_str, MSG_FILE_CREATEDIR_SS, path, ocs_strerror(errno));
-      } else {
-         ERROR(MSG_FILE_CREATEDIR_SS, path, ocs_strerror(errno));
-      }
+      ERROR(MSG_FILE_CREATEDIR_SS, path, ocs_strerror(errno));
       DRETURN(nullptr);
    }
 

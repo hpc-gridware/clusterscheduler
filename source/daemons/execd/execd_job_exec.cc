@@ -46,6 +46,7 @@
 #include <cstring>
 #include <string>
 
+#include "uti/ocs_string_format.h"
 #include "uti/ocs_Systemd.h"
 #include "uti/sge_bootstrap_env.h"
 #include "uti/sge_hostname.h"
@@ -250,7 +251,7 @@ static int handle_job(ocs::tom::ElementPtr<ocs::tom::JB> &owned_job, const ocs::
    DENTER(TOP_LAYER);
 
    const auto jelem = owned_job.get();
-   dstring err_str = DSTRING_INIT;
+   std::string err_str;
    uint32_t jobid, jataskid;
    int general = GFSTATE_QUEUE;
    const char *qnm;
@@ -297,7 +298,7 @@ static int handle_job(ocs::tom::ElementPtr<ocs::tom::JB> &owned_job, const ocs::
       const ocs::tom::Element<ocs::tom::QU> qep = gdil_ep.get_as<JG_queue, ocs::tom::QU>();
       if (!qep) {
          qnm = gdil_ep.get<JG_qname>();
-         sge_dstring_sprintf(&err_str, MSG_JOB_MISSINGQINGDIL_SU, qnm, jelem.get<JB_job_number>());
+         ocs::uti::sprintf_append(err_str, MSG_JOB_MISSINGQINGDIL_SU, qnm, jelem.get<JB_job_number>());
          goto Error;
       }
 
@@ -338,7 +339,7 @@ static int handle_job(ocs::tom::ElementPtr<ocs::tom::JB> &owned_job, const ocs::
       }
    }
 
-   if (sge_make_ja_task_active_dir(jelem, jatep, &err_str) == nullptr) {
+   if (sge_make_ja_task_active_dir(jelem, jatep, err_str) == nullptr) {
       goto Error;
    }
 
@@ -364,9 +365,10 @@ static int handle_job(ocs::tom::ElementPtr<ocs::tom::JB> &owned_job, const ocs::
                /* CS-3134: only the file qmaster named itself is written */
                if (!ocs_job_exec_file_is_valid(jelem.get<JB_exec_file>(), job_id)) {
                   const std::string job_str = std::to_string(job_id);
-                  sge_dstring_sprintf(&err_str, MSG_JOB_INVALIDEXECFILE_SS,
-                                      jelem.get<JB_exec_file>() != nullptr ? jelem.get<JB_exec_file>() : "",
-                                      job_str.c_str());
+                  err_str.clear();
+                  ocs::uti::sprintf_append(err_str, MSG_JOB_INVALIDEXECFILE_SS,
+                                           jelem.get<JB_exec_file>() != nullptr ? jelem.get<JB_exec_file>() : "",
+                                           job_str.c_str());
                   goto Error;
                }
 
@@ -374,19 +376,21 @@ static int handle_job(ocs::tom::ElementPtr<ocs::tom::JB> &owned_job, const ocs::
                   so shepherd can open (execute) it after changing to the user. */
                fd = SGE_OPEN3(jelem.get<JB_exec_file>(), O_CREAT | O_WRONLY, 0755);
                if (fd < 0) {
-                  sge_dstring_sprintf(&err_str, MSG_ERRORWRITINGFILE_SS,
-                                      jelem.get<JB_exec_file>(),
-                                      ocs_strerror(errno));
+                  err_str.clear();
+                  ocs::uti::sprintf_append(err_str, MSG_ERRORWRITINGFILE_SS,
+                                           jelem.get<JB_exec_file>(),
+                                           ocs_strerror(errno));
                   goto Error;
                }
 
                nwritten = sge_writenbytes(fd, jelem.get<JB_script_ptr>(), jelem.get<JB_script_size>());
                if (nwritten != (int)jelem.get<JB_script_size>()) {
                   DPRINTF("errno: %d\n", errno);
-                  sge_dstring_sprintf(&err_str, MSG_EXECD_NOWRITESCRIPT_SIUS,
-                                      jelem.get<JB_exec_file>(), nwritten,
-                                      jelem.get<JB_script_size>(),
-                                      ocs_strerror(errno));
+                  err_str.clear();
+                  ocs::uti::sprintf_append(err_str, MSG_EXECD_NOWRITESCRIPT_SIUS,
+                                           jelem.get<JB_exec_file>(), nwritten,
+                                           jelem.get<JB_script_size>(),
+                                           ocs_strerror(errno));
                   close(fd);
                   goto Error;
                }
@@ -418,7 +422,7 @@ static int handle_job(ocs::tom::ElementPtr<ocs::tom::JB> &owned_job, const ocs::
       jelem.set<JB_script_size>(0);
       if (job_write_spool_file(jelem, jataskid, nullptr, SPOOL_WITHIN_EXECD)) {
          /* SGE_EVENT is written by job_write_spool_file() */
-         sge_dstring_copy_string(&err_str, SGE_EVENT);
+         err_str = SGE_EVENT;
          goto Error;
       }
    }
@@ -440,10 +444,10 @@ static int handle_job(ocs::tom::ElementPtr<ocs::tom::JB> &owned_job, const ocs::
 
 Error:
    if (report_job_error) {
-      execd_job_start_failure(jelem, jatep, nullptr, sge_dstring_get_string(&err_str), general);
+      // nullptr when no error text was written, as before CS-3463 (only for an empty job or
+      // array task handle in sge_make_ja_task_active_dir(), or an empty SGE_EVENT)
+      execd_job_start_failure(jelem, jatep, nullptr, err_str.empty() ? nullptr : err_str.c_str(), general);
    }
-
-   sge_dstring_free(&err_str);
 
 Ignore:
    DRETURN(-1);
@@ -783,7 +787,7 @@ static int handle_task(const ocs::tom::ConstElement<ocs::tom::PETR> petrep, char
    // Make the active job directory of the task before the task joins its job. When this fails,
    // nothing of the task is left behind. A task left in the task list was started later on,
    // although its sender had been told that the start failed (CS-3291).
-   if (sge_make_pe_task_active_dir(jep, jatep, petep, nullptr) == nullptr) {
+   if (sge_make_pe_task_active_dir(jep, jatep, petep) == nullptr) {
       new_petep.reset();
       goto Error;
    }

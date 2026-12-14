@@ -37,9 +37,9 @@
  * @brief Reading the shepherd's own configuration: methods, signals and notification
  */
 
-#include "uti/sge_dstring.h"
+#include <string>
 
-int shepconf_has_userdef_method(const char *method_name, dstring *method);
+int shepconf_has_userdef_method(const char *method_name, std::string &method);
 
 int shepconf_has_userdef_signal(const char *method_name, int *signal);
 

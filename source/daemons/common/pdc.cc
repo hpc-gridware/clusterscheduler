@@ -258,9 +258,9 @@ int sup_grp_in_proc;     ///< Whether /proc lists supplementary groups; see sup_
                    procs->ki_svuid != 0 &&
                    procs->ki_rgid != 0 && procs->ki_svgid != 0) {
                   kill(procs->ki_pid, sig);
-                  sprintf(err_str, MSG_SGE_KILLINGPIDXY_PI, procs->ki_pid, add_grp_id);
+                  snprintf(err_str, sizeof(err_str), MSG_SGE_KILLINGPIDXY_PI, procs->ki_pid, add_grp_id);
                } else {
-                  sprintf(err_str, MSG_SGE_DONOTKILLROOTPROCESSXY_PI, procs->ki_pid, add_grp_id);
+                  snprintf(err_str, sizeof(err_str), MSG_SGE_DONOTKILLROOTPROCESSXY_PI, procs->ki_pid, add_grp_id);
                }
                if (shepherd_trace)
                   shepherd_trace("%s", err_str);
@@ -298,7 +298,8 @@ int sup_grp_in_proc;     ///< Whether /proc lists supplementary groups; see sup_
                   kill(procs->kp_proc.p_pid, sig);
                   snprintf(err_str, sizeof(err_str), MSG_SGE_KILLINGPIDXY_PI, procs->kp_proc.p_pid, add_grp_id);
                } else {
-                  snprintf(err_str, sizeof(err_str), MSG_SGE_DONOTKILLROOTPROCESSXY_PI, procs->kp_proc.p_pid, add_grp_id);
+                  snprintf(err_str, sizeof(err_str), MSG_SGE_DONOTKILLROOTPROCESSXY_PI, procs->kp_proc.p_pid,
+                           add_grp_id);
                }
                if (shepherd_trace) {
                   shepherd_trace("%s", err_str);
@@ -1072,12 +1073,9 @@ int main(int argc, char **argv) {
    int jobid_count = 0;
    char *jobids[256];
    int stop = 1;
-/* dstring ds;
-   char buffer[256];
-
-   sge_dstring_init(&ds, buffer, sizeof(buffer));
-   sprintf(sgeview_bar_title, "%-.250s", MSG_SGE_CPUUSAGE  );
-   sprintf(sgeview_window_title, "%-.100s %-.150s", feature_get_product_name(FS_SHORT, &ds) ,MSG_SGE_SGEJOBUSAGECOMPARSION );
+/* snprintf(sgeview_bar_title, sizeof(sgeview_bar_title), "%-.250s", MSG_SGE_CPUUSAGE);
+   snprintf(sgeview_window_title, sizeof(sgeview_window_title), "%-.100s %-.150s",
+            ocs_feature_product_name(FS_SHORT).c_str(), MSG_SGE_SGEJOBUSAGECOMPARSION);
 */
 
 #ifdef __SGE_COMPILE_WITH_GETTEXT__ 
@@ -1275,7 +1273,7 @@ int main(int argc, char **argv) {
                       getuid() == procs->pd_uid) {
                      if (kill(procs->pd_pid, signo)<0) {
                         char buf[128];
-                        sprintf(buf, "kill(" pid_t_fmt ", %d)", procs->pd_pid, signo);
+                        snprintf(buf, sizeof(buf), "kill(" pid_t_fmt ", %d)", procs->pd_pid, signo);
                         perror(buf);
                      } else if (verbose)
                         printf("kill(" pid_t_fmt ", %d) issued\n", procs->pd_pid, signo);

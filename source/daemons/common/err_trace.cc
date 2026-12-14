@@ -67,7 +67,6 @@
 #endif
 
 #include "uti/ocs_ScopedLock.h"
-#include "uti/sge_dstring.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_string_format.h"
 #include "uti/sge_io.h"
@@ -592,7 +591,8 @@ static int sh_str2file(const char *header_str, const char *str, FILE *fp) {
    int     ret = 1;
    int     ret_fp = -1;
    int     ret_fl = EOF;
-   dstring ds;
+   // the panic text, a fixed stack buffer without heap allocation on the way to shepherd_panic(); snprintf()
+   // cuts it at 127 characters, as before CS-3463
    char    buffer[128];
    uid_t   old_euid = SGE_SUPERUSER_UID;
 
@@ -635,16 +635,14 @@ static int sh_str2file(const char *header_str, const char *str, FILE *fp) {
        * PANIC! Can't write to trace/error/exit_status file!
        */
       if (ret_fp < 0) {
-         sge_dstring_init(&ds, buffer, sizeof(buffer));
-         sge_dstring_sprintf(&ds, "fprintf(%p,%s,%s) failed: %s",
-                             static_cast<void *>(fp), header_str?header_str:"<null>", 
-                             str?str:"<null>", ocs_strerror(errno));
+         snprintf(buffer, sizeof(buffer), "fprintf(%p,%s,%s) failed: %s",
+                  static_cast<void *>(fp), header_str?header_str:"<null>",
+                  str?str:"<null>", ocs_strerror(errno));
          shepherd_panic(buffer);
       }
       if(ret_fl != 0) {
-         sge_dstring_init(&ds, buffer, sizeof(buffer));
-         sge_dstring_sprintf(&ds, "fflush(%p) failed: %s",
-                             static_cast<void *>(fp), ocs_strerror(errno));
+         snprintf(buffer, sizeof(buffer), "fflush(%p) failed: %s",
+                  static_cast<void *>(fp), ocs_strerror(errno));
          shepherd_panic(buffer);
       }
 	}
@@ -666,7 +664,8 @@ static FILE *shepherd_trace_init_intern(st_shepherd_file_t shepherd_file) {
    static char     path[SGE_PATH_MAX];
    static bool     called = false;
    SGE_STRUCT_STAT statbuf;
-   dstring         ds;
+   // the panic text, a fixed stack buffer without heap allocation, see below; snprintf() cuts it at
+   // SGE_PATH_MAX + 127 characters, as before CS-3463
    char            buffer[SGE_PATH_MAX+128];
    char            tmppath[SGE_PATH_MAX];
    int             fd       = -1;
@@ -679,15 +678,14 @@ static FILE *shepherd_trace_init_intern(st_shepherd_file_t shepherd_file) {
   	 */
 	if (!called) {
       if (getcwd(path, sizeof(path)) == nullptr) {
-         sge_dstring_init(&ds, buffer, sizeof(buffer));
-         sge_dstring_sprintf(&ds, "getcwd() failed: %s", ocs_strerror(errno));
+         snprintf(buffer, sizeof(buffer), "getcwd() failed: %s", ocs_strerror(errno));
          shepherd_panic(buffer);
 	   }
 		called=true;
 	}
 
    // a stack buffer, no heap: this runs in the child before exec and on the way to shepherd_panic();
-   // a path longer than SGE_PATH_MAX - 1 is cut, as the dstring on this buffer did before, so the length that
+   // a path longer than SGE_PATH_MAX - 1 is cut, as the fixed buffer did before CS-3463, so the length that
    // snprintf() returns is not needed
    [[maybe_unused]] const int path_length =
       snprintf(tmppath, sizeof(tmppath), "%s/%s", path, g_shepherd_file_name[shepherd_file]);
@@ -697,8 +695,7 @@ static FILE *shepherd_trace_init_intern(st_shepherd_file_t shepherd_file) {
 	if (SGE_STAT(tmppath, &statbuf)) {
 	  fd = SGE_OPEN3(tmppath, O_RDWR | O_CREAT | O_APPEND, 0644);
       if (fd<0) {
-         sge_dstring_init(&ds, buffer, sizeof(buffer));
-         sge_dstring_sprintf(&ds, "creat(%s) failed: %s", tmppath, ocs_strerror(errno));
+         snprintf(buffer, sizeof(buffer), "creat(%s) failed: %s", tmppath, ocs_strerror(errno));
          shepherd_panic(buffer);
       }
 
@@ -743,9 +740,8 @@ static FILE *shepherd_trace_init_intern(st_shepherd_file_t shepherd_file) {
 
       fd = SGE_OPEN2(tmppath, O_RDWR | O_APPEND);
       if (fd<0) {
-         sge_dstring_init(&ds, buffer, sizeof(buffer));
-         sge_dstring_sprintf(&ds, "open(%s) failed: %s",
-                             tmppath, ocs_strerror(errno));
+         snprintf(buffer, sizeof(buffer), "open(%s) failed: %s",
+                  tmppath, ocs_strerror(errno));
          shepherd_panic(buffer);
       }
       do_chown = 0;
@@ -782,10 +778,9 @@ static FILE *shepherd_trace_init_intern(st_shepherd_file_t shepherd_file) {
     */
 	fp = fdopen(fd, "a");
    if (!fp) {
-      sge_dstring_init(&ds, buffer, sizeof(buffer));
-      sge_dstring_sprintf(&ds, "can't open %s file \"%s\": %s\n",
-				              g_shepherd_file_name[shepherd_file], tmppath, 
-                          ocs_strerror(errno));
+      snprintf(buffer, sizeof(buffer), "can't open %s file \"%s\": %s\n",
+               g_shepherd_file_name[shepherd_file], tmppath,
+               ocs_strerror(errno));
       shepherd_panic(buffer);
       return nullptr;
    }

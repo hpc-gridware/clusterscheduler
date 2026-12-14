@@ -264,19 +264,6 @@ std::string &ocs_double_append(std::string &out, const double value, const ocs::
  *
  * @param value the value to render, in seconds
  * @param[out] string receives the text, appended; nothing happens for nullptr
- * @return true
- */
-bool double_print_time_to_dstring(const double value, dstring *string) {
-   return double_print_time_to_dstring(value, string, false);
-}
-
-/**
- * @brief Append a time span to a dstring, a bridge over ocs_double_time_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param value the value to render, in seconds
- * @param[out] string receives the text, appended; nothing happens for nullptr
  * @param with_microseconds true to append the fractional part
  * @return true
  */

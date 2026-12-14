@@ -42,8 +42,6 @@
  * execution host because that is the only place that knows which host it is.
  */
 
-#include "uti/sge_dstring.h"
-
 #include "tom/ocs_Types.h"
 #include "sgeobj/tom/ocs_tom_JAT.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
@@ -53,6 +51,7 @@
 #include "tom/ocs_List.h"
 
 #include <cinttypes>
+#include <string>
 
 /** @name Which of a job's paths is being resolved
  * @{
@@ -73,11 +72,11 @@ bool sge_get_fs_path(ocs::tom::ConstList<ocs::tom::PN> lp, char *fs_host, size_t
                      char *fs_path, size_t fs_path_len);
 
 const char *sge_make_ja_task_active_dir(ocs::tom::ConstElement<ocs::tom::JB> job,
-                                        ocs::tom::ConstElement<ocs::tom::JAT> ja_task, dstring *err_str);
+                                        ocs::tom::ConstElement<ocs::tom::JAT> ja_task, std::string &err_str);
 const char *sge_make_pe_task_active_dir(ocs::tom::ConstElement<ocs::tom::JB> job,
                                         ocs::tom::ConstElement<ocs::tom::JAT> ja_task,
-                                        ocs::tom::ConstElement<ocs::tom::PET> pe_task, dstring *err_str);
+                                        ocs::tom::ConstElement<ocs::tom::PET> pe_task);
 
-const char *
-expand_path(dstring *dstr_exp_path, const char *path_in, uint32_t job_id, uint32_t ja_task_id,
+bool
+expand_path(std::string &exp_path, const char *path_in, uint32_t job_id, uint32_t ja_task_id,
             const char *job_name, const char *user, const char *fqhost);

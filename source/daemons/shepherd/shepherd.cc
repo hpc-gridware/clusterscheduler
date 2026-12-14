@@ -74,6 +74,7 @@
 #include "uti/config_file.h"
 #include "uti/sge_dstring.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_signal.h"
@@ -197,7 +198,7 @@ static int start_child(const char *childname, char *script_file, pid_t *pidp,
                        int timeout, int ckpt_type, bool is_interactive_job);
 static int wait_my_builtin_ijs_child(int pid, const char *childname, int timeout,
    ckpt_info_t *p_ckpt_info, ijs_fds_t *p_ijs_fds, struct rusage *rusage,
-   dstring *dstr_error);
+   std::string &error);
 
 /* checkpointing functions */
 static int check_ckpttype();
@@ -767,7 +768,6 @@ int main(int argc, char **argv) {
    int ckpt_type;
    int return_code = 0;
    int run_epilog, run_pe_stop;
-   DSTRING_STATIC(ds, 256);
    bool is_interactive_job = false; // is a qrsh/qlogin/qrlogin job
 
    if (argc >= 2) {
@@ -918,8 +918,12 @@ int main(int argc, char **argv) {
    /* write our pid to file */
    pid = getpid();
 
-   if(!shepherd_write_pid_file(pid, &ds)) {
-      shepherd_error(1, "%s", sge_dstring_get_string(&ds));
+   {
+      // the reason is no longer cut at 255 characters (CS-3463)
+      std::string pid_file_error;
+      if (!shepherd_write_pid_file(pid, pid_file_error)) {
+         shepherd_error(1, "%s", pid_file_error.c_str());
+      }
    }
 
    uid = getuid();
@@ -1110,7 +1114,9 @@ static int start_child(
    int fd_pipe_to_child[2] = {-1, -1};
    int fd_pty_master = -1;
    auto use_pty = ocs::Ternary::Unset;
-   dstring dstr_error = DSTRING_INIT;
+   // error text of fork_pty(), fork_no_pty() and wait_my_builtin_ijs_child(); it allocated on the heap
+   // before CS-3463 as well, also in the child of fork_pty() and fork_no_pty(), which write it after the fork
+   std::string error;
    bool is_interactive = false;
    ckpt_info_t ckpt_info = {0, 0, 0};
 
@@ -1156,7 +1162,7 @@ static int start_child(
       if (!g_new_interactive_job_support || !is_interactive) {
          if (use_pty == ocs::Ternary::Yes && strcasecmp(script_file, JOB_TYPE_STR_QSH) != 0) {
             shepherd_trace("calling fork_pty()");
-            pid = fork_pty(&fd_pty_master, fd_pipe_err, &dstr_error);
+            pid = fork_pty(&fd_pty_master, fd_pipe_err, error);
          } else {
             pid = fork();
          }
@@ -1179,10 +1185,10 @@ static int start_child(
           */
          if (use_pty == ocs::Ternary::Yes) {
             shepherd_trace("calling fork_pty()");
-            pid = fork_pty(&fd_pty_master, fd_pipe_err, &dstr_error);
+            pid = fork_pty(&fd_pty_master, fd_pipe_err, error);
          } else {
             shepherd_trace("calling fork_no_pty()");
-            pid = fork_no_pty(fd_pipe_in, fd_pipe_out, fd_pipe_err, &dstr_error);
+            pid = fork_no_pty(fd_pipe_in, fd_pipe_out, fd_pipe_err, error);
          }
       }
 
@@ -1210,7 +1216,8 @@ static int start_child(
       if (!g_new_interactive_job_support || !is_interactive) {
          shepherd_error(1, "can't fork \"%s\"", childname);
       } else {
-         shepherd_error(1, "can't fork \"%s\": %s", childname, sge_dstring_get_string(&dstr_error));
+         // a failed fork() itself leaves the text empty; "(null)" was printed before CS-3463
+         shepherd_error(1, "can't fork \"%s\": %s", childname, error.c_str());
       }
    }
 
@@ -1285,10 +1292,8 @@ static int start_child(
 
       /* wait blocking until the child process has ended */
       status = wait_my_builtin_ijs_child(pid, childname, timeout,
-                  &ckpt_info, &ijs_fds, &rusage, &dstr_error);
+                  &ckpt_info, &ijs_fds, &rusage, error);
    }
-   // the error text is needed only for the fork and the wait above
-   sge_dstring_free(&dstr_error);
    alarm(0);
    end_time = sge_get_gmt64();
 
@@ -1476,32 +1481,29 @@ static int start_child(
  * @param[out] hostname the name of the remote host (= submit host) of this builtin qrsh/qlogin job;
  *                      only modified if the function succeeds
  * @param[out] port the port of the builtin IJS server; only modified if the function succeeds
- * @param[out] dstr_error gets filled with an error message in case of error, not modified on success
- * @return 0 on success, 1 if dstr_error is nullptr, 2 if `qrsh_control_port` is not set in the config,
- *         3 if the value of `qrsh_control_port` is invalid
+ * @param[out] error gets the error message in case of error, replacing its content; not modified on success
+ * @return 0 on success, 2 if `qrsh_control_port` is not set in the config, 3 if the value of
+ *         `qrsh_control_port` is invalid (1 is no longer returned, it stood for a nullptr error buffer)
  */
-static int get_remote_host_and_port_from_config(std::string &hostname, int *port, dstring *dstr_error) {
-   if (dstr_error == nullptr) {
-      return 1;
-   }
-
+static int get_remote_host_and_port_from_config(std::string &hostname, int *port, std::string &error) {
    const char *address = get_conf_val("qrsh_control_port");
    if (address == nullptr) {
-      sge_dstring_sprintf(dstr_error, "config does not contain entry for qrsh_control_port");
+      error = "config does not contain entry for qrsh_control_port";
       return 2;
    }
 
    const char *separator = strchr(address, ':');
    if (separator == nullptr) {
-      sge_dstring_sprintf(dstr_error, "illegal value for qrsh_control_port: "
-                        "\"%s\". Should be host:port", address);
+      error.clear();
+      ocs::uti::sprintf_append(error, "illegal value for qrsh_control_port: \"%s\". Should be host:port", address);
       return 3;
    }
 
    // strict (CS-3438): atoi() made a broken port 0 and the connect failed later without saying why
    int parsed_port = 0;
    if (!ocs::uti::parse_number(separator + 1, parsed_port) || parsed_port <= 0 || parsed_port > 65535) {
-      sge_dstring_sprintf(dstr_error, "illegal port in qrsh_control_port: \"%s\". Should be host:port", address);
+      error.clear();
+      ocs::uti::sprintf_append(error, "illegal port in qrsh_control_port: \"%s\". Should be host:port", address);
       return 3;
    }
 
@@ -1526,7 +1528,8 @@ static int get_remote_host_and_port_from_config(std::string &hostname, int *port
  * @param p_ckpt_info checkpointing info
  * @param p_ijs_fds the fds that connect us to the job
  * @param[out] rusage gets filled with the usage of the job
- * @param[out] dstr_error gets filled with an error message if an error happens
+ * @param[in,out] error gets the error message if an error happens, replacing its content; in that case the
+ *                shepherd exits with it (printed cut at 100 characters)
  * @return the exit status of the job
  */
 static int wait_my_builtin_ijs_child(
@@ -1536,7 +1539,7 @@ int           timeout,       /* IN: used for prolog/epilog script, 0 for job */
 ckpt_info_t   *p_ckpt_info,  /* IN: data for checkpointing handling */
 ijs_fds_t     *p_ijs_fds,    /* IN: file descriptors needed for IJS */
 struct rusage *rusage,       /* OUT: accounting information */
-dstring       *dstr_error       /* OUT: error message - if any */
+std::string   &error         /* OUT: error message - if any */
 ) {
    char    *job_owner;
    std::string remote_host;
@@ -1546,9 +1549,9 @@ dstring       *dstr_error       /* OUT: error message - if any */
 
    /* read destination host and port from config */
    // on success the host name is always set
-   ret = get_remote_host_and_port_from_config(remote_host, &remote_port, dstr_error);
+   ret = get_remote_host_and_port_from_config(remote_host, &remote_port, error);
    if (ret != 0 || remote_port == 0) {
-      shepherd_error(1, "startup of qrsh job failed: " SFN, sge_dstring_get_string(dstr_error));
+      shepherd_error(1, "startup of qrsh job failed: " SFN, error.c_str());
    }
    job_owner = get_conf_val("job_owner");
 
@@ -1564,10 +1567,20 @@ dstring       *dstr_error       /* OUT: error message - if any */
       shepherd_trace("using tls encryption");
    }
 
-   ret = parent_loop(pid, childname, timeout, p_ckpt_info, p_ijs_fds, job_owner,
-                     remote_host.c_str(), remote_port, communication_mode, &exit_status, rusage, dstr_error);
+   {
+      // bridge: parent_loop() (sge_shepherd_ijs.cc, IJS) still writes into a dstring until the IJS step of
+      // CS-3463; it always initialises that dstring, so its text replaces error and the message is the same as
+      // before
+      dstring ijs_error = DSTRING_INIT;
+      ret = parent_loop(pid, childname, timeout, p_ckpt_info, p_ijs_fds, job_owner,
+                        remote_host.c_str(), remote_port, communication_mode, &exit_status, rusage, &ijs_error);
+      if (const char *ijs_error_str = sge_dstring_get_string(&ijs_error); ijs_error_str != nullptr) {
+         error = ijs_error_str;
+      }
+      sge_dstring_free(&ijs_error);
+   }
    if (ret != 0) {
-      shepherd_error(1, "startup of qrsh job failed: " SFN, sge_dstring_get_string(dstr_error));
+      shepherd_error(1, "startup of qrsh job failed: " SFN, error.c_str());
    }
 
    /*shepherd_signal_job(-pid, SIGKILL);*/
@@ -1937,7 +1950,9 @@ static bool shepconf_deliver_signal_or_method(int sig, int pid, pid_t *ctrl_pid)
    const char* method_name = shepherd_find_method(sig);
    int new_sig;
    bool delivered = true;
-   dstring method = DSTRING_INIT;
+   // reached from the main loop of the shepherd, not from a signal handler (signals are queued, see
+   // signal_queue.h); it allocated on the heap before CS-3463 as well
+   std::string method;
 
    /*
     * There are three different ways to signal the processes:
@@ -1951,14 +1966,14 @@ static bool shepconf_deliver_signal_or_method(int sig, int pid, pid_t *ctrl_pid)
                      -pid, sge_sys_sig2str(new_sig),
                      -pid, sge_sys_sig2str(sig));
       delivered = shepherd_signal_job(-pid, new_sig);
-   } else if (shepconf_has_userdef_method(method_name, &method)) {
+   } else if (shepconf_has_userdef_method(method_name, method)) {
       shepherd_trace("%s -> overriddes kill(%d, %s)",
-                     sge_dstring_get_string(&method), -pid,
+                     method.c_str(), -pid,
                      sge_sys_sig2str(sig));
       if (*ctrl_pid == -999) {
          std::string command;
 
-         replace_params(sge_dstring_get_string(&method), &command, ctrl_method_variables);
+         replace_params(method.c_str(), &command, ctrl_method_variables);
          *ctrl_pid = start_async_command(method_name, command.data());
       } else {
          shepherd_trace("Skipped start of suspend: previous command "
@@ -1968,8 +1983,6 @@ static bool shepconf_deliver_signal_or_method(int sig, int pid, pid_t *ctrl_pid)
       shepherd_trace("kill(%d, %s)", -pid, sge_sys_sig2str(sig));
       delivered = shepherd_signal_job(-pid, sig);
    }
-   sge_dstring_free(&method);
-
    return delivered;
 }
 

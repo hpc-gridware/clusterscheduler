@@ -56,15 +56,17 @@
  *
  * @param method_name "starter_method", "suspend_method", "resume_method" or
  *        "terminate_method"
- * @param[out] method receives the absolute filename of the method
- * @return true when a method is configured
+ * @param[out] method receives the absolute filename of the method, replacing its content; left as it is when no
+ *             method is configured
+ * @return 1 when a method is configured, 0 otherwise
  */
-int shepconf_has_userdef_method(const char *method_name, dstring *method) {
+int shepconf_has_userdef_method(const char *method_name, std::string &method) {
    char *conf_val = search_nonone_conf_val(method_name);
    int ret = 0;
 
    if (config_is_absolute_script_path(conf_val)) {
-      sge_dstring_copy_string(method, conf_val);
+      // config_is_absolute_script_path() is false for nullptr, conf_val is set here
+      method = conf_val;
       ret = 1;
    }
    return ret;

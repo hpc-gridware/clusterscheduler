@@ -38,7 +38,11 @@
  * @brief Forking the job with a pseudo terminal, or with three pipes
  */
 
-pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, dstring *err_msg);
+#include <string>
 
-pid_t fork_no_pty(int *fd_pipe_in, int *fd_pipe_out, int *fd_pipe_err, dstring *err_msg);
+#include <sys/types.h>
+
+pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, std::string &err_msg);
+
+pid_t fork_no_pty(int *fd_pipe_in, int *fd_pipe_out, int *fd_pipe_err, std::string &err_msg);
 

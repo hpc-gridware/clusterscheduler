@@ -43,9 +43,11 @@
 #include <cstring>
 #include <cerrno>
 #include <cinttypes>
+#include <string>
 
 #include "uti/config_file.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_time.h"
 #include "uti/sge_uidgid.h"
@@ -62,32 +64,36 @@
  * this job already has one.
  *
  * @param pid the shepherd's process id
- * @param[out] errmsg receives the reason on failure
+ * @param[out] errmsg receives the reason on failure, replacing its content; left as it is on success
  * @return true on success
  */
-bool shepherd_write_pid_file(pid_t pid, dstring *errmsg) {
+bool shepherd_write_pid_file(const pid_t pid, std::string &errmsg) {
    bool ret = true;
    FILE *fp = nullptr;
 
    fp = fopen("pid", "w");
    if (fp != nullptr) {
       if (fprintf(fp, pid_t_fmt "\n", pid) < 0) {
-         sge_dstring_sprintf(errmsg, MSG_FILE_CANNOT_WRITE_SS, "pid", ocs_strerror(errno));
+         errmsg.clear();
+         ocs::uti::sprintf_append(errmsg, MSG_FILE_CANNOT_WRITE_SS, "pid", ocs_strerror(errno));
          ret = false;
       } else {
          if (fflush(fp) < 0) {
-            sge_dstring_sprintf(errmsg, MSG_FILE_CANNOT_FLUSH_SS, "pid", ocs_strerror(errno));
+            errmsg.clear();
+            ocs::uti::sprintf_append(errmsg, MSG_FILE_CANNOT_FLUSH_SS, "pid", ocs_strerror(errno));
             ret = false;
          }
       }
       FCLOSE(fp);
    } else {
-      sge_dstring_sprintf(errmsg, MSG_FILE_NOOPEN_SS, "pid", ocs_strerror(errno));
+      errmsg.clear();
+      ocs::uti::sprintf_append(errmsg, MSG_FILE_NOOPEN_SS, "pid", ocs_strerror(errno));
       ret = false;
    }
    return ret;
 FCLOSE_ERROR:
-   sge_dstring_sprintf(errmsg, MSG_FILE_NOCLOSE_SS, "pid", ocs_strerror(errno));
+   errmsg.clear();
+   ocs::uti::sprintf_append(errmsg, MSG_FILE_NOCLOSE_SS, "pid", ocs_strerror(errno));
    return false;
 }
 

@@ -41,8 +41,6 @@
 
 #include <string>
 
-#include "uti/sge_dstring.h"
-
 #include "tom/ocs_List.h"
 #include "sgeobj/tom/ocs_tom_PA.h"
 #include "sgeobj/tom/ocs_tom_PN.h"
@@ -62,11 +60,6 @@ ocs_path_alias_append(std::string &out, ocs::tom::ConstList<ocs::tom::PA> path_a
                       const char *myhost);
 std::string
 ocs_path_alias(ocs::tom::ConstList<ocs::tom::PA> path_aliases, const char *inpath, const char *myhost);
-
-// bridge for sge_exec_job() in execd, which still writes into a dstring (CS-3463, step 2.10)
-int path_alias_list_get_path(ocs::tom::ConstList<ocs::tom::PA> path_aliases, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
-                             const char *inpath, const char *myhost,
-                             dstring *outpath);
 
 bool path_verify(const char *path, ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *name, bool absolute);
 bool path_list_verify(ocs::tom::ConstList<ocs::tom::PN> path_list, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,

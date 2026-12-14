@@ -71,10 +71,7 @@ ocs_double_append(std::string &out, double value);
 std::string &
 ocs_double_append(std::string &out, double value, ocs::CEntry::Type type);
 
-// bridges for the callers that still write into a dstring (CS-3463): sge_jsv_script.cc in libs/sgeobj,
-// sge_exec_job_get_limit() in execd
-bool
-double_print_time_to_dstring(double value, dstring *string);
+// bridges whose last caller is the comparison in test_sgeobj_ulong (CS-3463); they go with the dstring module
 bool
 double_print_time_to_dstring(double value, dstring *string, bool with_microseconds);
 bool

@@ -473,34 +473,6 @@ ocs_path_alias(const ocs::tom::ConstList<ocs::tom::PA> path_aliases, const char 
 }
 
 /**
- * @brief Map a path according to an alias table into a dstring, a bridge over ocs_path_alias_append()
- *
- * Goes with its last caller, sge_exec_job() in execd (CS-3463, step 2.10).
- *
- * @param path_aliases alias table (PA), may be an empty handle
- * @param alpp AN list pointer, unused
- * @param inpath input path
- * @param myhost hostname
- * @param[out] outpath receives the mapped path, replacing its content
- *
- * @return return state 0 - OK
- *
- * @note MT-NOTE: path_alias_list_get_path() is MT safe
- */
-int path_alias_list_get_path(const ocs::tom::ConstList<ocs::tom::PA> path_aliases,
-                             [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alpp,
-                             const char *inpath, const char *myhost,
-                             dstring *outpath) {
-   if (inpath == nullptr) {
-      sge_dstring_copy_string(outpath, nullptr);
-   } else {
-      std::string text;
-      sge_dstring_copy_string(outpath, ocs_path_alias_append(text, path_aliases, inpath, myhost).c_str());
-   }
-   return 0;
-}
-
-/**
  * @brief Verify a path string
  *
  * Verifies if a path string has valid contents.
